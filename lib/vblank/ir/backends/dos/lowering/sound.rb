@@ -12,10 +12,24 @@ module VBlank
           # then the entry's number added to the program's own sound log (rt_sound_log), which a run reads
           # back as the interpreter's words (#sound_entries). Mixed into Lowering.
           module Sound
-            STATEMENT_KINDS = %i[enable_sound beep play_song stop_music play_from_list hold_music play_sound_effect].freeze
+            STATEMENT_KINDS = %i[enable_sound beep play_song stop_music play_from_list hold_music play_sound_effect play_sample stop_sample].freeze
+
+            # The most samples one recording can have: the mix holds a position in one 16-bit word, and a step
+            # past the end must not wrap round it.
+            MOST_SAMPLES = 60_000
+
+            # The most the recordings can come to in all: what the machine has room for beside the program,
+            # the data and the pictures, in the 640K DOS keeps.
+            MOST_RECORDING_BYTES = 256 * 1024
+
+            PART_RECORDING_SHAPES = "recordings with a loudness shape (`envelope:`)"
+            PART_LONG_RECORDINGS = "recordings of more than #{MOST_SAMPLES} samples, or #{MOST_RECORDING_BYTES / 1024}K in all"
 
             # Whether +program+ makes any sound this build plays.
             def self.used_by?(program) = program.walk.any? { |node| STATEMENT_KINDS.include?(node.kind) }
+
+            # Whether +program+ plays a recording, and so carries the Sound Blaster's mix (Runtime::Samples).
+            def self.samples?(program) = program.walk.any? { |node| node.kind == :play_sample }
 
             # Whether +program+ plays songs, and so carries their table and their player (Runtime::Music).
             def self.songs?(program) = program.walk.any? { |node| %i[play_song stop_music play_from_list hold_music play_sound_effect].include?(node.kind) }
@@ -60,6 +74,21 @@ module VBlank
             # Where the songs' table is in the art segment, or nil for a program with no songs.
             attr_reader :music_table_at
 
+            # The recordings the program plays, one after another each from a paragraph (16 bytes) of its own,
+            # for a segment of their own after the pictures (Runtime::Samples reads them there).
+            attr_reader :sound_region
+
+            # What the runtime's mix is built for (Runtime::Samples::Settings), or nil for a program that plays no recording.
+            def sample_settings
+              return unless Sound.samples?(@program)
+
+              clock = sample_clock
+              main = @program.main_volume
+              Runtime::Samples::Settings.new(per_frame: clock.samples_a_frame,
+                                             time_constant: 256 - (1_000_000.0 / clock.rate).round,
+                                             main_volume: main == VBlank::Audio::Sound::MAIN_VOLUME_LOUDEST ? nil : main)
+            end
+
             # Every entry of the sound log the program can write, by the number it writes.
             def sound_entries = @sound_entries.dup
 
@@ -81,6 +110,8 @@ module VBlank
               when :hold_music then emit_runtime_call(node.held ? "rt_music_hold" : "rt_music_release")
               when :play_from_list then emit_play_from_list(node)
               when :play_sound_effect then emit_play_sound_effect(node)
+              when :play_sample then emit_play_sample(node)
+              when :stop_sample then emit_stop_sample(node)
               else raise LoweringError, "no writer here for #{node.kind.inspect}"
               end
             end
@@ -126,6 +157,74 @@ module VBlank
               raise NotMadeYet.new("A sound effect that is sent after rows is something the DOS build does not make yet.", part: Music::PART) if node.sent_after_rows
 
               emit_runtime_call(node.this_frame ? "rt_sfx_play_now" : "rt_sfx_play", node.which, Build.int(@music.effect_list_number(node.name)))
+            end
+
+            def sample_clock = @sample_clock ||= @program.described_console.sample_clock(IR::Mixing.requested_rate(@program))
+
+            # The recordings the program plays, laid in a region of their own (see #sound_region), each once even
+            # where several are declared with the same samples, and where each is.
+            def make_sound_region
+              @sound_region = "".b
+              @sample_paragraphs = {}
+              return unless Sound.samples?(@program)
+
+              declared = @program.walk.select { |node| node.kind == :sample }.to_h { |node| [node.name, node] }
+              by_samples = {}
+              @program.walk.select { |node| node.kind == :play_sample }.map(&:name).uniq.each do |name|
+                node = declared.fetch(name) { raise LoweringError, "The game plays the recording #{name.inspect}, which it never declares. To fix this, declare it with `sample`." }
+                refuse_unmade_recording!(node)
+                @sample_paragraphs[name] = by_samples[node.bytes] ||= begin
+                  at = @sound_region.bytesize / 16
+                  @sound_region << node.bytes.b
+                  @sound_region << ("\0" * ((-@sound_region.bytesize) % 16))
+                  at
+                end
+              end
+              refuse_too_many_recording_bytes!
+            end
+
+            def refuse_unmade_recording!(node)
+              info = Assets::Sample.of(node)
+              if info.envelope && !info.envelope.plain?
+                raise NotMadeYet.new("The recording #{node.name.inspect} has a loudness shape. The DOS build does not make that yet. " \
+                                     "To fix this, take the `envelope:` out for now.", part: PART_RECORDING_SHAPES)
+              end
+              return if info.length <= MOST_SAMPLES
+
+              raise NotMadeYet.new("The recording #{node.name.inspect} has #{info.length} samples. The DOS build plays up to #{MOST_SAMPLES} " \
+                                   "of one recording. To fix this, cut it in two.", part: PART_LONG_RECORDINGS)
+            end
+
+            def refuse_too_many_recording_bytes!
+              return if @sound_region.bytesize <= MOST_RECORDING_BYTES
+
+              raise NotMadeYet.new("The game's recordings are #{@sound_region.bytesize} bytes. The DOS build keeps up to #{MOST_RECORDING_BYTES} " \
+                                   "of them in memory. To fix this, use fewer or shorter recordings.", part: PART_LONG_RECORDINGS)
+            end
+
+            # Reference::Mixer#start: the recording started on a voice, at its pitch, loudness and loop; the
+            # mix reads it from the next half of the buffer, and the frames count it from this pass.
+            def emit_play_sample(node)
+              declared = @program.walk.find { |each| each.kind == :sample && each.name == node.name }
+              info = Assets::Sample.of(declared)
+              frequency = VBlank::Audio::Music::NOTE_FREQUENCIES.fetch(node.pitch || info.note || :C4)
+              step = IR::Mixing.step(info, frequency, sample_clock.rate)
+              back = node.loop ? (info.loop_length.positive? ? info.loop_length : info.length) : 0
+              loudness = VBlank::Audio::Sound::MIX_LEVELS.fetch(node.volume, VBlank::Audio::Sound::MIX_LEVELS[:full])
+              emit_sound_entry([:sample, node.name]) do
+                emit_values_into(%i[eax ecx edx ebx], [sound_entry_number([:sample, node.name]), step, loudness, back].map { |number| Build.int(number) })
+                @asm.mov(:si, info.length)
+                @asm.mov(:di, @sample_paragraphs.fetch(node.name))
+                @asm.call("rt_sample_play")
+              end
+            end
+
+            # Reference::Mixer#stop: the game's voices of the recording, or all of them where no name is given.
+            def emit_stop_sample(node)
+              emit_sound_entry([:stop_sample]) do
+                @asm.mov(:eax, node.name ? sound_entry_number([:sample, node.name]) : -1)
+                @asm.call("rt_sample_stop")
+              end
             end
 
             # The table of the game's songs, written into the art segment (Runtime::Music reads it there), its

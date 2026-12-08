@@ -24,6 +24,7 @@ require_relative "dos/runtime/mode_x"
 require_relative "dos/runtime/saving"
 require_relative "dos/runtime/clock"
 require_relative "dos/runtime/sound"
+require_relative "dos/runtime/samples"
 require_relative "dos/runtime/music"
 require_relative "dos/runtime/effects"
 require_relative "dos/runtime/sprites"
@@ -174,7 +175,8 @@ module VBlank
                                   overlaps: Lowering.overlaps_in?(program), sound: Lowering::Sound.used_by?(program),
                                   music: Lowering::Sound.songs?(program), effects: Lowering::Sound.effect_count(program),
                                   music_level: Lowering::Sound.follows_level?(program),
-                                  music_changes: Lowering::Sound.changes_of(program))
+                                  music_changes: Lowering::Sound.changes_of(program),
+                                  samples: Lowering::Sound.samples?(program))
           memory.reserve(Runtime::Frame::LAST_PASS, 4) if cache.plan.keeps_last_pass_number?
           Lowering::Sprites.reserve(memory, program)
           Lowering::Scenery.reserve(memory, program)
@@ -193,23 +195,25 @@ module VBlank
                                     effects: Lowering::Sound.effect_count(program),
                                     effect_timer: Lowering::Sound.effect_timer(program),
                                     music_level: Lowering::Sound.follows_level?(program), main_volume: program.main_volume,
-                                    music_changes: Lowering::Sound.changes_of(program))
+                                    music_changes: Lowering::Sound.changes_of(program), samples: lowering.sample_settings)
           refuse_too_much_code!(asm.here)
           art_segment = (asm.here + 15) / 16
           art = lowering.art.ljust((lowering.art.bytesize + 15) / 16 * 16, "\0")
           DOS.refuse_too_much_art!(art.bytesize)
-          data_segment = art_segment + (art.bytesize / 16)
+          sounds_segment = art_segment + (art.bytesize / 16)
+          data_segment = sounds_segment + (lowering.sound_region.bytesize / 16)
           shown = DOS.picture_shown_after_data(memory.screen, second: second)
           after_pictures = shown + Runtime::Rows.picture_paragraphs(memory.screen)
-          assembled = asm.assemble(art: art_segment, data: data_segment, back: data_segment + PICTURE_AFTER_DATA,
+          assembled = asm.assemble(art: art_segment, sounds: sounds_segment, data: data_segment, back: data_segment + PICTURE_AFTER_DATA,
                                    shown: data_segment + shown, save: data_segment + after_pictures)
           places = Places.new(variables: lowering.variables, lists: lowering.lists,
-                              runtime: Runtime.places(memory, sprites: sprites.positive?, view: view, sound: Lowering::Sound.used_by?(program)),
+                              runtime: Runtime.places(memory, sprites: sprites.positive?, view: view, sound: Lowering::Sound.used_by?(program),
+                                                          samples: Lowering::Sound.samples?(program)),
                               source_program: program, code: asm.here,
-                              bytes: ByteCounts.new(code: asm.here, data: art.bytesize),
+                              bytes: ByteCounts.new(code: asm.here, data: art.bytesize + lowering.sound_region.bytesize),
                               routines: DOS.game_routines(asm.labels, asm.here),
                               sound_entries: lowering.sound_entries, labels: asm.labels, data_segment: data_segment)
-          Cartridge::DOSEXE.new(assembled.bytes.ljust(art_segment * 16, "\0") + art, title: title, entry: [0, 0],
+          Cartridge::DOSEXE.new(assembled.bytes.ljust(art_segment * 16, "\0") + art + lowering.sound_region, title: title, entry: [0, 0],
                                 stack: [data_segment, 0xFFFE], relocations: assembled.segment_words.map { |at| [0, at] },
                                 extra_paragraphs: after_pictures + (lowering.saves? ? SAVE_PARAGRAPHS : 0),
                                 built: places)

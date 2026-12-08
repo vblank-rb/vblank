@@ -156,7 +156,7 @@ module VBlank
           # +saves+ is whether the game keeps anything in save memory, +clock+ whether it reads or sets the
           # clock, and +area+ whether it holds drawing to an area: a game that does none has none of them.
           def reserve(memory, saves:, clock:, area:, sprites:, walks:, view: false, turned: false, stacked: false, overlaps: false,
-                      sound: false, music: false, effects: 0, music_level: false, music_changes: Music::NO_CHANGES)
+                      sound: false, music: false, effects: 0, music_level: false, music_changes: Music::NO_CHANGES, samples: false)
             Overlap.reserve(memory) if overlaps
             Fades.reserve(memory) if walks
             View.reserve(memory) if view
@@ -169,12 +169,13 @@ module VBlank
             Saving.reserve(memory) if saves
             Clock.reserve(memory) if clock
             Sound.reserve(memory) if sound
+            Samples.reserve(memory) if samples
             Music.reserve(memory, effects: effects, level: music_level, changes: music_changes) if music
           end
 
           # Where each of the runtime's names is, for a reader.
-          def places(memory, sprites: false, view: false, sound: false)
-            names = Frame::WORDS + [Frame::FAULT, Frame::STEPS] + (sprites ? Sprites.places(memory) : []) + (view ? View::PLACES : []) + (sound ? Sound::PLACES : []) +
+          def places(memory, sprites: false, view: false, sound: false, samples: false)
+            names = Frame::WORDS + [Frame::FAULT, Frame::STEPS] + (sprites ? Sprites.places(memory) : []) + (view ? View::PLACES : []) + (sound ? Sound::PLACES : []) + (samples ? Samples::PLACES : []) +
                     (memory.reserved?(Frame::LAST_PASS) ? [Frame::LAST_PASS] : []) +
                     (memory.reserved?(Music::PLAYING) ? Music::WORDS : [])
             names.to_h { |name| [name, memory[name]] }
@@ -191,7 +192,7 @@ module VBlank
           # +sprites+ and +view+ are whether the game has sprites over its picture and whether it moves the
           # view over it or shows it in blocks: with either, the player is shown a second picture made from the game's.
           def emit(asm, memory, palette:, starts:, pictures:, saves:, clock:, area:, sprites:, regions:, walks:, view: false,
-                   columns: false, fractions: false, frame_begins: nil, bends: nil, lists: false, sorts: false, packs: false, overlaps: false, scenery: nil, sound: false, music_table_at: nil, effects: 0, effect_timer: nil, music_level: false, main_volume: nil, music_changes: Music::NO_CHANGES)
+                   columns: false, fractions: false, frame_begins: nil, bends: nil, lists: false, sorts: false, packs: false, overlaps: false, scenery: nil, sound: false, music_table_at: nil, effects: 0, effect_timer: nil, music_level: false, main_volume: nil, music_changes: Music::NO_CHANGES, samples: nil)
             second = sprites || view
             starts += whole_screen_area(memory) if area
             starts += [[memory[Frame::CHANGED_TOP], memory.screen.height]]
@@ -199,13 +200,14 @@ module VBlank
             starts += View.starts(memory) if view
             starts += Scenery.starts(memory) if scenery
             starts += Sound.starts(memory, main_volume: main_volume) if sound
-            emit_start(asm, memory, palette, starts, saves, clock, second)
+            emit_start(asm, memory, palette, starts, saves, clock, second, samples: !samples.nil?)
             Saving.emit(asm, memory) if saves
             Clock.emit(asm, memory) if clock
             Sound.emit(asm, memory) if sound
+            Samples.emit(asm, memory, samples) if samples
             Music.emit(asm, memory, table_at: music_table_at, effects: effects.positive?, effect_timer: effect_timer, level: music_level, changes: music_changes) if music_table_at
             emit_frame(asm, memory, saves, second, walks, frame_begins, scenery: !scenery.nil?, bends: bends, sound: sound,
-                                                                        music: !music_table_at.nil?)
+                                                                        music: !music_table_at.nil?, samples: !samples.nil?)
             Fades.emit(asm, memory, palette) if walks
             emit_picture_shown(asm, memory, sprites: sprites, view: view) if second
             emit_keyboard(asm, memory)
@@ -242,7 +244,7 @@ module VBlank
           # itself follows it, a space and then what was typed after the program's name.
           PSP_TAIL_LENGTH = 0x80
 
-          def emit_start(asm, memory, palette, starts, saves, clock, second)
+          def emit_start(asm, memory, palette, starts, saves, clock, second, samples: false)
             ica = Diagnostics::DOSMemory
             asm.label("start")
             # ES is the program's PSP, whose command tail says whether a reader asked for the gate: " HOLD", its
@@ -301,6 +303,7 @@ module VBlank
             asm.mov(X86.mem(nil, Console::DOSHardware::KEYBOARD_VECTOR + 2, seg: :es), :cs)
             emit_timer_start(asm, memory)
             asm.sti
+            asm.call("rt_sample_start") if samples # before the gate: it takes the card's time
             # THE GATE, for a program a reader asked to hold: shut and waited at after everything that takes
             # DOSBox time (the mode, the palette), so a reader that finds it shut finds the program waiting
             # there, and the game starts at the moment the reader lets go.
@@ -335,7 +338,7 @@ module VBlank
           # +frame_begins+ is the game's routine run at each frame boundary (its timers, TimerSteps), or nil.
           # +scenery+ is whether the game shows a screen of tiles, whose view is built as each pass ends where it is owed.
           # +bends+ is the game's routine that works out each bent background's rows (Lowering::Scenery#emit_bend_routine).
-          def emit_frame(asm, memory, saves, second, walks, frame_begins = nil, scenery: false, bends: nil, sound: false, music: false)
+          def emit_frame(asm, memory, saves, second, walks, frame_begins = nil, scenery: false, bends: nil, sound: false, music: false, samples: false)
             at = ->(name) { X86.mem(nil, memory[name], size: 32) }
             retrace = Console::DOSHardware::RETRACE_BIT
 
@@ -391,6 +394,23 @@ module VBlank
               end
               asm.call("rt_music_pass_end")
               asm.label("rt_music_pass_ended")
+            end
+            if samples
+              # The recordings' frames move on before the wait too, so a reader sees what they logged with the pass, and
+              # not after the last pass it compares (as the songs'): ECX is the frames the pass takes.
+              asm.cmp(at.call(Frame::LAST_PASS_TAKEN), 0)
+              asm.jne("rt_wait_samples_moved")
+              if memory.reserved?(Frame::LAST_PASS)
+                asm.mov(:eax, at.call(Frame::LAST_PASS))
+                asm.test(:eax, :eax)
+                asm.je("rt_wait_samples_move")
+                asm.cmp(:eax, at.call(Frame::PASSES))
+                asm.jb("rt_wait_samples_moved")
+                asm.label("rt_wait_samples_move")
+              end
+              asm.mov(:ecx, at.call(Frame::FRAMES_TAKEN))
+              asm.call("rt_sample_frames")
+              asm.label("rt_wait_samples_moved")
             end
             asm.call("rt_save_flush") if saves # what the pass saved, to the disk while there is only waiting to do
             asm.call("rt_walk_work") if walks

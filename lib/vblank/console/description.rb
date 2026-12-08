@@ -212,7 +212,7 @@ module VBlank
                               :pose_lists, :sprites_in_blocks, :voices_read_sound_memory, :big_background_tiles,
                               :shown_rows, :gives_up_rows, :save_memories, :sprite_rows_settled, :pool_layouts,
                               :screen_of_its_own, :largest_list_bytes, :sound_unit_hz, :cycles_a_line,
-                              :background_colour_zero_drawn, :save_snapshots_in_save_memory) do
+                              :background_colour_zero_drawn, :save_snapshots_in_save_memory, :mix_rates) do
       # +largest_list_bytes+ is the most one list can take, where the console keeps each list whole
       # in one part of its work memory and the parts differ in size: the Color's banked half, the
       # largest of its two. Nil is no limit but the memory itself (Checks::IwramBudget).
@@ -288,6 +288,12 @@ module VBlank
       # rows out on every pass to the sprites that show, so only the sprites that can be up together
       # count against +sprite_places+ (Checks::TooManySprites).
       #
+      # +mix_rates+ is the rates in samples a second a console's sound card can play a mix at, for a card
+      # fed by the processor from a buffer at a rate its own clock keeps (the Sound Blaster's, set by a
+      # time constant: Console::DOSHardware::SOUND_BLASTER_RATES), or nil for a console whose mix runs
+      # on a timer (+samples_a_copy+) or on voices of its own (+recording_voice_hz+). The mix runs at the
+      # nearest of them to what the game's recordings ask for (SampleClock.on_rates).
+      #
       # +pool_layouts+ is the ways the console's build can keep a pool in memory (Backends::PoolLayout):
       # :lists, a list for each field, which every console has; :tables, the fields side by side, each
       # read with one index; :records, a record for each thing. A game may name one
@@ -299,7 +305,7 @@ module VBlank
                      sprite_pixels_drawn_a_line: nil, sprite_piece_shape: :small, sprite_table_filled_from: :front,
                      save_memories: ADVANCE_SAVE_MEMORIES, layer_for_held_rows: false, cells_in_front: false, sprites_over_cells_in_front: false,
                      sprite_rows_settled: false, pool_layouts: %i[lists].freeze, screen_of_its_own: false, largest_list_bytes: nil, sound_unit_hz: nil,
-                     cycles_a_line: nil, background_colour_zero_drawn: false, save_snapshots_in_save_memory: false, **rest) = super
+                     cycles_a_line: nil, background_colour_zero_drawn: false, save_snapshots_in_save_memory: false, mix_rates: nil, **rest) = super
 
       # Whether one sprite can show poses drawn from different lists of colours (see +pose_lists+).
       def poses_keep_own_lists? = pose_lists != :one
@@ -384,12 +390,14 @@ module VBlank
       # with (see Console::SampleClock) — or, where each recording plays on a voice of the sound
       # chip, the rate those voices read at, whatever +hz+ is.
       def sample_clock(hz)
+        return SampleClock.on_rates(mix_rates, hz, self) if mix_rates
+
         recording_voice_hz ? SampleClock.on_voices(recording_voice_hz, self) : SampleClock.nearest(hz, self)
       end
 
       # Whether it has a clock to play a recording by: voices that read one, or a timer that hands
       # the sound samples. A console with neither cannot give how a recording plays yet.
-      def sample_clock? = !recording_voice_hz.nil? || !samples_a_copy.nil?
+      def sample_clock? = !recording_voice_hz.nil? || !samples_a_copy.nil? || !mix_rates.nil?
 
       # Whether any of its backgrounds can turn and resize.
       def turns_backgrounds? = turning_backgrounds.positive?
@@ -848,6 +856,7 @@ module VBlank
                           samples_a_copy: nil, sample_timer_step: nil, sample_timer_counts: nil,
                           recordings_at_once: 8, mixes_recordings: true,
                           recording_voice_hz: nil, lowest_square_hz: nil,
+                          mix_rates: DOSHardware::SOUND_BLASTER_RATES,
                           # The AdLib's chip makes a sample 49716 times a second.
                           voice_output_hz: DOSHardware::ADLIB_RATE,
                           # A list or a pool lives in a segment, which holds 64K.

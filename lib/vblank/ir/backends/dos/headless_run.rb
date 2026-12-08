@@ -43,6 +43,18 @@ module VBlank
           # told (SongTable.stop_entry).
           def audio_as_logged = @logged_entries.take(@sounds)
 
+          # The recordings sounding in the running program, by name (the emulator is gone when a run is over, so
+          # each moment keeps what it read).
+          private def read_active_samples
+            return [] unless @places.runtime.key?(Runtime::Samples::VOICE_TABLE)
+
+            table = runtime_place(Runtime::Samples::VOICE_TABLE)
+            Array.new(Runtime::Samples::VOICES) do |voice|
+              at = table + (voice * Runtime::Samples::VOICE_BYTES)
+              half(at + Runtime::Samples::ON).zero? ? nil : @places.sound_entries.fetch(half(at + Runtime::Samples::NAME)).last
+            end.compact
+          end
+
           private def in_interpreter_words(entries) = entries.map { |entry| SongTable.interpreter_entry(entry) }
 
           # Every write the program made to the AdLib, as [frame, register, value], oldest first: what the
@@ -58,7 +70,11 @@ module VBlank
           attr_reader :pitch_each_frame
 
           # The rest of what the interpreter answers, each refused by name.
-          refuses :mixed_sound, :active_samples
+          refuses :mixed_sound
+
+          # The names of the recordings sounding now, one for each voice that sounds, in the order of the voices
+          # (Reference#active_samples): what the program counts frame by frame (Runtime::Samples).
+          def active_samples = @active_samples || []
 
           # Give the PC's clock chip the date and time +time+ shows as the program starts, from which the
           # program counts on by its frames, as the interpreter's #clock_at does. With +set: false+ the chip
@@ -300,6 +316,7 @@ module VBlank
           def record_moment(frame, variables, lists, picture, sounds)
             @setting_up = read32(runtime_place(Runtime::Frame::SETTING_UP))
             @sounds = sounds
+            @active_samples = read_active_samples
             @vars = variables
             @lists = lists
             @screen = picture

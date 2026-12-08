@@ -68,7 +68,6 @@ class TestDOSKindCoverage < Minitest::Test
       noise: paint.call { enable_sound; game_loop { noise } },
       wave: paint.call { enable_sound; game_loop { wave :square, :C4 } },
       stop_wave: paint.call { enable_sound; game_loop { stop_wave } },
-      sample: paint.call { enable_sound; clap = sample :clap, pcm: [0, 100, 0, -100] * 4, rate: 8000; game_loop { clap.play } },
       pulled: paint.call { pull = var :pull, 0; game_loop { pull = pulled(:l2) } },
       rumble: paint.call { game_loop { rumble frames: 5 } },
       background: tiled.call { field = background :cells, tiles: :ground, map: ["#" * 32] * 20; game_loop { field.restore_cells 1, 1, 4, 4 } },

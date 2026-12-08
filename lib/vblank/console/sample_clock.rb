@@ -47,6 +47,14 @@ module VBlank
       # The clock of a console whose voices read +hz+ samples a second (Description#recording_voice_hz).
       def self.on_voices(hz, console) = new(period: nil, rate: hz, samples_a_frame: (hz * console.frame_seconds).floor)
 
+# The clock of a console whose card plays a mix at one of +rates+ (Description#mix_rates), the
+# nearest to +hz+ by ratio. The card has no timer to divide a frame by, so +period+ is nil and a frame
+# holds the whole samples its length gives at that rate.
+def self.on_rates(rates, hz, console)
+  rate = rates.min_by { |candidate| candidate > hz ? candidate.fdiv(hz) : hz.fdiv(candidate) }
+  new(period: nil, rate: rate, samples_a_frame: (rate * console.frame_seconds).floor)
+end
+
       # The clock nearest +hz+ that +console+ (a Console::Description) can keep.
       def self.nearest(hz, console)
         cycles = console.cycles_a_second

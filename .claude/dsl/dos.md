@@ -184,7 +184,6 @@ and a game that reaches one of these parts is refused, naming the part, until it
 - lights: reached with `spotlight`, `iris_in`, `iris_out`, `iris_shut?`; the steps `shade_outside`, `show_light_now`
 - a layer seen through another: no verb of its own reaches it; the steps `see_through`
 - the noise and wave voices: reached with `noise`, `wave`, `stop_wave`; the steps `noise`, `wave`, `stop_wave`
-- sampled sound: reached with `sample`; the steps `play_sample`, `stop_sample`
 - how far a trigger is pulled: reached with `pulled`; the steps `pulled`
 - rumble: reached with `rumble`; the steps `rumble`
 - a block of tiles set at once: reached with `background`; the steps `set_tile_block`
@@ -192,4 +191,6 @@ and a game that reaches one of these parts is refused, naming the part, until it
 - sprites put in order by a list: a game that uses one is refused.
 - a screen of tiles with other colours, or a sprite turning in blocks; sprites painted from a list: a game that uses one is refused.
 - a fade of part of the screen (`inside:`, `outside:`, `under:`): a game that uses one is refused.
+- recordings with a loudness shape (`envelope:`): a game that uses one is refused.
+- recordings of more than 60000 samples, or 256K in all: a game that uses one is refused.
 - songs with a noise part or a recording part, sound effects that keep their voices through rests, sound effects on a timer that follows the music, starts an effect on a tick, stops with silent music or has its count set by a song's start, songs and sound effects sent after rows, and notes that glide: a game that uses one is refused.

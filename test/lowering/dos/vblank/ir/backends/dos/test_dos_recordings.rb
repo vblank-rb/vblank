@@ -1,0 +1,113 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+# RECORDINGS ON THE SOUND BLASTER, in DOSBox. DOS::CheckedRun holds the program's sound log to the interpreter's
+# pass for pass (a loop's every read-back included), and these tests LISTEN: a log and a count of voices can share
+# a mistake, so what the card played is read back from DOSBox's mixer (HeadlessRun#loudest_each_frame) as the
+# game runs.
+class TestDOSRecordings < Minitest::Test
+  DOS = VBlank::IR::Backends::DOS
+
+  private def program_of(&game) = VBlank.game("DOSGAME", consoles: %i[dos], &game).program(console: :dos)
+
+  private def played(program, frames)
+    run = DOS::CheckedRun.new
+    run.run(program, frames: frames)
+    run
+  end
+
+  # A square wave of +level+ and a whole number of periods, 16 samples each, so it is loud and plays for as many
+  # samples as +periods+ makes.
+  private def clip(periods, level: 100) = ([level] * 8 + [-level] * 8) * periods
+
+  # A game that plays a recording of 2000 samples (a quarter of a second at its rate) on its third pass.
+  private def playing(main_volume: nil, volume: :full, periods: 125)
+    pcm = clip(periods)
+    program_of do
+      screen :bitmap
+      main_volume ? enable_sound(main_volume: main_volume) : enable_sound
+      beat = sample :beat, pcm: pcm, rate: 8000
+      pass = var :pass, 0
+      game_loop do
+        pass += 1
+        beat.play(volume: volume) if pass == 3
+      end
+    end
+  end
+
+  # The loudest sample of each of the frames +range+ the card sounded.
+  private def loudest(run, range) = run.loudest_each_frame[range].max
+
+  def test_a_recording_is_heard_while_it_plays_and_silent_after
+    run = played(playing, 60)
+
+    assert_operator loudest(run, 8..16), :>, 1000, "heard while it plays"
+    assert_operator loudest(run, 40..59), :<, 50, "silent once it has played out"
+  end
+
+  def test_a_game_that_plays_no_recording_is_silent
+    quiet = played(program_of { screen :bitmap; enable_sound; game_loop { nil } }, 30)
+
+    assert_operator quiet.loudest_each_frame.max, :<, 50
+  end
+
+  def test_a_loop_goes_on_sounding_and_stops_when_stopped
+    pcm = clip(40)
+    program = program_of do
+      screen :bitmap
+      enable_sound
+      music = sample :music, pcm: pcm, rate: 8000
+      pass = var :pass, 0
+      game_loop do
+        pass += 1
+        music.play(loop: true) if pass == 3
+        music.stop if pass == 30
+      end
+    end
+    run = played(program, 70)
+
+    assert_operator loudest(run, 10..28), :>, 1000
+    assert_operator loudest(run, 45..69), :<, 50, "silent after the stop"
+    assert_includes run.audio, [:stop_sample]
+  end
+
+  def test_two_recordings_sound_together
+    one = clip(125)
+    two = clip(125, level: 50)
+    program = program_of do
+      screen :bitmap
+      enable_sound
+      first = sample :first, pcm: one, rate: 8000
+      second = sample :second, pcm: two, rate: 8000
+      pass = var :pass, 0
+      game_loop do
+        pass += 1
+        first.play if pass == 3
+        second.play if pass == 3
+      end
+    end
+    both = played(program, 40)
+    alone = played(playing, 40)
+
+    assert_operator loudest(both, 8..16), :>, loudest(alone, 8..16), "the mix adds the two"
+    assert_equal %w[first second], both.active_samples.map(&:to_s).sort if both.active_samples.size == 2
+  end
+
+  def test_a_quieter_volume_is_quieter
+    full = loudest(played(playing, 40), 8..16)
+    half = loudest(played(playing(volume: :half), 40), 8..16)
+
+    assert_in_delta full / 2.0, half, full * 0.1
+  end
+
+  # The main volume lowers the whole mix by that share of its amplitude: 64 of 127 is about half, and none is silent.
+  def test_the_main_volume_lowers_a_recording_by_its_share
+    full = loudest(played(playing(main_volume: 127), 40), 8..16)
+    half = loudest(played(playing(main_volume: 64), 40), 8..16)
+    none = loudest(played(playing(main_volume: 0), 40), 8..16)
+
+    assert_in_delta full * 64 / 127.0, half, full * 0.08
+    assert_operator none, :<, 50
+  end
+end

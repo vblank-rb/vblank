@@ -281,7 +281,6 @@ module VBlank
       PART_LIGHTS = "lights"
       PART_SEE_THROUGH = "a layer seen through another"
       PART_NOISE_AND_WAVE = "the noise and wave voices"
-      PART_SAMPLES = "sampled sound"
       PART_PULL = "how far a trigger is pulled"
       PART_RUMBLE = "rumble"
       PART_TILE_BLOCKS = "a block of tiles set at once"
@@ -292,7 +291,6 @@ module VBlank
         PART_LIGHTS => %i[shade_outside show_light_now],
         PART_SEE_THROUGH => %i[see_through],
         PART_NOISE_AND_WAVE => %i[noise wave stop_wave],
-        PART_SAMPLES => %i[play_sample stop_sample],
         PART_PULL => %i[pulled],
         PART_RUMBLE => %i[rumble],
         PART_TILE_BLOCKS => %i[set_tile_block]
@@ -309,7 +307,6 @@ module VBlank
         PART_LIGHTS => %i[spotlight iris_in iris_out iris_shut?],
         PART_SEE_THROUGH => %i[],
         PART_NOISE_AND_WAVE => %i[noise wave stop_wave],
-        PART_SAMPLES => %i[sample],
         PART_PULL => %i[pulled],
         PART_RUMBLE => %i[rumble],
         PART_TILE_BLOCKS => %i[background]

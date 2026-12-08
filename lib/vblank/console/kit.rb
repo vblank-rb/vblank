@@ -556,6 +556,8 @@ module VBlank
                                                             IR::Backends::DOS::Lowering::Sprites::PART,
                                                             IR::Backends::DOS::Lowering::Scenery::PART,
                                                             IR::Backends::DOS::Lowering::PART_FADE,
+                                                            IR::Backends::DOS::Lowering::Sound::PART_RECORDING_SHAPES,
+                                                            IR::Backends::DOS::Lowering::Sound::PART_LONG_RECORDINGS,
                                                             IR::Backends::DOS::Music::PART])
       def lowering = IR::Backends::DOS
       def cartridge = Cartridge::DOSEXE

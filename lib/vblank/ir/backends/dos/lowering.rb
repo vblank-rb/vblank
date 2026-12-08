@@ -147,6 +147,7 @@ module VBlank
             @palette = palette_of(@program)
             make_art
             make_music_table
+            make_sound_region
             DOS.refuse_too_much_art!(@art.bytesize)
             @scene = keep_local(:scene, start: -1) unless @plan.scenes.empty?
             reserve_lists
