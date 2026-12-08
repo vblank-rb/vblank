@@ -38,7 +38,8 @@ module VBlank
       #                 parts play on (a bit each), and its rank's place; then for each part where
       #                 its first time round's notes are and how many, and the same for every time
       #                 after (IR::Tunes.loop_passes), where its loudness groups are, whether its
-      #                 voice holds a note, and its channel (#part_layout)
+      #                 voice holds a note, its channel (#part_layout), and where its own loop's
+      #                 two words are, nought for a part that has none (PART_LOOP)
       #   a note        its frame, where its two groups are, its volume as written, and whether it
       #                 makes a sound (Reference::Player#sounds?)
       #   the effects   a word for each, numbered in the order declared: where its record is;
@@ -79,6 +80,9 @@ module VBlank
         LOUDNESS_GROUPS = 8 # Where the places of the part's loudness groups are, one for each of VOLUMES
         HOLDS = 10 # 1 when its voice holds a note for a new level to reach
         CHANNEL = 12
+        # Where a part that loops on its own (Audio::Music::PartLoop) has its record: the frame it comes round at, and
+        # the frame it comes round to, two words. Nought for a part that follows the song's own loop.
+        PART_LOOP = 14
         PART_BYTES = 16
         NOTE_FRAME = 0
         NOTE_HEAD = 2
@@ -178,6 +182,9 @@ module VBlank
         # Whether any note of +program+'s songs wobbles its pitch, and so the player needs to.
         # Whether any song of +program+ keeps the fraction of a frame its loop has (IR::Tunes.exact_loop).
         def self.exact_loops?(program) = IR::Tunes.declared_songs(program).any? { |song| IR::Tunes.exact_loop(song) }
+
+        # Whether any song of +program+ has parts that loop each on its own (IR::Tunes.part_loops?).
+        def self.part_loops?(program) = IR::Tunes.declared_songs(program).any? { |song| IR::Tunes.part_loops?(song) }
 
         # Whether the game's driver has a sound effect take a voice from the song for good
         # (Audio::SoundDriver's +effects_take_voices_from_song+).
@@ -456,6 +463,10 @@ module VBlank
                 entries[entry + (LOUDNESS_GROUPS / 2)] = (at + tail.size) * 2
                 tail.concat(part[:loudness].map { |commands| places.fetch(commands) })
               end
+              if part[:own_loop] # its record, after the notes: where it comes round at and to
+                entries[entry + (PART_LOOP / 2)] = (at + tail.size) * 2
+                tail.concat([part[:own_loop].end_frame, part[:own_loop].from_frame])
+              end
               entries[entry + (HOLDS / 2)] = part[:holds] ? 1 : 0
               entries[entry + (CHANNEL / 2)] = part[:channel]
             end
@@ -523,7 +534,7 @@ module VBlank
               note_layout(song, part, channel, event, between, voicing, loads: loads, skips_speakers: skips_speakers, &number_of)
             end
           end
-          layout = { lists: lists, holds: IR::Tunes.part_kind(part) != :noise, channel: channel }
+          layout = { lists: lists, holds: IR::Tunes.part_kind(part) != :noise, channel: channel, own_loop: part.own_loop }
           return layout if !follows_level? || self.class.recorded?(channel) # a recorded note's are its own (#recorded_level_record)
 
           sides = part.events.any? { |event| event[1].positive? && IR::Tunes.note_side(part, event) } ? [nil, :left, :right] : [nil]

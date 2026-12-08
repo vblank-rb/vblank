@@ -56,6 +56,10 @@ module VBlank
             # the song started, which the song's parts then leave silent.
             TAKEN = "rt music taken"
             LOOP_FRACTION = "rt music loop fraction"
+            # ...and in a game with a song whose parts loop each on its own (IR::Tunes.part_loops?): each part's frame, a
+            # word each, and whether it has come round (1) or is on its first time round (0), a word each.
+            PART_FRAMES = "rt music part frames"
+            PART_AGAINS = "rt music part agains"
             # ...and where that count stood as this time round started, which the notes of the loop add their place to
             # to find the frame they are struck on (IR::Tunes.due_frame).
             LOOP_PHASE = "rt music loop phase"
@@ -118,12 +122,13 @@ module VBlank
             # +follows_level+ for a game that sets the music volume; +effects+ how many sound effects it has.
             def reserve(memory, follows_level: false, effects: 0, holds: false, wobbles: false, steps_shapes: false, swells: false,
                         slides: false, fm_slides: false, sides: false, fm_variants: false, effect_clock_step: nil, effect_tempo_step: nil, tempo_now: false, fm: false, exact_loop: false,
-                        takes_voices: false)
+                        takes_voices: false, part_loops: false)
               memory.reserve(FM_MARK, 2) if fm
               memory.reserve(TAKEN, 2) if takes_voices && effects.positive?
               [LOOP_END, LOOP_FRACTION, LOOP_PHASE].each { |name| memory.reserve(name, 2) } if exact_loop
               voices = voice_count(fm)
               parts = part_count(fm)
+              [PART_FRAMES, PART_AGAINS].each { |name| memory.reserve(name, parts * 2) } if part_loops
               [EFFECT_CLOCK, EFFECT_TICKED, EFFECTS_STARTING].each { |name| memory.reserve(name, 2) } if effect_clock_step
               [EFFECT_TEMPO, STARTED_MOVE_ON].each { |name| memory.reserve(name, 2) } if effect_clock_step && effect_tempo_step
               memory.reserve(TEMPO_NOW, 2) if effect_clock_step && effect_tempo_step && tempo_now
@@ -175,6 +180,7 @@ module VBlank
 
             def holds?(memory) = memory.reserved?(TUNE_HELD)
             def exact_loops?(memory) = memory.reserved?(LOOP_END)
+            def part_loops?(memory) = memory.reserved?(PART_FRAMES)
             def takes_voices?(memory) = memory.reserved?(TAKEN)
             def wobbles?(memory) = memory.reserved?(WOBBLES)
             def plays_fm_voices?(memory) = memory.reserved?(FM_MARK)
@@ -944,6 +950,12 @@ module VBlank
 
               asm.label("rt_music_from_the_top")
               part_count(plays_fm_voices?(memory)).times { |part| asm.clr(:w, at.call(CURSORS, part * 2)) }
+              if part_loops?(memory) # each part on its own clock starts again from its first frame
+                part_count(plays_fm_voices?(memory)).times do |part|
+                  asm.clr(:w, at.call(PART_FRAMES, part * 2))
+                  asm.clr(:w, at.call(PART_AGAINS, part * 2))
+                end
+              end
               asm.rts
 
               # The playing tune stops (Reference::Player#silence_song; SONG is still the tune's): the voices
@@ -1007,6 +1019,18 @@ module VBlank
               asm.cmp(:w, at.call(PARTS_IN), asm.d(0))
               asm.branch(:cc, "rt_music_parts_done")
               asm.jsr(asm.abs_l("rt_music_entry"))
+              if part_loops?(memory) # a part that loops on its own is on its second list from its own first round
+                asm.tst(:w, asm.disp(0, m::PART_LOOP))
+                asm.branch(:eq, "rt_music_part_with_song")
+                asm.move(:w, at.call(PART), asm.d(1))
+                asm.add(:w, asm.d(1), asm.d(1))
+                asm.lea(at.call(PART_AGAINS), asm.a(1))
+                asm.tst(:w, asm.idx(1, 0, 1, :w))
+                asm.branch(:eq, "rt_music_part_pass")
+                asm.lea(asm.disp(0, m::AGAIN), asm.a(0))
+                asm.bra("rt_music_part_pass")
+                asm.label("rt_music_part_with_song")
+              end
               asm.tst(:w, at.call(AGAIN))
               asm.branch(:eq, "rt_music_part_pass")
               asm.lea(asm.disp(0, m::AGAIN), asm.a(0))
@@ -1034,7 +1058,20 @@ module VBlank
                 asm.addq(:w, 1, asm.d(0))
                 asm.label("rt_music_note_on_its_frame")
               end
-              asm.cmp(:w, at.call(FRAME), asm.d(0))
+              if part_loops?(memory) # the frame a note is due on is the part's own, where it loops on its own
+                asm.movea(:l, at.call(ENTRY), asm.a(0))
+                asm.move(:w, at.call(FRAME), asm.d(1))
+                asm.tst(:w, asm.disp(0, m::PART_LOOP))
+                asm.branch(:eq, "rt_music_part_clock_chosen")
+                asm.move(:w, at.call(PART), asm.d(1))
+                asm.add(:w, asm.d(1), asm.d(1))
+                asm.lea(at.call(PART_FRAMES), asm.a(0))
+                asm.move(:w, asm.idx(0, 0, 1, :w), asm.d(1))
+                asm.label("rt_music_part_clock_chosen")
+                asm.cmp(:w, asm.d(1), asm.d(0))
+              else
+                asm.cmp(:w, at.call(FRAME), asm.d(0))
+              end
               asm.branch(:ne, "rt_music_part_next")
               asm.move(:l, asm.a(1), at.call(NOTE))
               if recorded # a part that plays a recording: its note in Recordings' place
@@ -1075,8 +1112,11 @@ module VBlank
               asm.lea(at.call(CURSORS), asm.a(1))
               asm.addq(:w, 1, asm.idx(1, 0, 1, :w))
               asm.label("rt_music_part_next")
+              asm.jsr(asm.abs_l("rt_music_part_clock")) if part_loops?(memory)
               asm.addq(:w, 1, at.call(PART))
               asm.bra("rt_music_part")
+
+              emit_part_clock(asm, at) if part_loops?(memory)
 
               # rt_music_entry: ENTRY and A0 = where part PART's entry is.
               asm.label("rt_music_entry")
@@ -1091,6 +1131,11 @@ module VBlank
               emit_recorded_note(asm, at, memory, level_at) if recorded
 
               asm.label("rt_music_parts_done")
+              if part_loops?(memory) # a song whose parts loop on their own neither ends nor comes round as a whole
+                asm.movea(:l, at.call(ENTRY), asm.a(0))
+                asm.tst(:w, asm.disp(0, m::PART_LOOP))
+                asm.branch(:ne, "rt_music_song_frame_done")
+              end
               asm.addq(:w, 1, at.call(FRAME))
               asm.movea(:l, at.call(SONG), asm.a(0))
               asm.move(:w, at.call(FRAME), asm.d(0))
@@ -1106,6 +1151,32 @@ module VBlank
               emit_next_loop_end(asm, at) if exact_loops?(memory)
               asm.jsr(asm.abs_l("rt_music_from_the_top"))
               asm.label("rt_music_song_frame_done")
+              asm.rts
+            end
+
+            # rt_music_part_clock: the part at ENTRY moves its own frame on, if it loops on its own
+            # (Reference::Player#advance_part_frames): at its end it goes back to the frame it comes round to,
+            # on its list for the rounds after the first, from that list's first note. D0, D1, A0 to A2 are used.
+            def emit_part_clock(asm, at)
+              m = Genesis::Music
+              asm.label("rt_music_part_clock")
+              asm.movea(:l, at.call(ENTRY), asm.a(0))
+              asm.move(:w, asm.disp(0, m::PART_LOOP), asm.d(0))
+              asm.branch(:eq, "rt_music_part_clock_done")
+              emit_table_place(asm, 2) # A2 = the part's loop: where it comes round at, then to
+              asm.move(:w, at.call(PART), asm.d(1))
+              asm.add(:w, asm.d(1), asm.d(1))
+              asm.lea(at.call(PART_FRAMES), asm.a(1))
+              asm.addq(:w, 1, asm.idx(1, 0, 1, :w))
+              asm.move(:w, asm.idx(1, 0, 1, :w), asm.d(0))
+              asm.cmp(:w, asm.ind(2), asm.d(0))
+              asm.branch(:cs, "rt_music_part_clock_done")
+              asm.move(:w, asm.disp(2, 2), asm.idx(1, 0, 1, :w))
+              asm.lea(at.call(PART_AGAINS), asm.a(1))
+              asm.move(:w, asm.imm(1), asm.idx(1, 0, 1, :w))
+              asm.lea(at.call(CURSORS), asm.a(1))
+              asm.clr(:w, asm.idx(1, 0, 1, :w))
+              asm.label("rt_music_part_clock_done")
               asm.rts
             end
 
