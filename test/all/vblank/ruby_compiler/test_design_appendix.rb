@@ -150,6 +150,9 @@ class RowTaker
   def take(sparks) = sparks.shift
 end
 
+# A table of records a game reads at a number it works out.
+RowCell = Data.define(:a, :b)
+
 # The rows of the design's appendix (docs/plain-ruby-compiler.md, "PLAIN_RUBY.md's 94 cases on the
 # compiler") for numbers, tests, loops, methods, Structs and parts, each one a case held to Ruby's own answers
 # (RubyAnswers): the row's own words name its test. A row Ruby answers is `agrees`; a row whose answer is a
@@ -889,5 +892,66 @@ class TestDesignAppendix < Minitest::Test
     assert_match(/every number is true/, said.string)
   ensure
     VBlank.logger = logger
+  end
+  # --- What the games write today (gba-0fzvl.21's checks) ---
+
+  def test_a_frozen_array_of_flags_read_at_a_game_number
+    agrees("flags[k & 3] and flags[k % 4] == false", reads: %i[k m], passes: 8, on: COMPILER) do
+      flags = [true, false, false, true].freeze
+      k = m = 0
+      game_loop do
+        k += 1
+        m += 1 if flags[k & 3]
+        m += 10 if flags[k % 4] == false
+      end
+    end
+  end
+
+  def test_a_frozen_array_of_data_read_at_a_worked_out_index
+    agrees("table[k % 3].a + table[(k + 1) % 3].b", reads: %i[k m], passes: 6, on: COMPILER) do
+      table = [RowCell.new(1, 2), RowCell.new(3, 4), RowCell.new(5, 6)].freeze
+      k = m = 0
+      game_loop do
+        k += 1
+        m += table[k % 3].a + table[(k + 1) % 3].b
+      end
+    end
+  end
+
+  def test_a_frozen_hash_of_numbers_read_at_a_worked_out_key
+    agrees("hash[k % 3 + 1]", reads: %i[k m], passes: 6, on: COMPILER) do
+      hash = { 1 => 10, 2 => 20, 3 => 30 }.freeze
+      k = m = 0
+      game_loop do
+        k += 1
+        m += hash[k % 3 + 1]
+      end
+    end
+  end
+
+  # A Hash whose values are objects is not read at a key the game works out yet.
+  def test_a_frozen_hash_of_data_read_at_a_worked_out_key_is_refused
+    refused("hash[k % 3 + 1].b", /`\[\]` on Hash/, on: :compiled) do
+      hash = { 1 => RowCell.new(1, 2), 2 => RowCell.new(3, 4), 3 => RowCell.new(5, 6) }.freeze
+      k = m = 0
+      game_loop do
+        k += 1
+        m += hash[k % 3 + 1].b
+      end
+    end
+  end
+
+  # `break` leaves the verb that was given the block, which a game cannot yet.
+  def test_break_out_of_a_repeat_is_refused
+    refused("repeat(5) { break if ... }", /`break` out of a verb's block/, on: :compiled) do
+      k = m = 0
+      game_loop do
+        k += 1
+        repeat(5) do |i|
+          m += 1
+          break if i + k > 6
+        end
+      end
+    end
   end
 end
