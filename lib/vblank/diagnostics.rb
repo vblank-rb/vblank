@@ -71,6 +71,7 @@ require_relative "diagnostics/gbc_profiler"      # Where a Game Boy Color cartri
 require_relative "diagnostics/snes_profiler"     # Where a Super Nintendo cartridge's frames went
 require_relative "diagnostics/genesis_profiler"  # Where a Genesis cartridge's frames went
 require_relative "diagnostics/ps1_profiler"      # Where a PlayStation program's frames went
+require_relative "diagnostics/dos_profiler"      # Where a DOS program's frames went
 require_relative "diagnostics/hand_overs"        # Which scenes run late on the frame the game hands over to them
 require_relative "diagnostics/routine_profile"
 require_relative "diagnostics/cartridge_file"    # A cartridge that is only its file, with no record of its build

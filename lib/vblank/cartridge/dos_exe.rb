@@ -74,11 +74,33 @@ module VBlank
 
       def write(path) = File.binwrite(path, @bytes)
 
-      # DOS has no profiler yet: where a frame's time went is read from the processor's own count, which the
-      # DOSBox core does not hand over.
-      def profile(**)
-        raise ProfileError, "A DOS program cannot be profiled yet. The DOSBox core does not say where the " \
-                            "processor spent its time. To fix this, profile the game on another console."
+      include ProfileNotes
+
+      # How many frames its passes took and which routines took the processor's time: the program run in
+      # the emulator (Diagnostics::DOSProfiler), reported for a person or as JSON. +keys+ are held from
+      # power-on, and +settle+ passes run before the +frames+ passes measured.
+      #
+      # A DOS profile does not yet press a button as the measuring starts, show the lines of a routine, read a
+      # tape's frames one by one, or start from a scene; each is refused in words that say so.
+      def profile(format: :human, out: $stdout, frames: Diagnostics::DOSProfiler::FRAMES,
+                  settle: nil, keys: [], scene: nil, from: nil, press: [], tape: nil, routines: nil, lines: nil)
+        Diagnostics::TapeProfile.refuse_scene!(scene, from, "DOS")
+        Diagnostics::TimeByRoutine.refuse_press!(press, "DOS")
+        Diagnostics::TimeByRoutine.refuse_lines!(lines, "DOS")
+        Diagnostics::DOSProfiler.refuse_tape!(tape)
+        Diagnostics::TapeProfile.refuse_routines_without_tape!(routines)
+
+        result = Diagnostics::DOSProfiler.run(self, frames: frames, settle: settle || Diagnostics::DOSProfiler::SETTLE,
+                                                    keys: keys)
+        case format
+        when :human
+          Diagnostics::BuildNotes.render(self, out)
+          Diagnostics::DOSProfiler.render(result, out: out)
+        when :json
+          out.puts(JSON.generate(result.to_h.merge(Diagnostics::BuildNotes.as_json(self))))
+        else raise ArgumentError, "unknown profile format #{format.inspect} (use :human or :json)"
+        end
+        result
       end
 
       private
