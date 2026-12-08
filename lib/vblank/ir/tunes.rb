@@ -511,7 +511,7 @@ module VBlank
 
       # ### The timer the sound effects tick on
       #
-      # A game whose sound effects say `on_timer:` (Audio::Score) counts their ticks on a timer of
+      # A game whose sound driver names a timer (`sound_driver interrupts_per_second:`) counts its effects' ticks on a timer of
       # their rate, running from power-on, as a cartridge's own sound engine counts them on a timer
       # of its sound chip's. Every player keeps the timer the same way, once a frame from the first,
       # as the frame's sound effects are about to play: it adds this step to a count of 16 bits, and

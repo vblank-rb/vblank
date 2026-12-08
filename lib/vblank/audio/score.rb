@@ -109,8 +109,9 @@ module VBlank
     # `loop_from:` of the pack with every bit set is no loop (IR::StartFile.no_loop?): the song
     # plays once, as with `plays_once: true`.
     Score = Data.define(:parts, :tempo, :ticks_per_beat, :length, :loop_from, :plays_once, :priority, :group,
-                        :low_notes_intended, :keeps_voices, :longest, :cuts_own_notes, :note_fade_out,
-                        :exact_loop, :effects_take_voices)
+                        :low_notes_intended, :keeps_voices, :longest, :cuts_own_notes,
+                        :note_fade_out, :exact_loop,
+                        :effects_take_voices)
 
     class Score
       # Frames a second, the rate the music is played at — the same round figure a song block's
@@ -127,7 +128,8 @@ module VBlank
       # round, and +length+ is where it ends.
       def initialize(parts:, tempo: 120, ticks_per_beat: 24, length: nil, loop_from: nil, plays_once: false,
                      priority: 0, group: nil, low_notes_intended: false, keeps_voices: false, longest: nil,
-                     cuts_own_notes: false, note_fade_out: nil, exact_loop: false, effects_take_voices: false)
+                     cuts_own_notes: false, note_fade_out: nil, exact_loop: false,
+                     effects_take_voices: false)
         super
       end
 
