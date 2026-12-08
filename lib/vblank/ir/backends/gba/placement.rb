@@ -1352,24 +1352,23 @@ module VBlank
             beside_frame_routine(ranked, sizes, room)
           end
 
-          # The game loop goes first among the routines measured, whatever the measurement said of it, unless a
-          # routine does more work for each byte (Placement#frame_among), which goes ahead of it.
+          # What a measured build ranks by is the work a frame was measured to spend in a routine for each byte it
+          # takes, the game loop among them. What keeping code in the quick memory saves is the work the code runs,
+          # and what it costs is its bytes: a loop that is mostly code a frame never reaches takes room that a counted
+          # loop in a routine it calls would use better, and ranked by its bytes' work it goes behind that routine.
           #
-          # The loop runs every pass for as long as the game does. A measurement is the passes
-          # the survey happened to play: a title screen's routines are busy in it, and the loop
-          # that will spend the rest of the game is a few instructions there. Ranked by that, the
-          # loop is left in the cartridge behind routines that run for a few seconds at the start.
-          #
-          # But a loop that is mostly code a frame never reaches takes room that a counted loop in a routine it
-          # calls would use better, the same as with nothing measured, so the loop is put behind the routines
-          # whose statements run more for each byte than its own, in the order they were measured.
+          # The loop is ranked by what was measured of it like any other, and a loop the measurement never saw, or
+          # saw do nothing, goes behind the rest. Routines of equal work a byte keep the order they were measured in.
           def frame_first(program, ranked, names, sizes)
             return ranked unless names.include?(FRAME_ROUTINE) && frame_does_work?(program)
 
-            others = ranked - [FRAME_ROUTINE]
-            frame_density = static_work_per_byte(program, FRAME_ROUTINE, sizes)
-            denser, rest = others.partition { |name| (density = static_work_per_byte(program, name, sizes)) && frame_density && density > frame_density }
-            [*denser, FRAME_ROUTINE, *rest]
+            everything = [*(ranked - [FRAME_ROUTINE]), FRAME_ROUTINE]
+            everything.each_with_index.sort_by { |name, index| [-measured_work_per_byte(name, sizes), index] }.map(&:first)
+          end
+
+          def measured_work_per_byte(name, sizes)
+            bytes = sizes[name].to_i
+            bytes.zero? ? 0.0 : @routine_profile.work_of(name).to_f / bytes
           end
 
           # Everything that could be moved: the routines somebody wrote, plus the two nobody
