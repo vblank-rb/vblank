@@ -6,11 +6,9 @@ require "test_helper"
 # body, and there is room for one. The one that does more work a byte must win, not the one the frame reaches first
 # (Placement#frame_among).
 class TestFramePlacementByDensityOrder < Minitest::Test
-  # Bytes the build keeps back that the sizes do not show.
-  SLACK = 220
-
-  # +mild+ is called first and is large for the little it repeats; +hot+ is called second and is a counted loop that does far more work a byte.
-  private def program_with_two_routines(filler: nil)
+  # +mild+ is called first and is large for the little it repeats; +hot+ is called second and is a counted loop that
+  # does far more work a byte. The ballast routine is kept in quick memory and takes room as it grows.
+  private def program_with_two_routines(ballast: 0)
     builder = Builder.new
     builder.instance_eval do
       screen :bitmap
@@ -18,7 +16,8 @@ class TestFramePlacementByDensityOrder < Minitest::Test
       total = 0
       other = 0
       cold = 0
-      list :filler, capacity: filler, width: :byte, fast: true if filler
+      spare = 0
+      func(:ballast, fast: true) { ballast.times { |n| spare = spare ^ (n + 5) } } if ballast.positive?
       func(:mild) do
         repeat(2) { 40.times { |n| other = (other ^ (n + 3)) + 1 } }
       end
@@ -30,6 +29,7 @@ class TestFramePlacementByDensityOrder < Minitest::Test
         wait_vblank
         call :mild
         call :hot
+        call :ballast if ballast.positive? && pressed(:start)
         if pressed(:select)
           600.times { |n| cold = cold ^ (n + 3) }
         end
@@ -39,23 +39,39 @@ class TestFramePlacementByDensityOrder < Minitest::Test
     builder.program
   end
 
-  private def lowered(program, **opts)
-    backend = GBA.new(**opts)
+  private def lowered(program)
+    backend = GBA.new
     backend.lower(program)
     backend
   end
 
-  # Room for the big routine and a little more than half the small one, so the small one fits only if it goes
-  # first: the big one, taken first, leaves less than the small one needs. The build keeps back SLACK bytes besides.
-  private def room_for_one_of_them
-    sizes = lowered(program_with_two_routines).iwram_report.sizes
-    flat = lowered(program_with_two_routines, fast_code: false)
-    program_with_two_routines(filler: flat.iwram_report.free_bytes - sizes.fetch(:mild) - (sizes.fetch(:hot) / 2) + SLACK)
+  # The routines of +program_with_two_routines+ that are in quick memory with +ballast+ statements of ballast.
+  private def placed_with(ballast)
+    lowered(program_with_two_routines(ballast: ballast)).iwram_report.funcs & %i[mild hot]
+  rescue GBA::QuickMemoryFull
+    []
+  end
+
+  # The most statements the ballast routine can have.
+  MOST_BALLAST = 4000
+
+  # The least ballast that leaves room for only one of the two, found by halving: the more ballast, the fewer of the
+  # two fit.
+  private def least_ballast_leaving_one
+    low = 1
+    high = MOST_BALLAST
+    while low < high
+      middle = (low + high) / 2
+      placed_with(middle).size < 2 ? high = middle : low = middle + 1
+    end
+    low
   end
 
   def test_the_routine_that_does_more_work_a_byte_wins_though_the_frame_reaches_it_second
-    funcs = lowered(room_for_one_of_them).iwram_report.funcs
+    ballast = least_ballast_leaving_one
+    placed = placed_with(ballast)
 
-    assert_includes funcs, :hot
+    assert_equal 1, placed.size, "the room holds one of the two, not both and not neither"
+    assert_equal [:hot], placed
   end
 end
