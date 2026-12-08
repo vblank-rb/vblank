@@ -109,9 +109,14 @@ module VBlank
       # made, as against what a class's field or a constant held before the block ran (Places#made_by?).
       def setup_initialized = @ruby_compiler_setup_initialized ||= []
 
-      # Runs the block, adding to +initialized+ each object whose `initialize` runs meanwhile, the block's own included.
+      # Runs the block, adding to +initialized+ each object whose `initialize`, written in Ruby, runs meanwhile, the
+      # block's own included.
+      #
+      # Only calls of Ruby methods are watched. A trace of C calls runs this block for every Integer#+ and Array#[] the
+      # setup makes, which costs a game that unpacks a data pack several times its build. So an object whose class has
+      # no `initialize` of Ruby's (a Struct's, a Set's) is not recorded, and Places#made_by? does not take it as made.
       def recording_initialized(initialized)
-        trace = TracePoint.new(:call, :c_call) do |point|
+        trace = TracePoint.new(:call) do |point|
           initialized << point.self if point.method_id == :initialize && !(Module === point.self)
         end
         trace.enable { yield }
