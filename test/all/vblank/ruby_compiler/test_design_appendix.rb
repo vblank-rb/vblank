@@ -62,6 +62,94 @@ class RowFlock
   def total = @dots.sum
 end
 
+# Things a part's Array holds.
+RowDot = Struct.new(:x, :y)
+RowSpot = Data.define(:x, :y)
+RowSpark = Struct.new(:x, :y)
+
+# A Struct ordered by its fields added together, which a sort cannot read as one field.
+RowSummed = Struct.new(:x, :y) do
+  include Comparable
+
+  def <=>(other) = (x + y) <=> (other.x + other.y)
+end
+
+# A Struct ordered by its y.
+RowOrdered = Struct.new(:x, :y) do
+  include Comparable
+
+  def <=>(other) = y <=> other.y
+end
+
+# Two classes answering the same names.
+RowBat = Struct.new(:x)
+RowRat = Struct.new(:x)
+
+# A part with an Array readers reach.
+class RowOpenFlock
+  attr_reader :dots
+
+  def initialize = @dots = Array.new(capacity: 8)
+end
+
+# A part whose class is opened again below.
+class RowReopened
+  def initialize = @dots = Array.new(capacity: 8)
+end
+
+class RowReopened
+  def add(at) = @dots << RowDot.new(at, 0)
+
+  def total
+    sum = 0
+    @dots.each { |dot| sum += dot.x }
+    sum
+  end
+end
+
+# A part adding up its Array in a lambda handed to `each` with `&`.
+class RowSummer
+  def initialize = @counts = [0, 0, 0]
+  def bump = @counts[1] += 1
+
+  def total
+    sum = 0
+    add = ->(count) { sum += count }
+    @counts.each(&add)
+    sum
+  end
+end
+
+# A part with an Array of numbers, read through a reader and changed by a method.
+class RowTally
+  attr_reader :counts
+
+  def initialize(counts = [0, 0, 0]) = @counts = counts
+  def bump(at) = @counts[at] += 1
+end
+
+# A part that adds to the Array it was given.
+class RowAdder
+  def initialize(list, step)
+    @list = list
+    @step = step
+  end
+
+  def add = @list[0] += @step
+end
+
+# A part with an Array of Symbols that a method changes.
+class RowNames
+  def initialize = @used = %i[free free free]
+  def use(at) = @used[at] = :taken
+  def taken = @used.count(:taken)
+end
+
+# A part whose routine takes a place of the Array it is given.
+class RowTaker
+  def take(sparks) = sparks.shift
+end
+
 # The rows of the design's appendix (docs/plain-ruby-compiler.md, "PLAIN_RUBY.md's 94 cases on the
 # compiler") for numbers, tests, loops, methods, Structs and parts, each one a case held to Ruby's own answers
 # (RubyAnswers): the row's own words name its test. A row Ruby answers is `agrees`; a row whose answer is a
@@ -532,6 +620,244 @@ class TestDesignAppendix < Minitest::Test
       game_loop do
         @hp -= 1
         shown = instance_variable_get(:@hp) # rubocop:disable VBlank/ReachAround -- the case
+      end
+    end
+  end
+  # --- Structs and parts in Arrays ---
+
+  def test_two_things_kept_in_one_name_with_or_equals
+    agrees("@enemy ||= RowBat under a test, @enemy ||= RowRat", reads: %i[k m], passes: 6, on: COMPILER) do
+      k = m = 0
+      game_loop do
+        k += 1
+        @enemy ||= RowBat.new(1) if k > 2
+        @enemy ||= RowRat.new(2)
+        @enemy.x += 1
+        m = @enemy.x
+      end
+    end
+  end
+
+  def test_an_array_filled_from_outside_its_class
+    agrees("flock.dots << RowDot.new(...) from outside the class", reads: %i[k m], passes: 6, on: COMPILER) do
+      flock = RowOpenFlock.new
+      k = m = 0
+      game_loop do
+        k += 1
+        flock.dots << RowDot.new(k, 0) if k.odd?
+        m = 0
+        flock.dots.each { |dot| m += dot.x }
+      end
+    end
+  end
+
+  def test_an_array_filled_from_a_reopened_class
+    agrees("a method of a reopened class adds to @dots", reads: %i[k m], passes: 5, on: COMPILER) do
+      flock = RowReopened.new
+      k = m = 0
+      game_loop do
+        k += 1
+        flock.add(k) if k.odd?
+        m = flock.total
+      end
+    end
+  end
+
+  # A part made above the game block keeps its Array as Ruby made it, and its numbers change as game code changes them.
+  # Each play gets a part of its own, since Ruby's play would change the one the game starts from.
+  def test_a_part_made_above_the_game_changing_its_array
+    game = proc do |tallies|
+      proc do
+        at = m = 0
+        game_loop do
+          at = (at + 1) % 3
+          tallies.bump(at)
+          m = tallies.counts[0] + tallies.counts[1] * 10
+        end
+      end
+    end
+    ruby = ruby_answers(4, %i[m], &game.call(VBlank::Builder::Session.running_as_plain_ruby { RowTally.new }))
+    program = built_program(:compiled, &game.call(VBlank::Builder::Session.running_as_plain_ruby { RowTally.new }))
+
+    assert_equal ruby[:m], game_player.run(program, frames: 4)[:m]
+  end
+
+  def test_a_lambda_summing_a_local_over_an_array
+    agrees("add = ->(c) { sum += c }; @counts.each(&add)", reads: %i[m], passes: 4, on: COMPILER) do
+      summer = RowSummer.new
+      m = 0
+      game_loop do
+        summer.bump
+        m = summer.total
+      end
+    end
+  end
+
+  def test_a_part_s_array_read_then_changed_through_its_reader
+    agrees("tally.counts[0] read, then tally.counts[at] += 1", reads: %i[at m], passes: 6, on: COMPILER) do
+      tally = RowTally.new
+      at = m = 0
+      game_loop do
+        m = tally.counts[0]
+        at = (at + 1) % 3
+        tally.counts[at] += 1
+      end
+    end
+  end
+
+  def test_a_local_given_to_a_part_read_after_the_part_changes_it
+    agrees("src given to RowTally, src[1] and tally.counts[1]", reads: %i[a b], passes: 4, on: COMPILER) do
+      src = [0, 0, 0]
+      tally = RowTally.new(src)
+      a = b = 0
+      game_loop do
+        tally.bump(1)
+        a = src[1]
+        b = tally.counts[1]
+      end
+    end
+  end
+
+  def test_one_array_given_to_two_parts_that_both_change_it
+    agrees("two RowAdder parts on one Array", reads: %i[m], passes: 4, on: COMPILER) do
+      list = [0]
+      one = RowAdder.new(list, 1)
+      two = RowAdder.new(list, 10)
+      m = 0
+      game_loop do
+        one.add
+        two.add
+        m = list[0]
+      end
+    end
+  end
+
+  def test_a_part_s_array_of_names_changed_in_game_code
+    agrees("@used[at] = :taken", reads: %i[at m], passes: 5, on: COMPILER) do
+      names = RowNames.new
+      at = m = 0
+      game_loop do
+        names.use(at) if at < 3
+        m = names.taken
+        at += 1
+      end
+    end
+  end
+
+  def test_an_array_of_data_that_game_code_grows
+    agrees("spots << RowSpot.new(k, 2); spots.each { total += s.x }", reads: %i[k total], passes: 5, on: COMPILER) do
+      spots = [RowSpot.new(1, 2)]
+      k = total = 0
+      game_loop do
+        k += 1
+        spots << RowSpot.new(k, 2) if spots.size < 4
+        total = 0
+        spots.each { |spot| total += spot.x }
+      end
+    end
+  end
+
+  def test_a_data_object_read_as_it
+    agrees("spots.each { total += it.x }", reads: %i[total], passes: 4, on: COMPILER) do
+      spots = [RowSpot.new(1, 2), RowSpot.new(3, 4)]
+      k = total = 0
+      game_loop do
+        k += 1
+        total = 0
+        spots.each { total += it.x + k }
+      end
+    end
+  end
+
+  def test_min_by_on_an_array_of_structs
+    agrees("sparks.min_by { |s| s.y }", reads: %i[m], passes: 5, on: COMPILER) do
+      sparks = [RowSpark.new(5, 8), RowSpark.new(6, 3)]
+      k = m = 0
+      game_loop do
+        k += 1
+        sparks << RowSpark.new(k, 9 - k) if sparks.size < 4
+        m = sparks.min_by { |spark| spark.y }.x
+      end
+    end
+  end
+
+  def test_sorting_an_array_of_structs_inside_a_walk_of_it
+    agrees("sparks.each { s.y += 1; sparks.sort_by! { |t| t.y } }", reads: %i[m], passes: 3, on: COMPILER) do
+      sparks = [RowSpark.new(1, 5), RowSpark.new(2, 3), RowSpark.new(3, 4)]
+      m = 0
+      game_loop do
+        sparks.each do |spark|
+          spark.y += 1
+          sparks.sort_by! { |other| other.y }
+        end
+        m = 0
+        sparks.each { |spark| m = m * 100 + spark.x * 10 + spark.y }
+      end
+    end
+  end
+
+  def test_a_less_than_order_that_adds_fields
+    refused("sparks.sort! with a <=> that adds fields", /`sort!`/, on: :compiled) do
+      sparks = [RowSummed.new(5, 1), RowSummed.new(1, 2), RowSummed.new(2, 6)]
+      k = 0
+      game_loop do
+        k += 1
+        sparks[0].x += k
+        sparks.sort!
+      end
+    end
+  end
+
+  # Ruby stops where the line runs, with an ArgumentError; the build says so before the game plays.
+  def test_sort_on_structs_with_no_order
+    refused("sparks.sort! on RowSpark", /`sort!`/, on: :compiled) do
+      sparks = [RowSpark.new(5, 1), RowSpark.new(1, 2)]
+      game_loop { sparks.sort! }
+    end
+  end
+
+  def test_shift_then_push_in_one_walk
+    agrees("sparks.each { shift; << }", reads: %i[m], passes: 4, on: COMPILER) do
+      sparks = [RowSpark.new(1, 9), RowSpark.new(2, 1), RowSpark.new(3, 9)]
+      k = m = 0
+      game_loop do
+        k += 1
+        sparks.each do |spark|
+          sparks.shift if spark.y > 5 && sparks.size > 1
+          sparks << RowSpark.new(k, 9) if sparks.size < 4
+        end
+        m = 0
+        sparks.each { |spark| m = m * 100 + spark.x * 10 + spark.y }
+      end
+    end
+  end
+
+  def test_a_push_in_a_walk_where_a_called_routine_took_a_place
+    agrees("sparks.each { taker.take(sparks); << }", reads: %i[m], passes: 4, on: COMPILER) do
+      taker = RowTaker.new
+      sparks = [RowSpark.new(1, 9), RowSpark.new(2, 1), RowSpark.new(3, 9)]
+      k = m = 0
+      game_loop do
+        k += 1
+        sparks.each do |spark|
+          taker.take(sparks) if spark.y > 5 && sparks.size > 1
+          sparks << RowSpark.new(k, 9) if sparks.size < 4
+        end
+        m = 0
+        sparks.each { |spark| m = m * 100 + spark.x * 10 + spark.y }
+      end
+    end
+  end
+
+  def test_clamp_between_two_things
+    refused("s.clamp(low, high) on Comparable Structs", /`clamp`/, on: :compiled) do
+      low = RowOrdered.new(0, 2)
+      high = RowOrdered.new(0, 5)
+      spark = RowOrdered.new(1, 0)
+      m = 0
+      game_loop do
+        spark.y += 2
+        m += spark.clamp(low, high).y
       end
     end
   end
