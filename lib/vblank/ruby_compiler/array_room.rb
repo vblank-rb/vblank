@@ -312,10 +312,13 @@ end
       def kind_of_items
         @array.each { |item| Fractions.refuse_unkept_place!(item, @place) }
         kinds = @array.compact.map { |item| ArrayRoom.kind_of_item(item) }.uniq
-        refuse!("An Array that holds #{Kinds::Variable.class_words(@array.compact.find { |item| ArrayRoom.kind_of_item(item).nil? })}, and that the game changes,") if kinds.include?(nil)
+        refuse!("An Array that holds #{item_words(@array.compact.find { |item| ArrayRoom.kind_of_item(item).nil? })}, and that the game changes,") if kinds.include?(nil)
         refuse!("An Array that holds whole numbers and fractions, and that the game changes,") if kinds.size > 1
         kinds.first
       end
+
+      # How a refusal names an item setup left in the Array: a number the game works out is that, whatever whole number it would be.
+      def item_words(item) = item.is_a?(DSL::Value) ? "a number the game works out" : Kinds::Variable.class_words(item)
 
       def refuse_start_past_capacity!
         return if @array.size <= capacity
