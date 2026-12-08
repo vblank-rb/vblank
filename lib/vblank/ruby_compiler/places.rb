@@ -701,7 +701,7 @@ module VBlank
         @array_rooms[array] = room.new(@builder, array, **given, label: place_label(path), written: written_place(path),
                                                                  settings: @builder.compiled_array_settings(array), learnt: learnt,
                                                                  site: [:array_item, path].freeze, sized: @known.include?(ArraySizeKey.new(path: path)),
-                                                                 place: place, part_owners: array_part_owners(array, path, place))
+                                                                 place: place, part_owners: array_part_owners(array, place))
       end
 
       # The Struct `drawn_as` a picture whose objects +array+ holds, setup's or those the game was found to add, or nil.
@@ -769,28 +769,13 @@ module VBlank
         setup.local_variables.select { |name| Places.same?(setup.local_variable_get(name), object) }
       end
 
-      # Is +name+ a local of the game block itself, which every game block that has a local of that name reaches (a block
-      # written inside it reads its locals), with no local of its own by that name?
-      def game_block_local?(name)
-        setup = @builder.setup_binding
-        return false unless setup.local_variable_defined?(name)
+      # The parts the Array +array+ belongs to: those of the local of the game block that holds it, found by identity as
+      # a part's fields are (#field_part_owners), the first where several hold it (it is made on the first's line).
+      # Where no local of the game block holds it, none, noted at +place+.
+      def array_part_owners(array, place)
+        holder = game_block_locals_holding(array).first
+        return @builder.setup_part_owners(@builder.game_block_key(holder), place) if holder
 
-        @roots.select { |root| root.local_variable_defined?(name) }.all? { |root| same_local?(root, setup, name) }
-      end
-
-      # Is +name+ the one local of the game blocks that holds +object+?
-      def only_holder?(name, object)
-        holders = []
-        objects_by_local_name.each { |each_name, held| holders << each_name if held.any? { |each_object| Places.same?(each_object, object) } }
-        holders == [name]
-      end
-
-      # The parts the Array +array+, reached by +path+, belongs to: those of the one local of a game block that holds it
-      # (SetupParts). Where it is held by more than that local, or reached through an object, none, noted at +place+.
-      def array_part_owners(array, path, place)
-        if path.size == 1 && path.first.is_a?(Symbol) && only_holder?(path.first, array)
-          return @builder.setup_part_owners(@builder.game_block_key(path.first), place) if game_block_local?(path.first)
-        end
         @builder.note_unplaced_part(place, SetupParts::Unknown.new(words: "where an Array the game changes is not held by one local of the game block",
                                                                    fix: "To fix this, keep the Array in one local of the game block."))
         []
