@@ -816,6 +816,7 @@ module VBlank
           # +comes_round+ is whether the entry is played again from its loop frame: a song that does
           # not play once, and never a sound effect's notes.
           def encoded_song(song, passes, comes_round:)
+            refuse_falling_notes!(song)
             lanes = 0
             numbers = [song.total_frames, Tunes.loop_frame(song), Tunes.plays_once?(song) ? 1 : 0, Tunes.song_rank(song),
                        song.voices.size, *encoded_exact_loop(song)]
@@ -828,6 +829,15 @@ module VBlank
               end
             end
             numbers
+          end
+
+          # A note that falls by a set number of steps every tick (Audio::NoteFall) is played by the interpreter
+          # and the Sega Genesis build; these builds would hold it at its volume.
+          def refuse_falling_notes!(song)
+            return unless song.voices.any? { |part| part.events.any? { |event| Tunes.said_fall(event) } }
+
+            raise NotMadeYet.new("The song #{song.name.inspect} has a note with `fall:`. #{build_name} does not make that yet. " \
+                                 "The cartridge build for the Sega Genesis does.", part: "a note that falls by a set number of steps every tick")
           end
 
           # How a song that keeps the fraction of a frame its loop has (Audio::Score's +exact_loop+) comes round,

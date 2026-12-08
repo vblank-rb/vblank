@@ -32,9 +32,13 @@ module VBlank
             SET_LOUD = 3 # A voice and a volume (high byte and low), the step it moves by
             SET_LEVEL = 5 # A voice and a volume
             SILENCE = 6 # The voices stopped, a bit each
+            SET_FALL = 7 # A voice and the steps it drops (high byte and low), the 256ths of a frame between drops
+            SET_FALL_AFTER = 8 # A voice, the 256ths of a frame to its first drop
 
             ROUTINES = { WRITE_PSG => "rt_psg_write", WRITE_FM => "rt_fm_write", SET_LOUD => "rt_sound_loud",
                          SET_LEVEL => "rt_sound_level", SILENCE => "rt_sound_silence" }.freeze
+            # ...and the two of a game with a note that falls, which only its player carries.
+            FALL_ROUTINES = { SET_FALL => "rt_sound_fall", SET_FALL_AFTER => "rt_sound_fall_after" }.freeze
 
             # The second number of a WRITE_PSG that is one byte.
             ONE_BYTE = 0xFFFF
@@ -43,6 +47,13 @@ module VBlank
             VOLUMES = "rt sound volumes" # A word for each PSG voice: its volume, 0 to 15
             STEPS = "rt sound steps" # A word for each voice: the 64ths of a second between its steps, above nought when it climbs
             COUNTS = "rt sound counts" # A word for each voice: how far to its next step
+            # A game with a note that falls (Audio::NoteFall) keeps four more for each voice: how many steps of
+            # attenuation it drops (nought when it is not falling), the attenuation now, the 256ths of a frame
+            # between drops, and a long of how many are left to the next one.
+            FALL_STEPS = "rt sound fall steps"
+            FALL_ATTENUATION = "rt sound fall attenuation"
+            FALL_EVERY = "rt sound fall every"
+            FALL_WAIT = "rt sound fall wait"
             VOICES = 4
 
             # The sound log, for whoever reads a run back: every sound statement the game ran, as the number
@@ -74,13 +85,17 @@ module VBlank
               when :loud then [SET_LOUD, (write[1] << 8) | write[2], write[3] & 0xFFFF]
               when :level then [SET_LEVEL, (write[1] << 8) | write[2], 0]
               when :silence then [SILENCE, write[1], 0]
+              when :fall then [SET_FALL, (write[1] << 8) | write[2], write[3]]
+              when :fall_after then [SET_FALL_AFTER, write[1] << 8, write[2]]
               else raise ArgumentError, "no command for #{write.inspect}"
               end
             end
 
-            def reserve(memory)
+            def reserve(memory, falls: false)
               [ON, LOGGED, TICKS_LEFT].each { |name| memory.reserve(name, 2) }
               [VOLUMES, STEPS, COUNTS].each { |name| memory.reserve(name, VOICES * 2) }
+              [FALL_STEPS, FALL_ATTENUATION, FALL_EVERY].each { |name| memory.reserve(name, VOICES * 2) } if falls
+              memory.reserve(FALL_WAIT, VOICES * 4) if falls
               memory.reserve(LOG, LOG_LENGTH * 2)
               memory.reserve(LOGGED_BY_PASS, Frame::STEPS_KEPT * LOGGED_SLOT_BYTES)
             end
@@ -92,8 +107,9 @@ module VBlank
               strikes = Strikes.strikes?(memory)
               emit_log(asm, at, samples, strikes: strikes)
               emit_chip_writes(asm, at, samples, strikes: strikes)
-              emit_loudness(asm, at, strikes: strikes, fm: memory.reserved?(Music::FM_MARK))
+              emit_loudness(asm, at, strikes: strikes, fm: memory.reserved?(Music::FM_MARK), falls: memory.reserved?(FALL_STEPS))
               emit_fades(asm, at)
+              emit_falls(asm, at) if memory.reserved?(FALL_STEPS)
               emit_frame(asm, memory, at, songs, samples)
             end
 
@@ -278,7 +294,7 @@ module VBlank
             # rt_sound_silence(voices): each voice whose bit is set stopped. In a game whose songs have FM parts,
             # a bit from ChipWrites::FM_FIRST_VOICE up is an FM voice, which is keyed off.
             # With +strikes+ the PSG's write goes through rt_strikes_chip (#emit_chip_writes).
-            def emit_loudness(asm, at, strikes: false, fm: false)
+            def emit_loudness(asm, at, strikes: false, fm: false, falls: false)
               h = Console::GenesisHardware
               asm.label("rt_sound_loud")
               asm.tst(:w, at.call(ON))
@@ -290,6 +306,10 @@ module VBlank
               asm.move(:w, asm.d(1), asm.idx(1, 0, 2, :w))
               asm.lea(at.call(COUNTS), asm.a(1))
               asm.clr(:w, asm.idx(1, 0, 2, :w))
+              if falls
+                asm.lea(at.call(FALL_STEPS), asm.a(1))
+                asm.clr(:w, asm.idx(1, 0, 2, :w)) # a note struck plain stops a fall
+              end
               asm.bra("rt_sound_level_voice")
 
               asm.label("rt_sound_level")
@@ -307,6 +327,9 @@ module VBlank
               asm.label("rt_sound_volume")
               asm.lea(asm.abs_l("rt_sound_attenuation"), asm.a(1))
               asm.move(:b, asm.idx(1, 0, 0, :w), asm.d(0))
+
+              # An attenuation in D0 to the voice D2 names: the rest of rt_sound_volume.
+              asm.label("rt_sound_attenuated")
               asm.move(:w, asm.d(2), asm.d(1))
               asm.lsl(:w, 4, asm.d(1)) # the voice's number in its bits of the command
               asm.or(:b, asm.d(1), asm.d(0))
@@ -353,6 +376,90 @@ module VBlank
                 end
               end
               asm.label("rt_sound_silence_done")
+              asm.rts
+            end
+
+            # rt_sound_fall(voice and steps, every): the voice, set to a volume by the [:loud ...] before it, dropping
+            # that many steps of attenuation every so many 256ths of a frame from now on.
+            # rt_sound_fall_after(voice, wait): its first drop that many 256ths of a frame on, less the half of a
+            # frame that rounds a drop to the frame nearest it (Audio::NoteFall#wait_to_first_drop).
+            # rt_sound_falls: every falling voice, a frame on. A drop is due while its wait is nought or less, and
+            # a wait that has run out counts the next from the one before, so no drop is lost to a frame's length.
+            def emit_falls(asm, at)
+              asm.label("rt_sound_fall")
+              asm.tst(:w, at.call(ON))
+              asm.branch(:eq, "rt_sound_fall_done")
+              asm.move(:w, asm.d(0), asm.d(2))
+              asm.lsr(:w, 7, asm.d(2))
+              asm.and(:w, asm.imm(6), asm.d(2)) # two bytes a voice
+              asm.and(:w, asm.imm(0xFF), asm.d(0))
+              asm.lea(at.call(FALL_STEPS), asm.a(1))
+              asm.move(:w, asm.d(0), asm.idx(1, 0, 2, :w))
+              asm.lea(at.call(FALL_EVERY), asm.a(1))
+              asm.move(:w, asm.d(1), asm.idx(1, 0, 2, :w))
+              asm.lea(at.call(VOLUMES), asm.a(1))
+              asm.move(:w, asm.idx(1, 0, 2, :w), asm.d(0))
+              asm.lea(asm.abs_l("rt_sound_attenuation"), asm.a(1))
+              asm.moveq(0, asm.d(1))
+              asm.move(:b, asm.idx(1, 0, 0, :w), asm.d(1))
+              asm.lea(at.call(FALL_ATTENUATION), asm.a(1))
+              asm.move(:w, asm.d(1), asm.idx(1, 0, 2, :w))
+              asm.label("rt_sound_fall_done")
+              asm.rts
+
+              asm.label("rt_sound_fall_after")
+              asm.move(:w, asm.d(0), asm.d(2))
+              asm.lsr(:w, 7, asm.d(2))
+              asm.and(:w, asm.imm(6), asm.d(2))
+              asm.add(:w, asm.d(2), asm.d(2)) # four bytes a voice
+              asm.moveq(0, asm.d(3))
+              asm.move(:w, asm.d(1), asm.d(3))
+              asm.sub(:l, asm.imm(VBlank::Audio::NoteFall::HALF_FRAME), asm.d(3))
+              asm.lea(at.call(FALL_WAIT), asm.a(1))
+              asm.move(:l, asm.d(3), asm.idx(1, 0, 2, :w))
+              asm.rts
+
+              asm.label("rt_sound_falls")
+              asm.moveq(6, asm.d(4)) # the voices from the last, two bytes a voice
+              asm.label("rt_sound_falls_voice")
+              asm.lea(at.call(FALL_STEPS), asm.a(2))
+              asm.move(:w, asm.idx(2, 0, 4, :w), asm.d(1))
+              asm.branch(:eq, "rt_sound_falls_next")
+              asm.lea(at.call(FALL_WAIT), asm.a(3))
+              asm.lea(asm.idx(3, 0, 4, :w), asm.a(3))
+              asm.lea(asm.idx(3, 0, 4, :w), asm.a(3)) # four bytes a voice
+              asm.move(:l, asm.ind(3), asm.d(5))
+              asm.lea(at.call(FALL_ATTENUATION), asm.a(4))
+              asm.move(:w, asm.idx(4, 0, 4, :w), asm.d(0))
+              asm.moveq(0, asm.d(6)) # 1 once it has dropped
+              asm.label("rt_sound_falls_due")
+              asm.tst(:l, asm.d(5))
+              asm.branch(:gt, "rt_sound_falls_counted")
+              asm.moveq(1, asm.d(6))
+              asm.add(:w, asm.d(1), asm.d(0))
+              asm.cmp(:w, asm.imm(VBlank::Audio::NoteFall::SILENT), asm.d(0))
+              asm.branch(:cs, "rt_sound_falls_dropped") # still above silent
+              asm.move(:w, asm.imm(VBlank::Audio::NoteFall::SILENT), asm.d(0))
+              asm.clr(:w, asm.idx(2, 0, 4, :w)) # silent: it stays there
+              asm.bra("rt_sound_falls_written")
+              asm.label("rt_sound_falls_dropped")
+              asm.lea(at.call(FALL_EVERY), asm.a(1))
+              asm.moveq(0, asm.d(3))
+              asm.move(:w, asm.idx(1, 0, 4, :w), asm.d(3))
+              asm.add(:l, asm.d(3), asm.d(5))
+              asm.bra("rt_sound_falls_due")
+              asm.label("rt_sound_falls_counted")
+              asm.sub(:l, asm.imm(VBlank::Audio::NoteFall::PRECISION), asm.d(5))
+              asm.label("rt_sound_falls_written")
+              asm.move(:l, asm.d(5), asm.ind(3))
+              asm.tst(:w, asm.d(6))
+              asm.branch(:eq, "rt_sound_falls_next")
+              asm.move(:w, asm.d(0), asm.idx(4, 0, 4, :w))
+              asm.move(:w, asm.d(4), asm.d(2))
+              asm.jsr(asm.abs_l("rt_sound_attenuated"))
+              asm.label("rt_sound_falls_next")
+              asm.subq(:w, 2, asm.d(4))
+              asm.branch(:pl, "rt_sound_falls_voice")
               asm.rts
             end
 
@@ -418,6 +525,7 @@ module VBlank
               asm.jsr(asm.abs_l("rt_recordings_frame")) if samples
               asm.jsr(asm.abs_l("rt_music_frame")) if songs
               asm.jsr(asm.abs_l("rt_sound_fades"))
+              asm.jsr(asm.abs_l("rt_sound_falls")) if memory.reserved?(FALL_STEPS)
               asm.subq(:w, 1, at.call(TICKS_LEFT))
               asm.branch(:ne, "rt_sound_frame_tick")
               asm.jsr(asm.abs_l("rt_recordings_kept_for_pass")) if samples

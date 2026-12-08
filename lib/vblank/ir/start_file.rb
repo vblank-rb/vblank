@@ -562,6 +562,7 @@ module VBlank
           taken.push(:hz) if %i[recorded noise].include?(kind) && part.transpose.to_i.zero? && part.pitch_offset.to_i.zero?
           taken.push(:glides) if kind == :recorded
           taken.push(:metallic) if kind == :noise
+          taken.push(:fall) if %i[square noise].include?(kind)
           taken.push(:wave) if kind == :wave && !waves.empty?
           taken
         end
@@ -728,7 +729,7 @@ module VBlank
 
       # Which of Original::PackNote::NAMES each word of Original::PackNote#score_settings is.
       SETTING_OF_WORD = { pitch_number: :pitch_number, decay: :fade, swell: :fade, duty: :duty, vibrato: :vibrato,
-                          slide_up: :slide, slide_down: :slide, pan: :shade, hz: :hz, glides: :glides, metallic: :metallic }.freeze
+                          slide_up: :slide, slide_down: :slide, pan: :shade, hz: :hz, glides: :glides, metallic: :metallic, fall: :fall }.freeze
 
       # The volume of +note+ (an Original::PackNote) on a part that plays a recording or not: its
       # loudness as a volume with a fraction where it gives one on a recorded part, held to the

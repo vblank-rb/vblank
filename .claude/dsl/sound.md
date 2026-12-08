@@ -17,6 +17,7 @@ repeats, up to 65536 in a game (`super-nintendo.md`, `songs`).
 
 - `enable_sound`; `define_sound :name, …` + `beep :name`; `noise`, `wave` / `stop_wave`.
 - `song(:name) { … }` + `play_song`, `stop_music`; `hold_music` / `release_music`; `music_volume`, `fade_music_out` / `fade_music_in`.
+- `fall:` on a Score note — `Score::Note.new(at: 0, key: :A4, fall: { steps: 4, every: 16, after: 16 })` drops the note 4 steps of attenuation (2 dB each, 15 is silent) every 16 ticks, the first drop 16 ticks in (`after:` left out is `every:`). It is one note in the song's table where a drop at each tick would be one for each, and it is for a square or noise note with no `decay:` or `swell:` of its own. Each drop is on the frame nearest its time, counted from the frame the note is struck on (`Audio::NoteFall#attenuation_at`). A voiced pack note names it in its bytes 27 to 31. The interpreter and the Genesis play it; every other console's build refuses it by name, and so does a Genesis game that sets `music_volume` beside it.
 - `sample :name, from: "clip.wav"` → `Sample`, recorded sound, mixed.
 - `songs :music, [score, …]`, `sound_effects :sfx, {…}` — music and effects as `Audio::Score` data; a part's `notes:` may be a slot of the data pack's notes (`original.md`).
 - `instrument :piano, from:, note:` → `Instrument`; `rate:`, `holds_from:` and `envelope:` may be numbers of the data pack; `envelope:` may be the Super Nintendo sound chip's own bytes (`Audio::SNESEnvelope`).

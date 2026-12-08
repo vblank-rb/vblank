@@ -48,6 +48,9 @@ module VBlank
         #   [:fm, register, value]         a register of the FM chip, the second part's at $100 and up
         #   [:loud, voice, volume, step]   a PSG voice set to +volume+, then moved a step every +step+ 64ths of
         #                                  a second (up when +step+ is above nought, down when it is below)
+        #   [:fall, voice, steps, every]   a PSG voice, after a [:loud ...], dropping +steps+ steps of attenuation every
+        #                                  +every+ 256ths of a frame (Audio::NoteFall)
+        #   [:fall_after, voice, wait]     ...its first drop coming +wait+ 256ths of a frame in
         #   [:level, voice, volume]        a PSG voice set to +volume+, going on as it was
         #   [:silence, voices]             the voices whose bits are set stopped
         module ChipWrites
@@ -158,7 +161,7 @@ module VBlank
             when :stop_wave then voicing.fm_parts? ? [] : [[:silence, 1 << WAVE_VOICE]] # nothing plays on the wave voice to stop
             when :note, :sound_effect, :sample, :stop_sample, :wobble, :duty then [] # a recording is Runtime::Recordings', and a wobble's or a shape's note #each_entry_writes's to know
             when :instrument then fm_instrument(entry[1], entry[2])
-            when :voice then song_note(*entry[1, 4], fade: entry[FADE_OF_VOICE_ENTRY], patches: patches)
+            when :voice then song_note(*entry[1, 4], fade: entry[FADE_OF_VOICE_ENTRY], fall: entry[FALL_OF_VOICE_ENTRY], patches: patches)
             when :stop_music then tune_stopped(voicing.song_voices(entry.fetch(1)) & ~effect_voices)
             when :loudness then entry[1].is_a?(Array) ? [] : loudness_at(entry[1], entry[2], voicing, song, patches)
             else raise ArgumentError, "the Genesis build does not play #{entry.first.inspect} yet"
@@ -188,13 +191,22 @@ module VBlank
 
           # A song's note on a square voice, or the voice stopped for a rest; on the wave or noise voice
           # nothing, since the entry after it is the note. +fade+ is an Audio::NoteFade the note named.
-          def song_note(channel, _song, frequency, volume, fade: nil, patches: {})
+          def song_note(channel, _song, frequency, volume, fade: nil, fall: nil, patches: {})
             return fm_note(channel, patches[channel], frequency, volume) if fm_channel?(channel)
 
             voice = SQUARE_VOICES[channel] or return []
             return [[:silence, 1 << voice]] unless sounds?(channel, frequency, volume, fade)
 
-            [[:tone, voice, tone_length(frequency)], [:loud, voice, volume, signed_step(fade)]]
+            return [[:tone, voice, tone_length(frequency)], [:loud, voice, volume, signed_step(fade)]] unless fall
+
+            [[:tone, voice, tone_length(frequency)], [:loud, voice, volume, 0], *fall_writes(voice, fall)]
+          end
+
+          # The writes of a note that falls: the voice dropping by the fall's steps every so often, the first drop
+          # after its wait. The voice's attenuation is the runtime's to keep, so the chip's register is not the
+          # log's to answer for while it falls.
+          def fall_writes(voice, fall)
+            [[:fall, voice, fall.steps, fall.every], [:fall_after, voice, fall.after]]
           end
 
           # A note wobbling: the voice on +channel+ playing a +frequency+ Hz note +steps+ of the Advance's
@@ -238,6 +250,7 @@ module VBlank
           FADE_OF_VOICE_ENTRY = 5
           SLIDE_OF_VOICE_ENTRY = 6
           SIDE_OF_VOICE_ENTRY = 8
+          FALL_OF_VOICE_ENTRY = 10
 
           # A swelling note struck at the music volume, where the player's count puts it
           # (Reference::Player#step_swells): an +entry+ of [:loudness, channel, volume], with the swell
@@ -459,6 +472,7 @@ module VBlank
             effect_voices = 0 # the voices a sound effect holds, a bit each
             side = nil # the speaker the note just logged plays from
             fade = nil # the fade it named
+            fall = nil # the fall it named
             sounding = {} # what each channel's last note is, for a wobble of it
             rising = {} # whether each channel's last note is a song's that swells
             sides = {} # the speaker each channel's last note plays from
@@ -494,10 +508,11 @@ module VBlank
               if entry.first == :voice
                 side = entry[SIDE_OF_VOICE_ENTRY]
                 fade = entry[FADE_OF_VOICE_ENTRY]
+                fall = entry[FALL_OF_VOICE_ENTRY]
               end
               writes = for_entry(played, voicing, song: song, effect_voices: effect_voices, patches: patches)
               writes = under_loudness(writes, loudness) if voice_own_entry?(entry)
-              writes = with_fade(writes, fade) if fade && noise_note?(entry)
+              writes = (fall ? with_fall(writes, fall) : with_fade(writes, fade)) if (fall || fade) && noise_note?(entry)
               writes = heard_from_one_side(writes, side) if side && (voice_own_entry?(entry) || fm_voice_entry?(entry))
               loudness = entry.first == :loudness && previous == :voice ? writes : []
               previous = entry.first
@@ -518,6 +533,13 @@ module VBlank
           # A drum's fade, given in the [:voice ...] before it, in place of the part's.
           def with_fade(writes, fade)
             writes.map { |write| write.first == :loud ? [:loud, write[1], write[2], signed_step(fade)] : write }
+          end
+
+          # A drum's fall, given in the [:voice ...] before it, in place of its fade.
+          def with_fall(writes, fall)
+            writes.flat_map do |write|
+              write.first == :loud ? [[:loud, write[1], write[2], 0], *fall_writes(write[1], fall)] : [write]
+            end
           end
 
           # Whether a [:voice ...] +entry+ is a song's note the player holds at the music volume.
@@ -588,6 +610,7 @@ module VBlank
             when :noise_setting then held[[:psg, PSG_NOISE_SETTING_REGISTER]] = write[1]
             when :fm then held[[:fm, write[1]]] = write[2]
             when :loud then hold_loudness(held, moving, write[1], write[2], !write[3].zero?)
+            when :fall then hold_loudness(held, moving, write[1], 0, true)
             when :level then hold_loudness(held, moving, write[1], write[2], moving[write[1]])
             when :silence then hold_silence(held, moving, write[1])
             end

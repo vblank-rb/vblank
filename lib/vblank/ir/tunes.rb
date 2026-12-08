@@ -129,6 +129,9 @@ module VBlank
       # this and the part.
       def said_fade(part, event) = event[Audio::Music::Part::FADE_SLOT] || part.fade
 
+      # How a note falls by a set number of steps every tick (an Audio::NoteFall), or nil. Only a note sets one.
+      def said_fall(event) = event[Audio::Music::Part::FALL_SLOT]
+
       # Whether a note sounds, and so holds its voice against a sound effect of a lower rank, where
       # one that does not lets the voice go as a rest does: a note with a pitch, at a volume above
       # nought — or one written at nought that a square or noise voice swells up by itself
@@ -227,10 +230,10 @@ module VBlank
       # A note setting its voice, as every backend's log says it: [:voice, channel, who, frequency,
       # volume], then the note's fade, its slide and its wobble when it set them (#said_fade,
       # #said_slide, #said_vibrato), its side when it is one speaker (#note_side), and its shape
-      # when it set one (#said_duty), with a nil before one set after it. A rest sets none of
+      # when it set one (#said_duty), and its fall (#said_fall), with a nil before one set after it. A rest sets none of
       # them: nothing sounds to change.
-      def voice_entry(channel, who, frequency, volume, fade: nil, slide: nil, vibrato: nil, side: nil, duty: nil)
-        said = frequency.positive? ? Audio::Music.without_trailing_nils([fade, slide, vibrato, side, duty]) : []
+      def voice_entry(channel, who, frequency, volume, fade: nil, slide: nil, vibrato: nil, side: nil, duty: nil, fall: nil)
+        said = frequency.positive? ? Audio::Music.without_trailing_nils([fade, slide, vibrato, side, duty, fall]) : []
         [:voice, channel, who, frequency, volume, *said]
       end
 
@@ -335,7 +338,7 @@ module VBlank
       # would never die away while the music fades, and a swoop would start again from the top. It
       # is left to change as a drum hit is, and a new music volume reaches the part's next note.
       def changes_by_itself?(part, event)
-        said_fade(part, event)&.step&.positive? || Audio::PitchSlide.moves?(said_slide(part, event))
+        said_fade(part, event)&.step&.positive? || Audio::PitchSlide.moves?(said_slide(part, event)) || !said_fall(event).nil?
       end
 
       # How many of a song's parts play on each of the console's voices.

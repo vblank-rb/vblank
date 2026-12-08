@@ -43,10 +43,10 @@ module VBlank
                       holds_music: false, wobbles: false, steps_shapes: false, swells: false, slides: false, sides: false, samples: false,
                       sprites_over_picture: false, scene_tiles: false, counted: false, glides: false, recorded_sides: false,
                       second_pad: false, tap_plugs: 0, bends: false, effect_clock_step: nil, effect_tempo_step: nil,
-                      effect_tempo_now: false, fm: false, exact_loop: false, takes_voices: false)
+                      effect_tempo_now: false, fm: false, exact_loop: false, takes_voices: false, falls: false)
             Frame.reserve(memory, counted: counted, second_pad: second_pad, tap_plugs: tap_plugs)
             Picture.reserve(memory, picture: picture, colors: colors, sprites: sprites_over_picture, scene_tiles: scene_tiles, bends: bends)
-            Sound.reserve(memory) if sound
+            Sound.reserve(memory, falls: falls) if sound
             Recordings.reserve(memory, glides: glides, sides: recorded_sides) if samples
             return unless songs
           

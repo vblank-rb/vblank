@@ -51,6 +51,7 @@ module VBlank
           # What the Genesis cannot do of a song's FM parts, in plain words. Each is a thing the build does not make yet,
           # or a voice two things would want.
           def refuse_console_parts!(song)
+            refuse_falling_note_under_music_volume!(song)
             fms = song.voices.select { |part| IR::Tunes.part_kind(part) == :fm }
             return if fms.empty?
 
@@ -58,6 +59,16 @@ module VBlank
             refuse_fm_beside_wave!(song)
             refuse_six_fm_parts_beside_recordings!(song, fms)
             refuse_unmade_fm_notes!(song, fms)
+          end
+
+          # A note that falls is counted by the runtime from the volume it was struck at, and a music volume that
+          # changes while it falls would have to move the count with it.
+          def refuse_falling_note_under_music_volume!(song)
+            return unless follows_level? && song.voices.any? { |part| part.events.any? { |event| IR::Tunes.said_fall(event) } }
+
+            raise not_made_yet_error.new("The song #{song.name.inspect} has a note with `fall:`, and the game sets its music volume. The Genesis " \
+                                         "build does not make that yet. To fix this, take `music_volume` out of the game, or `fall:` from the note.",
+                                         part: "a note that falls under the music volume")
           end
 
           def refuse_fm_part_of_sound_effect!(song)

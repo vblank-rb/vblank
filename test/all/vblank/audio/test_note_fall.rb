@@ -1,0 +1,132 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+# A note that falls in loudness by a set number of attenuation steps every tick (`fall:` on a Score::Note), as
+# a retail sound driver lets a note decay or release. It costs a song one note, where one note for each tick of
+# the fall costs a note for every step. The interpreter holds the fall in the voice entry of its sound log
+# (IR::Tunes.voice_entry), and Audio::NoteFall says where the voice is after each frame. The Genesis plays it:
+# test/lowering/genesis/vblank/ir/backends/genesis/test_genesis_song_falls.rb.
+class TestNoteFall < Minitest::Test
+  Score = VBlank::Audio::Score
+  NoteFall = VBlank::Audio::NoteFall
+
+  # 54 ticks a second, so a tick is 10/9 of a frame.
+  TEMPO = 3240
+
+  private def score(note, plays: nil)
+    Score.new(tempo: TEMPO, ticks_per_beat: 1, length: 20, plays_once: true,
+              parts: [Score::Part.new(notes: [note], plays: plays)])
+  end
+
+  private def note(**said) = Score::Note.new(at: 0, key: :A4, volume: 15, **said)
+
+  private def fall_of(song) = song[:voices].first.events.first[VBlank::Audio::Music::Part::FALL_SLOT]
+
+  private def game_of(song)
+    b = VBlank::Builder.new
+    b.instance_eval do
+      screen :bitmap
+      enable_sound
+      music = songs :music, [song]
+      game_loop do
+        music.play 0
+        wait_vblank
+      end
+    end
+    b.finalize_program
+    b.program
+  end
+
+  def test_a_note_carries_its_fall_in_256ths_of_a_frame
+    fall = fall_of(score(note(fall: { steps: 4, every: 1 })).to_song)
+
+    assert_equal 4, fall.steps
+    assert_equal 284, fall.every # 10/9 of a frame
+    assert_equal 284, fall.after # the first drop is one every in
+  end
+
+  def test_the_first_drop_can_come_later
+    fall = fall_of(score(note(fall: { steps: 2, every: 1, after: 3 })).to_song)
+
+    assert_equal 853, fall.after # 30/9 of a frame
+    assert_equal 284, fall.every
+  end
+
+  def test_a_note_that_falls_logs_its_fall_with_its_voice
+    song = score(note(fall: { steps: 4, every: 1 }))
+    audio = Reference.new.run(game_of(song), frames: 6).audio
+    voice = audio.find { |entry| entry.first == :voice && entry[3].positive? }
+
+    assert_equal fall_of(song.to_song), voice[10]
+  end
+
+  def test_a_note_that_does_not_fall_logs_the_voice_entry_it_always_did
+    voice = Reference.new.run(game_of(score(note)), frames: 6).audio.find { |entry| entry.first == :voice && entry[3].positive? }
+
+    assert_equal 5, voice.size
+  end
+
+  # A note struck at attenuation 0 that drops 4 every tick of 10/9 of a frame: the drop that is due at 10/9
+  # of a frame is the one nearest frame 1, the next at 20/9 is frame 2, then 30/9 (frame 3), 40/9 (frame 4).
+  def test_the_attenuation_each_frame_after_the_strike
+    fall = fall_of(score(note(fall: { steps: 4, every: 1 })).to_song)
+
+    assert_equal [0, 4, 8, 12, 15, 15], (0..5).map { |frames| fall.attenuation_at(0, frames) }
+  end
+
+  def test_a_fall_waits_before_its_first_drop
+    fall = fall_of(score(note(fall: { steps: 1, every: 1, after: 3 })).to_song)
+
+    assert_equal [0, 0, 0, 1, 2, 2, 3], (0..6).map { |frames| fall.attenuation_at(0, frames) }
+  end
+
+  def test_a_fall_starts_from_the_attenuation_the_note_was_struck_at
+    fall = NoteFall.new(steps: 4, after: 256, every: 256)
+
+    assert_equal [3, 7, 11, 15], (0..3).map { |frames| fall.attenuation_at(3, frames) }
+  end
+
+  def test_a_fall_that_drops_to_silence_stays_there
+    fall = NoteFall.new(steps: 15, after: 0, every: 256)
+
+    assert_equal 15, fall.attenuation_at(0, 0)
+    assert_equal 15, fall.attenuation_at(0, 9)
+  end
+
+  def test_a_fall_on_the_noise_voice_is_taken
+    assert_equal 4, fall_of(score(note(fall: { steps: 4, every: 1 }), plays: :noise).to_song).steps
+  end
+
+  def test_steps_must_be_one_to_fifteen
+    [0, 16, 2.5, nil].each do |steps|
+      error = assert_raises(ArgumentError) { score(note(fall: { steps: steps, every: 1 })).to_song }
+
+      assert_match(/steps/, error.message)
+    end
+  end
+
+  def test_a_fall_needs_its_steps_and_its_every
+    assert_raises(ArgumentError) { score(note(fall: { steps: 4 })).to_song }
+    assert_raises(ArgumentError) { score(note(fall: 4)).to_song }
+  end
+
+  def test_a_fall_cannot_come_with_a_fade
+    error = assert_raises(ArgumentError) { score(note(fall: { steps: 4, every: 1 }, decay: :slow)).to_song }
+
+    assert_match(/fall/, error.message)
+    assert_match(/decay/, error.message)
+  end
+
+  def test_the_wave_voice_cannot_fall
+    error = assert_raises(ArgumentError) { score(note(fall: { steps: 4, every: 1 }), plays: :sine).to_song }
+
+    assert_match(/square and noise/, error.message)
+  end
+
+  def test_a_wait_too_long_for_a_player_is_refused
+    error = assert_raises(ArgumentError) { score(note(fall: { steps: 4, every: 400 })).to_song }
+
+    assert_match(/frames/, error.message)
+  end
+end

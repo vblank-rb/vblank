@@ -162,7 +162,7 @@ module VBlank
               emit_song_frame(asm, at, memory, level_at, sharing, recorded)
               emit_level(asm, at, memory, level_at, recorded) if level_at
               Effects.emit(asm, memory, level_at, recorded: recorded) if sharing
-              emit_group(asm)
+              emit_group(asm, falls: memory.reserved?(Sound::FALL_STEPS))
             end
 
             def holds?(memory) = memory.reserved?(TUNE_HELD)
@@ -1322,7 +1322,7 @@ module VBlank
 
             # rt_sound_group (D0 = where a group is in the table): each of its commands sent to the chips, or
             # its entry put in the sound log, until its end.
-            def emit_group(asm)
+            def emit_group(asm, falls: false)
               m = Genesis::Music
               asm.label("rt_sound_group")
               emit_table_place(asm, 2)
@@ -1334,7 +1334,9 @@ module VBlank
               asm.moveq(0, asm.d(1))
               asm.move(:w, asm.post(2), asm.d(1))
               asm.move(:l, asm.a(2), asm.pre(M68000::SP))
-              Sound::ROUTINES.merge(m::GROUP_LOG => "rt_sound_log").each do |command, routine|
+              commands = Sound::ROUTINES.merge(m::GROUP_LOG => "rt_sound_log")
+              commands = commands.merge(Sound::FALL_ROUTINES) if falls
+              commands.each do |command, routine|
                 skip = "rt_sound_group_not_#{command}"
                 asm.cmp(:w, asm.imm(command), asm.d(6))
                 asm.branch(:ne, skip)

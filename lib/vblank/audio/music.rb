@@ -291,6 +291,8 @@ module VBlank
         METALLIC_SLOT = 13
         # ...and a wave note's own waveform, a shape or 32 steps (Score::Note#own_wave).
         WAVE_SLOT = 14
+        # ...and how a square or noise note falls by a set number of steps a tick (Score::Note#falling).
+        FALL_SLOT = 15
 
         # Does this part, or a note of it, set a slide?
         def slides? = Music.slides_said?(slide, events)
@@ -300,6 +302,10 @@ module VBlank
         def refuse_unplayable_shapes!(who)
           if (wave || instrument || fm) && (fade || events.any? { |event| event[FADE_SLOT] })
             NoteFade.refuse_without_counting!(who, wave: wave, fm: fm)
+          end
+          if (wave || instrument || fm) && events.any? { |event| event[FALL_SLOT] }
+            raise ArgumentError, "#{who} has a note with `fall:`, but it plays #{fm ? 'an FM instrument' : (wave ? 'the wave voice' : 'a recording')}. " \
+                                 "Only a note on the square and noise voices can fall. To fix this, remove `fall:` from its notes."
           end
           if slides? && !fm && !Music.plays_square?(wave: wave, instrument: instrument, noise: noise)
             PitchSlide.refuse_off_square!(who, wave: wave, noise: noise)

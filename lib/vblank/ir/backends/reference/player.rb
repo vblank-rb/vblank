@@ -556,7 +556,8 @@ module VBlank
             @log << IR::Tunes.voice_entry(channel, who, frequency, event[3] || part.volume,
                                           fade: IR::Tunes.said_fade(part, event),
                                           slide: IR::Tunes.said_slide(part, event), vibrato: vibrato,
-                                          side: IR::Tunes.note_side(part, event), duty: duty)
+                                          side: IR::Tunes.note_side(part, event), duty: duty,
+                                          fall: (IR::Tunes.said_fall(event) if frequency.positive?))
             if Audio::Vibrato.moves?(vibrato)
               @wobbles[channel] = IR::Tunes::Wobble.starting(vibrato, @wobbles[channel] || @swings[channel])
             else

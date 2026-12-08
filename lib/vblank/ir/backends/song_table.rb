@@ -178,6 +178,9 @@ module VBlank
         # (Audio::SoundDriver's +effects_take_voices_from_song+).
         def self.effects_take_voices?(program) = IR::Tunes.declared_songs(program).any?(&:effects_take_voices)
 
+        # Whether any note of +program+'s songs falls by a set number of steps a tick (Audio::NoteFall).
+        def self.falls?(program) = any_note?(program) { |_part, event| !IR::Tunes.said_fall(event).nil? }
+
         def self.fm_parts?(program) = IR::Tunes.declared_songs(program).any? { |song| song.voices.any? { |part| IR::Tunes.part_kind(part) == :fm } }
         def self.wobbles?(program) = any_note?(program) { |part, event| Audio::Vibrato.moves?(IR::Tunes.said_vibrato(part, event)) }
 
@@ -518,6 +521,7 @@ module VBlank
           volume ||= part.volume
           frame, place = IR::Tunes.exact_frame_and_place(song, part, frame)
           fade = IR::Tunes.said_fade(part, event)
+          fall = IR::Tunes.said_fall(event) if frequency.positive?
           vibrato = IR::Tunes.said_vibrato(part, event) if frequency.positive?
           duty = IR::Tunes.said_duty(part, event) if frequency.positive?
           slide = IR::Tunes.said_slide(part, event) if frequency.positive?
@@ -526,7 +530,7 @@ module VBlank
           head = [[:note, song.name, frequency],
                   *([[:instrument, channel, patch]] if loads),
                   IR::Tunes.voice_entry(channel, song.name, frequency, volume, fade: fade, slide: slide, vibrato: vibrato,
-                                                                       side: side, duty: duty)]
+                                                                       side: side, duty: duty, fall: fall)]
           commands = entry_commands(head + between + wave_or_noise_entries(part, event), voicing, song.name, patches: (patch ? { channel => patch } : {}), skips_speakers: skips_speakers, &number_of)
           wobble = wobble_record(channel, frequency, vibrato, &number_of) if Audio::Vibrato.moves?(vibrato)
           shapes = shape_record(channel, frequency, duty, &number_of) if duty&.steps?

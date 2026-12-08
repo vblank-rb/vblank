@@ -6,6 +6,7 @@
 
 require_relative "audio/sound"        # Beeps and notes, and each voice's limits
 require_relative "audio/note_fade"    # A voice's note fading or swelling by itself
+require_relative "audio/note_fall"    # A note falling by a set number of steps every tick
 require_relative "audio/pitch_slide"  # The first square voice's pitch sliding by itself
 require_relative "audio/vibrato"      # The music player's pitch wobble
 require_relative "audio/pan"          # Which speaker a note plays from

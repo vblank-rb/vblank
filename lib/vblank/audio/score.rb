@@ -316,7 +316,7 @@ module VBlank
       # +slide_down+ how it slides its pitch, +vibrato+ how it wobbles, +pan+ the speaker it plays
       # from, and +duty+ its shape or the shapes it steps through (see Part).
       Note = Data.define(:at, :key, :length, :instrument, :volume, :envelope, :hz, :decay, :swell, :slide_up,
-                         :slide_down, :vibrato, :pan, :duty, :pitch_number, :noise_clock, :glides, :metallic, :wave)
+                         :slide_down, :vibrato, :pan, :duty, :pitch_number, :noise_clock, :glides, :metallic, :wave, :fall)
 
       class Note
         # A note on a square voice or the wave voice can give +pitch_number+ in place of a key: the
@@ -355,10 +355,15 @@ module VBlank
         # as it starts, on the notes where the waveform changes.
         def initialize(at:, key: nil, length: nil, instrument: nil, volume: nil, envelope: nil, hz: nil,
                        decay: nil, swell: nil, slide_up: nil, slide_down: nil, vibrato: nil, pan: nil, duty: nil,
-                       pitch_number: nil, noise_clock: nil, glides: nil, metallic: nil, wave: nil)
+                       pitch_number: nil, noise_clock: nil, glides: nil, metallic: nil, wave: nil, fall: nil)
           super
         end
 
+        # A note on a square or noise voice can +fall+ in loudness by a set number of attenuation steps every
+        # so many ticks, `fall: { steps: 4, every: 16, after: 16 }` (Audio::NoteFall), as a retail sound
+        # driver lets a note decay or release. It is one note where a drop at each tick would be one for each.
+        # It is in place of a +decay+ or +swell+ and not beside one.
+        #
         # The waveform this note names for itself (a shape or 32 steps, as Music.resolve_plays gives a
         # part's), or nil to play its part's.
         def own_wave = wave && Music.resolve_plays(wave)[:wave]
@@ -366,6 +371,13 @@ module VBlank
         # How this note fades or swells, when it sets one (an Audio::NoteFade), or nil. +part+ names its
         # part, for a friendly error.
         def fade(part) = NoteFade.said(decay: decay, swell: swell, where: "The note at tick #{at} of #{part.downcase}")
+
+        # How this note falls, when it sets one (an Audio::NoteFall, its times in 256ths of a frame by +timing+), or nil.
+        def falling(timing, part)
+          return nil unless fall
+
+          NoteFall.in_frames(fall, at: at, timing: timing, where: "The note at tick #{at} of #{part.downcase}")
+        end
 
         # How this note slides its pitch, when it sets one (an Audio::PitchSlide), or nil.
         def slide(part)
@@ -454,7 +466,7 @@ module VBlank
             said = Music.without_trailing_nils([note.fade(who), note.slide(who), note.wobble(who), note.side(who),
                                                 note.shape(who), note.noise_clock, note.glides || nil,
                                                 SNESEnvelope.chip_envelope_of(note.envelope), note.metallic,
-                                                note.own_wave])
+                                                note.own_wave, note.falling(frames, who)])
             on = [frames.at(note.at), note.frequency(kind), note.instrument_name, note.volume,
                   SNESEnvelope.nearest_shape(note.envelope, "a note"), *said]
             exact_times[on.object_id] = frames.exactly_at(note.at) if loop_start
@@ -681,6 +693,7 @@ module VBlank
           noise_clock!(note, where, voice) unless note.noise_clock.nil?
           refuse_bad_metallic!(note, where, voice) unless note.metallic.nil?
           refuse_bad_wave!(note, where, voice) unless note.wave.nil?
+          refuse_bad_fall!(note, where, voice) unless note.fall.nil?
           volume!(note.volume, where, recording?(voice)) if note.volume
         end
 
@@ -694,6 +707,19 @@ module VBlank
 
           raise ArgumentError, "#{where} has `metallic: #{note.metallic.inspect}`. It must be true or false. Give it true or " \
                                "false, or remove it."
+        end
+
+        # A note that falls is on a square or the noise voice, says its fall in full, and has no fade of its own.
+        def refuse_bad_fall!(note, where, voice)
+          unless noise?(voice) || !(voice.key?(:instrument) || voice.key?(:wave) || voice.key?(:fm))
+            raise ArgumentError, "#{where} gives `fall:`. Only a note on the square and noise voices can fall. " \
+                                 "Remove `fall:` from the note."
+          end
+          NoteFall.check!(note.fall, where: where)
+          return if note.decay.nil? && note.swell.nil?
+
+          raise ArgumentError, "#{where} gives `fall:` and `decay:` or `swell:`. A note falls by one or fades by the " \
+                               "other, not both. To fix this, remove one of them."
         end
 
         # A note that names a +wave+ is on the wave voice, and names a waveform that voice has.

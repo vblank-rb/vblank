@@ -80,17 +80,21 @@ module VBlank
     #                      from 0, in the order the game names them (`notes(waves: [...])`), in
     #                      place of the part's own (a Score::Note's `wave:`); a number past those
     #                      is the part's own from the player's file, and refused all-in-one
-    #   27-31 (nothing yet: write 0)
+    #   27    fall steps   on a square or noise part, how many steps of attenuation the note drops each time
+    #                      it falls, 1 to 15 (a Score::Note's `fall: { steps: }`)
+    #   28-29 fall every   the ticks between drops
+    #   30-31 fall after   the ticks into the note the first drop comes; the note names a fall by its names
+    #                      bit (NAMES), so a record of noughts here falls not at all
     #
     # A voice that has no such setting leaves it as the part's own (a duty off the squares, a fade
     # on the wave voice, a slide off the song's first square), as does a number past the setting's
     # range, where a build holding the record refuses both.
     PackNote = Data.define(:at, :length, :key, :instrument, :volume, :pan, :loudness, :noise_clock,
-                           :pitch_number, :fade, :duty, :vibrato, :slide, :shade, :carries, :hz, :glides, :metallic, :wave)
+                           :pitch_number, :fade, :duty, :vibrato, :slide, :shade, :carries, :hz, :glides, :metallic, :wave, :fall)
 
     class PackNote
       def initialize(pitch_number: nil, fade: nil, duty: nil, vibrato: nil, slide: nil, shade: nil, carries: false, hz: nil,
-                     glides: false, metallic: nil, wave: nil, **)
+                     glides: false, metallic: nil, wave: nil, fall: nil, **)
         super
       end
 
@@ -98,10 +102,10 @@ module VBlank
       VOICED_BYTES = 32
       # Bytes 12 to 26 of a voiced record: the settings, the names and the hz (three bytes, as a
       # number of two and one of one), then the rattle and the wave.
-      VOICED_LAYOUT = "v C C v C c v v C C C"
+      VOICED_LAYOUT = "v C C v C c v v C C C C v v"
       # The bits of the names, and the one that says a vibrato carries.
       NAMES = { pitch_number: 1, fade: 2, duty: 4, vibrato: 8, slide: 16, shade: 32, hz: 128, glides: 256, metallic: 512,
-                wave: 1024 }.freeze
+                wave: 1024, fall: 2048 }.freeze
       CARRIES = 64
       # The highest pitch number, fade, slide, shade and rattle a record can name, and its hz in 16ths.
       MOST_PITCH_NUMBER = 2047
@@ -144,14 +148,15 @@ module VBlank
                   noise_clock: clock }
         return new(**plain) unless voiced
 
-        pitch, fade, duty, vibrato, slide, shade, names, hz_low, hz_high, metallic, wave =
+        pitch, fade, duty, vibrato, slide, shade, names, hz_low, hz_high, metallic, wave, fall_steps, fall_every, fall_after =
           record.byteslice(BYTES, VOICED_BYTES - BYTES).unpack(VOICED_LAYOUT.delete(" "))
         named = ->(field, value) { value if names.anybits?(NAMES.fetch(field)) }
         new(**plain, pitch_number: named.(:pitch_number, pitch), fade: named.(:fade, fade), duty: named.(:duty, duty),
                      vibrato: named.(:vibrato, vibrato), slide: named.(:slide, slide), shade: named.(:shade, shade),
                      carries: names.anybits?(CARRIES), hz: named.(:hz, hz_low | (hz_high << 16)),
                      glides: names.anybits?(NAMES.fetch(:glides)), metallic: named.(:metallic, metallic),
-                     wave: named.(:wave, wave))
+                     wave: named.(:wave, wave),
+                     fall: (names.anybits?(NAMES.fetch(:fall)) ? { steps: fall_steps, every: fall_every, after: fall_after } : nil))
       end
       private_class_method :read
 
@@ -162,9 +167,13 @@ module VBlank
         names = settings.sum { |field, value| value ? NAMES.fetch(field, 0) : 0 } | (settings[:carries] ? CARRIES : 0)
         hz = settings[:hz] || 0
         [settings[:pitch_number] || 0, settings[:fade] || 0, settings[:duty] || 0, settings[:vibrato] || 0, settings[:slide] || 0,
-         settings[:shade] || 0, names, hz & 0xFFFF, hz >> 16, settings[:metallic] || 0, settings[:wave] || 0]
+         settings[:shade] || 0, names, hz & 0xFFFF, hz >> 16, settings[:metallic] || 0, settings[:wave] || 0,
+         *fall_bytes(settings[:fall])]
           .pack(VOICED_LAYOUT.delete(" ")).ljust(VOICED_BYTES - BYTES, "\0")
       end
+
+      def self.fall_bytes(fall) = fall ? [fall[:steps], fall[:every], fall[:after]] : [0, 0, 0]
+      private_class_method :fall_bytes
 
       # +notes+ as the bytes of a slot +count+ notes long: each [at, length, key, instrument,
       # volume], then the loudness, the pan and the noise clock where a note gives them (nil for
@@ -218,6 +227,7 @@ module VBlank
         settings[:hz] = Rational(hz, HZ_SIXTEENTHS) if hz
         settings[:glides] = true if glides
         settings[:metallic] = metallic == 1 if metallic
+        settings[:fall] = fall if fall
         settings
       end
 
@@ -231,6 +241,7 @@ module VBlank
         out << :shade if shade && shade.abs > MOST_SHADE
         out << :hz if hz && !hz.between?(1, MOST_HZ)
         out << :metallic if metallic && metallic > MOST_METALLIC
+        out << :fall if fall && !(fall[:steps].between?(1, Audio::NoteFall::SILENT) && fall[:every].positive?)
         out
       end
 
