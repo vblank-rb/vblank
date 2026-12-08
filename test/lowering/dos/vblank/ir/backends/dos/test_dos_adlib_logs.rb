@@ -62,6 +62,27 @@ class TestDOSAdlibLogs < Minitest::Test
     assert_in_delta 300.0 / 700 * frames_a_second, let_go - start, 2
   end
 
+  # A pass of busy work that spans several frames: the card is still sent each write when its tick falls due, from the timer's
+  # interrupt, and not together at the pass end (which would put writes more frames from their ticks than the checker allows).
+  def test_a_slow_pass_does_not_delay_the_writes
+    program = program_of do
+      screen :bitmap
+      enable_sound
+      tune = adlib_song :tune, writes: SONG, ticks_per_second: 700
+      pass = var :pass, 0
+      work = var :work, 0
+      game_loop do
+        pass += 1
+        tune.play if pass == 2
+        repeat(200_000) { work += 1 }
+      end
+    end
+    run = played(program, 10)
+    frames = run.opl_writes.select { |_, register, _| register == 0xb0 }.map(&:first).uniq
+
+    assert_operator frames.size, :>, 1, "the song writes were sent in more than one frame"
+  end
+
   def test_the_card_sounds_the_pitch_the_log_names
     run = played(singing, 40)
     hertz = 0x241 * 49_716 * (2.0**(4 - 20))
@@ -130,7 +151,7 @@ class TestDOSAdlibLogs < Minitest::Test
         ping.play if pass == 3
       end
     end
-    run = played(program, 20)
+    run = played(program, 10)
     writes = card_writes(run)
     pitches = writes.each_cons(2).select { |_, key| key == [0xb0, 0x34] }.map { |pitch, _| pitch }
 

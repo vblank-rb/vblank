@@ -50,7 +50,7 @@ module VBlank
                 next
               end
               hold_channel_zero(streams, effect, frame, frames_a_second, song_shadow)
-              stream = next_stream(streams, write)
+              stream = next_stream(streams, write, writes[index + 1]&.last(2))
               if stream
                 late = lateness(stream, frame, frames_a_second)
                 return unexpected(index, write, stream.writes[stream.at], frame: frame, due: due_frame(stream, frames_a_second)) if late
@@ -88,11 +88,14 @@ module VBlank
 
           # The stream the write is the next of: the first whose next write it is, where a log that has not started only if no
           # earlier play of it is waiting to.
-          def next_stream(streams, write)
-            streams.each_with_index.find do |stream, number|
+          # Where two streams would both write it (an effect's first writes can equal a song's), it is the one whose write after
+          # this one is the card's next, +following+. Where an effect has the channel the song's write is held (#hold_channel_zero).
+          def next_stream(streams, write, following)
+            matching = streams.each_with_index.select do |stream, number|
               stream.writes[stream.at]&.first(2) == write &&
                 (stream.at.positive? || streams.first(number).none? { |before| before.name == stream.name && before.started.nil? })
-            end&.first
+            end.map(&:first)
+            matching.find { |stream| stream.writes[stream.at + 1]&.first(2) == following } || matching.first
           end
 
           # The first write of a stream is made now, and a play of the same log before it is over: it has read back.
@@ -115,7 +118,10 @@ module VBlank
             return unless effect
 
             streams.each do |stream|
-              next if stream.takes_voice || stream.name == :setup || stream.started.nil?
+              next if stream.takes_voice || stream.name == :setup
+              next unless stream.started || stream.writes.first && channel_zero?(stream.writes.first[0])
+
+              stream.started ||= effect.started # a song that begins in the pass the effect does, under it
 
               while (held = stream.writes[stream.at]) && channel_zero?(held[0]) && due_frame_of(stream, held, frames_a_second) <= frame + FRAMES_OFF
                 shadow[held[0]] = held[1]
