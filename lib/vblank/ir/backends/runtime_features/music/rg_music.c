@@ -775,7 +775,15 @@ static const int32_t *note_fall(const int32_t *note) {
   return &rg_game_note_sounds[1 + ((((uint32_t)note[5] >> FALL_AT) & FALL_ROW_BITS) * NUMBERS_PER_NOTE_SOUND)];
 }
 
-static void log_voice_set(int32_t voice, int32_t who, int32_t pitch, int32_t volume, const int32_t *note) {
+/* How many 256ths of a frame later a note's first drop falls on this time round of a song that keeps the fraction of a
+ * frame its loop has, than on the first (IR::Tunes.fall_shift). */
+static int32_t fall_shift(const int32_t *note) {
+  int32_t place = (int32_t)(((uint32_t)note[0] >> 16) << 8);
+  int32_t started = (song[7] - song[6]) & 0xFFFF;
+  return ((((loop_phase + place) & 0xFFFF) - ((started + place) & 0xFFFF)) + 128) >> 8;
+}
+
+static void log_voice_set(int32_t voice, int32_t who, int32_t pitch, int32_t volume, const int32_t *note, int32_t shift) {
   int32_t after[9] = {note[4] & HAS_FADE ? note[4] & (FADE_UP | FADE_STEP_BITS) : -1,
                      note[4] & HAS_SLIDE ? note_slide(note) : -1,
                      note[4] & HAS_VIBRATO ? note_vibrato(note) | (note[5] & CARRIES_VIBRATO ? VIBRATO_CARRIES_LOGGED : 0) : -1,
@@ -784,6 +792,7 @@ static void log_voice_set(int32_t voice, int32_t who, int32_t pitch, int32_t vol
   int32_t count = 5;
   if (note_falls(note)) {
     for (int32_t i = 0; i < 3; i++) after[5 + i] = note_fall(note)[i];
+    after[6] += shift;
     after[8] = note_fall(note)[3] - 1;
     count = 9;
   }
@@ -816,7 +825,7 @@ static void play_fm_note(const part_walk *part, const int32_t *note) {
     fm_patches[part->voice - FM_FIRST_VOICE] = instrument;
     rg_sound_log("instrument %d %d", (int)part->voice, (int)instrument);
   }
-  log_voice_set(part->voice, playing, pitch, volume, note);
+  log_voice_set(part->voice, playing, pitch, volume, note, fall_shift(note));
   wobble_start(part->voice, note);
   if (!level_variable) return;
   if (note_slide(note) != 0) {
@@ -849,7 +858,7 @@ static void play_note(part_walk *part, const int32_t *note) {
   int32_t sounded = level_variable ? scaled_volume(written) : written;
   int32_t fade = note_fade(part, note);
   rg_sound_log("note %d %d", (int)playing, (int)pitch);
-  log_voice_set(part->voice, playing, pitch, volume, note);
+  log_voice_set(part->voice, playing, pitch, volume, note, fall_shift(note));
   wobble_start(part->voice, note);
   shape_start(part->voice, note);
   sides[part->voice] = note_pan(note);
@@ -1032,7 +1041,7 @@ static void play_effect_note(int32_t effect, const part_walk *part, const int32_
   int32_t ticks = note[3], fade = note_fade(part, note);
   drop_held_note(part->voice);
   rg_sound_log("note %d %d", (int)number, (int)pitch);
-  log_voice_set(part->voice, number, pitch, volume, note);
+  log_voice_set(part->voice, number, pitch, volume, note, 0);
   wobble_start(part->voice, note);
   shape_start(part->voice, note);
   sides[part->voice] = note_pan(note);

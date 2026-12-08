@@ -116,6 +116,60 @@ class TestExactSongLoopOnTheGenesis < Minitest::Test
     assert_equal key, strikes.first(key.size)
   end
 
+  # A tick is 10/9 of a frame, so a loop of 10 ticks is 100/9 frames and a note on tick 3 is struck a different fraction of a
+  # frame off its frame on each time round. Each of its drops, every tick, falls on the frame its own tick does: the
+  # frame nearest the note's exact time in the song plus the ticks to the drop, on every time round, not just the first.
+  TEN_NINTHS = Rational(10, 9)
+  FALL_TICK = 3
+
+  private def falling_game
+    notes = [Score::Note.new(at: FALL_TICK, key: :A4, length: 4, fall: { steps: 4, every: 1 })]
+    score = Score.new(tempo: 3240, ticks_per_beat: 1, length: 10, exact_loop: true, parts: [Score::Part.new(notes: notes)])
+    b = Builder.new(options: VBlank::Cartridge::Options.new(console: :genesis))
+    b.instance_eval do
+      screen :bitmap
+      enable_sound
+      music = songs :music, [score]
+      count = var(:count, 0)
+      game_loop do
+        music.play 0 if count.zero?
+        count.store! count + 1
+        wait_vblank
+      end
+    end
+    b.finalize_program
+    b.program
+  end
+
+  # The frame and fall of each time the song strikes the falling note, from the interpreter's log.
+  private def falling_strikes_of(program)
+    player = Reference.new
+    strikes = []
+    logged = 0
+    player.each_vblank do |frame|
+      player.audio.drop(logged).each { |entry| strikes << [frame, entry[10]] if entry.first == :voice && entry[3].positive? && entry[10] }
+      logged = player.audio.size
+    end
+    player.run(program, frames: FRAMES)
+    strikes
+  end
+
+  def test_each_drop_of_a_fall_lands_on_its_tick_on_every_time_round
+    program = falling_game
+    game_player.run(program, frames: FRAMES)
+    strikes = falling_strikes_of(program)
+    origin = strikes.first.first - (TEN_NINTHS * FALL_TICK).round
+    rounds = 5
+    wanted = (0...rounds).map do |round|
+      (0..3).map { |drop| origin + ((TEN_NINTHS * ((10 * round) + FALL_TICK + drop))).round }
+    end
+    heard = strikes.first(rounds).map do |frame, fall|
+      [frame, *(1..3).map { |drop| frame + (0..10).find { |frames| fall.attenuation_at(0, frames) >= 4 * drop } }]
+    end
+
+    assert_equal wanted, heard
+  end
+
   def test_a_loop_that_keeps_no_fraction_comes_round_every_whole_frames
     program = game(exact_loop: false)
     strikes = strikes_of(program)

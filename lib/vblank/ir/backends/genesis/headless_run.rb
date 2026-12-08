@@ -197,11 +197,25 @@ module VBlank
             end
           
             ring = runtime_place(Runtime::Sound::LOG)
+            shifted = runtime_place(Runtime::Sound::LOG_SHIFT) if @places.runtime.key?(Runtime::Sound::LOG_SHIFT)
             (@logged_entries.size...logged).each do |count|
-              @logged_entries << @places.sound_entries.fetch(half(ring + ((count % Runtime::Sound::LOG_LENGTH) * 2)))
+              at = (count % Runtime::Sound::LOG_LENGTH) * 2
+              entry = @places.sound_entries.fetch(half(ring + at))
+              @logged_entries << (shifted ? with_fall_shifted(entry, half(shifted + at)) : entry)
             end
           end
           
+          # +entry+ as logged under +shift+ (a signed word): a voice entry's fall has its first drop that many 256ths of a
+          # frame later, as the music moves it on a later time round of a song that keeps the fraction of its loop.
+          def with_fall_shifted(entry, shift)
+            fall = entry.first == :voice ? entry[ChipWrites::FALL_OF_VOICE_ENTRY] : nil
+            return entry unless fall.is_a?(Audio::NoteFall) && fall.steps.positive?
+
+            moved = entry.dup
+            moved[ChipWrites::FALL_OF_VOICE_ENTRY] = fall.with(after: fall.after + (shift >= 0x8000 ? shift - 0x10000 : shift))
+            moved
+          end
+
           def in_interpreter_words(entries) = entries.map { |entry| Music.interpreter_entry(entry) }
           
           def playing_recordings? = @places.runtime.key?(Runtime::Recordings::PLACE)

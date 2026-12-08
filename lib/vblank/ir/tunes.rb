@@ -404,6 +404,18 @@ module VBlank
         frame - ((exact.start_fraction + (place * shift)) / FRACTION_STEPS) + ((phase + (place * shift)) / FRACTION_STEPS)
       end
 
+      # How many 256ths of a frame later than on the first time round a note's first drop falls in the time round whose count
+      # of the loop's fraction stands at +phase+ (see due_frame). A note with +place+ past its frame is struck, on that round, at
+      # the fraction (phase + place) holds of a frame, where on the first it was (start_fraction + place); its drops follow it
+      # by their own ticks, so each moves by the difference, in 256ths rounded to the nearest, a half up. A whole frame the
+      # note moved by is not in it: the note itself moved by that.
+      def fall_shift(place, exact, phase)
+        shift = FRACTION_STEPS / PLACE_STEPS
+        now = (phase + (place * shift)) % FRACTION_STEPS
+        first = (exact.start_fraction + (place * shift)) % FRACTION_STEPS
+        (now - first + (shift / 2)) / shift
+      end
+
       # In a song that keeps the fraction of its loop, an event of +part+ on +frame+ as a table holds it: the frame it
       # is struck on when the count of the fraction stands as the first time round starts, and its place (see
       # due_frame). An event with no place, or in any other song, is as it is with place 0.

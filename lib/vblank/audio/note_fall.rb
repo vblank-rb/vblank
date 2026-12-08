@@ -61,9 +61,12 @@ module VBlank
       PRECISION = 256
       HALF_FRAME = PRECISION / 2
       # The longest a time can be, in 256ths of a frame (the players keep each in a word). The first wait
-      # is sent to the Genesis with the half frame added (see Genesis::ChipWrites), so it can be that much less.
+      # is sent to the Genesis with FIRST_WAIT_BIAS added (see Genesis::ChipWrites), so it can be that much less.
       MOST_TIME = 0xFFFF
-      MOST_AFTER = MOST_TIME - HALF_FRAME
+      # What a console that keeps the first wait unsigned is sent it with added: a frame, more than a time round's difference
+      # (IR::Tunes.fall_shift) and the half frame the note's own frame can be off its exact time can take it under.
+      FIRST_WAIT_BIAS = PRECISION
+      MOST_AFTER = MOST_TIME - FIRST_WAIT_BIAS
 
       # The words a `fall:` is given with.
       WORDS = %i[steps every after].freeze

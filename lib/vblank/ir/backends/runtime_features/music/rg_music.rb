@@ -579,14 +579,27 @@ def rg_note_fall(note)
   [steps, after, every, attenuation - 1]
 end
 
-def rg_log_voice_set(voice, who, pitch, volume, note)
+# How many 256ths of a frame later a note's first drop falls on this time round of a song that keeps the fraction of a
+# frame its loop has, than on the first (IR::Tunes.fall_shift): the note was struck on its place past its frame with the
+# loop's count where it stood as this round started, rather than where it stood as the first started.
+def rg_fall_shift(note)
+  place = (@rg_game_music[note] >> 16) << 8
+  started = (@rg_game_music[@rg_song + 7] - @rg_game_music[@rg_song + 6]) & 0xFFFF
+  ((((@rg_loop_phase + place) & 0xFFFF) - ((started + place) & 0xFFFF)) + 128) >> 8
+end
+
+def rg_log_voice_set(voice, who, pitch, volume, note, fall_shift)
   flags = @rg_game_music[note + 4]
   told = [flags.anybits?(RG_HAS_FADE) ? flags & (RG_FADE_UP | RG_FADE_STEP_BITS) : -1,
           flags.anybits?(RG_HAS_SLIDE) ? rg_note_slide(note) : -1,
           flags.anybits?(RG_HAS_VIBRATO) ? rg_note_vibrato(note) | (@rg_game_music[note + 5].anybits?(RG_CARRIES_VIBRATO) ? RG_VIBRATO_CARRIES_LOGGED : 0) : -1,
           rg_note_pan(note).positive? ? rg_note_pan(note) : -1,
           @rg_game_music[note + 5].anybits?(RG_HAS_DUTY) ? @rg_game_music[note + 5] & RG_DUTY_BITS : -1]
-  told.concat(rg_note_fall(note)) if rg_note_falls?(note)
+  if rg_note_falls?(note)
+    fall = rg_note_fall(note)
+    fall[1] += fall_shift
+    told.concat(fall)
+  end
   told.pop while !told.empty? && told.last.negative?
   rg_sound_log(["voice #{voice} #{who} #{pitch} #{volume}", *told].join(" "))
 end
@@ -606,7 +619,7 @@ def rg_play_note(part, note)
   sounded = @rg_level_variable ? rg_scaled_volume(written) : written
   fade = rg_note_fade(part, note)
   rg_sound_log("note #{@rg_playing} #{pitch}")
-  rg_log_voice_set(part.voice, @rg_playing, pitch, volume, note)
+  rg_log_voice_set(part.voice, @rg_playing, pitch, volume, note, rg_fall_shift(note))
   rg_wobble_start(part.voice, note)
   rg_shape_start(part.voice, note)
   @rg_sides[part.voice] = rg_note_pan(note)
@@ -670,7 +683,7 @@ def rg_play_fm_note(part, note)
     @rg_fm_patches[part.voice - RG_FM_FIRST_VOICE] = music[note + 3]
     rg_sound_log("instrument #{part.voice} #{music[note + 3]}")
   end
-  rg_log_voice_set(part.voice, @rg_playing, pitch, volume, note)
+  rg_log_voice_set(part.voice, @rg_playing, pitch, volume, note, rg_fall_shift(note))
   rg_wobble_start(part.voice, note)
   return unless @rg_level_variable
 
@@ -795,7 +808,7 @@ def rg_play_effect_note(effect, part, note)
   fade = rg_note_fade(part, note)
   rg_drop_held_note(part.voice)
   rg_sound_log("note #{number} #{pitch}")
-  rg_log_voice_set(part.voice, number, pitch, volume, note)
+  rg_log_voice_set(part.voice, number, pitch, volume, note, 0)
   rg_wobble_start(part.voice, note)
   rg_shape_start(part.voice, note)
   @rg_sides[part.voice] = rg_note_pan(note)

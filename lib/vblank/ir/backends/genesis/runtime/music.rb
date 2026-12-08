@@ -967,6 +967,28 @@ module VBlank
               asm.rts
             end
 
+            # Sets FALL_SHIFT for the note about to start: how many 256ths of a frame later its first drop falls in this time
+            # round than in the first (IR::Tunes.fall_shift). Both counts add the note's place and wrap at a frame, so a
+            # word's own wrap is the fraction. D0 to D2 and A0 are used.
+            def emit_note_fall_shift(asm, at)
+              m = Genesis::Music
+              asm.movea(:l, at.call(NOTE), asm.a(0))
+              asm.move(:w, asm.disp(0, m::NOTE_SOUNDS), asm.d(1))
+              asm.and(:w, asm.imm(0xFF00), asm.d(1))
+              asm.move(:w, at.call(LOOP_PHASE), asm.d(0))
+              asm.add(:w, asm.d(1), asm.d(0)) # the count as this round started, and the place
+              asm.movea(:l, at.call(SONG), asm.a(0))
+              asm.move(:w, asm.disp(0, m::EXACT_FIRST), asm.d(2))
+              asm.sub(:w, asm.disp(0, m::EXACT_FRACTION), asm.d(2)) # ...against the count as the first round started
+              asm.add(:w, asm.d(1), asm.d(2))
+              asm.and(:l, asm.imm(0xFFFF), asm.d(0))
+              asm.and(:l, asm.imm(0xFFFF), asm.d(2))
+              asm.sub(:l, asm.d(2), asm.d(0))
+              asm.add(:l, asm.imm(128), asm.d(0)) # rounded to the nearest 256th, a half up
+              asm.asr(:l, 8, asm.d(0))
+              asm.move(:w, asm.d(0), at.call(Sound::FALL_SHIFT))
+            end
+
             # rt_music_song_frame: each part's note whose frame has come, then the frame on
             # (Reference::Player#play_song_frame and #advance_song_frame).
             def emit_song_frame(asm, at, memory, level_at, sharing, recorded)
@@ -1041,9 +1063,11 @@ module VBlank
                 Effects.emit_claim_call(asm, at, fm: plays_fm_voices?(memory), note_places: exact_loops?(memory))
                 asm.branch(:eq, "rt_music_part_passed")
               end
+              emit_note_fall_shift(asm, at) if memory.reserved?(Sound::FALL_SHIFT)
               emit_group_at(asm, at.call(NOTE), m::NOTE_HEAD)
               emit_note_loudness(asm, at, memory) if level_at
               emit_group_at(asm, at.call(NOTE), m::NOTE_TAIL)
+              asm.clr(:w, at.call(Sound::FALL_SHIFT)) if memory.reserved?(Sound::FALL_SHIFT)
               emit_note_changes(asm, memory)
               asm.label("rt_music_part_passed")
               asm.move(:w, at.call(PART), asm.d(1))

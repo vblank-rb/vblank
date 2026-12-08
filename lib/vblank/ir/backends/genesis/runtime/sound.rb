@@ -56,6 +56,13 @@ module VBlank
             FALL_ATTENUATION = "rt sound fall attenuation"
             FALL_EVERY = "rt sound fall every"
             FALL_WAIT = "rt sound fall wait"
+            # ...and, in a game with a song that keeps the fraction of a frame its loop has, how many 256ths of a frame later the
+            # first drop of the note being struck falls than on the song's first time round (IR::Tunes.fall_shift), set by the
+            # music for the length of the note's commands and nought otherwise.
+            FALL_SHIFT = "rt sound fall shift"
+            # ...and the shift each entry of LOG was logged under, a word each, which the entry's fall is moved by when it is read
+            # back (Genesis::HeadlessRun#read_sound_entries), since the table holds the first time round's.
+            LOG_SHIFT = "rt sound log shift"
             VOICES = 4
 
             # The sound log, for whoever reads a run back: every sound statement the game ran, as the number
@@ -94,11 +101,13 @@ module VBlank
               end
             end
 
-            def reserve(memory, falls: false)
+            def reserve(memory, falls: false, exact_loop: false)
               [ON, LOGGED, TICKS_LEFT].each { |name| memory.reserve(name, 2) }
               [VOLUMES, STEPS, COUNTS].each { |name| memory.reserve(name, VOICES * 2) }
               [FALL_STEPS, FALL_ATTENUATION, FALL_EVERY].each { |name| memory.reserve(name, VOICES * 2) } if falls
               memory.reserve(FALL_WAIT, VOICES * 4) if falls
+              memory.reserve(FALL_SHIFT, 2) if falls && exact_loop
+              memory.reserve(LOG_SHIFT, LOG_LENGTH * 2) if falls && exact_loop
               memory.reserve(LOG, LOG_LENGTH * 2)
               memory.reserve(LOGGED_BY_PASS, Frame::STEPS_KEPT * LOGGED_SLOT_BYTES)
             end
@@ -108,11 +117,11 @@ module VBlank
             def emit(asm, memory, songs: false, samples: false)
               at = ->(name, plus = 0) { asm.disp(5, memory.displacement(name) + plus) }
               strikes = Strikes.strikes?(memory)
-              emit_log(asm, at, samples, strikes: strikes)
+              emit_log(asm, at, samples, memory, strikes: strikes)
               emit_chip_writes(asm, at, samples, strikes: strikes)
               emit_loudness(asm, at, strikes: strikes, fm: memory.reserved?(Music::FM_MARK), falls: memory.reserved?(FALL_STEPS))
               emit_fades(asm, at)
-              emit_falls(asm, at) if memory.reserved?(FALL_STEPS)
+              emit_falls(asm, at, memory) if memory.reserved?(FALL_STEPS)
               emit_frame(asm, memory, at, songs, samples)
             end
 
@@ -120,7 +129,7 @@ module VBlank
             # rt_sound_log(entry): the entry's number into the ring, and one more counted.
             # With +strikes+ in a game that plays no recording, no FM register's value is kept yet
             # (Strikes's rt_strikes_unkept; Recordings does it in one that does).
-            def emit_log(asm, at, samples, strikes: false)
+            def emit_log(asm, at, samples, memory, strikes: false)
               asm.label("rt_sound_on")
               asm.move(:w, asm.imm(1), at.call(ON))
               asm.jsr(asm.abs_l("rt_strikes_unkept")) if strikes && !samples
@@ -133,6 +142,10 @@ module VBlank
               asm.add(:w, asm.d(1), asm.d(1))
               asm.lea(at.call(LOG), asm.a(1))
               asm.move(:w, asm.d(0), asm.idx(1, 0, 1, :w))
+              if memory.reserved?(LOG_SHIFT)
+                asm.lea(at.call(LOG_SHIFT), asm.a(1))
+                asm.move(:w, at.call(FALL_SHIFT), asm.idx(1, 0, 1, :w))
+              end
               asm.addq(:w, 1, at.call(LOGGED))
               asm.rts
             end
@@ -397,12 +410,12 @@ module VBlank
 
             # rt_sound_fall(voice and steps, every): the voice, set to a volume by the [:loud ...] before it, dropping
             # that many steps of attenuation every so many 256ths of a frame from now on.
-            # rt_sound_fall_after(voice, wait): its first drop that many 256ths of a frame on, less two halves of a
-            # frame: the half ChipWrites added to keep it from being negative, and the half that rounds a drop to the
-            # frame nearest it (Audio::NoteFall#wait_to_first_drop).
+            # rt_sound_fall_after(voice, wait): its first drop that many 256ths of a frame on, the bias
+            # ChipWrites added to keep it from being negative (Audio::NoteFall::FIRST_WAIT_BIAS) and the half of a frame that
+            # rounds a drop to the frame nearest it (Audio::NoteFall#wait_to_first_drop), plus FALL_SHIFT.
             # rt_sound_falls: every falling voice, a frame on. A drop is due while its wait is nought or less, and
             # a wait that has run out counts the next from the one before, so no drop is lost to a frame's length.
-            def emit_falls(asm, at)
+            def emit_falls(asm, at, memory)
               asm.label("rt_sound_fall")
               asm.tst(:w, at.call(ON))
               asm.branch(:eq, "rt_sound_fall_done")
@@ -446,7 +459,12 @@ module VBlank
               asm.add(:w, asm.d(2), asm.d(2)) # four bytes a voice
               asm.moveq(0, asm.d(3))
               asm.move(:w, asm.d(1), asm.d(3))
-              asm.sub(:l, asm.imm(2 * VBlank::Audio::NoteFall::HALF_FRAME), asm.d(3)) # the half frame ChipWrites added, then the one that rounds
+              asm.sub(:l, asm.imm(VBlank::Audio::NoteFall::FIRST_WAIT_BIAS + VBlank::Audio::NoteFall::HALF_FRAME), asm.d(3)) # what ChipWrites added, then the half that rounds
+              if memory.reserved?(FALL_SHIFT)
+                asm.move(:w, at.call(FALL_SHIFT), asm.d(0))
+                asm.ext(:l, asm.d(0))
+                asm.add(:l, asm.d(0), asm.d(3))
+              end
               asm.lea(at.call(FALL_WAIT), asm.a(1))
               asm.move(:l, asm.d(3), asm.idx(1, 0, 2, :w))
               asm.rts

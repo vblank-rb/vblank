@@ -46,7 +46,7 @@ module VBlank
                       effect_tempo_now: false, fm: false, exact_loop: false, takes_voices: false, falls: false)
             Frame.reserve(memory, counted: counted, second_pad: second_pad, tap_plugs: tap_plugs)
             Picture.reserve(memory, picture: picture, colors: colors, sprites: sprites_over_picture, scene_tiles: scene_tiles, bends: bends)
-            Sound.reserve(memory, falls: falls) if sound
+            Sound.reserve(memory, falls: falls, exact_loop: exact_loop) if sound
             Recordings.reserve(memory, glides: glides, sides: recorded_sides) if samples
             return unless songs
           
