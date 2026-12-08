@@ -44,7 +44,7 @@ class TestGenesisSongTableSize < Minitest::Test
   end
 
   def test_a_song_of_more_than_the_table_holds_is_still_refused
-    error = assert_raises(VBlank::BuildError) { Genesis::CheckedRun.new.run(program_with(notes(4400)), frames: 4) }
+    error = assert_raises(VBlank::BuildError) { Genesis::CheckedRun.new.run(program_with(notes(7000)), frames: 4) }
 
     assert_match(/song table/, error.message)
   end

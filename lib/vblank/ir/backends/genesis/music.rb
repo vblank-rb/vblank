@@ -42,7 +42,18 @@ module VBlank
             # that does either has two things on a voice.
             @plays_wave = program.walk.any? { |node| node.kind == :wave } || @songs.any? { |song| song.voices.any? { |part| IR::Tunes.part_kind(part) == :wave } }
             @plays_recordings = Lowering::Sound.samples?(program)
+            @short_notes = self.class.short_notes?(program)
           end
+
+          # Whether the game's notes are NOTE_SHORT_BYTES long: none of its notes swells, wobbles, slides, steps through
+          # shapes or plays a recording, so the player reads nothing past a note's fifth word (Runtime::Music reserves
+          # SHORT_NOTES to match).
+          def self.short_notes?(program)
+            !wobbles?(program) && !steps_shapes?(program) && !swells_under_level?(program) && !slides?(program) && !fm_slides?(program) &&
+              !Lowering::Sound.samples?(program)
+          end
+
+          def note_bytes = @short_notes ? NOTE_SHORT_BYTES : NOTE_BYTES
 
           LoweringError = Genesis::LoweringError
 

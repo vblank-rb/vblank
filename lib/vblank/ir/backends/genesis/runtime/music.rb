@@ -115,6 +115,8 @@ module VBlank
             # A game whose songs have FM parts keeps a mark here, and the player then keeps the changes of the
             # chip's six FM voices beside the four console voices, and a place for each of the extra parts.
             FM_MARK = "rt music fm"
+            # Reserved in a game whose notes are Genesis::Music::NOTE_SHORT_BYTES long; it holds nothing.
+            SHORT_NOTES = "rt music short notes"
             CONSOLE_PARTS = Genesis::Music::CONSOLE_PARTS
 
             module_function
@@ -122,8 +124,9 @@ module VBlank
             # +follows_level+ for a game that sets the music volume; +effects+ how many sound effects it has.
             def reserve(memory, follows_level: false, effects: 0, holds: false, wobbles: false, steps_shapes: false, swells: false,
                         slides: false, fm_slides: false, sides: false, fm_variants: false, effect_clock_step: nil, effect_tempo_step: nil, tempo_now: false, fm: false, exact_loop: false,
-                        takes_voices: false, part_loops: false)
+                        takes_voices: false, part_loops: false, short_notes: false)
               memory.reserve(FM_MARK, 2) if fm
+              memory.reserve(SHORT_NOTES, 2) if short_notes
               memory.reserve(TAKEN, 2) if takes_voices && effects.positive?
               [LOOP_END, LOOP_FRACTION, LOOP_PHASE].each { |name| memory.reserve(name, 2) } if exact_loop
               voices = voice_count(fm)
@@ -181,6 +184,9 @@ module VBlank
             def holds?(memory) = memory.reserved?(TUNE_HELD)
             def exact_loops?(memory) = memory.reserved?(LOOP_END)
             def part_loops?(memory) = memory.reserved?(PART_FRAMES)
+
+            # How long a note of the game's table is, in bytes (Genesis::Music#note_bytes).
+            def note_bytes(memory) = memory.reserved?(SHORT_NOTES) ? Genesis::Music::NOTE_SHORT_BYTES : Genesis::Music::NOTE_BYTES
             def takes_voices?(memory) = memory.reserved?(TAKEN)
             def wobbles?(memory) = memory.reserved?(WOBBLES)
             def plays_fm_voices?(memory) = memory.reserved?(FM_MARK)
@@ -1044,7 +1050,7 @@ module VBlank
               asm.cmp(:w, asm.d(2), asm.d(0))
               asm.branch(:cc, "rt_music_part_next")
               # The next note: its frame, and where its groups are.
-              asm.mulu(asm.imm(m::NOTE_BYTES), asm.d(0))
+              asm.mulu(asm.imm(note_bytes(memory)), asm.d(0))
               asm.and(:l, asm.imm(0xFFFF), asm.d(3))
               asm.add(:l, asm.d(3), asm.d(0))
               asm.lea(asm.abs_l("music_data"), asm.a(0))

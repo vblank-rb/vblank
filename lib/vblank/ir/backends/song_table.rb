@@ -108,6 +108,9 @@ module VBlank
         NOTE_WOBBLE = 12 # Where its wobble's record is, nought for a note that holds its pitch
         NOTE_SHAPES = 14 # Where its shapes' record is, nought for a note that holds its shape
         NOTE_BYTES = 16
+        # A note's first five words, up to and including the one that says whether it sounds. A console whose player
+        # reads nothing past them (#note_bytes) keeps its notes this long.
+        NOTE_SHORT_BYTES = 10
         # A wobble's record (#wobble_record), in bytes: the frames it waits, the frames each swing
         # holds, and the groups that take the voice above and below the note's pitch and log it.
         WOBBLE_WAITS = 0
@@ -453,7 +456,7 @@ module VBlank
                   notes.each { |note| @apart_notes.concat(note_words(note, places)) }
                 else
                   words = notes.map { |note| note_words(note, places) }
-                  shared = first_notes && first_notes.first.last(words.size) == words ? first_notes.last + ((first_notes.first.size - words.size) * NOTE_BYTES) : nil
+                  shared = first_notes && first_notes.first.last(words.size) == words ? first_notes.last + ((first_notes.first.size - words.size) * note_bytes) : nil
                   entries[entry + (which * 2)] = shared || (at + tail.size) * 2
                   first_notes = [words, (at + tail.size) * 2] if which.zero?
                   tail.concat(words.flatten) unless shared
@@ -500,8 +503,13 @@ module VBlank
           frame, head, tail, written, sounds, recording, wobble, shapes, swell, slide, place = note
           pitches = slide || wobble
           [frame, places.fetch(head), places.fetch(tail), written, (sounds ? 1 : 0) | (place.to_i << 8), swell ? places.fetch(swell) : recording || 0,
-           pitches ? places.fetch(pitches) : 0, shapes ? places.fetch(shapes) : 0]
+           pitches ? places.fetch(pitches) : 0, shapes ? places.fetch(shapes) : 0].first(note_bytes / 2)
         end
+
+        # How long each note is in bytes. NOTE_BYTES, unless a subclass's player never reads a note's swell, recording,
+        # wobble or shapes words, and so keeps none (NOTE_SHORT_BYTES). A console that keeps notes apart
+        # (+notes_apart+) always has NOTE_BYTES.
+        def note_bytes = NOTE_BYTES
 
         # What the table holds for one part: its two lists of notes, the first time round and every
         # time after, each note [its frame, its head group, its tail group, its volume as written,

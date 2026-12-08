@@ -513,7 +513,7 @@ module VBlank
               asm.move(:w, asm.idx(1, CURSORS, 1, :w), asm.d(0))
               asm.cmp(:w, asm.disp(0, m::NOTE_COUNT), asm.d(0))
               asm.branch(:cc, "rt_sfx_frame_next")
-              asm.mulu(asm.imm(m::NOTE_BYTES), asm.d(0))
+              asm.mulu(asm.imm(Music.note_bytes(memory)), asm.d(0))
               asm.moveq(0, asm.d(2))
               asm.move(:w, asm.disp(0, m::NOTES_AT), asm.d(2))
               asm.add(:l, asm.d(2), asm.d(0))
