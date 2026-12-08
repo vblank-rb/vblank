@@ -50,7 +50,13 @@ module VBlank
             # How many recordings sound together (Console::DOS.recordings_at_once).
             VOICES = Console::DOS.recordings_at_once
 
-            # A voice is eight words and eight more, each a word, at these offsets.
+            # The game's own wave and noise voices sound beside the recordings' (and never count toward their number):
+            # the mix reads the wave voice as a recording of one wave, and makes the noise voice's hiss itself.
+            WAVE_VOICE = VOICES
+            NOISE_VOICE = VOICES + 1
+            VOICES_IN_ALL = VOICES + 2
+
+            # A voice is sixteen words, each at these offsets.
             VOICE_BYTES = 32
             ON = 0 # 1 while the voice sounds, as the frames count them
             NAME = 2 # the number of the log entry [:sample, name] its play wrote
@@ -65,6 +71,17 @@ module VBlank
             APOS = 20 # the sample the card's mix has reached, and the part of one
             AFRAC = 22
             AON = 24 # 1 while the mix reads it
+
+            # What the noise voice keeps where a recording keeps its own, which it has no use for (its step is the
+            # steps of the hiss for each sample the card plays).
+            N_VOLUME = LOUDNESS # 0 to 15
+            N_FADE_SAMPLES = BACK # how many samples each step of volume lasts, or 0 for a hit that does not fade
+            N_FADE_COUNT = LENGTH # ...and how many are left of this step
+            N_ROW = LPOS # the row of bits the hiss is made of
+            N_MASK = LFRAC # the bits flipped where a bit falls off its end
+            N_HIGH = APOS # whether the last bit that fell off was a 1
+            N_PHASE = AFRAC # the part of a step of the hiss the samples so far have made
+            N_AMPLITUDE = 26 # how far from 0 a sample goes, up or down
 
             # The samples in one half of the buffer: the interrupt comes this often.
             HALF = 256
@@ -83,7 +100,7 @@ module VBlank
 
             def self.reserve(memory)
               WORDS.each { |name| memory.reserve(name, 4) }
-              memory.reserve(VOICE_TABLE, VOICES * VOICE_BYTES)
+              memory.reserve(VOICE_TABLE, VOICES_IN_ALL * VOICE_BYTES)
               memory.reserve(SUMS, HALF * 4)
               memory.reserve(OUT, HALF * 2 * 3)
             end
@@ -100,6 +117,7 @@ module VBlank
               emit_start(asm, memory, settings, at)
               emit_irq(asm, memory, settings, at)
               emit_play(asm, memory)
+              emit_wave_and_noise(asm, memory)
               emit_stop(asm, memory)
               emit_frames(asm, memory, settings)
             end
@@ -293,7 +311,7 @@ module VBlank
               asm.push(:di)
               # Is any voice sounding? None is silence, 80h each.
               asm.mov(:bx, memory[VOICE_TABLE])
-              asm.mov(:cx, VOICES)
+              asm.mov(:cx, VOICES_IN_ALL)
               asm.xor(:dx, :dx)
               asm.label("rt_sample_count_voices")
               asm.cmp(voice(AON), 0)
@@ -316,7 +334,7 @@ module VBlank
               asm.xor(:eax, :eax)
               asm.stos(32, rep: true)
               asm.mov(:bx, memory[VOICE_TABLE])
-              asm.mov(:dx, VOICES)
+              asm.mov(:dx, VOICES + 1)
               asm.label("rt_sample_next_voice")
               asm.cmp(voice(AON), 0)
               asm.je("rt_sample_voice_done")
@@ -327,6 +345,7 @@ module VBlank
               asm.add(:bx, VOICE_BYTES)
               asm.dec(:dx)
               asm.jne("rt_sample_next_voice")
+              emit_mix_noise(asm, memory)
               emit_make_bytes(asm, memory, settings)
               asm.ret
             end
@@ -413,6 +432,8 @@ module VBlank
               asm.pushf
               asm.cli
               asm.push(:ebx)
+              asm.push(:ebp)
+              asm.mov(:ebp, :ebx)
               asm.mov(:bx, memory[VOICE_TABLE])
               asm.label("rt_sample_play_find")
               asm.cmp(voice(ON), 0)
@@ -420,10 +441,19 @@ module VBlank
               asm.add(:bx, VOICE_BYTES)
               asm.cmp(:bx, memory[VOICE_TABLE] + (VOICES * VOICE_BYTES))
               asm.jb("rt_sample_play_find")
+              asm.jmp("rt_sample_play_done")
+              asm.label("rt_sample_play_found")
+              asm.call("rt_sample_set_voice")
+              asm.mov(voice(ON), 1)
+              asm.label("rt_sample_play_done")
+              asm.pop(:ebp)
               asm.pop(:ebx)
               asm.popf
               asm.ret
-              asm.label("rt_sample_play_found")
+
+              # rt_sample_set_voice: the voice BX started at its recording's top: EAX = the log entry's number, ECX =
+              # the step, EDX = the loudness, SI = the length, DI = the paragraph, BP = how far it reads back.
+              asm.label("rt_sample_set_voice")
               asm.mov(voice(NAME), :ax)
               asm.mov(voice(STEP_FRAC), :cx)
               asm.shr(:ecx, 16)
@@ -431,13 +461,123 @@ module VBlank
               asm.mov(voice(LOUDNESS), :dx)
               asm.mov(voice(LENGTH), :si)
               asm.mov(voice(PARA), :di)
-              asm.pop(:eax)
-              asm.mov(voice(BACK), :ax)
+              asm.mov(voice(BACK), :bp)
               [LPOS, LFRAC, APOS, AFRAC].each { |field| asm.mov(voice(field), 0) }
-              asm.mov(voice(ON), 1)
               asm.mov(voice(AON), 1)
+              asm.ret
+            end
+
+            # rt_wave_play: the wave voice started on a waveform, which the mix reads as a recording that loops (the
+            # arguments of rt_sample_play, but for the log entry's number, which it has no use for). The voice is
+            # never counted by the frames: it sounds until stopped, and logs nothing as it goes round.
+            # rt_wave_stop: the wave voice stopped. rt_noise_play: the noise voice started on a hit: EAX = its step, in
+            # 65536ths of a step of the hiss for each sample, ECX = the row of bits to start from, EBX = the bits
+            # flipped, EDX = its volume, SI = how many samples each step of volume lasts (0 for none).
+            def self.emit_wave_and_noise(asm, memory)
+              wave_at = memory[VOICE_TABLE] + (WAVE_VOICE * VOICE_BYTES)
+              noise_at = memory[VOICE_TABLE] + (NOISE_VOICE * VOICE_BYTES)
+              asm.label("rt_wave_play")
+              asm.pushf
+              asm.cli
+              asm.push(:ebx)
+              asm.push(:ebp)
+              asm.mov(:ebp, :ebx)
+              asm.mov(:bx, wave_at)
+              asm.call("rt_sample_set_voice")
+              asm.pop(:ebp)
+              asm.pop(:ebx)
               asm.popf
               asm.ret
+
+              asm.label("rt_wave_stop")
+              asm.mov(X86.mem(nil, wave_at + AON, size: 16), 0)
+              asm.ret
+
+              asm.label("rt_noise_play")
+              asm.pushf
+              asm.cli
+              asm.push(:edi)
+              asm.mov(:di, noise_at)
+              asm.mov(X86.mem(:di, STEP_FRAC, size: 16), :ax)
+              asm.shr(:eax, 16)
+              asm.mov(X86.mem(:di, STEP_WHOLE, size: 16), :ax)
+              asm.mov(X86.mem(:di, N_ROW, size: 16), :cx)
+              asm.mov(X86.mem(:di, N_MASK, size: 16), :bx)
+              asm.mov(X86.mem(:di, N_VOLUME, size: 16), :dx)
+              asm.mov(:ax, :dx)
+              asm.shl(:ax, 3)
+              asm.sub(:ax, :dx) # seven for each step of volume
+              asm.mov(X86.mem(:di, N_AMPLITUDE, size: 16), :ax)
+              asm.mov(X86.mem(:di, N_FADE_SAMPLES, size: 16), :si)
+              asm.mov(X86.mem(:di, N_FADE_COUNT, size: 16), :si)
+              asm.mov(X86.mem(:di, N_PHASE, size: 16), 0)
+              asm.mov(X86.mem(:di, N_HIGH, size: 16), 0)
+              asm.mov(X86.mem(:di, AON, size: 16), 1)
+              asm.test(:dx, :dx)
+              asm.jne("rt_noise_play_done")
+              asm.mov(X86.mem(:di, AON, size: 16), 0)
+              asm.label("rt_noise_play_done")
+              asm.pop(:edi)
+              asm.popf
+              asm.ret
+            end
+
+            # The noise voice's half added into the sums, as the hiss the console's own noise voice makes: a row of
+            # bits that steps at the voice's rate and whose last bit to fall off is the sample's sign, held until
+            # the next sample (Backends::Native's noise_sample). A voice that fades loses a step of volume each time
+            # its count of samples runs out, and stops at nothing.
+            def self.emit_mix_noise(asm, memory)
+              noise = ->(field, size = 16) { X86.mem(:bx, field, size: size) }
+              asm.mov(:bx, memory[VOICE_TABLE] + (NOISE_VOICE * VOICE_BYTES))
+              asm.cmp(noise.call(AON), 0)
+              asm.je("rt_noise_left")
+              asm.mov(:si, noise.call(N_ROW))
+              asm.mov(:dx, noise.call(N_PHASE))
+              asm.mov(:di, memory[SUMS])
+              asm.mov(:cx, HALF)
+              asm.label("rt_noise_sample")
+              asm.add(:dx, noise.call(STEP_FRAC))
+              asm.mov(:bp, noise.call(STEP_WHOLE))
+              asm.adc(:bp, 0)
+              asm.je("rt_noise_stepped")
+              asm.label("rt_noise_step")
+              asm.shr(:si, 1)
+              asm.setb(:al)
+              asm.jae("rt_noise_not_fallen")
+              asm.xor(:si, noise.call(N_MASK))
+              asm.label("rt_noise_not_fallen")
+              asm.dec(:bp)
+              asm.jne("rt_noise_step")
+              asm.mov(noise.call(N_HIGH, 8), :al)
+              asm.label("rt_noise_stepped")
+              asm.movzx(:eax, noise.call(N_AMPLITUDE))
+              asm.cmp(noise.call(N_HIGH), 0)
+              asm.jne("rt_noise_high")
+              asm.neg(:eax)
+              asm.label("rt_noise_high")
+              asm.add(X86.mem(:di, 0, size: 32), :eax)
+              asm.add(:di, 4)
+              asm.cmp(noise.call(N_FADE_SAMPLES), 0)
+              asm.je("rt_noise_next")
+              asm.dec(noise.call(N_FADE_COUNT))
+              asm.jne("rt_noise_next")
+              asm.mov(:ax, noise.call(N_FADE_SAMPLES))
+              asm.mov(noise.call(N_FADE_COUNT), :ax)
+              asm.dec(noise.call(N_VOLUME))
+              asm.mov(:ax, noise.call(N_VOLUME))
+              asm.shl(:ax, 3)
+              asm.sub(:ax, noise.call(N_VOLUME))
+              asm.mov(noise.call(N_AMPLITUDE), :ax)
+              asm.cmp(noise.call(N_VOLUME), 0)
+              asm.jne("rt_noise_next")
+              asm.mov(noise.call(AON), 0)
+              asm.jmp("rt_noise_left")
+              asm.label("rt_noise_next")
+              asm.dec(:cx)
+              asm.jne("rt_noise_sample")
+              asm.mov(noise.call(N_ROW), :si)
+              asm.mov(noise.call(N_PHASE), :dx)
+              asm.label("rt_noise_left")
             end
 
             # rt_sample_stop: EAX = the number of the log entry [:sample, name] of the voices to stop, or -1 for

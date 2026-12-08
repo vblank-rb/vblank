@@ -763,7 +763,7 @@ module VBlank
           raise not_made_yet_error.new(
             "The song #{song.name.inspect} has a note with its own `wave:` or `metallic:`, and the game sets its music volume. " \
             "The #{console_title} build does not make that yet. To fix this, give `plays:` or `metallic:` to the part and not " \
-            "to its notes. Or build the game for the Game Boy Advance alone for now (`consoles: %i[gba]`).", part: "the sound"
+            "to its notes. Or build the game for the Game Boy Advance alone for now (`consoles: %i[gba]`).", part: "notes with a waveform or rattle of their own under a music volume"
           )
         end
 
@@ -778,7 +778,7 @@ module VBlank
           raise not_made_yet_error.new(
             "The song #{song.name.inspect} has more than #{self.class::RECORDED_PARTS} parts that play recordings. The #{console_title} " \
             "build does not make that yet. To fix " \
-            "this, build the game for the Game Boy Advance alone for now (`consoles: %i[gba]`).", part: "the sound"
+            "this, build the game for the Game Boy Advance alone for now (`consoles: %i[gba]`).", part: "a song with more recorded parts than recordings sound at once"
           )
         end
       end

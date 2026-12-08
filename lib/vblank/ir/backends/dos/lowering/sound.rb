@@ -12,7 +12,7 @@ module VBlank
           # then the entry's number added to the program's own sound log (rt_sound_log), which a run reads
           # back as the interpreter's words (#sound_entries). Mixed into Lowering.
           module Sound
-            STATEMENT_KINDS = %i[enable_sound beep play_song stop_music play_from_list hold_music play_sound_effect play_sample stop_sample].freeze
+            STATEMENT_KINDS = %i[enable_sound beep play_song stop_music play_from_list hold_music play_sound_effect play_sample stop_sample wave stop_wave noise].freeze
 
             # The most samples one recording can have: the mix holds a position in one 16-bit word, and a step
             # past the end must not wrap round it.
@@ -28,8 +28,8 @@ module VBlank
             # Whether +program+ makes any sound this build plays.
             def self.used_by?(program) = program.walk.any? { |node| STATEMENT_KINDS.include?(node.kind) }
 
-            # Whether +program+ plays a recording, and so carries the Sound Blaster's mix (Runtime::Samples).
-            def self.samples?(program) = program.walk.any? { |node| node.kind == :play_sample }
+            # Whether +program+ plays a recording, a wave or a noise, and so carries the Sound Blaster's mix (Runtime::Samples).
+            def self.samples?(program) = program.walk.any? { |node| %i[play_sample wave noise].include?(node.kind) }
 
             # Whether +program+ plays songs, and so carries their table and their player (Runtime::Music).
             def self.songs?(program) = program.walk.any? { |node| %i[play_song stop_music play_from_list hold_music play_sound_effect].include?(node.kind) }
@@ -112,6 +112,9 @@ module VBlank
               when :play_sound_effect then emit_play_sound_effect(node)
               when :play_sample then emit_play_sample(node)
               when :stop_sample then emit_stop_sample(node)
+              when :wave then emit_wave(node)
+              when :stop_wave then emit_stop_wave
+              when :noise then emit_noise(node)
               else raise LoweringError, "no writer here for #{node.kind.inspect}"
               end
             end
@@ -180,7 +183,63 @@ module VBlank
                   at
                 end
               end
+              make_wave_tables
               refuse_too_many_recording_bytes!
+            end
+
+            # Each waveform a `wave` names, at each loudness it is played at, as the bytes the mix reads as a recording
+            # of one wave: a step (0 to 15) is that far either side of the middle, scaled by the loudness's quarters
+            # (Audio::Sound.wave_level_quarters) to reach about the height a recording of the same level does.
+            def make_wave_tables
+              @wave_paragraphs = {}
+              @program.walk.select { |node| node.kind == :wave }.each do |node|
+                @wave_paragraphs[[node.shape, node.volume]] ||= begin
+                  quarters = wave_quarters(node.volume)
+                  bytes = VBlank::Audio::Sound.wavetable(node.shape).map { |step| ((2 * step) - 15) * quarters * 7 / 4 }.pack("c*")
+                  at = @sound_region.bytesize / 16
+                  @sound_region << bytes << ("\0" * ((-bytes.bytesize) % 16))
+                  at
+                end
+              end
+            end
+
+            # How loud a `wave` is, in quarters of the loudest: its level's name, or a volume from 0 to 15 rounded to one.
+            def wave_quarters(volume)
+              level = volume.is_a?(Integer) ? VBlank::Audio::Sound.wave_level(volume) : volume
+              VBlank::Audio::Sound.wave_level_quarters(level)
+            end
+
+            # Reference#exec_wave: the waveform played on the wave voice until it is stopped or played again, looped at
+            # the pitch asked for (thirty-two steps to each wave).
+            def emit_wave(node)
+              sound = VBlank::Audio::Sound
+              emit_sound_entry([:wave, { shape: node.shape, frequency: node.frequency, volume: node.volume }]) do
+                step = [((node.frequency * sound::WAVE_SAMPLES * 65_536.0) / sample_clock.rate).round, 1].max
+                emit_values_into(%i[eax ecx edx ebx], [0, step, 512, sound::WAVE_SAMPLES].map { |number| Build.int(number) })
+                @asm.mov(:si, sound::WAVE_SAMPLES)
+                @asm.mov(:di, @wave_paragraphs.fetch([node.shape, node.volume]))
+                @asm.call("rt_wave_play")
+              end
+            end
+
+            # Reference#exec_stop_wave.
+            def emit_stop_wave
+              emit_sound_entry([:stop_wave]) { @asm.call("rt_wave_stop") }
+            end
+
+            # Reference#exec_noise: the hit played on the noise voice, which the mix makes the hiss of (Runtime::Samples).
+            def emit_noise(node)
+              sound = VBlank::Audio::Sound
+              hit = sound.resolve_noise(node.preset, pitch: node.pitch, decay: node.decay, volume: node.volume, metallic: node.metallic)
+              emit_sound_entry([:noise, hit]) do
+                rate = sample_clock.rate
+                bits = sound.noise_register_bits(hit.fetch(:metallic))
+                step = ((sound::NOISE_CLOCK_HZ.to_f / sound.noise_hit_step_ticks(hit.fetch(:pitch)) / rate) * 65_536).round
+                fade = sound::FADE_STEP_SIXTY_FOURTHS.fetch(hit.fetch(:decay)) * rate / 64
+                emit_values_into(%i[eax ecx edx ebx], [step, (1 << bits) - 1, hit.fetch(:volume), 3 << (bits - 2)].map { |number| Build.int(number) })
+                @asm.mov(:si, fade)
+                @asm.call("rt_noise_play")
+              end
             end
 
             def refuse_unmade_recording!(node)

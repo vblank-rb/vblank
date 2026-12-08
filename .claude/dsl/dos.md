@@ -183,7 +183,6 @@ and a game that reaches one of these parts is refused, naming the part, until it
 - 3D places: reached with `draw_place`; the steps `draw_place`, `fill_face`
 - lights: reached with `spotlight`, `iris_in`, `iris_out`, `iris_shut?`; the steps `shade_outside`, `show_light_now`
 - a layer seen through another: no verb of its own reaches it; the steps `see_through`
-- the noise and wave voices: reached with `noise`, `wave`, `stop_wave`; the steps `noise`, `wave`, `stop_wave`
 - how far a trigger is pulled: reached with `pulled`; the steps `pulled`
 - rumble: reached with `rumble`; the steps `rumble`
 - a block of tiles set at once: reached with `background`; the steps `set_tile_block`

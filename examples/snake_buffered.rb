@@ -79,7 +79,7 @@ module BufferedSnake
   # How far down each column hangs, one wave of it over 16 columns, 0 to 8 pixels.
   SWAY = (0...16).map { |i| ((Math.sin(i * 2 * Math::PI / 16) + 1) * 4).round }
 
-  GAME = VBlank.game("SNAKEBUF", consoles: %i[gba]) do
+  GAME = VBlank.game("SNAKEBUF", consoles: %i[gba dos]) do
     screen :bitmap, tear_free: true # <-- the whole difference. Remove it and it tears.
     enable_sound
 

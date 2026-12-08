@@ -110,4 +110,72 @@ class TestDOSRecordings < Minitest::Test
     assert_in_delta full * 64 / 127.0, half, full * 0.08
     assert_operator none, :<, 50
   end
+
+  # A wave is played as a recording of one wave that goes round and round until it is stopped: it is heard at its
+  # pitch (found from the wave's own length, HeadlessRun#pitch_each_frame) and silent after stop_wave.
+  private def waving(main_volume: nil, stop_at: 30)
+    program_of do
+      screen :bitmap
+      main_volume ? enable_sound(main_volume: main_volume) : enable_sound
+      pass = var :pass, 0
+      game_loop do
+        pass += 1
+        wave :square, 440 if pass == 3
+        stop_wave if pass == stop_at
+      end
+    end
+  end
+
+  def test_a_wave_is_heard_at_its_pitch_until_stopped
+    run = played(waving, 60)
+    pitches = run.pitch_each_frame[10..28].compact
+
+    assert_operator loudest(run, 10..28), :>, 1000
+    refute_empty pitches, "a wave is heard as one pitch"
+    assert_includes 420..460, pitches.sum / pitches.size.to_f
+    assert_operator loudest(run, 45..59), :<, 50, "silent after stop_wave"
+    assert_equal [:wave, :stop_wave], run.audio.map(&:first).select { |kind| %i[wave stop_wave].include?(kind) }
+  end
+
+  def test_a_wave_is_lowered_by_the_main_volume
+    full = loudest(played(waving(main_volume: 127), 40), 10..28)
+    half = loudest(played(waving(main_volume: 64), 40), 10..28)
+
+    assert_in_delta full * 64 / 127.0, half, full * 0.08
+  end
+
+  private def hitting(**options)
+    program_of do
+      screen :bitmap
+      enable_sound
+      pass = var :pass, 0
+      game_loop do
+        pass += 1
+        noise(**options) if pass == 3
+      end
+    end
+  end
+
+  # A hiss has no one pitch (it is heard as noise, not a note), is heard while it lasts and dies away.
+  def test_a_noise_is_heard_as_noise_and_fades
+    run = played(hitting(decay: :fast, volume: 15), 60)
+
+    assert_operator loudest(run, 5..10), :>, 1000
+    assert_operator loudest(run, 40..59), :<, 50, "a fast hit has faded away"
+    assert_nil run.pitch_each_frame[5..10].find { |hertz| hertz }, "a hiss is no note"
+    assert_equal :noise, run.audio.map(&:first).find { |kind| kind == :noise }
+  end
+
+  def test_a_noise_that_does_not_fade_goes_on
+    run = played(hitting(decay: :none, volume: 15), 60)
+
+    assert_operator loudest(run, 45..59), :>, 1000
+  end
+
+  def test_a_quieter_noise_is_quieter
+    loud = loudest(played(hitting(decay: :none, volume: 15), 30), 5..25)
+    soft = loudest(played(hitting(decay: :none, volume: 7), 30), 5..25)
+
+    assert_in_delta loud * 7 / 15.0, soft, loud * 0.1
+  end
 end

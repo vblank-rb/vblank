@@ -94,7 +94,7 @@ module VBlank
             when :enabled then enable(voicing.channels)
             when :beep then beep(entry.last, voicing.main_volume)
             when :note, :sound_effect, :duty, :wave, :stop_wave then [] # a song's note is its [:voice ...] entry's to write
-            when :sample, :stop_sample then [] # a recording is the Sound Blaster's (Runtime::Samples), not the AdLib's
+            when :sample, :stop_sample, :noise then [] # a recording is the Sound Blaster's (Runtime::Samples), not the AdLib's
             when :voice then song_note(*entry[1, 4], fade: entry[FADE_OF_VOICE_ENTRY], level_follows: voicing.level_follows?(entry[2]),
                                                                   main_volume: voicing.main_volume)
             when :stop_music then song_stop(voicing.song_voices(entry.fetch(1)) & ~effect_voices)
