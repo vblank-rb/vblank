@@ -401,7 +401,7 @@ module VBlank
           # +first_table+ the background's first table among its tiles (Nodes::Background#tiles), which
           # a tile as drawn counts its own from (rg_runtime.h, RG_DRAWN_TABLE_SHIFT).
           StartFileBackgroundFill = Data.define(:entry, :start, :held, :stride, :places, :from, :lists, :set, :starts_pool, :ends_pool,
-                                                :first_place, :first_table)
+                                                :first_place, :first_table, :first_color_solid)
           BankFromFile = Data.define(:bank)
 
           def record_start_file_background_fill(start, places_start, bg, steps)
@@ -421,7 +421,8 @@ module VBlank
                 StartFileBackgroundFill.new(entry: entry_of(bg), start: start, held: firsts.fetch(set), stride: stride,
                                             places: places_start + (places.fetch(number) * Picture::RUN_TILE_PIXELS), from: from,
                                             lists: lists, set: set, starts_pool: set == pool.sets.first, ends_pool: set == pool.sets.last,
-                                            first_place: places.fetch(number), first_table: bg.tiles.length)
+                                            first_place: places.fetch(number), first_table: bg.tiles.length,
+                                            first_color_solid: bg.first_color_solid == true)
               end
             end
             @start_file_background_fills.concat(fills)
@@ -664,6 +665,12 @@ module VBlank
                                  "all-in-one."
           end
 
+          # Whether the fill starts its pool, and keeps each bank's first colour (StartFileNumbers::FILL_STARTS_POOL).
+          def pool_flags(fill)
+            (fill.starts_pool ? StartFileNumbers::FILL_STARTS_POOL : 0) |
+              (fill.first_color_solid ? StartFileNumbers::FILL_FIRST_COLOR_SOLID : 0)
+          end
+
           # The numbers rg_start_file_fill_background reads (rg_runtime.h has what each is).
           def start_file_background_rules(fill)
             from = fill.from
@@ -675,7 +682,7 @@ module VBlank
                       words.flip_bit || words.unset_bit, words.bank_at, words.bank_bits, words.row_tiles || 0,
                       from.tiles_at, from.tile_count, from.colors_at, from.bank_count, from.bank_size, fill.lists.length,
                       fill.held, words.cell_bytes, from.told_at, from.told_count, from.told_first, fill.stride,
-                      @start_file_map_cells_at.fetch([fill.entry, fill.set]), fill.places, fill.starts_pool ? 1 : 0, fill.ends_pool ? 1 : 0,
+                      @start_file_map_cells_at.fetch([fill.entry, fill.set]), fill.places, pool_flags(fill), fill.ends_pool ? 1 : 0,
                       words.front_bit_read, fill.entry, from.tiles_per_bank, fill.first_place, fill.first_table]
             unless header.length == StartFileNumbers::BACKGROUND_HEADER_NUMBERS
               raise ArgumentError, "A background fill's rules header has #{header.length} numbers, and StartFileNumbers::" \

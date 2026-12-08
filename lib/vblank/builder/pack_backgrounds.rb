@@ -101,11 +101,10 @@ module VBlank
         moving = moving_pack_tiles_of(tiles)
         refuse_moving_table_tiles!(name, tiles) unless moving.empty?
         refuse_first_color_solid_here!(name, tiles, moving, cell) if solid
-        refuse_first_color_solid_at_start!(name) if solid && pack_left_out?
         if pack_left_out?
           return declare_pack_background_read_at_start(name, tiles: tiles, map: map, colors: colors, across: across,
                                                              tiles_a_side: tiles_a_side, words: words, set_cells: set_cells,
-                                                             moving: moving, **others)
+                                                             moving: moving, solid: solid, **others)
         end
 
         # A slot's cells are known here: they are the told cells, written by their place in it.
@@ -444,12 +443,6 @@ module VBlank
                              "To fix this, leave out first_color_solid:."
       end
 
-      def refuse_first_color_solid_at_start!(name)
-        raise ArgumentError, "background :#{name} was given first_color_solid: true, and this build leaves the data pack out " \
-                             "of the game. This build does not make that yet. To fix this, build the game with its data pack " \
-                             "in it, or leave out first_color_solid:."
-      end
-
       def refuse_first_color_solid_in_areas!(name)
         raise ArgumentError, "background :#{name} was given first_color_solid: true, and it walks between areas. This build " \
                              "does not make that yet. To fix this, give the background one area, or leave out first_color_solid:."
@@ -758,15 +751,18 @@ module VBlank
       # key as it does built all-in-one. A told tile that takes turns is its run's tile instead.
       # The tiles the map draws come after them, made as the game starts.
       def declare_pack_background_read_at_start(name, tiles:, map:, colors:, across:, tiles_a_side:, words:, moving:, set_cells: nil,
-                                                **others)
+                                                solid: false, **others)
         made = pack_tiles_held_at_start(name, tiles: tiles, map: map, colors: colors, across: across, tiles_a_side: tiles_a_side,
-                                              words: words, moving: moving, set_cells: set_cells, first: 0)
+                                              words: words, moving: moving, set_cells: set_cells, first: 0, solid: solid)
         where = made.where
         refuse_oversized_map_at_start!(name, [where], made.held.length)
         tileset = :"background :#{name} tiles"
         tiles(tileset, made.held.to_h { |picture| [picture, picture] })
         handle = background(name, tiles: tileset, map: Array.new(where.rows) { Array.new(where.columns, made.held.first) }, **others)
-        @backgrounds.fetch(name).node.from_file = [where]
+        node = @backgrounds.fetch(name).node
+        node.from_file = [where]
+        # Each bank's first colour is held and read as a colour of its own (StartFile.fill_background).
+        node.first_color_solid = true if solid
         # The told cells' tiles are known here, and the map's are marked as the file is read.
         mark_tiles_in_front(name, made.told) if words.reads_front
         return handle.allow_undrawn_lists([]) if drawn_from_whole_table?(tiles)
@@ -838,9 +834,10 @@ module VBlank
 
       # The pictures and record of #declare_pack_background_read_at_start, for a background or an
       # area +name+ whose held tiles start at tile +first+ of the background's. Hands back a HeldAtStart.
-      def pack_tiles_held_at_start(name, tiles:, map:, colors:, across:, tiles_a_side:, words:, moving:, set_cells:, first:)
+      def pack_tiles_held_at_start(name, tiles:, map:, colors:, across:, tiles_a_side:, words:, moving:, set_cells:, first:,
+                                   solid: false)
         where, stand_ins = pack_stand_ins(name, tiles: tiles, map: map, colors: colors, across: across,
-                                                                    tiles_a_side: tiles_a_side, words: words)
+                                                                    tiles_a_side: tiles_a_side, words: words, solid: solid)
         # The tiles that take turns through pictures follow, each a tile of a run (PackTilePictures).
         unless moving.empty?
           runs, where = declare_pack_tile_runs_at_start(name, moving, where, first + stand_ins.length)
@@ -880,7 +877,7 @@ module VBlank
       # Where a background or an area +name+ is in the file (an IR::StartFile::Background naming no
       # tiles that take turns and no told cells yet), and the stand-ins it holds for it: one for
       # each bank of its colours, or the one tile of a background drawn from the whole table.
-      def pack_stand_ins(name, tiles:, map:, colors:, across:, tiles_a_side:, words:)
+      def pack_stand_ins(name, tiles:, map:, colors:, across:, tiles_a_side:, words:, solid: false)
         subject = "background :#{name}"
         [[tiles, "tiles:"], [map.with(first_pixel: 0, pixel_count: nil), "map:"], [colors, "colors:"]].each do |slot, what|
           refuse_slot_from_elsewhere!(slot, "#{subject}'s #{what}")
@@ -903,7 +900,7 @@ module VBlank
         stand_ins = if whole_table
                       [declare_table_stand_in(name)]
                     else
-                      where.bank_names.each_with_index.map { |list, bank| declare_bank_stand_in(name, list, bank, where, subject) }
+                      where.bank_names.each_with_index.map { |list, bank| declare_bank_stand_in(name, list, bank, where, subject, solid: solid) }
                     end
         [where, stand_ins]
       end
@@ -986,7 +983,7 @@ module VBlank
       # a marker for each colour of the bank (DataPacks#pack_colors_read_at_start), so the game
       # walks it, recolours with it and draws pictures in it by its name. A list of that name made
       # by another background from the slot is the same list; one the game declared itself is refused.
-      def declare_bank_stand_in(name, list, bank, where, subject)
+      def declare_bank_stand_in(name, list, bank, where, subject, solid: false)
         held = Array.new(where.bank_size) do |place|
           at = where.colors_at + (((bank * where.bank_size) + place) * COLOR_BYTES)
           start_file_color_marker(IR::StartFile::Color.new(at: at, format: where.color_format))
@@ -997,8 +994,8 @@ module VBlank
         side = Original::Slot::TILE_SIDE
         picture = :"background :#{name} bank #{bank}"
         node = Build.bitmap(picture, width: side, height: side, pixels: Array.new(side * side, 0).pack("v*"), transparent: nil,
-                                     colors: [0, *held.drop(1)], places: Array.new(side * side, 1).pack("C*"),
-                                     colors_name: list)
+                                     colors: (solid ? held : [0, *held.drop(1)]), places: Array.new(side * side, 1).pack("C*"),
+                                     colors_name: list, first_color_solid: solid)
         record_picture(node)
         record_visible_bounds(name: picture, width: side, height: side, cells: [], transparent: nil)
         picture

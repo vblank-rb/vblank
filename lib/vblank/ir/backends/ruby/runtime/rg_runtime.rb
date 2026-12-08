@@ -1126,9 +1126,9 @@ end
 def rg_start_file_fill_background(rules, map_cells, moving, pointed)
   map_at, cells, across, side, map_high_byte_first = rules[2, 5]
   cell_bytes, told_at, told_count, told_first = rules[20, 4]
-  cells_at, _places, starts_pool, ends_pool = rules[25, 4]
+  cells_at, _places, pool_flags, ends_pool = rules[25, 4]
   @rg_game_tile_pixels = @rg_game_tile_pixels.dup if @rg_game_tile_pixels.frozen?
-  if starts_pool == 1
+  if pool_flags & RG_FILL_STARTS_POOL != 0
     @rg_start_file_pool_tiles = {}
     rg_start_file_fill_pool_art(rules)
   end
@@ -1187,6 +1187,7 @@ def rg_start_file_fill_pool_art(rules)
   set_tiles = rules[24]
   places = rules[26]
   tiles_per_bank = rules[31]
+  solid = rules[27] & RG_FILL_FIRST_COLOR_SOLID != 0
   tile_format = RG_FILL_BACKGROUND_HEADER_NUMBERS
   color_format = tile_format + RG_TILE_FORMAT_NUMBERS
   lists = color_format + RG_COLOR_FORMAT_NUMBERS
@@ -1200,7 +1201,7 @@ def rg_start_file_fill_pool_art(rules)
       list = lists + (((set * bank_count) + bank) * (1 + bank_size))
       table = start + (((set * set_tiles) + held + (bank * tiles_per_bank)) * 64)
       bank_size.times do |place|
-        pixels[table + place] = if place.zero?
+        pixels[table + place] = if place.zero? && !solid
                                   RG_SEE_THROUGH
                                 elsif bank >= bank_count
                                   0
@@ -1260,6 +1261,7 @@ def rg_start_file_paint_cell_tile(rules, word, down, along, slot)
   _total, start, _map_at, _cells, _across, side, _high_byte_first, tile_bits, mirror_bit, flip_bit, bank_at, bank_bits, row_tiles,
     tiles_at, tile_count, colors_at, bank_count, bank_size, sets = rules
   set_tiles = rules[24]
+  solid = rules[27] & RG_FILL_FIRST_COLOR_SOLID != 0
   tile_format = RG_FILL_BACKGROUND_HEADER_NUMBERS
   color_format = tile_format + RG_TILE_FORMAT_NUMBERS
   lists = color_format + RG_COLOR_FORMAT_NUMBERS
@@ -1282,7 +1284,7 @@ def rg_start_file_paint_cell_tile(rules, word, down, along, slot)
     list = lists + (((set * bank_count) + bank) * (1 + bank_size))
     drawn = start + (((set * set_tiles) + slot) * 64)
     places.each_with_index do |place, at|
-      pixels[drawn + at] = if place.zero?
+      pixels[drawn + at] = if place.zero? && !solid
                              RG_SEE_THROUGH
                            elsif bank >= bank_count
                              0

@@ -50,6 +50,14 @@ module VBlank
           # background's first table among its tiles.
           BACKGROUND_HEADER_NUMBERS = 34
 
+          # The bits of the one number that says whether a map starts its pool (the first of a
+          # background's rules after where its map starts in the map cells, the one before whether
+          # it ends it): a pool's first map fills the pool's tables of colours, and with
+          # FILL_FIRST_COLOR_SOLID a table's place 0 is the bank's own first colour, where it is
+          # else see-through (a background told `first_color_solid: true`).
+          FILL_STARTS_POOL = 1
+          FILL_FIRST_COLOR_SOLID = 2
+
           # The numbers before the tile layout in a pose's rules (StartFileFills#start_file_pose_rules):
           # what is filled, the totals, how many copies of it there are, the turn, the colours, where
           # the frame's entry is in the file and where the frames' records start, the origin, where
@@ -97,6 +105,7 @@ module VBlank
             "RG_COLOR_CHANNEL_BITS_AT" => COLOR_CHANNEL_BITS_AT, "RG_COLOR_FORMAT_NUMBERS" => COLOR_FORMAT_NUMBERS,
             "RG_FILL_RULES_HEADER_NUMBERS" => RULES_HEADER_NUMBERS,
             "RG_FILL_BACKGROUND_HEADER_NUMBERS" => BACKGROUND_HEADER_NUMBERS,
+            "RG_FILL_STARTS_POOL" => FILL_STARTS_POOL, "RG_FILL_FIRST_COLOR_SOLID" => FILL_FIRST_COLOR_SOLID,
             # A number above this, of sixteen bits and not all of them, is a marker (IR::StartFile, "MARKERS").
             "RG_MARKED_COLOR" => IR::StartFile::MARKER
           })

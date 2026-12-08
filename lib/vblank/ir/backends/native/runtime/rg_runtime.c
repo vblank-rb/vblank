@@ -1307,6 +1307,7 @@ static void start_file_paint_cell_tile(const int32_t *rules, uint16_t *pixels, u
   int32_t tile_bits = rules[7], mirror_bit = rules[8], flip_bit = rules[9];
   int32_t bank_at = rules[10], bank_bits = rules[11], row_tiles = rules[12], tiles_at = rules[13], tile_count = rules[14];
   int32_t colors_at = rules[15], bank_count = rules[16], bank_size = rules[17], sets = rules[18], set_tiles = rules[24];
+  int32_t solid = rules[27] & RG_FILL_FIRST_COLOR_SOLID;
   const int32_t *tile_format = rules + RG_FILL_BACKGROUND_HEADER_NUMBERS;
   const int32_t *color_format = tile_format + RG_TILE_FORMAT_NUMBERS;
   const int32_t *lists = color_format + RG_COLOR_FORMAT_NUMBERS;
@@ -1327,7 +1328,7 @@ static void start_file_paint_cell_tile(const int32_t *rules, uint16_t *pixels, u
     uint16_t *drawn = pixels + start + (((set * set_tiles) + slot) * RG_FILL_TILE_PIXELS);
     for (int32_t at = 0; at < RG_FILL_TILE_PIXELS; at++) {
       uint16_t color = 0;
-      if (places[at] == 0) color = 0xFFFFu;
+      if (places[at] == 0 && !solid) color = 0xFFFFu;
       else if (bank >= bank_count) color = 0;
       else if (list[0] < 0) color = (uint16_t)list[1 + places[at]];
       else if (list[0] < bank_count) color = start_file_color(colors_at + (list[0] * bank_size * 2), color_format, places[at]);
@@ -1365,6 +1366,7 @@ static int64_t start_file_tile_keys(const int32_t *rules) { return ((int64_t)rul
 static void start_file_fill_pool_art(const int32_t *rules, uint16_t *pixels) {
   int32_t start = rules[1], tiles_at = rules[13], tile_count = rules[14], colors_at = rules[15], bank_count = rules[16];
   int32_t bank_size = rules[17], sets = rules[18], held = rules[19], set_tiles = rules[24], places = rules[26], tiles_per_bank = rules[31];
+  int32_t solid = rules[27] & RG_FILL_FIRST_COLOR_SOLID;
   const int32_t *tile_format = rules + RG_FILL_BACKGROUND_HEADER_NUMBERS;
   const int32_t *color_format = tile_format + RG_TILE_FORMAT_NUMBERS;
   const int32_t *lists = color_format + RG_COLOR_FORMAT_NUMBERS;
@@ -1379,7 +1381,7 @@ static void start_file_fill_pool_art(const int32_t *rules, uint16_t *pixels) {
       uint16_t *table = pixels + start + (((set * set_tiles) + held + (bank * tiles_per_bank)) * RG_FILL_TILE_PIXELS);
       for (int32_t place = 0; place < bank_size; place++) {
         uint16_t color = 0;
-        if (place == 0) color = 0xFFFFu;
+        if (place == 0 && !solid) color = 0xFFFFu;
         else if (bank >= bank_count) color = 0;
         else if (list[0] < 0) color = (uint16_t)list[1 + place];
         else if (list[0] < bank_count) color = start_file_color(colors_at + (list[0] * bank_size * 2), color_format, place);
@@ -1439,7 +1441,7 @@ void rg_start_file_fill_background(const int32_t *rules, int16_t *map_cells, con
   int32_t total = rules[0], map_at = rules[2], cells = rules[3], across = rules[4], side = rules[5];
   int32_t map_high_byte_first = rules[6], cell_bytes = rules[20];
   int32_t told_at = rules[21], told_count = rules[22], told_first = rules[23];
-  int32_t cells_at = rules[25], starts_pool = rules[27], ends_pool = rules[28];
+  int32_t cells_at = rules[25], starts_pool = rules[27] & RG_FILL_STARTS_POOL, ends_pool = rules[28];
   uint16_t *pixels = rg_screen_tile_pixels_to_fill(total);
   if (starts_pool) {
     free(pool_tiles);

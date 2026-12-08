@@ -1246,7 +1246,7 @@ module VBlank
       # The set +set+ of the background +node+, read from +from+ (a Background): its map's
       # pictures declared in +program+, and the tiles of the cells a slot told it put in +held+.
       def self.read_background_set(program, node, from, set, bytes, held)
-        banks = bank_lists(from, bytes)
+        banks = bank_lists(from, bytes, solid: node.first_color_solid)
         cells = from.map_words
         words = FormatReading.numbers(bytes.byteslice(from.map_at, from.cells * cells.cell_bytes), from.number_format,
                                       width: cells.cell_width, signed: false)
@@ -1305,11 +1305,13 @@ module VBlank
         node.in_front = [*node.in_front, *places, *drawn, *fronts.values.map { |front| numbers.fetch(front) }].uniq.sort
       end
 
-      # Each bank's colours as a list of colours keeps them, see-through first.
-      def self.bank_lists(from, bytes)
+      # Each bank's colours as a list of colours keeps them, see-through first, or with +solid+ (a
+      # background told `first_color_solid: true`) the first colour as it is in the file.
+      def self.bank_lists(from, bytes, solid: false)
         Array.new(from.bank_count) do |bank|
           kept = bytes.byteslice(from.colors_at + (bank * from.bank_size * 2), from.bank_size * 2)
-          [0, *FormatReading.colors(kept, from.color_format).drop(1)]
+          read = FormatReading.colors(kept, from.color_format)
+          solid ? read : [0, *read.drop(1)]
         end
       end
 
@@ -1326,17 +1328,20 @@ module VBlank
                  else
                    Array.new(side * side, 0)
                  end
-        return nil if places.all?(&:zero?) && !keep_blank
+        solid = node.first_color_solid == true
+        return nil if places.all?(&:zero?) && !keep_blank && !solid
 
         colors = banks.fetch(tile.bank) { Array.new(from.bank_size, 0) }
-        pixels, transparent = Assets.placed_pixels(places, colors)
+        pixels, transparent = Assets.placed_pixels(places, colors, see_through: (solid ? nil : 0))
         picture = Assets::Image.new(width: side, height: side, transparent: transparent, pixels: pixels, colors: colors,
-                                    places: places.pack("C*"), colors_name: from.bank_names[tile.bank])
+                                    places: places.pack("C*"), colors_name: from.bank_names[tile.bank],
+                                    first_color_solid: solid)
         picture = tile.turns.reduce(picture) { |turned, way| turned.turned(way) }
         # A name in several scenes is a background of each, so the scene is in the picture's name.
         name = :"background :#{node.name}#{" of scene :#{node.scene}" if node.scene} tile #{number}"
         program.add_child(Build.bitmap(name, width: side, height: side, pixels: picture.pixels, transparent: picture.transparent,
-                                             colors: colors, places: picture.places, colors_name: picture.colors_name))
+                                             colors: colors, places: picture.places, colors_name: picture.colors_name,
+                                             first_color_solid: solid))
         name
       end
       private_class_method :mark_tiles_in_front, :fill_node, :fill_recording, :hold_in, :fill_song, :fill_table, :fill_shading, :fill_picture, :picture_places, :fill_background, :read_background_set, :fill_backdrop,
