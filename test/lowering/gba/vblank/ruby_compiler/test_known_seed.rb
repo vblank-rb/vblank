@@ -81,6 +81,19 @@ class TestKnownSeed < Minitest::Test
     assert_match(/known seed.*rejected/, @said.string)
   end
 
+  # A place found in an early round and never written again stays known in an unseeded build too, so the seed records it
+  # as unneeded and the seeded round is the same round.
+  def test_a_place_the_settled_build_left_unwritten_and_the_seed_records_is_accepted
+    first = digest_of_build
+    add_unwritten_place_to_the_kept_seed(recorded: true)
+    forget_setup_runs
+    second = digest_of_build
+
+    assert_equal first, second
+    assert_equal 1, setup_runs
+    assert_match(/known seed.*used/, @said.string)
+  end
+
   def test_a_seed_that_lacks_a_place_is_rejected_and_the_bytes_are_the_same
     first = digest_of_build
     rounds_without_a_seed = setup_runs
@@ -126,18 +139,19 @@ class TestKnownSeed < Minitest::Test
     ENV["VBLANK_PARALLEL"] = saved
   end
 
-  private def add_unwritten_place_to_the_kept_seed
-    keep_the_seed_with do |known|
+  private def add_unwritten_place_to_the_kept_seed(recorded: false)
+    keep_the_seed_with(unneeded_extra: recorded) do |known|
       known << VBlank::RubyCompiler::Places::Key.new(file: "elsewhere.rb", scope_start: 1, name: :never_written)
     end
   end
 
   # Writes the kept seed again after the block changes its list of places.
-  private def keep_the_seed_with(strikes: 0)
+  private def keep_the_seed_with(strikes: 0, unneeded_extra: false)
     path = Dir.glob(File.join(@folder, "*.known")).first
     entry = Marshal.load(File.binread(path))
     known = entry.known.dup
     yield known
-    File.binwrite(path, Marshal.dump(VBlank::RubyCompiler::KnownSeed::Entry.new(known: known, room_classes: entry.room_classes, strikes: strikes)))
+    File.binwrite(path, Marshal.dump(VBlank::RubyCompiler::KnownSeed::Entry.new(known: known, room_classes: entry.room_classes, strikes: strikes,
+                                                                                                  unneeded: unneeded_extra ? (known - entry.known).to_a : entry.unneeded)))
   end
 end

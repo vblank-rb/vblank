@@ -35,7 +35,14 @@ module VBlank
       # in a row mean the entry does not fit the game that asks for it: two games made from one block share an entry, or
       # the places it holds are ones only an earlier round needed. Trying it again would add a round each time, so it is
       # left alone for a while (#worth_trying?).
-      Entry = Data.define(:known, :room_classes, :strikes) do
+      #
+      # +unneeded+ are the places of +known+ the settled build did not write. A place found in an early round stays
+      # known for good, and some are never written again: a made Array's place holds the numbers it was made with,
+      # which another round makes differently. The unseeded build ends with them known, so a seeded round that leaves
+      # exactly those unwritten is the same round, and one that leaves another place unwritten is not (see
+      # EvaluatedGame#seeded_round_settles?).
+      Entry = Data.define(:known, :room_classes, :strikes, :unneeded) do
+
         def worth_trying? = strikes < STRIKES_TO_LEAVE_ALONE || strikes >= STRIKES_TO_TRY_AGAIN
       end
 
@@ -72,14 +79,16 @@ module VBlank
 
       # Keeps what the settled +block+ knew after a build that, given the entry +kept+ (or none), ended as +outcome+
       # says: :none (no entry), :left_alone (an entry not worth trying, see Entry) or :rejected (tried and thrown away).
-      def write(block, kept, outcome)
+      def write(block, kept, outcome, unneeded:)
         return unless block.played_onces.empty? && block.changing_sites.empty?
 
         strikes = strikes_after(kept, outcome)
-        same = kept && kept.known.to_set == block.known && kept.room_classes.to_set == block.room_classes.to_set
+        same = kept && kept.known.to_set == block.known && kept.room_classes.to_set == block.room_classes.to_set &&
+               kept.unneeded.to_set == unneeded.to_set
         return if same && strikes == kept.strikes
 
-        keep(Entry.new(known: block.known.to_a, room_classes: block.room_classes.to_a, strikes: strikes))
+        keep(Entry.new(known: block.known.to_a, room_classes: block.room_classes.to_a, strikes: strikes,
+                         unneeded: unneeded.to_a))
       end
 
       # An entry that built the game in one round has no strikes against it any more.

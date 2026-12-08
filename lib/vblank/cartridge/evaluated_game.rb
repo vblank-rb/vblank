@@ -57,7 +57,7 @@ module VBlank
               again = RubyCompiler.build_onces_known(block) { run_block(block, make) }
               block = again || RubyCompiler.next_build(block, @builder) or break
             end
-            seed&.write(@block, kept, outcome)
+            seed&.write(@block, kept, outcome, unneeded: RubyCompiler::KnownSeed.unfound_in(@builder, @block.known))
           end
         end
         # Nothing changes the tree after this, so every pass that reads it can read an index
@@ -78,7 +78,7 @@ module VBlank
         return say_seed_rejected("a once or a changing object needed another round") if again
 
         learnt = RubyCompiler.next_build(seeded, @builder)
-        unneeded = RubyCompiler::KnownSeed.unfound_in(@builder, seeded.known)
+        unneeded = RubyCompiler::KnownSeed.unfound_in(@builder, seeded.known) - kept.unneeded
         if learnt.nil? && unneeded.empty?
           VBlank.logger.info("known seed") { "used: #{seeded.known.size} places, one round" }
           return true
