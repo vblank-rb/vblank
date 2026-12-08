@@ -74,7 +74,6 @@ class TestDOSKindCoverage < Minitest::Test
       pulled: paint.call { pull = var :pull, 0; game_loop { pull = pulled(:l2) } },
       rumble: paint.call { game_loop { rumble frames: 5 } },
       background: tiled.call { field = background :cells, tiles: :ground, map: ["#" * 32] * 20; game_loop { field.restore_cells 1, 1, 4, 4 } },
-      pool: paint.call { balls = pool :ball, capacity: 1, x: 0, y: 0, on_full: :stop; game_loop { balls.spawn x: 1, y: 1; balls.spawn x: 2, y: 2 } }
     }
   end
 

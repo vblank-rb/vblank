@@ -203,10 +203,7 @@ module VBlank
                                     end
               return false unless code
 
-              fault = runtime_at(Runtime::Frame::FAULT).disp
-              { 0 => code, Runtime::Frame::FAULT_LIST => list.address, Runtime::Frame::FAULT_FIRST => first,
-                Runtime::Frame::FAULT_SECOND => second }.each { |part, number| @asm.mov(X86.mem(nil, fault + part, size: 32), number) }
-              @asm.jmp("rt_fault")
+              emit_fault(code, first: first, second: second, list: list.address)
               true
             end
           end
