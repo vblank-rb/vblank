@@ -669,8 +669,9 @@ void rg_start_file_walk_colors(int32_t *colors, int32_t first, int32_t count, co
 }
 
 /* +color+ as a walk from +far+ that waits for a falling count shows it after +steps+ steps of
- * +step+, the count starting at +count+ (Graphics::Color.counted_walk, which states the rule). */
-static int32_t start_file_counted_walk_color(int32_t color, int32_t far, int32_t step, int32_t count, int32_t steps) {
+ * +step+, the count starting at +count+, a channel stopping at its height where +hold+ is 1
+ * (Graphics::Color.counted_walk, which states the rule). */
+static int32_t start_file_counted_walk_color(int32_t color, int32_t far, int32_t step, int32_t count, int32_t steps, int32_t hold) {
   int32_t walked = 0;
   for (int32_t shift = 0; shift <= 10; shift += 5) {
     int32_t height = (color >> shift) & 31, level = (far >> shift) & 31;
@@ -686,6 +687,7 @@ static int32_t start_file_counted_walk_color(int32_t color, int32_t far, int32_t
         level += toward * step;
         if (level < 0) level = 0;
         if (level > 31) level = 31;
+        if (hold && (height - level) * toward < 0) level = height;
       }
     }
     walked |= level << shift;
@@ -695,8 +697,8 @@ static int32_t start_file_counted_walk_color(int32_t color, int32_t far, int32_t
 
 void rg_start_file_count_walk_colors(int32_t *colors, int32_t first, int32_t count, const int32_t *made) {
   for (int32_t entry = 0; entry < count; entry++) {
-    const int32_t *its = made + (entry * 5);
-    colors[first + entry] = start_file_counted_walk_color(colors[its[0]], its[1], its[2], its[3], its[4]);
+    const int32_t *its = made + (entry * 6);
+    colors[first + entry] = start_file_counted_walk_color(colors[its[0]], its[1], its[2], its[3], its[4], its[5]);
   }
 }
 

@@ -220,6 +220,50 @@ class TestColorWalk < Minitest::Test
     end
   end
 
+  # A held walk, the fade in of a retail game that moves every channel a step a frame and stops it at its height:
+  # on step t a channel of height c from white shows max(c, 31 - 2t), and c on the last. A walk that does not hold
+  # passes an odd distance by one and comes back, which shows on one step of every even height.
+  private def held_fade_in_lists(own) = walk_lists(own, from: :white, step: 2, count: 1, steps: 16, hold: true)
+
+  def test_a_held_walk_stops_every_channel_at_its_height
+    (0..31).map { |level| rgb5(level, 31 - level, level) }.each_slice(15) do |colors|
+      lists = held_fade_in_lists([:transparent, *colors])
+
+      assert_equal 17, lists.length, "white, then 16 steps"
+      colors.each_with_index do |color, at|
+        expected = (0..16).map do |step|
+          channels = [color & 31, (color >> 5) & 31, (color >> 10) & 31]
+          rgb5(*channels.map { |height| step == 16 ? height : [height, 31 - (2 * step)].max })
+        end
+        assert_equal expected, lists.map { |list| list[at + 1] }, "colour #{color}"
+      end
+    end
+  end
+
+  def test_a_walk_that_does_not_hold_passes_a_height_it_comes_to_by_odd_steps
+    lists = walk_lists([:transparent, rgb5(2, 2, 2)], from: :white, step: 2, count: 1, steps: 16)
+
+    assert_includes lists.map { |list| list[1] & 31 }, 1, "one below the height of 2, before it comes back"
+  end
+
+  def test_a_held_walk_up_from_black_stops_at_the_height_too
+    lists = walk_lists([:transparent, rgb5(5, 0, 31)], from: :black, step: 2, count: 1, steps: 16, hold: true)
+
+    assert_equal [0, 2, 4, 5, 5, 5], lists.first(6).map { |list| list[1] & 31 }
+    assert_equal rgb5(5, 0, 31), lists.last[1]
+  end
+
+  def test_hold_is_for_a_walk_with_a_step
+    error = assert_raises(ArgumentError) do
+      Builder.new.instance_eval do
+        colors :city, %i[transparent red]
+        color_walk(:city, from: :black, hold: true)
+      end
+    end
+
+    assert_match(/hold:/, error.message)
+  end
+
   def test_a_counted_walk_needs_a_positive_step_and_count
     %i[step count].each do |setting|
       error = assert_raises(ArgumentError) do

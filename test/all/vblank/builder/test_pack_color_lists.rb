@@ -92,8 +92,11 @@ module PackColorListGames
   # (Builder#color_walk's count:), and how many steps it takes.
   COUNTED_WALK = { from: :black, step: 2, count: 32 }.freeze
   COUNTED_WALK_STEPS = 17
+  # The same walk where every channel moves each step and stops at its height (color_walk's hold:).
+  HELD_WALK = { from: :white, step: 2, count: 1, steps: 16, hold: true }.freeze
+  HELD_WALK_STEPS = 16
 
-  # +counted+ walks by COUNTED_WALK in place of WALK_STEPS steps from white.
+  # +counted+ walks by COUNTED_WALK, or by the settings it is, in place of WALK_STEPS steps from white.
   private def walking_game_and_file(from, options: VBlank::Cartridge::Options.new, counted: false)
     test = self
     builder = Builder.new(options: options)
@@ -105,7 +108,7 @@ module PackColorListGames
       image :ship, width: 8, height: 8, colors: :shown, places: SHIP
       ship = sprite :ship, at: SHIP_AT
       ship.draw_with :shown
-      walk = counted ? color_walk(:bank_2, **COUNTED_WALK) : color_walk(:bank_2, from: :white, steps: WALK_STEPS)
+      walk = counted ? color_walk(:bank_2, **(counted == true ? COUNTED_WALK : counted)) : color_walk(:bank_2, from: :white, steps: WALK_STEPS)
       step = var :step, 0
       game_loop do
         recolor :shown, walk, showing: step

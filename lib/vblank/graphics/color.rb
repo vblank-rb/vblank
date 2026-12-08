@@ -143,7 +143,10 @@ module VBlank
 
       # +color+ as a walk from +far+ that waits for a falling count shows it after +steps+ steps:
       # the rule of a fade routine of the console's own games, where every channel of any height
-      # arrives on the last step together (Builder#color_walk's count:). Each channel starts at
+      # arrives on the last step together (Builder#color_walk's count:). With +hold+ a channel that would pass its
+      # height stops at it instead, so none comes back (Builder#color_walk's hold:).
+      #
+      # Each channel starts at
       # +far+'s. On step n the count is +count+ less +step+ n times, and never below 0. A channel
       # that has passed its height (+color+'s) moves +step+ back toward it and no further; one at
       # its height stays; one whose distance still to go is less than the count waits; any other
@@ -155,7 +158,7 @@ module VBlank
       # does the interpreter for a list it reads from the data pack as it starts
       # (IR::StartFile::CountedWalkColor), which the runtimes for a computer write again as
       # rg_start_file_count_walk_colors.
-      def counted_walk(color, far, step:, count:, steps:)
+      def counted_walk(color, far, step:, count:, steps:, hold: false)
         [0, 5, 10].sum do |shift|
           height = (color >> shift) & CHANNEL_STEPS
           level = (far >> shift) & CHANNEL_STEPS
@@ -170,6 +173,7 @@ module VBlank
               level = height if ((height - level) * toward).positive?
             elsif to_go.positive? && to_go >= now
               level = (level + (toward * step)).clamp(0, CHANNEL_STEPS)
+              level = height if hold && ((height - level) * toward).negative?
             end
           end
           level << shift

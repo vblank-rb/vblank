@@ -167,11 +167,20 @@ module VBlank
       # walk = color_walk :bar, from: :black, step: 2, count: 32   # 18 lists, black first
       # ```
       #
+      # A console's own fade routine often moves every channel `step` on each step and stops it at its colour. That is
+      # a walk that never waits (`count: 1`), with `hold: true` so that a channel an odd distance from its colour
+      # stops on it and does not pass it by one.
+      #
+      # ```ruby
+      # walk = color_walk :city, from: :white, step: 2, count: 1, steps: 16, hold: true
+      # ```
+      #
       # * `name` - a list declared with `colors`.
       # * `from:` - the colour the walk starts at.
       # * `steps:` - how many steps from there to the list itself.
       # * `step:` - how far a channel moves on a step of a walk with `count:`.
       # * `count:` - where the falling count starts, for a walk that waits for it.
+      # * `hold:` - `true` stops a channel at its colour's, where a walk with `step:` and `count:` would pass it and come back.
       #
       # Returns the lists' names, the walk's start first and the colours of `name` last.
       #--
@@ -180,7 +189,7 @@ module VBlank
       # game starts, from the file's, by the same sum (Graphics::Color.walked_toward;
       # #walked_color).
       #++
-      def color_walk(name, from:, steps: nil, step: nil, count: nil)
+      def color_walk(name, from:, steps: nil, step: nil, count: nil, hold: false)
         own = @color_lists.fetch(name) do
           raise ArgumentError, "color_walk :#{name} walks a list of colors, and no list has that name. " \
                                "To fix this, declare it first with `colors :#{name}, [:transparent, ...]`."
@@ -189,13 +198,15 @@ module VBlank
         named = "#{name}_walk_#{from.to_s.delete_prefix('#')}"
         if step || count
           refuse_counted_walk_settings!(name, step: step, count: count)
+          held = hold ? "_held" : ""
           steps ||= (count / step) + 1
           refuse_walk_setting_not_positive!(name, :steps, steps)
-          return declare_walk_lists("#{named}_by_#{step}_count_#{count}", own, steps) do |color, taken|
-            counted_walk_color(color, far, step: step, count: count, steps: taken)
+          return declare_walk_lists("#{named}_by_#{step}_count_#{count}#{held}", own, steps) do |color, taken|
+            counted_walk_color(color, far, step: step, count: count, steps: taken, hold: hold)
           end
         end
 
+        refuse_hold_without_count!(name) if hold
         steps ||= Graphics::Color::CHANNEL_STEPS
         refuse_walk_setting_not_positive!(name, :steps, steps)
         declare_walk_lists(named, own, steps) { |color, taken| walked_color(color, far, steps - taken) }
@@ -222,6 +233,12 @@ module VBlank
         { step: step, count: count }.each { |setting, number| refuse_walk_setting_not_positive!(name, setting, number) }
       end
 
+      private def refuse_hold_without_count!(name)
+        raise ArgumentError, "color_walk :#{name} was given hold: without step: and count:. Only a walk with a step moves a " \
+                             "channel past its colour. To fix this, give it step: and count:, like " \
+                             "`color_walk :#{name}, from: :white, step: 2, count: 1, hold: true`."
+      end
+
       private def refuse_walk_setting_not_positive!(name, setting, number)
         return if number.is_a?(Integer) && number.positive?
 
@@ -241,11 +258,11 @@ module VBlank
       # +color+ as a walk from +far+ that waits for a falling count shows it after +steps+ steps
       # (Graphics::Color.counted_walk). Its first step is +far+ itself whatever the colour, so a
       # colour read from the data pack is a marker only after that (IR::StartFile::CountedWalkColor).
-      private def counted_walk_color(color, far, step:, count:, steps:)
+      private def counted_walk_color(color, far, step:, count:, steps:, hold:)
         return far if steps.zero?
-        return Graphics::Color.counted_walk(color, far, step: step, count: count, steps: steps) unless IR::StartFile.marker?(color)
+        return Graphics::Color.counted_walk(color, far, step: step, count: count, steps: steps, hold: hold) unless IR::StartFile.marker?(color)
 
-        made = IR::StartFile::CountedWalkColor.new(of: IR::StartFile.entry_of(color), far: far, step: step, count: count, steps: steps)
+        made = IR::StartFile::CountedWalkColor.new(of: IR::StartFile.entry_of(color), far: far, step: step, count: count, steps: steps, hold: hold)
         start_file_color_marker(made)
       end
 

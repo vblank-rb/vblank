@@ -251,10 +251,11 @@ module VBlank
           end
 
           # The numbers rg_start_file_count_walk_colors reads for a run of colours made by a walk that
-          # waits for a falling count (IR::StartFile::CountedWalkColor): five for each, the entry it is
-          # made from, the colour walked from, the step, where the count starts and how many steps.
+          # waits for a falling count (IR::StartFile::CountedWalkColor): six for each, the entry it is
+          # made from, the colour walked from, the step, where the count starts, how many steps and 1 where a
+          # channel stops at its height.
           def start_file_counted_walk_numbers(run)
-            numbers = run.flat_map { |made, _| [made.of, made.far, made.step, made.count, made.steps] }
+            numbers = run.flat_map { |made, _| [made.of, made.far, made.step, made.count, made.steps, made.hold ? 1 : 0] }
             drawing_array("start_file_counted_walk_colors", "int32_t", numbers)
           end
 

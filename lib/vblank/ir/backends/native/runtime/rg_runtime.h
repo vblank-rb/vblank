@@ -358,9 +358,9 @@ static inline void rg_call_routine(void (*routine)(void)) { routine(); }
  * file, which the build works out itself for a list it holds (Graphics::Color.walked_toward).
  *
  * rg_start_file_count_walk_colors: the same for a walk that waits for a falling count
- * (IR::StartFile::CountedWalkColor): +made+ holds five numbers for each, the entry it is made from,
- * the colour walked from, the step, where the count starts and how many steps
- * (Graphics::Color.counted_walk).
+ * (IR::StartFile::CountedWalkColor): +made+ holds six numbers for each, the entry it is made from,
+ * the colour walked from, the step, where the count starts, how many steps and 1 where a channel stops
+ * at its height (Graphics::Color.counted_walk).
  *
  * rg_start_file_choose_colors: +count+ entries of +colors+ from entry +first+ on, each a colour of
  * a list the file chooses (IR::StartFile::ChosenColor). +rules+ are RG_CHOSEN_COLORS_HEADER_NUMBERS

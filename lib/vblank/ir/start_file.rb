@@ -771,7 +771,7 @@ module VBlank
       # entry +of+ as the walk from +far+ shows it after +steps+ steps of +step+, the count starting
       # at +count+ (Graphics::Color.counted_walk). A WalkedColor's sibling, for Builder#color_walk's
       # count:; +of+ names an entry before this one too.
-      CountedWalkColor = Data.define(:of, :far, :step, :count, :steps)
+      CountedWalkColor = Data.define(:of, :far, :step, :count, :steps, :hold)
 
       # A colour of a list the file chooses: the colour at +place+ of one of +lists+ lists of
       # +list_colors+ colours each, kept one after another as +format+ from byte +at+ on. Which
@@ -833,7 +833,7 @@ module VBlank
                   when ChosenColor then StartFile.chosen_color_in(bytes, source)
                   when WalkedColor then Graphics::Color.walked_toward(held.fetch(source.of), source.far, source.steps)
                   when CountedWalkColor
-                    Graphics::Color.counted_walk(held.fetch(source.of), source.far, step: source.step, count: source.count, steps: source.steps)
+                    Graphics::Color.counted_walk(held.fetch(source.of), source.far, step: source.step, count: source.count, steps: source.steps, hold: source.hold)
                   else raise ArgumentError, "#{source.inspect} is not a colour read from the file"
                   end
         end
