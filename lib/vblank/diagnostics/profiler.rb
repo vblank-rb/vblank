@@ -954,11 +954,21 @@ module VBlank
       # way. So each scene's counts are scaled by its frame pressure, the share of the frame it spent
       # awake (the rest is the wait for the next frame), against the most pressed scene's. The most pressed
       # scene counts in full, so a game of one scene, or of scenes alike in pressure, is weighed as before.
+      #
+      # The scale is the square of that share. A scene that spends a tenth of the frame has nine tenths to
+      # spare, and what its routines save is not missed there; a straight share still counted a title screen
+      # at its tenth, and its few busy routines then outranked the game loop of the scene that is short of
+      # frame. Squared, a scene half as pressed as the busiest counts for a quarter.
+      #
+      # The square is not tuned to one game. What the quick memory saves is felt only when a pass nears
+      # the end of its frame: a half-full frame absorbs a slow routine, while the chance of running over
+      # climbs steeply as the frame fills. A weight that fell evenly with pressure would still let a
+      # bigger routine on a half-pressed screen outrank a smaller one on the screen nearest the edge.
       def self.sum_work_across_scenes(results)
         pressures = results.map { |r| frame_pressure(r) }
         busiest = pressures.max.to_f
         results.each_with_index.map do |r, at|
-          scale = busiest.zero? ? 1.0 : pressures[at] / busiest
+          scale = busiest.zero? ? 1.0 : (pressures[at] / busiest)**2
           work_in(r).transform_values { |count| (count * scale).ceil }
         end.reduce({}) { |total, scene| total.merge(scene) { |_, a, b| a + b } }
       end

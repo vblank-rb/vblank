@@ -167,6 +167,43 @@ class TestMeasuredPlacement < Minitest::Test
     assert_equal %i[heavy_hot light_hot], ranked, "measured: #{work.slice(:light_hot, :heavy_hot)}"
   end
 
+  # Pressure counts squared, not straight. A frame that is half full has room for its routines to be
+  # slow and still finish; what the quick memory saves is felt only as the frame nears its end, and
+  # the chance of a pass running over climbs steeply there rather than evenly. Straight, a screen at
+  # half the frame's pressure still counted for half, and a routine 2.4 times bigger on it
+  # outranked the one on the screen that is nearly out of frame.
+  private def game_with_a_bigger_routine_on_a_half_pressed_screen
+    VBlank.game("MPL5", consoles: %i[gba], maker: "01") do
+      screen :bitmap
+      clear_screen :black
+      var :state, 0
+      x = 0
+      func(:half_hot) { repeat(720) { x += 1 } }
+      func(:heavy_hot) { repeat(300) { x += 1 } }
+      func(:half_filler) { repeat(6_000) { x += 1 } }
+      func(:heavy_filler) { repeat(14_000) { x += 1 } }
+      scene(:files) do
+        call :half_hot
+        call :half_filler
+      end
+      scene(:playing) do
+        call :heavy_hot
+        call :heavy_filler
+      end
+      game_loop do
+        call({ 0 => :files, 1 => :playing }, number: :state)
+      end
+    end
+  end
+
+  def test_a_scene_half_as_pressed_counts_for_less_than_half
+    rom = game_with_a_bigger_routine_on_a_half_pressed_screen.build_rom(out: StringIO.new, err: StringIO.new, profile: false)
+    work = VBlank::Diagnostics::Profiler.survey_scenes(rom, frames: 10).work
+    ranked = VBlank::Diagnostics::RoutineProfile.from_work(work).order_by_work(%i[half_hot heavy_hot])
+
+    assert_equal %i[heavy_hot half_hot], ranked, "measured: #{work.slice(:half_hot, :heavy_hot)}"
+  end
+
   # --- a measurement saved and read back ---
 
   def test_a_saved_measurement_decides_the_next_build
