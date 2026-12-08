@@ -89,7 +89,15 @@ module RubyAnswers
       # them is kept for `start_over`.
       made = name.new_in_game(self, *given, **settings)
       # Saving whatever the scene holds, which `start_over` puts back: the point is to reach every instance variable.
-      (@scene_starts ||= {}.compare_by_identity)[made] = made.instance_variables.to_h { |each| [each, made.instance_variable_get(each)] } # rubocop:disable VBlank/ReachAround -- saving whatever the scene holds
+      # So are the instance variables of every object the scene's `initialize` made, which the game did not hand it.
+      handed = objects_reached(given + settings.values)
+      starts = (@scene_starts ||= {}.compare_by_identity)
+      objects_reached([made]).each do |object|
+        next if handed.any? { |each| each.equal?(object) }
+
+        starts[object] = object.instance_variables.to_h { |each| [each, object.instance_variable_get(each)] } # rubocop:disable VBlank/ReachAround -- saving whatever the scene holds
+      end
+      (@scene_owned ||= {}.compare_by_identity)[made] = starts.keys.select { |object| objects_reached([made]).any? { |each| each.equal?(object) } }
       (@part_scenes ||= Hash.new { |parts, part| parts[part] = [] })[@part_open] << made if @part_open
       made
     end
@@ -102,9 +110,30 @@ module RubyAnswers
     def start_over(*names)
       scenes = names.flat_map { |name| name.is_a?(Symbol) ? @part_scenes.fetch(name) : [name] }
       scenes.each do |scene|
-        # Putting back whatever the scene held, as saved above.
-        @scene_starts.fetch(scene).each { |name, value| scene.instance_variable_set(name, value) } # rubocop:disable VBlank/ReachAround -- putting back whatever the scene held
+        # Putting back whatever the scene and the objects it made held, as saved above.
+        @scene_owned.fetch(scene).each do |object|
+          @scene_starts.fetch(object).each { |name, value| object.instance_variable_set(name, value) } # rubocop:disable VBlank/ReachAround -- putting back whatever the scene held
+        end
       end
+    end
+
+    # Every object of the game's own that +roots+ reach through instance variables and Arrays, each once.
+    private def objects_reached(roots)
+      found = []
+      queue = roots.dup
+      until queue.empty?
+        object = queue.shift
+        next if found.any? { |each| each.equal?(object) }
+
+        case object
+        when Array then queue.concat(object)
+        when Numeric, Symbol, String, NilClass, TrueClass, FalseClass, Module, Proc, Range, Hash then nil
+        else
+          found << object
+          queue.concat(object.instance_variables.map { |each| object.instance_variable_get(each) }) # rubocop:disable VBlank/ReachAround -- following whatever the scene holds
+        end
+      end
+      found
     end
 
     def in_scene(_name) = yield

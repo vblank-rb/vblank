@@ -188,6 +188,7 @@ module VBlank
       # Forgets what a walk learnt of where objects are, since a root, a part or a local changed.
       def forget_unreached
         @unreached.clear
+        @scene_making_index = nil
         @array_key_index = nil
       end
       private :forget_unreached
@@ -746,7 +747,8 @@ module VBlank
       # The parts the field +name+ of +object+ (+key+, a FieldKey) belongs to: those of the line of setup that made the
       # object, where that is told (SetupParts#made_owners); otherwise none, noted at +place+. A field of a scene object
       # (DSL::Scene) itself is its scene's, and the parts' open at its `scene` line, however the scene is reached:
-      # `start_over scene` puts it back as the scene's `initialize` left it. A field of an object the scene holds is
+      # `start_over scene` puts it back as the scene's `initialize` left it, and so is a field of an object its
+      # `initialize` made that nothing else reaches (#scene_making). A field of an object the game handed the scene is
       # not: another scene or the game may hold it too.
       def field_part_owners(key, object, name, place)
         owners = @builder.scene_object_owners[object] and return owners
@@ -757,10 +759,46 @@ module VBlank
         maker = holders.find { |each| @builder.made_part_owners_found(each).is_a?(Array) }
         return @builder.setup_made_part_owners(maker || holders.first, place) if maker || holders.size == 1
 
+        scene = scene_making(object)
+        return @builder.scene_object_owners.fetch(scene) if scene
+
         @builder.note_unplaced_part(place, SetupParts::Unknown.new(words: "where setup makes a field the game changes (`#{name}`)",
                                                                    fix: "To fix this, keep the object in one local of the game block."))
         []
       end
+
+      # The scene object whose `initialize` made +object+ and that alone holds it, or nil. An object the scene's
+      # `initialize` made is one the scene reaches that the game did not hand it, and it is the scene's alone where no
+      # other scene, local of the game block or part of the game reaches it too. Told by which object each is, never by
+      # the name a local or field gives it.
+      def scene_making(object)
+        @scene_making_index ||= index_scene_making
+        found = @scene_making_index[object]
+        found.is_a?(DSL::Scene) ? found : nil
+      end
+
+      # Each object the scenes reach, by the scene that made it, or :shared where more than one holder reaches it.
+      def index_scene_making
+        index = {}.compare_by_identity
+        @builder.scene_objects.each_key do |scene|
+          reached = reach_uncached([[scene, [:scene]]])
+          given = reach_uncached(@builder.scene_object_given.fetch(scene, []).map { |each| [each, [:given]] })
+          reached.each_key { |object| index[object] = index.key?(object) ? :shared : (given.key?(object) ? :given : scene) }
+        end
+        game = setup_locals_and_parts_reach
+        index.each_key { |object| index[object] = :shared if game.key?(object) }
+        index
+      end
+
+      # What the locals of the game block, the builder's parts and the parts made once reach, stopping at a scene object:
+      # a scene's own helpers are not the game's for being reached through the scene.
+      def setup_locals_and_parts_reach
+        setup = @builder.setup_binding
+        locals = setup ? setup.local_variables.map { |name| [setup.local_variable_get(name), [name]] } : []
+        reach_uncached([*locals, *builder_parts.map { |name, part| [part, [:self, name]] }, *@made]) { |object| @builder.scene_objects.key?(object) }
+      end
+      private :scene_making, :index_scene_making, :setup_locals_and_parts_reach
+
 
       # The names of the game block's own locals that hold +object+: the one made on a line `name = Kind.new(...)`, and
       # any it is copied to.
@@ -1124,14 +1162,14 @@ module VBlank
       end
 
       # #reach made again, kept for none: every object +roots+ reach walked and copied now.
-      def reach_uncached(roots)
+      def reach_uncached(roots, &stop)
         objects = {}.compare_by_identity
         queue = roots.map { |object, path| [object, nil, path] }
         until queue.empty?
           object, parent, step = queue.shift
           # The builder holds every field of the game block, and only code whose `self` it is names
           # them; those fields are roots of their own where a tree names them (Once#played_reach).
-          next if objects.key?(object) || unchanging?(object) || object.equal?(@builder)
+          next if objects.key?(object) || unchanging?(object) || object.equal?(@builder) || stop&.call(object)
           # The compiler asks every object it reaches what it is and holds, by Kernel's methods.
           raise Refused.not_built_yet("setup", "An object of a class with no Kernel (a BasicObject)") unless Kernel === object # rubocop:disable Style/CaseEquality -- any object, a BasicObject too
 

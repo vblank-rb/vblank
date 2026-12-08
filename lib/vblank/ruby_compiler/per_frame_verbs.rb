@@ -72,6 +72,7 @@ module VBlank
         @ruby_compiler_places.note_block_self(made)
         scene_objects[made] = name
         scene_object_owners[made] = owners
+        scene_object_given[made] = [*given, *given_keywords.values]
         scene(name, **settings, &walked_update(made, update, name))
         made
       end
@@ -93,6 +94,9 @@ module VBlank
       # The parts and scenes a scene object's own fields belong to, by the scene object: its scene, and the parts open
       # where its `scene` line is.
       def scene_object_owners = @ruby_compiler_scene_object_owners ||= {}.compare_by_identity
+
+      # What the game handed each scene object's `initialize`, by the scene object: what the scene did not make itself.
+      def scene_object_given = @ruby_compiler_scene_object_given ||= {}.compare_by_identity
 
       # A name for the next scene of the class +scene_class+: the class's own last name in snake case (`Title` is
       # `:title`), with a number after it for a second scene of one class. It is never the game's to write, and a
