@@ -14,7 +14,7 @@ require "stringio"
 # above what it costs now.
 #
 # DOSBox cannot see the 66h and 67h prefixes the extra instructions carry, or what a 486 spends on the string
-# instructions' wide address; gba-xstu1.55 is the work that costs them in 486 clocks.
+# instructions' wide address, so the budgets below are DOSBox cycles only.
 class TestDOSFlatSceneryRunCost < Minitest::Test
   FRAME_CYCLES = 359_200
 

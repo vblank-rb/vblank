@@ -2,6 +2,7 @@
 
 require "test_helper"
 require "stringio"
+require "dos_segment_loads"
 
 # What a table read costs on DOS built for 32-bit flat memory (variants: { dos: :flat }), against the plain
 # build.
@@ -36,9 +37,10 @@ class TestDOSFlatReadCost < Minitest::Test
 
   # A segment load costs 9 clocks in protected mode on a 486 (above), so the flat read has none.
   def test_a_flat_table_read_loads_no_segment_register
-    # One load for the table itself being in the art; none for each of the sixteen reads.
-    assert_operator segment_loads(:flat, true) - segment_loads(:flat, false), :<=, 1
-    assert_operator segment_loads(:plain, true) - segment_loads(:plain, false), :>=, READS_A_PASS
+    # Sixteen reads against one, so both games keep the table: a game with no read drops it, and with it routines that load
+    # a segment register. Fifteen more reads add no load on the flat build, and at least one each on the plain.
+    assert_equal 0, segment_loads(:flat, true) - segment_loads(:flat, false)
+    assert_operator segment_loads(:plain, true) - segment_loads(:plain, false), :>=, READS_A_PASS - 1
   end
 
   def test_a_flat_read_costs_no_more_than_a_plain_one
@@ -47,26 +49,13 @@ class TestDOSFlatReadCost < Minitest::Test
 
   private
 
-  # The loads into a segment register the lowering made while it built the game.
-  module CountSegmentLoads
-    def mov(destination, source)
-      Thread.current[:segment_loads] << destination if Thread.current[:segment_loads] && %i[ds es fs gs ss].include?(destination)
-      super
+  def segment_loads(memory, reads)
+    DOSSegmentLoads.counted_in do
+      game(memory, reads).build_rom(console: :dos, variant: built_as(memory), out: StringIO.new, err: StringIO.new, profile: false)
     end
   end
 
-  VBlank::IR::Backends::DOS::X86.prepend(CountSegmentLoads)
-
-  # Counted only while the block runs, so nothing else that builds a game is counted.
-  def segment_loads(memory, reads)
-    Thread.current[:segment_loads] = []
-    game(memory, reads).build_rom(console: :dos, variant: built_as(memory), out: StringIO.new, err: StringIO.new, profile: false)
-    Thread.current[:segment_loads].size
-  ensure
-    Thread.current[:segment_loads] = nil
-  end
-
-  def cycles_a_read(memory) = (awake_share(memory, true) - awake_share(memory, false)) * FRAME_CYCLES / READS_A_PASS
+  def cycles_a_read(memory) = (awake_share(memory, true) - awake_share(memory, false)) * FRAME_CYCLES / (READS_A_PASS - 1)
 
   def awake_share(memory, reads)
     1 - game(memory, reads).build_rom(console: :dos, variant: built_as(memory), out: StringIO.new, err: StringIO.new, profile: false)
@@ -85,9 +74,7 @@ class TestDOSFlatReadCost < Minitest::Test
       x = var :x, 0
       game_loop do
         t = (t + 1) & 63
-        if reads
-          READS_A_PASS.times { x = numbers[(t + 1) & 63] }
-        end
+        (reads ? READS_A_PASS : 1).times { x = numbers[(t + 1) & 63] }
         x += 0
       end
     end

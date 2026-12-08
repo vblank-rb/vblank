@@ -2,6 +2,7 @@
 
 require "test_helper"
 require "stringio"
+require "dos_segment_loads"
 
 # What a table read costs when the art is above the first megabyte (DOS::Runtime::Flat, "Art above 1 MB"), against a flat
 # build whose art is in the image and the plain build (see TestDOSFlatReadCost for the clock reasoning).
@@ -19,7 +20,9 @@ class TestDOSFlatExtendedCost < Minitest::Test
   ENTRIES = 262_144
 
   def test_a_read_of_a_table_above_the_first_megabyte_loads_no_segment_register
-    assert_operator segment_loads(true) - segment_loads(false), :<=, 1
+    # Sixteen reads against one, so both games keep the table: fifteen more reads add no load, where a read that loaded a
+    # segment register would add fifteen.
+    assert_equal 0, segment_loads(true) - segment_loads(false)
   end
 
   def test_a_read_of_a_table_above_the_first_megabyte_costs_what_one_in_the_image_does
@@ -27,27 +30,13 @@ class TestDOSFlatExtendedCost < Minitest::Test
     in_image = cycles_a_read(entries: 64)
 
     assert_operator above, :<=, in_image + 0.5, "a read costs #{above.round(1)} cycles above 1 MB and #{in_image.round(1)} in the image"
+    # 13 is the budget the in-image flat read is held to (TestDOSFlatReadCost::BOUNDS), a fifth above its cost when measured.
     assert_operator above, :<, 13, "a read above 1 MB costs #{above.round(1)} cycles"
   end
 
   private
 
-  module CountSegmentLoads
-    def mov(destination, source)
-      Thread.current[:segment_loads] << destination if Thread.current[:segment_loads] && %i[ds es fs gs ss].include?(destination)
-      super
-    end
-  end
-
-  VBlank::IR::Backends::DOS::X86.prepend(CountSegmentLoads)
-
-  def segment_loads(reads)
-    Thread.current[:segment_loads] = []
-    build(reads, ENTRIES)
-    Thread.current[:segment_loads].size
-  ensure
-    Thread.current[:segment_loads] = nil
-  end
+  def segment_loads(reads) = DOSSegmentLoads.counted_in { build(reads, ENTRIES) }
 
   def build(reads, entries)
     game(reads, entries).build_rom(console: :dos, variant: :flat, out: StringIO.new, err: StringIO.new, profile: false)
