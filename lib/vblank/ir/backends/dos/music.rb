@@ -14,7 +14,7 @@ module VBlank
         # does not cut the song's second square part.
         #
         # What this build refuses, naming the song, is what it does not make yet (PART): a part
-        # that plays a recording (the Sound Blaster will play both), and a note that glides.
+        # that plays a recording (the Sound Blaster will play it), and a note that glides.
         #
         # A note from one speaker plays from the card's one speaker (ChipWrites.heard_from_one_side), and a note's
         # vibrato is a wobble of its pitch registers a frame at a time (Runtime::Music, "What a note can do while it
@@ -40,6 +40,7 @@ module VBlank
           COMMAND_NOISE_STRIKE = ChipWrites::NOISE_STRIKE
           COMMAND_NOISE_LEVEL = ChipWrites::NOISE_LEVEL
           COMMAND_NOISE_STOP = ChipWrites::NOISE_STOP
+          COMMAND_NOISE_NOTE = ChipWrites::NOISE_NOTE
 
           # The part of the build a game with a song it does not make yet waits for, for a test run to count
           # skips by.

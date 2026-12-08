@@ -34,23 +34,26 @@ module VBlank
             end
           end
 
-          # The kinds of NoiseCommand: struck by a hit's step and its volume and fade, its volume moved (and its fade
-          # held where a note swells, which climbs by the player's own count), and let go.
+          # The kinds of NoiseCommand: the note's own volume and fade told to the voice before its hit, which strikes at them;
+          # the hit struck by its step; its volume moved (the fade given up, since a note that swells climbs by the player's
+          # own count); and let go.
           NOISE_STRIKE = 2
           NOISE_LEVEL = 3
           NOISE_STOP = 5
+          NOISE_NOTE = 6
+
+          NOISE_ROUTINES = { NOISE_NOTE => "rt_noise_note", NOISE_STRIKE => "rt_noise_strike", NOISE_LEVEL => "rt_noise_level",
+                             NOISE_STOP => "rt_noise_stop" }.freeze
 
           # What a song's noise part does to the Sound Blaster's hiss (Runtime::Samples) instead of to the AdLib, which has
           # no noise voice of its own: a command of a song table's group as its kind and two numbers (DOS::Music).
           NoiseCommand = Data.define(:kind, :first, :second) do
             def command_words = [kind, first, second]
 
-            ROUTINES = { NOISE_STRIKE => "rt_noise_strike", NOISE_LEVEL => "rt_noise_level", NOISE_STOP => "rt_noise_stop" }.freeze
-
-            def emit_into(asm)
+                        def emit_into(asm)
               asm.mov(:ax, first)
               asm.mov(:bx, second)
-              asm.call(ROUTINES.fetch(kind))
+              asm.call(NOISE_ROUTINES.fetch(kind))
             end
           end
 
@@ -310,8 +313,23 @@ module VBlank
               noise_hit(entry.last, voicing, song)
             elsif entry.first == :loudness && entry[1] == NOISE_CHANNEL
               loudness_at(entry[1], entry[2])
+            elsif entry.first == :voice && entry[1] == NOISE_CHANNEL
+              [noise_note(entry[4], entry[FADE_OF_VOICE_ENTRY])]
             end
           end
+
+          # A note of the noise part told to the voice before its hit: its volume, and how it fades or swells where the note
+          # said (rg_music.c, note_fade: the note's, else its part's, which the hit carries). 0 says the note named none.
+          def noise_note(volume, fade)
+            code = if fade.nil? then 0
+                   elsif fade.swells? then NOISE_NOTE_SWELLS | fade.step
+                   else 1 + fade.step
+                   end
+            NoiseCommand.new(NOISE_NOTE, volume, code)
+          end
+
+          # The second number of a NOISE_NOTE command for a note that swells, over the step.
+          NOISE_NOTE_SWELLS = 0x20
 
           # A song part's hit on the noise voice, as its [:noise, hit] entry logs it (SongTable#wave_or_noise_entries): the
           # hiss struck at the pitch's step and the hit's fade, or let go for a rest. Where the music volume sets the level
@@ -322,7 +340,7 @@ module VBlank
             sound = VBlank::Audio::Sound
             bits = (sound.noise_register_bits(hit.fetch(:metallic)) == 7 ? 1 : 0) | (fade_sixty_fourths(hit.fetch(:decay)) << 1)
             bits |= 1 << 4 if voicing.level_follows?(song)
-            [NoiseCommand.new(NOISE_STRIKE, sound.noise_note_step_ticks(hit.fetch(:pitch)), bits | (hit.fetch(:volume) << 8))]
+            [NoiseCommand.new(NOISE_STRIKE, sound.noise_note_step_ticks(hit.fetch(:pitch)), bits)]
           end
 
           # How many 64ths of a second a hit's fade takes for each step of its volume, as a word or the number itself.

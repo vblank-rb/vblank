@@ -538,11 +538,17 @@ module VBlank
               asm.jmp("rt_music_group_next")
               asm.label("rt_music_group_noise_stop")
               asm.cmp(:ax, DOS::Music::COMMAND_NOISE_STOP)
-              asm.jne("rt_music_group_log")
+              asm.jne("rt_music_group_noise_note")
               asm.call("rt_noise_stop")
               asm.jmp("rt_music_group_next")
+              asm.label("rt_music_group_noise_note")
+              asm.cmp(:ax, DOS::Music::COMMAND_NOISE_NOTE)
+              asm.jne("rt_music_group_log")
+              asm.mov(:bx, table.call(:si, SongTable::COMMAND_SECOND))
+              asm.mov(:ax, table.call(:si, SongTable::COMMAND_FIRST))
+              asm.call("rt_noise_note")
+              asm.jmp("rt_music_group_next")
             end
-
 
             # The routines of what a note does while it holds. ES is the art segment, as everywhere in the player.
             #

@@ -191,14 +191,13 @@ module VBlank
               refuse_too_many_recording_bytes!
             end
 
-            # Each waveform a `wave` names, at each loudness it is played at, as the bytes the mix reads as a recording
-            # of one wave: a step (0 to 15) is that far either side of the middle, scaled by the loudness's quarters
-            # (Audio::Sound.wave_level_quarters) to reach about the height a recording of the same level does.
-            # rg_sound.c's STEP_SIZE: how far one step of loudness moves the speaker. A wave step is a step above or below the
-            # middle of its 15 steps, at the quarters the level allows, in the byte a recording of the same height has (the speaker
-            # moves 128 for each of its steps): 15 steps of the full level reach 8190 either way, as wave_sample does.
+            # rg_sound.c's STEP_SIZE: how far one step of loudness moves the speaker.
             STEP_SIZE = 1092
 
+            # Each waveform a `wave` names, at each loudness it is played at, as the bytes the mix reads as a recording
+            # of one wave: a step (0 to 15) is that far either side of the middle, scaled by the loudness's quarters
+            # (Audio::Sound.wave_level_quarters). A recording's byte moves the speaker 128, so the full level reaches 8190
+            # either way, as rg_sound.c's wave_sample does.
             def make_wave_tables
               @wave_paragraphs = {}
               @program.walk.select { |node| node.kind == :wave }.each do |node|

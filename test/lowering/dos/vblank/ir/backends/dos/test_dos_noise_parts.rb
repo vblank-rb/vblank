@@ -150,4 +150,70 @@ class TestDOSNoiseParts < Minitest::Test
     assert_operator full, :>, 1000
     assert_in_delta full / 2.0, half, full * 0.15
   end
+
+  # A hit plays at ITS NOTE's volume and fade, and at its part's only where the note says none (rg_music.c, PART_NOISE:
+  # sounded is the note's volume, fade is note_fade).
+  private def notes_of_a_part(part_volume:, part_decay:, **note)
+    program_of do
+      screen :bitmap
+      enable_sound
+      song :beat do
+        tempo 240
+        voice :drums, plays: :noise do |v|
+          v.volume part_volume
+          v.decay part_decay
+          8.times { v.note :C4, :quarter, **note }
+        end
+      end
+      pass = var :pass, 0
+      game_loop do
+        pass += 1
+        play_song :beat if pass == 3
+      end
+    end
+  end
+
+  def test_a_note_quieter_than_its_part_is_quieter
+    loud = loudest(played(notes_of_a_part(part_volume: 15, part_decay: :none), 30), 8..28)
+    soft = loudest(played(notes_of_a_part(part_volume: 15, part_decay: :none, volume: 3), 30), 8..28)
+
+    assert_in_delta loud * 3 / 15.0, soft, loud * 0.1
+  end
+
+  def test_a_note_that_fades_faster_than_its_part_fades_away
+    held = played(notes_of_a_part(part_volume: 15, part_decay: :none), 40)
+    fading = played(notes_of_a_part(part_volume: 15, part_decay: :none, decay: :fast), 40)
+
+    assert_operator held.loudest_each_frame[12..38].min, :>, 1000, "a part that never fades does not dip"
+    assert_operator fading.loudest_each_frame[12..38].min, :<, 4000, "each hit has all but faded away before the next beat (a step of volume is 1792)"
+  end
+
+  # A drum beside AdLib parts, in a song that comes round again: the log is held to the interpreter's and the hiss is
+  # heard both times round.
+  def test_a_drum_beside_adlib_parts_sounds_each_time_the_song_comes_round
+    program = program_of do
+      screen :bitmap
+      enable_sound
+      song :band do
+        tempo 240
+        voice(:lead) { |v| 4.times { v.note :C5, :quarter } }
+        voice(:bass) { |v| 4.times { v.note :C3, :quarter } }
+        voice :drums, plays: :noise do |v|
+          v.volume 15
+          v.decay :fast
+          4.times { v.note :C4, :quarter }
+        end
+      end
+      pass = var :pass, 0
+      game_loop do
+        pass += 1
+        play_song :band if pass == 3
+      end
+    end
+    run = played(program, 150) # a round is a second, 70 frames
+
+    assert_operator loudest(run, 8..20), :>, 1000, "heard the first time round"
+    assert_operator loudest(run, 80..95), :>, 1000, "heard again as the song comes round"
+    assert_operator run.audio.count { |entry| entry.first == :noise }, :>=, 8
+  end
 end

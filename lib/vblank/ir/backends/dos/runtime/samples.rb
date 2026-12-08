@@ -83,6 +83,8 @@ module VBlank
             N_HIGH = APOS # whether the last bit that fell off was a 1
             N_PHASE = AFRAC # the part of a step of the hiss the samples so far have made
             N_AMPLITUDE = 26 # how far from 0 a sample goes, up or down
+            N_NOTE_VOLUME = 28 # the volume and the fade the song's note told the voice, for the hit that follows it
+            N_NOTE_FADE = 30
 
             # How far a voice's sample (the recording's byte times its loudness out of 512) is shifted down to be a byte's
             # worth (RECORDING_SHIFT), or into the units of the mix a computer plays, where the loudest recording is 127 times
@@ -592,9 +594,12 @@ module VBlank
             # What a song's noise part tells the hiss (ChipWrites::NoiseCommand, run by Runtime::Music's groups). Every
             # register but EAX and EBX, which the group loads each command into, comes back as it was.
             #
+            # rt_noise_note: AX = the volume of the note about to be struck, and BX = how it fades (ChipWrites.noise_note: 0 for
+            # no fade of its own, so the part's decay is the hit's, 1 plus the step to fade by it, or 20h plus the step to swell,
+            # which has no fade-out).
             # rt_noise_strike: AX = how many ticks one step of the hiss lasts (Audio::Sound.noise_note_step_ticks), BX = the
-            # hit: its bit 0 is a metallic rattle, bits 1 to 3 how many 64ths of a second each step of volume lasts, bit 4
-            # keeps the volume the music volume has just set, and bits 8 to 11 are the volume. The steps the hiss takes for
+            # hit: its bit 0 is a metallic rattle, bits 1 to 3 how many 64ths of a second each step of volume lasts for the part,
+            # and bit 4 keeps the volume the music volume has just set, else the note's volume is the hit's. The steps the hiss takes for
             # each sample are the clock over the ticks, worked out here as a division of the clock (in 65536ths of a step
             # for each sample) by the ticks.
             # rt_noise_level: AX = a volume of 0 to 15, which the voice is at from here and no longer fades from (a note that
@@ -605,6 +610,11 @@ module VBlank
               noise_at = memory[VOICE_TABLE] + (NOISE_VOICE * VOICE_BYTES)
               field = ->(name) { X86.mem(nil, noise_at + name, size: 16) }
               scale = (VBlank::Audio::Sound::NOISE_CLOCK_HZ * 65_536) / settings.rate
+              asm.label("rt_noise_note")
+              asm.mov(field.call(N_NOTE_VOLUME), :ax)
+              asm.mov(field.call(N_NOTE_FADE), :bx)
+              asm.ret
+
               asm.label("rt_noise_strike")
               asm.push(:edx)
               asm.push(:ecx)
@@ -615,8 +625,7 @@ module VBlank
               asm.mov(:eax, scale)
               asm.xor(:edx, :edx)
               asm.div(:ecx)
-              asm.mov(:edx, :esi)
-              asm.shr(:edx, 8)
+              asm.movzx(:edx, field.call(N_NOTE_VOLUME))
               asm.test(:si, 16)
               asm.je("rt_noise_strike_volume")
               asm.movzx(:edx, field.call(N_VOLUME))
@@ -624,6 +633,16 @@ module VBlank
               asm.mov(:ebp, :esi)
               asm.shr(:ebp, 1)
               asm.and(:ebp, 7)
+              # The note's own fade, where it named one, is the hit's: a fade by its step, or none for a swell.
+              asm.movzx(:ecx, field.call(N_NOTE_FADE))
+              asm.test(:ecx, :ecx)
+              asm.je("rt_noise_strike_part_fade")
+              asm.xor(:ebp, :ebp)
+              asm.test(:ecx, ChipWrites::NOISE_NOTE_SWELLS)
+              asm.jne("rt_noise_strike_part_fade")
+              asm.mov(:ebp, :ecx)
+              asm.dec(:ebp)
+              asm.label("rt_noise_strike_part_fade")
               asm.mov(:ecx, settings.rate / 64)
               asm.imul(:ebp, :ecx)
               asm.mov(:ecx, 32_767)
@@ -642,10 +661,13 @@ module VBlank
               asm.ret
 
               asm.label("rt_noise_level")
+              asm.pushf
+              asm.cli # the mix reads the volume, the amplitude and the fade, which must change together
               asm.mov(field.call(N_VOLUME), :ax)
               asm.call("rt_noise_amplitude")
               asm.mov(field.call(N_AMPLITUDE), :ax)
               asm.mov(field.call(N_FADE_SAMPLES), 0)
+              asm.popf
               asm.ret
 
               # rt_noise_amplitude: AX = a volume of 0 to 15, made how far the hiss swings from nought for it.
