@@ -299,7 +299,12 @@ module VBlank
                     "side. If not, it plays from both speakers. A part that plays a recording plays from the " \
                     "left speaker, the right speaker or both, the nearest to where `pan` puts it, by the same " \
                     "rule: the DAC plays through the FM chip's sixth voice, which has a switch for each speaker. " \
-                    "For its loudness, see `sample`."),
+                    "For its loudness, see `sample`. A part can play an FM instrument (`plays:` an `FMInstrument`, " \
+                    "or `instrument:` on a note), which names the four operators, the algorithm and the feedback in the " \
+                    "YM2612's own numbers: a song has up to six such parts, each on a voice of the FM chip of its own, " \
+                    "in the order written, with its volume, vibrato and transpose. A song with FM parts cannot have a " \
+                    "`wave` in the game, nor six FM parts beside a recording (the DAC takes the sixth voice), and " \
+                    "this build does not make sound effects or a slide in a game with FM parts yet."),
         play_song: works,
         stop_music: works,
         hold_music: works,

@@ -140,7 +140,7 @@ module VBlank
                             "a half or a quarter of each step, so a quiet main volume is nearer. Recordings " \
                             "play at half or at all, whichever is nearer."),
         define_sound: works, beep: works, noise: works, wave: works, stop_wave: works,
-        song: works("#{Answers::PAN_LEAD} #{Answers::NEAREST_SIDE} #{Answers::RECORDINGS_FROM_BOTH}"),
+        song: works("#{Answers::PAN_LEAD} #{Answers::NEAREST_SIDE} #{Answers::RECORDINGS_FROM_BOTH} #{Answers::NO_FM_PARTS}"),
         play_song: works, stop_music: works, hold_music: works, release_music: works,
         music_volume: works, fade_music_in: works, fade_music_out: works,
         sound_driver: works("`effects_start: :on_next_tick`, `silent_music_stops_ticks: true` and a request's " \

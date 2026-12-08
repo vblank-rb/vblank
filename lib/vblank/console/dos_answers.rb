@@ -211,7 +211,7 @@ module VBlank
                     "(`pan -0.7`), and a note fully on one side (`pan :left` or `pan :right`), plays from it as any other. " \
                     "The chip has no width of pulse, so a `duty:` that steps from shape to shape is not heard: the note " \
                     "holds its tone. The chip's highest note is about 6.2 kHz, so a slide up or a vibrato on a note near " \
-                    "it stops rising there."),
+                    "it stops rising there. #{Answers::NO_FM_PARTS}"),
         play_song: works,
         stop_music: works,
         hold_music: works,

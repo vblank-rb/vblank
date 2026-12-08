@@ -53,6 +53,10 @@ module VBlank
                      "plays from both speakers."
 
       # The start of an answer that says nothing else first.
+      # What a song says on a console with no FM chip, of a part that plays an FM instrument (Audio::FMInstrument).
+      NO_FM_PARTS = "A part that plays an FM instrument (`plays:` an `FMInstrument`) is refused: the console has no FM chip to " \
+                    "load it into."
+
       PAN_LEAD = "a part can sit between the speakers."
 
       # ...and what it does on a recorded part where every recording is mixed into one sound. Both
