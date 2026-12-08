@@ -72,7 +72,16 @@ repeats, up to 65536 in a game (`super-nintendo.md`, `songs`).
   the interpreter and the C, JavaScript and Ruby builds do, each wake on its exact moment, and every console's
   cartridge refuses the timer by name until its own build plays it. The interpreter's `timed_audio` lists each sound with the moment of the wake that made it, in
   master clock cycles from the first pass (and the sound unit's sample, on the Super Nintendo), for a test to hold a
-  build to.
+  build to. **`effects_take_voices_from_song: true` has a sound effect take a voice from the playing song for good**, as a
+  driver that never writes a voice for the song again once an effect has sounded on it: after the effect ends the song
+  stays silent on that voice, its other parts and its timing unchanged, until a song starts again (a song named again
+  while it plays changes nothing). Left out, the song is heard on the voice again from its next note. It is for the
+  console voices (squares, wave, noise), not recordings. The interpreter, the Sega Genesis and the C, JavaScript and
+  Ruby builds of a Genesis game make it; every other console refuses it by name. It costs a Genesis game that names it
+  a word of memory and a few instructions where an effect's note and a song's note look for a voice; any other game,
+  nothing.
+- `adlib_song :tune, writes: [[register, value, wait], …], ticks_per_second: 700` (or `imf: bytes`, four bytes a write: register, value, wait low, wait high) — **music kept as a log of writes to the AdLib chip**, as many PC games of the period kept it (the IMF files). It returns a `Sample`, so `tune.play(loop: true)` and `tune.stop` work as for a recording. A wait counts ticks, `ticks_per_second:` of them a second (a whole number that divides 44100: 140, 350, 700). On DOS the writes go to the card as their ticks come, from the log's few bytes: a long song costs kilobytes, not the recording's hundreds. Everywhere else, and on the interpreter, it plays the recording `Audio::OPL2Track` makes of the same writes (`rate:` samples a second, 22050 unless given), so a game names it once. Because DOS plays the card's own sound, `play(pitch:)` and a `volume:` other than `:full` are refused there. A tick is counted a frame at a time on DOS: the writes of one frame reach the card together, at the start of the frame. The interpreter's sound log says `[:sample, :tune]` at each start, as for any recording, and the DOS run holds the card's writes to the log (`Backends::DOS::ChipLogs.difference`).
+- `adlib_effect :ping, instrument: { modulator: {character:, level:, attack:, sustain:, wave:}, carrier: {…}, additive: false }, block: 4, pitches: [0x41, 0x44, 0], ticks_per_second: 140` — **a one-voice sound effect**: the settings of the two operators once, the octave (`block:`, 0 to 7), and one byte of pitch for each tick (0 lets go of the note). On DOS it takes channel 0 of the card from the song for as long as it sounds and gives it back: the song's writes to that channel are kept and sent again when the effect ends. A second effect started while one sounds takes the channel from it. Everywhere else it plays as a recording, mixed over the song.
 - `enable_sound`, `define_sound :name, frequency:, duty:, decay:, volume:`, `beep :tone` — SFX (channel 2).
   `enable_sound mix_rate: 13379` names how many samples a second recordings are mixed at (1000 to 65536), in
   place of the rate most of the game's recordings were made at (see `sample`); the mix still runs at the

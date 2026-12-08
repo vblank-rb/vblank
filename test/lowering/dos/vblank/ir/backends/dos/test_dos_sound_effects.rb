@@ -28,11 +28,12 @@ class TestDOSSoundEffects < Minitest::Test
   # One long note of a song, which would sound all through the run.
   private def long_song = score([note(0, 60, 400)])
 
-  private def song_with_effect(effect, asked_on: 10, this_frame: false, effects_first: false)
+  private def song_with_effect(effect, asked_on: 10, this_frame: false, effects_first: false, driver: nil)
     tune = long_song
     program_of do
       screen :bitmap
       enable_sound
+      sound_driver(**driver) if driver
       sfx = sound_effects :sfx, [effect] if effects_first
       music = songs :music, [tune]
       sfx = sound_effects :sfx, [effect] unless effects_first
@@ -201,10 +202,12 @@ class TestDOSSoundEffects < Minitest::Test
   # and at 240 a second (more than three ticks in a frame) end on the same frame, to within one, as heard on
   # the card, where the voice goes quiet.
   private def frame_the_effect_ends_on(rate, interrupts: nil)
+    # The driver wakes at the interrupt named, or twice as often as the effect ticks (the tempo is counted on the wakes).
+    driver = { interrupts_per_second: interrupts || rate * 2 }
     tempo = rate * 60 / 24
-    effect = Score.new(tempo: tempo, ticks_per_beat: 24, length: rate, plays_once: true, on_timer: true, priority: 1,
-                       interrupts_per_second: interrupts, parts: [Score::Part.new(notes: [note(0, 72, rate)])])
-    run = played(song_with_effect(effect, effects_first: !interrupts.nil?), 160)
+    effect = Score.new(tempo: tempo, ticks_per_beat: 24, length: rate, plays_once: true, priority: 1,
+                       parts: [Score::Part.new(notes: [note(0, 72, rate)])])
+    run = played(song_with_effect(effect, effects_first: !interrupts.nil?, driver: driver), 160)
     loud = run.loudest_each_frame
     heard = loud.each_index.select { |frame| loud[frame] > 1000 }
     assert_includes heard, 12, "the effect sounds soon after it is asked for"
@@ -212,6 +215,7 @@ class TestDOSSoundEffects < Minitest::Test
   end
 
   def test_an_effect_on_a_timer_ends_when_its_ticks_do_whatever_the_rate
+    skip_on_cartridge_builds("sound on the sound driver's timer") # Guardrails::Checks::SoundDriverNotMadeYet
     slow = frame_the_effect_ends_on(50)
     fast = frame_the_effect_ends_on(240)
 
@@ -220,6 +224,7 @@ class TestDOSSoundEffects < Minitest::Test
   end
 
   def test_an_effect_on_a_drivers_interrupt_ends_when_its_ticks_do
+    skip_on_cartridge_builds("sound on the sound driver's timer") # Guardrails::Checks::SoundDriverNotMadeYet
     plain = frame_the_effect_ends_on(50)
     interrupt = frame_the_effect_ends_on(50, interrupts: 200)
 
@@ -230,8 +235,9 @@ class TestDOSSoundEffects < Minitest::Test
   # after the first. Same budget and measure as above: 64 effects on a timer of 240 ticks a second, one sounding,
   # still fit the 22000 passes of work a frame holds.
   def test_a_frame_with_sixty_four_effects_on_a_timer_fits_the_same_work
+    skip_on_cartridge_builds("sound on the sound driver's timer") # Guardrails::Checks::SoundDriverNotMadeYet
     timed = lambda do |notes, priority|
-      Score.new(tempo: 600, ticks_per_beat: 24, length: 400, plays_once: true, on_timer: true, priority: priority,
+      Score.new(tempo: 600, ticks_per_beat: 24, length: 400, plays_once: true, priority: priority,
                 parts: [Score::Part.new(notes: notes)])
     end
     sounding = timed.call([note(0, 72, 400)], 1)
@@ -239,6 +245,7 @@ class TestDOSSoundEffects < Minitest::Test
     program = program_of do
       screen :bitmap
       enable_sound
+      sound_driver interrupts_per_second: 480
       sfx = sound_effects :sfx, [sounding] + others
       pass = var :pass, 0
       work = var :work, 0
@@ -254,10 +261,11 @@ class TestDOSSoundEffects < Minitest::Test
   end
 
   def test_an_effect_whose_tempo_count_a_song_start_sets_is_refused_naming_it
-    effect = score([note(0, 72, 8)], on_timer: true, interrupts_per_second: 200, tick_count_at_song_start: 255 / 256r, length: 8)
+    effect = score([note(0, 72, 8)], length: 8)
     program = program_of do
       screen :bitmap
       enable_sound
+      sound_driver interrupts_per_second: 200, tick_count_at_song_start: 255 / 256r
       sfx = sound_effects :sfx, [effect]
       game_loop { sfx.play 0 }
     end
