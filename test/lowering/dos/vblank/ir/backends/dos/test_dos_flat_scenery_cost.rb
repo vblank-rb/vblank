@@ -24,15 +24,17 @@ class TestDOSFlatSceneryCost < Minitest::Test
     end
 
     def mov(destination, source)
-      (Thread.current[:row_loads] ||= []) << destination if Thread.current[:row_window] && SEGMENTS.include?(destination)
+      Thread.current[:row_loads] << destination if Thread.current[:row_loads] && Thread.current[:row_window] && SEGMENTS.include?(destination)
       super
     end
 
     def pop(register)
-      (Thread.current[:row_loads] ||= []) << register if Thread.current[:row_window] && SEGMENTS.include?(register)
+      Thread.current[:row_loads] << register if Thread.current[:row_loads] && Thread.current[:row_window] && SEGMENTS.include?(register)
       super
     end
   end
+
+  VBlank::IR::Backends::DOS::X86.prepend(CountRowSegmentLoads)
 
   def test_a_row_of_tiles_on_the_flat_build_loads_no_more_segment_registers_than_on_the_plain
     plain = segment_loads_in_a_row(:none)
@@ -47,9 +49,10 @@ class TestDOSFlatSceneryCost < Minitest::Test
   def segment_loads_in_a_row(variant)
     Thread.current[:row_loads] = []
     Thread.current[:row_window] = false
-    VBlank::IR::Backends::DOS::X86.prepend(CountRowSegmentLoads)
     game(variant).build_rom(console: :dos, variant: variant, out: StringIO.new, err: StringIO.new, profile: false)
     Thread.current[:row_loads].size
+  ensure
+    Thread.current[:row_loads] = nil
   end
 
   def game(_variant)

@@ -50,16 +50,20 @@ class TestDOSFlatReadCost < Minitest::Test
   # The loads into a segment register the lowering made while it built the game.
   module CountSegmentLoads
     def mov(destination, source)
-      (Thread.current[:segment_loads] ||= []) << destination if %i[ds es fs gs ss].include?(destination)
+      Thread.current[:segment_loads] << destination if Thread.current[:segment_loads] && %i[ds es fs gs ss].include?(destination)
       super
     end
   end
 
+  VBlank::IR::Backends::DOS::X86.prepend(CountSegmentLoads)
+
+  # Counted only while the block runs, so nothing else that builds a game is counted.
   def segment_loads(memory, reads)
     Thread.current[:segment_loads] = []
-    VBlank::IR::Backends::DOS::X86.prepend(CountSegmentLoads)
     game(memory, reads).build_rom(console: :dos, variant: built_as(memory), out: StringIO.new, err: StringIO.new, profile: false)
     Thread.current[:segment_loads].size
+  ensure
+    Thread.current[:segment_loads] = nil
   end
 
   def cycles_a_read(memory) = (awake_share(memory, true) - awake_share(memory, false)) * FRAME_CYCLES / READS_A_PASS
