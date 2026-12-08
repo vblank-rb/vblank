@@ -73,7 +73,7 @@ module VBlank
 
             def self.emit(asm, memory)
               at = ->(name) { X86.mem(nil, memory[name], size: 32) }
-              emit_opl_write(asm)
+              emit_opl_write(asm, guarded: memory.reserved?(ChipLogs::VOICE_TABLE))
               emit_log(asm, memory, at)
               emit_fade_start(asm, at)
               emit_frames(asm, memory, at)
@@ -83,9 +83,15 @@ module VBlank
             ADDRESS_DELAY_READS = 6
             DATA_DELAY_READS = 35
 
-            # rt_opl_write: AL = the register, BL = the value. Changes nothing else.
-            def self.emit_opl_write(asm)
+            # rt_opl_write: AL = the register, BL = the value. Changes nothing else. A program that plays AdLib logs has the timer's
+            # interrupt write to the card too (Runtime::ChipLogs), so each write here goes with interrupts off, so that the
+            # interrupt does not come between a register's number and its value.
+            def self.emit_opl_write(asm, guarded: false)
               asm.label("rt_opl_write")
+              if guarded
+                asm.pushf
+                asm.cli
+              end
               asm.push(:eax)
               asm.push(:ecx)
               asm.push(:edx)
@@ -108,6 +114,7 @@ module VBlank
               asm.pop(:edx)
               asm.pop(:ecx)
               asm.pop(:eax)
+              asm.popf if guarded
               asm.ret
             end
 

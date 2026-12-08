@@ -151,4 +151,20 @@ class TestDOSAdlibLogs < Minitest::Test
     assert_includes writes[effect_to..], [0x20, 0x21], "with the song's own settings of the voice"
     assert_empty run.active_samples
   end
+
+  # A beep or a note song also uses the card's channel 0, so the two would take it from each other in turn.
+  def test_a_log_beside_a_beep_is_refused_in_plain_words
+    program = program_of do
+      screen :bitmap
+      enable_sound
+      tune = adlib_song :tune, writes: SONG, ticks_per_second: 700
+      game_loop do
+        tune.play if pressed(:a)
+        beep 440 if pressed(:b)
+      end
+    end
+
+    error = assert_raises(DOS::Lowering::NotMadeYet) { DOS::CheckedRun.new.run(program, frames: 5) }
+    assert_match(/beep/, error.message)
+  end
 end

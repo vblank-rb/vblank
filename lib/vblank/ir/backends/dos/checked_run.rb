@@ -21,7 +21,8 @@ module VBlank
 
             logs = program.walk.select { |node| node.kind == :sample && node.chip_log }.to_h { |node| [node.name, node.chip_log] }
             unless logs.empty?
-              return self.class.sounds_difference(@interpreter_sounds, audio_played) || ChipLogs.difference(audio_as_logged, opl_writes, logs: logs, voicing: Lowering::Sound.voicing_for(program))
+              return self.class.sounds_difference(@interpreter_sounds, audio_played) || ChipLogs.difference(audio_as_logged, opl_writes, logs: logs, voicing: Lowering::Sound.voicing_for(program),
+                                                                                                              frames_a_second: Screen.of(program).cycles_a_second.fdiv(Screen.of(program).cycles_a_frame))
             end
 
             self.class.sounds_difference(@interpreter_sounds, audio_played) || ChipWrites.difference(audio_as_logged, opl_writes, frames_played: @frames_recorded,

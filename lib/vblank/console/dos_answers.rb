@@ -226,7 +226,7 @@ module VBlank
         sample: works("the processor mixes recordings, up to eight at a time, each with its own loudness, and the " \
                       "Sound Blaster plays the mix."),
         instrument: works("see `sample`."),
-        adlib_song: works("the log's writes go to the AdLib card as their ticks come, from the log's few bytes and not a recording. The card is sent a frame's ticks together, as the frame begins. `play(pitch:)` and a `volume:` other than `:full` are refused, and the log must end within the first 64K of the program's tables."),
+        adlib_song: works("the log's writes go to the AdLib card as their ticks come, from the log's few bytes and not a recording. The card is sent each write from the timer's interrupt, within an eighth of a frame of its tick. A game that plays a log cannot also use `beep` or songs. `play(pitch:)` and a `volume:` other than `:full` are refused, and one log can have at most about 16000 writes (logs together can have more)."),
         adlib_effect: works("it plays on channel 0 of the card, over the song. The song's writes to channel 0 wait until the effect ends, and are then sent again. A second effect started while one sounds takes the channel from it.")
       })
 

@@ -10,21 +10,19 @@ module VBlank
           #
           # ### What the program holds
           #
-          # A log is a few bytes a write, in the art segment: a header (the ticks a frame holds, in 65536ths,
+          # A log is a few bytes a write, in the sounds segment (where the recordings are, each log from a paragraph of its own, so a soundtrack can pass 64K though no log can): a header (the ticks an interrupt holds, in 65536ths,
           # and where the log's last write ends), then each write as its register, its value and the ticks to
           # wait after it. The recording the other consoles play is not in the program at all.
           #
           # ### How ticks are kept
           #
-          # The player moves on once a frame, from the frames the pass took (the same count the recordings
+          # The position moves on once a frame, from the frames the pass took (the same count the recordings
           # and the songs move on by, so a reader sees the log and the card agree with the interpreter's).
-          # A frame holds `ticks_per_second / frames_a_second` ticks, a whole number and a part, so the part
-          # is carried from frame to frame in 65536ths (TICK_ACC): the log keeps its rate exactly over any
-          # length of play, and a log of 700 ticks a second on a screen of 70 frames holds 10 ticks a frame
-          # with none left over. The writes of one frame's ticks all reach the card as the frame begins,
-          # one after another in the log's order: the chip is told when each frame's ticks fall due, not at
-          # the tick itself. A pitch byte for each tick of an effect that plays 140 ticks a second is two writes
-          # in one frame, and the second is the one heard.
+          # The timer's interrupt comes eight times a frame, and each time it moves every voice on by
+          # `ticks_per_second / interrupts_a_second` ticks, a whole number and a part: the part is carried from
+          # interrupt to interrupt in 65536ths (TICK_ACC), so the log keeps its rate exactly over any length of
+          # play, at any whole rate. The writes that fall due go to the card from the interrupt, one after another
+          # in the log's order, so a write reaches the card within an interrupt of its tick.
           #
           # ### Where the log ends
           #
@@ -43,7 +41,7 @@ module VBlank
           module ChipLogs
             # How many logs play at once.
             VOICES = 4
-            VOICE_BYTES = 48
+            VOICE_BYTES = 48 # a field of PARA ends the 42 bytes in use; the rest is room
 
             # A voice's fields: whether it plays, its log's entry in the sound log, its position in samples
             # (a double word) and the part of a sample, the step of a frame (a part and a double word of whole
@@ -66,6 +64,7 @@ module VBlank
             TICKS = 32
             START = 36
             KIND = 38
+    PARA = 40
 
             SONG = 0
             EFFECT = 1
@@ -113,12 +112,14 @@ module VBlank
               emit_stop(asm, memory)
               emit_due(asm)
               emit_step(asm, memory)
+              emit_ticks(asm)
+              emit_timer(asm, memory)
               emit_frames(asm, memory)
             end
 
             # rt_chiplog_play: EAX = the number of the log entry [:sample, name], ECX = the step of a frame (the recording's
             # step of a sample times the samples of a frame), EDX = the recording's length in samples, EBX = how far it reads
-            # back (0 for none), SI = where the log is in the art segment, DI = its kind. It takes the first place that
+            # back (0 for none), SI = where the log is in the sounds, in paragraphs, DI = its kind. It takes the first place that
             # plays nothing, or none, as the interpreter's mix loses a play with every voice sounding.
             def self.emit_play(asm, memory)
               ending = memory[VOICE_TABLE] + (VOICES * VOICE_BYTES)
@@ -149,15 +150,16 @@ module VBlank
               asm.mov(voice(WAIT), 0)
               asm.mov(voice(TICK_ACC), 0)
               asm.mov(voice(KIND), :di)
-              asm.mov_segment(:ax, :art)
+              asm.mov(voice(PARA), :si)
+              asm.mov_segment(:ax, :sounds)
+              asm.add(:ax, :si)
               asm.mov(:es, :ax)
-              asm.mov(:eax, X86.mem(:si, 0, seg: :es, size: 32))
+              asm.mov(:eax, X86.mem(nil, 0, seg: :es, size: 32))
               asm.mov(voice(TICKS, size: 32), :eax)
-              asm.mov(:ax, X86.mem(:si, 4, seg: :es, size: 16))
+              asm.mov(:ax, X86.mem(nil, 4, seg: :es, size: 16))
               asm.mov(voice(ENDS), :ax)
-              asm.add(:si, HEADER_BYTES)
-              asm.mov(voice(START), :si)
-              asm.mov(voice(CURSOR), :si)
+              asm.mov(voice(START), HEADER_BYTES)
+              asm.mov(voice(CURSOR), HEADER_BYTES)
               asm.mov(voice(ON), 1)
               asm.cmp(:di, EFFECT)
               asm.jne("rt_chiplog_play_done")
@@ -237,6 +239,8 @@ module VBlank
             def self.emit_stop(asm, memory)
               ending = memory[VOICE_TABLE] + (VOICES * VOICE_BYTES)
               asm.label("rt_chiplog_stop")
+              asm.pushf
+              asm.cli
               asm.push(:ebx)
               asm.mov(:bx, memory[VOICE_TABLE])
               asm.label("rt_chiplog_stop_each")
@@ -254,10 +258,11 @@ module VBlank
               asm.cmp(:bx, ending)
               asm.jb("rt_chiplog_stop_each")
               asm.pop(:ebx)
+              asm.popf
               asm.ret
             end
 
-            # rt_chiplog_due: BX = a voice, ES = the art segment. Sends the writes whose ticks have come, the first and then each
+            # rt_chiplog_due: BX = a voice, ES = its log's segment. Sends the writes whose ticks have come, the first and then each
             # that follows a wait of none. Changes EAX, EDX, ESI and EDI.
             def self.emit_due(asm)
               asm.label("rt_chiplog_due")
@@ -278,7 +283,7 @@ module VBlank
               asm.ret
             end
 
-            # rt_chiplog_step: BX = a voice that plays, ES = the art segment: one frame. Moves the position on by the step of the
+            # rt_chiplog_step: BX = a voice that plays, ES = its log's segment: one frame. Moves the position on by the step of the
             # frame as the interpreter's mix does, ends or reads back where it passes the length, and then lets the frame's
             # ticks go by, sending the writes that fall due. Changes EAX, ECX, EDX, ESI and EDI.
             def self.emit_step(asm, memory)
@@ -290,7 +295,7 @@ module VBlank
               asm.adc(:eax, voice(STEP_WHOLE, size: 32))
               asm.mov(voice(LPOS, size: 32), :eax)
               asm.cmp(:eax, voice(LENGTH, size: 32))
-              asm.jb("rt_chiplog_ticks")
+              asm.jb("rt_chiplog_step_still")
               asm.cmp(voice(BACK, size: 32), 0)
               asm.jne("rt_chiplog_wrap")
               asm.mov(voice(ON), 0)
@@ -306,6 +311,14 @@ module VBlank
               asm.mov(:ax, voice(START))
               asm.mov(voice(CURSOR), :ax)
               asm.mov(voice(WAIT), 0)
+              asm.label("rt_chiplog_step_still")
+              asm.ret
+            end
+
+            # rt_chiplog_ticks: BX = a voice that plays, ES = its log's segment: the ticks the timer's interrupt holds go by, and the
+            # writes that fall due are sent. The voice's writes and waits are the interrupt's alone, apart from where the frames
+            # start a log again (with interrupts off). Changes EAX, ECX, EDX, ESI and EDI.
+            def self.emit_ticks(asm)
               asm.label("rt_chiplog_ticks")
               asm.mov(:eax, voice(TICKS, size: 32))
               asm.movzx(:edx, voice(TICK_ACC))
@@ -317,7 +330,7 @@ module VBlank
               asm.call("rt_chiplog_due")
               asm.label("rt_chiplog_tick")
               asm.test(:ecx, :ecx)
-              asm.je("rt_chiplog_step_done")
+              asm.je("rt_chiplog_ticks_done")
               asm.dec(:ecx)
               asm.cmp(voice(WAIT), 0)
               asm.je("rt_chiplog_tick_due")
@@ -325,7 +338,29 @@ module VBlank
               asm.label("rt_chiplog_tick_due")
               asm.call("rt_chiplog_due")
               asm.jmp("rt_chiplog_tick")
-              asm.label("rt_chiplog_step_done")
+              asm.label("rt_chiplog_ticks_done")
+              asm.ret
+            end
+
+            # rt_chiplog_timer: called by the timer's interrupt (Runtime#emit_timer), which comes 8 times a frame: each voice that
+            # plays is moved on the ticks an interrupt holds. Changes nothing.
+            def self.emit_timer(asm, memory)
+              ending = memory[VOICE_TABLE] + (VOICES * VOICE_BYTES)
+              asm.label("rt_chiplog_timer")
+              %i[eax ebx ecx edx esi edi es].each { |register| asm.push(register) }
+              asm.mov(:bx, memory[VOICE_TABLE])
+              asm.label("rt_chiplog_timer_voice")
+              asm.cmp(voice(ON), 0)
+              asm.je("rt_chiplog_timer_skip")
+              asm.mov_segment(:ax, :sounds)
+              asm.add(:ax, voice(PARA))
+              asm.mov(:es, :ax)
+              asm.call("rt_chiplog_ticks")
+              asm.label("rt_chiplog_timer_skip")
+              asm.add(:bx, VOICE_BYTES)
+              asm.cmp(:bx, ending)
+              asm.jb("rt_chiplog_timer_voice")
+              %i[es edi esi edx ecx ebx eax].each { |register| asm.pop(register) }
               asm.ret
             end
 
@@ -335,8 +370,6 @@ module VBlank
               ending = memory[VOICE_TABLE] + (VOICES * VOICE_BYTES)
               asm.label("rt_chiplog_frames")
               %i[eax ebx ecx edx esi edi es].each { |register| asm.push(register) }
-              asm.mov_segment(:ax, :art)
-              asm.mov(:es, :ax)
               asm.label("rt_chiplog_frame_next")
               asm.test(:ecx, :ecx)
               asm.je("rt_chiplog_frames_done")
@@ -346,7 +379,13 @@ module VBlank
               asm.label("rt_chiplog_frame_voice")
               asm.cmp(voice(ON), 0)
               asm.je("rt_chiplog_frame_skip")
+              asm.mov_segment(:ax, :sounds)
+              asm.add(:ax, voice(PARA))
+              asm.mov(:es, :ax)
+              asm.pushf
+              asm.cli
               asm.call("rt_chiplog_step")
+              asm.popf
               asm.label("rt_chiplog_frame_skip")
               asm.add(:bx, VOICE_BYTES)
               asm.cmp(:bx, ending)

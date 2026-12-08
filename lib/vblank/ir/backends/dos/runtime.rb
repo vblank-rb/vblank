@@ -175,7 +175,7 @@ module VBlank
 
           # Where each of the runtime's names is, for a reader.
           def places(memory, sprites: false, view: false, sound: false, samples: false)
-            names = Frame::WORDS + [Frame::FAULT, Frame::STEPS] + (sprites ? Sprites.places(memory) : []) + (view ? View::PLACES : []) + (sound ? Sound::PLACES : []) + (samples ? Samples::PLACES : []) +
+            names = Frame::WORDS + [Frame::FAULT, Frame::STEPS] + (sprites ? Sprites.places(memory) : []) + (view ? View::PLACES : []) + (sound ? Sound::PLACES : []) + (samples ? Samples.places(memory).keys : []) +
                     (memory.reserved?(Frame::LAST_PASS) ? [Frame::LAST_PASS] : []) +
                     (memory.reserved?(Music::PLAYING) ? Music::WORDS : [])
             names.to_h { |name| [name, memory[name]] }
@@ -671,6 +671,7 @@ module VBlank
             asm.mov_segment(:ax, :data)
             asm.mov(:ds, :ax)
             asm.inc(X86.mem(nil, memory[Frame::TIMER_TICKS], size: 32))
+            asm.call("rt_chiplog_timer") if memory.reserved?(ChipLogs::VOICE_TABLE) # the AdLib logs' ticks (ChipLogs)
             if memory.screen.flat? # the BIOS's routine is not there to be called: see Flat, "Interrupts"
               asm.mov(:al, h::END_OF_INTERRUPT)
               asm.out_byte(h::INTERRUPT_CONTROLLER)

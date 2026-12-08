@@ -24,7 +24,8 @@ module VBlank
 
             PART_RECORDING_SHAPES = "recordings with a loudness shape (`envelope:`)"
             PART_CHIP_LOG_OPTIONS = "AdLib logs played with a pitch or a volume"
-            PART_CHIP_LOG_LONG = "AdLib logs of more than 16000 writes"
+            PART_CHIP_LOG_WITH_NOTES = "AdLib logs in a game that also beeps or plays note songs"
+            PART_CHIP_LOG_LONG = "AdLib logs of more than 16000 writes each"
             PART_LONG_RECORDINGS = "recordings of more than #{MOST_SAMPLES} samples, or #{MOST_RECORDING_BYTES / 1024}K in all".freeze
 
             # Whether +program+ makes any sound this build plays.
@@ -202,6 +203,7 @@ module VBlank
                   at
                 end
               end
+              add_chip_logs_to_sound_region
               make_wave_tables
               refuse_too_many_recording_bytes!
             end
@@ -324,6 +326,17 @@ module VBlank
               end
             end
 
+            # A beep and a note song play on the same channel of the card as an effect log, and a song log sets any channel, so
+            # the card's writes of the two would take it from each other. The build leaves the two apart for now.
+            def refuse_chip_logs_beside_notes!
+              noted = @program.walk.find { |node| %i[beep play_song play_sound_effect play_from_list].include?(node.kind) }
+              return unless noted
+
+              raise NotMadeYet.new("The game plays an AdLib log, and also uses `#{noted.kind == :beep ? 'beep' : 'songs'}`. Both play on the card's " \
+                                   "channels, and the DOS build does not mix them yet. To fix this, play only AdLib logs, or only beeps and songs.",
+                                   part: PART_CHIP_LOG_WITH_NOTES)
+            end
+
             def refuse_chip_log_options!(node)
               return if node.pitch.nil? && node.volume == :full
 
@@ -332,24 +345,35 @@ module VBlank
                                    part: PART_CHIP_LOG_OPTIONS)
             end
 
-            # Each log of AdLib writes the program plays, in the art segment behind the songs' table: the table of which registers
-            # are channel 0's (+@chip_log_flags_at+), then for each log a header (the ticks a frame holds in 65536ths, and where its
-            # writes end) and its writes (Runtime::ChipLogs).
+            # The table of which registers are channel 0's (+@chip_log_flags_at+), in the art segment, which the card's writes read
+            # (Runtime::ChipLogs). The logs themselves are in the sounds' region (#add_chip_logs_to_sound_region).
             def make_chip_log_table
               @chip_log_at = {}
               return unless Sound.chip_logs?(@program)
 
+              refuse_chip_logs_beside_notes!
+
               @chip_log_flags_at = @art.bytesize
               @art << Runtime::ChipLogs.channel_zero_table
+            end
+
+            # Each log of AdLib writes the program plays, laid in the region of the sounds from a paragraph of its own: a header (the
+            # ticks a timer interrupt holds in 65536ths, and where its writes end) and its writes (Runtime::ChipLogs). A log is read with 16-bit
+            # places in its own segment, so none can pass 64K, though together they can.
+            def add_chip_logs_to_sound_region
               screen = @memory.screen
               Sound.played_chip_logs(@program).each do |declared|
                 log = declared.chip_log
-                @chip_log_at[declared.name] = @art.bytesize
-                ticks_a_frame = (log.ticks_per_second * 65_536 * screen.cycles_a_frame / screen.cycles_a_second.to_f).round
-                ends = @art.bytesize + Runtime::ChipLogs::HEADER_BYTES + (log.writes.size * Runtime::ChipLogs::WRITE_BYTES)
-                raise NotMadeYet.new("The log #{declared.name.inspect} is too long for the DOS build's tables. To fix this, cut it into logs of 16000 writes or fewer.", part: PART_CHIP_LOG_LONG) if ends > 0xFFFF
+                ends = Runtime::ChipLogs::HEADER_BYTES + (log.writes.size * Runtime::ChipLogs::WRITE_BYTES)
+                if ends > 0xFFFF
+                  raise NotMadeYet.new("The log #{declared.name.inspect} has #{log.writes.size} writes. The DOS build plays a log of #{(0xFFFF - Runtime::ChipLogs::HEADER_BYTES) / Runtime::ChipLogs::WRITE_BYTES} " \
+                                       "writes or fewer. To fix this, cut it into shorter logs and play them one after the other.", part: PART_CHIP_LOG_LONG)
+                end
 
-                @art << [ticks_a_frame, ends, 0].pack("Vvv") << log.to_bytes
+                @chip_log_at[declared.name] = @sound_region.bytesize / 16
+                ticks_a_interrupt = (log.ticks_per_second * 65_536 * Runtime.timer_count(screen) / Console::DOSHardware::PIT_CLOCK.to_f).round
+                @sound_region << [ticks_a_interrupt, ends, 0].pack("Vvv") << log.to_bytes
+                @sound_region << ("\0" * ((-@sound_region.bytesize) % 16))
               end
             end
 
