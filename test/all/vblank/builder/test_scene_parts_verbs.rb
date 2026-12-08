@@ -22,6 +22,12 @@ class TestScenePartsVerbs < Minitest::Test
     end
   end
 
+  # The two operators of an AdLib voice, made by a method since a constant's hashes are shared between Ractors.
+  def self.adlib_voice
+    { modulator: { character: 0x21, level: 0x3f, attack: 0xf0, sustain: 0x0f, wave: 0 },
+      carrier: { character: 0x21, level: 0, attack: 0xf0, sustain: 0x0f, wave: 0 } }
+  end
+
   def self.score
     score = VBlank::Audio::Score
     score.new(tempo: 120, length: 96, parts: [score::Part.new(plays: :noise, notes: [score::Note.new(at: 0, key: :C4)])])
@@ -31,6 +37,8 @@ class TestScenePartsVerbs < Minitest::Test
   # A verb that declares, or is known while building, or sets how something starts.
   # A method, since a constant's blocks are shared between Ractors and no test's game code.
   def self.allowed = {
+    adlib_effect: -> { enable_sound; adlib_effect :ping, ticks_per_second: 140, block: 4, pitches: [0x41, 0x44, 0], instrument: TestScenePartsVerbs.adlib_voice },
+    adlib_song: -> { enable_sound; adlib_song :tune, ticks_per_second: 700, writes: [[0x20, 0x21, 0], [0xb0, 0x32, 700]] },
     background: -> { background :ground, tiles: :set, map: MAP },
     built_for?: -> { built_for?(:gba) },
     change_picture: -> { place(:room, pictures: %i[block inked], &TestScenePartsVerbs.room); change_picture :room, slot: 0, to: :inked },
