@@ -304,7 +304,7 @@ module VBlank
                     "YM2612's own numbers: a song has up to six such parts, each on a voice of the FM chip of its own, " \
                     "in the order written, with its volume, vibrato and transpose, and `pan :left`, `:right` or `:center` (the chip routes each FM voice to the left speaker, the right or both). A song with FM parts cannot have a " \
                     "`wave` in the game, nor six FM parts beside a recording (the DAC takes the sixth voice), and " \
-                    "sound effects play beside FM parts and never take an FM voice. A note on an FM part can slide its pitch (`slide_up:`, `slide_down:`), as a note on the first square part does, on a voice of its own. This build does not make an effect that plays an FM instrument yet."),
+                    "sound effects play beside FM parts and never take an FM voice. A note on an FM part can slide its pitch (`slide_up:`, `slide_down:`), as a note on the first square part does, on a voice of its own. This build does not make an effect that plays an FM instrument yet. A part can loop on its own (`length:` and `loop_from:` on a Score part, with `exact_loop: true` keeping each part's fraction of a frame), each part at a length of its own, and the cartridge keeps each part's notes once in its song table."),
         play_song: works,
         stop_music: works,
         hold_music: works,
