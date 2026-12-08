@@ -178,4 +178,23 @@ class TestDOSRecordings < Minitest::Test
 
     assert_in_delta loud * 7 / 15.0, soft, loud * 0.1
   end
+
+  # A game that only ever STOPS a wave or a recording has nothing to mix, but still builds and logs the stop as the
+  # interpreter does.
+  def test_a_game_that_only_stops_a_wave_builds_and_logs_the_stop
+    run = played(program_of { screen :bitmap; enable_sound; game_loop { stop_wave } }, 5)
+
+    assert_includes run.audio, [:stop_wave]
+  end
+
+  def test_a_game_that_only_stops_a_recording_builds_and_logs_the_stop
+    program = program_of do
+      screen :bitmap
+      enable_sound
+      beat = sample :beat, pcm: ([100] * 8 + [-100] * 8) * 20, rate: 8000
+      game_loop { beat.stop }
+    end
+
+    assert_includes played(program, 5).audio, [:stop_sample]
+  end
 end

@@ -29,7 +29,7 @@ module VBlank
             def self.used_by?(program) = program.walk.any? { |node| STATEMENT_KINDS.include?(node.kind) }
 
             # Whether +program+ plays a recording, a wave or a noise, and so carries the Sound Blaster's mix (Runtime::Samples).
-            def self.samples?(program) = program.walk.any? { |node| %i[play_sample wave noise].include?(node.kind) } || noise_part?(program)
+            def self.samples?(program) = program.walk.any? { |node| %i[play_sample stop_sample wave stop_wave noise].include?(node.kind) } || noise_part?(program)
 
             # Whether a song or sound effect of +program+ has a part on the noise voice, which the hiss in the mix plays.
             def self.noise_part?(program) = IR::Tunes.declared_songs(program).any? { |song| IR::Tunes.parts_on(song, :noise).positive? }
