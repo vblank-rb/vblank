@@ -118,6 +118,8 @@
 #define PART_FM 4
 #define FM_FIRST_VOICE 5
 #define FM_VOICES 6
+#define FM_FILE_PATCH (1 << 24) /* a patch of the start file is this plus where it is there (Computer::SoundLog::FM_FILE_PATCH) */
+#define FM_PATCH_BYTES 46      /* a patch's bytes in the start file */
 
 /* Where things are in rg_game_sound_rules (after the four atop rg_sound.c) and rg_game_music. */
 #define FULL_LEVEL (rg_game_sound_rules[4])
@@ -798,11 +800,19 @@ static void log_voice_set(int32_t voice, int32_t who, int32_t pitch, int32_t vol
  * cartridge's: here the note is only what the interpreter logs of it (Reference::Player#play_song_frame), an
  * [:instrument ...] before its voice entry when the voice does not hold the note's instrument, and its loudness
  * under the music volume. The note's instrument is its fourth number, a rest's nought. */
+/* Whether instrument numbers `held` and `named` are the one instrument: the same number, or two patches of the start file
+ * whose bytes are the same, as the interpreter counts them. */
+static int fm_same_patch(int32_t held, int32_t named) {
+  if (held == named) return 1;
+  if (held < FM_FILE_PATCH || named < FM_FILE_PATCH) return 0;
+  return memcmp(rg_start_file_bytes() + (held - FM_FILE_PATCH), rg_start_file_bytes() + (named - FM_FILE_PATCH), FM_PATCH_BYTES) == 0;
+}
+
 static void play_fm_note(const part_walk *part, const int32_t *note) {
   int32_t pitch = note[1], volume = note[2], instrument = note[3];
   int32_t written = pitch == 0 ? 0 : volume;
   rg_sound_log("note %d %d", (int)playing, (int)pitch);
-  if (note_sounds(part->kind, pitch, volume, 0) && fm_patches[part->voice - FM_FIRST_VOICE] != instrument) {
+  if (note_sounds(part->kind, pitch, volume, 0) && !fm_same_patch(fm_patches[part->voice - FM_FIRST_VOICE], instrument)) {
     fm_patches[part->voice - FM_FIRST_VOICE] = instrument;
     rg_sound_log("instrument %d %d", (int)part->voice, (int)instrument);
   }
@@ -1902,6 +1912,7 @@ static void start_file_write_note(int32_t *into, const start_file_event *event, 
             : clocked  ? clock_lasts[event->clock]
             : numbered ? number_lasts[event->pitch]
             : between  ? (rules[RG_NOTES_RECORDED] ? event->row : start_file_hz_ticks(start_file_hz_rules(rules), event->hz))
+            : (!rules[RG_NOTES_RECORDED] && event->recording >= 0) ? event->recording /* an FM note's own patch */
                        : lasts[(event->instrument * RG_NOTE_KEYS) + event->key];
   int32_t side = event->side >= RG_NOTE_SHADE_CODES - RG_NOTE_SHADE_WHOLE ? start_file_shade_side(event->side - RG_NOTE_SHADE_CODES)
                                                                          : event->side;

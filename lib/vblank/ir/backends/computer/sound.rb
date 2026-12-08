@@ -952,7 +952,7 @@ module VBlank
                     end
             [recorded ? -1 : 0, sounding[4], sounding[5], where.instruments.size, recorded ? 1 : 0, *sides, clocks.size,
              where.record_bytes, *heard,
-             *where.instruments.map { |name| where.instruments.index(name) },
+             *where.instruments.map { |name| kind == :fm ? @sound_log.fm_instrument_number(name) : where.instruments.index(name) },
              *events.map { |event| @sound_log.pitch_number(event[1]) }, *lasts.flatten,
              *clocks.map { |event| @sound_log.pitch_number(event[1]) }, *clocks.map { |event| note_ticks(kind, event[1]) },
              *voiced_note_rules(where, kind, part)]

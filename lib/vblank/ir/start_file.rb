@@ -713,10 +713,14 @@ module VBlank
           Audio::Score::Note.new(at: note.at, length: (note.length unless note.length.zero?),
                                  key: (key unless clock || pitch || settings[:hz]),
                                  volume: (volume_of(note, where.recorded) unless settings.key?(:attenuation)),
-                                 instrument: (where.instruments[note.instrument] unless glides), pan: pan,
+                                 instrument: (instrument_in(bytes, where.instruments[note.instrument]) unless glides), pan: pan,
                                  noise_clock: clock, pitch_number: pitch, wave: (wave_of(bytes, note, where) if key), **settings)
         end
       end
+
+      # The instrument a note names: a recording's name, an FM instrument written in the game, or an FM patch of the file read as
+      # the instrument it holds.
+      def self.instrument_in(bytes, named) = named.is_a?(FMPatch) ? named.instrument_in(bytes) : named
 
       # The wave a voiced +note+ names among +where+'s waves (Notes), as a note's `wave:` takes it, a
       # Wave of this file read as its steps; nil for the part's own.

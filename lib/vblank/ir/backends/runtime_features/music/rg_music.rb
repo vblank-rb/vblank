@@ -47,6 +47,8 @@ RG_PART_WAVE = 1
 RG_PART_NOISE = 2
 RG_PART_RECORDED = 3
 RG_PART_FM = 4 # a part on one of the FM chip's voices: only its log is made, the chip is the cartridge's
+RG_FM_FILE_PATCH = 1 << 24 # a patch read from the start file is this plus where it is there (Computer::SoundLog::FM_FILE_PATCH)
+RG_FM_PATCH_BYTES = 46 # a patch's bytes in the start file (DSL::PackFMInstrument::BYTES)
 RG_FM_FIRST_VOICE = 5 # the first FM voice, as the log names it (IR::Tunes::FM_CHANNEL)
 RG_FM_VOICES = 6
 
@@ -649,13 +651,22 @@ end
 # here the note is only what the interpreter logs of it (Reference::Player#play_song_frame), an [:instrument ...] before
 # its voice entry when the voice does not hold the note's instrument, and its loudness under the music volume. The note's
 # instrument is its fourth number, a rest's nought.
+# Whether instrument numbers +held+ and +named+ are the one instrument: the same number, or two patches of the start file
+# whose bytes are the same, as the interpreter counts them (an Audio::FMInstrument is its settings).
+def rg_fm_same_patch?(held, named)
+  return true if held == named
+  return false if held < RG_FM_FILE_PATCH || named < RG_FM_FILE_PATCH
+
+  @rg_start_file.byteslice(held - RG_FM_FILE_PATCH, RG_FM_PATCH_BYTES) == @rg_start_file.byteslice(named - RG_FM_FILE_PATCH, RG_FM_PATCH_BYTES)
+end
+
 def rg_play_fm_note(part, note)
   music = @rg_game_music
   pitch = music[note + 1]
   volume = music[note + 2]
   written = pitch == 0 ? 0 : volume
   rg_sound_log("note #{@rg_playing} #{pitch}")
-  if rg_note_sounds(part.kind, pitch, volume, 0) && @rg_fm_patches[part.voice - RG_FM_FIRST_VOICE] != music[note + 3]
+  if rg_note_sounds(part.kind, pitch, volume, 0) && !rg_fm_same_patch?(@rg_fm_patches[part.voice - RG_FM_FIRST_VOICE], music[note + 3])
     @rg_fm_patches[part.voice - RG_FM_FIRST_VOICE] = music[note + 3]
     rg_sound_log("instrument #{part.voice} #{music[note + 3]}")
   end
@@ -1604,6 +1615,7 @@ def rg_start_file_write_note(music, into, event, rules)
                     elsif numbered then rules[number_lasts + event.pitch]
                     elsif between
                       rules[RG_NOTES_RECORDED].zero? ? rg_start_file_hz_ticks(rules, rg_start_file_hz_rules(rules), event.hz) : event.row
+                    elsif rules[RG_NOTES_RECORDED].zero? && event.recording >= 0 then event.recording # an FM note's own patch
                     else rules[lasts + (event.instrument * RG_NOTE_KEYS) + event.key]
                     end
   side = event.side >= RG_NOTE_SHADE_CODES - RG_NOTE_SHADE_WHOLE ? rg_start_file_shade_side(event.side - RG_NOTE_SHADE_CODES) : event.side

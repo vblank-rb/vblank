@@ -109,16 +109,6 @@ module VBlank
         IR::StartFile::FMPatch.new(at: @pack_slot_starts.fetch(patch.slot.layout.name) + patch.first_byte)
       end
 
-      # The notes of a part that plays FM name no instrument of the pack, as a build that reads its pack as the game starts has no
-      # place to keep them: an FM note's own instrument is a number the build cannot yet play from the file.
-      def refuse_pack_patches_in_notes!(handle, verb)
-        return unless handle.instruments.any?(DSL::PackFMInstrument)
-
-        raise ArgumentError, "#{verb} reading notes from slot :#{handle.slot.layout.name} that name an FM patch of the pack. A build " \
-                             "that reads its pack as the game starts plays an FM patch only as a whole part's. To fix this, give " \
-                             "each part one patch with `plays:`, or build the game all-in-one."
-      end
-
       # Where the wave +wave+ (a DSL::PackWave) names is in the start file, with the pack left out:
       # the part plays a stand-in until the file is read (IR::StartFile::Wave).
       def pack_wave_in_start_file(wave, verb)
@@ -150,7 +140,6 @@ module VBlank
 
           handle = part.notes.is_a?(DSL::PackSlot) ? part.notes.notes : part.notes
           refuse_slot_from_elsewhere!(handle.slot, "#{verb} reading notes from slot :#{handle.slot.layout.name}")
-          refuse_pack_patches_in_notes!(handle, verb)
           part.with(notes: handle)
         end
         score.with(parts: parts)
@@ -201,7 +190,7 @@ module VBlank
           handle = score.parts[number].notes
           next voice unless handle.is_a?(DSL::PackNotes)
 
-          voice.with(from_file: pack_notes_in_start_file(handle, emptied, number, timing, recorded: !voice.instrument.nil?,
+          voice.with(from_file: pack_notes_in_start_file(handle, emptied, number, timing, recorded: !voice.instrument.nil?, fm: !voice.fm.nil?,
                                                                                   takes_slide: number == sliding))
         end
         song = song.merge(voices: voices)
@@ -214,9 +203,12 @@ module VBlank
 
       # Where part +number+ of +score+ reads its notes in the start file. Only a part that plays
       # a recording picks an instrument for a note, so any other part names none.
-      def pack_notes_in_start_file(handle, score, number, timing, recorded:, takes_slide:)
+      def pack_notes_in_start_file(handle, score, number, timing, recorded:, fm:, takes_slide:)
         slot = handle.slot.layout
-        instruments = recorded ? handle.instruments.map { |named| named.is_a?(Symbol) ? named : named.name } : []
+        instruments = if recorded then handle.instruments.map { |named| named.is_a?(Symbol) ? named : named.name }
+                      elsif fm then handle.instruments.map { |named| named.is_a?(DSL::PackFMInstrument) ? pack_fm_patch_in_start_file(named, "A song") : named }
+                      else []
+                      end
         # A wave of the pack a note names is read from where it is in the start file, as a part's is.
         waves = handle.waves.map { |wave| wave.is_a?(DSL::PackWave) ? pack_wave_in_start_file(wave, "A song") : written_wave(wave) }
         notes = IR::StartFile::Notes.new(at: @pack_slot_starts.fetch(slot.name), count: slot.count, instruments: instruments.freeze,

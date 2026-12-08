@@ -88,7 +88,7 @@ module PackScoresAtStartTests
      [2, 3, 25, 31, 2, 10, 0, 1, 9, 4, 0]].flatten + [4, 3],
     [[1, 0, 0, 31, 0, 0, 0, 0, 15, 0, 0], [2, 1, 10, 31, 0, 0, 0, 0, 15, 0, 0], [4, 5, 20, 31, 0, 0, 0, 0, 15, 0, 8],
      [8, 7, 30, 20, 3, 31, 0, 0, 15, 0, 0]].flatten + [7, 0]
-  ].freeze
+  ].then { |patches| [*patches, patches.first] }.freeze # the third is the first again, at another place
   FM_PATCHES_AT = 2200
   FM_SETTINGS = %i[multiple detune total_level attack rate_scaling decay amplitude_modulation sustain_rate release sustain_level ssg_eg].freeze
 
@@ -288,6 +288,28 @@ module PackScoresAtStartTests
   # A part that plays an FM instrument from the pack's patches, read as the game starts. Only a console with an FM chip plays it
   # (test_song_fm_parts_refused.rb holds the refusal of every other); its second part plays the other patch.
   FM_MELODY = [[0, 24, 60, OWN, 15], [24, 24, 62, OWN, 15], [48, 24, 64, OWN, 9], [72, 24, 65, OWN, 15]].freeze
+
+  # A note names a patch of the pack by the number in its part's `notes(instruments: [...])`: the second patch, the first and the
+  # third, which holds the first's bytes and so is the same instrument, as the interpreter counts them.
+  FM_CHANGING = [[0, 24, 60, 0, 15], [24, 24, 62, 1, 15], [48, 24, 64, 2, 15], [72, 24, 65, 0, 15], [96, 24, 67, 1, 15]].freeze
+
+  def test_notes_naming_patches_of_the_pack_read_as_the_game_starts_play_as_written_by_hand
+    return unless VBlank::Console.described(game_console).fm_voices.positive?
+
+    parts = { melody: FM_CHANGING }
+    scores = lambda do |notes_of, _settings, _timing, patch_of|
+      { songs: [Score.new(parts: [Part.new(plays: patch_of.(0), notes: notes_of.(:melody, patch_names: [patch_of.(1), patch_of.(0), patch_of.(2)]))],
+                          tempo: 150, length: 120, plays_once: true)] }
+    end
+    assert_plays_as_written(parts, frames: 150, patches: true, &scores)
+    Dir.mktmpdir do |folder|
+      log = game_player.hand_file(pack_file(parts, patches: true)).input_each_frame { |frame| frame == 1 ? [:a] : [] }
+                       .run(scored_game(parts, folder: folder, patches: true, &scores), frames: 150).audio
+      loaded = log.filter_map { |kind, _, patch| patch if kind == :instrument }
+      # The third patch holds the first's bytes, so the note naming it after the first loads nothing.
+      assert_equal [1, 0, 1, 0].map { |number| fm_patch_by_hand(number) }, loaded
+    end
+  end
 
   def test_fm_parts_playing_patches_from_the_pack_read_as_the_game_starts_play_as_written_by_hand
     return unless VBlank::Console.described(game_console).fm_voices.positive?

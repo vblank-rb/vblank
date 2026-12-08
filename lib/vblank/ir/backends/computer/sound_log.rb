@@ -68,21 +68,30 @@ module VBlank
           # each), in the order the C numbers them.
           attr_reader :songs, :effects
 
+          # The number of an FM patch read from the start file is this plus where it is in the file, so two patches with the same
+          # bytes can be told as one instrument as the game plays (the music players compare their bytes).
+          FM_FILE_PATCH = 1 << 24
+
           # Every FM instrument a song's FM part plays or a note of one names, in the order met: the number the C
           # prints after "instrument" is a place in this list. The computer builds make no sound from it, only the log.
           def fm_instruments
             @fm_instruments ||= @songs.flat_map do |song|
-              song.voices.select { |part| Tunes.part_kind(part) == :fm }.flat_map { |part| [part.fm, *part.events.filter_map { |event| event[2] }] }
-            end.uniq
+              song.voices.select { |part| Tunes.part_kind(part) == :fm }.flat_map { |part| [part.fm, *part.events.filter_map { |event| event[2] }, *part.from_file&.instruments] }
+            end.grep_v(StartFile::FMPatch).uniq
           end
 
           # The instrument number +number+ names, as the interpreter logs it: a patch of the start file read from it.
           def fm_instrument_named(number)
-            instrument = fm_instruments.fetch(number)
-            instrument.is_a?(StartFile::FMPatch) ? instrument.instrument_in(@start_file.b) : instrument
+            return StartFile::FMPatch.new(at: number - FM_FILE_PATCH).instrument_in(@start_file.b) if number >= FM_FILE_PATCH
+
+            fm_instruments.fetch(number)
           end
 
-          def fm_instrument_number(instrument) = fm_instruments.index(instrument) || raise(LoweringError, "an FM instrument is not among the songs'")
+          def fm_instrument_number(instrument)
+            return FM_FILE_PATCH + instrument.at if instrument.is_a?(StartFile::FMPatch)
+
+            fm_instruments.index(instrument) || raise(LoweringError, "an FM instrument is not among the songs'")
+          end
 
           # Every different thing the game tells the wave voice to play with `wave` — its
           # waveform, pitch and loudness, as the interpreter logs one — and every different hit
