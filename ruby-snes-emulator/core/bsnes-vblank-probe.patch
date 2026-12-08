@@ -456,3 +456,139 @@ index 9a5b12b..95d1612 100644
  }
  
  auto Program::inputPoll(uint port, uint device, uint input) -> int16
+diff --git a/bsnes/sfc/dsp/dsp.cpp b/bsnes/sfc/dsp/dsp.cpp
+--- a/bsnes/sfc/dsp/dsp.cpp
++++ b/bsnes/sfc/dsp/dsp.cpp
+@@ -42,6 +42,50 @@
+   for(uint byte : range(8)) entry[8 + byte] = vblankClocks >> (byte * 8);
+ }
+ 
++//VBLANK PROBE: when the sound unit's program first sees each word the 65816 wrote to an APU port: an
++//entry for a read of $F4-$F7 that finds a value other than the last one that port gave it (the first
++//read of a port counts), so a program polling a port in a loop leaves one entry for each word and not one
++//for each poll. Sixteen bytes an entry, kept from the first time the log is taken
++//(vblankPortReadsTake): the port (0 to 3), the value read, two bytes unused, the S-DSP's clocks since
++//power-on as a little-endian word of 32 bits (32 a sample, which is also the sound unit's own cycles, 32
++//a sample at its 1.024 MHz), and the 65816's master clocks as one of 64. The 65816 has been brought up to
++//the sound unit before the read (SMP::synchronizeCPU), so its master clocks are those of the moment. The
++//take is the count of reads not kept (past a million) as a word of 32 bits, then the entries.
++static uint8* vblankReadLog = nullptr;
++static uint vblankReadCount = 0;
++static uint32 vblankReadDropped = 0;
++static uint8* vblankReadTaken = nullptr;
++static int vblankReadLast[4] = {-1, -1, -1, -1};
++
++auto vblankPortRead(uint8 port, uint8 value) -> void {
++  if(!vblankReadLog) return;
++  if(vblankReadLast[port] == value) return;
++  vblankReadLast[port] = value;
++  if(vblankReadCount >= vblankSoundEntries) { vblankReadDropped++; return; }
++  uint8* entry = vblankReadLog + vblankReadCount++ * 16;
++  entry[0] = port;
++  entry[1] = value;
++  entry[2] = 0;
++  entry[3] = 0;
++  for(uint byte : range(4)) entry[4 + byte] = vblankDspClocks >> (byte * 8);
++  for(uint byte : range(8)) entry[8 + byte] = vblankClocks >> (byte * 8);
++}
++
++auto vblankPortReadsTake(uint& size) -> uint8* {
++  size = 0;
++  if(!vblankReadLog) {
++    vblankReadLog = (uint8*)malloc(vblankSoundEntries * 16);
++    return nullptr;
++  }
++  size = 4 + vblankReadCount * 16;
++  vblankReadTaken = (uint8*)realloc(vblankReadTaken, size);
++  for(uint byte : range(4)) vblankReadTaken[byte] = vblankReadDropped >> (byte * 8);
++  memcpy(vblankReadTaken + 4, vblankReadLog, vblankReadCount * 16);
++  vblankReadCount = 0;
++  vblankReadDropped = 0;
++  return vblankReadTaken;
++}
++
+ auto vblankSoundWritesTake(uint& size) -> uint8* {
+   size = 0;
+   if(!vblankSoundLog) {
+@@ -107,6 +151,8 @@
+   stream = Emulator::audio.createStream(2, system.apuFrequency() / 768.0);
+   //VBLANK PROBE: every voice heard from power-on; a copy of the core is used by one console after another.
+   if(!reset) vblankVoicesSilent = 0;
++  //VBLANK PROBE: every port word is new to a console just switched on (vblankPortRead).
++  if(!reset) for(uint port : range(4)) vblankReadLast[port] = -1;
+ 
+   if(!reset) {
+     if(!configuration.hacks.dsp.echoShadow) {
+diff --git a/bsnes/sfc/smp/io.cpp b/bsnes/sfc/smp/io.cpp
+--- a/bsnes/sfc/smp/io.cpp
++++ b/bsnes/sfc/smp/io.cpp
+@@ -1,3 +1,5 @@
++auto vblankPortRead(uint8 port, uint8 value) -> void;  //VBLANK PROBE: sfc/dsp/dsp.cpp
++
+ auto SMP::portRead(uint2 port) const -> uint8 {
+   if(port == 0) return io.cpu0;
+   if(port == 1) return io.cpu1;
+@@ -32,18 +34,22 @@
+ 
+   case 0xf4:  //CPUIO0
+     synchronizeCPU();
++    vblankPortRead(0, io.apu0);  //VBLANK PROBE: the sound unit reads the port
+     return io.apu0;
+ 
+   case 0xf5:  //CPUIO1
+     synchronizeCPU();
++    vblankPortRead(1, io.apu1);  //VBLANK PROBE: the sound unit reads the port
+     return io.apu1;
+ 
+   case 0xf6:  //CPUIO2
+     synchronizeCPU();
++    vblankPortRead(2, io.apu2);  //VBLANK PROBE: the sound unit reads the port
+     return io.apu2;
+ 
+   case 0xf7:  //CPUIO3
+     synchronizeCPU();
++    vblankPortRead(3, io.apu3);  //VBLANK PROBE: the sound unit reads the port
+     return io.apu3;
+ 
+   case 0xf8:  //AUXIO4
+diff --git a/bsnes/target-libretro/libretro.cpp b/bsnes/target-libretro/libretro.cpp
+--- a/bsnes/target-libretro/libretro.cpp
++++ b/bsnes/target-libretro/libretro.cpp
+@@ -801,17 +801,21 @@
+ #define RETRO_MEMORY_VBLANK_VOICES_SILENT 0x8009
+ // The writes to the sound unit since this was last asked (SuperFamicom::vblankSoundWritesTake in sfc/dsp/dsp.cpp).
+ #define RETRO_MEMORY_VBLANK_SOUND_WRITES 0x800A
++// When the sound unit's program first read each word the 65816 wrote to an APU port (SuperFamicom::vblankPortReadsTake in sfc/dsp/dsp.cpp).
++#define RETRO_MEMORY_VBLANK_PORT_READS 0x800B
+ 
+ namespace SuperFamicom {
+ auto vblankProbe(uint id, uint8* out, uint& size) -> uint8*;
+ auto vblankProfileTake(uint& size) -> uint8*;
+ auto vblankSoundWritesTake(uint& size) -> uint8*;
++auto vblankPortReadsTake(uint& size) -> uint8*;
+ extern uint8 vblankVoicesSilent;
+ }
+ 
+ static uint8 vblank_copy[64 * 1024];
+ static uint8 *vblank_profile = nullptr;
+ static uint8 *vblank_sound_writes = nullptr;
++static uint8 *vblank_port_reads = nullptr;
+ 
+ static uint8 *vblank_memory(unsigned id, uint &size)
+ {
+@@ -842,6 +846,7 @@
+ 	uint size;
+ 	if (id == RETRO_MEMORY_VBLANK_PROFILE) return vblank_profile;
+ 	if (id == RETRO_MEMORY_VBLANK_SOUND_WRITES) return vblank_sound_writes;
++	if (id == RETRO_MEMORY_VBLANK_PORT_READS) return vblank_port_reads;
+ 	return vblank_memory(id, size);
+ }
+ 
+@@ -850,6 +855,7 @@
+ 	uint size;
+ 	if (id == RETRO_MEMORY_VBLANK_PROFILE) { vblank_profile = SuperFamicom::vblankProfileTake(size); return size; }
+ 	if (id == RETRO_MEMORY_VBLANK_SOUND_WRITES) { vblank_sound_writes = SuperFamicom::vblankSoundWritesTake(size); return size; }
++	if (id == RETRO_MEMORY_VBLANK_PORT_READS) { vblank_port_reads = SuperFamicom::vblankPortReadsTake(size); return size; }
+ 	vblank_memory(id, size);
+ 	return size;
+ }
