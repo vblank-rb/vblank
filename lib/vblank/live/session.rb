@@ -137,6 +137,7 @@ module VBlank
         @started = @frame_began = @device.now
         @device.seat_players(@game.seats) if @device.respond_to?(:seat_players)
         @device.read_variables_from(@game) if @device.respond_to?(:read_variables_from)
+        read_computer_clock
         @device.wait_until(@frame_began)
       end
 
@@ -173,6 +174,7 @@ module VBlank
         leave_pause_out_of_pacing
         return nil if @device.stop? || @passes == @stop_after_passes
 
+        read_computer_clock
         held = @device.held_buttons(@passes)
         masks = @network ? exchange_buttons(held) : @pass_buttons.masks(held)
         @pass_began = @device.now
@@ -223,6 +225,14 @@ module VBlank
         # Said once; tried again when the file is next due.
         @device.notice(e.message) unless @save_failure_said
         @save_failure_said = true
+      end
+
+      # A device that has a computer's clock to give (#computer_time, the window's) hands the game the
+      # time it reads, as the game starts and at each frame boundary, as the C window does. A device
+      # with none, such as Headless, leaves the game's clock as it is, so a test never reads the time of
+      # the machine it runs on.
+      def read_computer_clock
+        @game.read_clock(@device.computer_time) if @device.respond_to?(:computer_time)
       end
 
       def write_save_file_if_unwritten

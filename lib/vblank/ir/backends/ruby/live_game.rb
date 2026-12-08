@@ -104,6 +104,12 @@ module VBlank
           rescue @game.class::RgFault => e
             raise IR::ProgramError, e.message
           end
+          # Hand the game's clock the computer's own time, +time+ in its local time, as a window does at each
+          # frame boundary (rg_clock_reads): the clock then reads that time, set, until the next one.
+          def read_clock(time)
+            @game.rg_clock_reads(time.year, time.month, time.day, time.hour, time.min, time.sec)
+          end
+
           # The game's save memory, for whoever keeps it in a file (Live::Session): how many bytes it has
           # (none for a game with no save), the bytes as a String, and a file's bytes put in as the game starts.
           # +save_file_due?+ is asked once a frame, and +save_file_written+ says the file holds it now.

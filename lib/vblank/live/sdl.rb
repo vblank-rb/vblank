@@ -667,6 +667,9 @@ module VBlank
 
       def now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
 
+      # The computer's own time, in its local time, which the session hands the game's clock.
+      def computer_time = Time.now
+
       def wait_until(seconds)
         ahead = seconds - now
         sleep(ahead) if ahead.positive?
