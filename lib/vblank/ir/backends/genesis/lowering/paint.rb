@@ -88,7 +88,7 @@ module VBlank
               tables = M68000.new("paint tables", holds: DATA)
               tables.label("paint colors")
               tables.data_words(@painted_art.colors_as_words)
-              if painted? && self.class.changing_colors?(@program)
+              if painted? && self.class.changing_colors?(@program, @cache.handover)
                 # The picture's palette, then the sprites' three when it shows sprites over it.
                 sprites = sprites_over_picture?
                 tables.label("colors15")

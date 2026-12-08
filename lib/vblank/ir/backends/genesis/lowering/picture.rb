@@ -1017,7 +1017,7 @@ module VBlank
               write_held_colors(data)
               write_backdrop_colors(data)
               write_scene_colors(data)
-              write_colors15(data) if (self.class.changing_colors?(@program) || @scene_colors) && !painted? # a painted screen's is Paint#paint_sections'
+              write_colors15(data) if (self.class.changing_colors?(@program, @cache.handover) || @scene_colors) && !painted? # a painted screen's is Paint#paint_sections'
               data.label("art grids")
               @art.grids.each do |grid|
                 data.data_longs(grid_label(grid.number))

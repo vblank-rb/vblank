@@ -195,7 +195,7 @@ module VBlank
           scene_colors = try.settings.scene_colors
           memory = Memory.new
           picture = Lowering.picture_of(program)
-          colors = scene_colors ? true : Lowering.changing_colors?(program)
+          colors = scene_colors ? true : Lowering.changing_colors?(program, cache.handover)
           sound = Lowering::Sound.sounds?(program)
           songs = Lowering::Sound.songs?(program)
           follows_level = songs && Music.follows_level?(program)
@@ -241,7 +241,7 @@ module VBlank
                                              plays: (lowering.recordings_sections if samples),
                                              recorded_parts: lowering.recorded_parts?,
                                              backdrop: lowering.backdrop_copied?, sprites_over_picture: over,
-                                             scene_backdrops: Lowering::Picture.scene_backdrops?(program),
+                                             scene_backdrops: Lowering::Picture.scene_backdrops?(program, cache.handover),
                                              scene_tiles: scene_tiles, scene_colors: scene_colors,
                                              runs: picture == :tiled && lowering.paints_tiles?,
                                              poses: lowering.streams_poses?,

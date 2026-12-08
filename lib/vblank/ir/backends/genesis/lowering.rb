@@ -280,9 +280,9 @@ module VBlank
 
           # Whether the game changes its colours as it runs: it fades, tints, or has a list of colours told
           # to hold others (a sprite's, or a background's), which is when its cartridge carries Runtime::Tint.
-          def self.changing_colors?(program)
+          def self.changing_colors?(program, handover = IR::SceneHandover.of(program))
             program.walk.any? { |node| %i[fade tint color_list_holds background_colors].include?(node.kind) } ||
-              Picture.scene_backdrops?(program)
+              Picture.scene_backdrops?(program, handover)
           end
 
           # Whether the game holds numbers with a fraction, which is when the cartridge carries the
