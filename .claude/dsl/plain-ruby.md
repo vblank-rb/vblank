@@ -468,10 +468,18 @@ an item, `size`, `length`, `empty?`, `first`, `last`, `each`, `each_with_index`,
 while building), `reverse_each` (the last item first, its block leaving the size alone), and `==`, `!=` and `eql?` with a Ruby Array, and `copy_from`, which is VBlank's (`lists.md`) and makes an Array a list as Ruby's
 changing verbs do. `sum`, `min`, `max` and `include?` walk the items as the game plays and keep the
 answer in a hidden variable; `min` and `max` of an empty list are 0, as Ruby's nil reads. On the
-plain Ruby compiler, `find`, `any?`, `all?`, `count`, `sum`, `min` and `max` given a block, and
-`any?`, `all?`, `count(x)` and `sum(start)` given none, walk an Array of numbers or of the game's
-objects as the `each` a person would write (`RubyCompiler::ArrayWalks`); a block given to them that
-changes the game, or leaves with `next`, `break` or `return`, is refused naming the line.
+plain Ruby compiler, `find`, `any?`, `all?`, `none?`, `one?`, `count`, `sum`, `min`, `max`, `min_by`, `max_by`,
+`find_index` and `index` given a block, and `any?`, `all?`, `none?`, `one?`, `count(x)`, `sum(start)`,
+`find_index(x)` and `index(x)` given none, walk an Array of numbers, flags, Symbols or the game's objects,
+or a Range of numbers, as the `each` a person would write (`RubyCompiler::ArrayWalks`), leaving at the first
+item that decides the answer; `find`, `find_index`, `index`, `min_by` and `max_by` give nil for none. A
+block given to them that changes the game, or leaves with `next`, `break` or `return`, is refused naming the
+line. `delete(x)` of an Array of numbers the game changes takes every equal item out and gives the item or
+nil (`ArrayReorders#delete_equal_items`); `==` and `!=` of two such Arrays, or of one and an Array of whole
+numbers, ask the sizes then each pair, from the front (`ArrayCalls#arrays_equal`); `range.include?(n)` is
+the test a `when` makes; `each_slice(n)` of an Array whose size is known and holds whole slices hands the
+block `n` names a round (`Loops#slices_walk`). `tally` makes a Hash as the game plays and is refused; a
+`find_index`, `index`, `max_by` or `min_by` given no block makes an Enumerator and is refused too.
 `trail == [1, 2]` is Ruby's Array#== as a test (`List#items_equal_test`, a hidden variable too):
 the length first, then each pair, so no item past the end is read. A named Array of game variables
 (`game_variables :counts`) and an Array literal holding a game number compare the same way, with

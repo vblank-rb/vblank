@@ -705,7 +705,14 @@ another Array, is a list in memory. Decisions, each the one easiest to undo:
 - **`capacity:`, `width:` and `fast:`** reach `Array.new` in setup and in a `once` run while building.
 - **Methods**: `[]`, `[]=`, `+=` on an item and its relatives, `size`, `length`, `empty?`, `first`,
   `last`, `<<`, `push`, `append` (one item), `pop`, `shift`, `clear`, `each`, `each_with_index`, `sum`,
-  `min`, `max`, `include?`, `equal?` and the questions every object answers. `each` goes by index and
+  `min`, `max`, `include?`, `equal?` and the questions every object answers. The questions that walk, `find`, `any?`, `all?`,
+`none?`, `one?`, `count`, `min_by`, `max_by`, `find_index` and `index`, are written out as the `each` a person
+would write (ArrayWalks) and leave at the first item that decides the answer, on an Array, a flag or Symbol Array, an
+Array of objects and a Range of numbers alike. `delete(x)` takes every equal item out and gives the item or nil
+(ArrayReorders#delete_equal_items). `==` and `!=` of two Arrays the game changes, or of one and an Array of whole
+numbers, ask the sizes and then each pair, leaving at the first that differs (ArrayCalls#arrays_equal). `each_slice(n)`
+of an Array whose size the build knows, with a whole number of slices and a block that takes `n` names, is a counted
+walk (Loops#slices_walk). `tally` is refused in plain words: the Hash it makes has keys the game works out. `each` goes by index and
   asks the size again on every round where the block may change it, as Ruby's does; where every line
   of the block is proven to leave it alone, it is a counted loop.
 - **A place** the game works out is checked: a negative one counts from the end. A loop's number below
