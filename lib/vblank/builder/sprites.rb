@@ -139,6 +139,9 @@ module VBlank
       # * `in_front:` - `true` draws the sprite over a background's cells marked `cells_in_front:`
       #   as well as over everything else, as a cursor or a speech box frame sits over scenery its
       #   characters walk behind.
+      # * `fixed:` - `true` keeps the sprite where the game puts it on the screen while `camera` and
+      #   `shake_screen` move everything else, as a score bar stays still. Its `x` and `y` are screen
+      #   places, not places in the world. Only on a `screen :tiled`.
       # * `draw_with:` - the name of a list declared with `colors` that the sprite is drawn with from
       #   power-on, as `draw_with` draws it from where it is written: a second player in colours of
       #   their own. It never shows its own colours, so a console that keeps its colours by screen
@@ -149,10 +152,11 @@ module VBlank
       # (Builder#finalize_present_lists), so it is in front of those too: the console keeps a
       # priority bit in each sprite as it does in each cell. Returns a Sprite or a HardwareSprite.
       #++
-      def sprite(name, image: nil, in_front: false, draw_with: nil, **settings)
+      def sprite(name, image: nil, in_front: false, fixed: false, draw_with: nil, **settings)
         refuse_image_beside_poses!(name, settings) if image
         handle = sprite_handle(image || name, **settings)
         put_sprite_in_front!(name, handle) if refuse_bad_in_front!(name, in_front)
+        keep_sprite_out_of_camera!(name, handle) if refuse_bad_fixed!(name, fixed)
         draw_sprite_with_from_power_on!(name, handle, draw_with) if draw_with
         declared_sprites << DeclaredSprite.new(name: name, handle: handle)
         handle
@@ -182,6 +186,26 @@ module VBlank
         return in_front if [true, false].include?(in_front)
 
         raise ArgumentError, "Sprite :#{name} was given `in_front: #{in_front.inspect}`. It must be true or false."
+      end
+
+      # A sprite that is `fixed: true` stays where the game put it on the screen while `camera` and
+      # `shake_screen` move everything else, as the letters of `draw_text` do. Hands back whether
+      # it is fixed.
+      def refuse_bad_fixed!(name, fixed)
+        return fixed if [true, false].include?(fixed)
+
+        raise ArgumentError, "Sprite :#{name} was given `fixed: #{fixed.inspect}`. It must be true or false."
+      end
+
+      # Mark the sprite as one the tiled camera does not move (Builder::Drawing#finalize_tiled_camera).
+      # A sprite on a bitmap screen is painted into the picture, which the camera slides as one.
+      def keep_sprite_out_of_camera!(name, handle)
+        unless handle.is_a?(DSL::HardwareSprite)
+          raise ArgumentError, "Sprite :#{name} was given `fixed: true`, and it is drawn into the picture of a " \
+                               "`screen :bitmap`. A sprite stays fixed only on a `screen :tiled`. To fix this, " \
+                               "use `screen :tiled`, or remove `fixed: true`."
+        end
+        @camera_fixed_objects << handle.object_node.name
       end
 
       # The sprite's own step marked in front. A sprite stamped into a painted screen has none, and
@@ -229,7 +253,7 @@ module VBlank
         end
       end
       private :declared_sprites, :refuse_image_beside_poses!, :draw_sprite_with_from_power_on!, :finalize_sprite_readings, :refuse_bad_in_front!,
-              :put_sprite_in_front!
+              :put_sprite_in_front!, :refuse_bad_fixed!, :keep_sprite_out_of_camera!
 
       # The sprite itself, painted on a bitmap screen or the console's own on a tiled one (#sprite).
       private def sprite_handle(name, at:, facing: nil, frames: nil, frames_from: nil, facing_from: nil,

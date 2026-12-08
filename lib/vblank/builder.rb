@@ -253,6 +253,7 @@ module VBlank
       @hw_sprites = []         # live hardware sprites, drawn (into the sprite table) after every wait_vblank
       @sprite_objects = []     # every sprite and pool slot object, in the order the game declared them
       @hud_objects = []        # tiled-mode text/number glyph sprites, drawn on top after every wait_vblank
+      @camera_fixed_objects = [] # names of sprites declared `fixed: true`, which the tiled camera leaves where they are
       @glyph_images = {}       # [font, char, color] → a cached glyph image name (one 8x8 sprite tile per glyph)
       @picture_fonts = {}      # font name → Graphics::PictureFont, a font of the game's own pictures
       @pack_picture_options = {} # picture name → the image options of a picture made from a data pack's tiles

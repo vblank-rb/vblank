@@ -636,8 +636,8 @@ module VBlank
       # still where the game put it, and `blocked_by` still reads the world. Past a background's
       # edge shows what a scroll there shows. A status bar and the letters of `draw_text` and
       # `draw_number` stay where they are, as the part of the screen that holds the score, and so
-      # does a turning background, which turns about a point and does not scroll. A game with a
-      # painted screen too keeps the camera for its painted one.
+      # does a sprite declared `fixed: true`, and a turning background, which turns about a point
+      # and does not scroll. A game with a painted screen too keeps the camera for its painted one.
       #
       # * `x` - the window's left edge, in pixels.
       # * `y` - the window's top edge, in pixels.
@@ -743,9 +743,11 @@ module VBlank
 
       # Whether the tiled camera moves +node+, a sprite: every one but a letter or digit of
       # `draw_text`/`draw_number`, which is the score and the lives at a fixed place on the
-      # screen and stays still as a status bar does, and one over a painted picture.
+      # screen and stays still as a status bar does, a sprite declared `fixed: true`, and one over
+      # a painted picture.
       def moved_by_tiled_camera_object?(node)
-        node.kind == :object && !node.over_picture && !@hud_objects.include?(node.name)
+        node.kind == :object && !node.over_picture && !@hud_objects.include?(node.name) &&
+          !@camera_fixed_objects.include?(node.name)
       end
 
       # The scroll write of background +name+ (a DeclaredBackground's), gated to its scenes: the
