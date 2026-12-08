@@ -57,15 +57,24 @@ module VBlank
 
       # Each routine's variables given only to that routine's own, and the main flow's to its own.
       def renames_within_routines(scan, &kind_of)
-        scan.spans.group_by { |span| [span.group, kind_of.call(span.name)] }.values.flat_map { |group| slots_of(group) }.to_h
+        scan.spans.group_by { |span| [span.group, yield(span.name)] }.values.flat_map { |group| slots_of(group) }.to_h
       end
 
       # The main flow's variables given only to its own, and each routine's to those of a routine it is not nested with.
       def renames_across_routines(scan, &kind_of)
         nesting = Nesting.of(scan.program)
-        spans = scan.spans.group_by { |span| [span.group.nil?, kind_of.call(span.name)] }
+        brief, kept = scan.spans.partition { |span| brief?(scan, span) }
+        spans = kept.group_by { |span| [span.group.nil?, yield(span.name)] }
         within = spans.flat_map { |(main_flow, _), group| main_flow ? slots_of(group) : slots_across_routines(group, nesting) }.to_h
+        within.merge!(brief.group_by { |span| yield(span.name) }.values.flat_map { |group| slots_of(group) }.to_h)
         within.merge(HandedOverSlots.renames(scan, nesting, &kind_of))
+      end
+
+      # Does nothing else run between the first line of +span+ and its last? With no call and no wait between, no
+      # routine and no frame runs while the variable is alive, so it is never alive with a variable of any other
+      # routine, however the routines call each other, and the main flow's can share with them too.
+      def brief?(scan, span)
+        scan.breaks.none? { |stop| stop.group == span.group && stop.position > span.first && stop.position < span.last }
       end
 
       # What the variables of +group+ take as the names they share: each one's name, by the name of the first
