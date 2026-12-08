@@ -1082,13 +1082,17 @@ module VBlank
 
       # Refuses `start_over` and `keep part:` in a game with a place whose part cannot be told (SetupParts). Asked of the
       # settled build, since a field an earlier build met may live in a room the settled one finds.
+      #
+      # Every such place is named in the one refusal (Refused.listing), so a game finds all of them in one build.
       def refuse_unplaced_parts!
-        place, unknown = @ruby_compiler_unplaced_parts.first
-        return if @ruby_compiler_part_resets.empty? || unknown.nil?
+        return if @ruby_compiler_part_resets.empty? || @ruby_compiler_unplaced_parts.empty?
 
-        raise Refused.at(place, "`start_over` or `keep part:` in a game #{unknown.words}",
-                         why: "The game puts back a part, and the build finds which part holds a value by the line of setup that makes it.",
-                         fix: unknown.fix)
+        errors = @ruby_compiler_unplaced_parts.uniq.map do |place, unknown|
+          Refused.at(place, "`start_over` or `keep part:` in a game #{unknown.words}",
+                     why: "The game puts back a part, and the build finds which part holds a value by the line of setup that makes it.",
+                     fix: unknown.fix)
+        end
+        raise Refused.listing(errors.uniq(&:message))
       end
 
       # The words a refusal names each block by that runs between any two lines of the game.

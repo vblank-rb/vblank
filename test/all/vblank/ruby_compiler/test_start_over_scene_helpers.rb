@@ -46,6 +46,13 @@ class SceneHelperChain < VBlank::Scene
   def update = @outer.step
 end
 
+# A scene given a helper by the game, which changes it in a line of its own.
+class SceneHelperGivenTwice < VBlank::Scene
+  def initialize(helper) = @helper = helper
+
+  def update = @helper.n += 2
+end
+
 # A scene given a helper by the game.
 class SceneHelperGiven < VBlank::Scene
   def initialize(helper) = @helper = helper
@@ -109,6 +116,22 @@ class TestStartOverSceneHelpers < Minitest::Test
         k += 1
         given.update
         start_over given if k == 3
+      end
+    end
+  end
+
+  # Each place the build cannot put back is named in the one refusal.
+  def test_every_helper_that_cannot_be_put_back_is_named_at_once
+    refused("two given helpers", /2 lines of game code cannot run.*`@n`.*`@n`/m, on: :compiled) do
+      k = 0
+      first = scene SceneHelperGiven, SceneHelperCounter.new
+      second = scene SceneHelperOwner, 1
+      third = scene SceneHelperGivenTwice, SceneHelperCounter.new
+      game_loop do
+        k += 1
+        k.odd? ? first.update : second.update
+        third.update
+        start_over first if k == 3
       end
     end
   end
