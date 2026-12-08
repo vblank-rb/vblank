@@ -183,7 +183,6 @@ and a game that reaches one of these parts is refused, naming the part, until it
 - 3D places: reached with `draw_place`; the steps `draw_place`, `fill_face`
 - lights: reached with `spotlight`, `iris_in`, `iris_out`, `iris_shut?`; the steps `shade_outside`, `show_light_now`
 - a layer seen through another: no verb of its own reaches it; the steps `see_through`
-- a list packed into save memory: reached with `save_data`; the steps `list_pack`
 - table groups a game loads: reached with `table_groups`; the steps `load_table_group`
 - the noise and wave voices: reached with `noise`, `wave`, `stop_wave`; the steps `noise`, `wave`, `stop_wave`
 - sampled sound: reached with `sample`; the steps `play_sample`, `stop_sample`

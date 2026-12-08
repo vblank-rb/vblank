@@ -280,7 +280,6 @@ module VBlank
       PART_PLACES = "3D places"
       PART_LIGHTS = "lights"
       PART_SEE_THROUGH = "a layer seen through another"
-      PART_SAVED_LISTS = "a list packed into save memory"
       PART_TABLE_GROUPS = "table groups a game loads"
       PART_NOISE_AND_WAVE = "the noise and wave voices"
       PART_SAMPLES = "sampled sound"
@@ -293,7 +292,6 @@ module VBlank
         PART_PLACES => %i[draw_place fill_face],
         PART_LIGHTS => %i[shade_outside show_light_now],
         PART_SEE_THROUGH => %i[see_through],
-        PART_SAVED_LISTS => %i[list_pack],
         PART_TABLE_GROUPS => %i[load_table_group],
         PART_NOISE_AND_WAVE => %i[noise wave stop_wave],
         PART_SAMPLES => %i[play_sample stop_sample],
@@ -306,13 +304,12 @@ module VBlank
       PART_UNNAMED = "steps no part names yet"
 
       # The verbs a game can reach each part with. A verb is listed for the use that is refused, and the same
-      # verb in another use builds (`save_data` is refused when it keeps a list); the DOS kind coverage test
+      # verb in another use may build; the DOS kind coverage test
       # plays a game of each and holds this list to the build.
       VERBS_NOT_MADE_YET = Ractor.make_shareable({
         PART_PLACES => %i[draw_place],
         PART_LIGHTS => %i[spotlight iris_in iris_out iris_shut?],
         PART_SEE_THROUGH => %i[],
-        PART_SAVED_LISTS => %i[save_data],
         PART_TABLE_GROUPS => %i[table_groups],
         PART_NOISE_AND_WAVE => %i[noise wave stop_wave],
         PART_SAMPLES => %i[sample],

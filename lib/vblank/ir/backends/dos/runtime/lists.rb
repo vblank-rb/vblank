@@ -36,13 +36,14 @@ module VBlank
             module_function
 
             # +sorts+ is whether the game puts a list in order, which is a routine of its own.
-            def emit(asm, memory, sorts:)
+            def emit(asm, memory, sorts:, packs: false)
               emit_slots(asm)
               emit_counts(asm)
               emit_get_and_set(asm)
               emit_push_and_drop(asm)
               emit_fill(asm)
               emit_sort(asm) if sorts
+              emit_pack(asm) if packs
               emit_faults(asm, memory)
             end
 
@@ -186,6 +187,47 @@ module VBlank
               asm.dec(:ax)
               asm.jne("rt_list_fill_next")
               asm.label("rt_list_filled")
+              asm.ret
+            end
+
+            # rt_list_pack (ListPackBlocks): the items of the list at BX copied, as the bytes their slots hold,
+            # into the list of bytes at DI from slot EAX (known to fit). A slot keeps its number lowest byte
+            # first, as the step lays a number out, so the bytes are the slots'. The items go round the
+            # ring, so the copy is at most two runs: from the first item's slot to the ring's end, then
+            # what is left from slot nought. Each is one `rep movsb`.
+            def emit_pack(asm)
+              asm.label("rt_list_pack")
+              asm.push(:es)
+              asm.push(:ds)
+              asm.pop(:es)
+              asm.cld
+              asm.add(:di, HEADER)
+              asm.add(:di, :ax)
+              asm.mov(:cl, X86.mem(:bx, SHIFT, size: 8))
+              asm.mov(:si, X86.mem(:bx, FRONT, size: 16))
+              asm.mov(:ax, X86.mem(:bx, LENGTH, size: 16))
+              asm.mov(:dx, X86.mem(:bx, CAPACITY, size: 16))
+              asm.sub(:dx, :si) # the items from the first to the ring's end
+              asm.cmp(:ax, :dx)
+              asm.jbe("rt_list_pack_one_run")
+              asm.sub(:ax, :dx) # the items left for the second run
+              asm.jmp("rt_list_pack_go")
+              asm.label("rt_list_pack_one_run")
+              asm.mov(:dx, :ax)
+              asm.xor(:ax, :ax)
+              asm.label("rt_list_pack_go")
+              asm.shl(:si, :cl)
+              asm.add(:si, :bx)
+              asm.add(:si, HEADER)
+              asm.shl(:dx, :cl)
+              asm.shl(:ax, :cl)
+              asm.mov(:cx, :dx)
+              asm.movs(8, rep: true)
+              asm.mov(:cx, :ax)
+              asm.mov(:si, :bx)
+              asm.add(:si, HEADER)
+              asm.movs(8, rep: true)
+              asm.pop(:es)
               asm.ret
             end
 

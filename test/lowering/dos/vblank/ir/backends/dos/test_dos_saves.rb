@@ -40,6 +40,46 @@ class TestDOSSaves < Minitest::Test
     end
   end
 
+  KEEPS_A_LIST = VBlank.game("KEEP", consoles: %i[dos]) do
+    screen :bitmap
+    hearts = var :hearts, 3
+    items = list :items, capacity: 4, width: :half
+    found = save_var :found, 0
+    progress = save_data(:progress) { keep hearts, items }
+    first_pass = var :first_pass, 1
+    game_loop do
+      if first_pass == 1
+        first_pass = 0
+        if progress[0].good?
+          progress[0].load
+          found = items[0] + (items[1] * 3) + (items.length * 1000) + (hearts * 100_000)
+        else
+          hearts = 7
+          items.push 300
+          items.push(-5)
+          progress[0].save
+        end
+      end
+    end
+  end
+
+  # A list saved with the record it is kept in (a list packed into save memory) survives the program being
+  # run again: the second run, from the file the first left beside it, finds the list's items and the hearts.
+  def test_a_saved_list_is_there_when_the_program_is_run_again
+    Dir.mktmpdir("dos-saves") do |dir|
+      path = File.join(dir, "KEEP.EXE")
+      DOS.new.build(KEEPS_A_LIST.program(console: :dos)).write(path)
+      2.times do
+        core = VBlank::Diagnostics::Emulator.open_dos(path, in_place: true)
+        10.times { core.run_frame }
+        core.destroy
+      end
+      file = File.binread(Dir.children(dir).grep(/\Akeep\.sav\z/i).map { |name| File.join(dir, name) }.fetch(0))
+
+      assert_equal 700_000 + 2000 + 300 - 15, VBlank::IR::SaveImage.from_sav(file).word(VBlank::IR::SaveLayout.save_var_at(0))
+    end
+  end
+
   # A save the interpreter made starts the DOS game where the interpreter left off.
   def test_a_save_file_the_interpreter_made_is_read_as_the_program_starts
     image = VBlank::IR::SaveImage.new

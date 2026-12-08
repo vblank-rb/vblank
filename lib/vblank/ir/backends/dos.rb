@@ -187,7 +187,7 @@ module VBlank
                                     sprites: sprites.positive?, regions: lowering.regions?,
                                     walks: walks, view: view, columns: Lowering.draws_columns?(program),
                                     fractions: Lowering.divides_fractions?(program), frame_begins: lowering.frame_begins, bends: lowering.bends_routine,
-                                    lists: Lowering::Lists.used_in?(program), sorts: Lowering::Lists.sorted_in?(program),
+                                    lists: Lowering::Lists.used_in?(program), sorts: Lowering::Lists.sorted_in?(program), packs: Lowering::Lists.packed_in?(program),
                                     overlaps: Lowering.overlaps_in?(program), scenery: lowering.scenery_plan,
                                     sound: Lowering::Sound.used_by?(program), music_table_at: lowering.music_table_at,
                                     effects: Lowering::Sound.effect_count(program),
