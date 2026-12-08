@@ -112,27 +112,43 @@ module VBlank
               emit_recorded_parts(asm, at, glides: memory.reserved?(Recordings::GLIDES)) if recorded
               emit_claim_routine(asm, at)
               emit_select(asm, at)
-              emit_effect_holds(asm, at)
+              emit_effect_holds(asm, at, fm: memory.reserved?(Music::FM_MARK))
             end
 
             # A call of rt_sfx_claim, inline, by the rank's place in D0, for the part whose entry and note are
             # at +entry+ and +note+. The zero flag is clear when the note takes the voice, and set when a holder
             # of a higher rank keeps it.
-            def emit_claim_call(asm, at, entry: Music::ENTRY, note: Music::NOTE)
+            def emit_claim_call(asm, at, entry: Music::ENTRY, note: Music::NOTE, fm: false)
               m = Genesis::Music
               asm.move(:w, asm.d(0), at.call(CLAIM_RANK))
               asm.movea(:l, at.call(entry), asm.a(0))
               asm.move(:w, asm.disp(0, m::CHANNEL), at.call(CLAIM_CHANNEL))
+              if fm # A song's FM part: no sound effect plays on the FM voices, so nobody holds the voice (HOLDERS is for channels 1 to 4)
+                asm.cmp(:w, asm.imm(IR::Tunes::FM_CHANNEL), at.call(CLAIM_CHANNEL))
+                asm.branch(:cs, "rt_sfx_claim_console_part")
+                asm.moveq(1, asm.d(0))
+                asm.bra("rt_sfx_claim_decided")
+                asm.label("rt_sfx_claim_console_part")
+              end
               asm.movea(:l, at.call(note), asm.a(0))
               asm.move(:w, asm.disp(0, m::NOTE_SOUNDS), at.call(CLAIM_SOUNDS))
               asm.jsr(asm.abs_l("rt_sfx_claim"))
+              asm.label("rt_sfx_claim_decided") if fm
               asm.tst(:w, asm.d(0))
             end
 
             # rt_sfx_effect_holds: D0, and the zero flag clear, when a sound effect holds the voice D4 names (two
-            # bytes a voice, from channel 1), rather than the tune or nobody. D4 is kept.
-            def emit_effect_holds(asm, at)
+            # bytes a voice, from channel 1), rather than the tune or nobody. D4 is kept. In a game whose songs have
+            # FM parts (+fm+) a voice past the four of HOLDERS is an FM voice, which no effect holds.
+            def emit_effect_holds(asm, at, fm: false)
               asm.label("rt_sfx_effect_holds")
+              if fm
+                asm.cmp(:w, asm.imm(CHANNELS.size * 2), asm.d(4))
+                asm.branch(:cs, "rt_sfx_effect_holds_console")
+                asm.moveq(0, asm.d(0))
+                asm.rts
+                asm.label("rt_sfx_effect_holds_console")
+              end
               asm.lea(at.call(HOLDERS), asm.a(0))
               asm.move(:w, asm.idx(0, 0, 4, :w), asm.d(0))
               asm.add(:w, asm.d(0), asm.d(0))

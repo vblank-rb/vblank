@@ -47,7 +47,6 @@ module VBlank
             refuse_fm_part_of_sound_effect!(song)
             refuse_fm_beside_wave!(song)
             refuse_six_fm_parts_beside_recordings!(song, fms)
-            refuse_fm_with_sound_effects!(song)
             refuse_unmade_fm_notes!(song, fms)
           end
 
@@ -56,16 +55,6 @@ module VBlank
 
             raise self.class::LoweringError, "The sound effect #{song.name.inspect} has a part that plays an FM instrument. Only a song can have one, " \
                                              "because a sound effect shares the voices of the songs. To fix this, move the part to a song."
-          end
-
-          # The sound effects take the voices of the songs by rank, and the table that holds who has each is for the
-          # four console voices.
-          def refuse_fm_with_sound_effects!(song)
-            return if @effect_names.empty?
-
-            raise not_made_yet_error.new("The song #{song.name.inspect} has a part that plays an FM instrument, and this game has sound effects. " \
-                                         "The Genesis build does not make that yet. To fix this, take the sound effects out of the game.",
-                                         part: "sound effects beside an FM part")
           end
 
           def refuse_fm_beside_wave!(song)

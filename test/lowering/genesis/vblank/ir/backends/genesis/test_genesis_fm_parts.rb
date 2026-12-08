@@ -214,21 +214,40 @@ class TestGenesisFMParts < Minitest::Test
     assert_includes error.message, "FM"
   end
 
-  def test_a_game_with_sound_effects_beside_an_fm_part_is_not_made_yet
+  # A song's FM parts and a square part, and a sound effect asked for on the second pass that takes the square
+  # voice the song's square part plays on. The effect never takes an FM voice, and the part's notes go on.
+  private def effect_beside_fm_game
     organ = organ_instrument
     b = VBlank::Builder.new
+    list = nil
     b.instance_eval do
       enable_sound
-      blip = VBlank::Audio::Score.new(tempo: 150, priority: 1, parts: [VBlank::Audio::Score::Part.new(notes: [VBlank::Audio::Score::Note.new(at: 0, key: :A5, length: 24)])])
-      sound_effects :sfx, { blip: blip }
-      song(:tune) { voice(:lead, plays: organ) { |v| v.note :C4, :quarter } }
+      song(:tune) do
+        tempo 150
+        voice(:lead) { |v| v.note :E5, :whole }
+        voice(:pad, plays: organ) { |v| v.note :C4, :whole }
+        voice(:bass, plays: organ) { |v| v.note :G3, :whole }
+      end
+      blip = VBlank::Audio::Score.new(tempo: 150, priority: 1, parts: [VBlank::Audio::Score::Part.new(notes: [VBlank::Audio::Score::Note.new(at: 0, key: :A5, length: 12)])])
+      list = sound_effects :sfx, { blip: blip }
       play_song :tune
-      game_loop { nil }
+      pass = 0
+      game_loop do
+        pass += 1
+        list.play :blip if pass == 10
+      end
     end
     b.finalize_program
-    error = assert_raises(Genesis::LoweringError) { Genesis.new.build(genesis(b.program)) }
+    genesis(b.program)
+  end
 
-    assert_includes error.message, "sound effects"
+  def test_sound_effects_play_beside_fm_parts_and_the_parts_play_on
+    run = Genesis::CheckedRun.new.run(effect_beside_fm_game, frames: 40)
+    struck = run.audio.filter_map { |entry| entry[1] if entry.first == :voice && entry[3].to_i.positive? }
+
+    assert_includes struck, 5, "the first FM part sounds"
+    assert_includes struck, 6, "the second FM part sounds"
+    assert_operator run.audio.count { |entry| entry.first == :note }, :>=, 4, "the song's notes and the effect's"
   end
 
   # One operator heard, the others taken right down: a sine at the note's pitch.

@@ -931,7 +931,7 @@ module VBlank
                 # (Reference::Player#play_song_frame).
                 asm.movea(:l, at.call(SONG), asm.a(0))
                 asm.move(:w, asm.disp(0, m::RANK), asm.d(0))
-                Effects.emit_claim_call(asm, at)
+                Effects.emit_claim_call(asm, at, fm: fm?(memory))
                 asm.branch(:eq, "rt_music_part_passed")
               end
               emit_group_at(asm, at.call(NOTE), m::NOTE_HEAD)
