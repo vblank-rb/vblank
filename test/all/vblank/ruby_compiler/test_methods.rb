@@ -497,8 +497,46 @@ class MethodEnsured
   end
 end
 
+# A part whose method hands on to the one of its parent's: with arguments written, with none (its own handed on), and
+# one whose answer the child adds to.
+class CompiledSuperParent
+  def initialize
+    @m = 0
+  end
+
+  attr_reader :m
+
+  def add(amount)
+    @m += amount
+  end
+
+  def worth(base, extra: 0) = base + extra
+end
+
+class CompiledSuperChild < CompiledSuperParent
+  def add(amount)
+    super(amount * 2)
+    @m += 1
+  end
+
+  def worth(base, extra: 0) = super + 100
+end
+
 class TestMethods < Minitest::Test
   include RubyAnswers
+
+  def test_super_reaches_the_method_of_the_parent_class
+    agrees("super(amount * 2), and super handing on its own", reads: %i[m n], passes: 3, on: COMPILER) do
+      part = CompiledSuperChild.new
+      m = 0
+      n = 0
+      game_loop do
+        part.add(3)
+        m = part.m
+        n = part.worth(n, extra: 2)
+      end
+    end
+  end
 
   def test_two_methods_of_one_name_on_one_line
     agrees("First#worth and Second#worth", reads: %i[m], passes: 2, on: COMPILER) do
