@@ -268,6 +268,7 @@ module VBlank
           raise ArgumentError, "child must be an IR node, got #{node.class}"
         end
 
+        refuse_moving_written_statement!(node)
         @children << node
         node.parent = self
         node
@@ -320,6 +321,37 @@ module VBlank
         @written = true
         self
       end
+
+      # Whether the program this node hangs from is written (#mark_written!).
+      def written? = root.written_tree?
+
+      # What a pass works out of a written program, cached under +question+ so every later pass reads the
+      # answer rather than working it out again. A build lowers the one program several times (each
+      # measuring pass, then the build itself), and what it works out of the program alone (the plan,
+      # the bends, how the layers stack) is the same each time. A program still being written is not
+      # cached, since it can still change. The cache lives as long as the program, so a question must
+      # have an answer that depends on nothing but the program and what +question+ says.
+      #
+      # The cache expires when the tree changes: writing an operand (#store_operand) expires it on the node
+      # and every node above it, and a statement of a written tree cannot move to another parent
+      # (#refuse_moving_written_statement!), so every change reaches the top. A copy (#copy) starts with an
+      # empty cache.
+      def cached(question)
+        return yield unless @written
+
+        answers = (@cache ||= {})
+        return answers.fetch(question) if answers.key?(question)
+
+        answers[question] = yield
+      end
+
+      # Drop what #cached holds on this node.
+      def expire_cache!
+        @cache = nil
+      end
+
+      # Whether this node, as the top of its tree, was marked written.
+      def written_tree? = @written == true
 
       # Give this statement and everything under it a call site they do not have — the line
       # of the declaration a framework-built statement serves, so that a sprite's per-frame
@@ -420,11 +452,31 @@ module VBlank
       def store_operand(name, value)
         leads, named = operand_flags!(value)
         hold_operand(name, value)
+        expire_cache_through_ancestors
         value.parent = self if value.is_a?(Node)
 
         @node_fields = toggle_field(node_fields, name, leads)
         @name_fields = toggle_field(name_fields, name, named)
         value
+      end
+
+      # A node of a written tree stays where it is: moving it would leave the cache of the tree it left
+      # holding answers worked out with it in, and no walk up from the node reaches that tree's top
+      # any more. A pass that needs the statements elsewhere puts #copy of them there.
+      def refuse_moving_written_statement!(node)
+        old = node.parent
+        return if old.nil? || old.equal?(self) || !old.written?
+
+        raise ArgumentError, "a #{node.kind} node of a written program cannot move to another parent. " \
+                             "Put a copy of it there instead (Node#copy)."
+      end
+
+      def expire_cache_through_ancestors
+        node = self
+        while node
+          node.expire_cache!
+          node = node.parent
+        end
       end
 
       # +fields+ with +name+ in it or out of it, as +wanted+ asks. In the order the kind

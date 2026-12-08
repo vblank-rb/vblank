@@ -80,7 +80,7 @@ module VBlank
           # bend one for each background it bends (RowBends): one replaced by a later bend of the
           # same background, or written for a name the game never declares, takes no engine.
           def row_feeds(program)
-            fed = RowBends.new(program).nodes
+            fed = RowBends.of(program).nodes
             light = program.walk.find { |node| node.kind == :shade_outside }
             light ? fed + [light] : fed
           end

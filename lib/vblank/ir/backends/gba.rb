@@ -1849,7 +1849,7 @@ module VBlank
         # reads, writes and pushes names: a pool's fields, a list a sort or a picture reads, and one
         # a copy or a save moves are kept as words, which is what those parts are written for.
         def lists_kept_unsigned_half(program)
-          proven = LoweringPlan.new(program, console: Console::ADVANCE, error: LoweringError).number_ranges.unsigned_half_lists
+          proven = LoweringPlan.of(program, console: Console::ADVANCE, error: LoweringError).number_ranges.unsigned_half_lists
           proven = proven.reject { |name| DSL::Pool.owner_of_list(name) }
           return Set.new if proven.empty?
 

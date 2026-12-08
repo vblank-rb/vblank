@@ -36,6 +36,9 @@ module VBlank
         # `scroll_rows` node it was read from.
         Bend = Data.define(:background, :row, :offset, :body, :node)
 
+        # The bends of +program+, read once for a written program (Node#cached).
+        def self.of(program) = program.cached(:row_bends) { new(program) }
+
         # The statements a block in bands may run, the values it may work out, and the comparisons
         # of its row that mark where a band starts.
         BAND_STATEMENTS = %i[if else set].freeze

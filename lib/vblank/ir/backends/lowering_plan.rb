@@ -106,6 +106,12 @@ module VBlank
         # The game's row-by-row bends, which each is and what can be told of its block (RowBends).
         attr_reader :row_bends
 
+        # The plan of +program+ for +console+, made once for a written program (Node#cached): each
+        # pass of a build lowers the same program and reads the same plan.
+        def self.of(program, console:, error:)
+          program.cached([:lowering_plan, console, error]) { new(program, console: console, error: error) }
+        end
+
         # +error+ is the lowering's own error class, which every refusal here raises.
         def initialize(program, console:, error:)
           @program = program
@@ -122,7 +128,7 @@ module VBlank
           # A bend's steps run at every frame boundary, wherever it is declared, so a routine they
           # call is reached as a timer's handler's is. Only the bends that are worked out (RowBends):
           # one replaced by a later bend of the same background is never asked.
-          @row_bends = RowBends.new(program)
+          @row_bends = RowBends.of(program)
           @bend_roots = @row_bends.nodes
           @called = Reach.routines(program, also: @tick_handlers.values + @bend_roots)
           @reachable = Reach.statements_from(program, *@called.map { |name| @funcs.fetch(name) }, *@tick_handlers.values,

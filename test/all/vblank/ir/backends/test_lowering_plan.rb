@@ -171,4 +171,13 @@ class TestLoweringPlan < Minitest::Test
 
     refute_includes made, :rows
   end
+  # Every pass of a build asks for the plan of the program it lowers, and the plan is the same each time.
+  def test_the_plan_of_a_written_program_is_made_once_for_each_console_and_error
+    program = VBlank::IR::Build.program(VBlank::IR::Build.halt).mark_written!
+    advance = Backends::LoweringPlan.of(program, console: VBlank::Console::ADVANCE, error: ArgumentError)
+
+    assert_same advance, Backends::LoweringPlan.of(program, console: VBlank::Console::ADVANCE, error: ArgumentError)
+    refute_same advance, Backends::LoweringPlan.of(program, console: VBlank::Console::ADVANCE, error: RuntimeError)
+    refute_same advance, Backends::LoweringPlan.of(program, console: VBlank::Console.described(:gbc), error: ArgumentError)
+  end
 end

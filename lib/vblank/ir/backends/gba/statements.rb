@@ -411,8 +411,7 @@ module VBlank
 
           # The shared plan of the program, asked which walks can leave out what (LoweringPlan#walk_body).
           def walk_plan
-            @walk_plans ||= {}
-            @walk_plans[@program.object_id] ||= LoweringPlan.new(@program, console: Console::ADVANCE, error: LoweringError)
+            LoweringPlan.of(@program, console: Console::ADVANCE, error: LoweringError)
           end
 
           def emit_stepped_walk(node)

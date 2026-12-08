@@ -497,4 +497,77 @@ class TestIRNode < Minitest::Test
   def test_an_image_is_not_a_sized_shape
     refute_predicate bitmap(:art, width: 2, height: 2, pixels: "\0\0\0\0"), :sized?
   end
+  # What is worked out from a program is worked out once for a written program, and every pass of a build
+  # reads that. A program still being written is asked afresh each time, since it can still change.
+  def test_what_is_worked_out_of_a_written_program_is_cached
+    program = program(halt)
+    made = 0
+    ask = -> { program.cached(:answer) { made += 1 } }
+
+    assert_equal [1, 2], [ask.call, ask.call], "a program still being written is asked afresh"
+    program.mark_written!
+    assert_equal [3, 3], [ask.call, ask.call]
+    assert_equal 3, made
+  end
+
+  def test_each_question_of_a_written_program_keeps_its_own_answer
+    program = program(halt).mark_written!
+
+    assert_equal [:one, :two], [program.cached(:a) { :one }, program.cached(:b) { :two }]
+    assert_equal :one, program.cached(:a) { :other }
+  end
+  # A pass that changes a written program leaves no stale answer: an operand written after the program is
+  # written drops what was worked out of it, from the node up through everything that holds it.
+  def test_changing_an_operand_of_a_written_program_drops_what_was_worked_out
+    sum = binop(:+, var_ref(:y), int(1))
+    program = program(set(:x, sum), halt).mark_written!
+    made = 0
+    ask = -> { program.cached(:answer) { made += 1 } }
+    ask.call
+    ask.call
+    assert_equal 1, made
+
+    sum.parent.replace_operand(sum, int(7))
+
+    assert_equal [2, 2], [ask.call, ask.call], "worked out again once, then kept again"
+  end
+
+  # The pass that cuts big routines into pieces makes a program of its own (a copy), so it never reads what
+  # was worked out of the program it started from.
+  def test_a_copy_of_a_written_program_works_everything_out_again
+    program = program(set(:x, int(1)), halt).mark_written!
+    program.cached(:answer) { :before }
+    copied = program.copy.mark_written!
+
+    assert_equal :after, copied.cached(:answer) { :after }
+    assert_equal :before, program.cached(:answer) { :other }
+  end
+  # A node of a written program stays where it is. A pass that put it under a new parent would leave the
+  # cache of the tree it left holding answers worked out with it in.
+  def test_a_node_of_a_written_program_cannot_move_to_another_parent
+    inner = set(:x, int(1))
+    program(if_(var_ref(:y), inner), halt).mark_written!
+
+    assert_raises(ArgumentError) { if_(var_ref(:z), inner) }
+  end
+
+  def test_a_node_not_yet_written_can_still_move
+    inner = set(:x, int(1))
+    program(if_(var_ref(:y), inner), halt)
+
+    assert_same inner, if_(var_ref(:z), inner).children.first
+  end
+
+  # The lowering of an `every` puts its statements in a test of its own. They are copied there, so the
+  # program stays as written and an answer cached on it expires when anything under the `every` is written.
+  def test_a_pass_that_writes_under_an_every_expires_the_cache_of_the_program
+    counted = set(:n, binop(:+, var_ref(:n), int(1)))
+    program = program(every(:beat, 30, counted), halt).mark_written!
+    VBlank::IR::Frames.beat_statements(program.children.first)
+    program.cached(:answer) { :old }
+
+    counted.replace_operand(counted.value, int(2))
+
+    assert_equal :new, program.cached(:answer) { :new }
+  end
 end
