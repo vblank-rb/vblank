@@ -44,9 +44,13 @@ module VBlank
           # +scene_work+ is what a frame of each scene was measured to spend in it, by scene
           # routine — empty for a routine measured in no scene's counts, nil for one never
           # measured at all.
-          Claim = Data.define(:name, :bytes, :scene, :insisted, :calls, :call_charge, :every_frame, :scene_work) do
+          #
+          # +work+ is what the measurement added up for it over every scene, in instructions a frame, or
+          # nil where it was never measured. It decides between two ways of filling the room
+          # (Planner#fill_one_set).
+          Claim = Data.define(:name, :bytes, :scene, :insisted, :calls, :call_charge, :every_frame, :scene_work, :work) do
             def initialize(scene: nil, insisted: nil, calls: [], call_charge: 0, every_frame: false, scene_work: nil,
-                           **rest) = super
+                           work: nil, **rest) = super
           end
 
           # The game's scene dispatch: the scene routines it names, in its order, and how many
@@ -87,9 +91,8 @@ module VBlank
 
             def choose
               insisted, optional = @claims.partition(&:insisted)
-              one = one_set
               begin
-                one.place_all_insisted!(insisted)
+                one = fill_one_set(insisted, optional)
               rescue QuickMemoryFull
                 raise unless @dispatch
 
@@ -98,13 +101,51 @@ module VBlank
                 # there either, the build stops naming the scene.
                 return split_better_than(nil, insisted, optional).plan
               end
-              one.fill(optional)
               return one.plan if one.missed.empty? || @dispatch.nil?
 
               (split_better_than(one.plan, insisted, optional) || one).plan
             end
 
             private
+
+            # The one set for the whole game, filled in the order the build ranked the claims and, where the
+            # work was measured, in the order of work for each byte; the one that keeps more measured work is
+            # the answer, and the ranked order where they keep as much.
+            #
+            # Dearest first lets one big routine take the room that two small ones, together dearer, would have
+            # used; for each byte first lets a handful of small cheap routines take the room the one routine the
+            # game spends its frames in needs. Neither is right for every game, and filling is cheap enough to
+            # do twice.
+            def fill_one_set(insisted, optional)
+              orders = [optional]
+              orders << by_work_for_each_byte(optional) if optional.any?(&:work)
+              sets = orders.uniq.map do |order|
+                set = one_set
+                set.place_all_insisted!(insisted)
+                set.fill(order)
+                set
+              end
+              ranked, *others = sets
+              others.reduce(ranked) { |best, set| better_fill?(set, best) ? set : best }
+            end
+
+            # +claims+ measured, by the work a frame spends in each for each byte, most first; the rest after
+            # them in the order given.
+            def by_work_for_each_byte(claims)
+              measured, unmeasured = claims.partition(&:work)
+              measured.sort_by { |claim| [-claim.work.fdiv(claim.bytes || 1), claim.name.to_s] } + unmeasured
+            end
+
+            # Does +set+ keep more measured work than +best+ without letting go of a claim that runs every frame and
+            # +best+ kept? The measurement may have seen such a claim idle, as in a game's opening, though it
+            # runs on every pass for as long as the game plays.
+            def better_fill?(set, best)
+              kept = set.plan.resident
+              held = best.plan.resident.select { |name| @claims_by_name.fetch(name).every_frame }
+              held.all? { |name| kept.include?(name) } && work_kept(set.plan) > work_kept(best.plan)
+            end
+
+            def work_kept(plan) = plan.resident.sum { |name| @claims_by_name.fetch(name).work.to_i }
 
             # What one set left out, a scene's own room may hold. Answers the split, or nil where it
             # is no better than +one+ set: it keeps nothing in a scene's set, or it keeps what every

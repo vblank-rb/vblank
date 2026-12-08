@@ -236,4 +236,36 @@ class TestQuickMemoryPlan < Minitest::Test
     assert_match(/`func :spare, fast: true`/, error.message)
     assert_match(/nothing calls it/, error.message)
   end
+
+  # Dearest first leaves a big routine its room before two small ones that together save more. The plan
+  # also fills by work for each byte, and keeps whichever order leaves more measured work in the quick
+  # memory: here the two small routines (800 between them) against the big one (500).
+  def test_the_order_that_keeps_more_measured_work_is_the_one_kept
+    plan = Plan.choose([claim(:big, 800, work: 500), claim(:small_one, 400, work: 400), claim(:small_two, 400, work: 400)],
+                       room: 900)
+
+    assert plan.kept?(:small_one)
+    assert plan.kept?(:small_two)
+    refute plan.kept?(:big)
+  end
+
+  # ...and where dearest first keeps more, it stays: the one routine the game spends its frames in is
+  # often the biggest, and a handful of small cheap ones must not take the room it needs.
+  def test_dearest_first_stays_where_it_keeps_more_measured_work
+    plan = Plan.choose([claim(:big, 800, work: 900), claim(:small_one, 400, work: 400), claim(:small_two, 400, work: 400)],
+                       room: 900)
+
+    assert plan.kept?(:big)
+    refute plan.kept?(:small_one)
+  end
+
+  # ...and a claim that runs every frame is not let go for work the measurement saw: a game's opening may
+  # have seen the loop idle, though it runs on every pass after.
+  def test_a_claim_every_frame_runs_is_not_given_up_for_measured_work
+    plan = Plan.choose([claim(:__frame, 800, every_frame: true, work: 10), claim(:warm_one, 400, work: 400),
+                        claim(:warm_two, 400, work: 400)], room: 900)
+
+    assert plan.kept?(:__frame)
+    refute plan.kept?(:warm_one)
+  end
 end

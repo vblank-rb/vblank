@@ -535,6 +535,7 @@ module VBlank
             worth = measured_worth_of_collections(collections, widths)
             claims = quick_memory_claims(program, wanted, insisted, sizes, owners, scenes) +
                      collection_claims(program, collections, lists, widths, measured: !worth.nil?)
+            claims = claims.map { |claim| worth && list_claim?(claim.name) ? claim.with(work: worth.fetch(claim.name)) : claim }
             # Every allocation is rounded up to a whole word, so the gap the probe leaves is
             # the gap there really is — there is no alignment slop to keep back for. The
             # collections the plan weighs are given their room back to be weighed for.
@@ -1181,6 +1182,7 @@ module VBlank
               @progress.report_count(index + 1, optional.length, Messages::PlainWords.routine(name))
               QuickMemoryPlan::Claim.new(name: name, bytes: sizes[name], scene: only_scene.call(name),
                                          every_frame: every_frame.include?(name), scene_work: scene_work_of(name),
+                                         work: @routine_profile&.work_of(name),
                                          calls: @crossing_targets[name], call_charge: @call_charges.fetch(name, 0))
             end
             insisted_claims + optional_claims
