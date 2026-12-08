@@ -275,7 +275,6 @@ module VBlank
       PART_PLACES = "3D places"
       PART_LIGHTS = "lights"
       PART_SEE_THROUGH = "a layer seen through another"
-      PART_TABLE_GROUPS = "table groups a game loads"
       PART_NOISE_AND_WAVE = "the noise and wave voices"
       PART_SAMPLES = "sampled sound"
       PART_PULL = "how far a trigger is pulled"
@@ -287,7 +286,6 @@ module VBlank
         PART_PLACES => %i[draw_place fill_face],
         PART_LIGHTS => %i[shade_outside show_light_now],
         PART_SEE_THROUGH => %i[see_through],
-        PART_TABLE_GROUPS => %i[load_table_group],
         PART_NOISE_AND_WAVE => %i[noise wave stop_wave],
         PART_SAMPLES => %i[play_sample stop_sample],
         PART_PULL => %i[pulled],
@@ -305,7 +303,6 @@ module VBlank
         PART_PLACES => %i[draw_place],
         PART_LIGHTS => %i[spotlight iris_in iris_out iris_shut?],
         PART_SEE_THROUGH => %i[],
-        PART_TABLE_GROUPS => %i[table_groups],
         PART_NOISE_AND_WAVE => %i[noise wave stop_wave],
         PART_SAMPLES => %i[sample],
         PART_PULL => %i[pulled],
