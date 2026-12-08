@@ -399,6 +399,10 @@ module VBlank
         def loop_words(_song) = []
 
         # A tune's record and what follows it, as a function of the word it starts at.
+        #
+        # A part's list for every time after the first is where the song comes round to, the end of its first
+        # list. Where its notes are the same as that end's, the part's entry names them there and the table holds
+        # them once, so a song that loops from near its start costs its notes once, not twice.
         def song_words(tune, places)
           song, stop_log, parts = tune
           lambda do |start|
@@ -411,14 +415,18 @@ module VBlank
             at = start + head.size + entries.size
             parts.each_with_index do |part, p|
               entry = p * PART_BYTES / 2
+              first_notes = nil # the first list's notes' words, and where they are, for the later lists to share
               part[:lists].each_with_index do |notes, which|
                 entries[entry + (which * 2) + 1] = notes.size
                 if @apart_notes
                   entries[entry + (which * 2)] = @apart_notes.size * 2 / NOTE_BYTES
                   notes.each { |note| @apart_notes.concat(note_words(note, places)) }
                 else
-                  entries[entry + (which * 2)] = (at + tail.size) * 2
-                  notes.each { |note| tail.concat(note_words(note, places)) }
+                  words = notes.map { |note| note_words(note, places) }
+                  shared = first_notes && first_notes.first.last(words.size) == words ? first_notes.last + ((first_notes.first.size - words.size) * NOTE_BYTES) : nil
+                  entries[entry + (which * 2)] = shared || (at + tail.size) * 2
+                  first_notes = [words, (at + tail.size) * 2] if which.zero?
+                  tail.concat(words.flatten) unless shared
                 end
               end
               if part[:loudness]
