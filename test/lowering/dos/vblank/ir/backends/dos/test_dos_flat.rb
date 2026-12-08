@@ -12,6 +12,27 @@ class TestDOSFlat < Minitest::Test
 
   BARS = %i[red green blue white].freeze
 
+  # A build that puts an instruction the processor does not know (0Fh 0Bh, vector 6) at the start of the game's own
+  # code, to see a fault in protected mode named.
+  class FaultingBuild < VBlank::IR::Backends::DOS
+    UNDEFINED_INSTRUCTION = "\x0F\x0B".b
+
+    def build(program, **options)
+      exe = super
+      header_bytes = (exe.bytes.getbyte(8) | (exe.bytes.getbyte(9) << 8)) * 16 # the header's size in paragraphs, at 08h
+      exe.bytes[header_bytes + exe.built.labels.fetch("main"), 2] = UNDEFINED_INSTRUCTION
+      exe
+    end
+  end
+
+  class FaultingRun < VBlank::IR::Backends::DOS::CheckedRun
+    private
+
+    def cartridge_builder = FaultingBuild.new
+  end
+
+  private def color(name) = VBlank::Graphics::Color.resolve(name)
+
   private def program_of(variant: :flat, &game)
     VBlank.game("DOSGAME", consoles: %i[dos], variants: { dos: variant }, &game).program(console: :dos)
   end
@@ -83,7 +104,20 @@ class TestDOSFlat < Minitest::Test
       end
     end
 
-    assert_operator run.screen.pixel(10, 10), :>=, 0
+    assert_operator run.screen.pixel(10, 10), :<, color(:blue), "the fade has darkened the blue"
+    assert_operator run.screen.pixel(10, 10), :>, 0, "and not blackened it"
+    assert_operator run.screen.pixel(319, 199), :>, run.screen.pixel(10, 10), "the sprite's last pixel, white faded, is lighter than the picture faded"
+  end
+
+  # The vector of a fault is said, and not left as a program stuck in its first pass.
+  def test_a_fault_in_protected_mode_is_named_by_its_vector
+    program = program_of do
+      screen :bitmap
+      game_loop { clear_screen :red }
+    end
+    error = assert_raises(VBlank::IR::Backends::RunComparison::StuckPass) { FaultingRun.new.run(program, frames: 2) }
+
+    assert_match(/processor fault \(vector 6\)/, error.message)
   end
 
   def test_a_tiled_screen_in_blocks_plays_in_protected_mode
