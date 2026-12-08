@@ -621,15 +621,18 @@ module VBlank
       end
 
       # The sound driver's habits as bits, for a runtime that reads them from one number of its effects
-      # table: the count at the tune's tempo, an effect started only on a tick, silent music stopping the ticks.
+      # table: the count at the tune's tempo, an effect started only on a tick, silent music stopping the ticks,
+      # a sound effect taking a voice from the song for good.
       HABIT_TUNE_TEMPO = 1
       HABIT_STARTS_ON_TICK = 2
       HABIT_SILENT_STOPS_TICKS = 4
+      HABIT_EFFECTS_TAKE_VOICES = 8
 
       # ...those +program+ names.
       def driver_habit_bits(program)
         (effects_on_tune_tempo?(program) ? HABIT_TUNE_TEMPO : 0) | (effects_start_on_tick?(program) ? HABIT_STARTS_ON_TICK : 0) |
-          (silent_music_stops_ticks?(program) ? HABIT_SILENT_STOPS_TICKS : 0)
+          (silent_music_stops_ticks?(program) ? HABIT_SILENT_STOPS_TICKS : 0) |
+          (program.walk.any? { |node| node.kind == :song && node.effects_take_voices } ? HABIT_EFFECTS_TAKE_VOICES : 0)
       end
 
       # How many times a second the driver's interrupt comes, for effects that name one, or nil.

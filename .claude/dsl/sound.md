@@ -51,8 +51,8 @@ repeats, up to 65536 in a game (`super-nintendo.md`, `songs`).
   song again once an effect has sounded on it: after the effect ends the song stays silent on that voice, its other
   parts and its timing unchanged, until a song starts again (a song named again while it plays changes nothing).
   Left out, the song is heard on the voice again from its next note. It is for the console voices (squares, wave,
-  noise), not recordings. The interpreter and the Sega Genesis make it; every other console and the C, JavaScript
-  and Ruby builds refuse it by name. It costs a Genesis game that names it a word of memory and a few instructions
+  noise), not recordings. The interpreter, the Sega Genesis and the C, JavaScript and Ruby builds of a Genesis game make it;
+  every other console refuses it by name. It costs a Genesis game that names it a word of memory and a few instructions
   where an effect's note and a song's note look for a voice; any other game, nothing. The Score forms still work; a wake
   setting named on a Score and on the driver both is a friendly error, and so is describing the driver twice or
   after the sound. **`sfx.play :step, sent_after_rows: 32` says the screen row a request is sent at**, counted from

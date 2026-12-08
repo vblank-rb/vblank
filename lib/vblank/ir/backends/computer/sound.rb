@@ -816,11 +816,9 @@ module VBlank
           # +comes_round+ is whether the entry is played again from its loop frame: a song that does
           # not play once, and never a sound effect's notes.
           def encoded_song(song, passes, comes_round:)
-            refuse_exact_loop!(song)
-            refuse_effects_take_voices!(song)
             lanes = 0
             numbers = [song.total_frames, Tunes.loop_frame(song), Tunes.plays_once?(song) ? 1 : 0, Tunes.song_rank(song),
-                       song.voices.size]
+                       song.voices.size, *encoded_exact_loop(song)]
             song.voices.each_with_index.zip(passes) do |(part, number), pass|
               lane = Tunes.part_kind(part) == :recorded ? (lanes += 1) - 1 : nil
               if part.from_file
@@ -832,23 +830,13 @@ module VBlank
             numbers
           end
 
-          # A song that keeps the fraction of a frame its loop has (Audio::Score's +exact_loop+) comes round on
-          # whole frames in these builds, a frame off the interpreter's now and then.
-          def refuse_exact_loop!(song)
-            return unless Tunes.exact_loop(song)
-
-            raise NotMadeYet.new("The song #{song.name.inspect} has `exact_loop: true`. #{build_name} does not make that yet. " \
-                                 "The cartridge build for the Sega Genesis does.", part: "a loop that keeps a fraction of a frame")
-          end
-
-          # A game whose driver has a sound effect take a voice from the song for good (Audio::SoundDriver's
-          # +effects_take_voices_from_song+) plays the song on the voice again after the effect, as the
-          # interpreter does not.
-          def refuse_effects_take_voices!(song)
-            return unless song.effects_take_voices
-
-            raise NotMadeYet.new("The sound driver has `effects_take_voices_from_song: true`. #{build_name} does not make that " \
-                                 "yet. The cartridge build for the Sega Genesis does.", part: "a sound effect that takes a voice from the song")
+          # How a song that keeps the fraction of a frame its loop has (Audio::Score's +exact_loop+) comes round,
+          # as the three numbers the player counts it with: the loop's whole frames, its fraction in 65536ths, and
+          # where that count stands as the first time round ends (IR::Tunes.exact_loop). Nought for a song that
+          # comes round on whole frames.
+          def encoded_exact_loop(song)
+            exact = Tunes.exact_loop(song)
+            exact ? [exact.whole, exact.fraction, exact.first_fraction] : [0, 0, 0]
           end
 
           # The number the runtime knows a kind of part by. A part that plays an FM instrument has none: the

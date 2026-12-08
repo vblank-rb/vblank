@@ -41,7 +41,10 @@
  *   coming round and an effect never comes round — then where each entry starts in the array,
  *   then each entry:
  *     total frames, the frame it loops from, 1 if it plays once and ends, its rank
- *     (IR::Tunes.song_rank: who gives way on the mixer), how many parts,
+ *     (IR::Tunes.song_rank: who gives way on the mixer), how many parts, then three numbers for a
+ *     loop that keeps the fraction of a frame it has (IR::Tunes.exact_loop): its whole frames, its
+ *     fraction in 65536ths and the count's value as the first time round ends (all 0 for a loop of
+ *     whole frames),
  *     then each part:
  *       the kind of voice it plays on (0 square, 1 wave, 2 noise, 3 a recording on the mixer),
  *       which of its song's parts it is, two numbers for what the voice sounds like — a square
@@ -117,7 +120,7 @@
 #define LOUDEST (VOLUMES - 1)
 #define SONG_COUNT (rg_game_music[0])
 #define SONG_STARTS 1
-#define NUMBERS_PER_SONG 5
+#define NUMBERS_PER_SONG 8 /* five numbers, then the loop's whole frames, its fraction in 65536ths, and the count's value at the first time round's end */
 #define NUMBERS_PER_PART 6
 #define EFFECT_COUNT (rg_game_effects[0])
 #define NOTES_PUT_IN_WAVEFORMS (rg_game_effects[1])
@@ -130,6 +133,8 @@
 #define HABIT_TUNE_TEMPO 1          /* the count is the tune's tempo (see tune_tempo) */
 #define HABIT_STARTS_ON_TICK 2      /* an effect starts only on a wake holding a tick */
 #define HABIT_SILENT_STOPS_TICKS 4  /* the count stands still while the music is at volume 0 */
+#define HABIT_EFFECTS_TAKE_VOICES 8 /* a voice an effect sounded on stays silent for the song until a song starts */
+#define EFFECTS_TAKE_VOICES (EFFECT_DRIVER_HABITS & HABIT_EFFECTS_TAKE_VOICES)
 #define EFFECTS_ON_TUNE_TEMPO (EFFECT_DRIVER_HABITS & HABIT_TUNE_TEMPO)
 #define EFFECTS_START_ON_TICK (EFFECT_DRIVER_HABITS & HABIT_STARTS_ON_TICK)
 #define SILENT_MUSIC_STOPS_TICKS (EFFECT_DRIVER_HABITS & HABIT_SILENT_STOPS_TICKS)
@@ -219,6 +224,9 @@ static bool music_held;      /* the game called hold_music: the tune stays where
 
 static const int32_t *song; /* the playing song's numbers */
 static int32_t song_frame;  /* how far into it, in frames */
+static int32_t song_end;    /* the frame this time round ends on (an exact loop moves it each time round) */
+static int32_t loop_fraction; /* where the count of the loop's fraction of a frame has got to, in 65536ths */
+static int32_t voices_taken;  /* a bit a console voice a sound effect has sounded on since the song started */
 static int32_t part_count;
 static part_walk parts[PARTS_MOST];
 
@@ -648,6 +656,7 @@ static bool switch_to_wanted_song(void) {
 
   stops_seen = stops;
   music_held = false;
+  voices_taken = 0;
   if (playing >= 0) silence_song();
   playing = wanted;
   if (playing >= 0) set_song_start_count();
@@ -656,6 +665,8 @@ static bool switch_to_wanted_song(void) {
   if (playing < 0) return true;
 
   song = song_numbers(playing);
+  song_end = song[0];
+  loop_fraction = song[7];
   part_count = song[4];
   if (part_count > PARTS_MOST) {
     rg_fault("song number %d has %d parts, and the most is %d", (int)playing, (int)part_count, PARTS_MOST);
@@ -760,6 +771,7 @@ static void play_note(part_walk *part, const int32_t *note) {
   }
 
   int32_t pitch = note[1], volume = note[2], ticks = note[3];
+  if (EFFECTS_TAKE_VOICES && (voices_taken & (1 << part->voice))) return;
   if (!claim_voice(part->voice, song[3], note_sounds(part->kind, pitch, volume, note_fade(part, note)))) return;
 
   int32_t written = pitch == 0 ? 0 : volume;
@@ -942,7 +954,9 @@ static void play_effect_note(int32_t effect, const part_walk *part, const int32_
     if (heard) rg_sound_log("note %d %d", (int)number, (int)pitch);
     return;
   }
-  if (!claim_voice(part->voice, rank, sounds || row[EFFECT_KEEPS_VOICES])) return;
+  int32_t holds = sounds || row[EFFECT_KEEPS_VOICES];
+  if (!claim_voice(part->voice, rank, holds)) return;
+  if (holds) voices_taken |= 1 << part->voice;
 
   int32_t ticks = note[3], fade = note_fade(part, note);
   drop_held_note(part->voice);
@@ -1343,7 +1357,7 @@ static void play_song_frame(void) {
   }
 
   song_frame++;
-  if (song_frame < song[0]) return;
+  if (song_frame < song_end) return;
   if (song[2]) {
     /* A tune that plays once goes no further: its last frame's notes sound for that frame, and
      * the next frame is the one its parts go quiet on. */
@@ -1351,6 +1365,12 @@ static void play_song_frame(void) {
     return;
   }
   song_frame = song[1];
+  song_end = song[0];
+  if (song[5] != 0 || song[6] != 0) {
+    loop_fraction += song[6];
+    song_end = song_frame + song[5] + (loop_fraction >> 16);
+    loop_fraction &= 0xFFFF;
+  }
   start_walks(1);
 }
 
@@ -1380,7 +1400,8 @@ static void rg_music_moment_printed(void) { printf("music_playing %d\n", (int)pl
 enum {
   MUSIC_AT_WANTED, MUSIC_AT_PLAYING, MUSIC_AT_ENDED, MUSIC_AT_STOPS, MUSIC_AT_STOPS_SEEN, MUSIC_AT_HELD,
   MUSIC_AT_SONG_FRAME, MUSIC_AT_LEVEL, MUSIC_AT_HOLDING_COUNT, MUSIC_AT_HOLDER_COUNT, MUSIC_AT_EFFECT_CLOCK,
-  MUSIC_AT_EFFECT_TEMPO, MUSIC_AT_EFFECT_TEMPO_NOW, MUSIC_AT_SONG_COUNT_RESET_PENDING, MUSIC_STATE_NUMBERS,
+  MUSIC_AT_EFFECT_TEMPO, MUSIC_AT_EFFECT_TEMPO_NOW, MUSIC_AT_SONG_COUNT_RESET_PENDING, MUSIC_AT_SONG_END, MUSIC_AT_LOOP_FRACTION, MUSIC_AT_VOICES_TAKEN,
+  MUSIC_STATE_NUMBERS,
 };
 
 enum {
@@ -1396,7 +1417,8 @@ static void rg_music_visit_sound_state(void) {
   int reading = rg_state_reading();
   int64_t general[MUSIC_STATE_NUMBERS] = {wanted,     playing, ended, stops,         stops_seen,
                                           music_held, song_frame, level, holding_count, holder_count,
-                                          effect_clock, effect_tempo, effect_tempo_now, song_count_reset_pending};
+                                          effect_clock, effect_tempo, effect_tempo_now, song_count_reset_pending,
+                                          song_end, loop_fraction, voices_taken};
   rg_state_numbers("music", general, MUSIC_STATE_NUMBERS);
   if (general[MUSIC_AT_WANTED] < -1 || general[MUSIC_AT_WANTED] >= SONG_COUNT || general[MUSIC_AT_PLAYING] < -1 || general[MUSIC_AT_PLAYING] >= SONG_COUNT || general[MUSIC_AT_ENDED] < -1 ||
       general[MUSIC_AT_ENDED] >= SONG_COUNT || general[MUSIC_AT_HOLDING_COUNT] < 0 || general[MUSIC_AT_HOLDING_COUNT] > PARTS_MOST || general[MUSIC_AT_HOLDER_COUNT] < 0 || general[MUSIC_AT_HOLDER_COUNT] > RG_NOISE_VOICE)
@@ -1407,6 +1429,7 @@ static void rg_music_visit_sound_state(void) {
   effect_clock = (int32_t)general[MUSIC_AT_EFFECT_CLOCK];
   effect_tempo = (int32_t)general[MUSIC_AT_EFFECT_TEMPO], effect_tempo_now = (int32_t)general[MUSIC_AT_EFFECT_TEMPO_NOW];
   song_count_reset_pending = general[MUSIC_AT_SONG_COUNT_RESET_PENDING] != 0;
+  song_end = (int32_t)general[MUSIC_AT_SONG_END], loop_fraction = (int32_t)general[MUSIC_AT_LOOP_FRACTION], voices_taken = (int32_t)general[MUSIC_AT_VOICES_TAKEN];
 
   /* The playing tune's parts, read again from the song, each from where the image says. */
   if (reading) {

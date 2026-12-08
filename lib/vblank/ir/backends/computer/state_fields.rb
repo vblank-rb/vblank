@@ -63,7 +63,7 @@ module VBlank
           SPU_NUMBERS = 13 + (20 * SPU_VOICE_NUMBERS) # the sound chip's own thirteen, the game's four voices and sixteen for recordings
           MIX_NUMBERS = 5 # the mixer's own counts
           MIX_VOICE_NUMBERS = 22 # one voice of the mixer
-          MUSIC_NUMBERS = 14 # the music's own counts, and the sound effects' timer and tempo counts
+          MUSIC_NUMBERS = 17 # the music's own counts, and the sound effects' timer and tempo counts
           WOBBLE_VOICES = 3 # the voices that wobble: the squares and the wave
           WOBBLE_NUMBERS = 6 # one voice's wobble
           SWELL_VOICES = 4 # the voices that swell: every voice

@@ -46,7 +46,7 @@ RG_PART_RECORDED = 3
 
 RG_WAVE_QUARTERS = 6 # Where the wave voice's loudness for each volume starts in @rg_game_sound_rules
 RG_SONG_STARTS = 1
-RG_NUMBERS_PER_SONG = 5
+RG_NUMBERS_PER_SONG = 8 # five numbers, then the loop's whole frames, its fraction in 65536ths, and the count's value at the first time round's end
 RG_NUMBERS_PER_PART = 6
 RG_EFFECT_ROWS = 7
 RG_NUMBERS_PER_EFFECT = 6
@@ -83,6 +83,9 @@ def rg_music_setup
   @rg_music_held = false # the game called hold_music: the tune stays where it is
   @rg_song = 0 # where the playing song's numbers start in @rg_game_music
   @rg_song_frame = 0
+  @rg_song_end = 0 # the frame this time round ends on (an exact loop moves it each time round)
+  @rg_loop_fraction = 0 # where the count of the loop's fraction of a frame has got to, in 65536ths
+  @rg_voices_taken = 0 # a bit a console voice a sound effect has sounded on since the song started
   @rg_part_count = 0
   @rg_parts = Array.new(RG_PARTS_MOST)
   @rg_level_variable = nil # reads the game's music volume, for a game that keeps one
@@ -142,8 +145,10 @@ def rg_effect_count_at_song_start = @rg_game_effects[5] # Where a song's start s
 RG_HABIT_TUNE_TEMPO = 1
 RG_HABIT_STARTS_ON_TICK = 2
 RG_HABIT_SILENT_STOPS_TICKS = 4
+RG_HABIT_EFFECTS_TAKE_VOICES = 8
 def rg_effects_on_tune_tempo? = @rg_game_effects[6].anybits?(RG_HABIT_TUNE_TEMPO) # Whether the count is the tune's tempo
 def rg_effects_start_on_tick? = @rg_game_effects[6].anybits?(RG_HABIT_STARTS_ON_TICK) # Whether an effect starts only on a wake holding a tick
+def rg_effects_take_voices? = @rg_game_effects[6].anybits?(RG_HABIT_EFFECTS_TAKE_VOICES) # Whether a voice an effect sounded on stays silent for the song
 def rg_silent_music_stops_ticks? = @rg_game_effects[6].anybits?(RG_HABIT_SILENT_STOPS_TICKS) # Whether the count stands still while the music is at volume 0
 
 # --- the player ---
@@ -460,6 +465,7 @@ def rg_switch_to_wanted_song
 
   @rg_stops_seen = @rg_stops
   @rg_music_held = false
+  @rg_voices_taken = 0
   rg_silence_song if @rg_playing >= 0
   @rg_playing = @rg_wanted
   rg_set_song_start_count if @rg_playing >= 0
@@ -468,6 +474,8 @@ def rg_switch_to_wanted_song
   return true if @rg_playing < 0
 
   @rg_song = rg_song_numbers(@rg_playing)
+  @rg_song_end = @rg_game_music[@rg_song]
+  @rg_loop_fraction = @rg_game_music[@rg_song + 7]
   @rg_part_count = @rg_game_music[@rg_song + 4]
   if @rg_part_count > RG_PARTS_MOST
     rg_fault("song number #{@rg_playing} has #{@rg_part_count} parts, and the most is #{RG_PARTS_MOST}")
@@ -559,6 +567,7 @@ def rg_play_note(part, note)
   pitch = music[note + 1]
   volume = music[note + 2]
   ticks = music[note + 3]
+  return if rg_effects_take_voices? && @rg_voices_taken.anybits?(1 << part.voice)
   return unless rg_claim_voice(part.voice, music[@rg_song + 3], rg_note_sounds(part.kind, pitch, volume, rg_note_fade(part, note)))
 
   written = pitch == 0 ? 0 : volume
@@ -710,7 +719,10 @@ def rg_play_effect_note(effect, part, note)
     rg_sound_log("note #{number} #{pitch}") if heard != 0
     return
   end
-  return unless rg_claim_voice(part.voice, rank, sounds || rg_effect_field(effect, RG_EFFECT_KEEPS_VOICES) == 1)
+  sounds ||= rg_effect_field(effect, RG_EFFECT_KEEPS_VOICES) == 1
+  return unless rg_claim_voice(part.voice, rank, sounds)
+
+  @rg_voices_taken |= 1 << part.voice if sounds
 
   ticks = music[note + 3]
   fade = rg_note_fade(part, note)
@@ -1073,13 +1085,19 @@ def rg_play_song_frame
   end
 
   @rg_song_frame += 1
-  return if @rg_song_frame < @rg_game_music[@rg_song]
+  return if @rg_song_frame < @rg_song_end
 
   if @rg_game_music[@rg_song + 2] != 0
     @rg_ended = @rg_playing
     return
   end
   @rg_song_frame = @rg_game_music[@rg_song + 1]
+  @rg_song_end = @rg_game_music[@rg_song]
+  if @rg_game_music[@rg_song + 5] != 0 || @rg_game_music[@rg_song + 6] != 0
+    @rg_loop_fraction += @rg_game_music[@rg_song + 6]
+    @rg_song_end = @rg_song_frame + @rg_game_music[@rg_song + 5] + (@rg_loop_fraction >> 16)
+    @rg_loop_fraction &= 0xFFFF
+  end
   rg_start_walks(true)
 end
 
@@ -1094,7 +1112,8 @@ RG_EFFECT_STATE_NUMBERS = 5 + RG_PARTS_MOST
 # far into the tune, the volume its notes were set at, how many notes and voices are held, the
 # sound effects' timer and tempo counts, and whether a song's start has yet to set its count.
 RgMusicFields = Data.define(:wanted, :playing, :ended, :stops, :stops_seen, :held, :song_frame, :level, :held_notes,
-                           :held_voices, :effect_clock, :effect_tempo, :effect_tempo_now, :song_count_reset_pending)
+                           :held_voices, :effect_clock, :effect_tempo, :effect_tempo_now, :song_count_reset_pending,
+                           :song_end, :loop_fraction, :voices_taken)
 
 # "music.parts", one a part of the playing tune: whether it walks its notes after the first time
 # through, and which comes next. The rest of a part is the song's, read again from it.
@@ -1108,7 +1127,8 @@ def rg_music_visit_sound_state
                                      song_frame: @rg_song_frame, level: @rg_level, held_notes: @rg_holding.length,
                                      held_voices: @rg_holder_order.length, effect_clock: @rg_effect_clock,
                                      effect_tempo: @rg_effect_tempo, effect_tempo_now: @rg_effect_tempo_now,
-                                     song_count_reset_pending: rg_state_flag(@rg_song_count_reset_pending)
+                                     song_count_reset_pending: rg_state_flag(@rg_song_count_reset_pending),
+                                     song_end: @rg_song_end, loop_fraction: @rg_loop_fraction, voices_taken: @rg_voices_taken
                                    ))
   songs = (-1...rg_song_count)
   unless [fields.wanted, fields.playing, fields.ended].all? { |song| songs.cover?(song) } &&
@@ -1127,6 +1147,9 @@ def rg_music_visit_sound_state
   @rg_effect_tempo = fields.effect_tempo
   @rg_effect_tempo_now = fields.effect_tempo_now
   @rg_song_count_reset_pending = fields.song_count_reset_pending != 0
+  @rg_song_end = fields.song_end
+  @rg_loop_fraction = fields.loop_fraction
+  @rg_voices_taken = fields.voices_taken
   rg_visit_part_walks
   rg_visit_held_notes(fields.held_notes)
   rg_visit_music_voices(fields.held_voices)

@@ -93,14 +93,16 @@ module VBlank
     # laid out in whole frames each time round would lose the fraction, so a long tune comes in earlier
     # every time. `exact_loop: true` puts time round n on the start of the loop plus n times its exact
     # length in frames, rounded once. A loop that is a whole number of frames builds as without it. Only
-    # the interpreter and the Sega Genesis play it; any other console refuses a game that sets it, for
+    # the interpreter and the Sega Genesis (as a cartridge, or built as C, JavaScript or Ruby) play it; any other
+    # console refuses a game that sets it, for
     # a loop with a fraction (IR::Guardrails, ExactLoopNotMadeYet).
     #
     # A song that sound effects take voices from. `effects_take_voices: true` on a song's Score means a voice
     # a sound effect has sounded on stays silent for the song, though its other parts and its timing go on,
     # until a song starts again. It is set for every song by the sound driver
     # (SoundDriver's +effects_take_voices_from_song+), which is where a game names it. Only the interpreter
-    # and the Sega Genesis play it (IR::Guardrails, EffectsTakeVoicesNotMadeYet).
+    # and the Sega Genesis (as a cartridge, or built as C, JavaScript or Ruby) play it (IR::Guardrails,
+    # EffectsTakeVoicesNotMadeYet).
     #
     # The tempo count on a driver's interrupt. A driver's tempo count, which a tick falls out of as it comes
     # round (`interrupts_per_second:`), runs from power-on and no effect moves it, so which interrupt each
