@@ -1389,13 +1389,15 @@ module VBlank
           end
 
           # Everything that could be moved: the routines somebody wrote, plus the two nobody
-          # did — the frame's own body and the routine the console interrupts into.
+          # did — the frame's own body and the routine the console interrupts into — and the routines the build
+          # wrote for the frame (the light's rows, a big map's view), which a measured build ranks by their own work.
           def placeable_names(program, sizes)
             named = program.walk.select { |node| node.kind == :func }.map(&:name)
             named << FRAME_ROUTINE if sizes.key?(FRAME_ROUTINE)
             named << IRQ_ROUTINE if sizes.key?(IRQ_ROUTINE)
             named.concat(scene_routines.keys)
-            named.select { |name| sizes[name].to_i.positive? }
+            named.concat(routines_placed_with_frame)
+            named.uniq.select { |name| sizes[name].to_i.positive? }
           end
 
           # The routines the build made for a scene — its sprite writer, a see-through layer's
