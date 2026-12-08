@@ -339,22 +339,24 @@ module VBlank
             end
 
             # rt_strikes_line: the line interrupt. Most of the time nothing is due, and all it does is read the
-            # chip's counter and compare it with NEXT_LINE. Every register it uses is kept; the blank's
-            # interrupt is held off while the list is read, since it strikes too. Once the list is empty the
+            # chip's counter and compare it with NEXT_LINE. Every register it uses is kept whole, D0's top half
+            # too: the game may be part way through a long in D0 (a copy's source address, say), and keeping only
+            # its low word left such a number cut short. The blank's interrupt
+            # is held off while the list is read, since it strikes too. Once the list is empty the
             # game goes on with the line interrupt held off (its status register's mask, kept on the stack,
             # raised to the line interrupt's level), since nothing is left to strike until the next frame's
             # music, which comes after a wait that lets it in again (Frame's rt_sleep_until_vblank).
             def emit_line(asm, at)
               asm.label("rt_strikes_line")
-              asm.move(:w, asm.d(0), asm.pre(M68000::SP))
+              asm.move(:l, asm.d(0), asm.pre(M68000::SP))
               asm.moveq(0, asm.d(0))
               asm.move(:b, asm.abs_l(Console::GenesisHardware::VDP_COUNTER), asm.d(0))
               asm.cmp(:w, at.call(NEXT_LINE), asm.d(0))
               asm.branch(:cc, "rt_strikes_line_due")
-              asm.move(:w, asm.post(M68000::SP), asm.d(0))
+              asm.move(:l, asm.post(M68000::SP), asm.d(0))
               asm.rte
               asm.label("rt_strikes_line_due")
-              asm.move(:w, asm.post(M68000::SP), asm.d(0))
+              asm.move(:l, asm.post(M68000::SP), asm.d(0))
               asm.ori_to_sr(Frame::INTERRUPTS_OFF_BITS)
               asm.movem_push(:l, :d0, :d1, :d2, :d3, :d4, :d5, :d6, :a0, :a1)
               asm.jsr(asm.abs_l("rt_strikes_now"))
