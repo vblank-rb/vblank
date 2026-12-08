@@ -816,7 +816,13 @@ module VBlank
         return nil if object.is_a?(Module)
         return @builder.game_variable_marks.given_name(name) if object.is_a?(Builder)
 
-        DSL::GameVariables.chosen_names_of(object.class)[name]
+        DSL::GameVariables.chosen_names_of(object.class)[mark_label(object, name)]
+      end
+
+      # The label a `game_variables` line files +object+'s field +name+ under: an instance variable's own, and for a
+      # Struct's or Data's member (no `@` in its name) the instance variable label it would have.
+      def mark_label(object, name)
+        object.is_a?(Struct) || object.is_a?(Data) ? :"@#{name.to_s.delete_prefix('@')}" : name
       end
 
       # What a refusal calls the game block when it gave a field's name.
@@ -835,7 +841,7 @@ module VBlank
         chooser = if object.is_a?(Builder)
                     GAME_BLOCK_WORDS
                   else
-                    object.class.ancestors.find { |each| marks.chosen_names_of(each)[name] == chosen && each.const_defined?(marks::CHOSEN_NAMES_CONSTANT, false) }
+                    object.class.ancestors.find { |each| marks.chosen_names_of(each)[mark_label(object, name)] == chosen && each.const_defined?(marks::CHOSEN_NAMES_CONSTANT, false) }
                   end
         owner = (@chosen_owners[chosen] ||= chooser)
         marks.refuse_chosen_name_taken!(name, chosen) if owner != chooser || (handle.name != chosen && @chosen_made.add?(chosen))
@@ -846,7 +852,7 @@ module VBlank
       def marked_unsaved?(object, name)
         return @builder.game_variable_marks.unsaved?(name) if object.is_a?(Builder)
 
-        DSL::GameVariables.unsaved_names_of(object.class).include?(name)
+        DSL::GameVariables.unsaved_names_of(object.class).include?(mark_label(object, name))
       end
 
       public

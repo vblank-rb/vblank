@@ -25,6 +25,11 @@ end
 class ChosenNameChild < ChosenNamePart
 end
 
+# A Struct whose block names its fields, as a class's `game_variables` does for instance variables.
+ChosenNameStruct = Struct.new(:level, :tally) do
+  VBlank::DSL::GameVariables.name_game_variables(self, level: :struct_level, tally: :struct_tally)
+end
+
 # One made as the game plays.
 class ChosenNameBall
   VBlank::DSL::GameVariables.name_game_variables(self, n: :ball_n)
@@ -56,6 +61,18 @@ class TestChosenNames < Minitest::Test
 
     assert_equal 5, player[:part_speed]
   end
+
+def test_a_field_of_a_struct_takes_the_name_its_block_gives_it
+  player = played_game(2, :compiled) do
+    kept = ChosenNameStruct.new(0, 0)
+    game_loop do
+      kept.level += 1
+      kept.tally += 3
+    end
+  end
+
+  assert_equal [2, 6], %i[struct_level struct_tally].map { |name| player[name] }
+end
 
   def test_a_second_object_of_the_class_takes_the_next_name
     player = played_game(2, :compiled) do
