@@ -55,7 +55,8 @@ RG_FM_VOICES = 6
 RG_WAVE_QUARTERS = 6 # Where the wave voice's loudness for each volume starts in @rg_game_sound_rules
 RG_SONG_STARTS = 1
 RG_NUMBERS_PER_SONG = 8 # five numbers, then the loop's whole frames, its fraction in 65536ths, and the count's value at the first time round's end
-RG_NUMBERS_PER_PART = 8 # six numbers, then where the part comes round at and to when it loops on its own (0 and 0 when it does not)
+RG_NUMBERS_PER_PART = 11 # six numbers, then where the part comes round at and to when it loops on its own (0 and 0 when it does not), then
+# the loop's whole frames, its fraction in 65536ths and the count's value at the first time round's end (all 0 for a loop of whole frames)
 RG_EFFECT_ROWS = 7
 RG_NUMBERS_PER_EFFECT = 6
 RG_EFFECT_SONG = 0
@@ -71,9 +72,11 @@ RG_EFFECTS_MOST = 512
 # two numbers for what its voice sounds like.
 # +again_notes+ and +again_count+ are the other list of notes, which a part that loops on its own (Audio::Music::PartLoop) goes
 # to at its own end, +loop_end+ and +loop_from+ the frames it comes round at and to (0 for a part with no loop of its own),
-# and +frame+ how far into that loop it is.
+# and +frame+ how far into that loop it is. +exact_whole+ and +exact_fraction+ are its loop's whole frames and fraction of a frame
+# in 65536ths where it keeps that fraction (IR::Tunes::ExactLoop), +exact_count+ where the count of the fraction has got to,
+# +exact_phase+ where it stood as this time round started and +exact_start+ as the first started.
 RgPartWalk = Struct.new(:notes, :count, :next_note, :kind, :voice, :number, :tone, :fade, :again_notes, :again_count,
-                        :loop_end, :loop_from, :frame)
+                        :loop_end, :loop_from, :frame, :exact_whole, :exact_fraction, :exact_count, :exact_phase, :exact_start)
 
 # A note the player holds while the game keeps a music volume, so a change of volume sounds it
 # again: the voice (0 for a recorded part, then its lane), its written volume, and what a square
@@ -97,7 +100,8 @@ def rg_music_setup
   @rg_song = 0 # where the playing song's numbers start in @rg_game_music
   @rg_song_frame = 0
   @rg_song_end = 0 # the frame this time round ends on (an exact loop moves it each time round)
-  @rg_loop_phase = 0 # ...and where it stood as this time round started
+  @rg_loop_phase = 0 # ...and where it stood as this time round started (the part's own, while a part that loops on its own plays)
+  @rg_loop_started = 0 # ...and as the first time round started (the same)
   @rg_loop_fraction = 0 # where the count of the loop's fraction of a frame has got to, in 65536ths
   @rg_voices_taken = 0 # a bit a console voice a sound effect has sounded on since the song started
   @rg_part_count = 0
@@ -231,7 +235,9 @@ def rg_read_part(number, part, again, squares_met)
   end
   walk = RgPartWalk.new(again ? after_notes : first_notes, again ? after : first, 0, kind, voice, music[part + 1],
                         music[part + 2], music[part + 3], again ? first_notes : after_notes, again ? first : after,
-                        music[part + 6], music[part + 7], again ? music[part + 7] : 0)
+                        music[part + 6], music[part + 7], again ? music[part + 7] : 0,
+                        music[part + 8], music[part + 9], music[part + 10], (music[part + 10] - music[part + 9]) & 0xFFFF,
+                        (music[part + 10] - music[part + 9]) & 0xFFFF)
   [walk, after_notes + (RG_NUMBERS_PER_NOTE * after)]
 end
 
@@ -501,6 +507,7 @@ def rg_switch_to_wanted_song
   @rg_song_end = @rg_game_music[@rg_song]
   @rg_loop_fraction = @rg_game_music[@rg_song + 7]
   @rg_loop_phase = (@rg_game_music[@rg_song + 7] - @rg_game_music[@rg_song + 6]) & 0xFFFF
+  @rg_loop_started = @rg_loop_phase
   @rg_part_count = @rg_game_music[@rg_song + 4]
   if @rg_part_count > RG_PARTS_MOST
     rg_fault("song number #{@rg_playing} has #{@rg_part_count} parts, and the most is #{RG_PARTS_MOST}")
@@ -589,8 +596,7 @@ end
 # loop's count where it stood as this round started, rather than where it stood as the first started.
 def rg_fall_shift(note)
   place = (@rg_game_music[note] >> 16) << 8
-  started = (@rg_game_music[@rg_song + 7] - @rg_game_music[@rg_song + 6]) & 0xFFFF
-  ((((@rg_loop_phase + place) & 0xFFFF) - ((started + place) & 0xFFFF)) + 128) >> 8
+  ((((@rg_loop_phase + place) & 0xFFFF) - ((@rg_loop_started + place) & 0xFFFF)) + 128) >> 8
 end
 
 def rg_log_voice_set(voice, who, pitch, volume, note, fall_shift)
@@ -1174,6 +1180,12 @@ def rg_advance_part_frames
     part.notes = part.again_notes
     part.count = part.again_count
     part.next_note = 0
+    if part.exact_whole != 0 || part.exact_fraction != 0
+      part.exact_phase = part.exact_count
+      part.exact_count += part.exact_fraction
+      part.loop_end = part.loop_from + part.exact_whole + (part.exact_count >> 16)
+      part.exact_count &= 0xFFFF
+    end
     @rg_fm_patches[part.voice - RG_FM_FIRST_VOICE] = -1 if part.kind == RG_PART_FM
   end
 end
@@ -1187,6 +1199,10 @@ def rg_play_song_frame
     next if part.next_note >= part.count
 
     note = part.notes + (RG_NUMBERS_PER_NOTE * part.next_note)
+    if part.loop_end.positive? # the part's own count, for rg_note_due and rg_fall_shift
+      @rg_loop_phase = part.exact_phase
+      @rg_loop_started = part.exact_start
+    end
     next if rg_note_due(@rg_game_music[note]) != (part.loop_end.positive? ? part.frame : @rg_song_frame)
 
     rg_play_note(part, note)
@@ -1232,7 +1248,7 @@ RgMusicFields = Data.define(:wanted, :playing, :ended, :stops, :stops_seen, :hel
 
 # "music.parts", one a part of the playing tune: whether it walks its notes after the first time
 # through, and which comes next. The rest of a part is the song's, read again from it.
-RgPartFields = Data.define(:after_first, :next_note, :frame)
+RgPartFields = Data.define(:after_first, :next_note, :frame, :loop_end, :exact_count, :exact_phase)
 
 # rg_hook_visit_sound_state (rg_music.c's rg_music_visit_sound_state).
 def rg_music_visit_sound_state
@@ -1284,7 +1300,8 @@ def rg_visit_part_walks
   part_fields = Array.new(rg_state_reading ? 0 : @rg_part_count) do |i|
     first, written = rg_read_part(@rg_playing, written, false, squares_met)
     part = @rg_parts[i]
-    RgPartFields.new(after_first: rg_state_flag(part.notes != first.notes || part.count != first.count), next_note: part.next_note, frame: part.frame)
+    RgPartFields.new(after_first: rg_state_flag(part.notes != first.notes || part.count != first.count), next_note: part.next_note, frame: part.frame,
+                       loop_end: part.loop_end, exact_count: part.exact_count, exact_phase: part.exact_phase)
   end
   part_fields = rg_state_records("music.parts", part_fields, RgPartFields, @rg_part_count)
   return unless rg_state_reading
@@ -1297,6 +1314,12 @@ def rg_visit_part_walks
     rg_state_refuse_damaged("a part of the song is on a frame there is not") if fields.frame.negative?
     walk.next_note = fields.next_note
     walk.frame = fields.frame
+    unless fields.loop_end.between?(0, 0x7FFFFFFF) && fields.exact_count.between?(0, 0xFFFF) && fields.exact_phase.between?(0, 0xFFFF)
+      rg_state_refuse_damaged("a part of the song is on a loop there is not")
+    end
+    walk.loop_end = fields.loop_end
+    walk.exact_count = fields.exact_count
+    walk.exact_phase = fields.exact_phase
     @rg_parts[i] = walk
   end
 end
@@ -1679,9 +1702,9 @@ end
 def rg_music_fill_notes(music, note_sounds, rules, tick_frames)
   ticks = rules[RG_NOTES_TICKS]
   # A part that loops on its own comes round at its own frame, to its own: the two numbers before its notes' room.
-  own_loop = music[rules[RG_NOTES_AT] - 2].positive?
-  total_frames = own_loop ? music[rules[RG_NOTES_AT] - 2] : music[rules[RG_NOTES_SONG_AT]]
-  loop_frame = own_loop ? music[rules[RG_NOTES_AT] - 1] : music[rules[RG_NOTES_SONG_AT] + 1]
+  own_loop = music[rules[RG_NOTES_AT] - 5].positive?
+  total_frames = own_loop ? music[rules[RG_NOTES_AT] - 5] : music[rules[RG_NOTES_SONG_AT]]
+  loop_frame = own_loop ? music[rules[RG_NOTES_AT] - 4] : music[rules[RG_NOTES_SONG_AT] + 1]
   instruments = rules[RG_NOTES_INSTRUMENTS]
   record_bytes = rules[RG_NOTES_RECORD_BYTES]
   same_recording = RG_NOTES_HEADER_NUMBERS + RG_NOTE_VOLUMES + 1

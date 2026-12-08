@@ -134,7 +134,9 @@
 #define SONG_COUNT (rg_game_music[0])
 #define SONG_STARTS 1
 #define NUMBERS_PER_SONG 8 /* five numbers, then the loop's whole frames, its fraction in 65536ths, and the count's value at the first time round's end */
-#define NUMBERS_PER_PART 8 /* six numbers, then where the part comes round at and to when it loops on its own (0 and 0 when it does not) */
+#define NUMBERS_PER_PART 11 /* six numbers, then where the part comes round at and to when it loops on its own (0 and 0 when it does not), then
+                            * the loop's whole frames, its fraction in 65536ths and the count's value at the first time round's end (all 0 for a
+                            * loop of whole frames) */
 #define EFFECT_COUNT (rg_game_effects[0])
 #define NOTES_PUT_IN_WAVEFORMS (rg_game_effects[1])
 #define EFFECT_CLOCK_STEP (rg_game_effects[2]) /* what the effects' timer adds a frame, 0 for none */
@@ -216,6 +218,11 @@ typedef struct {
   int32_t loop_end;  /* a part that loops on its own (Audio::Music::PartLoop): the frame it comes round at, else 0 */
   int32_t loop_from; /* ...and the frame it comes round to */
   int32_t frame;     /* ...and how far into its own loop it is */
+  int32_t exact_whole;    /* ...a loop that keeps the fraction of a frame it has (IR::Tunes::ExactLoop): its whole frames, */
+  int32_t exact_fraction; /* its fraction in 65536ths, */
+  int32_t exact_count;    /* where the count of that fraction has got to, */
+  int32_t exact_phase;    /* where it stood as this time round started, */
+  int32_t exact_start;    /* and as the first time round started */
 } part_walk;
 
 /* A note a song's part is holding on a voice: the volume it was written at (0 for a rest), and
@@ -243,7 +250,8 @@ static bool music_held;      /* the game called hold_music: the tune stays where
 static const int32_t *song; /* the playing song's numbers */
 static int32_t song_frame;  /* how far into it, in frames */
 static int32_t song_end;    /* the frame this time round ends on (an exact loop moves it each time round) */
-static int32_t loop_phase;    /* ...and where it stood as this time round started */
+static int32_t loop_phase;    /* ...and where it stood as this time round started (the part's own, while a part that loops on its own plays) */
+static int32_t loop_started;  /* ...and as the first time round started (the same) */
 static int32_t loop_fraction; /* where the count of the loop's fraction of a frame has got to, in 65536ths */
 static int32_t voices_taken;  /* a bit a console voice a sound effect has sounded on since the song started */
 static int32_t part_count;
@@ -316,7 +324,8 @@ static const int32_t *read_part(int32_t number, const int32_t *part, int again, 
     rg_fault("song number %d has more parts on the square wave than the %d there are", (int)number, RG_SQUARE_VOICES);
   }
   *walk = (part_walk){again ? after_notes : first_notes, again ? after : first, 0, kind, voice, part[1], part[2], part[3],
-                      again ? first_notes : after_notes, again ? first : after, part[6], part[7], again ? part[7] : 0};
+                      again ? first_notes : after_notes, again ? first : after, part[6], part[7], again ? part[7] : 0,
+                      part[8], part[9], part[10], (part[10] - part[9]) & 0xFFFF, (part[10] - part[9]) & 0xFFFF};
   return after_notes + (NUMBERS_PER_NOTE * after);
 }
 
@@ -700,6 +709,7 @@ static bool switch_to_wanted_song(void) {
   song_end = song[0];
   loop_fraction = song[7];
   loop_phase = (song[7] - song[6]) & 0xFFFF;
+  loop_started = loop_phase;
   part_count = song[4];
   if (part_count > PARTS_MOST) {
     rg_fault("song number %d has %d parts, and the most is %d", (int)playing, (int)part_count, PARTS_MOST);
@@ -789,8 +799,7 @@ static const int32_t *note_fall(const int32_t *note) {
  * frame its loop has, than on the first (IR::Tunes.fall_shift). */
 static int32_t fall_shift(const int32_t *note) {
   int32_t place = (int32_t)(((uint32_t)note[0] >> 16) << 8);
-  int32_t started = (song[7] - song[6]) & 0xFFFF;
-  return ((((loop_phase + place) & 0xFFFF) - ((started + place) & 0xFFFF)) + 128) >> 8;
+  return ((((loop_phase + place) & 0xFFFF) - ((loop_started + place) & 0xFFFF)) + 128) >> 8;
 }
 
 static void log_voice_set(int32_t voice, int32_t who, int32_t pitch, int32_t volume, const int32_t *note, int32_t shift) {
@@ -1453,6 +1462,12 @@ static void advance_part_frames(void) {
     part->notes = part->again_notes;
     part->count = part->again_count;
     part->next = 0;
+    if (part->exact_whole || part->exact_fraction) {
+      part->exact_phase = part->exact_count;
+      part->exact_count += part->exact_fraction;
+      part->loop_end = part->loop_from + part->exact_whole + (part->exact_count >> 16);
+      part->exact_count &= 0xFFFF;
+    }
     if (part->kind == PART_FM) fm_patches[part->voice - FM_FIRST_VOICE] = -1;
   }
 }
@@ -1464,6 +1479,7 @@ static void play_song_frame(void) {
     part_walk *part = &parts[i];
     if (part->next >= part->count) continue;
     const int32_t *note = part->notes + (NUMBERS_PER_NOTE * part->next);
+    if (part->loop_end) loop_phase = part->exact_phase, loop_started = part->exact_start; /* the part's own count, for note_due and fall_shift */
     if (note_due(note[0]) != (part->loop_end ? part->frame : song_frame)) continue;
 
     play_note(part, note);
@@ -1524,7 +1540,7 @@ enum {
 };
 
 enum {
-   PART_STATE_NUMBERS = 3, HELD_NOTE_NUMBERS = 6, WOBBLE_NUMBERS = 6, SWELL_NUMBERS = 7,
+   PART_STATE_NUMBERS = 6, HELD_NOTE_NUMBERS = 6, WOBBLE_NUMBERS = 6, SWELL_NUMBERS = 7,
   SHAPE_NUMBERS = 3, EFFECT_STATE_NUMBERS = 5 + PARTS_MOST,
 };
 
@@ -1569,6 +1585,9 @@ static void rg_music_visit_sound_state(void) {
     walks[i * PART_STATE_NUMBERS] = parts[i].notes != first.notes || parts[i].count != first.count;
     walks[i * PART_STATE_NUMBERS + 1] = parts[i].next;
     walks[i * PART_STATE_NUMBERS + 2] = parts[i].frame;
+    walks[i * PART_STATE_NUMBERS + 3] = parts[i].loop_end;
+    walks[i * PART_STATE_NUMBERS + 4] = parts[i].exact_count;
+    walks[i * PART_STATE_NUMBERS + 5] = parts[i].exact_phase;
   }
   rg_state_numbers("music.parts", walks, part_count * PART_STATE_NUMBERS);
   for (int32_t i = 0; reading && i < part_count; i++) {
@@ -1579,6 +1598,9 @@ static void rg_music_visit_sound_state(void) {
     int64_t frame = walks[i * PART_STATE_NUMBERS + 2];
     if (frame < 0 || frame > INT32_MAX) rg_state_refuse_damaged("a part of the song is on a frame there is not");
     parts[i].frame = (int32_t)frame;
+    int64_t end = walks[i * PART_STATE_NUMBERS + 3], count = walks[i * PART_STATE_NUMBERS + 4], phase = walks[i * PART_STATE_NUMBERS + 5];
+    if (end < 0 || end > INT32_MAX || count < 0 || count > 0xFFFF || phase < 0 || phase > 0xFFFF) rg_state_refuse_damaged("a part of the song is on a loop there is not");
+    parts[i].loop_end = (int32_t)end, parts[i].exact_count = (int32_t)count, parts[i].exact_phase = (int32_t)phase;
   }
 
   int64_t held[PARTS_MOST * HELD_NOTE_NUMBERS];
@@ -1998,7 +2020,7 @@ void rg_music_fill_notes(int32_t *music, int32_t *note_sounds, const int32_t *ru
   /* A song the file says plays once (rg_music_fill_song_length) does not come round. */
   int32_t comes_round = rules[RG_NOTES_COMES_ROUND] && !music[rules[RG_NOTES_SONG_AT] + 2];
   /* A part that loops on its own comes round at its own frame, to its own: the two numbers before its notes' room. */
-  const int32_t *own_loop = music + rules[RG_NOTES_AT] - 2;
+  const int32_t *own_loop = music + rules[RG_NOTES_AT] - 5;
   if (own_loop[0] > 0) {
     total_frames = own_loop[0];
     loop_frame = own_loop[1];

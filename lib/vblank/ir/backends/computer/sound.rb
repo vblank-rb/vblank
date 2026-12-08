@@ -863,9 +863,15 @@ module VBlank
           end
 
           # The frame a part that loops on its own (Audio::Music::PartLoop) comes round at, and the frame it comes round
-          # to: two numbers, both nought for a part that follows its song's own loop.
+          # to, then (IR::Tunes::ExactLoop) the loop's whole frames, its fraction in 65536ths and the count's value at the first
+          # time round's end: five numbers, nought for a part that follows its song's own loop, and the last three nought for
+          # a loop of whole frames.
           def encoded_part_loop(part)
-            part.own_loop ? [part.own_loop.end_frame, part.own_loop.from_frame] : [0, 0]
+            loop = part.own_loop
+            return [0, 0, 0, 0, 0] unless loop
+
+            exact = loop.exact
+            [loop.end_frame, loop.from_frame, *(exact ? [exact.whole, exact.fraction, exact.first_fraction] : [0, 0, 0])]
           end
 
           # +note+ as encoded_note has it, its frame number holding its place in a loop that keeps its fraction.
@@ -908,7 +914,7 @@ module VBlank
           # A frame no song and no sound effect is ever on.
           NEVER_PLAYED = -1
           NUMBERS_PER_NOTE = 6
-          NUMBERS_PER_PART = 8
+          NUMBERS_PER_PART = 11
 
           # +part_at+ is where the part starts in its song's numbers.
           def encoded_part_read_at_start(song, part, number, lane, comes_round:, part_at:)
