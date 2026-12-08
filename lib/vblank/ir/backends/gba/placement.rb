@@ -1161,7 +1161,7 @@ module VBlank
           # one scene alone runs may go in that scene's set (see {SceneQuickMemory}); a save
           # record's routines go with the one scene that asks for its saves, though every pass of
           # the game loop can reach them, since a save is written a piece a pass and finishes
-          # wherever it is. What every frame runs is marked, for the plan puts it first in a split:
+          # wherever it is. What every frame runs is marked, for the plan puts it first in a split where its work was measured:
           # the game loop, the routine the console interrupts into, and the routine that brings a
           # big map's view along — which goes into its scene's set where its background is a scene's.
           def quick_memory_claims(program, wanted, insisted, sizes, owners, scenes)
@@ -1329,6 +1329,12 @@ module VBlank
           # actually spends its time in. Measured on examples/breakout.rb, where value for
           # size moved the game-over screen and left the playing scene behind.
           #
+          # That holds for a routine and the game loop's body only where the loop is a small part of the work. A
+          # routine that does more work for each byte than the loop goes ahead of it, measured
+          # (#ranked_by_measured_density, which weighs every routine by its measured work a byte, the loop included)
+          # or not (#frame_among). A frame that mostly skips a big loop body gains nothing from its room, and the
+          # frame cost of every example, breakout's among them, was checked not to grow.
+          #
           # From a measurement where there is one, and from the shape of the program where
           # there is not. Nothing here estimates what a routine costs.
           #
@@ -1345,7 +1351,7 @@ module VBlank
             @progress.step(choosing_phase_name)
             names = placeable_names(program, sizes)
             ranked = if @routine_profile
-                       frame_first(program, @routine_profile.order_by_work(names).select { |name| @routine_profile.worth_quick_memory?(name) }, names, sizes)
+                       ranked_by_measured_density(program, @routine_profile.order_by_work(names).select { |name| @routine_profile.worth_quick_memory?(name) }, names, sizes)
                      else
                        reachable_first(program, names, sizes)
                      end
@@ -1357,10 +1363,12 @@ module VBlank
           # and what it costs is its bytes: a loop that is mostly code a frame never reaches takes room that a counted
           # loop in a routine it calls would use better, and ranked by its bytes' work it goes behind that routine.
           #
-          # The loop is ranked by what was measured of it like any other, and a loop the measurement never saw, or
-          # saw do nothing, goes behind the rest. Routines of equal work a byte keep the order they were measured in.
-          def frame_first(program, ranked, names, sizes)
+          # The loop is ranked by what was measured of it like any other. A profile that never saw the loop (it was
+          # saved before the loop took its shape) puts it first, as a measurement cannot say what it is worth.
+          # Routines of equal work a byte keep the order they were measured in.
+          def ranked_by_measured_density(program, ranked, names, sizes)
             return ranked unless names.include?(FRAME_ROUTINE) && frame_does_work?(program)
+            return [FRAME_ROUTINE, *(ranked - [FRAME_ROUTINE])] unless @routine_profile.measured?(FRAME_ROUTINE)
 
             everything = [*(ranked - [FRAME_ROUTINE]), FRAME_ROUTINE]
             everything.each_with_index.sort_by { |name, index| [-measured_work_per_byte(name, sizes), index] }.map(&:first)
@@ -1501,7 +1509,7 @@ module VBlank
           STATIC_LIGHT_ROW_STATEMENTS = 8
 
           # The work a routine the build writes as a loop of its own is estimated to do in a frame, in the
-          # statements STATIC_LOOP_TURNS counts in, and nil where the verb gives none. It is read off the verb that made it
+          # statements #static_work counts, and nil where the verb gives none. It is read off the verb that made it
           # (the routine has no lines in the program): a light fills every visible row of its table.
           def generated_routine_work(name)
             Raster::VISIBLE_LINES * STATIC_LIGHT_ROW_STATEMENTS if name == Raster::LIGHT_ROWS_ROUTINE
