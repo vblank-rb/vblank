@@ -1358,21 +1358,30 @@ module VBlank
             beside_frame_routine(ranked, sizes, room)
           end
 
-          # What a measured build ranks by is the work a frame was measured to spend in a routine for each byte it
-          # takes, the game loop among them. What keeping code in the quick memory saves is the work the code runs,
-          # and what it costs is its bytes: a loop that is mostly code a frame never reaches takes room that a counted
-          # loop in a routine it calls would use better, and ranked by its bytes' work it goes behind that routine.
+          # A measured build puts a routine ahead of the game loop when the work a frame was measured to spend in it
+          # for each byte is clearly more than the loop's own, by MEASURED_DENSITY_MARGIN. What keeping code in the
+          # quick memory saves is the work the code runs, and what it costs is its bytes: a loop that is mostly code
+          # a frame never reaches takes room that a counted loop in a routine it calls would use better.
           #
-          # The loop is ranked by what was measured of it like any other. A profile that never saw the loop (it was
-          # saved before the loop took its shape) puts it first, as a measurement cannot say what it is worth.
-          # Routines of equal work a byte keep the order they were measured in.
+          # Only clearly more. A survey is the passes the game happened to play: a title screen's routines are busy
+          # in it, and the loop that will spend the rest of the game is the same work for each byte when it runs. So
+          # the loop keeps its place ahead of routines that are about as dense. The routines that go ahead of it are
+          # taken the most work a byte first; the rest keep the order they were measured in. A profile that never saw
+          # the loop puts it first, as a measurement cannot say what it is worth.
           def ranked_by_measured_density(program, ranked, names, sizes)
             return ranked unless names.include?(FRAME_ROUTINE) && frame_does_work?(program)
-            return [FRAME_ROUTINE, *(ranked - [FRAME_ROUTINE])] unless @routine_profile.measured?(FRAME_ROUTINE)
 
-            everything = [*(ranked - [FRAME_ROUTINE]), FRAME_ROUTINE]
-            everything.each_with_index.sort_by { |name, index| [-measured_work_per_byte(name, sizes), index] }.map(&:first)
+            others = ranked - [FRAME_ROUTINE]
+            return [FRAME_ROUTINE, *others] unless @routine_profile.measured?(FRAME_ROUTINE)
+
+            bar = measured_work_per_byte(FRAME_ROUTINE, sizes) * MEASURED_DENSITY_MARGIN
+            denser, rest = others.partition { |name| measured_work_per_byte(name, sizes) > bar }
+            denser = denser.each_with_index.sort_by { |name, index| [-measured_work_per_byte(name, sizes), index] }.map(&:first)
+            [*denser, FRAME_ROUTINE, *rest]
           end
+
+          # How many times the work a byte of the game loop a measured routine must do to go ahead of it.
+          MEASURED_DENSITY_MARGIN = 2
 
           def measured_work_per_byte(name, sizes)
             bytes = sizes[name].to_i
