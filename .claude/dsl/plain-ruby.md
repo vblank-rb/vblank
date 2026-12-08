@@ -541,6 +541,9 @@ end
 - **The set questions of Arrays known while building** (`&`, `|`, `-`, `uniq`, `difference`, `intersection`, `union`,
   `intersect?`, with items that are numbers, words or symbols all the way down) are Ruby's, and their answers known
   too (`CoreEffects::ARRAY_OF_WORDS`).
+- **`Array(x)` of a value known while building** is Ruby's: nil is no items, an Array is itself, and a word, number,
+  symbol, `true` or `false` is the one item (`Walk#array_made_of`). A Hash, a Struct, a Range or a value the game works
+  out is refused as not built yet.
 - **An Array the game keeps is an Array to `is_a?`, `kind_of?`, `instance_of?`, `case ... when
   Array`, `Array === trail` and `trail.class`** (`Steps.kind_question`, `Steps.when_test`,
   `Steps.case_equality`, `Steps.class_of`), though the build holds it as a List, Pool or

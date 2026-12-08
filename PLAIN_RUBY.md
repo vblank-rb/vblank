@@ -300,7 +300,7 @@ end
 
 ### Arrays that stay Ruby
 
-An Array used only while the game is built stays a Ruby Array, and so does an Array of sprites or of anything but numbers. A Ruby loop in a game block runs while building, so an Array it fills with numbers known then is Ruby's, made again on every pass. Such an Array can hold numbers the game works out, and `[a, b].max`, `min`, `minmax`, `count`, `any?`, `all?`, `none?` and `include?` give Ruby's answer as the game plays. An Array of numbers, words or symbols known while building answers `&`, `|`, `-`, `uniq`, `difference`, `intersection`, `union` and `intersect?` as Ruby does, with the answer known too.
+An Array used only while the game is built stays a Ruby Array, and so does an Array of sprites or of anything but numbers. A Ruby loop in a game block runs while building, so an Array it fills with numbers known then is Ruby's, made again on every pass. Such an Array can hold numbers the game works out, and `[a, b].max`, `min`, `minmax`, `count`, `any?`, `all?`, `none?` and `include?` give Ruby's answer as the game plays. An Array of numbers, words or symbols known while building answers `&`, `|`, `-`, `uniq`, `difference`, `intersection`, `union` and `intersect?` as Ruby does, with the answer known too. `Array(x)` of a value known while building is Ruby's too: nil is no items, an Array is itself, and a word, number or symbol is the one item.
 
 ```ruby
 # Arrays that stay plain Ruby

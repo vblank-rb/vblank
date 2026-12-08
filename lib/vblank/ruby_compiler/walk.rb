@@ -852,6 +852,8 @@ module VBlank
         return raise_as_stop(node) if node.name == :raise && node.receiver.nil? && !node.block && core_method?(@self, :raise, Kernel)
         return name_error_stop(node) if node.variable_call? && @self.equal?(@builder) && !@builder.respond_to?(node.name, true)
 
+        return array_made_of(node) if node.name == :Array && node.receiver.nil? && !node.block && core_method?(@self, :Array, Kernel)
+
         refuse_call!(node) if node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode)
         return safe_call(node) if node.safe_navigation?
         return call_with_block(node) if node.block.is_a?(Prism::BlockNode)
@@ -866,6 +868,20 @@ module VBlank
         arguments, keywords = arguments(node)
         apply(node, settled(receiver, node), node.name, arguments, keywords)
       end
+
+# `Array(x)` at +node+, of a value known while building: nil is no items, an Array is itself, and one word, number,
+# symbol or true or false is the one item, as Ruby's Kernel#Array answers. What the game works out, or an object that
+# makes its own Array (a Hash, a Struct, a Range), is not built yet.
+def array_made_of(node)
+  given, keywords = arguments(node)
+  refuse_not_built!(node, "`Array` of anything but one value") unless given.size == 1 && keywords.empty?
+  only = given.first
+  return [] if only.nil?
+  return only if only.instance_of?(Array)
+  return [only] if only.is_a?(Numeric) || [String, Symbol, TrueClass, FalseClass].any? { |kind| only.instance_of?(kind) }
+
+  refuse_not_built!(node, "`Array` of #{played?(only) ? 'a value the game works out' : Kinds::Variable.class_words(only)}")
+end
 
       # The call at +node+, whose last argument is `&block`.
       def call_handing_block_on(node)
