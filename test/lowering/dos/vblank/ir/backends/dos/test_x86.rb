@@ -252,6 +252,25 @@ class TestX86 < Minitest::Test
     assert_equal "66 ea 08 00 00 00 08 00", hex(asm.assemble.bytes)
   end
 
+  def test_the_jump_from_32_bit_code_into_16_bit_code_names_a_selector_and_a_32_bit_offset
+    asm = X86.new(flat: true)
+    asm.bits(32)
+    asm.jmp_far_to_code16(0x60, "here")
+    asm.label("here")
+
+    assert_equal "ea 07 00 00 00 60 00", hex(asm.assemble.bytes)
+  end
+
+  def test_the_jump_into_real_mode_code_names_an_offset_and_a_segment_the_loader_fixes
+    asm = X86.new(flat: true)
+    asm.jmp_far_to_real("here")
+    asm.label("here")
+    assembled = asm.assemble(code: 0)
+
+    assert_equal "ea 05 00 00 00", hex(assembled.bytes)
+    assert_equal [3], assembled.segment_words
+  end
+
   def test_an_interrupt_gate_holds_its_routine_s_offset_in_two_halves
     asm = X86.new(flat: true)
     asm.nop

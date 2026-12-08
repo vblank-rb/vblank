@@ -371,6 +371,30 @@ module VBlank
             word(selector)
           end
 
+          # A far jump from 32-bit code to +label+ in the 16-bit code segment +selector+ (EAh, a 32-bit offset, a
+          # 16-bit selector): how protected-mode code goes back to real mode, by way of 16-bit protected mode.
+          def jmp_far_to_code16(selector, label)
+            raise Error, "the jump into 16-bit code is made from 32-bit code" unless code32?
+
+            emit([0xEA].pack("C"))
+            fixup(:offset32, label)
+            dword(0)
+            word(selector)
+          end
+
+          # A far jump from 16-bit code to +label+ with the processor in real mode, whose segment is the program's code:
+          # EAh, a 16-bit offset, and a word that holds the segment the loader fixed (relocated, as every word that
+          # names a segment).
+          def jmp_far_to_real(label)
+            raise Error, "the jump into real-mode code is made from 16-bit code" if code32?
+
+            emit([0xEA].pack("C"))
+            fixup(:offset, label)
+            word(0)
+            fixup(:segment, :code)
+            word(0)
+          end
+
           # A gate of the interrupt table for the routine +label+: its offset's low word, +selector+, an
           # interrupt gate of a 32-bit routine that is present, and the offset's high word. Eight bytes of data.
           def interrupt_gate(selector, label)

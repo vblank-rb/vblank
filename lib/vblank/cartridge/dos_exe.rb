@@ -45,15 +45,17 @@ module VBlank
 
       # +image+ is the linked bytes. +entry+ and +stack+ are [segment, offset] pairs, the segments relative
       # to the image's start. +relocations+ are [segment, offset] pairs of the words that name a segment.
-      # +extra_paragraphs+ is the memory the program wants beyond the image (its far segments).
-      def initialize(image, title:, entry:, stack:, relocations: [], extra_paragraphs: 0, built: nil)
+      # +extra_paragraphs+ is the memory the program wants beyond the image (its far segments). +overlay+ is bytes
+      # after the image that the header does not count, so DOS does not load them: the program reads them from its own
+      # file when it wants them (a flat build's art above 1 MB, Runtime::Flat).
+      def initialize(image, title:, entry:, stack:, relocations: [], extra_paragraphs: 0, built: nil, overlay: "".b)
         @built = built
         if relocations.size > MOST_RELOCATIONS
           raise ArgumentError, "A DOS program can name #{MOST_RELOCATIONS} segments in its header, and this one names " \
                                "#{relocations.size}."
         end
 
-        @bytes = header(title, entry, stack, relocations, extra_paragraphs, image.bytesize) + image.b
+        @bytes = header(title, entry, stack, relocations, extra_paragraphs, image.bytesize) + image.b + overlay.b
       end
 
       def size = @bytes.bytesize

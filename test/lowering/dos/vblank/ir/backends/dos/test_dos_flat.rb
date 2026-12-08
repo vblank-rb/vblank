@@ -134,18 +134,19 @@ class TestDOSFlat < Minitest::Test
     end
   end
 
-  # A game that does not fit below the first megabyte is refused in words, not left to a loader that cannot start it.
-  def test_a_game_too_big_for_conventional_memory_is_refused
+  # A game whose art is more than the machine can hold above the first megabyte (15 MB, what the BIOS can report on
+  # every machine) is refused in words, not left to a loader that cannot start it.
+  def test_a_game_too_big_for_the_machines_memory_is_refused
     error = assert_raises(DOS::Lowering::NotMadeYet) do
       DOS.new.build(program_of do
         screen :bitmap
-        big = table :big, Array.new(350_000) { |n| n & 0xFFFF }, width: :word
+        big = table :big, Array.new(4_000_000) { |n| n & 0xFFFF }, width: :word
         value = var :value, 0
         game_loop { value = big[value & 1023] }
       end)
     end
 
-    assert_match(/600K/, error.message)
+    assert_match(/15 MB/, error.message)
   end
 
   # The keyboard's interrupt is handled in protected mode too (IRQ 1, moved off the processor's fault vectors).

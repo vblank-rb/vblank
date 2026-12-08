@@ -245,7 +245,10 @@ module RubyDOSEmulator
       <<~CONF
         [dosbox]
         machine=svga_s3
-        memsize=4
+        memsize=16
+        [dos]
+        xms=false
+        ems=false
         [render]
         aspect=false
         scaler=none
