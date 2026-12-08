@@ -45,12 +45,17 @@ class TestFramePlacementByDensityOrder < Minitest::Test
     backend
   end
 
-  # The routines of +program_with_two_routines+ that are in quick memory with +ballast+ statements of ballast.
+  # The routines that are in quick memory with their body, or a piece of it, with +ballast+ statements of ballast.
+  # A routine too big for the room is cut into pieces and its small shell is kept, so only a body counts.
   private def placed_with(ballast)
-    lowered(program_with_two_routines(ballast: ballast)).iwram_report.funcs & %i[mild hot]
+    report = lowered(program_with_two_routines(ballast: ballast)).iwram_report
+    report.funcs.select { |name| report.sizes.fetch(name) > SHELL_BYTES }.filter_map { |name| name.to_s[/(mild|hot)\z/]&.to_sym }.uniq
   rescue GBA::QuickMemoryFull
     []
   end
+
+  # Bigger than the call a cut routine leaves behind, smaller than any body here.
+  SHELL_BYTES = 100
 
   # The most statements the ballast routine can have.
   MOST_BALLAST = 4000
