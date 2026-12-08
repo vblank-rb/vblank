@@ -374,4 +374,165 @@ class TestDesignAppendix < Minitest::Test
       end
     end
   end
+  # --- Rows the compiler refuses in words ---
+  #
+  # Each is outside the short list the epic allows in per-frame code, or waits on a piece nobody builds yet; the words
+  # name the line and say why. The appendix says what each waits on.
+
+  # A place that is a number on one line and true or false on another is the tagged value (P8), which stays refused.
+  def test_nonzero_as_a_number
+    refused("lives.nonzero? || 1", /true or false on some passes and whole numbers on others/, on: :compiled) do
+      lives = 2
+      shown = 0
+      game_loop do
+        lives -= 1
+        shown = lives.nonzero? || 1
+      end
+    end
+  end
+
+  # A line that works out a number and keeps nothing is refused by the same check as on the old front end, with its words.
+  def test_a_number_worked_out_and_not_kept
+    refused("hp + 1 on its own line", /worked out a number and then did nothing with it/, on: :compiled) do
+      hp = 3
+      game_loop do
+        hp -= 1
+        hp + 1 # rubocop:disable Lint/Void -- the case
+      end
+    end
+  end
+
+  # What a line with no `else` gives when its test fails is nil, which a place that held a number now holds.
+  def test_if_with_no_else_as_a_value
+    agrees("x = if hp > 1 then 5 end", reads: %i[hp m], passes: 4, on: COMPILER) do
+      hp = 4
+      shown = 0
+      m = 0
+      game_loop do
+        hp -= 1
+        shown = (5 if hp > 1)
+        m += shown ? shown : 100
+      end
+    end
+  end
+
+  def test_a_class_pattern_on_a_number
+    refused("case hp in Integer => n", /`case hp`/, on: :compiled) do
+      hp = 4
+      shown = 0
+      game_loop do
+        hp -= 1
+        case hp
+        in Integer => n if n > 2 then shown = 10 + n
+        in Integer => n then shown = n
+        end
+      end
+    end
+  end
+
+  def test_fdiv_on_a_game_number
+    refused("hp.fdiv(2)", /`fdiv`/, on: :compiled) do
+      hp = 3
+      ratio = 0.0
+      game_loop do
+        hp += 1
+        ratio = hp.fdiv(2)
+      end
+    end
+  end
+
+  def test_a_power_the_game_works_out
+    refused("2**level", /power/, on: :compiled) do
+      level = 1
+      points = 0
+      game_loop do
+        level += 1
+        points = 2**level
+      end
+    end
+  end
+
+  def test_round_with_digits_on_a_fraction
+    refused("speed.round(1)", /`round`/, on: :compiled) do
+      speed = 0.5
+      shown = 0.0
+      game_loop do
+        speed += 0.5
+        shown = speed.round(1)
+      end
+    end
+  end
+
+  def test_other_integer_methods
+    refused("hp.gcd(4)", /`gcd`/, on: :compiled) do
+      hp = 3
+      g = 0
+      game_loop do
+        hp += 1
+        g = hp.gcd(4)
+      end
+    end
+  end
+
+  # A routine named by text with a number in it waits for played text (gba-0fzvl.42).
+  def test_a_routine_named_by_a_game_number
+    refused("call :\"level\#{level}\"", /String with an Integer the game works out/, on: :compiled) do
+      level = 0
+      total = 0
+      func(:level1) { total += 1 }
+      func(:level2) { total += 10 }
+      game_loop do
+        level = level % 2 + 1
+        call :"level#{level}"
+      end
+    end
+  end
+
+  def test_step_with_a_game_number_as_the_step
+    refused("0.step(10, by)", /step/, on: :compiled) do
+      by = 1
+      total = 0
+      game_loop do
+        by += 1
+        0.step(10, by) { |i| total += i }
+      end
+    end
+  end
+
+  def test_break_with_a_value_in_a_loop
+    refused("found = while ... break 5", /`break` with a value/, on: :compiled) do
+      at = 0
+      found = 0
+      game_loop do
+        at = 0
+        found = while at < 10
+          at += 1
+          break 5 if at > 3
+        end
+      end
+    end
+  end
+
+  def test_a_frozen_struct_of_game_numbers
+    refused("RowPoint.new(hp, 0).freeze", /`freeze`/, on: :compiled) do
+      hp = 0
+      shown = 0
+      game_loop do
+        hp += 1
+        point = RowPoint.new(hp, 0).freeze
+        shown = point.x
+      end
+    end
+  end
+
+  def test_instance_variable_get
+    refused("instance_variable_get(:@hp)", /`instance_variable_get`/, on: :compiled) do
+      @hp = 9
+      shown = 0
+      game_loop do
+        @hp -= 1
+        shown = instance_variable_get(:@hp) # rubocop:disable VBlank/ReachAround -- the case
+      end
+    end
+  end
 end
