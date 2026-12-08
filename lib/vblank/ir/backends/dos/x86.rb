@@ -104,6 +104,10 @@ module VBlank
 
           def label?(name) = @labels.key?(name)
 
+          # Every label placed so far, by name, with the offset it names: for a profile to name the routine
+          # an address is in.
+          def labels = @labels.dup.freeze
+
           # Where label +name+ is, once placed.
           def offset_of(name) = @labels.fetch(name) { raise Error, "the label #{name.inspect} is not placed" }
 

@@ -116,8 +116,12 @@ module VBlank
         # WHERE A RUNNING PROGRAM KEEPS WHAT A READER WANTS, which nothing in its bytes shows: every variable by
         # the game's name (its offset in the data segment), every list (none are made yet), where the runtime
         # keeps how the run stands (Runtime::Frame's names), and the program it was built from. +bytes+ gives
-        # what the program comes to (ByteCounts).
-        Places = Data.define(:variables, :lists, :runtime, :source_program, :code, :bytes, :routines, :sound_entries) do
+        # what the program comes to (ByteCounts). +labels+ is every label of the code by name, its offset in the code
+        # segment, which is where the program starts in memory; +data_segment+ is where the data segment is, in
+        # paragraphs from there. A profile names the routine an address is in from the first and finds where
+        # DOS put the code from the second (Diagnostics::DOSProfiler).
+        Places = Data.define(:variables, :lists, :runtime, :source_program, :code, :bytes, :routines, :sound_entries,
+                             :labels, :data_segment) do
           # Where the runtime counts the times the game has waited for the screen.
           def waits_counted_at = runtime.fetch(Runtime::Frame::PASSES)
         end
@@ -180,7 +184,7 @@ module VBlank
                               runtime: Runtime.places(memory, sprites: sprites.positive?, view: view, sound: Lowering::Sound.used_by?(program)),
                               source_program: program, code: asm.here,
                               bytes: ByteCounts.new(code: asm.here, data: art.bytesize), routines: [],
-                              sound_entries: lowering.sound_entries)
+                              sound_entries: lowering.sound_entries, labels: asm.labels, data_segment: data_segment)
           Cartridge::DOSEXE.new(assembled.bytes.ljust(art_segment * 16, "\0") + art, title: title, entry: [0, 0],
                                 stack: [data_segment, 0xFFFE], relocations: assembled.segment_words.map { |at| [0, at] },
                                 extra_paragraphs: after_pictures + (lowering.saves? ? SAVE_PARAGRAPHS : 0),

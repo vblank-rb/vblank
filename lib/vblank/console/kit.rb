@@ -560,6 +560,12 @@ module VBlank
       def lowering = IR::Backends::DOS
       def cartridge = Cartridge::DOSEXE
       def reading = Diagnostics::DOSReading
+
+      # Its build is not measured (Kit#measured_builds?, left false): a program's code is one segment with no
+      # quick memory to fill, so running the game would choose nothing. A profile is asked for by
+      # `rom.profile` (Diagnostics::DOSProfiler), and works from the record the build keeps
+      # (IR::Backends::DOS::Places), so no routine map is written beside the program either.
+
       # Held at its start, for a reader to release (Diagnostics::DOSMemory::START_GATE_AT). With a folder to
       # save in, the program's own folder is its drive, so the save file it keeps beside itself is there
       # for the reader afterwards.
