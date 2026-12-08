@@ -225,7 +225,9 @@ module VBlank
                             "`sent_after_rows:` are refused: they set the sound driver of the Game Boy Advance, which a PC does not have."),
         sample: works("the processor mixes recordings, up to eight at a time, each with its own loudness, and the " \
                       "Sound Blaster plays the mix."),
-        instrument: works("see `sample`.")
+        instrument: works("see `sample`."),
+        adlib_song: works("it plays as the recording the log's writes make (see `sample`)."),
+        adlib_effect: works("see `adlib_song`.")
       })
 
       # The verbs whose refused part is the build's limit and not the console's: a fade of part of the screen

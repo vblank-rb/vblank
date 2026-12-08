@@ -146,7 +146,9 @@ module VBlank
         sound_driver: works("`effects_start: :on_next_tick`, `silent_music_stops_ticks: true` and a request's " \
                             "`sent_after_rows:` are refused: this build does not make them yet."),
         songs: works("#{Answers::GLIDES_CARRY_ON} #{Answers::NOTE_VOICES}"),
-        sound_effects: works(Answers::NOTE_FADE_MIXED), sample: works, instrument: works
+        sound_effects: works(Answers::NOTE_FADE_MIXED), sample: works, instrument: works,
+        adlib_song: works("it plays as the recording the log's writes make (see `sample`), since the console has no AdLib card."),
+        adlib_effect: works("see `adlib_song`.")
       })
 
       # Answers#refusals, and each see-through layer that holds a background and a sprite on one

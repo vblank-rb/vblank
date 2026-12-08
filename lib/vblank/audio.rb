@@ -22,3 +22,4 @@ require_relative "audio/snes_recording" # A recording in the Super Nintendo soun
 require_relative "audio/wav"         # A recording read from a file
 require_relative "audio/opl2"         # The AdLib chip's operators and pitch maths
 require_relative "audio/opl2_track"   # The whole chip, played from a log of register writes
+require_relative "audio/opl2_log"     # A log of register writes with waits, as a game keeps it

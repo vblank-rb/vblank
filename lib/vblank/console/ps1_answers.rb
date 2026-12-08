@@ -275,7 +275,9 @@ module VBlank
         sound_effects: works("see `song`. #{Answers::NOTE_FADE_MIXED}"),
         sample: works("the sound chip plays recordings itself, each on a voice of its own with its own loudness and " \
                       "shape, 16 at once."),
-        instrument: works("see `sample`.")
+        instrument: works("see `sample`."),
+        adlib_song: works("it plays as the recording the log's writes make (see `sample`), since the console has no AdLib card."),
+        adlib_effect: works("see `adlib_song`.")
       })
 
       # The verbs whose refused part is the build's limit and not the console's: a fade of part of the screen

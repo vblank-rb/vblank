@@ -45,6 +45,8 @@ and a test fails when the two differ.
 - `sound_driver` — works: `effects_start: :on_next_tick`, `silent_music_stops_ticks: true` and a request's `sent_after_rows:` are refused: this build does not make them yet.
 - `songs` — works: A recorded note with `glides: true` carries on the note sounding at a new pitch, loudness and side: it goes on from where it has got to, and the voice is not struck again. A note on the noise voice can have its own `metallic:`, and a note on the wave voice can have its own `wave:`. The note sets them when it starts.
 - `sound_effects` — works: A recorded note of a Score with `note_fade_out:` falls to silence over the frame after it ends, the nearest the mixer can come to a shorter fade.
+- `adlib_song` — works: it plays as the recording the log's writes make (see `sample`), since the console has no AdLib card.
+- `adlib_effect` — works: see `adlib_song`.
 
 These work as their group files say:
 

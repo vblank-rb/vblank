@@ -153,6 +153,8 @@ and a test fails when the two differ. The Advance's answers are in
 - `sound_effects` — works: see `song`. A recording has no shape here, so a part's next note takes its voice whether or not the effects say `cuts_own_notes: true`, and a note stops at its end whatever `note_fade_out:` says.
 - `sample` — works: a recording is played on the FM chip's sixth voice, which can play a recording of eight bits. The sound processor sounds about 13300 samples a second, and plays each recording at the rate it was recorded at. Only one recording plays at a time, and a recording cannot have a shape (`envelope:`). A recording plays at full loudness, whatever its volume: the DAC has no volume of its own. To play it more quietly, the sound processor must scale each sample, about 13300 times a second, through a table for each volume. This build does not do that yet. Its sample loop takes about 192 of the 269 cycles it has for each sample, and copies the recording ahead in the rest, so the look-up fits, and 16 tables take 4 KB of its 8 KB of memory. Until then, the music volume and a sound's volume are only in the sound log.
 - `instrument` — works: see `sample`.
+- `adlib_song` — works: it plays as the recording the log's writes make (see `sample`), since the console has no AdLib card.
+- `adlib_effect` — works: see `adlib_song`.
 
 ## Not made yet
 

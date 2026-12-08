@@ -1983,7 +1983,7 @@ module VBlank
         operands name: :name, bytes: :text, rate: :int, note: :option,
                  envelope: :shape, holds_from: :int, from_file: :int, chip_envelope: :chip_shape,
                  settings_from_file: :file_recording_settings, chip_recording: :chip_recording,
-                 full_samples: :text
+                 full_samples: :text, chip_log: :chip_log
 
         # +full_samples+ is a recording of sixteen bits as it was given, two bytes a sample, low byte
         # first, for a backend that plays all of them (IR::Mixing.full_depth?); +bytes+ is then the
@@ -2003,6 +2003,11 @@ module VBlank
         # for a recording that came from a game for that console. A backend for that console may
         # hand those bytes to the chip as they are; +bytes+ and +holds_from+ are then what the chip
         # decodes from them, which every other backend plays.
+
+        # +chip_log+ is the recording as a log of writes to the AdLib's chip (an Audio::OPL2Log), for a
+        # recording a game gave as that log. A backend whose console has that chip plays the log on it
+        # as its ticks come; +bytes+ is then the rendering of the same log (Audio::OPL2Log#render), which
+        # every other backend plays, so the answer key and the other consoles are not told of the log.
       end
 
       class SaveInit

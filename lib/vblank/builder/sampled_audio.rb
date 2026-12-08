@@ -182,7 +182,86 @@ module VBlank
                                                bits: bits))
       end
 
+      # A song kept as a log of writes to the AdLib chip, which many PC games of the period kept their
+      # music as (the IMF files among them). It returns a handle to play and stop, as `sample` does.
+      #
+      # Where the console has an AdLib card (DOS) the writes go to the card as their ticks come, from
+      # the few bytes of the log. Everywhere else the song plays as the recording the same writes make
+      # (Audio::OPL2Track), so a game names it once.
+      #
+      # ```ruby
+      # tune = adlib_song :tune, writes: [[0x20, 0x21, 0], [0x40, 0x3f, 0], [0xa0, 0x41, 0], [0xb0, 0x32, 700]],
+      #                          ticks_per_second: 700
+      # tune.play(loop: true)
+      # ```
+      #
+      # * `name` - the song's name, as a symbol.
+      # * `writes:` - the log: a list of `[register, value, wait]`, each a register of the chip, what goes
+      #   in it and how many ticks go by before the next write.
+      # * `imf:` - the log as bytes in the IMF form, four bytes a write (register, value, and a wait of
+      #   two bytes, low byte first), in place of `writes:`.
+      # * `ticks_per_second:` - how many ticks a second the waits count. A whole number that divides
+      #   44100, such as 350, 700 or 140.
+      # * `rate:` - the samples a second of the recording other consoles play. A number that divides
+      #   44100. The default is 22050.
+      #
+      # On DOS the song plays from the card, so `play(pitch:)` and a `volume:` other than `:full` are
+      # refused there: a log has no pitch to shift and no way to be made quieter than its own levels.
+      def adlib_song(name, ticks_per_second:, writes: nil, imf: nil, rate: DEFAULT_ADLIB_RATE)
+        refuse_both_adlib_sources!(name, writes, imf)
+        log = if imf
+                Audio::OPL2Log.from_imf(imf, ticks_per_second: ticks_per_second)
+              else
+                Audio::OPL2Log.new(writes, ticks_per_second: ticks_per_second)
+              end
+        declare_adlib_log(name, log, rate)
+      end
+
+      # A sound effect kept as one voice of the AdLib chip: the settings of its two operators once, the
+      # octave, and one byte of pitch for each tick (0 lets go of the note). It returns a handle to play
+      # and stop, as `sample` does.
+      #
+      # On DOS it plays on the card, taking channel 0 from the song for as long as it sounds and giving it
+      # back after. Everywhere else it plays as a recording, mixed over the song.
+      #
+      # ```ruby
+      # ping = adlib_effect :ping, ticks_per_second: 140, block: 4, pitches: [0x41, 0x44, 0x48, 0],
+      #                            instrument: { modulator: { character: 0x21, level: 0x3f, attack: 0xf0, sustain: 0x0f, wave: 0 },
+      #                                          carrier: { character: 0x21, level: 0x00, attack: 0xf0, sustain: 0x0f, wave: 0 } }
+      # ping.play
+      # ```
+      #
+      # * `instrument:` - the five registers of each operator (`character:`, `level:`, `attack:`,
+      #   `sustain:`, `wave:`), for the `modulator:` and the `carrier:`. `additive: true` joins them
+      #   side by side.
+      # * `block:` - the octave, 0 to 7.
+      # * `pitches:` - one byte for each tick: the low byte of the pitch, or 0 to let go.
+      # * `ticks_per_second:` and `rate:` - as for `adlib_song`.
+      def adlib_effect(name, instrument:, block:, pitches:, ticks_per_second:, rate: DEFAULT_ADLIB_RATE)
+        declare_adlib_log(name, Audio::OPL2Log.effect(instrument: instrument, block: block, pitches: pitches,
+                                                       ticks_per_second: ticks_per_second), rate)
+      end
+
+      # The samples a second of the recording a log plays as on a console with no AdLib: a good rate for
+      # the chip's sound, which divides the rate OPL2Track plays at.
+      DEFAULT_ADLIB_RATE = 22_050 # :nodoc:
+
       private
+
+      def refuse_both_adlib_sources!(name, writes, imf)
+        return if writes.nil? ^ imf.nil?
+
+        raise ArgumentError, "adlib_song :#{name} needs its log once. To fix this, give `writes:` (a list of [register, value, wait]) " \
+                             "or `imf:` (the bytes), not both and not neither."
+      end
+
+      def declare_adlib_log(name, log, rate)
+        raise ArgumentError, "A sample name must be a Symbol. You gave #{name.inspect}." unless name.is_a?(Symbol)
+
+        bytes = log.render(rate: rate)
+        record(IR::Build.sample(name, bytes, rate, chip_log: log))
+        DSL::Sample.new(self, name)
+      end
 
       # `bits:` is how many bits each `pcm:` sample has: 8 or 16.
       def refuse_unknown_bits!(name, bits)

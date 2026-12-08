@@ -72,6 +72,7 @@ module VBlank
         shape:   ->(v) { v.is_a?(Audio::Envelope) },                  # how a note starts and how it ends
         chip_shape: ->(v) { v.is_a?(Audio::SNESEnvelope) },           # ...as a console's sound chip keeps it
         chip_recording: ->(v) { v.is_a?(Audio::SNESRecording) },      # ...and a recording as one keeps it
+        chip_log: ->(v) { v.is_a?(Audio::OPL2Log) },                  # ...or as a log of writes to the AdLib's chip
         start_file: ->(v) { v.is_a?(StartFile)&& v.checks.all?(StartFile::Check) }, # a file the program is handed as it starts
         pool_shapes: ->(v) { v.is_a?(Array) && v.all?(PoolShape) },  # the pools a game declared
         walk_shape: ->(v) { v.is_a?(WalkShape) },                     # what a walk of a pool is

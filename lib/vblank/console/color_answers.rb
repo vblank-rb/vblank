@@ -314,7 +314,9 @@ module VBlank
                       "after the recording sounds."),
         instrument: refused("an instrument plays a recording as a part of a song, and a Game Boy " \
                             "Color plays a song's parts on its square, wave and noise voices only (see " \
-                            "`song`). Write the part for the square or wave voice.")
+                            "`song`). Write the part for the square or wave voice."),
+        adlib_song: works("it plays as the recording the log's writes make (see `sample`), since the console has no AdLib card."),
+        adlib_effect: works("see `adlib_song`.")
       })
 
       # What .claude/dsl/game-boy-color.md says: every answer, in the order ANSWERS gives them, and
