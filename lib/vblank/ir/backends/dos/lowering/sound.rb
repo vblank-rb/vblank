@@ -74,10 +74,6 @@ module VBlank
               timeline = IR::SoundTimeline.of(program)
               return unless timeline.timer?
 
-              if follows_level?(program)
-                raise NotMadeYet.new("A music volume on a sound driver's timer is something the DOS build does not make yet.", part: Music::PART)
-              end
-
               clock = timeline.wake_clock
               refuse_clock_too_big!(clock)
               Runtime::Music::Timer.new(wake_units: clock.wake, frame_units: clock.frame, first_units: clock.first,
@@ -85,18 +81,14 @@ module VBlank
                                         song_steps: song_steps(program, timeline.wakes_a_second))
             end
 
-            # What each song's count adds a wake, by song number from 1 (IR::Tunes.song_wake_steps). A song that
-            # changes its tempo has more than one, which the DOS build does not make yet.
+            # What each song's count adds a wake, by song number from 1 (IR::Tunes.song_wake_steps): [tick, step]
+            # from each tick its tempo changes at. A sound effect keeps one step, as the builder refuses an
+            # effect whose tempo changes.
             def self.song_steps(program, wakes_a_second)
               effects = IR::Tunes.effects(program)
               IR::Tunes.declared_songs(program).map do |song|
                 stretches = IR::Tunes.song_wake_steps(song, wakes_a_second)
-                if stretches.size > 1 && !effects.include?(song.name)
-                  raise NotMadeYet.new("A song that changes its tempo on a sound driver's timer is something the DOS build does not make yet.",
-                                       part: Music::PART)
-                end
-
-                stretches.first.last
+                effects.include?(song.name) ? [[0, stretches.first.last]] : stretches
               end
             end
 
@@ -197,7 +189,6 @@ module VBlank
             def emit_play_song(node)
               raise NotMadeYet.new("A song that is sent after rows is something the DOS build does not make yet.", part: Music::PART) if node.sent_after_rows
 
-              refuse_this_frame_on_timer!(node, "A song")
               emit_runtime_call(node.this_frame ? "rt_music_play_now" : "rt_music_play", Build.int(@music.number(node.name)))
             end
 
@@ -205,7 +196,6 @@ module VBlank
             def emit_play_from_list(node)
               raise NotMadeYet.new("A song that is sent after rows is something the DOS build does not make yet.", part: Music::PART) if node.sent_after_rows
 
-              refuse_this_frame_on_timer!(node, "A song")
               emit_runtime_call(node.this_frame ? "rt_music_play_from_list_now" : "rt_music_play_from_list", node.which, Build.int(@music.list_number(node.name)))
             end
 
@@ -217,7 +207,8 @@ module VBlank
               emit_runtime_call(node.this_frame ? "rt_sfx_play_now" : "rt_sfx_play", node.which, Build.int(@music.effect_list_number(node.name)))
             end
 
-            # A request played where it is asked for (`this_frame: true`) has no wake to wait for on a driver's timer.
+            # An effect played where it is asked for (`this_frame: true`) has no wake to wait for on a driver's timer
+            # (the builder refuses it, and this refuses a tree built by hand).
             def refuse_this_frame_on_timer!(node, what)
               return unless node.this_frame && Sound.driver_timer(@program)
 

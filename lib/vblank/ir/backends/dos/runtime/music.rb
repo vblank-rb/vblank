@@ -102,7 +102,15 @@ module VBlank
             # What the game asks for (a song, a stop, a sound effect) is picked up by the first wake after the pass
             # that asked ends, as the interpreter has it (Reference::SoundProgram), so a request is kept in a queue
             # as it is asked, and played into the player at the end of the pass-end step that follows, after
-            # that step's wakes. QUEUE holds QUEUE_MOST of them, a kind and the two registers each.
+            # that step's wakes. QUEUE holds QUEUE_MOST of them, a kind and the two registers each; one more in
+            # a pass stops the game, saying so (CartridgeFaults::SOUND_QUEUE_FULL).
+            #
+            # A song asked `this_frame: true` plays where it is asked, and first hears everything the pass asked
+            # before it (rt_sound_deliver), as Reference::SoundProgram#play_here has it.
+            #
+            # The music volume the pass leaves is heard from the first wake after the pass, as the interpreter
+            # stamps it with the pass's end: LEVEL_HEARD is copied from the game's level as the queue is played.
+            # A song that changes its tempo steps by the stretch its WALKED frame is in.
             Timer = Data.define(:wake_units, :frame_units, :first_units, :effect_step, :song_steps)
             SONG_COUNT = "rt music song count"
             SONG_TICK = "rt music song tick"
@@ -111,7 +119,9 @@ module VBlank
             QUEUE_COUNT = "rt music queue count"
             QUEUE_AT = "rt music queue at"
             QUEUE = "rt music queue"
-            TIMER_WORDS = [SONG_COUNT, SONG_TICK, NEXT_WAKE, WAKES_COUNTED, QUEUE_COUNT, QUEUE_AT].freeze
+            WALKED = "rt music walked" # The frame of the song the last wake walked (Reference::Player#song_step)
+            LEVEL_HEARD = "rt music level heard" # The music volume the wakes hear, as LEVEL_SEEN keeps it
+            TIMER_WORDS = [SONG_COUNT, SONG_TICK, NEXT_WAKE, WAKES_COUNTED, QUEUE_COUNT, QUEUE_AT, WALKED, LEVEL_HEARD].freeze
             QUEUE_MOST = 32
             QUEUE_ENTRY_BYTES = 16
             QUEUE_PLAY = 1
@@ -153,15 +163,15 @@ module VBlank
               Effects.emit(asm, memory, table_at: table_at, timer: timer, level: level) if effects
               emit_requests(asm, at, timer)
               emit_list_request(asm, at, table_at, timer)
-              emit_queue(asm, memory, at) if timer
+              emit_queue(asm, memory, at, level, effects) if timer
               emit_pass_end(asm, at, timer)
-              emit_frame(asm, at, effects, timer, changes)
-              emit_song_step(asm, timer) if timer
-              emit_switch(asm, at, table, table_at)
+              emit_frame(asm, at, effects, timer, changes, level)
+              emit_song_step(asm, at, timer) if timer
+              emit_switch(asm, at, table, table_at, timer)
               emit_quiet(asm, memory, at, word, table, table_at, effects)
-              emit_song_frame(asm, memory, at, word, table, table_at, effects)
+              emit_song_frame(asm, memory, at, word, table, table_at, effects, timer)
               emit_group(asm, table, memory.reserved?(Samples::VOICE_TABLE))
-              emit_level(asm, memory, at, table, table_at) if level
+              emit_level(asm, memory, at, table, table_at, timer) if level
               emit_changes(asm, memory, at, table, table_at, effects, changes, level) if changes.any?
             end
 
@@ -183,6 +193,7 @@ module VBlank
               asm.mov(at.call(HELD), 0)
               asm.ret
               asm.label("rt_music_play_now")
+              asm.call("rt_sound_deliver") if timer
               asm.mov(at.call(WANTED), :eax)
               asm.label("rt_music_start_here")
               asm.push(:eax)
@@ -232,6 +243,7 @@ module VBlank
               asm.call("rt_music_name_from_list")
               asm.ret
               asm.label("rt_music_play_from_list_now")
+              asm.call("rt_sound_deliver") if timer
               asm.call("rt_music_name_from_list")
               asm.test(:eax, :eax)
               asm.jne("rt_music_start_here")
@@ -320,7 +332,7 @@ module VBlank
             # pushed it, over the caller's) with EAX and ECX as the game left them. Keeps every register.
             # rt_sound_deliver: each request kept, plays into the player in the order they were asked, by calling
             # the routine of the same name and _apply with the registers it was asked with. Keeps every register.
-            def self.emit_queue(asm, memory, at)
+            def self.emit_queue(asm, memory, at, level, effects)
               asm.label("rt_sound_enqueue")
               asm.push(:ebx)
               asm.mov(:ebx, at.call(QUEUE_COUNT))
@@ -331,7 +343,17 @@ module VBlank
               asm.mov(X86.mem(:bx, memory[QUEUE], size: 32), :edx)
               asm.mov(X86.mem(:bx, memory[QUEUE] + 4, size: 32), :eax)
               asm.mov(X86.mem(:bx, memory[QUEUE] + 8, size: 32), :ecx)
+              asm.jmp("rt_sound_enqueue_kept")
+              # A full queue stops the game and says so (CartridgeFaults::SOUND_QUEUE_FULL): a request
+              # dropped without a word would be a sound that never plays, with nothing to show why.
               asm.label("rt_sound_enqueue_full")
+              fault = memory[Frame::FAULT]
+              asm.mov(X86.mem(nil, fault, size: 32), CartridgeFaults::SOUND_QUEUE_FULL)
+              asm.mov(X86.mem(nil, fault + Frame::FAULT_LIST, size: 32), 0)
+              asm.mov(X86.mem(nil, fault + Frame::FAULT_FIRST, size: 32), QUEUE_MOST)
+              asm.mov(X86.mem(nil, fault + Frame::FAULT_SECOND, size: 32), 0)
+              asm.jmp("rt_fault")
+              asm.label("rt_sound_enqueue_kept")
               asm.pop(:ebx)
               asm.pop(:edx)
               asm.ret
@@ -351,9 +373,10 @@ module VBlank
               asm.mov(:edx, X86.mem(:bx, memory[QUEUE], size: 32))
               asm.mov(:eax, X86.mem(:bx, memory[QUEUE] + 4, size: 32))
               asm.mov(:ecx, X86.mem(:bx, memory[QUEUE] + 8, size: 32))
-              [[QUEUE_PLAY, "rt_music_play"], [QUEUE_STOP, "rt_music_stop"], [QUEUE_HOLD, "rt_music_hold"],
-               [QUEUE_RELEASE, "rt_music_release"], [QUEUE_PLAY_FROM_LIST, "rt_music_play_from_list"],
-               [QUEUE_PLAY_EFFECT, "rt_sfx_play"]].each do |kind, name|
+              kinds = [[QUEUE_PLAY, "rt_music_play"], [QUEUE_STOP, "rt_music_stop"], [QUEUE_HOLD, "rt_music_hold"],
+                       [QUEUE_RELEASE, "rt_music_release"], [QUEUE_PLAY_FROM_LIST, "rt_music_play_from_list"]]
+              kinds << [QUEUE_PLAY_EFFECT, "rt_sfx_play"] if effects
+              kinds.each do |kind, name|
                 asm.cmp(:edx, kind)
                 asm.jne("#{name}_not_next")
                 asm.call("#{name}_apply")
@@ -363,6 +386,11 @@ module VBlank
               asm.jmp("rt_sound_deliver_next")
               asm.label("rt_sound_deliver_done")
               asm.mov(at.call(QUEUE_COUNT), 0)
+              if level
+                asm.mov(:eax, at.call(IR::Tunes::LEVEL))
+                asm.xor(:eax, IR::Tunes::FULL_LEVEL)
+                asm.mov(at.call(LEVEL_HEARD), :eax)
+              end
               asm.pop(:edx)
               asm.pop(:ecx)
               asm.pop(:ebx)
@@ -372,12 +400,20 @@ module VBlank
 
             # rt_music_song_step: EAX = the number of the song playing from 1, and then what its count adds a
             # wake, in 65536ths of a tick (Timer's +song_steps+).
-            def self.emit_song_step(asm, timer)
+            def self.emit_song_step(asm, at, timer)
               asm.label("rt_music_song_step")
-              timer.song_steps.each_with_index do |step, index|
+              timer.song_steps.each_with_index do |stretches, index|
                 asm.cmp(:eax, index + 1)
                 asm.jne("rt_music_song_step_#{index}")
-                asm.mov(:eax, step)
+                # The last stretch begun by the frame walked last (Reference::Player#song_step).
+                stretches.drop(1).reverse_each.with_index do |(from, step), later|
+                  asm.cmp(at.call(WALKED), from)
+                  asm.jl("rt_music_song_step_#{index}_#{later}")
+                  asm.mov(:eax, step)
+                  asm.ret
+                  asm.label("rt_music_song_step_#{index}_#{later}")
+                end
+                asm.mov(:eax, stretches.first.last)
                 asm.ret
                 asm.label("rt_music_song_step_#{index}")
               end
@@ -388,7 +424,7 @@ module VBlank
             # rt_music_frame: one frame of the player, changing no register the caller keeps
             # (Reference::Player#advance, without sound effects): the song the game named is taken up, then
             # each part's note whose frame has come is played, and the frame moves on.
-            def self.emit_frame(asm, at, effects, timer, changes = NO_CHANGES)
+            def self.emit_frame(asm, at, effects, timer, changes = NO_CHANGES, level = false)
               asm.label("rt_music_frame")
               asm.push(:eax)
               asm.push(:ebx)
@@ -430,12 +466,17 @@ module VBlank
                 asm.label("rt_music_frame_no_effects")
               end
               asm.cmp(at.call(PLAYING), 0)
-              asm.je("rt_music_frame_played")
+              asm.je("rt_music_frame_not_walked")
               if timer
                 asm.cmp(at.call(SONG_TICK), 0)
-                asm.je("rt_music_frame_played")
+                asm.je("rt_music_frame_not_walked")
               end
               asm.call("rt_music_song_frame")
+              asm.jmp("rt_music_frame_played")
+              # A wake that does not walk the song still takes a new music volume to the notes sounding
+              # (Reference::Player#timer_wake).
+              asm.label("rt_music_frame_not_walked")
+              asm.call("rt_music_relevel") if timer && level
               asm.label("rt_music_frame_played")
               if effects
                 asm.cmp(at.call(Effects::WALKING), 0)
@@ -457,7 +498,7 @@ module VBlank
 
             # rt_music_switch: take up the song the game named (Reference::Player#switch_to_wanted_song).
             # Leaves EAX 1 where a song has just started, and 0 where nothing changed or it is quiet.
-            def self.emit_switch(asm, at, table, table_at)
+            def self.emit_switch(asm, at, table, table_at, timer)
               asm.label("rt_music_switch")
               asm.mov(:eax, at.call(ENDED))
               asm.test(:eax, :eax)
@@ -512,6 +553,7 @@ module VBlank
               asm.movzx(:eax, :ax)
               asm.mov(at.call(SONG), :eax)
               asm.mov(at.call(FRAME), 0)
+              asm.mov(at.call(WALKED), 0) if timer
               asm.mov(at.call(AGAIN), 0)
               PARTS.times { |part| asm.mov(at.call(CURSORS, part * 4), 0) }
               asm.mov(:eax, 1)
@@ -564,13 +606,17 @@ module VBlank
 
             # rt_music_song_frame: each part's next note, if its frame is this one, and then the frame on
             # (Reference::Player#play_song_frame and #advance_song_frame).
-            def self.emit_song_frame(asm, memory, at, word, table, table_at, effects)
+            def self.emit_song_frame(asm, memory, at, word, table, table_at, effects, timer)
               m = SongTable
               asm.label("rt_music_song_frame")
               # A new music volume reaches the notes sounding before anything else this frame, held or not.
               asm.call("rt_music_relevel") if memory.reserved?(SOUNDING_VOLUMES)
               asm.cmp(at.call(HELD), 0)
               asm.jne("rt_music_song_done") # held: no frame moves, and no note starts
+              if timer
+                asm.mov(:eax, at.call(FRAME))
+                asm.mov(at.call(WALKED), :eax)
+              end
               asm.mov(at.call(PART), 0)
               asm.label("rt_music_part")
               asm.mov(:eax, at.call(PART))
@@ -1190,15 +1236,16 @@ module VBlank
             # rt_music_track: DI = the part's entry, ECX = the volume as written, now held on the part's channel.
             # rt_music_untrack: EAX = a channel whose note is held no longer, as a sound effect takes its voice.
             # rt_music_untrack_all: no voice holds a note, as a song is silenced (Reference::Player#silence_song).
-            def self.emit_level(asm, memory, at, table, table_at)
+            def self.emit_level(asm, memory, at, table, table_at, timer)
               m = SongTable
               full = IR::Tunes::FULL_LEVEL
-              level = at.call(IR::Tunes::LEVEL)
+              level = at.call(timer ? LEVEL_HEARD : IR::Tunes::LEVEL)
+              heard = !timer.nil?
               seen = at.call(LEVEL_SEEN)
               indexed = ->(name, extra = 0) { X86.mem(:bx, memory[name] + extra, size: 32) }
               asm.label("rt_music_relevel")
               asm.mov(:eax, level)
-              asm.xor(:eax, full)
+              asm.xor(:eax, full) unless heard
               asm.cmp(:eax, seen)
               asm.jne("rt_music_relevel_moved")
               asm.ret
