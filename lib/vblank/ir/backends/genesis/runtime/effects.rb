@@ -536,6 +536,16 @@ module VBlank
               asm.move(:w, asm.disp(0, m::EFFECT_RANK), asm.d(0))
               emit_claim_call(asm, at, entry: ENTRY, note: NOTE)
               asm.branch(:eq, "rt_sfx_frame_next")
+              if Music.takes_voices?(memory) # the voice is the song's no more, once a note of an effect sounds on it
+                asm.tst(:w, at.call(CLAIM_SOUNDS))
+                asm.branch(:eq, "rt_sfx_frame_not_taken")
+                asm.move(:w, at.call(CLAIM_CHANNEL), asm.d(1))
+                asm.subq(:w, 1, asm.d(1))
+                asm.moveq(1, asm.d(0))
+                asm.lsl(:w, asm.d(1), asm.d(0))
+                asm.or(:w, asm.d(0), at.call(Music::TAKEN))
+                asm.label("rt_sfx_frame_not_taken")
+              end
               if level_at # the tune's note there is no longer held for a new level to reach
                 asm.move(:w, at.call(CLAIM_CHANNEL), asm.d(0))
                 asm.jsr(asm.abs_l("rt_music_unhold"))

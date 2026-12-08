@@ -62,6 +62,7 @@ module VBlank
             @stopping = []      # ...and the effects of a group those cut off, stopped on that frame
             @running = {}       # an effect sounding -> how far into it, and each part's next event
             @holders = Hash.new(0) # a console voice -> the rank of whoever holds it (IR::Tunes.song_rank)
+            @taken_from_song = []  # the console voices a sound effect has sounded on since the song started (Audio::SoundDriver)
             @wobbles = {}       # a console voice -> how the note it holds wobbles (IR::Tunes::Wobble)
             @swings = {}        # ...and where its last one left off, for a vibrato that carries
             @stepping_shapes = {}        # a square voice -> the shapes its note steps through, and its frame (#step_shapes)
@@ -487,6 +488,12 @@ module VBlank
               # next note once there is one.
               shared = !channel.nil?
               sounds = sounds?(kind, part, event)
+              # A voice a sound effect has sounded on, under a driver whose effects keep it from the song
+              # until the song starts again: the part carries on in time, silent there for good.
+              if shared && song.effects_take_voices && @taken_from_song.include?(channel)
+                @cursors[number] += 1
+                next
+              end
               heard = if shared
                         claim_channel(channel, rank, sounds: sounds)
                       elsif lane
@@ -683,8 +690,10 @@ module VBlank
                 @log << [:note, name, frequency] if heard
                 next
               end
-              next unless claim_channel(channel, rank, sounds: song.keeps_voices || sounds?(kind, part, event))
+              sounds = song.keeps_voices || sounds?(kind, part, event)
+              next unless claim_channel(channel, rank, sounds: sounds)
 
+              @taken_from_song << channel if sounds && !@taken_from_song.include?(channel)
               @sounding.delete(channel) # the song's note there, if it had one, is gone
               @log << [:note, name, frequency]
               set_voice(channel, name, part, event)
@@ -759,6 +768,7 @@ module VBlank
 
             @stops_seen = @stops
             @held = false
+            @taken_from_song.clear
             silence_song if @playing
             @playing = @wanted
             @effect_tempo = @effect_tempo_now = @effect_count_at_song_start if @playing && @effect_count_at_song_start

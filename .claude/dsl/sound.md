@@ -27,7 +27,8 @@ repeats, up to 65536 in a game (`super-nintendo.md`, `songs`).
 ## In full
 
 - `sound_driver interrupts_per_second: 8000 / 96r, effects_tempo: :song, tick_count_at_song_start: 255 / 256r,
-  effects_start: :on_next_tick, silent_music_stops_ticks: true, cuts_own_notes: true, note_fade_out: 1 / 240r` —
+  effects_start: :on_next_tick, silent_music_stops_ticks: true, cuts_own_notes: true, note_fade_out: 1 / 240r,
+  effects_take_voices_from_song: true` —
   **how the original's sound driver keeps time, described once for the whole game**, before its songs and sound
   effects. A port reads each setting from its original, by measuring it in the emulator or reading its sound code,
   and every build then plays the effects and songs on the beats the original did. Every setting left out keeps
@@ -45,7 +46,14 @@ repeats, up to 65536 in a game (`super-nintendo.md`, `songs`).
   whose count comes round, as a driver that keys its effects only on a tick does. `silent_music_stops_ticks: true`
   skips the tick while the music is at volume 0, from `music_volume 0` or a fade out that has reached silence: the
   count stands still and the effects wait until the music is heard again. `cuts_own_notes:` and `note_fade_out:`
-  are the Score settings of those names, for every effect and every Score. The Score forms still work; a wake
+  are the Score settings of those names, for every effect and every Score. **`effects_take_voices_from_song: true`
+  has a sound effect take a voice from the playing song for good**, as a driver that never writes a voice for the
+  song again once an effect has sounded on it: after the effect ends the song stays silent on that voice, its other
+  parts and its timing unchanged, until a song starts again (a song named again while it plays changes nothing).
+  Left out, the song is heard on the voice again from its next note. It is for the console voices (squares, wave,
+  noise), not recordings. The interpreter and the Sega Genesis make it; every other console and the C, JavaScript
+  and Ruby builds refuse it by name. It costs a Genesis game that names it a word of memory and a few instructions
+  where an effect's note and a song's note look for a voice; any other game, nothing. The Score forms still work; a wake
   setting named on a Score and on the driver both is a friendly error, and so is describing the driver twice or
   after the sound. **`sfx.play :step, sent_after_rows: 32` says the screen row a request is sent at**, counted from
   the start of the vertical blank, where the pass asking for it begins; `play_song` and a song list's `play` take it

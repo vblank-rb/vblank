@@ -51,6 +51,10 @@ module VBlank
             # ...and in a game with a song that keeps the fraction of a frame its loop has (IR::Tunes.exact_loop):
             # the frame this time round ends on, and where the count of the loop's fraction has got to, in 65536ths.
             LOOP_END = "rt music loop end"
+            # ...and in a game whose driver has a sound effect take a voice from the song for good (Audio::SoundDriver's
+            # +effects_take_voices_from_song+): a bit for each voice (bit 0 for channel 1) an effect has sounded on since
+            # the song started, which the song's parts then leave silent.
+            TAKEN = "rt music taken"
             LOOP_FRACTION = "rt music loop fraction"
             SONG = "rt music song" # Where the playing tune's record is, an address
             CURSORS = "rt music cursors" # Each part's next note
@@ -104,8 +108,10 @@ module VBlank
 
             # +follows_level+ for a game that sets the music volume; +effects+ how many sound effects it has.
             def reserve(memory, follows_level: false, effects: 0, holds: false, wobbles: false, steps_shapes: false, swells: false,
-                        slides: false, sides: false, effect_clock_step: nil, effect_tempo_step: nil, tempo_now: false, fm: false, exact_loop: false)
+                        slides: false, sides: false, effect_clock_step: nil, effect_tempo_step: nil, tempo_now: false, fm: false, exact_loop: false,
+                        takes_voices: false)
               memory.reserve(FM_MARK, 2) if fm
+              memory.reserve(TAKEN, 2) if takes_voices && effects.positive?
               [LOOP_END, LOOP_FRACTION].each { |name| memory.reserve(name, 2) } if exact_loop
               voices = voice_count(fm)
               parts = part_count(fm)
@@ -158,6 +164,7 @@ module VBlank
 
             def holds?(memory) = memory.reserved?(TUNE_HELD)
             def exact_loops?(memory) = memory.reserved?(LOOP_END)
+            def takes_voices?(memory) = memory.reserved?(TAKEN)
             def wobbles?(memory) = memory.reserved?(WOBBLES)
             def plays_fm_voices?(memory) = memory.reserved?(FM_MARK)
 
@@ -832,6 +839,7 @@ module VBlank
               asm.rts
               asm.label("rt_music_switch_change")
               asm.clr(:w, at.call(TUNE_HELD)) if holds?(memory)
+              asm.clr(:w, at.call(TAKEN)) if takes_voices?(memory) # a song starting gives the voices back
               asm.move(:w, at.call(STOPS), at.call(STOPS_SEEN))
               asm.tst(:w, at.call(PLAYING))
               asm.branch(:eq, "rt_music_switch_quiet")
@@ -941,6 +949,15 @@ module VBlank
               if sharing
                 # A voice a sound effect holds with a higher rank: the part carries on in time, silent here
                 # (Reference::Player#play_song_frame).
+                if takes_voices?(memory) # a voice an effect has sounded on: silent for the song, carrying on in time
+                  asm.movea(:l, at.call(ENTRY), asm.a(0))
+                  asm.move(:w, asm.disp(0, m::CHANNEL), asm.d(1))
+                  asm.subq(:w, 1, asm.d(1))
+                  asm.moveq(1, asm.d(0))
+                  asm.lsl(:w, asm.d(1), asm.d(0))
+                  asm.and(:w, at.call(TAKEN), asm.d(0))
+                  asm.branch(:ne, "rt_music_part_passed")
+                end
                 asm.movea(:l, at.call(SONG), asm.a(0))
                 asm.move(:w, asm.disp(0, m::RANK), asm.d(0))
                 Effects.emit_claim_call(asm, at, fm: plays_fm_voices?(memory))

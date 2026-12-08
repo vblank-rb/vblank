@@ -817,6 +817,7 @@ module VBlank
           # not play once, and never a sound effect's notes.
           def encoded_song(song, passes, comes_round:)
             refuse_exact_loop!(song)
+            refuse_effects_take_voices!(song)
             lanes = 0
             numbers = [song.total_frames, Tunes.loop_frame(song), Tunes.plays_once?(song) ? 1 : 0, Tunes.song_rank(song),
                        song.voices.size]
@@ -838,6 +839,16 @@ module VBlank
 
             raise NotMadeYet.new("The song #{song.name.inspect} has `exact_loop: true`. #{build_name} does not make that yet. " \
                                  "The cartridge build for the Sega Genesis does.", part: "a loop that keeps a fraction of a frame")
+          end
+
+          # A game whose driver has a sound effect take a voice from the song for good (Audio::SoundDriver's
+          # +effects_take_voices_from_song+) plays the song on the voice again after the effect, as the
+          # interpreter does not.
+          def refuse_effects_take_voices!(song)
+            return unless song.effects_take_voices
+
+            raise NotMadeYet.new("The sound driver has `effects_take_voices_from_song: true`. #{build_name} does not make that " \
+                                 "yet. The cartridge build for the Sega Genesis does.", part: "a sound effect that takes a voice from the song")
           end
 
           # The number the runtime knows a kind of part by. A part that plays an FM instrument has none: the

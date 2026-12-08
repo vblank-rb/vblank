@@ -2229,7 +2229,8 @@ module VBlank
       # +starts_on_tick+ keys an effect only on a tick, and +silent_music_stops_ticks+ stands the count still
       # while the music is at volume 0 (Audio::SoundDriver). +loop_start+ and +loop_length+ are where the loop
       # starts and how long it is in exact frames, for a song that keeps the fraction of a frame its loop has
-      # (IR::Tunes.exact_loop).
+      # (IR::Tunes.exact_loop). +effects_take_voices+ means a voice a sound effect has sounded on stays silent for
+      # the song until a song starts again (Audio::SoundDriver).
       class Song
         include Node
         kind :song
@@ -2240,7 +2241,7 @@ module VBlank
                  length_from_file: :file_song_length, timer_rate: :rate, interrupt_rate: :rate,
                  cuts_own_notes: :flag, note_fade_out: :rate, tick_count_at_song_start: :rate,
                  on_tune_tempo: :flag, tick_rate: :rate, starts_on_tick: :flag, silent_music_stops_ticks: :flag,
-                 loop_start: :frames, loop_length: :frames
+                 loop_start: :frames, loop_length: :frames, effects_take_voices: :flag
 
         # +length_from_file+ is where the song's length and the tick it comes round to are in the
         # file the program is handed as it starts (a StartFile::SongLength), or absent for a song

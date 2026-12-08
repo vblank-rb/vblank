@@ -96,6 +96,12 @@ module VBlank
     # the interpreter and the Sega Genesis play it; any other console refuses a game that sets it, for
     # a loop with a fraction (IR::Guardrails, ExactLoopNotMadeYet).
     #
+    # A song that sound effects take voices from. `effects_take_voices: true` on a song's Score means a voice
+    # a sound effect has sounded on stays silent for the song, though its other parts and its timing go on,
+    # until a song starts again. It is set for every song by the sound driver
+    # (SoundDriver's +effects_take_voices_from_song+), which is where a game names it. Only the interpreter
+    # and the Sega Genesis play it (IR::Guardrails, EffectsTakeVoicesNotMadeYet).
+    #
     # The tempo count on a driver's interrupt. A driver's tempo count, which a tick falls out of as it comes
     # round (`interrupts_per_second:`), runs from power-on and no effect moves it, so which interrupt each
     # tick lands on depends on where it stands. Many a driver sets it again when a song starts:
@@ -126,7 +132,8 @@ module VBlank
     # plays once, as with `plays_once: true`.
     Score = Data.define(:parts, :tempo, :ticks_per_beat, :length, :loop_from, :plays_once, :priority, :group,
                         :low_notes_intended, :keeps_voices, :longest, :on_timer, :interrupts_per_second,
-                        :cuts_own_notes, :note_fade_out, :tick_count_at_song_start, :on_tune_tempo, :exact_loop)
+                        :cuts_own_notes, :note_fade_out, :tick_count_at_song_start, :on_tune_tempo, :exact_loop,
+                        :effects_take_voices)
 
     class Score
       # Frames a second, the rate the music is played at — the same round figure a song block's
@@ -144,7 +151,8 @@ module VBlank
       def initialize(parts:, tempo: 120, ticks_per_beat: 24, length: nil, loop_from: nil, plays_once: false,
                      priority: 0, group: nil, low_notes_intended: false, keeps_voices: false, longest: nil,
                      on_timer: false, interrupts_per_second: nil, cuts_own_notes: false,
-                     note_fade_out: nil, tick_count_at_song_start: nil, on_tune_tempo: false, exact_loop: false)
+                     note_fade_out: nil, tick_count_at_song_start: nil, on_tune_tempo: false, exact_loop: false,
+                     effects_take_voices: false)
         super
       end
 
@@ -213,6 +221,7 @@ module VBlank
         song[:note_fade_out] = Rational(note_fade_out) if note_fade_out
         song[:tick_count_at_song_start] = Rational(tick_count_at_song_start) if tick_count_at_song_start
         song[:on_tune_tempo] = true if on_tune_tempo
+        song[:effects_take_voices] = true if effects_take_voices
         song[:tick_rate] = tick_rate if tick_rate
         song.merge!(exact_loop_of(frames, ticks)) if exact_loop && !plays_once
         return song unless loop_from
@@ -478,6 +487,7 @@ module VBlank
           interrupts!(score)
           true_or_false!(:cuts_own_notes, score.cuts_own_notes)
           true_or_false!(:exact_loop, score.exact_loop)
+          true_or_false!(:effects_take_voices, score.effects_take_voices)
           note_fade_out!(score)
           tick_counts!(score)
           score.parts.each_with_index { |part, number| part!(part, number) }

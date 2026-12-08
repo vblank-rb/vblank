@@ -173,6 +173,10 @@ module VBlank
         # Whether any song of +program+ keeps the fraction of a frame its loop has (IR::Tunes.exact_loop).
         def self.exact_loops?(program) = IR::Tunes.declared_songs(program).any? { |song| IR::Tunes.exact_loop(song) }
 
+        # Whether the game's driver has a sound effect take a voice from the song for good
+        # (Audio::SoundDriver's +effects_take_voices_from_song+).
+        def self.effects_take_voices?(program) = IR::Tunes.declared_songs(program).any?(&:effects_take_voices)
+
         def self.fm_parts?(program) = IR::Tunes.declared_songs(program).any? { |song| song.voices.any? { |part| IR::Tunes.part_kind(part) == :fm } }
         def self.wobbles?(program) = any_note?(program) { |part, event| Audio::Vibrato.moves?(IR::Tunes.said_vibrato(part, event)) }
 

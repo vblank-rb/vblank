@@ -27,24 +27,31 @@ module VBlank
     #   wait, until the music is heard again.
     # - +cuts_own_notes+ and +note_fade_out+: as the Score settings of the same names, for every effect,
     #   and for every Score's notes.
+    # - +effects_take_voices_from_song+: a sound effect that has sounded on a voice takes it from the
+    #   playing song for good. After the effect ends the song stays silent on that voice, though its
+    #   other parts and its timing go on, until a song is played again (Score's +effects_take_voices+).
+    #   Without it, the song is heard again on the voice from its next note.
     #
     # A request can also say at which screen row it is sent (`sfx.play :step, sent_after_rows: 32`),
     # counted from the start of the console's vertical blank, which is where the pass asking for it
     # begins. The driver picks it up on its next wake, part way through the frame (IR::Tunes.row_share).
     SoundDriver = Data.define(:interrupts_per_second, :effects_tempo, :tick_count_at_song_start, :effects_start,
-                              :silent_music_stops_ticks, :cuts_own_notes, :note_fade_out)
+                              :silent_music_stops_ticks, :cuts_own_notes, :note_fade_out,
+                              :effects_take_voices_from_song)
 
     class SoundDriver
       EFFECTS_TEMPOS = %i[own song].freeze
       EFFECT_STARTS = %i[at_once on_next_tick].freeze
 
       def initialize(interrupts_per_second: nil, effects_tempo: :own, tick_count_at_song_start: nil,
-                     effects_start: :at_once, silent_music_stops_ticks: false, cuts_own_notes: false, note_fade_out: nil)
+                     effects_start: :at_once, silent_music_stops_ticks: false, cuts_own_notes: false, note_fade_out: nil,
+                     effects_take_voices_from_song: false)
         super
         refuse_unknown_choice!(:effects_tempo, effects_tempo, EFFECTS_TEMPOS)
         refuse_unknown_choice!(:effects_start, effects_start, EFFECT_STARTS)
         refuse_not_true_or_false!(:silent_music_stops_ticks, silent_music_stops_ticks)
         refuse_not_true_or_false!(:cuts_own_notes, cuts_own_notes)
+        refuse_not_true_or_false!(:effects_take_voices_from_song, effects_take_voices_from_song)
         refuse_settings_without_interrupts!
       end
 
@@ -60,8 +67,12 @@ module VBlank
                        tick_count_at_song_start: tick_count_at_song_start || score.tick_count_at_song_start)
       end
 
-      # ...and of a song's: only how its notes fade.
-      def song_settings(score) = { note_fade_out: score.note_fade_out || note_fade_out }
+      # ...and of a song's: how its notes fade, and whether a voice an effect sounded on stays silent for it.
+      def song_settings(score)
+        settings = { note_fade_out: score.note_fade_out || note_fade_out }
+        settings[:effects_take_voices] = true if effects_take_voices_from_song
+        settings
+      end
 
       # Whether the driver keys an effect only on a tick (+effects_start+ `:on_next_tick`).
       def starts_on_tick? = effects_start == :on_next_tick

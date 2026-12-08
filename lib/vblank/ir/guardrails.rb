@@ -342,6 +342,7 @@ require_relative "guardrails/effect_on_timer_this_frame"
 require_relative "guardrails/effect_tune_tempo_unknown"
 require_relative "guardrails/sound_driver_not_made_yet"
 require_relative "guardrails/exact_loop_not_made_yet"
+require_relative "guardrails/effects_take_voices_not_made_yet"
 require_relative "guardrails/row_without_wakes"
 require_relative "guardrails/row_past_frame"
 require_relative "guardrails/song_too_many_parts"
@@ -412,6 +413,7 @@ module VBlank
         Checks::EffectTuneTempoUnknown.new,
         Checks::SoundDriverNotMadeYet.new,
         Checks::ExactLoopNotMadeYet.new,
+        Checks::EffectsTakeVoicesNotMadeYet.new,
         Checks::RowWithoutWakes.new,
         Checks::RowPastFrame.new,
         Checks::SongTooManyParts.new,
