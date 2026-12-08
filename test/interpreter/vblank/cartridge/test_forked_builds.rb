@@ -50,10 +50,11 @@ class TestForkedBuilds < Minitest::Test
   end
 
   def test_the_setting_turns_it_off
+    saved = ENV.fetch("VBLANK_PARALLEL", nil)
     ENV["VBLANK_PARALLEL"] = "0"
 
     refute_predicate VBlank::Cartridge::ForkedBuilds, :enabled?
   ensure
-    ENV.delete("VBLANK_PARALLEL")
+    ENV["VBLANK_PARALLEL"] = saved
   end
 end

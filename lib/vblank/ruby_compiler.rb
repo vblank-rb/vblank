@@ -47,6 +47,7 @@ require_relative "ruby_compiler/array_walks"      # The walks of an Array that a
 require_relative "ruby_compiler/setup_watch"      # What a once run while building is watched for
 require_relative "ruby_compiler/outside_reach"    # What a game's setup can reach outside its build, read from its code
 require_relative "ruby_compiler/outside_state"    # What the game keeps outside its build, put back before each rebuild
+require_relative "ruby_compiler/known_seed"        # The places a settled build knew, kept for the next build
 require_relative "ruby_compiler/once_allow_list"  # Whether a once may run while the game builds
 require_relative "ruby_compiler/once"             # Parts made once in per-frame code
 require_relative "ruby_compiler/order"            # Ruby's order of evaluation, kept for values read later

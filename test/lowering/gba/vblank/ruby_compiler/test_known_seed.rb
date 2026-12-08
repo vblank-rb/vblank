@@ -1,0 +1,143 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "digest"
+require "fileutils"
+require "stringio"
+require "tmpdir"
+
+# A game on the compiler is built again until a round finds no place it did not know was played. The places a
+# build settled on are kept, and the next build of the game starts with them and takes one round, as long as that
+# round finds nothing new and writes every place the seed holds.
+# An object setup makes whose field per-frame code changes: a place the first round does not know is played.
+SeedBall = Struct.new(:x)
+
+class TestKnownSeed < Minitest::Test
+  runs_on_the_main_ractor! # sets the folder the seed is kept in, and the logger, for the whole process
+
+  def setup
+    @folder = Dir.mktmpdir("known-seed-test")
+    @said = StringIO.new
+    @saved_logger = VBlank.logger
+    VBlank.logger = VBlank::Logger.new(@said, level: :info)
+    @runs_file = File.join(@folder, "setup-runs")
+  end
+
+  def teardown
+    VBlank.logger = @saved_logger
+    FileUtils.rm_rf(@folder)
+  end
+
+  # A number setup makes that per-frame code changes: the first build does not know it is played, so a second is needed.
+  private def game_counting_runs
+    runs_file = @runs_file
+    VBlank.game("SEEDED", consoles: %i[gba], plain_ruby: :compiled) do
+      File.write(runs_file, "x", mode: "a")
+      screen :bitmap
+      ball = SeedBall.new(0)
+      func :show do
+        fill_rect ball.x, 10, 8, 8, :white
+      end
+      game_loop do
+        ball.x += 1
+        call :show
+      end
+    end
+  end
+
+  # How many times setup ran since #forget_setup_runs: a file the game's setup appends to, since what setup keeps in
+  # a variable is put back before each round.
+  private def setup_runs = File.exist?(@runs_file) ? File.size(@runs_file) : 0
+
+  private def forget_setup_runs = FileUtils.rm_f(@runs_file)
+
+  private def digest_of_build(forced: true)
+    VBlank::RubyCompiler::KnownSeed.with(folder: @folder, forced: forced) do
+      Digest::SHA256.hexdigest(game_counting_runs.build_rom(console: :gba, from_cache: false).buffer.to_s)
+    end
+  end
+
+  def test_the_second_build_takes_one_round_and_the_same_bytes
+    first = digest_of_build
+    rounds_without_a_seed = setup_runs
+    forget_setup_runs
+    second = digest_of_build
+
+    assert_operator rounds_without_a_seed, :>, 1, "the game needs more than one round without a seed"
+    assert_equal 1, setup_runs, "setup runs once with a seed"
+    assert_equal first, second
+    assert_match(/known seed.*used/, @said.string)
+  end
+
+  def test_a_seed_with_a_place_the_build_does_not_write_is_rejected_and_the_bytes_are_the_same
+    first = digest_of_build
+    rounds_without_a_seed = setup_runs
+    add_unwritten_place_to_the_kept_seed
+    forget_setup_runs
+    second = digest_of_build
+
+    assert_equal first, second
+    assert_equal rounds_without_a_seed + 1, setup_runs, "the seeded round is thrown away and the game is built as without a seed"
+    assert_match(/known seed.*rejected/, @said.string)
+  end
+
+  def test_a_seed_that_lacks_a_place_is_rejected_and_the_bytes_are_the_same
+    first = digest_of_build
+    rounds_without_a_seed = setup_runs
+    keep_the_seed_with(&:clear)
+    forget_setup_runs
+    second = digest_of_build
+
+    assert_equal first, second
+    assert_equal rounds_without_a_seed + 1, setup_runs, "the seeded round is thrown away and the game is built as without a seed"
+  end
+
+  def test_a_seed_that_was_rejected_twice_in_a_row_is_left_alone_for_a_while
+    first = digest_of_build
+    rounds_without_a_seed = setup_runs
+    keep_the_seed_with(strikes: 2) { |_known| nil }
+    forget_setup_runs
+    second = digest_of_build
+
+    assert_equal first, second
+    assert_equal rounds_without_a_seed, setup_runs, "a good seed with two strikes is not tried, so the game takes its usual rounds"
+  end
+
+  def test_a_seed_that_is_accepted_loses_its_strikes
+    digest_of_build
+    keep_the_seed_with(strikes: 1) { |_known| nil }
+    digest_of_build
+    forget_setup_runs
+    digest_of_build
+
+    assert_equal 1, setup_runs, "the seed was accepted after one strike, and is still tried"
+  end
+
+  def test_the_setting_turns_it_off
+    saved = ENV.fetch("VBLANK_PARALLEL", nil)
+    ENV["VBLANK_PARALLEL"] = "0"
+    digest_of_build(forced: false)
+    forget_setup_runs
+    digest_of_build(forced: false)
+
+    assert_operator setup_runs, :>, 1
+    assert_empty Dir.glob(File.join(@folder, "*.known"))
+  ensure
+    ENV["VBLANK_PARALLEL"] = saved
+  end
+
+  private def add_unwritten_place_to_the_kept_seed
+    keep_the_seed_with do |known|
+      known << VBlank::RubyCompiler::Places::Key.new(file: "elsewhere.rb", scope_start: 1, name: :never_written)
+    end
+  end
+
+  # Writes the kept seed again after the block changes its list of places.
+  private def keep_the_seed_with(strikes: 0)
+    path = Dir.glob(File.join(@folder, "*.known")).first
+    entry = Marshal.load(File.binread(path))
+    known = entry.known.dup
+    yield known
+    File.binwrite(path, Marshal.dump(VBlank::RubyCompiler::KnownSeed::Entry.new(known: known, room_classes: entry.room_classes, strikes: strikes)))
+  end
+end

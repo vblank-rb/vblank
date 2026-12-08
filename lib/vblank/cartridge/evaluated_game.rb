@@ -43,15 +43,56 @@ module VBlank
         # or a once the game makes as it plays (RubyCompiler.build_onces_known). A game on today's
         # front end is built once.
         RubyCompiler.serializing_build(block) do
-          loop do
-            @block = block
-            again = RubyCompiler.build_onces_known(block) { run_block(block, make) }
-            block = again || RubyCompiler.next_build(block, @builder) or break
+          seed = RubyCompiler::KnownSeed.new(block, options) if block.is_a?(RubyCompiler::GameBlock) && RubyCompiler::KnownSeed.enabled?
+          kept = seed&.read
+          outcome = if kept.nil? then :none
+                    elsif !kept.worth_trying? then :left_alone
+                    else seeded_round_settles?(block, make, kept) ? :accepted : :rejected
+                    end
+          if outcome == :accepted
+            seed.note_accepted(kept)
+          else
+            loop do
+              @block = block
+              again = RubyCompiler.build_onces_known(block) { run_block(block, make) }
+              block = again || RubyCompiler.next_build(block, @builder) or break
+            end
+            seed&.write(@block, kept, outcome)
           end
         end
         # Nothing changes the tree after this, so every pass that reads it can read an index
         # rather than walking it again (see IR::Node#mark_written!).
         @program = @builder.program.mark_written!
+      end
+
+      # Builds +block+ once knowing the places of +kept+ (RubyCompiler::KnownSeed), and tells whether that round is the
+      # game's build: it found nothing new, and wrote every place the seed holds. Where it is not, or the round stops
+      # for any reason, the game is built from the start as without a seed.
+      private def seeded_round_settles?(block, make, kept)
+        # What the game keeps outside its build is noted before the seeded round changes it, so a build that
+        # starts again puts it back as after any earlier round.
+        block.note_outside
+        seeded = block.rebuilt_with(known: kept.known.to_set.freeze, room_classes: kept.room_classes.to_set.freeze)
+        @block = seeded
+        again = RubyCompiler.build_onces_known(seeded) { run_block(seeded, make) }
+        return say_seed_rejected("a once or a changing object needed another round") if again
+
+        learnt = RubyCompiler.next_build(seeded, @builder)
+        unneeded = RubyCompiler::KnownSeed.unfound_in(@builder, seeded.known)
+        if learnt.nil? && unneeded.empty?
+          VBlank.logger.info("known seed") { "used: #{seeded.known.size} places, one round" }
+          return true
+        end
+
+        say_seed_rejected("#{learnt ? (learnt.known - seeded.known).size : 0} places added, #{unneeded.size} not needed")
+      rescue StandardError => e
+        say_seed_rejected("the round stopped with #{e.class}")
+      end
+
+      # Says, at the info level, that a kept seed was not used, and why. Gives false.
+      private def say_seed_rejected(why)
+        VBlank.logger.info("known seed") { "rejected: #{why}" }
+        false
       end
 
       private def run_block(block, make)
