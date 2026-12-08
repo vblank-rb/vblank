@@ -77,6 +77,19 @@ module VBlank
       # what a program keeps outside its own segments: the flat build's fault mark (Runtime::Flat::FAULT_MARK_AT).
       def peek_linear(address, count) = @core.peek(address, count)
 
+      # The letters on a text screen (mode 3, 80 by 25): what a program that stopped in words has said. The card's memory
+      # as DOSBox keeps it (Core#vga_memory) holds the text's characters two bytes apart, the screen's first page from the
+      # start.
+      def text_screen
+        memory = @core.vga_memory
+        characters = Array.new(TEXT_COLUMNS * TEXT_ROWS) { |cell| memory.getbyte(cell * TEXT_CELL_STRIDE) }
+        characters.each_slice(TEXT_COLUMNS).map { |row| row.pack("C*").rstrip }.join("\n")
+      end
+
+      TEXT_COLUMNS = 80
+      TEXT_ROWS = 25
+      TEXT_CELL_STRIDE = 2
+
       # A keyboard has no motor.
       def motor_on? = false
 

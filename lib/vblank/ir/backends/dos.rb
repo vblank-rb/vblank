@@ -211,7 +211,7 @@ module VBlank
             asm.selectors = Runtime::Flat::SELECTORS
             Runtime::Flat.emit_real_mode_start(asm, memory, extended_art: extended_art)
             Runtime::Flat.emit_tables(asm, Runtime::Flat.handlers_by_irq(timer: "rt_timer", keyboard: "rt_keyboard"),
-                                      art_base: extended_art ? Runtime::Flat::EXTENDED_BASE : 0)
+                                      real_call: !extended_art.nil?)
           else
             asm.jmp("start")
           end
@@ -238,13 +238,15 @@ module VBlank
           DOS.refuse_too_much_art!(art.bytesize) unless flat
           raise "the art changed size between two builds of one game" if extended_art && extended_art.bytes != art.bytesize
 
-          sounds_segment = extended_art ? art_segment : art_segment + (art.bytesize / 16)
-          data_segment = sounds_segment + (lowering.sound_region.bytesize / 16)
+          layout = DOS.layout_after_code(art_segment: art_segment, art_bytes: art.bytesize, sound_bytes: lowering.sound_region.bytesize,
+                                         art_in_file_tail: !extended_art.nil?)
+          sounds_segment = layout.sounds_segment
+          data_segment = layout.data_segment
           shown = DOS.picture_shown_after_data(memory.screen, second: second)
           after_pictures = shown + Runtime::Rows.picture_paragraphs(memory.screen)
           if flat
             refuse_too_much_extended_art!(art.bytesize)
-            conventional_image = (art_segment * 16) + (extended_art ? 0 : art.bytesize + lowering.sound_region.bytesize)
+            conventional_image = layout.image_bytes
             refuse_too_much_memory!(conventional_image, after_pictures, art_bytes: art.bytesize, extended: !extended_art.nil?)
           end
           assembled = asm.assemble(code: 0, art: art_segment, sounds: sounds_segment, data: data_segment, back: data_segment + PICTURE_AFTER_DATA,
@@ -256,11 +258,25 @@ module VBlank
                               bytes: ByteCounts.new(code: asm.here, data: art.bytesize + lowering.sound_region.bytesize),
                               routines: DOS.game_routines(asm.labels, asm.here),
                               sound_entries: lowering.sound_entries, labels: asm.labels, data_segment: data_segment)
-          image = assembled.bytes.ljust(art_segment * 16, "\0") + (extended_art ? "".b : art + lowering.sound_region)
+          image = assembled.bytes.ljust(art_segment * 16, "\0") + (extended_art ? lowering.sound_region : art + lowering.sound_region)
           Cartridge::DOSEXE.new(image, title: title, entry: [0, 0], overlay: extended_art ? art : "".b,
                                 stack: [data_segment, 0xFFFE], relocations: assembled.segment_words.map { |at| [0, at] },
                                 extra_paragraphs: after_pictures + (lowering.saves? ? SAVE_PARAGRAPHS : 0),
                                 built: places)
+        end
+
+        # Where the segments after the code are, in paragraphs, and how many bytes DOS loads.
+        Layout = Data.define(:sounds_segment, :data_segment, :image_bytes)
+
+        # The layout of what follows the code (which ends at +art_segment+, the next whole paragraph). The sound region is
+        # always in the loaded image, after the art where the art is in the image and straight after the code where the art
+        # is the file's tail (+art_in_file_tail+, DOSEXE's overlay, which DOS never loads). The numbers' segment follows
+        # what is loaded, so it never lies over bytes the file does not hold.
+        def self.layout_after_code(art_segment:, art_bytes:, sound_bytes:, art_in_file_tail:)
+          art_loaded = art_in_file_tail ? 0 : art_bytes
+          sounds_segment = art_segment + (art_loaded / 16)
+          Layout.new(sounds_segment: sounds_segment, data_segment: sounds_segment + (sound_bytes / 16),
+                     image_bytes: (art_segment * 16) + art_loaded + sound_bytes)
         end
 
         # A segment of 64K for the numbers and the stack, in memory the loader gives beyond the file.

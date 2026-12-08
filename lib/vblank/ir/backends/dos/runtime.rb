@@ -218,7 +218,7 @@ module VBlank
             emit_picture_shown(asm, memory, sprites: sprites, view: view) if second
             emit_keyboard(asm, memory)
             emit_timer(asm, memory)
-            Flat.emit_exception_handler(asm) if memory.screen.flat?
+            Flat.emit_exception_handler(asm, fault_address: !extended_art.nil?) if memory.screen.flat?
             if extended_art
               Flat.emit_real_interrupt(asm, memory)
               Flat.emit_load_art(asm, memory, extended_art)
@@ -444,6 +444,8 @@ module VBlank
             asm.out_byte(0xA1)
             emit_timer_start(asm, memory)
             asm.sti
+            # From here a call back to DOS is refused (Flat.emit_real_interrupt): the BIOS's timer would run at its rate.
+            asm.mov(Flat.real_timer_running_place(memory), 1) if memory.reserved?(Flat::REAL_REGISTERS)
           end
 
           # The end of a pass, stopping, and the wait for a retrace they share.

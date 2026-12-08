@@ -51,6 +51,13 @@ module RubyDOSEmulator
     # libretro's number for a keyboard (RETRO_DEVICE_KEYBOARD), as what is plugged into the first port.
     KEYBOARD = 3
 
+    # The machine's memory in megabytes (DOSBox's own default) and whether it has the memory managers (XMS, and EMS: DOSBox's
+    # BIOS reports no extended memory with either) every PC with HIMEM.SYS has, as DOSBox has it by default. A test of a program that wants memory past the first megabyte sets these
+    # two environment variables for one run, to see it start with a manager, without one, and with too little memory.
+    DEFAULT_MEMORY_MEGABYTES = "16"
+    MEMORY_SETTING = "RUBY_DOS_EMULATOR_MEMORY"
+    XMS_SETTING = "RUBY_DOS_EMULATOR_XMS"
+
     # DOSBox's speed: processor cycles in each millisecond. 30000 is about a fast 486.
     CYCLES = 30_000
 
@@ -245,10 +252,10 @@ module RubyDOSEmulator
       <<~CONF
         [dosbox]
         machine=svga_s3
-        memsize=16
+        memsize=#{ENV.fetch(MEMORY_SETTING, DEFAULT_MEMORY_MEGABYTES)}
         [dos]
-        xms=false
-        ems=false
+        xms=#{ENV.fetch(XMS_SETTING, 'true')}
+        ems=#{ENV.fetch(XMS_SETTING, 'true')}
         [render]
         aspect=false
         scaler=none
