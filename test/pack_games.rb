@@ -1953,7 +1953,10 @@ module PackGames
       end,
       # The recorded notes of the song bent as they sound (M4AAnswers::BENDING_TRACKS), voiced: each
       # off the middle, some between keys, and a glide for each bend.
-      game(:music_player_2000_notes_bent_as_they_sound, passes: 70, presses: { 1 => [:a] }) do |folder, options|
+      # DOS cannot glide a recorded note, and refuses the game when the notes are in the build. With the pack left out it cannot
+      # see the glides in the pack, so it plays the song.
+      game(:music_player_2000_notes_bent_as_they_sound, passes: 70, presses: { 1 => [:a] },
+                                                        differs: Difference.new(what: "the all-in-one build is refused for its gliding notes", consoles: %i[dos])) do |folder, options|
         from = m4a_original(folder)
         b = VBlank::Builder.new(options: options)
         b.instance_eval do

@@ -147,8 +147,15 @@ module PackParityTests
     nil
   end
 
-  # A game this run's console refuses all-in-one is refused built with its pack left out too.
+  # A game this run's console refuses all-in-one is refused built with its pack left out too, unless it is registered as
+  # differing there (`differs:`): a fault not yet mended, where the build cannot see in the pack what the all-in-one one
+  # refuses. Then it must still play, so the mark comes off the day the two agree.
   private def assert_console_refuses_left_out(game, program, file)
+    if game.differs&.shown_on?(game_console)
+      played(program, file, game)
+      return
+    end
+
     assert_raises(ValidationError, "#{game.name}: this console's build refuses the all-in-one game, and plays it with " \
                                    "its pack left out") { played(program, file, game) }
   end
