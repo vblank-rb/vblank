@@ -98,7 +98,7 @@ module VBlank
             self
           end
 
-          NO_TIME_GIVEN = Ractor.make_shareable(Time.utc(2000, 1, 1))
+          NO_TIME_GIVEN = IR::Clock::UNTOLD_START
 
           private
 

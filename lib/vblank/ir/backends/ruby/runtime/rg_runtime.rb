@@ -49,10 +49,12 @@ def rg_runtime_setup
   @rg_handler_state = RG_HANDLER_NONE_STOPPED  # a handler stopped to wait, and whether its wait is over
   @rg_handler_waited = 0                       # whether the handler just run stopped
   @rg_frame_end_pending = 0                       # the walk is over: its frame ends at the next boundary
-  @rg_clock_present = 0
-  @rg_clock_set = 0
-  @rg_clock_counts_frames = 0 # moved on a frame at each boundary, rather than told the time
-  @rg_clock_seconds = 0       # the time now, as seconds from the start of 1970...
+  # A console whose clock is always there (RG_CLOCK_ALWAYS_PRESENT) starts it, set, at a moment of its
+  # own until a test names another (rg_clock_starts_at).
+  @rg_clock_present = RG_CLOCK_ALWAYS_PRESENT ? 1 : 0
+  @rg_clock_set = RG_CLOCK_ALWAYS_PRESENT ? 1 : 0
+  @rg_clock_counts_frames = RG_CLOCK_ALWAYS_PRESENT ? 1 : 0 # moved on a frame at each boundary, rather than told the time
+  @rg_clock_seconds = RG_CLOCK_ALWAYS_PRESENT ? RG_CLOCK_UNTOLD_SECONDS : 0 # the time now, as seconds from the start of 1970...
   @rg_clock_ticks = 0         # ...and the console's ticks into the next second
   @rg_clock_kept_days = 0
   @rg_clock_kept_seconds = 0

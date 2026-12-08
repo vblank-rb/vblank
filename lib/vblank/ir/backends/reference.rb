@@ -537,7 +537,8 @@ module VBlank
         #
         # A run never told reads no clock at all (`clock.present?` is false), which is what a
         # cartridge without the chip reads — so nothing a test checks ever depends on the time it
-        # happens to be when the test runs.
+        # happens to be when the test runs. A console whose clock is always there
+        # (Console::Description#clock_always_present, the PC's) reads one set at IR::Clock::UNTOLD_START.
         #
         # The chip is the one the program's console carries: on a console whose chip keeps no date
         # (Console::Description#clock_keeps_date) it counts days from the day +time+ names, the game
@@ -4702,10 +4703,17 @@ module VBlank
 
         # The clock's own time now, before anything the game set is added on; nil for no clock.
         def clock_now
-          return unless @clock_started
+          started = clock_started_at
+          return unless started
 
-          moved = IR::Clock.moved_on(@clock_started, @screen_frame * @console.frame_seconds)
-          clock_keeps_date? ? moved : IR::Clock.undated(moved, @clock_started)
+          moved = IR::Clock.moved_on(started, @screen_frame * @console.frame_seconds)
+          clock_keeps_date? ? moved : IR::Clock.undated(moved, started)
+        end
+
+        # The moment the clock read at power-on: the one #clock_at named, else where a console whose
+        # clock is always there (Console::Description#clock_always_present) starts it, else nil.
+        def clock_started_at
+          @clock_started || (IR::Clock::UNTOLD_START if @console.clock_always_present)
         end
 
         # Whether the clock chip is one that keeps the date: the console's own, unless #clock_at

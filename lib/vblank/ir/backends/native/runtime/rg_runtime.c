@@ -197,11 +197,13 @@ enum { CLOCK_HOUR, CLOCK_MINUTE, CLOCK_SECOND, CLOCK_YEAR, CLOCK_MONTH, CLOCK_DA
 
 #define SECONDS_A_DAY 86400
 
-static int32_t clock_present;
-static int32_t clock_set;
-static int32_t clock_counts_frames; /* moved on a frame at each boundary, rather than told the time */
-static int64_t clock_seconds;       /* the time now, as seconds from the start of 1970... */
-static int64_t clock_ticks;         /* ...and the console's ticks into the next second */
+/* A console whose clock is always there (RG_CLOCK_ALWAYS_PRESENT) starts it, set, at a moment of
+ * its own until a test names another (rg_clock_starts_at). */
+static int32_t clock_present = RG_CLOCK_ALWAYS_PRESENT;
+static int32_t clock_set = RG_CLOCK_ALWAYS_PRESENT;
+static int32_t clock_counts_frames = RG_CLOCK_ALWAYS_PRESENT; /* moved on a frame at each boundary, rather than told the time */
+static int64_t clock_seconds = RG_CLOCK_ALWAYS_PRESENT ? RG_CLOCK_UNTOLD_SECONDS : 0;       /* the time now, as seconds from the start of 1970... */
+static int64_t clock_ticks;                                   /* ...and the console's ticks into the next second */
 
 /* 1 January 2000, in days from the start of 1970: the day a clock that keeps no date reads as
  * starting on. */

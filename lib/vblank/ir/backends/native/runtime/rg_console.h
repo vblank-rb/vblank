@@ -139,6 +139,13 @@
 #define RG_CLOCK_KEEPS_DATE 1
 #endif
 
+/* Whether every cartridge has a clock, even a run told no time (Console::Description#clock_always_present),
+ * and the moment such a clock starts at then, in seconds from the start of 1970 (IR::Clock::UNTOLD_START). */
+#ifndef RG_CLOCK_ALWAYS_PRESENT
+#define RG_CLOCK_ALWAYS_PRESENT 0
+#define RG_CLOCK_UNTOLD_SECONDS 0
+#endif
+
 /* Whether the window plays the console's own start-up before the game, from the player's BIOS where
  * the player has one (rg_bios_boot.h; Console::Description#plays_bios_start_up). The desktop build of
  * such a console writes the start of the game's cartridge beside game.c for the BIOS to read

@@ -1,12 +1,13 @@
 # frozen_string_literal: true
 
 # The date and time, read and set by the game, on every console whose cartridge carries a clock: the
-# Advance's and the Color's (a Super Nintendo cartridge built here carries none, and its build
-# refuses `clock`). Each console's folder has a test file that includes these, so they are written
-# once and played on every run that plays games as either console:
+# Advance's, the Color's and the PC's (a Super Nintendo cartridge built here carries none, and its
+# build refuses `clock`). Each console's folder has a test file that includes these, so they are
+# written once and played on every run that plays games as any of the three:
 #
 #   test/console/gba/vblank/builder/test_clock.rb, test/console/gbc/vblank/builder/test_clock_on_the_color.rb
-#   test/console/gba/vblank/dsl/test_clock_set_to.rb, test/console/gbc/vblank/dsl/test_clock_set_to_on_the_color.rb
+#   test/console/gba/vblank/dsl/test_clock_set_to.rb, test/console/gbc/vblank/dsl/test_clock_set_to_on_the_color.rb,
+#   test/console/dos/vblank/builder/test_clock_on_dos.rb, test/console/dos/vblank/dsl/test_clock_set_to_on_dos.rb
 
 # `clock` hands back the clock a cartridge carries, and its readings are numbers like any
 # variable's. A test says what time the clock starts at, the way it says which buttons are held.
@@ -92,6 +93,11 @@ module ClockSetToTests
     b.program
   end
 
+  # The fewest frames that show a second gone by: the console's frame is not a sixtieth of a second
+  # (the Advance's is a little over, a PC's under a seventieth), and a time set keeps the part of a
+  # second the clock was into, so this many frames from power-on move a time set on by one second.
+  private def frames_past_one_second = (1 / VBlank::Testing.described_console.frame_seconds).ceil
+
   private def readings_of(player) = TIME.to_h { |name| [name, player[name]] }
 
   # The pass that sets it reads the time set, and the day of the week it falls on is worked out.
@@ -137,7 +143,7 @@ module ClockSetToTests
   # whose first day was a Friday.
   def test_a_clock_set_to_the_end_of_2099_moves_on_into_2100
     last_second = { year: 2099, month: 12, day: 31, hour: 23, minute: 59, second: 59 }
-    player = game_player.clock_at(THURSDAY).run(setting_program(last_second), frames: 60)
+    player = game_player.clock_at(THURSDAY).run(setting_program(last_second), frames: frames_past_one_second)
 
     assert_equal({ year: 2100, month: 1, day: 1, weekday: 5, hour: 0, minute: 0, second: 0 },
                  readings_of(player).slice(:year, :month, :day, :weekday, :hour, :minute, :second))

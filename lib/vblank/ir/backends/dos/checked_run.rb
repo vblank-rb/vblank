@@ -29,12 +29,12 @@ module VBlank
                                                                                                  voicing: Lowering::Sound.voicing_for(program))
           end
 
-          # The same clock on both sides, started at the same moment (#clock_at), and one the interpreter is
-          # told of even where the run was not, since a PC always has one. The frames setting up took are told
-          # too (CartridgeCheck#prepare_interpreter).
+          # The same clock on both sides, started at the same moment (#clock_at). A run told no time leaves
+          # the interpreter at the moment a PC's clock starts at then (IR::Clock::UNTOLD_START). The frames
+          # setting up took are told too (CartridgeCheck#prepare_interpreter).
           def prepare_interpreter(interpreter)
             super
-            interpreter.clock_at(clock_given, set: clock_given_set?, keeps_date: true)
+            interpreter.clock_at(clock_given, set: clock_given_set?) if @clock_started
           end
         end
       end

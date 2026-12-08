@@ -21,6 +21,10 @@ module VBlank
 
       READINGS = (TIME + QUESTIONS).freeze
 
+      # Where the clock starts on a console whose clock is always there (Console::Description#clock_always_present)
+      # when a run names no time, so a test never reads the time of the machine it runs on.
+      UNTOLD_START = Ractor.make_shareable(Time.utc(2000, 1, 1))
+
       # What a game can set the clock to, each held to its range before it reaches any backend, so
       # that every one is given the same date. The years are the ones a clock keeps: two digits
       # of them, from 2000. A day past the end of its month is held to the last day of it as well

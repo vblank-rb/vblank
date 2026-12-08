@@ -80,7 +80,9 @@ module VBlank
     # how many pictures a tear-free painted screen keeps: two where one is drawn while the other
     # is shown, one where the console only ever shows a picture whole. +clock_keeps_date+ marks
     # whether the clock chip its cartridges carry holds the date and time, or only counts the days
-    # and the time of day since it started (IR::Clock). +extension+ ends the name of a cartridge
+    # and the time of day since it started (IR::Clock). +clock_always_present+ marks a console every one
+    # of whose machines has a clock, so a game reads `clock.present?` as 1 whatever the run was
+    # told (the PC's). +extension+ ends the name of a cartridge
     # file for it.
     #
     # +color_bits+ is how many bits of each colour channel the console can show, counted from the
@@ -202,7 +204,7 @@ module VBlank
                               :backgrounds_beside_turning, :bar_is_a_background, :layer_for_held_rows, :bar_shares_display,
                               :changes_cells_while_drawing,
                               :blends, :fades_by_brightness, :mixes_by_half, :subtracts_behind, :list_colors, :color_bits, :painted_pages,
-                              :clock_keeps_date, :cycles_a_second, :cycles_a_frame, :samples_a_copy,
+                              :clock_keeps_date, :clock_always_present, :cycles_a_second, :cycles_a_frame, :samples_a_copy,
                               :sample_timer_step, :sample_timer_counts, :recordings_at_once, :mixes_recordings,
                               :recording_voice_hz, :lowest_square_hz,
                               :voice_output_hz, :largest_memory_bytes, :work_memory_bytes, :work_memory_kept_bytes,
@@ -437,7 +439,7 @@ module VBlank
                               # A status bar is one of those layers.
                               bar_is_a_background: true, bar_shares_display: true,
                               changes_cells_while_drawing: true,
-                              blends: true, fades_by_brightness: false, mixes_by_half: false, subtracts_behind: false, list_colors: 16, color_bits: 5, painted_pages: 2, clock_keeps_date: true,
+                              blends: true, fades_by_brightness: false, mixes_by_half: false, subtracts_behind: false, list_colors: 16, color_bits: 5, painted_pages: 2, clock_keeps_date: true, clock_always_present: false,
                               # 228 lines of 1232 cycles: 160 drawn, and 68 the gap after.
                               cycles_a_second: 16_777_216, cycles_a_frame: 280_896,
                               # The sound copy moves four 32-bit words at a time: sixteen 8-bit samples.
@@ -505,7 +507,7 @@ module VBlank
                             # A status bar is the window, a layer beside the one background.
                             bar_is_a_background: false, bar_shares_display: true,
                             changes_cells_while_drawing: true,
-                            blends: false, fades_by_brightness: false, mixes_by_half: false, subtracts_behind: false, list_colors: 4, color_bits: 5, painted_pages: 1, clock_keeps_date: false,
+                            blends: false, fades_by_brightness: false, mixes_by_half: false, subtracts_behind: false, list_colors: 4, color_bits: 5, painted_pages: 1, clock_keeps_date: false, clock_always_present: false,
                             # 154 lines of 456 cycles: the Advance's frame exactly, on a clock a
                             # quarter as fast. Double speed doubles the cycles, not the frames.
                             cycles_a_second: 4_194_304, cycles_a_frame: 70_224,
@@ -595,7 +597,7 @@ module VBlank
                                      blends: false, fades_by_brightness: true, mixes_by_half: true, subtracts_behind: true, list_colors: 16, color_bits: 5,
                                      # A painted screen is copied whole to the console before it
                                      # is shown, as the Color's is.
-                                     painted_pages: 1, clock_keeps_date: false,
+                                     painted_pages: 1, clock_keeps_date: false, clock_always_present: false,
                                      # 262 lines of 1364 cycles of the console's master clock, less
                                      # four cycles every other frame: sixty frames a second and a little.
                                      cycles_a_second: 21_477_270, cycles_a_frame: 357_366, samples_a_copy: nil,
@@ -694,7 +696,7 @@ module VBlank
                               blends: false, fades_by_brightness: false, mixes_by_half: false, subtracts_behind: false, list_colors: 16, color_bits: 3,
                               # A painted screen is kept in work RAM and copied to the console
                               # whole before it is shown, so it holds one picture.
-                              painted_pages: 1, clock_keeps_date: false,
+                              painted_pages: 1, clock_keeps_date: false, clock_always_present: false,
                               # 262 lines of 3420 cycles of the console's master clock: sixty frames a
                               # second and a little under.
                               cycles_a_second: 53_693_175, cycles_a_frame: 896_040,
@@ -767,7 +769,7 @@ module VBlank
                                   color_bits: 5,
                                   # A tear-free painted screen is two pictures in video RAM, one drawn
                                   # while the other is shown.
-                                  painted_pages: 2, clock_keeps_date: false,
+                                  painted_pages: 2, clock_keeps_date: false, clock_always_present: false,
                                   # The processor's clock, and the cycles of it one NTSC frame takes, as
                                   # measured in Beetle PSX (the sound chip makes a pair of samples every 768
                                   # cycles: test_ps1_boot.rb).
@@ -852,7 +854,7 @@ module VBlank
                           # picture, not two shown in turn, so what a game paints once stays painted.
                           painted_pages: 1,
                           # The PC's clock chip (the CMOS clock) keeps the date and the time.
-                          clock_keeps_date: true,
+                          clock_keeps_date: true, clock_always_present: true,
                           # The dots the card counts, and the dots one frame takes: 449 lines of 800.
                           cycles_a_second: DOSHardware::DOT_CLOCK,
                           cycles_a_frame: DOSHardware::LINES_A_FRAME.fetch(:mode_13h) * DOSHardware::DOTS_A_LINE,

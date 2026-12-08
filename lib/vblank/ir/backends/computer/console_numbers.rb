@@ -31,7 +31,7 @@ module VBlank
           # read it from (a shell's parts, Native#build_desktop_shell). The buttons a player's
           # number keeps are every console's, since a build refuses a button its console lacks
           # before there is a game to play.
-          def values(console, start_up: true) = screen_values(console).merge(console_values(console, start_up), StartFileNumbers.names)
+          def values(console, start_up: true) = screen_values(console).merge(console_values(console, start_up), clock_values(console), StartFileNumbers.names)
 
           # The screen's sizes and where the game's sits in it. Kept apart from the rest: one hash
           # literal of every pair is deep enough on Ruby's stack that YJIT (Ruby 4.0.9, arm64)
@@ -43,6 +43,12 @@ module VBlank
               "RG_WHOLE_WIDTH" => whole[0], "RG_WHOLE_HEIGHT" => whole[1], "RG_GAME_LEFT" => left, "RG_GAME_TOP" => top,
               "RG_PIXEL_SIZE" => console.pixel_size, "RG_SCREEN_OF_ITS_OWN" => console.screen_of_its_own,
               "RG_SHOWN_FIRST_ROW" => console.shown_row_bounds[0], "RG_SHOWN_PAST_ROW" => console.shown_row_bounds[1] }
+          end
+
+          # Whether the console's clock is always there, and the moment it reads as the program starts
+          # when a run names none (IR::Clock::UNTOLD_START), in seconds from the start of 1970.
+          def clock_values(console)
+            { "RG_CLOCK_ALWAYS_PRESENT" => console.clock_always_present, "RG_CLOCK_UNTOLD_SECONDS" => IR::Clock::UNTOLD_START.to_i }
           end
 
           # The rest #values tells of +console+.
