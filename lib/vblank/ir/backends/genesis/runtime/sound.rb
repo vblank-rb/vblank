@@ -34,11 +34,13 @@ module VBlank
             SILENCE = 6 # The voices stopped, a bit each
             SET_FALL = 7 # A voice and the steps it drops (high byte and low), the 256ths of a frame between drops
             SET_FALL_AFTER = 8 # A voice, the 256ths of a frame to its first drop
+            SET_ATTENUATE = 9 # A voice and the nearest linear volume (high byte and low), the chip's own attenuation
 
             ROUTINES = { WRITE_PSG => "rt_psg_write", WRITE_FM => "rt_fm_write", SET_LOUD => "rt_sound_loud",
                          SET_LEVEL => "rt_sound_level", SILENCE => "rt_sound_silence" }.freeze
             # ...and the two of a game with a note that falls, which only its player carries.
-            FALL_ROUTINES = { SET_FALL => "rt_sound_fall", SET_FALL_AFTER => "rt_sound_fall_after" }.freeze
+            FALL_ROUTINES = { SET_FALL => "rt_sound_fall", SET_FALL_AFTER => "rt_sound_fall_after",
+                              SET_ATTENUATE => "rt_sound_attenuate" }.freeze
 
             # The second number of a WRITE_PSG that is one byte.
             ONE_BYTE = 0xFFFF
@@ -87,6 +89,7 @@ module VBlank
               when :silence then [SILENCE, write[1], 0]
               when :fall then [SET_FALL, (write[1] << 8) | write[2], write[3]]
               when :fall_after then [SET_FALL_AFTER, write[1] << 8, write[2]]
+              when :attenuate then [SET_ATTENUATE, (write[1] << 8) | write[2], write[3]]
               else raise ArgumentError, "no command for #{write.inspect}"
               end
             end
@@ -336,6 +339,13 @@ module VBlank
 
               # An attenuation in D0 to the voice D2 names: the rest of rt_sound_volume.
               asm.label("rt_sound_attenuated")
+              if falls
+                # What a fall drops from (rt_sound_falls), whichever way the voice was set.
+                asm.lea(at.call(FALL_ATTENUATION), asm.a(1))
+                asm.moveq(0, asm.d(1))
+                asm.move(:b, asm.d(0), asm.d(1))
+                asm.move(:w, asm.d(1), asm.idx(1, 0, 2, :w))
+              end
               asm.move(:w, asm.d(2), asm.d(1))
               asm.lsl(:w, 4, asm.d(1)) # the voice's number in its bits of the command
               asm.or(:b, asm.d(1), asm.d(0))
@@ -405,13 +415,28 @@ module VBlank
               asm.move(:w, asm.d(1), asm.idx(1, 0, 2, :w))
               asm.lea(at.call(VOLUMES), asm.a(1))
               asm.move(:w, asm.idx(1, 0, 2, :w), asm.d(0))
-              asm.lea(asm.abs_l("rt_sound_attenuation"), asm.a(1))
-              asm.moveq(0, asm.d(1))
-              asm.move(:b, asm.idx(1, 0, 0, :w), asm.d(1))
-              asm.lea(at.call(FALL_ATTENUATION), asm.a(1))
-              asm.move(:w, asm.d(1), asm.idx(1, 0, 2, :w))
               asm.label("rt_sound_fall_done")
               asm.rts
+
+              # rt_sound_attenuate(voice and volume, attenuation): the voice at the chip's own attenuation, standing
+              # still (a note struck plain), with the nearest linear volume kept as its volume.
+              asm.label("rt_sound_attenuate")
+              asm.tst(:w, at.call(ON))
+              asm.branch(:eq, "rt_sound_fall_done")
+              asm.move(:w, asm.d(0), asm.d(2))
+              asm.lsr(:w, 7, asm.d(2))
+              asm.and(:w, asm.imm(6), asm.d(2))
+              asm.lea(at.call(STEPS), asm.a(1))
+              asm.clr(:w, asm.idx(1, 0, 2, :w))
+              asm.lea(at.call(COUNTS), asm.a(1))
+              asm.clr(:w, asm.idx(1, 0, 2, :w))
+              asm.lea(at.call(FALL_STEPS), asm.a(1))
+              asm.clr(:w, asm.idx(1, 0, 2, :w))
+              asm.and(:w, asm.imm(0xFF), asm.d(0))
+              asm.lea(at.call(VOLUMES), asm.a(1))
+              asm.move(:w, asm.d(0), asm.idx(1, 0, 2, :w))
+              asm.move(:w, asm.d(1), asm.d(0))
+              asm.bra("rt_sound_attenuated")
 
               asm.label("rt_sound_fall_after")
               asm.move(:w, asm.d(0), asm.d(2))

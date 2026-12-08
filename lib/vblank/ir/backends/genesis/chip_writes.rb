@@ -48,6 +48,9 @@ module VBlank
         #   [:fm, register, value]         a register of the FM chip, the second part's at $100 and up
         #   [:loud, voice, volume, step]   a PSG voice set to +volume+, then moved a step every +step+ 64ths of
         #                                  a second (up when +step+ is above nought, down when it is below)
+        #   [:attenuate, voice, volume, attenuation]
+        #                                  a PSG voice set to the chip's own +attenuation+ (a Score::Note's `attenuation:`), +volume+
+        #                                  being the nearest linear one that the runtime keeps for it
         #   [:fall, voice, steps, every]   a PSG voice, after a [:loud ...], dropping +steps+ steps of attenuation every
         #                                  +every+ 256ths of a frame (Audio::NoteFall)
         #   [:fall_after, voice, wait]     ...its first drop coming +wait+ 256ths of a frame in
@@ -199,13 +202,20 @@ module VBlank
 
             return [[:tone, voice, tone_length(frequency)], [:loud, voice, volume, signed_step(fade)]] unless fall
 
-            [[:tone, voice, tone_length(frequency)], [:loud, voice, volume, 0], *fall_writes(voice, fall)]
+            [[:tone, voice, tone_length(frequency)], *struck_for_fall(voice, volume, fall), *fall_writes(voice, fall)]
+          end
+
+          # The voice set to +volume+, or to the attenuation +fall+ names, going no further by itself.
+          def struck_for_fall(voice, volume, fall)
+            [fall.attenuation ? [:attenuate, voice, volume, fall.attenuation] : [:loud, voice, volume, 0]]
           end
 
           # The writes of a note that falls: the voice dropping by the fall's steps every so often, the first drop
           # after its wait. The voice's attenuation is the runtime's to keep, so the chip's register is not the
           # log's to answer for while it falls.
           def fall_writes(voice, fall)
+            return [] unless fall.steps.positive?
+
             [[:fall, voice, fall.steps, fall.every], [:fall_after, voice, fall.after]]
           end
 
@@ -538,7 +548,7 @@ module VBlank
           # A drum's fall, given in the [:voice ...] before it, in place of its fade.
           def with_fall(writes, fall)
             writes.flat_map do |write|
-              write.first == :loud ? [[:loud, write[1], write[2], 0], *fall_writes(write[1], fall)] : [write]
+              write.first == :loud ? [*struck_for_fall(write[1], write[2], fall), *fall_writes(write[1], fall)] : [write]
             end
           end
 
@@ -610,6 +620,7 @@ module VBlank
             when :noise_setting then held[[:psg, PSG_NOISE_SETTING_REGISTER]] = write[1]
             when :fm then held[[:fm, write[1]]] = write[2]
             when :loud then hold_loudness(held, moving, write[1], write[2], !write[3].zero?)
+            when :attenuate then hold_attenuation(held, moving, write[1], write[3])
             when :fall then hold_loudness(held, moving, write[1], 0, true)
             when :level then hold_loudness(held, moving, write[1], write[2], moving[write[1]])
             when :silence then hold_silence(held, moving, write[1])
@@ -620,6 +631,11 @@ module VBlank
             moving[voice] = moves
             key = [:psg, psg_volume_register(voice)]
             moves ? held.delete(key) : held[key] = ATTENUATION.fetch(volume)
+          end
+
+          def hold_attenuation(held, moving, voice, attenuation)
+            moving[voice] = false
+            held[[:psg, psg_volume_register(voice)]] = attenuation
           end
 
           def hold_silence(held, moving, voices)

@@ -556,11 +556,12 @@ end
 # before one set after it.
 def rg_note_falls?(note) = @rg_game_music[note + 5].anybits?(RG_HAS_FALL)
 
-# The three numbers of a note's fall, from its row of note_sounds: the steps, the 256ths of a frame to its first drop and
-# between drops.
+# The four numbers of a note's fall, from its row of note_sounds: the steps, the 256ths of a frame to its first drop and
+# between drops, and the attenuation it starts at (-1 for none).
 def rg_note_fall(note)
   at = 1 + (((@rg_game_music[note + 5] >> RG_FALL_AT) & RG_FALL_ROW_BITS) * RG_NUMBERS_PER_NOTE_SOUND)
-  @rg_game_note_sounds[at, 3]
+  steps, after, every, attenuation = @rg_game_note_sounds[at, 4]
+  [steps, after, every, attenuation - 1]
 end
 
 def rg_log_voice_set(voice, who, pitch, volume, note)
@@ -618,7 +619,7 @@ def rg_play_note(part, note)
     end
   else
     # A note that fades, swells or slides by itself is left to it (rg_sound.c's play_note says why).
-    if @rg_level_variable && ((fade & RG_FADE_STEP_BITS) != 0 || rg_note_slide(note) != 0 || rg_note_falls?(note))
+    if @rg_level_variable && ((fade & RG_FADE_STEP_BITS) != 0 || rg_note_slide(note) != 0 || (rg_note_falls?(note) && rg_note_fall(note)[0].positive?))
       rg_drop_held_note(part.voice)
       rg_sound_log("loudness #{part.voice} #{sounded}")
     elsif @rg_level_variable
@@ -1327,6 +1328,10 @@ def rg_start_file_double(high, low) = [high, low].pack("l>l>").unpack1("G")
 RG_NAMES_METALLIC = 512
 RG_NAMES_WAVE = 1024
 RG_NAMES_FALL = 2048
+RG_NAMES_ATTENUATION = 4096
+RG_NOTE_MOST_ATTENUATION = 15
+# rg_music.c's the nearest linear volume to each attenuation (Audio::NoteFall::NEAREST_VOLUME).
+RG_NEAREST_VOLUME = Ractor.make_shareable([15, 12, 9, 8, 6, 5, 4, 3, 2, 2, 2, 1, 1, 1, 1, 0])
 RG_NOTE_MOST_FALL_STEPS = 15
 RG_NOTE_MOST_METALLIC = 1
 
@@ -1442,15 +1447,20 @@ end
 # first drop, 256ths between drops], where the record names one the part takes. A tick's time is rounded as
 # Audio::NoteFall.in_frames rounds it, to the nearest, a half up.
 def rg_start_file_event_fall(event, record, takes, rules)
-  all_names = record.byteslice(20, 2).unpack1("v")
-  return unless (all_names & takes).anybits?(RG_NAMES_FALL)
-
+  names = record.byteslice(20, 2).unpack1("v") & takes
+  attenuation = record.getbyte(11)
+  # A record that names an attenuation sounds at the nearest linear volume, whatever its volume byte says.
+  if names.anybits?(RG_NAMES_ATTENUATION) && attenuation <= RG_NOTE_MOST_ATTENUATION
+    event.attenuation = attenuation
+    event.volume = RG_NEAREST_VOLUME[attenuation]
+  end
   steps, every, after = record.byteslice(27, 5).unpack("Cvv")
-  return unless steps.between?(1, RG_NOTE_MOST_FALL_STEPS) && every.positive?
-
-  at = rg_start_file_fall_rules(rules)
-  per_tick = ->(ticks) { ((2 * ticks * rules[at + 1]) + rules[at + 2]) / (2 * rules[at + 2]) }
-  event.fall = [steps, per_tick.call(after), per_tick.call(every)]
+  if names.anybits?(RG_NAMES_FALL) && steps.between?(1, RG_NOTE_MOST_FALL_STEPS) && every.positive?
+    at = rg_start_file_fall_rules(rules)
+    per_tick = ->(ticks) { ((2 * ticks * rules[at + 1]) + rules[at + 2]) / (2 * rules[at + 2]) }
+    event.fall = [steps, per_tick.call(after), per_tick.call(every)]
+  end
+  event.fall ||= [0, 0, 1] if event.attenuation
 end
 
 # rg_music.c's start_file_voice_numbers: [fifth, sixth] with +event+'s settings in their places, a
@@ -1497,7 +1507,7 @@ def rg_start_file_event_clock(clock, key, clocks) = key >= 0 && clock < clocks ?
 
 # An event of a part (rg_music.c's start_file_event).
 RgStartFileEvent = Struct.new(:frame, :key, :instrument, :recording, :volume, :side, :clock, :pitch, :fade, :duty, :vibrato, :slide,
-                              :hz, :row, :glides, :metallic, :wave, :fall, :fall_row)
+                              :hz, :row, :glides, :metallic, :wave, :fall, :fall_row, :attenuation)
 
 # rg_music.c's start_file_keep_event: +event+ after those in +events+.
 def rg_start_file_keep_event(events, event, total_frames)
@@ -1594,11 +1604,11 @@ def rg_music_fill_notes(music, note_sounds, rules, tick_frames)
       rg_start_file_event_voice(event, bytes, takes, rules[rg_start_file_wave_rules(rules)])
       rg_start_file_event_fall(event, bytes, takes, rules)
     end
-    # A note that falls has a row of note_sounds of its own, one for each record.
+    # A note that falls or names an attenuation has a row of note_sounds of its own, one for each record.
     if event.fall
       event.fall_row = rules[rg_start_file_fall_rules(rules)] + place
       into = 1 + (event.fall_row * RG_NOTE_SOUND_NUMBERS)
-      note_sounds[into, 3] = event.fall
+      note_sounds[into, 4] = [*event.fall, (event.attenuation || -1) + 1]
     end
     if event.glides == 1
       event.instrument = struck_instrument
@@ -1636,7 +1646,8 @@ def rg_music_fill_notes(music, note_sounds, rules, tick_frames)
                    ending.side == held.side && ending.clock == held.clock && ending.pitch == held.pitch &&
                    ending.fade == held.fade && ending.duty == held.duty && ending.vibrato == held.vibrato &&
                    ending.slide == held.slide && ending.hz == held.hz && ending.glides == held.glides &&
-                   ending.metallic == held.metallic && ending.wave == held.wave && ending.fall == held.fall)
+                   ending.metallic == held.metallic && ending.wave == held.wave && ending.fall == held.fall &&
+                   ending.attenuation == held.attenuation)
       else
         silence = !ending.nil? && ending.key >= 0
       end

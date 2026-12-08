@@ -303,9 +303,13 @@ module VBlank
           if (wave || instrument || fm) && (fade || events.any? { |event| event[FADE_SLOT] })
             NoteFade.refuse_without_counting!(who, wave: wave, fm: fm)
           end
-          if (wave || instrument || fm) && events.any? { |event| event[FALL_SLOT] }
+          if (wave || instrument || fm) && events.any? { |event| event[FALL_SLOT]&.steps&.positive? }
             raise ArgumentError, "#{who} has a note with `fall:`, but it plays #{fm ? 'an FM instrument' : (wave ? 'the wave voice' : 'a recording')}. " \
                                  "Only a note on the square and noise voices can fall. To fix this, remove `fall:` from its notes."
+          end
+          if (wave || instrument || fm) && events.any? { |event| event[FALL_SLOT]&.attenuation }
+            raise ArgumentError, "#{who} has a note with `attenuation:`, but it plays #{fm ? 'an FM instrument' : (wave ? 'the wave voice' : 'a recording')}. " \
+                                 "Only a note on the square and noise voices can name one. To fix this, remove `attenuation:` from its notes."
           end
           if slides? && !fm && !Music.plays_square?(wave: wave, instrument: instrument, noise: noise)
             PitchSlide.refuse_off_square!(who, wave: wave, noise: noise)

@@ -31,7 +31,7 @@ module VBlank
 
           private
 
-          def falls?(song) = song.voices.any? { |part| part.events.any? { |event| Tunes.said_fall(event) } }
+          def falls?(song) = song.voices.any? { |part| part.events.any? { |event| Tunes.said_fall(event)&.steps&.positive? } }
 
           def message(song, console)
             "This game is built for the #{console.title}. The song #{song.name.inspect} has a note with `fall:`, and " \

@@ -316,7 +316,7 @@ module VBlank
       # +slide_down+ how it slides its pitch, +vibrato+ how it wobbles, +pan+ the speaker it plays
       # from, and +duty+ its shape or the shapes it steps through (see Part).
       Note = Data.define(:at, :key, :length, :instrument, :volume, :envelope, :hz, :decay, :swell, :slide_up,
-                         :slide_down, :vibrato, :pan, :duty, :pitch_number, :noise_clock, :glides, :metallic, :wave, :fall)
+                         :slide_down, :vibrato, :pan, :duty, :pitch_number, :noise_clock, :glides, :metallic, :wave, :fall, :attenuation)
 
       class Note
         # A note on a square voice or the wave voice can give +pitch_number+ in place of a key: the
@@ -355,7 +355,7 @@ module VBlank
         # as it starts, on the notes where the waveform changes.
         def initialize(at:, key: nil, length: nil, instrument: nil, volume: nil, envelope: nil, hz: nil,
                        decay: nil, swell: nil, slide_up: nil, slide_down: nil, vibrato: nil, pan: nil, duty: nil,
-                       pitch_number: nil, noise_clock: nil, glides: nil, metallic: nil, wave: nil, fall: nil)
+                       pitch_number: nil, noise_clock: nil, glides: nil, metallic: nil, wave: nil, fall: nil, attenuation: nil)
           super
         end
 
@@ -372,12 +372,24 @@ module VBlank
         # part, for a friendly error.
         def fade(part) = NoteFade.said(decay: decay, swell: swell, where: "The note at tick #{at} of #{part.downcase}")
 
-        # How this note falls, when it sets one (an Audio::NoteFall, its times in 256ths of a frame by +timing+), or nil.
+        # A note on a square or noise voice can name the +attenuation+ it starts at, 0 (the loudest) to 15 (silent), in
+        # the chip's own 2 decibel steps, `attenuation: 8`, where a +volume+ has 16 linear levels that skip some of
+        # the chip's. A console whose volume is linear plays the nearest volume (NoteFall::NEAREST_VOLUME), and the
+        # sound log's volume is that. It is in place of +volume+ and not beside it, and a +fall+ drops from it.
+        #
+        # How this note falls, or starts at an attenuation (an Audio::NoteFall, its times in 256ths of a frame by +timing+),
+        # when it sets either, or nil.
         def falling(timing, part)
-          return nil unless fall
+          return nil unless fall || attenuation
 
-          NoteFall.in_frames(fall, at: at, timing: timing, where: "The note at tick #{at} of #{part.downcase}")
+          where = "The note at tick \#{at} of \#{part.downcase}"
+          return NoteFall.attenuating(attenuation) unless fall
+
+          NoteFall.in_frames(fall, at: at, timing: timing, where: where).with(attenuation: attenuation)
         end
+
+        # The volume the note sounds at where it names one of its own: its +volume+, or the one nearest its attenuation.
+        def sounding_volume = volume || (NoteFall::NEAREST_VOLUME.fetch(attenuation) if attenuation)
 
         # How this note slides its pitch, when it sets one (an Audio::PitchSlide), or nil.
         def slide(part)
@@ -467,7 +479,7 @@ module VBlank
                                                 note.shape(who), note.noise_clock, note.glides || nil,
                                                 SNESEnvelope.chip_envelope_of(note.envelope), note.metallic,
                                                 note.own_wave, note.falling(frames, who)])
-            on = [frames.at(note.at), note.frequency(kind), note.instrument_name, note.volume,
+            on = [frames.at(note.at), note.frequency(kind), note.instrument_name, note.sounding_volume,
                   SNESEnvelope.nearest_shape(note.envelope, "a note"), *said]
             exact_times[on.object_id] = frames.exactly_at(note.at) if loop_start
             next [on] unless note.length
@@ -694,6 +706,7 @@ module VBlank
           refuse_bad_metallic!(note, where, voice) unless note.metallic.nil?
           refuse_bad_wave!(note, where, voice) unless note.wave.nil?
           refuse_bad_fall!(note, where, voice) unless note.fall.nil?
+          refuse_bad_attenuation!(note, where, voice) unless note.attenuation.nil?
           volume!(note.volume, where, recording?(voice)) if note.volume
         end
 
@@ -707,6 +720,19 @@ module VBlank
 
           raise ArgumentError, "#{where} has `metallic: #{note.metallic.inspect}`. It must be true or false. Give it true or " \
                                "false, or remove it."
+        end
+
+        # A note that names an attenuation is on a square or the noise voice, names a number the chip has, and gives no volume.
+        def refuse_bad_attenuation!(note, where, voice)
+          unless noise?(voice) || !(voice.key?(:instrument) || voice.key?(:wave) || voice.key?(:fm))
+            raise ArgumentError, "#{where} gives `attenuation:`. Only a note on the square and noise voices can name one. " \
+                                 "Remove `attenuation:` from the note."
+          end
+          NoteFall.check_attenuation!(note.attenuation, where: where)
+          return if note.volume.nil?
+
+          raise ArgumentError, "#{where} gives `attenuation:` and `volume:`. A note names one level or the other, not both. " \
+                               "To fix this, remove one of them."
         end
 
         # A note that falls is on a square or the noise voice, says its fall in full, and has no fade of its own.

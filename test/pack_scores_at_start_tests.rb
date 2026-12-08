@@ -1071,4 +1071,58 @@ module PackScoresAtStartTests
       assert_equal wanted.audio, played.audio
     end
   end
+
+  # Notes that name the chip's own attenuation (Original::PackNote's byte 11, names bit 4096), read as the game starts, one
+  # beside a fall that drops from it. A record's volume byte means nothing beside one: the nearest linear volume is the note's.
+  ATTENUATING_LEAD = [
+    [[0, 6, 69, OWN, { attenuation: 8 }], { key: 69, attenuation: 8 }],
+    [[8, 6, 72, 3, { attenuation: 13, fall: { steps: 2, every: 2, after: 3 } }], { key: 72, attenuation: 13, fall: { steps: 2, every: 2, after: 3 } }],
+    [[16, 6, 74, 9, {}], { key: 74, volume: 9 }],
+    [[24, 6, 76, OWN, { attenuation: 16 }], { key: 76 }]
+  ].freeze
+  ATTENUATING_DRUM = [
+    [[0, 6, 60, OWN, { attenuation: 11 }], { key: 60, attenuation: 11 }],
+    [[10, 6, 62, OWN, {}], { key: 62 }]
+  ].freeze
+
+  private def attenuating_game(folder: nil)
+    test = self
+    options = VBlank::Cartridge::Options.new(console: :genesis, for_computer: !folder.nil?, pack_at_start: !folder.nil?)
+    b = VBlank::Builder.new(options: options)
+    from = folder && original_nowhere(folder)
+    b.instance_eval do
+      screen :bitmap
+      enable_sound
+      pack = from && data_pack(from: from, version: "1") do |slots|
+        slots.voiced_notes :lead, at: 0, count: MOST
+        slots.voiced_notes :drum, at: MOST * PackNote::VOICED_BYTES, count: MOST
+      end
+      lead = pack ? pack[:lead].notes : test.voiced_notes_by_hand(ATTENUATING_LEAD)
+      drum = pack ? pack[:drum].notes : test.voiced_notes_by_hand(ATTENUATING_DRUM)
+      music = songs :music, [Score.new(parts: [Part.new(notes: lead), Part.new(notes: drum, plays: :noise)],
+                                       tempo: FALL_TEMPO, ticks_per_beat: 1, length: 40, plays_once: true)]
+      game_loop do
+        wait_vblank
+        music.play 0 if pressed(:a)
+      end
+    end
+    b.finalize_program
+    b.program
+  end
+
+  def test_notes_that_name_an_attenuation_read_as_the_game_starts_log_it_as_written_by_hand
+    Dir.mktmpdir do |folder|
+      by_hand = attenuating_game
+      left_out = attenuating_game(folder: folder)
+      file = VBlank::Original::Pack.holding({ lead: voiced_records(ATTENUATING_LEAD), drum: voiced_records(ATTENUATING_DRUM) },
+                                            sha1: Digest::SHA1.hexdigest("made up"), build_version: "1").to_bytes
+      once = ->(frame) { frame == 1 ? [:a] : [] }
+      wanted = game_player.input_each_frame(&once).run(by_hand, frames: 60)
+      played = game_player.hand_file(file).input_each_frame(&once).run(left_out, frames: 60)
+
+      named = wanted.audio.select { |entry| entry.first == :voice && entry[3].positive? }.map { |voice| voice[10]&.attenuation }
+      assert_equal [8, 11, 13, nil, nil, nil], named, "three of the notes name an attenuation"
+      assert_equal wanted.audio, played.audio
+    end
+  end
 end

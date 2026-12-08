@@ -573,6 +573,7 @@ module VBlank
           taken.push(:glides) if kind == :recorded
           taken.push(:metallic) if kind == :noise
           taken.push(:fall) if %i[square noise].include?(kind) && fall_ratio
+          taken.push(:attenuation) if %i[square noise].include?(kind)
           taken.push(:wave) if kind == :wave && !waves.empty?
           taken
         end
@@ -702,7 +703,7 @@ module VBlank
           glides = settings[:glides]
           Audio::Score::Note.new(at: note.at, length: (note.length unless note.length.zero?),
                                  key: (key unless clock || pitch || settings[:hz]),
-                                 volume: volume_of(note, where.recorded),
+                                 volume: (volume_of(note, where.recorded) unless settings.key?(:attenuation)),
                                  instrument: (where.instruments[note.instrument] unless glides), pan: pan,
                                  noise_clock: clock, pitch_number: pitch, wave: (wave_of(bytes, note, where) if key), **settings)
         end
@@ -739,7 +740,7 @@ module VBlank
 
       # Which of Original::PackNote::NAMES each word of Original::PackNote#score_settings is.
       SETTING_OF_WORD = { pitch_number: :pitch_number, decay: :fade, swell: :fade, duty: :duty, vibrato: :vibrato,
-                          slide_up: :slide, slide_down: :slide, pan: :shade, hz: :hz, glides: :glides, metallic: :metallic, fall: :fall }.freeze
+                          slide_up: :slide, slide_down: :slide, pan: :shade, hz: :hz, glides: :glides, metallic: :metallic, fall: :fall, attenuation: :attenuation }.freeze
 
       # The volume of +note+ (an Original::PackNote) on a part that plays a recording or not: its
       # loudness as a volume with a fraction where it gives one on a recorded part, held to the

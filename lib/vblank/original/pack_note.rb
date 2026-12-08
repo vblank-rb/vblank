@@ -21,7 +21,8 @@ module VBlank
     #                     low three bits and the halvings, 0 to 13, in the high four, as the
     #                     Advance's noise register keeps them (its bit 3 is not read); PART_OWN
     #                     (255), or halvings past 13, for the key's pitch
-    #   11    (nothing yet: write 0)
+    #   11    attenuation  on a voiced record, the chip's own attenuation, 0 (loudest) to 15 (silent), where its
+    #                      names bit says so (NAMES), in place of +volume+ (a Score::Note's `attenuation:`); else write 0
     #
     # A note whose +at+ is END_OF_PART (65535) ends the part: the slot holds as many notes as the longest
     # part of its kind can have, and a shorter one ends there.
@@ -86,15 +87,18 @@ module VBlank
     #   30-31 fall after   the ticks into the note the first drop comes; the note names a fall by its names
     #                      bit (NAMES), so a record of noughts here falls not at all
     #
+    # A record that names an attenuation takes the nearest linear volume where the console's is linear
+    # (Audio::NoteFall::NEAREST_VOLUME), and byte 6 means nothing there.
+    #
     # A voice that has no such setting leaves it as the part's own (a duty off the squares, a fade
     # on the wave voice, a slide off the song's first square), as does a number past the setting's
     # range, where a build holding the record refuses both.
     PackNote = Data.define(:at, :length, :key, :instrument, :volume, :pan, :loudness, :noise_clock,
-                           :pitch_number, :fade, :duty, :vibrato, :slide, :shade, :carries, :hz, :glides, :metallic, :wave, :fall)
+                           :pitch_number, :fade, :duty, :vibrato, :slide, :shade, :carries, :hz, :glides, :metallic, :wave, :fall, :attenuation)
 
     class PackNote
       def initialize(pitch_number: nil, fade: nil, duty: nil, vibrato: nil, slide: nil, shade: nil, carries: false, hz: nil,
-                     glides: false, metallic: nil, wave: nil, fall: nil, **)
+                     glides: false, metallic: nil, wave: nil, fall: nil, attenuation: nil, **)
         super
       end
 
@@ -105,7 +109,7 @@ module VBlank
       VOICED_LAYOUT = "v C C v C c v v C C C C v v"
       # The bits of the names, and the one that says a vibrato carries.
       NAMES = { pitch_number: 1, fade: 2, duty: 4, vibrato: 8, slide: 16, shade: 32, hz: 128, glides: 256, metallic: 512,
-                wave: 1024, fall: 2048 }.freeze
+                wave: 1024, fall: 2048, attenuation: 4096 }.freeze
       CARRIES = 64
       # The highest pitch number, fade, slide, shade and rattle a record can name, and its hz in 16ths.
       MOST_PITCH_NUMBER = 2047
@@ -143,7 +147,7 @@ module VBlank
       end
 
       def self.read(record, voiced)
-        at, length, key, instrument, volume, pan, loudness, clock = record.unpack(LAYOUT.delete(" "))
+        at, length, key, instrument, volume, pan, loudness, clock, attenuation_byte = record.unpack(LAYOUT.delete(" "))
         plain = { at: at, length: length, key: key, instrument: instrument, volume: volume, pan: pan, loudness: loudness,
                   noise_clock: clock }
         return new(**plain) unless voiced
@@ -156,7 +160,8 @@ module VBlank
                      carries: names.anybits?(CARRIES), hz: named.(:hz, hz_low | (hz_high << 16)),
                      glides: names.anybits?(NAMES.fetch(:glides)), metallic: named.(:metallic, metallic),
                      wave: named.(:wave, wave),
-                     fall: (names.anybits?(NAMES.fetch(:fall)) ? { steps: fall_steps, every: fall_every, after: fall_after } : nil))
+                     fall: (names.anybits?(NAMES.fetch(:fall)) ? { steps: fall_steps, every: fall_every, after: fall_after } : nil),
+                     attenuation: named.(:attenuation, attenuation_byte))
       end
       private_class_method :read
 
@@ -182,7 +187,8 @@ module VBlank
       # settings (.voiced_bytes_of), nil for none.
       def self.bytes_of(notes, count:, voiced: false)
         records = notes.map do |at, length, key, instrument, volume, loudness, pan, clock, settings|
-          plain = [at, length, key, instrument, volume, pan || PART_OWN, loudness || NO_LOUDNESS, clock || PART_OWN, 0]
+          attenuation = voiced ? (settings || {})[:attenuation] : nil
+          plain = [at, length, key, instrument, volume, pan || PART_OWN, loudness || NO_LOUDNESS, clock || PART_OWN, attenuation || 0]
           plain.pack(LAYOUT.delete(" ")) + (voiced ? voiced_bytes_of(settings || {}) : "".b)
         end
         size = voiced ? VOICED_BYTES : BYTES
@@ -228,6 +234,7 @@ module VBlank
         settings[:glides] = true if glides
         settings[:metallic] = metallic == 1 if metallic
         settings[:fall] = fall if fall
+        settings[:attenuation] = attenuation if attenuation
         settings
       end
 
@@ -242,6 +249,7 @@ module VBlank
         out << :hz if hz && !hz.between?(1, MOST_HZ)
         out << :metallic if metallic && metallic > MOST_METALLIC
         out << :fall if fall && !(fall[:steps].between?(1, Audio::NoteFall::SILENT) && fall[:every].positive?)
+        out << :attenuation if attenuation && attenuation > Audio::NoteFall::MOST_ATTENUATION
         out
       end
 

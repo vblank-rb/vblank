@@ -158,7 +158,7 @@ module VBlank
               Tunes.voice_entry(numbers[0], @songs.fetch(numbers[1]).name, pitch_of(numbers[2]), numbers[3],
                                 fade: fade, slide: slide, vibrato: vibrato, side: Audio::Pan.side_from_bits(numbers[7]),
                                 duty: (Audio::Duty.from_bits(numbers[8]) if numbers[8] && numbers[8] >= 0),
-                                fall: (Audio::NoteFall.new(steps: numbers[9], after: numbers[10], every: numbers[11]) if numbers[9]))
+                                fall: (Audio::NoteFall.new(steps: numbers[9], after: numbers[10], every: numbers[11], attenuation: (numbers[12] if numbers[12]&.>=(0))) if numbers[9]))
             when "wobble" then [:wobble, numbers[0], numbers[1]]
             when "duty" then [:duty, numbers[0], Audio::Duty::NAMES.fetch(numbers[1])]
             # A swell held under the music volume and struck again swelling on says how

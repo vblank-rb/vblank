@@ -338,7 +338,7 @@ module VBlank
       # would never die away while the music fades, and a swoop would start again from the top. It
       # is left to change as a drum hit is, and a new music volume reaches the part's next note.
       def changes_by_itself?(part, event)
-        said_fade(part, event)&.step&.positive? || Audio::PitchSlide.moves?(said_slide(part, event)) || !said_fall(event).nil?
+        said_fade(part, event)&.step&.positive? || Audio::PitchSlide.moves?(said_slide(part, event)) || said_fall(event)&.steps&.positive? || false
       end
 
       # How many of a song's parts play on each of the console's voices.

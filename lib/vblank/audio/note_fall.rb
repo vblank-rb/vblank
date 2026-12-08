@@ -23,9 +23,34 @@ module VBlank
     #--
     # The interpreter's answer, #attenuation_at, is the one each console's player is held to.
     #++
-    NoteFall = Data.define(:steps, :after, :every)
+    #
+    # It also carries the chip's own attenuation a note starts at (a Score::Note's `attenuation:`), in +attenuation+:
+    # the level a note struck at from 0 (loudest) to 15 (silent) before any drop, where a note's `volume:` can only name
+    # the 16 linear volumes, which skip some of the chip's levels. A note that names an attenuation and no fall has
+    # steps of 0, and drops nothing.
+    NoteFall = Data.define(:steps, :after, :every, :attenuation)
 
     class NoteFall
+      def initialize(steps:, after:, every:, attenuation: nil) = super
+
+      # The most an attenuation can be named, one past the loudest the chip has a step for: 15 is silent.
+      MOST_ATTENUATION = 15
+
+      # The linear volume (0 to 15) nearest an attenuation of the chip, for a console whose volume is linear and for the
+      # sound log's volume, in 2 decibel steps: 15 is silent.
+      NEAREST_VOLUME = Ractor.make_shareable([15, 12, 9, 8, 6, 5, 4, 3, 2, 2, 2, 1, 1, 1, 1, 0])
+
+      # A note that starts at +attenuation+ and falls no further.
+      def self.attenuating(attenuation) = new(steps: 0, after: 0, every: 1, attenuation: attenuation)
+
+      # Whether +attenuation+ is something a Score::Note can be given, refusing it in plain words if it is not.
+      def self.check_attenuation!(attenuation, where:)
+        return if attenuation.is_a?(Integer) && attenuation.between?(0, MOST_ATTENUATION)
+
+        raise ArgumentError, "#{where} gives `attenuation: #{attenuation.inspect}`. An attenuation is a whole number from 0 " \
+                             "(the loudest) to #{MOST_ATTENUATION} (silent). To fix this, give a number from 0 to #{MOST_ATTENUATION}."
+      end
+
       # The most steps a drop can be, and the attenuation at which the voice is silent.
       SILENT = 15
       # 256ths of a frame in a frame, and the half of one a drop's time is rounded with.
