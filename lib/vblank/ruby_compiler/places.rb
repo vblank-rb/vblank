@@ -791,13 +791,14 @@ module VBlank
         FieldKey.new(path: path, name: name)
       end
 
-      # A field holding a `var` line's handle is a place of its own, which Ruby changes without
-      # changing the `var` line's local, and starting it from that variable is not built yet.
+      # A field holding a `var` line's handle that no other place of setup holds is that variable: the game changes the
+      # field and nothing else can tell. Where another place holds the handle too, Ruby's field is a place of its own,
+      # which changes without changing the other, and starting it from that variable is not built yet.
       def field_variable(key, object, name, place)
         label = chosen_name(object, name) || place_label([*key.path, name])
         start = Places.field_start(object, name)
-        if start.is_a?(DSL::Value) && start.handle? && !@variables.key?(key)
-          raise Refused.not_built_yet(place, "A field that holds a `var` line's number, and that the game changes,")
+        if start.is_a?(DSL::Value) && start.handle? && !@variables.key?(key) && places_holding(start.name).size > 1
+          raise Refused.not_built_yet(place, "A field that holds a `var` line's number, and that the game changes, where another place of setup holds it too,")
         end
 
         return @variables[key] if @variables.key?(key)
@@ -1155,6 +1156,18 @@ module VBlank
           return "`#{captured.first}`" if captured
         end
         nil
+      end
+
+      # Every place setup's locals reach that holds the `var` line's number +variable+, as a message names it: a local
+      # of the game block, or a part's field or an item.
+      def places_holding(variable)
+        holds = ->(value) { value.is_a?(DSL::Value) && value.handle? && value.name == variable }
+        places = objects_by_local_name.select { |_name, held| held.any?(&holds) }.keys.map(&:to_s)
+        reached = reach_uncached([*root_objects, *builder_parts.map { |name, part| [part, [:self, name]] }, *@made.map { |object, path| [object, path] }])
+        reached.each do |object, found|
+          each_part(object, found.held) { |step, part| places << written_place([*reached_path(reached, object), step]) if holds.call(part) }
+        end
+        places
       end
 
       # A place setup's locals reach, other than the local +key+, that holds the `var` line's number +variable+, as a
