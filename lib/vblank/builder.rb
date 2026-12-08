@@ -266,6 +266,7 @@ module VBlank
       @kept_widths = {}        # the variables kept a byte or two wide, and at which (see Builder::Variables#keep_narrow)
       @pending_conditions = [] # Conditions built but not yet used; leftovers are orphans
       @expressions = []        # every expression Value built; the unparented ones are orphans
+      @untracked_expressions = [] # one list for each open with_expressions_untracked, which takes what the block builds
       @present_nodes = []      # every frame's present-objects node, filled with the full object list at finalize
       @frame_boundaries = []   # each frame's wait node, the anchor the scroll writes are inserted after at finalize
       @backgrounds = {}          # name → a DeclaredBackground, everything the build learns about one (see Builder::Tiled)
@@ -1175,13 +1176,18 @@ module VBlank
     # into the tree carries a parent. So the tree itself records what was used, and the
     # leftovers are the ones whose node never found a home.
     def track_expression(value)
-      @expressions << value
+      (@untracked_expressions.last || @expressions) << value
     end
 
     def forget_expression(value)
       # A value used is nearly always one built a moment ago, so it is looked for from the end of the list.
-      index = @expressions.rindex { |each_value| each_value.equal?(value) }
-      @expressions.delete_at(index) if index
+      [*@untracked_expressions.reverse, @expressions].each do |built|
+        index = built.rindex { |each_value| each_value.equal?(value) }
+        next unless index
+
+        built.delete_at(index)
+        return
+      end
     end
 
     # Runs the block, then forgets every expression it built. For a block of the game's that the
@@ -1189,10 +1195,12 @@ module VBlank
     # comparison of a Struct's `<=>`): what it works out is read and then left out of the program
     # on purpose, so it is not a number the author threw away.
     def with_expressions_untracked
-      known = @expressions.to_set(&:object_id)
+      # What the block builds is kept in a list of its own, which is dropped, so nothing is looked up in
+      # the expressions built before it (a big game has many).
+      @untracked_expressions.push([])
       yield
     ensure
-      @expressions.select! { |value| known.include?(value.object_id) }
+      @untracked_expressions.pop
     end
 
     # The expressions built during this build, for the orphaned-expression guardrail.
