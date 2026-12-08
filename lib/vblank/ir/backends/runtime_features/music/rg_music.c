@@ -101,6 +101,9 @@
 #define HAS_NOISE_BITS (1 << 11) /* ...and set on a drum hit that says whether it rattles, */
 #define NOISE_BITS_AT 12         /* ...its noise bits (Audio::Sound.noise_register_bits) above it */
 #define NOISE_BITS 0xF
+#define HAS_FALL (1 << 30)      /* set on a square or noise note that falls (Audio::NoteFall): its row of rg_game_note_sounds is above it, */
+#define FALL_AT 17
+#define FALL_ROW_BITS 0xFFF
 #define HAS_WAVE (1 << 16)       /* ...and set on a wave note that names a waveform of its own, */
 #define WAVE_AT 17               /* ...that waveform's number above it */
 #define VIBRATO_CARRIES_LOGGED (1 << 16) /* ...which the log says above the vibrato's bits */
@@ -746,15 +749,27 @@ static int32_t note_pan(const int32_t *note) { return (int32_t)(((uint32_t)note[
 /* The log's line for a note setting its voice (IR::Tunes.voice_entry): with the note's fade after it
  * when it set one, its slide, its wobble, its speaker and its shapes after that when it set
  * them — with -1, for none, before one set after it. */
+static int note_falls(const int32_t *note) { return (note[5] & HAS_FALL) != 0; }
+
+/* The three numbers of a note's fall, from its row of rg_game_note_sounds: the steps, the 256ths of a frame to
+ * its first drop and between drops. */
+static const int32_t *note_fall(const int32_t *note) {
+  return &rg_game_note_sounds[1 + ((((uint32_t)note[5] >> FALL_AT) & FALL_ROW_BITS) * NUMBERS_PER_NOTE_SOUND)];
+}
+
 static void log_voice_set(int32_t voice, int32_t who, int32_t pitch, int32_t volume, const int32_t *note) {
-  int32_t after[] = {note[4] & HAS_FADE ? note[4] & (FADE_UP | FADE_STEP_BITS) : -1,
+  int32_t after[8] = {note[4] & HAS_FADE ? note[4] & (FADE_UP | FADE_STEP_BITS) : -1,
                      note[4] & HAS_SLIDE ? note_slide(note) : -1,
                      note[4] & HAS_VIBRATO ? note_vibrato(note) | (note[5] & CARRIES_VIBRATO ? VIBRATO_CARRIES_LOGGED : 0) : -1,
                      note_pan(note) ? note_pan(note) : -1,
                      note[5] & HAS_DUTY ? note[5] & DUTY_BITS : -1};
   int32_t count = 5;
+  if (note_falls(note)) {
+    for (int32_t i = 0; i < 3; i++) after[5 + i] = note_fall(note)[i];
+    count = 8;
+  }
   while (count > 0 && after[count - 1] < 0) count--;
-  char line[64];
+  char line[128];
   int at = snprintf(line, sizeof line, "voice %d %d %d %d", (int)voice, (int)who, (int)pitch, (int)volume);
   for (int32_t i = 0; i < count && at < (int)sizeof line; i++) {
     at += snprintf(line + at, sizeof line - (size_t)at, " %d", (int)after[i]);
@@ -812,7 +827,7 @@ static void play_note(part_walk *part, const int32_t *note) {
   default:
     /* A note that fades, swells or slides by itself is left to it, as a drum hit is: striking it
      * again at a new music volume would start its counting over (IR::Tunes.changes_by_itself?). */
-    if (level_variable && ((fade & FADE_STEP_BITS) != 0 || note_slide(note) != 0)) {
+    if (level_variable && ((fade & FADE_STEP_BITS) != 0 || note_slide(note) != 0 || note_falls(note))) {
       drop_held_note(part->voice);
       rg_sound_log("loudness %d %d", (int)part->voice, (int)sounded);
     } else if (level_variable) {

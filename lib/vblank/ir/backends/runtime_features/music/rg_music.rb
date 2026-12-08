@@ -30,6 +30,9 @@ RG_HAS_DUTY = 1 << 8 # A note's sixth number: set when it or its part set its sh
 RG_DUTY_BITS = 0xFF # A note's eight shape bits (Audio::Duty#bits), under the flag
 RG_CARRIES_VIBRATO = 1 << 9 # Above the shapes: set when the vibrato carries its swing on
 RG_GLIDES = 1 << 10 # Set on a recorded note that carries on the one sounding
+RG_HAS_FALL = 1 << 30 # Set on a square or noise note that falls (Audio::NoteFall): its row of note_sounds is above it, from RG_FALL_AT
+RG_FALL_AT = 17
+RG_FALL_ROW_BITS = 0xFFF
 RG_GLIDE_KEEPS_LOUDNESS = 1 << 29 # ...and with it where that note keeps its loudness, naming none
 RG_HAS_NOISE_BITS = 1 << 11 # Set on a drum hit that says whether it rattles...
 RG_NOISE_BITS_AT = 12 # ...its noise bits above it
@@ -551,6 +554,15 @@ end
 # The log's line for a note setting its voice, with the note's fade when it set one, and its
 # slide, its wobble, its speaker and its shapes after that when it set them — with -1, for none,
 # before one set after it.
+def rg_note_falls?(note) = @rg_game_music[note + 5].anybits?(RG_HAS_FALL)
+
+# The three numbers of a note's fall, from its row of note_sounds: the steps, the 256ths of a frame to its first drop and
+# between drops.
+def rg_note_fall(note)
+  at = 1 + (((@rg_game_music[note + 5] >> RG_FALL_AT) & RG_FALL_ROW_BITS) * RG_NUMBERS_PER_NOTE_SOUND)
+  @rg_game_note_sounds[at, 3]
+end
+
 def rg_log_voice_set(voice, who, pitch, volume, note)
   flags = @rg_game_music[note + 4]
   told = [flags.anybits?(RG_HAS_FADE) ? flags & (RG_FADE_UP | RG_FADE_STEP_BITS) : -1,
@@ -558,6 +570,7 @@ def rg_log_voice_set(voice, who, pitch, volume, note)
           flags.anybits?(RG_HAS_VIBRATO) ? rg_note_vibrato(note) | (@rg_game_music[note + 5].anybits?(RG_CARRIES_VIBRATO) ? RG_VIBRATO_CARRIES_LOGGED : 0) : -1,
           rg_note_pan(note).positive? ? rg_note_pan(note) : -1,
           @rg_game_music[note + 5].anybits?(RG_HAS_DUTY) ? @rg_game_music[note + 5] & RG_DUTY_BITS : -1]
+  told.concat(rg_note_fall(note)) if rg_note_falls?(note)
   told.pop while !told.empty? && told.last.negative?
   rg_sound_log(["voice #{voice} #{who} #{pitch} #{volume}", *told].join(" "))
 end
@@ -605,7 +618,7 @@ def rg_play_note(part, note)
     end
   else
     # A note that fades, swells or slides by itself is left to it (rg_sound.c's play_note says why).
-    if @rg_level_variable && ((fade & RG_FADE_STEP_BITS) != 0 || rg_note_slide(note) != 0)
+    if @rg_level_variable && ((fade & RG_FADE_STEP_BITS) != 0 || rg_note_slide(note) != 0 || rg_note_falls?(note))
       rg_drop_held_note(part.voice)
       rg_sound_log("loudness #{part.voice} #{sounded}")
     elsif @rg_level_variable

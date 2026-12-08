@@ -61,6 +61,12 @@ module VBlank
           # ...and set on a wave note that names a waveform of its own (IR::Tunes.own_wave), with that
           # waveform's number (SoundLog#note_waveform_number) above it (rg_music.c's HAS_WAVE).
           HAS_WAVE = 1 << 16
+          # A square or noise note that falls (Audio::NoteFall): set, with its row of note_sounds above bit 16
+          # (a recording's row on a recorded part, so the two never share a note), holding the fall's steps, its
+          # first wait and its wait between drops (rg_music.c's HAS_FALL, FALL_AT).
+          HAS_FALL = 1 << 30
+          FALL_AT = 17
+          MOST_FALL_ROWS = 0x1000
           WAVE_AT = 17
 
           private
@@ -816,7 +822,6 @@ module VBlank
           # +comes_round+ is whether the entry is played again from its loop frame: a song that does
           # not play once, and never a sound effect's notes.
           def encoded_song(song, passes, comes_round:)
-            refuse_falling_notes!(song)
             lanes = 0
             numbers = [song.total_frames, Tunes.loop_frame(song), Tunes.plays_once?(song) ? 1 : 0, Tunes.song_rank(song),
                        song.voices.size, *encoded_exact_loop(song)]
@@ -829,15 +834,6 @@ module VBlank
               end
             end
             numbers
-          end
-
-          # A note that falls by a set number of steps every tick (Audio::NoteFall) is played by the interpreter
-          # and the Sega Genesis build; these builds would hold it at its volume.
-          def refuse_falling_notes!(song)
-            return unless song.voices.any? { |part| part.events.any? { |event| Tunes.said_fall(event) } }
-
-            raise NotMadeYet.new("The song #{song.name.inspect} has a note with `fall:`. #{build_name} does not make that yet. " \
-                                 "The cartridge build for the Sega Genesis does.", part: "a note that falls by a set number of steps every tick")
           end
 
           # How a song that keeps the fraction of a frame its loop has (Audio::Score's +exact_loop+) comes round,
@@ -1126,8 +1122,24 @@ module VBlank
             side = pitch.zero? ? 0 : Audio::Pan.bits_of(Tunes.note_side(part, note))
             shapes = Tunes.said_duty(part, note) unless pitch.zero?
             [at, @sound_log.pitch_number(pitch), heard, last, Int32.wrap(flags | (side << PAN_AT)),
-             (shapes ? HAS_DUTY | shapes.bits : 0) | (wobble&.carries ? CARRIES_VIBRATO : 0) | (Tunes.glides?(note) ? GLIDES | (note[3].nil? ? GLIDE_KEEPS_LOUDNESS : 0) : 0) |
+             fall_bits(note, pitch) | (shapes ? HAS_DUTY | shapes.bits : 0) | (wobble&.carries ? CARRIES_VIBRATO : 0) | (Tunes.glides?(note) ? GLIDES | (note[3].nil? ? GLIDE_KEEPS_LOUDNESS : 0) : 0) |
                (pitch.zero? ? 0 : own_voice_bits(note, kind))]
+          end
+
+          # HAS_FALL and the note's row of note_sounds, for a note that falls (IR::Tunes.said_fall); nought for one that
+          # does not. Rows are shared by notes that fall alike.
+          def fall_bits(note, pitch)
+            fall = Tunes.said_fall(note)
+            return 0 if fall.nil? || pitch.zero?
+
+            row = [fall.steps, fall.after, fall.every, 0, 0, 0, 0, 0]
+            at = note_sounds.index(row) || (note_sounds << row).size - 1
+            if at >= MOST_FALL_ROWS
+              raise NotMadeYet.new("This game's songs have more than #{MOST_FALL_ROWS} rows of notes that fall or play recordings. #{build_name} " \
+                                   "does not make that yet. To fix this, give fewer different `fall:` settings.", part: "so many falls")
+            end
+
+            HAS_FALL | (at << FALL_AT)
           end
 
           # A drum hit's own noise bits, or a wave note's own waveform, where the note named them
