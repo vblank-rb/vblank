@@ -5,10 +5,18 @@ require "test_helper"
 # Work for a game's setup to do: many calls to methods written in C (Integer#+, Array#[]), as unpacking
 # a data pack does.
 module SetupTraceWork
+  def self.add(left, right) = left + right
+  def self.at(list, index) = list[index]
+
+  # Calls of methods written in Ruby as well as C ones, as unpacking a data pack does.
   def self.unpack(count)
-    bytes = Array.new(count) { |i| (i * 7) & 255 }
+    bytes = Array.new(count) { |i| add(i * 7, 0) & 255 }
     total = 0
-    bytes.each_index { |i| total += bytes[i] + (bytes[i] >> 2) }
+    index = 0
+    while index < count
+      total = add(total, add(at(bytes, index), at(bytes, index) >> 2))
+      index += 1
+    end
     total
   end
 end
@@ -17,19 +25,20 @@ end
 # objects whose `initialize` runs (PerFrameVerbs#recording_initialized), and that watch must cost in
 # step with the initializes, never with the calls.
 class TestSetupTraceCost < Minitest::Test
-  UNPACKED = 1_000_000
+  UNPACKED = 300_000
 
-  # The work in the build may take this many times what plain Ruby takes for it. Running a Ruby block
-  # for every C call costs over twenty times; running one for each Ruby method call that is an
-  # `initialize` stays well inside this.
-  SLOWER_THAN_PLAIN_RUBY_BY_AT_MOST = 6
+  # The work in the build may take this many times what plain Ruby takes for it, and a little over for
+  # the noise of a short run. A block run for every Ruby or C call costs over seven times; one run for
+  # each `initialize` that runs stays inside this.
+  SLOWER_THAN_PLAIN_RUBY_BY_AT_MOST = 3
+  NOISE_SECONDS = 0.05
 
   def test_a_setup_of_many_c_calls_builds_close_to_the_speed_of_plain_ruby
     plain = seconds { SetupTraceWork.unpack(UNPACKED) }
     empty = seconds { build_with_setup(0) }
     built = seconds { build_with_setup(UNPACKED) }
     work = built - empty
-    assert_operator work, :<, plain * SLOWER_THAN_PLAIN_RUBY_BY_AT_MOST,
+    assert_operator work, :<, plain * SLOWER_THAN_PLAIN_RUBY_BY_AT_MOST + NOISE_SECONDS,
                     "setup's work took #{work.round(2)} s to build against #{plain.round(2)} s in plain Ruby"
   end
 

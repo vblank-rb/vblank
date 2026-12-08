@@ -112,14 +112,44 @@ module VBlank
       # Runs the block, adding to +initialized+ each object whose `initialize`, written in Ruby, runs meanwhile, the
       # block's own included.
       #
-      # Only calls of Ruby methods are watched. A trace of C calls runs this block for every Integer#+ and Array#[] the
-      # setup makes, which costs a game that unpacks a data pack several times its build. So an object whose class has
-      # no `initialize` of Ruby's (a Struct's, a Set's) is not recorded, and Places#made_by? does not take it as made.
+      # ### Why each `initialize` is watched on its own
+      #
+      # A trace of every Ruby call, let alone every C call, runs this block for each Integer#+ and method call a setup
+      # makes, which costs a game that unpacks a data pack several times its build. So a trace is set on each
+      # `initialize` written in Ruby that a class has now, and nothing else is watched: the cost follows the
+      # initializes that run. An object whose class has no `initialize` of Ruby's (a Struct's, a Set's), or whose class
+      # the block defines as it runs, is not recorded, and Places#made_by? does not take it as made.
       def recording_initialized(initialized)
-        trace = TracePoint.new(:call) do |point|
-          initialized << point.self if point.method_id == :initialize && !(Module === point.self)
+        traces = initializes_in_ruby.map do |method|
+          TracePoint.new(:call) { |point| initialized << point.self unless Module === point.self }.tap { |trace| trace.enable(target: method) }
         end
-        trace.enable { yield }
+        yield
+      ensure
+        traces&.each(&:disable)
+      end
+
+      # Each `initialize` written in Ruby that a class has, once: a class that inherits one shares it with the class
+      # that wrote it.
+      def initializes_in_ruby
+        found = {}.compare_by_identity
+        classes = [BasicObject]
+        until classes.empty?
+          kind = classes.pop
+          classes.concat(kind.subclasses)
+          method = initialize_of(kind) or next
+
+          file, = method.source_location
+          found[method.owner] ||= method unless file.nil? || file.start_with?("<internal:")
+        end
+        found.values
+      end
+
+      # The `initialize` +kind+ has, or nil where it has none. A method another Ractor defined from a block it did not
+      # share cannot be read from here, and is left unwatched.
+      def initialize_of(kind)
+        kind.instance_method(:initialize) if kind.private_method_defined?(:initialize)
+      rescue RuntimeError
+        nil
       end
 
       # A name for the next scene of the class +scene_class+: the class's own last name in snake case (`Title` is
