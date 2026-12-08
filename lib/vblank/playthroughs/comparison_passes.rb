@@ -107,7 +107,8 @@ module VBlank
           @game_loop_sides = ways.each_index.select { |side| ways[side] == true }
           @reading = Readings.new(COUNT => ways.map { |one| one == true ? GameLoopCount.new : one })
           @wraps_at = wraps_at
-          @every_frame = every_frame == true
+          refuse_unusable_every_frame!(every_frame)
+          @every_frame = every_frame
           @at_end = compared_at == :end
         end
 
@@ -139,6 +140,13 @@ module VBlank
 
         # The setting's name, for an error about settings it cannot be used with.
         def setting_name = "`by_passes:`"
+
+        private def refuse_unusable_every_frame!(every_frame)
+          return if [true, false, nil].include?(every_frame) || every_frame.respond_to?(:call)
+
+          raise ArgumentError, "`reads_buttons_every_frame:` was #{every_frame.inspect}. It must be `true`, or a block that " \
+                               "is given the first cartridge and answers whether the frame it just played read the buttons."
+        end
 
         # Whether a comparison lined up this way can start after a frame of its tape (`starting_after:`):
         # each cartridge's count at the start is read off the console put there.
@@ -181,6 +189,10 @@ module VBlank
           # The count as the cartridge last showed it, before it was counted on past any wrap: the
           # number a person reading the game's own counter sees.
           def count_as_read = @last
+
+          # Whether the frame just played read the buttons, as +reads_on+ answers when it is given the
+          # running cartridge.
+          def reads_buttons_on_last_frame?(reads_on) = reads_on.call(@game)
 
           # This count, read once, put in the same lap as +pass+, the other cartridge's count read at
           # the same point, and answered. Each count is counted on from its own first reading, so

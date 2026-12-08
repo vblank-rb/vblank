@@ -207,6 +207,56 @@ class TestComparisonByPasses < Minitest::Test
     end
   end
 
+  # A game whose fifth pass stands still for +STILL_FRAMES+ frames, as a screen cut does: the
+  # buttons are read on the frame its pass begins on, and not again until the frame the next pass begins on. +read+ is 1 on
+  # the frames the game read them on. The quick one reads once a pass, on every pass.
+  STILL_FRAMES = 6
+
+  private def reading_on_some_frames(still: false)
+    VBlank.build("STILLREAD", console: :gba, frame_sync: :manual, out: StringIO.new, err: StringIO.new) do
+      screen :bitmap
+      passes = var :passes, 0
+      caught = var :caught, 0
+      taps = var :taps, 0
+      read = var :read, 0
+      game_loop do
+        wait_vblank
+        passes += 1
+        read = 1
+        caught = 1 if held(:a)
+        if caught == 1
+          taps += 1
+          caught = 0
+        end
+        if still && passes % 5 == 0
+          STILL_FRAMES.times do
+            wait_vblank
+            read = 0
+          end
+        end
+      end
+    end
+  end
+
+  # Where the first's pass stands still, a press on a frame that did not read the buttons never
+  # reaches its game, so it is not given to the second, and a press on the frame that read them
+  # reaches the second on the pass it reached the first. Naming the frames the first read on
+  # (`reads_buttons_every_frame:` a block over the first cartridge) does this; plain `true` gives
+  # the second every frame's buttons, so a press in the middle of the stand-still reaches it.
+  def test_a_press_while_a_pass_stands_still_reaches_the_second_only_if_the_first_read_it
+    still = reading_on_some_frames(still: true)
+    quick = reading_on_some_frames
+    read_on = ->(game) { game.var(:read) == 1 }
+    taps = (8..30).map { |frames| tap_after(frames) }
+    settings = { by_passes: :passes, passes_compared_at: :end, readings: { taps: :taps } }
+
+    dropped = taps.count { |tap| tap.compare(still, quick, **settings, reads_buttons_every_frame: true).drift }
+    assert_operator dropped, :>, 0, "a press while the pass stands still reaches the second early on every frame"
+    taps.each do |tap|
+      assert_plays_alike still, quick, tap, **settings, reads_buttons_every_frame: read_on
+    end
+  end
+
   # After a lead-in a pass can be under way on either cartridge, and its first frame is behind
   # it, so it is not compared: comparing starts at the first cartridge's next pass, each on its
   # first frame, the second played on to it.
@@ -334,6 +384,12 @@ class TestComparisonByPasses < Minitest::Test
     assert_match "`by_passes:`", assert_raises(ArgumentError) { watch.compare(nil, nil, passes_compared_at: :end) }.message
     assert_match "`passes_compared_at:`",
                  assert_raises(ArgumentError) { watch.compare(nil, nil, by_passes: :passes, passes_compared_at: :middle) }.message
+  end
+
+  def test_a_reads_buttons_every_frame_that_is_neither_true_nor_a_block_is_refused
+    error = assert_raises(ArgumentError) { watch.compare(nil, nil, by_passes: :passes, reads_buttons_every_frame: 3) }
+
+    assert_match "reads_buttons_every_frame:", error.message
   end
 
   def test_a_wrap_with_no_count_and_a_count_that_is_no_way_are_refused

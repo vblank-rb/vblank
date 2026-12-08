@@ -18,7 +18,13 @@ module VBlank
       # every frame instead (in its frame interrupt, say; `reads_buttons_every_frame: true`) is
       # held, on every frame toward a pass, each button the first held on any of its frames since
       # the pass before: a press is caught by the same pass on both, though two quick presses
-      # inside one pass become one. Where the steps are frames
+      # inside one pass become one. A game whose pass can
+      # stand still (its screen off, its buttons not read) gives a block instead of `true`, which is
+      # given the first cartridge after each frame and answers whether that frame read the buttons.
+      # The game sees only what the last frame that read them held, so the second is given that on a
+      # frame that did not read them, and not the presses of the frames between. Compared at the end of
+      # each pass, the first's frame the pass ended on is the next pass's first read, so the second
+      # is given its buttons from the time it shows the pass, and not on the frames before. Where the steps are frames
       # whose picture changed, the game reads its buttons on the still frames too (a title screen
       # waits for START on one), so the second is held the first's buttons of every frame since
       # the step before, in order, one a frame: the last of them again if it takes more frames,
@@ -44,18 +50,23 @@ module VBlank
         attr_reader :second_frames
 
         # +every_frame+ marks that the game reads its buttons on every frame and not once a pass (see
-        # the buttons); it matters only where the steps are passes. +at_end+ marks that each step is
+        # the buttons); it matters only where the steps are passes. It is true, or a block that is
+        # given the first cartridge after each frame it plays and answers whether that frame read
+        # the buttons (see the buttons, a pass that stands still). +at_end+ marks that each step is
         # compared at its end and not on its first frame (Passes, at the end of each pass).
         def initialize(first, second, passes:, every_frame: false, at_end: false)
           @first = first
           @second = second
           @passes = passes
-          @every_frame = every_frame
+          @every_frame = every_frame ? true : false
+          @reads_on = every_frame.respond_to?(:call) ? every_frame : nil
           @at_end = at_end
           @shown = nil
           @second_frames = 0
           @both_shown = 0
           @buttons_since_step = []
+          @latched_buttons = nil
+          @crossing_buttons = nil
           @catch_up_keys = nil
         end
 
@@ -136,13 +147,29 @@ module VBlank
         # again.
         def read_step_compared_on_first!(keys)
           @buttons_since_step = [] if @passes && !@every_frame
-          @buttons_since_step << keys
           before = @first.current_step
-          step = @first.read_after_frame!
-          step = step_ended(before, step) if @at_end
+          after = @first.read_after_frame!
+          add_buttons_of_frame(keys, ended: @at_end && !step_ended(before, after).nil?)
+          step = @at_end ? step_ended(before, after) : after
           return nil if step.nil? || (@shown && step <= @shown)
 
           @shown = step
+        end
+
+        # Keep +keys+, what the first held on the frame it just played, for the second. Where a block
+        # says which frames read the buttons, the game only ever sees what the last frame that read
+        # them held: a frame that did not read them is given the buttons of the one before. Compared
+        # at the end of each step, the frame the step ended on is kept apart, since the game's read on it
+        # is the next step's first read: the second is given it once it shows the step.
+        private def add_buttons_of_frame(keys, ended:)
+          return @buttons_since_step << keys unless @reads_on
+
+          @latched_buttons = keys if @first.reads_buttons_on_last_frame?(@reads_on)
+          if ended
+            @crossing_buttons = @latched_buttons
+          else
+            @buttons_since_step << @latched_buttons
+          end
         end
 
         # The step a count that went from +before+ to +after+ on one frame went past, or nil where it
@@ -167,9 +194,14 @@ module VBlank
           shown_before_last_frame = nil
           catch_up_keys = @catch_up_keys || []
           @catch_up_keys = nil
+          crossing = @crossing_buttons
+          @crossing_buttons = nil
           until second_reached?(step)
             before = @second.current_step
-            @second.step_and_read!(catch_up_keys.shift || (buttons.size > 1 ? buttons.shift : buttons.first))
+            keys = catch_up_keys.shift
+            keys ||= crossing if @reads_on && @at_end && @second.current_step == step
+            keys ||= buttons.size > 1 ? buttons.shift : buttons.first
+            @second.step_and_read!(keys)
             @second_frames += 1
             yield if block_given?
             refuse_second_past_from_power_on!(step) if before.nil?
