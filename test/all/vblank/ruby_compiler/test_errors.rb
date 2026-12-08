@@ -34,6 +34,19 @@ class TestErrors < Minitest::Test
     end
   end
 
+  # Words written on two lines with a backslash, each with a part worked out as the cartridge is built, are one String.
+  def test_a_raise_of_words_written_on_two_lines_with_a_part_worked_out_names_them
+    stops("raise words on two lines", /too far, 2 times: it went past 2 \(RuntimeError\)/, passes: 4, on: COMPILER) do
+      n = 0
+      limit = 2
+      game_loop do
+        n += 1
+        raise "too far, #{limit} times: " \
+              "it went past #{limit}" if n > limit
+      end
+    end
+  end
+
   def test_a_raise_that_never_runs_plays_on
     agrees("raise under a test never met", reads: %i[n], passes: 3, on: COMPILER) do
       n = 0
