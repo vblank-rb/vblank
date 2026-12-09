@@ -241,7 +241,7 @@ module Snake
         beep :die
         # Record a new best. Setting a save_var writes it through to save memory
         # automatically, so the high score is kept even after the power goes off.
-        high = score if score > high
+        high = [high, score].max
       else
         # The current head is about to become a body segment — repaint it green.
         board.set_cell xs.last, ys.last, :green

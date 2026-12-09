@@ -22,12 +22,12 @@
       "data": 0
     },
     "breakout": {
-      "code": 66020,
+      "code": 66044,
       "data": 0
     },
     "breakout@gbc": {
       "code": 12320,
-      "data": 37846
+      "data": 37814
     },
     "buffered_bounce": {
       "code": 4942,
@@ -334,11 +334,11 @@
       "data": 0
     },
     "snake": {
-      "code": 36988,
+      "code": 37004,
       "data": 0
     },
     "snake@snes": {
-      "code": 27415,
+      "code": 27431,
       "data": 16690
     },
     "snake_buffered": {

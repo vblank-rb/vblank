@@ -259,7 +259,7 @@ module Breakout
           shake_screen intensity: 2, frames: 4 # a small knock on impact
         end
         if bricks_left <= 0 # wall cleared — you win
-          high = score if score > high # record a new best (saved automatically)
+          high = [high, score].max # record a new best (saved automatically)
           state = :cleared
           flash_screen :black, frames: 18 # cut to black, then bring the new screen up
         end
@@ -279,7 +279,7 @@ module Breakout
         # other color is mixed into the picture, and the verb is the same either way.
         flash_screen :red, frames: 6
         if lives <= 0
-          high = score if score > high # record a new best (saved automatically)
+          high = [high, score].max # record a new best (saved automatically)
           state = :game_over
           # A flash toward BLACK is a scene change: the screen cuts to black and the
           # game-over screen rises out of it over the next few frames. Same verb as the
