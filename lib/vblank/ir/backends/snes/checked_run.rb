@@ -105,26 +105,40 @@ module VBlank
           # the interpreter's grid starts from can itself be late; a tick a whole count off is another tick, which
           # is a timer running at another rate, or a wake that kept the program from reading it.
           #
-          # A game with recorded parts on a timer also does the blank's work on its places before the wake that follows
-          # it (Runtime::SoundProgram, "blank_mixed"), which can fall just before a tick. Its tolerance is that much more,
-          # from the build's own bound (EffectWakeCost#blank_work_samples), and no more: a wake that overruns into the
-          # next tick in any other game still fails at once.
+          # A game with recorded parts on a timer also does the blank's work on its places (Runtime::SoundProgram,
+          # "blank_mixed") where the program is idle, and a tick that falls while it runs is found when it ends. The
+          # work starts no earlier than its blank, and the build's bound for it is EffectWakeCost#blank_work_samples, so
+          # the tick is found at most that much after the blank, less the time between the blank and the tick
+          # (#blank_work_lateness). A wake that overruns into the next tick in any other game, or a tick nowhere near a
+          # blank, still fails at once.
           TICK_FOUND_LATE_SAMPLES = 4
 
-          # The first tick that fell farther from its wake on the timeline than TICK_FOUND_LATE_SAMPLES and the build's blank work, in words,
-          # or nil. The interpreter's wakes are the driver's exact grid from the cartridge's first tick, so a
-          # timer that runs at another rate, or a wake that took the sound unit away from its timer, shows here.
+          # The first tick that fell farther from its wake on the timeline than TICK_FOUND_LATE_SAMPLES and the blank's work
+          # in progress at it, in words, or nil. The interpreter's wakes are the driver's exact grid from the cartridge's
+          # first tick, so a timer that runs at another rate, or a wake that took the sound unit away from its timer,
+          # shows here.
           def ticks_off_the_clock_difference(program)
             return unless stamps
 
-            allowed = TICK_FOUND_LATE_SAMPLES + EffectWakeCost.from_program(program).blank_work_samples
+            work = EffectWakeCost.from_program(program).blank_work_samples
             (1..stamps.ticks_seen).each do |number|
               off = timeline.sample(stamps.tick_moment(number) - timeline.timer_wake(number))
-              next if off.abs <= allowed
+              next if off.abs <= TICK_FOUND_LATE_SAMPLES + blank_work_lateness(number, work)
 
               return "the sound unit's wake #{number} started #{off.abs.to_f.round(1)} samples #{off.negative? ? 'before' : 'after'} the driver's clock puts it"
             end
             nil
+          end
+
+          # How many samples after the timeline's wake +number+ the blank's work (+work+ samples at most, nought where the
+          # build does none) can keep the program from finding its tick: what is left of +work+ after the time from the
+          # blank before the tick to the tick.
+          def blank_work_lateness(number, work)
+            return 0 unless work.positive?
+
+            wake = timeline.timer_wake(number)
+            blank = timeline.blank((wake / timeline.blank(1)).floor)
+            [work - timeline.sample(wake - blank), 0].max
           end
 
           # The recordings sounding, each with how far through its shape the first place sounding it
