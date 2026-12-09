@@ -96,15 +96,6 @@ class TestSNESCheckedRunSoundAllowances < Minitest::Test
     SNES::CheckedRun.new.run(striking_game, frames: FRAMES)
     SNES::CheckedRun.new.run(recording_game, frames: FRAMES)
   end
-
-  # KON is left out where effects strike (a note struck at its tick's time is keyed after a tune's note
-  # the log puts later in the frame), but the register does not hold anything: a key-on of every voice
-  # at once is no voice the game keys.
-  def test_a_key_on_of_every_voice_disagrees_where_effects_strike
-    wrong = run_writing { |registers| registers.tap { |r| r.setbyte(DSP::KEY_ON, 0xFF) } }
-    assert_disagrees(wrong, striking_game, /\$4C/)
-  end
-
   # ...and what the allowance leaves in is held: a key-off bit wrong beside it fails.
   def test_a_key_off_wrong_disagrees_where_effects_strike
     wrong = run_writing { |registers| registers.tap { |r| r.setbyte(DSP::KEY_OFF, r.getbyte(DSP::KEY_OFF) ^ 0x01) } }
@@ -119,17 +110,59 @@ class TestSNESCheckedRunSoundAllowances < Minitest::Test
     assert_disagrees(wrong, recording_game, /\$#{format('%02X', pitch)}/)
   end
 
-  # Where recordings play, KON is not held to the log (it holds whichever voice was keyed on last): but
-  # every voice keyed at once is no voice the game keys.
-  def test_a_key_on_of_every_voice_disagrees_where_recordings_play
-    wrong = run_writing { |registers| registers.tap { |r| r.setbyte(DSP::KEY_ON, 0xFF) } }
-    assert_disagrees(wrong, recording_game, /\$4C/)
-  end
-
   # The key-off bits of the console's own voices stay held where recordings play.
   def test_a_console_voice_key_off_bit_wrong_disagrees_where_recordings_play
     bit = 1 << DSP::CHANNEL_VOICES.fetch(VBlank::IR::Backends::Reference::Player::BEEP_CHANNEL)
     wrong = run_writing { |registers| registers.tap { |r| r.setbyte(DSP::KEY_OFF, r.getbyte(DSP::KEY_OFF) ^ bit) } }
     assert_disagrees(wrong, recording_game, /\$5C/)
+  end
+
+  # A checked run whose record of KON is the one the cartridge had a read before: every key-on lands a
+  # pass late, the registers otherwise as they are.
+  private def run_keying_a_pass_late
+    Class.new(SNES::CheckedRun) do
+      define_method(:dsp_registers_after_strikes) do
+        registers = super().dup
+        late = @key_on_before || 0
+        @key_on_before = registers.getbyte(DSP::KEY_ON)
+        registers.tap { |r| r.setbyte(DSP::KEY_ON, late) }
+      end
+    end.new
+  end
+
+  # A checked run whose KON holds +bits+ at the +nth+ read (counted from 1) and is as it is otherwise.
+  private def run_keying_at_read(nth, bits)
+    Class.new(SNES::CheckedRun) do
+      define_method(:dsp_registers_after_strikes) do
+        @reads_made = (@reads_made || 0) + 1
+        registers = super().dup
+        registers.tap { |r| r.setbyte(DSP::KEY_ON, bits) if @reads_made == nth }
+      end
+    end.new
+  end
+
+  # Where effects strike, KON is left out of the comparison with the log's last key-on (a note struck at
+  # its tick's time is keyed after a tune's note the log puts later in the frame), but each key-on must
+  # show on the pass the log makes it: a voice keyed a pass late disagrees.
+  def test_a_key_on_a_pass_late_disagrees_where_effects_strike
+    assert_disagrees(run_keying_a_pass_late, striking_game, /\$4C/)
+  end
+
+  # ...and where the log keys nothing since the read before, KON is what that read held, so a voice
+  # keyed on with no key-on to show for it disagrees.
+  def test_a_key_on_the_log_never_made_disagrees_where_effects_strike
+    assert_disagrees(run_keying_at_read(30, 0x02), striking_game, /\$4C/)
+  end
+
+  # Where recordings play, a recording's voice is keyed on only where its place starts holding the
+  # recording, and a key-on of its voice a pass late disagrees.
+  def test_a_key_on_a_pass_late_disagrees_where_recordings_play
+    assert_disagrees(run_keying_a_pass_late, recording_game, /\$4C/)
+  end
+
+  # A recording voice's bit on a pass no recording starts on is no key-on the game made (the second
+  # recording voice at pass 12, where one recording sounds on the first and nothing starts).
+  def test_a_recording_voice_key_on_where_none_starts_disagrees
+    assert_disagrees(run_keying_at_read(12, 0x20), recording_game, /\$4C/)
   end
 end

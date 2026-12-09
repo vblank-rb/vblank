@@ -626,9 +626,11 @@ module VBlank
             nil
           end
 
-          # The values the log +entries+ write to KON, each once, in the order first written.
-          def key_on_values(entries, voicing = NO_VOICING)
-            writes(entries, voicing).filter_map { |register, *value| value.first if register == KEY_ON }.uniq
+          # The values the log +entries+ write to KON between the first +from+ entries and the first
+          # +to+, in the order written.
+          def key_on_values_between(entries, from, to, voicing = NO_VOICING)
+            before = writes(entries.take(from), voicing).size
+            writes(entries.take(to), voicing).drop(before).filter_map { |register, *value| value.first if register == KEY_ON }
           end
 
           def after(entries, voicing = NO_VOICING)

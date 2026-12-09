@@ -106,6 +106,14 @@ module VBlank
           # makes no sound.
           attr_reader :dsp_reads
 
+          # The pass each of #dsp_reads was taken at, in the same order.
+          attr_reader :dsp_read_passes
+
+          # Each pass's recording places as #recording_places_at read them, by pass: nought for a
+          # place that held none, every place kept. A voice's key-on of a recording is allowed on the
+          # pass its place starts holding one.
+          attr_reader :places_by_pass
+
           # The registers as the run ended.
           def dsp_registers = @dsp_reads.last&.last
 
@@ -196,6 +204,8 @@ module VBlank
             @audio = []
             @audio_handed = 0
             @dsp_reads = []
+            @dsp_read_passes = []
+            @places_by_pass = {}
             @apu_ram = nil
             @sounding = nil
             @drops = nil
@@ -311,6 +321,7 @@ module VBlank
             read_sound_entries(@sounds) if sound?
             @apu_ram = @core.apu_ram if frame == :end && sound?
             @sounding = recordings_at(frame)
+            @places_by_pass[frame] = recording_places_at(frame) unless frame == :end
             @drops = drops_now
             @owners = owners_now if frame == :end
             @moments << Moment.new(frame: frame, variables: variables, picture: HeadlessRun.moment_picture(picture.shown, @near),
@@ -327,7 +338,10 @@ module VBlank
 
             logged = half(runtime_place(Runtime::Sound::LOGGED))
             read_sound_entries(logged)
-            @dsp_reads << [logged, dsp_registers_after_strikes] unless sound_writes_waiting?
+            unless sound_writes_waiting?
+              @dsp_reads << [logged, dsp_registers_after_strikes]
+              @dsp_read_passes << passes
+            end
             logged
           end
 
@@ -357,22 +371,29 @@ module VBlank
           # LEVELS_BY_PASS), the interpreter's mix at that frame boundary, or as they are now for the
           # moment the run ended. None for a game that plays none.
           def recordings_at(frame)
+            recording_places_at(frame).reject { |number, _| number.zero? }
+                                      .map { |number, level| [@places.recording_names.fetch(number - 1), level] }
+          end
+
+          # Each place's [recording number, level] at +frame+ as #recordings_at reads them, nought for a
+          # place holding none and every place kept, so a place's index is its voice's
+          # (SNES::Music.recording_voices). Empty for a game that plays no recording.
+          def recording_places_at(frame)
             recordings = Runtime::Recordings
             return [] unless @places.runtime.key?(recordings::PLACES_STATE)
 
-            held = if frame == :end
-                     state = runtime_place(recordings::PLACES_STATE)
-                     Array.new(recordings::PLACES) do |place|
-                       at = state + (place * recordings::PLACE_BYTES)
-                       [half(at), half(at + recordings::LEVEL)]
-                     end
-                   else
-                     slot = (frame % Runtime::Frame::STEPS_KEPT) * recordings::PLACES
-                     names = runtime_place(recordings::KEPT_BY_PASS) + slot
-                     levels = runtime_place(recordings::LEVELS_BY_PASS) + slot
-                     Array.new(recordings::PLACES) { |place| [byte(names + place), byte(levels + place)] }
-                   end
-            held.reject { |number, _| number.zero? }.map { |number, level| [@places.recording_names.fetch(number - 1), level] }
+            if frame == :end
+              state = runtime_place(recordings::PLACES_STATE)
+              Array.new(recordings::PLACES) do |place|
+                at = state + (place * recordings::PLACE_BYTES)
+                [half(at), half(at + recordings::LEVEL)]
+              end
+            else
+              slot = (frame % Runtime::Frame::STEPS_KEPT) * recordings::PLACES
+              names = runtime_place(recordings::KEPT_BY_PASS) + slot
+              levels = runtime_place(recordings::LEVELS_BY_PASS) + slot
+              Array.new(recordings::PLACES) { |place| [byte(names + place), byte(levels + place)] }
+            end
           end
 
           # Whose each held place is now, in the interpreter's words (#sound_owners), from each place's
