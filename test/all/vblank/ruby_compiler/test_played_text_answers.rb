@@ -186,6 +186,66 @@ class TestPlayedTextAnswers < Minitest::Test
     end
   end
 
+  def test_a_sign_flag_is_ignored_for_text_and_makes_a_negative_hex_a_minus_sign
+    agrees("sign flags on s", reads: %i[a], passes: 3, on: COMPILER) do
+      n = 0
+      a = 0
+      game_loop do
+        n += 1
+        a = format("%+s|% s", n, n).sum
+      end
+    end
+    agrees("sign flags on negative hex", reads: %i[a b c], passes: 4, on: COMPILER) do
+      n = 2
+      a = b = c = 0
+      game_loop do
+        n -= 1
+        a = format("%+x", n).sum
+        b = format("% o", n).sum
+        c = format("%+b|% X", n, n).sum
+      end
+    end
+  end
+
+  def test_a_character_counted_from_the_end_is_read_as_ruby_reads_it
+    agrees("getbyte from the end", reads: %i[a b], passes: 3, on: COMPILER) do
+      n = 0
+      a = b = 0
+      game_loop do
+        n += 1
+        a = "a#{n}".getbyte(-1)
+        b = "a#{n}".getbyte(-2)
+      end
+    end
+    stops("getbyte before the start", /getbyte/, passes: 2, on: COMPILER) do
+      n = 0
+      code = 0
+      game_loop do
+        n += 1
+        code = "a#{n}".getbyte(-9)
+      end
+    end
+  end
+
+  def test_a_percent_with_flags_or_width_is_refused_as_ruby_refuses_it
+    refused("width on a percent", /`%` with flags or a width/, on: :compiled) do
+      n = 0
+      size = 0
+      game_loop do
+        n += 1
+        size = format("%d %5%", n).size
+      end
+    end
+    refused("flag on a percent", /`%` with flags or a width/, on: :compiled) do
+      n = 0
+      size = 0
+      game_loop do
+        n += 1
+        size = format("%d %-%", n).size
+      end
+    end
+  end
+
   # --- what stops and what is refused ---
 
   def test_a_character_past_the_end_stops_the_game_where_ruby_answers_nil

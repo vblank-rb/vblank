@@ -302,11 +302,13 @@ module VBlank
         tests.each { @builder.close_branch }
       end
 
-      # The code of the character at +at+, which Ruby answers nil past the end of the text: the game stops there.
+      # The code of the character at +at+, counted from the end where it is below 0 as Ruby counts it. Ruby answers nil
+      # before the start and past the end of the text: the game stops there.
       def byte_at(node, text, at)
         at = settled(at, node)
         index = @builder.hidden_variable(:copy)
         index.store!(at)
+        branch_of(index < 0) { index.store!(index + text.size) }
         branch_of(index < 0) { @builder.record_stop("#{place(node)}: `getbyte` of a place before the start of the text, which Ruby answers with nil") }
         branch_of(index >= text.size) { @builder.record_stop("#{place(node)}: `getbyte` of a place past the end of the text, which Ruby answers with nil") }
         text.room.list[index]
@@ -379,7 +381,11 @@ module VBlank
 
       def append_directive(node, made, part, left)
         flags, width, precision, type = part[1], part[2].to_i, part[3], part[4]
-        return append_letters(node, made, "%") if type == "%"
+        if type == "%"
+          # Ruby raises `invalid format character - %` for `%5%` and `%-%`; only a bare `%%` is a percent sign.
+          refuse_not_built!(node, "A `%` with flags or a width in a format (Ruby raises an error for it; write `%%`)") unless part[0] == "%%"
+          return append_letters(node, made, "%")
+        end
 
         refuse_not_built!(node, "`%#{type}` in a format (only %d, %i, %s, %x, %X, %o, %b and %%)") unless type == "s" || FORMAT_BASES.key?(type)
         refuse_not_built!(node, "A precision in a format of text the game works out") if precision
@@ -409,11 +415,14 @@ module VBlank
       def directive_digits(node, flags, type, number)
         text = make_played_text(node, [])
         base = FORMAT_BASES.fetch(type, 10)
-        unless base == 10
-          # Ruby writes a negative `%x` as two's complement dots (`..f`), which no digits here do.
+        # Ruby ignores the sign flags for text (`%s`).
+        flags = flags.delete("+ ") if type == "s"
+        sign = flags.include?("+") ? 43 : (flags.include?(" ") ? 32 : nil)
+        if base != 10 && sign.nil?
+          # With neither sign flag Ruby writes a negative `%x` as two's complement dots (`..f`), which no digits here do.
+          # With one it writes a minus sign and the digits, as `%d` does.
           branch_of(number < 0) { @builder.record_stop("#{place(node)}: `%#{type}` of a number below 0, which Ruby writes as dots and digits (`..f`)") }
         end
-        sign = flags.include?("+") ? 43 : (flags.include?(" ") ? 32 : nil)
         branch_of(number >= 0) { text.room.push(sign) } if sign
         text.room.grow_by(1) if sign
         append_number(text, number, base, upper: type == "X")
