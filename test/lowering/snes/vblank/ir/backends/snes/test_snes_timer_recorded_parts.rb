@@ -63,6 +63,35 @@ class TestSNESTimerRecordedParts < Minitest::Test
     assert_equal 0, run.passes_read_with_the_next_wake, "no pass of a game with no shape goes unread"
   end
 
+  # A recorded effect of two notes, the second after a wait of effect ticks. The effects' tick is slower than the timer's wakes, so
+  # the second note's step falls due on a wake with no tick, and the interpreter plays it on the next one that ticks
+  # (Reference::Player#walk_effects_on_wake). The cartridge must wait for that tick too, not key the note on the wake before and
+  # again on the tick. The gaps between the notes put the step's wake at several places among the ticks and the blanks.
+  def test_a_second_note_of_a_recorded_effect_waits_for_the_effects_tick
+    [6, 10, 12, 14, 20].each do |gap|
+      effect = Score.new(tempo: 150, ticks_per_beat: 24, length: gap * 2, plays_once: true,
+                         parts: [Score::Part.new(plays: :click, notes: [Score::Note.new(at: 0, key: :C4, length: 3),
+                                                                        Score::Note.new(at: gap, key: :E4, length: 3)])])
+      program = VBlank.game("TWO NOTES", consoles: %i[snes]) do
+        screen :bitmap
+        enable_sound
+        sound_driver interrupts_per_second: WAKES
+        instrument :click, pcm: [70, -70] * 200, rate: 8000, note: :C4
+        fx = sound_effects :sfx, { two: effect }
+        count = var(:count, 0)
+        game_loop do
+          fx.play :two if count % 41 == 7
+          count.store! count + 1
+          wait_vblank
+        end
+      end.program(console: :snes)
+
+      run = SNES::CheckedRun.new.run(program, frames: 300)
+
+      assert_operator run.audio.size, :>, 0, "a gap of #{gap} ticks"
+    end
+  end
+
   # A recording runs out on the blank's beat, not the timer's: the interpreter's mix counts a recording's
   # frames at each blank (Reference#advance_frame), and the timer wakes between blanks.
   def test_a_recording_ends_on_the_blank_and_not_on_a_wake

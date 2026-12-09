@@ -2267,7 +2267,7 @@ module VBlank
               end
               emit_places_counted(spc, lanes)
               emit_blank_mixed(spc, lanes) if timer
-              emit_effect_lanes(spc, lanes) if lanes.effects?
+              emit_effect_lanes(spc, lanes, ticks_gated: !!timer&.counts_effects?) if lanes.effects?
               emit_place_shapes(spc, lanes) if lanes.shaped?
               emit_lane_glide(spc, lanes) if lanes.glides
               emit_lane_levels(spc, lanes) if lanes.levels?
@@ -3673,7 +3673,7 @@ module VBlank
             #   event's entry kept here;
             # - release_effect_lanes: EFFECT's places keyed off and free, each lane that held one noted
             #   for the walk to log (lane_released, effect_finish; Reference::Player#finish_effect).
-            def emit_effect_lanes(spc, lanes)
+            def emit_effect_lanes(spc, lanes, ticks_gated: false)
               places = lanes.voices.size
               compact = CompactSongs
               recorded = lanes.effects.each_index.select { |number| lanes.effects[number].last.positive? }
@@ -3738,6 +3738,12 @@ module VBlank
                 mov :a, abs_y("effect_states")
                 and_ :a, imm(STATE_ASKED)
                 bne "effect_lanes_asked"
+                if ticks_gated # a sounding effect moves on only with the effects' tick (Reference::Player#walk_effects_on_wake)
+                  mov :a, abs("effects_tick")
+                  bne "effect_lanes_ticks"
+                  ret
+                  label "effect_lanes_ticks"
+                end
                 mov :a, abs_y("effect_left_low") # sounding: its next step due
                 or_ :a, abs_y("effect_left_high")
                 beq "effect_lanes_due"
