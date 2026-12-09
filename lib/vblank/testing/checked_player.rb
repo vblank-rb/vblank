@@ -137,15 +137,36 @@ module VBlank
       private
 
       def refuse_final_state_mismatch!(program, frames)
-        ended = IR::Backends::Native::FinalStateRun.new(stuck_after: Original::Unpacking::SECONDS_WITHOUT_FRAME)
-                                                   .run(program, frames: frames || IR::Backends::Reference::DEFAULT_FRAMES,
-                                                                 file: @unpacking_copy)
+        ended = final_state_of_c_run(program, frames)
         played = Original::Unpacking::PackedRun.new(vars: ended.vars, lists: ended.lists, runner: :c)
-        mismatch = variable_mismatch(played) || list_mismatch(played)
+        mismatch = names_mismatch(played) || variable_mismatch(played) || list_mismatch(played)
         return unless mismatch
 
         raise Minitest::Assertion, "The unpacking played to its end as a build plays it (Original::Unpacking#run_as_c) " \
                                    "did not end as the checked run did: #{mismatch}."
+      end
+
+      # What the build's fast C run left, optimised, to its end, with nobody watching.
+      def final_state_of_c_run(program, frames)
+        IR::Backends::Native::FinalStateRun.new(stuck_after: Original::Unpacking::SECONDS_WITHOUT_FRAME)
+                                           .run(program, frames: frames || IR::Backends::Reference::DEFAULT_FRAMES,
+                                                         file: @unpacking_copy)
+      end
+
+      # A variable or a list the C run's file does not hold, or holds and the checked run does not, in words, or nil.
+      # What a file leaves out is not a number nought: the checked run holds every one the program names.
+      def names_mismatch(played)
+        missing = vars.keys - played.vars.keys
+        return "variable #{missing.first} is not in the C run's file, and the checked run ended with #{vars.fetch(missing.first)}" if missing.any?
+
+        extra = played.vars.keys - vars.keys
+        return "variable #{extra.first} is in the C run's file, and the checked run has none of that name" if extra.any?
+
+        missing_list = list_names - played.lists.keys
+        return "list #{missing_list.first} is not in the C run's file" if missing_list.any?
+
+        extra_list = played.lists.keys - list_names
+        "list #{extra_list.first} is in the C run's file, and the checked run has none of that name" if extra_list.any?
       end
 
       # The first variable +played+ ended on another number than the checked run, in words, or nil.
