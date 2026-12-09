@@ -32,36 +32,41 @@ module VBlank
 
           # +timeline+ is the IR::SoundTimeline, +stamps+ the SoundStamps of the cartridge, +rows+ the row stamps of the
           # interpreter's requests (Reference#row_request_stamps), and +heard_effects+ its effects each wake took in
-          # (Reference#heard_effects). +starts_on_tick+ is whether the driver keys effects only on a tick.
-          def initialize(timeline:, stamps:, rows:, heard_effects:, starts_on_tick:)
+          # (Reference#heard_effects), +effect_ticks+ the numbers of the wakes its effects' count came round on
+          # (Reference#effect_tick_wakes). +starts_on_tick+ is whether the driver keys effects only on a tick.
+          def initialize(timeline:, stamps:, rows:, heard_effects:, effect_ticks:, starts_on_tick:)
             @timeline = timeline
             @stamps = stamps
             @rows = rows
             @heard_effects = heard_effects
+            @effect_ticks = effect_ticks
             @starts_on_tick = starts_on_tick
           end
 
           # The moves for the starts the interpreter made (+wanted+, each with the entry it logged and the wake that
           # made it) and the cartridge's (+taken+, each [wake number, entry]), the same requests in the same order.
+          #
+          # A plain request is moved by stamping its pass's blank, which moves every plain request of the pass. So a
+          # plain move is left where a song's start was heard by the same wake, whose own start the stamp would move
+          # with it, unevidenced. A song sent at a row is moved on its own row's word, which is the whole of its evidence.
           def moves(wanted, taken)
             plain = {}
             by_row = {}
+            songs_heard = wanted.filter_map { |placed| placed.wake.number - 1 if placed.entry.first == :note && placed.wake&.timer? }
             wanted.zip(taken).each do |placed, (took, entry)|
               next if took.nil? || entry != placed.entry || !placed.wake&.timer?
 
               # A song's first note sounds a wake after the wake that took the request in.
               lag = placed.entry.first == :note ? 1 : 0
-              start = placed.wake.number - lag
-              took -= lag
-              wake, took, from_start = hearing_pair(placed.entry, start, took)
-              next unless (took - wake).abs == 1
+              wake, took, from_start = hearing_pair(placed.entry, placed.wake.number - lag, took - lag)
+              next if wake.nil? || (took - wake).abs != 1
 
               row = @rows.find { |stamp| stamp > @timeline.timer_wake(wake - 1) && stamp <= @timeline.timer_wake(wake) }
               if row
                 by_row[row] = moved_stamp(took, wake) if row_word_bears_out?(row, took, wake, from_start)
                 next
               end
-              next if placed.entry.first == :note # a plain song's start is not moved
+              next if lag.positive? || songs_heard.include?(wake) # a plain song's start is not moved
 
               frame = (@timeline.timer_wake(wake) / @timeline.blank(1)).floor
               next unless @timeline.blank(frame) > @timeline.timer_wake(wake - 1)
@@ -74,18 +79,30 @@ module VBlank
 
           private
 
-          # The wake the interpreter heard the request at and the wake the cartridge may have, as a pair. Where effects
-          # start when heard, they are the start wakes themselves. Where they start on a tick, the interpreter's is
-          # that of the last effect of the name heard at or before the start, and the cartridge's is one wake from it
-          # toward the cartridge's start. The third element says the pair was worked out from a start (and so the later
-          # wake is held to have started after the last word was read, too, see #words_bear_out?).
+          # The wake the interpreter heard the request at and the wake the cartridge may have, as a pair, or nil where
+          # there is no pair to move. Where effects start when heard, they are the start wakes themselves. Where they
+          # start on a tick, the pair is worked out from the start, and only where it can be:
+          #
+          # - the cartridge's start (+took+) is the tick next to the interpreter's, on the side it differs;
+          # - the effect was heard once since the tick before +start+, so that hearing is the one the tick started
+          #   (a hearing at or before the tick before was another's; two hearings of the name since started one effect,
+          #   and moving either leaves the other to start it where it did).
+          #
+          # The cartridge's wake is that hearing's one wake toward the cartridge's start. The third element says the
+          # pair was worked out from a start (and so the later wake is held to have started after the last word was
+          # read, too, see #words_bear_out?).
           def hearing_pair(entry, start, took)
             return [start, took, false] unless @starts_on_tick && entry.first == :sound_effect && took != start
 
-            heard = @heard_effects.select { |effect| effect.name == entry[1] && effect.wake <= start }.max_by(&:wake)
-            return [start, took, false] unless heard
+            at = @effect_ticks.index(start) or return nil
+            toward = took > start ? 1 : -1
+            return nil if (at + toward).negative? || @effect_ticks[at + toward] != took
 
-            [heard.wake, heard.wake + (took > start ? 1 : -1), true]
+            since = at.zero? ? 0 : @effect_ticks[at - 1]
+            heard = @heard_effects.select { |effect| effect.name == entry[1] && effect.wake > since && effect.wake <= start }
+            return nil unless heard.one?
+
+            [heard.first.wake, heard.first.wake + toward, true]
           end
 
           # A moment to stamp a request at so the interpreter takes it in by wake +took+ (the cartridge's) and not +wake+

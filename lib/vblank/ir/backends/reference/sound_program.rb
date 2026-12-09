@@ -109,6 +109,7 @@ module VBlank
             @row_moves = {}   # a request's row stamp => the moment it is stamped at instead
             @row_stamps = []  # the row stamp of each request sent at a row, in the order sent, before any move
             @heard_effects = [] # each sound effect a timer wake took in (HeardEffect), in the order heard
+            @effect_tick_wakes = [] # the numbers of the timer wakes the effects' count came round on
           end
 
           # Stamp the plain requests of the passes ending at these blanks (frame => moment) at the moment given, in
@@ -127,6 +128,9 @@ module VBlank
           # Each sound effect a timer wake took in, with the wake's number, in the order heard (HeardEffect). A
           # request replaced before a wake under `keeps_last_request`, or refused by its group, is not in it.
           attr_reader :heard_effects
+
+          # The number of each timer wake on which the effects' count came round (a tick), in order.
+          attr_reader :effect_tick_wakes
 
           # A request reached as the game runs, kept until a wake picks it up. +at_row+ is its moment for a
           # request sent at a row, or nil for a plain one, stamped as its pass ends. The kinds:
@@ -188,6 +192,7 @@ module VBlank
               stamp = Stamp.new(moment: @timeline.timer_wake(@woken += 1), rank: TIMER_WAKE_RANK)
               pick_up_before(stamp)
               @player.timer_wake(level: @level)
+              @effect_tick_wakes << @woken if @player.effects_ticked?
               time_logged(stamp, Wake.timer(@woken))
             end
           end

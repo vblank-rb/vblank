@@ -68,6 +68,7 @@ module VBlank
             @log = log
             @songs = {}         # name -> :song node
             @lists = {}         # name -> the songs a song list holds, in order
+            @effects_ticked = false
             @passes = {}        # name -> each part's events, first time round and after
             @stops = 0          # how many times the program has called stop_music...
             @stops_seen = 0     # ...and how many of those this has acted on
@@ -264,6 +265,7 @@ module VBlank
           # block, laid out in frames, walks a frame a tick, sixty times a second (IR::Tunes.song_wake_steps).
           def timer_wake(level: nil)
             song_tick, effects_tick = step_tempo_counts(level)
+            @effects_ticked = effects_tick ? true : false
             starting = effects_starting(effects_tick)
             tune = @playing ? IR::Tunes.song_rank(@songs[@playing]) : -1
             above, below = ranked_effects.partition { |_, rank| rank > tune }
@@ -276,6 +278,9 @@ module VBlank
             walk_effects_on_wake(below, starting, effects_tick)
             finish_frame
           end
+
+          # Whether the effects' count came round on the last timer wake (a tick).
+          def effects_ticked? = @effects_ticked
 
           # What every frame ends with: the notes that swell, wobble and step their shapes moved on.
           def finish_frame

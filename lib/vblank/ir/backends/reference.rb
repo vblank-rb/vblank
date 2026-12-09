@@ -211,6 +211,9 @@ module VBlank
         # Each sound effect a timer wake took in, with that wake's number (Reference::SoundProgram#heard_effects).
         def heard_effects = @sound ? @sound.heard_effects : []
 
+        # The number of each timer wake on which the effects' count came round (Reference::SoundProgram#effect_tick_wakes).
+        def effect_tick_wakes = @sound ? @sound.effect_tick_wakes : []
+
         # +save+ is the cartridge's save memory (an IR::SaveImage) — it outlives the
         # interpreter, so passing the same one to two Reference.new(...).run calls models
         # a power cycle (the second boot sees what the first one saved). Defaults to a
