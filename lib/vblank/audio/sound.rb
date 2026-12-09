@@ -249,6 +249,9 @@ module VBlank
       NOISE_DIVIDERS = (0..7).to_a.freeze
       NOISE_HALVINGS = (0..13).to_a.freeze
 
+      # Every rung of the ladder, as [divider, halvings], made once.
+      NOISE_RUNGS = Ractor.make_shareable(NOISE_DIVIDERS.product(NOISE_HALVINGS))
+
       # How many ticks one step of the hiss lasts for a divider and a number of halvings.
       def self.noise_step_ticks(divider, halvings)
         (divider.zero? ? 1 : divider * 2) << halvings
@@ -262,7 +265,7 @@ module VBlank
       # The rung nearest a wanted pitch, as its divider and its halvings — what makes a low note
       # on the noise voice a kick and a high one a hat.
       def self.noise_rung(hz)
-        NOISE_DIVIDERS.product(NOISE_HALVINGS).min_by do |divider, halvings|
+        NOISE_RUNGS.min_by do |divider, halvings|
           (noise_rung_hz(divider, halvings) - hz).abs
         end
       end
