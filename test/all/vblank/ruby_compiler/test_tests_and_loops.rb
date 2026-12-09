@@ -1634,6 +1634,120 @@ class TestTestsAndLoops < Minitest::Test
     end
   end
 
+  # --- break in a repeat ---
+
+  def test_break_in_a_repeat_under_a_played_test
+    agrees("repeat(5) { |i| m += 1; break if i + k > 6 }", reads: %i[k m], passes: 8, on: COMPILER) do
+      k = m = 0
+      game_loop do
+        k += 1
+        repeat(5) do |i|
+          m += 1
+          break if i + k > 6
+        end
+      end
+    end
+  end
+
+  def test_break_in_a_repeat_under_a_known_test
+    agrees("repeat(5) { |i| break if i == 2; m += 1 }", reads: %i[m], passes: 3, on: COMPILER) do
+      m = 0
+      game_loop do
+        repeat(5) do |i|
+          break if i == 2
+
+          m += 1
+        end
+      end
+    end
+  end
+
+  def test_break_in_a_repeat_whose_count_is_played
+    agrees("repeat(n) { |i| break if i == 3; m += 10 + i }", reads: %i[m], passes: 7, on: COMPILER) do
+      n = 0
+      m = 0
+      game_loop do
+        n += 1
+        repeat(n) do |i|
+          break if i == 3
+
+          m += 10 + i
+        end
+      end
+    end
+  end
+
+  def test_break_in_nested_repeats_leaves_the_inner_only
+    agrees("repeat(3) { repeat(4) { break if j == k }; outer += 1 }", reads: %i[k m outer], passes: 5, on: COMPILER) do
+      k = m = outer = 0
+      game_loop do
+        k += 1
+        repeat(3) do
+          repeat(4) do |j|
+            break if j == k
+
+            m += 1
+          end
+          outer += 1
+        end
+      end
+    end
+  end
+
+  def test_break_in_a_repeat_in_a_func_and_beside_one_in_the_loop
+    agrees("repeat in a func and in the loop", reads: %i[k m n], passes: 6, on: COMPILER) do
+      k = m = n = 0
+      func(:count_up) do
+        repeat(6) do |i|
+          break if i >= k
+
+          m += 1
+        end
+      end
+      game_loop do
+        k += 1
+        call :count_up
+        repeat(4) do |i|
+          n += 1
+          break if i == k
+        end
+      end
+    end
+  end
+
+  def test_a_local_set_before_and_after_a_break_in_a_repeat
+    agrees("repeat(3) { t = i; break if t == n; u = t * 2; m += u }", reads: %i[m], passes: 4, on: COMPILER) do
+      n = 0
+      m = 0
+      game_loop do
+        n += 1
+        repeat(3) do |i|
+          t = i
+          break if t == n
+
+          u = t * 2
+          m += u
+        end
+      end
+    end
+  end
+
+  def test_break_in_a_block_inside_a_repeat_belongs_to_that_block
+    agrees("repeat(2) { 3.times { |j| break if j == 1; m += j }; m += 100 }", reads: %i[m], passes: 2, on: COMPILER) do
+      m = 0
+      game_loop do
+        repeat(2) do
+          3.times do |j|
+            break if j == 1
+
+            m += j
+          end
+          m += 100
+        end
+      end
+    end
+  end
+
   def test_break_in_a_repeat_that_also_has_a_next_is_still_refused
     refused("break and next in repeat", /`break` out of a verb's block/, on: :compiled) do
       m = 0

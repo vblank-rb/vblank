@@ -941,19 +941,6 @@ class TestDesignAppendix < Minitest::Test
     end
   end
 
-  # `break` leaves the verb that was given the block, which a game cannot yet.
-  def test_break_out_of_a_repeat_is_refused
-    refused("repeat(5) { break if ... }", /`break` out of a verb's block/, on: :compiled) do
-      k = m = 0
-      game_loop do
-        k += 1
-        repeat(5) do |i|
-          m += 1
-          break if i + k > 6
-        end
-      end
-    end
-  end
   # A number set above the game block and changed inside it: each play starts from the number Ruby's own play found.
   def test_a_number_set_above_the_game_and_changed_inside
     score = 0

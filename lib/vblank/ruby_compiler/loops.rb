@@ -61,6 +61,9 @@ module VBlank
         # `break` there goes out of the verb, which the game cannot do.
         attr_accessor :block_round
 
+        # Is the region the block of a `repeat` the game runs, which a `break` of its own leaves?
+        attr_accessor :repeat_block
+
         # Is the loop's test being walked, where a jump is not built?
         attr_accessor :in_test
 
@@ -106,6 +109,8 @@ module VBlank
         return break_with_value(node, frame, given) if node.arguments && word == :break && frame && frame.played != :verb
         return leave!(node, word) if frame.nil? && word == :next && @exit.kind == :block
         refuse_not_built!(node, "`#{word}` out of a game block") unless frame
+        return leave_repeat_block!(node, frame) if word == :break && frame.answer.repeat_block && !node.arguments
+
         refuse_not_built!(node, "`#{word}` out of a verb's block") if frame.played == :verb
         refuse_not_built!(node, "`break` out of a verb's block") if word == :break && frame.answer.block_round
         return leave_block_round!(node, frame) if word == :next && frame.answer.block_round
@@ -195,6 +200,16 @@ module VBlank
       # `next` at +node+ in a verb's block ends that run of the block: the one round it is walked in
       # (#walk_block_played) is left, so no line after the jump is walked as one that runs.
       def leave_block_round!(node, frame)
+        note_jump(frame)
+        @builder.record_loop_jump(:break)
+        raise Stopped
+      end
+
+      # `break` at +node+ in the block of a `repeat` leaves that repeat: the IR's own break, which ends the
+      # innermost loop recorded, and the block's walk is no loop of its own, so that is the repeat.
+      def leave_repeat_block!(node, frame)
+        refuse_not_built!(node, "`break` in the test of a loop the game runs") if frame.answer.in_test
+
         note_jump(frame)
         @builder.record_loop_jump(:break)
         raise Stopped
@@ -612,7 +627,7 @@ module VBlank
         receiver = receiver_changed_by_method(node, receiver)
         walk = self
         inner = WalkedBlock.new do |*given|
-          walk.walk_block_played(block, given)
+          walk.walk_block_played(block, given, repeat: node.name == :repeat && receiver.equal?(@builder))
         end
         @builder.noting_verb_error { Calls.apply(receiver, node.name, arguments, keywords, &inner) }
       end
@@ -631,8 +646,8 @@ module VBlank
       public
 
       # Walks +block+ given +given+, as code the game runs on some passes or rounds alone.
-      def walk_block_played(block, given)
-        in_played_loop_or_branch do
+      def walk_block_played(block, given, repeat: false)
+        in_played_loop_or_branch(repeat_block: repeat && !(block.body && next_of_block?(block.body))) do
           in_scope(block_locals(block, given)) do
             if block.body && next_of_block?(block.body)
               in_one_round_loop { statement(block.body) }
@@ -666,8 +681,10 @@ module VBlank
       # A played region that is no loop of Ruby's: a `break` in it is refused, as Ruby's `break`
       # out of a verb's block goes out of the verb, which the game cannot. A local unset before it
       # and set in it is unset after, as after a played loop.
-      def in_played_loop_or_branch
-        frame = Frame.new(played: :verb, depth: @played_depth)
+      def in_played_loop_or_branch(repeat_block: false)
+        answer = Answer.new
+        answer.repeat_block = repeat_block
+        frame = Frame.new(played: :verb, depth: @played_depth, answer: answer)
         unset = unset_locals
         @loops.push(frame)
         @played_depth += 1
