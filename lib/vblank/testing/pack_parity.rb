@@ -82,9 +82,22 @@ module VBlank
 
       # How the build handed its pack (+handed+) differs from the all-in-one build (+wanted+), in
       # words that name the first pass they part on, or nil where they are alike.
-      def self.difference(wanted, handed)
-        picture_difference(wanted.pictures, handed.pictures) || mixed_sound_difference(wanted.mixed_sound, handed.mixed_sound) ||
-          sound_log_difference(wanted.sound_log, handed.sound_log)
+      def self.difference(wanted, handed) = found_difference(wanted, handed)&.words
+
+      # The part a difference is in: +:picture+, +:mixed_sound+ or +:sound_log+, with the words that say it.
+      FoundDifference = Data.define(:part, :words)
+
+      # The first part of +handed+ that differs from +wanted+ (the picture, then the mixed sound, then the
+      # sound log), or nil where they are alike.
+      def self.found_difference(wanted, handed)
+        parts = { picture: -> { picture_difference(wanted.pictures, handed.pictures) },
+                  mixed_sound: -> { mixed_sound_difference(wanted.mixed_sound, handed.mixed_sound) },
+                  sound_log: -> { sound_log_difference(wanted.sound_log, handed.sound_log) } }
+        parts.each do |part, look|
+          words = look.call
+          return FoundDifference.new(part: part, words: words) if words
+        end
+        nil
       end
 
       def self.picture_difference(wanted, handed)

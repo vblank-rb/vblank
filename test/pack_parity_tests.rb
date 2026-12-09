@@ -69,7 +69,7 @@ module PackParityTests
       assert_registered_as_built(game)
       assert wanted.shows_or_sounds?, "#{game.name}: the all-in-one build shows a black screen and makes no sound in " \
                                       "#{game.passes} passes, so there is nothing to compare. Make the game draw or sound."
-      assert_alike_or_registered_difference(game, VBlank::Testing::PackParity.difference(wanted, handed))
+      assert_alike_or_registered_difference(game, VBlank::Testing::PackParity.found_difference(wanted, handed))
       assert_written_without_the_packs_numbers(game, left_out.program, whole.pack_file)
     end
   end
@@ -152,6 +152,8 @@ module PackParityTests
   # refuses. Then it must still play, so the mark comes off the day the two agree.
   private def assert_console_refuses_left_out(game, program, file)
     if game.differs&.shown_on?(game_console)
+      assert game.differs.explains?(:refusal), "#{game.name}: this console's build refuses the all-in-one game, and it is " \
+                                               "registered as differing in its #{game.differs.part} (test/pack_games.rb), not in a refusal."
       played(program, file, game)
       return
     end
@@ -201,14 +203,16 @@ module PackParityTests
     end
   end
 
-  private def assert_alike_or_registered_difference(game, difference)
+  private def assert_alike_or_registered_difference(game, found)
     unless game.differs&.shown_on?(game_console)
-      return assert_nil difference, "#{game.name}: built with its pack left out and handed its pack, the game does not " \
-                                    "play as its all-in-one build. #{difference}"
+      return assert_nil found, "#{game.name}: built with its pack left out and handed its pack, the game does not " \
+                               "play as its all-in-one build. #{found&.words}"
     end
 
-    refute_nil difference, "#{game.name} is registered as a game its two builds show differently today " \
-                           "(#{game.differs.what}), and they now play alike. Take `differs:` off its line in test/pack_games.rb."
+    refute_nil found, "#{game.name} is registered as a game its two builds show differently today " \
+                      "(#{game.differs.what}), and they now play alike. Take `differs:` off its line in test/pack_games.rb."
+    assert game.differs.explains?(found.part), "#{game.name} is registered as differing in its #{game.differs.part} " \
+                                               "(#{game.differs.what}), and it differs in its #{found.part} instead. #{found.words}"
   end
 
   # The build with its pack left out, written out, holds none of the numbers the file puts into it

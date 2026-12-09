@@ -83,11 +83,25 @@ module PackGames
     def initialize(phrase:, by:, names_fix: true) = super
   end
 
-  # What a game marked `differs:` shows differently: +what+, in words, on +consoles+, the runs
-  # playing as those consoles, or on every run where nil.
-  Difference = Data.define(:what, :consoles) do
-    def initialize(what:, consoles: nil) = super
+  # The parts a difference can be in: +:refusal+ (the console refuses the all-in-one build and plays the
+  # one with its pack left out), or what PackParity.found_difference finds first: +:picture+,
+  # +:mixed_sound+ or +:sound_log+.
+  DIFFERENCE_PARTS = %i[refusal picture mixed_sound sound_log].freeze
+
+  # What a game marked `differs:` shows differently: +part+ it is in (DIFFERENCE_PARTS), +what+, in
+  # words, on +consoles+, the runs playing as those consoles, or on every run where nil. A game that
+  # differs in another part than +part+ fails, so a mark cannot cover a new fault.
+  Difference = Data.define(:part, :what, :consoles) do
+    def initialize(part:, what:, consoles: nil)
+      raise ArgumentError, "part: must be one of #{DIFFERENCE_PARTS.inspect}, not #{part.inspect}" unless DIFFERENCE_PARTS.include?(part)
+
+      super
+    end
+
     def shown_on?(console) = consoles.nil? || consoles.include?(console)
+
+    # Whether a difference found in +found_part+ (PackParity.found_difference's) is the one registered.
+    def explains?(found_part) = part == found_part
   end
 
   # One registered game. +kit+ is the class its block runs on an instance of.
@@ -1954,7 +1968,7 @@ module PackGames
       # DOS cannot glide a recorded note, and refuses the game when the notes are in the build. With the pack left out it cannot
       # see the glides in the pack, so it plays the song.
       game(:music_player_2000_notes_bent_as_they_sound, passes: 70, presses: { 1 => [:a] },
-                                                        differs: Difference.new(what: "the all-in-one build is refused for its gliding notes", consoles: %i[dos])) do |folder, options|
+                                                        differs: Difference.new(part: :refusal, what: "the all-in-one build is refused for its gliding notes", consoles: %i[dos])) do |folder, options|
         from = m4a_original(folder)
         b = VBlank::Builder.new(options: options)
         b.instance_eval do
