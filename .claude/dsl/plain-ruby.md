@@ -839,6 +839,15 @@ Each is a friendly error naming the line.
 - `/` on a negative game number truncates toward zero (`-7 / 2` is -3), where the same sum on a plain
   number while building is Ruby's -4. `%` follows Ruby in both (`variables.md`).
 - `puts` and any other harmless Ruby in a game block run once, while building.
+- A number setup hands to a part (`Ball.new(selection: @menu.selection)`, `@floor = @playthrough.floor`) is the number
+  it has while building, and the part keeps it, as Ruby does, where the game changes the menu later. On the compiler the
+  build warns, naming the line and the number (`IR::Guardrails::Checks::ChangingNumberHandedOn`). Hand the part the
+  object, or write `.dup` after the read to say the start value is meant. It reads trees after the last build, never the
+  calls (a trace on every call of setup was too slow). It sees a number a reader answers (`attr_reader`, or a method
+  whose last line is one field) that a line hands on whole, in the game block, a scene class's or a part's `initialize`
+  and the methods of that class it calls, where the object is an instance variable (or a local of the game block); not
+  a parameter, a field read as `@selection`, a number worked out first, or a part made as the game plays
+  (`RubyCompiler::ChangingNumbers`).
 - An instance variable that is not named and that game code only changes stays the number Ruby gave
   it: the change happens once, while building. Name it if anything reads it as the game plays.
 - An instance variable of a class itself (`@cache` in `def self.table`) is always plain Ruby.

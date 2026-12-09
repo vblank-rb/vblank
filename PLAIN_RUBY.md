@@ -3344,6 +3344,41 @@ end
 </details>
 
 <details>
+<summary>Don't: <code>Ball.new(selection: @menu.selection)</code> for a number the game changes. Do: hand over the menu</summary>
+
+Code above the game verbs runs as Ruby, once, while the game builds. A number that it hands to a part is copied there. The part keeps that number and does not follow the menu when the game changes it, as Ruby does. The build warns, naming the line and the number: `@menu.selection` is 2 here, and the game changes it as it plays.
+
+Hand the part the object, and read the number where the part uses it. To keep the number that the menu has now on purpose, write `.dup` after it: `@menu.selection.dup`.
+
+```ruby
+class Menu
+  attr_reader :selection
+
+  def initialize = @selection = 2
+  def move(by) = @selection += by
+end
+
+class Ball
+  def initialize(selection: nil, menu: nil)
+    @selection = selection
+    @menu = menu
+  end
+
+  def selection = @menu ? @menu.selection : @selection
+end
+
+# Warns, and the ball keeps 2:
+#   @ball = Ball.new(selection: @menu.selection)
+# The ball reads the menu where it uses the number, or keeps the start value on purpose:
+#   @ball = Ball.new(menu: @menu)
+#   start = @menu.selection.dup
+```
+
+The warning sees a number that a reader (`attr_reader`, or a method whose last line is one field) answers, where the line hands it on whole: an argument of `new`, a setter or `<<`, or the right side of `=`. It reads the game block and the `initialize` of each part and scene class (and the methods of the same class that it calls), and the menu must be in an instance variable, or in a local of the game block. It does not see a menu that is a parameter, a field read as `@selection`, a number worked out first (`@menu.selection + 1`), or a part made as the game plays.
+
+</details>
+
+<details>
 <summary>Don't: <code>x / 2</code> on a negative game number. Do: <code>x.divmod(2)</code></summary>
 
 `/` on a game number rounds toward zero: `-7 / 2` is -3. Ruby rounds down and gives -4. `divmod` gives Ruby's answer.

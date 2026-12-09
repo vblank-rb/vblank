@@ -1268,6 +1268,13 @@ module VBlank
         end
       end
 
+      # Each line of setup that hands on a number the game changes, for the warning
+      # (IR::Guardrails::Checks::ChangingNumberHandedOn). Read when the last build is done.
+      def changing_numbers_handed_on
+        ChangingNumbers.new(places: @ruby_compiler_places, setup: @ruby_compiler_setup, binding: @ruby_compiler_setup_binding,
+                            game: self, made: setup_initialized).handed_on
+      end
+
       # Each room of many slots this build made (ObjectRoom).
       def object_rooms = @ruby_compiler_rooms.values
 
