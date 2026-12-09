@@ -58,9 +58,12 @@ repeats, up to 65536 in a game (`super-nintendo.md`, `songs`).
   `:on_next_tick`, on the first wake from there whose count comes round, as a driver that keys its effects only on a
   tick does. `silent_music_stops_ticks: true` skips the tick while the music is at volume 0, from `music_volume 0`
   or a fade out that has reached silence: the counts stand still and the effects wait until the music is heard
-  again. `effects_at_once: 6` is the most sound effects of no group that start on one wake: effects asked past it wait,
-  highest rank first, and start on the next wake, as a driver that takes one request at a time does. Nothing sets it by default.
-  The Super Nintendo sets it as high as one wake of its sound CPU allows, and refuses a game that names more than that.
+  again. `effects_at_once: 6` is the most sound effects of no group running at once: an effect asked while that many
+  run waits, highest rank first, and starts on the first wake after one ends. An effect asked while it runs starts over
+  and takes no room, and an effect of a group is never held back. Nothing sets it by default except on the Super Nintendo,
+  which sets it as high as one wake of its sound CPU allows, and refuses a game that names more than that, saying the
+  number that fits. On a timer that starts effects on a tick (`effects_start: :on_next_tick`) the Super Nintendo does not
+  make the cap yet.
   `cuts_own_notes:` and `note_fade_out:` are the Score settings of those names, for every effect and every
   Score. `first_wake_at: 1/2r` says where the timer first wakes, in seconds from the start of the first pass (a whole
   number or a fraction too), for

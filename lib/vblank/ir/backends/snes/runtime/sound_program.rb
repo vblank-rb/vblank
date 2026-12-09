@@ -1608,7 +1608,7 @@ module VBlank
               if effected
                 weighs_at_wake = !!(timer&.starts_on_tick && plan.effects.any? { |effect| effect.group.positive? })
                 emit_effect_bits_taken(spc, ports, plan, first_voices, keeps_last: keeps_last, waits: !!(keeps_last && timer&.starts_on_tick),
-                                                                      weighs_at_wake: weighs_at_wake)
+                                                                      weighs_at_wake: weighs_at_wake, at_once: timer&.at_once)
                 emit_effect_bits_decided(spc, plan, first_voices, timer: timer, weighs_at_wake: weighs_at_wake)
                 emit_effect_frame(spc, steps, effect_lanes: lanes&.effects?)
               end
@@ -2060,8 +2060,10 @@ module VBlank
             #
             # With +on_song_tempo+ (`effects_tempo: :song`) the effects tick on the song's count, and +effect_step+ is
             # not used.
+            #
+            # +at_once+ is the most effects of no group running at once (`sound_driver effects_at_once:`), nil for no cap.
             TimerClock = Data.define(:target, :effect_step, :song_steps, :starts_on_tick, :count_at_song_start, :first_start, :silent_stops,
-                                     :on_song_tempo) do
+                                     :on_song_tempo, :at_once) do
               # Whether the effects have a count of ticks, either their own or the song's: a driver that names no
               # tempo for them ticks them on every wake and keeps none.
               def counts_effects? = on_song_tempo || effect_step < IR::Tunes::CLOCK_MODULUS
@@ -2088,7 +2090,7 @@ module VBlank
                              song_steps: song_steps(program, rate), starts_on_tick: IR::Tunes.effects_start_on_tick?(program),
                              count_at_song_start: IR::Tunes.effect_count_at_song_start(program), first_start: placed,
                              silent_stops: IR::Tunes.silent_music_stops_ticks?(program) && SNES::Music.follows_level?(program),
-                             on_song_tempo: IR::Tunes.effects_on_tune_tempo?(program))
+                             on_song_tempo: IR::Tunes.effects_on_tune_tempo?(program), at_once: IR::Tunes.effects_at_once(program))
             end
 
             # The FirstStart of +program+'s driver, or nil where it names no first wake. The timer starts at the
@@ -5599,7 +5601,8 @@ end
             # console has already weighed each ask of a group against the one before it in the pass,
             # so a group's asks reach the program as one, the end of its chain, and the work is a few
             # instructions a group asked, never a word of chains walked a bit at a time.
-            def emit_effect_bits_taken(spc, ports, plan, first_voices, keeps_last: false, waits: false, weighs_at_wake: false)
+            def emit_effect_bits_taken(spc, ports, plan, first_voices, keeps_last: false, waits: false, weighs_at_wake: false, at_once: nil)
+              at_once = nil if at_once && at_once >= plan.effects.count { |effect| effect.group.zero? } # a cap the effects cannot reach is not made
               words = effect_words(plan.effects.size)
               weighs_on_arrival = weighs_at_wake && !waits
               mixed_free = SoundProgram.free_voices_by_word(plan, first_voices).include?(FREE_VOICES_MIXED)
@@ -5684,10 +5687,12 @@ end
                 end
 
                 label "effects_decide"
+                call "asks_held_merged" if at_once
                 mov :a, abs("asks_in_count")
                 bne "effects_decide_some"
                 ret
                 label "effects_decide_some"
+                call "effects_room_counted" if at_once
                 mov :a, imm(0)
                 mov abs("asks_deciding"), :a
                 label "effects_decide_word"
@@ -5711,6 +5716,7 @@ end
                 mov direct(ASK_PRIORITY), :a # the bits left to take
                 mov :a, imm(0) # forgotten
                 mov abs_x("asks_in_asked"), :a
+                call "effects_capped" if at_once # the effects of no group past the room left wait, in asks_held
                 mov :a, direct(ASK_PRIORITY) # those of no group kept as they are, for the walk
                 and_ :a, abs_x("effect_free_bits")
                 beq "effects_decide_free_done"
@@ -5815,6 +5821,10 @@ end
                   data_bytes(0)
                 end
 
+                if at_once
+                  SoundProgram.emit_effects_capped(self, plan, words, at_once)
+                end
+
                 label "asks_in_asked"
                 data_bytes([0] * (words + 1)) # a byte past the last word, which a turn's second byte names
                 label "asks_in_places"
@@ -5830,6 +5840,132 @@ end
                     label staged
                     data_bytes(0)
                   end
+                end
+              end
+            end
+
+            # The routines of a driver that caps the effects of no group running at once (`effects_at_once:`, +at_once+), written
+            # into +spc+, the sound unit's code, for +plan+'s effects in +words+ words of eight.
+            #
+            # An ask of an effect of no group is decided at the wake's mark (effects_decide), and one that finds the cap reached
+            # does not start: it waits in asks_held, and is decided again at the next wake with the asks that came since, highest
+            # rank first, as Reference::Player#within_effects_at_once does. Rank is the effect's number, so the words are decided
+            # in word order and each word's effects from its lowest bit up. An effect asked while it sounds starts over, and takes
+            # no room. The running effects are counted once a decide (effects_room_counted) from their states, as an effect that
+            # ends in this wake's walk is still running at its mark, and the room is used up as each word is decided.
+            def self.emit_effects_capped(spc, plan, words, at_once)
+              free = plan.effects.map { |effect| effect.group.zero? ? 1 : 0 }
+              grouped = free.include?(0)
+              spc.instance_eval do
+                # The asked words listed in word order, held asks asked again with them (A, X and Y are not kept).
+                label "asks_held_merged"
+                mov :a, abs("asks_in_count")
+                or_ :a, abs("asks_held_any")
+                bne "asks_held_listing"
+                ret
+                label "asks_held_listing"
+                mov :x, imm(0)
+                mov :y, imm(0)
+                label "asks_held_word"
+                mov :a, abs_x("asks_held")
+                beq "asks_held_none"
+                or_ :a, abs_x("asks_in_asked")
+                mov abs_x("asks_in_asked"), :a
+                mov :a, imm(0)
+                mov abs_x("asks_held"), :a
+                label "asks_held_none"
+                mov :a, abs_x("asks_in_asked")
+                beq "asks_held_next"
+                mov :a, :x
+                mov abs_y("asks_in_places"), :a
+                inc :y
+                label "asks_held_next"
+                inc :x
+                cmp :x, imm(words)
+                bne "asks_held_word"
+                mov :a, :y
+                mov abs("asks_in_count"), :a
+                mov :a, imm(0)
+                mov abs("asks_held_any"), :a
+                ret
+
+                # The room the cap leaves: its number less the effects of no group sounding or asked.
+                label "effects_room_counted"
+                mov :a, imm(at_once)
+                mov abs("cap_room"), :a
+                mov :y, imm(plan.effects.size)
+                label "cap_count_one"
+                dec :y
+                mov :a, abs_y("effect_states")
+                beq "cap_count_next"
+                if grouped
+                  mov :a, abs_y("effect_free_flags")
+                  beq "cap_count_next"
+                end
+                dec abs("cap_room")
+                label "cap_count_next"
+                mov :a, :y
+                bne "cap_count_one"
+                ret
+
+                # The asks of effects of no group in the word being decided (X, ASK_WORD, and ASK_PRIORITY its asks) that find
+                # no room are taken out of ASK_PRIORITY and kept in asks_held. X is the word again on return.
+                label "effects_capped"
+                mov :a, direct(ASK_PRIORITY)
+                and_ :a, abs_x("effect_free_bits")
+                beq "effects_capped_done"
+                mov abs("cap_free"), :a
+                mov :a, :x
+                asl :a
+                asl :a
+                asl :a
+                mov :x, :a # the effect, from the word's first
+                mov :y, imm(0)
+                mov :a, imm(0)
+                mov abs("cap_held"), :a
+                label "effects_capped_bit"
+                mov :a, abs_y("player_voice_bits")
+                and_ :a, abs("cap_free")
+                beq "effects_capped_next"
+                mov :a, abs_x("effect_states")
+                bne "effects_capped_next" # sounding: starts over, and takes no room
+                mov :a, abs("cap_room")
+                beq "effects_capped_held"
+                dec abs("cap_room")
+                bra "effects_capped_next"
+                label "effects_capped_held"
+                mov :a, abs_y("player_voice_bits")
+                or_ :a, abs("cap_held")
+                mov abs("cap_held"), :a
+                label "effects_capped_next"
+                inc :x
+                inc :y
+                cmp :y, imm(8)
+                bne "effects_capped_bit"
+                mov :x, direct(ASK_WORD)
+                mov :a, abs("cap_held")
+                beq "effects_capped_done"
+                or_ :a, abs_x("asks_held")
+                mov abs_x("asks_held"), :a
+                mov :a, abs("cap_held")
+                eor :a, imm(0xFF)
+                and_ :a, direct(ASK_PRIORITY)
+                mov direct(ASK_PRIORITY), :a
+                mov :a, imm(1)
+                mov abs("asks_held_any"), :a
+                label "effects_capped_done"
+                mov :x, direct(ASK_WORD)
+                ret
+
+                label "asks_held"
+                data_bytes([0] * words)
+                %w[asks_held_any cap_room cap_free cap_held].each do |kept|
+                  label kept
+                  data_bytes(0)
+                end
+                if grouped
+                  label "effect_free_flags"
+                  data_bytes(free)
                 end
               end
             end
