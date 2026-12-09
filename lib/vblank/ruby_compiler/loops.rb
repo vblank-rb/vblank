@@ -699,10 +699,15 @@ module VBlank
         end
         receiver = receiver_changed_by_method(node, receiver)
         walk = self
+        # A menu row's block is run by `menu` after the block that adds the rows is done: the scopes around it are those
+        # of the line that wrote it, which Prism's depths of its locals count.
+        held = ScopesHeld.new(scopes: @scopes.dup, starts: @scope_starts.dup, depths: @scope_depths.dup) if receiver.instance_of?(Effects::Packs::Menus::Items)
         inner = WalkedBlock.new do |*given|
-          walk.walk_block_played(block, given, repeat: node.name == :repeat && receiver.equal?(@builder),
-                                        every: node.name == :every && receiver.equal?(@builder),
-                                        read_where_used: node.name == :drawing_for_local_player)
+          walk.with_scopes_held(held) do
+            walk.walk_block_played(block, given, repeat: node.name == :repeat && receiver.equal?(@builder),
+                                          every: node.name == :every && receiver.equal?(@builder),
+                                          read_where_used: node.name == :drawing_for_local_player)
+          end
         end
         depth = @builder.container_depth
         begin
@@ -711,8 +716,20 @@ module VBlank
           # A block walked inside the verb stopped part way, in a branch or a routine the verb had opened: the line walk that
           # catches this takes the line back, and records into the place the line began in.
           @builder.close_containers_to(depth)
+          note_block_writes_played(node, block)
           raise
         end
+      end
+
+      # Notes each local of setup that +block+ writes as one the game changes, as walking the block would have. A verb that
+      # refused what it was handed (a row's `showing:` given a number setup left, not the number the game changes) never
+      # ran the block, and nothing else would show the build that the number changes.
+      def note_block_writes_played(node, block)
+        local_writes(block).each do |depth, name|
+          setup_variable(node, depth, name) unless pass_local?(depth)
+        end
+      rescue Refused
+        nil
       end
 
       # The handle +receiver+, Taken, whose method at +node+ changes the handle itself (`x.bounce!`). Ruby reads the
@@ -727,6 +744,20 @@ module VBlank
       end
 
       public
+
+      # The scopes a walk held where a block was written (Walk#in_scope's stacks).
+      ScopesHeld = Data.define(:scopes, :starts, :depths)
+
+      # Runs the block with the scopes of +held+ (a ScopesHeld) in place of the walk's own, or as it is where +held+ is nil.
+      def with_scopes_held(held)
+        return yield if held.nil?
+
+        scopes, starts, depths = @scopes, @scope_starts, @scope_depths
+        @scopes, @scope_starts, @scope_depths = held.scopes.dup, held.starts.dup, held.depths.dup
+        yield
+      ensure
+        @scopes, @scope_starts, @scope_depths = scopes, starts, depths if held
+      end
 
       # Walks +block+ given +given+, as code the game runs on some passes or rounds alone.
       def walk_block_played(block, given, repeat: false, every: false, read_where_used: false)

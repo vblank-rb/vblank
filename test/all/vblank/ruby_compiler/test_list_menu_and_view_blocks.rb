@@ -82,6 +82,29 @@ class TestListMenuAndViewBlocks < Minitest::Test
     assert_equal answers.first, answers.last
   end
 
+  # A row's `showing:` given a number its own block changes follows that number, as on the old front end.
+  def test_a_menu_rows_showing_follows_the_number_its_block_changes_as_on_the_old_front_end
+    game = proc do
+      screen :tiled
+      on = 1
+      count = 0
+      game_loop do
+        menu(:main, at: [10, 10]) do |m|
+          m.item("ONE") { nil }
+          m.item(%w[OFF ON], showing: on) { on = 1 - on; count += 10 }
+        end
+      end
+    end
+    answers = %i[rewritten compiled].map do |front_end|
+      player = game_player.input_each_frame { |frame| { 3 => [:down], 5 => [:a] }.fetch(frame, []) }
+      player.run(built_program(front_end, &game), frames: 8)
+      [player[:on], player[:count]]
+    end
+
+    assert_equal 10, answers.first.last
+    assert_equal answers.first, answers.last
+  end
+
   def test_drawing_for_local_player_draws_as_on_the_old_front_end
     game = proc do
       screen :bitmap

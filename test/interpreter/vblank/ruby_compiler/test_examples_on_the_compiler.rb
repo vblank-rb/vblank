@@ -29,13 +29,11 @@ class TestExamplesOnTheCompiler < Minitest::Test
     dive: "dive.rb: A place that holds the game and that the game changes cannot run on the console yet.",
     floating_digits: "floating_digits.rb: `flip!` on a place that takes the number of `dx0` cannot run on the console.",
     grid_cursor: "grid_cursor.rb: A field that holds a `var` line's number, and that the game changes, where another place of setup holds it too, cannot run on the console yet.",
-    hero: "hero.rb: `Array.new` of a String cannot run on the console yet.",
+    hero: "hero.rb: A place that holds whole numbers, then is given a Symbol (another kind), cannot run on the console yet.",
     jukebox: "jukebox.rb: An Array that holds a number the game works out, and that the game changes, cannot run on the console yet.",
     meadow: "meadow.rb: `draw_text` under a test of a number that the game changes, above `game_loop`, cannot run on the console.",
-    pong: "pong.rb: A block given to `map` cannot run on the console yet.",
-    pong_gbc: "pong_gbc.rb: A block given to `map` cannot run on the console yet.",
     shmup: "player.rb: A field set by the `initialize` of a Shmup::Player under a test or in a loop the game makes cannot run on the console yet.",
-    two_rooms: "two_rooms.rb: A block given to `map` cannot run on the console yet.",
+    two_rooms: "two_rooms.rb: `map` of a VBlank::DSL::ScreenSpot cannot run on the console yet.",
     wanderers: "wanderers.rb: `store!` on a place that takes the number of `hue1` cannot run on the console."
   }.transform_keys(&:to_s).freeze
 
