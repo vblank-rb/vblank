@@ -17,8 +17,8 @@ module Shmup
   class PlayScene < VBlank::Scene
     def initialize(flow, random)
       @flow = flow
-      @new_flock = true # true asks for the opening flock, now and after a start over
-      @leaving = false  # true while the field dims on the way to the game-over screen
+      @new_flock = true # Whether the opening flock is asked for, now and after a start over
+      @leaving = false  # Whether the field is dimming on the way to the game-over screen
       @enemies = layer(:enemies) { Enemies.new(self, random) }
       @player = layer(:ship) { Player.new(self) }
       @hud = layer(:ui) { Hud.new(self) }
@@ -45,7 +45,7 @@ module Shmup
       # Out of ships: dim the field away, and hand over only once it is properly dark.
       #
       # Fading out leaves the screen black on purpose, so anything drawn next is invisible
-      # until something lifts it — which means the switch has to WAIT for the fade. That's
+      # until something lifts it — which means the switch has to wait for the fade. That's
       # what reading `fade_level` is for: 0 is the picture as drawn, 100 is nothing but the
       # color, so `== 100` is "it has arrived". Then swap screens while nobody can see it
       # and bring the new one up. The player sees one smooth dip to black and back.

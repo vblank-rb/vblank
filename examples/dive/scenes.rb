@@ -33,10 +33,10 @@ module Dive
   class PlayScene < VBlank::Scene
     def initialize(flow)
       @flow = flow
-      @blacking_out = false # true while the world is going dark
-      @down = 0  # where you are: below nought is the sea, above it is the air
-      @depth = 0 # how much sea is above you, which is what the scenery follows
-      @sank = 0  # ...and how much of it went past you this frame
+      @blacking_out = false # Whether the world is going dark
+      @down = 0  # Where you are, below nought in the sea and above it in the air
+      @depth = 0 # How much sea is above you, which the scenery follows
+      @sank = 0  # How much of it went past you this frame
       @sea = Sea.new(self)
       @diver = Diver.new(self)
       @fish = Fish.new(self)
@@ -62,7 +62,7 @@ module Dive
       # which stops at nought; the diver climbs by however far past the top you have gone,
       # which is nought until you get there. So the two never fight over the same pixel.
       #
-      # And how far that moved THIS frame, which is what the fish undo to stay where they
+      # And how far that moved this frame, which is what the fish undo to stay where they
       # were in the water while you go past them.
       @sank = @down.clamp(0, DEEPEST) - @depth
       @depth = @down.clamp(0, DEEPEST)
@@ -75,7 +75,7 @@ module Dive
       @gauge.refill BREATH if @down < 0 # breathing, with your head out
       @gauge.update
 
-      # OUT OF AIR. The world goes dark, and the scene waits for it to actually arrive
+      # Out of air. The world goes dark, and the scene waits for it to actually arrive
       # before handing over — fading out leaves the screen black on purpose, so whatever
       # is drawn next is invisible until something lifts it. Reading `fade_level` is what
       # waits: 0 is the picture as drawn and 100 is nothing but the colour.
@@ -83,7 +83,7 @@ module Dive
       # This fade names no layer, and that is deliberate rather than a simplification.
       # Placing a fade at a depth is the one thing only the display's blend unit can do,
       # and seeing through a layer is the other — it does one at a time. A plain fade
-      # moves the COLOURS instead, which reaches everything that draws from them, so the
+      # moves the colours instead, which reaches everything that draws from them, so the
       # water goes on showing the diver all the way down into the dark. Ask for a placed
       # one here and the water turns solid until the fade lifts, and the build says so.
       if @gauge.empty? && !@blacking_out
