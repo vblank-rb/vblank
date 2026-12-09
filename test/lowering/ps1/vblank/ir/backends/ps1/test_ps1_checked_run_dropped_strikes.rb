@@ -4,13 +4,13 @@ require "test_helper"
 require "effect_strikes_heard"
 
 # PS1::HeadlessRun lays the writes still listed to strike over the sound chip's registers (Runtime::Strikes), and
-# leaves out the ones the game's own sound dropped, which strike nothing. That leaves a dropped write out of the
-# overlay only: a register the chip holds other than the log says is still found.
+# a listed write is laid whatever it is: nothing is left out of the overlay for a dropped entry. A dropped entry is a
+# write of nought to the key-on register (Strikes::DROPPED), and the log holds no value for that register
+# (SPUWrites.after leaves key on and off out), so laying it changes nothing the log can answer. In this game the list
+# is empty by the time the run reads the chip, so no listed drop reaches the overlay at all.
 #
-# A dropped entry is a write of nought to the key-on register (Strikes::DROPPED), and the log holds no value for
-# that register (SPUWrites.after leaves key on and off out), so leaving it out of the overlay hides nothing the log
-# can answer. In this game the list is empty by the time the run reads the chip, so no listed drop reaches the
-# overlay at all; the test below is for the one register the game's own beep is heard through.
+# What this pins is that a register the chip holds other than the log says is still found where the game's own
+# beep plays beside the effect: one register one step off, the one the beep is heard through, fails.
 class TestPS1CheckedRunDroppedStrikes < Minitest::Test
   include EffectStrikesHeard
 
