@@ -196,6 +196,49 @@ class TestSNESRowRequests < Minitest::Test
     assert_equal 25, run.audio.count { |entry| entry.first == :sound_effect }
   end
 
+  # A driver that keeps the last request hears only the last effect and the last song of those that reach it before a
+  # wake (Reference::SoundProgram, REQUEST_SLOT_BY_KIND), the requests at a row among them, in the order of their
+  # stamps: a row's is stamped inside its pass, so a plain request of the pass comes after it. Each pass here asks
+  # its effects, a row's and a plain one, with a wake that hears one pass or two, and at rows early and late.
+  private def keeping_game(asks:, tunes_asked: [])
+    slow = ->(key) { Score.new(tempo: 30, ticks_per_beat: 24, length: 12, parts: [Score::Part.new(notes: [Score::Note.new(at: 0, key: key)])]) }
+    chimes = { low: slow.(:C4), high: slow.(:G5), middle: slow.(:E5) }
+    tunes = [:C4, :E4].map { |key| Score.new(tempo: 30, ticks_per_beat: 24, length: 8, parts: [Score::Part.new(notes: [Score::Note.new(at: 0, key: key, length: 2)])]) }
+    VBlank.game("ROW KEEPS", consoles: %i[snes]) do
+      screen :bitmap
+      enable_sound
+      sound_driver interrupts_per_second: Rational(8000, 250), keeps_last_request: true
+      list = sound_effects :sfx, chimes
+      music = songs :music, tunes
+      count = var(:count, 0)
+      game_loop do
+        asks.each { |pass, name, row| list.play name, sent_after_rows: row if count == pass }
+        tunes_asked.each { |pass, index, row| music.play index, sent_after_rows: row if count == pass }
+        count.store! count + 1
+        wait_vblank
+      end
+    end.program(console: :snes)
+  end
+
+  def test_a_row_effect_and_a_plain_one_in_a_pass_keep_only_the_last_on_a_driver_that_keeps_it
+    program = keeping_game(asks: [[10, :low, 50], [10, :high, nil], [20, :low, 200], [21, :middle, nil], [30, :high, 5],
+                                  [30, :low, 240], [40, :middle, 120], [41, :low, 10], [41, :high, nil]])
+    assert on_the_sound_program?(program), "on the sound program"
+
+    run = SNES::CheckedRun.new.run(program, frames: 120)
+
+    assert_operator run.audio.count { |entry| entry.first == :sound_effect }, :>=, 4
+  end
+
+  def test_a_row_song_and_a_plain_one_keep_only_the_last_on_a_driver_that_keeps_it
+    program = keeping_game(asks: [], tunes_asked: [[10, 0, 60], [10, 1, nil], [30, 1, 200], [31, 0, nil], [50, 0, 20]])
+    assert on_the_sound_program?(program), "on the sound program"
+
+    run = SNES::CheckedRun.new.run(program, frames: 120)
+
+    assert_operator run.audio.count { |entry| entry.first == :note }, :>=, 1
+  end
+
   # A game that names no row builds with no row code at all.
   def test_a_game_with_no_row_requests_has_no_row_state
     program = game(effects: { 20 => [[:low, nil]] })

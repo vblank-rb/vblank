@@ -92,10 +92,11 @@ module VBlank
             end
 
             # Whether the sound program sends requests at a screen row (`sent_after_rows:`): it wakes on a timer of its
-            # own, and keeps every request, where a driver that keeps only the last would weigh a row's request against
-            # the pass's (Runtime::SoundRows).
+            # own (Runtime::SoundRows). On a driver that keeps the last request too: a row's request reaches the sound unit
+            # in a word before the pass's own, so the sound unit's choice of the last of the requests before a wake is
+            # the interpreter's, which stamps a row's request inside its pass.
             def self.rows_sent?(program)
-              IR::SoundTimeline.of(program, program.described_console).timer? && !IR::Tunes.keeps_last_request?(program)
+              IR::SoundTimeline.of(program, program.described_console).timer?
             end
 
             # The number the first song of +program+'s song list +name+ is played by (SongTable#number) and how
