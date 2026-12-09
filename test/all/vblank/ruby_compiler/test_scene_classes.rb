@@ -518,6 +518,63 @@ class TestSceneClasses < Minitest::Test
   KEYS = { 4 => [:a], 9 => [:b], 14 => [:a], 21 => [:b], 27 => [:a], 33 => [:b] }.freeze
   PASSES = 40
 
+  # The answer key is what the game's keys say: B changes the scene and A beeps, so the scene on screen and the beeps of each
+  # pass follow from KEYS. A scene's sprites are painted in the gap after its `update` runs, from the pass before: the sea shows from
+  # the second pass, and a press of B on pass n shows the shore from pass n + 2. Nothing shows on the first two passes.
+  SHOWN_AFTER_PASSES = 2
+
+  # Which scene shows on each pass of the run: :none, :sea or :shore.
+  private def expected_scenes
+    switches = KEYS.select { |_pass, buttons| buttons.include?(:b) }.keys
+    Array.new(PASSES) do |pass|
+      next :none if pass < SHOWN_AFTER_PASSES
+
+      switches.count { |at| at + SHOWN_AFTER_PASSES <= pass }.even? ? :sea : :shore
+    end
+  end
+
+  # The scene on screen on each pass, read off the picture: the fish are the sea's and the crab the shore's.
+  private def scenes_shown(wait: false, pausing: false)
+    colors = { fish: shown(:red), crab: shown(:blue) }
+    scenes = []
+    seen = scene_classes_seen(wait, pausing: pausing) do |player|
+      on_screen = colors.select { |_name, color| (0...240).any? { |x| player.screen.pixel(x, 44) == color } }.keys
+      scenes << { [] => :none, [:fish] => :sea, [:crab] => :shore }.fetch(on_screen)
+    end
+    [scenes, seen]
+  end
+
+  # The beeps are those of the presses of A, one pass each, after the sound's own start on the first pass.
+  private def beeps_of(seen)
+    seen.each_index.select { |pass| !seen[pass][1].empty? && pass.positive? }
+  end
+
+  def test_scene_classes_show_their_scene_and_beep_as_the_keys_say
+    scenes, seen = scenes_shown
+    assert_equal expected_scenes, scenes
+    assert_equal KEYS.select { |_pass, buttons| buttons.include?(:a) }.keys, beeps_of(seen)
+  end
+
+  # A wait the game writes before the scene runs shows the scene of the pass before, as a `case` shows its scene: a game
+  # that writes its own waits (`frame_sync: :manual`) writes one there. The same scenes show, and the same beeps sound.
+  def test_a_wait_before_update_shows_the_scene_before
+    scenes, seen = scenes_shown(wait: true)
+    assert_equal expected_scenes, scenes
+    assert_equal beeps_of(scenes_shown.last), beeps_of(seen)
+  end
+
+  # Passes that run no scene's update, several in a row, leave the scene that ran last on screen, as a `case` not run
+  # leaves its scene: a pause does not blank the screen, and nothing moves until the updates run again.
+  PAUSED = (15...20)
+
+  def test_passes_with_no_update_keep_the_last_scene_shown
+    scenes, seen = scenes_shown(pausing: true)
+    assert_equal expected_scenes, scenes
+    frames = seen.map(&:first)
+    PAUSED.each { |pass| assert_equal frames[PAUSED.first], frames[pass + 1], "pass #{pass + 1} moved while no update ran" }
+    refute_equal frames[PAUSED.last + 1], frames[PAUSED.last + 2], "it never moves again"
+  end
+
   # The fish are the sea's and the crab is the shore's: each shows, and never in the same picture.
   # The scene line takes a scene block's settings, `loads_first:` among them: the scene taking over on pass 3 has its
   # pictures put up on that pass and starts its work on the next, as a scene block given it does.
