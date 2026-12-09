@@ -851,6 +851,10 @@ module VBlank
       # or a routine's block, and a Hash, Set or Proc of the game block). Whichever of those is met first, the object is
       # shared.
       #
+      # A part that is the `self` of a game block (a routine it declared) and that one root alone reaches is no rival
+      # either: the routine runs on the part the root made, so the part and what it holds go back with that root, as when
+      # a boss and the ship it was handed are both parts of the one scene.
+      #
       # A local that holds an object one root alone reaches is not another holder of it: a constructor's parameter only
       # carried the object in, and what the part keeps of it is a field the walk from the part finds. A local holding
       # something the roots do not reach, or reaching an object through one that is not owned, is still a rival.
@@ -867,7 +871,7 @@ module VBlank
                   *rival_locals(owned.roots, owned.index),
                   *class_state_objects(owned.roots),
                   *builder_parts.map { |_name, part| part }, *@made.map(&:first),
-                  *@block_selves]
+                  *@block_selves.reject { |each| owned.index[each].is_a?(OwningRoot) }]
         rivals.reject! { |each| @rivals_started.key?(each) }
         rivals.each { |each| @rivals_started[each] = true }
         reach_from_rivals(rivals, owned.root_objects)
