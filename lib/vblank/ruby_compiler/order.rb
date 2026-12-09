@@ -51,7 +51,8 @@ module VBlank
         return with_base_taken(value) if value.is_a?(PooledArray)
         return value unless played?(value)
 
-        # It waits for a use, so it is no number thrown away, though the line may leave before the use.
+        # It waits for a use, so it is no number thrown away, though the line may leave before the
+        # use.
         unused_until_asked(value.is_a?(Kinds::State) ? value.handle : value)
         Taken.new(value, @builder.statement_mark, @loops.dup)
       end
@@ -105,22 +106,34 @@ module VBlank
       def settled(given, node)
         return given unless given.is_a?(Taken)
         return given.copy if given.copy
+        return given.value if @reading_live
         return given.value if @builder.shortcuts.proved?(:copies_left_out) { !written_since?(given) }
 
-        # What is copied for one line may be several kinds, and a place that holds one of several objects is known of by its name.
+        # What is copied for one line may be several kinds, and a place that holds one of several
+        # objects is known of by its name.
         name = choice_of(given.value) ? :taken_object : (or_nil?(given.value) && given.value.array ? :taken_array : :taken)
         given.copy = @builder.record_at(given.mark) { copy_read(Kinds::Variable.made(@builder, name, given.value, place(node)), given.value) }
         given.pool&.note_root(given.copy.name)
         given.copy
       end
 
-      # What +variable+, a copy of +value+, gives: one of several objects, where +value+ is known to be one of fewer than
-      # the variable may hold, is one of those.
+      # What +variable+, a copy of +value+, gives: one of several objects, where +value+ is known to
+      # be one of fewer than the variable may hold, is one of those.
       def copy_read(variable, value)
         choice = choice_of(value) or return variable.read
 
         held = Kinds::Choice.new(variable.handle, choice.members, source: choice.source)
         or_nil?(value) ? Kinds::OrNil.new(:choice, variable.handle, choice: held) : held
+      end
+
+      # What +block+ gives, with no copy made: a verb that goes on reading its number each frame
+      # reads the game's number itself, where a copy made once would show it as it was.
+      def reading_live
+        was = @reading_live
+        @reading_live = true
+        yield
+      ensure
+        @reading_live = was
       end
 
       # May a statement recorded since +taken+ was taken have changed what it reads?

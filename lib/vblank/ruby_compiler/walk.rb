@@ -99,7 +99,8 @@ module VBlank
         @places = places
         @settings = settings
         @scopes = []
-        # Where each of them starts (a statement mark), and how many loops the game runs are open there, in the same order.
+        # Where each of them starts (a statement mark), and how many loops the game runs are open
+        # there, in the same order.
         @scope_starts = []
         @scope_depths = []
         @played_depth = 0
@@ -127,8 +128,8 @@ module VBlank
         @own_block = OwnBlocks::NO_METHOD
         @outer_scopes = nil
         @block_reads = nil
-        # How many of the scopes the walk holds are its own, and no scope of the tree: the one a setup argument is
-        # walked in (#setup_argument).
+        # How many of the scopes the walk holds are its own, and no scope of the tree: the one a
+        # setup argument is walked in (#setup_argument).
         @scopes_of_no_tree = 0
       end
 
@@ -141,11 +142,11 @@ module VBlank
         nil
       end
 
-      # Walks the block this walk was made for, given +given+ by the verb that asks it for its answer
-      # (PerFrameVerbs#game_answer_block), and gives that answer, as a call of a proc would. Its names take what
-      # they are given as a block's do, but for a variable of the verb's own, such as the row a bend is on: only the verb
-      # changes it, between one call and the next, so a name the block does not change reads it where it is, with no
-      # copy kept for every row.
+      # Walks the block this walk was made for, given +given+ by the verb that asks it for its
+      # answer (PerFrameVerbs#game_answer_block), and gives that answer, as a call of a proc would.
+      # Its names take what they are given as a block's do, but for a variable of the verb's own,
+      # such as the row a bend is on: only the verb changes it, between one call and the next, so a
+      # name the block does not change reads it where it is, with no copy kept for every row.
       def compile_answer(given)
         @next_answers = true
         walk_body_for_answer(@found.node, true, returns: false) do
@@ -156,22 +157,25 @@ module VBlank
         end
       end
 
-      # Walks the method this walk was made for, given +given+, its answer unused: a scene class's `update`, the scene's
-      # body (PerFrameVerbs#scene_of_class), or a format's routine (PerFrameVerbs#walk_format_routine). A stop in it
-      # ends the method's walk where it is (Exits#leaving_on_played_tests).
+      # Walks the method this walk was made for, given +given+, its answer unused: a scene class's
+      # `update`, the scene's body (PerFrameVerbs#scene_of_class), or a format's routine
+      # (PerFrameVerbs#walk_format_routine). A stop in it ends the method's walk where it is
+      # (Exits#leaving_on_played_tests).
       def compile_method(given = [])
         call_method(given, @found.node, wanted: false)
         nil
       end
 
       # +node+, an argument setup hands a verb that goes on reading it (ReadingVerbs), or a test around one, walked as
-      # game code where it is written: the game's number where it reads a place the game changes, and what Ruby gives
-      # where it does not. Every local it reads is of the tree's scopes, setup's; the scope the walk holds for a branch to
-      # keep its locals in is none of them.
+      # game code where it is written: the game's number where it reads a place the game changes,
+      # and what Ruby gives where it does not. Every local it reads is of the tree's scopes,
+      # setup's; the scope the walk holds for a branch to keep its locals in is none of them.
       def setup_argument(node)
         @scopes_of_no_tree = 1
-        given = in_scope({}) { value(node) }
-        given.is_a?(PlayedArray) ? given.items.map { |item| settled(item, node) } : settled(given, node)
+        reading_live do
+          given = in_scope({}) { value(node) }
+          given.is_a?(PlayedArray) ? given.items.map { |item| settled(item, node) } : settled(given, node)
+        end
       end
 
       private
@@ -200,8 +204,8 @@ module VBlank
       end
 
       # +given+, what the line at +node+ gave. A number thrown away is the author's mistake
-      # (Guardrails::Checks::OrphanedExpression), but not where it is the answer of a method that this
-      # call of it has no use for.
+      # (Guardrails::Checks::OrphanedExpression), but not where it is the answer of a method that
+      # this call of it has no use for.
       def discard_answer(node, given)
         unused_until_asked(given.is_a?(Kinds::State) ? given.handle : given) if @answer_lines&.key?(node)
       end
@@ -283,8 +287,9 @@ module VBlank
         end
       end
 
-      # Where +node+ is, as an error points to it. The call that made this walk is written in the file of the code that
-      # called, not in this walk's own (#called_from), and the walk reads its arguments and answer at that node.
+      # Where +node+ is, as an error points to it. The call that made this walk is written in the
+      # file of the code that called, not in this walk's own (#called_from), and the walk reads its
+      # arguments and answer at that node.
       def place(node) = Source.place(node.equal?(@call_node) ? @caller_file : @found.file, node)
 
       def refuse_not_built!(node, what) = raise(Refused.not_built_yet(place(node), what))
@@ -325,7 +330,8 @@ module VBlank
       end
 
       # `call` at +node+, given +arguments+: noted for the build's check that no call comes back to
-      # the routine it is in while a local of it lives across (PerFrameVerbs#refuse_recursive_calls!).
+      # the routine it is in while a local of it lives across
+      # (PerFrameVerbs#refuse_recursive_calls!).
       def note_routine_call(node, arguments)
         named = arguments.first
         targets =
@@ -360,7 +366,8 @@ module VBlank
           refuse_not_built!(node, "An Array that the game changes, taken apart into a block's names,")
         end
         given = given.first if names.size > 1 && given.size == 1 && given.first.is_a?(Array)
-        # An Array holding values the game works out is taken apart the same way, each item as it was when the Array was made.
+        # An Array holding values the game works out is taken apart the same way, each item as it
+        # was when the Array was made.
         given = given.first.items.map { |item| settled(item, node) } if names.size > 1 && given.size == 1 && given.first.is_a?(PlayedArray)
         changed = node.body ? local_writes(node.body).filter_map { |depth, name| name if depth.zero? } : []
         names.each_with_index.each_with_object({}) do |(name, at), locals|
@@ -368,9 +375,10 @@ module VBlank
         end
       end
 
-      # Each name +target+ takes, with the value it holds, where a block is handed +given+ there: +target+ itself where it is a
-      # name, and where it is `(a, b)` the items of +given+ taken apart into those, nil past the end. Ruby takes apart an
-      # Array; a value that is no Array is the first item alone, as it has no `to_ary`. Only an Array known while building, or a
+      # Each name +target+ takes, with the value it holds, where a block is handed +given+ there:
+      # +target+ itself where it is a name, and where it is `(a, b)` the items of +given+ taken
+      # apart into those, nil past the end. Ruby takes apart an Array; a value that is no Array is
+      # the first item alone, as it has no `to_ary`. Only an Array known while building, or a
       # number, a flag or a state that is never nil, is taken apart here.
       def taken_apart(node, target, given)
         return [[target, given]] if target.is_a?(Symbol)
@@ -385,13 +393,15 @@ module VBlank
         target.lefts.each_with_index.flat_map { |left, at| taken_apart(node, left.is_a?(Prism::MultiTargetNode) ? left : left.name, items[at]) }
       end
 
-      # The values Ruby takes apart into a block's names as the first item alone: they have no `to_ary`.
+      # The values Ruby takes apart into a block's names as the first item alone: they have no
+      # `to_ary`.
       TAKEN_APART_WHOLE = [Integer, Float, Symbol, String, NilClass, TrueClass, FalseClass].freeze
 
       # The names +target+, a block's parameter, takes: itself, or each name of `(a, b)`.
       def names_taken_apart(target) = target.is_a?(Symbol) ? [target] : target.lefts.flat_map { |left| names_taken_apart(left.is_a?(Prism::MultiTargetNode) ? left : left.name) }
 
-      # The names a block takes, in order: each a Symbol, or where +taking_apart+, a Prism::MultiTargetNode for `(a, b)`.
+      # The names a block takes, in order: each a Symbol, or where +taking_apart+, a
+      # Prism::MultiTargetNode for `(a, b)`.
       def parameter_names(node, taking_apart: false)
         case (parameters = node.parameters)
         when nil then []
@@ -428,11 +438,13 @@ module VBlank
         item_local(given, node) || Kinds::Variable.made(@builder, :local, given, place(node))
       end
 
-      # Is +given+ the read of a variable of its own that a verb asking the block for an answer hands it (#compile_answer)?
+      # Is +given+ the read of a variable of its own that a verb asking the block for an answer
+      # hands it (#compile_answer)?
       def verbs_own?(given) = @reading_handed && given.node.kind == :var_ref
 
-      # Is +given+ an object of a room whose slot's number is read from a list, as an Array of objects' item is
-      # (ObjectArrayRoom)? A line of the block may move the list's items before the block uses the object.
+      # Is +given+ an object of a room whose slot's number is read from a list, as an Array of
+      # objects' item is (ObjectArrayRoom)? A line of the block may move the list's items before the
+      # block uses the object.
       def slot_read?(given)
         given.is_a?(Kinds::Made) && given.in_room? && given.index.is_a?(DSL::Value) && !given.index.handle?
       end
@@ -449,8 +461,9 @@ module VBlank
       # What a read of an Array's item is, alone.
       ITEM_READS = %i[table_get list_get].freeze
 
-      # The variable a block's parameter is for +given+, where that is an item of an Array, read as the round begins
-      # and left in its place where that answers the same (Builder#note_item_copy). Nil where it is none.
+      # The variable a block's parameter is for +given+, where that is an item of an Array, read as
+      # the round begins and left in its place where that answers the same (Builder#note_item_copy).
+      # Nil where it is none.
       def item_local(given, node)
         number = item_number(given)
         site = @builder.variable_site(:local, place(node))
@@ -465,7 +478,8 @@ module VBlank
         Kinds::Variable.new(@builder, copy, Kinds.of(given), site: site)
       end
 
-      # The number in an Array that +given+, a number, a flag or a Symbol, is, where it is one's item alone, or nil.
+      # The number in an Array that +given+, a number, a flag or a Symbol, is, where it is one's
+      # item alone, or nil.
       def item_number(given)
         number =
           case given
@@ -613,19 +627,22 @@ module VBlank
 
       # ### A local first set under a played test to a known value
       #
-      # `left = 64` on a side of a test the game makes, where `left` is new there, holds 64 on that side as the walk goes,
-      # so what reads it there (`draw_number n, left, ...`, which wants a number written in the program) is given the
-      # number. Code after the side reads it as a variable, the value or nil, as for any local a side makes
-      # (Branches#merge_made): the variable is made where the side ends (#make_known_on_side_variables!), its store put where the
-      # line that set the local was, so the game holds what Ruby holds there. A nested test or loop that writes the local
-      # makes it a variable before it, as for any known local (Branches#promote_written!).
+      # `left = 64` on a side of a test the game makes, where `left` is new there, holds 64 on that
+      # side as the walk goes, so what reads it there (`draw_number n, left, ...`, which wants a
+      # number written in the program) is given the number. Code after the side reads it as a
+      # variable, the value or nil, as for any local a side makes (Branches#merge_made): the
+      # variable is made where the side ends (#make_known_on_side_variables!), its store put where
+      # the line that set the local was, so the game holds what Ruby holds there. A nested test or
+      # loop that writes the local makes it a variable before it, as for any known local
+      # (Branches#promote_written!).
       #
-      # Kept to a whole number, true or false, set on a side of a test: not where a loop the game runs, or a verb's block,
-      # is the nearest thing around the line, whose round runs again with the local set by the last one, and not where a
-      # loop's test is being worked out, whose statements move into the loop, where the store would have no place.
+      # Kept to a whole number, true or false, set on a side of a test: not where a loop the game
+      # runs, or a verb's block, is the nearest thing around the line, whose round runs again with
+      # the local set by the last one, and not where a loop's test is being worked out, whose
+      # statements move into the loop, where the store would have no place.
       #
-      # Is a write of +given+ to a local now holding +slot+, under a played test, one that keeps it known on the side: the
-      # local new there, or set there already this way?
+      # Is a write of +given+ to a local now holding +slot+, under a played test, one that keeps it
+      # known on the side: the local new there, or set there already this way?
       def known_on_side?(slot, given)
         return false if played?(given) || !kept_on_side?(given) || @loops.any? { |frame| frame.answer.in_test }
         return false if @loops.last&.played && @loops.last.depth == @played_depth - 1
@@ -633,10 +650,11 @@ module VBlank
         slot.nil? || @known_on_side.key?(slot)
       end
 
-      # Is +given+ a handle, the first value of a local made here, under a loop or a side the game runs? One is a handle
-      # of an unpacking routine (UnpackingHandles) or the Menu a `menu` line gives back. The handle is the same object on
-      # every round, which no place of the game holds, so the local names it, as a local of a method does
-      # (`slot = pack[:walls]` in a `repeat`, `rows = menu(...) { }` on a side of a test).
+      # Is +given+ a handle, the first value of a local made here, under a loop or a side the game
+      # runs? One is a handle of an unpacking routine (UnpackingHandles) or the Menu a `menu` line
+      # gives back. The handle is the same object on every round, which no place of the game holds,
+      # so the local names it, as a local of a method does (`slot = pack[:walls]` in a `repeat`,
+      # `rows = menu(...) { }` on a side of a test).
       def unpacking_handle_first?(slot, given)
         slot.nil? && (UnpackingHandles.handle?(given) || UnpackingHandles.routine_variable?(given) || given.is_a?(Effects::Packs::Menus::Menu) || (given.is_a?(DSL::Condition) && @builder.walking_format_routine?))
       end
@@ -657,8 +675,8 @@ module VBlank
         given
       end
 
-      # Each local kept known on a side (#keep_known_on_side) that a side ending now holds, made the variable code after
-      # it reads: its store put where the line that last set it was.
+      # Each local kept known on a side (#keep_known_on_side) that a side ending now holds, made the
+      # variable code after it reads: its store put where the line that last set it was.
       def make_known_on_side_variables!
         return if @known_on_side.empty?
 
@@ -726,8 +744,8 @@ module VBlank
         found
       end
 
-      # `::X` and `Object::X`: the top's constant, read by the rule. Ruby looks nowhere but the top for it, and
-      # names no module around the line when it is missing.
+      # `::X` and `Object::X`: the top's constant, read by the rule. Ruby looks nowhere but the top
+      # for it, and names no module around the line when it is missing.
       def top_constant(node)
         missing_constant_stop(node, Constants.missing_words(node.name, [])) unless Constants.found?(node.name, [Object])
         constant(node.name, node)
@@ -736,10 +754,11 @@ module VBlank
       # What a path of constants names where the walk reads it by the rule alone.
       NOT_WRITTEN = Object.new.freeze
 
-      # What the path of constant names at +node+ (`A::B::C`) holds, found as Ruby finds it, with no rule asked
-      # of the modules on the way: the rule is asked of what is reached (Constants.plain_value?). NOT_WRITTEN
-      # where a name on it is not defined, where it starts from the top, or where a name on it is no module and one is
-      # needed: the walk then reads it by the rule, name by name, as it did before numbers were read from any file.
+      # What the path of constant names at +node+ (`A::B::C`) holds, found as Ruby finds it, with no
+      # rule asked of the modules on the way: the rule is asked of what is reached
+      # (Constants.plain_value?). NOT_WRITTEN where a name on it is not defined, where it starts
+      # from the top, or where a name on it is no module and one is needed: the walk then reads it
+      # by the rule, name by name, as it did before numbers were read from any file.
       def written_constant(node)
         case node
         when Prism::ConstantReadNode
@@ -747,7 +766,8 @@ module VBlank
           owner.const_defined?(node.name) ? owner.const_get(node.name) : NOT_WRITTEN
         when Prism::ConstantPathNode
           owner = node.parent ? written_constant(node.parent) : Object
-          # A path from the top is a constant of the top, which the rule reads by its name (#constant).
+          # A path from the top is a constant of the top, which the rule reads by its name
+          # (#constant).
           return NOT_WRITTEN if !owner.is_a?(Module) || owner.equal?(Object)
 
           holder = constant_holder(owner, node.name)
@@ -756,13 +776,15 @@ module VBlank
         end
       end
 
-      # The constant +name+ of +owner+, a module other than Object, as `owner::NAME` finds it: in +owner+ or a
-      # module it inherits or includes, but not in Object or what is above it, so not a constant of the file's top.
+      # The constant +name+ of +owner+, a module other than Object, as `owner::NAME` finds it: in
+      # +owner+ or a module it inherits or includes, but not in Object or what is above it, so not a
+      # constant of the file's top.
       def owner_constant(owner, name)
         (constant_holder(owner, name) || owner).const_get(name, false)
       end
 
-      # The module +name+ is defined in, of +owner+ and what it inherits or includes below Object, or nil.
+      # The module +name+ is defined in, of +owner+ and what it inherits or includes below Object,
+      # or nil.
       def constant_holder(owner, name)
         owner.ancestors.take_while { |each| !each.equal?(Object) }.find { |each| each.const_defined?(name, false) }
       end
@@ -782,8 +804,8 @@ module VBlank
         Range.new(low, high, node.exclude_end?)
       end
 
-      # A written-out Array: its items, which per-frame code reads and walks while building, or a room where it is changed
-      # (ArrayMaking#make_array).
+      # A written-out Array: its items, which per-frame code reads and walks while building, or a
+      # room where it is changed (ArrayMaking#make_array).
       def known_array(node)
         items = node.elements.map do |element|
           refuse_not_built!(element, "`#{element.slice}`") if element.is_a?(Prism::SplatNode)
@@ -831,8 +853,9 @@ module VBlank
         node.parts.map { |part| known_part_text(part) }.join
       end
 
-      # The text at +node+: a String where every part is known while building, or text the game works out (PlayedText, see
-      # PlayedTexts), where a whole number the game changes, or other played text, is a part.
+      # The text at +node+: a String where every part is known while building, or text the game
+      # works out (PlayedText, see PlayedTexts), where a whole number the game changes, or other
+      # played text, is a part.
       def text_of(node)
         pieces = node.parts.flat_map { |part| text_pieces(part) }
         return pieces.join unless pieces.any? { |piece| piece.is_a?(DSL::Value) || piece.is_a?(PlayedText) }
@@ -851,8 +874,8 @@ module VBlank
 
       def text_pieces_of(node) = node.parts.flat_map { |part| text_pieces(part) }
 
-      # What `#{...}` at +part+ gives: the number the game changes where it is a whole number (DSL::Value), else the text
-      # of what is known while building.
+      # What `#{...}` at +part+ gives: the number the game changes where it is a whole number
+      # (DSL::Value), else the text of what is known while building.
       def text_piece(part)
         written = part.is_a?(Prism::EmbeddedVariableNode) ? part.variable : part.statements
         given = written && settled(value(written), part)
@@ -861,8 +884,9 @@ module VBlank
         known_part_given(part, given)
       end
 
-      # One part of a String: its own words, a String written beside it (a line continued with a backslash is one
-      # more Prism node, with parts of its own), or a part worked out while building.
+      # One part of a String: its own words, a String written beside it (a line continued with a
+      # backslash is one more Prism node, with parts of its own), or a part worked out while
+      # building.
       def known_part_text(part)
         case part
         when Prism::StringNode then part.unescaped
@@ -913,12 +937,25 @@ module VBlank
         # A changing word changes the variable, whatever its arguments did to the number.
         receiver = taken(receiver) unless changed_by_word?(receiver, node.name)
         note_bounce_speed_played(node)
-        arguments, keywords = drawn_with_room?(node) ? words_as_pieces { arguments(node) } : arguments(node)
+        arguments, keywords = drawn_with_room?(node) ? words_as_pieces { arguments(node) } : verb_arguments(node)
         apply(node, settled(receiver, node), node.name, arguments, keywords)
       end
 
-      # `x.bounce!(dx, range)` changes the speed `dx` at a wall. A local of setup that no line writes but this call
-      # changes is a number the game changes all the same, so it is kept as one and not read as the number setup left.
+      # Verbs that name a variable of the game in their arguments:
+      # `bounce!` changes the speed it is given, and `keep` and `peek` name the variable they are
+      # given, so each needs the variable itself, never a copy.
+      NAMING_VARIABLES = %i[bounce! keep peek].freeze
+
+      # The arguments of the call at +node+.
+      def verb_arguments(node)
+        return arguments(node) unless NAMING_VARIABLES.include?(node.name)
+
+        reading_live { arguments(node) }
+      end
+
+      # `x.bounce!(dx, range)` changes the speed `dx` at a wall. A local of setup that no line
+      # writes but this call changes is a number the game changes all the same, so it is kept as one
+      # and not read as the number setup left.
       def note_bounce_speed_played(node)
         speed = node.name == :bounce! && node.arguments&.arguments&.first
         return unless speed.is_a?(Prism::LocalVariableReadNode) && !pass_local?(speed.depth)
@@ -926,9 +963,10 @@ module VBlank
         setup_variable(speed, speed.depth, speed.name)
       end
 
-# `Array(x)` at +node+, of a value known while building: nil is no items, an Array is itself, and one word, number,
-# symbol or true or false is the one item, as Ruby's Kernel#Array answers. What the game works out, or an object that
-# makes its own Array (a Hash, a Struct, a Range), is not built yet.
+# `Array(x)` at +node+, of a value known while building: nil is no items, an Array is itself, and
+# one word, number, symbol or true or false is the one item, as Ruby's Kernel#Array answers. What
+# the game works out, or an object that makes its own Array (a Hash, a Struct, a Range), is not
+# built yet.
 def array_made_of(node)
   given, keywords = arguments(node)
   refuse_not_built!(node, "`Array` of anything but one value") unless given.size == 1 && keywords.empty?
@@ -954,9 +992,9 @@ end
 
       def changed_by_word?(receiver, name) = name.end_with?("!") && receiver.is_a?(DSL::Value) && receiver.handle?
 
-      # The receiver of the call at +node+ is held against a whole number written out, or a local that holds a number, and goes
-      # nowhere else (ArrayCalls#item_where). Of a local only a read is noted, as its Prism node, since the local is read where
-      # the receiver is.
+      # The receiver of the call at +node+ is held against a whole number written out, or a local
+      # that holds a number, and goes nowhere else (ArrayCalls#item_where). Of a local only a read
+      # is noted, as its Prism node, since the local is read where the receiver is.
       def note_held_against(node)
         return unless %i[== !=].include?(node.name) && node.arguments && node.arguments.arguments.one?
 
@@ -968,8 +1006,8 @@ end
         (@held_against ||= {}.compare_by_identity)[written_in(node.receiver)] = held if held
       end
 
-      # The receiver of the call of +name+ at +node+. Where nil has no such method, it is read for nothing that
-      # nil could answer (Places#note_unmade_read).
+      # The receiver of the call of +name+ at +node+. Where nil has no such method, it is read for
+      # nothing that nil could answer (Places#note_unmade_read).
       def receiver_value(node, name)
         outside = @receiver_read
         @receiver_read = nil_answers?(name) ? nil : written_in(node.receiver)
@@ -978,7 +1016,8 @@ end
         @receiver_read = outside
       end
 
-      # May nil answer +name+: by a method of its own or Kernel's, or by a `method_missing` a game gave it?
+      # May nil answer +name+: by a method of its own or Kernel's, or by a `method_missing` a game
+      # gave it?
       def nil_answers?(name)
         NilClass.method_defined?(name) || !NilClass.instance_method(:method_missing).owner.equal?(BasicObject)
       end
@@ -1013,7 +1052,8 @@ end
         return same_known_array(receiver, arguments.first) if name == :equal? && receiver.is_a?(PlayedArray) && arguments.one?
         return value_compared_with_array(receiver, name) if name_compares_with_items?(receiver, name, arguments)
         return drawn_array_call(node, receiver, name, arguments, keywords) if receiver.is_a?(DrawnArray)
-        # A pool's thing, as a draw order's block is handed one: its fields and its verbs (DrawnArrayCalls::THING_VERBS).
+        # A pool's thing, as a draw order's block is handed one: its fields and its verbs
+        # (DrawnArrayCalls::THING_VERBS).
         return Calls.apply(receiver, name, arguments, keywords) if receiver.is_a?(DSL::Pool::Instance) && receiver.respond_to?(name)
         if receiver.is_a?(ArrayRoom) || receiver.instance_of?(Array)
           answer = array_call(node, receiver, name, arguments, keywords)
@@ -1068,7 +1108,8 @@ end
         return place_sprite(node, receiver, name, arguments.first) if sprite_place?(receiver, name, arguments, keywords)
         return place_pool_field(node, receiver, name, arguments.first) if pool_field_place?(receiver, name, arguments, keywords)
         return place_menu_pick(node, receiver, arguments.first) if menu_pick_place?(receiver, name, arguments, keywords)
-        # The sprite's own writers are setup's, and take a plain number alone (DSL::Sprite.refuse_unplain_place!).
+        # The sprite's own writers are setup's, and take a plain number alone
+        # (DSL::Sprite.refuse_unplain_place!).
         refuse_not_built!(node, "`#{name}` on #{Kinds::Variable.class_written(receiver)}") if sprite_writer?(receiver, name)
         return joined_text(receiver, arguments.first) if joins_played_text?(receiver, name, arguments, keywords)
         return verb_call(node, receiver, name, arguments, keywords) if Calls.verb?(receiver, name)
@@ -1087,7 +1128,8 @@ end
         refuse_not_built!(node, "`#{name}` on #{Kinds::Variable.class_written(receiver)}")
       end
 
-      # Is `+` at hand joining words with a number the game changes (DSL::TextWithNumbers) to words, on either side?
+      # Is `+` at hand joining words with a number the game changes (DSL::TextWithNumbers) to words,
+      # on either side?
       def joins_played_text?(receiver, name, arguments, keywords)
         text = ->(given) { given.is_a?(String) || given.is_a?(DSL::TextWithNumbers) }
         name == :+ && keywords.empty? && arguments.one? && text.call(receiver) && text.call(arguments.first) &&
@@ -1100,7 +1142,8 @@ end
         DSL::TextWithNumbers.new(parts.call(receiver) + parts.call(other))
       end
 
-      # Words with a number the game changes have no letters while the game is built, so only drawing and `+` are built.
+      # Words with a number the game changes have no letters while the game is built, so only
+      # drawing and `+` are built.
       def refuse_played_text_method!(node, name)
         refuse_not_built!(node, "`#{name}` on words with a number the game changes")
       end
@@ -1116,14 +1159,16 @@ end
       # Is +name+ on +receiver+ a sprite's `x=` or `y=`?
       def sprite_writer?(receiver, name) = %i[x= y=].include?(name) && PLACED_SPRITES.any? { |kind| receiver.instance_of?(kind) }
 
-      # Is +name+ on +receiver+ a writer, `guard.ticks = 3`, `guard.state = :chase`, of a thing of a pool? What it is given
-      # and whether the pool has the field are asked where it is built (#place_pool_field).
+      # Is +name+ on +receiver+ a writer, `guard.ticks = 3`, `guard.state = :chase`, of a thing of a
+      # pool? What it is given and whether the pool has the field are asked where it is built
+      # (#place_pool_field).
       def pool_field_place?(receiver, name, arguments, keywords)
         receiver.instance_of?(DSL::Pool::Instance) && name.match?(/\A[a-z_]\w*=\z/) && keywords.empty? && arguments.one?
       end
 
-      # A field of a pool's thing changed at +node+ to +given+, kept first where the answer is used, as a sprite's is
-      # (#place_sprite). A field the pool lacks, and a value no field holds, are refused in words.
+      # A field of a pool's thing changed at +node+ to +given+, kept first where the answer is used,
+      # as a sprite's is (#place_sprite). A field the pool lacks, and a value no field holds, are
+      # refused in words.
       def place_pool_field(node, thing, name, given)
         refuse_pool_field_write!(node, thing, name.to_s.chomp("=").to_sym, given)
         Fractions.refuse_unkept_place!(given, place(node))
@@ -1132,9 +1177,10 @@ end
         kept
       end
 
-      # Refuses `thing.field = given` at +node+ where the pool has no such field, or where +given+ is not a whole number, a
-      # fraction, a name the field was declared with, or the name of a variable of the game. Ruby's `NoMethodError` says only
-      # that the method is missing; a field written wrong is told with the fields the pool has.
+      # Refuses `thing.field = given` at +node+ where the pool has no such field, or where +given+
+      # is not a whole number, a fraction, a name the field was declared with, or the name of a
+      # variable of the game. Ruby's `NoMethodError` says only that the method is missing; a field
+      # written wrong is told with the fields the pool has.
       def refuse_pool_field_write!(node, thing, field, given)
         pool = thing.pool_name
         unless thing.field_place(field)
@@ -1153,9 +1199,10 @@ end
                                                                                                                                                     fix: "To fix this, give the field a number.")
       end
 
-      # The sprite's number changed at +node+, and what the assignment gives: the number stored, as it was then. A
-      # number the game works out is read where it is used, so where the answer is used it is kept first, or a
-      # working-out that reads the sprite's own number (`d.y = (d.x = d.x + 2)`) would read it after the store.
+      # The sprite's number changed at +node+, and what the assignment gives: the number stored, as
+      # it was then. A number the game works out is read where it is used, so where the answer is
+      # used it is kept first, or a working-out that reads the sprite's own number
+      # (`d.y = (d.x = d.x + 2)`) would read it after the store.
       def place_sprite(node, sprite, name, given)
         Fractions.refuse_unkept_place!(given, place(node))
         kept = played?(given) && !unused?(node) ? @builder.hidden_variable(:copy, like: given).tap { |copy| copy.store!(given) } : given
@@ -1168,8 +1215,8 @@ end
         receiver.is_a?(Effects::Packs::Menus::Menu) && name == :picked= && keywords.empty? && arguments.one?
       end
 
-      # The cursor of +menu+ jumped to the row +given+ at +node+, as the old front end writes `menu.picked = n`: the menu
-      # keeps its row in a variable, so this stores to it.
+      # The cursor of +menu+ jumped to the row +given+ at +node+, as the old front end writes
+      # `menu.picked = n`: the menu keeps its row in a variable, so this stores to it.
       def place_menu_pick(node, menu, given)
         Fractions.refuse_unkept_place!(given, place(node))
         kept = played?(given) && !unused?(node) ? @builder.hidden_variable(:copy, like: given).tap { |copy| copy.store!(given) } : given
@@ -1179,19 +1226,21 @@ end
 
       def known_answer?(answer) = [true, false].include?(answer) || answer.is_a?(Integer)
 
-      # `scene.update` at +node+, +scene+ being a scene object (DSL::Scene): the scene runs for this pass, as a `case`
-      # that picks it runs it (PerFrameVerbs#emit_scene_object_run). One of several scene objects is a branch on which, each
-      # side this (ChoiceCalls#choice_call).
+      # `scene.update` at +node+, +scene+ being a scene object (DSL::Scene): the scene runs for this
+      # pass, as a `case` that picks it runs it (PerFrameVerbs#emit_scene_object_run). One of
+      # several scene objects is a branch on which, each side this (ChoiceCalls#choice_call).
       #
-      # It is refused inside a scene or a `func`: a scene runs from the game loop, one in each pass. Run from another
-      # scene's `update`, both would have run in the pass, and the screen shows the parts of one.
+      # It is refused inside a scene or a `func`: a scene runs from the game loop, one in each pass.
+      # Run from another scene's `update`, both would have run in the pass, and the screen shows the
+      # parts of one.
       def scene_update(node, scene, arguments, keywords)
         refuse_scene_update!(node, arguments, keywords)
         @builder.emit_scene_object_run(scene, place(node))
         note_scene_updates(node, [scene])
       end
 
-      # `update` of a variable that holds one of several scene objects: the game picks the scene, and one dispatch runs it.
+      # `update` of a variable that holds one of several scene objects: the game picks the scene,
+      # and one dispatch runs it.
       def scene_choice_update(node, choice, arguments, keywords)
         refuse_scene_update!(node, arguments, keywords)
         @builder.emit_scene_ran_check(place(node))
@@ -1217,8 +1266,9 @@ end
         nil
       end
 
-      # What +name+ asked of +scene+, a scene object, is asked of: the scene, where its class defines the method (or
-      # Ruby's Object does), and the game, where it is one of the game's verbs that the scene hands on (DSL::Scene).
+      # What +name+ asked of +scene+, a scene object, is asked of: the scene, where its class
+      # defines the method (or Ruby's Object does), and the game, where it is one of the game's
+      # verbs that the scene hands on (DSL::Scene).
       def scene_or_game(node, scene, name)
         return scene if scene.class.answers_itself?(name)
         return scene.game if Calls.verb?(scene.game, name) || game_pack_method?(name)
@@ -1257,8 +1307,9 @@ end
 
       NUMBER_KINDS = %i[number fraction].freeze
 
-      # `call mode` at +node+, +state+ being a Symbol the game keeps: the dispatch that runs scenes, over every
-      # scene the game declares. The game stops where the Symbol names none, as Ruby would.
+      # `call mode` at +node+, +state+ being a Symbol the game keeps: the dispatch that runs scenes,
+      # over every scene the game declares. The game stops where the Symbol names none, as Ruby
+      # would.
       def call_scene_named(node, state)
         refuse_not_built!(node, "`call` of a Symbol that no place of the game keeps") unless state.handle.handle?
         refuse_not_built!(node, "The answer of `call` of a Symbol the game works out") unless unused?(node)
@@ -1280,8 +1331,8 @@ end
           arguments.one? && arguments.first.is_a?(Module)
       end
 
-      # Is an Array the game changes handed to +name+ on +receiver+, other than to make an object or to
-      # a method of one made here?
+      # Is an Array the game changes handed to +name+ on +receiver+, other than to make an object or
+      # to a method of one made here?
       def array_handed?(receiver, name, arguments, keywords)
         return false unless [*arguments, *keywords.values].any? { |given| holds_array_room?(given) }
 
@@ -1318,10 +1369,11 @@ end
       # What a value that may be nil is asked as it is (NilCalls#or_nil_call).
       ASKED_OF_NIL = %i[! nil? is_a? kind_of?].freeze
 
-      # `name` on +receiver+ given +arguments+ is one that a value that may be nil is not built for, if nil answers
-      # it too, or it takes what is no operator's number.
+      # `name` on +receiver+ given +arguments+ is one that a value that may be nil is not built for,
+      # if nil answers it too, or it takes what is no operator's number.
       def note_number_uses(receiver, name, arguments)
-        # An order is nil where a side is, and what is asked of it says what the side is (#note_order_answer).
+        # An order is nil where a side is, and what is asked of it says what the side is
+        # (#note_order_answer).
         return if receiver.nil? || name == :<=> || ASKED_OF_NIL.include?(name) || NilCalls::NIL_BITS.include?(name)
 
         @builder.nil_answers.note_number_use(receiver) if receiver.is_a?(DSL::Value) && nil.respond_to?(name)
@@ -1357,8 +1409,8 @@ end
 
       def played_flag?(value) = played?(value) && Kinds.of(value) == :flag
 
-      # Is +name+ `&`, `|` or `^` of a flag the game works out and a value that is no such flag, or of a
-      # known true, false or nil and such a flag?
+      # Is +name+ `&`, `|` or `^` of a flag the game works out and a value that is no such flag, or
+      # of a known true, false or nil and such a flag?
       def joined_flag?(receiver, name, arguments)
         return false unless %i[& | ^].include?(name) && arguments.size == 1
         return !played_flag?(arguments.first) if played_flag?(receiver)
@@ -1366,7 +1418,8 @@ end
         played_flag?(arguments.first) && [true, false, nil].any? { |known| known.equal?(receiver) }
       end
 
-      # What Ruby's true and false answer +name+ of +receiver+ and +other+, one a flag: by the truth of the other.
+      # What Ruby's true and false answer +name+ of +receiver+ and +other+, one a flag: by the truth
+      # of the other.
       def joined_flag(receiver, name, other)
         flag, side = played_flag?(receiver) ? [receiver, other] : [other, receiver]
         holds = truth(side) ? true : false
@@ -1382,8 +1435,8 @@ end
       # The kinds of value a flag is never equal to.
       NEVER_A_FLAG = %i[number fraction state].freeze
 
-      # Is +name+ `flag == 3` or its relatives, either way round: a flag the game works out compared with a
-      # value that is neither true nor false?
+      # Is +name+ `flag == 3` or its relatives, either way round: a flag the game works out compared
+      # with a value that is neither true nor false?
       def flag_and_other?(receiver, name, arguments)
         return false unless VALUE_COMPARES.include?(name) && arguments.size == 1
 
@@ -1427,10 +1480,10 @@ end
       end
 
       # A pure core method on known inputs, run while building. Where Ruby raises (`7 / 0`), the
-      # game stops there with Ruby's words, on the pass the line runs, as Ruby would.
-      # A pure core method asked of a known value. One of its arguments may answer for itself, with the game's own code
-      # (`1 + part` asks part's `coerce`): that is run while building only where nothing it reaches is played, and where it
-      # changes nothing.
+      # game stops there with Ruby's words, on the pass the line runs, as Ruby would. A pure core
+      # method asked of a known value. One of its arguments may answer for itself, with the game's
+      # own code (`1 + part` asks part's `coerce`): that is run while building only where nothing it
+      # reaches is played, and where it changes nothing.
       def core_call(node, receiver, name, arguments, keywords)
         asked = CoreEffects.asks_nothing?(name) ? [] : [*arguments, *keywords.values].select { |given| CoreEffects.answers_its_own_way?(given) }
         return pure_call(node, receiver, name, arguments, keywords) if asked.empty?
@@ -1496,10 +1549,11 @@ end
       end
 
       # A method the receiver has not, called on it: Ruby's NoMethodError, a stop where the line
-      # runs. +receiver_words+ is how Ruby names the receiver: "nil", "an instance of Symbol".
-      # A bare name in the game's block that is no local and no method of the game's (`q` read after the block that set
-      # its own `q`): Ruby's NameError, where the line runs. Only there: inside a method of the game's own objects,
-      # `self` may be the walk's stand-in for the object, which answers none of its methods.
+      # runs. +receiver_words+ is how Ruby names the receiver: "nil", "an instance of Symbol". A
+      # bare name in the game's block that is no local and no method of the game's
+      # (`q` read after the block that set its own `q`): Ruby's NameError, where the line runs. Only
+      # there: inside a method of the game's own objects, `self` may be the walk's stand-in for the
+      # object, which answers none of its methods.
       def name_error_stop(node)
         @builder.stop_here!("#{place(node)}: undefined local variable or method '#{node.name}' for an instance of #{@builder.class} (NameError)")
       end
@@ -1586,7 +1640,8 @@ end
       # than one the game wrote of that name? Ruby's answer, never the name's.
       def core_method?(receiver, name, owner) = method_of(receiver, name)&.owner.equal?(owner)
 
-      # Does +receiver+ answer +name+ with a method of a class or module the game wrote, not Ruby's own?
+      # Does +receiver+ answer +name+ with a method of a class or module the game wrote, not Ruby's
+      # own?
       def method_written_by_game?(receiver, name)
         owner = method_of(receiver, name)&.owner
         !owner.nil? && ![Kernel, BasicObject, Object, Module, Class].include?(owner)
@@ -1599,8 +1654,8 @@ end
       end
 
       # A call with no receiver that cannot run on the console, or names no verb. `instance_eval`
-      # and its relatives read text as code only when they are given text. A method of the game's own of one of those
-      # names is the game's, as Ruby calls it.
+      # and its relatives read text as code only when they are given text. A method of the game's
+      # own of one of those names is the game's, as Ruby calls it.
       def refuse_call!(node)
         unless (EVALS_OF_A_BLOCK.include?(node.name) && node.arguments.nil?) || method_written_by_game?(@self, node.name)
           why, fix = REFUSED_CALLS[node.name]
@@ -1623,7 +1678,8 @@ end
         [values.map { |each_value| settled(each_value, node) }, keywords.transform_values { |each_value| settled(each_value, node) }]
       end
 
-      # What `*items` at +node+ hands on: the items of an Array the game does not change, or none for nil.
+      # What `*items` at +node+ hands on: the items of an Array the game does not change, or none
+      # for nil.
       def splat_items(node)
         case (given = value(node.expression))
         when nil then []
@@ -1645,8 +1701,8 @@ end
         end
       end
 
-      # What `**items` at +node+ hands on as keywords: the items of a Hash of Symbols setup made, as it holds them
-      # now, or none for nil. A key that is no Symbol cannot be a keyword.
+      # What `**items` at +node+ hands on as keywords: the items of a Hash of Symbols setup made, as
+      # it holds them now, or none for nil. A key that is no Symbol cannot be a keyword.
       def double_splat_items(node)
         given = node.value && value(node.value)
         return {} if given.nil?
@@ -1655,23 +1711,26 @@ end
         given.each_key.to_h { |key| [key, taken(hash_item(node, given, key))] }
       end
 
-      # `stop_when:`'s test at +node+, worked out where it is written, before the loop. Ruby works a keyword out once,
-      # so what the working out writes of the game's (`(c += 1) > 2`) stays before the loop. A read made before another
-      # read's check is kept in a copy (Order), which the test reads on every round: that copy is noted as what the
-      # test needs made again before each round (Builder#note_test_statements), and with it the read and its check.
+      # `stop_when:`'s test at +node+, worked out where it is written, before the loop. Ruby works a
+      # keyword out once, so what the working out writes of the game's (`(c += 1) > 2`) stays before
+      # the loop. A read made before another read's check is kept in a copy (Order), which the test
+      # reads on every round: that copy is noted as what the test needs made again before each round
+      # (Builder#note_test_statements), and with it the read and its check.
       def loop_test(node)
         mark = @builder.statement_mark
         test = taken(value(node))
         before = @builder.recorded_after(mark) || []
         read = settled(test, node)
-        # The copy of the test itself is made by `settled`, where no proof leaves it out, and it goes in at the mark.
+        # The copy of the test itself is made by `settled`, where no proof leaves it out, and it
+        # goes in at the mark.
         made_now = (@builder.recorded_after(mark) || []).reject { |statement| before.any? { |each| each.equal?(statement) } }
         copies = made_now + before.select { |statement| kept_copy?(statement) }
         @builder.note_test_statements(read, copies)
         test
       end
 
-      # Is +statement+ the store of a copy the walk keeps of a value (Builder#hidden_variable), no place of the game's?
+      # Is +statement+ the store of a copy the walk keeps of a value (Builder#hidden_variable), no
+      # place of the game's?
       def kept_copy?(statement) = statement.kind == :set && statement.var.start_with?(IR::Build::KEPT_VARIABLE_PREFIX)
 
       # What names a keyword: a Symbol, or a String, as in an image's letters.

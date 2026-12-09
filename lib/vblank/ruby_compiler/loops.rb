@@ -51,21 +51,24 @@ module VBlank
       class Answer
         attr_accessor :given, :broke, :variable, :plain, :set_at_jump
 
-        # What the loop gives where no `break` leaves it (Otherwise), where something uses what it gives.
+        # What the loop gives where no `break` leaves it (Otherwise), where something uses what it
+        # gives.
         attr_accessor :otherwise
 
         # Is the loop a counted walk, which gives what it walked where it ends on its own?
         attr_accessor :walks
 
-        # Is the "loop" the one round a verb's block is walked in, so that `next` has a place to jump to? A
-        # `break` there goes out of the verb, which the game cannot do.
+        # Is the "loop" the one round a verb's block is walked in, so that
+        # `next` has a place to jump to? A `break` there goes out of the verb, which the game cannot
+        # do.
         attr_accessor :block_round
 
         # Is the region the block of a `repeat` the game runs, which a `break` of its own leaves?
         attr_accessor :repeat_block
 
-        # In the one round of a verb's block (block_round): does a `break` end that round alone (`every`), or set
-        # this variable, which the repeat around the round reads to leave itself?
+        # In the one round of a verb's block (block_round): does a
+        # `break` end that round alone (`every`), or set this variable, which the repeat around the
+        # round reads to leave itself?
         attr_accessor :break_ends_round, :break_flag
 
         # Is the loop's test being walked, where a jump is not built?
@@ -80,8 +83,8 @@ module VBlank
         end
       end
 
-      # What a walk the game runs gives where it ends on its own: what it walked, +receiver+, as it was
-      # at +mark+, ahead of the loop.
+      # What a walk the game runs gives where it ends on its own: what it walked, +receiver+, as it
+      # was at +mark+, ahead of the loop.
       Otherwise = Data.define(:receiver, :mark)
 
       # A jump under a played test, met while a known loop was gone round: that loop must be the
@@ -144,8 +147,8 @@ module VBlank
         value(given.first)
       end
 
-      # A `break` with no value at +node+ leaves a walk whose value is used: nil, where the walk gives what
-      # it walked otherwise. Only a number can be kept in a place beside nil.
+      # A `break` with no value at +node+ leaves a walk whose value is used: nil, where the walk
+      # gives what it walked otherwise. Only a number can be kept in a place beside nil.
       def keep_nil_left(node, answer)
         otherwise = answer.otherwise
         unless Kinds.of(otherwise.receiver)
@@ -190,8 +193,8 @@ module VBlank
         leave_round!(node, frame, :break)
       end
 
-      # `break` with +given+ out of +frame+, a walk the game runs: what the walk gives, where something uses it
-      # and it is of the kind the walk gives where it ends on its own.
+      # `break` with +given+ out of +frame+, a walk the game runs: what the walk gives, where
+      # something uses it and it is of the kind the walk gives where it ends on its own.
       def break_out_of_walk(node, frame, given)
         answer = frame.answer
         if answer.otherwise.nil?
@@ -212,16 +215,18 @@ module VBlank
         raise Stopped
       end
 
-      # `break` at +node+ in a block that also has a `next`: the block's one round is left. In `every` that ends the run
-      # of the block, as Ruby's `break` leaves the verb that runs it once. In a `repeat` the round's flag is set first,
-      # and the repeat leaves itself where the round ended (#in_one_round_loop).
+      # `break` at +node+ in a block that also has a `next`: the block's one round is left. In
+      # `every` that ends the run of the block, as Ruby's `break` leaves the verb that runs it once.
+      # In a `repeat` the round's flag is set first, and the repeat leaves itself where the round
+      # ended (#in_one_round_loop).
       def leave_round_by_break!(node, frame)
         frame.answer.break_flag&.store!(1)
         leave_block_round!(node, frame)
       end
 
-      # `break` at +node+ in the block of a `repeat` leaves that repeat: the IR's own break, which ends the
-      # innermost loop recorded, and the block's walk is no loop of its own, so that is the repeat.
+      # `break` at +node+ in the block of a `repeat` leaves that repeat: the IR's own break, which
+      # ends the innermost loop recorded, and the block's walk is no loop of its own, so that is the
+      # repeat.
       def leave_repeat_block!(node, frame)
         refuse_not_built!(node, "`break` in the test of a loop the game runs") if frame.answer.in_test
 
@@ -230,8 +235,8 @@ module VBlank
         raise Stopped
       end
 
-      # Leaves a round of +frame+, a loop the game runs, by +word+ at +node+: the path ends here, so no
-      # line after the jump is walked as one that runs.
+      # Leaves a round of +frame+, a loop the game runs, by +word+ at +node+: the path ends here, so
+      # no line after the jump is walked as one that runs.
       def leave_round!(node, frame, word)
         refuse_not_built!(node, "`#{word}` in the test of a loop the game runs") if frame.answer.in_test
 
@@ -357,7 +362,8 @@ module VBlank
             make_played_where_nil_ends_it!
             refuse_endless_build_loop!(node, rounds += 1)
             refuse_bare_number_loop!(node) if number_taken_as_true && !ends_loop?(node.statements)
-            # Past the most rounds written out the rounds walked are taken back and the loop is the game's, as a counted walk's is.
+            # Past the most rounds written out the rounds walked are taken back and the loop is the
+            # game's, as a counted walk's is.
             raise PlayedJump, @loops.last if rounds > MOST_ROUNDS_WRITTEN_OUT
             break if round_of_statements(round, node.statements) == :break
           end
@@ -438,16 +444,17 @@ module VBlank
         played_loop_answer(node, answer)
       end
 
-      # The known loop being gone round is the game's in this build where the build found a read of an Array
-      # to give nil that it took as a number: that nil may be what ends the loop. The next build knows it, so
-      # this one only goes on to find the others.
+      # The known loop being gone round is the game's in this build where the build found a read of
+      # an Array to give nil that it took as a number: that nil may be what ends the loop. The next
+      # build knows it, so this one only goes on to find the others.
       def make_played_where_nil_ends_it!
         raise PlayedJump, @loops.last if @builder.nil_answers_found?
       end
 
-      # Refuses a `while` on one name holding a number, with nothing in its body to leave it: Ruby takes every number
-      # as true, 0 too, so it goes round for ever. Said at once, since walking its rounds is only a build that never
-      # ends (a loop with a `break` is walked, as every known loop is, up to MOST_BUILD_ROUNDS).
+      # Refuses a `while` on one name holding a number, with nothing in its body to leave it: Ruby
+      # takes every number as true, 0 too, so it goes round for ever. Said at once, since walking
+      # its rounds is only a build that never ends (a loop with a `break` is walked, as every known
+      # loop is, up to MOST_BUILD_ROUNDS).
       def refuse_bare_number_loop!(node)
         raise Refused.at(place(node), "A loop on a number with no comparison",
                          why: "This loop's test is a number that the game keeps, with no comparison. In Ruby, every number is true, 0 too. So a `while` on it never stops.",
@@ -486,7 +493,8 @@ module VBlank
         call_with_block_walked(node)
       end
 
-      # The call at +node+, given a block, with the walk it opens counted (ArrayPools#while_walking).
+      # The call at +node+, given a block, with the walk it opens counted
+      # (ArrayPools#while_walking).
       def call_with_block_walked(node)
         return once(node) if once_call?(node)
         return walk_with_index(node) if with_index_call?(node)
@@ -539,14 +547,16 @@ module VBlank
         known_or_counted(node, block, walked, receiver)
       end
 
-      # Is +node+ `map` with a block, on an Array or a Range that setup made and the game does not change?
+      # Is +node+ `map` with a block, on an Array or a Range that setup made and the game does not
+      # change?
       def map_walk?(node, receiver, arguments, keywords)
         node.name == :map && node.block.is_a?(Prism::BlockNode) && arguments.empty? && keywords.empty? &&
           (receiver.instance_of?(Array) || (receiver.instance_of?(Range) && receiver.begin.is_a?(Integer) && receiver.end.is_a?(Integer)))
       end
 
-      # `items.map { |item| ... }` at +node+: the block walked once for each item, as `each` walks it, and the Array of what it
-      # gave, made as `Array.new(count) { ... }` makes one. Each item is a new object, so text the block builds is allowed.
+      # `items.map { |item| ... }` at +node+: the block walked once for each item, as
+      # `each` walks it, and the Array of what it gave, made as `Array.new(count) { ... }` makes
+      # one. Each item is a new object, so text the block builds is allowed.
       def map_walk(node, receiver, block)
         jump = block.body && leaving_jump(block.body)
         refuse_not_built!(jump, "`#{jump.slice.split.first}` out of the block of `map`") if jump
@@ -562,9 +572,9 @@ module VBlank
         make_array(node, items)
       end
 
-      # `image` written where the game plays, given its art as a block. An image is made once, while the game builds,
-      # wherever it is written, so the block runs now: its art is a String the build works out, and it must record
-      # nothing for the game to play.
+      # `image` written where the game plays, given its art as a block. An image is made once, while
+      # the game builds, wherever it is written, so the block runs now: its art is a String the
+      # build works out, and it must record nothing for the game to play.
       def image_with_block(node, receiver, block)
         arguments, keywords = arguments(node)
         art = nil
@@ -583,15 +593,16 @@ module VBlank
                          fix: "To fix this, write the art as text the block gives, such as a String of rows. Use `blit` to draw it where the game needs it.")
       end
 
-      # A verb that takes no block (BlockTakers::TAKING_NONE), given one at +node+: the verb's own error says so, as on
-      # today's front end.
+      # A verb that takes no block (BlockTakers::TAKING_NONE), given one at +node+: the verb's own
+      # error says so, as on today's front end.
       def apply_verb_that_takes_no_block(node, receiver)
         arguments, keywords = arguments(node)
         @builder.noting_verb_error { Calls.apply(receiver, node.name, arguments, keywords) { nil } }
       end
 
-      # A block given to a Hash's method that is not a walk (`transform_keys`, `map`): the game keeps the Hash as it needs
-      # it, in a constant above the game verbs, which is plain Ruby, and walks that.
+      # A block given to a Hash's method that is not a walk (`transform_keys`, `map`): the game
+      # keeps the Hash as it needs it, in a constant above the game verbs, which is plain Ruby, and
+      # walks that.
       def refuse_block_on_hash!(node)
         raise Refused.at(place(node), "A block given to `#{node.name}` of a Hash",
                          why: "Game code walks a Hash with `each` and reads it with `[]` and `fetch`. It does not build a new Hash from a block.",
@@ -599,19 +610,23 @@ module VBlank
                               "or walk it with `each`.")
       end
 
-      # Is +node+ `items.each.with_index(n) { ... }`: `each` given no block, then walked with its index counted from n?
+      # Is +node+ `items.each.with_index(n) { ... }`: `each` given no block, then walked with its
+      # index counted from n?
       def with_index_call?(node) = node.name == :with_index && enumerator_of?(node.receiver, :each) && node.receiver.arguments.nil?
 
-      # Is +node+ `range.step(n).each { ... }` or `from.step(to, by).each { ... }`: the walk `step` makes, walked by `each`?
+      # Is +node+ `range.step(n).each { ... }` or `from.step(to, by).each { ... }`: the walk
+      # `step` makes, walked by `each`?
       def step_walk_call?(node) = node.name == :each && node.arguments.nil? && enumerator_of?(node.receiver, :step)
 
-      # Is +node+ a call of +name+ on something, given no block, as a walk that hands one on is written?
+      # Is +node+ a call of +name+ on something, given no block, as a walk that hands one on is
+      # written?
       def enumerator_of?(node, name)
         node.is_a?(Prism::CallNode) && node.name == name && node.receiver && node.block.nil? && !node.safe_navigation?
       end
 
-      # `items.each.with_index(n) { |item, at| ... }` at +node+: `each_with_index`, its index counted from n, as Ruby's
-      # Enumerator#with_index counts. +n+ is a whole number written in the game, or none for 0.
+      # `items.each.with_index(n) { |item, at| ... }` at +node+: `each_with_index`, its index
+      # counted from n, as Ruby's Enumerator#with_index counts. +n+ is a whole number written in the
+      # game, or none for 0.
       def walk_with_index(node)
         receiver = taken(receiver_value(node.receiver, :each))
         given, keywords = arguments(node)
@@ -620,7 +635,8 @@ module VBlank
           refuse_not_built!(node, "`with_index` given #{played?(offset) ? 'a number the game works out' : Kinds::Variable.class_words(offset)}")
         end
 
-        # An index no name of the block reads is not counted from anything: a number worked out and left unused is refused.
+        # An index no name of the block reads is not counted from anything: a number worked out and
+        # left unused is refused.
         names = parameter_names(node.block, taking_apart: true)
         offset = 0 unless names.size > 1 && names_taken_apart(names[1]).any? { |name| named_in?(node.block.body, name) }
         walked = receiver_or_stop(node, settled(receiver, node), :each)
@@ -643,8 +659,9 @@ module VBlank
         played?(at) ? apply(node, at, :+, [offset], {}) : at + offset
       end
 
-      # `range.step(n).each { ... }` or `from.step(to, by).each { ... }` at +node+: the walk `step` given the block. Its answer
-      # is the walk `step` made, an object of Ruby's the game cannot keep, so only a line that never uses it is built.
+      # `range.step(n).each { ... }` or `from.step(to, by).each { ... }` at +node+: the walk
+      # `step` given the block. Its answer is the walk `step` made, an object of Ruby's the game
+      # cannot keep, so only a line that never uses it is built.
       def walk_of_step(node)
         refuse_not_built!(node, "The answer of `each` on `step`") unless unused?(node)
 
@@ -666,8 +683,8 @@ module VBlank
                               "`initialize`, and the code that runs each frame in `update`. Then write `scene YourClass` in the game's block.")
       end
 
-      # A bend's block is asked for every row of every frame, so the bend is declared one time and is not a line the game
-      # plays. In code that runs each frame there is no place to keep it.
+      # A bend's block is asked for every row of every frame, so the bend is declared one time and
+      # is not a line the game plays. In code that runs each frame there is no place to keep it.
       def refuse_bend_in_game_code!(node)
         raise Refused.at(place(node), "`scroll_each_row` in code that runs as the game plays",
                          why: "A bend is declared one time. Its block is asked for each row as the screen is drawn, not when this line runs.",
@@ -676,12 +693,13 @@ module VBlank
       end
 
       # The verbs whose block runs where the verb is written, on some passes or some rounds: their
-      # block is walked here, inside the walk's scopes, as a played branch's side is. `inside` runs its
-      # block once, at once, drawing in an area of the screen: walked as a played side too, which asks no
-      # more of the block than Ruby's single run does, but keeps a local it sets as a variable. `layer` in per-frame
-      # code runs its block once, at once, as `inside` does: what it declares is setup and is refused there, and a line
-      # the game plays in it is walked where it is written. `menu` runs its block once, at once, handed the rows to add
-      # to; a row's own block is walked as game code too (HANDLE_BLOCK_METHODS). `drawing_for_local_player` runs its
+      # block is walked here, inside the walk's scopes, as a played branch's side is. `inside` runs
+      # its block once, at once, drawing in an area of the screen: walked as a played side too,
+      # which asks no more of the block than Ruby's single run does, but keeps a local it sets as a
+      # variable. `layer` in per-frame code runs its block once, at once, as `inside` does: what it
+      # declares is setup and is refused there, and a line the game plays in it is walked where it
+      # is written. `menu` runs its block once, at once, handed the rows to add to; a row's own
+      # block is walked as game code too (HANDLE_BLOCK_METHODS). `drawing_for_local_player` runs its
       # block once, at once, handed the player number.
       BLOCK_VERBS = %i[every after repeat inside layer menu drawing_for_local_player].freeze
 
@@ -706,10 +724,11 @@ module VBlank
       # the verb hands it, the locals it may write made variables first.
       def verb_with_block(node, receiver, block)
         promote_written!(node, block)
-        arguments, keywords = arguments(node)
+        arguments, keywords = verb_arguments(node)
         arguments = arguments.map { |given| verb_argument(node, node.name, given) }
         keywords = keywords.transform_values { |given| verb_argument(node, node.name, given) }
-        # A written-out Array of numbers is handed on as its numbers (Walk#verb_argument); one the game changes is refused.
+        # A written-out Array of numbers is handed on as its numbers (Walk#verb_argument); one the
+        # game changes is refused.
         refuse_not_built!(node, "An Array, handed to `#{node.name}`,") if [*arguments, *keywords.values].any?(ArrayRoom)
         if [*arguments, *keywords.values].any? { |given| or_nil?(given) }
           refuse_not_built!(node, "`#{node.name}` given a value that may be nil") unless stops_given_nil?(receiver, node.name, arguments, keywords)
@@ -718,8 +737,8 @@ module VBlank
         end
         receiver = receiver_changed_by_method(node, receiver)
         walk = self
-        # A menu row's block is run by `menu` after the block that adds the rows is done: the scopes around it are those
-        # of the line that wrote it, which Prism's depths of its locals count.
+        # A menu row's block is run by `menu` after the block that adds the rows is done: the scopes
+        # around it are those of the line that wrote it, which Prism's depths of its locals count.
         held = ScopesHeld.new(scopes: @scopes.dup, starts: @scope_starts.dup, depths: @scope_depths.dup) if receiver.instance_of?(Effects::Packs::Menus::Items)
         inner = WalkedBlock.new do |*given|
           walk.with_scopes_held(held) do
@@ -732,17 +751,19 @@ module VBlank
         begin
           @builder.noting_verb_error { Calls.apply(receiver, node.name, arguments, keywords, &inner) }
         rescue StandardError
-          # A block walked inside the verb stopped part way, in a branch or a routine the verb had opened: the line walk that
-          # catches this takes the line back, and records into the place the line began in.
+          # A block walked inside the verb stopped part way, in a branch or a routine the verb had
+          # opened: the line walk that catches this takes the line back, and records into the place
+          # the line began in.
           @builder.close_containers_to(depth)
           note_block_writes_played(node, block)
           raise
         end
       end
 
-      # Notes each local of setup that +block+ writes as one the game changes, as walking the block would have. A verb that
-      # refused what it was handed (a row's `showing:` given a number setup left, not the number the game changes) never
-      # ran the block, and nothing else would show the build that the number changes.
+      # Notes each local of setup that +block+ writes as one the game changes, as walking the block
+      # would have. A verb that refused what it was handed (a row's `showing:` given a number setup
+      # left, not the number the game changes) never ran the block, and nothing else would show the
+      # build that the number changes.
       def note_block_writes_played(node, block)
         local_writes(block).each do |depth, name|
           setup_variable(node, depth, name) unless pass_local?(depth)
@@ -751,15 +772,15 @@ module VBlank
         nil
       end
 
-      # The handle +receiver+, Taken, whose method at +node+ changes the handle itself (`x.bounce!`). Ruby reads the
-      # receiver before the arguments, and the method changes that object: where an argument changed the handle first,
-      # the walk holds only a copy of what Ruby read, which the method would change in its place.
+      # The handle +receiver+, Taken, whose method at +node+ changes the handle itself
+      # (`x.bounce!`). Ruby reads the receiver before the arguments, and the method changes that
+      # object: where an argument changed the handle first, the walk holds only a copy of what Ruby
+      # read, which the method would change in its place.
       def receiver_changed_by_method(node, receiver)
         return receiver unless receiver.is_a?(Order::Taken)
 
-        settled = settled(receiver, node)
-        refuse_not_built!(node, "`#{node.name}` on a number its own arguments change") unless settled.equal?(receiver.value)
-        settled
+        refuse_not_built!(node, "`#{node.name}` on a number its own arguments change") if receiver.copy || written_since?(receiver)
+        receiver.value
       end
 
       public
@@ -767,7 +788,8 @@ module VBlank
       # The scopes a walk held where a block was written (Walk#in_scope's stacks).
       ScopesHeld = Data.define(:scopes, :starts, :depths)
 
-      # Runs the block with the scopes of +held+ (a ScopesHeld) in place of the walk's own, or as it is where +held+ is nil.
+      # Runs the block with the scopes of +held+ (a ScopesHeld) in place of the walk's own, or as it
+      # is where +held+ is nil.
       def with_scopes_held(held)
         return yield if held.nil?
 
@@ -796,8 +818,8 @@ module VBlank
 
       private
 
-      # Does +node+ hold a jump of +kind+ (`next` or `break`) that leaves the block it is the body of: not one of a
-      # block, a loop or a method inside it, which each have a jump of their own?
+      # Does +node+ hold a jump of +kind+ (`next` or `break`) that leaves the block it is the body
+      # of: not one of a block, a loop or a method inside it, which each have a jump of their own?
       def jump_of_block?(node, kind)
         return true if node.is_a?(kind)
         return false if node.is_a?(Prism::BlockNode) || node.is_a?(Prism::LambdaNode) || node.is_a?(Prism::DefNode)
@@ -806,15 +828,15 @@ module VBlank
         node.compact_child_nodes.any? { |child| jump_of_block?(child, kind) }
       end
 
-      # Runs +body+ in a loop of one round that the game runs, which a `next` of the verb's block jumps out
-      # of: the block's code ends there, and the game goes on after the verb's block.
+      # Runs +body+ in a loop of one round that the game runs, which a `next` of the verb's block
+      # jumps out of: the block's code ends there, and the game goes on after the verb's block.
       def in_one_round_loop(repeat_leaves: false, break_ends_round: false, &body)
         answer = Answer.new(refusal: NO_LOOP_VALUE)
         answer.block_round = true
         answer.break_ends_round = break_ends_round
         if repeat_leaves
-          # A `break` here leaves the repeat the round is in, which the round's own break cannot reach: it sets this
-          # flag, and the repeat is left once the round has ended.
+          # A `break` here leaves the repeat the round is in, which the round's own break cannot
+          # reach: it sets this flag, and the repeat is left once the round has ended.
           answer.break_flag = @builder.hidden_variable(:copy)
           answer.break_flag.store!(0)
         end
@@ -846,12 +868,13 @@ module VBlank
       end
 
       # What a counted walk goes round: +count+ rounds, a number or a played one, and +values+,
-      # which makes a round's block values from the round's number. +item+ makes the first of them where it is an
-      # Array's item, which a block that names it nowhere never reads.
+      # which makes a round's block values from the round's number. +item+ makes the first of them
+      # where it is an Array's item, which a block that names it nowhere never reads.
       Rounds = Data.define(:count, :values, :item) do
         def initialize(count:, values:, item: nil) = super
 
-        # The values of round +at+: what a block is handed, its item left nil where it is not +item_read+.
+        # The values of round +at+: what a block is handed, its item left nil where it is not
+        # +item_read+.
         def values_at(at, item_read: true) = item ? [(item.call(at) if item_read), *values.call(at)] : values.call(at)
       end
 
@@ -882,9 +905,10 @@ module VBlank
         end
       end
 
-      # `each_slice(per) { |a, b| ... }` of +receiver+, an Array of a size the build knows: a round for each +per+ items, each
-      # handed one name. Ruby gives nil to the names of a last slice that is short and the console has no nil there, so the
-      # size must be a whole number of slices; a block that takes the slice as one Array is not built either.
+      # `each_slice(per) { |a, b| ... }` of +receiver+, an Array of a size the build knows: a round
+      # for each +per+ items, each handed one name. Ruby gives nil to the names of a last slice that
+      # is short and the console has no nil there, so the size must be a whole number of slices; a
+      # block that takes the slice as one Array is not built either.
       def slices_walk(node, receiver, arguments, block)
         per = arguments.first
         size = receiver.is_a?(ArrayRoom) ? receiver.known_size : receiver.size
@@ -899,8 +923,9 @@ module VBlank
         known_or_counted(node, block, rounds, receiver)
       end
 
-      # `each_char` of +string+, a String known while building: a round for each letter, each handed the letter. The rounds
-      # are always written out, since a letter cannot be read at a place the game works out.
+      # `each_char` of +string+, a String known while building: a round for each letter, each handed
+      # the letter. The rounds are always written out, since a letter cannot be read at a place the
+      # game works out.
       def string_walk(node, string)
         letters = string.chars.map(&:freeze)
         refuse_not_built!(node, "`each_char` on a String of more than #{MOST_ROUNDS_WRITTEN_OUT} letters") if letters.size > MOST_ROUNDS_WRITTEN_OUT
@@ -915,7 +940,8 @@ module VBlank
         refuse_not_built!(node, "A step of a fraction") unless by.is_a?(Integer) && !(from.is_a?(Float) || to.is_a?(Float))
         unless played?(from) || played?(to)
           count = by.positive? ? ((to - from).div(by) + 1) : ((from - to).div(-by) + 1)
-          # A walk from 0 by 1 is the loop's own number, which a read of an Array at it needs no check of.
+          # A walk from 0 by 1 is the loop's own number, which a read of an Array at it needs no
+          # check of.
           values = from.zero? && by == 1 ? ->(at) { [at] } : ->(at) { [from + (at * by)] }
           return Rounds.new(count: [count, 0].max, values: values)
         end
@@ -934,8 +960,9 @@ module VBlank
 
       def range_span(node, range, by, with_index: false)
         refuse_not_built!(node, "A walk of a Range with no end") if range.end.nil? || range.begin.nil?
-        # The last value an exclusive Range walks is one short of its end, whatever the step's size, on the side the
-        # walk comes from: (0...10).step(3) reaches 9, and (10...0).step(-1) reaches 1.
+        # The last value an exclusive Range walks is one short of its end, whatever the step's size,
+        # on the side the walk comes from: (0...10).step(3) reaches 9, and (10...0).step(-1) reaches
+        # 1.
         short_of_end = by.is_a?(Integer) && by.negative? ? range.end + 1 : range.end - 1
         to = range.exclude_end? ? short_of_end : range.end
         rounds = span(node, range.begin, to, by)
@@ -960,8 +987,9 @@ module VBlank
         return [] if names.empty?
         return rounds.values_at(at) unless rounds.item
 
-        # `each` hands the item alone, so more names than one are what it is taken apart into. The round's other values are
-        # worked out once: one the game works out is a number made, which nothing may leave unused.
+        # `each` hands the item alone, so more names than one are what it is taken apart into. The
+        # round's other values are worked out once: one the game works out is a number made, which
+        # nothing may leave unused.
         values = rounds.values.call(at)
         item_names = (values.empty? ? names : names.first(1)).flat_map { |name| names_taken_apart(name) }
         [(rounds.item.call(at) if item_names.any? { |name| named_in?(block.body, name) }), *values]
@@ -1001,8 +1029,8 @@ module VBlank
       # and above nought?
       def known_rounds?(rounds) = !played?(rounds.count) && rounds.count.positive?
 
-      # A loop the game runs, each round's values made from its number. The block, where there is one,
-      # is called as the loop opens.
+      # A loop the game runs, each round's values made from its number. The block, where there is
+      # one, is called as the loop opens.
       def counted_loop(node, block, rounds, answer = Answer.new(refusal: NO_LOOP_VALUE))
         promote_written!(node, block)
         @builder.repeat(rounds.count) do |at|
@@ -1016,8 +1044,8 @@ module VBlank
         nil
       end
 
-      # Runs the block, a round of a loop the game runs numbered +at+, knowing the number is below the
-      # count where the build knows the count.
+      # Runs the block, a round of a loop the game runs numbered +at+, knowing the number is below
+      # the count where the build knows the count.
       def below_rounds(rounds, at, &) = played?(rounds.count) ? yield : @builder.counting_below(at.name, rounds.count, &)
 
       # `for i in collection`: a counted walk whose value goes into a local of the scope it is in.
