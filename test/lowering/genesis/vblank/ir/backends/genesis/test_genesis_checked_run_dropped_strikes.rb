@@ -16,9 +16,9 @@ class TestGenesisCheckedRunDroppedStrikes < Minitest::Test
   # The volume register of the PSG voice the game's own beep sounds on, and the one the effect plays on.
   GAME_BEEP_VOLUME_REGISTER = Genesis::ChipWrites.psg_volume_register(1)
 
-  # A checked run whose chip holds one write wrong: the beep's volume register one step off, read where a dropped
-  # strike is still listed, as a cartridge that struck the write its game's sound dropped, or dropped one it should
-  # have made, would leave it. #reads_with_a_drop_listed counts those reads, so a test can say the drop happened.
+  # A checked run whose drop failed: where a dropped strike is listed, the effect's own write it should have
+  # replaced stays listed and strikes over the game's beep, a PSG volume command for the beep's voice that is not
+  # the volume the log says. #reads_with_a_drop_listed counts those reads, so a test can say the drop happened.
   class OneWriteOffRun < Genesis::CheckedRun
     attr_reader :reads_with_a_drop_listed
 
@@ -35,8 +35,15 @@ class TestGenesisCheckedRunDroppedStrikes < Minitest::Test
       return [psg, fm] unless drop_listed?
 
       @reads_with_a_drop_listed += 1
-      psg[GAME_BEEP_VOLUME_REGISTER] ^= 1 if @off
+      lay_psg_write(psg, stale_effect_volume_command(psg), 0) if @off
       [psg, fm]
+    end
+
+    # The command byte of a PSG volume write for the beep's voice (a one in bit 7, the voice, a one in bit 4, then
+    # the attenuation) at an attenuation one step from what +psg+ holds.
+    def stale_effect_volume_command(psg)
+      voice = 1
+      0x90 | (voice << 5) | ((psg[GAME_BEEP_VOLUME_REGISTER] + 1) & 0x0F)
     end
 
     def drop_listed?
