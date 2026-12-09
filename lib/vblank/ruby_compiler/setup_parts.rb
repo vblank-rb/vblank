@@ -63,7 +63,7 @@ module VBlank
       def made_owners(name, part_calls)
         found = owners(name, part_calls)
         return found unless found.is_a?(Array)
-        return found if writes_of(@block.body, name, 0) == 1 && @lines.any? { |line| made_by_new?(line, name) }
+        return found if writes_of(@block.body, name, 0) == 1 && @lines.any? { |line| made_on_the_line?(line, name) }
 
         Unknown.new(words: "where setup makes a field the game changes, of the object in `#{name}`",
                     fix: "To fix this, make the object with `#{name} = #{name.capitalize}.new` on a line of the game block, and set `#{name}` nowhere else.")
@@ -71,10 +71,15 @@ module VBlank
 
       private
 
-      # Is +line+ `name = Kind.new(...)`?
-      def made_by_new?(line, name)
-        line.is_a?(Prism::LocalVariableWriteNode) && line.name == name && line.value.is_a?(Prism::CallNode) && line.value.name == :new &&
-          (line.value.receiver.is_a?(Prism::ConstantReadNode) || line.value.receiver.is_a?(Prism::ConstantPathNode)) && line.value.block.nil?
+      # Is +line+ `name = Kind.new(...)`, or `name = list.each_with_object({}) { ... }` (a call given a block, whose items the
+      # block makes as the line runs)?
+      def made_on_the_line?(line, name)
+        return false unless line.is_a?(Prism::LocalVariableWriteNode) && line.name == name && line.value.is_a?(Prism::CallNode)
+
+        call = line.value
+        return call.block.is_a?(Prism::BlockNode) unless call.name == :new
+
+        (call.receiver.is_a?(Prism::ConstantReadNode) || call.receiver.is_a?(Prism::ConstantPathNode)) && call.block.nil?
       end
 
       # How many writes of the game block's local +name+ +node+ holds, +depth+ blocks inside the game block.

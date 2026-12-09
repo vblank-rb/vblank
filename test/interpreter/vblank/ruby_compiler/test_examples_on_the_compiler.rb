@@ -25,7 +25,6 @@ class TestExamplesOnTheCompiler < Minitest::Test
   # The examples that do not build, each with the first line the build lists as stopping it, as the build gives it
   # with the line's number left out.
   NOT_BUILT = {
-    breakout: "breakout.rb: `start_over` or `keep part:` in a game where setup makes a field the game changes, of the object in `alive` cannot run on the console.",
     dive: "dive.rb: A place that holds the game and that the game changes cannot run on the console yet.",
     jukebox: "jukebox.rb: An Array that holds a number the game works out, and that the game changes, cannot run on the console yet.",
     meadow: "meadow.rb: `draw_text` under a test of a number that the game changes, above `game_loop`, cannot run on the console.",

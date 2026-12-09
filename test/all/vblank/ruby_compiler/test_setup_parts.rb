@@ -267,6 +267,37 @@ class TestSetupParts < Minitest::Test
     end
   end
 
+  # A Hash of variables that one line of the game block makes, in a block on that line, is made in the part open there.
+  def test_a_hash_of_variables_a_block_on_one_line_makes_goes_back_below_the_part_line
+    puts_back("flags below", [1, 1, 1], %i[a b k], on: BOTH) do
+      names = %i[a b]
+      part :play
+      flags = names.each_with_object({}) { |name, hash| hash[name] = var(name, 1) }
+      k = 0
+      game_loop do
+        k += 1
+        flags[:a] = 0 if k == 2
+        flags[:b] = 0 if k == 3
+        start_over :play if k == 4
+      end
+    end
+  end
+
+  def test_a_hash_of_variables_a_block_on_one_line_makes_stays_above_the_part_line
+    puts_back("flags above", [0, 0, 1], %i[a b k], on: BOTH) do
+      names = %i[a b]
+      flags = names.each_with_object({}) { |name, hash| hash[name] = var(name, 1) }
+      part :play
+      k = 0
+      game_loop do
+        k += 1
+        flags[:a] = 0 if k == 2
+        flags[:b] = 0 if k == 3
+        start_over :play if k == 4
+      end
+    end
+  end
+
   def test_a_field_of_an_object_setup_may_swap_is_refused
     refused("ball set twice", /`start_over` or `keep part:` in a game where setup makes a field the game changes, of the object in `ball`/, on: :compiled) do
       part :play
