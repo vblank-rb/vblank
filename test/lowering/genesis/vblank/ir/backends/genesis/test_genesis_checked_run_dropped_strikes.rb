@@ -10,24 +10,58 @@ class TestGenesisCheckedRunDroppedStrikes < Minitest::Test
   include EffectStrikesHeard
 
   Genesis = VBlank::IR::Backends::Genesis
+  Strikes = Genesis::Runtime::Strikes
   Disagreement = VBlank::IR::Backends::RunComparison::Disagreement
 
-  # A checked run whose chips read one step off in every PSG register, as a cartridge that struck a write its
-  # game's sound had dropped, or dropped one it should have made, would leave them.
-  private def run_with_psg_off
-    Class.new(Genesis::CheckedRun) do
-      private def chip_registers_after_strikes
-        psg, fm = super
-        [psg.map { |value| value ^ 1 }, fm]
+  # The volume register of the PSG voice the game's own beep sounds on, and the one the effect plays on.
+  GAME_BEEP_VOLUME_REGISTER = Genesis::ChipWrites.psg_volume_register(1)
+
+  # A checked run whose chip holds one write wrong: the beep's volume register one step off, read where a dropped
+  # strike is still listed, as a cartridge that struck the write its game's sound dropped, or dropped one it should
+  # have made, would leave it. #reads_with_a_drop_listed counts those reads, so a test can say the drop happened.
+  class OneWriteOffRun < Genesis::CheckedRun
+    attr_reader :reads_with_a_drop_listed
+
+    def initialize(off:)
+      super()
+      @off = off
+      @reads_with_a_drop_listed = 0
+    end
+
+    private
+
+    def chip_registers_after_strikes
+      psg, fm = super
+      return [psg, fm] unless drop_listed?
+
+      @reads_with_a_drop_listed += 1
+      psg[GAME_BEEP_VOLUME_REGISTER] ^= 1 if @off
+      [psg, fm]
+    end
+
+    def drop_listed?
+      at = half(runtime_place(Strikes::HEAD))
+      tail = half(runtime_place(Strikes::TAIL))
+      listed = []
+      until at == tail
+        listed << half(runtime_place(Strikes::LIST) + at)
+        at = (at + Strikes::ENTRY_BYTES) & Strikes::LIST_MASK
       end
-    end.new
+      listed.include?(Strikes::DROPPED)
+    end
   end
 
   def test_the_cartridge_as_it_is_agrees_where_the_games_sound_drops_the_effects_writes
-    Genesis::CheckedRun.new.run(game_sound_program(:genesis, :beep), frames: SOUNDED_ON + 6)
+    run = OneWriteOffRun.new(off: false)
+    run.run(game_sound_program(:genesis, :beep), frames: SOUNDED_ON + 6)
+
+    assert_operator run.reads_with_a_drop_listed, :>, 0, "a dropped strike was listed in this run"
   end
 
-  def test_a_register_wrong_where_the_games_sound_drops_the_effects_writes_disagrees
-    assert_raises(Disagreement) { run_with_psg_off.run(game_sound_program(:genesis, :beep), frames: SOUNDED_ON + 6) }
+  def test_one_register_wrong_where_the_games_sound_drops_the_effects_writes_disagrees
+    run = OneWriteOffRun.new(off: true)
+
+    assert_raises(Disagreement) { run.run(game_sound_program(:genesis, :beep), frames: SOUNDED_ON + 6) }
+    assert_operator run.reads_with_a_drop_listed, :>, 0, "a dropped strike was listed in this run"
   end
 end
