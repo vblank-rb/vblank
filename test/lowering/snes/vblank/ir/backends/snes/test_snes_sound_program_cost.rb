@@ -1958,6 +1958,33 @@ class TestSNESSoundProgramCost < Minitest::Test
     assert_operator stepping, :>, shaped_cost.blank_mixed_cycles * 8 / 10, "one blank's work with a shape: its terms are no more than it costs"
   end
 
+  # The check for work owed (BLANK_OWED_ROUND), from the call where a wake starts or the program waits to its return, with
+  # one blank's work done between, less that work (SoundProgram's marks around it and the work's own two marks): what the
+  # check costs around a blank's work, in cycles.
+  def owed_check_rounds(wakes)
+    wakes.flat_map do |wake|
+      marks = wake[:marks]
+      marks.each_index.filter_map do |at|
+        next unless marks[at].first == :blank_owing
+
+        inner = marks[at + 1..].take_while { |phase, _| phase != :blank_owed }
+        next unless inner.map(&:first) == %i[blank_mixing blank_mixed]
+
+        ended = marks[at + 3]
+        (ended.last - marks[at].last - MARK_CYCLES - (inner.last.last - inner.first.last - MARK_CYCLES) - (2 * MARK_CYCLES)).round
+      end
+    end
+  end
+
+  # Timed in bsnes by the program's marks, the check for work owed comes within BLANK_OWED_ROUND (and not within nine tenths
+  # of it, so the term cannot be left at nought).
+  public def test_the_check_for_work_owed_on_a_timer_comes_within_its_term
+    rounds = owed_check_rounds(lane_wakes(timer_lanes_game(nil), frames: 300))
+
+    refute_empty rounds, "a wake that found one blank's work owed"
+    assert_term rounds.max, SNES::EffectWakeCost::BLANK_OWED_ROUND, "the check for work owed"
+  end
+
   # Eight lanes each sounding six notes of a recording that runs out in a few frames, on a sound driver's timer, the
   # recording's notes with +envelope+'s shape (nil for none).
   def timer_lanes_game(envelope)

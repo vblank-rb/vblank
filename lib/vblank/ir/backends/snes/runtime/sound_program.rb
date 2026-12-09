@@ -1667,7 +1667,11 @@ module VBlank
                   jmp "wait" # the blank's counter is counted where the mailbox is read (emit_blank_told)
                   SoundProgram.emit_blank_counted(self, timer.target, timer.first_start, mixes: !lanes.nil?)
                   label "timer_wake"
-                  call "blank_mixed_owed" if lanes # the blank before this wake comes first, as in Reference
+                  if lanes # the blank before this wake comes first, as in Reference
+                    SoundProgram.emit_phase_mark(self, :blank_owing)
+                    call "blank_mixed_owed"
+                    SoundProgram.emit_phase_mark(self, :blank_owed)
+                  end
                   if timer.first_start # the first wake has come: the timer counts to the driver's divider from here
                     mov :a, abs("timer_first_pending")
                     beq "timer_first_done"
@@ -4438,7 +4442,9 @@ end
               blank_counting: 43,     # A blank's counting begun (blanks_counted_since)
               blank_counted: 44,      # ...and done, the work it owes not
               blank_mixing: 45,       # One blank's owed work on the places begun (blank_mixed)
-              blank_mixed: 46         # ...and done
+              blank_mixed: 46,        # ...and done
+              blank_owing: 47,        # The check for work owed, called where a wake starts or the program waits (blank_mixed_owed)
+              blank_owed: 48          # ...and returned from, whatever it owed done
             }.freeze
             # Fiber-local (Thread.current[]), as tests run side by side: a build in a fiber of its own
             # makes no marks, and the tests that read them then fail
