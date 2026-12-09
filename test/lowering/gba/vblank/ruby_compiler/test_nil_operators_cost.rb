@@ -19,7 +19,8 @@ class TestNilOperatorsCost < Minitest::Test
 
   # A number has a variable beside it that says whether it is there, so a line that gives it one stores
   # twice (TestNilPlacesCost::NUMBER_PRESENT_STORE), and `||=` loads the number it stores there.
-  NUMBER_PRESENT_STORES = { or_write: 12, and_write: 8 }.freeze
+  # `||=` stores it on both sides of its test, which the by-hand `if` with no `else` has no jump over: one more store, 4 bytes.
+  NUMBER_PRESENT_STORES = { or_write: 16, and_write: 8 }.freeze
 
   def test_a_value_or_another_costs_what_the_test_by_hand_costs
     assert_costs_no_more :or_value, "m += n || 5 emits more than m += n != NONE ? n : 5"

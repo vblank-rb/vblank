@@ -90,12 +90,32 @@ module VBlank
         tests = joined_tests(predicate)
         return branch_on_all(node, tests, met, other, wanted: wanted) if tests.drop(1).any? { |test| acts?(test) }
 
-        test = test_of(predicate)
+        test = test_of_branch(predicate, tests)
+        return branch_on_all(node, tests, met, other, wanted: wanted) if test.equal?(NilOperators::NOT_JOINED)
         return side(test ? met : other, wanted) if @builder.shortcuts.proved?(:branches_not_taken) { !test.is_a?(DSL::Condition) }
 
         # With the shortcut off a test on a known value is a test the game makes, on the number Ruby's truth gives it.
         test = DSL::Condition.new(@builder, IR::Build.int(test ? 1 : 0)) unless test.is_a?(DSL::Condition)
         played_branch(node, test, [met, other], wanted: wanted) { |yes| side(yes ? met : other, wanted) }
+      end
+
+      # The test of an `if`'s +predicate+, or NOT_JOINED where it joins +tests+ by `&&` and a test after the first
+      # records statements (a check of a place in an Array): those are taken back, since the branch is cheaper as a branch
+      # inside a branch than as an answer kept in a variable and tested again.
+      def test_of_branch(predicate, tests)
+        return test_of(predicate) if tests.one?
+
+        mark = @builder.undo_mark
+        outside = @joined_by_branch
+        @joined_by_branch = false
+        begin
+          test = test_of(predicate)
+          return test unless @joined_by_branch
+        ensure
+          @joined_by_branch = outside
+        end
+        @builder.undo_to(mark)
+        NilOperators::NOT_JOINED
       end
 
       # The tests +node+ joins by `&&`, in order: itself alone where it joins none.
@@ -217,6 +237,8 @@ module VBlank
           present_other = met_goes_on ? present_met.select { |given_value| known_here?(given_value) } : present_since(noted)
         end
         set_other = unset_again(unset)
+        # A side with nothing in it is no side: an `if` with an empty `else` jumps over it for nothing.
+        if_node.else = nil if if_node.else&.children&.empty?
         # Neither side goes on to the line after: each left or stopped.
         raise Stopped unless met_goes_on || other_goes_on
 
@@ -704,6 +726,7 @@ module VBlank
       # The same as a branch the game takes. What the right side's test says of a value is known of the
       # answer too: where `a && b` is true `b` was asked, and nothing between has written what it read.
       def joined_test_by_branch(node, left, written, either:)
+        @joined_by_branch = true
         known = [].freeze
         # Its answer is no object's, which the place of an `if` that starts with this test may be.
         answer = truth(played_branch(node, left, [written], wanted: true, answer_name: :joined_test) do |holds|
