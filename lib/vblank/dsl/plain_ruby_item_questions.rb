@@ -202,9 +202,9 @@ module VBlank
           end
         end
 
-        # Is +item+ equal to +wanted+? A written number asked `==` of a number the game works out asks that one, and
+        # Is +item+ equal to +wanted+? A written number or name asked `==` of a value the game works out asks that one, and
         # Ruby makes true of the test it gives, so the game's number is asked.
-        def equal_to(item, wanted) = item.is_a?(Numeric) && wanted.is_a?(Value) ? wanted == item : item == wanted
+        def equal_to(item, wanted) = (item.is_a?(Numeric) || item.is_a?(Symbol)) && wanted.is_a?(Value) ? wanted == item : item == wanted
 
         # The item that wins every +compare+ (`:>` for the biggest), the first of those level, kept
         # in a hidden number: one compare and pick for each item after the first.

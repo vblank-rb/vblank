@@ -216,23 +216,25 @@ class TestStateNamesCompared < Minitest::Test
     assert_equal 3 * 11, old[:m]
   end
 
-  # Ruby's answer is written out: the old front end answers false for `include?` of a name, which is not Ruby's.
+  # Ruby's answer is written out, on both front ends: the default one answered false for `include?` of a name.
   def test_a_pool_field_asked_of_an_array_of_names
-    played = played_game(3, :compiled) do
-      m = 0
-      guards = pool :guard, state: :idle, capacity: 2
-      guards.spawn(state: :idle)
-      guards.spawn(state: :run)
-      game_loop do
-        guards.each do |g|
-          m += 1 if %i[idle jump].include?(g.state)
-          m += 10 if [:run].include?(g.state)
-          m += 100 if [:jump].include?(g.state)
+    %i[rewritten compiled].each do |front_end|
+      played = played_game(3, front_end) do
+        m = 0
+        guards = pool :guard, state: :idle, capacity: 2
+        guards.spawn(state: :idle)
+        guards.spawn(state: :run)
+        game_loop do
+          guards.each do |g|
+            m += 1 if %i[idle jump].include?(g.state)
+            m += 10 if [:run].include?(g.state)
+            m += 100 if [:jump].include?(g.state)
+          end
         end
       end
-    end
 
-    assert_equal 3 * 11, played[:m]
+      assert_equal 3 * 11, played[:m], front_end.to_s
+    end
   end
 
   def test_a_symbol_variable_asked_of_an_array_of_names
