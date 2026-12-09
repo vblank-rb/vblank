@@ -5,6 +5,26 @@ require "differential"
 
 # Tiles taking turns through pictures held in the cartridge: flowers and water over a map that does
 # not change. One word says which picture a whole group shows.
+
+# A scene that declares its tile pictures and their group in `initialize`, and switches the group on its third pass.
+class WaterScene < VBlank::Scene
+  def initialize
+    @tick = 0
+    TestTilePictures.solid(self, :red_tile, 1)
+    TestTilePictures.solid(self, :blue_tile, 2)
+    TestTilePictures.solid(self, :green_tile, 3)
+    @water = tile_pictures :water, colors: :pond, tiles: { left: %i[red_tile blue_tile green_tile],
+                                                          right: %i[blue_tile green_tile red_tile] }
+    tiles :field, "l" => @water[:left], "r" => @water[:right], "#" => :green_tile
+    background :ground, tiles: :field, map: ["lr#"]
+  end
+
+  def update
+    @tick += 1
+    @water.show 1 if @tick == 3
+  end
+end
+
 class TestTilePictures < Minitest::Test
   include Differential
 
@@ -111,38 +131,18 @@ class TestTilePictures < Minitest::Test
     assert_equal [BLUE, GREEN, GREEN], shown(program, 8)
   end
 
-  # The pictures and the group declared in setup for the scene that shows them, with `in_scene`, as a
-  # game whose scene's parts are made once does.
-  private def in_scene_water_game
-    test = self.class
-    b = Builder.new
-    b.instance_eval do
+  # The pictures and the group declared in a scene class's `initialize`, as a game whose scene's parts are made once does.
+  private def scene_class_water_game
+    VBlank.game("WATER", consoles: %i[gba], plain_ruby: :compiled) do
       screen :tiled
       colors :pond, %i[transparent red blue green]
-      water = in_scene(:play) do
-        test.solid(self, :red_tile, 1)
-        test.solid(self, :blue_tile, 2)
-        test.solid(self, :green_tile, 3)
-        group = tile_pictures :water, colors: :pond, tiles: { left: %i[red_tile blue_tile green_tile],
-                                                              right: %i[blue_tile green_tile red_tile] }
-        tiles :field, "l" => group[:left], "r" => group[:right], "#" => :green_tile
-        background :ground, tiles: :field, map: ["lr#"]
-        group
-      end
-      tick = var :tick, 0
-      var :where, 0
-      scene :play do
-        tick += 1
-        water.show 1 if tick == 3
-      end
-      game_loop { call({ 0 => :play }, number: :where) }
-    end
-    b.finalize_program
-    b.program
+      pond = scene WaterScene
+      game_loop { pond.update }
+    end.program
   end
 
-  def test_pictures_and_their_group_declared_with_in_scene_show_as_the_scene_runs
-    program = in_scene_water_game
+  def test_pictures_and_their_group_declared_in_a_scene_class_show_as_the_scene_runs
+    program = scene_class_water_game
 
     assert_equal [RED, BLUE, GREEN], shown(program, 2)
     assert_equal [BLUE, GREEN, GREEN], shown(program, 8)

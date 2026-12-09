@@ -118,19 +118,19 @@ class TestStartOverSceneSharedParts < Minitest::Test
     end
   end
 
-# The part is the `self` of a block the build keeps (its routine), and the scene alone reaches it.
-def test_start_over_a_scene_puts_back_a_part_that_declares_a_routine_and_shares_the_tally
-  agrees("routine part", reads: %i[m k], passes: 8, on: COMPILER) do
-    k = m = 0
-    owner = scene SceneWithRoutinePart
-    game_loop do
-      k += 1
-      owner.update
-      start_over owner if k == 4
-      m = owner.tally.n + owner.routine_part.laps
+  # The part is the `self` of a block the build keeps (its routine), and the scene alone reaches it.
+  def test_start_over_a_scene_puts_back_a_part_that_declares_a_routine_and_shares_the_tally
+    agrees("routine part", reads: %i[m k], passes: 8, on: COMPILER) do
+      k = m = 0
+      owner = scene SceneWithRoutinePart
+      game_loop do
+        k += 1
+        owner.update
+        start_over owner if k == 4
+        m = owner.tally.n + owner.routine_part.laps
+      end
     end
   end
-end
 
   def test_an_object_a_part_of_the_scene_and_the_game_both_hold_is_still_refused
     refused("shared with the game", /`start_over` or `keep part:` in a game where setup makes a field the game changes \(`@n`\)/, on: :compiled) do

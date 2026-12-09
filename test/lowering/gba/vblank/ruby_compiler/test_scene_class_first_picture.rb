@@ -89,12 +89,12 @@ class TestSceneClassFirstPicture < Minitest::Test
     seen.each_index.select { |frame| seen[frame] }
   end
 
-# The frame, counted from 0 as the interpreter's are, on which the sprite is first on the cartridge's screen: the
-# emulator's run of n frames ends on the frame numbered n - 1.
-private def cartridge_first_frame_shown(game)
-  rom = game.build_rom(out: StringIO.new, err: StringIO.new)
-  (1..FRAMES).find { |frames| assert_emulator_loads_rom(rom, frames: frames).pixel_is?(*SPOT, :red) } - 1
-end
+  # The frame, counted from 0 as the interpreter's are, on which the sprite is first on the cartridge's screen: the
+  # emulator's run of n frames ends on the frame numbered n - 1.
+  private def cartridge_first_frame_shown(game)
+    rom = game.build_rom(out: StringIO.new, err: StringIO.new)
+    (1..FRAMES).find { |frames| assert_emulator_loads_rom(rom, frames: frames).pixel_is?(*SPOT, :red) } - 1
+  end
 
   def test_a_scene_block_shows_its_sprite_two_frames_after_the_game_set_its_number
     assert_equal [HANDS_OVER_AT + 2, HANDS_OVER_AT + 3, HANDS_OVER_AT + 4], interpreter_frames_shown(BLOCK_GAME)
@@ -104,11 +104,11 @@ end
     assert_equal [HANDS_OVER_AT + 3, HANDS_OVER_AT + 4, HANDS_OVER_AT + 5], interpreter_frames_shown(CLASS_GAME)
   end
 
-def test_the_cartridge_shows_a_scene_class_sprite_on_the_frame_the_interpreter_does
-  assert_equal interpreter_frames_shown(CLASS_GAME).first, cartridge_first_frame_shown(CLASS_GAME)
-end
+  def test_the_cartridge_shows_a_scene_class_sprite_on_the_frame_the_interpreter_does
+    assert_equal interpreter_frames_shown(CLASS_GAME).first, cartridge_first_frame_shown(CLASS_GAME)
+  end
 
-def test_the_cartridge_shows_a_scene_block_sprite_on_the_frame_the_interpreter_does
-  assert_equal interpreter_frames_shown(BLOCK_GAME).first, cartridge_first_frame_shown(BLOCK_GAME)
-end
+  def test_the_cartridge_shows_a_scene_block_sprite_on_the_frame_the_interpreter_does
+    assert_equal interpreter_frames_shown(BLOCK_GAME).first, cartridge_first_frame_shown(BLOCK_GAME)
+  end
 end

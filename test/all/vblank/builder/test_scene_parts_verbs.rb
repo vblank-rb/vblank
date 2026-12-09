@@ -11,14 +11,14 @@ class TestScenePartsVerbs < Minitest::Test
   include DslVerbs
   include RubyAnswers
 
-MAP = "##"
+  MAP = "##"
 
-# A scene whose `initialize` runs the lines it is given, as the scene's own.
-class VerbsScene < VBlank::Scene
-  def initialize(lines) = @result = instance_exec(&lines)
+  # A scene whose `initialize` runs the lines it is given, as the scene's own.
+  class VerbsScene < VBlank::Scene
+    def initialize(lines) = @result = instance_exec(&lines)
 
-  def update = nil
-end
+    def update = nil
+  end
 
   # Blocks the verbs below are given, made by methods, since a constant's block is shared between Ractors.
   def self.tune = proc { tempo 120; voice(:lead) { note :C4, :quarter } }
