@@ -97,12 +97,20 @@ module VBlank
           # What in +logged+ (a log's entries, each read by the block as the entry) starts something a request asks for: a
           # sound effect, and the first note of a song, which is a note not following a note of the same name. Each
           # with what came with it, in order.
+          #
+          # A note of a sound effect starts nothing: the effect's own start (its :sound_effect entry) is the request, and
+          # its notes are what the effect plays. They can come before that entry in the log, too: where a wake plays the
+          # end of an effect asked for earlier while the ask for the same effect again has not been read yet, the
+          # earlier effect's last note (pitch 0) is logged first. Counted as a song's start, that note makes the
+          # cartridge's requests one more than the interpreter's, and every request after it is paired with the wrong one.
           def starts_of(logged)
             before = nil
+            effects = []
             logged.select do |item|
               entry = yield(item)
+              effects << entry[1] if entry.first == :sound_effect
               name = entry[1] if entry.first == :note
-              started = entry.first == :sound_effect || (entry.first == :note && name != before)
+              started = entry.first == :sound_effect || (entry.first == :note && name != before && !effects.include?(name))
               before = name if entry.first == :note
               started
             end

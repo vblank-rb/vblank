@@ -275,8 +275,7 @@ module VBlank
               asm.sep(0x20)
               asm.ldy(SoundProgram.patience(memory))
               asm.label("rt_row_send_wait")
-              asm.lda(asm.abs(h::APUIO0))
-              asm.cmp(at.call(Sound::SENT))
+              SoundProgram.emit_turn_answered(asm, memory)
               asm.beq("rt_row_send_turn")
               asm.dey
               asm.bne("rt_row_send_wait")
@@ -320,10 +319,7 @@ module VBlank
               asm.lda(SoundProgram::ROW_SONG)
               asm.label("rt_row_send_command")
               asm.sta(asm.abs(h::APUIO1))
-              asm.lda(at.call(Sound::SENT))
-              asm.inc
-              asm.sta(at.call(Sound::SENT))
-              asm.sta(asm.abs(h::APUIO0))
+              SoundProgram.emit_turn_sent(asm, memory, "rt_turn_stepped_6")
               asm.rep(0x20)
               asm.clc
               asm.rts
@@ -420,7 +416,7 @@ module VBlank
               asm.beq("rt_row_interrupt_free")
               asm.inc(at.call(DEFERRED))
               asm.jsr(asm.abs("rt_row_later"))
-              asm.bra("rt_row_interrupt_out")
+              asm.jump("rt_row_interrupt_out")
               asm.label("rt_row_interrupt_free")
               asm.inc(at.call(SoundProgram::BUSY))
               asm.jsr(asm.abs("rt_row_frame_checked"))

@@ -184,15 +184,15 @@ class TestSNESRowRequests < Minitest::Test
     end.program(console: :snes)
   end
 
-  # A row whose line comes while the pass holds the mailboxes (publishing its asks) is not sent over the pass's
-  # words: the interrupt puts the request off and the pass goes on. The retry must leave the pass time to finish:
-  # an interrupt that came back the very next line, taking longer than a line itself, left the pass none and the
-  # game never ended the pass. Row 27 lands in the publishing of this pass (found by sweeping the rows).
-  def test_a_row_that_comes_while_the_pass_sends_its_own_words_is_put_off_and_the_game_goes_on
+  # A row whose line comes while the pass is publishing its asks is sent at its line like any other: a game whose
+  # program wakes on its own timer publishes into a ring of turns the blank's interrupt sends (SoundProgram, "The blank
+  # counter"), and holds the mailboxes at no time. Row 27 lands in the publishing of this pass (found by sweeping the
+  # rows), where the pass once held them and put the row off.
+  def test_a_row_that_comes_while_the_pass_publishes_its_asks_is_sent_at_its_line
     run = SNES::HeadlessRun.new
     SNES::EffectWakeCost.passing_over { run.run(crowded_game(27), frames: 40) } # 24 effects asked at once are over the tick
 
-    assert_operator run.rows_deferred, :>, 0
+    assert_equal 0, run.rows_deferred
     assert_equal 25, run.audio.count { |entry| entry.first == :sound_effect }
   end
 

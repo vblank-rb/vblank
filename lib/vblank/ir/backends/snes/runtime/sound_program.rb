@@ -30,7 +30,40 @@ module VBlank
           # mark before, so a word sent again at each blank of a long pass changes nothing more. A count
           # moves by one a pass, and a mark comes at every blank, so it never laps itself between two.
           #
-          # ### One command at a time
+          # ### The blank counter
+          #
+          # In a game whose program wakes on its own timer (TimerClock) the blank does not wake the program:
+          # the timer does. All the blank has to tell it is that the blank has passed, so a wake that falls near
+          # it knows whether the pass's requests are there yet. That is one store of a counter to mailbox 0 at
+          # each blank, with no wait for an answer. The program compares it with the last it saw, so a read it
+          # misses only delays the news and never loses it.
+          #
+          # The four mailboxes carry four bytes each way, and each side reads the last byte the other wrote
+          # (fullsnes, "SNES APU Main CPU Communication Port"; the SNESdev wiki, "Audio drivers"). A turn (the
+          # asks, the published word, a row's song, a command of the game's) needs all four: mailboxes 1 to 3 hold
+          # what it says, and mailbox 0 its number, which the program echoes once it has read them. So the counter
+          # cannot have a mailbox of its own, and shares mailbox 0 with the turn's number, a nibble each:
+          #
+          #     mailbox 0 = blank counter (high nibble) | turn number (low nibble)
+          #
+          # A blank stores the counter plus one, and leaves mailboxes 1 to 3 alone, so it never spoils a turn the
+          # program has not read yet. A turn steps the number and leaves the counter as it is (#emit_turn_sent).
+          # The program tells which of the two nibbles moved: the counter's, a blank passed; the number's, a turn
+          # is there; both come in the one byte where a turn and a blank came together. A blank does not
+          # wait for an answer, so only a turn waits (for the number's nibble alone, #emit_turn_answered).
+          #
+          # ### The ring of turns
+          #
+          # What a pass asks (its sound effects, its song and stops, the music volume) is a few turns, and they
+          # leave at the blank, whatever the pass is doing. The pass never holds the mailboxes to make them:
+          # rt_spc_publish writes each turn into a ring (ASK_RING) and moves its tail with one store, the last
+          # thing it does, and the blank's interrupt sends every turn from the head up to the tail, one turn
+          # after the sound unit answers the one before (#emit_ring_sent). A turn the pass has not finished is
+          # not there for the interrupt to see, and a turn that is there is whole: the interrupt can fall
+          # between any two instructions of the pass and finds one or the other. A blank that falls before the
+          # tail moves sends the turns of the pass before, and so no turn is ever left owed across a blank by
+          # the pass. Only a command of the game's (below) still holds the mailboxes, and a turn the sound
+          # unit does not answer in time stays at the head for the next blank.
           #
           # The game's own commands (a DSP write, Sound's rt_sound_write) use the same mailboxes, so the
           # interrupt must never write into them while one is being set out. A write marks itself BUSY;
@@ -187,11 +220,66 @@ module VBlank
             # tells the runtime's side to wait longer for an answer (#patience).
             ON_TIMER = "rt spc on timer"
 
+            # Reserved only in a game whose program wakes on its timer ("### The blank counter", above): nought, or
+            # one while a word, level or ask has been published and not yet sent.
+            WORD_DUE = "rt spc word due"
+
+            # Reserved in the same games: the asks and words a pass published, as a ring of turns for the blank's
+            # interrupt to send ("### The blank counter"). A turn is a command (what mailbox 1 holds) and a word (what
+            # mailboxes 2 and 3 hold), in the two tables at the same place. The pass adds at the tail and moves it
+            # with one store as the last thing it does; the interrupt takes from the head.
+            ASK_RING_COMMANDS = "rt spc ask ring commands"
+            ASK_RING_WORDS = "rt spc ask ring words"
+            ASK_RING_HEAD = "rt spc ask ring head"
+            ASK_RING_TAIL = "rt spc ask ring tail"
+
+            # Where the sound program keeps, in its direct page, the blank counter's last value it saw (its high
+            # nibble), and the byte just read from mailbox 0 while it tells a blank from a turn.
+            BLANK_LAST = 0x0D
+            PORT_NEW = 0x0F
+
             # How many times the console reads mailbox 0 for the sound unit's answer to the command before. On the
             # blank clock the program is idle at each blank, so the answer is quick (Sound::PATIENCE). On the timer
             # it may be in a wake that began before the blank, and answers when that ends: a wake fits one tick
             # (Sound::TIMER_PATIENCE), as long as it takes.
             def self.patience(memory) = memory.reserved?(ON_TIMER) ? Sound::TIMER_PATIENCE : Sound::PATIENCE
+
+            # Whether a game's blank only counts ("### The blank counter"): the program wakes on its timer.
+            def self.counts_blanks?(memory) = memory.reserved?(ON_TIMER)
+
+            # A 8 bits wide: mailbox 0 read, and the flags left so that the zero flag says the program has answered
+            # the last turn sent. With the blank counter, only the turn's nibble is compared, since the counter's
+            # changes with no answer to wait for.
+            def self.emit_turn_answered(asm, memory)
+              asm.lda(asm.abs(Console::SNESHardware::APUIO0))
+              if counts_blanks?(memory)
+                asm.eor(asm.abs(memory[Sound::SENT]))
+                asm.and_a(0x0F)
+              else
+                asm.cmp(asm.abs(memory[Sound::SENT]))
+              end
+            end
+
+            # A 8 bits wide: the next turn's number stored in SENT and in mailbox 0, the other mailboxes already
+            # written. With the blank counter, the number's nibble goes round without carrying into the counter's.
+            # +named+ starts the label that code needs.
+            def self.emit_turn_sent(asm, memory, named)
+              sent = asm.abs(memory[Sound::SENT])
+              asm.lda(sent)
+              asm.inc
+              asm.sta(sent)
+              if counts_blanks?(memory)
+                asm.and_a(0x0F)
+                asm.bne("#{named}_kept")
+                asm.lda(sent)
+                asm.sec
+                asm.sbc(0x10)
+                asm.sta(sent)
+                asm.label("#{named}_kept")
+                asm.lda(sent)
+              end
+              asm.sta(asm.abs(Console::SNESHardware::APUIO0))
+            end
 
             # The command a word of PASS_PUBLISHED is sent as, in one turn of the mailboxes: the word's
             # place among them in its low five bits, its low byte in mailbox 2 and its high byte in
@@ -531,10 +619,17 @@ module VBlank
                OWED, MARKS_LATE].each { |name| memory.reserve(name, 2) }
               memory.reserve(PUBLISHED_LEVEL, 2) if follows_level
               memory.reserve(ON_TIMER, 2) if timer
+              if timer
+                memory.reserve(WORD_DUE, 2)
+                [ASK_RING_HEAD, ASK_RING_TAIL].each { |name| memory.reserve(name, 2) }
+                [ASK_RING_COMMANDS, ASK_RING_WORDS].each { |name| memory.reserve_table(name, ask_ring_bytes(effects)) }
+              end
               memory.reserve(LAST_ASK, 2) if keeps_last && effects.positive?
               if effects.positive?
-                [TOUCHED_COUNT, GROUPS_TOUCHED_COUNT, SENT_COUNT].each { |name| memory.reserve(name, 2) }
-                [PASS_BITS, PASS_PUBLISHED, PASS_LISTED, TOUCHED, SENT_PLACES].each { |name| memory.reserve_table(name, pass_bytes(effects)) }
+                [TOUCHED_COUNT, GROUPS_TOUCHED_COUNT].each { |name| memory.reserve(name, 2) }
+                memory.reserve(SENT_COUNT, 2) unless timer
+                [PASS_BITS, PASS_LISTED, TOUCHED].each { |name| memory.reserve_table(name, pass_bytes(effects)) }
+                [PASS_PUBLISHED, SENT_PLACES].each { |name| memory.reserve_table(name, pass_bytes(effects)) unless timer }
                 memory.reserve_table(CHAIN_LAST, (effects + 1) * 2)
                 memory.reserve_table(GROUPS_TOUCHED, effects * 2)
               end
@@ -544,6 +639,10 @@ module VBlank
 
             # The bytes of PASS_BITS for +effects+ sound effects: a word for each sixteen.
             def pass_bytes(effects) = ((effects + 15) / 16) * 2
+
+            # The bytes of each table of ASK_RING for a game of +effects+ sound effects: a word a turn, room for
+            # four passes' asks and words, and the one place that stays empty to tell a full ring from an empty one.
+            def ask_ring_bytes(effects) = (4 * (pass_bytes(effects) / 2 + 1) + 1) * 2
 
             # The sound program's words of asks for +effects+ sound effects: a byte for each eight,
             # two of them in each word of PASS_BITS.
@@ -586,8 +685,15 @@ module VBlank
 
               emit_publish(asm, memory, level_at)
               emit_frame_mark(asm, memory)
-              emit_asks_sent(asm, memory) if asks
-              emit_asks_dropped(asm, memory) if memory.reserved?(LAST_ASK)
+              counts = SoundProgram.counts_blanks?(memory)
+              ring_bytes = SoundProgram.ask_ring_bytes(effects ? effects.effects.size : 0)
+              if counts
+                emit_ring_put(asm, memory, ring_bytes)
+                emit_ring_sent(asm, memory, ring_bytes)
+              else
+                emit_asks_sent(asm, memory) if asks
+                emit_asks_dropped(asm, memory) if memory.reserved?(LAST_ASK)
+              end
             end
 
             # rt_spc_play_from_list(which, first, length): the song at place +which+ (32 bits) of a list whose
@@ -641,7 +747,9 @@ module VBlank
               asm.label("rt_spc_publish_song")
               asm.tya
               asm.ora(at.call(WANTED))
-              if level_at || effects
+              if SoundProgram.counts_blanks?(memory)
+                emit_publish_queued(asm, memory, level_at, effects)
+              elsif level_at || effects
                 # The word and the level (or the effects asked) are two writes, and a blank between
                 # them would send the new requests at the old level, or without their effects: the
                 # mailboxes are held from the blank's interrupt across both, as around a command of
@@ -661,6 +769,115 @@ module VBlank
               asm.rtl
             end
 
+            # The end of rt_spc_publish in a game whose program wakes on its timer ("### The blank counter"), A the
+            # word the pass made, 16 bits wide. Nothing is held from the blank's interrupt: the pass puts what it
+            # asks, and its word where that moved, in the ring of turns (ASK_RING) one after the other, and the turns
+            # are the blank's only when the tail moves, which is the last store. A blank that comes before it
+            # sends the turns the pass before made, and this pass's go at the next, as they would have gone
+            # had the pass ended after the blank.
+            def emit_publish_queued(asm, memory, level_at, effects)
+              at = ->(name, plus = 0) { asm.abs(memory[name], plus) }
+              asm.tax
+              asm.cpx(at.call(PUBLISHED))
+              asm.beq("rt_spc_publish_same_word")
+              asm.lda(1)
+              asm.sta(at.call(WORD_DUE))
+              asm.label("rt_spc_publish_same_word")
+              asm.stx(at.call(PUBLISHED))
+              if level_at
+                asm.lda(asm.abs(level_at))
+                asm.cmp(at.call(PUBLISHED_LEVEL))
+                asm.beq("rt_spc_publish_same_level")
+                asm.lda(1)
+                asm.sta(at.call(WORD_DUE))
+                asm.label("rt_spc_publish_same_level")
+                asm.lda(asm.abs(level_at))
+                asm.sta(at.call(PUBLISHED_LEVEL))
+              end
+              emit_asks_queued(asm, memory) if effects
+              asm.lda(at.call(WORD_DUE))
+              asm.beq("rt_spc_publish_word_queued")
+              asm.stz(at.call(WORD_DUE))
+              if level_at
+                asm.lda(at.call(PUBLISHED_LEVEL))
+                asm.ora(LEVEL_MARK)
+              else
+                asm.lda(FRAME_MARK)
+              end
+              asm.tay
+              asm.lda(at.call(PUBLISHED))
+              asm.jsr(asm.abs("rt_spc_ring_put"))
+              asm.label("rt_spc_publish_word_queued")
+            end
+
+            # rt_spc_ring_put (a subroutine, A and X and Y 16 bits wide, X kept): the turn with command Y and word A
+            # added to ASK_RING. The turn is the blank's from the store of the new tail, which is the last thing done.
+            # A ring that has no room, one more turn than the interrupt has not sent in four passes, is left as it
+            # is and the turn is not made.
+            def emit_ring_put(asm, memory, ring_bytes)
+              at = ->(name, plus = 0) { asm.abs(memory[name], plus) }
+              asm.label("rt_spc_ring_put")
+              asm.phx
+              asm.ldx(at.call(ASK_RING_TAIL))
+              asm.sta(memory.indexed(asm, ASK_RING_WORDS))
+              asm.tya
+              asm.sta(memory.indexed(asm, ASK_RING_COMMANDS))
+              asm.inx
+              asm.inx
+              asm.cpx(ring_bytes)
+              asm.bne("rt_spc_ring_put_kept")
+              asm.ldx(0)
+              asm.label("rt_spc_ring_put_kept")
+              asm.cpx(at.call(ASK_RING_HEAD))
+              asm.beq("rt_spc_ring_put_full")
+              asm.stx(at.call(ASK_RING_TAIL))
+              asm.label("rt_spc_ring_put_full")
+              asm.plx
+              asm.rts
+            end
+
+            # rt_spc_ring_sent (a subroutine, A and X and Y 16 bits wide, X and Y lost): each turn of ASK_RING sent, in
+            # a turn of the mailboxes each, as the sound unit answers the one before. The carry is set where it is not
+            # ready for one in Sound::PATIENCE looks, and the turns not sent stay at the head for the next blank.
+            def emit_ring_sent(asm, memory, ring_bytes)
+              h = Console::SNESHardware
+              at = ->(name, plus = 0) { asm.abs(memory[name], plus) }
+              asm.label("rt_spc_ring_sent")
+              asm.ldx(at.call(ASK_RING_HEAD))
+              asm.cpx(at.call(ASK_RING_TAIL))
+              asm.bne("rt_spc_ring_sent_turn")
+              asm.clc
+              asm.rts
+              asm.label("rt_spc_ring_sent_turn")
+              asm.sep(0x20)
+              asm.ldy(SoundProgram.patience(memory))
+              asm.label("rt_spc_ring_sent_wait")
+              SoundProgram.emit_turn_answered(asm, memory)
+              asm.beq("rt_spc_ring_sent_send")
+              asm.dey
+              asm.bne("rt_spc_ring_sent_wait")
+              asm.rep(0x20)
+              asm.sec
+              asm.rts
+              asm.label("rt_spc_ring_sent_send")
+              asm.rep(0x20)
+              asm.lda(memory.indexed(asm, ASK_RING_WORDS))
+              asm.sta(asm.abs(h::APUIO2)) # mailbox 3 too: the word's high byte
+              asm.sep(0x20)
+              asm.lda(memory.indexed(asm, ASK_RING_COMMANDS))
+              asm.sta(asm.abs(h::APUIO1))
+              SoundProgram.emit_turn_sent(asm, memory, "rt_spc_ring_sent_turn")
+              asm.rep(0x20)
+              asm.inx
+              asm.inx
+              asm.cpx(ring_bytes)
+              asm.bne("rt_spc_ring_sent_moved")
+              asm.ldx(0)
+              asm.label("rt_spc_ring_sent_moved")
+              asm.stx(at.call(ASK_RING_HEAD))
+              asm.bra("rt_spc_ring_sent")
+            end
+
             # rt_spc_frame_mark, the blank's interrupt's: the mark owed, and every mark owed sent, or left
             # owed while the mailboxes are held. No mark before the blank that ends the first pass, frame
             # 1 (Frame::SETTING_UP is set just before it): the interpreter's first wake is there
@@ -673,6 +890,7 @@ module VBlank
               asm.beq("rt_spc_frame_mark_done")
               asm.lda(at.call(Sound::LIVE))
               asm.beq("rt_spc_frame_mark_done")
+              SoundProgram.emit_blank_stored(asm, memory) if SoundProgram.counts_blanks?(memory)
               asm.inc(at.call(OWED))
               asm.lda(at.call(BUSY))
               asm.beq("rt_spc_frame_mark_owed")
@@ -717,6 +935,8 @@ module VBlank
             # a frame), nothing more is sent: what is not sent stays for the next mark, and the code
             # goes on at +late+ with the mark still owed.
             def emit_mark_sent(asm, memory, named, late)
+              return emit_mark_counted(asm, memory, named, late) if SoundProgram.counts_blanks?(memory)
+
               h = Console::SNESHardware
               at = ->(name, plus = 0) { asm.abs(memory[name], plus) }
               if memory.reserved?(PASS_BITS)
@@ -753,6 +973,37 @@ module VBlank
               asm.rep(0x20)
               asm.inc(at.call(MARKS))
               asm.stz(at.call(SoundRows::PLAIN_SONG)) if memory.reserved?(SoundRows::PLAIN_SONG)
+            end
+
+            # The blank's mark in a game whose program wakes on its timer ("### The blank counter"), A and X 16 bits
+            # wide before and after, X and Y lost: each turn the pass before published, sent (rt_spc_ring_sent). The
+            # blank's counter was stored before, at the blank itself. A turn the sound unit is not ready for in
+            # Sound::PATIENCE looks is left, with the others after it, for the next blank (+late+).
+            def emit_mark_counted(asm, memory, named, late)
+              at = ->(name, plus = 0) { asm.abs(memory[name], plus) }
+              asm.ldx(at.call(ASK_RING_HEAD))
+              asm.cpx(at.call(ASK_RING_TAIL))
+              asm.beq("#{named}_counted")
+              asm.jsr(asm.abs("rt_spc_ring_sent"))
+              asm.branch_long(:bcs, late)
+              asm.label("#{named}_counted")
+              asm.widths(a16: true, xy16: true)
+            end
+
+            # The blank's counter stored at the blank itself, even while BUSY ("### The blank counter"): it touches
+            # mailbox 0 alone, so it never spoils a turn being set out, and only the turns a pass owes wait. A
+            # turn that stepped the number before this store may write the counter's old value after it; the program
+            # takes a counter that went back as no blank (SoundProgram.emit_blank_told). A is 16 bits wide before and after.
+            def self.emit_blank_stored(asm, memory)
+              at = ->(name, plus = 0) { asm.abs(memory[name], plus) }
+              asm.sep(0x20)
+              asm.lda(at.call(Sound::SENT))
+              asm.clc
+              asm.adc(0x10) # the counter's nibble, which wraps by itself
+              asm.sta(at.call(Sound::SENT))
+              asm.sta(asm.abs(Console::SNESHardware::APUIO0))
+              asm.rep(0x20)
+              asm.inc(at.call(MARKS))
             end
 
             # A game that sends songs at screen rows notes a song request of the pass until the mark sends it (SoundRows).
@@ -923,6 +1174,40 @@ module VBlank
               end
             end
 
+            # In rt_spc_publish of a game whose program wakes on its timer, X and Y and A lost: each word of the
+            # pass's asks listed made a turn of the ring (rt_spc_ring_put) and cleared, and each group listed given no
+            # last ask. A word whose asks were all chained after has nothing to send.
+            def emit_asks_queued(asm, memory)
+              at = ->(name, plus = 0) { asm.abs(memory[name], plus) }
+              asm.ldx(0)
+              asm.label("rt_spc_publish_asks")
+              asm.cpx(at.call(TOUCHED_COUNT))
+              asm.beq("rt_spc_publish_asks_done")
+              asm.phx
+              asm.lda(memory.indexed(asm, TOUCHED))
+              asm.tax
+              asm.lda(0)
+              asm.sta(memory.indexed(asm, PASS_LISTED))
+              asm.lda(memory.indexed(asm, PASS_BITS))
+              asm.beq("rt_spc_publish_asks_next")
+              asm.pha
+              asm.txa
+              asm.lsr
+              asm.ora(EFFECT_BITS)
+              asm.tay
+              asm.pla
+              asm.jsr(asm.abs("rt_spc_ring_put"))
+              asm.lda(0)
+              asm.sta(memory.indexed(asm, PASS_BITS))
+              asm.label("rt_spc_publish_asks_next")
+              asm.plx
+              asm.inx
+              asm.inx
+              asm.bra("rt_spc_publish_asks")
+              asm.label("rt_spc_publish_asks_done")
+              emit_asks_cleared(asm, memory)
+            end
+
             # In rt_spc_publish, the mailboxes held: each word of the pass's asks listed given to the
             # next mark (PASS_PUBLISHED, its place listed in SENT_PLACES where the word held nothing)
             # and cleared, and each group listed given no last ask. X is lost.
@@ -965,6 +1250,12 @@ module VBlank
               asm.inx
               asm.bra("rt_spc_publish_asks")
               asm.label("rt_spc_publish_asks_done")
+              emit_asks_cleared(asm, memory)
+            end
+
+            # The end of the pass's asks published: their count and the groups' last asks cleared.
+            def emit_asks_cleared(asm, memory)
+              at = ->(name, plus = 0) { asm.abs(memory[name], plus) }
               asm.stz(at.call(TOUCHED_COUNT))
               asm.stz(at.call(LAST_ASK)) if memory.reserved?(LAST_ASK)
               asm.ldx(0)
@@ -1013,8 +1304,7 @@ module VBlank
               asm.sep(0x20)
               asm.ldy(SoundProgram.patience(memory))
               asm.label("rt_spc_asks_sent_wait")
-              asm.lda(asm.abs(h::APUIO0))
-              asm.cmp(at.call(Sound::SENT))
+              SoundProgram.emit_turn_answered(asm, memory)
               asm.beq("rt_spc_asks_sent_send")
               asm.dey
               asm.bne("rt_spc_asks_sent_wait")
@@ -1032,10 +1322,7 @@ module VBlank
               asm.sep(0x20)
               asm.ora(EFFECT_BITS)
               asm.sta(asm.abs(h::APUIO1))
-              asm.lda(at.call(Sound::SENT))
-              asm.inc
-              asm.sta(at.call(Sound::SENT))
-              asm.sta(asm.abs(h::APUIO0))
+              SoundProgram.emit_turn_sent(asm, memory, "rt_spc_asks_sent_turn")
               asm.rep(0x20)
               asm.dec(at.call(SENT_COUNT))
               asm.dec(at.call(SENT_COUNT))
@@ -1168,8 +1455,8 @@ module VBlank
                 mov :a, direct(Sound::LAST_ANSWERED) # answered: the console can set out its next
                 mov direct(ports[0]), :a
                 if timer # the mark only hands over what the pass asked for: the timer's next wake decides it
-                  SoundProgram.emit_timer_start(self, timer.target, timer.first_start)
-                  jmp "wait"
+                  jmp "wait" # the blank's counter is counted where the mailbox is read (emit_blank_told)
+                  SoundProgram.emit_blank_counted(self, timer.target, timer.first_start)
                   label "timer_wake"
                   if timer.first_start # the first wake has come: the timer counts to the driver's divider from here
                     mov :a, abs("timer_first_pending")
@@ -4103,14 +4390,65 @@ end
               end
             end
 
-            # The first mark starts timer 0 counting to +target+ (TIMER_COUNTS_A_SECOND), once; a later mark
-            # leaves it running. The timer's tick count is read, and so cleared, as it starts. The
-            # divider 256 is written as 0.
-            def self.emit_timer_start(spc, target, first = nil)
+            # In the SPC700 assembler +spc+, from "wait_port_changed" with A the byte just read from mailbox 0: a
+            # blank alone (the turn's number as it was) is told to "blanks_counted_since" until the timer has
+            # started, and then answered by nothing, back to "wait"; a turn goes on at "wait_turn_taken" with A the
+            # byte ("### The blank counter"). It is short on purpose: a tick that falls while it runs is found after it.
+            def self.emit_blank_told(spc)
               spc.instance_eval do
+                mov :x, :a
+                eor :a, direct(Sound::LAST_ANSWERED)
+                and_ :a, imm(0x0F)
+                bne "wait_turn_there"
+                mov :a, abs("timer_started") # a blank alone: once the timer has started, nothing is counted
+                bne "wait_blank_alone_done"
+                call "blanks_counted_since"
+                label "wait_blank_alone_done"
+                mov direct(Sound::LAST_ANSWERED), :x # nothing to answer, since only a turn's number is waited for
+                jmp "wait"
+                label "wait_turn_there"
+                mov :a, abs("timer_started")
+                bne "wait_turn_counted"
+                call "blanks_counted_since"
+                label "wait_turn_counted"
+                mov :a, :x
+                label "wait_turn_taken"
+              end
+            end
+
+            # The blank counted, as a routine (call "blank_counted"): the timer starts at the blank that is the
+            # driver's first one, +first+'s mark where it names one. Where the timer has started it returns at once.
+            def self.emit_blank_counted(spc, target, first = nil)
+              spc.instance_eval do
+                label "blanks_counted_since"
+                # X the byte read from mailbox 0, kept; A lost. The blanks it counts from the last it saw, which went
+                # back when a turn stored the counter's old value late (#emit_blank_stored) are none.
+                mov :a, :x
+                and_ :a, imm(0xF0)
+                cmp :a, direct(BLANK_LAST)
+                beq "blanks_counted_none"
+                setc
+                sbc :a, direct(BLANK_LAST)
+                bmi "blanks_counted_none"
+                lsr :a
+                lsr :a
+                lsr :a
+                lsr :a
+                label "blanks_counted_each"
+                push :a
+                call "blank_counted"
+                pop :a
+                dec :a
+                bne "blanks_counted_each"
+                mov :a, :x
+                and_ :a, imm(0xF0)
+                mov direct(BLANK_LAST), :a
+                label "blanks_counted_none"
+                ret
+                label "blank_counted"
                 mov :a, abs("timer_started")
                 beq "timer_start_marks"
-                jmp "wait"
+                ret
                 label "timer_start_marks"
                 if first # the timer starts at the mark that is the driver's, and counts to its first wake
                   mov :a, abs("timer_marks")
@@ -4118,7 +4456,7 @@ end
                   mov abs("timer_marks"), :a
                   cmp :a, imm(first.mark)
                   beq "timer_start"
-                  jmp "wait"
+                  ret
                 end
                 label "timer_start"
                 mov direct(Strikes::TIMER_0_TARGET), imm((first ? first.counts : target) & 0xFF)
@@ -4130,6 +4468,7 @@ end
                 mov :a, direct(Strikes::TIMER_0_COUNTER)
                 mov :a, imm(1)
                 mov abs("timer_started"), :a
+                ret
               end
             end
 
@@ -4221,7 +4560,6 @@ end
             # level reached its note (relevel_lanes). With +level_routine+ the new level is given in the routine
             # "song_level_applied", called here.
             def emit_song_frame(spc, levels, done, lanes: false, walked: nil, lane_levels: false, level_routine: false)
-              full = IR::Tunes::FULL_LEVEL
               walked ||= done
               spc.instance_eval do
                 if levels # a new level reaches the notes held, a held song's too (Reference::Player#apply_music_volume)
