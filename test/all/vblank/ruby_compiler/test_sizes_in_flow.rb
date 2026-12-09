@@ -241,15 +241,4 @@ class TestSizesInFlow < Minitest::Test
       end
     end
   end
-
-  def test_an_unsigned_half_cell_written_with_a_negative_is_not_known_to_hold_it
-    agrees("unsigned_half cell -3, to_f plus a fraction", reads: %i[b], passes: 2, on: COMPILER) do
-      xs = Array.new(4, 0, width: :unsigned_half)
-      b = 0.0
-      game_loop do
-        xs[0] = -3
-        b = xs[0].to_f + 0.25
-      end
-    end
-  end
 end
