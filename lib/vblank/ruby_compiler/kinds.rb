@@ -456,6 +456,7 @@ module VBlank
           return "a value that may be nil" if value.is_a?(OrNil)
           return "one of several objects" if value.is_a?(Choice)
           return "words with a number the game changes" if value.is_a?(DSL::TextWithNumbers)
+          return "text the game works out" if value.is_a?(PlayedText)
 
           value.is_a?(Builder) ? "the game" : kind_words(class_written(value))
         end

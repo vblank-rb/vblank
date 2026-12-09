@@ -71,6 +71,11 @@ module VBlank
         room
       end
 
+      # The room of played text made by +record+ (TextRoom).
+      def make_text_room(record)
+        TextRoom.new(@builder, record).tap { |room| @all_rooms << room }
+      end
+
       # ...and of +array+, held otherwise in this build.
       def note_room(array, room)
         note_site(room.record)

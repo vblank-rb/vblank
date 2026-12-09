@@ -802,6 +802,9 @@ module VBlank
       # rounds of a loop written out make one each, all known as one: where one may hold nil, all may.
       def variable_site(name, place) = [:made, name, place, (place.offset if place.is_a?(Source::Place)), @ruby_compiler_calls].freeze
 
+      # Is the screen one the console draws as sprites (a tiled screen)?
+      def on_tiled_screen? = Builder::Text::TILE_HARDWARE_MODES.include?(@screen_mode)
+
       def or_nil?(site) = @ruby_compiler_places.or_nil?(site)
       def note_or_nil(site) = @ruby_compiler_places.note_or_nil(site)
       def held_kind(site, place) = @ruby_compiler_places.held_kind(site, place)

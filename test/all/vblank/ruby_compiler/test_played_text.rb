@@ -67,30 +67,22 @@ class TestPlayedText < Minitest::Test
   end
 
   def test_words_kept_in_a_local_and_joined_are_drawn
-    answer = proc do
-      screen :bitmap
-      score = 0
-      game_loop do
-        score += 1
-        draw_text "HP #{score}!", 8, 8, :white
-      end
-    end
     game = proc do
       screen :bitmap
       score = 0
       game_loop do
         score += 1
-        label = "HP #{score}"
+        label = "S #{score}"
         draw_text label + "!", 8, 8, :white
       end
     end
-    shows_alike(TEXT_AREA, answer, game)
+    shows_alike([8, 8, 40, 8], spelled_answer, game)
   end
 
   # Words that are one of two on a test: the old front end refuses them, and so does the compiler, never showing the one
   # the walk met last.
   def test_words_picked_by_a_test_are_refused
-    refused("label = \"B \#{score}\" if score > 4", /words with a number the game changes|String/, on: :compiled) do
+    refused("label = \"B \#{score}\" if score > 4", /text the game works out|words with a number the game changes|String/, on: :compiled) do
       screen :bitmap
       score = 0
       game_loop do
@@ -104,15 +96,10 @@ class TestPlayedText < Minitest::Test
 
   # --- what is refused ---
 
-  def test_a_string_method_on_words_with_a_number_is_refused
-    refused("size of words with a number", /words with a number the game changes/, on: :compiled) do
+  def test_a_string_method_with_no_meaning_on_the_console_is_refused
+    refused("encode of text the game works out", /text the game works out/, on: :compiled) do
       score = 0
-      shown = 0
-      game_loop { score += 1; shown = "S #{score}".size }
-    end
-    refused("upcase of words with a number", /words with a number the game changes/, on: :compiled) do
-      score = 0
-      game_loop { score += 1; draw_text "s #{score}".upcase, 8, 8, :white }
+      game_loop { score += 1; draw_text "s #{score}".encode("UTF-16"), 8, 8, :white }
     end
   end
 
@@ -127,23 +114,15 @@ class TestPlayedText < Minitest::Test
 
   # A written-out Array holding words with a number gives them back as Ruby does.
   def test_words_in_a_written_out_array_are_drawn
-    answer = proc do
-      screen :bitmap
-      score = 0
-      game_loop do
-        score += 1
-        draw_text "S #{score}", 8, 8, :white
-      end
-    end
     game = proc do
       screen :bitmap
       score = 0
       game_loop do
         score += 1
-        draw_text ["S #{score}"].first, 8, 8, :white
+        draw_text ["S #{score}!"].first, 8, 8, :white
       end
     end
-    shows_alike(TEXT_AREA, answer, game)
+    shows_alike([8, 8, 40, 8], spelled_answer, game)
   end
 
   def test_words_with_a_fraction_are_refused
@@ -151,5 +130,53 @@ class TestPlayedText < Minitest::Test
       x = 0.5
       game_loop { x += 0.25; draw_text "S #{x}", 8, 8, :white }
     end
+  end
+
+  # --- Ruby's spacing: the words after a number move as it grows ---
+
+  def spelled_answer
+    proc do
+      screen :bitmap
+      score = 0
+      game_loop do
+        score += 1
+        draw_text "S 1!", 8, 8, :white if score == 1
+        draw_text "S 2!", 8, 8, :white if score == 2
+        draw_text "S 3!", 8, 8, :white if score == 3
+        draw_text "S 4!", 8, 8, :white if score == 4
+        draw_text "S 5!", 8, 8, :white if score == 5
+        draw_text "S 6!", 8, 8, :white if score == 6
+        draw_text "S 7!", 8, 8, :white if score == 7
+        draw_text "S 8!", 8, 8, :white if score == 8
+        draw_text "S 9!", 8, 8, :white if score == 9
+        draw_text "S 10!", 8, 8, :white if score == 10
+        draw_text "S 11!", 8, 8, :white if score == 11
+        draw_text "S 12!", 8, 8, :white if score == 12
+      end
+    end
+  end
+
+  def test_words_after_a_number_move_as_it_grows_as_ruby_spaces_them
+    game = proc do
+      screen :bitmap
+      score = 0
+      game_loop do
+        score += 1
+        draw_text "S #{score}!", 8, 8, :white
+      end
+    end
+    shows_alike([8, 8, 40, 8], spelled_answer, game)
+  end
+
+  def test_a_number_to_s_joined_to_words_is_spaced_as_ruby_spaces_it
+    game = proc do
+      screen :bitmap
+      score = 0
+      game_loop do
+        score += 1
+        draw_text "S " + score.to_s + "!", 8, 8, :white
+      end
+    end
+    shows_alike([8, 8, 40, 8], spelled_answer, game)
   end
 end

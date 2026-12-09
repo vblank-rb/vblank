@@ -40,6 +40,7 @@ module VBlank
       include ArrayReorders
       include DrawnArrayCalls
       include ArrayMaking
+      include PlayedTexts
       include KnownHashes
       include NilCalls
       include NilOperators
@@ -823,14 +824,13 @@ module VBlank
         node.parts.map { |part| known_part_text(part) }.join
       end
 
-      # The text at +node+: a String where every part is known while building, or words with a number the game changes in
-      # them (DSL::TextWithNumbers), which `draw_text` draws as today's front end draws them: the words as written, and each
-      # number in the room `digits:` gives it. A whole number the game changes is the one kind of part that is not known.
+      # The text at +node+: a String where every part is known while building, or text the game works out (PlayedText, see
+      # PlayedTexts), where a whole number the game changes, or other played text, is a part.
       def text_of(node)
         pieces = node.parts.flat_map { |part| text_pieces(part) }
-        return pieces.join unless pieces.any?(DSL::Value)
+        return pieces.join unless pieces.any? { |piece| piece.is_a?(DSL::Value) || piece.is_a?(PlayedText) }
 
-        DSL::TextWithNumbers.new(pieces)
+        played_text_of(node, pieces)
       end
 
       # The pieces of one part of a String: Strings, and the numbers the game changes (DSL::Value).
@@ -849,7 +849,7 @@ module VBlank
       def text_piece(part)
         written = part.is_a?(Prism::EmbeddedVariableNode) ? part.variable : part.statements
         given = written && settled(value(written), part)
-        return given if given.is_a?(DSL::Value) && Kinds.of(given) == :number
+        return given if (given.is_a?(DSL::Value) && Kinds.of(given) == :number) || given.is_a?(PlayedText)
 
         known_part_given(part, given)
       end
@@ -904,7 +904,7 @@ module VBlank
         receiver = node.receiver ? receiver_value(node, node.name) : @self
         # A changing word changes the variable, whatever its arguments did to the number.
         receiver = taken(receiver) unless changed_by_word?(receiver, node.name)
-        arguments, keywords = arguments(node)
+        arguments, keywords = drawn_with_room?(node) ? words_as_pieces { arguments(node) } : arguments(node)
         apply(node, settled(receiver, node), node.name, arguments, keywords)
       end
 
@@ -967,6 +967,7 @@ end
       # building.
       def apply(node, receiver, name, arguments, keywords)
         return stand_in_call(node, receiver, name, arguments, keywords) if StandIns.answers?(receiver)
+        return played_text_call(node, receiver, name, arguments, keywords) if played_text_asked?(receiver, name, arguments)
         return scene_update(node, receiver, arguments, keywords) if name == :update && @builder.scene_object_name(receiver)
 
         receiver = scene_or_game(node, receiver, name) if receiver.is_a?(DSL::Scene)
@@ -1153,6 +1154,7 @@ end
         UnpackingHandles.refuse_unread_arguments!(place(node), name, arguments, keywords) if UnpackingHandles.handle?(receiver)
         arguments = arguments.map { |given| verb_argument(node, name, given) }
         keywords = keywords.transform_values { |given| verb_argument(node, name, given) }
+        arguments = text_given_to_verb(node, name, arguments)
         if name.end_with?("!")
           @builder.var_copies.note_change(receiver, name, place(node))
           @builder.keep_pass_local(receiver.name) if receiver.is_a?(DSL::Value) && receiver.handle?

@@ -63,6 +63,8 @@ require_relative "ruby_compiler/array_reorders"   # delete_at, delete_if, sort! 
 require_relative "ruby_compiler/drawn_arrays"     # An Array of Structs drawn as sprites, kept as a pool
 require_relative "ruby_compiler/known_hashes"     # What per-frame code asks of a Hash setup made
 require_relative "ruby_compiler/array_making"     # The lines of per-frame code that make an Array
+require_relative "ruby_compiler/played_text"       # A String the game works out, kept as character codes
+require_relative "ruby_compiler/played_texts"      # The lines of per-frame code that make played text and ask it
 require_relative "ruby_compiler/nil_calls"        # What per-frame code asks of a value that may be nil
 require_relative "ruby_compiler/nil_operators"    # The operators that choose by nil and false: || && ||= &&= &.
 require_relative "ruby_compiler/choice_calls"     # What per-frame code asks of one of several objects
