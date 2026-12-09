@@ -172,16 +172,30 @@ class TestSoundDriverOnTheSuperNintendo < Minitest::Test
     end
   end
 
-  # Effects of a group that start on a tick, in a driver that hears every request, are not made yet: the
-  # interpreter cuts the sounding one at the wake that hears the new ask and the sound unit would cut it on
-  # the tick, so the cut would go unheard. The build refuses it rather than play it differently.
-  def test_grouped_effects_on_a_tick_without_keeping_the_last_request_are_not_played_by_the_sound_program
-    grouped = game({ 20 => [[:a, nil]] }, group: :voice, effects_start: :on_next_tick)
-    kept = game({ 20 => [[:a, nil]] }, group: :voice, effects_start: :on_next_tick, keeps_last_request: true)
+# Effects of a group that start on a tick, in a driver that hears every request: the interpreter cuts
+# the sounding one at the wake that hears the new ask and starts the new one on the tick. The sound
+# program plays it, checked against the interpreter in each pass.
+def test_grouped_effects_on_a_tick_without_keeping_the_last_request_are_played_by_the_sound_program
+  grouped = game({ 20 => [[:a, nil]] }, group: :voice, effects_start: :on_next_tick)
 
-    refute VBlank::IR::Backends::SNES::Lowering::Sound.sound_program?(grouped)
-    assert VBlank::IR::Backends::SNES::Lowering::Sound.sound_program?(kept)
+  assert VBlank::IR::Backends::SNES::Lowering::Sound.sound_program?(grouped)
+end
+
+def test_a_group_cut_by_a_second_ask_is_cut_at_the_wake_that_hears_it_and_the_new_one_starts_on_a_tick
+  (18..21).each do |cut_on|
+    program = game({ cut_on => [[:a, nil]], cut_on + 1 => [[:b, 0]], cut_on + 12 => [[:a, 200]] }, group: :voice, effects_start: :on_next_tick)
+
+    play_checked(program)
   end
+end
+
+def test_two_asks_of_a_group_in_one_pass_on_a_tick_play_as_the_interpreter_does
+  (18..21).each do |cut_on|
+    program = game({ cut_on => [[:a, nil], [:b, 0]], cut_on + 15 => [[:a, 200]] }, group: :voice, effects_start: :on_next_tick)
+
+    play_checked(program)
+  end
+end
 
   # An effect not keyed on a tick starts on the first wake past its row, part way through the frame:
   # the frame's later wakes hold its first notes where the frame's first would have held them all.
