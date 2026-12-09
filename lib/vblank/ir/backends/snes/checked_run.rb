@@ -46,6 +46,7 @@ module VBlank
           def prepare_interpreter(interpreter)
             super
             @interpreter_in_play = interpreter
+            interpreter.before_each_mix { @places_before_last_mix = interpreter.recording_places }
             interpreter.move_request_stamps(@request_stamp_moves, rows: @row_stamp_moves)
           end
 
@@ -101,7 +102,11 @@ module VBlank
           # the program next reads the timer, so one found while it handled a word comes late, and the first tick
           # the interpreter's grid starts from can itself be late; a tick a whole count off is another tick, which
           # is a timer running at another rate, or a wake that kept the program from reading it.
-          TICK_FOUND_LATE_SAMPLES = 4
+          #
+          # On a timer, a game with recorded parts also does the blank's work on its places in the way of a wake
+          # (Runtime::SoundProgram, "blank_mixed"; EffectWakeCost#blank_mixed_cycles), which can fall just before a tick. The
+          # shaped game of test_snes_timer_recorded_parts.rb, played 3000 frames, found a tick 37 samples late, the most.
+          TICK_FOUND_LATE_SAMPLES = 48
 
           # The first tick that fell farther from its wake on the timeline than TICK_FOUND_LATE_SAMPLES, in words,
           # or nil. The interpreter's wakes are the driver's exact grid from the cartridge's first tick, so a
@@ -178,13 +183,25 @@ module VBlank
           def start_run(program)
             super
             @interpreter_places = {}
+            @interpreter_places_before_mix = {}
           end
 
           # Every voice of the interpreter's mix at a moment, by the moment's frame, for a game whose
           # recordings the sound program plays (#recorded_voices_difference).
           def moment_of(interpreter, frame, width, height)
             @interpreter_places[frame] ||= interpreter.recording_places
+            @interpreter_places_before_mix[frame] ||= @places_before_last_mix
             super
+          end
+
+          # Whether the wake ending pass +frame+ was finished only after the frame's registers were read, together
+          # with the next wake's, on a sound driver's timer: a wake due a few samples before the blank is
+          # kept that long by the blank's own work on the places (Runtime::SoundProgram, "blank_mixed"), and
+          # a frame holds one or two of the timer's wakes. Its registers are then never seen apart from the
+          # next wake's, so that wake is not held to the interpreter's places. The wake's clock is still held
+          # to the driver's (#ticks_off_the_clock_difference).
+          def wake_read_with_the_next?(frame)
+            @timeline.timer? && @dsp_by_wake.key?(@wakes_by_pass[frame] + 1)
           end
 
           # A game on the sound program plays each recorded note on the voice of its place
@@ -205,26 +222,49 @@ module VBlank
               next if @wakes_by_pass[frame].zero? # no wake yet
 
               registers = dsp_registers_after_pass(frame)
-              return "the wake ending pass #{frame} was not read, so its recorded voices' registers were held to nothing" unless registers
+              if registers.nil?
+                next if wake_read_with_the_next?(frame)
 
-              places.zip(voices).each do |place, voice|
-                next unless voice
-
-                note = place.voice
-                if note.nil?
-                  next unless place.ended == Reference::Mixer::STOPPED && registers.getbyte(DSPWrites::KEY_OFF)[voice].zero?
-
-                  return "the wake ending pass #{frame}: the last note on voice #{voice} was not keyed off"
-                end
-                wrong = recorded_voice_registers(note).filter_map do |register, expected|
-                  got = registers.getbyte((voice << 4) | register)
-                  format("$%<register>02X holds $%<got>02X, not $%<expected>02X", register: (voice << 4) | register, got: got, expected: expected) if got != expected
-                end
-                wrong = [*wrong, source_difference(registers, note, voice), key_off_difference(registers, note, voice)].compact
-                next if wrong.empty?
-
-                return "the wake ending pass #{frame}: #{note.name.inspect} on voice #{voice}: #{wrong.join(', ')}"
+                return "the wake ending pass #{frame} was not read, so its recorded voices' registers were held to nothing"
               end
+
+              difference = places_difference(frame, places, registers, voices)
+              next if difference.nil? || places_before_blank_mix_agree?(frame, registers, voices)
+
+              return difference
+            end
+            nil
+          end
+
+          # On a timer, the registers read at a frame's end stand after the last wake before the blank, and the
+          # blank's own work on the places (the interpreter's mix and its shapes stepped) is done at a moment
+          # the read cannot tell apart: a frame ends a few samples after the blank, while the sound program
+          # may still be in a wake. So they are held to the places as they stood just before the blank's mix as
+          # well as just after it, and either is right.
+          def places_before_blank_mix_agree?(frame, registers, voices)
+            before = @interpreter_places_before_mix[frame]
+            @timeline.timer? && !before.nil? && places_difference(frame, before, registers, voices).nil?
+          end
+
+          # The first way +registers+ differ from +places+ (the interpreter's voices at pass +frame+), in words, or nil.
+          def places_difference(frame, places, registers, voices)
+            places.zip(voices).each do |place, voice|
+              next unless voice
+
+              note = place.voice
+              if note.nil?
+                next unless place.ended == Reference::Mixer::STOPPED && registers.getbyte(DSPWrites::KEY_OFF)[voice].zero?
+
+                return "the wake ending pass #{frame}: the last note on voice #{voice} was not keyed off"
+              end
+              wrong = recorded_voice_registers(note).filter_map do |register, expected|
+                got = registers.getbyte((voice << 4) | register)
+                format("$%<register>02X holds $%<got>02X, not $%<expected>02X", register: (voice << 4) | register, got: got, expected: expected) if got != expected
+              end
+              wrong = [*wrong, source_difference(registers, note, voice), key_off_difference(registers, note, voice)].compact
+              next if wrong.empty?
+
+              return "the wake ending pass #{frame}: #{note.name.inspect} on voice #{voice}: #{wrong.join(', ')}"
             end
             nil
           end

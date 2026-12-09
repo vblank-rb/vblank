@@ -564,6 +564,11 @@ module VBlank
             # another, the first free or else the quietest falling away (quietest_releasing_slot). So
             # the program then keeps every place the mixer has.
             #
+            # On a driver's timer the song's lanes walk on the wake its own count comes round, as its other parts
+            # do (song_tick, in song_lanes); a recording runs out and a shape moves on the blank's beat, since the
+            # interpreter's mix does both once a blank and not once a wake (blank_mixed, called as each blank is
+            # counted).
+            #
             # A note that glides (CompactSongs::GLIDE) strikes nothing: the place sounding its part's note
             # reads on at the new pitch (lane_glide), and where there is none nothing is heard. A
             # recording that plays once then ends on a frame its start cannot count to, so its place
@@ -1591,12 +1596,12 @@ module VBlank
               ports = Sound::PORTS
               effected = !plan.effects.empty?
               steps = !(wobbles_at.nil? && shapes_at.nil? && slides_at.nil? && swells_at.nil?)
-              emit_wake(spc, ports, levels, effected, timer: timer, keeps_last: keeps_last, at_rows: at_rows)
+              emit_wake(spc, ports, levels, effected, timer: timer, keeps_last: keeps_last, at_rows: at_rows, lanes: lanes)
               opened = opening_bytes(openings, levels)
               emit_switch(spc, opened, steps, lanes&.songs?, ends: !ends.nil?, lane_levels: lanes&.levels?, timer: !timer.nil?)
               emit_part_walk(spc, rows_at, levels, plan, steps, fades, drum_swells: drum_swells, lanes: lanes, ends: !ends.nil?, sides_at: sides_at,
                               timer: timer)
-              emit_lanes(spc, rows_at, lanes) if lanes
+              emit_lanes(spc, rows_at, lanes, timer: timer) if lanes
               emit_log_routine(spc)
               emit_level_routines(spc) if levels
               emit_voice_steps(spc, wobbles_at, shapes_at, slides_at, swells_at) if steps
@@ -1631,7 +1636,7 @@ module VBlank
               end
             end
 
-            def emit_wake(spc, ports, levels, effected, timer: nil, keeps_last: false, at_rows: false)
+            def emit_wake(spc, ports, levels, effected, timer: nil, keeps_last: false, at_rows: false, lanes: nil)
               spc.instance_eval do
                 label "frame_command"
                 if levels
@@ -1660,7 +1665,7 @@ module VBlank
                 mov direct(ports[0]), :a
                 if timer # the mark only hands over what the pass asked for: the timer's next wake decides it
                   jmp "wait" # the blank's counter is counted where the mailbox is read (emit_blank_told)
-                  SoundProgram.emit_blank_counted(self, timer.target, timer.first_start)
+                  SoundProgram.emit_blank_counted(self, timer.target, timer.first_start, mixes: !lanes.nil?)
                   label "timer_wake"
                   if timer.first_start # the first wake has come: the timer counts to the driver's divider from here
                     mov :a, abs("timer_first_pending")
@@ -2189,9 +2194,9 @@ module VBlank
             #   given back (Reference::Mixer#mix_voice), as the mix does before the next wake;
             # - prepare_lanes: each of the song's lanes due at the next wake read ahead (read_lane) and
             #   made ready (prepare_note).
-            def emit_lanes(spc, rows_at, lanes)
+            def emit_lanes(spc, rows_at, lanes, timer: nil)
               places = lanes.voices.size
-              emit_song_lanes(spc, lanes) if lanes.songs?
+              emit_song_lanes(spc, lanes, timer: timer) if lanes.songs?
               emit_lane_playing(spc, lanes)
               emit_lanes_finished(spc, lanes)
               emit_note_prepared(spc, rows_at, lanes)
@@ -2256,6 +2261,7 @@ module VBlank
                 ret
               end
               emit_places_counted(spc, lanes)
+              emit_blank_mixed(spc, lanes) if timer
               emit_effect_lanes(spc, lanes) if lanes.effects?
               emit_place_shapes(spc, lanes) if lanes.shaped?
               emit_lane_glide(spc, lanes) if lanes.glides
@@ -2908,6 +2914,21 @@ module VBlank
               end
             end
 
+            # blank_mixed, on a timer: what the interpreter's blank does to the places after its wakes
+            # (Reference#advance_frame: the mix, which counts each recording a frame and frees one that ran out, then
+            # the shapes stepped). The timer's wakes come between blanks and do neither, so a recording ends and a shape
+            # moves on the blank's beat, not the wake's. The ring row of the last wake is written again, since the
+            # interpreter's moment is read after the blank's mix.
+            def emit_blank_mixed(spc, lanes)
+              spc.instance_eval do
+                label "blank_mixed"
+                call "count_places_off"
+                call "step_places" if lanes.shaped?
+                call "keep_place_recordings"
+                ret
+              end
+            end
+
             # lane_glide, X a lane, its note gliding (Reference::Mixer#glide_music_note): the place sounding
             # the lane's note reads on at the note's pitch, and where its lane_due is GLIDE_LOUD at its
             # loudness (lane_level) from its side (lane_pan); where the lane has no note sounding, nothing is heard or logged.
@@ -3342,7 +3363,7 @@ module VBlank
 
             # The songs' lanes' routines (#emit_lanes): release_places, open_lanes, open_lanes_rest,
             # song_lanes, prepare_lanes and read_lane.
-            def emit_song_lanes(spc, lanes)
+            def emit_song_lanes(spc, lanes, timer: nil)
               compact = CompactSongs
               dsp = DSPWrites
               key = opening_key_fields(lanes)
@@ -3418,8 +3439,16 @@ module VBlank
                 # Where the song plays and is not held, each lane's frame in lane order, the order the
                 # walk takes them in, as only the lanes take the places: what it has ready played, or
                 # a frame of its wait counted off.
+                #
+                # On a timer a song walks only on the wake its own count comes round (song_tick,
+                # Reference::Player#timer_wake), the lanes too: a wake with no tick plays and counts nothing,
+                # though the level still reaches the notes held (relevel_lanes, above the test).
                 label "song_lanes"
                 call "relevel_lanes" if lanes.levels?
+                if timer&.song_steps
+                  mov :a, abs("song_tick")
+                  beq "song_lanes_done"
+                end
                 mov :a, direct(PLAYING)
                 beq "song_lanes_done"
                 mov :a, direct(HELD)
@@ -4183,7 +4212,7 @@ end
                   call "player_voice_steps" if steps
                   SoundProgram.emit_phase_mark(self, :reading_ahead)
                   call "voices_songs"
-                  SoundProgram.emit_lanes_wake_end(self, lanes) if lanes
+                  SoundProgram.emit_lanes_wake_end(self, lanes, timer: timer) if lanes
                   SoundProgram.emit_wake_end(self, timer: timer)
                   next
                 end
@@ -4279,7 +4308,7 @@ end
                 call "player_voice_steps" if steps
                 SoundProgram.emit_phase_mark(self, :reading_ahead)
                 call "voices_songs" # read ahead for the next wake's voices
-                SoundProgram.emit_lanes_wake_end(self, lanes) if lanes
+                SoundProgram.emit_lanes_wake_end(self, lanes, timer: timer) if lanes
                 SoundProgram.emit_wake_end(self, timer: timer)
               end
             end
@@ -4287,16 +4316,16 @@ end
             # The recorded parts' work at a wake's end, in the SPC700 assembler +spc+, +lanes+ a LanesAt: the
             # places' shapes stepped, the places kept for a reader, then their frames counted off and
             # the lanes due made ready, both for the next wake.
-            def self.emit_lanes_wake_end(spc, lanes)
+            def self.emit_lanes_wake_end(spc, lanes, timer: nil)
               spc.instance_eval do
-                if lanes.shaped?
+                if lanes.shaped? && !timer
                   SoundProgram.emit_phase_mark(self, :places_stepping)
                   call "step_places"
                 end
                 SoundProgram.emit_phase_mark(self, :lanes_keeping)
                 call "keep_place_recordings"
                 SoundProgram.emit_phase_mark(self, :lanes_counting)
-                call "count_places_off"
+                call "count_places_off" unless timer
                 SoundProgram.emit_phase_mark(self, :lanes_preparing)
                 call "prepare_lanes" if lanes.songs?
               end
@@ -4598,21 +4627,21 @@ end
             # blank alone (the turn's number as it was) is told to "blanks_counted_since" until the timer has
             # started, and then answered by nothing, back to "wait"; a turn goes on at "wait_turn_taken" with A the
             # byte ("### The blank counter"). It is short on purpose: a tick that falls while it runs is found after it.
-            def self.emit_blank_told(spc)
+            def self.emit_blank_told(spc, mixes: false)
               spc.instance_eval do
                 mov :x, :a
                 eor :a, direct(Sound::LAST_ANSWERED)
                 and_ :a, imm(0x0F)
                 bne "wait_turn_there"
                 mov :a, abs("timer_started") # a blank alone: once the timer has started, nothing is counted
-                bne "wait_blank_alone_done"
+                bne "wait_blank_alone_done" unless mixes # ...but the places' blank work, where recorded parts sound
                 call "blanks_counted_since"
                 label "wait_blank_alone_done"
                 mov direct(Sound::LAST_ANSWERED), :x # nothing to answer, since only a turn's number is waited for
                 jmp "wait"
                 label "wait_turn_there"
                 mov :a, abs("timer_started")
-                bne "wait_turn_counted"
+                bne "wait_turn_counted" unless mixes
                 call "blanks_counted_since"
                 label "wait_turn_counted"
                 mov :a, :x
@@ -4622,7 +4651,7 @@ end
 
             # The blank counted, as a routine (call "blank_counted"): the timer starts at the blank that is the
             # driver's first one, +first+'s mark where it names one. Where the timer has started it returns at once.
-            def self.emit_blank_counted(spc, target, first = nil)
+            def self.emit_blank_counted(spc, target, first = nil, mixes: false)
               spc.instance_eval do
                 label "blanks_counted_since"
                 # X the byte read from mailbox 0, kept; A lost. The blanks it counts from the last it saw, which went
@@ -4652,6 +4681,13 @@ end
                 label "blank_counted"
                 mov :a, abs("timer_started")
                 beq "timer_start_marks"
+                if mixes # the timer is running: the blank's own work on the places ("blank_mixed"), the mix of Reference's blank
+                  push :x
+                  push :y
+                  call "blank_mixed"
+                  pop :y
+                  pop :x
+                end
                 ret
                 label "timer_start_marks"
                 if first # the timer starts at the mark that is the driver's, and counts to its first wake

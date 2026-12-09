@@ -503,6 +503,14 @@ module VBlank
           self
         end
 
+        # Watch the mix: the block is called at each blank, after the sound program's wakes before it and
+        # before the mix of that blank (and the shapes stepped after it), with the blank's number. Purely an
+        # observer, for a lowering whose sound unit works between the blanks. Returns self.
+        def before_each_mix(&block)
+          @on_before_mix = block
+          self
+        end
+
         # Set that a pass ran late. The block is called at each pass with the pass number
         # (1, 2, 3, …) and gives back how many frames that pass took — one on a program
         # that keeps up, more on one that does not. Every one of them moves the music, the mix
@@ -1553,6 +1561,7 @@ module VBlank
           (@screen_frame + 1..@screen_frame + took).each do |blank|
             @sound.run_wakes_before(blank)
             @sound.play_own_sound_before(blank)
+            @on_before_mix&.call(blank)
             @mixer.mix
             @sound.wake_at_blank(blank)
             @mixer.step_envelopes
@@ -2355,8 +2364,7 @@ module VBlank
             next if my.negative? && grid_h.zero?
 
             my %= grid_h if my.negative?
-            row = map[my / bar.tile_h]
-            next unless row
+            next unless (row = map[my / bar.tile_h])
 
             ty = my % bar.tile_h
             row.each_with_index do |index, col|
@@ -2435,8 +2443,7 @@ module VBlank
             # sideways offset, on top of wherever the background is scrolled to.
             off_x = (base_x + bend_offset_at(bg.name, py)) % map_w # Ruby % wraps negatives into 0..map_w-1
             my = (off_y + py - (py % tall)) % map_h
-            row = map[my / tile_h]
-            next unless row # no cell row here — the backdrop stays, and layers behind show
+            next unless (row = map[my / tile_h]) # no cell row here — the backdrop stays, and layers behind show
 
             ty = my % tile_h # which of the tile's own rows this screen row lands on
             px = 0
@@ -2531,8 +2538,7 @@ module VBlank
               tex_dy = ((pc * dx) + (pd * dy)) / Affine::ONE_TH
               mx = (base_x + pivot_x + tex_dx) % map_w
               my = (base_y + pivot_y + tex_dy) % map_h
-              row = map[my / tile_h]
-              next unless row
+              next unless (row = map[my / tile_h])
 
               color = background_pixel(tiles, row[mx / tile_w], mx % tile_w, my % tile_h, swapped)
               @screen.set_pixel(px, py, color) unless color.nil?
@@ -3425,8 +3431,9 @@ module VBlank
 
           scene = scene_framebuffer
           node.names.each do |name|
-            prev = @obj_prev[name]
-            restore_scene_rect(scene, name, prev) if prev
+            if (prev = @obj_prev[name])
+              restore_scene_rect(scene, name, prev)
+            end
             @obj_prev[name] = nil
           end
           @drawn.each do |on|

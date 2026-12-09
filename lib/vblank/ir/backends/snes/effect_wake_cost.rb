@@ -233,6 +233,7 @@ module VBlank
           OPEN_LANE_SHAPED = 11      # ...and whether it has a shape
           OPEN_LANE_CHIP = 33        # ...and the chip's own bytes
           OPEN_LANE_PAN = 11         # ...and its right side's volume
+          BLANK_MIXED = 30           # On a timer, the blank's work on the places called, X and Y kept (blank_mixed, in the time a wake's start waits for it)
           KEEP_RECORDINGS = 26       # The places' recordings kept for a reader at the wake's end
           KEEP_RECORDING = 19        # ...each place's, and whose it is
           KEEP_LEVEL = 13            # ...and its level, where a note has a shape
@@ -417,7 +418,8 @@ module VBlank
             stepped = (steps ? STEPS : 0) + (slides ? SLIDE_STEP : 0) + (swelling.positive? ? SWELL_STEP + (swelling * SWELL_STEP_VOICE) : 0)
             read_ahead = READ_AHEAD + (song_parts.to_i * READ_AHEAD_PART) + (fades || alone ? square_parts(tunes) * READ_AHEAD_FADE : 0)
             read_ahead += places_ahead_cycles if @places.positive?
-            stepped += STEP_PLACES + (@places * (STEP_PLACE + (@chip ? STEP_PLACE_CHIP : 0) + (@pans ? STEP_PLACE_PAN : 0))) if shaped
+            read_ahead += blank_mixed_cycles(shaped) if @tick_cycles && @places.positive?
+            stepped += STEP_PLACES + (@places * (STEP_PLACE + (@chip ? STEP_PLACE_CHIP : 0) + (@pans ? STEP_PLACE_PAN : 0))) if shaped && !@tick_cycles
             @wake_parts = [voices_keyed - free_decides.values.sum, song_parts ? SWITCH_LOGGED : 0, walk, stepped, read_ahead]
           end
 
@@ -503,12 +505,25 @@ module VBlank
           # What ends a wake for the next one's lanes: the places kept for a reader and counted off, and
           # every lane of the song read ahead.
           def places_ahead_cycles
-            counted = LANE_COUNT + (@shaped ? LANE_COUNT_SHAPED : 0) + (@walked ? LANE_COUNT_WALKED + (walked_bytes > 4 ? LANE_COUNT_WALKED_LONG : 0) : 0)
-            kept = KEEP_RECORDING + (@shaped ? KEEP_LEVEL : 0)
+            counted = @tick_cycles ? 0 : places_counted_each # on a timer, the blank counts them (#blank_mixed_cycles)
+            kept = places_kept_each
             ready = PREPARE_LANE + (@shaped ? PREPARE_SHAPED : 0) + (@chip ? PREPARE_CHIP : 0) + (@glides ? PREPARE_GLIDES : 0) +
                     (@pans ? PREPARE_PAN : 0) + (@glides && @pans ? PREPARE_GLIDES_PAN : 0) + (@silent ? PREPARE_SILENT : 0) +
                     (@lane_levels ? PREPARE_LEVEL + (@shaped ? PREPARE_LEVEL_SHAPED : 0) : 0)
-            KEEP_RECORDINGS + LANES_COUNT + (@places * (kept + counted)) + (@lanes.positive? ? PREPARE_LANES + (@lanes * ready) : 0)
+            KEEP_RECORDINGS + (@tick_cycles ? 0 : LANES_COUNT) + (@places * (kept + counted)) + (@lanes.positive? ? PREPARE_LANES + (@lanes * ready) : 0)
+          end
+
+          # What a place's frames cost counted off, and what keeping it for a reader costs.
+          def places_counted_each = LANE_COUNT + (@shaped ? LANE_COUNT_SHAPED : 0) + (@walked ? LANE_COUNT_WALKED + (walked_bytes > 4 ? LANE_COUNT_WALKED_LONG : 0) : 0)
+          def places_kept_each = KEEP_RECORDING + (@shaped ? KEEP_LEVEL : 0)
+
+          # On a timer, what the blank adds to the wake that starts after it (Runtime::SoundProgram, "blank_mixed"):
+          # the places counted off and their shapes stepped, then kept for a reader again. A blank can fall just
+          # before any wake, so the wake's sum has it, all of it, in place of the counting and stepping the wake
+          # itself does on the blank clock.
+          def blank_mixed_cycles(shaped)
+            stepped = shaped ? STEP_PLACES + (@places * (STEP_PLACE + (@chip ? STEP_PLACE_CHIP : 0) + (@pans ? STEP_PLACE_PAN : 0))) : 0
+            BLANK_MIXED + LANES_COUNT + (@places * places_counted_each) + stepped + KEEP_RECORDINGS + (@places * places_kept_each)
           end
 
           # The bytes a walked note's samples left are kept in (SoundProgram::LanesAt#walked_bytes).
