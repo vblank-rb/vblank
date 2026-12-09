@@ -50,8 +50,10 @@ module VBlank
           # ### Two requests are not ordered against each other
           #
           # A song asked at a row and one asked plainly in the same pass are two requests; the interpreter
-          # takes the later stamp, the plain one's. Here the plain one is kept in WANTED when it is asked and
-          # the row's replaces it when it is sent. Games name one or the other.
+          # takes the later stamp, the plain one's, since a plain request is stamped as its pass ends. A
+          # plain song or stop is noted in PLAIN_SONG until the mark that sends it, and a row's song sent in
+          # that time starts the sound unit's song but leaves WANTED and PUBLISHED alone, so the mark takes
+          # the plain one's place as it does in the interpreter.
           module SoundRows
             HELD_COUNT = "rt rows held count" # Bytes of HELD in use
             HELD = "rt rows held"             # A row (0 is the blank's line) and a word, four bytes each
@@ -60,6 +62,7 @@ module VBlank
             NOW = "rt rows now"               # The row the picture is on, worked out
             NEW = "rt rows new"               # The row of the request being held
             SONG = "rt rows song"             # A word the song being sent is worked in
+            PLAIN_SONG = "rt rows plain song" # Song requests (play, stop) the pass made and no mark has sent; nought for none
 
             # The most requests held at once. One more asked is sent at once and the earliest held goes out
             # first, with its row not waited for.
@@ -75,7 +78,7 @@ module VBlank
             module_function
 
             def reserve(memory)
-              [HELD_COUNT, ROWS_FRAME, PASS_FRAME, NOW, NEW, SONG].each { |name| memory.reserve(name, 2) }
+              [HELD_COUNT, ROWS_FRAME, PASS_FRAME, NOW, NEW, SONG, PLAIN_SONG].each { |name| memory.reserve(name, 2) }
               memory.reserve(HELD, MOST * 4)
             end
 
@@ -276,6 +279,8 @@ module VBlank
                 asm.label("rt_row_send_song")
                 asm.widths(a16: true, xy16: true)
               end
+              asm.lda(at.call(PLAIN_SONG)) # a plain request of this pass is stamped after the row's: it stays what the mark sends
+              asm.bne("rt_row_send_song_kept")
               asm.txa
               asm.sta(at.call(SoundProgram::WANTED))
               asm.lda(at.call(SoundProgram::PUBLISHED))
@@ -285,6 +290,7 @@ module VBlank
               asm.and_a(0x00FF)
               asm.ora(at.call(SONG))
               asm.sta(at.call(SoundProgram::PUBLISHED))
+              asm.label("rt_row_send_song_kept")
               asm.sep(0x20)
               asm.txa
               asm.sta(asm.abs(h::APUIO2))
