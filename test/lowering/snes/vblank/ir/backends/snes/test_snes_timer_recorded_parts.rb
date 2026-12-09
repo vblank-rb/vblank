@@ -60,6 +60,7 @@ class TestSNESTimerRecordedParts < Minitest::Test
     run = SNES::CheckedRun.new.run(game, frames: 600)
 
     assert_operator run.audio.size, :>, 0
+    assert_equal 0, run.passes_read_with_the_next_wake, "no pass of a game with no shape goes unread"
   end
 
   # A recording runs out on the blank's beat, not the timer's: the interpreter's mix counts a recording's
@@ -120,5 +121,8 @@ class TestSNESTimerRecordedParts < Minitest::Test
     run = SNES::CheckedRun.new.run(game(envelope: { decay: 0.1, sustain: 0.5, release: 0.05 }), frames: 3000)
 
     assert_operator run.audio.size, :>, 100
+    # The wake with the shapes' steps is most of the tick's period, so a frame sometimes ends in none of the little between
+    # it and the next wake (6 of 3000 passes when measured); more than a hundredth of the passes is a wake gone wrong.
+    assert_operator run.passes_read_with_the_next_wake, :<=, 30, "passes whose wake's registers were held to nothing"
   end
 end

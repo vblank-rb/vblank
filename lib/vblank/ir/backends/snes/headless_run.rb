@@ -564,7 +564,8 @@ module VBlank
 
           # Whether the sound program stands where the blanks so far put it, as the game is found waiting:
           # true when its registers can be held to the log, nil when they cannot be read (a wake in flight),
-          # false when it is not where it should be.
+          # false when it is not where it should be: on the timer, a wake count that is wrong, or a blank the program has
+          # not yet done its work for (#blank_work_done?), which a pass read then counts as unfinished (#unfinished_wakes).
           #
           # On the blank clock that is each blank's mark answered. On the timer it is every wake the sound
           # unit has begun finished: the ticks it found (SoundStamps) are the wakes begun, so fewer wakes
@@ -575,7 +576,9 @@ module VBlank
             begun = @stamps.ticks_seen
             return false if done > begun
 
-            done == begun && blank_work_done? ? true : nil
+            return nil unless done == begun
+
+            blank_work_done?
           end
 
           # Whether the sound program has taken in every blank the console sent, where it does work at each (Runtime::SoundProgram,
