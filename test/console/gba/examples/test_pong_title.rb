@@ -165,11 +165,14 @@ class TestPongTitle < Minitest::Test
   # That is three plays where it used to be one, and it costs no more waiting: the three run
   # at the same moment on three cores, so the wall clock is one play either way. What it
   # spends is work, which there is plenty of.
+  # The game is built before the store is asked, not inside it: a build takes a lock of its own on the
+  # same per-Ractor store, and asking for one lock inside the other deadlocks.
   private def finished_game
-    Ractor.store_if_absent(:pong_finished_game) { play_to_the_next_game }
+    program = Pong.program
+    Ractor.store_if_absent(:pong_finished_game) { play_to_the_next_game(program) }
   end
 
-  private def play_to_the_next_game
+  private def play_to_the_next_game(program)
     i = game_player
     over_at = over = left = nil
     i.input_each_frame do |f|
@@ -180,7 +183,7 @@ class TestPongTitle < Minitest::Test
       left ||= i.audio.size if f == over_at + LINGER
       { over_at + LINGER => [:start], over_at + LINGER + 4 => [:a] }.fetch(f, [])
     end
-    i.run(Pong.program, frames: TO_THE_NEXT_GAME)
+    i.run(program, frames: TO_THE_NEXT_GAME)
     [i, over, left]
   end
 
