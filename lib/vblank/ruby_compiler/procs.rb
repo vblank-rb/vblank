@@ -37,7 +37,7 @@ module VBlank
         refuse_not_built!(node, "Keywords given to `#{call_word(node)}` of a proc") unless keywords.empty? || block.lambda?
         # One made from a method or a Symbol has no code of its own.
         refuse_not_built!(node, "A Proc made from a method or a Symbol") if RubyVM::InstructionSequence.of(block).nil?
-        refuse_not_built!(node, "A Proc of VBlank's own") if block.source_location.first.start_with?(DSL::PlainRuby::BlockChecks.library_folder)
+        refuse_not_built!(node, "A Proc of VBlank's own") if block.source_location.first.start_with?(VBlank::LIBRARY_FOLDER)
 
         binding = Procs.binding_of(block) or refuse_not_built!(node, "A Proc made to be shared between Ractors")
         in_called_walk(node, Source.tree_of(block), binding, binding.receiver, arguments, keywords) do |walk, given, given_keywords|

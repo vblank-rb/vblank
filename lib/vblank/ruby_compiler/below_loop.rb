@@ -18,7 +18,7 @@ module VBlank
       DECLARATIONS = %i[func scene].freeze
 
       # The folders whose lines are no game's: VBlank's own, Ruby's library, the installed gems, and Ruby's insides.
-      NOT_THE_GAMES = Regexp.union(DSL::PlainRuby::BlockChecks.library_folder, Source::RUBY_LIBRARY,
+      NOT_THE_GAMES = Regexp.union(VBlank::LIBRARY_FOLDER, Source::RUBY_LIBRARY,
                                    *Gem.path.map { |folder| "#{folder}/" }, "<internal:").then { |folders| /\A(?:#{folders})/ }.freeze
 
       # The line watch met a line below the loop that may not run there, its place ("game.rb:12") the message. An

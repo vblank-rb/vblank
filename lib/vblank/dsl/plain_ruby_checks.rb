@@ -14,16 +14,6 @@ module VBlank
       # until the game is built, since one defined lower down the author's file is not there
       # yet, so what they need goes into the rewritten block as plain data (see #constant_check).
       class BlockChecks
-        # Ruby's values and the modules that work on them, which reach nothing outside the game.
-        RUBY_VALUES = %i[Array Comparable Data Float Hash Integer Math Range Rational String Struct Symbol].freeze
-        # Ruby's own errors, which reach nothing outside the game either: a game raises one to stop
-        # its build with words of its own (`raise ArgumentError, "A speed is from 1 to 8."`).
-        RUBY_ERRORS = %i[ArgumentError FrozenError IndexError KeyError NameError NoMethodError
-                         NotImplementedError RangeError RuntimeError StandardError StopIteration
-                         TypeError ZeroDivisionError].freeze
-        # The constants game code may name that are not the game's own.
-        RUBY_BASICS = (RUBY_VALUES + RUBY_ERRORS).freeze
-
         # What reaches outside the game with no constant to see: Ruby's own short list. These
         # are only Ruby's when nothing stands in front of them. `sparks.spawn` is a game verb
         # and `save.load` another, and neither is Ruby's `spawn` or `load`.
@@ -59,36 +49,11 @@ module VBlank
           end
         end
 
-        # Is the constant +name+, looked up from +nesting+, neither a piece of Ruby game code may
-        # name, nor one +allow+ names, nor defined in one of +folders+ or VBlank's library? The rule
-        # the plain Ruby compiler holds per-frame code to as well (RubyCompiler::Constants).
-        def self.outside_constant?(name, nesting:, folders:, allow:)
-          return false if RUBY_BASICS.include?(name) || allow.include?(name.to_s)
+        # The rule and its words live with the compiler, which holds per-frame code to the same one (RubyCompiler::Constants).
+        def self.outside_constant?(...) = RubyCompiler::Constants.outside_constant?(...)
+        def self.outside_constant_message(...) = RubyCompiler::Constants.outside_constant_message(...)
 
-          !game_constant?(name, nesting, [*folders, library_folder])
-        end
-
-        # The words for the constant +name+ refused at +place+ ("game.rb:42").
-        def self.outside_constant_message(name, place)
-          "`#{name}` is not part of your game, so this block cannot use it. This " \
-            "block describes what the game does as it plays. If you need `#{name}` " \
-            "while building, use it above the block and keep the result in a " \
-            "constant. If this library is safe here, add it with `allow:`. " \
-            "(at #{place})"
-        end
-
-        def self.library_folder = "#{VBlank.root.join('lib')}/"
-
-        def self.game_constant?(name, nesting, folders)
-          # Ruby looks in each module around the line, then in what the innermost inherits or includes, then in Object.
-          owner = nesting.find { |mod| mod.const_defined?(name, false) } || nesting.find { |mod| mod.const_defined?(name) } || Object
-          return false unless owner.const_defined?(name)
-
-          file, = owner.const_source_location(name)
-          # Ruby keeps the path a file was started by, which `ruby game.rb` leaves relative.
-          !file.nil? && folders.any? { |folder| File.expand_path(file).start_with?(folder) }
-        end
-        private_class_method :game_constant?
+        def self.library_folder = VBlank::LIBRARY_FOLDER
 
         def self.constant_defined_in_nesting?(name, nesting) = (nesting + [Object]).any? { |mod| mod.const_defined?(name) }
         private_class_method :constant_defined_in_nesting?

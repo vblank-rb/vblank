@@ -654,9 +654,9 @@ SEARCH_FROM_CURSOR_AT = 16
       end
 
 # The width of the list that keeps the field +name+, of kind +kind+: what a Struct's `narrow` names for a field
-# holding a number, as it does for a field of a pool (DSL::PlainRuby::StructSettings), and else the kind's own.
+# holding a number, as it does for a field of a pool (DSL::StructSettings), and else the kind's own.
 def width_of_field(name, kind)
-  narrowed = kind == :number ? DSL::PlainRuby::StructSettings.widths_of(@kind)[name] : nil
+  narrowed = kind == :number ? DSL::StructSettings.widths_of(@kind)[name] : nil
   narrowed || WIDTHS.fetch(kind)
 end
 

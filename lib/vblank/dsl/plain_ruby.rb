@@ -96,15 +96,8 @@ module VBlank
       # back, so none of it could be read as normal Ruby. Run as it stands, `x += 1` would do nothing.
       def refuse_block_with_no_file!(block)
         path = block.source_location&.first
-        raise Refused, NO_FILE_MESSAGE if path && no_file?(path)
+        raise Refused, RubyCompiler::NO_FILE_MESSAGE if path && RubyCompiler.no_file?(path)
       end
-
-      # Does +path+, where Ruby says a block was written, name no file? The plain Ruby compiler asks
-      # this too (RubyCompiler.refuse_block_with_no_file!).
-      def no_file?(path) = ["-", "-e"].include?(path) || path.start_with?("(eval")
-
-      NO_FILE_MESSAGE = "This game has no file, so VBlank cannot read it. To fix this, save it in a " \
-                        "`.rb` file and run that file."
 
       # A lambda stays one, since it checks what it is given and a proc does not. `->` has its
       # arrow in its own text, and `lambda { }` does not.
@@ -454,7 +447,7 @@ module VBlank
         def own_class_write_text(node)
           return copied_text(node) unless @own_classes.include?(node.name)
 
-          "#{own_class_local(node.name)} = ::VBlank::DSL::PlainRuby::StructSettings.own_class(:#{node.name}, " \
+          "#{own_class_local(node.name)} = ::VBlank::DSL::StructSettings.own_class(:#{node.name}, " \
             "(#{rewritten_text(node.value)}))"
         end
 

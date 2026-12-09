@@ -30,12 +30,12 @@ module VBlank
         @place = place
         @walks_open = 0
         @walks_removing = 0
-        drawing = DSL::PlainRuby::StructSettings.drawing_of(kind)
+        drawing = DSL::StructSettings.drawing_of(kind)
         layer = drawing[:layer]
         drawing = drawing.except(:layer)
         @room = PoolRoom.new(builder, kind, place)
         fields = kind.members.to_h { |member| [member, @room.field_kinds.fetch(member) == :fraction ? 0.0 : 0] }
-        widths = DSL::PlainRuby::StructSettings.widths_of(kind)
+        widths = DSL::StructSettings.widths_of(kind)
         made = lambda do
           builder.record_at_boot do
             # Facing left is facing right mirrored, as the old front end's Array of Structs turns it.

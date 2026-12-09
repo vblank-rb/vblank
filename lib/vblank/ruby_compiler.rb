@@ -293,7 +293,7 @@ module VBlank
     # Is +path+ a file of the game's own that the compiler reads: not VBlank's, not Ruby's or a gem's, and not one
     # today's front end read?
     def game_code_path?(path)
-      !path.start_with?(DSL::PlainRuby::BlockChecks.library_folder, Source::RUBY_LIBRARY) && !path.include?("/gems/") &&
+      !path.start_with?(VBlank::LIBRARY_FOLDER, Source::RUBY_LIBRARY) && !path.include?("/gems/") &&
         !rewritten_file?(path)
     end
 
@@ -493,11 +493,11 @@ module VBlank
     end
 
     # Is +block+ VBlank's own? The library records its game code by hand.
-    def library_block?(block) = block.source_location&.first.to_s.start_with?(DSL::PlainRuby::BlockChecks.library_folder)
+    def library_block?(block) = block.source_location&.first.to_s.start_with?(VBlank::LIBRARY_FOLDER)
 
     # Is the file at +path+ one today's front end read (`VBlank.require_game_file`)? Its code is rewritten already, so
     # it records its game code when it runs, as VBlank's own does, and its trees on disk are not the code Ruby holds.
-    def rewritten_file?(path) = DSL::PlainRuby::InstanceVariables.game_file_loaders.key?(path)
+    def rewritten_file?(path) = DSL::GameFileLoaders.rewritten?(path)
 
     # Does +block+ record its game code itself when it runs: VBlank's own, or written in a file today's front end read?
     # A verb runs it as it is.
@@ -510,26 +510,44 @@ module VBlank
       File.dirname(format.singleton_class.instance_method(:routine).source_location.first)
     end
 
+    # The game files loaded as Ruby loads them, since the game is read by the compiler (Game#require_game_file), as a
+    # set of paths. Their code is not rewritten, so it works only where the compiler walks it. Files are loaded in the
+    # main Ractor, before any game is built, and every Ractor reads the same record.
+    def self.compiled_game_files = @compiled_game_files || Set.new.freeze
+
+    def self.record_compiled_game_file(path)
+      return if Ractor.current != Ractor.main || compiled_game_files.include?(path)
+
+      @compiled_game_files = Ractor.make_shareable(compiled_game_files | [path])
+    end
+
     # Is +format+'s routine in a game file that was loaded as Ruby loads it, since its game is read by the compiler?
     def compiled_game_format?(format)
       path = format.singleton_class.instance_method(:routine).source_location&.first
-      !path.nil? && DSL::PlainRuby::InstanceVariables.compiled_game_files.include?(path)
+      !path.nil? && compiled_game_files.include?(path)
     end
 
     # Is +method+, a format's routine (Original::Packing::Format), walked from its tree in an unpacking on the compiler?
     # Not where it records its game code itself: VBlank's own formats, and a port's in a file today's front end read.
     def walked_format_routine?(method)
       path = method.source_location&.first
-      !path.nil? && !path.start_with?(DSL::PlainRuby::BlockChecks.library_folder) && !rewritten_file?(path)
+      !path.nil? && !path.start_with?(VBlank::LIBRARY_FOLDER) && !rewritten_file?(path)
     end
+
+    # The words a game with no file is refused in.
+    NO_FILE_MESSAGE = "This game has no file, so VBlank cannot read it. To fix this, save it in a " \
+                      "`.rb` file and run that file."
+
+    # Does +path+, where Ruby says a block was written, name no file: standard input, `ruby -e` or `eval`?
+    def no_file?(path) = ["-", "-e"].include?(path) || path.start_with?("(eval")
 
     # A game read from standard input, given with `ruby -e` or made by `eval` has no file whose tree
     # the compiler can read, and nor has a block made from a method or a Symbol.
     def refuse_block_with_no_file!(block)
       path = block.source_location&.first
-      return unless path.nil? || DSL::PlainRuby.no_file?(path)
+      return unless path.nil? || no_file?(path)
 
-      raise Refused, DSL::PlainRuby::NO_FILE_MESSAGE
+      raise Refused, NO_FILE_MESSAGE
     end
   end
 end

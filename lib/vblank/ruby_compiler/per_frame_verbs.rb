@@ -535,7 +535,7 @@ module VBlank
         rescue BelowLoop::Reached => e
           raise BelowLoop.refusal(e)
         rescue NoMethodError => e
-          raise Refused.refusal_for_handle_method_on_number(e, DSL::PlainRuby::BlockChecks.library_folder) || e
+          raise Refused.refusal_for_handle_method_on_number(e, VBlank::LIBRARY_FOLDER) || e
         ensure
           @ruby_compiler_below_loop&.stop
           @ruby_compiler_setup_parts.finish_watches(@ruby_compiler_setup_binding)
@@ -953,7 +953,7 @@ module VBlank
       # Is +thing+, given to `draw_in_order`, an Array that may be drawn as sprites: one setup left empty, or holding
       # Structs `drawn_as` a picture?
       def drawn_array_given?(thing)
-        thing.instance_of?(Array) && thing.all? { |item| item.is_a?(Struct) && !DSL::PlainRuby::StructSettings.drawing_of(item.class).empty? }
+        thing.instance_of?(Array) && thing.all? { |item| item.is_a?(Struct) && !DSL::StructSettings.drawing_of(item.class).empty? }
       end
 
       # The draw orders put by, each given its Arrays' pools, once every routine and scene is built (the first of the

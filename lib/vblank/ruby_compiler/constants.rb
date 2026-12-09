@@ -2,8 +2,7 @@
 
 module VBlank
   module RubyCompiler
-    # The rule for a constant named in per-frame code. It is today's front end's rule and message
-    # (DSL::PlainRuby::BlockChecks.outside_constant?), kept as the constant form of the one compiler
+    # The rule for a constant named in per-frame code, and the words it is refused in, the constant form of the one compiler
     # error: a constant is allowed when it is a piece of Ruby game code may name, is defined in the
     # game's folder or VBlank's library, or the game names it with `allow:`, on its word that the
     # constant is safe here. There is no list of what is refused, so a constant nobody thought of is
@@ -27,6 +26,18 @@ module VBlank
       # hold nothing a game could not use.
       NIL_TRUE_AND_FALSE = %i[NilClass TrueClass FalseClass].freeze
 
+      # Ruby's values and the modules that work on them, which reach nothing outside the game.
+      RUBY_VALUES = %i[Array Comparable Data Float Hash Integer Math Range Rational String Struct Symbol].freeze
+
+      # Ruby's own errors, which reach nothing outside the game either: a game raises one to stop
+      # its build with words of its own (`raise ArgumentError, "A speed is from 1 to 8."`).
+      RUBY_ERRORS = %i[ArgumentError FrozenError IndexError KeyError NameError NoMethodError
+                       NotImplementedError RangeError RuntimeError StandardError StopIteration
+                       TypeError ZeroDivisionError].freeze
+
+      # The constants game code may name that are not the game's own.
+      RUBY_BASICS = (RUBY_VALUES + RUBY_ERRORS).freeze
+
       module_function
 
       # The value of the constant +name+ read at +place+, looked up from +nesting+ as Ruby would,
@@ -38,11 +49,38 @@ module VBlank
         owner = nesting.find { |mod| mod.const_defined?(name, false) } || nesting.first || Object
         return owner.const_get(name) if owner.const_defined?(name) && plain_value?(owner.const_get(name))
 
-        if !NIL_TRUE_AND_FALSE.include?(name) && DSL::PlainRuby::BlockChecks.outside_constant?(name, nesting: nesting, folders: folders, allow: allow)
-          raise Refused, DSL::PlainRuby::BlockChecks.outside_constant_message(name, place)
+        if !NIL_TRUE_AND_FALSE.include?(name) && outside_constant?(name, nesting: nesting, folders: folders, allow: allow)
+          raise Refused, outside_constant_message(name, place)
         end
 
         owner.const_get(name)
+      end
+
+      # Is the constant +name+, looked up from +nesting+, neither a piece of Ruby game code may
+      # name, nor one +allow+ names, nor defined in one of +folders+ or VBlank's library?
+      def outside_constant?(name, nesting:, folders:, allow:)
+        return false if RUBY_BASICS.include?(name) || allow.include?(name.to_s)
+
+        !game_constant?(name, nesting, [*folders, VBlank::LIBRARY_FOLDER])
+      end
+
+      # The words for the constant +name+ refused at +place+ ("game.rb:42").
+      def outside_constant_message(name, place)
+        "`#{name}` is not part of your game, so this block cannot use it. This " \
+          "block describes what the game does as it plays. If you need `#{name}` " \
+          "while building, use it above the block and keep the result in a " \
+          "constant. If this library is safe here, add it with `allow:`. " \
+          "(at #{place})"
+      end
+
+      def game_constant?(name, nesting, folders)
+        # Ruby looks in each module around the line, then in what the innermost inherits or includes, then in Object.
+        owner = nesting.find { |mod| mod.const_defined?(name, false) } || nesting.find { |mod| mod.const_defined?(name) } || Object
+        return false unless owner.const_defined?(name)
+
+        file, = owner.const_source_location(name)
+        # Ruby keeps the path a file was started by, which `ruby game.rb` leaves relative.
+        !file.nil? && folders.any? { |folder| File.expand_path(file).start_with?(folder) }
       end
 
       # Whether Ruby finds the constant +name+ from code written inside +nesting+ (innermost first): in a module

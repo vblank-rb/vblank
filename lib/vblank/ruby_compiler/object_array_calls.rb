@@ -122,7 +122,7 @@ module VBlank
         kind = value.is_a?(Kinds::Made) ? value.kind : value.class
         refuse_not_built!(node, "An object of a class with no name, added to an Array,") if kind.name.nil?
         # A Struct drawn as sprites is kept as a pool's thing (DrawnArray), which needs no room.
-        drawn = !DSL::PlainRuby::StructSettings.drawing_of(kind).empty?
+        drawn = !DSL::StructSettings.drawing_of(kind).empty?
         raise Making::NeedsRoom.new(kind, @builder) unless drawn || @builder.room_class?(kind)
 
         held = room.kind ? "holds #{ArrayRoom::KINDS.fetch(room.kind)}" : "is empty to start with"

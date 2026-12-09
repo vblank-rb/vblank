@@ -141,23 +141,12 @@ module VBlank
         end
 
         # The attributes each game file may change through a writer (LocalNames#changing_attributes),
-        # as `:level`, by the file's path; and the files running when each game file was brought in
-        # (Game#require_game_file), so a build takes the names of the files its own game brought in
-        # and no other game's (#changing_attributes_loaded_by). Files are loaded in the main Ractor,
-        # before any game is built, and every Ractor reads the same record, as
-        # CallChanges.game_method_names.
+        # as `:level`, by the file's path. Files are loaded in the main Ractor, before any game is
+        # built, and every Ractor reads the same record, as CallChanges.game_method_names. The files
+        # running when each game file was brought in are kept beside it (GameFileLoaders), so a build
+        # takes the names of the files its own game brought in and no other game's
+        # (#changing_attributes_loaded_by).
         def self.changing_attributes_by_file = @changing_attributes_by_file || {}.freeze
-        def self.game_file_loaders = @game_file_loaders || {}.freeze
-
-        # The game files loaded as Ruby loads them, since the game is read by the compiler (Game#require_game_file), as a
-        # set of paths. Their code is not rewritten, so it works only where the compiler walks it.
-        def self.compiled_game_files = @compiled_game_files || Set.new.freeze
-
-        def self.record_compiled_game_file(path)
-          return if Ractor.current != Ractor.main || compiled_game_files.include?(path)
-
-          @compiled_game_files = Ractor.make_shareable(compiled_game_files | [path])
-        end
 
         def self.record_changing_attributes(path, names)
           return if names.empty? || Ractor.current != Ractor.main
@@ -165,23 +154,12 @@ module VBlank
           @changing_attributes_by_file = Ractor.make_shareable(changing_attributes_by_file.merge(path => names.to_set))
         end
 
-        # +path+, a game file, brought in while the files +loaders+ ran (each on the stack then,
-        # the file that asked first), the first time or again.
-        def self.record_game_file_loaders(path, loaders)
-          return if Ractor.current != Ractor.main
-
-          known = game_file_loaders.fetch(path, Set.new)
-          return if loaders.all? { |file| known.include?(file) }
-
-          @game_file_loaders = Ractor.make_shareable(game_file_loaders.merge(path => known | loaders))
-        end
-
         # The attributes the game whose block is in +game_file+ may change through a writer in
         # its files: that file's own, and those of every game file brought in while it ran. Nil
         # for a game whose file is not known, whose build takes every game file's names.
         def self.changing_attributes_loaded_by(game_file)
           changing_attributes_by_file.each_with_object(Set.new) do |(path, names), found|
-            found.merge(names) if path == game_file || game_file_loaders.fetch(path, Set.new).include?(game_file)
+            found.merge(names) if path == game_file || GameFileLoaders.by_path.fetch(path, Set.new).include?(game_file)
           end
         end
 

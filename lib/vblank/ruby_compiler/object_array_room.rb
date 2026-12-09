@@ -24,7 +24,7 @@ module VBlank
       # Refuses +kind+ where its Struct is `drawn_as` a picture: an Array of them shows each as a sprite, which a room of
       # slots does not draw, and a picture left out would be no error at all.
       def self.refuse_drawn!(kind, place)
-        return if DSL::PlainRuby::StructSettings.drawing_of(kind).empty?
+        return if DSL::StructSettings.drawing_of(kind).empty?
 
         raise Refused.not_built_yet(place, "An Array of #{Kinds::Variable.kind_words(kind)} objects drawn as sprites (`drawn_as`)")
       end

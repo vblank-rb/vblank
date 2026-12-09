@@ -44,7 +44,7 @@ module VBlank
       ASK_THEIR_FRAME = %i[__method__ __callee__ block_given? caller caller_locations local_variables].freeze
 
       # The folders whose methods are no game's: VBlank's own and Ruby's library.
-      NOT_THE_GAMES = Ractor.make_shareable([DSL::PlainRuby::BlockChecks.library_folder, Source::RUBY_LIBRARY])
+      NOT_THE_GAMES = Ractor.make_shareable([VBlank::LIBRARY_FOLDER, Source::RUBY_LIBRARY])
 
       # Ruby's own methods that read no field of the object they are asked of.
       READ_NO_FIELD = %i[class nil? is_a? kind_of? instance_of? === == != ! equal? eql? hash object_id __id__ respond_to? frozen?

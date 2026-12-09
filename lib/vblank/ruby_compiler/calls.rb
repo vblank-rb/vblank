@@ -18,12 +18,11 @@ module VBlank
       VERB_MODULES = [*BlockTakers::VERB_MODULES, Effects::VERBS, PerFrameVerbs].freeze
 
       # The classes and modules of the handles the DSL hands a game, and those the effect packs hand it
-      # (`redraw_on_change`'s, `menu`'s and the rows its block is given). Today's front end, which a
-      # handle is not, is left out, and so is the scene class a game inherits from, whose verbs are the
-      # game's (Walk#scene_or_game).
+      # (`redraw_on_change`'s, `menu`'s and the rows its block is given). The scene class a game inherits from is left out: its verbs are the game's.
+      # A DSL module that nothing includes holds no handle's methods, so it never matches.
       HANDLE_MODULES = DSL.constants(false).filter_map do |name|
         found = DSL.const_get(name, false)
-        found if found.is_a?(Module) && !found.equal?(DSL::PlainRuby) && !found.equal?(DSL::Scene)
+        found if found.is_a?(Module) && !found.equal?(DSL::Scene)
       end.push(Effects::Packs::RedrawOnChange::Shown, Effects::Packs::Menus::Menu, Effects::Packs::Menus::Items).freeze
 
       # The compiler's own methods on a builder, which no game calls.

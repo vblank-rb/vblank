@@ -297,7 +297,7 @@ module VBlank
             reason = e.reason
           rescue NoMethodError, TypeError, ZeroDivisionError => e
             # Ruby's own error, of a line of the game's. One that VBlank's code raises is a fault here.
-            raise if e.backtrace_locations&.first&.path.to_s.start_with?(DSL::PlainRuby::BlockChecks.library_folder)
+            raise if e.backtrace_locations&.first&.path.to_s.start_with?(VBlank::LIBRARY_FOLDER)
 
             raised = e
           ensure

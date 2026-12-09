@@ -61,14 +61,14 @@ module VBlank
         @builder = builder
         @kind = kind
         @local = declaration.local
-        drawing = PlainRuby::StructSettings.drawing_of(kind)
+        drawing = StructSettings.drawing_of(kind)
         layer = drawing[:layer]
         drawing = drawing.except(:layer)
         drawing = drawing.merge(facing: StructArray.turned_facing(builder, drawing[:facing])) if drawing[:facing]
         fields = kind.members.to_h { |member| [member, fraction_field?(member, declaration) ? 0.0 : 0] }
         name = builder.plain_array_list_name(*PlainRuby::Arrays.list_name_and_owner(owner, declaration))
         builder.record_collection_from_array(name, @local)
-        widths = PlainRuby::StructSettings.widths_of(kind)
+        widths = StructSettings.widths_of(kind)
         made = lambda do
           builder.declare_pool(name, fields, capacity: capacity, on_full: :stop, widths: widths, struct_fields: true,
                                              **drawing, **settings)
@@ -565,7 +565,7 @@ module VBlank
       end
 
       # The Struct's name as the game wrote it.
-      def kind_name = PlainRuby::StructSettings.name_of(@kind)
+      def kind_name = StructSettings.name_of(@kind)
 
       # What a number of the wrong kind given to +field+ is told (Pool#explain_kinds_with). A field
       # holds fractions where the build sees one given to it, as an Array of numbers does, so the

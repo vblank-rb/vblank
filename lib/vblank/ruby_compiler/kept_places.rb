@@ -128,7 +128,7 @@ module VBlank
           # A call a walk makes is per-frame code's, which hands over the number as it is.
           return false if !@ruby_compiler_in_setup || locations.any? { |each| each.path == WALK_FILE }
 
-          library = DSL::PlainRuby::BlockChecks.library_folder
+          library = VBlank::LIBRARY_FOLDER
           location = locations.find { |each| !each.path.start_with?(library) } or return false
           read_kept_places_on_return(kept, location)
           true

@@ -221,7 +221,7 @@ module VBlank
       # walked as the game's method, with the game as `self`.
       def game_pack_method?(name)
         method = method_of(@builder, name)
-        !method.nil? && game_source?(method) && !method.owner.singleton_class? && !method.owner.is_a?(Class) && !method.source_location.first.start_with?(DSL::PlainRuby::BlockChecks.library_folder)
+        !method.nil? && game_source?(method) && !method.owner.singleton_class? && !method.owner.is_a?(Class) && !method.source_location.first.start_with?(VBlank::LIBRARY_FOLDER)
       end
 
       # Is +name+ on +receiver+, a module or a class, a method of its own that the game wrote?

@@ -23,7 +23,7 @@ class TestUnpackingOnABareBuilder < Minitest::Test
     text = File.read(File.expand_path("../../../limited_formats.rb", __dir__))
     File.write(copy, text.gsub(/\b(LimitedCopy|LimitedStream)\b/) { "Plain#{Regexp.last_match(1)}" })
     load copy
-    VBlank::DSL::PlainRuby::InstanceVariables.record_compiled_game_file(copy)
+    VBlank::RubyCompiler.record_compiled_game_file(copy)
     copy
   end
 

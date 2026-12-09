@@ -273,7 +273,7 @@ module VBlank
         # as it is: a walk's, VBlank's own, or a method's, which #check_method_frame asks about once the verb is done.
         def arguments_read_again(name, given, settings, location)
           return nil unless @ruby_compiler_in_setup && read_again?(name)
-          return nil if location.path.start_with?(DSL::PlainRuby::BlockChecks.library_folder)
+          return nil if location.path.start_with?(VBlank::LIBRARY_FOLDER)
 
           # A line of game code that a once runs while building is setup code of the once's (Once#run_as_setup).
           return nil if ReadingVerbs.calls_at(location, name).any?(&:walked)

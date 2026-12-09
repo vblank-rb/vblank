@@ -739,7 +739,7 @@ module VBlank
       def drawn_kind_of(array, path)
         learnt = array_kind_learnt(path)
         kind = learnt.is_a?(String) ? @builder.class_named(learnt) : array.find { |item| Kinds::MadeVariable.keepable?(item) }&.class
-        kind && !DSL::PlainRuby::StructSettings.drawing_of(kind).empty? ? kind : nil
+        kind && !DSL::StructSettings.drawing_of(kind).empty? ? kind : nil
       end
 
       # +array+, of +kind+'s things drawn as sprites, as the pool it is kept as (DrawnArray). It starts empty and is

@@ -25,8 +25,9 @@ require_relative "dsl/plain_ruby_jumps"    # `break` and `next` in a loop the ga
 require_relative "dsl/plain_ruby_writes"   # What a write in that block does
 require_relative "dsl/plain_ruby_item_questions" # Ruby's questions about items, such as max, in that block
 require_relative "dsl/game_variables"     # What a `game_variables` line names and marks, read by both front ends
+require_relative "dsl/game_file_loaders"  # Which files brought in each game file the rewrite reads, as the compiler asks too
 require_relative "dsl/plain_ruby_instance_variables" # What an instance variable in game code is
-require_relative "dsl/plain_ruby_struct_settings" # What a Struct's block says about an Array of it
+require_relative "dsl/struct_settings"       # What a Struct's block says about an Array of it
 require_relative "dsl/plain_ruby_struct_methods"  # A Struct's methods, read as game code wherever written
 # A handle that does its work in game words is written in normal Ruby, as a game is, so it comes in
 # the way a part of a game does. Everything above this line is what that needs.

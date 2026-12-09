@@ -121,7 +121,7 @@ class TestReadingVerbs < Minitest::Test
     verbs = VBlank::RubyCompiler::BlockTakers::VERB_MODULES.flat_map(&:public_instance_methods)
 
     refute_includes verbs, :drawn_as, "a pool's pictures are written in its Struct"
-    assert_includes VBlank::DSL::PlainRuby::StructSettings::Macros.private_instance_methods, :drawn_as
+    assert_includes VBlank::DSL::StructSettings::Macros.private_instance_methods, :drawn_as
   end
 
   def test_the_lists_stepped_every_frame_are_on_the_list
