@@ -68,8 +68,9 @@ module VBlank
 
           private
 
-          # What a test says of a number: its expression, the variables it reads, and whether it is 0 where the test holds.
-          ZeroFact = Data.define(:expression, :names, :zero)
+          # What a test says of a number: its expression, the variables it reads, whether it is 0 where the test holds (+zero+) and
+          # where it does not (+else_zero+, nil where the test says nothing of it: the other side of `x > 0` is `x <= 0`).
+          ZeroFact = Data.define(:expression, :names, :zero, :else_zero)
 
           # The stops no run reaches: each under a test that says a number is 0 where an outer test says it is not, or the
           # other way, with nothing changing the variables it reads between the two.
@@ -86,7 +87,7 @@ module VBlank
               if statement.kind == :if
                 fact = zero_fact(statement.cond)
                 enter(statement.children, fact, facts, found)
-                enter(statement.else&.children || [], fact && fact.with(zero: !fact.zero), facts, found)
+                enter(statement.else&.children || [], other_side_of(fact), facts, found)
               else
                 find_unreachable(statement.children, facts, found)
               end
@@ -107,11 +108,36 @@ module VBlank
 
           # What +test+ says of a number's being 0, where it is `x == 0` or `x != 0` of an expression of variables.
           def zero_fact(test)
-            return nil unless test.kind == :binop && %i[== !=].include?(test.op) && test.rhs.kind == :int && test.rhs.value.zero?
-            return nil unless test.lhs.walk.all? { |node| %i[var_ref int binop].include?(node.kind) }
+            return nil unless test.kind == :binop
 
-            ZeroFact.new(expression: test.lhs, names: test.lhs.walk.select { |node| node.kind == :var_ref }.map(&:name).uniq, zero: test.op == :==)
+            expression, then_zero, else_zero = zero_reading(test)
+            return nil if expression.nil?
+            return nil unless expression.walk.all? { |node| %i[var_ref int binop].include?(node.kind) }
+
+            ZeroFact.new(expression: expression, names: expression.walk.select { |node| node.kind == :var_ref }.map(&:name).uniq,
+                         zero: then_zero, else_zero: else_zero)
           end
+
+          # The expression a test compares with 0, and what the test says of it being 0 on each side: `x == 0` and `x != 0`,
+          # and `x > 0`, `x >= 1`, `x < 0`, `x <= -1` (and the same with 0 first), which say it is not 0 where they hold and
+          # nothing where they do not.
+          def zero_reading(test)
+            lhs = test.lhs
+            rhs = test.rhs
+            return [lhs, true, false] if test.op == :== && int_of?(rhs, 0)
+            return [lhs, false, true] if test.op == :!= && int_of?(rhs, 0)
+            return [lhs, false, nil] if (test.op == :> && int_of?(rhs, 0)) || (test.op == :>= && int_of?(rhs, 1))
+            return [lhs, false, nil] if (test.op == :< && int_of?(rhs, 0)) || (test.op == :<= && int_of?(rhs, -1))
+            return [rhs, false, nil] if (test.op == :< && int_of?(lhs, 0)) || (test.op == :<= && int_of?(lhs, 1))
+            return [rhs, false, nil] if (test.op == :> && int_of?(lhs, 0)) || (test.op == :>= && int_of?(lhs, -1))
+
+            nil
+          end
+
+          # What the other side of the test of +fact+ says, nil where it says nothing.
+          def other_side_of(fact) = fact.nil? || fact.else_zero.nil? ? nil : fact.with(zero: fact.else_zero)
+
+          def int_of?(node, value) = node.kind == :int && node.value == value
 
           # The stops reached on every path from power-on.
           def certain_stops(program)

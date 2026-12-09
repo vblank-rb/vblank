@@ -47,6 +47,58 @@ class TestIRGuardrailStopFromPowerOn < Minitest::Test
     refute_match(/divided by 0/, err.string)
   end
 
+  # A test that the divisor is above 0 (or below it) says it is not 0 just as `!= 0` does.
+  def test_a_divide_under_a_test_that_the_divisor_is_above_zero_is_not_warned_of
+    refute_match(/divided by 0/, build_warnings_of do
+      across = 3
+      share = 0
+      game_loop do
+        across = (across + 7) % 11
+        share = 100 / across if across > 0
+      end
+    end)
+  end
+
+  def test_a_divide_under_a_test_that_the_divisor_is_at_least_one_is_not_warned_of
+    refute_match(/divided by 0/, build_warnings_of do
+      across = 3
+      share = 0
+      game_loop do
+        across = (across + 7) % 11
+        share = 100 / across if across >= 1
+      end
+    end)
+  end
+
+  def test_a_divide_under_a_test_that_the_divisor_is_below_zero_is_not_warned_of
+    refute_match(/divided by 0/, build_warnings_of do
+      across = -3
+      share = 0
+      game_loop do
+        across = (across - 7) % 11 - 10
+        share = 100 / across if across < 0
+      end
+    end)
+  end
+
+  # The other side of `across > 0` is "0 or below", which says nothing of the divisor being 0.
+  def test_a_divide_on_the_other_side_of_a_test_that_the_divisor_is_above_zero_is_still_warned_of
+    err = StringIO.new
+    VBlank.build("OTHER", console: :gba, plain_ruby: :compiled, out: StringIO.new, err: err) do
+      across = 3
+      share = 0
+      game_loop do
+        across = (across + 7) % 11
+        if across > 0
+          share = 1
+        else
+          share = 100 / across
+        end
+      end
+    end
+    assert_match(/divided by 0/, err.string)
+  end
+
   def test_a_divide_after_the_divisor_changes_under_its_test_is_still_warned_of
     err = StringIO.new
     VBlank.build("CHANGED", console: :gba, plain_ruby: :compiled, out: StringIO.new, err: err) do
@@ -148,5 +200,11 @@ class TestIRGuardrailStopFromPowerOn < Minitest::Test
     VBlank.build("STOPS", console: :gba, plain_ruby: :compiled, out: StringIO.new, err: err, &game)
     assert_match(/can stop as it plays/, err.string)
     assert_match(/never reached \(RuntimeError\)/, err.string)
+  end
+
+  private def build_warnings_of(&game)
+    err = StringIO.new
+    VBlank.build("ABOVE", console: :gba, plain_ruby: :compiled, out: StringIO.new, err: err, &game)
+    err.string
   end
 end
