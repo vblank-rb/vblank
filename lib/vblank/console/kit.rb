@@ -590,7 +590,8 @@ module VBlank
       # save in, the program's own folder is its drive, so the save file it keeps beside itself is there
       # for the reader afterwards.
       def open_core(path, save_dir:) = Diagnostics::Emulator.open_dos(path, hold: true, in_place: !save_dir.nil?)
-      def open_probe(path, save_dir:) = Diagnostics::DOSProbe.new(path, save_dir: save_dir)
+      # A PC has no multitap; the reader opens the program the same way whatever is asked.
+      def open_probe(path, save_dir:, multitap: false) = Diagnostics::DOSProbe.new(path, save_dir: save_dir)
       def save_file_extension = ".sav"
       # The 386 reads a number of any size at any address, low byte first.
       def words_at_any_address? = true
