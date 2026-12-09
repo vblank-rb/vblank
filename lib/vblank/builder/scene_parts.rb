@@ -33,9 +33,10 @@ module VBlank
       # `in_scene` is refused: a scene that declares its own sprites and backgrounds is a class.
       def in_scene(*) # :nodoc:
         raise ArgumentError, "`in_scene` is not a verb any more. A scene that has its own sprites, backgrounds or setup is a " \
-                             "class. To fix this, write the scene as a class that inherits `VBlank::Scene`. Put the lines of " \
-                             "the `in_scene` block in `initialize`, and the code that runs each frame in `update`. Then write " \
-                             "`scene YourClass` in the game's block.#{Messages::AuthorSource.at_author_line}"
+                             "class. A scene class is built only by the plain Ruby compiler. To fix this, add " \
+                             "`plain_ruby: :compiled` to `VBlank.game`. Then write the scene as a class that inherits " \
+                             "`VBlank::Scene`. Put the lines of the `in_scene` block in `initialize`, and the code that runs " \
+                             "each frame in `update`. Then write `scene YourClass` in the game's block.#{Messages::AuthorSource.at_author_line}"
       end
 
       # What the `initialize` of a scene class declared. +name+ is the scene, +at+ its `scene` line

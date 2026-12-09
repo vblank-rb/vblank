@@ -244,7 +244,9 @@ class TestSceneSetup < Minitest::Test
 
   private def both_front_ends_refuse(name, &game)
     %i[rewritten compiled].each do |front_end|
-      refused("#{name}, #{front_end}", /`in_scene`.*not a verb any more.*write the scene as a class.*VBlank::Scene/m, on: front_end, &game)
+      # Only today's front end must say a scene class needs the compiler; the compiler builds the class.
+      words = front_end == :rewritten ? /plain_ruby: :compiled/ : /write the scene as a class/
+      refused("#{name}, #{front_end}", /`in_scene`.*not a verb any more.*#{words}.*VBlank::Scene/m, on: front_end, &game)
     end
   end
 end
