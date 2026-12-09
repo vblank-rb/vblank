@@ -539,8 +539,8 @@ module VBlank
       # of its own.
       def hoist_into_routine(mark, hint, variables_before, answer, reused: [])
         children = mark.container.children
-        start = mark.last ? children.index { |statement| statement.equal?(mark.last) } + 1 : 0
-        return if children.drop(start).sum { |statement| statement.walk.count } < HOIST_AT_STATEMENTS
+        start = index_of_mark(children, mark) + 1
+        return unless at_least_statements?(children, start, HOIST_AT_STATEMENTS)
 
         body = take_statements_since(mark)
         own = (@variables.to_a.drop(variables_before) & (@pass_locals || [])) | reused
@@ -553,6 +553,19 @@ module VBlank
           @container_stack.first.add_child(IR::Build.func(name, *body))
         end
         record(IR::Build.call(name))
+      end
+
+      # Do +children+ from index +start+ on hold +limit+ statements or more, counting those inside them? It stops at +limit+, so
+      # a container of thousands of statements is not walked whole to learn it holds forty.
+      def at_least_statements?(children, start, limit)
+        counted = 0
+        (start...children.length).each do |at|
+          children[at].walk do
+            counted += 1
+            return true if counted >= limit
+          end
+        end
+        false
       end
 
       # The variable for the local at +place+ that a method's call gives a number, +like+. Where the call

@@ -1285,10 +1285,18 @@ module VBlank
       !mark.container.equal?(@container_stack.last) || !mark.container.children.last.equal?(mark.last)
     end
 
+    # Where +mark+'s statement is in +children+ (-1 for a mark made before any), or nil where it is not there. The statements
+    # a mark is read for are the last few of a container, so the search starts from the end: a container of thousands of
+    # statements read at each of thousands of marks is not walked from its start each time.
+    def index_of_mark(children, mark)
+      mark.last ? children.rindex { |statement| statement.equal?(mark.last) } : -1
+    end
+    private :index_of_mark
+
     # The statements recorded since +mark+, taken out of where they were recorded and handed back.
     def take_statements_since(mark)
       children = mark.container.children
-      start = mark.last ? children.index { |statement| statement.equal?(mark.last) } : -1
+      start = index_of_mark(children, mark)
       unless mark.container.equal?(@container_stack.last) && start
         raise IR::InvariantError, "statements were taken from a place that is no longer where the builder records"
       end
@@ -1457,7 +1465,7 @@ module VBlank
       value = yield
       if value.is_a?(DSL::Value) && mark.container.equal?(@container_stack.last)
         children = mark.container.children
-        start = mark.last ? children.index { |statement| statement.equal?(mark.last) } : -1
+        start = index_of_mark(children, mark)
         recorded = start ? children[(start + 1)..] : []
         @value_statements[value.node] = recorded unless recorded.empty?
       end
