@@ -139,12 +139,14 @@ module VBlank
         raise Refused, "#{place(node)}: `Array.new` makes #{count} items, and `capacity: #{settings.capacity}` is less. Give it a capacity of #{count} or more."
       end
 
-      # An item given once for every place: one object to Ruby, which a number or nil cannot tell.
-      def refuse_array_item!(node, item)
+      # An item given once for every place: one object to Ruby, which a number or nil cannot tell. Where a block makes each
+      # item (+distinct+), text the build knows is a new String for each place, as Ruby makes it.
+      def refuse_array_item!(node, item, distinct: false, making: "`Array.new`")
         Fractions.refuse_unkept_place!(item, place(node))
+        return if distinct && item.instance_of?(String)
         return if item.nil? || (Kinds.of(item) && !choice_of(item)) || (or_nil?(item) && Kinds::Variable::KIND_WORDS.key?(item.kind) && !choice_of(item))
 
-        refuse_not_built!(node, "`Array.new` of #{Kinds::Variable.class_words(item)}")
+        refuse_not_built!(node, "#{making} of #{Kinds::Variable.class_words(item)}")
       end
 
       def times_array(node, array, count)
@@ -210,7 +212,7 @@ module VBlank
         refuse_past_capacity!(node, count, settings)
         items = Array.new(count) do |at|
           item = in_scope(block_locals(block, [at])) { block.body && value(block.body) }
-          refuse_array_item!(node, item)
+          refuse_array_item!(node, item, distinct: true)
           taken(item)
         end
         make_array(node, items, settings)

@@ -515,6 +515,7 @@ module VBlank
           return make_array_with_block(node, block, arguments, keywords)
         end
         receiver = room_of_made(receiver) if receiver.is_a?(Walk::PlayedArray) && made_array?(receiver)
+        return map_walk(node, receiver, block) if map_walk?(node, receiver, arguments, keywords)
         return walk_written_out(node, receiver, arguments) if written_out_walk?(receiver, node.name, arguments, keywords, block: true)
         return slices_walk(node, receiver, arguments, block) if node.name == :each_slice && (receiver.instance_of?(Array) || receiver.instance_of?(ArrayRoom))
         return drawn_walk(node, receiver, node.name, block) if receiver.is_a?(DrawnArray)
@@ -528,6 +529,29 @@ module VBlank
         refuse_not_built!(node, "A block given to `#{node.name}`") unless walked
 
         known_or_counted(node, block, walked, receiver)
+      end
+
+      # Is +node+ `map` with a block, on an Array or a Range that setup made and the game does not change?
+      def map_walk?(node, receiver, arguments, keywords)
+        node.name == :map && node.block.is_a?(Prism::BlockNode) && arguments.empty? && keywords.empty? &&
+          (receiver.instance_of?(Array) || (receiver.instance_of?(Range) && receiver.begin.is_a?(Integer) && receiver.end.is_a?(Integer)))
+      end
+
+      # `items.map { |item| ... }` at +node+: the block walked once for each item, as `each` walks it, and the Array of what it
+      # gave, made as `Array.new(count) { ... }` makes one. Each item is a new object, so text the block builds is allowed.
+      def map_walk(node, receiver, block)
+        jump = block.body && leaving_jump(block.body)
+        refuse_not_built!(jump, "`#{jump.slice.split.first}` out of the block of `map`") if jump
+        count = receiver.size
+        refuse_not_built!(node, "`map` of more than #{MOST_ROUNDS_WRITTEN_OUT} items") if count > MOST_ROUNDS_WRITTEN_OUT
+
+        items = Array.new(count) do |at|
+          given = receiver.instance_of?(Range) ? receiver.begin + at : walked_item(node, receiver, at)
+          item = in_scope(block_locals(block, [given])) { block.body && value(block.body) }
+          refuse_array_item!(node, item, distinct: true, making: "`map`")
+          taken(item)
+        end
+        make_array(node, items)
       end
 
       # `image` written where the game plays, given its art as a block. An image is made once, while the game builds,

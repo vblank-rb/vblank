@@ -1,0 +1,36 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "ruby_answers"
+
+# `map` on an Array or a Range that setup made, and `Array.new` given a block that gives text, in game code on the plain Ruby
+# compiler (RubyCompiler::Loops#map_walk, ArrayMaking#make_array_with_block).
+class TestMapInGameCode < Minitest::Test
+  include RubyAnswers
+
+  CASES = {
+    "a range of numbers" => proc { m = 0; game_loop { m += (1..4).map { |i| i * 2 }.sum } },
+    "an Array of numbers" => proc { m = 0; game_loop { m += [3, 5, 9].map { |x| x + 1 }.max } },
+    "a block that reads a number the game changes" => proc { a = m = 0; game_loop { a += 1; q = [1, 2, 3].map { |x| x * a }; m = q[0] + q[2] } },
+    "rows of text" => proc { m = 0; game_loop { rows = (0...3).map { |r| (0...4).map { |c| (r + c).even? ? "#" : "$" }.join }; m += rows[1].size * 10 + rows.size } },
+    "the widest of two texts" => proc { m = 0; game_loop { m += %w[ab abcd].map { |row| row.size }.max } },
+    "Symbols" => proc { a = m = 0; game_loop { a += 1; names = [:a, :b].map { |s| s }; m += names[a % 2] == :b ? 1 : 10 } },
+    "a map of a map" => proc { m = 0; game_loop { m += [1, 2].map { |x| [x, x * 2].map { |y| y + 1 }.sum }.sum } },
+    "Array.new given a block that gives text" => proc { m = 0; game_loop { rows = Array.new(3) { |at| "#" * (at + 1) }; m += rows[2].size + rows.size } },
+    "Array.new of text with no name for the round" => proc { m = 0; game_loop { rows = Array.new(2) { "ab" }; m += rows[0].size + rows[1].size } }
+  }.freeze
+
+  CASES.each do |name, game|
+    define_method(:"test_#{name.tr(' ?', '__')}") { agrees(name, reads: %i[m], passes: 4, on: COMPILER, &game) }
+  end
+
+  REFUSED = {
+    "a leave from the block" => [/`next` out of the block of `map`/, proc { m = 0; game_loop { m += [1, 2].map { |x| next 3 if x == m; x }.sum } }],
+    "a long range" => [/`map` of more than 64 items/, proc { m = 0; game_loop { m += (1..70).map { |i| i }.sum } }],
+    "items that are Arrays" => [/`map` of an Array/, proc { m = 0; game_loop { m += [1, 2].map { |x| [x, 1] }.size } }]
+  }.freeze
+
+  REFUSED.each do |name, (words, game)|
+    define_method(:"test_#{name.tr(' ', '_')}_is_refused") { refused(name, words, on: :compiled, &game) }
+  end
+end
