@@ -145,4 +145,18 @@ class TestStartOverSceneSharedParts < Minitest::Test
       end
     end
   end
+  # A local of the game block that holds the part is another holder: the part's field is not the scene's alone.
+  def test_a_part_that_declares_a_routine_and_a_local_of_the_game_also_holds_is_still_refused
+    refused("routine part held by a local", /`start_over` or `keep part:` in a game where setup makes a field the game changes, of the object in `held`.*\(`@n`\)/m, on: :compiled) do
+      k = 0
+      owner = scene SceneWithRoutinePart
+      held = owner.routine_part
+      game_loop do
+        k += 1
+        owner.update
+        held.step
+        start_over owner if k == 3
+      end
+    end
+  end
 end
