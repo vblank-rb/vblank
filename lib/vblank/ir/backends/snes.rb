@@ -266,7 +266,7 @@ module VBlank
           carries = cache.facts.carries(board, screen_colors: settings.screen_colors, sprite_colors: settings.sprite_colors,
                                                sprite_tiles: settings.sprite_tiles, background_tiles: settings.background_tiles,
                                                console_player: settings.console_player)
-          Runtime.reserve(memory, carries, notes_apart: settings.notes_apart)
+          Runtime.reserve(memory, carries, notes_apart: settings.notes_apart, counts_by_pass: @sleeps_every_pass)
           Runtime::Frame.reserve_last_pass(memory) if cache.plan.keeps_last_pass_number?
           memory.keep_scratch_room(Runtime.scratch_bytes(carries, fractions: Lowering.fractions_named?(program)))
           lowering = try.made = Lowering.new(program, memory: memory, sprite_squares: settings.sprite_squares,

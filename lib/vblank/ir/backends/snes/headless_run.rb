@@ -381,7 +381,7 @@ module VBlank
             @vars = variables
             @lists = lists
             @screen = picture
-            if sound_program? && frame != :end
+            if sound_program? && frame != :end && pass_counts_kept?
               logged = console_logged(logged_by_pass(frame))
               read_sound_entries(logged)
               @wakes_by_pass[frame] = wakes_expected(marks_total(marks_by_pass(frame)))
@@ -390,7 +390,7 @@ module VBlank
             elsif sound_program? && @last_pass_read
               @sounds = sounds_at_end
             else
-              @sounds = frame == :end || !sound? ? sounds : logged_by_pass(frame)
+              @sounds = frame == :end || !sound? || !pass_counts_kept? ? sounds : logged_by_pass(frame)
               read_sound_entries(@sounds) if sound? && !sound_program?
             end
             @apu_ram = @core.apu_ram if frame == :end && sound?
@@ -605,6 +605,11 @@ module VBlank
 
           def sound? = @places.runtime.key?(Runtime::Sound::LOGGED)
 
+          # Whether the cartridge kept the sound log's count as each pass's wait ended. Only the cartridge a checked run
+          # reads does (SNES#initialize's +sleeps_every_pass+); any other is read pass by pass from the pass counter
+          # alone, and its sounds are counted as the game is found waiting.
+          def pass_counts_kept? = @places.runtime.key?(Runtime::Sound::LOGGED_BY_PASS)
+
           # Whether writes the log already counts are still queued for the sound unit, when its
           # registers cannot be held to the log yet.
           def sound_writes_waiting?
@@ -683,7 +688,8 @@ module VBlank
             places = compact_songs_played.places
             return [] if places.zero?
 
-            pass = frame == :end ? @last_pass_read : frame
+            # Where no pass's count was kept, the places as they are now.
+            pass = (frame == :end ? @last_pass_read : frame) if pass_counts_kept?
             wake = (wakes_expected(marks_total(marks_by_pass(pass))) if pass)
             return [] if wake&.zero? # no wake yet, so no row of the ring written
 
@@ -743,7 +749,7 @@ module VBlank
           # Whether the cartridge has kept that count for +pass+ yet: its slot carries the pass's
           # number. True for a game that makes no sound.
           def sounds_counted?(pass)
-            return true unless sound?
+            return true unless sound? && pass_counts_kept?
             return false unless half(logged_slot(pass)) == (pass & 0xFFFF)
 
             !sound_program? || wakes_done >= wakes_expected(marks_total(marks_by_pass(pass)))
