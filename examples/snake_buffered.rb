@@ -100,7 +100,7 @@ module BufferedSnake
     xs = Array.new(capacity: BODY_CAP)
     ys = Array.new(capacity: BODY_CAP)
 
-    state    = 0    # 0 = title, 1 = playing, 2 = game over
+    state    = :title # :title, :playing or :game_over
     blink    = true
     dx       = 1
     dy       = 0
@@ -145,8 +145,8 @@ module BufferedSnake
     # Start a fresh game: reset the body, face right, zero the score, place the food.
     # No board painting here — the playing scene repaints every frame anyway.
     func :new_game do
-      xs = Array.new(capacity: BODY_CAP)
-      ys = Array.new(capacity: BODY_CAP)
+      xs.clear
+      ys.clear
       START_CELLS.each do |cx, cy|
         xs.push cx
         ys.push cy
@@ -157,7 +157,7 @@ module BufferedSnake
       ndy = 0
       score = 0
       call :spawn_food
-      state = 1
+      state = :playing
     end
 
     # Advance the snake one cell — pure game logic, no drawing (draw_all handles the
@@ -169,14 +169,11 @@ module BufferedSnake
       hx = xs.last + dx
       hy = ys.last + dy
 
-      self_hit = false
-      repeat(xs.length) do |i|
-        self_hit = true if xs[i] == hx && ys[i] == hy
-      end
+      self_hit = (0...xs.length).any? { |i| xs[i] == hx && ys[i] == hy }
 
       dead = hx < MIN_COL || hx > MAX_COL || hy < MIN_ROW || hy > MAX_ROW || self_hit
       if dead
-        state = 2
+        state = :game_over
         beep :die
       else
         xs.push hx
@@ -207,11 +204,7 @@ module BufferedSnake
       end
 
       every(0.5, :seconds) do
-        if blink
-          blink = false
-        else
-          blink = true
-        end
+        blink = !blink
       end
       draw_text "PRESS START", :center, 96, :gray if blink
       randomize
@@ -254,11 +247,7 @@ module BufferedSnake
       draw_text "SCORE", :right, 80, :gray, within: STAT_LABEL
       draw_number score, :left, 80, :white, digits: 3, within: STAT_NUMBER
       every(0.5, :seconds) do
-        if blink
-          blink = false
-        else
-          blink = true
-        end
+        blink = !blink
       end
       draw_text "PRESS START", :center, 110, :gray if blink
       call :new_game if pressed(:start)
@@ -266,9 +255,9 @@ module BufferedSnake
 
     game_loop do
       case state
-      when 0 then call :title
-      when 1 then call :playing
-      when 2 then call :game_over
+      when :title then call :title
+      when :playing then call :playing
+      when :game_over then call :game_over
       end
     end
   end

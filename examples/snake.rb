@@ -12,7 +12,7 @@
 # It shows off the pieces that make a real game: Arrays the game keeps as lists
 # for the growing body (two parallel ones, xs and ys, one cell per segment), `seed`/`rand` for where
 # the food appears, `every` for the movement beat, `draw_number` for the live
-# score, and scenes wired together with a state variable.
+# score, and scenes wired together with a state variable that holds a Symbol.
 #
 # --- Why the play field is drawn incrementally, not redrawn every frame ---
 # The console draws to a single screen buffer that the TV is reading at the same
@@ -128,7 +128,7 @@ module Snake
     ys = Array.new(capacity: here.body_cap)
 
     # --- RAM variables (each `var` hands back a handle we compare and mutate) ---
-    state    = 0    # 0 = title, 1 = playing, 2 = game over (picked by the case below)
+    state    = :title # :title, :playing or :game_over (picked by the case below)
     blink    = true # flashes the "PRESS START" prompt on and off
     dx       = 1       # current heading, in cells per step (one axis at a time)
     dy       = 0
@@ -202,9 +202,9 @@ module Snake
     # Start a fresh game: reset the body to the opening snake, face right, zero the
     # score, place the first food, paint the board once, and switch to playing.
     func :new_game do
-      # A new Array in place of the old one empties the body, as Ruby would.
-      xs = Array.new(capacity: here.body_cap)
-      ys = Array.new(capacity: here.body_cap)
+      # Empty the body, then lay the opening snake into it.
+      xs.clear
+      ys.clear
       here.start_cells.each do |cx, cy|
         xs.push cx
         ys.push cy
@@ -218,7 +218,7 @@ module Snake
       # screen, so the food has to be placed before, not drawn before, the clear).
       call :spawn_food
       call :draw_board
-      state = 1
+      state = :playing
       painted = false # the game-over screen, when it comes, is painted afresh
     end
 
@@ -231,16 +231,13 @@ module Snake
       hy = ys.last + dy
 
       # Would the new head land on a cell the body already occupies?
-      self_hit = false
-      repeat(xs.length) do |i|
-        self_hit = true if xs[i] == hx && ys[i] == hy
-      end
+      self_hit = (0...xs.length).any? { |i| xs[i] == hx && ys[i] == hy }
 
       # Game over if we hit a wall or ourselves. (Landing on the very last tail
       # cell counts too — the simplest "don't touch yourself at all" rule.)
       dead = hx < here.min_col || hx > here.max_col || hy < here.min_row || hy > here.max_row || self_hit
       if dead
-        state = 2
+        state = :game_over
         beep :die
         # Record a new best. Setting a save_var writes it through to save memory
         # automatically, so the high score is kept even after the power goes off.
@@ -288,11 +285,7 @@ module Snake
     # Flash the prompt named +prompt+ on and off twice a second, painting only its line.
     blink_prompt = lambda do |prompt|
       every(0.5, :seconds) do
-        if blink
-          blink = false
-        else
-          blink = true
-        end
+        blink = !blink
         call prompt
       end
     end
@@ -369,9 +362,9 @@ module Snake
     # --- Main loop: pick the scene for the current state, every frame ---
     game_loop do
       case state
-      when 0 then call :title
-      when 1 then call :playing
-      when 2 then call :game_over
+      when :title then call :title
+      when :playing then call :playing
+      when :game_over then call :game_over
       end
     end
   end
