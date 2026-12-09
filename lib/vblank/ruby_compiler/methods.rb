@@ -201,7 +201,7 @@ module VBlank
       def part_call(node, receiver, name, arguments, keywords)
         return walk_proc(node, receiver, arguments, keywords) if proc_call?(receiver, name)
         return block_parameter_call(node, receiver, name, arguments, keywords) if receiver.is_a?(OwnBlocks::OwnBlock)
-        return NOT_A_PART if receiver.equal?(@builder) || played?(receiver)
+        return NOT_A_PART if played?(receiver) || (receiver.equal?(@builder) && !game_pack_method?(name))
         return NOT_A_PART if CORE.any? { |kind| receiver.is_a?(kind) } && !module_function?(receiver, name)
 
         method = method_of(receiver, name) or return NOT_A_PART
@@ -214,6 +214,13 @@ module VBlank
         return assign_by_method(node, receiver, method, arguments) if assigning?(node, method)
 
         walk_method(node, receiver, method, arguments, keywords)
+      end
+
+      # Is +name+ a verb of one of the game's own packs (`uses`): a method the builder answers that is written in a file of the
+      # game's, not VBlank's? It is walked as the game's method, with the game as `self`.
+      def game_pack_method?(name)
+        method = method_of(@builder, name)
+        !method.nil? && game_source?(method) && !method.source_location.first.start_with?(DSL::PlainRuby::BlockChecks.library_folder)
       end
 
       # Is +name+ on +receiver+, a module or a class, a method of its own that the game wrote?

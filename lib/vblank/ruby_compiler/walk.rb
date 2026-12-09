@@ -1586,7 +1586,7 @@ end
           why, fix = REFUSED_CALLS[node.name]
         end
         raise Refused.at(place(node), "`#{node.name}`", why: why, fix: fix) if why
-        return if node.receiver || node.name == :loop || !@self.equal?(@builder) || Calls.verb?(@builder, node.name)
+        return if node.receiver || node.name == :loop || !@self.equal?(@builder) || Calls.verb?(@builder, node.name) || game_pack_method?(node.name)
 
         refuse_not_built!(node, "`#{node.name}`")
       end
