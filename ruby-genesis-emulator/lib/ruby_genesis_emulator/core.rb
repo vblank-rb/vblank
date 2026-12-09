@@ -102,7 +102,10 @@ module RubyGenesisEmulator
       @frames = 0
       @picture = nil
       @picture_buffer = String.new(encoding: Encoding::BINARY)
-      @picture_changed = false
+      @picture_serial = 0 # counts the pictures that differed from the one before
+      @colors_serial = nil
+      @colors_as_table = nil
+      @colors_as_serial = nil
       @audio = "".b
       @width = WIDTH
       @height = HEIGHT
@@ -156,11 +159,25 @@ module RubyGenesisEmulator
     # from the ones it handed over before, which is far quicker than turning them into colours. So the
     # list must not be changed by whoever is given it.
     def colors
-      return @colors if @colors && !@picture_changed
+      return @colors if @colors && @colors_serial == @picture_serial
 
-      @picture_changed = false
+      @colors_serial = @picture_serial
       # A lookup Array#values_at makes in C for every pixel, not a Ruby block run for each.
       @colors = PIXEL_COLORS.values_at(*(@picture || video_buffer).unpack("v*")).freeze
+    end
+
+    # The last frame's picture with each pixel read through +table+, a list of 65536 entries by the
+    # pixel the core drew (the two bytes #video_buffer holds): what a reader wants of each colour, in
+    # one step, so it makes one list for a picture where #colors and a second pass over it make two.
+    # Like #colors, a picture that has not changed is the same list again for the same +table+, and the
+    # list must not be changed by whoever is given it. +table+ must be the same object between asks to
+    # get that.
+    def colors_as(table)
+      return @colors_as if @colors_as && @colors_as_table.equal?(table) && @colors_as_serial == @picture_serial
+
+      @colors_as_table = table
+      @colors_as_serial = @picture_serial
+      @colors_as = (@picture || video_buffer).unpack("v*").map! { |pixel| table[pixel] }.freeze
     end
 
     # The last frame's picture as the core drew it: #width × #height pixels, two bytes each, row
@@ -378,7 +395,7 @@ module RubyGenesisEmulator
 
       width = @frontend.picture_width
       height = @frontend.picture_height
-      @picture_changed = true if different || width != @width || height != @height
+      @picture_serial += 1 if different || width != @width || height != @height
       @width = width
       @height = height
       @picture = @picture_buffer

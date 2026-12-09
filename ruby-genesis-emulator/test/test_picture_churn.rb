@@ -112,4 +112,48 @@ class TestPictureChurn < Minitest::Test
     assert_equal before, kept
     refute_equal before, @core.video_buffer
   end
+
+  # The same picture read through a table of its own (a colour of the console's raw pixel to what the
+  # reader wants): one list for a changed picture, and the same list again for one that did not change.
+  WIDENED = Array.new(0x10000) { |pixel| RubyGenesisEmulator::Core::PIXEL_COLORS.fetch(pixel) * 3 }.freeze
+  BIG_LIST_BYTES = 200_000
+
+  private def big_lists_made
+    GC.start
+    GC.disable
+    ObjectSpace.trace_object_allocations_start
+    yield
+    ObjectSpace.trace_object_allocations_stop
+    made = 0
+    ObjectSpace.each_object(Array) { |list| made += 1 if ObjectSpace.allocation_sourcefile(list) && ObjectSpace.memsize_of(list) >= BIG_LIST_BYTES }
+    ObjectSpace.trace_object_allocations_clear
+    made
+  ensure
+    GC.enable
+  end
+
+  def test_a_changed_picture_read_through_a_table_makes_one_list
+    @core.colors_as(WIDENED)
+    made = big_lists_made do
+      FRAMES.times do |frame|
+        backdrop(frame.even? ? 1 : 0)
+        2.times { @core.run_frame }
+        @core.colors_as(WIDENED)
+      end
+    end
+    assert_operator made, :<=, FRAMES, "a changed picture was read into more than the one list"
+  end
+
+  def test_a_picture_that_did_not_change_read_through_a_table_is_the_same_list
+    first = @core.colors_as(WIDENED)
+    FRAMES.times { @core.run_frame }
+    assert_same first, @core.colors_as(WIDENED)
+  end
+
+  def test_the_table_reads_each_pixel_as_the_9_bit_colour_the_table_maps
+    assert_equal @core.colors.map { |colour| colour * 3 }, @core.colors_as(WIDENED)
+    backdrop(1)
+    2.times { @core.run_frame }
+    assert_equal @core.colors.map { |colour| colour * 3 }, @core.colors_as(WIDENED)
+  end
 end

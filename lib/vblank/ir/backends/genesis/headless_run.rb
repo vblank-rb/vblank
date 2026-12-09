@@ -311,12 +311,7 @@ module VBlank
           # left it. Most frames show the picture the last one did, and the core hands the same list
           # back for those, so its colours are widened once.
           def picture_now(camera)
-            colors = @core.colors
-            unless colors.equal?(@colors_widened)
-              @colors_widened = colors
-              @shown_widened = colors.map { |color| COLORS.fetch(color) }
-            end
-            Picture.new(shown: @shown_widened, width: @core.width, height: @core.height, camera_x: camera[0], camera_y: camera[1])
+            Picture.new(shown: @core.colors_as(pixel_to_color), width: @core.width, height: @core.height, camera_x: camera[0], camera_y: camera[1])
           end
 
           # The picture's check, worked out once for a picture shown frame after frame.
@@ -335,6 +330,15 @@ module VBlank
             blue = Console::GenesisHardware.widen((color >> 6) & 7)
             red | (green << 5) | (blue << 10)
           end)
+
+          # Each pixel the emulator draws (a 16-bit number) as that 15-bit colour, in one lookup, so a picture is
+          # read into one list (RubyGenesisEmulator::Core#colors_as). Made when first asked, as the emulator
+          # is loaded then, and once per Ractor, which each keeps its own.
+          def pixel_to_color
+            Ractor.store_if_absent(:genesis_pixel_to_color) do
+              RubyGenesisEmulator::Core::PIXEL_COLORS.map { |color| COLORS.fetch(color) }.freeze
+            end
+          end
 
           # Where a painted screen's camera puts the view; [0, 0] until a painted screen is made.
           def read_camera
