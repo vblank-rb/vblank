@@ -226,15 +226,14 @@ module VBlank
             # `effects_start: :on_next_tick` the asks of earlier wakes wait for the tick (beside the last of the wake after, on a
             # driver that keeps the last request), and an ask of an effect in a group is weighed at the wake that hears it. A
             # driver whose tick stops while the music is silent is played where the effects have a tempo of their own to count.
-            # Effects on the song's tempo (`effects_tempo: :song`) tick on the song's count; they are played alone, not yet with
-            # either of those two habits.
+            # Effects on the song's tempo (`effects_tempo: :song`) tick on the song's count, with either of those two habits too:
+            # the count steps at the wake's start, so an ask that waits for a tick finds it (Runtime::SoundProgram).
             def self.timer_on_program?(program)
               return true unless IR::SoundTimeline.of(program, program.described_console).timer?
 
               nodes = program.walk.to_a
               SNES::Runtime::SoundProgram.timer_clock(program) &&
                 (IR::Tunes.effect_count_at_song_start(program).nil? || SNES::Runtime::SoundProgram.timer_clock(program).counts_effects?) &&
-                !(IR::Tunes.effects_on_tune_tempo?(program) && (IR::Tunes.effects_start_on_tick?(program) || IR::Tunes.silent_music_stops_ticks?(program))) &&
                 !(SNES::Runtime::SoundProgram.timer_clock(program).silent_stops && !SNES::Runtime::SoundProgram.timer_clock(program).counts_effects?) &&
                 songs_in_one_tempo?(program) &&
                 nodes.none? { |node| node.kind == :song && node.voices.any? { |part| IR::Tunes.part_kind(part) == :recorded } }

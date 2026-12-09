@@ -3593,9 +3593,29 @@ def self.emit_song_count_stepped_with_effects(spc, timer)
   end
   spc.instance_eval do
     label "song_count_stepped"
+    # The song playing once this wake's switch is made: the song asked for where the wake switches, else the one playing.
+    mov :a, direct(ASKED_STOPS)
+    and_ :a, imm(STOPS_FIELD >> 8)
+    cmp :a, direct(STOPS_SEEN)
+    bne "song_count_switching"
+    mov :a, direct(ASKED_SONG)
+    cmp :a, direct(PLAYING)
+    bne "song_count_switching"
     mov :a, direct(PLAYING)
+    bra "song_count_playing"
+    label "song_count_switching"
+    mov :a, direct(ASKED_SONG)
+    label "song_count_playing"
     and_ :a, imm(SONG_ENDING - 1)
     mov :y, :a
+    if timer.silent_stops # a silent wake ticks neither count (Reference::Player#step_tempo_counts)
+      mov :a, direct(ASKED_LEVEL)
+      bne "song_count_runs"
+      mov abs("song_tick"), :a
+      mov abs("effects_tick"), :a
+      jmp "song_count_silent"
+      label "song_count_runs"
+    end
   end
   added.call("now")
   spc.instance_eval do
@@ -3617,6 +3637,7 @@ def self.emit_song_count_stepped_with_effects(spc, timer)
       mov abs("effects_share_high"), :a
       label "song_share_kept"
     end
+    label "song_count_silent" if timer.silent_stops
   end
   added.call("next")
   spc.instance_eval do
@@ -3639,7 +3660,7 @@ end
               count = plan.effects.size
               spc.instance_eval do
                 label "frame_walk_switched" # a wake that switched songs: logged once the voices are written
-                call "song_count_stepped" if timer&.song_steps
+                call "song_count_stepped" if timer&.song_steps && !timer.on_song_tempo
                 SoundProgram.emit_phase_mark(self, :voices_planning)
                 call "voice_writes_planned"
                 call "play_lanes" if lanes
@@ -3647,7 +3668,7 @@ end
                 SoundProgram.emit_phase_mark(self, :switch_logged)
                 bra "frame_walk_written"
                 label "frame_walk"
-                call "song_count_stepped" if timer&.song_steps
+                call "song_count_stepped" if timer&.song_steps && !timer.on_song_tempo
                 if timer && timer.counts_effects? && !lanes
                   # A wake with no tick of the effects and nothing asked moves no effect, so there is no voice to plan
                   # for, and the voices the effects marked due stay marked for the wake whose tick moves them.
@@ -3924,7 +3945,11 @@ end
             # tempo for the effects ticks them on every wake, and keeps no count.
             def self.emit_effects_count_stepped(spc, timer)
               return unless timer.counts_effects?
-              return emit_song_count_started(spc, timer) if timer.on_song_tempo
+              if timer.on_song_tempo # the song's count steps here, after the song's start sets it, so the effects' tick is known to the asks
+                emit_song_count_started(spc, timer)
+                spc.call("song_count_stepped")
+                return
+              end
               return emit_effects_count_stepped_with_share(spc, timer) if timer.count_at_song_start
 
               step = timer.effect_step
