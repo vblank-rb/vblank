@@ -136,6 +136,8 @@ module VBlank
         words = case difference.what
                 when :never_heard
                   "#{one ? 'The reference' : 'Ours'} is never heard, so there is nothing to compare."
+                when :gain
+                  "The whole sound is #{decibel_words(one.abs)} #{one.positive? ? 'quieter' : 'louder'} than the reference."
                 when :loudness
                   "The loudness differs: #{decibel_words(one)} on ours and #{decibel_words(other)} on the reference, once their loud " \
                     "moments are matched."

@@ -20,8 +20,12 @@ class TestGenesisFastRecordings < Minitest::Test
   # rate, which both play cleanly: the cartridge's DAC holds each sample where the Ruby build's mix
   # smooths it, which moves the tone by about 17 dB of the mel distance at worst and the rolloff by
   # under a thousand hertz, and the two keep the same loudness from moment to moment.
+  #
+  # The whole sound is held too (gain_db_apart): measured in Genesis Plus GX, the cartridge plays these two clips 6.0 and
+  # 6.2 dB under the Ruby build's mix, the same for each, so 6.5 is the nearest tolerance that holds them. That level
+  # gap between the two is the one state allowed; a cartridge quieter or louder than it fails.
   HEARD_AS_RUBY = { quiet_below_db: 40, loudness_db_apart: 3, mel_db_apart: 20, noise_floor_db_apart: 12,
-                    rolloff_hz_apart: 6_000 }.freeze
+                    rolloff_hz_apart: 6_000, gain_db_apart: 6.5 }.freeze
 
   # Fifteen samples up and fifteen down, at 39000 a second: 1300 waves a second, read about three
   # samples a step, more than the sound processor can copy ahead of itself.

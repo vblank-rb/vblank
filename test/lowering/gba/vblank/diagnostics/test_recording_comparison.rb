@@ -55,6 +55,26 @@ class TestRecordingComparison < Minitest::Test
     assert_operator comparison.measures.worst_mel_db, :<, ALLOWED.fetch(:mel_db_apart)
   end
 
+  # Matching the loud moments' power makes a whole sound at the wrong volume sound alike moment by moment, so the
+  # overall gain is held on its own: a port at half the volume (6 dB) is a difference, a step a person just
+  # hears (the loudness tolerance) is not.
+  def test_a_whole_sound_at_half_the_volume_is_a_difference_of_gain
+    found = compared(tune(rate: 22_050, bits: 8, loudness: ->(_seconds) { 0.5 })).differences.find { |difference| difference.what == :gain }
+
+    assert found, "a port at half volume is heard"
+    assert_in_delta 6, found.measured.first.abs, 0.5
+  end
+
+  def test_a_whole_sound_a_little_under_the_loudness_tolerance_apart_is_heard_alike
+    assert_predicate compared(tune(rate: 22_050, bits: 8, loudness: ->(_seconds) { 0.8 })), :alike? # 1.9 dB
+  end
+
+  def test_a_game_names_how_far_apart_the_whole_sound_may_be
+    quiet = tune(rate: 22_050, bits: 8, loudness: ->(_seconds) { 0.5 })
+
+    assert_predicate compared(quiet, gain_db_apart: 7), :alike?
+  end
+
   def test_a_silent_start_is_passed_over
     assert_predicate compared(tune(rate: 22_050, bits: 8, lead: 0.5)), :alike?
   end

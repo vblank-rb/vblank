@@ -10,13 +10,16 @@ module VBlank
     #                          are not compared (40 is the usual: a sound 40 dB down is near silence)
     #   loudness_db_apart      how far apart the two may be in loudness at any moment, once their whole
     #                          loudness is matched: a sound too quiet, clipped or flattened
+    #   gain_db_apart          how far apart their whole loudness may be, the gain that matching them takes
+    #                          (left out, it is loudness_db_apart): a port at half the volume
     #   mel_db_apart           how far apart their tone may be at any moment: the mel-spectrum distance
     #                          (below), a wrong note or a wrong instrument
     #   noise_floor_db_apart   how much louder the first's quiet may be than the second's: hiss and static
     #   rolloff_hz_apart       how much lower the first's high sounds may stop than the second's: muffling
     RecordingTolerances = Data.define(:quiet_below_db, :loudness_db_apart, :mel_db_apart, :noise_floor_db_apart,
-                                      :rolloff_hz_apart) do
+                                      :rolloff_hz_apart, :gain_db_apart) do
       def initialize(**given)
+        given = { gain_db_apart: given[:loudness_db_apart] }.compact.merge(given)
         given.each do |name, value|
           next if value.is_a?(Numeric) && !value.negative?
 
@@ -27,7 +30,7 @@ module VBlank
     end
 
     # One measure out by more than the game allows, between two recordings. +what+ is +:never_heard+,
-    # +:loudness+, +:tone+, +:noise_floor+ or +:muffled+. +seconds+ and +frame+ say where the first
+    # +:gain+ (the whole sound's loudness; +measured+ is the gain in decibels, once), +:loudness+, +:tone+, +:noise_floor+ or +:muffled+. +seconds+ and +frame+ say where the first
     # moment out begins, counted from each recording's first sound (+frame+ from 1, in the first
     # recording's frames); nil for a measure of the whole recording. +measured+ is the measure on each
     # there, the first recording's and then the second's (decibels or hertz; for +:tone+ the distance
@@ -151,6 +154,7 @@ module VBlank
         quiet = (0...count).reject { |at| theirs[at].level_db > theirs_loudest - @tolerances.quiet_below_db }
         gain = gain_db(ours, theirs, loud)
         mel = loud.to_h { |at| [at, mel_distance(ours[at], theirs[at], gain)] }
+        check_gain(gain)
         check_loudness(ours, theirs, loud, gain)
         check_tone(mel)
         floors = check_noise_floor(ours, theirs, quiet, gain)
@@ -165,6 +169,14 @@ module VBlank
         return 0.0 if loud.empty?
 
         [theirs, ours].map { |side| decibels(loud.sum { |at| side[at].power } / loud.size) }.reduce(:-)
+      end
+
+      # The whole of ours is as loud as the second's: matching the loud moments (+gain+, in decibels) would otherwise make
+      # a port at the wrong volume sound alike at every moment.
+      def check_gain(gain)
+        return unless gain.abs > @tolerances.gain_db_apart
+
+        @differences << RecordingDifference.new(what: :gain, seconds: nil, frame: nil, measured: [gain], moments_over: nil)
       end
 
       def check_loudness(ours, theirs, loud, gain)
