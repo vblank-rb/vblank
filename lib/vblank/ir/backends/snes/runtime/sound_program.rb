@@ -1078,7 +1078,8 @@ module VBlank
                 emit_effect_bits_decided(spc, plan, first_voices, timer: timer)
                 emit_effect_frame(spc, steps, effect_lanes: lanes&.effects?)
               end
-              emit_voice_writes_planned(spc, plan, levels, effect_lanes: lanes&.effects?, timer_songs: !timer&.song_steps.nil?)
+              emit_voice_writes_planned(spc, plan, levels, effect_lanes: lanes&.effects?, timer_songs: !timer&.song_steps.nil?,
+                                                    effects_tick_gated: !!(timer&.silent_stops && timer.effect_step < IR::Tunes::CLOCK_MODULUS))
               emit_claims(spc, levels, alone: alone, lane_levels: lanes&.levels?)
               emit_effect_tables(spc, plan, scripts, first_voices, started) if effected
               emit_song_tables(spc, plan, ends)
@@ -1509,7 +1510,7 @@ module VBlank
             # The timer a program wakes on: the divider timer 0 counts to between two wakes (+target+), and
             # what the effects' tempo count adds each wake, in 65536ths of a tick (+effect_step+,
             # IR::Tunes.effect_tempo_step), a whole tick or more where the driver names no tempo for them.
-            TimerClock = Data.define(:target, :effect_step, :song_steps, :starts_on_tick, :count_at_song_start, :first_start)
+            TimerClock = Data.define(:target, :effect_step, :song_steps, :starts_on_tick, :count_at_song_start, :first_start, :silent_stops)
 
             # Where a driver that names its first wake (`first_wake_at:`) has the timer start: the number of the
             # mark that starts it (+mark+, the blank it comes at) and the counts of the timer to its first wake
@@ -1530,7 +1531,8 @@ module VBlank
 
               TimerClock.new(target: target.to_i, effect_step: IR::Tunes.effect_tempo_step(program) || IR::Tunes::CLOCK_MODULUS,
                              song_steps: song_steps(program, rate), starts_on_tick: IR::Tunes.effects_start_on_tick?(program),
-                             count_at_song_start: IR::Tunes.effect_count_at_song_start(program), first_start: placed)
+                             count_at_song_start: IR::Tunes.effect_count_at_song_start(program), first_start: placed,
+                             silent_stops: IR::Tunes.silent_music_stops_ticks?(program) && SNES::Music.follows_level?(program))
             end
 
             # The FirstStart of +program+'s driver, or nil where it names no first wake. The timer starts at the
@@ -3490,6 +3492,7 @@ module VBlank
             def self.emit_song_count_stepped(spc, timer)
               spc.instance_eval do
                 label "song_count_stepped"
+                SoundProgram.emit_silent_count_stands_still(self, "song_count_silent", tick: "song_tick") if timer.silent_stops
                 mov :a, direct(PLAYING)
                 and_ :a, imm(SONG_ENDING - 1)
                 mov :y, :a
@@ -3503,6 +3506,7 @@ module VBlank
                 mov :a, imm(0)
                 adc :a, imm(0)
                 mov abs("song_tick"), :a
+                label "song_count_silent" if timer.silent_stops
                 ret
               end
             end
@@ -3779,6 +3783,20 @@ module VBlank
               spc.mov(spc.direct(Sound::DSP_DATA), spc.imm(PHASES.fetch(phase)))
             end
 
+            # In a driver whose tick stops while the music is silent (Audio::SoundDriver's +silent_music_stops_ticks+),
+            # at the start of a count's step: where the music volume the wake plays at (ASKED_LEVEL) is nought, no
+            # tick comes and the count stays as it is, the code going on at +label+ (Reference::Player#timer_wake).
+            # The count's own tick is cleared in "effects_tick" or "song_tick" as +tick+ names.
+            def self.emit_silent_count_stands_still(spc, label, tick: "effects_tick")
+              spc.instance_eval do
+                mov :a, direct(ASKED_LEVEL)
+                bne "#{label}_runs"
+                mov abs(tick), :a
+                jmp label
+                label "#{label}_runs"
+              end
+            end
+
             # The effects' tempo count stepped on a wake of the timer (Reference::Player#step_tempo_counts,
             # TempoCount#stepped): it adds +timer+'s step, and where it comes round (the carry out of its 16
             # bits) the effects have a tick, left in "effects_tick" for the walk. A driver that names no
@@ -3789,6 +3807,7 @@ module VBlank
 
               step = timer.effect_step
               spc.instance_eval do
+                SoundProgram.emit_silent_count_stands_still(self, "effects_count_silent") if timer.silent_stops
                 mov :a, abs("effects_count_low")
                 clrc
                 adc :a, imm(step & 0xFF)
@@ -3799,6 +3818,7 @@ module VBlank
                 mov :a, imm(0)
                 adc :a, imm(0)
                 mov abs("effects_tick"), :a
+                label "effects_count_silent" if timer.silent_stops
                 mov :a, abs("effects_count_low") # and whether the wake after this one will tick
                 clrc
                 adc :a, imm(step & 0xFF)
@@ -3850,6 +3870,7 @@ module VBlank
                 mov abs("effects_count_high"), :a
                 mov abs("effects_share_high"), :a
                 label "effects_start_unset"
+                SoundProgram.emit_silent_count_stands_still(self, "effects_count_silent") if timer.silent_stops
               end
               loaded.call("now")
               spc.instance_eval do
@@ -3868,6 +3889,7 @@ module VBlank
                 mov abs("effects_share_low"), :a
                 mov abs("effects_share_high"), :a
                 label "effects_share_kept"
+                label "effects_count_silent" if timer.silent_stops
               end
               loaded.call("next") # and whether the wake after this one will tick
               spc.instance_eval do
@@ -5492,7 +5514,7 @@ module VBlank
             # same in for its song's first frame ("A song switched to"). So the voices' work reads no
             # song stream, as a driver's tick reads each track's next event and writes the voices
             # after (the SNESdev wiki, "Audio drivers").
-            def emit_voice_writes_planned(spc, plan, levels, effect_lanes: false, timer_songs: false)
+            def emit_voice_writes_planned(spc, plan, levels, effect_lanes: false, timer_songs: false, effects_tick_gated: false)
               word_bytes = (effect_words(plan.effects.size) + 7) / 8
               voices = DSPWrites::CHANNEL_VOICES.size
               compact = CompactSongs
@@ -5827,7 +5849,16 @@ module VBlank
                   bne "voices_effect_asked"
                   mov :a, abs_y("effect_states")
                   and_ :a, imm(STATE_RUNNING)
-                  beq "voices_effect_done"
+                  if effects_tick_gated # marked for a tick the wake's level has since taken away: no step is played, so none is written
+                    beq "voices_effect_idle"
+                    mov :a, abs("effects_tick")
+                    bne "voices_effect_ticks"
+                    label "voices_effect_idle"
+                    jmp "voices_effect_done"
+                    label "voices_effect_ticks"
+                  else
+                    beq "voices_effect_done"
+                  end
                   mov :a, abs_y("effect_left_low") # its next step due
                   or_ :a, abs_y("effect_left_high")
                   bne "voices_effect_done"
