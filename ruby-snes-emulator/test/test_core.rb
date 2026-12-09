@@ -179,6 +179,35 @@ class TestCore < Minitest::Test
     FileUtils.rm_rf(@dir)
   end
 
+  # A run stops where the 65816 is about to start an instruction at a watched address, in the middle of a
+  # frame: the frame is not counted, and the next run goes on from there. The cartridge goes round one
+  # instruction, so the address it is at after a frame is one it reaches again at once.
+  def test_a_run_stops_at_a_watched_address_part_way_through_a_frame
+    loop_at = 0x8000 + RED_BACKDROP.size - 2 # the BRA, as the cartridge is loaded at $8000
+    frames = @core.frames
+    @core.watch_at(0x7F0000, loop_at)
+
+    assert_equal 1, @core.run_to_watch_or_frame_end, "the second address watched is the one reached"
+    assert_equal frames, @core.frames, "a run stopped part way through is not a frame"
+    assert_includes [loop_at, loop_at + 1], @core.registers[:pc], "at the BRA, its second byte read"
+
+    @core.watch_at
+    assert_equal :frame_ended, @core.run_to_watch_or_frame_end
+    assert_equal frames + 1, @core.frames
+  end
+
+  def test_run_frame_goes_past_a_watched_address_to_the_end_of_the_frame
+    frames = @core.frames
+    @core.watch_at(0x8000 + RED_BACKDROP.size - 2)
+    @core.run_frame
+
+    assert_equal frames + 1, @core.frames
+  end
+
+  def test_no_more_than_two_addresses_can_be_watched
+    assert_raises(ArgumentError) { @core.watch_at(1, 2, 3) }
+  end
+
   def test_the_picture_is_the_backdrop_colour
     assert_equal [256, 224], [@core.width, @core.height]
     assert_equal [0x001F], @core.colors.uniq

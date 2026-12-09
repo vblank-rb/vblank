@@ -51,6 +51,7 @@ module RubySNESEmulator
     SOUND_WRITES = 0x800A
     PORT_READS = 0x800B
     TIMER_TICKS = 0x800C
+    WATCH = 0x800D
 
     # The S-DSP's eight voices, numbered as its registers are ($x0 to $xF for voice x).
     VOICES = (0..7)
@@ -119,13 +120,46 @@ module RubySNESEmulator
       self
     end
 
-    # Plays one frame: up to the moment the console starts its next picture.
+    # Plays one frame: up to the moment the console starts its next picture. A run stopped at a
+    # watched address (#watch_at) goes on from there to the frame's end.
     def run_frame
+      nil until run_to_watch_or_frame_end == :frame_ended
+      self
+    end
+
+    # Plays on until the console starts its next picture or the 65816 is about to start an instruction at an
+    # address #watch_at names, whichever comes first: :frame_ended, or which address (0 or 1) it reached. At a
+    # watch the picture and the frame count stay as they were, the sound made so far is kept for #take_audio,
+    # and the next call goes on from the instruction itself. A pass of a program that has an interrupt taken at
+    # the address comes back to it, and reaches it again.
+    def run_to_watch_or_frame_end
       @frontend.run
       @audio << @frontend.drain_audio
+      reached = @frontend.memory_read(WATCH, 8, 1).getbyte(0)
+      return reached - 1 if reached.positive?
+
       update_picture
       @frames += 1
+      :frame_ended
+    end
+
+    # Makes #run_to_watch_or_frame_end stop where the 65816 is about to start an instruction at one of
+    # +addresses+, two at most, each 24 bits: the bank and the address, as the program counter holds them
+    # (#registers). None watches nothing, which is how a core starts.
+    def watch_at(*addresses)
+      raise ArgumentError, "at most two addresses can be watched" if addresses.size > 2
+
+      refuse_core_without_watch!
+      @frontend.memory_write(WATCH, 0, (addresses + [0xFFFFFFFF] * (2 - addresses.size)).pack("V2"))
       self
+    end
+
+    # A core built from the probe patch before it could stop at an address.
+    private def refuse_core_without_watch!
+      return if @frontend.memory_size(WATCH) == 9
+
+      raise LoadError, "#{CoreLibrary.path} was built from an older probe patch, which cannot stop at an address. " \
+                       "Build it again with `rake compile_core` in ruby-snes-emulator/."
     end
 
     # The last frame's picture as bsnes drew it: drawn_width × drawn_height pixels, four bytes

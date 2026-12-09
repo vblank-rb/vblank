@@ -701,3 +701,103 @@ diff --git a/bsnes/target-libretro/libretro.cpp b/bsnes/target-libretro/libretro
  	vblank_memory(id, size);
  	return size;
  }
+diff --git a/bsnes/sfc/cpu/cpu.cpp b/bsnes/sfc/cpu/cpu.cpp
+index b98f19e..80d9f42 100644
+--- a/bsnes/sfc/cpu/cpu.cpp
++++ b/bsnes/sfc/cpu/cpu.cpp
+@@ -65,9 +65,23 @@ auto CPU::synchronizeCoprocessors() -> void {
+   }
+ }
+ 
++//VBLANK PROBE: where the run stops early. The harness writes up to two 24-bit addresses (bank and
++//address, as the 65816 holds them in its program counter) into vblankWatch, and retro_run then returns
++//as soon as the 65816 is about to start an instruction at either, instead of at the end of the frame,
++//with vblankWatchHit set to 1 for the first and 2 for the second. The next retro_run goes on from that
++//very instruction: the frame is neither cut short nor started again. 0xffffffff, the default, watches
++//nothing. An interrupt taken at the address goes to its handler and comes back to the address, so the
++//address can be reached twice for one pass of the program.
++uint32 vblankWatch[2] = {0xffffffff, 0xffffffff};
++uint8 vblankWatchHit = 0;
++
+ auto CPU::Enter() -> void {
+   while(true) {
+     scheduler.synchronize();
++    if(cpu.r.pc.d == vblankWatch[0] || cpu.r.pc.d == vblankWatch[1]) {
++      vblankWatchHit = cpu.r.pc.d == vblankWatch[0] ? 1 : 2;
++      scheduler.leave(Scheduler::Event::Watched);
++    }
+     uint32 address = cpu.r.pc.d;
+     uint64 before = vblankClocks;
+     cpu.main();
+diff --git a/bsnes/sfc/sfc.hpp b/bsnes/sfc/sfc.hpp
+index 60ef054..4b8e3bc 100644
+--- a/bsnes/sfc/sfc.hpp
++++ b/bsnes/sfc/sfc.hpp
+@@ -31,7 +31,7 @@ namespace SuperFamicom {
+ 
+   struct Scheduler {
+     enum class Mode : uint { Run, Synchronize } mode;
+-    enum class Event : uint { Frame, Synchronized, Desynchronized } event;
++    enum class Event : uint { Frame, Synchronized, Desynchronized, Watched } event;  //VBLANK PROBE: Watched, the 65816 reached a watched address
+ 
+     cothread_t host = nullptr;
+     cothread_t active = nullptr;
+diff --git a/bsnes/target-libretro/libretro.cpp b/bsnes/target-libretro/libretro.cpp
+index fffe0ae..50e19a9 100644
+--- a/bsnes/target-libretro/libretro.cpp
++++ b/bsnes/target-libretro/libretro.cpp
+@@ -21,6 +21,9 @@ static int16_t audio_buffer[AUDIOBUFSIZE];
+ static uint32_t audio_buffer_index = 0;
+ static uint32_t audio_buffer_max = AUDIOBUFSIZE;
+ static int16_t vblank_joypad[5][16];
++// The addresses a run stops at, and which it stopped at (RETRO_MEMORY_VBLANK_WATCH, SuperFamicom::vblankWatch in sfc/cpu/cpu.cpp).
++namespace SuperFamicom { extern uint32_t vblankWatch[2]; extern uint8_t vblankWatchHit; }
++static uint8_t vblank_watch_bytes[9] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0};
+ 
+ static int run_ahead_frames = 0;
+ 
+@@ -636,12 +639,17 @@ RETRO_API void retro_run()
+ 		for (unsigned id = 0; id < 16; id++)
+ 			vblank_joypad[port][id] = input_state(port, RETRO_DEVICE_JOYPAD, 0, id);
+ 
++	for (unsigned watch = 0; watch < 2; watch++)
++		SuperFamicom::vblankWatch[watch] = vblank_watch_bytes[watch * 4] | (vblank_watch_bytes[watch * 4 + 1] << 8)
++			| (vblank_watch_bytes[watch * 4 + 2] << 16) | ((uint32_t)vblank_watch_bytes[watch * 4 + 3] << 24);
++	SuperFamicom::vblankWatchHit = 0;
+ 	bool is_fast_forwarding = false;
+ 	environ_cb(RETRO_ENVIRONMENT_GET_FASTFORWARDING, &is_fast_forwarding);
+ 	if (is_fast_forwarding || run_ahead_frames == 0)
+ 		emulator->run();
+ 	else
+ 		run_with_runahead(run_ahead_frames);
++	vblank_watch_bytes[8] = SuperFamicom::vblankWatchHit;
+ 	audio_flush();
+ }
+ 
+@@ -805,6 +813,10 @@ RETRO_API unsigned retro_get_region()
+ #define RETRO_MEMORY_VBLANK_PORT_READS 0x800B
+ // When the sound unit's program saw timer 0 count (SuperFamicom::vblankTimerTicksTake in sfc/dsp/dsp.cpp).
+ #define RETRO_MEMORY_VBLANK_TIMER_TICKS 0x800C
++// Nine bytes, live and written by the harness: the two addresses the 65816 stops a run at (4 bytes each,
++// little-endian; 0xffffffff for none), then 1 byte the core sets to 1 or 2 when a run stopped at the first
++// or the second (SuperFamicom::vblankWatch in sfc/cpu/cpu.cpp).
++#define RETRO_MEMORY_VBLANK_WATCH 0x800D
+ 
+ namespace SuperFamicom {
+ auto vblankProbe(uint id, uint8* out, uint& size) -> uint8*;
+@@ -852,6 +864,7 @@ RETRO_API void *retro_get_memory_data(unsigned id)
+ 	if (id == RETRO_MEMORY_VBLANK_SOUND_WRITES) return vblank_sound_writes;
+ 	if (id == RETRO_MEMORY_VBLANK_PORT_READS) return vblank_port_reads;
+ 	if (id == RETRO_MEMORY_VBLANK_TIMER_TICKS) return vblank_timer_ticks;
++	if (id == RETRO_MEMORY_VBLANK_WATCH) return vblank_watch_bytes;
+ 	return vblank_memory(id, size);
+ }
+ 
+@@ -862,6 +875,7 @@ RETRO_API size_t retro_get_memory_size(unsigned id)
+ 	if (id == RETRO_MEMORY_VBLANK_SOUND_WRITES) { vblank_sound_writes = SuperFamicom::vblankSoundWritesTake(size); return size; }
+ 	if (id == RETRO_MEMORY_VBLANK_PORT_READS) { vblank_port_reads = SuperFamicom::vblankPortReadsTake(size); return size; }
+ 	if (id == RETRO_MEMORY_VBLANK_TIMER_TICKS) { vblank_timer_ticks = SuperFamicom::vblankTimerTicksTake(size); return size; }
++	if (id == RETRO_MEMORY_VBLANK_WATCH) return sizeof(vblank_watch_bytes);
+ 	vblank_memory(id, size);
+ 	return size;
+ }
