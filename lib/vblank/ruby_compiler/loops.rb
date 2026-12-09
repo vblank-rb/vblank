@@ -616,11 +616,11 @@ module VBlank
       # more of the block than Ruby's single run does, but keeps a local it sets as a variable. `layer` is
       # not here: what its block declares is setup, and in per-frame code it is refused. `menu` runs its
       # block once, at once, handed the rows to add to; a row's own block is refused (BlockTakers).
-      BLOCK_VERBS = %i[every after repeat inside menu].freeze
+      BLOCK_VERBS = %i[every after repeat inside menu drawing_for_local_player].freeze
 
       # The methods of handles whose block runs where the method is written, under the method's own
       # tests: `bounce!` runs it at each turn.
-      HANDLE_BLOCK_METHODS = Ractor.make_shareable({ DSL::Value => %i[bounce!], DSL::Pool => %i[each] })
+      HANDLE_BLOCK_METHODS = Ractor.make_shareable({ DSL::Value => %i[bounce!], DSL::Pool => %i[each], DSL::List => %i[each each_with_index], Effects::Packs::Menus::Items => %i[item] })
 
       # Is +name+ on +receiver+ a verb that takes a block of per-frame code run where it is written?
       def block_verb?(receiver, name)
@@ -653,7 +653,8 @@ module VBlank
         walk = self
         inner = WalkedBlock.new do |*given|
           walk.walk_block_played(block, given, repeat: node.name == :repeat && receiver.equal?(@builder),
-                                        every: node.name == :every && receiver.equal?(@builder))
+                                        every: node.name == :every && receiver.equal?(@builder),
+                                        read_where_used: node.name == :drawing_for_local_player)
         end
         @builder.noting_verb_error { Calls.apply(receiver, node.name, arguments, keywords, &inner) }
       end
@@ -672,12 +673,12 @@ module VBlank
       public
 
       # Walks +block+ given +given+, as code the game runs on some passes or rounds alone.
-      def walk_block_played(block, given, repeat: false, every: false)
+      def walk_block_played(block, given, repeat: false, every: false, read_where_used: false)
         body = block.body
         nexts = body && jump_of_block?(body, Prism::NextNode)
         breaks = body && jump_of_block?(body, Prism::BreakNode)
         in_played_loop_or_branch(repeat_block: repeat && breaks && !nexts) do
-          in_scope(block_locals(block, given)) do
+          in_scope(block_locals(block, given, read_where_used: read_where_used)) do
             if nexts || (every && breaks)
               in_one_round_loop(repeat_leaves: repeat && breaks, break_ends_round: every) { statement(body) }
             else

@@ -314,7 +314,7 @@ module VBlank
       # and what it costs.
       #++
       def sort!(&block)
-        RubyCompiler.refuse_game_block!(@builder, :sort!, block)
+        RubyCompiler.refuse_game_block!(@builder, :sort!, block, fix: "To fix this, sort an Array: write the items as `scores = [3, 1, 2]`, and call `scores.sort!` there. Or call `sort!` on the list with no block, for the smallest first.")
         sort_routines.call(SortOrder.item_key(block ? SortOrder.descending_by_comparison?(block) : false),
                            SortOrder.author_line)
         self
@@ -323,7 +323,7 @@ module VBlank
       # Puts the items in order by what the block gives for each: the item itself, `{ |n| n }`, is
       # the smallest first, and minus the item, `{ |n| -n }`, the biggest first.
       def sort_by!(&block)
-        RubyCompiler.refuse_game_block!(@builder, :sort_by!, block)
+        RubyCompiler.refuse_game_block!(@builder, :sort_by!, block, fix: "To fix this, sort an Array: write the items as `scores = [3, 1, 2]`, and call `scores.sort_by! { |s| -s }` there.")
         probe = Value.new(@builder, Build.var_ref(SORT_KEY_PROBE))
         key = @builder.with_expressions_untracked do
           SortOrder.key_from(probe, block) { |node| :item if node.kind == :var_ref && node.name == SORT_KEY_PROBE }

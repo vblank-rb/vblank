@@ -13,11 +13,12 @@ module VBlank
       SETUP = %i[image border song font data_pack save_data place part layer inside shell_screen entry in_scene].freeze
 
       # The verbs whose block is compiled (PerFrameVerbs): walked where the verb runs it, or, for `draw_in_order`, each time
-      # the verb asks it for a thing's number (PerFrameVerbs#game_answer_block).
-      GAME_CODE = %i[game_loop scene func once_a_frame every after repeat each_pass draw_in_order].freeze
+      # the verb asks it for a thing's number (PerFrameVerbs#game_answer_block). `drawing_for_local_player`'s is walked where it
+      # is written (Loops::BLOCK_VERBS), handed the player number read where it is used, never kept in a variable.
+      GAME_CODE = %i[game_loop scene func once_a_frame every after repeat each_pass draw_in_order drawing_for_local_player].freeze
 
       # The verbs whose block is game code that the compiler does not build yet, or that take none.
-      NOT_BUILT = %i[drawing_for_local_player].freeze
+      NOT_BUILT = %i[].freeze
 
       # The verbs that take no block, and raise their own plain-words error where they are given one, as they do on
       # today's front end (Builder#reject_block!). The compiler lets that error speak, in setup and in game code alike.
@@ -35,21 +36,21 @@ module VBlank
       # shape's are asked for each row's answer as the game plays (PerFrameVerbs#game_answer_block). A data pack's
       # `fill_from_copy` keeps its block, the unpacking's routine, which is walked as the unpacking is built
       # (PerFrameVerbs#walk_unpacking_routine).
-      HANDLES_GAME_CODE = { "Value" => %i[bounce!], "Background" => %i[scroll_each_row], "Timer" => %i[on_tick], "Pool" => %i[each func], "Spotlight" => %i[shape],
+      HANDLES_GAME_CODE = { "Value" => %i[bounce!], "Background" => %i[scroll_each_row], "Timer" => %i[on_tick], "Pool" => %i[each func], "List" => %i[each each_with_index], "Items" => %i[item], "Spotlight" => %i[shape],
                             "PackSlots" => %i[fill_from_copy] }.transform_values(&:freeze).freeze
 
-      # The methods of handles whose block is game code that the compiler does not build yet: each refuses the game's
-      # block where it is called (RubyCompiler.refuse_game_block!). A menu's row is handed its block only inside
-      # `menu`'s, which the walk runs, and refuses it there.
+      # The methods of handles whose block is game code that the compiler does not build: each refuses the game's
+      # block where it is called (RubyCompiler.refuse_game_block!), in words that name the plain Array that does what it
+      # asks. A `list`'s `sort!` and `sort_by!` read their block once, while building, to find which way to sort, and a
+      # block that does anything else would run once; an Array's are built (ArrayReorders).
       HANDLES_NOT_BUILT = {
-        "Branch" => %i[else], "List" => %i[each each_with_index sort! sort_by!],
-        "Items" => %i[item]
+        "List" => %i[sort! sort_by!]
       }.transform_values(&:freeze).freeze
 
-      # The methods of handles that run no block of a game's: they raise an error that says so, belong to the library, or
+      # The methods of handles that run no block of a game's: they raise an error that says so, belong to the library (a `Branch` comes only from `record_branch`, and its `else` refuses a game's block), or
       # are of a class only today's front end makes.
       HANDLES_TAKING_NONE = {
-        "Value" => %i[method_missing], "List" => %i[method_missing], "TextWithNumbers" => %i[method_missing], "Condition" => %i[record_branch then],
+        "Value" => %i[method_missing], "List" => %i[method_missing], "TextWithNumbers" => %i[method_missing], "Condition" => %i[record_branch then], "Branch" => %i[else],
         "Background" => %i[with_map_showing_in], "PassJob" => %i[with_step_being_built], "Pool" => %i[explain_kinds_with],
         "StructArray" => %i[max min method_missing each sort! sort_by! delete_if reject! count any? minmax each_with_index reverse_each]
       }.transform_values(&:freeze).freeze

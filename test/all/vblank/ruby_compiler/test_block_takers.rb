@@ -47,17 +47,24 @@ class TestBlockTakers < Minitest::Test
   # Each block changes a number the old front end would change as the game plays.
   REFUSED = {
     "bounce!" => proc { x = var(:x, 1); v = var(:v, 1); n = 0; x.bounce!(v, 0..9) { n += 1 }; game_loop { n = 0 } },
-    "each" => proc { l = list(:l, capacity: 2); n = 0; l.each { |item| n += item }; game_loop { n = 0 } },
-    "each_with_index" => proc { l = list(:l, capacity: 2); n = 0; l.each_with_index { |item, at| n += item + at }; game_loop { n = 0 } },
+  }.freeze
+
+  # A `list` reads the block of `sort!` and `sort_by!` once, while building, so a game's is refused naming the Array that works.
+  REFUSED_LIST_SORTS = {
     "sort!" => proc { l = list(:l, capacity: 2); l.sort! { |a, b| b <=> a }; game_loop { l.length } },
-    "sort_by!" => proc { l = list(:l, capacity: 2); l.sort_by! { |item| -item }; game_loop { l.length } },
-    "drawing_for_local_player" => proc { n = 0; drawing_for_local_player { |me| n += me }; game_loop { n = 0 } }
+    "sort_by!" => proc { l = list(:l, capacity: 2); l.sort_by! { |item| -item }; game_loop { l.length } }
   }.freeze
 
   # Those whose verb is asked of a handle a small game cannot make are refused by the method itself.
   REFUSED.each do |name, game|
     define_method(:"test_a_block_given_to_#{name.delete('!')}#{'_bang' if name.end_with?('!')}_is_refused") do
       refused(name, /A block given to `#{name}` cannot run on the console yet/, on: :compiled, &game)
+    end
+  end
+
+  REFUSED_LIST_SORTS.each do |name, game|
+    define_method(:"test_a_block_given_to_a_list_#{name.delete('!')}_is_refused_naming_the_array_that_works") do
+      refused(name, /A block given to `#{name}` cannot run on the console\..*To fix this, sort an Array/m, on: :compiled, &game)
     end
   end
 

@@ -446,11 +446,17 @@ module VBlank
 
     # Refuses +block+, handed to +name+ in +builder+'s game, where it is the game's own and the game is on the compiler
     # (BlockTakers): run as plain Ruby, what the cartridge must do would be done once, while building.
-    def refuse_game_block!(builder, name, block)
+    #
+    # Given +fix+ (a sentence), the refusal says why a `list` cannot take the block and how to write the game, in place of
+    # the general words.
+    def refuse_game_block!(builder, name, block, fix: nil)
       return if block.nil? || !compiling?(builder) || block.is_a?(WalkedBlock) || records_itself?(block)
 
       file, line = block.source_location
-      raise Refused.not_built_yet(file ? "#{File.basename(file)}:#{line}" : Messages::AuthorSource.author_file_and_line, "A block given to `#{name}`")
+      place = file ? "#{File.basename(file)}:#{line}" : Messages::AuthorSource.author_file_and_line
+      raise Refused.not_built_yet(place, "A block given to `#{name}`") unless fix
+
+      raise Refused.at(place, "A block given to `#{name}`", why: "A `list` reads this block one time, while the game builds, to find which way to sort. It does not run the block as the game plays.", fix: fix)
     end
 
     # Is +block+ VBlank's own? The library records its game code by hand.

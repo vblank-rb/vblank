@@ -353,7 +353,7 @@ module VBlank
 
       # The locals a block takes, given +given+: its parameters, named or numbered, or `it`. A
       # block given one Array and taking two or more names takes the Array's items, as Ruby does.
-      def block_locals(node, given)
+      def block_locals(node, given, read_where_used: false)
         names = parameter_names(node, taking_apart: true)
         given = given.map { |each_value| changing_array_room(each_value, node) || each_value }
         if names.size > 1 && given.size == 1 && given.first.is_a?(ArrayRoom)
@@ -364,7 +364,7 @@ module VBlank
         given = given.first.items.map { |item| settled(item, node) } if names.size > 1 && given.size == 1 && given.first.is_a?(PlayedArray)
         changed = node.body ? local_writes(node.body).filter_map { |depth, name| name if depth.zero? } : []
         names.each_with_index.each_with_object({}) do |(name, at), locals|
-          taken_apart(node, name, given[at]).each { |each_name, held| locals[each_name] = as_local(held, node, changed: changed.include?(each_name)) }
+          taken_apart(node, name, given[at]).each { |each_name, held| locals[each_name] = as_local(held, node, changed: changed.include?(each_name), read_where_used: read_where_used) }
         end
       end
 
@@ -419,9 +419,10 @@ module VBlank
       # is, and a played one in a variable of its own, since a local keeps what it was given
       # whatever changes later. A variable a verb or a loop hands its block, which nothing else
       # writes while the block runs, is read where it is, unless the block +changed+ the parameter.
-      def as_local(given, node, changed: true)
+      def as_local(given, node, changed: true, read_where_used: false)
         return slot_local(given) if slot_read?(given)
         return given unless played?(given)
+        return Kinds::Variable.new(@builder, given, Kinds.of(given)) if read_where_used && given.is_a?(DSL::Value) && !changed
         return Kinds::Variable.new(@builder, given, Kinds.of(given)) if given.is_a?(DSL::Value) && (given.handle? || verbs_own?(given)) && !changed
 
         item_local(given, node) || Kinds::Variable.made(@builder, :local, given, place(node))
