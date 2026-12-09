@@ -337,7 +337,10 @@ module VBlank
       def scenes_picked?(node, subject)
         return false unless node.else_clause&.statements.nil? && subject.is_a?(Order::Taken) && node.conditions.all? { |clause| scene_clause?(clause) }
 
-        picked = settled(subject, node)
+        # The subject itself, never a copy of it: nothing is recorded between where it was read and this dispatch, so
+        # no copy is ever needed for the answer, and the scene's pictures are shown by the game's own variable
+        # as the pass leaves it. A copy made at the start of the pass would show the scene the pass began in.
+        picked = subject.value
         arms = node.conditions.map { |clause| [clause.conditions.map { |each| scene_number(each, picked) }, called_name(clause)] }
         return false unless @builder.record_scene_dispatch(picked.is_a?(Kinds::State) ? picked.handle : picked, arms)
 

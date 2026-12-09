@@ -77,7 +77,7 @@ module VBlank
         Entry.new(name: :copies_left_out,
                   proves: "nothing wrote what a played value reads between where Ruby read it and where it is used (IR::Unchanging)",
                   plain: "a played value is copied into a variable where Ruby read it, and the use reads the copy",
-                  limit: "a verb that follows a number (`draw_text`, `mark`, `bounce!`) refuses a copy of it, and the examples corridor, raycaster and dive play differently from the interpreter with every copy kept"),
+                  limit: "a verb that follows a number (`draw_text`, `mark`, `bounce!`) refuses a copy of it"),
         Entry.new(name: :copies_dropped,
                   proves: "a variable the compiler made is read before the number it copied can change, or never read, or never alive with another (IR::UnneededCopies, IR::SharedSlots)",
                   plain: "every variable the compiler made is kept, and none shares a slot with another"),

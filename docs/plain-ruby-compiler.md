@@ -941,7 +941,7 @@ These shortcuts are left on by `PLAIN=1`, since their plain form does not build 
 - `parts_by_value`: a room holds numbers, flags, Symbols and objects, not an Array, a String or the game.
 - `known_once_part`: the part made as the game plays is held the same way.
 - `array_tables`: `values_at`, `for`, nil items and Strings are built only as tables.
-- `copies_left_out`: a verb that follows a number refuses a copy, and three examples play differently.
+- `copies_left_out`: a verb that follows a number refuses a copy.
 
 ### Planted faults
 

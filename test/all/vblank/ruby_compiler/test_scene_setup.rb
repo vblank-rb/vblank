@@ -189,4 +189,41 @@ class TestSceneSetup < Minitest::Test
       end
     end
   end
+
+  # The scene whose parts show is the one the game's own variable names as the pass leaves it, not the one it named as
+  # the pass began: the sprite of the second scene is up as soon as the pass that hands over to it has ended. Where every
+  # copy is kept (shortcut copies_left_out off) the dispatch must still be on the variable itself, not a copy of it
+  # made as the pass began, which shows the first scene's sprite a frame too long.
+  def test_the_scene_shown_is_the_one_the_pass_leaves_up_with_every_copy_kept
+    [VBlank::RubyCompiler::Shortcuts::ALL_ON, VBlank::RubyCompiler::Shortcuts.without(:copies_left_out)].each do |shortcuts|
+      program = built_program(:compiled, shortcuts: shortcuts) do
+        screen :tiled
+        image(:block, "#" => :red) { "########\n" * 8 }
+        in_scene(:first) { sprite(:one, image: :block, at: [10, 10]) }
+        in_scene(:second) { sprite(:two, image: :block, at: [50, 50]) }
+        state = 0
+        k = 0
+        scene(:first) do
+          k += 1
+          state = 1 if k >= 3
+        end
+        scene(:second) { k += 1 }
+        game_loop do
+          case state
+          when 0 then call :first
+          when 1 then call :second
+          end
+        end
+      end
+
+      shown = []
+      player = game_player
+      player.each_vblank { shown << player.sprites.map(&:x) }
+      player.run(program, frames: 6)
+
+      # The sprites are put up in the gap after a pass, from what the pass before left (the framework's drawing lags a
+      # pass). Pass 3 sets `state`, so the second scene's sprite is up from the picture after pass 4 on.
+      assert_equal [[10], [10], [50], [50]], shown[2..5], "shortcuts off: #{shortcuts.off.inspect}"
+    end
+  end
 end
