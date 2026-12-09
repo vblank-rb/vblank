@@ -9,13 +9,19 @@ class TestSoundDriverEffectsAtOnceInterpreter < Minitest::Test
   Score = VBlank::Audio::Score
   WAKES = Rational(8000, 96)
 
-  # +count+ effects of no group, e0 the lowest rank and each next one a rank higher unless +equal+, all asked in one pass.
-  private def program(count, limit, equal: false)
-    effects = count.times.to_h do |number|
-      score = Score.new(tempo: 125, length: 3, plays_once: true, priority: equal ? nil : number,
-                        parts: [Score::Part.new(plays: :noise, notes: [Score::Note.new(at: 0, key: :A5, length: 1)])])
-      [:"e#{number}", score]
-    end
+  # +count+ effects of no group, e0 the lowest rank and each next one a rank higher, all asked in one pass.
+  private def program(count, limit)
+    effects = count.times.to_h { |number| [:"e#{number}", noise_effect(priority: number)] }
+    played(effects, limit, { 3 => effects.keys })
+  end
+
+  private def noise_effect(priority: 0, group: nil)
+    Score.new(tempo: 125, length: 3, plays_once: true, priority: priority, group: group,
+              parts: [Score::Part.new(plays: :noise, notes: [Score::Note.new(at: 0, key: :A5, length: 1)])])
+  end
+
+  # A game playing +effects+ (name to score), +asks+ the names asked on each pass, by pass number.
+  private def played(effects, limit, asks)
     driver = limit ? { interrupts_per_second: WAKES, effects_at_once: limit } : { interrupts_per_second: WAKES }
     builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :snes))
     builder.instance_eval do
@@ -24,7 +30,7 @@ class TestSoundDriverEffectsAtOnceInterpreter < Minitest::Test
       fx = sound_effects :sfx, effects
       count = var(:count, 0)
       game_loop do
-        effects.each_key { |name| fx.play name } if count == 3
+        asks.each { |pass, names| names.each { |name| fx.play name } if count == pass }
         count.store! count + 1
         wait_vblank
       end
@@ -60,6 +66,30 @@ class TestSoundDriverEffectsAtOnceInterpreter < Minitest::Test
 
   def test_a_limit_the_effects_do_not_reach_changes_nothing
     assert_equal starts_by_wake(program(5, nil)), starts_by_wake(program(5, 5))
+  end
+
+  # An effect lasts three ticks of the effects' 50 a second, five wakes of the timer's 83 and a third a second. Asked in the pass
+  # whose wake is 6, the first two start there and end on the wake 11. The room is counted at the wake's mark, before the walk,
+  # so wake 11 still has them running and the held ones start on 12.
+  def test_a_held_effect_starts_on_the_wake_after_the_one_that_ended_the_running_effects
+    assert_equal [6, 12, 18], starts_by_wake(program(5, 2)).keys
+  end
+
+  def test_an_effect_asked_again_while_it_runs_starts_over_and_takes_no_room
+    effects = { e0: noise_effect(priority: 0), e1: noise_effect(priority: 1) }
+    started = starts_by_wake(played(effects, 1, { 3 => %i[e0], 4 => %i[e0 e1] }))
+
+    assert_equal [%i[sfx.e0], %i[sfx.e0]], started.values.first(2), "e0 starts again at once, though the limit is one"
+    assert_equal %i[sfx.e1], started.values.last, "and e1 waits for it"
+    assert_operator started.keys.last - started.keys[1], :>, 1
+  end
+
+  def test_an_effect_of_a_group_is_never_held
+    effects = { e0: noise_effect(priority: 0), e1: noise_effect(priority: 1), g: noise_effect(group: :voice) }
+    started = starts_by_wake(played(effects, 1, { 3 => %i[e0 e1 g] }))
+
+    assert_equal %i[sfx.e1 sfx.g], started.values.first.sort, "the free one by rank and the group's effect on the same wake"
+    assert_equal %i[sfx.e0], started.values.last, "the lower free one waits"
   end
 
   def test_a_limit_of_nought_or_a_fraction_is_refused
