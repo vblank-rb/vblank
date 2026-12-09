@@ -34,38 +34,35 @@ module VBlank
         @named_parts = @lines.none? { |line| part_line?(line) && line.block.nil? && plain_part(line).nil? }
         @owners = {}
         @call_lines = call_lines_of_the_game_block
-        @generation_at_line = {}
-        @tracing_allocations = false
+        @older = {}
+        @marked = {}
       end
 
-      # Setup is running and has come to the line at +lineno+. Where that line is `name = call { ... }`, marks the moment, so the
-      # object the local ends up holding is told made on that line or older (#existed_before?).
-      #
-      # Setup runs as Ruby, so this asks Ruby when an object was allocated and never who reaches it: an object only a constant
-      # or a method's local holds is older too. Ruby can tell only on the main Ractor (ObjectSpace's allocation tracing is not
-      # for the others); elsewhere the line is not marked and #existed_before? says nil.
-      def note_line(lineno)
-        name = @call_lines[lineno] or return
-        return if @generation_at_line.key?(name)
-
-        @generation_at_line[name] = Ractor.current == Ractor.main ? generation_now : nil
+      # Line watches for the game block +setup+: for each line `name = call { ... }`, one on that line and one on the next line of
+      # the game block, so the build pays for the one statement and for no other line. Setup runs as Ruby, so this asks Ruby when
+      # an object was allocated and never who reaches it: an object only a constant or a method's local holds is older too.
+      # Ruby can tell only on the main Ractor (ObjectSpace's allocation tracing is not for the others); elsewhere nothing is
+      # watched and #existed_before? says nil.
+      def watching_lines(setup)
+        watches = Ractor.current == Ractor.main ? @call_lines.flat_map { |lineno, name| watches_of(lineno, name) } : []
+        watches.each { |trace, lineno| trace.enable(target: setup, target_line: lineno) }
+        yield
+      ensure
+        watches.each { |trace, _lineno| trace.disable }
       end
 
-      # Stops watching allocations, once setup is over. What was seen stays readable.
-      def stop_watching_allocations
-        ObjectSpace.trace_object_allocations_stop if @tracing_allocations
-        @tracing_allocations = false
+      # Setup is over. A statement that is the last of the game block has no next line to end its watch, so it ends here, with
+      # +binding+ the game block's (nil if it never ran).
+      def finish_watches(binding)
+        @marked.each_key { |name| finish_mark(name, binding) } if binding
+        ObjectSpace.trace_object_allocations_stop if @tracing
+        @tracing = false
+        @marked.clear
       end
 
-      # Did +object+ exist before the line that sets the local +name+ ran (#note_line)? True or false; nil where that line was
-      # not marked (setup is not on the main Ractor, or the line never ran as a line of the game block).
-      def existed_before?(name, object)
-        mark = @generation_at_line[name] or return nil
-        return false if object.nil? || object == true || object == false || object.is_a?(Integer) || object.is_a?(Symbol) || object.is_a?(Float)
-
-        made_in = ObjectSpace.allocation_generation(object)
-        made_in.nil? || made_in < mark
-      end
+      # Did the object the local +name+ holds exist before the line that set it ran? True or false; nil where that line was not
+      # watched (setup is not on the main Ractor, or the line never ran as a line of the game block).
+      def existed_before?(name) = @older[name]
 
       # Is +key+ (Places::Key) a local of the game block itself?
       def own_local?(key) = key.file == @file && key.scope_start == block_start
@@ -112,17 +109,40 @@ module VBlank
         end
       end
 
-      # The garbage collector's run count now, after a run of its own: an object allocated from here on is told by a count of
-      # at least this one, and one allocated before by a lower one (or by none, if allocated before tracing began).
-      def generation_now
-        unless @tracing_allocations
-          require "objspace"
-          ObjectSpace.trace_object_allocations_start
-          @tracing_allocations = true
-        end
-        GC.start
-        GC.count
+      # The two watches of the line at +lineno+ that sets +name+: [TracePoint, line number] pairs. The second is the line of the
+      # next statement of the game block, which is where the local holds its object.
+      def watches_of(lineno, name)
+        at = @lines.index { |line| line.location.start_line == lineno }
+        following = @lines[at + 1]&.location&.start_line
+        starts = [TracePoint.new(:line) { start_mark(name) }, lineno]
+        following ? [starts, [TracePoint.new(:line) { |point| finish_mark(name, point.binding) }, following]] : [starts]
       end
+
+      # Allocations from here are the line's: the ones made before are forgotten, and so their objects are told older.
+      def start_mark(name)
+        return if @marked.key?(name) || @older.key?(name)
+
+        require "objspace"
+        ObjectSpace.trace_object_allocations_clear
+        ObjectSpace.trace_object_allocations_start
+        @tracing = true
+        @marked[name] = true
+      end
+
+      # The local +name+ holds its object, made on the line if Ruby knows where it was allocated, older if not.
+      def finish_mark(name, binding)
+        return unless @marked.delete(name)
+
+        object = binding.local_variable_get(name)
+        @older[name] = !special_object?(object) && ObjectSpace.allocation_sourcefile(object).nil?
+        return unless @marked.empty?
+
+        ObjectSpace.trace_object_allocations_stop
+        @tracing = false
+      end
+
+      # Is +object+ one Ruby has no allocation of: nil, true, false, a number or a Symbol?
+      def special_object?(object) = object.nil? || object == true || object == false || object.is_a?(Integer) || object.is_a?(Symbol) || object.is_a?(Float)
 
       # Is +line+ `name = Kind.new(...)`, or a call given a block (`name = list.each_with_object({}) { ... }`) that gave an object
       # that was not older than the line (+older+ asks it of the local), so the block made it as the line ran?

@@ -504,32 +504,22 @@ module VBlank
         @ruby_compiler_setup_parts = SetupParts.new(Source.tree_of(setup))
         @ruby_compiler_shown_arguments = []
         begin
-          TracePoint.new(:b_call, :line) { |point| watch_setup_event(point) }.enable(target: setup) do
-            recording_initialized(setup_initialized) { yield }
+          TracePoint.new(:b_call) { |point| @ruby_compiler_setup_binding ||= point.binding }.enable(target: setup) do
+            @ruby_compiler_setup_parts.watching_lines(setup) { recording_initialized(setup_initialized) { yield } }
           end
-
         rescue BelowLoop::Reached => e
           raise BelowLoop.refusal(e)
         rescue NoMethodError => e
           raise Refused.refusal_for_handle_method_on_number(e, DSL::PlainRuby::BlockChecks.library_folder) || e
         ensure
           @ruby_compiler_below_loop&.stop
-          @ruby_compiler_setup_parts.stop_watching_allocations
+          @ruby_compiler_setup_parts.finish_watches(@ruby_compiler_setup_binding)
           (@ruby_compiler_kept_traces || []).each(&:disable)
         end
         claim_kept_places!
         refuse_changed_shown_arguments!
         refuse_tested_shows!
         @ruby_compiler_in_setup = false
-      end
-
-      # Takes the binding of the game block as it starts, and tells SetupParts each line of it that setup comes to.
-      private def watch_setup_event(point)
-        if point.event == :line
-          @ruby_compiler_setup_parts.note_line(point.lineno)
-        else
-          @ruby_compiler_setup_binding ||= point.binding
-        end
       end
 
       # May +error+ have been raised, as the game was finished, for a line whose walk was stopped?
@@ -1141,11 +1131,10 @@ module VBlank
       end
 
       # Did the object the game block's local +name+ holds exist before the line that set it ran? Then it was made before, and
-      # keeps its owner. SetupParts#existed_before? answers from when Ruby allocated the object; where it cannot (setup is not on
+      # keeps its owner. SetupParts#existed_before? answers from whether Ruby saw the object allocated on that line; where it cannot (setup is not on
       # the main Ractor) an object another local of the game block reaches is older (Places#older_object_in_game_block?).
       def setup_object_older?(name)
-        binding = setup_binding or return false
-        found = @ruby_compiler_setup_parts.existed_before?(name, binding.local_variable_get(name))
+        found = @ruby_compiler_setup_parts.existed_before?(name)
         found.nil? ? @ruby_compiler_places.older_object_in_game_block?(name) : found
       end
 
