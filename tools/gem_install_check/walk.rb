@@ -2,7 +2,7 @@
 
 require "vblank"
 
-Walk = VBlank.game "WALK", consoles: %i[gba gbc snes] do
+Walk = VBlank.game "WALK", consoles: %i[gba gbc snes genesis ps1] do
   screen :bitmap
   x = 40
 

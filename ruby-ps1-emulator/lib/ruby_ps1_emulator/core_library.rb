@@ -14,6 +14,7 @@ module RubyPS1Emulator
   module CoreLibrary
     SETTING = "VBLANK_PS1_CORE"
     BUILT = File.expand_path("../../core/build/mednafen_psx_libretro.so", __dir__).freeze
+    NOT_BUILT = File.expand_path("../../NOT_BUILT", __dir__).freeze
 
     module_function
 
@@ -23,10 +24,26 @@ module RubyPS1Emulator
       return named if named && File.file?(named)
       return BUILT if File.file?(BUILT)
 
-      raise LoadError, missing_message(named)
+      raise LoadError, missing_message(named, not_built: (File.read(NOT_BUILT) if File.file?(NOT_BUILT)))
     end
 
-    def missing_message(named)
+    # What an install that could not build Beetle PSX leaves in NOT_BUILT (ext/vblank/emulator_builds.rb) is
+    # repeated here, since RubyGems shows nothing an extension prints unless the build fails.
+    def not_installed_message(reason)
+      <<~MESSAGE
+        A PlayStation program is played in Beetle PSX. This copy of VBlank was installed without it:
+
+            #{reason.strip}
+
+        To fix this, install what is missing, then run:
+
+            gem pristine vblank
+      MESSAGE
+    end
+
+    def missing_message(named, not_built: nil)
+      return not_installed_message(not_built) if not_built && !named
+
       where = named ? "#{SETTING} names #{named}, and there is no file there." : "There is no Beetle PSX core built."
       <<~MESSAGE
         A PlayStation program is played in Beetle PSX, built as a libretro core with this gem's probe
@@ -38,9 +55,11 @@ module RubyPS1Emulator
       MESSAGE
     end
 
-    # Why the C extension that plays the core did not load (+detail+, Ruby's own reason), and how
-    # to build it.
-    def extension_missing_message(detail)
+    # Why the C extension that plays the core did not load (+detail+, Ruby's own reason), and how to build it:
+    # an install that could not build it says why in NOT_BUILT, and is fixed by `gem pristine vblank`.
+    def extension_missing_message(detail, not_built: (File.read(NOT_BUILT) if File.file?(NOT_BUILT)))
+      return not_installed_message(not_built) if not_built
+
       <<~MESSAGE
         A PlayStation program is played through ruby-ps1-emulator's C extension, and it is not
         built for this Ruby (#{detail}). To build it, run this in ruby-ps1-emulator/:

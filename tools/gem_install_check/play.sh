@@ -5,7 +5,7 @@ set -eu
 vblank build walk.rb
 vblank build drift.rb
 
-for lowering in gba gbc snes; do
+for lowering in gba gbc snes genesis ps1; do
   echo "== $lowering, from the installed gem"
   VBLANK_LOWERING=$lowering ruby test_walk.rb
 done

@@ -34,7 +34,7 @@ RUN ls /usr/local/bundle/gems/vblank-*/LICENSE.md /usr/local/bundle/gems/vblank-
        /usr/local/bundle/gems/vblank-*/ruby-genesis-emulator/core/LICENSE.md \
        /usr/local/bundle/gems/vblank-*/ruby-ps1-emulator/core/LICENSE.md
 COPY walk.rb drift.rb expect_refusal.rb ./
-RUN vblank build walk.rb && ls walk.gba walk.gbc walk.sfc
+RUN vblank build walk.rb && ls walk.gba walk.gbc walk.sfc walk.gen walk.exe
 RUN vblank build drift.rb && ls drift.gba drift.exe
 RUN ruby expect_refusal.rb
 
