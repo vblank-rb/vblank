@@ -1470,6 +1470,15 @@ module VBlank
 
       def drop_unread_pass_locals = (super if shortcuts.on?(:copies_dropped))
 
+      # A check of an Array's size that the lines before it have answered is left out (IR::KnownSizes).
+      def drop_checks_known_to_pass
+        return unless shortcuts.on?(:sizes_in_flow)
+
+        IR::KnownSizes.drop!(@program, IR::UnneededCopies.names_outside_main_flow(@program),
+                             fraction_var: ->(name) { @fraction_vars.key?(name) },
+                             prove: ->(&proof) { shortcuts.proved?(:sizes_in_flow, &proof) })
+      end
+
       def share_pass_local_slots = (super if shortcuts.on?(:copies_dropped))
 
       # The tables that the finished program reads are set aside before the game starts (ArrayTables).

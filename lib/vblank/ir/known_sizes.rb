@@ -1,0 +1,374 @@
+# frozen_string_literal: true
+
+module VBlank
+  module IR
+    # A check the game's own lines have already answered, left out of a finished tree.
+    #
+    # A line that adds to an Array checks first that the Array is not full, and a line that reads its last item checks
+    # that it is not empty. Both are a test of one number, the Array's size, followed by a stop. Where the lines before the
+    # check set that number, or tested it, the check cannot fail: an Array made empty and pushed three times has a size
+    # of 3, and one whose size was tested a few lines up is not empty. This follows each routine's lines from the top,
+    # keeping what is known of each variable and each list cell (a list at a place written out) that the lines wrote or
+    # tested, and takes out an `if test then stop` whose test it knows is false.
+    #
+    # ### What is known, and for how long
+    #
+    # Each variable or cell holds a range of numbers, or nothing is known of it. A set gives a variable the range of what
+    # it was given; a test that stops the game gives the lines after it the range the test leaves; a test that does not
+    # stop gives each side its own range, and the lines after both know the range that covers the two. A routine's lines
+    # start knowing nothing, since it may be called from anywhere.
+    #
+    # What a line may write is read from its kind. A kind not listed here (a call, a wait, a verb with effects of its own)
+    # is taken to write anything, and everything known is forgotten after it. A loop forgets what its block writes before
+    # the block, since the block's second turn follows its first, and again after it. A variable or list that something
+    # outside the main flow names (a timer's handler) is never known at all, and neither is a variable that holds a fraction.
+    #
+    # Ranges stay inside 32 bits, and a sum that does not is not known, so no answer here rests on a number wrapping round.
+    module KnownSizes
+      LOW = -(2**31)
+      HIGH = (2**31) - 1
+
+      # The statements that change a list, by its `name`, and nothing else.
+      LIST_WRITERS = %i[list_set list_push list_drop list_new list_fill].freeze
+
+      # What a pass over one program holds: the names nothing may be known of, and the answer to whether a variable holds a
+      # fraction (whose scale this does not know).
+      # +prove+ is asked, with the test as a block, before a check is left out: it answers the block's answer, or false.
+      Context = Data.define(:outside, :fraction_var, :prove, :narrow_lists)
+
+      # What a statement writes: variables and lists, by name.
+      Effects = Data.define(:variables, :lists)
+
+      NO_EFFECTS = Effects.new(variables: [].freeze, lists: [].freeze)
+
+      # The ranges known now: of variables by name, and of cells by the list's name and the place.
+      class Known
+        attr_reader :variables, :cells
+
+        def initialize(variables = {}, cells = {})
+          @variables = variables
+          @cells = cells
+        end
+
+        def initialize_copy(other)
+          super
+          @variables = other.variables.dup
+          @cells = other.cells.dup
+        end
+
+        # Take on what +other+ knows, and nothing else.
+        def assign(other)
+          @variables = other.variables
+          @cells = other.cells
+        end
+
+        # What is known after a line that wrote +effects+, or may have written anything where that is nil.
+        def forget(effects)
+          if effects.nil?
+            @variables = {}
+            @cells = {}
+          else
+            effects.variables.each { |name| @variables.delete(name) }
+            @cells = @cells.reject { |(list, _), _| effects.lists.include?(list) }
+          end
+        end
+
+        # What both this and +other+ know: each range widened to cover the two.
+        def join(other)
+          joined = Known.new
+          @variables.each { |name, range| joined.variables[name] = KnownSizes.cover(range, other.variables.fetch(name)) if other.variables.key?(name) }
+          @cells.each { |key, range| joined.cells[key] = KnownSizes.cover(range, other.cells.fetch(key)) if other.cells.key?(key) }
+          joined
+        end
+      end
+
+      module_function
+
+      # Leave out each checked `if ... stop` of +program+ that cannot fail, and answer how many. +outside+ is the names
+      # outside the main flow (UnneededCopies.names_outside_main_flow), or nil where there is no telling, which leaves all.
+      # +fraction_var+ answers whether a variable holds a fraction. +prove+ is asked for each check, with the
+      # proof that it cannot fail as a block, and gives the block's answer where the caller allows the shortcut.
+      def drop!(program, outside, fraction_var:, prove:)
+        return 0 if outside.nil?
+
+        # A list of bytes or halves keeps the low bits of what is put in it (and an unsigned half is masked after this pass),
+        # so what a line put in one is not what a read finds.
+        narrow = program.walk.select { |node| node.kind == :list_new && ![nil, :word].include?(node.width) }.map(&:name)
+        context = Context.new(outside: outside, fraction_var: fraction_var, prove: prove, narrow_lists: narrow)
+        program.children.dup.sum do |routine|
+          %i[func loop].include?(routine.kind) ? Pass.new(context).run(routine.children) : 0
+        end
+      end
+
+      def cover(one, other) = [[one.first, other.first].min, [one.last, other.last].max]
+
+      # Follows the lines of one routine.
+      class Pass
+        COMPARISONS = %i[< <= > >= == !=].freeze
+
+        def initialize(context)
+          @context = context
+          @dropped = 0
+        end
+
+        # Follows +statements+ from a start that knows nothing, and answers how many checks it left out.
+        def run(statements)
+          lines(statements, Known.new)
+          @dropped
+        end
+
+        private
+
+        # The lines in order, with +known+ changing as each runs. Answers :stops where the game stops in them.
+        def lines(statements, known)
+          statements.dup.each do |statement|
+            return :stops if line(statement, known) == :stops
+          end
+          :goes_on
+        end
+
+        def line(statement, known)
+          case statement.kind
+          when :set then set_line(statement, known)
+          when :list_set then list_set_line(statement, known)
+          when :list_push then list_push_line(statement, known)
+          when :if then if_line(statement, known)
+          when :repeat then repeat_line(statement, known)
+          when :stop then return :stops
+          else other_line(statement, known)
+          end
+          :goes_on
+        end
+
+        def set_line(statement, known)
+          name = statement.var
+          range = range_of(statement.value, known)
+          known.forget(Effects.new(variables: [name], lists: []))
+          return unless tracked?(name) && !@context.fraction_var.call(name)
+
+          known.variables[name] = range if range
+        end
+
+        def list_set_line(statement, known)
+          list = statement.name
+          return unless tracked?(list)
+
+          place = statement.index
+          if place.kind == :int
+            known.cells.delete([list, place.value])
+            range = range_of(statement.value, known) unless @context.narrow_lists.include?(list)
+            known.cells[[list, place.value]] = range if range
+          else
+            reach = range_of(place, known)
+            known.cells.reject! { |(name, at), _| name == list && (at.is_a?(Integer) && (reach.nil? || at.between?(*reach))) }
+          end
+        end
+
+        # An item put at the end: the list is one longer than it was, where the lines before knew its length.
+        def list_push_line(statement, known)
+          list = statement.name
+          before = known.cells[[list, :len]]
+          known.forget(Effects.new(variables: [], lists: [list]))
+          return unless tracked?(list) && before
+
+          longer = [before.first + 1, before.last + 1]
+          known.cells[[list, :len]] = longer if longer.last <= HIGH
+        end
+
+        def if_line(statement, known)
+          cond = statement.cond
+          if guard?(statement)
+            return drop_guard(statement) if @context.prove.call { truth_of(cond, known) == false }
+
+            refine(known, cond, false)
+            return
+          end
+
+          then_known = known.dup
+          refine(then_known, cond, true)
+          then_end = lines(statement.children, then_known)
+          other_known = known.dup
+          refine(other_known, cond, false)
+          other_end = statement.else ? lines(statement.else.children, other_known) : :goes_on
+          known.assign(joined(then_known, then_end, other_known, other_end))
+        end
+
+        # A test with no other side, whose one line is a stop for a number the game works out.
+        def guard?(statement)
+          statement.else.nil? && statement.children.one? && statement.children.first.kind == :stop && statement.children.first.checked
+        end
+
+        def drop_guard(statement)
+          statement.parent.children.delete(statement)
+          @dropped += 1
+        end
+
+        def joined(then_known, then_end, other_known, other_end)
+          return other_known if then_end == :stops
+          return then_known if other_end == :stops
+
+          then_known.join(other_known)
+        end
+
+        # A loop's block runs again after it ends, so what it writes is not known inside it either.
+        def repeat_line(statement, known)
+          effects = effects_of(statement.children)
+          known.forget(effects && Effects.new(variables: [*effects.variables, statement.index], lists: effects.lists))
+          lines(statement.children, known.dup)
+        end
+
+        # A line this does not follow: what it may write is forgotten, and the lines it holds are followed as routines of
+        # their own, since nothing is known where they start.
+        def other_line(statement, known)
+          lines(statement.children, Known.new) unless statement.children.empty?
+          lines(statement.else.children, Known.new) if statement.branching? && statement.else
+          known.forget(effects_of([statement], descend: false))
+        end
+
+        # What +statements+ write, taken together, or nil where one may write anything. +descend+ is whether to read
+        # the lines they hold too.
+        def effects_of(statements, descend: true)
+          variables = []
+          lists = []
+          statements.each do |statement|
+            nodes = descend ? statement.each.to_a : [statement]
+            nodes.each do |node|
+              written = writes_of(node)
+              return nil if written.nil?
+
+              variables.concat(written.variables)
+              lists.concat(written.lists)
+            end
+          end
+          Effects.new(variables: variables, lists: lists)
+        end
+
+        # What +node+ itself writes, as Effects, or nil where it may write anything.
+        def writes_of(node)
+          kind = node.kind
+          return NO_EFFECTS if kind == :if || kind == :stop || node.value? || Unchanging::ONLY_DRAWING.include?(kind) || Unchanging::LOOP_JUMPS.include?(kind)
+          return Effects.new(variables: [node.operand_named(Unchanging::VARIABLE_WRITERS.fetch(kind))], lists: []) if Unchanging::VARIABLE_WRITERS.key?(kind)
+          return Effects.new(variables: [], lists: [node.name]) if LIST_WRITERS.include?(kind)
+
+          nil
+        end
+
+        def tracked?(name) = !@context.outside.include?(name)
+
+        # --- what is known of a number ---
+
+        # The range of numbers +node+ may hold, or nil where it is not known.
+        def range_of(node, known)
+          case node.kind
+          when :int then [node.value, node.value]
+          when :var_ref then known.variables[node.name]
+          when :list_get then node.index.kind == :int ? known.cells[[node.name, node.index.value]] : nil
+          when :list_len then known.cells[[node.name, :len]]
+          when :binop then sum_range(node, known)
+          end
+        end
+
+        def sum_range(node, known)
+          return nil unless %i[+ -].include?(node.op)
+
+          lhs = range_of(node.lhs, known) or return nil
+          rhs = range_of(node.rhs, known) or return nil
+          range = node.op == :+ ? [lhs.first + rhs.first, lhs.last + rhs.last] : [lhs.first - rhs.last, lhs.last - rhs.first]
+          range.all? { |end_of| end_of.between?(LOW, HIGH) } ? range : nil
+        end
+
+        # Is the test +cond+ true or false whatever the numbers in their ranges are? Nil where it is not known.
+        def truth_of(cond, known)
+          return nil unless cond.kind == :binop
+
+          case cond.op
+          when :and then and_truth(truth_of(cond.lhs, known), truth_of(cond.rhs, known))
+          when :or then or_truth(truth_of(cond.lhs, known), truth_of(cond.rhs, known))
+          when *COMPARISONS then compared(cond.op, range_of(cond.lhs, known), range_of(cond.rhs, known))
+          end
+        end
+
+        def and_truth(one, other) = one == false || other == false ? false : (one && other ? true : nil)
+        def or_truth(one, other) = one == true || other == true ? true : (one == false && other == false ? false : nil)
+
+        def compared(op, lhs, rhs)
+          return nil if lhs.nil? || rhs.nil?
+
+          case op
+          when :< then below(lhs, rhs, strictly: true)
+          when :<= then below(lhs, rhs, strictly: false)
+          when :> then below(rhs, lhs, strictly: true)
+          when :>= then below(rhs, lhs, strictly: false)
+          when :== then equal_ranges(lhs, rhs)
+          when :!= then equal_ranges(lhs, rhs).then { |same| same.nil? ? nil : !same }
+          end
+        end
+
+        def below(small, big, strictly:)
+          return true if strictly ? small.last < big.first : small.last <= big.first
+          return false if strictly ? small.first >= big.last : small.first > big.last
+
+          nil
+        end
+
+        def equal_ranges(lhs, rhs)
+          return true if lhs.first == lhs.last && lhs == rhs
+          return false if lhs.last < rhs.first || rhs.last < lhs.first
+
+          nil
+        end
+
+        # Narrows what is known after the test +cond+ came out +truth+.
+        def refine(known, cond, truth)
+          return unless cond.kind == :binop
+
+          case cond.op
+          when :and then (refine(known, cond.lhs, true) && refine(known, cond.rhs, true)) if truth
+          when :or then (refine(known, cond.lhs, false) && refine(known, cond.rhs, false)) unless truth
+          when *COMPARISONS then refine_comparison(known, cond, truth)
+          end
+        end
+
+        def refine_comparison(known, cond, truth)
+          held = reference_of(cond.lhs) or return
+          against = range_of(cond.rhs, known) or return
+          allowed = allowed_range(cond.op, truth, against) or return
+          current = known_range(known, held) || [LOW, HIGH]
+          narrowed = [[current.first, allowed.first].max, [current.last, allowed.last].min]
+          return if narrowed.first > narrowed.last
+
+          store_range(known, held, narrowed)
+        end
+
+        # What a number compared with +against+ must lie in for the comparison to come out +truth+, or nil.
+        def allowed_range(op, truth, against)
+          op = { :< => :>=, :<= => :>, :> => :<=, :>= => :<, :== => :!=, :!= => :== }.fetch(op) unless truth
+          case op
+          when :< then [LOW, against.last - 1]
+          when :<= then [LOW, against.last]
+          when :> then [against.first + 1, HIGH]
+          when :>= then [against.first, HIGH]
+          when :== then against
+          end
+        end
+
+        # The variable or cell +node+ reads that may be known, as [:variable, name] or [:cell, list, place], or nil.
+        def reference_of(node)
+          if node.kind == :var_ref
+            tracked?(node.name) && !@context.fraction_var.call(node.name) ? [:variable, node.name] : nil
+          elsif node.kind == :list_get && node.index.kind == :int
+            tracked?(node.name) ? [:cell, node.name, node.index.value] : nil
+          elsif node.kind == :list_len
+            tracked?(node.name) ? [:cell, node.name, :len] : nil
+          end
+        end
+
+        def known_range(known, held) = held.first == :variable ? known.variables[held[1]] : known.cells[[held[1], held[2]]]
+
+        def store_range(known, held, range)
+          held.first == :variable ? known.variables[held[1]] = range : known.cells[[held[1], held[2]]] = range
+        end
+      end
+    end
+  end
+end

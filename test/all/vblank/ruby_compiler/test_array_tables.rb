@@ -576,11 +576,27 @@ class TestArrayTables < Minitest::Test
         a += 1
         b += map[((a & 7) * 8) + (a % 8)] + map[a.clamp(0, 63)] + map[(a & 255) >> 2] + map[63 & a] + order[order[a % 3]]
         8.times { |y| 8.times { |x| b += map[(y * 8) + x] if x == a } }
-        70.times { |n| b += map[n] if n < 64 && a == n }
+        70.times { |n| b += map[n] if a == n }
       end
     end
 
     assert_equal 1, program.walk.count { |node| node.kind == :stop }, "only map[n] of the 70 rounds is tested"
+  end
+
+  # A read under `if n < 64` of a 64-item Array needs no test of its place: the line before answered it (IR::KnownSizes).
+  def test_a_read_under_a_test_of_its_place_is_not_tested_again
+    game = proc do
+      map = Array.new(64) { |n| n }
+      b = 0
+      game_loop do
+        70.times { |n| b += map[n] if n < 64 }
+      end
+    end
+
+    skip_when_shortcut_is_off(:sizes_in_flow, "it counts the tests a read makes")
+    assert_equal 0, built_program(:compiled, &game).walk.count { |node| node.kind == :stop }
+    off = built_program(:compiled, shortcuts: VBlank::RubyCompiler::Shortcuts.without(:sizes_in_flow), &game)
+    assert_equal 1, off.walk.count { |node| node.kind == :stop }, "with the pass off the test stays"
   end
 
   # One that is not: a number one past the last, a loop's number kept past the loop or changed in it, a product

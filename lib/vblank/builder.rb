@@ -820,6 +820,7 @@ module VBlank
       initialize_rng_stream
       register_save_init
       emit_boot_inits
+      drop_checks_known_to_pass # before the copies a check read go, so a check on a copy is still seen
       drop_unread_pass_locals # after the boot sets join the program, and after the copies a local fed
       share_pass_local_slots # last of the passes that leave a copy out: what is left is what shares
       declare_save_memory
@@ -1651,6 +1652,10 @@ module VBlank
       IR::UnneededCopies.drop_each!(@program, candidates, outside).each { |name| forget_dropped_variable(name) }
       IR::UnneededCopies.drop_unread!(@program, candidates).each { |name| forget_dropped_variable(name) }
     end
+
+    # Checks of an Array's size that the lines before them have answered, left out (IR::KnownSizes). The plain Ruby compiler
+    # makes them, and turns this on where its shortcut is.
+    def drop_checks_known_to_pass = nil
 
     # Whether copies of routines may share a variable with another routine's (IR::SharedSlots). A program built in
     # parts (a data pack's unpacking) turns it off: a part must be the same text built alone as built with the others,

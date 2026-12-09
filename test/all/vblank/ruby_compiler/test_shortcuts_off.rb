@@ -154,6 +154,48 @@ class TestShortcutsOff < Minitest::Test
     end
   end
 
+  # A push past the room of an Array stops the game, and the check is one the lines before it have not answered once the room
+  # is more than the pushes made. The fault leaves the check out where it is needed, so the game plays on.
+  def test_a_check_of_a_size_is_left_out_only_where_the_lines_before_answered_it_unless_the_shortcut_is_off
+    game = proc do
+      xs = Array.new(capacity: 2)
+      b = 0
+      game_loop do
+        xs = Array.new(capacity: 2)
+        xs.push 1
+        xs.push 2
+        xs.push 3
+        b += xs.last
+      end
+    end
+    assert stopped_by?(Shortcuts::ALL_ON, &game), "the game stops where the Array is full"
+    refute stopped_by?(PlantedProof.new(:sizes_in_flow, true), &game), "the planted fault is seen"
+    assert stopped_by?(PlantedProof.new(:sizes_in_flow, true, off: [:sizes_in_flow]), &game), "the fault goes with its switch"
+    assert stopped_by?(Shortcuts::ALL_OFF, &game), "the game stops with every shortcut off"
+  end
+
+  # A byte cell holding 256 reads as 0, so the fraction divide by it must still stop with the pass on.
+  def test_a_byte_cell_is_not_taken_to_hold_what_was_written_to_it
+    game = proc do
+      xs = Array.new(4, 0, width: :byte)
+      b = 0.0
+      f = 1.5
+      game_loop do
+        xs[0] = 256
+        b = f / xs[0]
+      end
+    end
+    assert stopped_by?(Shortcuts::ALL_ON, &game), "the game stops where the cell reads 0"
+    assert stopped_by?(Shortcuts::ALL_OFF, &game)
+  end
+
+  private def stopped_by?(shortcuts, &game)
+    game_player.run(built_program(:compiled, shortcuts: shortcuts, &game), frames: 3)
+    false
+  rescue VBlank::IR::ProgramError
+    true
+  end
+
   # The interpreter keeps a table's entries whole whatever width it is given, so the width is read off the program.
   def test_a_table_entry_is_kept_narrow_unless_the_shortcut_is_off
     game = proc do
