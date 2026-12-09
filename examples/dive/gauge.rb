@@ -72,7 +72,7 @@ module Dive
     # enough because the air moves by a breath a frame, and it means the gauge costs a
     # comparison on every frame where nothing changed.
     def update
-      @air.clamp! 0, FULL
+      @air = @air.clamp(0, FULL)
       wanted = @air / PER_BAR
       if wanted < @lit
         @panel.set_tile((COL - 1) + @lit, ROW, "-")

@@ -308,13 +308,13 @@ module Meadow
     in_door = false # true from the hero stepping into a door until the room is swapped
     company.show room # the sprites are drawn before the first pass, so say it here as well
 
-    # The room's name, in the corner. A test around the words says when each shows.
-    layer :words do
-      if room == 0
-        draw_text "CABIN", 8, 8, :white
-      else
-        draw_text "MEADOW", 8, 8, :white
-      end
+
+    # The room's name, in the corner. Each room's scene holds its words, which show while that room is up.
+    scene :cabin do
+      layer(:words) { draw_text "CABIN", 8, 8, :white }
+    end
+    scene :meadow do
+      layer(:words) { draw_text "MEADOW", 8, 8, :white }
     end
 
     x = var :hero_x, 112 # where the hero stands in the room, in the room's own pixels
@@ -325,6 +325,12 @@ module Meadow
     view_y = 0
 
     game_loop do
+      # The room's name, in the corner: the scene of the room that is up shows its own words.
+      case room
+      when 0 then call :cabin
+      when 1 then call :meadow
+      end
+
       # The hero walks, and can step into a door, only while he is not already in one.
       unless in_door
         x -= SPEED if held(:left)

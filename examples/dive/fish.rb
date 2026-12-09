@@ -61,9 +61,6 @@ module Dive
       # six species keep their groups for as long as the dive lasts.
       build.colors_in_use SPECIES
       @shoal = Array.new(capacity: SHOAL)
-      SHOAL_AT.each_with_index do |(x, y, speed), which|
-        @shoal << One.new(x, y, speed, which % SPECIES.length)
-      end
     end
 
     # Swim on, keep the place in the SEA rather than the place on the screen, and each
@@ -75,6 +72,9 @@ module Dive
     # there are different ones. +surface+ is where the top of the sea is on screen, so a
     # fish coming back round from below arrives under it rather than in the sky.
     def update(sank, surface)
+      # The shoal is put in the water on the dive's first frame: the console sets its sprites aside
+      # before the game starts and fills them as the game plays.
+      SHOAL_AT.each_with_index { |(x, y, speed), which| @shoal << One.new(x, y, speed, which % SPECIES.length) } if @shoal.empty?
       @shoal.each do |fish|
         fish.x += fish.speed
         fish.y -= sank

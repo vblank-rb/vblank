@@ -58,21 +58,21 @@ module Shmup
     colors :warm_red,          [:transparent, :red, :orange]
     colors :warm_orange_again, [:transparent, :orange, :yellow]
     state = PLAYING
-    new_flock = false # true asks the playing scene for the opening flock again
+    new_flock = true # true asks the playing scene for the opening flock, now and after a start over
     leaving  = false # true while the field dims on the way to the game-over screen
 
-    # The playing scene owns the whole field — declaring the parts here makes their
+    # The playing scene owns the whole field — making the parts with `in_scene` makes their
     # sprites and HUD belong to this scene, so they vanish on the game-over screen. A scene runs
-    # every frame, so each part is kept with `||=`: made the first time, the same one after.
-    scene :playing do
-      enemies = layer(:enemies) { @enemies ||= Enemies.new(self) }
-      player  = layer(:ship)    { @player ||= Player.new(self) }
-      hud     = layer(:ui)      { @hud ||= Hud.new(self) }
-      # The boss goes in the same layer as the enemies, so the ship flies in front of it.
-      # It takes the ship and the HUD up front because it shoots at one and scores on the
-      # other, and its behaviour is `func`s declared once rather than a per-frame block.
-      boss = layer(:enemies) { @boss ||= Boss.new(self, player, hud) }
+    # every frame, so its parts are made once, above `game_loop`, and the scene's body only uses them.
+    enemies = in_scene(:playing) { layer(:enemies) { Enemies.new(self) } }
+    player  = in_scene(:playing) { layer(:ship)    { Player.new(self) } }
+    hud     = in_scene(:playing) { layer(:ui)      { Hud.new(self) } }
+    # The boss goes in the same layer as the enemies, so the ship flies in front of it.
+    # It takes the ship and the HUD up front because it shoots at one and scores on the
+    # other, and its behaviour is `func`s declared once rather than a per-frame block.
+    boss = in_scene(:playing) { layer(:enemies) { Boss.new(self, player, hud) } }
 
+    scene :playing do
       # After a start over the pool is empty, so the opening flock is spawned again.
       if new_flock
         enemies.spawn_flock

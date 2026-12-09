@@ -32,6 +32,9 @@ module Shmup
     EDGE  = 240 - W # the far column it can slide to and still be fully on screen
     FUSE  = 100   # frames of sliding before it drops
 
+    # The phases, which `@phase` holds the number of.
+    AWAY, ARRIVING, SWEEPING, DIVING, DYING = 0, 1, 2, 3, 4
+
     HURT = 12     # frames of glowing warm after a shot lands
     DEATH = 48    # ...and of flickering out after the last one
     JOLT = 12     # how big the blocks are, in pixels, when the kill shakes the picture apart
@@ -108,10 +111,9 @@ module Shmup
       @boss = build.sprite(:boss, at: [EDGE, -H], shown: false,
                            facing: { left: :boss_left, right: build.mirror(:boss_left) })
 
-      # A variable that holds a NAME rather than a number, so what the boss is doing reads
-      # the way you'd say it out loud. `call` runs the routine of that name, which is
-      # exactly one of the five below per frame — no dispatch table to keep in step.
-      @phase = build.var(:boss_phase, :away)
+      # Which of the five phases below the boss is in, by number; `update` calls that phase's routine,
+      # exactly one per frame.
+      @phase = build.var(:boss_phase, AWAY)
       @hits  = build.var(:boss_hits, 0)
       @drift = build.var(:boss_drift, -SWEEP)
       @fuse  = build.var(:boss_fuse, FUSE)
@@ -135,7 +137,13 @@ module Shmup
     end
 
     def update
-      @build.call @phase
+      case @phase
+      when AWAY then @build.call :away
+      when ARRIVING then @build.call :arriving
+      when SWEEPING then @build.call :sweeping
+      when DIVING then @build.call :diving
+      when DYING then @build.call :dying
+      end
       # Taking fire is the same wherever the boss is, so it sits out here and is built once
       # rather than in each of the phases that can be shot at. No hits left means no boss:
       # none has arrived yet, or one is breaking up.
@@ -164,7 +172,7 @@ module Shmup
         @flash = 0
         @rammed = 0
         @boss.show
-        @phase = :arriving
+        @phase = ARRIVING
       end
     end
 
@@ -173,7 +181,7 @@ module Shmup
       @boss.y += DIVE
       if @boss.y >= TOP
         @fuse = FUSE
-        @phase = :sweeping
+        @phase = SWEEPING
       end
       glow_while_hurt
     end
@@ -190,7 +198,7 @@ module Shmup
         @boss.face :left
       end
       @fuse -= 1
-      @phase = :diving if @fuse <= 0
+      @phase = DIVING if @fuse <= 0
       glow_while_hurt
     end
 
@@ -211,7 +219,7 @@ module Shmup
     def climb_back
       @boss.move_to EDGE, -H
       @rammed = 0
-      @phase = :arriving
+      @phase = ARRIVING
     end
 
     # The last shot landed: flicker out, pay the bonus, and start the next wave of enemies.
@@ -228,7 +236,7 @@ module Shmup
         @boss.hide
         @hud.bonus BONUS
         @due = WAVE
-        @phase = :away
+        @phase = AWAY
       end
     end
 
@@ -243,7 +251,7 @@ module Shmup
           @flash = HURT
           if @hits <= 0
             @flash = DEATH
-            @phase = :dying
+            @phase = DYING
             @blocks = JOLT
             @shaking.start
           end

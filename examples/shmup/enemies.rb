@@ -79,7 +79,6 @@ module Shmup
       # One line for the whole flock: how many can be in the air. What each carries and the
       # pictures it shows are `Enemy`'s, below.
       @enemies = Array.new(capacity: LIVE)
-      spawn_flock
     end
 
     def update(player, hud)
@@ -116,8 +115,9 @@ module Shmup
       end
     end
 
-    # The opening flock, spread across the screen. A new game calls it once the pool is empty
-    # again, which `start_over` does with the rest of the play.
+    # The opening flock, spread across the screen. The playing scene calls it on its first frame and
+    # again after `start_over` empties the pool with the rest of the play: the console sets the
+    # sprites aside before the game starts and the game fills them as it plays.
     def spawn_flock
       LIVE.times { |i| @enemies << Enemy.new(36 + (i * 72), i * 52) }
     end

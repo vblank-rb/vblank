@@ -111,29 +111,29 @@ module Dive
     state = TITLE
     fresh = true # true asks the dive to start over from the top
     blacking_out = false # true while the world is going dark
+    down = 0  # where you are: below nought is the sea, above it is the air
+    depth = 0 # how much sea is above you, which is what the scenery follows
+    sank = 0  # ...and how much of it went past you this frame
 
     # Each scene declares its own backgrounds, and that is what lets the two screens have
     # different arrangements of the console's layers: the title turns one, so it gets two
     # that scroll beside it, and the dive turns nothing, so it gets four. Nothing below
     # says a word about either.
     #
-    # A scene runs every frame, so each part is kept with `||=`: made the first time the scene
-    # runs, inside it (so what it shows is the scene's), and the same part on every frame after.
+    # A scene runs every frame, so its parts are made once, above `game_loop`, with `in_scene`:
+    # what a part declares belongs to the scene it is made in, and the scene's body only uses it.
+    title = in_scene(:title) { Title.new(self) }
+    sea = in_scene(:play) { Sea.new(self) }
+    diver = in_scene(:play) { Diver.new(self) }
+    fish = in_scene(:play) { Fish.new(self) }
+    gauge = in_scene(:play) { Gauge.new(self) }
+
     scene :title do
-      title = (@title ||= Title.new(self))
       title.update
       state = PLAY if pressed(:start)
     end
 
     scene :play do
-      sea = (@sea ||= Sea.new(self))
-      diver = (@diver ||= Diver.new(self))
-      fish = (@fish ||= Fish.new(self))
-      gauge = (@gauge ||= Gauge.new(self))
-      down = var :down, 0    # where you are: below nought is the sea, above it is the air
-      depth = var :depth, 0  # how much sea is above you, which is what the scenery follows
-      sank = var :sank, 0    # ...and how much of it went past you this frame
-
       # Back to the surface with a full tank, asked for by the title or by the screen the
       # last dive ended on. Neither of those knows what has to be put back, which is the
       # point of asking here.
@@ -146,7 +146,7 @@ module Dive
 
       down += SINK if held(:down)
       down -= SINK if held(:up)
-      down.clamp!(-RISE, DEEPEST)
+      down = down.clamp(-RISE, DEEPEST)
 
       # One number, read two ways. The sea scrolls by however much of it is above you,
       # which stops at nought; the diver climbs by however far past the top you have gone,

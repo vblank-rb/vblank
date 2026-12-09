@@ -183,8 +183,9 @@ module Jukebox
 
     # --- State ---
     # A bobbing block's position (bar_y#) and signed speed (bar_v#), one pair each.
-    bar_y = BARS.each_index.map { |i| var :"bar_y#{i}", BARS[i][1] }
-    bar_v = BARS.each_index.map { |i| var :"bar_v#{i}", BARS[i][2] }
+    # Written out, as Arrays the game changes: the y and the speed each block of BARS starts with.
+    bar_y = [124, 148, 132, 146, 128]
+    bar_v = [2, 3, 2, 3, 2]
 
     # The tune actually playing, which is not always the one the cursor is on: when the cursor
     # moves, the old tune fades out first, and only once nobody can hear it does this catch up
@@ -269,7 +270,7 @@ module Jukebox
       # different one starts that one from its first note.
       SONGS.each_with_index do |s, i|
         if songs.picked == i
-          BARS.each_with_index { |(bx, _y0, _spd), j| draw_rect_at bx, :"bar_y#{j}", 8, 8, s[:color] }
+          BARS.each_with_index { |(bx, _y0, _spd), j| draw_rect_at bx, bar_y[j], 8, 8, s[:color] }
         end
         if playing == i
           s[:name] == :chorale ? chorale.play(0) : play_song(s[:name])

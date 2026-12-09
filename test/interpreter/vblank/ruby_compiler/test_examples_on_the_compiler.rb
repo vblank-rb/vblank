@@ -10,8 +10,10 @@ require "rbconfig"
 # the list of those that do not build yet, with what stops it. The list fails when it is out of date
 # either way, so it only gets shorter. An example on no list whose pictures or sounds differ fails.
 #
-# No example is changed for this: VBLANK_PLAIN_RUBY names the front end (VBlank.plain_ruby_front_end)
-# of the Rubies that build and play them (test/support/examples_played_run.rb).
+# An example is written once, for both front ends: where its old shape had no plain Ruby meaning (a part made inside a
+# scene's body with `||=`, a `var` declared there, a Symbol held in a `var`), it was rewritten in plain Ruby that plays the
+# same on both. VBLANK_PLAIN_RUBY names the front end (VBlank.plain_ruby_front_end) of the Rubies that build and play them
+# (test/support/examples_played_run.rb).
 #
 # Every frame's picture and the sounds it adds are compared, over one tape of 50 frames, as the first
 # console an example names. What an example does on another console, later, or for another button is not
@@ -24,12 +26,7 @@ class TestExamplesOnTheCompiler < Minitest::Test
 
   # The examples that do not build, each with the first line the build lists as stopping it, as the build gives it
   # with the line's number left out.
-  NOT_BUILT = {
-    dive: "dive.rb: A place that holds the game and that the game changes cannot run on the console yet.",
-    jukebox: "jukebox.rb: An Array that holds a number the game works out, and that the game changes, cannot run on the console yet.",
-    meadow: "meadow.rb: `draw_text` under a test of a number that the game changes, above `game_loop`, cannot run on the console.",
-    shmup: "player.rb: A field set by the `initialize` of a Shmup::Player under a test or in a loop the game makes cannot run on the console yet.",
-  }.transform_keys(&:to_s).freeze
+  NOT_BUILT = {}.freeze
 
   EXAMPLES = Dir[VBlank.root.join("examples/*.rb").to_s].sort
                 .select { |path| File.read(path).match?(/VBlank\.game\b/) }.map { |path| File.basename(path, ".rb") }.freeze
