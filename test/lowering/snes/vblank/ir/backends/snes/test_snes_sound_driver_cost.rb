@@ -37,6 +37,8 @@ class TestSNESSoundDriverCost < Minitest::Test
   ON_TICK_BUDGET = SEND_CLOCKS # The mark that waits for the tick: measured 55 over a driver with no habits
   PLAIN_BUDGET = 1360 # A driver with no habits, a frame: measured 1359 (3045 before the cuts, in the order of the commits)
   ROWS_BUDGET = 480 # ...and the rows' interrupt and its checks: measured 461 (462 with the last request kept)
+  IDLE_BUDGET = 625 # A driver with no habits, a frame where nothing is asked: measured 621
+  ONE_REQUEST_BUDGET = 3930 # ...a frame where one effect is asked: measured 3929
 
   private def effect(key)
     notes = [Score::Note.new(at: 0, key: key), Score::Note.new(at: 1, key: :C4), Score::Note.new(at: 2, key: :D4)]
@@ -44,8 +46,9 @@ class TestSNESSoundDriverCost < Minitest::Test
   end
 
   # Two effects asked for every 7 and 11 passes and a song, on a driver's interrupt, the driver described
-  # by +driver+, each request at a row where +rows+.
-  private def game(driver, rows)
+  # by +driver+, each request at a row where +rows+. With +asks+ :idle nothing is asked in the frames measured
+  # (the asks wait for a pass far past them), and with :every_pass one effect is asked in every pass.
+  private def game(driver, rows, asks = :some)
     effects = { a: effect(:A5), b: effect(:E5) }
     tune = Score.new(tempo: 150, length: 96, parts: [Score::Part.new(plays: :noise, notes: [Score::Note.new(at: 0, key: :C4)])])
     VBlank.game("DRIVER COST", consoles: %i[snes]) do
@@ -56,9 +59,18 @@ class TestSNESSoundDriverCost < Minitest::Test
       music = songs :music, [tune]
       count = var(:count, 0)
       game_loop do
-        music.play 0, sent_after_rows: (40 if rows) if count == 5
-        list.play :a, sent_after_rows: (200 if rows) if count % 7 == 3
-        list.play :b, sent_after_rows: (20 if rows) if count % 11 == 6
+        case asks
+        when :some
+          music.play 0, sent_after_rows: (40 if rows) if count == 5
+          list.play :a, sent_after_rows: (200 if rows) if count % 7 == 3
+          list.play :b, sent_after_rows: (20 if rows) if count % 11 == 6
+        when :idle
+          music.play 0 if count == 30_000
+          list.play :a if count == 30_000
+          list.play :b if count == 30_001
+        when :every_pass
+          list.play :a
+        end
         count.store! count + 1
         wait_vblank
       end
@@ -67,10 +79,18 @@ class TestSNESSoundDriverCost < Minitest::Test
 
   # The master clocks a frame spent in the runtime's sound routines (SNESProfiler, each label's share of the
   # frames measured).
-  private def sound_clocks(driver, rows: false)
-    rom = game(driver, rows).build_rom(console: :snes, out: StringIO.new, err: StringIO.new, profile: false)
+  private def sound_clocks(driver, rows: false, asks: :some)
+    rom = game(driver, rows, asks).build_rom(console: :snes, out: StringIO.new, err: StringIO.new, profile: false)
     readings = rom.profile(out: StringIO.new, settle: 10, frames: 600).runtime
     readings.select { |row| row.routine.to_s.match?(/\Art_(spc|sound|row)_/) }.sum { |row| row.share * FRAME_CLOCKS }
+  end
+
+  def test_a_frame_that_asks_nothing_and_a_frame_that_asks_one_effect_cost_what_they_do
+    idle = sound_clocks({}, asks: :idle)
+    one = sound_clocks({}, asks: :every_pass)
+
+    assert_operator idle, :<, IDLE_BUDGET, "a frame asking nothing costs #{idle.round} master clocks"
+    assert_operator one, :<, ONE_REQUEST_BUDGET, "a frame asking one effect costs #{one.round} master clocks"
   end
 
   def test_the_habits_cost_the_sends_they_add
