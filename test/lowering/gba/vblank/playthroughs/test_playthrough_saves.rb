@@ -13,7 +13,7 @@ ShareableConstants.require_file(VBlank.root.join("examples/hero").to_s)
 #
 # The game is the hero example, which keeps three walks in three files. START saves the walk
 # into the file that was picked, and the file screen shows how many steps each file holds
-# without loading it — the game's variable `shown0` is the first file's.
+# without loading it — the first slot of the game's list `shown` is the first file's.
 class TestPlaythroughSaves < Minitest::Test
   private def hero = Hero.build_rom(out: StringIO.new, err: StringIO.new, profile: false)
 
@@ -37,7 +37,20 @@ class TestPlaythroughSaves < Minitest::Test
   # The file screen with nothing pressed, for long enough to have read its files.
   private def file_screen = VBlank.playthrough("hero: the file screen") { wait frames: 20 }
 
-  private def steps_in_first_file(played) = played.game.var(:shown0)
+  # How the first file's steps are read from a running cartridge: the first slot of the list `shown`, where the build
+  # put it.
+  private def first_file_steps(rom)
+    place = rom.built.lists.fetch(:shown)
+    lambda do |game|
+      case place.bytes
+      when 1 then game.mem8(place.base)
+      when 2 then game.mem16(place.base)
+      else game.mem32(place.base)
+      end
+    end
+  end
+
+  private def steps_in_first_file(rom, played) = first_file_steps(rom).call(played.game)
 
   # A playthrough that saves hands back save memory, and the next one started from it is in
   # that save: the file screen shows the walk the first one saved.
@@ -46,8 +59,8 @@ class TestPlaythroughSaves < Minitest::Test
     walked = walk_and_save(20).play(cartridge)
 
     assert_equal 20, walked.game.var(:steps), "twenty frames of RIGHT are twenty steps"
-    assert_equal 0, steps_in_first_file(file_screen.play(cartridge)), "from power-on, the first file is empty"
-    assert_equal 20, steps_in_first_file(file_screen.play(cartridge, save: walked.save)), "from the save, it holds the walk"
+    assert_equal 0, steps_in_first_file(cartridge, file_screen.play(cartridge)), "from power-on, the first file is empty"
+    assert_equal 20, steps_in_first_file(cartridge, file_screen.play(cartridge, save: walked.save)), "from the save, it holds the walk"
   end
 
   # The save can be written to a file, and a playthrough started from the file: by its path,
@@ -58,8 +71,8 @@ class TestPlaythroughSaves < Minitest::Test
       path = walk_and_save(20).play(cartridge).save.write_sav(File.join(folder, "walk.sav"))
 
       assert_equal File.join(folder, "walk.sav"), path
-      assert_equal 20, steps_in_first_file(file_screen.play(cartridge, save: path))
-      assert_equal 20, steps_in_first_file(file_screen.play(cartridge, save: Pathname(path)))
+      assert_equal 20, steps_in_first_file(cartridge, file_screen.play(cartridge, save: path))
+      assert_equal 20, steps_in_first_file(cartridge, file_screen.play(cartridge, save: Pathname(path)))
     end
   end
 
@@ -71,8 +84,8 @@ class TestPlaythroughSaves < Minitest::Test
     first = walk_and_save(20).play(cartridge).save
     second = walk_and_save(8).play(cartridge, save: first).save
 
-    assert_equal 28, steps_in_first_file(file_screen.play(cartridge, save: second)), "continued, and saved again"
-    assert_equal 20, steps_in_first_file(file_screen.play(cartridge, save: first)), "the save it started from is untouched"
+    assert_equal 28, steps_in_first_file(cartridge, file_screen.play(cartridge, save: second)), "continued, and saved again"
+    assert_equal 20, steps_in_first_file(cartridge, file_screen.play(cartridge, save: first)), "the save it started from is untouched"
   end
 
   # Two playthroughs of one cartridge at the same moment each get their own save back. Each
@@ -97,7 +110,7 @@ class TestPlaythroughSaves < Minitest::Test
     2.times { walked.pop }
     2.times { both_walked << :go }
 
-    assert_equal([12, 20], playing.map(&:value).map { |save| steps_in_first_file(file_screen.play(cartridge, save: save)) })
+    assert_equal([12, 20], playing.map(&:value).map { |save| steps_in_first_file(cartridge, file_screen.play(cartridge, save: save)) })
   end
 
   # No save file is left beside the cartridge, which is where an emulator left to itself
@@ -250,8 +263,8 @@ class TestPlaythroughSaves < Minitest::Test
       moment :read
     end
     twenty = ->(_game) { 20 }
-    the_first_shows_twenty = { shown: [:shown0, twenty] }
-    the_second_shows_twenty = { shown: [twenty, :shown0] }
+    the_first_shows_twenty = { shown: [first_file_steps(cartridge), twenty] }
+    the_second_shows_twenty = { shown: [twenty, first_file_steps(cartridge)] }
 
     [the_first_shows_twenty, the_second_shows_twenty].each do |readings|
       from_power_on = file_read.compare(cartridge, cartridge, same: :script, readings: readings, comparing: [:readings])
@@ -276,7 +289,7 @@ class TestPlaythroughSaves < Minitest::Test
 
     Dir.mktmpdir("saves") do |folder|
       path = walk_and_save(20).play(cartridge).save.write_sav(File.join(folder, "walk.sav"))
-      [{ shown: [:shown0, twenty] }, { shown: [twenty, :shown0] }].each do |readings|
+      [{ shown: [first_file_steps(cartridge), twenty] }, { shown: [twenty, first_file_steps(cartridge)] }].each do |readings|
         settings = { readings: readings, comparing: [:readings], ignoring_frames: [(..:read)] }
 
         assert_predicate file_read.compare(cartridge, cartridge, **settings), :drift?
@@ -291,8 +304,9 @@ class TestPlaythroughSaves < Minitest::Test
   def test_a_save_and_a_lead_in_are_given_together
     cartridge = hero
     saved = walk_and_save(20).play(cartridge).save
+    steps = first_file_steps(cartridge)
     until_the_files_are_read = VBlank.playthrough "hero: until the files are read" do
-      wait_until("the first file is read") { |game| game.var(:shown0) == 20 }
+      wait_until("the first file is read") { |game| steps.call(game) == 20 }
     end
     one_frame = VBlank.playthrough "one frame" do
       wait frames: 1
@@ -300,11 +314,11 @@ class TestPlaythroughSaves < Minitest::Test
     end
 
     result = one_frame.compare(cartridge, cartridge, same: :script, save: saved, lead_ins: [until_the_files_are_read] * 2,
-                                                     readings: { shown: [:shown0, ->(_game) { 0 }] }, comparing: [:readings])
+                                                     readings: { shown: [first_file_steps(cartridge), ->(_game) { 0 }] }, comparing: [:readings])
     played = one_frame.play(cartridge, save: saved, lead_in: until_the_files_are_read)
 
     side_by_side = one_frame.compare(cartridge, cartridge, save: saved, lead_ins: [until_the_files_are_read] * 2,
-                                                           readings: { shown: [:shown0, ->(_game) { 0 }] }, comparing: [:readings])
+                                                           readings: { shown: [first_file_steps(cartridge), ->(_game) { 0 }] }, comparing: [:readings])
 
     assert_equal({ shown: [20, 0] }, result.drift.readings, "the save was read by the end of the lead-in, on frame 1")
     assert_equal [1, { shown: [20, 0] }], [side_by_side.drift.frame, side_by_side.drift.readings], "and on the same tape too"
@@ -323,7 +337,7 @@ class TestPlaythroughSaves < Minitest::Test
       wait frames: 20
       moment :read
     end
-    settings = { same: :script, readings: { shown: :shown0 }, comparing: [:readings] }
+    settings = { same: :script, readings: { shown: first_file_steps(cartridge) }, comparing: [:readings] }
 
     assert_equal [20, 8], file_read.compare(cartridge, cartridge, saves: [twenty, eight], **settings).drift.readings.fetch(:shown)
     assert_equal [8, 20], file_read.compare(cartridge, cartridge, saves: [eight, twenty], **settings).drift.readings.fetch(:shown)
@@ -342,7 +356,7 @@ class TestPlaythroughSaves < Minitest::Test
     Dir.mktmpdir("saves") do |folder|
       path = walk_and_save(20).play(cartridge).save.write_sav(File.join(folder, "walk.sav"))
       eight = walk_and_save(8).play(cartridge).save
-      settings = { readings: { shown: :shown0 }, comparing: [:readings], ignoring_frames: [(..:read)] }
+      settings = { readings: { shown: first_file_steps(cartridge) }, comparing: [:readings], ignoring_frames: [(..:read)] }
 
       assert_equal [20, 8], file_read.compare(cartridge, cartridge, saves: [path, eight], **settings).drift.readings.fetch(:shown)
     end
