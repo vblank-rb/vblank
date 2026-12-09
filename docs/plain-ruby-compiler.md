@@ -921,6 +921,7 @@ spread through the code.
 | `loop_places` | tests a read at a `repeat`'s number like any place |
 | `replaced_arrays` | gives an Array a name is given in place of another a row that no variable holds, found as the game plays |
 | `item_against_variable` | keeps a flag for nil on an Array item read only to be compared with a variable's number |
+| `floors_of_nonnegatives` | keeps the remainder taken off before every divide of a played number |
 | `sizes_in_flow` | checks at every push that the Array is not full, at every read of an end that it is not empty, and at every place that it is in the Array, even where the lines above answered it (`IR::KnownSizes`, which only leaves a check out and changes nothing else) |
 
 Not switchable, since a kind must be known to build at all: a literal, Symbol, constant or part of setup is the real

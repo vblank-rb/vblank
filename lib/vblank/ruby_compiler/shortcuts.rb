@@ -97,6 +97,9 @@ module VBlank
         Entry.new(name: :item_against_variable,
                   proves: "an Array's item read only to be compared with a variable that holds a number needs no flag for nil, since nil is equal to no number: where there is none the read gives that number with its lowest bit turned over (ArrayCalls)",
                   plain: "the read keeps a flag that says whether the place held an item, and the comparison tests it"),
+        Entry.new(name: :floors_of_nonnegatives,
+                  proves: "a variable that the lines above, in the same routine, tested to be 0 or more, divided by a positive number written in the program, rounds down and toward zero the same way, so Ruby's `/` is the console's plain divide (IR::KnownSizes)",
+                  plain: "every divide of a played number keeps the remainder taken off first, so the divide is exact whatever the sign"),
         Entry.new(name: :sizes_in_flow,
                   proves: "the lines before a check that stops the game, in the same routine, set the number it tests or tested it, so the check cannot fail: a push to an Array made empty a few lines up, a last item read after one was, a place under a test (IR::KnownSizes)",
                   plain: "every push checks that the Array is not full, every read of an end that it is not empty, and every place that it is in the Array")

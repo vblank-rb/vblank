@@ -34,7 +34,8 @@ module VBlank
       # What a pass over one program holds: the names nothing may be known of, and the answer to whether a variable holds a
       # fraction (whose scale this does not know).
       # +prove+ is asked, with the test as a block, before a check is left out: it answers the block's answer, or false.
-      Context = Data.define(:outside, :fraction_var, :prove, :narrow_lists)
+      # +prove_floors+ is asked the same way before a rounded-down divide is written as a plain one, or is nil for none.
+      Context = Data.define(:outside, :fraction_var, :prove, :narrow_lists, :prove_floors)
 
       # What a statement writes: variables and lists, by name.
       Effects = Data.define(:variables, :lists)
@@ -88,13 +89,18 @@ module VBlank
       # outside the main flow (UnneededCopies.names_outside_main_flow), or nil where there is no telling, which leaves all.
       # +fraction_var+ answers whether a variable holds a fraction. +prove+ is asked for each check, with the
       # proof that it cannot fail as a block, and gives the block's answer where the caller allows the shortcut.
-      def drop!(program, outside, fraction_var:, prove:)
+      #
+      # The same ranges also let a divide that Ruby rounds down, which a game writes as the number less its remainder, divided
+      # exactly (`(n - n % d) / d`), be written as the plain divide where +prove_floors+ allows it: a number of 0 or more
+      # and a divisor above 0 round the same way down and toward zero, and the plain divide is one instruction fewer than
+      # the remainder and the subtraction.
+      def drop!(program, outside, fraction_var:, prove:, prove_floors: nil)
         return 0 if outside.nil?
 
         # A list of bytes or halves keeps the low bits of what is put in it (and an unsigned half is masked after this pass),
         # so what a line put in one is not what a read finds.
         narrow = program.walk.select { |node| node.kind == :list_new && ![nil, :word].include?(node.width) }.map(&:name)
-        context = Context.new(outside: outside, fraction_var: fraction_var, prove: prove, narrow_lists: narrow)
+        context = Context.new(outside: outside, fraction_var: fraction_var, prove: prove, narrow_lists: narrow, prove_floors: prove_floors)
         program.children.dup.sum do |routine|
           %i[func loop].include?(routine.kind) ? Pass.new(context).run(routine.children) : 0
         end
@@ -128,6 +134,7 @@ module VBlank
         end
 
         def line(statement, known)
+          write_plain_divides(statement, known, except: repeat_test_names(statement)) if @context.prove_floors
           case statement.kind
           when :set then set_line(statement, known)
           when :list_set then list_set_line(statement, known)
@@ -138,6 +145,55 @@ module VBlank
           else other_line(statement, known)
           end
           :goes_on
+        end
+
+        # The operands of +statement+ (not the lines it holds), each divide in them that rounds down written plain where the
+        # numbers known before the line allow it.
+        def write_plain_divides(statement, known, except: [])
+          statement.attrs.each do |name, operand|
+            next unless operand.is_a?(Node) && operand.value? && !except.include?(name)
+
+            plain = plain_divides(operand, known)
+            statement.set_operand(name, plain) unless plain.equal?(operand)
+          end
+        end
+
+        # A repeat's count is worked out once, before the first round. Its stop test is worked out again before every
+        # round, so it is written plain in #repeat_line, from what is known after the block's writes are forgotten.
+        def repeat_test_names(statement) = statement.kind == :repeat ? %i[stop_when] : []
+
+        # +node+ with each divide inside it that rounds down, `(n - n % d) / d`, written `n / d` where n is 0 or more and d a
+        # number above 0 written in the program.
+        def plain_divides(node, known)
+          return node unless node.kind == :binop
+
+          lhs = plain_divides(node.lhs, known)
+          rhs = plain_divides(node.rhs, known)
+          node.set_operand(:lhs, lhs) unless lhs.equal?(node.lhs)
+          node.set_operand(:rhs, rhs) unless rhs.equal?(node.rhs)
+          number = floored_number(node) or return node
+          return node unless @context.prove_floors.call { whole_number_of_0_or_more?(number, known) }
+
+          Build.binop(:/, number, node.rhs)
+        end
+
+        # n of `(n - n % d) / d` where d is a number above 0 written in the program, or nil for any other node.
+        def floored_number(node)
+          return nil unless node.op == :/ && node.rhs.kind == :int && node.rhs.value.positive?
+
+          taken = node.lhs
+          return nil unless taken.kind == :binop && taken.op == :- && taken.rhs.kind == :binop && taken.rhs.op == :%
+
+          remainder = taken.rhs
+          same = remainder.lhs.kind == :var_ref && taken.lhs.kind == :var_ref && remainder.lhs.name == taken.lhs.name
+          same && remainder.rhs.kind == :int && remainder.rhs.value == node.rhs.value ? taken.lhs : nil
+        end
+
+        def whole_number_of_0_or_more?(number, known)
+          return false if @context.fraction_var.call(number.name) || !tracked?(number.name)
+
+          range = known.variables[number.name]
+          !range.nil? && range.first >= 0
         end
 
         def set_line(statement, known)
@@ -214,6 +270,7 @@ module VBlank
         def repeat_line(statement, known)
           effects = effects_of(statement.children)
           known.forget(effects && Effects.new(variables: [*effects.variables, statement.index], lists: effects.lists))
+          write_plain_divides(statement, known, except: %i[count]) if @context.prove_floors
           lines(statement.children, known.dup)
         end
 

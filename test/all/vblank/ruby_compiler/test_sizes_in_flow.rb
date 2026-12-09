@@ -241,4 +241,34 @@ class TestSizesInFlow < Minitest::Test
       end
     end
   end
+  # A loop's test is worked out again before every round, so the check of its read cannot use what the lines before the loop knew.
+  def test_the_end_read_in_a_while_test_stops_when_the_block_empties_the_array
+    stops("a while test reading last, a block that pops", EMPTY, on: COMPILER) do
+      xs = Array.new(capacity: 4)
+      xs.push 1
+      xs.push 2
+      total = 0
+      game_loop do
+        total += 1
+        while xs.last > 0
+          xs.pop
+        end
+      end
+    end
+  end
+
+  def test_the_end_read_in_an_until_test_stops_when_the_block_empties_the_array
+    stops("an until test reading first, a block that shifts", EMPTY, on: COMPILER) do
+      xs = Array.new(capacity: 4)
+      xs.push 1
+      xs.push 2
+      total = 0
+      game_loop do
+        total += 1
+        until xs.first < 0
+          xs.shift
+        end
+      end
+    end
+  end
 end

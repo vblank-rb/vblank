@@ -101,6 +101,18 @@ class TestShortcutsOff < Minitest::Test
     end
   end
 
+  def test_a_divide_of_a_tested_number_is_plain_unless_the_shortcut_is_off
+    assert_planted_fault_goes_with_its_switch(:floors_of_nonnegatives, true, reads: %i[m], passes: 6) do
+      a = -3
+      m = 0
+      game_loop do
+        a -= 4
+        # Ruby rounds -7 / 10 down to -1 and -15 / 10 to -2.
+        m = a / 10
+      end
+    end
+  end
+
   def test_a_place_in_range_by_its_tree_is_not_checked_unless_the_shortcut_is_off
     assert_planted_fault_goes_with_its_switch(:place_checks, 1, reads: %i[m], passes: 5) do
       items = [10, 20, 30]
