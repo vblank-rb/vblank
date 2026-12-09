@@ -35,6 +35,7 @@ module VBlank
     #   not known when the build is done.
     # - A field read as `@selection` in setup, which is no call.
     # - A reader whose body does more than read one field, and a Struct's or a Data's member.
+    # - A line inside a block (`3.times { ... }`), which may be per-frame code as a game verb's block is.
     # - A method that another class's `initialize` calls, or that a method of a game's calls with a receiver.
     # - A part made as the game plays: it reads the number then, as the game plays.
     # - The number shown is the one the field holds when setup ends. Where setup changes the field after the
@@ -53,6 +54,9 @@ module VBlank
       WRITES = [Prism::LocalVariableWriteNode, Prism::InstanceVariableWriteNode, Prism::GlobalVariableWriteNode,
                 Prism::ClassVariableWriteNode, Prism::ConstantWriteNode, Prism::LocalVariableOrWriteNode,
                 Prism::InstanceVariableOrWriteNode, Prism::MultiWriteNode].freeze
+
+      # Nodes that hold code run later, or as the game plays, which the scan leaves alone.
+      OWN_CODE = [Prism::BlockNode, Prism::LambdaNode, Prism::DefNode].freeze
 
       READERS = %i[attr_reader attr_accessor].freeze
 
@@ -125,11 +129,13 @@ module VBlank
 
       def game_file?(path) = File.file?(path) && SetupNotice::LIBRARY_FOLDERS.none? { |folder| path.start_with?(folder) }
 
-      # Yields each call under +node+ that has a receiver and no arguments and is handed on whole.
+      # Yields each call under +node+ that has a receiver and no arguments and is handed on whole. A block, a
+      # lambda or a `def` under it is not entered: the blocks of the game verbs (`game_loop`, `func`, a routine a
+      # part declares) are per-frame code, and a line there is read as the game plays.
       def handed_calls(node, ancestors = [], &)
         chain = [node, *ancestors]
         yield(node) if node.is_a?(Prism::CallNode) && node.receiver && node.arguments.nil? && node.block.nil? && handed_whole?(chain)
-        node.compact_child_nodes.each { |child| handed_calls(child, chain, &) }
+        node.compact_child_nodes.each { |child| handed_calls(child, chain, &) unless OWN_CODE.any? { |kind| child.is_a?(kind) } }
       end
 
       # Is the call at the head of +chain+ (it and its ancestors, nearest first) handed on as it is?

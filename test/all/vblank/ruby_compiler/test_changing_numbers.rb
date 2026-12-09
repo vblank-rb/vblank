@@ -176,6 +176,21 @@ class TestChangingNumbers < Minitest::Test
     refute_match(/`@steps\.first`/, said)
   end
 
+def test_a_hand_over_inside_a_block_of_per_frame_code_says_nothing
+  said = build_warnings do
+    screen :bitmap
+    @menu = ChangingMenu.new
+    @start = 0
+    game_loop do
+      @menu.move(1)
+      @start = ChangingCounter.new(@menu.selection).start
+      fill_rect 0, 0, 4, 4, :white if @start > 2
+    end
+  end
+
+  refute_match(/`@menu\.selection`/, said)
+end
+
   def test_a_number_the_game_never_changes_says_nothing
     said = build_warnings do
       screen :bitmap
