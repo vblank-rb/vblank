@@ -68,6 +68,7 @@ module RubyAnswers
 
     def play
       @passes.times do
+        @timer_reaches = Hash.new(0)
         @body.call
         @at_pass_end&.call(self)
       end
@@ -178,15 +179,24 @@ module RubyAnswers
     end
 
     def in_scene(_name) = yield
-    def call(name) = @funcs.fetch(name).call
+    # A `func` is built once, however often it is called, so its timers are the same whichever call reaches them.
+    def call(name)
+      outside = [@timer_reaches, @timer_func]
+      @timer_reaches = Hash.new(0)
+      @timer_func = name
+      @funcs.fetch(name).call
+    ensure
+      @timer_reaches, @timer_func = outside
+    end
     def repeat(count) = count.times { |at| yield at }
 
-    # VBlank's `every` and `after`, a pass being one frame: each line counts the passes that reach
-    # it, `every` running its block each time the count reaches +frames+ (and taking it off), and
+    # VBlank's `every` and `after`, a pass being one frame: each time a line is reached counts the passes that reach
+    # it, so a line reached twice in a pass (a loop, a method called twice) is two timers, as each call records a timer of its
+    # own on today's front end, `every` running its block each time the count reaches +frames+ (and taking it off), and
     # `after` once, when it first does.
     def every(frames, &)
       counts = (@every ||= Hash.new(0))
-      site = Proc.new(&).source_location
+      site = reach_of(Proc.new(&).source_location)
       counts[site] += 1
       return unless counts[site] >= frames
 
@@ -194,9 +204,13 @@ module RubyAnswers
       yield
     end
 
+    # +line+ and how many times it has been reached in this pass (or in this call of the `func` it is in), counting this
+    # one: the timer that reach owns.
+    private def reach_of(line) = [@timer_func, line, ((@timer_reaches ||= Hash.new(0))[line] += 1)]
+
     def after(frames, &)
       counts = (@after ||= Hash.new(0))
-      site = Proc.new(&).source_location
+      site = reach_of(Proc.new(&).source_location)
       return unless counts[site] < frames
 
       counts[site] += 1
