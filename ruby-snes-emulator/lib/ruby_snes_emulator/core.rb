@@ -163,7 +163,16 @@ module RubySNESEmulator
     # directive and a count is parsed once; a directive per pixel is parsed a pixel at a time,
     # which is most of the work. So a square two pixels wide is one 8-byte number, and only some
     # other width falls back to a pixel and a skip each.
+    #
+    # The pattern is 224 rows long and depends on nothing but the size, so each Ractor makes it once
+    # for a size and keeps it.
     def self.picture_pattern(drawn_width, drawn_height)
+      patterns = Ractor.current[:snes_picture_patterns] ||= {}
+      patterns[[drawn_width, drawn_height]] ||= picture_pattern_for(drawn_width, drawn_height)
+    end
+
+    # The pattern itself, made for #picture_pattern to keep.
+    def self.picture_pattern_for(drawn_width, drawn_height)
       across = drawn_width / WIDTH
       down = drawn_height / HEIGHT
       row = case across
