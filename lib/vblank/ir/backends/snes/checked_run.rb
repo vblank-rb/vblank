@@ -188,6 +188,7 @@ module VBlank
             super
             @interpreter_places = {}
             @interpreter_places_before_mix = {}
+            @passes_read_with_the_next_wake = 0
           end
 
           # Every voice of the interpreter's mix at a moment, by the moment's frame, for a game whose
@@ -198,14 +199,19 @@ module VBlank
             super
           end
 
-          # Whether the wake ending pass +frame+ was finished only after the frame's registers were read, together
-          # with the next wake's, on a sound driver's timer: a wake due a few samples before the blank is
-          # kept that long by the blank's own work on the places (Runtime::SoundProgram, "blank_mixed"), and
-          # a frame holds one or two of the timer's wakes. Its registers are then never seen apart from the
-          # next wake's, so that wake is not held to the interpreter's places. The wake's clock is still held
-          # to the driver's (#ticks_off_the_clock_difference).
-          def wake_read_with_the_next?(frame)
-            @timeline.timer? && @dsp_by_wake.key?(@wakes_by_pass[frame] + 1)
+          # How many passes had their wake's registers left unread because the next wake was done by the frame's end too, as
+          # #wake_delayed_by_blank_work? says. Every one is counted: the registers of such a pass are held to nothing, so a
+          # test can say how many a game may have.
+          public attr_reader :passes_read_with_the_next_wake
+
+          # Whether the wake ending pass +frame+ was kept from being read by the blank's work on the places (Runtime::SoundProgram,
+          # "blank_mixed"), in a build that does that work (+blank_work+, EffectWakeCost#blank_work_samples above nought): on a
+          # timer the work is part of the wake that follows the blank, which with the wake's own makes most of the tick's period, so
+          # no frame may end in the little between the wake and the next, and its registers are never seen apart from the next
+          # wake's. That is so only where the next wake's were read; any other wake that goes unread fails the run. The wake's
+          # clock is still held to the driver's (#ticks_off_the_clock_difference).
+          def wake_delayed_by_blank_work?(frame, blank_work)
+            blank_work && @timeline.timer? && @dsp_by_wake.key?(@wakes_by_pass[frame] + 1)
           end
 
           # A game on the sound program plays each recorded note on the voice of its place
@@ -222,12 +228,13 @@ module VBlank
 
             @recordings_laid = Hash.new { |laid, (name, back)| laid[[name, back]] = recording_as_laid(program, name, back) }
             voices = compact_songs_played.recording_voices
+            blank_work = EffectWakeCost.from_program(program).blank_work_samples.positive?
             @interpreter_places.slice(*@wakes_by_pass.keys).each do |frame, places|
               next if @wakes_by_pass[frame].zero? # no wake yet
 
               registers = dsp_registers_after_pass(frame)
               if registers.nil?
-                next if wake_read_with_the_next?(frame)
+                next @passes_read_with_the_next_wake += 1 if wake_delayed_by_blank_work?(frame, blank_work)
 
                 return "the wake ending pass #{frame} was not read, so its recorded voices' registers were held to nothing"
               end
