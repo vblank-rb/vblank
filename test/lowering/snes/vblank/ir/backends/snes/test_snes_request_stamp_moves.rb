@@ -9,6 +9,7 @@ require "test_helper"
 class TestSNESRequestStampMoves < Minitest::Test
   SNES = VBlank::IR::Backends::SNES
   Reference = VBlank::IR::Backends::Reference
+  Score = VBlank::Audio::Score
 
   Started = Data.define(:entry, :wake)
   FakeStamps = Struct.new(:span, :ticks, :row_seen) do
@@ -78,12 +79,23 @@ class TestSNESRequestStampMoves < Minitest::Test
     assert_empty moves(span: span, took_start: @heard + TICK_WAKES - 1).plain
   end
 
+  # Where effects start when heard, the start is the hearing: the wake of the start has the blank between it and the
+  # wake before, a start one wake off is moved, and no hearing need be recorded.
   def test_where_effects_start_when_heard_the_start_is_the_hearing
+    span = SNES::SoundStamps::Span.new(first: @timeline.timer_wake(@heard) + 1, last: @timeline.timer_wake(@heard) + 2)
+
+    found = moves(span: span, took_start: @heard + 1, start: @heard, starts_on_tick: false, heard: [])
+
+    assert_equal [@frame], found.plain.keys
+    assert_equal @timeline.timer_wake(@heard) + 1, found.plain[@frame]
+  end
+
+  def test_where_effects_start_when_heard_a_start_six_wakes_off_is_not_one_wake_of_latitude
     span = SNES::SoundStamps::Span.new(first: @timeline.timer_wake(@heard + 5) + 1, last: @timeline.timer_wake(@heard + 5) + 2)
 
-    found = moves(span: span, took_start: @heard + TICK_WAKES, starts_on_tick: false)
+    found = moves(span: span, took_start: @heard + TICK_WAKES, start: @heard, starts_on_tick: false)
 
-    assert_equal [], found.plain.keys, "a start 6 wakes off is not one wake of latitude when the effect starts at once"
+    assert_empty found.plain
   end
 
   # For wake heard+1 to hear the request, it must begin after the LAST word was read; a start across the words is
@@ -175,5 +187,89 @@ class TestSNESRequestStampMoves < Minitest::Test
     span = SNES::SoundStamps::Span.new(first: @timeline.timer_wake(@heard) + 1, last: @timeline.timer_wake(@heard) + 2)
 
     assert_empty moves(span: span, took_start: @heard + 2, start: @heard + 1, entry: SONG, starts_on_tick: false).plain
+  end
+
+  # A request sent at a row is moved on its row's word, with a start worked out from the hearing as a plain one is.
+  def test_a_row_request_heard_one_wake_late_moves_on_its_rows_word_whatever_the_ticks_distance
+    row = @timeline.timer_wake(@heard) - 1
+    seen = @timeline.timer_wake(@heard) + 1
+
+    found = moves(span: nil, took_start: @heard + (2 * TICK_WAKES) - 1, rows: [row], row_seen: seen)
+
+    assert_equal [row], found.by_row.keys
+    assert_equal @timeline.timer_wake(@heard) + 1, found.by_row[row]
+  end
+
+  def test_a_row_request_whose_word_was_read_across_the_later_wake_is_not_moved
+    row = @timeline.timer_wake(@heard) - 1
+    seen = @timeline.timer_wake(@heard + 1) + 1
+
+    assert_empty moves(span: nil, took_start: @heard + (2 * TICK_WAKES) - 1, rows: [row], row_seen: seen).by_row
+  end
+
+  # The early direction: the wake before the hearing must have begun after the first word was read. One that began
+  # before it read nothing of the request, so the cartridge was not a wake early.
+  def test_a_request_whose_earlier_wake_began_before_the_first_word_is_not_moved_early
+    span = SNES::SoundStamps::Span.new(first: @timeline.timer_wake(@heard - 1) + 1, last: @timeline.timer_wake(@heard - 1) + 2)
+
+    assert_empty moves(span: span, took_start: @heard - 1).plain
+  end
+
+  def test_a_row_request_whose_earlier_wake_began_before_the_word_is_not_moved_early
+    row = @timeline.timer_wake(@heard) - 1
+    seen = @timeline.timer_wake(@heard - 1) + 1
+
+    assert_empty moves(span: nil, took_start: @heard - 1, rows: [row], row_seen: seen).by_row
+  end
+
+  # An effect heard twice before one tick starts once, and moving either hearing leaves the other to start it where it
+  # started, so the hearing to move is not there to find.
+  def test_an_effect_heard_twice_before_one_tick_is_not_moved
+    span = SNES::SoundStamps::Span.new(first: @timeline.timer_wake(@heard) + 1, last: @timeline.timer_wake(@heard) + 2)
+
+    found = moves(span: span, took_start: @heard + (2 * TICK_WAKES) - 1, heard: [hearing(@heard), hearing(@heard + 2)])
+
+    assert_empty found.plain
+  end
+
+  def test_an_effect_of_another_name_heard_before_the_tick_does_not_stop_the_move
+    span = SNES::SoundStamps::Span.new(first: @timeline.timer_wake(@heard) + 1, last: @timeline.timer_wake(@heard) + 2)
+
+    found = moves(span: span, took_start: @heard + (2 * TICK_WAKES) - 1, heard: [hearing(@heard), hearing(@heard + 2, name: :boop)])
+
+    assert_equal [@frame], found.plain.keys
+  end
+
+  # What the interpreter records as heard comes from its run, so the names, the wakes and the ticks are tied to it
+  # here: a driver that keeps only the last request leaves out an effect another replaced before the wake, which
+  # started nothing, and so has no hearing to move.
+  def test_the_interpreter_records_the_effects_a_wake_heard_and_the_wakes_that_ticked
+    all = played_by_the_interpreter(keeps_last_request: false)
+    last = played_by_the_interpreter(keeps_last_request: true)
+
+    assert_equal [[:"sfx.low", 3], [:"sfx.high", 3], [:"sfx.low", 18]], all.heard_effects.first(3).map { |heard| [heard.name, heard.wake] }
+    assert_equal [[:"sfx.high", 3], [:"sfx.low", 18], [:"sfx.high", 19]], last.heard_effects.first(3).map { |heard| [heard.name, heard.wake] }
+    assert_equal [3, 6, 8, 11], last.effect_tick_wakes.first(4)
+  end
+
+  private def played_by_the_interpreter(keeps_last_request:)
+    score = lambda do |key|
+      Score.new(tempo: 30, ticks_per_beat: 24, length: 12, parts: [Score::Part.new(notes: [Score::Note.new(at: 0, key: key)])])
+    end
+    effects = { low: score.call(:C4), high: score.call(:G5) }
+    program = VBlank.game("HEARD", consoles: %i[snes]) do
+      screen :bitmap
+      enable_sound
+      sound_driver interrupts_per_second: Rational(8000, 250), effects_start: :on_next_tick, keeps_last_request: keeps_last_request
+      list = sound_effects :sfx, effects
+      count = var(:count, 0)
+      game_loop do
+        list.play :low if count % 29 == 3
+        list.play :high if count % 29 == 4
+        count.store! count + 1
+        wait_vblank
+      end
+    end.program(console: :snes)
+    Reference.new.tap { |interpreter| interpreter.run(program, frames: 60) }
   end
 end
