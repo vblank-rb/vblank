@@ -24,10 +24,6 @@ module VBlank
 
           private
 
-          # The cartridge built to sleep at the end of every pass, so the run reads every one
-          # (Runtime::Frame#emit_sleep_unless_in_blank).
-          def cartridge_builder = SNES.new(sleeps_every_pass: true)
-
           # The interpreter plays the game with its first wake where the cartridge's timer first ticked
           # (HeadlessRun#measured_first_wake).
           #

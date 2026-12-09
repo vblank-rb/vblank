@@ -424,11 +424,25 @@ class TestSNESCheckedRun < Minitest::Test
     end
   end
 
-  def test_the_headless_run_names_each_pass_by_the_cartridges_count_and_the_passes_it_missed
+  # What the checked run hears is what a player hears: it plays the cartridge the lowering ships, not one built
+  # with bookkeeping for the reader. Both of the sound's builds are held to it, the console's player and the
+  # sound unit's program.
+  def test_the_checked_run_plays_the_cartridge_a_player_gets
+    [passes_ending_in_the_blank, passes_ending_in_the_blank_on_the_sound_program].each do |program|
+      shipped = SNES.new.build(program, title: "CHECKED").bytes
+      checked = SNES::CheckedRun.new.build(program).bytes
+
+      assert_equal shipped, checked
+    end
+  end
+
+  # The headless run stops the emulator where each pass has ended (HeadlessRun#watch_pass_ends), so a pass that ends
+  # inside a blank and goes straight on is read like any other.
+  def test_the_headless_run_reads_each_pass_that_ends_in_the_blank
     run = SNES::HeadlessRun.new.run(passes_ending_in_the_blank, frames: 60)
 
-    refute_empty run.passes_missed, "no pass went on without waiting, so this game tests nothing"
-    assert_equal [*(1..60).to_a - run.passes_missed, :end], run.moments.map(&:frame)
+    assert_empty run.passes_missed
+    assert_equal [*1..60, :end], run.moments.map(&:frame)
   end
 
   def test_a_routine_that_can_call_itself_is_refused_in_plain_words

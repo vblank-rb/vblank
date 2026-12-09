@@ -261,6 +261,8 @@ module VBlank
             @listed_key_ons_each_read = []
             @dsp_by_wake = {}
             @wakes_by_pass = {}
+            @pass_reads = {}
+            @stopped_mid_frame = false
             @wakes_watched = false
             @apu_ram = nil
             @sounding = nil
@@ -280,6 +282,7 @@ module VBlank
           # second port, as a person playing it with four would have.
           def power_on
             @core.plug_in_multitap if Runtime::Frame.reads_multitap?(@rom.built.source_program)
+            watch_pass_ends if sound?
             set_buttons(@held)
             return unless @timeline.timer? && sound_program?
 
@@ -293,6 +296,16 @@ module VBlank
           def set_buttons(buttons)
             Buttons.by_controller(Buttons.held_names(buttons).map(&:to_sym), controllers: Console::SUPER_NINTENDO.controllers)
                    .each_with_index { |held, port| @core.set_buttons(held, port: port) }
+          end
+
+          # Stops the emulator where a pass has ended (Runtime::Frame's rt_wait_vblank_shown, before the
+          # game is held or goes on) and where its wait has ended (Runtime::Sound's rt_sound_frame_done,
+          # after the frame boundary's music and the blank's mark). A pass that ends inside a blank
+          # goes straight on, so a reader looking at the end of each frame finds it waiting only
+          # when the pass takes the blank to end; one stopped at these addresses finds every pass,
+          # and reads its sound log as the interpreter's pass holds it.
+          def watch_pass_ends
+            @core.watch_at(@places.code.fetch("rt_wait_vblank_shown"), @places.code.fetch("rt_sound_frame_done"))
           end
 
           # A pass's moment waits for the count of its sounds (#sounds_counted?), but for the moment
@@ -373,25 +386,23 @@ module VBlank
           # A pass's sounds include its frame boundary's music, which the interpreter plays after the
           # pass, before anything reads the frame (Reference#advance_frame). The cartridge plays it
           # where the wait ends (Runtime::Music), after the game was found waiting, so a pass's moment
-          # takes the count the cartridge kept as that wait ended (Runtime::Sound::LOGGED_BY_PASS),
-          # which #play_passes waits for (#sounds_counted?). The moment the run ended on has no
-          # boundary after it.
+          # takes the count read as that wait ended (#read_pass_boundary), which #play_passes waits
+          # for (#sounds_counted?). The moment the run ended on has no boundary after it.
           def record_moment(frame, variables, lists, picture, sounds)
             read_setting_up if frame == 1
             @vars = variables
             @lists = lists
             @screen = picture
-            if sound_program? && frame != :end && pass_counts_kept?
-              logged = console_logged(logged_by_pass(frame))
-              read_sound_entries(logged)
-              @wakes_by_pass[frame] = wakes_expected(marks_total(marks_by_pass(frame)))
-              @sounds = merged_count(logged, @wakes_by_pass[frame])
+            if sound_program? && frame != :end
+              read = @pass_reads.fetch(frame)
+              read_sound_entries(read.logged) # the sound unit's entries up to the pass's wakes, which it has finished by now
+              @wakes_by_pass[frame] = wakes_expected(read.marks)
+              @sounds = merged_count(read.logged, @wakes_by_pass[frame])
               @last_pass_read = frame
             elsif sound_program? && @last_pass_read
               @sounds = sounds_at_end
             else
-              @sounds = frame == :end || !sound? || !pass_counts_kept? ? sounds : logged_by_pass(frame)
-              read_sound_entries(@sounds) if sound? && !sound_program?
+              @sounds = frame == :end || !sound? ? sounds : @pass_reads.fetch(frame).logged
             end
             @apu_ram = @core.apu_ram if frame == :end && sound?
             @writes_dropped = half(runtime_place(Runtime::Sound::DROPPED)) if frame == :end && @places.runtime.key?(Runtime::Sound::DROPPED)
@@ -412,7 +423,7 @@ module VBlank
           def sounds_at_end
             logged = console_logged(half(runtime_place(Runtime::Sound::LOGGED)))
             read_sound_entries(logged)
-            count = merged_count(logged, wakes_expected(marks_total(marks_by_pass(@last_pass_read))))
+            count = merged_count(logged, wakes_expected(@pass_reads.fetch(@last_pass_read).marks))
             @dsp_reads.pop if @dsp_reads.last && @dsp_reads.last.first > count
             @unfinished_wakes -= 1 if @last_read_unfinished
             count
@@ -594,9 +605,32 @@ module VBlank
           # A word of the sound unit's memory.
           def spc_word(at, ram = @core.apu_ram) = ram.getbyte(at) | (ram.getbyte(at + 1) << 8)
 
-          # How many marks had gone as pass +pass+'s wait ended (Runtime::SoundProgram::MARKS_BY_PASS).
-          def marks_by_pass(pass)
-            half(runtime_place(Runtime::SoundProgram::MARKS_BY_PASS) + ((pass % Runtime::Frame::STEPS_KEPT) * 2))
+          # What the cartridge's sound log held as one pass's wait ended (#read_pass_boundary): +logged+ is
+          # the count of entries, the console's alone in a game on the sound program, and +marks+ how many
+          # marks had gone, in a game on it.
+          PassRead = Data.define(:logged, :marks)
+
+          # Reads the sound log's count and the marks sent where a pass's wait ends, which the emulator is
+          # stopped at (Runtime::Sound's rt_sound_frame_done, #run_one_frame): after the pass's frame
+          # boundary music is played and after the blank's mark is sent, the moment the interpreter's pass
+          # holds. The pass is the one counted last. An interrupt taken on that instruction comes back to it,
+          # so a pass is read once.
+          def read_pass_boundary
+            pass = passes
+            return if @pass_reads.key?(pass)
+
+            logged_word = half(runtime_place(Runtime::Sound::LOGGED))
+            if sound_program?
+              logged = console_logged(logged_word)
+              marks_word = half(runtime_place(Runtime::SoundProgram::MARKS))
+              wakes_done
+              @pass_reads[pass] = PassRead.new(logged: logged, marks: marks_total(marks_word))
+              read_sound_entries(logged)
+              read_dsp_after_frame if @wakes_watched
+            else
+              @pass_reads[pass] = PassRead.new(logged: logged_word, marks: nil)
+              read_sound_entries(logged_word)
+            end
           end
 
           # The entries of the merged log (#merged_sound_entries) as far as the console's +logged+ and
@@ -604,11 +638,6 @@ module VBlank
           def merged_count(logged, wake) = logged + @spc_entries.count { |at, _| at <= wake }
 
           def sound? = @places.runtime.key?(Runtime::Sound::LOGGED)
-
-          # Whether the cartridge kept the sound log's count as each pass's wait ended. Only the cartridge a checked run
-          # reads does (SNES#initialize's +sleeps_every_pass+); any other is read pass by pass from the pass counter
-          # alone, and its sounds are counted as the game is found waiting.
-          def pass_counts_kept? = @places.runtime.key?(Runtime::Sound::LOGGED_BY_PASS)
 
           # Whether writes the log already counts are still queued for the sound unit, when its
           # registers cannot be held to the log yet.
@@ -688,9 +717,9 @@ module VBlank
             places = compact_songs_played.places
             return [] if places.zero?
 
-            # Where no pass's count was kept, the places as they are now.
-            pass = (frame == :end ? @last_pass_read : frame) if pass_counts_kept?
-            wake = (wakes_expected(marks_total(marks_by_pass(pass))) if pass)
+            # Where no pass was read, the places as they are now.
+            pass = (frame == :end ? @last_pass_read : frame)
+            wake = (wakes_expected(@pass_reads.fetch(pass).marks) if pass)
             return [] if wake&.zero? # no wake yet, so no row of the ring written
 
             at = wake ? program::PLACES_KEPT_AT + ((wake % program::PLACES_KEPT) * program::MOST_PLACES) : program::PLACES_HELD
@@ -743,21 +772,13 @@ module VBlank
             [dropped, dropped.zero? ? 0 : Runtime::SoundProgram::MOST_PLACES]
           end
 
-          # How many entries the sound log held as pass +pass+'s wait ended.
-          def logged_by_pass(pass) = half(logged_slot(pass) + 2)
-
-          # Whether the cartridge has kept that count for +pass+ yet: its slot carries the pass's
-          # number. True for a game that makes no sound.
+          # Whether the pass's sound log has been read yet (#read_pass_boundary) and, in a game on the
+          # sound program, its wakes are done. True for a game that makes no sound.
           def sounds_counted?(pass)
-            return true unless sound? && pass_counts_kept?
-            return false unless half(logged_slot(pass)) == (pass & 0xFFFF)
+            return true unless sound?
 
-            !sound_program? || wakes_done >= wakes_expected(marks_total(marks_by_pass(pass)))
-          end
-
-          def logged_slot(pass)
-            runtime_place(Runtime::Sound::LOGGED_BY_PASS) +
-              ((pass % Runtime::Frame::STEPS_KEPT) * Runtime::Sound::LOGGED_SLOT_BYTES)
+            read = @pass_reads[pass] or return false
+            !sound_program? || wakes_done >= wakes_expected(read.marks)
           end
 
           # The cartridge's sound log read into the interpreter's words as far as +logged+ entries.
@@ -978,11 +999,34 @@ module VBlank
             record_moment(:end, read_variables, read_lists, picture_now(read_camera), read_sounds)
           end
 
+          # Plays on until the frame ends or a pass has ended (#watch_pass_ends), reading each pass's sound log
+          # as its wait ends (#read_pass_boundary) on the way. The next call goes on from where this one
+          # stopped, within the same frame.
+          def run_to_pass_end_or_frame_end
+            loop do
+              reached = @core.run_to_watch_or_frame_end
+              @stopped_mid_frame = reached != :frame_ended
+              return unless reached == 1
+
+              read_pass_boundary
+            end
+          end
+
+          def stopped_mid_frame? = @stopped_mid_frame
+
+          # A pass that ended inside a blank is found where it ended, since no frame ends while the game
+          # waits (#watch_pass_ends).
+          def pass_found?(last_read) = stopped_mid_frame? ? passes > last_read : super
+
           def play_frame
-            @frames_played += 1
-            set_buttons(Array(@input_script.call(1))) if @frames_played == @frame_one_at
-            decide_buttons
-            @core.run_frame
+            unless @stopped_mid_frame
+              @frames_played += 1
+              set_buttons(Array(@input_script.call(1))) if @frames_played == @frame_one_at
+              decide_buttons
+            end
+            run_to_pass_end_or_frame_end
+            return if @stopped_mid_frame
+
             note_sound_stamps
             read_dsp_after_frame if @wakes_watched
             @loudest_each_frame << (@core.take_audio.map(&:abs).max || 0)

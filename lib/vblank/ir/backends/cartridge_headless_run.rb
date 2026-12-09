@@ -268,12 +268,15 @@ module VBlank
           loop do
             play_frame
             write_last_pass(frames)
-            waited += 1
+            waited += 1 unless stopped_mid_frame?
             refuse_stuck_game!(last_read + 1) if waited > LONGEST_PASS_FRAMES
             # A pass's moment is taken while its picture is shown. One not ready by then (its sound
             # counted only after the next pass is shown: #moment_ready?) is taken once it is, with
-            # the picture as last shown, and noted (#record_moment_read_late).
-            if pending && pass_on_screen?(pending.first) && !moment_ready?(pending.first, frames)
+            # the picture as last shown, and noted (#record_moment_read_late). The picture is the
+            # frame's, so a run stopped part way through one waits for its end.
+            if stopped_mid_frame?
+              nil
+            elsif pending && pass_on_screen?(pending.first) && !moment_ready?(pending.first, frames)
               held_picture = picture_of_pass(*pending[5, 2])
             elsif pending && (pass_on_screen?(pending.first) || held_picture) && moment_ready?(pending.first, frames)
               pass, variables, lists, @sprites, sounds, camera, drawn = pending
@@ -292,7 +295,7 @@ module VBlank
               return finish_after_halt
             when runtime::Frame::WENT_WRONG then raise_cartridge_fault!
             end
-            next unless pending.nil? && waiting? && passes > last_read
+            next unless pending.nil? && pass_found?(last_read)
 
             missed = ((last_read + 1)...passes).to_a
             @passes_missed.concat(missed)
@@ -315,6 +318,14 @@ module VBlank
             first_pass_ended if passes == 1
           end
         end
+
+        # Whether the game is found at the end of a pass not read yet: waiting for the next frame, past the
+        # last one read (+last_read+).
+        def pass_found?(last_read) = waiting? && passes > last_read
+
+        # Whether the last #play_frame stopped before its frame ended, at the end of a pass (a console
+        # that stops its emulator there says so).
+        def stopped_mid_frame? = false
 
         # Whether the picture of +pass+, taken at its end, is on the screen now.
         def pass_on_screen?(pass) = shown_pass == pass

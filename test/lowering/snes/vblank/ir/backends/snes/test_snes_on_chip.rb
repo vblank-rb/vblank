@@ -195,10 +195,11 @@ class TestSNESOnChip < Minitest::Test
     assert_operator run[:frames], :>=, 30, "the frames the chip ran through were counted"
   end
 
-  def test_the_shipped_song_game_ends_passes_in_the_blank
+  def test_the_shipped_song_game_that_ends_passes_in_the_blank_has_every_pass_read
     run = SNES::HeadlessRun.new.run(superfx_program(long_chip_run(song: true)), frames: 30)
 
-    refute_empty run.passes_missed, "no pass went on without waiting, so the song test below checks nothing of it"
+    assert_empty run.passes_missed
+    assert_equal [*1..30, :end], run.moments.map(&:frame)
   end
 
   def test_a_song_across_long_chip_runs_agrees_with_the_interpreter

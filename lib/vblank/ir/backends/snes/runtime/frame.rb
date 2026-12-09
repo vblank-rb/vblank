@@ -264,11 +264,10 @@ module VBlank
             # interrupt's, that reading the controller works in, and +tap+ four more, for a game that
             # reads MULTITAP_CONTROLLERS (#emit_tap_bits). +controllers+ is how many the game reads
             # (#controllers_read). +sound+ for a game that makes sound,
-            # whose wait ends in Sound's rt_sound_frame. +sleeps_every_pass+ for the cartridge a checked
-            # run reads (#emit_sleep_unless_in_blank gives the reason). +count_at+ is where the game
+            # whose wait ends in Sound's rt_sound_frame. +count_at+ is where the game
             # keeps its count of frames since power-on (#emit_setting_up_counted).
             def emit(asm, memory, pad:, tap: nil, sound: false, extra_buttons: false, controllers: 1, dims: false,
-                     sleeps_every_pass: false, count_at: nil, sound_program: false, sound_rows: false)
+                     count_at: nil, sound_program: false, sound_rows: false)
               at = ->(name, plus = 0) { asm.abs(memory[name], plus) }
 
               asm.label("rt_vblank_interrupt")
@@ -309,6 +308,9 @@ module VBlank
               asm.lda(1)
               asm.sta(at.call(WAITING))
               asm.jsr(asm.abs("rt_show_pass"))
+              # Where a checked run stops the emulator to find a pass that ended inside a blank and went
+              # straight on (HeadlessRun#play_frame); the label costs no bytes.
+              asm.label("rt_wait_vblank_shown")
               asm.lda(at.call(HOLD))
               asm.beq("rt_wait_vblank_buttons")
               asm.jml(asm.long("rt_stopped"))
@@ -332,7 +334,7 @@ module VBlank
               asm.jsl(asm.long("rt_sound_frame")) if sound # the music of the frames the pass took (Sound)
               asm.rtl
 
-              emit_show_pass_routines(asm, memory, at, dims, goes_on_in_blank: memory.reserved?(Sound::QUEUE) && !sleeps_every_pass,
+              emit_show_pass_routines(asm, memory, at, dims, goes_on_in_blank: memory.reserved?(Sound::QUEUE),
                                                              count_at: count_at)
               emit_buttons(asm, memory, Reading.new(pad: pad, tap: tap, extra_buttons: extra_buttons, controllers: controllers, rows: sound_rows))
               emit_stopping(asm, memory)
@@ -639,14 +641,10 @@ module VBlank
             # so short that it ends in the blank it started in, which is still the frame before's,
             # and it sleeps.
             #
-            # A checked run's cartridge sleeps at every pass (SNES#initialize's +sleeps_every_pass+).
-            # A pass that goes straight on is waiting only while the blank lasts, and the emulator
-            # stops only as a blank begins, so a reader that looks once a frame never finds it waiting
-            # and never reads its numbers (CartridgeHeadlessRun#passes_missed). The cartridge a checked
-            # run builds therefore leaves this routine out, and each such pass takes one frame more;
-            # the interpreter is told the frames each pass took, so the two still agree. What that
-            # costs: checked runs never play the copying started late in a blank. The headless run's
-            # own tests of the shipped cartridge (its frames, its torn frames) are where it is played.
+            # A checked run plays this same routine, since the cartridge it checks is the one a player
+            # gets. A pass that goes straight on is waiting only while the blank lasts, and the emulator
+            # stops only as a blank begins, so a reader that looks once a frame does not find it
+            # waiting (CartridgeHeadlessRun#passes_missed).
             def emit_sleep_unless_in_blank(asm, at)
               asm.label("rt_sleep_unless_in_blank")
               asm.lda(at.call(FRAMES))
