@@ -30,7 +30,7 @@ the patch and builds it into `core/build/` (tar, patch, make and a C compiler). 
 `VBLANK_GENESIS_CORE` to use a core built somewhere else.
 
 Genesis Plus GX's licence bars commercial use, and `core/LICENSE.md` says what that covers here. This
-gem is a tool for testing, and VBlank never ships it: it is not in VBlank's gemspec.
+gem is a tool for testing, and VBlank's gem carries its source only, never the core: that is downloaded and built at the install.
 
 The core is played through a small C extension, a libretro frontend
 (`ext/ruby_genesis_emulator_ext/`), so a cartridge plays in any Ractor, not only the main one. It

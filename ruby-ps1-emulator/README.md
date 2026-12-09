@@ -36,7 +36,7 @@ is built into it. To start a program under a BIOS dumped from your own console, 
 the core is made, `RubyPS1Emulator::Core.new("game.exe", bios: "/path/to/your/bios.bin")`: the BIOS
 then runs first and Beetle starts the program from inside it, as a console that loaded it would.
 No BIOS ships with this gem. Beetle PSX is GPL-2.0, and `core/LICENSE.md` says what that covers here. This gem
-is a tool for testing, and VBlank never ships it: it is not in VBlank's gemspec.
+is a tool for testing, and VBlank's gem carries its source only, never the core: that is downloaded and built at the install.
 
 The core is played through a small C extension, a libretro frontend
 (`ext/ruby_ps1_emulator_ext/`), so a program plays in any Ractor, not only the main one. It needs a

@@ -47,7 +47,7 @@ applies the patch and builds it into `core/build/` (tar, patch, make and a C++ c
 takes the same steps and has not been run.
 
 The core is GPL-2.0, and `core/LICENSE.md` says what that covers here. This gem is a tool for
-testing, and VBlank never ships it: it is not in VBlank's gemspec.
+testing, and VBlank's gem carries its source only, never the core: that is downloaded and built at the install.
 
 The core is played through a small C extension, `RubyDOSEmulator::Machine`, which works in any
 Ractor; `rake compile` builds it, and `rake test` builds it first. Each `Core` loads a copy of

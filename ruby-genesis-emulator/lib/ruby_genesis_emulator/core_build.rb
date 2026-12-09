@@ -17,9 +17,9 @@ module RubyGenesisEmulator
   # colour memory and the scroll memory too. The patch is small: names for those memories (and for the
   # video chip's registers and the 68000's) in retro_get_memory_data.
   #
-  # Its licence bars commercial use, which is why it is a tool for testing and is never shipped with
-  # VBlank's own code, nor named in its gemspec. clownmdemu (AGPL) is the other emulator that was
-  # weighed; this one met every need, so it was not used.
+  # Its licence bars commercial use, which is why it is a tool for testing: VBlank's gem carries
+  # the patch only, and the core is downloaded at the install. clownmdemu (AGPL) is the other emulator
+  # that was weighed; this one met every need, so it was not used.
   #
   # The source is one archive of one commit, so the build takes nothing but the tools below, and no
   # git. By hand the steps are:

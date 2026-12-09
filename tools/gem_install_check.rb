@@ -11,8 +11,10 @@ require "tmpdir"
 #   rake release:install_check
 #
 # A machine with nothing but Ruby must install the gem, build cartridges and say what each emulator
-# needs, then get both emulators from the fix it was told. A machine with the tools must get them
-# from a plain install. On each, a game's own tests play its cartridges in those emulators.
+# needs, then get the emulators from the fix it was told. A machine with the tools must get them
+# from a plain install, the Genesis's and the PlayStation's too (the Dockerfile checks that their
+# cores and extensions are built). On each, a game's own tests play the Advance's, the Color's, the
+# Super Nintendo's and DOS's cartridges in those emulators.
 #
 # It needs Docker with buildx and a network. The first run takes minutes; after that Docker reuses
 # what has not changed (the Dockerfile says what). The machines run the Ruby running this. A Mac has

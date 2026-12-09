@@ -3,7 +3,8 @@
 require_relative "emulator_builds"
 
 # `gem install vblank` runs this. It compiles nothing of VBlank's, which is all Ruby: it builds the
-# two emulators that live in the gem, and each may fail without stopping the install
+# emulators that live in the gem (the Advance's, the Super Nintendo's, DOS's, the Genesis's and the
+# PlayStation's), and each may fail without stopping the install
 # (EmulatorBuilds says why).
 #
 # A RAKEFILE AND NOT AN extconf.rb, because after an extconf RubyGems always runs make. On a machine

@@ -5,8 +5,8 @@ General Public License version 2, and not VBlank's MIT licence. Its full text is
 source, at <https://github.com/libretro/beetle-psx-libretro>.
 
 The patch is the only Beetle PSX code in this repository. Beetle PSX itself is downloaded from where it
-is published, and built on the machine that wants it. VBlank's gem does not carry either:
-`ruby-ps1-emulator` is not in VBlank's gemspec.
+is published, and built on the machine that wants it. VBlank's gem carries the patch and not the core: the
+gemspec lists `ruby-ps1-emulator`'s source, and the core is downloaded when the gem is installed.
 
 The licence does not reach the games built with VBlank. A PlayStation program holds none of Beetle
 PSX: the emulator only plays it, to check it. Nor does it hold any BIOS: the core runs OpenBIOS (MIT),

@@ -7,10 +7,11 @@ require "tmpdir"
 
 # BUILDING THE EMULATORS WHEN THE GEM IS INSTALLED.
 #
-# VBlank is one gem. ruby-gba-emulator/, ruby-snes-emulator/ and ruby-dos-emulator/ are folders inside
-# it, and each holds source that has to be compiled on the machine it runs on: a C extension over
-# libmgba, and bsnes and DOSBox, each with the small C extension it is played through (both
-# downloaded at the install, at the commit each names). They are built in place, into the same
+# VBlank is one gem. ruby-gba-emulator/, ruby-snes-emulator/, ruby-dos-emulator/,
+# ruby-genesis-emulator/ and ruby-ps1-emulator/ are folders inside it, and each holds source that has
+# to be compiled on the machine it runs on: a C extension over libmgba, and bsnes, DOSBox, Genesis
+# Plus GX and Beetle PSX, each with the small C extension it is played through (the four cores are
+# downloaded at the install, at the commit each names, and patched). They are built in place, into the same
 # folders a checkout builds them in, so everything that finds an emulator finds it the same way in a
 # checkout and in an installed gem.
 #
@@ -29,10 +30,28 @@ module EmulatorBuilds
 
   module_function
 
-  def build_all(root: ROOT)
-    attempt(File.join(root, "ruby-gba-emulator")) { build_advance_emulator(File.join(root, "ruby-gba-emulator")) }
-    attempt(File.join(root, "ruby-snes-emulator")) { build_snes_emulator(File.join(root, "ruby-snes-emulator")) }
-    attempt(File.join(root, "ruby-dos-emulator")) { build_dos_emulator(File.join(root, "ruby-dos-emulator")) }
+  # The emulator folders at the top of the repository, each of which build_all attempts. A test holds
+  # this to the folders that exist and to the gemspec's files, so a new folder cannot be left out.
+  def emulator_folders
+    %w[ruby-gba-emulator ruby-snes-emulator ruby-dos-emulator ruby-genesis-emulator ruby-ps1-emulator]
+  end
+
+  def build_all(root: ROOT, out: $stdout)
+    emulator_folders.each do |name|
+      folder = File.join(root, name)
+      attempt(folder, out: out) { build_emulator(name, folder) }
+    end
+  end
+
+  def build_emulator(name, folder)
+    case name
+    when "ruby-gba-emulator" then build_advance_emulator(folder)
+    when "ruby-snes-emulator" then build_snes_emulator(folder)
+    when "ruby-dos-emulator" then build_dos_emulator(folder)
+    when "ruby-genesis-emulator" then build_genesis_emulator(folder)
+    when "ruby-ps1-emulator" then build_ps1_emulator(folder)
+    else raise Failed, "no build is written for #{name}"
+    end
   end
 
   # Runs the block and leaves NOT_BUILT in +folder+ saying why if it raised, or no such file if not.
@@ -101,6 +120,26 @@ module EmulatorBuilds
     require File.join(folder, "lib", "ruby_dos_emulator", "core_library")
     require File.join(folder, "lib", "ruby_dos_emulator", "core_build")
     RubyDOSEmulator::CoreBuild.make(RubyDOSEmulator::CoreLibrary::BUILT)
+  end
+
+  # What `rake compile compile_core` does in ruby-genesis-emulator/: the C extension Genesis Plus GX
+  # is played through, then Genesis Plus GX.
+  def build_genesis_emulator(folder)
+    load File.join(folder, "lib", "ruby_genesis_emulator", "built_for.rb")
+    build_extension(folder, "ruby_genesis_emulator", RubyGenesisEmulator::BUILT_FOR)
+    require File.join(folder, "lib", "ruby_genesis_emulator", "core_library")
+    require File.join(folder, "lib", "ruby_genesis_emulator", "core_build")
+    RubyGenesisEmulator::CoreBuild.make(RubyGenesisEmulator::CoreLibrary::BUILT)
+  end
+
+  # What `rake compile compile_core` does in ruby-ps1-emulator/: the C extension Beetle PSX is played
+  # through, then Beetle PSX.
+  def build_ps1_emulator(folder)
+    load File.join(folder, "lib", "ruby_ps1_emulator", "built_for.rb")
+    build_extension(folder, "ruby_ps1_emulator", RubyPS1Emulator::BUILT_FOR)
+    require File.join(folder, "lib", "ruby_ps1_emulator", "core_library")
+    require File.join(folder, "lib", "ruby_ps1_emulator", "core_build")
+    RubyPS1Emulator::CoreBuild.make(RubyPS1Emulator::CoreLibrary::BUILT)
   end
 
   def on_path?(tool)

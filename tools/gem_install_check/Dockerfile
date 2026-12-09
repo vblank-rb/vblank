@@ -30,7 +30,9 @@ RUN gem install --no-document /check/vblank.gem
 
 FROM bare-install AS bare-refused
 RUN ls /usr/local/bundle/gems/vblank-*/LICENSE.md /usr/local/bundle/gems/vblank-*/ruby-snes-emulator/core/LICENSE.md \
-       /usr/local/bundle/gems/vblank-*/ruby-dos-emulator/core/LICENSE.md
+       /usr/local/bundle/gems/vblank-*/ruby-dos-emulator/core/LICENSE.md \
+       /usr/local/bundle/gems/vblank-*/ruby-genesis-emulator/core/LICENSE.md \
+       /usr/local/bundle/gems/vblank-*/ruby-ps1-emulator/core/LICENSE.md
 COPY walk.rb drift.rb expect_refusal.rb ./
 RUN vblank build walk.rb && ls walk.gba walk.gbc walk.sfc
 RUN vblank build drift.rb && ls drift.gba drift.exe
@@ -51,6 +53,12 @@ RUN apt-get install -y -qq --no-install-recommends \
 FROM tools AS equipped-install
 COPY vblank.gem /check/
 RUN gem install --no-document /check/vblank.gem
+# The Genesis's and the PlayStation's cores have no game here to play, so the install itself must
+# have left them built, each beside the extension it is played through.
+RUN ls /usr/local/bundle/gems/vblank-*/ruby-genesis-emulator/core/build/genesis_plus_gx_libretro.so \
+       /usr/local/bundle/gems/vblank-*/ruby-ps1-emulator/core/build/mednafen_psx_libretro.so
+RUN ls -d /usr/local/bundle/gems/vblank-*/ruby-genesis-emulator/lib/*/ruby_genesis_emulator \
+          /usr/local/bundle/gems/vblank-*/ruby-ps1-emulator/lib/*/ruby_ps1_emulator
 
 # The same game's own tests on either machine: each cartridge played in its emulator and checked
 # against the interpreter, then once more inside a game's bundle.

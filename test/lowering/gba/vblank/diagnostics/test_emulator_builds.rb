@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "pathname"
 require "stringio"
 require_relative "../../../../../ext/vblank/emulator_builds"
 
@@ -8,11 +9,47 @@ require_relative "../../../../../ext/vblank/emulator_builds"
 # for whoever wants that emulator. Whether a real install builds them is the release check's
 # question (tools/gem_install_check), which has a machine to try it on.
 class TestEmulatorBuilds < Minitest::Test
+  runs_on_the_main_ractor! # the gemspec test changes the working folder of the whole process
+
   def test_a_failed_build_leaves_its_reason_and_does_not_stop
     Dir.mktmpdir do |folder|
       EmulatorBuilds.attempt(folder, out: StringIO.new) { raise "a C compiler is not installed" }
 
       assert_includes File.read(File.join(folder, "NOT_BUILT")), "a C compiler is not installed"
+    end
+  end
+
+  # The list cannot drift: an emulator folder added to the repository must be in the install's
+  # list (and so in the gem), or this fails.
+  def test_the_install_attempts_every_emulator_folder_of_the_repository
+    on_disk = Dir.children(VBlank.root.to_s).grep(/\Aruby-.+-emulator\z/).sort
+
+    assert_equal on_disk, EmulatorBuilds.emulator_folders.sort
+  end
+
+  # Nothing is compiled: each folder here is empty, so each attempt fails at once, and the reason it
+  # leaves is the proof it was attempted.
+  def test_build_all_attempts_each_emulator_folder_and_leaves_a_reason_in_each
+    Dir.mktmpdir do |root|
+      EmulatorBuilds.emulator_folders.each { |name| FileUtils.mkdir_p(File.join(root, name)) }
+      EmulatorBuilds.build_all(root: root, out: StringIO.new)
+
+      EmulatorBuilds.emulator_folders.each do |name|
+        assert_path_exists File.join(root, name, "NOT_BUILT"), "#{name} was not attempted"
+      end
+    end
+  end
+
+  # The gem ships what the install builds: each folder's Ruby, its extension's source and its core
+  # patch and licence notes.
+  def test_the_gemspec_ships_every_emulator_folder_the_install_builds
+    shipped = gemspec_files
+
+    EmulatorBuilds.emulator_folders.each do |name|
+      source = Dir.glob(VBlank.root.join(name, "{lib/**/*.rb,ext/*/*.{c,h,rb},core/*.{patch,md}}").to_s)
+                  .map { |path| Pathname(path).relative_path_from(VBlank.root).to_s }
+      refute_empty source, "#{name} has nothing to ship"
+      assert_empty source - shipped, "the gemspec leaves out these files of #{name}"
     end
   end
 
@@ -42,5 +79,10 @@ class TestEmulatorBuilds < Minitest::Test
       assert_path_exists File.join(copy, "extconf.rb")
       assert_path_exists File.join(copy, "..", "..", "lib", "ruby_gba_emulator", "built_from.rb")
     end
+  end
+
+  private def gemspec_files
+    # The gemspec lists files relative to the folder it is loaded from.
+    Dir.chdir(VBlank.root.to_s) { Gem::Specification.load("vblank.gemspec").files }
   end
 end

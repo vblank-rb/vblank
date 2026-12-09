@@ -5,8 +5,8 @@ DOSBox's licence, the GNU General Public License version 2 or later. Its full te
 the source.
 
 The patch is the only DOSBox code in this repository. DOSBox itself is downloaded from where
-it is published, and built on the machine that wants it. VBlank's gem does not carry either:
-`ruby-dos-emulator` is not in VBlank's gemspec.
+it is published, and built on the machine that wants it. VBlank's gem carries the patch and not the core: the
+gemspec lists `ruby-dos-emulator`'s source, and the core is downloaded when the gem is installed.
 
 The licence does not reach the games built with VBlank. A DOS program holds none of DOSBox: the
 emulator only plays it, to check it.
