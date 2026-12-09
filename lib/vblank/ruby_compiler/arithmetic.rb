@@ -50,7 +50,7 @@ module VBlank
 
         case name
         when :nil? then Kinds.played?(receiver) && arguments.empty? ? false : NONE
-        when :==, :!= then arguments.size == 1 && number_and_other?(receiver, arguments.first) ? name == :!= : NONE
+        when :==, :!= then equality(receiver, name, arguments)
         # The handle's own rounds down, one instruction, and `floor` is that.
         when :to_i then arguments.empty? && Fractions.fraction?(receiver) ? receiver.truncate : NONE
         when :/ then whole?(receiver, arguments) ? divide(builder, settings.division, receiver, arguments.first, place) : NONE
@@ -198,11 +198,24 @@ module VBlank
           sides.any? { |given| given.is_a?(Float) || (given.is_a?(DSL::Value) && given.fraction?) }
       end
 
+      # `==` or `!=` of +receiver+ and its one argument: false or true where one is a number and the other no number, and
+      # a Symbol on the left of a played value that holds names asked the value's way round, which Ruby answers alike.
+      def equality(receiver, name, arguments)
+        return NONE unless arguments.size == 1
+
+        other = arguments.first
+        return name == :== ? other == receiver : other != receiver if receiver.is_a?(Symbol) && other.is_a?(DSL::Value) && other.names
+
+        number_and_other?(receiver, other) ? name == :!= : NONE
+      end
+
       # Is one of +one+ and +other+ a number the game works out and the other a known value that is
-      # no number (true, false, nil, a Symbol, an Array)? Ruby's `==` of the two is always false.
+      # no number (true, false, nil, a Symbol, an Array)? Ruby's `==` of the two is always false. A played
+      # value that holds names (a `var` or a pool field given a Symbol) is no number against a Symbol: the
+      # handle's own `==` compares the name.
       def number_and_other?(one, other)
         [[one, other], [other, one]].any? do |number, known|
-          number?(number) && (Kinds.of(known) == :flag || known.nil? || known.is_a?(Walk::PlayedRange) || NO_NUMBERS.any? { |kind| known.is_a?(kind) })
+          number?(number) && !(number.names && known.is_a?(Symbol)) && (Kinds.of(known) == :flag || known.nil? || known.is_a?(Walk::PlayedRange) || NO_NUMBERS.any? { |kind| known.is_a?(kind) })
         end
       end
 

@@ -382,12 +382,14 @@ module VBlank
         refuse_not_built!(node, "`#{name}` given #{Kinds::Variable.class_words(value)}, on an Array that holds #{Kinds::Variable.class_words(other)},") if other
 
         note_compared_item(value)
-        wanted = items_equal_to_some(array, value)
+        wanted = value.is_a?(DSL::Value) && value.names ? array.grep(Symbol).uniq : items_equal_to_some(array, value)
         if wanted.empty?
           unused_until_asked(value.is_a?(Kinds::State) ? value.handle : value)
           return false
         end
         return flag_among(wanted, value) if Kinds.of(value) == :flag
+        # A value that holds names is asked by its own `==`, which numbers each name as the value does.
+        return wanted.map { |item| value == item }.reduce { |one, other| one | other } if value.is_a?(DSL::Value) && value.names
 
         one_of_items(node, wanted, value)
       end

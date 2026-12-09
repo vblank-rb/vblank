@@ -1417,6 +1417,8 @@ module VBlank
       @unique_names << name
       bits = like.is_a?(Float) ? DSL::Fraction.bits_of(like) : (like.fraction_bits if like&.fraction?)
       @fraction_vars[name] = bits if bits
+      # A copy of a value that holds names holds the same names, numbered alike, so it compares with a Symbol as the value does.
+      @name_vars[name] = like.names if like.respond_to?(:names) && like.names
       @hidden_variable_notes << HiddenVariableNote.new(name:, source: Messages::AuthorSource.author_source, why:)
       value_handle_for(name)
     end
