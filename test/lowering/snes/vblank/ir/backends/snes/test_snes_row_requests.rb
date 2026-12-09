@@ -25,7 +25,7 @@ class TestSNESRowRequests < Minitest::Test
 
   # A game asking its effects, on each pass that +effects+ names, at the row given: { pass => [[effect, row]] }, and
   # its song on the pass +song+ names, { pass => row }.
-  private def game(effects: {}, song: {})
+  private def game(effects: {}, song: {}, plain_song: {})
     chimes = { low: chime(:C4), high: chime(:G5) }
     tunes = [tune(:C4), tune(:E4)]
     VBlank.game("ROW REQUESTS", consoles: %i[snes]) do
@@ -39,6 +39,7 @@ class TestSNESRowRequests < Minitest::Test
         effects.each do |pass, asks|
           asks.each { |name, row| list.play name, sent_after_rows: row if count == pass }
         end
+        plain_song.each { |pass, index| music.play(index) if count == pass }
         song.each { |pass, row| music.play(pass.odd? ? 1 : 0, sent_after_rows: row) if count == pass }
         count.store! count + 1
         wait_vblank
@@ -74,6 +75,17 @@ class TestSNESRowRequests < Minitest::Test
   # A song asked at a row starts as the interpreter's does.
   def test_a_song_sent_at_a_row_agrees_with_the_interpreter
     program = game(song: { 5 => 120 })
+    assert on_the_sound_program?(program), "on the sound program"
+
+    run = SNES::CheckedRun.new.run(program, frames: 120)
+
+    assert_operator run.audio.count { |entry| entry.first == :note }, :>=, 1
+  end
+
+  # A song asked plainly and then at a row, in one pass: the plain request is stamped at the pass's end, after the
+  # row's, so the interpreter plays the plain one last, and the cartridge must not let the row's take its place.
+  def test_a_plain_song_asked_before_a_row_song_in_one_pass_still_plays_last
+    program = game(plain_song: { 20 => 1 }, song: { 20 => 100 })
     assert on_the_sound_program?(program), "on the sound program"
 
     run = SNES::CheckedRun.new.run(program, frames: 120)

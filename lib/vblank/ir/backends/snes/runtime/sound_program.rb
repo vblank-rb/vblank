@@ -559,11 +559,13 @@ module VBlank
               asm.label("rt_spc_play")
               asm.lda(asm.direct(Sound::R0))
               asm.sta(at.call(WANTED))
+              emit_plain_song_noted(asm, memory)
               asm.rtl
-              emit_play_from_list(asm, at) if from_lists
+              emit_play_from_list(asm, at, memory) if from_lists
               asm.label("rt_spc_stop")
               asm.stz(at.call(WANTED))
               asm.inc(at.call(STOPS))
+              emit_plain_song_noted(asm, memory)
               asm.rtl
               asm.label("rt_spc_hold")
               asm.lda(HELD_BIT)
@@ -587,7 +589,7 @@ module VBlank
             # songs are numbered one after another from +first+, +length+ of them
             # (Lowering::Sound.list_span); a place outside the list leaves the music as it is
             # (Reference::Player#request_song_at).
-            def emit_play_from_list(asm, at)
+            def emit_play_from_list(asm, at, memory)
               asm.label("rt_spc_play_from_list")
               asm.lda(asm.direct(Sound::R0 + 2))
               asm.bne("rt_spc_play_from_list_out") # below nought, or far past any list's end
@@ -597,6 +599,7 @@ module VBlank
               asm.clc
               asm.adc(asm.direct(Sound::R1))
               asm.sta(at.call(WANTED))
+              emit_plain_song_noted(asm, memory)
               asm.label("rt_spc_play_from_list_out")
               asm.rtl
             end
@@ -730,6 +733,12 @@ module VBlank
               asm.sta(asm.abs(h::APUIO0))
               asm.rep(0x20)
               asm.inc(at.call(MARKS))
+              asm.stz(at.call(SoundRows::PLAIN_SONG)) if memory.reserved?(SoundRows::PLAIN_SONG)
+            end
+
+            # A game that sends songs at screen rows notes a song request of the pass until the mark sends it (SoundRows).
+            def emit_plain_song_noted(asm, memory)
+              asm.inc(asm.abs(memory[SoundRows::PLAIN_SONG])) if memory.reserved?(SoundRows::PLAIN_SONG)
             end
 
             # rt_spc_effect: the effect number R0 of a list whose first effect, in the order declared, is
