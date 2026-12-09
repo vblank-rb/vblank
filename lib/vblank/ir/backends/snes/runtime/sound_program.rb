@@ -388,6 +388,9 @@ module VBlank
             STATE_ASKED = 0x01
             STATE_RUNNING = 0x02
             STATE_STOPPING = 0x04
+            # ...and where an ask of a group's effect is weighed at the wake that hears it but starts on a later tick
+            # (effects_start: :on_next_tick), waiting for it.
+            STATE_WAITING = 0x08
             # A script's event (CompactSongs, "Scripts"): its bytes, the bit of its kind set where it
             # sounds, and the step that ends the script.
             EVENT_BYTES = 6
@@ -1075,7 +1078,7 @@ module VBlank
               emit_voice_steps(spc, wobbles_at, shapes_at, slides_at, swells_at) if steps
               if effected
                 emit_effect_bits_taken(spc, ports, plan, first_voices, keeps_last: keeps_last, waits: !!(keeps_last && timer&.starts_on_tick))
-                emit_effect_bits_decided(spc, plan, first_voices, timer: timer)
+                emit_effect_bits_decided(spc, plan, first_voices, timer: timer, weighs_at_wake: !!(keeps_last && timer&.starts_on_tick && plan.effects.any? { |effect| effect.group.positive? }))
                 emit_effect_frame(spc, steps, effect_lanes: lanes&.effects?)
               end
               emit_voice_writes_planned(spc, plan, levels, effect_lanes: lanes&.effects?, timer_songs: !timer&.song_steps.nil?,
@@ -4821,6 +4824,7 @@ module VBlank
             # instructions a group asked, never a word of chains walked a bit at a time.
             def emit_effect_bits_taken(spc, ports, plan, first_voices, keeps_last: false, waits: false)
               words = effect_words(plan.effects.size)
+              weighs_at_wake = waits && plan.effects.any? { |effect| effect.group.positive? }
               mixed_free = SoundProgram.free_voices_by_word(plan, first_voices).include?(FREE_VOICES_MIXED)
               spc.instance_eval do
                 label "effect_bits"
@@ -4843,6 +4847,7 @@ module VBlank
                   bne "asks_closed_some"
                   ret
                   label "asks_closed_some"
+                  call "ask_weighed" if weighs_at_wake # a group's ask is weighed at the wake that hears it, and listed to start on the tick
                   mov :a, imm(0)
                   mov abs("asks_staged"), :a
                   mov :x, abs("asks_staged_place")
@@ -4947,9 +4952,109 @@ module VBlank
                 mov abs_x("effect_open_words"), :a
                 or_ direct(VOICES_OPEN), direct(BITS)
                 label "effects_decide_free_done"
+                if weighs_at_wake # the groups' part is one routine, which a wake's closing of an ask weighs it with too
+                  call "effects_decide_grouped"
+                else
+                  SoundProgram.emit_effect_groups_decided(self, plan, first_voices)
+                  label "effects_decide_none_asked"
+                end
+                inc abs("asks_deciding")
+                mov :a, abs("asks_deciding")
+                cmp :a, abs("asks_in_count")
+                beq "effects_decided"
+                jmp "effects_decide_word"
+                label "effects_decided"
+                mov :a, imm(0)
+                mov abs("asks_in_count"), :a
+                ret
+
+                if weighs_at_wake
+                  label "effects_decide_grouped"
+                  SoundProgram.emit_effect_groups_decided(self, plan, first_voices, "effects_decide_grouped_done")
+                  label "effects_decide_grouped_done"
+                  ret
+
+                  # ask_weighed, from asks_closed: the group asks of the staged ask weighed against each group's pending one, as
+                  # Reference::Player#request_effect does where the wake hears it, though it starts on a later tick: one
+                  # that is refused is taken out of the staged byte, and one that is not stays in it, to be listed and to start
+                  # when the tick comes (effect_asked_one, which then only checks it is still its group's pending one). A pending
+                  # one it cuts off is cut where it sounds, at this wake.
+                  label "ask_weighed"
+                  2.times do |second|
+                    staged = second.zero? ? "asks_staged_group" : "asks_staged_priority"
+                    mov :a, abs("asks_staged_place")
+                    and_ :a, imm(EFFECT_BITS_PLACE)
+                    asl :a
+                    mov :x, :a
+                    inc :x if second == 1
+                    mov :a, abs(staged)
+                    and_ :a, abs_x("effect_grouped_bits")
+                    beq "ask_weighed_none_#{second}"
+                    mov direct(ASK_PRIORITY), :a
+                    mov direct(ASK_WORD), :x
+                    if words > 8 # its word's bit set in effect_marked_words, as effects_decide_word does
+                      mov :a, abs_x("player_word_bytes")
+                      mov :y, :a
+                      mov :a, abs_x("player_word_bits")
+                      or_ :a, abs_y("effect_marked_words")
+                      mov abs_y("effect_marked_words"), :a
+                    else
+                      mov :a, abs_x("player_word_bits")
+                      or_ :a, abs("effect_marked_words")
+                      mov abs("effect_marked_words"), :a
+                    end
+                    mov :a, imm(1)
+                    mov abs("asks_weighing"), :a
+                    mov :a, imm(0)
+                    mov abs("asks_weighed_won"), :a
+                    call "effects_decide_grouped"
+                    mov :a, imm(0)
+                    mov abs("asks_weighing"), :a
+                    mov :a, abs("asks_weighed_won")
+                    bne "ask_weighed_none_#{second}"
+                    mov :x, direct(ASK_WORD) # refused: its bits taken out of the staged byte
+                    mov :a, abs_x("effect_grouped_bits")
+                    eor :a, imm(0xFF)
+                    and_ :a, abs(staged)
+                    mov abs(staged), :a
+                    label "ask_weighed_none_#{second}"
+                  end
+                  ret
+                  label "asks_weighing"
+                  data_bytes(0)
+                  label "asks_weighed_won"
+                  data_bytes(0)
+                end
+
+                label "asks_in_asked"
+                data_bytes([0] * (words + 1)) # a byte past the last word, which a turn's second byte names
+                label "asks_in_places"
+                data_bytes([0] * words)
+                label "asks_free"
+                data_bytes([0] * words)
+                label "asks_in_count"
+                data_bytes(0)
+                label "asks_deciding"
+                data_bytes(0)
+                if waits
+                  %w[asks_staged asks_staged_place asks_staged_group asks_staged_priority].each do |staged|
+                    label staged
+                    data_bytes(0)
+                  end
+                end
+              end
+            end
+
+            # The part of deciding a word's asks that is of its effects in a group (effects_decide, #emit_effect_bits_taken),
+            # +spc+ the sound unit's code: X the word, ASK_WORD it too and ASK_PRIORITY the word's asks. Each ask of a
+            # group is weighed against the group's pending one, or started if it is already weighed (see
+            # #emit_effect_bits_decided), and the effects asked, or cut off, are marked and their voices opened.
+            # Ends at +done_label+, where an ask of none in a group goes.
+            def self.emit_effect_groups_decided(spc, plan, first_voices, done_label = "effects_decide_none_asked")
+              spc.instance_eval do
                 mov :a, direct(ASK_PRIORITY) # and those of a group one by one
                 and_ :a, abs_x("effect_grouped_bits")
-                beq "effects_decide_none_asked"
+                beq done_label
                 mov direct(ASK_PRIORITY), :a
                 mov direct(ASKED_NOW), :a # each asked unless refused (effect_asked_refused)
                 mov :a, :x
@@ -4960,7 +5065,7 @@ module VBlank
                 mov direct(ASKED_VOICES), imm(0) unless SoundProgram.grouped_voices_alike?(plan, first_voices)
                 call "effect_asked_next"
                 mov :a, direct(ASKED_NOW) # those asked marked, and the voices their first steps play on opened
-                beq "effects_decide_none_asked"
+                beq done_label
                 mov :x, direct(ASK_WORD)
                 or_ :a, abs_x("effect_marked_bits")
                 mov abs_x("effect_marked_bits"), :a
@@ -4979,33 +5084,6 @@ module VBlank
                 or_ :a, abs_x("effect_open_words")
                 mov abs_x("effect_open_words"), :a
                 or_ direct(VOICES_OPEN), direct(BITS)
-                label "effects_decide_none_asked"
-                inc abs("asks_deciding")
-                mov :a, abs("asks_deciding")
-                cmp :a, abs("asks_in_count")
-                beq "effects_decided"
-                jmp "effects_decide_word"
-                label "effects_decided"
-                mov :a, imm(0)
-                mov abs("asks_in_count"), :a
-                ret
-
-                label "asks_in_asked"
-                data_bytes([0] * (words + 1)) # a byte past the last word, which a turn's second byte names
-                label "asks_in_places"
-                data_bytes([0] * words)
-                label "asks_free"
-                data_bytes([0] * words)
-                label "asks_in_count"
-                data_bytes(0)
-                label "asks_deciding"
-                data_bytes(0)
-                if waits
-                  %w[asks_staged asks_staged_place asks_staged_group asks_staged_priority].each do |staged|
-                    label staged
-                    data_bytes(0)
-                  end
-                end
               end
             end
 
@@ -5028,7 +5106,7 @@ module VBlank
             # An ask weighed against a pending one asked at this same mark (two passes' asks sent
             # together, after a mark the sound unit was late for) takes its place, or is refused, as
             # against a sounding one: a group never starts two.
-            def emit_effect_bits_decided(spc, plan, first_voices, timer: nil)
+            def emit_effect_bits_decided(spc, plan, first_voices, timer: nil, weighs_at_wake: false)
               alike = SoundProgram.grouped_voices_alike?(plan, first_voices)
               voices = DSPWrites::CHANNEL_VOICES.size
               words = effect_words(plan.effects.size)
@@ -5055,6 +5133,20 @@ module VBlank
                 mov :y, :a
                 mov :a, abs_y("player_effect_groups")
                 mov :x, :a
+                if weighs_at_wake # an ask already weighed (ask_weighed) starts if it is still its group's pending one
+                  mov :a, abs("asks_weighing")
+                  bne "effect_asked_weighs"
+                  mov :a, abs_y("effect_states")
+                  and_ :a, imm(STATE_WAITING)
+                  beq "effect_asked_stale"
+                  mov :a, abs_y("effect_states")
+                  and_ :a, imm(0xFF ^ STATE_WAITING)
+                  mov abs_y("effect_states"), :a
+                  jmp "effect_asked_free"
+                  label "effect_asked_stale"
+                  jmp "effect_asked_refused"
+                  label "effect_asked_weighs"
+                end
                 mov :a, abs_y("player_effect_priorities")
                 cmp :a, abs_x("group_priorities")
                 bcc "effect_asked_refused" # below the pending one's priority
@@ -5076,7 +5168,7 @@ module VBlank
                 # voice unsettled for the next, once for each group cut off. One asked at this mark
                 # and refused in favour of another holds none, and opens none.
                 mov :a, abs_y("effect_states")
-                and_ :a, imm(0xFF ^ STATE_ASKED)
+                and_ :a, imm(0xFF ^ (STATE_ASKED | STATE_WAITING))
                 mov abs_y("effect_states"), :a
                 and_ :a, imm(STATE_RUNNING)
                 beq "effect_cut_opened"
@@ -5128,6 +5220,21 @@ module VBlank
                 mov abs_y("effect_open_voices"), :a
                 label "effect_asked_free"
                 mov :y, direct(ASK_EFFECT)
+                if weighs_at_wake # weighed, not started: it waits for the tick, so it is not marked
+                  mov :a, abs("asks_weighing")
+                  beq "effect_asked_starts"
+                  mov :a, imm(1)
+                  mov abs("asks_weighed_won"), :a
+                  mov :a, abs_y("effect_states") # one that cut itself off sounding stays marked, so the walk ends it at this wake
+                  or_ :a, imm(STATE_WAITING)
+                  mov abs_y("effect_states"), :a
+                  and_ :a, imm(STATE_STOPPING)
+                  beq "effect_asked_not_self"
+                  jmp "effect_asked_next"
+                  label "effect_asked_not_self"
+                  jmp "effect_asked_refused"
+                  label "effect_asked_starts"
+                end
                 mov :a, abs_y("effect_states")
                 or_ :a, imm(STATE_ASKED)
                 mov abs_y("effect_states"), :a
@@ -5439,7 +5546,7 @@ module VBlank
                 mov :a, abs_y("effect_states")
                 and_ :a, imm(0xFF ^ (STATE_RUNNING | STATE_STOPPING))
                 mov abs_y("effect_states"), :a
-                and_ :a, imm(STATE_ASKED) # asked again, it is still its group's pending one
+                and_ :a, imm(STATE_ASKED | STATE_WAITING) # asked again, it is still its group's pending one
                 bne "effect_finish_pending"
                 mov :a, abs_y("player_effect_groups")
                 beq "effect_finish_pending"

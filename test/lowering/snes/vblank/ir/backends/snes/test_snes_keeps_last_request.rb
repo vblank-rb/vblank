@@ -145,11 +145,40 @@ class TestSNESKeepsLastRequest < Minitest::Test
     assert_operator run.audio.count { |entry| entry.first == :sound_effect }, :>=, 40
   end
 
-  # Asks of effects in a group are weighed one by one in the order of their wakes, which the asks waiting for a tick do not
-  # keep, so the sound program does not play them: it is not made for such a game.
-  def test_effects_in_a_group_that_wait_for_a_tick_are_not_played_by_the_sound_program
-    program = effects_game(interrupts_per_second: SLOW, keeps_last_request: true, effects_start: :on_next_tick).program(console: :snes)
+  # Effects in a group asked on a driver that keys effects only on a tick are weighed at the wake that hears each
+  # (Reference::Player#request_effect): a higher one cuts the one sounding or waiting at that wake, a lower one is
+  # refused by it, and one of equal priority that comes later takes its place, so what starts on the tick is the
+  # interpreter's, whichever order the wakes heard them in.
+  def test_effects_in_a_group_that_wait_for_a_tick_are_weighed_at_the_wake_that_hears_each
+    one = ->(key, **settings) { Score.new(tempo: 30, ticks_per_beat: 24, **settings, parts: [Score::Part.new(notes: [Score::Note.new(at: 0, key: key, length: 30)])]) }
+    effects = { low: one.(60, group: :pair, priority: 1), mid: one.(64, group: :pair, priority: 2), high: one.(67, group: :pair, priority: 3),
+                tie_a: one.(70, group: :tie, priority: 1), tie_b: one.(72, group: :tie, priority: 1), free: one.(75) }
+    program = VBlank.game("KEEPS GROUPS WAIT", consoles: %i[snes]) do
+      screen :bitmap
+      enable_sound
+      sound_driver interrupts_per_second: Rational(8000, 96), keeps_last_request: true, effects_start: :on_next_tick
+      list = sound_effects :sfx, effects
+      count = var(:count, 0)
+      game_loop do
+        list.play :low if count % 23 == 3
+        list.play :high if count % 23 == 6
+        list.play :mid if count % 23 == 9
+        list.play :high if count % 41 == 10
+        list.play :low if count % 41 == 12
+        list.play :tie_a if count % 29 == 5
+        list.play :tie_b if count % 29 == 8
+        list.play :tie_b if count % 31 == 15
+        list.play :tie_a if count % 31 == 18
+        list.play :free if count % 19 == 7
+        count.store! count + 1
+        wait_vblank
+      end
+    end.program(console: :snes)
+    assert SNES::Lowering::Sound.timer_on_program?(program), "on the sound program"
+    assert SNES.new.build(program).built.runtime.key?(SNES::Runtime::SoundProgram::PASS_BITS), "on the sound program"
 
-    refute SNES::Lowering::Sound.timer_on_program?(program)
+    run = SNES::CheckedRun.new.run(program, frames: 2400)
+
+    assert_operator run.audio.count { |entry| entry.first == :sound_effect }, :>=, 40
   end
 end
