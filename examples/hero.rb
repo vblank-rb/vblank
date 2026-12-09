@@ -330,7 +330,7 @@ module Hero
     # the steps it has taken. It runs on the one frame A is pressed, so it is kept out of the
     # quick memory (`fast: false`) where the code every frame runs would rather be.
     func(:open_the_sign, fast: false) do
-      repeat(note.length) { note.pop }
+      note.clear
       "FILE ".each_char { |char| note.push char.ord }
       note.push slot + 49 # the file's number, 1 to 3, as the letter that draws it
       ", ".each_char { |char| note.push char.ord }
@@ -508,7 +508,11 @@ module Hero
           box.clear
           reading = false
         else
-          repeat(32, stop_when: typed >= note.length) { call :type_a_letter }
+          repeat(32) do
+            break if typed >= note.length
+
+            call :type_a_letter
+          end
         end
       end
       near = ((px - SIGN_X).abs < READING_REACH_X) && ((py - SIGN_Y).abs < READING_REACH_Y)

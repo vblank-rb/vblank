@@ -109,7 +109,6 @@ module Raycaster
     dy   = var :_dy, 0.0
     rx   = var :_rx, 0.0  # the ray's current position
     ry   = var :_ry, 0.0
-    hit  = var :_hit, 0   # has this ray met a wall yet?
     dist = var :_dist, 0.0 # how far it got, in cells
     seen = var :_seen, 0.0 # ...and how far that is once the fan is corrected for
     col_h = var :_col_h, 0
@@ -169,23 +168,19 @@ module Raycaster
 
         rx = px
         ry = py
-        hit = 0
         dist = STEPS * STEP # if nothing is hit in range, treat it as far away
 
-        # March until the ray meets a wall, and stop there. `stop_when:` is the whole
-        # difference between this and a plain counted loop: a ray that hits after six steps
-        # used to keep going for the other fourteen, testing a flag and doing nothing, and
-        # this loop is nearly the entire frame. The loop gives up the console's registers to
-        # ask the question before each pass, which costs a little per step and saves all the
-        # steps it does not take.
-        repeat(STEPS, stop_when: hit == 1) do |step|
+        # March until the ray meets a wall, and stop there. `break` is the whole difference
+        # between this and a plain counted loop: a ray that hits after six steps does not keep
+        # going for the other fourteen, and this loop is nearly the entire frame.
+        repeat(STEPS) do |step|
           rx += dx
           ry += dy
           # The cell the ray is in now. The border ring is solid, so a ray leaving the
           # room meets the border wall first; the table read is bounds-safe regardless.
           if world[(ry.to_i * MAP_W) + rx.to_i] == 1
-            hit = 1
             dist = step * STEP
+            break
           end
         end
 

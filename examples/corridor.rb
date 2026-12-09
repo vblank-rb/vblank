@@ -108,7 +108,6 @@ module Corridor
       dy = var :_dy, 0.0
       rx = var :_rx, 0.0    # the ray's current position
       ry = var :_ry, 0.0
-      hit = var :_hit, 0    # has this ray met a wall yet?
       dist = var :_dist, 0.0 # how far it got, in cells
       seen = var :_seen, 0.0 # ...and how far that is once the fan is corrected for
       col_h = var :_col_h, 0
@@ -137,16 +136,15 @@ module Corridor
 
             rx = px
             ry = py
-            hit = 0
             dist = STEPS * STEP # if nothing is hit in range, treat it as far away
 
             # March until the ray meets a wall, and stop there. This loop is the frame.
-            repeat(STEPS, stop_when: hit == 1) do |step|
+            repeat(STEPS) do |step|
               rx += dx
               ry += dy
               if world[(ry.to_i * MAP_W) + rx.to_i] == 1
-                hit = 1
                 dist = step * STEP
+                break
               end
             end
 
