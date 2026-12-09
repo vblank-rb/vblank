@@ -100,8 +100,8 @@ module VBlank
         # The first square voice of the Advance slides a note's pitch by itself (Audio::PitchSlide),
         # and the sound chip here has nothing of the kind. So a note that slides keeps its steps with
         # its row, worked out as the songs are laid out (#slide_steps): a step a frame from the note's
-        # first, what DSPWrites.slide_step writes for the frame, until its part's next event or the
-        # voice switching itself off. Only a song's or an effect's first square part slides, so only
+        # first, what DSPWrites.slide_step writes for the frame, until it stops moving or the
+        # voice switches itself off. Only a song's or an effect's first square part slides, so only
         # the first square voice. The slide table has SLIDE_BYTES a row, where that row's steps are
         # (nought for a row that does not slide), and the steps follow it, each slide's once. The row
         # carries the slide as said, for the log, which names a slide but not its moving.
@@ -758,33 +758,37 @@ module VBlank
           SLIDING_CHANNEL = 1
 
           # +sound+, an event's EventSound of +part+ on +channel+, with its slide's steps where it
-          # slides, for a note that +lasts+ that many frames before its part's next event (### Slides,
-          # above). A note on any other channel than SLIDING_CHANNEL keeps its slide for the log alone.
-          def self.with_slide_steps(sound, part, lasts, channel)
+          # slides (### Slides, above). A note on any other channel than SLIDING_CHANNEL keeps its slide for the log alone.
+          def self.with_slide_steps(sound, part, channel)
             return sound unless channel == SLIDING_CHANNEL && sound.pitch && VBlank::Audio::PitchSlide.moves?(sound.slide)
 
             shape = sound.duty&.steps? ? nil : sound.duty&.at(0) || part.duty
-            sound.with(steps: slide_steps(sound.frequency, sound.slide, [lasts, 1].max, shape))
+            sound.with(steps: slide_steps(sound.frequency, sound.slide, shape))
           end
 
-          # The steps of a note of +frequency+ Hz sliding by +slide+ for +frames+ frames, a frame each,
-          # as the Advance's first square voice counts them (Audio::PitchSlide#counts_from): its pitch
-          # count steps every +every+ 128ths of a second, and a frame is IR::Tunes::COUNTED_A_FRAME
-          # 256ths of a 64th, so that many 128ths shifted down seven places. Each frame is what
+          # The steps of a note of +frequency+ Hz sliding by +slide+, a frame each, as the Advance's
+          # first square voice counts them (Audio::PitchSlide#counts_until_still): its pitch count
+          # steps every +every+ 128ths of a second, and a frame is IR::Tunes::COUNTED_A_FRAME 256ths
+          # of a 64th, so that many 128ths shifted down seven places. Each frame is what
           # DSPWrites.slide_step writes for the last count it reaches, or slide_stop where the voice
           # switches itself off, which nothing follows.
-          def self.slide_steps(frequency, slide, frames, shape)
+          #
+          # The steps go on past the note's own frames, to where the slide stops moving: the voice
+          # slides for as long as the note sounds, and a held tune leaves the note sounding. Frames
+          # at the end that move nothing are left off.
+          def self.slide_steps(frequency, slide, shape)
             count = DSPWrites.slide_count(frequency)
             ticks = ->(frame) { (frame * IR::Tunes::COUNTED_A_FRAME) >> 7 }
-            counts = slide.counts_from(count, ticks.call(frames) / slide.every)
+            counts = slide.counts_until_still(count)
             steps = [slide_step_entry(counts.first.nil? ? counts.shift(1) : [], count, frequency, shape)]
-            (1...frames).each do |frame|
+            (1..).each do |frame|
               break if counts.empty? || steps.last == SLIDE_OFF
 
               taken = counts.shift((ticks.call(frame) / slide.every) - (ticks.call(frame - 1) / slide.every))
               steps << slide_step_entry(taken, count, frequency, shape)
               count = taken.compact.last || count
             end
+            steps.pop while steps.size > 1 && steps.last == SLIDE_STILL
             steps
           end
 
@@ -1270,8 +1274,7 @@ module VBlank
               plays_on = channel ? channel - 1 : EVENT_LANE | lane
               lane += 1 unless channel
               part.events.each_with_index do |event, at|
-                lasts = (part.events[at + 1]&.first || ends) - event.first
-                sound = CompactSongs.with_slide_steps(event_sound(song, part, event), part, lasts, channel || 0)
+                sound = CompactSongs.with_slide_steps(event_sound(song, part, event), part, channel || 0)
                 level = sound.level || level
                 envelope = channel ? sound.envelope || envelope : sound.prefix.to_i # a recorded part's has no fade
                 pan = sound.pan || pan
@@ -1342,8 +1345,7 @@ module VBlank
                 # one its first time through had there.
                 last = last.with(envelope: :unknown) if IR::Tunes.part_kind(part) == :square && says_envelope?(part)
               end
-              lasts = (following&.first || loop_time || total) - time
-              written, last = event_bytes(song, part, event, last, lasts, channel, loud: loud)
+              written, last = event_bytes(song, part, event, last, channel, loud: loud)
               bytes.concat(written)
               if following
                 bytes.concat(wait(following.first - time))
@@ -1382,8 +1384,8 @@ module VBlank
 
           # An event of +part+ of +song+'s bytes, and the LastSet after it, for an event that +lasts+ that
           # many frames, its level its loudness's number where +loud+ (#encode_part).
-          def event_bytes(song, part, event, last, lasts, channel, loud: false)
-            sound = CompactSongs.with_slide_steps(event_sound(song, part, event), part, lasts, channel)
+          def event_bytes(song, part, event, last, channel, loud: false)
+            sound = CompactSongs.with_slide_steps(event_sound(song, part, event), part, channel)
             sound = sound.with(level: (loudness_number(part, event) if sound.pitch && sound.prefix != SILENT)) if loud
             bytes = []
             if sound.envelope && sound.envelope != last.envelope
