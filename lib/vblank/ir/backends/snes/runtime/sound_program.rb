@@ -614,7 +614,7 @@ module VBlank
             module_function
 
             # +effects+ is how many sound effects the game has.
-            def reserve(memory, follows_level: false, effects: 0, timer: false, keeps_last: false)
+            def reserve(memory, follows_level: false, effects: 0, timer: false, keeps_last: false, counts_by_pass: false)
               [WANTED, STOPS, STOPS_PUBLISHED, HELD_WANTED, HOLDS, HOLDS_PUBLISHED, PUBLISHING, CHANGED, PUBLISHED, MARKS, BUSY,
                OWED, MARKS_LATE].each { |name| memory.reserve(name, 2) }
               memory.reserve(PUBLISHED_LEVEL, 2) if follows_level
@@ -634,7 +634,7 @@ module VBlank
                 memory.reserve_table(GROUPS_TOUCHED, effects * 2)
               end
               memory.reserve_table(LOG_MARKS, Sound::LOG_LENGTH * 2)
-              memory.reserve_table(MARKS_BY_PASS, Frame::STEPS_KEPT * 2)
+              memory.reserve_table(MARKS_BY_PASS, Frame::STEPS_KEPT * 2) if counts_by_pass
             end
 
             # The bytes of PASS_BITS for +effects+ sound effects: a word for each sixteen.

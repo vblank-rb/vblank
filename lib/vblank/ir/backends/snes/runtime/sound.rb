@@ -215,8 +215,9 @@ module VBlank
 
             # +strikes+ for a game whose sound effects are struck inside the frame (Strikes), which
             # sends them ahead, so has a queue and effects too; +interrupts+ where their tempo is counted on a
-            # driver's own interrupt (Music#emit_find_first_tick).
-            def reserve(memory, queued: false, effects: false, strikes: false, interrupts: false)
+            # driver's own interrupt (Music#emit_find_first_tick). +counts_by_pass+ keeps the log's count as each pass's wait ends
+            # (LOGGED_BY_PASS), which only a checked run reads (SNES#initialize's +sleeps_every_pass+).
+            def reserve(memory, queued: false, effects: false, strikes: false, interrupts: false, counts_by_pass: false)
               if queued
                 memory.reserve_table(QUEUE, QUEUE_ENTRIES * ENTRY_BYTES)
                 memory.reserve(QUEUE_HEAD, 2)
@@ -234,7 +235,7 @@ module VBlank
               memory.reserve(DROPPED, 2)
               memory.reserve(LOGGED, 2)
               memory.reserve_table(LOG, LOG_LENGTH * 2)
-              memory.reserve_table(LOGGED_BY_PASS, Frame::STEPS_KEPT * LOGGED_SLOT_BYTES)
+              memory.reserve_table(LOGGED_BY_PASS, Frame::STEPS_KEPT * LOGGED_SLOT_BYTES) if counts_by_pass
               memory.reserve(TICKS_LEFT, 2)
             end
 
@@ -925,24 +926,26 @@ module VBlank
               end
               asm.jsr(asm.abs("rt_recordings_kept_for_pass")) if samples
               emit_ahead_sent_at_frame(asm, memory) if memory.reserved?(AHEAD)
-              # The pass's place in each table is worked out once: the pass's number in Y, its place in the
-              # table of words in X, doubled for the table of two words.
-              asm.lda(asm.abs(memory[Frame::PASSES]))
-              asm.tay
-              asm.and_a(Frame::STEPS_KEPT - 1)
-              asm.asl
-              if memory.reserved?(SoundProgram::MARKS) # the marks sent by then, before the pass's number (SoundProgram)
+              if memory.reserved?(LOGGED_BY_PASS) # only in the cartridge a checked run reads (SNES#initialize)
+                # The pass's place in each table is worked out once: the pass's number in Y, its place in the
+                # table of words in X, doubled for the table of two words.
+                asm.lda(asm.abs(memory[Frame::PASSES]))
+                asm.tay
+                asm.and_a(Frame::STEPS_KEPT - 1)
+                asm.asl
+                if memory.reserved?(SoundProgram::MARKS) # the marks sent by then, before the pass's number (SoundProgram)
+                  asm.tax
+                  asm.lda(asm.abs(memory[SoundProgram::MARKS]))
+                  asm.sta(memory.indexed(asm, SoundProgram::MARKS_BY_PASS))
+                  asm.txa
+                end
+                asm.asl
                 asm.tax
-                asm.lda(asm.abs(memory[SoundProgram::MARKS]))
-                asm.sta(memory.indexed(asm, SoundProgram::MARKS_BY_PASS))
-                asm.txa
+                asm.lda(asm.abs(memory[LOGGED]))
+                asm.sta(memory.indexed(asm, LOGGED_BY_PASS, 2))
+                asm.tya
+                asm.sta(memory.indexed(asm, LOGGED_BY_PASS))
               end
-              asm.asl
-              asm.tax
-              asm.lda(asm.abs(memory[LOGGED]))
-              asm.sta(memory.indexed(asm, LOGGED_BY_PASS, 2))
-              asm.tya
-              asm.sta(memory.indexed(asm, LOGGED_BY_PASS))
               asm.rtl
             end
 
