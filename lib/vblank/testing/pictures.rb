@@ -342,27 +342,32 @@ module VBlank
           reader.step(set_up)
           return [game_screen_of(program, reader.frame_gba), nil, played + set_up]
         end
-        while reader.passes <= frames && played < frames + MOST_FRAMES_PAST_ASKED
+        counted = reader.passes
+        waiting = 0 # frames since the console last counted a pass
+        while reader.passes <= frames && waiting < MOST_FRAMES_FOR_A_PASS
           reader.step(1)
           played += 1
+          waiting = reader.passes == counted ? waiting + 1 : 0
+          counted = reader.passes
         end
         refuse_too_slow_to_finish_pass!(reader.passes, frames, played)
         [game_screen_of(program, reader.frame_gba), reader.passes, played]
       end
 
-      # How many frames past the number asked for #console_picture_past_pass plays before it stops
-      # waiting for the pass: five seconds of a console's set-up and slow passes.
-      MOST_FRAMES_PAST_ASKED = 300
+      # How many frames #console_picture_past_pass waits for the console to count its next pass before it
+      # stops waiting: five seconds of a console's set-up, or of one slow pass. It is a wait for each pass,
+      # so a game with slow passes that keeps going is waited for however many passes are asked.
+      MOST_FRAMES_FOR_A_PASS = 300
 
       # A game still short of the pass after the wait fails. Compared at the pass it did reach, its picture
       # would agree with the interpreter's at that pass whatever its speed, so a cartridge that takes more
-      # than MOST_FRAMES_PAST_ASKED frames for a pass would be checked as if it kept up.
+      # than MOST_FRAMES_FOR_A_PASS frames for a pass would be checked as if it kept up.
       def refuse_too_slow_to_finish_pass!(passes, frames, played)
         return unless passes && passes <= frames
 
         raise OverBudget,
               "The console had counted #{passes} passes after #{played} frames, and the check waits for #{frames + 1}. " \
-              "A pass that takes more than #{MOST_FRAMES_PAST_ASKED} frames is too slow to compare. Make the game " \
+              "A pass that takes more than #{MOST_FRAMES_FOR_A_PASS} frames is too slow to compare. Make the game " \
               "do less in a pass, or ask for fewer passes."
       end
 

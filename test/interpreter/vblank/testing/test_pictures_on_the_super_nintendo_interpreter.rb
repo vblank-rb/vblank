@@ -2,6 +2,7 @@
 
 require "test_helper"
 require "interpreter/vblank/testing/test_pictures_on_each_console_interpreter"
+require "slow_pass_games"
 
 # The picture check playing a Super Nintendo cartridge beside the interpreter, which it does only on
 # the interpreter's run: every other run compares its own lowered game instead.
@@ -30,7 +31,7 @@ class TestPicturesOnTheSuperNintendoInterpreter < Minitest::Test
     assert_a_pass_either_side_differs(:snes)
   end
 
-  # A cartridge that cannot finish the pass after the one asked for within the wait (MOST_FRAMES_PAST_ASKED) is
+  # A cartridge that cannot finish the pass after the one asked for within the wait (MOST_FRAMES_FOR_A_PASS) is
   # not compared at the pass it did reach: that picture agrees with the interpreter's at that pass whatever the
   # speed, so the check says the game is too slow instead.
   def test_a_cartridge_too_slow_to_finish_the_pass_fails
@@ -47,5 +48,24 @@ class TestPicturesOnTheSuperNintendoInterpreter < Minitest::Test
     end.program
 
     assert_raises(VBlank::Testing::Pictures::OverBudget) { backend_pictures(slow, frames: 2) }
+  end
+
+  # The wait is per pass, not for the whole run: a cartridge whose every pass takes two frames, asked for many
+  # passes, is slow but keeps up with its game, and is compared at the pass asked for.
+  def test_a_cartridge_with_two_frame_passes_is_compared_at_the_pass_asked_for
+    turns = SlowPassGames.slow_pass_turns(:snes) # a pass that ends half way into its second frame
+    slow = VBlank.game("TWO FRAMES", consoles: [:snes]) do
+      screen :bitmap
+      x = var :x, 8
+      work = var :work, 0
+      game_loop do
+        clear_screen :white
+        draw_rect_at x.clamp(0, 200), 8, 8, 8, :red
+        x += 1
+        repeat(turns) { work += 3 }
+      end
+    end.program
+
+    backend_pictures(slow, frames: 400)
   end
 end
