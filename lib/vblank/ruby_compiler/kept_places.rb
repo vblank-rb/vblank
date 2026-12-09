@@ -207,17 +207,25 @@ module VBlank
         # Each value `keep` was handed in setup put in its record as the variable of its place, now that setup has run.
         def claim_kept_places!
           (@ruby_compiler_kept_places || []).each do |kept, target|
+            next saves.replace_kept_place(kept, kept_array_list(kept.value, target)) if kept.value.is_a?(Array)
+
             variable = target && @ruby_compiler_places.kept_variable(target)
-            refuse_kept_array!(target) if kept.value.is_a?(Array) && kept_handle(variable).nil?
             saves.replace_kept_place(kept, kept_handle(variable))
           end
           @ruby_compiler_kept_places = nil
         end
 
-        # An Array handed to `keep` is refused in plain words, whatever it holds: the list an Array becomes on the console
-        # is made once per-frame code reads it, after the record is laid out, so a record cannot keep it yet.
-        def refuse_kept_array!(target)
-          raise Refused.not_built_yet(target&.place || "A `keep` line", "An Array kept in a save record,")
+        # The list +array+, handed to `keep`, is on the console: the room it has there is made now, as it is when per-frame
+        # code first reads it, so a record can keep its list. A load writes the Array, so the next build reads it as the
+        # game's from its first line. An Array of objects, one whose size the game changes or that may hold nil keeps
+        # more than one list, which a record does not keep yet, so it is refused in plain words.
+        def kept_array_list(array, target)
+          place = target&.place || "A `keep` line"
+          room = @ruby_compiler_places.changed_array_room(array, place, sized: false)
+          list = room.kept_list if room.instance_of?(ArrayRoom)
+          raise Refused.not_built_yet(place, "An Array kept in a save record that holds objects, may hold nil, or changes its size,") unless list
+
+          list
         end
 
         # The handle of +variable+'s number, for a record to keep; nil where the place holds an object, or may hold nil.

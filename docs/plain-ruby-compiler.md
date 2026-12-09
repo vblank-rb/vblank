@@ -697,7 +697,7 @@ another Array, is a list in memory. Decisions, each the one easiest to undo:
   end is nil as it is for a table (ArrayRoom#nil_in_item?). One Array holds one kind, and nil beside
   them is refused, as is `sum`, `min` and `max` of them, where Ruby stops with an error the console
   cannot say. An Array of them in a place that holds several Arrays (ArrayPool) keeps a word each, the
-  pool's own width. A save record cannot keep an Array on this front end yet, of any kind.
+  pool's own width. A save record keeps an Array of numbers, fractions, flags or Symbols as its list (`keep taken`), where the game does not change its size and it holds no nil.
 - **The room** is `capacity:`, else what setup left in the Array where nothing adds to it, else 16
   (ArrayRoom::DEFAULT_ROOM, which has no source yet) with a warning naming it
   (IR::Guardrails::Checks::ArrayRoomGuessed). A setting by line (`rooms:`) is not built. An item past

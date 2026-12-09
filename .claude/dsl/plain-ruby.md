@@ -64,7 +64,8 @@ plays.
   writes the place, so the game plays it, starting from what setup left in it. `files[n].peek(part.hearts)`
   reads the copy's number the same way. Friendly errors: a number worked out from others
   (`keep hearts + 1`), a number handed over by `*`, two `keep` calls on one line, and a plain number
-  kept in per-frame code. Worked example: `test/all/vblank/builder/test_save_data_plain_numbers.rb`.
+  kept in per-frame code. An Array of one kind (numbers, fractions, flags or Symbols) is kept as its
+  list (`keep taken`) where the game does not change its size and it holds no nil. Worked example: `test/all/vblank/builder/test_save_data_plain_numbers.rb`.
 - **A method's own names are set each time the method runs**, as in Ruby: `count = 0` on a method's
   first line, or at the top of a loop's body in it, sets `count` again on every call and every round,
   whether the method is called from a game loop, from an unpacking routine or twice while setting up,

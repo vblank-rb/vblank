@@ -153,6 +153,15 @@ end
       # The bytes of memory its items take.
       def memory_bytes = capacity * (IR::KeptWidths::BYTES.fetch(item_width, 4) + (@absent ? 1 : 0))
 
+      # The list a save record keeps for the Array, made now where nothing has made it yet, or nil where the Array needs more than
+      # a list of its items: it may hold nil, its size changes, or no item gave it a kind yet.
+      def kept_list
+        return nil if or_nil? || known_size.nil? || @kind.nil?
+
+        declare if @list.nil?
+        @list
+      end
+
       # The names of its lists on the console, none for one that holds nothing on every pass.
       def list_names = [@list, @absent].compact.map(&:name)
 
