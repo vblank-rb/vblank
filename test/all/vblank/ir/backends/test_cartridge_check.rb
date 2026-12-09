@@ -103,6 +103,41 @@ class TestCartridgeCheck < Minitest::Test
     end
   end
 
+  # The same, with the count of a plain repeat (not a pool's walk) one bigger.
+  class WrongPlainRepeatIndex < CheckedStandIn
+    private def altered(variables)
+      index = @plain_repeat_index
+      index ? variables.merge(index => variables.fetch(index) + 1) : variables
+    end
+
+    def run(program, frames:)
+      @plain_repeat_index = program.walk.find { |node| node.kind == :repeat && !node.pool_walk }&.index
+      super
+    end
+  end
+
+  # A plain repeat beside the pool's walk: only the walk's own count is left out of the comparison.
+  private def walking_and_repeating
+    b = Builder.new
+    b.instance_eval do
+      total = var :total, 0
+      guards = pool :guard, x: 0, capacity: 4
+      guards.spawn(x: 3)
+      game_loop do
+        repeat(3) { |i| total += i }
+        guards.each { |guard| guard.x += 1 }
+      end
+    end
+    b.finalize_program
+    b.program
+  end
+
+  def test_the_count_of_a_plain_repeat_is_still_compared
+    error = assert_raises(Comparison::Disagreement) { WrongPlainRepeatIndex.new(save: SaveImage.new).run(walking_and_repeating, frames: 4) }
+
+    assert_match(/cartridge has \d+, Reference \d+/, error.message)
+  end
+
   private def counting
     b = Builder.new
     b.instance_eval do
