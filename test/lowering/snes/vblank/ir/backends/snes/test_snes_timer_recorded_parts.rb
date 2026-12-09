@@ -25,7 +25,7 @@ class TestSNESTimerRecordedParts < Minitest::Test
 
   # A song of one recorded part (+plays+ names its instrument, +envelope+ the shape of its notes), a recorded
   # effect beside it where +effect+, and the music volume lowered at pass 20 where +volume+.
-  private def game(volume: true, effect: true, plays: :pluck, start: 0, envelope: nil)
+  private def game(volume: true, effect: true, plays: :pluck, start: 0, envelope: nil, effect_every: 41, effect_at: 7)
     song = tune(plays, envelope)
     chime = click(envelope)
     VBlank.game("TIMER RECORDED", consoles: %i[snes]) do
@@ -40,7 +40,7 @@ class TestSNESTimerRecordedParts < Minitest::Test
       game_loop do
         music.play 0 if count == start
         music_volume 60 if volume && count == 20
-        fx.play :click if effect && count % 41 == 7
+        fx.play :click if effect && count % effect_every == effect_at
         count.store! count + 1
         wait_vblank
       end
@@ -133,6 +133,29 @@ class TestSNESTimerRecordedParts < Minitest::Test
       run_with_notes_keyed_off.run(game(envelope: { decay: 0.1, sustain: 0.5, release: 0.05 }, volume: false, effect: false), frames: 100)
     end
     assert_match(/key-off bit is set/, failure.message)
+  end
+
+  # The passes a run may leave unread are a hundredth of them (CheckedRun::UNREAD_PASSES_SHARE): the shaped game over
+  # thousands of frames leaves a few, so a run that allows none fails.
+  def test_the_run_fails_where_passes_unread_pass_the_share
+    allowing_none = Class.new(SNES::CheckedRun) do
+      private def unread_passes_allowed(_passes) = 0
+    end
+    failure = assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) do
+      allowing_none.new.run(game(envelope: { decay: 0.1, sustain: 0.5, release: 0.05 }), frames: 3000)
+    end
+    assert_match(/passes had their wake's registers held to nothing/, failure.message)
+  end
+
+  # A recorded effect asked every few passes, beside a song whose notes have a shape: notes begin at the blank where others
+  # step. Each offset of the asking agrees (period 3 offset 0 once read pluck's volume as nought at pass 86).
+  def test_shaped_notes_agree_with_an_effect_asked_every_few_passes
+    shape = { decay: 0.1, sustain: 0.5, release: 0.05 }
+    [[3, 0], [3, 1], [3, 2], [5, 4], [7, 5], [11, 10]].each do |every, offset|
+      run = SNES::CheckedRun.new.run(game(envelope: shape, volume: false, effect_every: every, effect_at: offset, start: 3), frames: 90)
+
+      assert_operator run.audio.size, :>, 0, "every #{every} at #{offset}"
+    end
   end
 
   # Many wakes and blanks drift against each other, so the two meet at every offset.
