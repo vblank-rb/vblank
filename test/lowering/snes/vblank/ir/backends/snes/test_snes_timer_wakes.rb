@@ -305,25 +305,47 @@ end
 
   # Forty effects asked in one pass, over the wake's bound (EffectWakeCost.passing_over), keep one wake going into the
   # next tick, so that tick is found some samples late. A game with no recorded parts is held to the timer's own few
-  # samples of lateness (CheckedRun::TICK_FOUND_LATE_SAMPLES), which that is over.
-  def test_a_wake_that_runs_into_the_next_tick_is_found_in_a_game_with_no_recorded_parts
+  # samples of lateness (CheckedRun::TICK_FOUND_LATE_SAMPLES), which that is over. +envelope+ gives a recorded song
+  # part its shape, which makes the blank's work on its places dearest.
+  private def overrun_program(recorded: false, envelope: nil)
     effects = (0...40).to_h { |n| [:"e#{n}", chime(:C5, length: 4)] }
-    program = VBlank.game("OVERRUN", consoles: %i[snes]) do
+    part = Score::Part.new(plays: :pluck, envelope: envelope, notes: (0...6).map { |i| Score::Note.new(at: i * 16, key: :C4, length: 12) })
+    song = Score.new(tempo: 120, ticks_per_beat: 24, length: 96, plays_once: false, priority: 5, parts: [part])
+    VBlank.game("OVERRUN", consoles: %i[snes]) do
       screen :bitmap
       enable_sound
       sound_driver interrupts_per_second: WAKES
+      instrument :pluck, pcm: [50, -50] * 400, rate: 8000, note: :C4
       sfx = sound_effects :sfx, effects
+      music = songs :music, [song] if recorded
       pass = var :pass, 0
       game_loop do
         pass += 1
+        music.play 0 if recorded && pass == 2
         effects.each_key { |name| sfx.play name } if pass == 30
         wait_vblank
       end
     end.program(console: :snes)
+  end
 
+  private def assert_overrun_found_by_the_clock(program)
     failure = assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) do
       SNES::EffectWakeCost.passing_over { SNES::CheckedRun.new.run(program, frames: 60) }
     end
     assert_match(/samples after the driver's clock/, failure.message)
+  end
+
+  def test_a_wake_that_runs_into_the_next_tick_is_found_in_a_game_with_no_recorded_parts
+    assert_overrun_found_by_the_clock(overrun_program)
+  end
+
+  # The blank's work on the places keeps a tick from being found only for the time it runs, so it does not cover a wake
+  # that overruns in a game with recorded parts, shaped or not.
+  def test_a_wake_that_runs_into_the_next_tick_is_found_in_a_game_with_recorded_parts
+    assert_overrun_found_by_the_clock(overrun_program(recorded: true))
+  end
+
+  def test_a_wake_that_runs_into_the_next_tick_is_found_in_a_game_with_a_shaped_recorded_part
+    assert_overrun_found_by_the_clock(overrun_program(recorded: true, envelope: { decay: 0.1, sustain: 0.5, release: 0.05 }))
   end
 end
