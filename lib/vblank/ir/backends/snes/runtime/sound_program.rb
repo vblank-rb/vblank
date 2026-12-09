@@ -3459,14 +3459,24 @@ module VBlank
             def emit_part_walk(spc, rows_at, levels, plan, steps, fades, drum_swells: false, lanes: nil, ends: false, sides_at: nil, timer: nil)
               emit_ranked_walk(spc, plan, steps, lanes: lanes, timer: timer)
               spc.label("song_frame")
+              level_routine = timer&.song_steps && levels
               if timer&.song_steps # a song walks on the wake its own count comes round (Reference::Player#timer_wake)
                 spc.mov :a, spc.abs("song_tick")
-                spc.beq "song_frame_end"
+                spc.beq(level_routine ? "song_frame_level" : "song_frame_end")
               end
-              emit_song_frame(spc, levels, "song_frame_end", lanes: lanes&.songs?, walked: ("song_frame_counted" if ends), lane_levels: lanes&.levels?)
+              emit_song_frame(spc, levels, "song_frame_end", lanes: lanes&.songs?, walked: ("song_frame_counted" if ends), lane_levels: lanes&.levels?,
+                                                             level_routine: level_routine)
               SoundProgram.emit_song_frame_counted(spc) if ends
               spc.label("song_frame_end")
               spc.ret
+              if level_routine # a wake with no tick still gives the notes held the new level, and the frame's tick the same way
+                spc.label("song_frame_level")
+                spc.call "song_level_applied"
+                spc.ret
+                spc.label("song_level_applied")
+                SoundProgram.emit_level_reaches_held_notes(spc, lanes&.levels?)
+                spc.ret
+              end
               SoundProgram.emit_song_count_stepped(spc, timer) if timer&.song_steps
               emit_part(spc, rows_at, levels, steps, fades, drum_swells: drum_swells, sides_at: sides_at)
               emit_noise_note(spc, levels, drum_swells: drum_swells, sides: !sides_at.nil?)
@@ -3951,6 +3961,55 @@ module VBlank
               end
             end
 
+            # A new level reaching the notes held, a held song's too, in the order they were first held
+            # (Reference::Player#apply_music_volume): in the song's frame, or, where the song's frame waits for its
+            # tick, in "song_level_applied", which a wake with no tick calls alone (Reference::Player#timer_wake).
+            # X and Y are lost.
+            def self.emit_level_reaches_held_notes(spc, lane_levels)
+              full = IR::Tunes::FULL_LEVEL
+              spc.instance_eval do
+                SoundProgram.emit_phase_mark(self, :song_relevelling) if lane_levels
+                mov :a, direct(ASKED_LEVEL)
+                eor :a, imm(full)
+                cmp :a, direct(LEVEL_NOW)
+                beq "frame_level_kept"
+                mov direct(LEVEL_NOW), :a
+                mov direct(ORDER_AT), imm(0)
+                label "frame_relevel_part"
+                mov :a, direct(ORDER_AT)
+                cmp :a, direct(HELD_COUNT)
+                beq "frame_level_kept"
+                mov :y, :a
+                mov :a, abs_y(lane_levels ? "held_order" : HELD_ORDER)
+                bmi "frame_relevel_lane" if lane_levels
+                mov :y, :a
+                mov :a, abs_y(PART_OF_VOICE)
+                mov direct(PART), :a
+                mov :y, :a
+                mov :a, abs_y("player_part_places")
+                mov :x, :a
+                call "player_relevel"
+                label "frame_relevel_next" if lane_levels
+                inc direct(ORDER_AT)
+                bra "frame_relevel_part"
+                if lane_levels # a lane: logged where its note took the level (relevel_lanes)
+                  label "frame_relevel_lane"
+                  and_ :a, imm(HELD_LANE ^ 0xFF)
+                  mov :x, :a
+                  mov :a, abs_x("lane_releveled")
+                  beq "frame_relevel_next"
+                  push :a
+                  mov :a, imm(0)
+                  mov abs_x("lane_releveled"), :a
+                  pop :a
+                  call "lane_logged_loudness"
+                  bra "frame_relevel_next"
+                end
+                label "frame_level_kept"
+                SoundProgram.emit_phase_mark(self, :song_relevelled) if lane_levels
+              end
+            end
+
             # The song's frame (Reference::Player#play_song_frame): a new level reaching the notes held,
             # then, unless the song is held, each part's event. +done+ is the label after it. With +plan+
             # the notes held are given the level in the order they were first held since the song last
@@ -3964,51 +4023,15 @@ module VBlank
             # places free too.
             #
             # With +lane_levels+, the held order names the song's lanes too (HELD_LANE), each logged where a new
-            # level reached its note (relevel_lanes).
-            def emit_song_frame(spc, levels, done, lanes: false, walked: nil, lane_levels: false)
+            # level reached its note (relevel_lanes). With +level_routine+ the new level is given in the routine
+            # "song_level_applied", called here.
+            def emit_song_frame(spc, levels, done, lanes: false, walked: nil, lane_levels: false, level_routine: false)
               full = IR::Tunes::FULL_LEVEL
               walked ||= done
               spc.instance_eval do
                 if levels # a new level reaches the notes held, a held song's too (Reference::Player#apply_music_volume)
-                  SoundProgram.emit_phase_mark(self, :song_relevelling) if lane_levels
-                  mov :a, direct(ASKED_LEVEL)
-                  eor :a, imm(full)
-                  cmp :a, direct(LEVEL_NOW)
-                  beq "frame_level_kept"
-                  mov direct(LEVEL_NOW), :a
-                  mov direct(ORDER_AT), imm(0)
-                  label "frame_relevel_part"
-                  mov :a, direct(ORDER_AT)
-                  cmp :a, direct(HELD_COUNT)
-                  beq "frame_level_kept"
-                  mov :y, :a
-                  mov :a, abs_y(lane_levels ? "held_order" : HELD_ORDER)
-                  bmi "frame_relevel_lane" if lane_levels
-                  mov :y, :a
-                  mov :a, abs_y(PART_OF_VOICE)
-                  mov direct(PART), :a
-                  mov :y, :a
-                  mov :a, abs_y("player_part_places")
-                  mov :x, :a
-                  call "player_relevel"
-                  label "frame_relevel_next" if lane_levels
-                  inc direct(ORDER_AT)
-                  bra "frame_relevel_part"
-                  if lane_levels # a lane: logged where its note took the level (relevel_lanes)
-                    label "frame_relevel_lane"
-                    and_ :a, imm(HELD_LANE ^ 0xFF)
-                    mov :x, :a
-                    mov :a, abs_x("lane_releveled")
-                    beq "frame_relevel_next"
-                    push :a
-                    mov :a, imm(0)
-                    mov abs_x("lane_releveled"), :a
-                    pop :a
-                    call "lane_logged_loudness"
-                    bra "frame_relevel_next"
-                  end
-                  label "frame_level_kept"
-                  SoundProgram.emit_phase_mark(self, :song_relevelled) if lane_levels
+                  SoundProgram.emit_level_reaches_held_notes(self, lane_levels) unless level_routine
+                  call "song_level_applied" if level_routine
                 end
                 mov :a, direct(HELD) # a held song's frame stands still, and none of its notes start
                 bne done
