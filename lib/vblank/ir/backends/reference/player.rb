@@ -134,6 +134,8 @@ module VBlank
           # Asked for `this_frame: true`, it starts here rather than at the next frame: an effect of
           # a group waiting to be cut off is stopped here, and its first frame is played here, so
           # the next frame plays its second. No effect sounding, and not the tune, is moved on.
+          #
+          # Returns the name of the effect asked for, or nil where nothing was asked.
           def request_effect(list, which, this_frame: false)
             effects = @effect_lists[list] ||
                       raise(ProgramError, "play_sound_effect of undefined list #{list.inspect}")
@@ -150,6 +152,7 @@ module VBlank
             end
             @asked << name
             start_effect_here(name) if this_frame
+            name
           end
 
           # Name the tune playing now. The player takes it up at its next wake, so this can be

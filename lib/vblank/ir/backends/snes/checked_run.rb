@@ -39,6 +39,7 @@ module VBlank
             played = HeadlessRun.program_with_first_wake(program, measured_first_wake)
             @request_stamp_moves = {}
             @row_stamp_moves = {}
+            @program_in_play = played
             return super(played, frames, width, height, save) unless timeline.timer?
 
             super(played, frames, width, height, save.dup)
@@ -52,46 +53,17 @@ module VBlank
             interpreter.move_request_stamps(@request_stamp_moves, rows: @row_stamp_moves)
           end
 
-          # Where to stamp the requests the cartridge took in by the wake next to the one the interpreter did, as two
-          # tables: blank frame => moment for the plain requests, and row stamp => moment for the requests sent at a row
-          # (the nth sound effect started on one is the nth on the other). The interpreter stamps a plain request at
-          # its blank and a row's at its row, and takes either at the first wake after; the cartridge takes it at the
-          # first tick the sound unit finds after it has read the words (SoundStamps). Where the two wakes differ by
-          # one, the stamps say whether the cartridge was right to: a wake earlier needs its tick to have come after
-          # the first word was read, a wake later needs the tick before the last word was read. A request the stamps
-          # do not bear out is left, to be reported as a difference.
-          #
-          # A row's word is the one the timed interrupt wrote at its line, so the moment the sound unit read it
-          # (SoundStamps#row_word_seen) is the whole of the evidence: how late the interrupt came, and a send put off
-          # for the mailboxes (Runtime::SoundRows) too, are in it.
+          # Where to stamp the requests the cartridge took in by the wake next to the one the interpreter did
+          # (RequestStampMoves), as the two tables the interpreter is told (Reference#move_request_stamps).
           def request_stamp_moves
+            program = @program_in_play
+            moves = RequestStampMoves.new(timeline: timeline, stamps: stamps, rows: @interpreter_in_play.row_request_stamps,
+                                          heard_effects: @interpreter_in_play.heard_effects,
+                                          starts_on_tick: IR::Tunes.effects_start_on_tick?(program))
             wanted = starts_of(@interpreter_in_play.timed_audio) { |placed| placed.entry }
             taken = starts_of(spc_entry_wakes) { |_, entry| entry }
-            rows = @interpreter_in_play.row_request_stamps
-            plain = {}
-            by_row = {}
-            wanted.zip(taken).each do |placed, (took, entry)|
-              next if took.nil? || entry != placed.entry || !placed.wake&.timer?
-
-              # A song's first note sounds a wake after the wake that took the request in.
-              lag = placed.entry.first == :note ? 1 : 0
-              wake = placed.wake.number - lag
-              took -= lag
-              next unless (took - wake).abs == 1
-
-              row = rows.find { |stamp| stamp > timeline.timer_wake(wake - 1) && stamp <= timeline.timer_wake(wake) }
-              if row
-                by_row[row] = moved_stamp(took, wake) if row_word_bears_out?(row, took, wake)
-                next
-              end
-              next if placed.entry.first == :note # a plain song's start is not moved
-              frame = (timeline.timer_wake(wake) / timeline.blank(1)).floor
-              next unless timeline.blank(frame) > timeline.timer_wake(wake - 1)
-              next unless words_bear_out?(frame, took, wake)
-
-              plain[frame] = moved_stamp(took, wake)
-            end
-            [plain, by_row]
+            found = moves.moves(wanted, taken)
+            [found.plain, found.by_row]
           end
 
           # What in +logged+ (a log's entries, each read by the block as the entry) starts something a request asks for: a
@@ -114,30 +86,6 @@ module VBlank
               before = name if entry.first == :note
               started
             end
-          end
-
-          # A moment to stamp a request at so the interpreter takes it in by wake +took+ (the cartridge's) and not +wake+
-          # (its own), which are next to each other: just before the earlier of the two wakes, or just after it.
-          def moved_stamp(took, wake)
-            across = took < wake ? timeline.timer_wake(took) : timeline.timer_wake(wake)
-            took < wake ? across - 1 : across + 1
-          end
-
-          # Whether the words of blank +frame+ were read as the cartridge's wake +took+ (not the interpreter's
-          # +wake+) needs: before the tick that started it, or after the tick that started the wake before it.
-          def words_bear_out?(frame, took, wake)
-            span = stamps.words_span(frame) or return false
-            tick = stamps.tick_moment([took, wake].min) or return false
-
-            took < wake ? tick > span.first : tick <= span.last
-          end
-
-          # The same for the word of the request sent at +row+, the moment of a row stamp.
-          def row_word_bears_out?(row, took, wake)
-            seen = stamps.row_word_seen(row) or return false
-            tick = stamps.tick_moment([took, wake].min) or return false
-
-            took < wake ? tick > seen : tick <= seen
           end
 
           def further_difference(program, before)

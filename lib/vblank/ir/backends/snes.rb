@@ -42,6 +42,7 @@ require_relative "snes/half_variables"
 require_relative "snes/lowering"
 require_relative "snes/sound_stamps"
 require_relative "snes/headless_run"
+require_relative "snes/request_stamp_moves"
 require_relative "snes/checked_run"
 
 module VBlank
