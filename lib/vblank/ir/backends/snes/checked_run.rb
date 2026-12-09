@@ -46,6 +46,8 @@ module VBlank
           def prepare_interpreter(interpreter)
             super
             @interpreter_in_play = interpreter
+            @interpreter_places = {} # the interpreter plays twice (#play_on_interpreter): only the last play's places count
+            @interpreter_places_before_mix = {}
             interpreter.before_each_mix { @places_before_last_mix = interpreter.recording_places }
             interpreter.move_request_stamps(@request_stamp_moves, rows: @row_stamp_moves)
           end

@@ -245,9 +245,9 @@ module VBlank
             ASK_RING_STAGED = "rt spc ask ring staged"
 
             # Where the sound program keeps, in its direct page, the blank counter's last value it saw (its high
-            # nibble), and the byte just read from mailbox 0 while it tells a blank from a turn.
+            # nibble), and how many blanks' work on the places is still to do (BLANK_OWED, "blank_mixed").
             BLANK_LAST = 0x0D
-            PORT_NEW = 0x0F
+            BLANK_OWED = 0x0F
 
             # How many times the console reads mailbox 0 for the sound unit's answer to the command before. On the
             # blank clock the program is idle at each blank, so the answer is quick (Sound::PATIENCE). On the timer
@@ -1667,6 +1667,7 @@ module VBlank
                   jmp "wait" # the blank's counter is counted where the mailbox is read (emit_blank_told)
                   SoundProgram.emit_blank_counted(self, timer.target, timer.first_start, mixes: !lanes.nil?)
                   label "timer_wake"
+                  call "blank_mixed_owed" if lanes # the blank before this wake comes first, as in Reference
                   if timer.first_start # the first wake has come: the timer counts to the driver's divider from here
                     mov :a, abs("timer_first_pending")
                     beq "timer_first_done"
@@ -2921,6 +2922,14 @@ module VBlank
             # interpreter's moment is read after the blank's mix.
             def emit_blank_mixed(spc, lanes)
               spc.instance_eval do
+                label "blank_mixed_owed" # where a wake starts or the program waits: the work of each blank owed
+                mov :a, direct(BLANK_OWED)
+                bne "blank_mixed_owed_one"
+                ret
+                label "blank_mixed_owed_one"
+                call "blank_mixed"
+                dec direct(BLANK_OWED)
+                bra "blank_mixed_owed"
                 label "blank_mixed"
                 call "count_places_off"
                 call "step_places" if lanes.shaped?
@@ -4681,13 +4690,11 @@ end
                 label "blank_counted"
                 mov :a, abs("timer_started")
                 beq "timer_start_marks"
-                if mixes # the timer is running: the blank's own work on the places ("blank_mixed"), the mix of Reference's blank
-                  push :x
-                  push :y
-                  call "blank_mixed"
-                  pop :y
-                  pop :x
-                end
+                # The timer is running: the blank's own work on the places ("blank_mixed", the mix of Reference's blank)
+                # is owed. It is done where the program next waits or a wake starts, so the words this blank brought
+                # are read first: a tick that falls while the work runs is then found after them, as the interpreter
+                # hears a request at the first wake after its blank.
+                inc direct(BLANK_OWED) if mixes
                 ret
                 label "timer_start_marks"
                 if first # the timer starts at the mark that is the driver's, and counts to its first wake
