@@ -456,17 +456,28 @@ module VBlank
               spc.instance_eval do
                 mov :a, direct(ports[0]) # the number the console started it with
                 mov direct(LAST_ANSWERED), :a
+                if player&.timer # and the blank counter it started with ("### The blank counter")
+                  and_ :a, imm(0xF0)
+                  mov direct(SoundProgram::BLANK_LAST), :a
+                end
               end
               SoundProgram.emit_log_start(spc, ends: !player.ends.nil?) if player
               SoundProgram.emit_places_start(spc) if player&.lanes
               Strikes.emit_timer_start(spc) if strikes
               spc.instance_eval do
                 label "wait"
-                if player&.timer # a tick of timer 0 is a wake (SoundProgram, "The sound unit's own timer")
+                if player&.timer
+                  # The timer is read before the mailbox, so a tick is found within one turn of this loop of
+                  # when it fell (SoundProgram, "The sound unit's own timer"), and not after what the
+                  # mailbox brought.
                   mov :a, direct(Strikes::TIMER_0_COUNTER) # read, and so cleared
                   beq "wait_timer_idle"
                   jmp "timer_wake"
                   label "wait_timer_idle"
+                  mov :a, direct(ports[0])
+                  cmp :a, direct(LAST_ANSWERED)
+                  beq "wait"
+                  SoundProgram.emit_blank_told(self)
                 end
                 if strikes
                   mov :a, direct(Strikes::TIMER_0_COUNTER) # read, and so cleared
@@ -474,9 +485,11 @@ module VBlank
                   call "strikes_clock"
                   label "wait_mailbox"
                 end
-                mov :a, direct(ports[0])
-                cmp :a, direct(LAST_ANSWERED)
-                beq "wait"
+                unless player&.timer # (the timer's wait has read it)
+                  mov :a, direct(ports[0])
+                  cmp :a, direct(LAST_ANSWERED)
+                  beq "wait"
+                end
                 mov direct(LAST_ANSWERED), :a
                 if strikes
                   # Answered as soon as the command is copied, so the console sets out the next one
@@ -530,7 +543,7 @@ module VBlank
                 else
                   mov :a, direct(LAST_ANSWERED)
                   mov direct(ports[0]), :a
-                  bra "wait"
+                  player&.timer ? (jmp "wait") : (bra "wait")
                 end
                 if scene_sources_from
                   label "scene_loads"
@@ -834,8 +847,7 @@ module VBlank
               end
               asm.sep(0x20)
               asm.label("rt_sound_load_scene_last")
-              asm.lda(asm.abs(h::APUIO0))
-              asm.cmp(asm.abs(memory[SENT]))
+              SoundProgram.emit_turn_answered(asm, memory)
               asm.bne("rt_sound_load_scene_last")
               asm.rep(0x20)
               asm.lda(area)
@@ -872,10 +884,7 @@ module VBlank
               asm.iny
               asm.iny
               asm.sep(0x20)
-              asm.lda(asm.abs(memory[SENT]))
-              asm.inc
-              asm.sta(asm.abs(memory[SENT]))
-              asm.sta(asm.abs(h::APUIO0))
+              SoundProgram.emit_turn_sent(asm, memory, "rt_turn_stepped_1")
               emit_await_echo(asm, "rt_sound_load_scene_answer")
               asm.rep(0x20)
               asm.dec(asm.direct(R2))
@@ -893,10 +902,7 @@ module VBlank
               asm.sep(0x20)
               asm.lda(command)
               asm.sta(asm.abs(h::APUIO1))
-              asm.lda(asm.abs(memory[SENT]))
-              asm.inc
-              asm.sta(asm.abs(memory[SENT]))
-              asm.sta(asm.abs(h::APUIO0))
+              SoundProgram.emit_turn_sent(asm, memory, "rt_turn_stepped_2")
               emit_await_echo(asm, echo)
               asm.rep(0x20)
             end
@@ -1182,8 +1188,7 @@ module VBlank
               asm.branch_long(:bcc, "rt_sound_ahead_queued")
               asm.label("rt_sound_ahead_straight")
               asm.sep(0x20)
-              asm.lda(asm.abs(h::APUIO0))
-              asm.cmp(asm.abs(memory[SENT]))
+              SoundProgram.emit_turn_answered(asm, memory)
               asm.branch_long(:bne, "rt_sound_ahead_unanswered")
               asm.lda(memory.indexed(asm, AHEAD, ENTRY_REGISTER))
               asm.sta(asm.abs(h::APUIO2))
@@ -1191,10 +1196,7 @@ module VBlank
               asm.sta(asm.abs(h::APUIO3))
               asm.lda(memory.indexed(asm, AHEAD, ENTRY_COMMAND))
               asm.sta(asm.abs(h::APUIO1))
-              asm.lda(asm.abs(memory[SENT]))
-              asm.inc
-              asm.sta(asm.abs(memory[SENT]))
-              asm.sta(asm.abs(h::APUIO0))
+              SoundProgram.emit_turn_sent(asm, memory, "rt_turn_stepped_3")
               asm.rep(0x20)
               asm.txa
               asm.clc
@@ -1337,8 +1339,7 @@ module VBlank
               asm.ldx(PATIENCE)
               asm.sep(0x20)
               asm.label("rt_sound_write_wait")
-              asm.lda(asm.abs(h::APUIO0))
-              asm.cmp(asm.abs(memory[SENT]))
+              SoundProgram.emit_turn_answered(asm, memory)
               asm.beq("rt_sound_write_send")
               asm.dex
               asm.bne("rt_sound_write_wait")
@@ -1355,10 +1356,7 @@ module VBlank
               asm.sta(asm.abs(h::APUIO3))
               asm.lda(asm.direct(R2))
               asm.sta(asm.abs(h::APUIO1))
-              asm.lda(asm.abs(memory[SENT]))
-              asm.inc
-              asm.sta(asm.abs(memory[SENT]))
-              asm.sta(asm.abs(h::APUIO0))
+              SoundProgram.emit_turn_sent(asm, memory, "rt_turn_stepped_4")
               asm.rep(0x20)
               return unless held
 
@@ -1460,8 +1458,7 @@ module VBlank
                 # The first thing asked, and the quickest: this is called again and again while the
                 # game waits, and how soon it sees an answer is how many writes a frame can send.
                 asm.sep(0x20)
-                asm.lda(asm.abs(h::APUIO0))
-                asm.cmp(asm.abs(memory[SENT]))
+                SoundProgram.emit_turn_answered(asm, memory)
                 asm.rep(0x20)
                 asm.branch_long(:bne, "rt_sound_send_queued_done")
                 emit_move_ahead(asm, memory)
@@ -1489,8 +1486,7 @@ module VBlank
                 end
               end
               asm.sep(0x20)
-              asm.lda(asm.abs(h::APUIO0))
-              asm.cmp(asm.abs(memory[SENT]))
+              SoundProgram.emit_turn_answered(asm, memory)
               asm.bne("rt_sound_send_queued_unanswered")
               asm.lda(memory.indexed(asm, QUEUE,ENTRY_REGISTER))
               asm.sta(asm.abs(h::APUIO2))
@@ -1498,10 +1494,7 @@ module VBlank
               asm.sta(asm.abs(h::APUIO3))
               asm.lda(memory.indexed(asm, QUEUE,ENTRY_COMMAND))
               asm.sta(asm.abs(h::APUIO1))
-              asm.lda(asm.abs(memory[SENT]))
-              asm.inc
-              asm.sta(asm.abs(memory[SENT]))
-              asm.sta(asm.abs(h::APUIO0))
+              SoundProgram.emit_turn_sent(asm, memory, "rt_turn_stepped_5")
               asm.rep(0x20)
               asm.txa
               emit_advance_queue_place(asm)

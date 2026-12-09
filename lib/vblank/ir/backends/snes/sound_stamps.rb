@@ -26,14 +26,16 @@ module VBlank
         #
         # The console's driver sends a command as four writes, the song and stops in ports 2 and 3, the command
         # in port 1 and then a number in port 0, which the sound unit's program waits on
-        # (Runtime::SoundProgram, "The frame mark"). The blank's mark is the command Runtime::SoundProgram::FRAME_MARK
-        # (or LEVEL_MARK and the level, in a game that sets the music volume); the asks for sound effects go before it
-        # in words of their own. A word is seen when the sound unit reads its number from port 0.
+        # (Runtime::SoundProgram, "The blank counter"). The blank itself is one write of port 0 alone, its high nibble
+        # one more: that is the mark, and what the blank carries beside it (the asks for sound effects, the song and
+        # stops) goes before it in words of their own, once and not at every blank. A word is seen when the sound unit
+        # reads its number from port 0.
         class SoundStamps
           # One word to the sound unit: +command+ is what port 1 held, +written+ and +seen+ the sound unit's clocks
           # at the write of its number and at the program's read of it (nil until it is read).
-          Word = Data.define(:command, :number, :written, :seen) do
-            def mark? = command == Runtime::SoundProgram::FRAME_MARK || command >= Runtime::SoundProgram::LEVEL_MARK
+          Word = Data.define(:command, :number, :written, :seen, :mark) do
+            # Whether this write of port 0 was a blank's, which is a write of port 0 alone.
+            def mark? = mark
 
             # A word of a request sent at a screen row: an effect's bit (the command holds EFFECT_BITS and a place) or
             # a song (ROW_SONG). A blank's asks are words of the first kind too, which only their moment tells apart.
@@ -97,14 +99,21 @@ module VBlank
             moment_of(at)
           end
 
-          # Where the words of blank +number+ were seen, as a Span: from the first of them the sound unit read
-          # to the last, the mark included. Nil where a word was not read yet, or the blank sent none.
+          # Where the turns blank +number+ sent were seen, as a Span: from the first of them the sound unit read to the
+          # last, on the timeline's axis. The blank's interrupt writes the counter first and then each turn the pass
+          # before published (the asks, then the song and level where they moved), before the next blank's counter, so
+          # the turns of blank +number+ are the words between its counter and the next. The counter carries no
+          # request, so it is not in the span: what a request waits for is the turn that holds it, and a wake that
+          # started after the counter but before the last turn was read could not have heard it, whatever the
+          # interpreter's grid says. A turn the sound unit was not ready for goes with the next blank's. Nil where the
+          # blank sent no turn, or the sound unit has not read the last yet.
           def words_span(number)
-            last = @marks[number - 1] or return nil
-            first = number > 1 ? @marks[number - 2] + 1 : 0
-            seen = @words[first..last].filter_map(&:seen)
-            return nil if seen.empty? || @words[last].seen.nil?
+            counter = @marks[number - 1] or return nil
+            upto = @marks[number] ? @marks[number] - 1 : @words.size - 1
+            turns = @words[(counter + 1)..upto]
+            return nil if turns.empty? || turns.last.seen.nil?
 
+            seen = turns.filter_map(&:seen)
             Span.new(first: moment_of(seen.min), last: moment_of(seen.max))
           end
 
@@ -128,11 +137,14 @@ module VBlank
 
             held = @held
             @held = []
-            # A song at a row (Runtime::SoundRows) is the same without the write of port 3.
+            # A blank is a write of port 0 alone; a song at a row (Runtime::SoundRows) is the same as the others
+            # without the write of port 3.
             addresses = held.map(&:address)
-            return unless addresses == [2, 3, 1, 0] || (addresses == [2, 1, 0] && held[1].value == Runtime::SoundProgram::ROW_SONG)
+            blank = addresses == [0]
+            return unless blank || addresses == [2, 3, 1, 0] || (addresses == [2, 1, 0] && held[1].value == Runtime::SoundProgram::ROW_SONG)
 
-            word = Word.new(command: held[-2].value, number: write.value, written: write.dsp_clocks, seen: nil)
+            word = Word.new(command: blank ? Runtime::SoundProgram::FRAME_MARK : held[-2].value, number: write.value, written: write.dsp_clocks,
+                            seen: nil, mark: blank)
             mark_stamped(write) if word.mark?
             @words << word
             @unseen << @words.size - 1
