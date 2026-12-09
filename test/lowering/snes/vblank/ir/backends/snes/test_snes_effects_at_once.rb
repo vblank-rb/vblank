@@ -21,13 +21,13 @@ class TestSNESEffectsAtOnce < Minitest::Test
 
   # +count+ effects of no group, each a recorded part of two notes, all asked in one pass on the driver's timer, which starts
   # with at most +limit+ of them running where it is given.
-  private def game(count: 10, limit: nil)
+  private def game(count: 10, limit: nil, starts_on_tick: false)
     keys = %i[C4 D4 E4 F4 G4 A4 B4 C5 D5 E5]
     effects = count.times.to_h do |number|
       notes = Array.new(2) { |note| Score::Note.new(at: note * 12, key: keys[number % keys.size], length: 6) }
       [:"e#{number}", Score.new(tempo: 150, ticks_per_beat: 24, length: 24, plays_once: true, parts: [Score::Part.new(plays: :click, notes: notes)])]
     end
-    driver = { interrupts_per_second: WAKES, effects_at_once: limit }.compact
+    driver = { interrupts_per_second: WAKES, effects_at_once: limit, effects_start: (:on_next_tick if starts_on_tick) }.compact
     VBlank.game("AT ONCE", consoles: %i[snes]) do
       screen :bitmap
       enable_sound
@@ -87,6 +87,13 @@ class TestSNESEffectsAtOnce < Minitest::Test
 
     assert_match(/effects_at_once: 9/, error.message)
     assert_match(/most it can run is 4/, error.message, "the number that fits")
+  end
+
+  def test_a_cap_with_effects_started_on_a_tick_is_refused_naming_both
+    error = assert_raises(SNES::LoweringError) { game(limit: 2, starts_on_tick: true).program(console: :snes).then { |program| SNES.new.build(program) } }
+
+    assert_match(/effects_at_once/, error.message)
+    assert_match(/on_next_tick/, error.message)
   end
 
   # The sum the build checks the game against, held to bsnes: the dearest wake never takes more than the sum says, and the sum
