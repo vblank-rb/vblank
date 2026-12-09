@@ -974,6 +974,27 @@ module VBlank
         array ? @builder.setup_part_owners(@builder.game_block_key(root.local), place) : @builder.setup_made_part_owners(root.local, place)
       end
 
+      # Is the object the game block's local +name+ holds reached from another local of the game block that holds some other
+      # object? Then the line that set +name+ did not make it: it existed before, and belongs to the part it was made in.
+      public def older_object_in_game_block?(name) # asked by the builder, which holds the binding
+        setup = @builder.setup_binding or return false
+        object = setup.local_variable_get(name)
+        return false if object.nil? || unchanging?(object)
+
+        starts = setup.local_variables.reject { |each| each == name }.select { |each| @builder.game_block_own_local?(each) }
+                      .map { |each| setup.local_variable_get(each) }.reject { |each| Places.same?(each, object) }
+        reached = {}.compare_by_identity
+        until starts.empty?
+          each = starts.shift
+          next if reached.key?(each) || unchanging?(each) || each.is_a?(Module)
+          return true if Places.same?(each, object)
+
+          reached[each] = true
+          each_part(each, held_copy(each, copy: false)) { |_step, part| starts << part unless unchanging?(part) }
+        end
+        false
+      end
+
       # The names of the game block's own locals that hold +object+: the one made on a line `name = Kind.new(...)`, and
       # any it is copied to.
       def game_block_locals_holding(object)

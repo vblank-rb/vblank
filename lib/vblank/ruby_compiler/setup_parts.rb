@@ -60,10 +60,10 @@ module VBlank
       # The parts the object the game block's local +name+ holds belongs to, an Array, or an Unknown: those of the local,
       # where the one line that ever sets it is `name = Kind.new(...)`, so the object is made on that line and the local
       # holds no other. Today's front end makes the object's fields there, in the part open on that line.
-      def made_owners(name, part_calls)
+      def made_owners(name, part_calls, &older)
         found = owners(name, part_calls)
         return found unless found.is_a?(Array)
-        return found if writes_of(@block.body, name, 0) == 1 && @lines.any? { |line| made_on_the_line?(line, name) }
+        return found if writes_of(@block.body, name, 0) == 1 && @lines.any? { |line| made_on_the_line?(line, name, &older) }
 
         Unknown.new(words: "where setup makes a field the game changes, of the object in `#{name}`",
                     fix: "To fix this, make the object with `#{name} = #{name.capitalize}.new` on a line of the game block, and set `#{name}` nowhere else.")
@@ -71,13 +71,13 @@ module VBlank
 
       private
 
-      # Is +line+ `name = Kind.new(...)`, or `name = list.each_with_object({}) { ... }` (a call given a block, whose items the
-      # block makes as the line runs)?
-      def made_on_the_line?(line, name)
+      # Is +line+ `name = Kind.new(...)`, or a call given a block (`name = list.each_with_object({}) { ... }`) that gave an object
+      # no earlier local reaches (+older+ asks it of the object itself), so the block made it as the line ran?
+      def made_on_the_line?(line, name, &older)
         return false unless line.is_a?(Prism::LocalVariableWriteNode) && line.name == name && line.value.is_a?(Prism::CallNode)
 
         call = line.value
-        return call.block.is_a?(Prism::BlockNode) unless call.name == :new
+        return call.block.is_a?(Prism::BlockNode) && !older.call(name) unless call.name == :new
 
         (call.receiver.is_a?(Prism::ConstantReadNode) || call.receiver.is_a?(Prism::ConstantPathNode)) && call.block.nil?
       end

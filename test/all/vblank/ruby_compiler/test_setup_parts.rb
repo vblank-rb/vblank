@@ -298,6 +298,20 @@ class TestSetupParts < Minitest::Test
     end
   end
 
+  # A call given a block that returns an object an earlier local reaches did not make it on that line: it keeps the part it was
+  # made in, so it is refused in words, never taken for the line's own.
+  def test_a_call_with_a_block_that_gives_back_an_older_object_is_refused
+    refused("older ball", /`start_over` or `keep part:` in a game where setup makes a field the game changes, of the object in `ball`/, on: :compiled) do
+      balls = [SetupPartsBall.new]
+      part :play
+      ball = balls.find { true }
+      game_loop do
+        ball.x += 1
+        start_over :play if ball.x == 3
+      end
+    end
+  end
+
   def test_a_field_of_an_object_setup_may_swap_is_refused
     refused("ball set twice", /`start_over` or `keep part:` in a game where setup makes a field the game changes, of the object in `ball`/, on: :compiled) do
       part :play

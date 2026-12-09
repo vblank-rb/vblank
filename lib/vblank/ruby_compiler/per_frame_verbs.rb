@@ -1129,6 +1129,10 @@ module VBlank
         []
       end
 
+      # Does an object another local of the game block holds reach the object the local +name+ holds? Then it was made before
+      # the line that sets +name+ ran, and keeps its owner (Places#older_object_in_game_block?).
+      def setup_object_older?(name) = @ruby_compiler_places.older_object_in_game_block?(name)
+
       # The binding of the game block's one run of setup, or nil before it runs.
       def setup_binding = @ruby_compiler_setup_binding
 
@@ -1143,7 +1147,7 @@ module VBlank
       def setup_made_part_owners(name, place)
         return [] unless @ruby_compiler_setup_parts
 
-        found = @ruby_compiler_setup_parts.made_owners(name, @ruby_compiler_part_calls)
+        found = @ruby_compiler_setup_parts.made_owners(name, @ruby_compiler_part_calls) { |local| setup_object_older?(local) }
         return found if found.is_a?(Array)
 
         note_unplaced_part(place, found)
@@ -1153,7 +1157,7 @@ module VBlank
       # What SetupParts#made_owners finds for the game block's local +name+: the parts, an Array, or why not (an Unknown),
       # with nothing noted.
       def made_part_owners_found(name)
-        @ruby_compiler_setup_parts ? @ruby_compiler_setup_parts.made_owners(name, @ruby_compiler_part_calls) : []
+        @ruby_compiler_setup_parts ? @ruby_compiler_setup_parts.made_owners(name, @ruby_compiler_part_calls) { |local| setup_object_older?(local) } : []
       end
 
       # A place the game changes, at +place+, whose part cannot be told, and why (SetupParts::Unknown).
