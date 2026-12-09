@@ -752,6 +752,15 @@ answers `size`, `+`, `<<`, `*` by a known count, `==`, `center`, `ljust`, `rjust
 padding, and drawing and logging. A String method with no meaning on the console's text
 (`encode`, `unpack1`, a Regexp) on played text is refused.
 
+**Built so far** (the first piece of this): words with a whole number the game changes in them, made by
+`"HP #{hp}"`, `hp.to_s` or `+` of words, are drawn by `draw_text` as today's front end draws them
+(`DSL::TextWithNumbers`): the words as written, and each number right-aligned in the room `digits:` gives it
+(4 by default), so the words after a number stay where they are as it grows or shrinks. That is not Ruby's
+text, which would move them, and it is the one difference. A fraction in words, a place that holds such words
+and that the game changes, and any String method on them (`size`, `==`, `upcase`, `format`, `center`) are
+refused in plain words. Still to build: played text with a room of characters (a list of character codes
+and a length), which makes those methods and Ruby's own spacing, and `draw_text` of it on a painted screen.
+
 ## The prelude: Ruby's core, written in Ruby
 
 Ruby's core methods on played values are written once, as plain Ruby, in

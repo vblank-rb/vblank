@@ -239,7 +239,7 @@ module VBlank
         when Prism::IntegerNode, Prism::FloatNode then node.value
         when Prism::SymbolNode then node.unescaped.to_sym
         when Prism::StringNode then node.unescaped.freeze
-        when Prism::InterpolatedStringNode then known_text(node).freeze
+        when Prism::InterpolatedStringNode then text_of(node).freeze
         when Prism::InterpolatedSymbolNode then known_text(node).to_sym
         when Prism::TrueNode then true
         when Prism::FalseNode then false
@@ -823,6 +823,37 @@ module VBlank
         node.parts.map { |part| known_part_text(part) }.join
       end
 
+      # The text at +node+: a String where every part is known while building, or words with a number the game changes in
+      # them (DSL::TextWithNumbers), which `draw_text` draws as today's front end draws them: the words as written, and each
+      # number in the room `digits:` gives it. A whole number the game changes is the one kind of part that is not known.
+      def text_of(node)
+        pieces = node.parts.flat_map { |part| text_pieces(part) }
+        return pieces.join unless pieces.any?(DSL::Value)
+
+        DSL::TextWithNumbers.new(pieces)
+      end
+
+      # The pieces of one part of a String: Strings, and the numbers the game changes (DSL::Value).
+      def text_pieces(part)
+        case part
+        when Prism::StringNode then [part.unescaped]
+        when Prism::InterpolatedStringNode then text_pieces_of(part)
+        else [text_piece(part)]
+        end
+      end
+
+      def text_pieces_of(node) = node.parts.flat_map { |part| text_pieces(part) }
+
+      # What `#{...}` at +part+ gives: the number the game changes where it is a whole number (DSL::Value), else the text
+      # of what is known while building.
+      def text_piece(part)
+        written = part.is_a?(Prism::EmbeddedVariableNode) ? part.variable : part.statements
+        given = written && settled(value(written), part)
+        return given if given.is_a?(DSL::Value) && Kinds.of(given) == :number
+
+        known_part_given(part, given)
+      end
+
       # One part of a String: its own words, a String written beside it (a line continued with a backslash is one
       # more Prism node, with parts of its own), or a part worked out while building.
       def known_part_text(part)
@@ -835,7 +866,10 @@ module VBlank
 
       def known_part(part)
         written = part.is_a?(Prism::EmbeddedVariableNode) ? part.variable : part.statements
-        given = written && value(written)
+        known_part_given(part, written && value(written))
+      end
+
+      def known_part_given(part, given)
         unless TEXT_PART_CLASSES.any? { |kind| given.instance_of?(kind) }
           what = played?(given) ? "#{Kinds::Variable.class_words(given)} the game works out" : Kinds::Variable.class_words(given)
           refuse_not_built!(part, "A String with #{what} in it")
@@ -1008,7 +1042,9 @@ end
         return place_sprite(node, receiver, name, arguments.first) if sprite_place?(receiver, name, arguments, keywords)
         # The sprite's own writers are setup's, and take a plain number alone (DSL::Sprite.refuse_unplain_place!).
         refuse_not_built!(node, "`#{name}` on #{Kinds::Variable.class_written(receiver)}") if sprite_writer?(receiver, name)
+        return joined_text(receiver, arguments.first) if joins_played_text?(receiver, name, arguments, keywords)
         return verb_call(node, receiver, name, arguments, keywords) if Calls.verb?(receiver, name)
+        refuse_played_text_method!(node, name) if receiver.is_a?(DSL::TextWithNumbers) || arguments.any?(DSL::TextWithNumbers)
         return mirrored(node, receiver, name, arguments) if mirrorable?(receiver, name, arguments)
 
         return range_includes(node, receiver, arguments.first) if range_includes?(receiver, name, arguments, keywords)
@@ -1021,6 +1057,24 @@ end
         return no_method_stop(node, name) if receiver.nil? && !nil.respond_to?(name)
 
         refuse_not_built!(node, "`#{name}` on #{Kinds::Variable.class_written(receiver)}")
+      end
+
+      # Is `+` at hand joining words with a number the game changes (DSL::TextWithNumbers) to words, on either side?
+      def joins_played_text?(receiver, name, arguments, keywords)
+        text = ->(given) { given.is_a?(String) || given.is_a?(DSL::TextWithNumbers) }
+        name == :+ && keywords.empty? && arguments.one? && text.call(receiver) && text.call(arguments.first) &&
+          [receiver, arguments.first].any?(DSL::TextWithNumbers)
+      end
+
+      # Words with a number, then more words after or before them, as Ruby's `+` joins Strings.
+      def joined_text(receiver, other)
+        parts = ->(given) { given.is_a?(DSL::TextWithNumbers) ? given.parts : [given] }
+        DSL::TextWithNumbers.new(parts.call(receiver) + parts.call(other))
+      end
+
+      # Words with a number the game changes have no letters while the game is built, so only drawing and `+` are built.
+      def refuse_played_text_method!(node, name)
+        refuse_not_built!(node, "`#{name}` on words with a number the game changes")
       end
 
       # The sprites whose `x` and `y` are numbers the game changes.

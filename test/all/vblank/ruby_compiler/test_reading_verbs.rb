@@ -392,15 +392,6 @@ class TestReadingVerbs < Minitest::Test
 
   # --- what is refused ---
 
-  def test_words_with_a_number_the_game_changes_are_refused
-    refused("draw_text \"S \#{score}\"", /draw_number.rb|String with .* the game works out/, on: :compiled) do
-      screen :tiled
-      score = 0
-      draw_text "S #{score}", 8, 8, :white
-      game_loop { score += 1 }
-    end
-  end
-
   def test_words_under_a_test_of_a_number_the_game_changes_are_refused
     refused("draw_text ... if blink == 1", /`draw_text` under a test of a number that the game changes/, on: :compiled) do
       screen :tiled
