@@ -93,6 +93,51 @@ class TestSNESRowRequests < Minitest::Test
     assert_operator run.audio.count { |entry| entry.first == :note }, :>=, 1
   end
 
+  # More requests held for a row than the sound player has room for stop the game in plain words: none goes out
+  # early with no word.
+  def test_more_row_requests_than_the_player_holds_stop_the_game_saying_so
+    chimes = { low: chime(:C4) }
+    program = VBlank.game("ROW OVERFLOW", consoles: %i[snes]) do
+      screen :bitmap
+      enable_sound
+      sound_driver interrupts_per_second: WAKES
+      list = sound_effects :sfx, chimes
+      count = var(:count, 0)
+      game_loop do
+        repeat(12) { list.play :low, sent_after_rows: 200 } if count == 5
+        count.store! count + 1
+        wait_vblank
+      end
+    end.program(console: :snes)
+
+    error = assert_raises(VBlank::IR::ProgramError) { SNES::HeadlessRun.new.run(program, frames: 30) }
+
+    assert_match(/more than 8 .*at a screen row/, error.message)
+  end
+
+  # Room is made for as many requests as the game has places that ask at a row, past the usual eight.
+  def test_the_player_holds_as_many_row_requests_as_the_game_asks_in_one_pass
+    chimes = { low: chime(:C4) }
+    program = VBlank.game("ROW MANY", consoles: %i[snes]) do
+      screen :bitmap
+      enable_sound
+      sound_driver interrupts_per_second: WAKES
+      list = sound_effects :sfx, chimes
+      count = var(:count, 0)
+      game_loop do
+        if count == 5
+          10.times { |i| list.play :low, sent_after_rows: 100 + i * 10 }
+        end
+        count.store! count + 1
+        wait_vblank
+      end
+    end.program(console: :snes)
+
+    run = SNES::CheckedRun.new.run(program, frames: 30)
+
+    assert_operator run.audio.count { |entry| entry.first == :sound_effect }, :>=, 1
+  end
+
   # A game that names no row builds with no row code at all.
   def test_a_game_with_no_row_requests_has_no_row_state
     program = game(effects: { 20 => [[:low, nil]] })

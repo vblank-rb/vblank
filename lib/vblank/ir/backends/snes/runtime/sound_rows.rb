@@ -64,8 +64,9 @@ module VBlank
             SONG = "rt rows song"             # A word the song being sent is worked in
             PLAIN_SONG = "rt rows plain song" # Song requests (play, stop) the pass made and no mark has sent; nought for none
 
-            # The most requests held at once. One more asked is sent at once and the earliest held goes out
-            # first, with its row not waited for.
+            # The most requests held at once, or the places of the game that ask at a row where they are more.
+            # One more stops the game, saying so (CartridgeFaults::SOUND_ROWS_FULL): sent early, it would sound at a
+            # moment the game did not ask for, with nothing to say why.
             MOST = 8
 
             BLANK_LINE = 225
@@ -77,15 +78,17 @@ module VBlank
 
             module_function
 
-            def reserve(memory)
+            def held_most(places) = [MOST, places].max
+
+            def reserve(memory, places: MOST)
               [HELD_COUNT, ROWS_FRAME, PASS_FRAME, NOW, NEW, SONG, PLAIN_SONG].each { |name| memory.reserve(name, 2) }
-              memory.reserve(HELD, MOST * 4)
+              memory.reserve(HELD, held_most(places) * 4)
             end
 
             # rt_spc_play_at_row (R0 the song, R1 the row), rt_spc_effect_at_row (R0 the place in the list, R1
             # its first effect, R2 its length, R3 the row), and with +from_lists+ rt_spc_play_from_list_at_row
             # (the same arguments), then the routines they and the interrupt share.
-            def emit(asm, memory, from_lists: false, effects: false)
+            def emit(asm, memory, places: MOST, from_lists: false, effects: false)
               asm.label("rt_spc_play_at_row")
               asm.lda(asm.direct(Sound::R1))
               asm.tay
@@ -94,7 +97,7 @@ module VBlank
               asm.rtl
               emit_play_from_list(asm) if from_lists
               emit_effect(asm) if effects
-              emit_request(asm, memory)
+              emit_request(asm, memory, held_most(places))
               emit_settle(asm, memory)
               emit_send(asm, memory, effects)
               emit_list_edits(asm, memory)
@@ -136,7 +139,7 @@ module VBlank
 
             # rt_row_request (A the word, Y the row): the request held, or sent at once where its row has
             # gone, with the interrupt masked and the mailboxes held for the time it takes.
-            def emit_request(asm, memory)
+            def emit_request(asm, memory, most)
               at = ->(name, plus = 0) { asm.abs(memory[name], plus) }
               asm.label("rt_row_request")
               asm.sei
@@ -150,12 +153,9 @@ module VBlank
               asm.label("rt_row_request_row_kept")
               asm.sty(at.call(NEW))
               asm.ldx(at.call(HELD_COUNT))
-              asm.cpx(MOST * 4)
+              asm.cpx(most * 4)
               asm.bcc("rt_row_request_room")
-              asm.lda(at.call(HELD, 2)) # full: the earliest goes now, its row waited for no longer
-              asm.jsr(asm.abs("rt_row_send"))
-              asm.jsr(asm.abs("rt_row_dropped"))
-              asm.ldx(at.call(HELD_COUNT))
+              emit_full_fault(asm, memory, most)
               asm.label("rt_row_request_room")
               # Place the request after every held one whose row is no later than its own.
               asm.cpx(0)
@@ -192,6 +192,20 @@ module VBlank
               SoundProgram.emit_free(asm, memory, "rt_row_request_free")
               asm.cli
               asm.rts
+            end
+
+            # The held list is full: the game stops, naming how many it holds (Faults.too_many_row_requests).
+            def emit_full_fault(asm, memory, most)
+              fault = memory[Frame::FAULT]
+              asm.lda(most)
+              asm.sta(asm.abs(fault, Frame::FAULT_FIRST))
+              asm.stz(asm.abs(fault, Frame::FAULT_FIRST + 2))
+              asm.stz(asm.abs(fault, Frame::FAULT_LIST))
+              asm.stz(asm.abs(fault, Frame::FAULT_LIST + 2))
+              asm.stz(asm.abs(fault, Frame::FAULT_SECOND))
+              asm.stz(asm.abs(fault, Frame::FAULT_SECOND + 2))
+              asm.lda(CartridgeFaults::SOUND_ROWS_FULL)
+              asm.jml(asm.long("rt_fault"))
             end
 
             # rt_row_settle (A, X and Y 16 bits wide; the interrupt masked, BUSY held): every held request

@@ -547,6 +547,7 @@ module VBlank
           when CartridgeFaults::DRAW_ORDER_NAMES_NONE then Faults.draw_order_names_none(first, second)
           when CartridgeFaults::STOPPED then Nodes::Stop.words(@built_for, first)
           when CartridgeFaults::SOUND_QUEUE_FULL then Faults.too_many_sound_requests(first)
+          when CartridgeFaults::SOUND_ROWS_FULL then Faults.too_many_row_requests(first)
           when CartridgeFaults::SAVE_READ_OUTSIDE then Faults.save_outside("read", first, second)
           when CartridgeFaults::SAVE_WRITE_OUTSIDE then Faults.save_outside("wrote to", first, second)
           else console_fault_message(code, first, second)

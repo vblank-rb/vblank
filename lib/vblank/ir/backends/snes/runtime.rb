@@ -80,7 +80,7 @@ module VBlank
             reserve_music(memory, c, notes_apart: notes_apart) if c.songs
             SoundProgram.reserve(memory, follows_level: c.follows_level, effects: c.effects, timer: c.sound_timer,
                                                                 keeps_last: c.keeps_last) if c.sound_program
-            SoundRows.reserve(memory) if c.sound_rows
+            SoundRows.reserve(memory, places: c.sound_rows) if c.sound_rows
             Recordings.reserve(memory, glides: c.glides, chip_envelopes: c.chip_envelopes, sides: c.recorded_pans) if c.samples
             Mosaic.reserve(memory) if c.mosaic
           end
@@ -233,7 +233,7 @@ module VBlank
             if carries.sound_program
               SoundProgram.emit(asm, memory, level_at: lowered[:level_at], effects: lowered[:compact_songs]&.effects,
                                              from_lists: lowered[:songs_from_lists])
-              SoundRows.emit(asm, memory, from_lists: lowered[:songs_from_lists], effects: carries.effects.positive?) if carries.sound_rows
+              SoundRows.emit(asm, memory, from_lists: lowered[:songs_from_lists], effects: carries.effects.positive?, places: carries.sound_rows) if carries.sound_rows
             end
             if lowered[:music]
               Music.emit(asm, memory, level_at: lowered[:level_at], effects: carries.effects, recorded: lowered[:recorded_parts],
