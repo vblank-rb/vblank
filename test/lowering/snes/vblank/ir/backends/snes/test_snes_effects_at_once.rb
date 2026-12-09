@@ -43,6 +43,25 @@ class TestSNESEffectsAtOnce < Minitest::Test
     end
   end
 
+  # Each wake of +built+'s deciding of its asks, from the phase mark that begins it to the one that ends it, over +frames+ frames,
+  # as the sound unit's cycles.
+  private def decide_lengths(built, frames: 80)
+    phases = SNES::Runtime::SoundProgram::PHASES.invert
+    rom = SNES::Runtime::SoundProgram.marking_phases { built.build_rom(console: :snes, out: StringIO.new, err: StringIO.new, profile: false, from_cache: false) }
+    VBlank::Playthroughs::Probe.open(rom) do |probe|
+      probe.watch_sound
+      writes = Array.new(frames) { probe.step.sound_writes }.drop(SETTLED_FRAMES).flatten
+      began = nil
+      writes.select { |write| write.chip == :dsp && write.address == PHASE_MARK }.filter_map do |mark|
+        phase = phases.fetch(mark.value)
+        began = mark.sample if phase == :deciding
+        next unless phase == :decided && began
+
+        ((mark.sample - began) * SNES::EffectWakeCost::CYCLES_A_SAMPLE).tap { began = nil }
+      end
+    end
+  end
+
   # Each wake of +built+ over +frames+ frames, as the sound unit's cycles from its first phase mark to the end of the wake.
   private def wake_lengths(built, frames: 80)
     phases = SNES::Runtime::SoundProgram::PHASES.invert
@@ -86,7 +105,7 @@ class TestSNESEffectsAtOnce < Minitest::Test
     error = assert_raises(SNES::LoweringError) { game(limit: 9).program(console: :snes).then { |program| SNES.new.build(program) } }
 
     assert_match(/effects_at_once: 9/, error.message)
-    assert_match(/most it can run is 4/, error.message, "the number that fits")
+    assert_match(/most it can run is 5/, error.message, "the number that fits")
   end
 
   def test_a_cap_with_effects_started_on_a_tick_is_refused_naming_both
@@ -98,9 +117,9 @@ class TestSNESEffectsAtOnce < Minitest::Test
 
   # The sum the build checks the game against, held to bsnes: the dearest wake never takes more than the sum says, and the sum
   # is no more than a fifth over it, so what the cap's holding and counting cost (EffectWakeCost's CAP terms) is in it, no less
-  # and no more. One effect at a time and four are the two ends of what fits.
+  # and no more. One effect at a time and five are the two ends of what fits.
   def test_the_dearest_wake_is_within_the_sum_the_cap_is_checked_against
-    [1, 4].each do |cap|
+    [1, 5].each do |cap|
       built = game(limit: cap)
       bound = SNES::EffectWakeCost.from_program(built.program(console: :snes)).wake
       real = wake_lengths(built).max
@@ -114,7 +133,7 @@ class TestSNESEffectsAtOnce < Minitest::Test
   def test_a_game_that_names_no_cap_gets_the_most_that_fits
     program = game(limit: nil).program(console: :snes)
 
-    assert_equal 4, VBlank::IR::Tunes.effects_at_once(program), "the cap the build gave it"
+    assert_equal 5, VBlank::IR::Tunes.effects_at_once(program), "the cap the build gave it"
     assert_equal SNES::EffectWakeCost.most_at_once_that_fits(program), VBlank::IR::Tunes.effects_at_once(program)
     assert SNES::EffectWakeCost.from_program(program).fits?
   end
@@ -135,5 +154,20 @@ class TestSNESEffectsAtOnce < Minitest::Test
     tick = SNES::Runtime::SoundProgram.timer_clock(game(limit: nil).program(console: :snes)).target * SNES::EffectWakeCost::CYCLES_A_COUNT
 
     assert_operator wake_lengths(game(limit: nil)).max, :<=, tick - SNES::EffectWakeCost::WAKE_MARGIN
+  end
+
+  # What the cap adds to deciding the asks (EffectWakeCost's CAP terms: the held asks listed, the room counted, each word weighed),
+  # held to bsnes apart from the rest of the wake: the deciding's phase marks in a game with the cap against the same game with none,
+  # at the wake every effect is asked on. The terms are no less than that, so none is left out, and no more than a tenth over, so
+  # a term cannot grow unseen. Effects of a group are not in these games, so that term (CAP_COUNT_GROUPED) is not held here.
+  def test_the_caps_own_cycles_are_in_the_sum_to_within_a_tenth
+    [[3, 1], [3, 2], [8, 1], [8, 4], [10, 1], [10, 4], [16, 1], [16, 3]].each do |count, cap|
+      capped = game(count: count, limit: cap)
+      real = decide_lengths(capped).max - SNES::EffectWakeCost.passing_over { decide_lengths(game(count: count, limit: nil)) }.max
+      terms = SNES::EffectWakeCost.from_program(capped.program(console: :snes)).cap_decide_cycles
+
+      assert_operator terms, :>=, real, "#{count} effects, a cap of #{cap}: bsnes takes #{real}, the terms say #{terms}"
+      assert_operator real, :>=, terms * 0.9, "#{count} effects, a cap of #{cap}: the terms say #{terms}, bsnes takes #{real}"
+    end
   end
 end
