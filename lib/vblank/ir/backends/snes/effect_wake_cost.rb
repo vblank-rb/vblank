@@ -412,7 +412,7 @@ module VBlank
             song_part = (@lanes.positive? ? LANE_VOICE_PART : SONG_PART) + (levels ? SONG_PART_LEVEL : 0)
             song_frame = @lanes.positive? ? song_walk_cycles(tunes, song_part) : SONG + (song_parts.to_i * song_part)
             song_frame += SONG_ENDS if ends
-            song_frame += lanes_finish_cycles(lane_effects) + effect_lanes_walk_cycles(lane_effects, plan.effects.size) if @places.positive?
+            song_frame += lanes_finish_cycles(lane_effects) + effect_lanes_walk_cycles(lane_effects, plan.effects.zip(effect_songs)) if @places.positive?
             # The words of asks of no group decided at the mark, which the walk's sum takes up where
             # it counts their starts ("The asks and the walk together").
             free_decides = free_word_decide_cycles(numbered, effect_songs)
@@ -568,20 +568,35 @@ module VBlank
             LANE_EFFECT_STEP + (voices.size * LANE_EVENT_PASSED) + (recorded.size * lane_event_cycles)
           end
 
-          # What the walk adds for +lane_effects+: each one's dearest step with a recorded event played
-          # whole, each such event's entry logged, and its end with each of its lanes given back; and the
-          # end of each of the game's +effects+ effects looking for its lanes.
+          # What the walk adds for the effects of a group among +lane_effects+ (the [EffectPlan::Effect, its song] pairs with a
+          # recorded part): each one's dearest step with a recorded event played whole, each such event's entry logged, and its
+          # end with each of its lanes given back, both in one wake as it is cut off and asked again; and the end of each of the
+          # game's +effects+ in a group looking for its lanes. An effect of no group is in one state a wake, so
+          # its share is part of its start and of its other frames (#lane_started_cycles, #lane_ended_cycles, #lane_later_cycles).
           def effect_lanes_walk_cycles(lane_effects, effects)
             return 0 if lane_effects.empty?
 
-            (effects * LANE_FINISH) + lane_effects.sum do |_, song|
-              played = steps_of(song).map do |step|
-                recorded, voices = step.events.partition(&:nil?)
-                recorded.empty? ? 0 : LANE_STEP_WALKED + (voices.size * EVENT) + (recorded.size * (LANE_EVENT_WALKED + (@lane_levels ? LANE_EVENT_WALKED_LEVEL : 0)))
+            (effects.count { |effect, _| effect.group.positive? } * LANE_FINISH) +
+              lane_effects.select { |effect, _| effect.group.positive? }.sum do |_, song|
+                steps_of(song).map { |step| lane_walked_cycles(step) }.max + (IR::Tunes.recorded_parts(song) * LANE_RELEASED)
               end
-              played.max + (IR::Tunes.recorded_parts(song) * LANE_RELEASED)
-            end
           end
+
+          # What the walk spends logging the recorded events of +step+: it plays them whole, and logs each one's entry.
+          def lane_walked_cycles(step)
+            recorded, voices = step.events.partition(&:nil?)
+            recorded.empty? ? 0 : LANE_STEP_WALKED + (voices.size * EVENT) + (recorded.size * (LANE_EVENT_WALKED + (@lane_levels ? LANE_EVENT_WALKED_LEVEL : 0)))
+          end
+
+          # What an effect of no group of +song+ adds to its start in a game whose effects have recorded parts: its first step's
+          # recorded events logged.
+          def lane_started_cycles(song) = @effects_recorded ? lane_walked_cycles(steps_of(song).find(&:first)) : 0
+
+          # ...to a later step: that step's recorded events logged, the dearest of them.
+          def lane_later_cycles(song) = @effects_recorded ? (steps_of(song).reject(&:first).map { |step| lane_walked_cycles(step) }.max || 0) : 0
+
+          # ...to its end: it looks through its lanes, and logs each place it gives back.
+          def lane_ended_cycles(song) = @effects_recorded ? LANE_FINISH + (IR::Tunes.recorded_parts(song) * LANE_RELEASED) : 0
 
           # The dearest wake's cycles, in the order the wake comes to them: the key-on's (to every
           # voice written), the switch's log entries, the walk (every effect and the song's frame),
@@ -847,8 +862,13 @@ module VBlank
 
           def stepping_event?(part, event) = !IR::Tunes.said_vibrato(part, event).nil? || IR::Tunes.said_duty(part, event)&.steps?
 
-          # The effects of +effect_songs+ with a rest.
-          def resting(effect_songs) = effect_songs.select { |song| song.voices.any? { |part| part.events.any? { |event| !event[1].to_i.positive? } } }
+          # The effects of +effect_songs+ with a rest on a voice. A recorded part's rest gives a place back in the lanes' frame, and the
+          # walk logs it as a recorded event (#lane_walked_cycles), so it is none of the rests a voice is given back for.
+          def resting(effect_songs)
+            effect_songs.select do |song|
+              song.voices.any? { |part| IR::Tunes.part_kind(part) != :recorded && part.events.any? { |event| !event[1].to_i.positive? } }
+            end
+          end
 
           # The most effects the voices' work looks at ("What the voices' work can cost").
           def looks_at_most(effect_songs, effect_voices) = [effect_songs.size, (2 * effect_voices) + resting(effect_songs).size].min
@@ -897,7 +917,7 @@ module VBlank
           # deciding: none asked, each at its dearest other frame; or some asked, the word decided
           # and each at the dearer of its start and its other frames, one at least started.
           def free_word_cycles(songs, decide)
-            frames = songs.map { |song| [START_FREE + due_start_cycles(song), later_cycles(song)] }
+            frames = songs.map { |song| [START_FREE + due_start_cycles(song) + lane_started_cycles(song), later_free_cycles(song)] }
             dearest = frames.sum(&:max)
             [frames.sum(&:last), decide + dearest - frames.map { |start, other| [start, other].max - start }.min].max
           end
@@ -927,6 +947,13 @@ module VBlank
           def later_cycles(song)
             later = steps_of(song).any? { |step| !step.first } ? STEP + (later_step_due?(song) ? DUE : 0) : 0
             [later, counts_down?(song) ? DUE : 0, ENDED].max
+          end
+
+          # ...as #later_cycles, for an effect of no group in a game whose effects have recorded parts, whose log entries go with each
+          # frame: a later step's, its end's, and none with a count down.
+          def later_free_cycles(song)
+            later = steps_of(song).any? { |step| !step.first } ? STEP + (later_step_due?(song) ? DUE : 0) + lane_later_cycles(song) : 0
+            [later, counts_down?(song) ? DUE : 0, ENDED + lane_ended_cycles(song)].max
           end
 
           # The frame of each of +song+'s steps, its first and each later, with the frame of what

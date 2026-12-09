@@ -1409,7 +1409,8 @@ class TestSNESSoundProgramCost < Minitest::Test
     added = [{ lane: Score.new(tempo: 150, parts: note.call(3)) }, lanes].map do |last|
       wake.call({ **over, **plain, **more, **last }) - wake.call({ **over, **plain, **last })
     end
-    assert_operator added.last - added.first, :>=, looked, "the sum counts the look at a plain effect's end"
+    # An effect is in one state in a wake, so its end's look is counted as far as the end is dearer than its start.
+    assert_equal cost::ENDED + cost::LANE_FINISH - cost::START_FREE, added.last - added.first, "the sum counts the look at a plain effect's end"
   end
 
   # The key-on's sum and the wake's are never sooner than bsnes for effects that play recordings, each
