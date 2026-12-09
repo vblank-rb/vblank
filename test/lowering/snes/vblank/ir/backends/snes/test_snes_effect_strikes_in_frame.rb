@@ -15,9 +15,13 @@ require "slow_pass_games"
 # one before it left, counted in sample pairs from power-on, and the pairs a second the emulator
 # gives out, from how many its frames held.
 class TestSNESEffectStrikesInFrame < Minitest::Test
-  # No cartridge build plays sound on the sound driver's timer yet (Guardrails::Checks::SoundDriverNotMadeYet): the
-  # interpreter's sound program does (test/all/vblank/builder/test_sound_driver_moments.rb).
-  def setup = skip_on_snes("sound on the sound driver's timer")
+# These answers are for the effects the main processor struck inside a frame (Runtime::Strikes), which the sound
+# program (Runtime::SoundProgram) replaced where it plays a game. Played as the build is now, six of the seventeen
+# are refused by the build's checks, three disagree (the first note is heard a frame later, the grid of key-ons is
+# not the 384 samples of the old strikes, a tune beside the effect keeps its own pitch a note later), and the cost
+# test measures the old routines. They want writing again from the sound program's wakes, as
+# test/console/snes/vblank/builder/test_sound_driver_on_the_super_nintendo.rb is, so they stay skipped until then.
+def setup = skip_on_snes("effects struck inside a frame; the sound program's wakes replaced them")
 
   include EffectStrikesHeard
 

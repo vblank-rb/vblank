@@ -3,27 +3,34 @@
 require "test_helper"
 require "stringio"
 
-# What a sound driver's habits (`sound_driver`, Runtime::DriverWakes) cost the console's processor a
-# frame on the Super Nintendo, measured in bsnes, against the same game whose driver names none.
+# What a sound driver's habits (`sound_driver`) cost the console's main processor a frame on the Super
+# Nintendo, measured in bsnes, against the same game whose driver names none.
 #
-# A retail driver keys its effects on its own processor, the SPC700, woken by its timer (fullsnes, "SNES
-# APU SPC700 I/O Ports"), so no game of the console's own spends the main processor's time on this, and
-# the budget is the work the habits add, written down: one more walk of the live effects each frame to
-# give each effect asked for its wake, and a few instructions a wake to note which wakes hold a tick; with
-# requests at rows, a second walk to note which were asked with no row, and each row's request asked
-# for as the frame takes it up. A walk of two live effects is about a line of the frame.
+# The driver itself runs on the sound unit's own processor, the SPC700, woken by its timer
+# (Runtime::SoundProgram; fullsnes, "SNES APU SPC700 I/O Ports"). What it spends there is held to one
+# timer tick by IR::Backends::SNES::EffectWakeCost#fits?. What is measured here is the main processor's
+# side: the routines that send the sound unit its requests and its marks (the profiler's `rt_spc_*`,
+# `rt_sound_*` and, for requests at rows, `rt_row_*`).
+#
+# The answer key is what the console's own drivers spent there. A retail driver sends a request in the
+# sound unit's four ports, one write each. Counted by hand, not measured: a write to a port is a 5-cycle
+# long store at 8 master clocks a cycle (fullsnes, "SNES Timing"; the ports are in the slow region), so
+# 4 x 5 x 8 = 160 master clocks a send. The habits add a mark that waits for the timer's tick, which is
+# one send's work or less; with requests at rows, a timed interrupt for each send besides.
+#
+# The numbers below the budgets are measured, in master clocks a frame, with this test's game, which sends
+# 0.23 requests a frame: a driver with no habits 3045, on a tick 3100, with rows 3455, with rows and the
+# last request kept 3493. A retail driver sending the same requests spends about 200 a frame (counted by
+# hand: the sends' 160 each, and the ports read once a frame), so the plain frame's cost is not near
+# theirs; that is a gap tracked on its own, and the budget here only holds what the habits add.
 class TestSNESSoundDriverCost < Minitest::Test
-  # No cartridge build plays sound on the sound driver's timer yet (Guardrails::Checks::SoundDriverNotMadeYet): the
-  # interpreter's sound program does (test/all/vblank/builder/test_sound_driver_moments.rb).
-  def setup = skip_on_snes("sound on the sound driver's timer")
-
   Score = VBlank::Audio::Score
 
   FRAME_CLOCKS = 262 * 1364 # A frame's master clocks: 262 lines of 1364
-  LINE_CLOCKS = 1364
+  SEND_CLOCKS = 4 * 5 * 8 # One request: four port writes (counted by hand, above)
   WAKES = Rational(8000, 0x60)
-  ON_TICK_BUDGET = 3 * LINE_CLOCKS # The walk and the count of the wakes
-  ROWS_BUDGET = 6 * LINE_CLOCKS # ...and the second walk and the rows asked for again
+  ON_TICK_BUDGET = SEND_CLOCKS # The mark that waits for the tick: measured 55 over a driver with no habits
+  ROWS_BUDGET = 500 # ...and the rows' interrupt and its checks: measured 410 (448 with the last request kept)
 
   private def effect(key)
     notes = [Score::Note.new(at: 0, key: key), Score::Note.new(at: 1, key: :C4), Score::Note.new(at: 2, key: :D4)]
@@ -52,20 +59,23 @@ class TestSNESSoundDriverCost < Minitest::Test
     end
   end
 
-  # The master clocks a frame spent in the runtime's music and effects routines (SNESProfiler, each
-  # label's share of the frames measured).
+  # The master clocks a frame spent in the runtime's sound routines (SNESProfiler, each label's share of the
+  # frames measured).
   private def sound_clocks(driver, rows: false)
     rom = game(driver, rows).build_rom(console: :snes, out: StringIO.new, err: StringIO.new, profile: false)
     readings = rom.profile(out: StringIO.new, settle: 10, frames: 600).runtime
-    readings.select { |row| row.routine.to_s.match?(/\Art_(music|sfx|strikes)/) }.sum { |row| row.share * FRAME_CLOCKS }
+    readings.select { |row| row.routine.to_s.match?(/\Art_(spc|sound|row)_/) }.sum { |row| row.share * FRAME_CLOCKS }
   end
 
-  def test_the_habits_cost_the_walks_they_add
+  def test_the_habits_cost_the_sends_they_add
     plain = sound_clocks({})
     on_tick = sound_clocks({ effects_start: :on_next_tick })
     at_rows = sound_clocks({ effects_start: :on_next_tick }, rows: true)
+    kept = sound_clocks({ effects_start: :on_next_tick, keeps_last_request: true }, rows: true)
 
+    refute_predicate plain, :zero?, "the sound routines are seen by the profiler"
     assert_operator on_tick - plain, :<, ON_TICK_BUDGET, "on_next_tick costs #{(on_tick - plain).round} master clocks a frame more"
     assert_operator at_rows - plain, :<, ROWS_BUDGET, "rows cost #{(at_rows - plain).round} master clocks a frame more"
+    assert_operator kept - plain, :<, ROWS_BUDGET, "rows with the last request kept cost #{(kept - plain).round} master clocks a frame more"
   end
 end
