@@ -346,14 +346,25 @@ module VBlank
           reader.step(1)
           played += 1
         end
+        refuse_too_slow_to_finish_pass!(reader.passes, frames, played)
         [game_screen_of(program, reader.frame_gba), reader.passes, played]
       end
 
       # How many frames past the number asked for #console_picture_past_pass plays before it stops
-      # waiting for the pass: five seconds of a console's set-up and slow passes. A game still short
-      # of the pass then is compared at the pass it reached, and the frame count it reports is the
-      # failure.
+      # waiting for the pass: five seconds of a console's set-up and slow passes.
       MOST_FRAMES_PAST_ASKED = 300
+
+      # A game still short of the pass after the wait fails. Compared at the pass it did reach, its picture
+      # would agree with the interpreter's at that pass whatever its speed, so a cartridge that takes more
+      # than MOST_FRAMES_PAST_ASKED frames for a pass would be checked as if it kept up.
+      def refuse_too_slow_to_finish_pass!(passes, frames, played)
+        return unless passes && passes <= frames
+
+        raise OverBudget,
+              "The console had counted #{passes} passes after #{played} frames, and the check waits for #{frames + 1}. " \
+              "A pass that takes more than #{MOST_FRAMES_PAST_ASKED} frames is too slow to compare. Make the game " \
+              "do less in a pass, or ask for fewer passes."
+      end
 
       # The part of the console's +picture+ that is the game's own screen. A game shown in a border
       # (Console::Description#bordered?, a Game Boy Color's screen on the Advance) is played by the

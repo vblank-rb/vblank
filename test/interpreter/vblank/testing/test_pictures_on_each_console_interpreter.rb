@@ -19,6 +19,24 @@ module MovingPictureGames
     end
   end
 
+  # The picture is lined up on the pass before the last the cartridge counted (LineUp#shows_pass_before_last), and
+  # is only worth that if a cartridge a pass behind or a pass ahead cannot pass: the interpreter's picture one pass
+  # either side of the one chosen must differ from the cartridge's.
+  private def assert_a_pass_either_side_differs(console)
+    [boxes(console), walker(console)].each do |program|
+      [2, 5].each do |frame|
+        _, picture, ran = backend_pictures(program, frames: frame)
+
+        [ran - 1, ran + 1].each do |other|
+          shown = VBlank::IR::Backends::Reference.new.run(program, frames: other).screen.shown
+          refute_empty mismatched_pixels(shown, picture),
+                       "#{program.walk.find { |node| node.kind == :screen }.mode}: the interpreter's picture at pass #{other} " \
+                       "(the line-up chose #{ran}) matches the cartridge's at frame #{frame}"
+        end
+      end
+    end
+  end
+
   private def boxes(console)
     VBlank.game("BOXES", consoles: [console]) do
       screen :bitmap
@@ -63,5 +81,10 @@ class TestPicturesOnEachConsoleInterpreter < Minitest::Test
   # So a Color picture is compared at the frame asked for, however long its cartridge sets up.
   def test_a_moving_color_picture_lines_up_at_the_frame_asked_for
     assert_lines_up_at_the_frame_asked_for(:gbc)
+  end
+
+  # ...and not a pass either side of it: a cartridge a pass behind or ahead differs from the picture chosen.
+  def test_a_moving_picture_a_pass_off_either_way_differs
+    assert_a_pass_either_side_differs(:gbc)
   end
 end

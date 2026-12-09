@@ -24,6 +24,11 @@ class TestPicturesOnTheGenesisInterpreter < Minitest::Test
     assert_lines_up_at_the_frame_asked_for(:genesis)
   end
 
+  # ...and not a pass either side of it: a cartridge a pass behind or ahead differs from the picture chosen.
+  def test_a_moving_picture_a_pass_off_either_way_differs
+    assert_a_pass_either_side_differs(:genesis)
+  end
+
   # A program with no loop shows its painted screen only after the cartridge's boot frames: seven
   # is the least that works, measured.
   def test_a_still_painted_program_is_compared_after_its_first_frame

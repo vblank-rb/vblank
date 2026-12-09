@@ -70,4 +70,30 @@ class TestConsoleLineUpOnePassOff < Minitest::Test
   def test_a_tear_free_game_a_pass_off_either_way_differs
     (6..9).each { |frames| assert_a_pass_either_side_differs(slow_tear_free, frames, [:right], "SLOWFREE") }
   end
+
+  # A single-buffered painted screen is compared at the frame asked for where the console is short of it by BOOT_SLACK
+  # passes (#oracle_frames_for: a late boot looks the same as a game over budget, and a still picture cannot tell).
+  # That forgives the count, not the picture: a moving game one pass behind must still differ from the interpreter's
+  # picture at the frame asked for.
+  private def single_buffered_mover
+    build do
+      screen :bitmap
+      x = 10
+      game_loop do
+        clear_screen :black
+        draw_rect_at x, 40, 8, 8, Color.resolve(:white)
+        x += 3
+      end
+    end
+  end
+
+  def test_a_single_buffered_game_a_pass_behind_differs_though_the_count_is_forgiven
+    asked = 8
+    behind = (asked..(asked + 6)).find { |played| console_picture(single_buffered_mover, played, "ONEBEHIND", []).last == asked - 1 }
+    refute_nil behind, "no number of frames leaves the console one pass short of #{asked}"
+
+    oracle, console, ran = backend_pictures(single_buffered_mover, frames: asked, console_frames: behind, name: "ONEBEHIND")
+    assert_equal asked, ran, "the forgiven count compares at the frame asked for"
+    refute_empty mismatched_pixels(oracle, console), "a picture a pass behind matches the interpreter's at frame #{asked}"
+  end
 end

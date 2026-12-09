@@ -24,4 +24,28 @@ class TestPicturesOnTheSuperNintendoInterpreter < Minitest::Test
   def test_a_moving_picture_lines_up_at_the_frame_asked_for
     assert_lines_up_at_the_frame_asked_for(:snes)
   end
+
+  # ...and not a pass either side of it: a cartridge a pass behind or ahead differs from the picture chosen.
+  def test_a_moving_picture_a_pass_off_either_way_differs
+    assert_a_pass_either_side_differs(:snes)
+  end
+
+  # A cartridge that cannot finish the pass after the one asked for within the wait (MOST_FRAMES_PAST_ASKED) is
+  # not compared at the pass it did reach: that picture agrees with the interpreter's at that pass whatever the
+  # speed, so the check says the game is too slow instead.
+  def test_a_cartridge_too_slow_to_finish_the_pass_fails
+    slow = VBlank.game("SLOW", consoles: [:snes]) do
+      screen :bitmap
+      x = var :x, 8
+      work = var :work, 0
+      game_loop do
+        clear_screen :white
+        draw_rect_at x, 8, 8, 8, :red
+        x += 4
+        repeat(20_000_000) { work += 1 }
+      end
+    end.program
+
+    assert_raises(VBlank::Testing::Pictures::OverBudget) { backend_pictures(slow, frames: 2) }
+  end
 end
