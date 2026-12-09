@@ -80,12 +80,23 @@ module VBlank
         def self.pixels_over(screen, width, height)
           if screen.width == width && screen.height == height
             shown = screen.shown
-            # Asking whether a nil is there by #include? calls == on every pixel; #compact does not.
-            return shown.compact.length == shown.length ? shown : shown.map { |color| color || 0 }
+            return pixels_without_gaps(shown)
           end
 
           (0...height).flat_map { |y| (0...width).map { |x| screen.pixel(x, y) || 0 } }
         end
+
+        # +shown+ as it is, or with colour 0 for each pixel nobody painted (a nil). Whether a nil is there
+        # is found by adding the numbers up, which raises a TypeError at the first nil: #include? calls ==
+        # on every pixel, and #compact makes a second list the size of the picture on every pass, whether
+        # or not there is a nil to take out. #sum over numbers does neither.
+        def self.pixels_without_gaps(shown)
+          shown.sum
+          shown
+        rescue TypeError
+          shown.map { |color| color || 0 }
+        end
+        private_class_method :pixels_without_gaps
 
         # The variables of +program+ no checked run compares: each pool walk's own (IR::WalkShape#own_variables)
         # and the count of its turns, the index of the repeat the walk is. The builder makes them for the
