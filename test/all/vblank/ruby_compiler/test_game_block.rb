@@ -32,8 +32,14 @@ class GameBlockSpawner
   def step = spawn(3) + system(1)
 end
 
+# Constants of the game's own folder that a class gets by including a module, as a game's test includes the game's module.
+module IncludedGameRows
+  INCLUDED_ROWS = [4, 9].freeze
+end
+
 class TestGameBlock < Minitest::Test
   include RubyAnswers
+  include IncludedGameRows
 
   Refused = VBlank::RubyCompiler::Refused
 
@@ -233,6 +239,14 @@ class TestGameBlock < Minitest::Test
     agrees("ElsewhereMasks::BYTE and ElsewhereMasks::Inner::STEP", reads: %i[m], passes: 3, on: COMPILER) do
       m = 1
       game_loop { m = ((m * 300) & ElsewhereMasks::BYTE) + ElsewhereMasks::Inner::STEP + (ElsewhereMasks::LEFT == :left ? 1 : 0) + ELSEWHERE_STEP }
+    end
+  end
+
+  # Ruby finds the constant in a module the class includes, where the line is written inside the class.
+  def test_a_constant_of_a_module_the_class_includes_is_the_game_s_when_it_is_in_the_game_s_folder
+    agrees("INCLUDED_ROWS[1]", reads: %i[m], passes: 3, on: COMPILER) do
+      m = 0
+      game_loop { m += INCLUDED_ROWS[1] }
     end
   end
 

@@ -80,7 +80,8 @@ module VBlank
         def self.library_folder = "#{VBlank.root.join('lib')}/"
 
         def self.game_constant?(name, nesting, folders)
-          owner = nesting.find { |mod| mod.const_defined?(name, false) } || Object
+          # Ruby looks in each module around the line, then in what the innermost inherits or includes, then in Object.
+          owner = nesting.find { |mod| mod.const_defined?(name, false) } || nesting.find { |mod| mod.const_defined?(name) } || Object
           return false unless owner.const_defined?(name)
 
           file, = owner.const_source_location(name)
