@@ -89,7 +89,7 @@ class TestSNESTimerWakes < Minitest::Test
 
   # A song on the driver's timer walks one of its ticks each time its own tempo count comes round, between the
   # effects that outrank it and the rest, as the interpreter does (Reference::Player#timer_wake).
-  private def song_game(volume: false, tempo: 120, silent: false)
+  private def song_game(volume: false, tempo: 120, silent: false, **driver)
     tune = Score.new(tempo: tempo, ticks_per_beat: 24, length: 96, priority: 5,
                      parts: [Score::Part.new(notes: %i[C4 E4 G4 C5 G4 E4].each_with_index.map { |key, i| Score::Note.new(at: i * 16, key: key, length: 12) }),
                              Score::Part.new(notes: %i[C3 G3].each_with_index.map { |key, i| Score::Note.new(at: i * 48, key: key, length: 40) })])
@@ -99,7 +99,7 @@ class TestSNESTimerWakes < Minitest::Test
     VBlank.game("TIMER SONG", consoles: %i[snes]) do
       screen :bitmap
       enable_sound
-      sound_driver interrupts_per_second: WAKES, silent_music_stops_ticks: silent
+      sound_driver interrupts_per_second: WAKES, silent_music_stops_ticks: silent, **driver
       list = sound_effects :sfx, effects
       music = songs(:music, [tune, quick])
       count = var(:count, 0)
@@ -267,5 +267,39 @@ end
     run = SNES::CheckedRun.new.run(program, frames: 1000)
 
     assert_operator run.audio.count { |entry| entry.first == :note }, :>=, 100
+  end
+  # Effects counted on the song's tempo (`effects_tempo: :song`) and keyed only on a tick
+  # (`effects_start: :on_next_tick`): the song's own count is the tick an ask waits for
+  # (Reference::Player#step_tempo_counts, #effects_starting).
+  def test_effects_on_the_songs_tempo_that_start_on_the_next_tick_agree_with_the_interpreter
+    program = song_game(effects_tempo: :song, effects_start: :on_next_tick).program(console: :snes)
+    assert SNES::Lowering::Sound.timer_on_program?(program), "on the sound program"
+    assert SNES.new.build(program).built.runtime.key?(SNES::Runtime::SoundProgram::PASS_BITS), "on the sound program"
+
+    run = SNES::CheckedRun.new.run(program, frames: 1500)
+
+    assert_operator run.audio.count { |entry| entry.first == :sound_effect }, :>=, 20
+  end
+
+  # The same where the music is silent and the tick stops: the song's count stands still and the effects wait.
+  def test_effects_on_the_songs_tempo_stand_still_while_the_music_is_silent_as_the_interpreter_has_it
+    program = song_game(volume: true, silent: true, effects_tempo: :song).program(console: :snes)
+    assert SNES::Lowering::Sound.timer_on_program?(program), "on the sound program"
+    assert SNES.new.build(program).built.runtime.key?(SNES::Runtime::SoundProgram::PASS_BITS), "on the sound program"
+
+    run = SNES::CheckedRun.new.run(program, frames: 1000)
+
+    assert_operator run.audio.count { |entry| entry.first == :sound_effect }, :>=, 10
+  end
+
+  # A driver that keeps the last request, its effects on the song's tempo.
+  def test_effects_on_the_songs_tempo_agree_when_the_driver_keeps_the_last_request
+    program = song_game(effects_tempo: :song, keeps_last_request: true).program(console: :snes)
+    assert SNES::Lowering::Sound.timer_on_program?(program), "on the sound program"
+    assert SNES.new.build(program).built.runtime.key?(SNES::Runtime::SoundProgram::PASS_BITS), "on the sound program"
+
+    run = SNES::CheckedRun.new.run(program, frames: 1000)
+
+    assert_operator run.audio.count { |entry| entry.first == :sound_effect }, :>=, 20
   end
 end
