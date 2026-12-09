@@ -12,16 +12,20 @@ module VBlank
     #                          loudness is matched: a sound too quiet, clipped or flattened
     #   gain_db_apart          how far apart their whole loudness may be, the gain that matching them takes
     #                          (left out, it is loudness_db_apart): a port at half the volume
+    #   gain_db_expected       the one gain the two are known to differ by, in decibels the second is louder (it
+    #                          can be negative; left out, 0), for a console whose mixer is a known amount under
+    #                          the reference. The gain must be within gain_db_apart of this, so the same level
+    #                          fails where a gain is expected. A game names it with the measurement behind it.
     #   mel_db_apart           how far apart their tone may be at any moment: the mel-spectrum distance
     #                          (below), a wrong note or a wrong instrument
     #   noise_floor_db_apart   how much louder the first's quiet may be than the second's: hiss and static
     #   rolloff_hz_apart       how much lower the first's high sounds may stop than the second's: muffling
     RecordingTolerances = Data.define(:quiet_below_db, :loudness_db_apart, :mel_db_apart, :noise_floor_db_apart,
-                                      :rolloff_hz_apart, :gain_db_apart) do
+                                      :rolloff_hz_apart, :gain_db_apart, :gain_db_expected) do
       def initialize(**given)
-        given = { gain_db_apart: given[:loudness_db_apart] }.compact.merge(given)
+        given = { gain_db_apart: given[:loudness_db_apart], gain_db_expected: 0 }.compact.merge(given)
         given.each do |name, value|
-          next if value.is_a?(Numeric) && !value.negative?
+          next if value.is_a?(Numeric) && (name == :gain_db_expected || !value.negative?)
 
           raise ArgumentError, "`#{name}:` was #{value.inspect}. It must be a number, 0 or more."
         end
@@ -174,7 +178,7 @@ module VBlank
       # The whole of ours is as loud as the second's: matching the loud moments (+gain+, in decibels) would otherwise make
       # a port at the wrong volume sound alike at every moment.
       def check_gain(gain)
-        return unless gain.abs > @tolerances.gain_db_apart
+        return unless (gain - @tolerances.gain_db_expected).abs > @tolerances.gain_db_apart
 
         @differences << RecordingDifference.new(what: :gain, seconds: nil, frame: nil, measured: [gain], moments_over: nil)
       end

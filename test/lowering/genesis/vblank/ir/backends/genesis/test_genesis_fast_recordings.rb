@@ -21,11 +21,17 @@ class TestGenesisFastRecordings < Minitest::Test
   # smooths it, which moves the tone by about 17 dB of the mel distance at worst and the rolloff by
   # under a thousand hertz, and the two keep the same loudness from moment to moment.
   #
-  # The whole sound is held too (gain_db_apart): measured in Genesis Plus GX, the cartridge plays these two clips 6.0 and
-  # 6.2 dB under the Ruby build's mix, the same for each, so 6.5 is the nearest tolerance that holds them. That level
-  # gap between the two is the one state allowed; a cartridge quieter or louder than it fails.
+  # The whole sound is held too, to one level gap. The Ruby build (like the native one) mixes a recording's 8-bit
+  # sample at 128 a step (MIX_STEP in rg_sound.c), so a clip of plus and minus 100 peaks at 12800. The Genesis
+  # cartridge's DAC steps 64 a sample, so the same clip measured in Genesis Plus GX peaks at about 6400 (rms 6231 of an
+  # ideal 6400, the rest the emulator's output filter): half, 6.02 dB. The other consoles' cartridges sit at their own
+  # distances from that mix (measured with this clip: Advance +3.2 dB, Color -7.3, Super Nintendo +5.9), so the mix is
+  # a common scale, not a level a cartridge must match, and the Genesis's is the DAC's own. The cartridge is not fixed:
+  # it writes the sample the recording holds. The gap named is that 6.02 dB (gain_db_expected), and 0.5 around it for
+  # the filter (6.0 and 6.2 measured on the two clips here): a cartridge at the same level as the Ruby build, or a
+  # decibel from this, fails the gain check.
   HEARD_AS_RUBY = { quiet_below_db: 40, loudness_db_apart: 3, mel_db_apart: 20, noise_floor_db_apart: 12,
-                    rolloff_hz_apart: 6_000, gain_db_apart: 6.5 }.freeze
+                    rolloff_hz_apart: 6_000, gain_db_expected: 6.02, gain_db_apart: 0.5 }.freeze
 
   # Fifteen samples up and fifteen down, at 39000 a second: 1300 waves a second, read about three
   # samples a step, more than the sound processor can copy ahead of itself.

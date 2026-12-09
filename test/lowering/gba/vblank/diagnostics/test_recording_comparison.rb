@@ -75,6 +75,24 @@ class TestRecordingComparison < Minitest::Test
     assert_predicate compared(quiet, gain_db_apart: 7), :alike?
   end
 
+  # A console whose mixer is a known amount under the reference names that one gain (gain_db_expected, in the
+  # reference's decibels over ours) and a tolerance around it, and nothing else passes: not the same level, not
+  # one a few decibels further.
+  def test_a_game_names_the_one_gain_its_console_is_known_to_differ_by
+    at_half = ->(_seconds) { 0.5 }
+    named = { gain_db_expected: 6, gain_db_apart: 0.5 }
+
+    assert_predicate compared(tune(rate: 22_050, bits: 8, loudness: at_half), **named), :alike?
+    assert_includes outs(tune(rate: 22_050, bits: 8), **named), :gain, "the same level is not the gain named"
+    assert_includes outs(tune(rate: 22_050, bits: 8, loudness: ->(_seconds) { 0.35 }), **named), :gain, "3 dB further is not either"
+    assert_includes outs(tune(rate: 22_050, bits: 8, loudness: ->(_seconds) { 0.7 }), **named), :gain, "nor is 3 dB nearer"
+  end
+
+  def test_a_gain_expected_may_be_negative_and_the_tolerance_may_not
+    assert_equal(-6, VBlank::Diagnostics::RecordingTolerances.new(**ALLOWED, gain_db_expected: -6).gain_db_expected)
+    assert_raises(ArgumentError) { VBlank::Diagnostics::RecordingTolerances.new(**ALLOWED, gain_db_apart: -1) }
+  end
+
   def test_a_silent_start_is_passed_over
     assert_predicate compared(tune(rate: 22_050, bits: 8, lead: 0.5)), :alike?
   end
