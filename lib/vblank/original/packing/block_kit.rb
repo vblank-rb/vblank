@@ -50,7 +50,7 @@ module VBlank
 
         def setting(name) = @internals.routine_variable(:"setting_#{name}")
 
-        def variable(name) = @internals.routine_variable(:"format_#{name}")
+        def variable(name) = @internals.routine_variable(:"#{BlockKitInternals::FORMAT_PREFIX}#{name}")
 
         def value_of(operand) = @internals.value_of(operand)
 
@@ -138,6 +138,12 @@ module VBlank
       # The workings behind a BlockKit, which only CopyReader holds: the variables a block is handed,
       # the start and end of its routine, the progress count and the waits. A format never sees this.
       class BlockKitInternals
+        # What a format's own variables (BlockKit#variable and #list) are named after, in the routine's names.
+        FORMAT_PREFIX = "format_"
+
+        # Is +name+, a variable's, one a format made with BlockKit#variable?
+        def self.format_variable?(name) = name.to_s.start_with?(Messages::MadeNames.make(:unpacking_part, part: FORMAT_PREFIX).to_s)
+
         # How many bytes a block writes between one wait for the next frame and the next.
         PROGRESS_BYTES = 256
 

@@ -638,7 +638,7 @@ module VBlank
       # every round, which no place of the game holds, so the local names it, as a local of a method does
       # (`slot = pack[:walls]` in a `repeat`, `rows = menu(...) { }` on a side of a test).
       def unpacking_handle_first?(slot, given)
-        slot.nil? && (UnpackingHandles.handle?(given) || given.is_a?(Effects::Packs::Menus::Menu))
+        slot.nil? && (UnpackingHandles.handle?(given) || UnpackingHandles.routine_variable?(given) || given.is_a?(Effects::Packs::Menus::Menu) || (given.is_a?(DSL::Condition) && @builder.walking_format_routine?))
       end
 
       def keep_handle(scope, name, given)

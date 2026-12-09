@@ -459,6 +459,8 @@ module VBlank
       def parameter(name, given, node)
         return taken(given).tap(&:escape!) if given.is_a?(Kinds::Made)
         return taken(given) if given.is_a?(PooledArray)
+        # A variable of a format routine's own is handed on as the variable, as it is held in a local (UnpackingHandles).
+        return given if UnpackingHandles.routine_variable?(given)
         return given unless played?(given)
         site = @builder.variable_site(name, place(node))
         return Kinds::Variable.made(@builder, name, given, place(node)) if !copied_parameter?(given) || @builder.or_nil?(site)

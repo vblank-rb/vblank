@@ -474,13 +474,21 @@ module VBlank
       # Original::Packing::BlockKit), with the format its `self`, as a method of the game's is walked.
       def walk_format_routine(format, kit)
         found = Source.method_tree(format.singleton_class.instance_method(:routine))
+        @ruby_compiler_in_format_routine = true
         keeping_walk_error do
           with_unused_tests_dropped do
             Walk.new(self, found, nil, @ruby_compiler_places, @ruby_compiler_settings, self_object: format).compile_method([kit])
           end
         end
         nil
+      ensure
+        @ruby_compiler_in_format_routine = false
       end
+
+      # Is a format's routine (#walk_format_routine) being walked, with the methods it calls? A test it works out and
+      # keeps in a local (`stop = count >= limit`) is kept as the test, which a loop it is handed to (`stop_when: stop`)
+      # asks again each round, as today's front end reads it, and not as the answer it gave where it was written.
+      def walking_format_routine? = @ruby_compiler_in_format_routine == true
 
       # Runs the block, a verb given what per-frame code hands it. An error it raises may be of a place this
       # build reads as setup left it (RubyCompiler.build_onces_known).
