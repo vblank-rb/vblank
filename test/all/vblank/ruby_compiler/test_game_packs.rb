@@ -66,7 +66,7 @@ class TestGamePacks < Minitest::Test
     refute_equal blank.last, stripe.last, "the stripe is never drawn"
   end
 
-private
+  private
 
   # The picture each pass shows.
   def seen(front_end, &game)
