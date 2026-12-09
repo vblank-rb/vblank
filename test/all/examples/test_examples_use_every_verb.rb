@@ -41,8 +41,10 @@ class TestExamplesUseEveryVerb < Minitest::Test
   # `hold_frame` makes a pass take one more frame, which a port uses to be as late as the original was on a
   # pass; an example has no original to be late against. test/all/vblank/builder/test_hold_frame.rb plays it
   # on every run.
+  # `adlib_song` and `adlib_effect` play a log of an AdLib card's register writes, which only a game ported from a DOS
+  # original has; an example would need a log of its own to ship. test/all/vblank/dsl/test_adlib_log.rb plays them on every run.
   NOT_FOR_AN_EXAMPLE = %i[debug_halt dump_func entry data_pack shell_screen colors_name_of built_for_computer?
-                          pulled pool in_scene sound_driver table_groups hold_frame].freeze
+                          pulled pool in_scene sound_driver table_groups hold_frame adlib_song adlib_effect].freeze
 
   def test_every_verb_is_called_in_an_example
     called = Dir[VBlank.root.join("examples/**/*.rb").to_s].each_with_object(Set.new) do |path, names|
