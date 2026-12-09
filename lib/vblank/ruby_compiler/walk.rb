@@ -1211,7 +1211,7 @@ end
       # Ruby's Object does), and the game, where it is one of the game's verbs that the scene hands on (DSL::Scene).
       def scene_or_game(node, scene, name)
         return scene if scene.class.answers_itself?(name)
-        return scene.game if Calls.verb?(scene.game, name)
+        return scene.game if Calls.verb?(scene.game, name) || game_pack_method?(name)
 
         refuse_not_built!(node, "`#{name}` on #{Kinds::Variable.class_written(scene)}")
       end

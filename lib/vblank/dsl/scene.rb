@@ -67,7 +67,7 @@ module VBlank
     # The `scene` line makes the scene at once, so `initialize` runs one time, while the game is built,
     # as plain Ruby, given what the line hands on after the class. It is setup, exactly as the lines of
     # the game's block above `game_loop` are. What it declares (sprites, backgrounds, text, a status bar,
-    # its parts' sprites) belongs to this scene, as what `in_scene` declares does: it is on screen while
+    # its parts' sprites) belongs to this scene, so it is on screen while
     # the scene is up, and never in another scene. It cannot draw, play a sound or read a button; those
     # go in `update`.
     #
@@ -156,7 +156,12 @@ module VBlank
 
       def respond_to_missing?(name, include_private = false) = game_verb?(name) || super
 
-      private def game_verb?(name) = game.is_a?(Builder) ? RubyCompiler::Calls.verb?(game, name) : game.respond_to?(name)
+      # A verb of the game, or of a pack the game brought in with `uses`, which the game extends itself with.
+      private def game_verb?(name)
+        return game.respond_to?(name) unless game.is_a?(Builder)
+
+        RubyCompiler::Calls.verb?(game, name) || (game.singleton_class.method_defined?(name) && !Builder.method_defined?(name))
+      end
     end
   end
 end
