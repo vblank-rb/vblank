@@ -62,3 +62,57 @@ VBlank/ReachAround:
     # Each swaps a module method for a stand-in and puts it back: nothing hands either one in yet.
     - "test/interpreter/vblank/testing/test_pictures_interpreter.rb"
     - "test/lowering/gba/vblank/diagnostics/test_full_collections_cost.rb"
+
+# Mechanical whitespace and newline slips. Each is a RuboCop Safe cop whose autocorrect (`-a`)
+# changes no meaning, so `rake lint:fix` can mend them and the pre-commit hook can stop a commit
+# that still has one. Nothing here is a matter of taste: no Style cop, and no indentation or
+# alignment cop, since hand-laid tables of constants and bytes are deliberate here.
+
+# Spaces or tabs at the end of a line.
+Layout/TrailingWhitespace:
+  Enabled: true
+
+# A file ends with exactly one newline.
+Layout/TrailingEmptyLines:
+  Enabled: true
+
+# No blank lines before the first line of a file.
+Layout/LeadingEmptyLines:
+  Enabled: true
+
+# Never two blank lines in a row.
+Layout/EmptyLines:
+  Enabled: true
+
+# No blank line just inside the start or end of a class, module, method or block.
+Layout/EmptyLinesAroundClassBody:
+  Enabled: true
+Layout/EmptyLinesAroundModuleBody:
+  Enabled: true
+Layout/EmptyLinesAroundMethodBody:
+  Enabled: true
+Layout/EmptyLinesAroundBlockBody:
+  Enabled: true
+
+# Unix line endings only.
+Layout/EndOfLine:
+  Enabled: true
+  EnforcedStyle: lf
+
+# Spaces, never tabs, to indent.
+Layout/IndentationStyle:
+  Enabled: true
+
+# A comment line is at most 100 columns, the width the tree's comments are already wrapped to.
+# Only comment lines are checked: the patterns exempt code, so a long line of code is never
+# flagged, and exempt comment lines that are not plain prose (lists, tables, headings, indented
+# code), which tools/comment_rewrap.rb leaves alone and so cannot fix. `rake lint:fix` rewraps
+# the rest. A URL alone on a line is allowed by default.
+Layout/LineLength:
+  Enabled: true
+  Max: 100
+  AllowURI: true
+  AllowedPatterns:
+    - '\A\s*[^\s#]'
+    - '\A\s*#\s*(?:[-*|#=+>\[]|\d+[.)] )'
+    - '\A\s*#\s{2,}'

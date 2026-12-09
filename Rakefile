@@ -280,4 +280,18 @@ task :rubocop do
   sh "rubocop"
 end
 
+namespace :lint do
+  desc "Mend whitespace, blank lines and long comments in the files changed against main (FILES=a.rb,b.rb to name them)"
+  task :fix do
+    require_relative "tools/lint"
+    Lint.fix(ENV.fetch("FILES", "").split(","))
+  end
+end
+
+desc "Count the mechanical style offenses in the whole tree, per cop"
+task :lint do
+  require_relative "tools/lint"
+  Lint.report
+end
+
 task default: :test

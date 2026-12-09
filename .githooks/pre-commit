@@ -11,7 +11,8 @@
 #    tools/plain_words_scan.rb, which explains why it reads the source through Ruby's
 #    lexer rather than grepping it.
 #
-# 2. No call made around an object: send, public_send, __send__, method(:x),
+# 2. Mechanical style (whitespace, blank lines, long comment lines), then no call made
+#    around an object: send, public_send, __send__, method(:x),
 #    instance_variable_get or _set, in a Ruby file under lib/ or test/ being committed.
 #    tools/rubocop/reach_around.rb says why, and .rubocop.yml holds the files allowed
 #    and the reason for each. Only that cop runs here, and only on the files committed,
@@ -31,12 +32,14 @@ if git diff --cached --name-only --diff-filter=ACM | grep -q '^lib/.*\.rb$'; the
   }
 fi
 
-staged=$(git diff --cached --name-only --diff-filter=ACM | grep -E '^(lib|test|examples)/.*\.rb$' || true)
+staged=$(git diff --cached --name-only --diff-filter=ACM | grep -E '^(lib|test|examples|tools)/.*\.rb$' || true)
 if [ -n "$staged" ]; then
-  # --force-exclusion: a file named here that .rubocop.yml allows is still left alone.
-  echo "$staged" | xargs bundle exec rubocop --only VBlank/ReachAround,VBlank/NextInsteadOfWrapping,VBlank/FlagsWrittenAsNumbers --force-exclusion --format quiet || {
+  # The mechanical style cops and the project's own, from tools/lint.rb; see .rubocop.yml for each.
+  # It only checks. `rake lint:fix` mends, and the hook never rewrites a file itself.
+  echo "$staged" | xargs bundle exec ruby tools/lint.rb check || {
     echo
-    echo "Commit stopped: a call made around an object. See the lines above."
+    echo "Commit stopped: see the lines above. For whitespace, blank lines and long comments,"
+    echo "run 'rake lint:fix', stage the files it changed, and commit again."
     exit 1
   }
 fi
