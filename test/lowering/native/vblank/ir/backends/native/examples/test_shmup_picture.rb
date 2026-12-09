@@ -26,10 +26,10 @@ class TestShmupPicture < Minitest::Test
     last = assert_recorded_run_matches_reference(program, frames: FRAMES, buttons: RUN)
 
     moments = reference_snapshots(program, frames: FRAMES, buttons: RUN)
-    assert(moments.any? { |moment| moment.variables[:leaving] == 1 }, "the field should have dimmed away under the score")
-    over = moments.index { |moment| moment.variables[:state] == Shmup::GAME_OVER }
+    assert(moments.any? { |moment| moment.variables[:build_leaving] == 1 }, "the field should have dimmed away under the score")
+    over = moments.index { |moment| moment.variables[:flow_state] == Shmup::GAME_OVER }
     refute_nil over, "and the game-over screen come up"
     assert(moments.drop(over).any? { |moment| moment.variables[:lives] == 3 }, "and START should have begun a fresh game")
-    assert_equal Shmup::PLAYING, last.variables[:state], "which is still being played at the end"
+    assert_equal Shmup::PLAYING, last.variables[:flow_state], "which is still being played at the end"
   end
 end

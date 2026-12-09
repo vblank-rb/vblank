@@ -167,7 +167,7 @@ class TestShmupExample < Minitest::Test
   # which belongs to the game-over scene — appears. No per-draw visibility flag anywhere.
   def test_losing_every_ship_shows_the_game_over_screen
     i = game_player.run(Shmup.program, frames: TO_GAME_OVER)
-    assert_equal GAME_OVER, i[:state], "the last ship lost switched to the game-over scene"
+    assert_equal GAME_OVER, i[:flow_state], "the last ship lost switched to the game-over scene"
     assert_equal 0, i[:lives]
 
     s = i.screen
@@ -185,7 +185,7 @@ class TestShmupExample < Minitest::Test
     i = game_player
     # The pixels, not the screen: the screen is one object the run keeps painting over.
     i.each_vblank do |_f|
-      dimming << [i.screen.pixel(9, 4), i.screen.pixel(119, 132)] if i[:leaving] == 1
+      dimming << [i.screen.pixel(9, 4), i.screen.pixel(119, 132)] if i[:build_leaving] == 1
     end
     i.run(Shmup.program, frames: TO_GAME_OVER)
 
@@ -201,7 +201,7 @@ class TestShmupExample < Minitest::Test
     restored = false
     i = game_player.input_each_frame { |f| (f % 40).zero? && !f.zero? ? [:start] : [] }
     i.each_vblank do |_f|
-      saw_game_over = true if i[:state] == GAME_OVER
+      saw_game_over = true if i[:flow_state] == GAME_OVER
       restored = true if saw_game_over && i[:lives] == 3 # ships back to full after game over
     end
     i.run(Shmup.program, frames: TO_GAME_OVER)

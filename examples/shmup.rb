@@ -14,9 +14,10 @@
 #   examples/shmup/boss.rb     — a 96x48 cruiser: one sprite, bigger than the console draws
 #   examples/shmup/hud.rb      — the score / ships display
 #   examples/shmup/blasts.rb   — verbs of the game's own for things blowing up, brought in by `uses`
+#   examples/shmup/scenes.rb   — the two screens, each a scene class that holds its own parts
 #
-# The game is two scenes: PLAYING and a GAME OVER screen. A scene owns what it draws — the
-# ship, enemies, boss and HUD are declared inside the playing scene, so they're on screen
+# The game is two scenes: PLAYING and a GAME OVER screen. Each is a class, and a scene owns what it
+# draws — the ship, enemies, boss and HUD are made in the playing scene's `initialize`, so they're on screen
 # while you play and gone on the game-over screen, with nothing to hide by hand. Losing the
 # last ship switches scenes; START on the game-over screen starts a fresh game.
 #
@@ -31,6 +32,7 @@ VBlank.require_game_file "shmup/enemies"
 VBlank.require_game_file "shmup/boss"
 VBlank.require_game_file "shmup/hud"
 VBlank.require_game_file "shmup/blasts"
+VBlank.require_game_file "shmup/scenes"
 
 module Shmup
   PLAYING = 0
@@ -57,73 +59,17 @@ module Shmup
     colors :warm_orange,       [:transparent, :orange, :yellow]
     colors :warm_red,          [:transparent, :red, :orange]
     colors :warm_orange_again, [:transparent, :orange, :yellow]
-    state = PLAYING
-    new_flock = true # true asks the playing scene for the opening flock, now and after a start over
-    leaving  = false # true while the field dims on the way to the game-over screen
-
-    # The playing scene owns the whole field — making the parts with `in_scene` makes their
-    # sprites and HUD belong to this scene, so they vanish on the game-over screen. A scene runs
-    # every frame, so its parts are made once, above `game_loop`, and the scene's body only uses them.
-    enemies = in_scene(:playing) { layer(:enemies) { Enemies.new(self, random) } }
-    player  = in_scene(:playing) { layer(:ship)    { Player.new(self) } }
-    hud     = in_scene(:playing) { layer(:ui)      { Hud.new(self) } }
-    # The boss goes in the same layer as the enemies, so the ship flies in front of it.
-    # It takes the ship and the HUD up front because it shoots at one and scores on the
-    # other, and its behaviour is `func`s declared once rather than a per-frame block.
-    boss = in_scene(:playing) { layer(:enemies) { Boss.new(self, player, hud) } }
-
-    scene :playing do
-      # After a start over the pool is empty, so the opening flock is spawned again.
-      if new_flock
-        enemies.spawn_flock
-        new_flock = false
-      end
-
-      player.update
-      enemies.update(player, hud)
-      boss.update
-
-      # Out of ships: dim the field away, and hand over only once it is properly dark.
-      #
-      # Fading out leaves the screen black on purpose, so anything drawn next is invisible
-      # until something lifts it — which means the switch has to WAIT for the fade. That's
-      # what reading `fade_level` is for: 0 is the picture as drawn, 100 is nothing but the
-      # color, so `== 100` is "it has arrived". Then swap screens while nobody can see it
-      # and bring the new one up. The player sees one smooth dip to black and back.
-      #
-      # `under: :ui` puts the fade below the score, so the field and the ships in it go
-      # dark and the numbers stay readable all the way down — the arcade thing where the
-      # game disappears and the score you just got does not.
-      if hud.lives <= 0 && !leaving
-        fade_out :black, frames: 12, under: :ui
-        leaving = true
-      end
-      if leaving
-        if fade_level == 100
-          state = GAME_OVER
-          fade_in frames: 12
-          leaving = false
-        end
-      end
-    end
-
-    # The game-over screen: its own text, shown only while this scene is active. START
-    # begins a fresh game: `start_over` puts the playing scene's variables, pool and sprites
-    # back as declared, and the playing scene then spawns the opening flock.
-    scene :game_over do
-      draw_text "GAME OVER",   :center, 68, :red
-      draw_text "PRESS START", :center, 88, :white
-      if pressed(:start)
-        start_over :playing # the scene's whole play back as declared
-        new_flock = true
-        state = PLAYING
-      end
-    end
+    # A scene is a class (examples/shmup/scenes.rb). It makes its parts once, in `initialize`:
+    # what a part declares belongs to the scene it is made in, and the scene's `update` only
+    # uses it. The scenes share a Flow, which says which screen is on.
+    flow = Flow.new
+    play = scene PlayScene, flow, random
+    over = scene GameOverScene, flow, play
 
     game_loop do
-      case state
-      when PLAYING then call :playing
-      when GAME_OVER then call :game_over
+      case flow.state
+      when PLAYING then play.update
+      when GAME_OVER then over.update
       end
     end
   end
