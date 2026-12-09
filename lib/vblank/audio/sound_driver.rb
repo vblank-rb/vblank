@@ -46,7 +46,7 @@ module VBlank
     #   group cuts the others off. A driver with a fixed number of channels works this way: a wake's work grows with
     #   the effects running, so the number running bounds a wake's cost.
     #
-    #   Limiting how many effects START on a wake would not bound the wake: effects started on different wakes reach
+    #   Limiting how many effects start on a wake would not bound the wake: effects started on different wakes reach
     #   their later notes on the same one, and a later note costs nearly what a start does. Nothing sets it by default
     #   except on a console whose sound program cannot work every effect in one wake of its timer; there it is the
     #   most the program can be shown to work in one wake (Backends::SNES::EffectWakeCost), and a game that names more
