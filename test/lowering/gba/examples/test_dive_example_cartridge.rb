@@ -105,9 +105,9 @@ class TestDiveExampleCartridge < Minitest::Test
     v = console(frames: START_AT + 4, keys: holding_start)
     BLACKOUT_BY.times do
       v.step(1, keys: KEY_DOWN)
-      break if v.var(:blacking_out) == 1
+      break if v.var(:play_blacking_out) == 1
     end
-    assert_equal 1, v.var(:blacking_out), "the tank never ran dry on the way down"
+    assert_equal 1, v.var(:play_blacking_out), "the tank never ran dry on the way down"
     v
   end
 
@@ -159,7 +159,7 @@ class TestDiveExampleCartridge < Minitest::Test
   # colours come from which group of colours the fish's table entry names, so this reads
   # the entries rather than the pixels.
   def test_the_console_gives_each_fish_its_own_colours
-    worn = console(frames: START_AT + 10, keys: holding_start).sprites(:fish_shoal).map(&:colors)
+    worn = console(frames: START_AT + 10, keys: holding_start).sprites(:play_fish_shoal).map(&:colors)
 
     assert_operator worn.length, :>=, SPECIES, "not every fish reached the console"
     assert_operator worn.uniq.length, :>=, SPECIES, "the console drew the fish all one colour"

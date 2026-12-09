@@ -11,6 +11,7 @@
 #   examples/dive/diver.rb — the swimmer, and the bubbles that come off them
 #   examples/dive/fish.rb  — one picture, six species, a different set of colours each
 #   examples/dive/gauge.rb — the air, and the panel that shows how much is left
+#   examples/dive/scenes.rb — the three screens, each a scene class that holds its own parts
 #
 # Run it to build examples/dive.gba:
 #   ruby examples/dive.rb
@@ -21,6 +22,7 @@ VBlank.require_game_file "dive/sea"
 VBlank.require_game_file "dive/diver"
 VBlank.require_game_file "dive/fish"
 VBlank.require_game_file "dive/gauge"
+VBlank.require_game_file "dive/scenes"
 
 module Dive
   # The colours the whole game is drawn in, named in one place so the parts agree about
@@ -108,105 +110,24 @@ module Dive
     # FRONT of the diver.
     layers :shafts_far, :shafts_near, :sun, :name, :deep, :reef, :swimmers, :surface, :panel, :over
 
-    state = TITLE
-    fresh = true # true asks the dive to start over from the top
-    blacking_out = false # true while the world is going dark
-    down = 0  # where you are: below nought is the sea, above it is the air
-    depth = 0 # how much sea is above you, which is what the scenery follows
-    sank = 0  # ...and how much of it went past you this frame
-
     # Each scene declares its own backgrounds, and that is what lets the two screens have
     # different arrangements of the console's layers: the title turns one, so it gets two
     # that scroll beside it, and the dive turns nothing, so it gets four. Nothing below
     # says a word about either.
     #
-    # A scene runs every frame, so its parts are made once, above `game_loop`, with `in_scene`:
-    # what a part declares belongs to the scene it is made in, and the scene's body only uses it.
-    title = in_scene(:title) { Title.new(self) }
-    sea = in_scene(:play) { Sea.new(self) }
-    diver = in_scene(:play) { Diver.new(self) }
-    fish = in_scene(:play) { Fish.new(self) }
-    gauge = in_scene(:play) { Gauge.new(self) }
-
-    scene :title do
-      title.update
-      state = PLAY if pressed(:start)
-    end
-
-    scene :play do
-      # Back to the surface with a full tank, asked for by the title or by the screen the
-      # last dive ended on. Neither of those knows what has to be put back, which is the
-      # point of asking here.
-      if fresh
-        down = -RISE
-        diver.reset
-        gauge.reset
-        fresh = false
-      end
-
-      down += SINK if held(:down)
-      down -= SINK if held(:up)
-      down = down.clamp(-RISE, DEEPEST)
-
-      # One number, read two ways. The sea scrolls by however much of it is above you,
-      # which stops at nought; the diver climbs by however far past the top you have gone,
-      # which is nought until you get there. So the two never fight over the same pixel.
-      #
-      # And how far that moved THIS frame, which is what the fish undo to stay where they
-      # were in the water while you go past them.
-      sank = down.clamp(0, DEEPEST) - depth
-      depth = down.clamp(0, DEEPEST)
-      sea.follow(depth)
-      diver.update(down.clamp(-RISE, 0), sea.surface_on_screen(depth))
-      fish.update(sank, sea.surface_on_screen(depth))
-
-      gauge.spend 1
-      gauge.spend 1 if down > HARD_WORK
-      gauge.refill BREATH if down < 0 # breathing, with your head out
-      gauge.update
-
-      # OUT OF AIR. The world goes dark, and the scene waits for it to actually arrive
-      # before handing over — fading out leaves the screen black on purpose, so whatever
-      # is drawn next is invisible until something lifts it. Reading `fade_level` is what
-      # waits: 0 is the picture as drawn and 100 is nothing but the colour.
-      #
-      # This fade names no layer, and that is deliberate rather than a simplification.
-      # Placing a fade at a depth is the one thing only the display's blend unit can do,
-      # and seeing through a layer is the other — it does one at a time. A plain fade
-      # moves the COLOURS instead, which reaches everything that draws from them, so the
-      # water goes on showing the diver all the way down into the dark. Ask for a placed
-      # one here and the water turns solid until the fade lifts, and the build says so.
-      if gauge.empty? && !blacking_out
-        fade_out :black, frames: BLACKOUT
-        blacking_out = true
-      end
-      if blacking_out
-        if fade_level == 100
-          state = OVER
-          fade_in frames: BLACKOUT
-          blacking_out = false
-        end
-      end
-    end
-
-    # The screen the dive ends on: its own words, on screen only while this scene is, and
-    # nothing else at all — the dive's four layers belong to the dive.
-    scene :over do
-      layer :over do
-        draw_text "OUT OF AIR", :center, 64, :white
-        draw_text "PRESS START", :center, 88, :white
-      end
-      if pressed(:start)
-        fresh = true
-        state = PLAY
-      end
-    end
+    # A scene is a class (examples/dive/scenes.rb). It makes its parts once, in `initialize`:
+    # what a part declares belongs to the scene it is made in, and the scene's `update`
+    # only uses it. The scenes share a Flow, which says which screen comes next.
+    flow = Flow.new
+    title = scene TitleScene, flow
+    play = scene PlayScene, flow
+    over = scene OverScene, flow
 
     game_loop do
-      case state
-      when TITLE then call :title
-      when PLAY then call :play
-      when OVER then call :over
+      case flow.state
+      when TITLE then title.update
+      when PLAY then play.update
+      when OVER then over.update
       end
     end
   end
