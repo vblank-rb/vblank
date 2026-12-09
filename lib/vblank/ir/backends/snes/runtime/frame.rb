@@ -269,6 +269,16 @@ module VBlank
                 asm.label("rt_spc_publish_gate")
                 asm.lda(at.call(SoundProgram::PENDING))
                 asm.beq("rt_wait_vblank_published")
+                if SoundProgram.stages_asks?(memory)
+                  # Only turns made ahead (no song, stop, hold or listed ask word): they are the blank's with one store.
+                  asm.lda(at.call(SoundProgram::CHANGED))
+                  asm.bne("rt_spc_publish_gate_called")
+                  asm.ldx(at.call(SoundProgram::ASK_RING_STAGED))
+                  asm.stx(at.call(SoundProgram::ASK_RING_TAIL))
+                  asm.stz(at.call(SoundProgram::PENDING))
+                  asm.bra("rt_wait_vblank_published")
+                  asm.label("rt_spc_publish_gate_called")
+                end
               end
               asm.jsl(asm.long("rt_spc_publish"))
               asm.label("rt_wait_vblank_published") if gated
@@ -281,7 +291,7 @@ module VBlank
             # whose wait ends in Sound's rt_sound_frame. +count_at+ is where the game
             # keeps its count of frames since power-on (#emit_setting_up_counted).
             def emit(asm, memory, pad:, tap: nil, sound: false, extra_buttons: false, controllers: 1, dims: false,
-                     count_at: nil, sound_program: false, sound_rows: false)
+                     count_at: nil, sound_program: false, sound_rows: false, sound_frame_idle: false)
               at = ->(name, plus = 0) { asm.abs(memory[name], plus) }
 
               asm.label("rt_vblank_interrupt")
@@ -345,7 +355,12 @@ module VBlank
                 asm.lda(at.call(FRAMES))
                 asm.sta(at.call(SoundRows::PASS_FRAME))
               end
-              asm.jsl(asm.long("rt_sound_frame")) if sound # the music of the frames the pass took (Sound)
+              if sound_frame_idle # no music, recordings or strikes to play: nothing for a call to do
+                asm.label("rt_sound_frame_done")
+                asm.label("rt_wait_vblank_ends") # the pass's return is the wait's, not the sound's, for a profile
+              elsif sound
+                asm.jsl(asm.long("rt_sound_frame")) # the music of the frames the pass took (Sound)
+              end
               asm.rtl
 
               emit_show_pass_routines(asm, memory, at, dims, goes_on_in_blank: memory.reserved?(Sound::QUEUE),

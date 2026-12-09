@@ -766,7 +766,6 @@ module VBlank
               # the one the last pass made, so the routine ends here, in a few instructions.
               effects = memory.reserved?(PASS_BITS)
               asm.lda(at.call(CHANGED))
-              asm.ora(at.call(TOUCHED_COUNT)) if effects
               asm.bne("rt_spc_publish_changed")
               if level_at
                 asm.lda(asm.abs(level_at))
@@ -892,18 +891,15 @@ module VBlank
             end
 
             # rt_spc_ring_sent (a subroutine, A and X and Y 16 bits wide, X and Y lost): each turn of ASK_RING sent, in
-            # a turn of the mailboxes each, as the sound unit answers the one before. The carry is set where it is not
-            # ready for one in Sound::PATIENCE looks, and the turns not sent stay at the head for the next blank.
+            # a turn of the mailboxes each, as the sound unit answers the one before. Called with X the head and the
+            # ring not empty (its callers have just looked), and moves the head in one store as it ends. The carry is set
+            # where the sound unit is not ready for one in Sound::PATIENCE looks, and the turns not sent stay at the head
+            # for the next blank.
             def emit_ring_sent(asm, memory, ring_bytes)
               h = Console::SNESHardware
               at = ->(name, plus = 0) { asm.abs(memory[name], plus) }
+              sent = at.call(Sound::SENT)
               asm.label("rt_spc_ring_sent")
-              asm.ldx(at.call(ASK_RING_HEAD))
-              asm.cpx(at.call(ASK_RING_TAIL))
-              asm.bne("rt_spc_ring_sent_turn")
-              asm.clc
-              asm.rts
-              asm.label("rt_spc_ring_sent_turn")
               asm.sep(0x20)
               asm.ldy(SoundProgram.patience(memory))
               asm.label("rt_spc_ring_sent_wait")
@@ -912,6 +908,7 @@ module VBlank
               asm.dey
               asm.bne("rt_spc_ring_sent_wait")
               asm.rep(0x20)
+              asm.stx(at.call(ASK_RING_HEAD))
               asm.sec
               asm.rts
               asm.label("rt_spc_ring_sent_send")
@@ -921,7 +918,17 @@ module VBlank
               asm.sep(0x20)
               asm.lda(memory.indexed(asm, ASK_RING_COMMANDS))
               asm.sta(asm.abs(h::APUIO1))
-              SoundProgram.emit_turn_sent(asm, memory, "rt_spc_ring_sent_turn")
+              # The next turn's number, as SoundProgram.emit_turn_sent steps it, with A kept to be stored.
+              asm.lda(sent)
+              asm.inc
+              asm.sta(sent)
+              asm.bit(0x0F)
+              asm.bne("rt_spc_ring_sent_kept")
+              asm.sec
+              asm.sbc(0x10)
+              asm.sta(sent)
+              asm.label("rt_spc_ring_sent_kept")
+              asm.sta(asm.abs(h::APUIO0))
               asm.rep(0x20)
               asm.inx
               asm.inx
@@ -929,8 +936,11 @@ module VBlank
               asm.bne("rt_spc_ring_sent_moved")
               asm.ldx(0)
               asm.label("rt_spc_ring_sent_moved")
+              asm.cpx(at.call(ASK_RING_TAIL))
+              asm.bne("rt_spc_ring_sent")
               asm.stx(at.call(ASK_RING_HEAD))
-              asm.bra("rt_spc_ring_sent")
+              asm.clc
+              asm.rts
             end
 
             # rt_spc_frame_mark, the blank's interrupt's: the mark owed, and every mark owed sent, or left
@@ -1191,6 +1201,7 @@ module VBlank
               asm.inx
               asm.stx(at.call(TOUCHED_COUNT))
               asm.inc(at.call(PENDING)) if memory.reserved?(PENDING)
+              asm.inc(at.call(CHANGED)) # the pass's end publishes the word
               asm.ldx(asm.direct(last))
               asm.label("rt_spc_effect_listed")
               asm.lda(memory.indexed(asm, PASS_BITS))
@@ -1222,13 +1233,14 @@ module VBlank
                 asm.jmp(asm.abs("rt_spc_ask_staged"))
               end
               command = asm.direct(Memory.register(3))
+              declared = asm.direct(Memory.register(4))
               asm.label("rt_spc_ask_staged") # A the turn's word, Y its command, X the effect's number doubled
-              asm.phx
+              asm.stx(declared)
               asm.sty(command)
               asm.ldx(at.call(ASK_RING_STAGED))
-              asm.label("rt_spc_ask_staged_scan") # an earlier turn of the pass for the same word takes this bit too
               asm.cpx(at.call(ASK_RING_TAIL))
-              asm.beq("rt_spc_ask_staged_new")
+              asm.beq("rt_spc_ask_staged_new") # nothing made ahead yet this pass
+              asm.label("rt_spc_ask_staged_scan") # an earlier turn of the pass for the same word takes this bit too
               asm.dex
               asm.dex
               asm.bpl("rt_spc_ask_staged_look")
@@ -1239,18 +1251,13 @@ module VBlank
               asm.cmp(command)
               asm.beq("rt_spc_ask_staged_merge")
               asm.pla
-              asm.bra("rt_spc_ask_staged_scan")
-              asm.label("rt_spc_ask_staged_merge")
-              asm.pla
-              asm.ora(memory.indexed(asm, ASK_RING_WORDS))
-              asm.sta(memory.indexed(asm, ASK_RING_WORDS))
-              asm.plx
-              asm.rtl
+              asm.cpx(at.call(ASK_RING_TAIL))
+              asm.bne("rt_spc_ask_staged_scan")
+              asm.ldx(at.call(ASK_RING_STAGED))
               asm.label("rt_spc_ask_staged_new")
               asm.ldy(at.call(PENDING)) # the pass's asks so far: past STAGED_ASKS_MOST the rest go to rt_spc_effect
               asm.cpy(STAGED_ASKS_MOST)
               asm.bcs("rt_spc_ask_staged_full")
-              asm.ldx(at.call(ASK_RING_STAGED))
               asm.sta(memory.indexed(asm, ASK_RING_WORDS))
               asm.lda(command)
               asm.sta(memory.indexed(asm, ASK_RING_COMMANDS))
@@ -1265,10 +1272,14 @@ module VBlank
               asm.stx(at.call(ASK_RING_STAGED))
               asm.iny
               asm.sty(at.call(PENDING))
-              asm.plx
+              asm.rtl
+              asm.label("rt_spc_ask_staged_merge")
+              asm.pla
+              asm.ora(memory.indexed(asm, ASK_RING_WORDS))
+              asm.sta(memory.indexed(asm, ASK_RING_WORDS))
               asm.rtl
               asm.label("rt_spc_ask_staged_full")
-              asm.pla
+              asm.lda(declared)
               asm.jmp(asm.abs("rt_spc_effect_chosen"))
             end
 

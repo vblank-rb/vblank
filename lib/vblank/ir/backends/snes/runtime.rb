@@ -115,7 +115,8 @@ module VBlank
             pad = s.pad
             Frame.emit(asm, memory, pad: pad, tap: s.tap, sound: c.sound, extra_buttons: c.extra_buttons,
                                     controllers: c.controllers, dims: c.dims,
-                                    count_at: count_at, sound_program: c.sound_program, sound_rows: c.sound_rows)
+                                    count_at: count_at, sound_program: c.sound_program, sound_rows: c.sound_rows,
+                                    sound_frame_idle: c.sound && Sound.frame_idle?(memory, !lowered[:music].nil?, !lowered[:plays].nil?))
             Blank.emit(asm, memory, s.blank)
             lists = s.lists
             Lists.emit(asm, memory, lists)
