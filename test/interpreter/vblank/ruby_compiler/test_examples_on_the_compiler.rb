@@ -31,7 +31,6 @@ class TestExamplesOnTheCompiler < Minitest::Test
     jukebox: "jukebox.rb: An Array that holds a number the game works out, and that the game changes, cannot run on the console yet.",
     meadow: "meadow.rb: `draw_text` under a test of a number that the game changes, above `game_loop`, cannot run on the console.",
     shmup: "player.rb: A field set by the `initialize` of a Shmup::Player under a test or in a loop the game makes cannot run on the console yet.",
-    two_rooms: "two_rooms.rb: `map` of a VBlank::DSL::ScreenSpot cannot run on the console yet."
   }.transform_keys(&:to_s).freeze
 
   EXAMPLES = Dir[VBlank.root.join("examples/*.rb").to_s].sort

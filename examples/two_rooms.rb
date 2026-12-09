@@ -140,10 +140,8 @@ module TwoRooms
       here = BRICK
       here = STONE if eye.spot[2] < BETWEEN
 
-      # Where each of the doorway's corners lands, from where the viewer is now.
-      corners = doorway.map { |point| screen_spot :rooms, point, seen_by: eye }
-
-      # The box round the doorway's corners on the screen. A corner behind you means you are in
+      # The box round the doorway's corners on the screen, each corner's place on it worked out from
+      # where the viewer is now. A corner behind you means you are in
       # the doorway, so the other room is seen through the whole screen; all four behind you means
       # the doorway is behind you, and the other room is not seen.
       left = screen_width
@@ -151,7 +149,8 @@ module TwoRooms
       right = 0
       bottom = 0
       behind = 0
-      corners.each do |corner|
+      doorway.each do |point|
+        corner = screen_spot :rooms, point, seen_by: eye
         if corner.behind?
           behind += 1
         else
