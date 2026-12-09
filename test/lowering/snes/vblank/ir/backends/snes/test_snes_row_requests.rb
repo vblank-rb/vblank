@@ -160,6 +160,42 @@ class TestSNESRowRequests < Minitest::Test
     assert_operator triples.rindex(opvct), :<, bytes.size - 3
   end
 
+  # A pass that asks +crowd+ effects plainly (two words of asks, whose publishing holds the sound unit's mailboxes
+  # for a while) and one more at +row+.
+  private def crowded_game(row, crowd: 24)
+    keys = %i[C4 D4 E4 F4 G4 A4 B4 C5]
+    asked = (0...crowd).map { |n| :"e#{n}" }
+    chimes = asked.to_h { |name| [name, chime(keys[name.to_s[1..].to_i % keys.size])] }
+    chimes[:late] = chime(:G5)
+    VBlank.game("ROW BUSY", consoles: %i[snes]) do
+      screen :bitmap
+      enable_sound
+      sound_driver interrupts_per_second: WAKES
+      list = sound_effects :sfx, chimes
+      count = var(:count, 0)
+      game_loop do
+        if count == 20
+          list.play :late, sent_after_rows: row
+          asked.each { |name| list.play name }
+        end
+        count.store! count + 1
+        wait_vblank
+      end
+    end.program(console: :snes)
+  end
+
+  # A row whose line comes while the pass holds the mailboxes (publishing its asks) is not sent over the pass's
+  # words: the interrupt puts the request off and the pass goes on. The retry must leave the pass time to finish:
+  # an interrupt that came back the very next line, taking longer than a line itself, left the pass none and the
+  # game never ended the pass. Row 27 lands in the publishing of this pass (found by sweeping the rows).
+  def test_a_row_that_comes_while_the_pass_sends_its_own_words_is_put_off_and_the_game_goes_on
+    run = SNES::HeadlessRun.new
+    run.run(crowded_game(27), frames: 40)
+
+    assert_operator run.rows_deferred, :>, 0
+    assert_equal 25, run.audio.count { |entry| entry.first == :sound_effect }
+  end
+
   # A game that names no row builds with no row code at all.
   def test_a_game_with_no_row_requests_has_no_row_state
     program = game(effects: { 20 => [[:low, nil]] })

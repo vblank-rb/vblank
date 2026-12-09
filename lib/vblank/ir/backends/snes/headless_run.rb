@@ -446,6 +446,7 @@ module VBlank
             done = wakes_done
             count = merged_count(logged, done)
             @marks_late = half(runtime_place(Runtime::SoundProgram::MARKS_LATE))
+            @rows_deferred = half(runtime_place(Runtime::SoundRows::DEFERRED)) if @places.runtime.key?(Runtime::SoundRows::DEFERRED)
             @wakes_ended_late = spc_word(Runtime::SoundProgram::WAKES_LATE)
             settled = wakes_settled?(done)
             @last_read_unfinished = settled.nil? ? false : !settled
@@ -493,6 +494,10 @@ module VBlank
           # as the cartridge counted them at the last pass read; none for a game whose sound is not on
           # the program.
           def marks_late = @marks_late || 0
+
+          # How many times the timed interrupt of a game that sends sound at screen rows found the pass holding the
+          # mailboxes and put its send off a line (Runtime::SoundRows::DEFERRED), as of the last pass read.
+          public def rows_deferred = @rows_deferred || 0
 
           # Each entry the sound program logged, with the number of the wake that logged it, in the interpreter's
           # words, for a checked run to find which wake took in a request.

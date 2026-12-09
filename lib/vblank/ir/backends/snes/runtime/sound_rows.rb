@@ -44,7 +44,7 @@ module VBlank
           # The timed interrupt writes the mailboxes, as the blank's interrupt and the game's own commands
           # do, so it takes the same rule as theirs (SoundProgram, "One command at a time"): it sends only
           # while BUSY is clear, and holds it as it sends. Where the pass is in the middle of one, the
-          # interrupt leaves what is held and asks for the interrupt again one line later. The blank's mark
+          # interrupt leaves what is held and asks for the interrupt again a few lines later (DEFER_LINES). The blank's mark
           # that arrives while the timed interrupt sends is left OWED, and sent as the interrupt ends.
           #
           # ### Two requests are not ordered against each other
@@ -62,12 +62,20 @@ module VBlank
             NOW = "rt rows now"               # The row the picture is on, worked out
             NEW = "rt rows new"               # The row of the request being held
             SONG = "rt rows song"             # A word the song being sent is worked in
+            DEFERRED = "rt rows deferred"     # Times the interrupt found the mailboxes held and put the send off a line
             PLAIN_SONG = "rt rows plain song" # Song requests (play, stop) the pass made and no mark has sent; nought for none
 
             # The most requests held at once, or the places of the game that ask at a row where they are more.
             # One more stops the game, saying so (CartridgeFaults::SOUND_ROWS_FULL): sent early, it would sound at a
             # moment the game did not ask for, with nothing to say why.
             MOST = 8
+
+            # How many lines the interrupt puts a send off by where the mailboxes are held. The interrupt takes about
+            # a line itself, so one asked for the very next line is already due as it returns, and the pass is never
+            # given a cycle to let go of the mailboxes: the game stopped for good (found with a pass of 24 asks and a
+            # row that fell in their publishing, 126 puts-off in a frame). Four lines leave the pass three. The hand
+            # count of the handler is about 190 CPU cycles against about 227 in a line; neither is measured.
+            DEFER_LINES = 4
 
             BLANK_LINE = 225
             LINES = 262
@@ -81,7 +89,7 @@ module VBlank
             def held_most(places) = [MOST, places].max
 
             def reserve(memory, places: MOST)
-              [HELD_COUNT, ROWS_FRAME, PASS_FRAME, NOW, NEW, SONG, PLAIN_SONG].each { |name| memory.reserve(name, 2) }
+              [HELD_COUNT, ROWS_FRAME, PASS_FRAME, NOW, NEW, SONG, PLAIN_SONG, DEFERRED].each { |name| memory.reserve(name, 2) }
               memory.reserve(HELD, held_most(places) * 4)
             end
 
@@ -241,11 +249,12 @@ module VBlank
               asm.lda(NO_LINE)
               asm.sta(asm.abs(Console::SNESHardware::VTIMEL))
               asm.rts
-              asm.label("rt_row_settle_unsent") # the sound unit did not answer: again one line later
+              asm.label("rt_row_settle_unsent") # the sound unit did not answer: again a few lines later
               asm.label("rt_row_later")
               asm.jsr(asm.abs("rt_row_now"))
               asm.sta(at.call(NOW))
-              asm.inc
+              asm.clc
+              asm.adc(DEFER_LINES)
               asm.jsr(asm.abs("rt_row_asked_for"))
               asm.jsr(asm.abs("rt_row_now"))
               asm.cmp(at.call(NOW)) # the line moved on before it was asked for: ask once more
@@ -391,7 +400,7 @@ module VBlank
 
             # rt_row_interrupt, the timed interrupt: acknowledged by a read of TIMEUP, then every held request
             # whose row has come sent (#emit_settle) unless the pass is in the middle of a command of its own
-            # (BUSY), which puts the rest off one line.
+            # (BUSY), which puts the rest off a few lines (DEFER_LINES).
             def emit_interrupt(asm, memory)
               h = Console::SNESHardware
               at = ->(name, plus = 0) { asm.abs(memory[name], plus) }
@@ -409,6 +418,7 @@ module VBlank
               asm.rep(0x20)
               asm.lda(at.call(SoundProgram::BUSY))
               asm.beq("rt_row_interrupt_free")
+              asm.inc(at.call(DEFERRED))
               asm.jsr(asm.abs("rt_row_later"))
               asm.bra("rt_row_interrupt_out")
               asm.label("rt_row_interrupt_free")
