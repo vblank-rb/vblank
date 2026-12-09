@@ -1194,6 +1194,31 @@ class TestTestsAndLoops < Minitest::Test
     end
   end
 
+  # The loop's test reads `hit`, which the body sets, so it is asked again before each round. Where every copy is kept
+  # (shortcut copies_left_out off) the test's own copy is made before the loop and must be made again each round too,
+  # or the loop never sees `hit` change and goes all five rounds. Ruby's answer for the same intent: two rounds.
+  def test_a_stop_when_on_a_variable_the_body_sets_stops_with_every_copy_kept
+    [VBlank::RubyCompiler::Shortcuts::ALL_ON, VBlank::RubyCompiler::Shortcuts.without(:copies_left_out)].each do |shortcuts|
+      program = built_program(:compiled, shortcuts: shortcuts) do
+        rx = 3
+        k = 0
+        hit = 0
+        game_loop do
+          rx = 3
+          k = 0
+          hit = 0
+          repeat(5, stop_when: hit == 1) do
+            rx += 1
+            k += 1
+            hit = 1 if rx >= 5
+          end
+        end
+      end
+
+      assert_equal 2, game_player.run(program, frames: 2)[:k], "shortcuts off: #{shortcuts.off.inspect}"
+    end
+  end
+
   private def toward_zero(passes, &game)
     settings = VBlank::RubyCompiler::Settings.new(allow: answer_parts, division: :toward_zero)
     program = VBlank::Cartridge::EvaluatedGame.new(VBlank::RubyCompiler.game_block(game, settings)).program

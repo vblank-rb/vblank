@@ -1631,8 +1631,12 @@ end
       def loop_test(node)
         mark = @builder.statement_mark
         test = taken(value(node))
-        copies = (@builder.recorded_after(mark) || []).select { |statement| kept_copy?(statement) }
-        @builder.note_test_statements(settled(test, node), copies)
+        before = @builder.recorded_after(mark) || []
+        read = settled(test, node)
+        # The copy of the test itself is made by `settled`, where no proof leaves it out, and it goes in at the mark.
+        made_now = (@builder.recorded_after(mark) || []).reject { |statement| before.any? { |each| each.equal?(statement) } }
+        copies = made_now + before.select { |statement| kept_copy?(statement) }
+        @builder.note_test_statements(read, copies)
         test
       end
 
