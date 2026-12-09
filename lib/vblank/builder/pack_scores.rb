@@ -50,7 +50,7 @@ module VBlank
 
       def score_with_pack_notes(score, verb, frame_rate)
         return score unless score.parts.any? { |part| pack_notes?(part.notes) || part.plays.is_a?(DSL::PackWave) || part.plays.is_a?(DSL::PackFMInstrument) } || pack_timing?(score)
-        refuse_part_loop_from_pack_at_start!(score, verb) if pack_left_out?
+        refuse_looped_part_from_pack!(score, verb) if pack_left_out?
         return score_reading_notes_at_start(score, verb) if pack_left_out?
 
         parts = score.parts.map do |part|
@@ -63,7 +63,7 @@ module VBlank
         read.with(**pack_loop_settings(read, "#{verb} reading where a song comes round", frame_rate))
       end
 
-      def refuse_part_loop_from_pack_at_start!(score, verb)
+      def refuse_looped_part_from_pack!(score, verb)
         return unless score.parts.any? { |part| [part.length, part.loop_from].any?(DSL::PackNumber) }
 
         raise ArgumentError, "#{verb} has a part whose loop is a number of the data pack, and this build reads its pack as the game " \

@@ -56,7 +56,7 @@ module VBlank
       end
 
       # Does the console the +builder+ builds for keep the date and time in its clock?
-      def clock_gives_a_date?(builder) = builder.console.clock_keeps_date
+      def clock_keeps_date?(builder) = builder.console.clock_keeps_date
 
       # The methods of Random that are answered.
       module Walking
@@ -116,7 +116,7 @@ module VBlank
         # +node+ reads the clock as a +kind+. Ruby's `Time.now` always has an answer, so a cartridge with no clock, or
         # a clock never set, stops the game in words: a time of zeros is not an answer.
         def stand_in_clock_reading(node, kind, name)
-          unless StandIns.clock_gives_a_date?(@builder)
+          unless StandIns.clock_keeps_date?(@builder)
             stand_in_refusal(node, "`#{kind.name}.#{name}`",
                              "The clock of this console keeps no date, or the console has no clock.",
                              "To fix this, read the time with `clock` where the console has one, or ask the player for it.")

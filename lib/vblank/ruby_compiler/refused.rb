@@ -38,7 +38,7 @@ module VBlank
       # The refusal for +error+, a NoMethodError of a line of the game's, where it asks a plain number for one of
       # HANDLE_METHODS; nil for any other error, which stays Ruby's. The line is the first one in the game's own files,
       # so a method of a part the game wrote is named where it asks.
-      def self.handle_method_on_number(error, library_folder)
+      def self.refusal_for_handle_method_on_number(error, library_folder)
         return unless error.receiver.is_a?(Numeric) && HANDLE_METHODS.include?(error.name)
 
         line = error.backtrace_locations&.first

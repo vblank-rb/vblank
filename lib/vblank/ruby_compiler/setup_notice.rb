@@ -55,7 +55,7 @@ module VBlank
 
         line = File.readlines(frame.path)[frame.lineno - 1].to_s.strip
         words = "Still building after #{waited.round} s, at #{File.basename(frame.path)}:#{frame.lineno} (#{line})"
-        words += ". #{TEACHING}" if loop_on_a_bare_name?(line)
+        words += ". #{TEACHING}" if loops_over_bare_name?(line)
         VBlank.logger.warn("setup") { words }
       end
 
@@ -65,7 +65,7 @@ module VBlank
       def game_frame?(path) = !path.start_with?("(") && LIBRARY_FOLDERS.none? { |folder| path.start_with?(folder) }
 
       # Is +line+ a `while` or `until` whose test is one local or instance variable?
-      def loop_on_a_bare_name?(line)
+      def loops_over_bare_name?(line)
         [line, "#{line}\nend"].any? do |source|
           result = Prism.parse(source)
           next false unless result.success?
