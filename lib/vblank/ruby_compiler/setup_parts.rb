@@ -33,6 +33,38 @@ module VBlank
         # A `part` line naming its part by anything but a Symbol written there (`part PLAY`) opens a part the tree does not tell.
         @named_parts = @lines.none? { |line| part_line?(line) && line.block.nil? && plain_part(line).nil? }
         @owners = {}
+        @call_lines = call_lines_of_the_game_block
+        @generation_at_line = {}
+        @tracing_allocations = false
+      end
+
+      # Setup is running and has come to the line at +lineno+. Where that line is `name = call { ... }`, marks the moment, so the
+      # object the local ends up holding is told made on that line or older (#existed_before?).
+      #
+      # Setup runs as Ruby, so this asks Ruby when an object was allocated and never who reaches it: an object only a constant
+      # or a method's local holds is older too. Ruby can tell only on the main Ractor (ObjectSpace's allocation tracing is not
+      # for the others); elsewhere the line is not marked and #existed_before? says nil.
+      def note_line(lineno)
+        name = @call_lines[lineno] or return
+        return if @generation_at_line.key?(name)
+
+        @generation_at_line[name] = Ractor.current == Ractor.main ? generation_now : nil
+      end
+
+      # Stops watching allocations, once setup is over. What was seen stays readable.
+      def stop_watching_allocations
+        ObjectSpace.trace_object_allocations_stop if @tracing_allocations
+        @tracing_allocations = false
+      end
+
+      # Did +object+ exist before the line that sets the local +name+ ran (#note_line)? True or false; nil where that line was
+      # not marked (setup is not on the main Ractor, or the line never ran as a line of the game block).
+      def existed_before?(name, object)
+        mark = @generation_at_line[name] or return nil
+        return false if object.nil? || object == true || object == false || object.is_a?(Integer) || object.is_a?(Symbol) || object.is_a?(Float)
+
+        made_in = ObjectSpace.allocation_generation(object)
+        made_in.nil? || made_in < mark
       end
 
       # Is +key+ (Places::Key) a local of the game block itself?
@@ -71,8 +103,29 @@ module VBlank
 
       private
 
+      # The local each line of the game block that is `name = call { ... }` sets, by the line's number.
+      def call_lines_of_the_game_block
+        @lines.each_with_object({}) do |line, found|
+          next unless line.is_a?(Prism::LocalVariableWriteNode) && line.value.is_a?(Prism::CallNode) && line.value.block.is_a?(Prism::BlockNode)
+
+          found[line.location.start_line] = line.name
+        end
+      end
+
+      # The garbage collector's run count now, after a run of its own: an object allocated from here on is told by a count of
+      # at least this one, and one allocated before by a lower one (or by none, if allocated before tracing began).
+      def generation_now
+        unless @tracing_allocations
+          require "objspace"
+          ObjectSpace.trace_object_allocations_start
+          @tracing_allocations = true
+        end
+        GC.start
+        GC.count
+      end
+
       # Is +line+ `name = Kind.new(...)`, or a call given a block (`name = list.each_with_object({}) { ... }`) that gave an object
-      # no earlier local reaches (+older+ asks it of the object itself), so the block made it as the line ran?
+      # that was not older than the line (+older+ asks it of the local), so the block made it as the line ran?
       def made_on_the_line?(line, name, &older)
         return false unless line.is_a?(Prism::LocalVariableWriteNode) && line.name == name && line.value.is_a?(Prism::CallNode)
 
