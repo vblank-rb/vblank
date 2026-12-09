@@ -72,7 +72,15 @@ module VBlank
         class Disagreement < StandardError; end
 
         # A picture as one number: the CRC-32 of its pixels, two bytes each with the low byte first.
-        def self.picture_check(shown) = Zlib.crc32(shown.pack("v*"))
+        #
+        # The pixels are packed into one String each Ractor keeps, not a new one of the picture's size
+        # (over 100 KB) for every pass of every checked run.
+        def self.picture_check(shown)
+          packed = Ractor.current[:picture_check_pixels] ||= String.new(encoding: Encoding::BINARY)
+          packed.clear
+          shown.pack("v*", buffer: packed)
+          Zlib.crc32(packed)
+        end
 
         # The interpreter's +screen+ as a colour for each of +width+ × +height+ pixels, the size of
         # the cartridge's picture. A screen that size hands the whole picture over; walking it a

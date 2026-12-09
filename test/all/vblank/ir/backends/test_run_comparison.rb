@@ -12,33 +12,54 @@ class TestRunComparison < Minitest::Test
   RUBY = RbConfig.ruby
   LIB = VBlank.root.join("lib").to_s
 
-  # Counts the Arrays of 100,000 bytes or more that one call of pixels_over makes, in a Ruby of its own:
-  # allocation tracing follows one Ractor, and a test plays in one made for it. A picture is tens of
-  # thousands of numbers, so a list that size made for each pass is what a checked run would otherwise
-  # collect on every one.
-  COUNT_BIG_ARRAYS = <<~RUBY
-    require "vblank"
-    require "objspace"
-    screen = VBlank::IR::Backends::Reference::Framebuffer.new(width: 240, height: 160, fill: 0x1234)
-    comparison = VBlank::IR::Backends::RunComparison
-    comparison.pixels_over(screen, 240, 160)
-    GC.start
-    GC.disable
-    ObjectSpace.trace_object_allocations_start
-    comparison.pixels_over(screen, 240, 160)
-    ObjectSpace.trace_object_allocations_stop
-    made = 0
-    ObjectSpace.each_object(Array) do |array|
-      made += 1 if ObjectSpace.allocation_sourcefile(array) && ObjectSpace.memsize_of(array) >= 100_000
-    end
-    puts made
-  RUBY
+  # The script of a Ruby of its own that makes one call twice, the second with allocation tracing on,
+  # and prints how many objects of +klass+ of 100,000 bytes or more that second call made. Tracing
+  # follows one Ractor and a test plays in one made for it, hence the other Ruby. A picture is tens of
+  # thousands of numbers, so a list or a String that size made for each pass is what a checked run would
+  # otherwise collect on every one.
+  private def count_big_objects_script(klass, call)
+    <<~SCRIPT
+      require "vblank"
+      require "objspace"
+      screen = VBlank::IR::Backends::Reference::Framebuffer.new(width: 240, height: 160, fill: 0x1234)
+      comparison = VBlank::IR::Backends::RunComparison
+      #{call}
+      GC.start
+      GC.disable
+      ObjectSpace.trace_object_allocations_start
+      #{call}
+      ObjectSpace.trace_object_allocations_stop
+      made = 0
+      ObjectSpace.each_object(#{klass}) do |object|
+        made += 1 if ObjectSpace.allocation_sourcefile(object) && ObjectSpace.memsize_of(object) >= 100_000
+      end
+      puts made
+    SCRIPT
+  end
+
+  private def big_objects_made(klass, call)
+    output, status = Open3.capture2e(RUBY, "-I", LIB, "-e", count_big_objects_script(klass, call))
+    assert_predicate status, :success?, output
+    output.lines.last.strip.to_i
+  end
 
   def test_a_picture_with_every_pixel_painted_is_handed_over_without_a_copy_of_it
-    output, status = Open3.capture2e(RUBY, "-I", LIB, "-e", COUNT_BIG_ARRAYS)
+    made = big_objects_made("Array", "comparison.pixels_over(screen, 240, 160)")
 
-    assert_predicate status, :success?, output
-    assert_equal "0", output.lines.last.strip, "a second picture-sized list was made to look for pixels nobody painted"
+    assert_equal 0, made, "a second picture-sized list was made to look for pixels nobody painted"
+  end
+
+  def test_a_picture_is_summed_up_without_a_String_of_its_pixels
+    made = big_objects_made("String", "comparison.picture_check(comparison.pixels_over(screen, 240, 160))")
+
+    assert_equal 0, made, "a String of the whole picture was made to work out its check number"
+  end
+
+  def test_the_check_number_of_a_picture_is_the_crc_of_its_pixels_two_bytes_each
+    shown = Array.new(240 * 160) { |at| (at * 37) & 0x7FFF }
+
+    assert_equal Zlib.crc32(shown.pack("v*")), Comparison.picture_check(shown)
+    assert_equal Zlib.crc32(shown.pack("v*")), Comparison.picture_check(shown), "the second ask holds nothing over from the first"
   end
 
   def test_a_picture_with_every_pixel_painted_is_handed_over_as_it_is
