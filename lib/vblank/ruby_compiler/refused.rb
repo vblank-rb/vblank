@@ -30,6 +30,25 @@ module VBlank
       # The error for +what+ (a phrase, with code in backticks) at +place+ ("game.rb:42").
       def self.at(place, what, why:, fix:) = new("#{place}: #{what} cannot run on the console.\n#{why}\n#{fix}")
 
+      # What a var handle answered on the old front end that a plain Integer or Float does not: a game moving to the
+      # compiler meets these where its code still treats a number as a handle.
+      HANDLE_METHODS = %i[name value node source owner_name flip flip! approach approach! increase! decrease! clamp! abs!
+                          bounce! negate_abs negate_abs! store! boolean? fraction?].freeze
+
+      # The refusal for +error+, a NoMethodError of a line of the game's, where it asks a plain number for one of
+      # HANDLE_METHODS; nil for any other error, which stays Ruby's. The line is the first one in the game's own files,
+      # so a method of a part the game wrote is named where it asks.
+      def self.handle_method_on_number(error, library_folder)
+        return unless error.receiver.is_a?(Numeric) && HANDLE_METHODS.include?(error.name)
+
+        line = error.backtrace_locations&.first
+        return if line.nil? || line.path.start_with?(library_folder)
+
+        at("#{File.basename(line.path)}:#{line.lineno}", "`#{error.name}` called on a number,",
+           why: "A number is a plain Ruby number on the compiler. It has no `#{error.name}`, as a variable handle had on today's front end.",
+           fix: "To fix this, pass the place or its name where the method asks the number, or write what `#{error.name}` gave at the line that calls it.")
+      end
+
       # Part of Ruby the compiler does not build yet, though the design says it will.
       def self.not_built_yet(place, what)
         new("#{place}: #{what} cannot run on the console yet.\n" \

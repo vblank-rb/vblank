@@ -506,6 +506,8 @@ module VBlank
           end
         rescue BelowLoop::Reached => e
           raise BelowLoop.refusal(e)
+        rescue NoMethodError => e
+          raise Refused.handle_method_on_number(e, DSL::PlainRuby::BlockChecks.library_folder) || e
         ensure
           @ruby_compiler_below_loop&.stop
           (@ruby_compiler_kept_traces || []).each(&:disable)
