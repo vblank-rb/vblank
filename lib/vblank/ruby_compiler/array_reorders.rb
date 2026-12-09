@@ -158,7 +158,7 @@ module VBlank
 
       # The item at +at+ taken out where +deleted+ holds, and moved down to +kept+ where it does not. +item+ is what the
       # block was handed, which for an object holds its slot's number in a variable (#slot_held).
-      def delete_or_keep(room, deleted, at, kept, item)
+      def delete_or_keep(room, deleted, at, kept, item = nil)
         objects = room.is_a?(ObjectArrayRoom)
         keep = lambda do
           objects ? room.put_number(kept, item.slot_number) : room.move_item(kept, at)
