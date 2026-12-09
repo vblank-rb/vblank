@@ -190,7 +190,7 @@ class TestSNESRowRequests < Minitest::Test
   # game never ended the pass. Row 27 lands in the publishing of this pass (found by sweeping the rows).
   def test_a_row_that_comes_while_the_pass_sends_its_own_words_is_put_off_and_the_game_goes_on
     run = SNES::HeadlessRun.new
-    run.run(crowded_game(27), frames: 40)
+    SNES::EffectWakeCost.passing_over { run.run(crowded_game(27), frames: 40) } # 24 effects asked at once are over the tick
 
     assert_operator run.rows_deferred, :>, 0
     assert_equal 25, run.audio.count { |entry| entry.first == :sound_effect }

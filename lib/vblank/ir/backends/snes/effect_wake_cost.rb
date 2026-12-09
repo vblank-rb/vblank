@@ -18,6 +18,15 @@ module VBlank
         # sum (#wake) is all of it, the walk too: it must end before the next blank's first word to
         # the sound unit (WAKE_CYCLES), or that blank's mark comes late. A game fits where both do.
         #
+        # ### On the timer's own clock
+        #
+        # A game whose sound driver names a timer (`interrupts_per_second:`) has its wakes at the timer's ticks and
+        # not at the blanks (Runtime::SoundProgram, TimerClock). The original's sound program started a note in
+        # the tick of its request and did all its work before the next, so the sum is held to one tick, not to
+        # 149 samples of a blank: the wake ends before the next tick but for a margin (WAKE_MARGIN), which keeps
+        # the ticks on the clock, and so every key-on comes no later than one tick after its wake began. The ticks
+        # period is the timer's count times CYCLES_A_COUNT. See #tick_cycles.
+        #
         # ### Why no timing of asks can beat them
         #
         # The wake is a sum, each part at its dearest: the key-on's (the mark and every word of asks
@@ -103,7 +112,15 @@ module VBlank
           READ_AHEAD_PART = 350  # ...each part, its commands read, at a wake where it turns back to its start: its way back and its event's volume, and a noise part's fade
           READ_AHEAD_FADE = 37   # ...and in a game whose square notes fade or swell, or change by themselves at a music volume, each square part's envelope read too
 
-          KEY_ON_CYCLES = 149 * CYCLES_A_SAMPLE # The design's budget: every key-on within 149 samples of its blank's first word
+          KEY_ON_CYCLES = 149 * CYCLES_A_SAMPLE # The design's budget on the blank clock: every key-on within 149 samples of its blank's first word
+          CYCLES_A_COUNT = 128   # The SPC700's cycles in one count of timer 0, which counts 8000 a second (fullsnes, "SNES APU Timers")
+          WAKE_MARGIN = FRAME_CYCLES - WAKE_CYCLES # The room left at the end of a wake before the next tick, as before the next blank
+
+          # What a driver that keeps the last request and starts effects on the next tick (Runtime::SoundProgram,
+          # "keeps_last_request") adds to a wake that closes a staged ask of an effect in a group: it is weighed against
+          # the pending one there (ask_weighed), about 45 instructions. Counted by hand from the code, at 4 cycles an
+          # instruction (the SPC700's instructions take 2 to 8): not measured in bsnes.
+          ASK_WEIGHED = 180
 
           # The key-on's sum, in the order the wake does them: from the blank's first word to the
           # asks decided, the voices worked out, and every voice written.
@@ -296,13 +313,14 @@ module VBlank
 
           # The cost of +program+'s dearest wake: its songs, its effects' lists, and whether it sets
           # the music volume.
-          def self.from_program(program)
+          def self.from_program(program, timer: Runtime::SoundProgram.timer_clock(program))
             songs = IR::Tunes.declared_songs(program)
             lists = program.walk.select { |node| node.kind == :sound_effect_list }.uniq(&:name)
             envelopes = CompactSongs.recorded_envelopes(program)
             new(songs, lists, levels: Music.follows_level?(program), enveloped: !envelopes.empty?, shaped: envelopes.any?(&:shape),
                               walked: envelopes.filter_map { |envelope| envelope.walk&.first }.max, chip: envelopes.any?(&:chip),
-                              recording_voices: Music.recording_voices(program).size, keeps_last: IR::Tunes.keeps_last_request?(program))
+                              recording_voices: Music.recording_voices(program).size, keeps_last: IR::Tunes.keeps_last_request?(program),
+                              timer: timer, rows: IR::Tunes.row_request_count(program))
           end
 
           # +levels+ for a game that sets the music volume (Music.follows_level?), +enveloped+ for one
@@ -310,9 +328,12 @@ module VBlank
           # the longest recording one walks to its end, in samples, nil where none does (CompactSongs,
           # "Recorded parts"), +chip+ for one where the chip shapes a note itself, and
           # +recording_voices+ how many voices recordings play on, and +keeps_last+ for a driver that keeps the last request
-          # (one turn of asks a mark, replacing the one before it).
+          # (one turn of asks a mark, replacing the one before it), +timer+ the game's TimerClock where its driver names
+          # one (the wake is held to its tick) and +rows+ how many places of the game ask a request at a screen row, each
+          # of which can be a turn of asks of its own before one wake (Runtime::SoundRows sends it in a word apart).
           def initialize(songs, lists, levels: false, enveloped: false, shaped: false, walked: nil, chip: false,
-                         recording_voices: DSPWrites::RECORDING_VOICES.size, keeps_last: false)
+                         recording_voices: DSPWrites::RECORDING_VOICES.size, keeps_last: false, timer: nil, rows: 0)
+            @tick_cycles = timer && (timer.target * CYCLES_A_COUNT)
             @enveloped = enveloped
             @shaped = shaped
             @walked = walked
@@ -330,6 +351,8 @@ module VBlank
             # that is not decided yet (Runtime::SoundProgram#emit_effect_bits_taken), so one turn is taken in
             # at most before a mark.
             turn_cycles = keeps_last ? KEY_TURN + KEY_TURN_REPLACED : turns * KEY_TURN
+            # A request at a row is its own word, taken in as a turn is: as many more turns as the console holds at once.
+            turn_cycles += [rows, 0].max.positive? ? Runtime::SoundRows.held_most(rows) * KEY_TURN : 0
             numbered = plan.effects.each_with_index
             group_words = numbered.select { |effect, _| effect.group.positive? }.map { |_, number| number / 8 }.uniq.size
             # One ask a group at a mark: the console sends a pass's chain as its last ask, and two
@@ -363,6 +386,7 @@ module VBlank
             @event_shared = effect_songs.any? { |song| IR::Tunes.recorded_parts(song).positive? } ? EVENT_SHARED : 0
             @key_on_parts = key_on_parts_for(plan.effects.zip(effect_songs), tunes.zip(tune_places), [words, free_words, mixed_words, group_words, turn_cycles], groups,
                                              [song_parts, levels, steps || swelling.positive?, slides, swelling.positive?, ends], voices, effect_voices)
+            @key_on_parts[0] += ASK_WEIGHED if keeps_last && timer&.starts_on_tick && group_words.positive?
             sides = CompactSongs.voice_parts_pan?(songs) # (CompactSongs, "Sides and volumes of the console's voices")
             @key_on_parts[-1] += fade_write_cycles(songs, sides: sides) if fades
             @key_on_parts[-1] += KEY_WRITE_DRUM_SWELL + (sides ? KEY_WRITE_DRUM_SWELL_SIDES : 0) if drums_swell
@@ -545,7 +569,17 @@ module VBlank
 
           def key_on = @key_on_parts.sum
 
-          def fits? = wake <= WAKE_CYCLES && key_on <= KEY_ON_CYCLES
+          # Whether the dearest wake fits: on the blank clock, ended before the next blank's first word and each key-on
+          # within the design's budget; on a timer's clock (+tick_cycles+ given), ended before the next tick but for the
+          # margin and each key-on within the tick.
+          def fits?
+            return wake <= WAKE_CYCLES && key_on <= KEY_ON_CYCLES unless @tick_cycles
+
+            wake <= @tick_cycles - WAKE_MARGIN && key_on <= @tick_cycles
+          end
+
+          # The timer's tick in the SPC700's cycles, nil on the blank clock.
+          attr_reader :tick_cycles
 
           private
 
