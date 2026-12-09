@@ -145,6 +145,7 @@ module VBlank
             HOLDS = "rt spc holds"                     # Holds and lets go asked for, counted
             HOLDS_PUBLISHED = "rt spc holds published" # The holds counted as last published
             PUBLISHING = "rt spc publishing"           # A word rt_spc_publish works in
+            CHANGED = "rt spc changed"                 # Nought until a song, stop or hold is asked; rt_spc_publish clears it
             PUBLISHED = "rt spc published"             # What the next blank's mark sends
             PUBLISHED_LEVEL = "rt spc published level" # The music volume the next mark sends, in a game that sets it
             MARKS = "rt spc marks"                     # Marks sent, counted
@@ -526,7 +527,7 @@ module VBlank
 
             # +effects+ is how many sound effects the game has.
             def reserve(memory, follows_level: false, effects: 0, timer: false, keeps_last: false)
-              [WANTED, STOPS, STOPS_PUBLISHED, HELD_WANTED, HOLDS, HOLDS_PUBLISHED, PUBLISHING, PUBLISHED, MARKS, BUSY,
+              [WANTED, STOPS, STOPS_PUBLISHED, HELD_WANTED, HOLDS, HOLDS_PUBLISHED, PUBLISHING, CHANGED, PUBLISHED, MARKS, BUSY,
                OWED, MARKS_LATE].each { |name| memory.reserve(name, 2) }
               memory.reserve(PUBLISHED_LEVEL, 2) if follows_level
               memory.reserve(ON_TIMER, 2) if timer
@@ -559,22 +560,26 @@ module VBlank
               asm.label("rt_spc_play")
               asm.lda(asm.direct(Sound::R0))
               asm.sta(at.call(WANTED))
+              asm.inc(at.call(CHANGED))
               emit_plain_song_noted(asm, memory)
               asm.rtl
               emit_play_from_list(asm, at, memory) if from_lists
               asm.label("rt_spc_stop")
               asm.stz(at.call(WANTED))
               asm.inc(at.call(STOPS))
+              asm.inc(at.call(CHANGED))
               emit_plain_song_noted(asm, memory)
               asm.rtl
               asm.label("rt_spc_hold")
               asm.lda(HELD_BIT)
               asm.sta(at.call(HELD_WANTED))
               asm.inc(at.call(HOLDS))
+              asm.inc(at.call(CHANGED))
               asm.rtl
               asm.label("rt_spc_release")
               asm.stz(at.call(HELD_WANTED))
               asm.inc(at.call(HOLDS))
+              asm.inc(at.call(CHANGED))
               asm.rtl
               asks = memory.reserved?(PASS_BITS)
               emit_effect_asked(asm, memory, effects) if asks
@@ -599,6 +604,7 @@ module VBlank
               asm.clc
               asm.adc(asm.direct(Sound::R1))
               asm.sta(at.call(WANTED))
+              asm.inc(at.call(CHANGED))
               emit_plain_song_noted(asm, memory)
               asm.label("rt_spc_play_from_list_out")
               asm.rtl
@@ -609,6 +615,20 @@ module VBlank
             def emit_publish(asm, memory, level_at)
               at = ->(name, plus = 0) { asm.abs(memory[name], plus) }
               asm.label("rt_spc_publish")
+              # A pass that asked nothing and left the level as it was has nothing to publish: the word is
+              # the one the last pass made, so the routine ends here, in a few instructions.
+              effects = memory.reserved?(PASS_BITS)
+              asm.lda(at.call(CHANGED))
+              asm.ora(at.call(TOUCHED_COUNT)) if effects
+              asm.bne("rt_spc_publish_changed")
+              if level_at
+                asm.lda(asm.abs(level_at))
+                asm.cmp(at.call(PUBLISHED_LEVEL))
+                asm.bne("rt_spc_publish_changed")
+              end
+              asm.rtl
+              asm.label("rt_spc_publish_changed")
+              asm.stz(at.call(CHANGED))
               asm.lda(at.call(PUBLISHED))
               asm.and_a(0xFF00)
               asm.tay
@@ -621,7 +641,6 @@ module VBlank
               asm.label("rt_spc_publish_song")
               asm.tya
               asm.ora(at.call(WANTED))
-              effects = memory.reserved?(PASS_BITS)
               if level_at || effects
                 # The word and the level (or the effects asked) are two writes, and a blank between
                 # them would send the new requests at the old level, or without their effects: the
