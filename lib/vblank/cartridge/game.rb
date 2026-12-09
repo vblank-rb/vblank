@@ -87,7 +87,14 @@ module VBlank
       # belongs to Ruby's own main object and that is not shareable either. Such a game still
       # builds perfectly well — on the core that declared it, which is where it was going to
       # be built anyway. So this tries, and keeps what it was given when it cannot.
+      #
+      # A game built on the compiler is a block of its own (RubyCompiler::GameBlock) holding the author's block, which
+      # is cut loose first. It then has no Binding to ask for the locals around it, so the compiler reads none there.
       private def shareable_if_possible(block)
+        if block.is_a?(RubyCompiler::GameBlock)
+          materialize_block_parameters(block.setup)
+          Ractor.make_shareable(block.setup)
+        end
         materialize_block_parameters(block)
         Ractor.make_shareable(block)
       rescue Ractor::IsolationError

@@ -124,38 +124,58 @@ module VBlank
     # Once::Site), and the making sites in +changing_sites+ (Making::Site) whose objects change
     # after they are made. A Proc of its own kind, so nothing reads it as plain Ruby again.
     class GameBlock < Proc
+      # What a build writes while it runs: the builder the game is built on, and what the game keeps outside its
+      # build, as its first build found it (OutsideState).
+      Kept = Struct.new(:outside, :builder) do
+        # Notes what the game whose block is +setup+ keeps outside its build as its first build starts, and puts it back as
+        # each later one does (OutsideState): Ruby runs setup once.
+        def note_outside(setup)
+          return outside.put_back!(setup) if outside
+
+          self.outside = OutsideState.new(setup, File.dirname(File.expand_path(setup.source_location.first)))
+        end
+      end
+
+      # Where each Ractor keeps what the builds in it write, by the token of the block that is built (+token+, made with
+      # the block). A game kept in a constant is made shareable (Cartridge::Game#initialize), so its block is frozen and
+      # cannot hold what a build writes, and a block that refers to itself cannot be made shareable. The token is a frozen
+      # object that the block's code and the block both hold, and this finds what the build of that block wrote in this
+      # Ractor, as one Ractor's own: each Ractor builds a shared game apart. A block that is let go lets its entry go.
+      KEPT = :vblank_game_blocks_kept
+
+      def self.kept(token) = (Ractor.current[KEPT] ||= ObjectSpace::WeakKeyMap.new)[token] ||= Kept.new
+
       def self.made(setup, settings, known, played_onces = {}.freeze, changing_sites = Set.new.freeze, room_classes = Set.new.freeze, outside: nil)
+        token = Object.new.freeze
         block = new do
           extend(PerFrameVerbs)
-          block.note_builder(self)
+          GameBlock.kept(token).builder = self
           start_compiling(settings, known, played_onces, changing_sites, room_classes)
           note_game_folder(File.dirname(File.expand_path(setup.source_location.first)))
-          block.note_outside
-          block.outside.watching_unseen { keeping_array_settings { running_setup(setup) { instance_exec(&setup) } } }
+          kept = GameBlock.kept(token)
+          kept.note_outside(setup)
+          kept.outside.watching_unseen { keeping_array_settings { running_setup(setup) { instance_exec(&setup) } } }
         end
-        block.keep(setup, settings, known, played_onces, changing_sites, room_classes, outside)
+        block.keep(setup, settings, known, played_onces, changing_sites, room_classes, outside, token)
       end
 
       attr_reader :setup, :settings, :known, :played_onces, :changing_sites, :room_classes
 
       # What the game keeps outside its build, as its first build found it (OutsideState).
-      attr_reader :outside
+      def outside = GameBlock.kept(@token).outside
 
       # Notes what the game keeps outside its build as its first build starts, and puts it back as each later one
       # does (OutsideState): Ruby runs setup once.
-      def note_outside
-        return @outside.put_back!(@setup) if @outside
-
-        @outside = OutsideState.new(@setup, File.dirname(File.expand_path(@setup.source_location.first)))
-      end
+      def note_outside = GameBlock.kept(@token).note_outside(@setup)
 
       # The builder the game was last built on, or nil.
-      attr_reader :builder
+      def builder = GameBlock.kept(@token).builder
 
-      def note_builder(builder) = @builder = builder
+      def note_builder(builder) = GameBlock.kept(@token).builder = builder
 
-      def keep(setup, settings, known, played_onces, changing_sites, room_classes, outside)
-        @outside = outside
+      def keep(setup, settings, known, played_onces, changing_sites, room_classes, outside, token = Object.new.freeze)
+        @token = token
+        GameBlock.kept(token).outside = outside if outside
         @setup = setup
         @settings = settings
         @known = known
@@ -169,7 +189,7 @@ module VBlank
       # +changing_sites+ and +room_classes+ (names of classes), each this block's where not given.
       def rebuilt_with(known: @known, played_onces: @played_onces, changing_sites: @changing_sites, room_classes: @room_classes)
         rooms = known.grep(Places::RoomClass).to_set(&:kind_name)
-        GameBlock.made(@setup, @settings, known.freeze, played_onces, changing_sites, (room_classes | rooms).freeze, outside: @outside)
+        GameBlock.made(@setup, @settings, known.freeze, played_onces, changing_sites, (room_classes | rooms).freeze, outside: outside)
       end
     end
 
