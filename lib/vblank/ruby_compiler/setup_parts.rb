@@ -44,11 +44,13 @@ module VBlank
       # Ruby can tell only on the main Ractor (ObjectSpace's allocation tracing is not for the others); elsewhere nothing is
       # watched and #existed_before? says nil.
       def watching_lines(setup)
-        watches = Ractor.current == Ractor.main ? @call_lines.flat_map { |lineno, name| watches_of(lineno, name) } : []
-        watches.each { |trace, lineno| trace.enable(target: setup, target_line: lineno) }
+        watches = Ractor.current == Ractor.main ? watches_by_line : {}
+        traces = watches.map do |lineno, (finishing, starting)|
+          TracePoint.new(:line) { |point| finish_and_start(finishing, starting, point.binding) }.tap { |trace| trace.enable(target: setup, target_line: lineno) }
+        end
         yield
       ensure
-        watches.each { |trace, _lineno| trace.disable }
+        traces&.each(&:disable)
       end
 
       # Setup is over. A statement that is the last of the game block has no next line to end its watch, so it ends here, with
@@ -109,13 +111,23 @@ module VBlank
         end
       end
 
-      # The two watches of the line at +lineno+ that sets +name+: [TracePoint, line number] pairs. The second is the line of the
-      # next statement of the game block, which is where the local holds its object.
-      def watches_of(lineno, name)
-        at = @lines.index { |line| line.location.start_line == lineno }
-        following = @lines[at + 1]&.location&.start_line
-        starts = [TracePoint.new(:line) { start_mark(name) }, lineno]
-        following ? [starts, [TracePoint.new(:line) { |point| finish_mark(name, point.binding) }, following]] : [starts]
+      # For each line that matters, [the names whose watch ends there, the names whose watch starts there]: a marked line starts
+      # its name's watch, and the next statement of the game block ends it. One line can do both, and ends first, so the table
+      # a new watch clears is never one a watch before it still has to read.
+      def watches_by_line
+        by_line = Hash.new { |hash, lineno| hash[lineno] = [[], []] }
+        @call_lines.each do |lineno, name|
+          by_line[lineno].last << name
+          at = @lines.index { |line| line.location.start_line == lineno }
+          following = @lines[at + 1]&.location&.start_line
+          by_line[following].first << name if following
+        end
+        by_line
+      end
+
+      def finish_and_start(finishing, starting, binding)
+        finishing.each { |name| finish_mark(name, binding) }
+        starting.each { |name| start_mark(name) }
       end
 
       # Allocations from here are the line's: the ones made before are forgotten, and so their objects are told older.
