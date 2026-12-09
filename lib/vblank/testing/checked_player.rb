@@ -139,7 +139,7 @@ module VBlank
       def refuse_final_state_mismatch!(program, frames)
         ended = final_state_of_c_run(program, frames)
         played = Original::Unpacking::PackedRun.new(vars: ended.vars, lists: ended.lists, runner: :c)
-        mismatch = names_mismatch(played) || variable_mismatch(played) || list_mismatch(played)
+        mismatch = names_mismatch_message(played) || variable_mismatch_message(played) || list_mismatch_message(played)
         return unless mismatch
 
         raise Minitest::Assertion, "The unpacking played to its end as a build plays it (Original::Unpacking#run_as_c) " \
@@ -155,7 +155,7 @@ module VBlank
 
       # A variable or a list the C run's file does not hold, or holds and the checked run does not, in words, or nil.
       # What a file leaves out is not a number nought: the checked run holds every one the program names.
-      def names_mismatch(played)
+      def names_mismatch_message(played)
         missing = vars.keys - played.vars.keys
         return "variable #{missing.first} is not in the C run's file, and the checked run ended with #{vars.fetch(missing.first)}" if missing.any?
 
@@ -170,13 +170,13 @@ module VBlank
       end
 
       # The first variable +played+ ended on another number than the checked run, in words, or nil.
-      def variable_mismatch(played)
+      def variable_mismatch_message(played)
         name, value = played.vars.find { |named, number| vars.fetch(named, 0) != number }
         name && "variable #{name} is #{value}, and the checked run ended with #{vars.fetch(name, 0)}"
       end
 
       # The first list +played+ ended holding other numbers than the checked run, in words, or nil.
-      def list_mismatch(played)
+      def list_mismatch_message(played)
         played.lists.each_key do |name|
           numbers = played.list(name)
           checked = list_items(name) || []
