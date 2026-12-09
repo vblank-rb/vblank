@@ -1074,7 +1074,7 @@ module VBlank
               emit_level_routines(spc) if levels
               emit_voice_steps(spc, wobbles_at, shapes_at, slides_at, swells_at) if steps
               if effected
-                emit_effect_bits_taken(spc, ports, plan, first_voices, keeps_last: keeps_last)
+                emit_effect_bits_taken(spc, ports, plan, first_voices, keeps_last: keeps_last, waits: !!(keeps_last && timer&.starts_on_tick))
                 emit_effect_bits_decided(spc, plan, first_voices, timer: timer)
                 emit_effect_frame(spc, steps, effect_lanes: lanes&.effects?)
               end
@@ -1139,6 +1139,7 @@ module VBlank
                 SoundProgram.emit_phase_mark(self, :deciding)
                 if effected # the asks taken in before the mark, against the last wake's state
                   if timer&.starts_on_tick # an ask waits, kept as asked, for a wake where the effects' count comes round
+                    call "asks_closed" if keeps_last # the wake's last ask is listed: later asks no longer replace it
                     mov :a, abs("effects_tick")
                     beq "effects_decide_waits"
                   end
@@ -4818,7 +4819,7 @@ module VBlank
             # console has already weighed each ask of a group against the one before it in the pass,
             # so a group's asks reach the program as one, the end of its chain, and the work is a few
             # instructions a group asked, never a word of chains walked a bit at a time.
-            def emit_effect_bits_taken(spc, ports, plan, first_voices, keeps_last: false)
+            def emit_effect_bits_taken(spc, ports, plan, first_voices, keeps_last: false, waits: false)
               words = effect_words(plan.effects.size)
               mixed_free = SoundProgram.free_voices_by_word(plan, first_voices).include?(FREE_VOICES_MIXED)
               spc.instance_eval do
@@ -4828,7 +4829,29 @@ module VBlank
                 mov direct(ASK_PRIORITY), direct(ports[3])
                 mov :a, direct(Sound::LAST_ANSWERED) # answered: the console sets out its next
                 mov direct(ports[0]), :a
-                if keeps_last # the ask that is not decided yet is not the last: this one replaces it
+                if waits # the pass's last ask is staged, replacing one not yet closed by a wake (asks_closed lists it)
+                  mov abs("asks_staged_place"), :x
+                  mov :a, direct(ASK_GROUP)
+                  mov abs("asks_staged_group"), :a
+                  mov :a, direct(ASK_PRIORITY)
+                  mov abs("asks_staged_priority"), :a
+                  mov :a, imm(1)
+                  mov abs("asks_staged"), :a
+                  jmp "wait"
+                  label "asks_closed"
+                  mov :a, abs("asks_staged")
+                  bne "asks_closed_some"
+                  ret
+                  label "asks_closed_some"
+                  mov :a, imm(0)
+                  mov abs("asks_staged"), :a
+                  mov :x, abs("asks_staged_place")
+                  mov :a, abs("asks_staged_group")
+                  mov direct(ASK_GROUP), :a
+                  mov :a, abs("asks_staged_priority")
+                  mov direct(ASK_PRIORITY), :a
+                  label "asks_listed"
+                elsif keeps_last # the ask that is not decided yet is not the last: this one replaces it
                   mov :a, abs("asks_in_count")
                   beq "effect_bits_replaced"
                   mov :a, imm(0)
@@ -4860,7 +4883,11 @@ module VBlank
                   mov abs_x("asks_in_asked"), :a
                   label "effect_bits_none_#{second}"
                 end
-                jmp "wait"
+                if waits # listed by a wake (asks_closed), which called it
+                  ret
+                else
+                  jmp "wait"
+                end
 
                 label "effects_decide"
                 mov :a, abs("asks_in_count")
@@ -4973,6 +5000,12 @@ module VBlank
                 data_bytes(0)
                 label "asks_deciding"
                 data_bytes(0)
+                if waits
+                  %w[asks_staged asks_staged_place asks_staged_group asks_staged_priority].each do |staged|
+                    label staged
+                    data_bytes(0)
+                  end
+                end
               end
             end
 

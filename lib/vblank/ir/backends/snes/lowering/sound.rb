@@ -216,7 +216,7 @@ module VBlank
             #
             # A driver that keeps the last request is played on the blank's wakes and the timer's
             # alike, except with `effects_start: :on_next_tick`: the asks of earlier wakes wait for
-            # the tick beside the last of the wake after, and the program keeps one set of waiting asks. A driver whose
+            # the tick beside the last of the wake after, which the program keeps as long as no effect is in a group. A driver whose
             # tick stops while the music is silent is played where the effects have a tempo of their own to count.
             def self.timer_on_program?(program)
               return true unless IR::SoundTimeline.of(program, program.described_console).timer?
@@ -225,10 +225,17 @@ module VBlank
               SNES::Runtime::SoundProgram.timer_clock(program) &&
                 (IR::Tunes.effect_count_at_song_start(program).nil? || SNES::Runtime::SoundProgram.timer_clock(program).effect_step < IR::Tunes::CLOCK_MODULUS) &&
                 !IR::Tunes.effects_on_tune_tempo?(program) &&
-                !(IR::Tunes.keeps_last_request?(program) && IR::Tunes.effects_start_on_tick?(program)) &&
+                !(IR::Tunes.keeps_last_request?(program) && IR::Tunes.effects_start_on_tick?(program) && effects_in_groups?(program)) &&
                 !(SNES::Runtime::SoundProgram.timer_clock(program).silent_stops && SNES::Runtime::SoundProgram.timer_clock(program).effect_step >= IR::Tunes::CLOCK_MODULUS) &&
                 songs_in_one_tempo?(program) &&
                 nodes.none? { |node| node.kind == :song && node.voices.any? { |part| IR::Tunes.part_kind(part) == :recorded } }
+            end
+
+            # Whether an effect of +program+ is in a group, whose asks are weighed one by one in the order of their wakes
+            # (Reference::Player#request_effect), which asks waiting for a tick do not keep.
+            def self.effects_in_groups?(program)
+              effects = IR::Tunes.effects(program)
+              IR::Tunes.declared_songs(program).any? { |song| effects.include?(song.name) && song.group }
             end
 
             # Whether every song the game plays (not its effects) keeps one tempo, so the song count adds one step
