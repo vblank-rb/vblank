@@ -30,8 +30,9 @@ module CommentRewrap
 
   module_function
 
-  # Returns `source` with its long prose comment paragraphs rewrapped to `width` columns.
-  def rewrap(source, width: DEFAULT_WIDTH)
+  # Returns `source` with its long prose comment paragraphs rewrapped to `width` columns. Given
+  # `only_lines` (a Set of one-based line numbers), only a paragraph with a line in it is rewrapped.
+  def rewrap(source, width: DEFAULT_WIDTH, only_lines: nil)
     lines = source.lines(chomp: true)
     comment_lines = whole_line_comment_numbers(source)
     out = []
@@ -44,7 +45,7 @@ module CommentRewrap
       end
       run_end = index
       run_end += 1 while comment_lines.include?(run_end + 1) && same_indent?(lines[run_end + 1], lines[index])
-      out.concat(rewrap_run(lines[index..run_end], width))
+      out.concat(rewrap_run(lines[index..run_end], width, index, only_lines))
       index = run_end + 1
     end
     result = out.join("\n")
@@ -52,10 +53,11 @@ module CommentRewrap
   end
 
   # Rewrites each file given, in place, and returns the names of the files that changed.
-  def rewrap_files(paths, width: DEFAULT_WIDTH)
+  # `only_lines` maps a path to the Set of lines to limit it to; others are rewrapped whole.
+  def rewrap_files(paths, width: DEFAULT_WIDTH, only_lines: {})
     paths.select do |path|
       before = File.read(path)
-      after = rewrap(before, width: width)
+      after = rewrap(before, width: width, only_lines: only_lines[path])
       next false if after == before
 
       File.write(path, after)
@@ -80,21 +82,25 @@ module CommentRewrap
   end
 
   # One run is rewrapped paragraph by paragraph: blank comment lines (`#`) separate paragraphs.
-  def rewrap_run(run, width)
+  def rewrap_run(run, width, first_index, only_lines)
     out = []
     paragraph = []
+    numbers = [] # one-based line numbers of the paragraph's lines
     after_prose_boundary = true # the run start counts as one
     flush = lambda do
-      out.concat(rewrap_paragraph(paragraph, width, after_prose_boundary))
+      touched = only_lines.nil? || numbers.any? { |number| only_lines.include?(number) }
+      out.concat(touched ? rewrap_paragraph(paragraph, width, after_prose_boundary) : paragraph)
       paragraph = []
+      numbers = []
     end
-    run.each do |line|
+    run.each_with_index do |line, offset|
       if line.strip == "#"
         flush.call
         out << line
         after_prose_boundary = true
       elsif prose_line?(line)
         paragraph << line
+        numbers << first_index + offset + 1
       else
         flush.call
         out << line
