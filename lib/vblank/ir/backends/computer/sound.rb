@@ -598,7 +598,8 @@ module VBlank
             timer = timer_wake_clock ? 1 : 0
             effect_step = timer_wake_clock ? Tunes.effect_tempo_step(@program) || Tunes::CLOCK_MODULUS : 0
             cuts = Tunes.effects_cut_notes?(@program) ? 1 : 0
-            habits = Tunes.driver_habit_bits(@program) | (Tunes.keeps_last_request?(@program) ? KEEPS_LAST_REQUEST_BIT : 0)
+            habits = Tunes.driver_habit_bits(@program) | (Tunes.keeps_last_request?(@program) ? KEEPS_LAST_REQUEST_BIT : 0) |
+                     (Tunes.effects_at_once(@program).to_i << 8) # the cap, above the habits' bits
             counts = [Tunes.effect_count_at_song_start(@program) || -1, habits]
             sound_table("effects", [rows.size, plays_wave ? 1 : 0, timer, effect_step, cuts, *counts, *rows.flatten, *by_rank,
                                     *(timer_wake_clock_numbers(7 + rows.flatten.size + by_rank.size) if timer_wake_clock)])
