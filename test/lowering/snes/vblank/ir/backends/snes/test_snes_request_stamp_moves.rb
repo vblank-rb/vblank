@@ -76,4 +76,24 @@ class TestSNESRequestStampMoves < Minitest::Test
 
     assert_equal [], found.plain.keys, "a start 6 wakes off is not one wake of latitude when the effect starts at once"
   end
+
+  # For wake heard+1 to hear the request, it must begin after the LAST word was read; a start across the words is
+  # a wake that read some of them, which is not one wake late but two.
+  def test_a_later_wake_that_began_across_the_words_does_not_hear_the_request
+    span = SNES::SoundStamps::Span.new(first: @timeline.timer_wake(@heard) + 1, last: @timeline.timer_wake(@heard + 1) + 1)
+
+    assert_empty moves(span: span, took_start: @heard + (2 * TICK_WAKES) - 1).plain
+  end
+
+  def test_a_later_wake_that_began_at_the_last_word_does_not_hear_the_request
+    span = SNES::SoundStamps::Span.new(first: @timeline.timer_wake(@heard) + 1, last: @timeline.timer_wake(@heard + 1))
+
+    assert_empty moves(span: span, took_start: @heard + (2 * TICK_WAKES) - 1).plain
+  end
+
+  def test_a_later_wake_that_began_just_after_the_last_word_hears_the_request
+    span = SNES::SoundStamps::Span.new(first: @timeline.timer_wake(@heard) + 1, last: @timeline.timer_wake(@heard + 1) - 1)
+
+    assert_equal [@frame], moves(span: span, took_start: @heard + (2 * TICK_WAKES) - 1).plain.keys
+  end
 end

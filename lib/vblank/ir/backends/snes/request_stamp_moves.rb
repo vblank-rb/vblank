@@ -78,7 +78,7 @@ module VBlank
           # start when heard, they are the start wakes themselves. Where they start on a tick, the interpreter's is
           # that of the last effect of the name heard at or before the start, and the cartridge's is one wake from it
           # toward the cartridge's start. The third element says the pair was worked out from a start (and so the later
-          # wake is held to have started after the first word was read, too, see #words_bear_out?).
+          # wake is held to have started after the last word was read, too, see #words_bear_out?).
           def hearing_pair(entry, start, took)
             return [start, took, false] unless @starts_on_tick && entry.first == :sound_effect && took != start
 
@@ -99,7 +99,7 @@ module VBlank
           # +wake+) needs: before the tick that started it, or after the tick that started the wake before it.
           #
           # +from_start+ is a hearing worked out from a start: the cartridge's later start gives no sign that it
-          # heard the request only one wake late, so the later wake must also have started after the first word was
+          # heard the request only one wake late, so the later wake must also have started after the last word was
           # read. A request heard two wakes late fails that, and is left to be reported.
           def words_bear_out?(frame, took, wake, from_start)
             span = @stamps.words_span(frame) or return false
@@ -119,8 +119,10 @@ module VBlank
             return tick > first if took < wake
             return false unless tick <= last
 
-            later = from_start ? @stamps.tick_moment(took) : nil
-            later.nil? || later > first
+            return true unless from_start
+
+            later = @stamps.tick_moment(took)
+            !later.nil? && later > last
           end
         end
       end
