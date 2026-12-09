@@ -56,7 +56,7 @@ module Scoreboard
   BAR = ["[#{'o' * PIPS}]".ljust(32, "_"), "_" * 32]
   BAR_HEIGHT = 16
 
-  GAME = VBlank.game("SCOREBOARD", consoles: %i[gba gbc snes]) do
+  GAME = VBlank.game("SCOREBOARD", consoles: %i[gba gbc snes], plain_ruby: :compiled) do
     screen :tiled
     image(:ball, "#" => :white, "." => :transparent) { BALL }
     image(:dark, "#" => :blue) { SOLID }

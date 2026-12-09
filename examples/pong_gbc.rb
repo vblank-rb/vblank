@@ -89,7 +89,7 @@ module PongGBC
   # Color's screen (`color_screen`), builds the same game for an Advance as well: it shows the
   # Color's picture at its own size in the middle of the Advance's screen, with a border round it,
   # the way an Advance plays a Color cartridge. Nothing below changes for it.
-  GAME = VBlank.game("PONG", consoles: %i[gbc gba], variants: { gba: :color_screen }) do
+  GAME = VBlank.game("PONG", consoles: %i[gbc gba], plain_ruby: :compiled, variants: { gba: :color_screen }) do
     screen :bitmap
     enable_sound
 

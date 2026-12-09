@@ -15,7 +15,7 @@
 require_relative "../lib/vblank"
 
 module FontStyles
-  GAME = VBlank.game("FONTSTY", consoles: %i[gba snes gbc]) do
+  GAME = VBlank.game("FONTSTY", consoles: %i[gba snes gbc], plain_ruby: :compiled) do
     screen :bitmap
     clear_screen :black
 

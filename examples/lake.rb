@@ -105,7 +105,7 @@ module Lake
     end.join
   end
 
-  GAME = VBlank.game("LAKE", consoles: %i[gba snes]) do
+  GAME = VBlank.game("LAKE", consoles: %i[gba snes], plain_ruby: :compiled) do
     screen :tiled # tile mode: two background layers the console composites for us
 
     # --- the scene above the water ---

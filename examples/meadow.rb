@@ -117,7 +117,7 @@ module Meadow
   BUTTERFLY_OFF_X = 22
   BUTTERFLY_OFF_Y = -14
 
-  GAME = VBlank.game("MEADOW", consoles: %i[gba]) do
+  GAME = VBlank.game("MEADOW", consoles: %i[gba], plain_ruby: :compiled) do
     screen :tiled
 
     # The picture, back to front. Naming the layers is what lets the door say where its

@@ -6,27 +6,17 @@ require "json"
 require "open3"
 require "rbconfig"
 
-# Each example builds on the plain Ruby compiler and plays as it does on today's front end, or is on
-# the list of those that do not build yet, with what stops it. The list fails when it is out of date
-# either way, so it only gets shorter. An example on no list whose pictures or sounds differ fails.
+# Each example names `plain_ruby: :compiled` and builds and plays on the plain Ruby compiler. An example is written
+# once, as plain Ruby would write it, so the old front end is not asked to read it.
 #
-# An example is written once, for both front ends: where its old shape had no plain Ruby meaning (a part made inside a
-# scene's body with `||=`, a `var` declared there, a Symbol held in a `var`), it was rewritten in plain Ruby that plays the
-# same on both. VBLANK_PLAIN_RUBY names the front end (VBlank.plain_ruby_front_end) of the Rubies that build and play them
-# (test/support/examples_played_run.rb).
+# Every frame's picture and the sounds it adds are played over one tape of 50 frames, as the first console an example
+# names, and the build must not stop. What an example then shows is the business of its own tests; the examples were
+# compared with their old builds in the emulator when they moved (the examples' own tests say what a player sees).
 #
-# Every frame's picture and the sounds it adds are compared, over one tape of 50 frames, as the first
-# console an example names. What an example does on another console, later, or for another button is not
-# seen here, and nor is a difference that neither the screen nor the speaker shows.
-#
-# It is here, not in test/all/: whether a game builds and what the interpreter makes of it is one
-# answer, which no other run's player changes. `rake test:compiler` plays it too.
+# It is here, not in test/all/: whether a game builds and what the interpreter makes of it is one answer, which no other
+# run's player changes. `rake test:compiler` plays it too.
 class TestExamplesOnTheCompiler < Minitest::Test
   runs_on_the_main_ractor!
-
-  # The examples that do not build, each with the first line the build lists as stopping it, as the build gives it
-  # with the line's number left out.
-  NOT_BUILT = {}.freeze
 
   EXAMPLES = Dir[VBlank.root.join("examples/*.rb").to_s].sort
                 .select { |path| File.read(path).match?(/VBlank\.game\b/) }.map { |path| File.basename(path, ".rb") }.freeze
@@ -37,40 +27,34 @@ class TestExamplesOnTheCompiler < Minitest::Test
   @playing = Mutex.new
 
   class << self
-    # Each example's games on the compiler, and those of the ones not on the list on today's front end.
-    def compiled = played.fetch(:compiled)
-    def rewritten = played.fetch(:rewritten)
+    # Each example's games, as played.
+    def compiled = @playing.synchronize { @compiled ||= play_examples }
 
     # What stopped the first game of +example+ that does not build, with its line's number, or nil.
     def stopped(example) = compiled.fetch(example).filter_map { |game| game["stopped"] }.first
 
     private
 
-    # Once, whichever test asks first: without Ractors the tests run in threads.
-    def played = @playing.synchronize { @played ||= play_examples }
-
     def play_examples
       batches = Queue.new
-      { compiled: EXAMPLES, rewritten: EXAMPLES - NOT_BUILT.keys }.each do |front_end, examples|
-        examples.each_slice(BATCH) { |batch| batches << [front_end, batch] }
-      end
+      EXAMPLES.each_slice(BATCH) { |batch| batches << batch }
       batches.close
       found = Array.new([Etc.nprocessors - 2, 1].max) { Thread.new { play_batches(batches) } }.flat_map(&:value)
-      found.group_by(&:first).transform_values { |each_found| each_found.to_h { |_, example, games| [example, games] } }
+      found.to_h
     end
 
     def play_batches(batches)
       found = []
-      while (front_end, batch = batches.pop)
-        found.concat(play(front_end, batch).map { |example, games| [front_end, example, games] })
+      while (batch = batches.pop)
+        found.concat(play(batch))
       end
       found
     end
 
-    def play(front_end, batch)
-      out, err, status = Open3.capture3({ "VBLANK_PLAIN_RUBY" => front_end.to_s }, RbConfig.ruby, "-I#{VBlank.root.join('lib')}",
+    def play(batch)
+      out, err, status = Open3.capture3(RbConfig.ruby, "-I#{VBlank.root.join('lib')}",
                                         VBlank.root.join("test/support/examples_played_run.rb").to_s, *batch)
-      raise "#{batch.join(', ')} on #{front_end}: #{err}" unless status.success?
+      raise "#{batch.join(', ')}: #{err}" unless status.success?
 
       out.lines.map { |line| JSON.parse(line).values_at("example", "games") }
     end
@@ -78,21 +62,9 @@ class TestExamplesOnTheCompiler < Minitest::Test
 
   EXAMPLES.each do |example|
     define_method(:"test_#{example}") do
-      stopped = self.class.stopped(example)
-      if NOT_BUILT.key?(example)
-        refute_nil stopped, "#{example} builds on the compiler now. Take it off NOT_BUILT."
-        assert_equal NOT_BUILT.fetch(example), without_line(stopped), "#{example} is stopped by something else now. Say so in NOT_BUILT."
-      else
-        assert_nil stopped, "#{example} does not build on the compiler."
-        assert_equal self.class.rewritten.fetch(example), self.class.compiled.fetch(example),
-                     "#{example} does not play the same on the two front ends (by frame)."
-      end
+      assert_includes VBlank.root.join("examples/#{example}.rb").read, "plain_ruby: :compiled",
+                      "#{example} must name plain_ruby: :compiled"
+      assert_nil self.class.stopped(example), "#{example} does not build on the compiler."
     end
   end
-
-  def test_the_list_names_examples
-    assert_empty NOT_BUILT.keys - EXAMPLES, "NOT_BUILT names what is no example"
-  end
-
-  private def without_line(stopped) = stopped.sub(/(?<=\.rb):\d+/, "")
 end

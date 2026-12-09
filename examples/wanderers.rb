@@ -119,7 +119,7 @@ module Wanderers
     ........
   ART
 
-  GAME = VBlank.game("WANDERERS", consoles: %i[gba gbc snes genesis ps1],
+  GAME = VBlank.game("WANDERERS", consoles: %i[gba gbc snes genesis ps1], plain_ruby: :compiled,
                                   players: { computer: 1..MAX_SEATS, snes: 1..MAX_SEATS,
                                              genesis: 1..MAX_SEATS, ps1: 1..MAX_SEATS, else: 1 }) do
     screen :tiled # a background for the meadow, and the console's own sprites for the walkers
@@ -137,7 +137,7 @@ module Wanderers
     # The random numbers start here. Every build of the game starts from the same seed, so the
     # same presses always pick the same colours; a match played across several machines will
     # hand them all one seed, and they will all agree.
-    seed 7
+    random = Random.new(7)
 
     # --- the meadow, out of three 8x8 tiles and a map ---
     image :wall, "#" => :gray, "." => rgb(9, 9, 9) do
@@ -223,7 +223,7 @@ module Wanderers
 
         if players_connected >= player
           # Just joined: pick a colour from the game's random numbers, once.
-          seat[:hue] = rand(0...COLORS.size) if seat[:hue] < 0
+          seat[:hue] = random.rand(0...COLORS.size) if seat[:hue] < 0
           walker.draw_with outfits, showing: seat[:hue]
           walker.show
 

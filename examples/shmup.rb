@@ -43,13 +43,13 @@ module Shmup
   # again, so the pulse rises and falls; the two share their colours on the console too.
   WARM = %i[warm_yellow warm_orange warm_red warm_orange_again].freeze
 
-  GAME = VBlank.game("SHMUP", consoles: %i[gba]) do
+  GAME = VBlank.game("SHMUP", consoles: %i[gba], plain_ruby: :compiled) do
     screen :tiled
     # The stack, back to front — one line saying what is in front of what, for a picture
     # whose parts are declared in three different files. The fade below then sits UNDER
     # :ui, so it reaches the field and everything moving in it and leaves the score alone.
     layers :enemies, :ship, :ui
-    seed 0xC0DE # a fixed stream once at boot, so enemy respawns are reproducible
+    random = Random.new(0xC0DE) # a fixed stream once at boot, so enemy respawns are reproducible
     enable_sound
     uses Blasts # play_enemy_blast and play_ship_blast, from examples/shmup/blasts.rb
     # Place for place: see-through, the hull, then the bright part (the cockpit, the core).
@@ -64,7 +64,7 @@ module Shmup
     # The playing scene owns the whole field — making the parts with `in_scene` makes their
     # sprites and HUD belong to this scene, so they vanish on the game-over screen. A scene runs
     # every frame, so its parts are made once, above `game_loop`, and the scene's body only uses them.
-    enemies = in_scene(:playing) { layer(:enemies) { Enemies.new(self) } }
+    enemies = in_scene(:playing) { layer(:enemies) { Enemies.new(self, random) } }
     player  = in_scene(:playing) { layer(:ship)    { Player.new(self) } }
     hud     = in_scene(:playing) { layer(:ui)      { Hud.new(self) } }
     # The boss goes in the same layer as the enemies, so the ship flies in front of it.

@@ -113,7 +113,7 @@ module Hero
     end.join
   end
 
-  GAME = VBlank.game("HERO", consoles: %i[gba snes]) do
+  GAME = VBlank.game("HERO", consoles: %i[gba snes], plain_ruby: :compiled) do
     screen :tiled # tile mode: a scrolling background for the world + a hardware sprite on top
 
     # Pixels the hero walks per frame while a direction is held. A setting rather than a
@@ -340,6 +340,8 @@ module Hero
       note.push (steps % 10) + 48
       " STEPS".each_char { |char| note.push char.ord }
       # The forecast, a toss of a coin: `chance(50)` is true on half the times it is asked.
+      # It stays on the verb, not a Ruby `Random`, because the save file keeps the game's own
+      # `random_numbers` (see `files` above), and a Ruby `Random` has no such number to keep.
       if chance(50)
         " FAIR".each_char { |char| note.push char.ord }
       else

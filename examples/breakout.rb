@@ -100,6 +100,9 @@ module Breakout
   BEST_BAR_Y = 5
   BEST_BAR_H = 4
 
+  # One brick of the wall: where it is, its colour and what it scores.
+  Brick = Data.define(:x, :y, :color, :points)
+
   # WHERE EVERYTHING GOES, worked out from the size of the screen the game is built for — the
   # Advance's 240×160 or the Game Boy Color's 160×144 — so one game lays itself out on either.
   # The wall spans the screen, the paddle stands ten pixels up from the bottom with the ball
@@ -116,19 +119,14 @@ module Breakout
     def best_bar_w = width - BEST_BAR_X - 32
 
     # The wall as plain build-time data: one entry per brick with its screen
-    # position, colour, points, and the name of the on/off flag that tracks whether
-    # it's still there. Generating it in Ruby up front keeps the game code below a
-    # short loop instead of 32 copy-pasted bricks.
+    # position, colour and points. Generating it in Ruby up front keeps the game
+    # code below a short loop instead of 32 copy-pasted bricks.
     def bricks
       ROWS.times.flat_map do |r|
         Array.new(COLS) do |c|
-          { name:   :"brick_#{r}_#{c}",
-            x:      c * brick_cell_w,
-            y:      BRICK_TOP + r * BRICK_ROW_H,
-            color:  ROW_COLORS[r],
-            points: ROW_POINTS[r] }
+          Brick.new(x: c * brick_cell_w, y: BRICK_TOP + r * BRICK_ROW_H, color: ROW_COLORS[r], points: ROW_POINTS[r])
         end
-      end
+      end.freeze
     end
   end
 
@@ -140,7 +138,7 @@ module Breakout
   # On a Game Boy Color the screen is painted into 8×8 squares of four colours each. Every
   # brick row keeps to its own squares but one: the orange and yellow rows meet in one row of
   # squares, which then holds orange, yellow, the white ball and black — four.
-  GAME = VBlank.game("BREAKOUT", consoles: %i[gba gbc dos]) do
+  GAME = VBlank.game("BREAKOUT", consoles: %i[gba gbc dos], plain_ruby: :compiled) do
     screen :bitmap, tear_free: true # draw to a hidden page, flip when done — no tearing
     layout = Layout.new(width: screen_width, height: screen_height)
     bricks = layout.bricks
@@ -188,9 +186,8 @@ module Breakout
     ready       = true  # "READY" shows for the first second of a game
     paused      = false # START during a game holds it still
 
-    # One on/off flag per brick (1 = still there). Kept in a hash keyed by the
-    # brick's name so the game code can look each one up while it loops the wall.
-    alive = bricks.each_with_object({}) { |b, h| h[b[:name]] = var(b[:name], 1) }
+    # One flag per brick, true while it is still there, in the order of `bricks`.
+    alive = Array.new(bricks.length, true)
 
     # --- Subroutines ---
 
@@ -253,17 +250,16 @@ module Breakout
       # it, score it, and bounce the ball vertically. (The ball is smaller than a
       # brick, so in practice it clears one per frame.)
       if ball_y <= BRICK_BAND_BOTTOM
-        bricks.each do |b|
-          if alive[b[:name]] == 1
-            if ball.overlaps?(box(b[:x], b[:y], layout.brick_w, BRICK_H))
-              alive[b[:name]] = 0
-              score += b[:points]
-              bricks_left -= 1
-              ball_dy.flip!
-              beep :brick
-              shake_screen intensity: 2, frames: 4 # a small knock on impact
-            end
-          end
+        bricks.each_with_index do |b, i|
+          next unless alive[i]
+          next unless ball.overlaps?(box(b.x, b.y, layout.brick_w, BRICK_H))
+
+          alive[i] = false
+          score += b.points
+          bricks_left -= 1
+          ball_dy.flip!
+          beep :brick
+          shake_screen intensity: 2, frames: 4 # a small knock on impact
         end
         if bricks_left <= 0 # wall cleared — you win
           high = score if score > high # record a new best (saved automatically)
@@ -364,8 +360,8 @@ module Breakout
 
       # Repaint the whole picture. Each standing brick draws itself; broken ones
       # simply aren't drawn. Safe to do wholesale every frame because we're buffered.
-      bricks.each do |b|
-        fill_rect b[:x], b[:y], layout.brick_w, BRICK_H, b[:color] if alive[b[:name]] == 1
+      bricks.each_with_index do |b, i|
+        fill_rect b.x, b.y, layout.brick_w, BRICK_H, b.color if alive[i]
       end
       draw_rect_at :paddle_x, layout.paddle_y, PADDLE_W, PADDLE_H, :white
       draw_rect_at :ball_x, :ball_y, BALL_SIZE, BALL_SIZE, :white

@@ -25,9 +25,9 @@ module Sparks
 
   # The game as a block the builder runs, so a test can drive the exact program that
   # ships — the headless interpreter runs THIS, the console runs the ROM.
-  GAME = VBlank.game("SPARKS", consoles: %i[gba snes gbc dos]) do
+  GAME = VBlank.game("SPARKS", consoles: %i[gba snes gbc dos], plain_ruby: :compiled) do
     screen :bitmap
-    seed 0x5EED # a fixed stream, so every run is the same run
+    random = Random.new(0x5EED) # a fixed stream, so every run is the same run
 
     sparks = Array.new(capacity: SLOTS)
 
@@ -35,7 +35,7 @@ module Sparks
       clear_screen :black
       # One new spark a frame, at a random column, falling at one of three speeds.
       sparks.shift if sparks.size == SLOTS
-      sparks << Spark.new(rand(0..(screen_width - 2)), 0, rand(1..3))
+      sparks << Spark.new(random.rand(0..(screen_width - 2)), 0, random.rand(1..3))
       # One walk does it all: move each spark, draw it, and take it out once it is off the
       # bottom, which gives its slot back. The block's last line is the test `delete_if` asks.
       sparks.delete_if do |s|

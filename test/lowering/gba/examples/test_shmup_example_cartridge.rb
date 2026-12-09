@@ -8,6 +8,10 @@ require "console/gba/examples/test_shmup_example"
 # objects, and the whole game renders on real hardware, read in the emulator. What the game does
 # is in test/console/gba/examples/test_shmup_example.rb.
 class TestShmupExampleCartridge < Minitest::Test
+  # The compiler places each part of a game that uses `start_over` by asking Ruby when each object was made, which Ruby can
+  # tell only on the main Ractor, so this game builds only there.
+  runs_on_the_main_ractor!
+
   include ShmupExampleBoss
 
   # The boss as the console really drew it, +frames+ into a run: how far its hull reaches

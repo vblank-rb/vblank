@@ -26,7 +26,7 @@ module Flowers
   def self.places(rows) = rows.join.chars.map { |char| PLACES.fetch(char) }
 
   # The game as a block the builder runs, so a test can drive the exact program that ships.
-  GAME = VBlank.game("FLOWERS", consoles: %i[gba gbc snes]) do
+  GAME = VBlank.game("FLOWERS", consoles: %i[gba gbc snes], plain_ruby: :compiled) do
     screen :tiled
     colors :meadow, [:transparent, :green, rgb(4, 16, 4), :yellow]
 

@@ -110,7 +110,7 @@ module Snake
   # The whole game, as a block the builder runs. Keeping it in one place means the
   # test drives the exact program that ships: the headless interpreter runs THIS to
   # check the game plays without crashing, and the console runs the ROM built from it.
-  GAME = VBlank.game("SNAKE", consoles: %i[gba snes dos]) do
+  GAME = VBlank.game("SNAKE", consoles: %i[gba snes dos], plain_ruby: :compiled) do
     screen :bitmap
     enable_sound
     here = Layout.new(width: screen_width, height: screen_height)
@@ -147,7 +147,6 @@ module Snake
     # handler in step_snake). Nothing here touches save hardware — just a variable.
     high     = save_var :high_score, 0
     self_hit = false # set when the new head lands on the body
-    placed   = false # set once food has found an empty cell
     painted  = false # true once the title or game-over screen showing is painted
 
     # The board, in cell coordinates. set_cell / clear_cell take cell numbers and do
@@ -163,17 +162,11 @@ module Snake
     # draw from the random stream plus one scan of the body. The tries are written out at
     # build time, each with its own scan: no loop round the scan's own loop at run time.
     func :spawn_food do
-      placed = false
       FOOD_TRIES.times do
-        unless placed
-          roll :food_x, here.min_col..here.max_col
-          roll :food_y, here.min_row..here.max_row
-          placed = true # assume it's clear...
-          repeat(xs.length) do |i|
-            # ...unless a body cell is already sitting there.
-            placed = false if xs[i] == food_x && ys[i] == food_y
-          end
-        end
+        roll :food_x, here.min_col..here.max_col
+        roll :food_y, here.min_row..here.max_row
+        # Done at the first try where no body cell is sitting there.
+        break unless (0...xs.length).any? { |i| xs[i] == food_x && ys[i] == food_y }
       end
     end
 

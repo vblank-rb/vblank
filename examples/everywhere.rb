@@ -52,7 +52,7 @@ module Everywhere
   # One ball: its picture and the numbers that say where it is and how fast it moves.
   Ball = Struct.new(:sprite, :x, :y, :dx, :dy)
 
-  GAME = VBlank.game("EVERYWHERE", consoles: %i[gba gbc snes genesis dos]) do
+  GAME = VBlank.game("EVERYWHERE", consoles: %i[gba gbc snes genesis dos], plain_ruby: :compiled) do
     # A screen of tiles and sprites, with nothing behind the balls but a dark blue backdrop.
     screen :tiled, backdrop: rgb(0, 0, 8)
     enable_sound

@@ -25,6 +25,10 @@ end
 # on the run's own player here, and on real hardware in
 # test/lowering/gba/examples/test_shmup_example_cartridge.rb.
 class TestShmupExample < Minitest::Test
+  # The compiler places each part of a game that uses `start_over` by asking Ruby when each object was made, which Ruby can
+  # tell only on the main Ractor, so this game builds only there.
+  runs_on_the_main_ractor!
+
   include Differential
   include ShmupExampleBoss
 

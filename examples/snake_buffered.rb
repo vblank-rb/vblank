@@ -79,7 +79,7 @@ module BufferedSnake
   # How far down each column hangs, one wave of it over 16 columns, 0 to 8 pixels.
   SWAY = (0...16).map { |i| ((Math.sin(i * 2 * Math::PI / 16) + 1) * 4).round }
 
-  GAME = VBlank.game("SNAKEBUF", consoles: %i[gba dos]) do
+  GAME = VBlank.game("SNAKEBUF", consoles: %i[gba dos], plain_ruby: :compiled) do
     screen :bitmap, tear_free: true # <-- the whole difference. Remove it and it tears.
     enable_sound
 
@@ -112,20 +112,15 @@ module BufferedSnake
     food_y   = var :food_y, 0
     score    = 0
     self_hit = false
-    placed   = false # Pick a random empty cell for the food (placement only; drawing happens in the
+    # Pick a random empty cell for the food (placement only; drawing happens in the
     # every-frame repaint). Tries a handful of random cells, keeping the first that
     # isn't under the snake.
     func :spawn_food do
-      placed = false
       FOOD_TRIES.times do
-        unless placed
-          roll :food_x, MIN_COL..MAX_COL
-          roll :food_y, MIN_ROW..MAX_ROW
-          placed = true
-          repeat(xs.length) do |i|
-            placed = false if xs[i] == food_x && ys[i] == food_y
-          end
-        end
+        roll :food_x, MIN_COL..MAX_COL
+        roll :food_y, MIN_ROW..MAX_ROW
+        # Done at the first try where no body cell is sitting there.
+        break unless (0...xs.length).any? { |i| xs[i] == food_x && ys[i] == food_y }
       end
     end
 

@@ -83,7 +83,7 @@ module Corridor
   # sixty rays it ships with the console spends about four fifths of a frame, and at eighty it
   # does not fit at all. A test plays both sides on the console to show it.
   def self.game(name: "CORRIDOR", cols: NUM_COLS, col_w: COL_W)
-    VBlank.game(name, consoles: %i[gba]) do
+    VBlank.game(name, consoles: %i[gba], plain_ruby: :compiled) do
       screen :bitmap, tear_free: true # double-buffered: the whole view is repainted each frame
       enable_sound
       define_sound :chime, frequency: 1400, duty: :half, decay: :fast
@@ -91,7 +91,7 @@ module Corridor
       sin = table :sin, SIN
       world = table :world, MAP, width: :byte
       gold_at = table :gold_at, GOLD, width: :byte
-      taken = Array.new(GOLD.length, 0, width: :byte) # one slot per piece of gold, 0 until it is taken
+      taken = Array.new(GOLD.length, false) # one flag per piece of gold, true once it is taken
 
       view = 0    # the way the player faces (0..511, wraps freely)
       px = 3.5      # standing in the middle of cell (3, 3)
@@ -196,8 +196,8 @@ module Corridor
         # Gold: if the cell underfoot holds a piece nobody has taken, take it.
         cell = (py.to_i * MAP_W) + px.to_i
         repeat(GOLD.length) do |g|
-          if gold_at[g] == cell && taken[g] == 0
-            taken[g] = 1
+          if gold_at[g] == cell && !taken[g]
+            taken[g] = true
             score += 1
             beep :chime
           end

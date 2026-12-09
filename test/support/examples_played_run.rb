@@ -1,11 +1,10 @@
 # frozen_string_literal: true
 
-# Examples built and played in a Ruby of its own, on the front end VBLANK_PLAIN_RUBY names, for the
-# test that compares the two (test/interpreter/vblank/ruby_compiler/test_examples_on_the_compiler.rb).
-# A Ruby of its own because a game's files are read one way or the other as they are loaded
-# (VBlank.require_game_file), and one process loads them once.
+# Examples built and played in a Ruby of their own, for the test that each builds on the compiler
+# (test/interpreter/vblank/ruby_compiler/test_examples_on_the_compiler.rb). A Ruby of its own
+# because a game's files are loaded once a process (VBlank.require_game_file).
 #
-#   VBLANK_PLAIN_RUBY=compiled ruby -Ilib test/support/examples_played_run.rb pong breakout
+#   ruby -Ilib test/support/examples_played_run.rb pong breakout
 #
 # Prints a line of JSON for each example: its games, each with what stopped its build, or a digest of
 # each frame's picture and of the sounds the frame added.

@@ -45,7 +45,7 @@ module FloatingDigits
 
   # The game as a block the builder runs (so a test can drive the exact program
   # that ships — the interpreter runs THIS, the console runs the ROM built from it).
-  GAME = VBlank.game("FLOATNUM", consoles: %i[gba snes], frame_sync: :manual) do
+  GAME = VBlank.game("FLOATNUM", consoles: %i[gba snes], plain_ruby: :compiled, frame_sync: :manual) do
     screen :bitmap
 
     # A colored glyph image per digit. '.' is transparent, so only the digit's lit

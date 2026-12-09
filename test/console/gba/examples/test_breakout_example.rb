@@ -56,7 +56,7 @@ class TestBreakoutExample < Minitest::Test
   # down brick by brick.
   def test_a_specific_brick_flag_is_cleared
     r = play
-    cleared = Breakout::BRICKS.count { |b| r[b[:name]].zero? }
+    cleared = r.list(:alive).to_a.count(0)
     assert_operator cleared, :>, 0, "at least one brick flag should be cleared"
     assert_equal NUM_BRICKS - cleared, r[:bricks_left],
                  "the wall counter should match the number of standing bricks"

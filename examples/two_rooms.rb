@@ -59,7 +59,7 @@ module TwoRooms
 
   # The rooms-drawn count in the corner is a feature of its own: the game as built has it, and a
   # test that wants the rooms alone builds `GAME.with_features` without it.
-  GAME = VBlank.game("TWO ROOMS", consoles: %i[gba ps1], features: { counter: [] }) do
+  GAME = VBlank.game("TWO ROOMS", consoles: %i[gba ps1], plain_ruby: :compiled, features: { counter: [] }) do
     # `vblank build examples/two_rooms.rb --console gba --set pixel_size=2` draws the rooms at half
     # the width and half the height, and the Advance shows each pixel as a square of four: a
     # quarter of the drawing for a chunkier look.

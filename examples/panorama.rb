@@ -47,7 +47,7 @@ module Panorama
   WALK = [240, 160].freeze # the walk's own screen, the Advance's size
   BOX = 8           # how big the walker is
 
-  GAME = VBlank.game("PANORAMA", consoles: %i[gba]) do
+  GAME = VBlank.game("PANORAMA", consoles: %i[gba], plain_ruby: :compiled) do
     # The screen this game would like. Where the build cannot give it, it gives its own.
     screen :bitmap, size: [WIDTH, HEIGHT]
     image :view, width: WIDTH, height: HEIGHT, data: Panorama.pixels

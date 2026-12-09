@@ -70,7 +70,7 @@ module LitCorridor
   # How lit a point is: full under the lamp, less with each whole away, never quite dark.
   def self.light_at(ring) = (1.0 - ((ring - LAMP).abs * 0.22)).clamp(0.12, 1.0)
 
-  GAME = VBlank.game("LIT CORRIDOR", consoles: %i[gba ps1]) do
+  GAME = VBlank.game("LIT CORRIDOR", consoles: %i[gba ps1], plain_ruby: :compiled) do
     screen :bitmap, tear_free: true
     # Drawn lit unless a build says `lit: false`, to see what the light costs.
     lit = setting :lit, true

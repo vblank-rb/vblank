@@ -96,7 +96,7 @@ module ChipBand
     [:C6, :quarter, { swell: 4, volume: 1 }],
   ]
 
-  GAME = VBlank.game("CHIP BAND", consoles: %i[gba gbc dos]) do
+  GAME = VBlank.game("CHIP BAND", consoles: %i[gba gbc dos], plain_ruby: :compiled) do
     screen :bitmap
     enable_sound
 

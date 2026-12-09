@@ -133,7 +133,7 @@ module Pacman
 
   # The game as a block the builder runs, so a test can drive the exact program that
   # ships — the headless interpreter runs THIS, the console runs the ROM.
-  GAME = VBlank.game("PACMAN", consoles: %i[gba gbc snes ps1 dos]) do
+  GAME = VBlank.game("PACMAN", consoles: %i[gba gbc snes ps1 dos], plain_ruby: :compiled) do
     screen :tiled # tile mode: a background layer for the room + hardware sprites on top
     here = Layout.new(width: screen_width, height: screen_height)
 
@@ -144,7 +144,7 @@ module Pacman
     enable_sound
     define_sound :waka,   frequency: 660, duty: :half, decay: :fast
     define_sound :caught, frequency: 90,  duty: :half, decay: :slow, volume: 12
-    seed 1 # so each eaten pellet reappears somewhere new, the same way every run
+    random = Random.new(1) # so each eaten pellet reappears somewhere new, the same way every run
 
     # --- the room, out of two 8x8 tiles and a map ---
     image :wall, "#" => :gray, "." => rgb(9, 9, 9) do
@@ -232,7 +232,7 @@ module Pacman
         if pac.overlaps?(pellet)
           eaten += 1
           beep :waka
-          pellet.move_to rand(here.floor_x), rand(here.floor_y)
+          pellet.move_to random.rand(here.floor_x), random.rand(here.floor_y)
         end
       end
 

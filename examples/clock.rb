@@ -90,12 +90,14 @@ module ClockFace
     (SCREEN_W - width) / 2
   end
 
-  GAME = VBlank.game("CLOCK", consoles: %i[gba]) do
+  GAME = VBlank.game("CLOCK", consoles: %i[gba], plain_ruby: :compiled) do
     screen :bitmap, tear_free: true
 
     font :big, glyphs: ClockFace.blown_up("0123456789: #{NO_CLOCK}#{NOT_SET}", BIG), spacing: BIG
     font :small, glyphs: ClockFace.blown_up("0123456789-#{DAYS.join}", SMALL), spacing: SMALL
 
+    # `Time.now` reads the time and the date as Ruby does. Whether there is a clock to read, and
+    # whether anybody set it, are questions Ruby's Time has no words for, so they stay on `clock`.
     now = clock
     running = var :running, 0 # the seconds the console has been on, as the face shows them
 
@@ -114,23 +116,23 @@ module ClockFace
         # 21:07:05 — eight characters, a pair of figures in the first, fourth and seventh places.
         left = ClockFace.centered(8, BIG)
         step = LETTERS.cell_w * BIG
-        two_figures.call(now.hour, left, TIME_ROW, :big)
+        two_figures.call(Time.now.hour, left, TIME_ROW, :big)
         draw_text ":", left + (2 * step), TIME_ROW, INK, font: :big
-        two_figures.call(now.minute, left + (3 * step), TIME_ROW, :big)
+        two_figures.call(Time.now.min, left + (3 * step), TIME_ROW, :big)
         draw_text ":", left + (5 * step), TIME_ROW, INK, font: :big
-        two_figures.call(now.second, left + (6 * step), TIME_ROW, :big)
+        two_figures.call(Time.now.sec, left + (6 * step), TIME_ROW, :big)
 
         # 2026-10-22 — ten characters.
         left = ClockFace.centered(10, SMALL)
         step = LETTERS.cell_w * SMALL
-        draw_number now.year, left, DATE_ROW, INK, digits: 4, font: :small
+        draw_number Time.now.year, left, DATE_ROW, INK, digits: 4, font: :small
         draw_text "-", left + (4 * step), DATE_ROW, INK, font: :small
-        two_figures.call(now.month, left + (5 * step), DATE_ROW, :small)
+        two_figures.call(Time.now.month, left + (5 * step), DATE_ROW, :small)
         draw_text "-", left + (7 * step), DATE_ROW, INK, font: :small
-        two_figures.call(now.day, left + (8 * step), DATE_ROW, :small)
+        two_figures.call(Time.now.day, left + (8 * step), DATE_ROW, :small)
 
         DAYS.each_with_index do |name, weekday|
-          draw_text name, :center, DAY_ROW, INK, font: :small if now.weekday == weekday
+          draw_text name, :center, DAY_ROW, INK, font: :small if Time.now.wday == weekday
         end
       elsif now.present?
         draw_text NOT_SET, :center, TIME_ROW, INK, font: :big
@@ -147,10 +149,13 @@ module ClockFace
     shown = -1
 
     game_loop do
-      # A cartridge with no clock chip never moves `now.second`, so the seconds the console has
+      # A cartridge with no clock chip never moves `second`, so the seconds the console has
       # been on are watched too: the bottom line ticks on with no clock at all.
-      if now.second != shown || frames_since_power_on / FRAMES_A_SECOND != running
-        shown = now.second
+      # Ruby's Time.now has no answer where there is no clock, so it is asked only where there is one.
+      second = 0
+      second = Time.now.sec if now.present? && now.set?
+      if second != shown || frames_since_power_on / FRAMES_A_SECOND != running
+        shown = second
         running = frames_since_power_on / FRAMES_A_SECOND
         face.changed
       end

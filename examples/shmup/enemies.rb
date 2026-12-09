@@ -69,8 +69,9 @@ module Shmup
       .....####.......
     ART
 
-    def initialize(build)
+    def initialize(build, random)
       @build = build
+      @random = random
       build.image(:flap_l1, "." => :transparent, "#" => :red) { WINGS_DOWN }
       build.image(:flap_l2, "." => :transparent, "#" => :red) { WINGS_UP }
       build.image(:flap_r1, "." => :transparent, "#" => :orange) { WINGS_DOWN }
@@ -125,7 +126,7 @@ module Shmup
     private
 
     def respawn(enemy)
-      enemy.x = @build.rand(0..(240 - SIZE)) # a fresh column, back at the top
+      enemy.x = @random.rand(0..(240 - SIZE)) # a fresh column, back at the top
       enemy.y = 0
     end
   end

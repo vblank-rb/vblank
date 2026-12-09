@@ -32,7 +32,7 @@ module Bird
   FURTHEST = 0.75
   DRIFT_SECONDS = 2.5
 
-  GAME = VBlank.game("BIRD", consoles: %i[gba]) do
+  GAME = VBlank.game("BIRD", consoles: %i[gba], plain_ruby: :compiled) do
     screen :tiled # tile mode: a background layer for the sky + a hardware sprite for the bird
 
     # A plain sky the bird flies over (one repeated tile).
