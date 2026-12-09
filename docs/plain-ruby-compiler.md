@@ -752,14 +752,34 @@ answers `size`, `+`, `<<`, `*` by a known count, `==`, `center`, `ljust`, `rjust
 padding, and drawing and logging. A String method with no meaning on the console's text
 (`encode`, `unpack1`, a Regexp) on played text is refused.
 
-**Built so far** (the first piece of this): words with a whole number the game changes in them, made by
-`"HP #{hp}"`, `hp.to_s` or `+` of words, are drawn by `draw_text` as today's front end draws them
-(`DSL::TextWithNumbers`): the words as written, and each number right-aligned in the room `digits:` gives it
-(4 by default), so the words after a number stay where they are as it grows or shrinks. That is not Ruby's
-text, which would move them, and it is the one difference. A fraction in words, a place that holds such words
-and that the game changes, and any String method on them (`size`, `==`, `upcase`, `format`, `center`) are
-refused in plain words. Still to build: played text with a room of characters (a list of character codes
-and a length), which makes those methods and Ruby's own spacing, and `draw_text` of it on a painted screen.
+**Built** (PlayedText, PlayedTexts, TextRoom): played text is a list of character codes, a byte each, made again where
+its line runs, as Ruby makes a String. `"HP #{hp}"`, `hp.to_s` (and `to_s(2)`, `to_s(8)`, `to_s(16)`), `+` of words
+and text, and `format` or `String#%` of played numbers make it. A number is its digits, with a sign first where it is
+below 0, so the words after it move as it grows, as Ruby's do. It answers `size`, `length`, `empty?`, `+`, `<<`, `*` by
+a number written out, `==`, `!=`, `===`, `upcase`, `downcase`, `center`, `ljust` and `rjust` by a width and a pad of one
+letter written out, `to_i`, `getbyte`, `sum`, `dup` and `to_s`, and `draw_text` draws it as a list of codes.
+`format` takes `%d %i %s %x %X %o %b %%`, the flags `-`, `0`, `+` and a space, and a width.
+
+- **The room is counted by the build.** A whole number is at most 11 characters (a sign and ten digits), a piece of
+  words is its length, `<<` adds what it is given. No push checks that the room is full. A `<<` on text made outside
+  the loop it is in, or in a loop whose rounds only the game can tell, is refused, since that would break the count.
+- **Where Ruby gives nil** (`getbyte` past the end) or writes something no digits here do (`%x` of a number below 0,
+  which Ruby writes as `..f`) the game stops on that pass in plain words.
+- **`digits:` keeps the old room.** `draw_text "HP #{hp}", 8, 8, :white, digits: 3` draws the words as the old front end
+  does (DSL::TextWithNumbers): each number right-aligned in a room of 3, so the words after it stay put. It is only
+  that, a room the game asked for, and it takes only words written in the call. A tiled screen keeps it too, with 4 as
+  the default, since each digit there is a sprite of its own. Without `digits:` on a painted screen, the words are
+  spaced as Ruby spaces them: `"HP #{hp}!"` is "HP 5!" and "HP 15!". **A game that drew `"HP #{hp}"` on the compiler
+  before and relied on the 4-digit room now gets Ruby's spacing, and adds `digits: 4` to keep the old one.**
+- **Costs.** Building a line of words and a number is a few hundred instructions a pass; a format of two numbers in
+  widths is about twice that (test_played_text_cost.rb). A text that can hold more than 40 characters warns
+  (IR::Guardrails::Checks::PlayedTextLarge). Drawing played text is the real cost: `draw_text` of a list of codes
+  (DSL::ListText) takes several times what `draw_number` takes for the same digits. The test pins the gap.
+- **Still refused**, each in plain words: a fraction in words (Ruby's `0.5` text), a width, count or pad the game works
+  out, a base other than 2, 8, 10 or 16, a letter past ASCII, `%c`, a precision, a text kept in a place that outlives the
+  pass or one of several (a test picking between two texts), an Array of played texts, played text handed to a verb
+  other than `draw_text`, `call :"level#{level}"` (a Symbol made from text), and every String method with no meaning on the console (`encode`, `unpack1`, a Regexp). On a tiled screen the words are the
+  sprites' room, so a String method on them is refused as it was.
 
 ## The prelude: Ruby's core, written in Ruby
 
@@ -1107,7 +1127,7 @@ per-frame code may use (2026-12-02) came after this table and leaves each of the
   as on the old front end, not warned.
 - `lives.nonzero? || 1` and `alive = hp` where `alive` started as `true`: a place that is a number
   on one line and true or false on another is the tagged value, which stays refused.
-- `call :"level#{level}"`: waits on played text (gba-0fzvl.42).
+- `call :"level#{level}"`: refused, since it needs a Symbol made from played text, which is not built.
 - A loop on a plain number in setup that never ends is Ruby's: it hangs, and `SetupNotice` says
   where every ten seconds. `while left` in per-frame code with no `break` in it is refused at the
   first round.

@@ -960,6 +960,11 @@ module VBlank
       # (IR::Guardrails::Checks::ArrayRoomGuessed).
       def guessed_array_rooms = compiled_array_rooms.select(&:guessed?)
 
+      # Each text of per-frame code that can be long (Guardrails::Checks::PlayedTextLarge), made again on every pass.
+      def large_played_texts
+        compiled_array_rooms.grep(TextRoom).reject(&:taken_back?).select { |room| room.most > IR::Guardrails::Checks::PlayedTextLarge::MOST_SMALL_CHARACTERS }
+      end
+
       # The reads of an Array where Ruby may give nil, and what the game does with what they give (NilAnswers).
       attr_reader :nil_answers
 

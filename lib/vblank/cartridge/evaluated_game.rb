@@ -148,6 +148,7 @@ module VBlank
            IR::Guardrails::Checks::OnceMadeAsPlayed.new(onces_made_as_played),
            IR::Guardrails::Checks::ObjectRoomGuessed.new(guessed_object_rooms),
            IR::Guardrails::Checks::ArrayRoomGuessed.new(guessed_array_rooms),
+           IR::Guardrails::Checks::PlayedTextLarge.new(large_played_texts),
            IR::Guardrails::Checks::OutsideDataCopied.new(copied_outside_data),
            IR::Guardrails::Checks::LayerHoldsNothing.new(sprites),
            IR::Guardrails::Checks::StackNotHonored.new(sprites)]
@@ -178,6 +179,10 @@ module VBlank
       # The Arrays of a game on the plain Ruby compiler that it adds to and gave no room
       # (RubyCompiler::ArrayRoom), and none for a game on today's front end.
       def guessed_array_rooms = RubyCompiler.compiling?(@builder) ? @builder.guessed_array_rooms : []
+
+      # The texts of a game on the plain Ruby compiler that can be long (RubyCompiler::TextRoom), and none for a game on
+      # today's front end.
+      def large_played_texts = RubyCompiler.compiling?(@builder) ? @builder.large_played_texts : []
 
       # The big data a game on the plain Ruby compiler keeps outside it that each build copies
       # (RubyCompiler::OutsideState#copied_data), and none for a game on today's front end.

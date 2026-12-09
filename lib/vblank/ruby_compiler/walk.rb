@@ -1155,7 +1155,7 @@ end
         UnpackingHandles.refuse_unread_arguments!(place(node), name, arguments, keywords) if UnpackingHandles.handle?(receiver)
         arguments = arguments.map { |given| verb_argument(node, name, given) }
         keywords = keywords.transform_values { |given| verb_argument(node, name, given) }
-        arguments = text_given_to_verb(node, name, arguments)
+        arguments = text_given_to_verb(node, name, arguments, keywords)
         if name.end_with?("!")
           @builder.var_copies.note_change(receiver, name, place(node))
           @builder.keep_pass_local(receiver.name) if receiver.is_a?(DSL::Value) && receiver.handle?

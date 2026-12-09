@@ -475,11 +475,16 @@ module VBlank
       end
 
       # +arguments+ of the verb +name+, played text in them handed as the list of its character codes, which `draw_text` draws.
-      def text_given_to_verb(node, name, arguments)
+      def text_given_to_verb(node, name, arguments, keywords)
         arguments.map do |given|
           next given unless given.is_a?(PlayedText)
 
           refuse_not_built!(node, "Text the game works out handed to `#{name}`") unless name == :draw_text
+          if keywords.key?(:digits)
+            raise Refused.at(place(node), "`digits:` given with text that is already made",
+                             why: "A room for each number needs the numbers, and made text holds characters.",
+                             fix: "To fix this, write the words in the call, `draw_text \"HP \#{hp}\", 8, 8, :white, digits: 3`, or leave `digits:` out.")
+          end
           given.room.list
         end
       end

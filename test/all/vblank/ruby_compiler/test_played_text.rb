@@ -179,4 +179,40 @@ class TestPlayedText < Minitest::Test
     end
     shows_alike([8, 8, 40, 8], spelled_answer, game)
   end
+
+  # `digits:` is a room for each number of the words written in the call. Text kept in a local has made its characters.
+  def test_digits_given_with_text_already_made_is_refused
+    refused("digits: with a local", /`digits:` given with text that is already made/, on: :compiled) do
+      screen :bitmap
+      score = 0
+      game_loop do
+        score += 1
+        label = "S #{score}"
+        draw_text label, 8, 8, :white, digits: 3
+      end
+    end
+  end
+
+  # What the spacing was before: a game that asks for the room gets it, the numbers right-aligned.
+  def test_digits_keeps_each_number_in_a_room_as_the_old_front_end_draws_it
+    game = proc do
+      screen :bitmap
+      score = 0
+      game_loop do
+        score += 1
+        draw_text "S #{score}!", 8, 8, :white, digits: 3
+      end
+    end
+    shows_alike([8, 8, 40, 8], game, game)
+  end
+
+  def test_a_tiled_screen_keeps_the_room_of_each_number_since_each_digit_is_a_sprite
+    game = proc do
+      screen :tiled
+      score = 0
+      draw_text "S #{score}!", 8, 8, :white
+      game_loop { score += 1 }
+    end
+    shows_alike([8, 8, 60, 8], game, game)
+  end
 end
