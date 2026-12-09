@@ -383,8 +383,8 @@ module VBlank
             turn_cycles += [rows, 0].max.positive? ? Runtime::SoundRows.held_most(rows) * KEY_TURN : 0
             all_numbered = plan.effects.each_with_index
             single_wakes = {}
-            running = at_once && (running&.to_set || dearest_free_numbers(all_numbered, at_once) do |number|
-              single_wakes[number] = self.class.new(songs, lists, **options, at_once: at_once, running: [number]).wake
+            running = at_once && (running&.to_set || dearest_free_numbers(all_numbered, at_once, single_wakes) do |numbers|
+              self.class.new(songs, lists, **options, at_once: at_once, running: numbers).wake
             end)
             numbered = all_numbered.select { |effect, number| effect.group.positive? || running.nil? || running.include?(number) }
             group_words = numbered.select { |effect, _| effect.group.positive? }.map { |_, number| number / 8 }.uniq.size
@@ -953,18 +953,27 @@ module VBlank
             walked + stepped + ((effect_voices + resting(working).size) * HEARD) + (effect_voices * (RELEASE + (steps ? RELEASE_STEPS : 0) + DUE_HELD))
           end
 
+          # Sets of effects this many or fewer are each summed, and the dearest taken (#dearest_free_numbers).
+          SETS_SUMMED_AT_MOST = 3000
+
           # The numbers, in rank order, of the effects of no group a wake can have running when the game caps them at +at_once+
-          # (nil for no cap, and nil back): the +at_once+ whose sums are the largest. Each effect is weighed by the whole sum with it
-          # alone running, which holds its voices, words, parts and notes as the sum counts them, not only its own frames; the block
-          # builds that sum for the effect +number+. What the +at_once+ dearest add up to is then at least any other set's, as the
-          # parts the effects share (a word, a voice) are counted once however many of them use them.
-          def dearest_free_numbers(numbered, at_once)
+          # (nil for no cap, and nil back): the +at_once+ whose sum is the largest. The block gives the whole sum with the numbers
+          # it is passed running, which holds their voices, words, parts and notes as the sum counts them, not only each one's own
+          # frames. Where the sets are few every one is summed and the dearest taken. Otherwise each effect is summed alone into
+          # +single_wakes+, the dearest ones taken, and the wake made at least what none running costs plus their largest additions
+          # (see #initialize), since the parts effects share (a word, a voice) are counted once however many of them use them.
+          def dearest_free_numbers(numbered, at_once, single_wakes)
             return nil if at_once.nil?
 
-            free = numbered.select { |effect, _| effect.group.zero? }
+            free = numbered.select { |effect, _| effect.group.zero? }.map(&:last)
             return nil if free.size <= at_once
 
-            free.max_by(at_once) { |_, number| yield(number) }.map(&:last).to_set
+            if free.combination(at_once).size <= SETS_SUMMED_AT_MOST
+              free.combination(at_once).max_by { |numbers| yield(numbers) }.to_set
+            else
+              free.each { |number| single_wakes[number] = yield([number]) }
+              free.max_by(at_once) { |number| single_wakes.fetch(number) }.to_set
+            end
           end
 
           # What a driver that caps the effects of no group running at once adds to deciding the asks (SoundProgram.emit_effects_capped):

@@ -68,9 +68,9 @@ class TestSNESEffectsAtOnceBound < Minitest::Test
 
   # Effects of one, two and three recorded parts, some on the square voices, playing different notes: a game whose effects differ in
   # more than their part count, so what a set of them costs is not the sum of one number each.
-  private def mixed_program
+  private def mixed_program(counts = [1, 1, 2, 2, 1, 3, 2, 1, 1, 2])
     effects = {}
-    [1, 1, 2, 2, 1, 3, 2, 1, 1, 2].each_with_index do |count, number|
+    counts.each_with_index do |count, number|
       notes = [Score::Note.new(at: 0, key: :C4, length: 6), Score::Note.new(at: number.even? ? 12 : 2, key: :D4, length: 3)]
       parts = Array.new(count) { |part| Score::Part.new(plays: (number % 3).zero? && part.zero? ? nil : :organ, notes: notes) }
       effects[:"e#{number}"] = Score.new(tempo: 150, parts: parts)
@@ -98,6 +98,19 @@ class TestSNESEffectsAtOnceBound < Minitest::Test
 
         assert_operator bound, :>=, wake, "cap #{count}, effects #{set.inspect}"
       end
+    end
+  end
+
+  # Too many sets to sum each (twenty effects, ten at once): the bound still holds over sets drawn from them.
+  def test_the_sum_is_at_least_the_wake_of_sets_drawn_from_many_effects
+    program = SNES::EffectWakeCost.passing_over { mixed_program(Array.new(20) { |number| 1 + (number * 7 % 3) }) }
+    bound = wake_at_once(program, 10)
+    draw = Random.new(28)
+    100.times do
+      set = (0...20).to_a.sample(10, random: draw)
+      wake = SNES::EffectWakeCost.from_program(program, at_once: 10, running: set).wake
+
+      assert_operator bound, :>=, wake, "effects #{set.sort.inspect}"
     end
   end
 end
