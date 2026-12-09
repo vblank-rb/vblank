@@ -194,7 +194,7 @@ end
 
   # A game's own `to_s` would be per-frame code.
   def test_text_with_another_value_in_it_is_refused
-    refused("a played number", /`==` on words with a number the game changes/, on: :compiled) { m = 0; n = 0; game_loop { m += 1; n += 1 if "n#{m}" == "n1" } }
+    agrees("a played number", reads: %i[m n], passes: 3, on: COMPILER) { m = 0; n = 0; game_loop { m += 1; n += 1 if "n#{m}" == "n1" } }
     refused("a Range", /A String with a Range in it/, on: :compiled) { m = 0; game_loop { m += 1 if "#{1..2}" == "1..2" } } # rubocop:disable Style/RedundantInterpolation -- what is refused
   end
 
