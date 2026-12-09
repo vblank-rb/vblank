@@ -626,6 +626,11 @@ module VBlank
             nil
           end
 
+          # The values the log +entries+ write to KON, each once, in the order first written.
+          def key_on_values(entries, voicing = NO_VOICING)
+            writes(entries, voicing).filter_map { |register, *value| value.first if register == KEY_ON }.uniq
+          end
+
           def after(entries, voicing = NO_VOICING)
             held = { FLAGS => SOUND_OFF, KEY_OFF => 0 }
             writes(entries, voicing).each do |register, *value|

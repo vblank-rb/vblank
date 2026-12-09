@@ -1,0 +1,135 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+# What SNES::CheckedRun leaves out of its comparison of the sound unit's registers with the
+# interpreter's sound log (CheckedRun#dsp_difference), each held to the nearest wrong cartridge: one
+# register wrong beside an allowance still fails. The cartridge is played in the emulator as it
+# is; the run's record of the sound unit's registers is then written over with the wrong one, the
+# way the cartridge's own write would have left it.
+class TestSNESCheckedRunSoundAllowances < Minitest::Test
+  SNES = VBlank::IR::Backends::SNES
+  DSP = SNES::DSPWrites
+  Score = VBlank::Audio::Score
+  Disagreement = VBlank::IR::Backends::RunComparison::Disagreement
+
+  FRAMES = 40
+
+  # A checked run whose record of the registers is changed by the block, which is handed the
+  # registers (a copy, a string of 128 bytes) at each pass's end.
+  private def run_writing(&wrong)
+    Class.new(SNES::CheckedRun) do
+      define_method(:dsp_registers_after_strikes) do
+        registers = super()
+        wrong.call(registers.dup)
+      end
+    end.new
+  end
+
+  # A song of three notes' voices and a chime on the timer, struck inside the frame (Runtime::Strikes).
+  private def striking_game
+    chime = Score.new(tempo: 50, ticks_per_beat: 60, length: 15, plays_once: true, on_timer: true,
+                      parts: [Score::Part.new(notes: (0...5).map { |n| Score::Note.new(at: n * 3, key: :E5, length: 1) })])
+    code = proc do
+      enable_sound
+      song(:tune) do
+        voice(:low) { 256.times { note :C3, :sixteenth } }
+        voice(:middle) { 256.times { note :G3, :sixteenth } }
+        voice(:high, plays: :wave) { 256.times { note :C4, :sixteenth } }
+      end
+      play_song :tune
+      sfx = sound_effects :sfx, { chime: chime }
+      pass = var :pass, 0
+      started = var :started, 0
+      game_loop do
+        pass += 1
+        if started == 0 && frames_since_power_on >= 10
+          started = 1
+          sfx.play :chime
+        end
+      end
+    end
+    builder = VBlank::Builder.new
+    builder.instance_eval(&code)
+    builder.finalize_program
+    builder.program.copy.tap { |program| program.console = :snes }
+  end
+
+  # Timer 0 on the sound unit counts 8000 a second, so a divider of 96 wakes 83 and a third a second.
+  WAKES = Rational(8000, 96)
+
+  # A song with a recorded part, and a recorded effect beside it: the recordings take voices past
+  # the Advance's four.
+  private def recording_game
+    keys = %i[C4 E4 G4 C5 G4 E4]
+    song = Score.new(tempo: 120, ticks_per_beat: 24, length: 96, plays_once: true, priority: 5,
+                     parts: [Score::Part.new(plays: :pluck, notes: keys.each_with_index.map { |key, i| Score::Note.new(at: i * 16, key: key, length: 12) })])
+    click = Score.new(tempo: 150, ticks_per_beat: 24, length: 8, plays_once: true,
+                      parts: [Score::Part.new(plays: :click, notes: [Score::Note.new(at: 0, key: :C4, length: 6)])])
+    VBlank.game("RECORDINGS WRONG", consoles: %i[snes]) do
+      screen :bitmap
+      enable_sound
+      sound_driver interrupts_per_second: WAKES
+      instrument :pluck, pcm: [50, -50] * 400, rate: 8000, note: :C4
+      instrument :click, pcm: [70, -70] * 200, rate: 8000, note: :C4
+      fx = sound_effects :sfx, { click: click }
+      music = songs :music, [song]
+      count = var(:count, 0)
+      game_loop do
+        music.play 0 if count == 0
+        fx.play :click if count % 41 == 7
+        beep 1000, duty: :eighth, decay: :none if count == 3
+        count.store! count + 1
+        wait_vblank
+      end
+    end.program(console: :snes)
+  end
+
+  private def assert_disagrees(run, program, phrase)
+    failure = assert_raises(Disagreement) { run.run(program, frames: FRAMES) }
+    assert_match(phrase, failure.message)
+  end
+
+  # The cartridge written over with nothing is the cartridge itself: the games agree with the
+  # interpreter, so what the tests below see is the wrong write and not the game.
+  def test_the_games_agree_with_the_interpreter_as_they_are
+    SNES::CheckedRun.new.run(striking_game, frames: FRAMES)
+    SNES::CheckedRun.new.run(recording_game, frames: FRAMES)
+  end
+
+  # KON is left out where effects strike (a note struck at its tick's time is keyed after a tune's note
+  # the log puts later in the frame), but the register does not hold anything: a key-on of every voice
+  # at once is no voice the game keys.
+  def test_a_key_on_of_every_voice_disagrees_where_effects_strike
+    wrong = run_writing { |registers| registers.tap { |r| r.setbyte(DSP::KEY_ON, 0xFF) } }
+    assert_disagrees(wrong, striking_game, /\$4C/)
+  end
+
+  # ...and what the allowance leaves in is held: a key-off bit wrong beside it fails.
+  def test_a_key_off_wrong_disagrees_where_effects_strike
+    wrong = run_writing { |registers| registers.tap { |r| r.setbyte(DSP::KEY_OFF, r.getbyte(DSP::KEY_OFF) ^ 0x01) } }
+    assert_disagrees(wrong, striking_game, /\$5C/)
+  end
+
+  # A voice of the Advance's four, where recordings play beside them, is held to the log: its pitch
+  # wrong fails.
+  def test_a_console_voice_register_wrong_disagrees_where_recordings_play
+    pitch = (DSP::CHANNEL_VOICES.fetch(VBlank::IR::Backends::Reference::Player::BEEP_CHANNEL) << 4) + DSP::PITCH_LOW
+    wrong = run_writing { |registers| registers.tap { |r| r.setbyte(pitch, r.getbyte(pitch) ^ 0x10) } }
+    assert_disagrees(wrong, recording_game, /\$#{format('%02X', pitch)}/)
+  end
+
+  # Where recordings play, KON is not held to the log (it holds whichever voice was keyed on last): but
+  # every voice keyed at once is no voice the game keys.
+  def test_a_key_on_of_every_voice_disagrees_where_recordings_play
+    wrong = run_writing { |registers| registers.tap { |r| r.setbyte(DSP::KEY_ON, 0xFF) } }
+    assert_disagrees(wrong, recording_game, /\$4C/)
+  end
+
+  # The key-off bits of the console's own voices stay held where recordings play.
+  def test_a_console_voice_key_off_bit_wrong_disagrees_where_recordings_play
+    bit = 1 << DSP::CHANNEL_VOICES.fetch(VBlank::IR::Backends::Reference::Player::BEEP_CHANNEL)
+    wrong = run_writing { |registers| registers.tap { |r| r.setbyte(DSP::KEY_OFF, r.getbyte(DSP::KEY_OFF) ^ bit) } }
+    assert_disagrees(wrong, recording_game, /\$5C/)
+  end
+end

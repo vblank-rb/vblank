@@ -54,8 +54,10 @@ module VBlank
           # they share. Which recordings sound is held instead, at every moment (HeadlessRun#active_samples).
           #
           # In a game whose sound effects are struck inside the frame (+strikes+, Runtime::Strikes), KON is not
-          # held to it either: it holds whichever voice was keyed on last, and a note struck at its tick's own
-          # time is keyed after a tune's note the log puts later in the frame. Each key-on is still in the log.
+          # held to the log's last key-on either: it holds whichever voice was keyed on last, and a note struck at
+          # its tick's own time is keyed after a tune's note the log puts later in the frame. Each key-on is still
+          # in the log, so KON is held to nought, a voice's bit that the log keys on by then, or (where recordings
+          # play) a voice's bit a recording plays on (#key_on_difference).
           def dsp_difference(strikes: false)
             voicing = rom.built.sound_voicing
             recordings = !rom.built.recording_names.empty?
@@ -75,11 +77,27 @@ module VBlank
                 format("$%<register>02X holds $%<got>02X, the log says $%<value>02X", register: register, got: got,
                                                                                        value: value) if got != value
               end
+              if strikes || recordings
+                keyed = key_on_difference(held.getbyte(DSPWrites::KEY_ON), logged_entries.take(logged), voicing,
+                                          recordings ? 0xFF & ~console_bits : 0)
+                wrong << keyed if keyed
+              end
               next if wrong.empty?
 
               return "the wait at the end of pass #{i + 1}: the sound unit's DSP registers: #{wrong.join(', ')}"
             end
             nil
+          end
+
+          # Why KON, where it is not held to the log's last key-on (#dsp_difference), still holds nothing the game
+          # never keys: nought, one voice's bit that +entries+ key on (DSPWrites.key_on_values) or that a recording
+          # plays on (+recording_bits+, the voices the console's own sounds do not use), and no other.
+          def key_on_difference(held, entries, voicing, recording_bits)
+            recorded = (0..7).map { |voice| 1 << voice }.select { |bit| recording_bits.anybits?(bit) }
+            return if ([0, *DSPWrites.key_on_values(entries, voicing)] + recorded).include?(held)
+
+            format("$%<register>02X holds $%<got>02X, which no key-on of the log or of a recording made",
+                   register: DSPWrites::KEY_ON, got: held)
           end
 
           # The interpreter's picture over the cartridge's screen, as the cartridge's Moments hold it
