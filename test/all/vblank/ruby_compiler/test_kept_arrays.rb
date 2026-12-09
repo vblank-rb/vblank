@@ -58,7 +58,7 @@ class ArrayOther
 end
 
 # A part that keeps an Array it is given, or passes one through.
-class ArrayKeeper
+class ArrayKeepsItems
   def initialize = @held = nil
 
   attr_reader :held
@@ -79,7 +79,7 @@ ArrayHeld = Struct.new(:items, :n)
 class TestKeptArrays < Minitest::Test
   include RubyAnswers
 
-  private def answer_parts = [*super, "ArrayHolder", "ArrayOther", "ArrayRead", "ArrayHeld", "ArrayKeeper"]
+  private def answer_parts = [*super, "ArrayHolder", "ArrayOther", "ArrayRead", "ArrayHeld", "ArrayKeepsItems"]
 
   def test_a_local_given_one_array_on_each_side_of_a_branch
     agrees("if a.odd?; q = [a]", reads: %i[a b], passes: 4, on: COMPILER) do
@@ -176,7 +176,7 @@ class TestKeptArrays < Minitest::Test
   def test_a_started_over_array_that_a_part_kept_in_a_field
     agrees("keeper.keep(xs); xs = Array.new", reads: %i[a b], passes: 60, on: COMPILER) do
       xs = Array.new(capacity: 8)
-      keeper = ArrayKeeper.new
+      keeper = ArrayKeepsItems.new
       a = 0
       b = 0
       game_loop do
@@ -195,7 +195,7 @@ class TestKeptArrays < Minitest::Test
   def test_a_started_over_array_that_a_part_method_holds_as_a_parameter_while_it_is_given_another
     agrees("keeper.restart(xs)", reads: %i[a b], passes: 60, on: COMPILER) do
       xs = Array.new(capacity: 8)
-      keeper = ArrayKeeper.new
+      keeper = ArrayKeepsItems.new
       a = 0
       b = 0
       game_loop do
@@ -270,7 +270,7 @@ class TestKeptArrays < Minitest::Test
   def test_a_started_over_array_that_a_func_given_it_holds_across_the_new_one
     agrees("func(:restart) { xs = Array.new }", reads: %i[a b], passes: 60, on: COMPILER) do
       xs = Array.new(capacity: 8)
-      keeper = ArrayKeeper.new
+      keeper = ArrayKeepsItems.new
       a = 0
       b = 0
       func(:restart) do
@@ -540,7 +540,7 @@ class TestKeptArrays < Minitest::Test
   # Struct, a list of lists or a second name that holds a round's Array keeps reading it once the next round has made another.
   def test_one_made_in_a_loop_and_kept_outside_it_that_a_part_also_keeps
     agrees("last = [i, a]; keeper.keep(last)", reads: %i[a b], passes: 30, on: COMPILER) do
-      keeper = ArrayKeeper.new
+      keeper = ArrayKeepsItems.new
       a = 0
       b = 0
       game_loop do
@@ -591,7 +591,7 @@ class TestKeptArrays < Minitest::Test
 
   def test_one_made_in_a_loop_and_kept_outside_it_that_a_part_method_holds_as_a_parameter
     agrees("last = [i, a]; keeper.pass_through(last)", reads: %i[a b], passes: 30, on: COMPILER) do
-      keeper = ArrayKeeper.new
+      keeper = ArrayKeepsItems.new
       a = 0
       b = 0
       game_loop do
