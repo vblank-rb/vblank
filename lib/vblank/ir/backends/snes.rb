@@ -143,13 +143,6 @@ module VBlank
         # lowering's findings, and the sprite pieces it made of each picture.
         Fit = Data.define(:cartridge, :settings, :lowering, :findings, :sprite_pieces)
 
-        # +sleeps_every_pass+ builds the cartridge a checked run reads, in which every pass sleeps
-        # until the next blank, even one that ends inside a blank (Runtime::Frame#emit_sleep_unless_in_blank).
-        # Every other build leaves it unset, and a game without music is the same bytes either way.
-        def initialize(sleeps_every_pass: false)
-          @sleeps_every_pass = sleeps_every_pass
-        end
-
         # What the build found to say about what it decided (Cartridge::LoweredBuild).
         def findings = (@findings ||= [])
 
@@ -266,7 +259,7 @@ module VBlank
           carries = cache.facts.carries(board, screen_colors: settings.screen_colors, sprite_colors: settings.sprite_colors,
                                                sprite_tiles: settings.sprite_tiles, background_tiles: settings.background_tiles,
                                                console_player: settings.console_player)
-          Runtime.reserve(memory, carries, notes_apart: settings.notes_apart, counts_by_pass: @sleeps_every_pass)
+          Runtime.reserve(memory, carries, notes_apart: settings.notes_apart)
           Runtime::Frame.reserve_last_pass(memory) if cache.plan.keeps_last_pass_number?
           memory.keep_scratch_room(Runtime.scratch_bytes(carries, fractions: Lowering.fractions_named?(program)))
           lowering = try.made = Lowering.new(program, memory: memory, sprite_squares: settings.sprite_squares,
@@ -294,7 +287,7 @@ module VBlank
           end
           lowering.refuse_handed_over!
           lowering.refuse_crowded_scenes!
-          runtime = Runtime.sections(memory, carries, lowering, sleeps_every_pass: @sleeps_every_pass)
+          runtime = Runtime.sections(memory, carries, lowering)
           try_findings = [*lowering.sprite_table_findings, *lowering.crowded_scene_findings, *lowering.scene_recording_findings]
           try_findings.concat(routines_without_their_chip(program)) unless carries.chip?
           sprite_pieces = lowering.sprite_pieces_built

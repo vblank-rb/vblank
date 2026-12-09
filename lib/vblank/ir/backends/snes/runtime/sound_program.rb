@@ -169,7 +169,7 @@ module VBlank
           # written volume in the high four bits and the volume heard in the low four, and a
           # RELEVELED entry's level is the volume heard. The
           # console's own sound log (Sound's rt_sound_log) keeps beside each entry how many marks had
-          # gone (LOG_MARKS), and beside each pass's count the marks at its end (MARKS_BY_PASS), so a
+          # gone (LOG_MARKS), so a
           # reader puts the two logs in the interpreter's order (HeadlessRun#merged_sound_entries).
           module SoundProgram
             WANTED = "rt spc wanted"                   # The song the pass asked for, by its number; nought for none
@@ -186,7 +186,6 @@ module VBlank
             BUSY = "rt spc busy"                       # 1 while a command of the game's is set out in the mailboxes
             OWED = "rt spc owed"                       # Blanks that came while BUSY, their marks not sent yet
             LOG_MARKS = "rt spc log marks"             # Marks sent as each sound log entry was written
-            MARKS_BY_PASS = "rt spc marks by pass"     # Marks sent as each pass's wait ended
             # In a game with sound effects ("Sound effects", above): the pass's asks as a bit an
             # effect, by its number in rank order, a word for each sixteen effects (the first eight in
             # the low byte); the same as the pass's end published them, for the next mark;
@@ -615,7 +614,7 @@ module VBlank
             module_function
 
             # +effects+ is how many sound effects the game has.
-            def reserve(memory, follows_level: false, effects: 0, timer: false, keeps_last: false, counts_by_pass: false)
+            def reserve(memory, follows_level: false, effects: 0, timer: false, keeps_last: false)
               [WANTED, STOPS, STOPS_PUBLISHED, HELD_WANTED, HOLDS, HOLDS_PUBLISHED, PUBLISHING, CHANGED, PUBLISHED, MARKS, BUSY,
                OWED, MARKS_LATE].each { |name| memory.reserve(name, 2) }
               memory.reserve(PUBLISHED_LEVEL, 2) if follows_level
@@ -635,7 +634,6 @@ module VBlank
                 memory.reserve_table(GROUPS_TOUCHED, effects * 2)
               end
               memory.reserve_table(LOG_MARKS, Sound::LOG_LENGTH * 2)
-              memory.reserve_table(MARKS_BY_PASS, Frame::STEPS_KEPT * 2) if counts_by_pass
             end
 
             # The bytes of PASS_BITS for +effects+ sound effects: a word for each sixteen.

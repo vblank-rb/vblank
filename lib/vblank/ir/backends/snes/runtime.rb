@@ -57,7 +57,7 @@ module VBlank
           # the copy of the screen's interrupt it runs meanwhile after the rest, so a plain cartridge's places do not move.
           # +notes_apart+ holds the places the songs' notes apart are read through (Music, "A song's
           # notes apart"), for a try that knows they go apart.
-          def reserve(memory, carries, notes_apart: false, counts_by_pass: false)
+          def reserve(memory, carries, notes_apart: false)
             c = carries
             if c.doubled
               PaintDoubled.reserve(memory, band: c.shown_band,
@@ -76,10 +76,10 @@ module VBlank
             Chip.reserve(memory, extra_buttons: c.extra_buttons, controllers: c.controllers) if c.chip?
             Letterbox.reserve(memory, band: c.shown_band) if c.screen_off_round_picture?
             Sound.reserve(memory, queued: c.songs, effects: c.effects.positive?, strikes: !c.effect_clock_step.nil?,
-                                  interrupts: !c.effect_tempo_step.nil?, counts_by_pass: counts_by_pass) if c.sound
+                                  interrupts: !c.effect_tempo_step.nil?) if c.sound
             reserve_music(memory, c, notes_apart: notes_apart) if c.songs
             SoundProgram.reserve(memory, follows_level: c.follows_level, effects: c.effects, timer: c.sound_timer,
-                                                                keeps_last: c.keeps_last, counts_by_pass: counts_by_pass) if c.sound_program
+                                                                keeps_last: c.keeps_last) if c.sound_program
             SoundRows.reserve(memory, places: c.sound_rows) if c.sound_rows
             Recordings.reserve(memory, glides: c.glides, chip_envelopes: c.chip_envelopes, sides: c.recorded_pans) if c.samples
             Mosaic.reserve(memory) if c.mosaic
@@ -100,9 +100,8 @@ module VBlank
           # carries +carries+. +lowering+ gives what only lowering the game finds out:
           # the routine run at each frame boundary, the wave voice's waveforms, the sections of its
           # songs and of its plays of recordings, where it keeps its music volume, the layers it bends,
-          # and how its layers and sprites are drawn. +sleeps_every_pass+ for the cartridge a checked
-          # run reads (Frame#emit_sleep_unless_in_blank).
-          def sections(memory, carries, lowering, sleeps_every_pass: false)
+          # and how its layers and sprites are drawn.
+          def sections(memory, carries, lowering)
             c = carries
             lowered = lowered_facts(c, lowering)
             vectors = W65816.new("runtime vectors", home: :first)
@@ -114,7 +113,7 @@ module VBlank
             Int32.emit(asm, s.int32, divides: lowering.divides?)
             pad = s.pad
             Frame.emit(asm, memory, pad: pad, tap: s.tap, sound: c.sound, extra_buttons: c.extra_buttons,
-                                    controllers: c.controllers, dims: c.dims, sleeps_every_pass: sleeps_every_pass,
+                                    controllers: c.controllers, dims: c.dims,
                                     count_at: count_at, sound_program: c.sound_program, sound_rows: c.sound_rows)
             Blank.emit(asm, memory, s.blank)
             lists = s.lists

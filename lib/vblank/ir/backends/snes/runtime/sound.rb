@@ -184,13 +184,6 @@ module VBlank
             LOG = "rt sound log"
             LOGGED = "rt sound logged"
             LOG_LENGTH = 256
-            # ...and how many there were where each of the last Frame::STEPS_KEPT passes' waits ended,
-            # the music of the frames it took played (Music), by the pass's number less its multiples
-            # of STEPS_KEPT: the pass's number's low word, so a reader can tell the slot is this
-            # pass's, then the count. That is the interpreter's log as the pass's frame boundary
-            # leaves it.
-            LOGGED_BY_PASS = "rt sound logged by pass"
-            LOGGED_SLOT_BYTES = 4
             # Frames still to move the recordings and the music on by, where a wait ends.
             TICKS_LEFT = "rt sound ticks left"
             # Where the sound unit's memory ends for what is sent: its last 64 bytes are where its
@@ -215,9 +208,8 @@ module VBlank
 
             # +strikes+ for a game whose sound effects are struck inside the frame (Strikes), which
             # sends them ahead, so has a queue and effects too; +interrupts+ where their tempo is counted on a
-            # driver's own interrupt (Music#emit_find_first_tick). +counts_by_pass+ keeps the log's count as each pass's wait ends
-            # (LOGGED_BY_PASS), which only a checked run reads (SNES#initialize's +sleeps_every_pass+).
-            def reserve(memory, queued: false, effects: false, strikes: false, interrupts: false, counts_by_pass: false)
+            # driver's own interrupt (Music#emit_find_first_tick).
+            def reserve(memory, queued: false, effects: false, strikes: false, interrupts: false)
               if queued
                 memory.reserve_table(QUEUE, QUEUE_ENTRIES * ENTRY_BYTES)
                 memory.reserve(QUEUE_HEAD, 2)
@@ -235,7 +227,6 @@ module VBlank
               memory.reserve(DROPPED, 2)
               memory.reserve(LOGGED, 2)
               memory.reserve_table(LOG, LOG_LENGTH * 2)
-              memory.reserve_table(LOGGED_BY_PASS, Frame::STEPS_KEPT * LOGGED_SLOT_BYTES) if counts_by_pass
               memory.reserve(TICKS_LEFT, 2)
             end
 
@@ -910,8 +901,10 @@ module VBlank
 
             # rt_sound_frame, where a pass's wait ends: for every frame the pass took, the recordings'
             # count moved on and then the music played (Reference#advance_frame's order: the mix, then
-            # the player); and, kept for the pass, which recordings sound then (Recordings) and how many
-            # entries the log holds, with the pass's number written last (LOGGED_BY_PASS).
+            # the player); and, kept for the pass, which recordings sound then (Recordings). It ends at
+            # rt_sound_frame_done, where a checked run stops the emulator to read the log's count and the
+            # marks sent, the interpreter's log as the pass's frame boundary leaves it
+            # (HeadlessRun#read_pass_boundary); the label costs no bytes.
             def emit_frame(asm, memory, songs, samples)
               asm.label("rt_sound_frame")
               if songs || samples
@@ -926,26 +919,7 @@ module VBlank
               end
               asm.jsr(asm.abs("rt_recordings_kept_for_pass")) if samples
               emit_ahead_sent_at_frame(asm, memory) if memory.reserved?(AHEAD)
-              if memory.reserved?(LOGGED_BY_PASS) # only in the cartridge a checked run reads (SNES#initialize)
-                # The pass's place in each table is worked out once: the pass's number in Y, its place in the
-                # table of words in X, doubled for the table of two words.
-                asm.lda(asm.abs(memory[Frame::PASSES]))
-                asm.tay
-                asm.and_a(Frame::STEPS_KEPT - 1)
-                asm.asl
-                if memory.reserved?(SoundProgram::MARKS) # the marks sent by then, before the pass's number (SoundProgram)
-                  asm.tax
-                  asm.lda(asm.abs(memory[SoundProgram::MARKS]))
-                  asm.sta(memory.indexed(asm, SoundProgram::MARKS_BY_PASS))
-                  asm.txa
-                end
-                asm.asl
-                asm.tax
-                asm.lda(asm.abs(memory[LOGGED]))
-                asm.sta(memory.indexed(asm, LOGGED_BY_PASS, 2))
-                asm.tya
-                asm.sta(memory.indexed(asm, LOGGED_BY_PASS))
-              end
+              asm.label("rt_sound_frame_done")
               asm.rtl
             end
 
