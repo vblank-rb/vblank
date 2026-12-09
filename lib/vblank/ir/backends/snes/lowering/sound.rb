@@ -195,7 +195,7 @@ module VBlank
             # A score's +tick_rate+ and the timer's own settings (+timer_rate+, +interrupt_rate+, +laid_in_ticks+ and +tick_rates+)
             # are read only on a sound driver's timer, and a game names one only where #timer_on_program? lets it.
             PLAIN_SONG_SETTINGS = %i[name voices total_frames loop_frame low_notes_intended priority group tick_rate cuts_own_notes note_fade_out
-                                     plays_once timer_rate interrupt_rate laid_in_ticks tick_rates starts_on_tick tick_count_at_song_start first_wake_at keeps_last_request].freeze
+                                     plays_once timer_rate interrupt_rate laid_in_ticks tick_rates starts_on_tick tick_count_at_song_start first_wake_at keeps_last_request silent_music_stops_ticks].freeze
 
             # Whether +program+'s sound effects, each in one list, all have room in the sound program
             # (EffectPlan#fits?), and every one of them asked in one pass still leaves each wake inside
@@ -216,7 +216,8 @@ module VBlank
             #
             # A driver that keeps the last request is played on the blank's wakes and the timer's
             # alike, except with `effects_start: :on_next_tick`: the asks of earlier wakes wait for
-            # the tick beside the last of the wake after, and the program keeps one set of waiting asks.
+            # the tick beside the last of the wake after, and the program keeps one set of waiting asks. A driver whose
+            # tick stops while the music is silent is played where the effects have a tempo of their own to count.
             def self.timer_on_program?(program)
               return true unless IR::SoundTimeline.of(program, program.described_console).timer?
 
@@ -224,8 +225,8 @@ module VBlank
               SNES::Runtime::SoundProgram.timer_clock(program) &&
                 (IR::Tunes.effect_count_at_song_start(program).nil? || SNES::Runtime::SoundProgram.timer_clock(program).effect_step < IR::Tunes::CLOCK_MODULUS) &&
                 !IR::Tunes.effects_on_tune_tempo?(program) &&
-                !IR::Tunes.silent_music_stops_ticks?(program) &&
                 !(IR::Tunes.keeps_last_request?(program) && IR::Tunes.effects_start_on_tick?(program)) &&
+                !(SNES::Runtime::SoundProgram.timer_clock(program).silent_stops && SNES::Runtime::SoundProgram.timer_clock(program).effect_step >= IR::Tunes::CLOCK_MODULUS) &&
                 songs_in_one_tempo?(program) &&
                 nodes.none? { |node| node.kind == :song && node.voices.any? { |part| IR::Tunes.part_kind(part) == :recorded } }
             end

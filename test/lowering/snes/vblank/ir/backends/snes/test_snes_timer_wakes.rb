@@ -89,7 +89,7 @@ class TestSNESTimerWakes < Minitest::Test
 
   # A song on the driver's timer walks one of its ticks each time its own tempo count comes round, between the
   # effects that outrank it and the rest, as the interpreter does (Reference::Player#timer_wake).
-  private def song_game(volume: false, tempo: 120)
+  private def song_game(volume: false, tempo: 120, silent: false)
     tune = Score.new(tempo: tempo, ticks_per_beat: 24, length: 96, priority: 5,
                      parts: [Score::Part.new(notes: %i[C4 E4 G4 C5 G4 E4].each_with_index.map { |key, i| Score::Note.new(at: i * 16, key: key, length: 12) }),
                              Score::Part.new(notes: %i[C3 G3].each_with_index.map { |key, i| Score::Note.new(at: i * 48, key: key, length: 40) })])
@@ -99,7 +99,7 @@ class TestSNESTimerWakes < Minitest::Test
     VBlank.game("TIMER SONG", consoles: %i[snes]) do
       screen :bitmap
       enable_sound
-      sound_driver interrupts_per_second: WAKES
+      sound_driver interrupts_per_second: WAKES, silent_music_stops_ticks: silent
       list = sound_effects :sfx, effects
       music = songs(:music, [tune, quick])
       count = var(:count, 0)
@@ -107,7 +107,7 @@ class TestSNESTimerWakes < Minitest::Test
       game_loop do
         music.play 1 if count == 300
         music.play 0 if count == 700
-        (music_volume 50 if count == 200; music_volume 100 if count == 450) if volume
+        (music_volume(silent ? 0 : 50) if count == 200; music_volume 100 if count == 450) if volume
         list.play :low if count % 37 == 3
         list.play :high if count % 53 == 5
         count.store! count + 1
@@ -255,5 +255,17 @@ end
     run = SNES::CheckedRun.new.run(program, frames: 700)
 
     assert_operator run.audio.count { |entry| entry.first == :note }, :>=, 5
+  end
+
+  # A driver whose tick stops while the music is at volume 0 (`silent_music_stops_ticks: true`) stands its counts still
+  # then: the song stands where it was and the effects wait for the music to be heard again, as the interpreter's
+  # wakes do (Reference::Player#timer_wake).
+  def test_the_counts_stand_still_while_the_music_is_silent_as_the_interpreter_has_it
+    program = song_game(volume: true, silent: true).program(console: :snes)
+    assert SNES.new.build(program).built.runtime.key?(SNES::Runtime::SoundProgram::PASS_BITS), "on the sound program"
+
+    run = SNES::CheckedRun.new.run(program, frames: 1000)
+
+    assert_operator run.audio.count { |entry| entry.first == :note }, :>=, 100
   end
 end
