@@ -292,7 +292,13 @@ module VBlank
       # the game works out: its table, or its room where a line is found to change it.
       # +use+ says in a refusal how it is read.
       def array_to_read(node, array, use = READ_AT_PLACE)
-        changing_array_room(array, node) || @builder.array_tables.of(array, written_array(node), place(node)) { kind_in_table(node, array, use) }
+        unchanged = @builder.shortcuts.proved?(:array_tables) { changing_array_room(array, node).nil? }
+        return @builder.array_tables.of(array, written_array(node), place(node)) { kind_in_table(node, array, use) } if unchanged
+
+        # With the shortcut off an Array no line changes is a list the game keeps, as one a line changes is. An Array no
+        # local of setup holds (a constant, one written in the line) has no place to keep a list under, so it stays a table.
+        changing_array_room(array, node) || (@places.path_of(array) && @places.changed_array_room(array, place(node), sized: false)) ||
+          @builder.array_tables.of(array, written_array(node), place(node)) { kind_in_table(node, array, use) }
       end
 
       READ_AT_PLACE = "read at a place the game works out"

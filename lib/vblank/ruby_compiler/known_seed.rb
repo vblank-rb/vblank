@@ -131,7 +131,7 @@ module VBlank
       # A change of the compiler's files drops it (#library_stamp).
       def key
         file, line = @block.setup.source_location
-        parts = [library_stamp, RUBY_VERSION, File.expand_path(file), line, @options.console, @options.variant, captured_numbers_and_names]
+        parts = [library_stamp, RUBY_VERSION, File.expand_path(file), line, @options.console, @options.variant, @block.settings.shortcuts.key, captured_numbers_and_names]
         Digest::SHA256.hexdigest(parts.join("\0"))
       end
 

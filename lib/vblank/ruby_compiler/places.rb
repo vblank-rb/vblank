@@ -175,6 +175,9 @@ module VBlank
         # Asked of every Array the walk meets, so from the few paths known to be played rather than by
         # a search for the Array's own.
         key = array_key_of(array)
+        # No line met so far changes the Array: it is read as a table (Shortcuts :array_tables).
+        return nil if @builder.shortcuts.proved?(:array_tables) { key.nil? }
+
         key && make_array_room(array, @paths[array] ||= key.path, place)
       end
 

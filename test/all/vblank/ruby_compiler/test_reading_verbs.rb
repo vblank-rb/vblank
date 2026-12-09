@@ -424,6 +424,8 @@ class TestReadingVerbs < Minitest::Test
   end
 
   def test_a_number_worked_out_from_a_part_is_refused_as_today
+
+    skip_when_shortcut_is_off(:copies_left_out, "it holds the words of a refusal that rests on no copy")
     working_out = proc do
       screen :tiled
       hud = AnswerReadingHud.new

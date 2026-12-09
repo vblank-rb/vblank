@@ -278,6 +278,7 @@ module VBlank
         reason ||= @places.played_in(reached)&.then { |found| "reaches #{found}, which the game changes as it plays" }
         reason ||= allow_list_reason(node, binding)
         before = @self.equal?(@builder) ? reached : reached.merge(@places.reach([[@self, [:self]]]))
+        reason = known_once_reason(reason)
         made_as_played!(node, site, before, reason) if reason
 
         @places.note_once_reach(before, place(node))
@@ -303,11 +304,20 @@ module VBlank
             changed = restore.filter_map(&:call)
             @places.locals_changed!
           end
+        reason = known_once_reason(reason)
         made_as_played!(node, site, before, reason) if reason
         refuse_unseen_change!(node, changed, before, mark)
         # ...which stops the game on the pass the line runs, as Ruby would.
         @builder.stop_here!("#{place(node)}: #{raised.message} (#{raised.class})") if raised
         made
+      end
+
+      # +reason+, why a once is made as the game plays, or nil where the proofs above found none: with the shortcut
+      # off a once is made as the game plays whatever they found (Shortcuts).
+      def known_once_reason(reason)
+        return nil if @builder.shortcuts.proved?(:known_once_part) { reason.nil? }
+
+        reason || "the compiler's shortcut for a part made once is off"
       end
 
       # Raises where the once at +node+, which OnceAllowList let run while building, changed a local (+changed+ names

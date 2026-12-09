@@ -105,7 +105,7 @@ module VBlank
       def settled(given, node)
         return given unless given.is_a?(Taken)
         return given.copy if given.copy
-        return given.value unless written_since?(given)
+        return given.value if @builder.shortcuts.proved?(:copies_left_out) { !written_since?(given) }
 
         # What is copied for one line may be several kinds, and a place that holds one of several objects is known of by its name.
         name = choice_of(given.value) ? :taken_object : (or_nil?(given.value) && given.value.array ? :taken_array : :taken)

@@ -49,7 +49,9 @@ module VBlank
 
       # What is noted of the place +given+ was read from, that still holds here.
       def choice_notes(given)
-        noted = @builder.present_notes(self).select { |each| choice_of(each.value) && same_place?(each.value, given) && !written_since?(each) }
+        noted = @builder.present_notes(self).select do |each|
+          choice_of(each.value) && same_place?(each.value, given) && @builder.shortcuts.proved?(:class_narrowing) { !written_since?(each) }
+        end
         noted.map(&:value)
       end
 

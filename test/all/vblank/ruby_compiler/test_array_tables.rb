@@ -358,6 +358,7 @@ class TestArrayTables < Minitest::Test
 
   # What a line read is what setup had put there by then.
   def test_setup_changes_an_array_after_a_line_read_it
+    skip_when_shortcut_is_off(:array_tables, "it holds what a table was made from")
     program = built_program(:compiled) do
       xs = [1, 2, 3]
       a = 0
@@ -375,6 +376,8 @@ class TestArrayTables < Minitest::Test
   # --- one table ---
 
   def test_one_table_however_many_reads_and_names
+
+    skip_when_shortcut_is_off(:array_tables, "it counts the tables a build makes")
     names = tables_of do
       xs = [1, 2, 3]
       ys = xs
@@ -412,6 +415,8 @@ class TestArrayTables < Minitest::Test
   end
 
   def test_a_table_is_as_narrow_as_its_values
+
+    skip_when_shortcut_is_off(:narrow_tables, "it holds the width of a table")
     { [0, 255] => [:byte, false], [-128, 127] => [:byte, true], [0, 256] => [:half, false], [-129, 0] => [:half, true],
       [0, 65_536] => [:word, false], [-1, 40_000] => [:word, true] }.each do |values, (width, signed)|
       tables = tables_of do
@@ -561,6 +566,7 @@ class TestArrayTables < Minitest::Test
 
   # A place whose tree proves it is in the Array is read with no test of it: none of these games stops.
   def test_a_place_that_is_proven_is_not_tested
+    skip_when_shortcut_is_off(:place_checks, "it counts the tests a read makes")
     program = built_program(:compiled) do
       map = Array.new(64) { |n| n }
       order = [2, 0, 1]

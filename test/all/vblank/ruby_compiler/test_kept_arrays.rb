@@ -494,6 +494,7 @@ class TestKeptArrays < Minitest::Test
 
   # A row is free as soon as no line can reach its Array: a place given another on every round needs one more than it holds.
   def test_a_place_given_another_on_every_round_takes_two_rows
+    skip_when_shortcut_is_off(:row_reuse, "it counts the rows a pool is made with")
     game = proc do
       xs = [1]
       a = 0

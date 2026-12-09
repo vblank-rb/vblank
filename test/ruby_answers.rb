@@ -332,8 +332,8 @@ module RubyAnswers
   # Built as a game is built (Cartridge::EvaluatedGame), which may build it again where game code
   # read an instance variable before changing it, and asked every check a build asks (EvaluatedGame#checks):
   # a case a test player plays and a real game file's build stops on would otherwise pass.
-  private def built_program(front_end = :rewritten, rooms: {}, &game)
-    evaluated = VBlank::Cartridge::EvaluatedGame.new(game_block_for(front_end, game, rooms: rooms))
+  private def built_program(front_end = :rewritten, rooms: {}, shortcuts: nil, &game)
+    evaluated = VBlank::Cartridge::EvaluatedGame.new(game_block_for(front_end, game, rooms: rooms, shortcuts: shortcuts))
     program = evaluated.program
     errors = VBlank::IR::ProgramChecks.findings_for!(program, checks: evaluated.checks).errors
     raise VBlank::BuildError, errors.map(&:message).join("\n") unless errors.empty?
@@ -352,10 +352,13 @@ module RubyAnswers
 
   # The block +front_end+ builds +game+ from: the rewrite's, unchecked, or the compiler's, given
   # +rooms+ (RubyCompiler::Settings).
-  private def game_block_for(front_end, game, rooms: {})
+  # +shortcuts+ (RubyCompiler::Shortcuts) are those of the run (`VBLANK_PLAIN`) where nil.
+  private def game_block_for(front_end, game, rooms: {}, shortcuts: nil)
     case front_end
     when :rewritten then VBlank::DSL::PlainRuby.rewrite(game, checked: false)
-    when :compiled then VBlank::RubyCompiler.game_block(game, VBlank::RubyCompiler::Settings.new(allow: answer_parts, rooms: rooms))
+    when :compiled
+      options = shortcuts ? { shortcuts: shortcuts } : {}
+      VBlank::RubyCompiler.game_block(game, VBlank::RubyCompiler::Settings.new(allow: answer_parts, rooms: rooms, **options))
     else raise ArgumentError, "no front end #{front_end.inspect}: :rewritten or :compiled"
     end
   end

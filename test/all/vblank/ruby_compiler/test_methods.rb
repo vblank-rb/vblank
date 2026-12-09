@@ -996,6 +996,7 @@ class TestMethods < Minitest::Test
   # before what it was worked out from can change, as a number handed to one needs none (IR::UnneededCopies): a game
   # that hands one to a method it calls many times would otherwise fill the console's memory.
   def test_a_flag_parameter_read_at_once_keeps_no_variable_for_each_call
+    skip_when_shortcut_is_off(:copies_dropped, "it counts the variables the build keeps")
     one = variable_count do
       part = CompiledFlagChanger.new
       game_loop do
@@ -1022,6 +1023,7 @@ class TestMethods < Minitest::Test
 
   # A side of a test that reads the parameter in its first lines reads it before anything the side goes on to do.
   def test_a_parameter_read_first_on_a_side_of_a_test_keeps_no_variable_for_each_call
+    skip_when_shortcut_is_off(:copies_dropped, "it counts the variables the build keeps")
     one = variable_count do
       ticks = 0
       func(:tick) { ticks += 1 }
@@ -1063,6 +1065,7 @@ class TestMethods < Minitest::Test
 
   # An item put in an Array changes no number, so a parameter read by a test after one needs no variable either.
   def test_a_parameter_read_after_an_item_is_put_in_an_array_keeps_no_variable_for_each_call
+    skip_when_shortcut_is_off(:copies_dropped, "it counts the variables the build keeps")
     one = variable_count do
       part = CompiledQueuer.new
       game_loop do
@@ -1090,6 +1093,7 @@ class TestMethods < Minitest::Test
   # one variable for all the calls, where alone it would be worked out in place. A drop pass that judged each `set` of
   # a variable apart would bring that back.
   def test_calls_of_a_method_whose_local_is_read_at_once_share_one_variable_for_it
+    skip_when_shortcut_is_off(:copies_dropped, "it counts the variables the build keeps")
     one = variable_count do
       part = CompiledQueuer.new
       game_loop do
@@ -1117,6 +1121,7 @@ class TestMethods < Minitest::Test
   # A local set on a side of a test is a variable for the code after the side, which reads nothing of it here: no
   # variable is kept for it.
   def test_a_local_set_on_a_side_and_never_read_after_it_keeps_no_variable
+    skip_when_shortcut_is_off(:copies_dropped, "it counts the variables the build keeps")
     none = variable_count do
       part = CompiledQueuer.new
       game_loop do
@@ -1207,6 +1212,7 @@ class TestMethods < Minitest::Test
   # A test that reads the parameter works it out before either side runs, so what a side does cannot change the
   # answer, and the parameter needs no variable for each call either.
   def test_a_flag_parameter_read_by_a_test_keeps_no_variable_for_each_call
+    skip_when_shortcut_is_off(:copies_dropped, "it counts the variables the build keeps")
     one = variable_count do
       ticks = 0
       func(:tick) { ticks += 1 }

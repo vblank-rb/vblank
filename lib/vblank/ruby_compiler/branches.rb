@@ -91,8 +91,10 @@ module VBlank
         return branch_on_all(node, tests, met, other, wanted: wanted) if tests.drop(1).any? { |test| acts?(test) }
 
         test = test_of(predicate)
-        return side(test ? met : other, wanted) unless test.is_a?(DSL::Condition)
+        return side(test ? met : other, wanted) if @builder.shortcuts.proved?(:branches_not_taken) { !test.is_a?(DSL::Condition) }
 
+        # With the shortcut off a test on a known value is a test the game makes, on the number Ruby's truth gives it.
+        test = DSL::Condition.new(@builder, IR::Build.int(test ? 1 : 0)) unless test.is_a?(DSL::Condition)
         played_branch(node, test, [met, other], wanted: wanted) { |yes| side(yes ? met : other, wanted) }
       end
 

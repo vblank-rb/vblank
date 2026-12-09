@@ -36,7 +36,7 @@ module VBlank
       end
 
       def known_present?(given)
-        @builder.present_notes(self).any? { |noted| proves_present?(noted.value) && same_place?(noted.value, given) && !written_since?(noted) }
+        @builder.shortcuts.proved?(:not_nil) { @builder.present_notes(self).any? { |noted| proves_present?(noted.value) && same_place?(noted.value, given) && !written_since?(noted) } }
       end
 
       # Does +noted+, a value noted with what is known of it, say it is not nil?

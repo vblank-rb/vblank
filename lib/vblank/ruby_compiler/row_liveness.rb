@@ -27,8 +27,10 @@ module VBlank
       Extent = Data.define(:within, :lines)
 
       # +around+ gives the statements each statement of the program is in, the outermost first.
-      def initialize(around)
+      # +shortcuts+ (Shortcuts) say whether a row may be taken again.
+      def initialize(around, shortcuts)
         @around = around
+        @shortcuts = shortcuts
         @extents = {}
       end
 
@@ -51,13 +53,17 @@ module VBlank
         path = @around[search.statement]
         return 1 if path.nil?
 
-        held = pool.roots.filter_map { |name, lasts| name if name != search.found && (lasts || live_at?(name, search.statement)) }
+        held = pool.roots.filter_map { |name, lasts| name if name != search.found && (lasts || !free_row?(name, search.statement)) }
         return remove(search.statement, path.last) if held.empty?
 
         search.statement.set_operand(:count, IR::Build.int(held.size))
         search.statement.set_operand(:stop_when, free_test(search.found, held))
         held.size + 1
       end
+
+      # Is the row that +name+ holds free at +statement+, because no line that runs after it can read the variable? With
+      # the shortcut off none is, and every variable keeps the row it holds.
+      def free_row?(name, statement) = @shortcuts.proved?(:row_reuse) { !live_at?(name, statement) }
 
       # No other Array can be reached there: the first row is free.
       def remove(statement, body)

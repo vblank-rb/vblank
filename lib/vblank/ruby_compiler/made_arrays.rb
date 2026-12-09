@@ -291,7 +291,7 @@ module VBlank
           room.note_most_added(most_added(room))
           room.unneeded_full_stops.each { |branch| remove(branch) }
         end
-        RowLiveness.new(@found).complete_searches(pools)
+        RowLiveness.new(@found, @builder.shortcuts).complete_searches(pools)
         pools.each { |pool| pool.note_sizes(self) }
       end
 

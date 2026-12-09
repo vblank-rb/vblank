@@ -194,6 +194,13 @@ module VBlank
     # about a lowering, so it is no test in the wrong place (see SkipsByReason).
     def skip_on_this_machine(why) = raise(NotOnThisMachine, why)
 
+    # This test holds what the compiler builds with the shortcut +name+ on (RubyCompiler::Shortcuts): the variables a call keeps,
+    # the width of a table, the rows of a pool. Where that shortcut is off (`rake test:compiler PLAIN=1`) it builds something else
+    # by design, so the test is left out, saying +why+. A run with every shortcut on plays it.
+    def skip_when_shortcut_is_off(name, why)
+      skip_on_this_machine("the shortcut #{name} is off: #{why}") unless RubyCompiler::Shortcuts.default.on?(name)
+    end
+
     # The player's copy of the original +game+ (an Original::Game) is made from, for a test that reads
     # it. A machine where nothing sets where one is stops the test (Original::NotSet), saying what to
     # set, and a copy that is named and wrong stops it too (Original::WrongCopy). Nothing skips: the

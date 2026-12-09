@@ -439,6 +439,9 @@ module VBlank
       # What the game told the compiler (Settings).
       def compiler_settings = @ruby_compiler_settings
 
+      # Which shortcuts the compiler may take in this build (Shortcuts).
+      def shortcuts = @ruby_compiler_settings.shortcuts
+
       # Walks +block+, a routine of the data pack's unpacking (`slots.fill_from_copy`), on this builder, the
       # unpacking's: handed +given+ (the copy, the pack, the release's name and a piece's number), with this builder its
       # `self`, as Ruby's `instance_exec` makes it. A line that is refused is kept, as a line of per-frame code is.
@@ -1018,13 +1021,15 @@ module VBlank
       # The number +value+, a played whole number, is always below, and 0 or more, as its tree proves: a
       # loop's number, a mask, a remainder of a known number, a number held to known ends, an entry of a
       # table, and what any of them comes to added, multiplied or shifted down. Nil where it proves nothing.
-      def place_below(value) = number_below(value.node)
+      def place_below(value) = shortcuts.proved(:place_checks) { number_below(value.node) }
 
       # Do the objects made at +site+ (Making::Site) change after they are made, in this build?
       def changing_site?(site) = @ruby_compiler_changing_sites.include?(site)
 
       # Do the objects of +kind+, a class, live in a room of many slots in this build?
-      def room_class?(kind) = !kind.name.nil? && @ruby_compiler_room_classes.include?(kind.name)
+      def room_class?(kind)
+        !kind.name.nil? && !shortcuts.proved?(:parts_by_value) { !@ruby_compiler_room_classes.include?(kind.name) }
+      end
 
       # The room of many slots of +kind+, made the first time it is asked for, with the fields of
       # +samples+ (name to a value of the field's kind). +place+ is the line that needs it.
@@ -1440,10 +1445,17 @@ module VBlank
       # Ruby's remainder takes the sign of what it is divided by.
       def remainder_below(divisor) = divisor.kind == :int && divisor.value.positive? ? divisor.value : nil
 
+      # The passes that leave a copy out, or let variables share one, run only where the shortcut is on (Shortcuts).
       def drop_unneeded_field_copies
+        return unless shortcuts.on?(:copies_dropped)
+
         super
         drop_unneeded_item_copies { |list| compiled_list?(list) }
       end
+
+      def drop_unread_pass_locals = (super if shortcuts.on?(:copies_dropped))
+
+      def share_pass_local_slots = (super if shortcuts.on?(:copies_dropped))
 
       # The tables that the finished program reads are set aside before the game starts (ArrayTables).
       def emit_boot_inits

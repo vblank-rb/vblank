@@ -173,6 +173,7 @@ class TestFractions < Minitest::Test
 
   # A loop's number is known to fit, so no check is recorded for it.
   def test_a_number_known_to_fit_is_not_checked
+    skip_when_shortcut_is_off(:place_checks, "it holds that no check is made")
     program = built_program(:compiled) do
       m = 0.0
       n = 0; game_loop { n += 1; m = ((n & 15) * 0.25) + ((n & 15) + 0.5) }

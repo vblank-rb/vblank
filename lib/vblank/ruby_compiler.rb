@@ -2,6 +2,7 @@
 
 require "monitor"
 
+require_relative "ruby_compiler/shortcuts"        # The shortcuts the compiler takes, each with an off switch
 require_relative "ruby_compiler/refused"          # The one compiler error
 require_relative "ruby_compiler/node_table"       # What each kind of Prism node is in per-frame code and in setup
 require_relative "ruby_compiler/source"           # A block's tree, found from where Ruby says it was written
@@ -92,15 +93,16 @@ module VBlank
     # +division+ is how `/` and `%` round a whole number: `:floor`, Ruby's, or `:toward_zero`, as C
     # and today's front end round. +rooms+ is how many objects of each class the game may keep at
     # once where the build cannot count them (ObjectRoom), by class: `rooms: { Ball => 16 }`. It is
-    # kept by the class's name, the same from one build to the next.
-    Settings = Data.define(:allow, :division, :rooms) do
-      def initialize(allow: [], division: :floor, rooms: {})
+    # kept by the class's name, the same from one build to the next. +shortcuts+ says which shortcuts the compiler may take
+    # (Shortcuts); all of them unless `VBLANK_PLAIN` says otherwise.
+    Settings = Data.define(:allow, :division, :rooms, :shortcuts) do
+      def initialize(allow: [], division: :floor, rooms: {}, shortcuts: Shortcuts.default)
         unless DIVISIONS.include?(division)
           raise ArgumentError, "division: is #{division.inspect}. It must be :floor, Ruby's division and the default, " \
                                "or :toward_zero."
         end
 
-        super(allow: allow.map(&:to_s).freeze, division: division, rooms: Settings.room_sizes(rooms))
+        super(allow: allow.map(&:to_s).freeze, division: division, rooms: Settings.room_sizes(rooms), shortcuts: shortcuts)
       end
 
       # +rooms+ as each class's name to its size, refused where it is not a class and a number of

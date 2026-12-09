@@ -105,6 +105,8 @@ class TestCalledLocals < Minitest::Test
   end
 
   def test_calls_from_separate_lines_share_the_variable_of_a_local
+
+    skip_when_shortcut_is_off(:copies_dropped, "it counts the variables the build keeps")
     program = built_program(:compiled) do
       screen :bitmap
       part = CalledLocalsPart.new

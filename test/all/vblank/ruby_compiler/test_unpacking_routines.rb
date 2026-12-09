@@ -80,6 +80,7 @@ class TestUnpackingRoutines < Minitest::Test
   # The speeds are 10, 30, 50, 70: two side by side first come to more than 100 at the third, so the loop stops with
   # `at` two on, its test made again before each round from the reads at the place `at` holds then.
   def test_a_stop_when_that_reads_the_copy_twice_is_made_before_each_round
+    skip_when_shortcut_is_off(:copies_left_out, "it counts the reads a routine makes")
     Dir.mktmpdir do |folder|
       from = original(folder)
       packs, player = packs_and_player do
@@ -281,6 +282,7 @@ class TestUnpackingRoutines < Minitest::Test
   # A part in pieces that changes a local of setup: the whole routine adds each piece's speed to the last, and each
   # piece made on its own starts from setup's 0. It is refused.
   def test_a_local_of_setup_a_part_in_pieces_changes_is_refused
+    skip_when_shortcut_is_off(:copies_left_out, "it holds the words of a refusal that rests on no copy")
     Dir.mktmpdir do |folder|
       from = original(folder)
       refused("a local a part in pieces changes", /Part :sums .* in pieces, and it changes `total`/m, on: :compiled) do

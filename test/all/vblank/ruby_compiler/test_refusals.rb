@@ -382,6 +382,8 @@ class TestRefusals < Minitest::Test
   end
 
   def test_tests_of_several_kinds
+
+    skip_when_shortcut_is_off(:place_checks, "it holds a refusal that rests on a place proven in range")
     refused("call TABLE[m]", /`call` of a Symbol that no place of the game keeps/, on: :compiled) { m = 0; ss = [:a, :b]; scene(:a) { m += 1 }; scene(:b) { m += 2 }; game_loop { m += 1; call ss[m % 2] } }
     refused("m / flag", /`\/` of a number and true or false/, on: :compiled) { m = 0; game_loop { m += 1; m += m / (m > 2) } }
     refused("not choice chain", /`!` of a chain that gives an object with its own `!`/, on: :compiled) { m = 0; a = RefusedBranchNot.new(1); b = RefusedBranchPt.new(1, 2); @c = a; game_loop { m += 1; @c = m.even? ? a : b;  m += 1 if !(@c && @c) } }

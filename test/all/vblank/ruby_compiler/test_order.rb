@@ -250,6 +250,8 @@ class TestOrder < Minitest::Test
   end
 
   def test_no_copy_where_nothing_writes_before_the_use
+
+    skip_when_shortcut_is_off(:copies_left_out, "it holds that no copy is made")
     program = built_program(:compiled) do
       x = 0
       y = 0

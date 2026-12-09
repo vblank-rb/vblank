@@ -715,6 +715,7 @@ class TestLocalSlots < Minitest::Test
   # A local no later call reads is dead where its method returns, so another method's local may use its variable: a game
   # of many methods would otherwise keep a variable for each method's locals, and the console's quick memory is small.
   def test_methods_called_one_after_another_share_variables_for_their_locals
+    skip_when_shortcut_is_off(:copies_dropped, "it counts the variables the build keeps")
     one = variable_count do
       part = CompiledStepper.new
       m = 0
@@ -732,6 +733,7 @@ class TestLocalSlots < Minitest::Test
   # A local the compiler names after the game's own (an answer a method keeps) is as dead as a copy once its method
   # returns, so it takes another method's variable too.
   def test_methods_called_one_after_another_share_variables_for_locals_that_hold_a_tests_answer
+    skip_when_shortcut_is_off(:copies_dropped, "it counts the variables the build keeps")
     one = variable_count do
       part = CompiledNamedLocals.new
       m = 0
@@ -765,6 +767,7 @@ class TestLocalSlots < Minitest::Test
 
   # Routines that cannot run inside each other share a variable for the locals they keep (SharedSlots::Nesting).
   def test_long_methods_called_one_after_another_share_variables_for_locals_that_hold_a_tests_answer
+    skip_when_shortcut_is_off(:copies_dropped, "it counts the variables the build keeps")
     one = variable_names do
       part = CompiledLongNamedLocals.new
       m = 0
@@ -1046,6 +1049,7 @@ class TestLocalSlots < Minitest::Test
   # A number a method hands to a helper, or a helper hands back, is alive only while the method runs, so another method's
   # handed-over number may use its variable (IR::HandedOverSlots).
   def test_methods_that_hand_numbers_to_helpers_share_variables_for_them
+    skip_when_shortcut_is_off(:copies_dropped, "it counts the variables the build keeps")
     one = variable_count do
       part = CompiledHandOverChains.new
       m = 0
