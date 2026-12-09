@@ -199,7 +199,7 @@ module Wanderers
     walkers = (1..seats).map do |player|
       sprite :"walker#{player}", image: :walker, at: here.starts[player - 1], shown: false
     end
-    colors_picked = (1..seats).map { |player| var(:"hue#{player}", NOT_PICKED) }
+    colors_picked = (1..seats).map { |player| { hue: var(:"hue#{player}", NOT_PICKED) } }
 
     # Which walker is mine: a little arrow over it, on this machine only. Who "me" is is different
     # on each machine of a match, so it may only change what is drawn: the block is held to drawing,
@@ -219,12 +219,12 @@ module Wanderers
       # Plain Ruby, run while the game is built: the loop body is written out once for each
       # seat, with `player` a fixed number in each copy.
       walkers.each.with_index(1) do |walker, player|
-        picked = colors_picked[player - 1]
+        seat = colors_picked[player - 1]
 
         if players_connected >= player
           # Just joined: pick a colour from the game's random numbers, once.
-          picked.store!(rand(0...COLORS.size)) if picked < 0
-          walker.draw_with outfits, showing: picked
+          seat[:hue] = rand(0...COLORS.size) if seat[:hue] < 0
+          walker.draw_with outfits, showing: seat[:hue]
           walker.show
 
           # Walk with this player's own D-pad. Nobody blocks anybody: there is no test

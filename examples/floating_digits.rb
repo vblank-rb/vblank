@@ -87,19 +87,19 @@ module FloatingDigits
         # Bounce off each wall: pin the digit to the edge and reverse its direction.
         if m[:x] < 0
           m[:x] = 0
-          dx.flip!
+          m[:dx] = -dx
         end
         if m[:x] > max_x
           m[:x] = max_x
-          dx.flip!
+          m[:dx] = -dx
         end
         if m[:y] < 0
           m[:y] = 0
-          dy.flip!
+          m[:dy] = -dy
         end
         if m[:y] > max_y
           m[:y] = max_y
-          dy.flip!
+          m[:dy] = -dy
         end
 
         blit :"digit#{m[:d]}", :"x#{m[:d]}", :"y#{m[:d]}"
