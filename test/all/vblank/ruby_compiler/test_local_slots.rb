@@ -3,8 +3,8 @@
 require "test_helper"
 require "ruby_answers"
 
-# A part whose methods each keep a local past a change to the number it was worked out from, so the local keeps a
-# variable of its own, and whose calls are made one after another in a pass.
+# A part whose methods each keep a local past a change to the number it was worked out from, so the
+# local keeps a variable of its own, and whose calls are made one after another in a pass.
 class CompiledStepper
   attr_reader :n
 
@@ -43,8 +43,8 @@ class CompiledStepper
   end
 end
 
-# A part whose methods each keep a local that holds a test's answer, which the compiler makes a variable named after the
-# local, and whose calls are made one after another in a pass.
+# A part whose methods each keep a local that holds a test's answer, which the compiler makes a
+# variable named after the local, and whose calls are made one after another in a pass.
 class CompiledNamedLocals
   attr_reader :n
 
@@ -86,9 +86,9 @@ class CompiledNamedLocals
   end
 end
 
-# A part whose first method keeps a local that holds a state (a byte wide) and whose second keeps a local that holds a
-# number a byte cannot hold. The two methods run one after another, so their locals are never alive together, but
-# they are not the same kind of variable.
+# A part whose first method keeps a local that holds a state (a byte wide) and whose second keeps a
+# local that holds a number a byte cannot hold. The two methods run one after another, so their
+# locals are never alive together, but they are not the same kind of variable.
 class CompiledStateThenNumber
   def initialize
     @n = 0
@@ -110,8 +110,9 @@ class CompiledStateThenNumber
   end
 end
 
-# A part whose methods are long enough to be made routines of their own (PerFrameVerbs::HOIST_AT_STATEMENTS), each with a
-# local that holds a test's answer, called one after another in a pass: the locals are shared across routines.
+# A part whose methods are long enough to be made routines of their own
+# (PerFrameVerbs::HOIST_AT_STATEMENTS), each with a local that holds a test's answer, called one
+# after another in a pass: the locals are shared across routines.
 class CompiledLongNamedLocals
   def initialize
     @n = 0
@@ -166,7 +167,7 @@ def first
       @hits += 1 if ok
       @hits
     end
-  
+
     def second
       ok = @n > 1
       ok &&= @n < 51
@@ -215,7 +216,7 @@ def first
       @hits += 2 if ok
       @hits
     end
-  
+
     def third
       ok = @n > 2
       ok &&= @n < 52
@@ -264,15 +265,16 @@ def first
       @hits += 3 if ok
       @hits
     end
-
 end
 
 Pebble = Struct.new(:x, :y, keyword_init: true)
 
-# A part whose method hands an item of an Array to a method that keeps a local, then reads the item again in a loop: the
-# item's slot is copied where the loop reads it, though the copy is set where the method began.
+# A part whose method hands an item of an Array to a method that keeps a local, then reads the item
+# again in a loop: the item's slot is copied where the loop reads it, though the copy is set where
+# the method began.
 class CompiledPebbles
-  # Long enough to be made a routine of its own (PerFrameVerbs::HOIST_AT_STATEMENTS), with a local that keeps a variable.
+  # Long enough to be made a routine of its own (PerFrameVerbs::HOIST_AT_STATEMENTS), with a local
+  # that keeps a variable.
   def nudge(pebble)
     t = pebble.x * 2
     pebble.x += 1
@@ -327,11 +329,11 @@ class CompiledPebbles
     nudge(pebble)
     pebble.y += pebble.x
   end
-
 end
 
-# A part whose long methods each call a long helper with a number and use the number it gives back, and whose methods
-# are called one after another in a pass: the number handed over is set by one routine and read by another.
+# A part whose long methods each call a long helper with a number and use the number it gives back,
+# and whose methods are called one after another in a pass: the number handed over is set by one
+# routine and read by another.
 class CompiledHandOverChains
   def initialize = @n = 0
 
@@ -708,12 +710,14 @@ class CompiledHandOverChains
   end
 end
 
-# The variables the locals of methods keep, shared between methods once a method has returned (Builder#local_copy_for).
+# The variables the locals of methods keep, shared between methods once a method has returned
+# (Builder#local_copy_for).
 class TestLocalSlots < Minitest::Test
   include RubyAnswers
 
-  # A local no later call reads is dead where its method returns, so another method's local may use its variable: a game
-  # of many methods would otherwise keep a variable for each method's locals, and the console's quick memory is small.
+  # A local no later call reads is dead where its method returns, so another method's local may use
+  # its variable: a game of many methods would otherwise keep a variable for each method's locals,
+  # and the console's quick memory is small.
   def test_methods_called_one_after_another_share_variables_for_their_locals
     skip_when_shortcut_is_off(:copies_dropped, "it counts the variables the build keeps")
     one = variable_count do
@@ -730,8 +734,8 @@ class TestLocalSlots < Minitest::Test
     assert_equal one, four, "four methods kept #{four - one} more variables than one"
   end
 
-  # A local the compiler names after the game's own (an answer a method keeps) is as dead as a copy once its method
-  # returns, so it takes another method's variable too.
+  # A local the compiler names after the game's own (an answer a method keeps) is as dead as a copy
+  # once its method returns, so it takes another method's variable too.
   def test_methods_called_one_after_another_share_variables_for_locals_that_hold_a_tests_answer
     skip_when_shortcut_is_off(:copies_dropped, "it counts the variables the build keeps")
     one = variable_count do
@@ -756,7 +760,8 @@ class TestLocalSlots < Minitest::Test
     end
   end
 
-  # A byte-wide state local and a number local are not the same kind of variable: the number would be held to a byte.
+  # A byte-wide state local and a number local are not the same kind of variable: the number would
+  # be held to a byte.
   def test_a_local_that_holds_a_state_does_not_share_a_variable_with_a_local_that_holds_a_large_number
     agrees("a state local, then a number a byte cannot hold", reads: %i[m], passes: 4, on: COMPILER) do
       part = CompiledStateThenNumber.new
@@ -765,7 +770,8 @@ class TestLocalSlots < Minitest::Test
     end
   end
 
-  # Routines that cannot run inside each other share a variable for the locals they keep (SharedSlots::Nesting).
+  # Routines that cannot run inside each other share a variable for the locals they keep
+  # (SharedSlots::Nesting).
   def test_long_methods_called_one_after_another_share_variables_for_locals_that_hold_a_tests_answer
     skip_when_shortcut_is_off(:copies_dropped, "it counts the variables the build keeps")
     one = variable_names do
@@ -798,7 +804,8 @@ class TestLocalSlots < Minitest::Test
     end
   end
 
-  # The outer method's local is read after the inner call, so the two are live together and must not share.
+  # The outer method's local is read after the inner call, so the two are live together and must not
+  # share.
   def test_a_local_read_after_a_call_to_another_method_is_not_shared_with_it
     agrees("outer reads its local after calling second", reads: %i[m], passes: 4, on: COMPILER) do
       part = CompiledStepper.new
@@ -807,9 +814,9 @@ class TestLocalSlots < Minitest::Test
     end
   end
 
-  # A copy set before the game's loop and read inside it is alive for every pass, so a copy set inside the loop must
-  # not take its variable: from the second pass on its read would see the other's number. A hand-made tree, since the
-  # DSL sets a copy of a pass in the loop.
+  # A copy set before the game's loop and read inside it is alive for every pass, so a copy set
+  # inside the loop must not take its variable: from the second pass on its read would see the
+  # other's number. A hand-made tree, since the DSL sets a copy of a pass in the loop.
   def test_a_copy_set_before_the_loop_and_read_in_it_is_not_shared_with_one_set_in_it
     tree = lambda do
       build = VBlank::IR::Build
@@ -830,8 +837,9 @@ class TestLocalSlots < Minitest::Test
     assert_equal 5, kept[:m]
   end
 
-  # A copy set in both arms of a test is set on every path before it is read, which is one live range from the first
-  # arm's set to its last read: a copy set after that read may take its variable. Hand-made trees.
+  # A copy set in both arms of a test is set on every path before it is read, which is one live
+  # range from the first arm's set to its last read: a copy set after that read may take its
+  # variable. Hand-made trees.
   def test_a_copy_set_in_both_arms_of_a_test_and_read_after_it_shares_a_variable_with_one_set_later
     build = VBlank::IR::Build
     branch = build.if_(build.binop(:>, build.var_ref(:c), build.int(1)), build.set(:__kept_1, build.int(5)))
@@ -845,7 +853,8 @@ class TestLocalSlots < Minitest::Test
     assert_equal [5, 9], [run[:m], run[:o]]
   end
 
-  # A copy set in one arm only is read after the test on a path that never set it, which shows what an earlier pass left.
+  # A copy set in one arm only is read after the test on a path that never set it, which shows what
+  # an earlier pass left.
   def test_a_copy_set_in_one_arm_of_a_test_and_read_after_it_is_not_shared
     build = VBlank::IR::Build
     branch = build.if_(build.binop(:>, build.var_ref(:c), build.int(1)), build.set(:__kept_1, build.int(5)))
@@ -866,8 +875,8 @@ class TestLocalSlots < Minitest::Test
     assert_empty VBlank::IR::SharedSlots.share!(shared, %i[__kept_1 __kept_2], Set.new) { nil }
   end
 
-  # The copy of an item's slot that is set where a method began holds it to the end, whatever calls ran between: a nested
-  # call's local must not take the variable the copy was given.
+  # The copy of an item's slot that is set where a method began holds it to the end, whatever calls
+  # ran between: a nested call's local must not take the variable the copy was given.
   def test_an_items_slot_copied_late_is_not_shared_with_a_nested_calls_local
     agrees("settle after nudge", reads: %i[m], passes: 3, on: COMPILER) do
       part = CompiledPebbles.new
@@ -883,7 +892,8 @@ class TestLocalSlots < Minitest::Test
     end
   end
 
-  # Two routines the game loop calls one after another cannot run inside each other, so a copy of each is one variable.
+  # Two routines the game loop calls one after another cannot run inside each other, so a copy of
+  # each is one variable.
   def test_copies_of_two_routines_that_never_run_inside_each_other_share_a_variable
     build = VBlank::IR::Build
     shared = build.program(
@@ -898,7 +908,8 @@ class TestLocalSlots < Minitest::Test
     assert_equal [5, 9], [run[:a], run[:b]]
   end
 
-  # A routine that calls another runs while the other does not, and holds its copy across the call: they must not share.
+  # A routine that calls another runs while the other does not, and holds its copy across the call:
+  # they must not share.
   def test_copies_of_a_routine_and_one_it_calls_do_not_share_a_variable
     build = VBlank::IR::Build
     shared = build.program(
@@ -913,8 +924,9 @@ class TestLocalSlots < Minitest::Test
     assert_equal [5, 9], [run[:a], run[:b]]
   end
 
-  # A program built in parts turns the sharing between routines off (Builder#share_slots_across_routines), since a part's
-  # text must not depend on another part's routines.
+  # A program built in parts turns the sharing between routines off
+  # (Builder#share_slots_across_routines), since a part's text must not depend on another part's
+  # routines.
   def test_routines_share_no_variable_where_sharing_across_routines_is_off
     build = VBlank::IR::Build
     shared = build.program(
@@ -926,8 +938,9 @@ class TestLocalSlots < Minitest::Test
     assert_empty VBlank::IR::SharedSlots.share!(shared, %i[__kept_1 __kept_2], Set.new, across_routines: false) { nil }
   end
 
-  # Three routines deep, each reading its copy after the call: every pair is nested, so none shares, and a sibling
-  # called after the whole chain takes a variable of one of them. The calls go three ways, which the nesting follows alike.
+  # Three routines deep, each reading its copy after the call: every pair is nested, so none shares,
+  # and a sibling called after the whole chain takes a variable of one of them. The calls go three
+  # ways, which the nesting follows alike.
   %i[call call_one_of case].each do |how|
     define_method(:"test_copies_three_routines_deep_called_by_#{how}_do_not_share") do
       build = VBlank::IR::Build
@@ -955,7 +968,8 @@ class TestLocalSlots < Minitest::Test
     end
   end
 
-  # A routine a timer's handler reaches can run between any two lines, so a copy of it shares with no routine's.
+  # A routine a timer's handler reaches can run between any two lines, so a copy of it shares with
+  # no routine's.
   def test_copies_of_a_routine_a_timer_handler_calls_are_not_shared
     build = VBlank::IR::Build
     tree = build.program(
@@ -971,8 +985,9 @@ class TestLocalSlots < Minitest::Test
     assert_empty VBlank::IR::SharedSlots.share!(tree, %i[__kept_1 __kept_2], outside) { nil }
   end
 
-  # The plain Ruby compiler's own routines: two long methods called in turn, and one that calls one that calls a third and
-  # reads its local after each. Every console's run plays this, so a wrong share is a wrong answer.
+  # The plain Ruby compiler's own routines: two long methods called in turn, and one that calls one
+  # that calls a third and reads its local after each. Every console's run plays this, so a wrong
+  # share is a wrong answer.
   class SharedRoutines
     def initialize = @n = 0
 
@@ -1046,10 +1061,11 @@ class TestLocalSlots < Minitest::Test
     end
   end
 
-  # A number a method hands to a helper, or a helper hands back, is alive only while the method runs, so another method's
-  # handed-over number may use its variable (IR::HandedOverSlots).
+  # A number a method hands to a helper, or a helper hands back, is alive only while the method
+  # runs, so another method's handed-over number may use its variable (IR::HandedOverSlots).
   def test_methods_that_hand_numbers_to_helpers_share_variables_for_them
     skip_when_shortcut_is_off(:copies_dropped, "it counts the variables the build keeps")
+    skip_when_shortcut_is_off(:copies_left_out, "it counts the variables the build keeps")
     one = variable_count do
       part = CompiledHandOverChains.new
       m = 0
@@ -1061,8 +1077,8 @@ class TestLocalSlots < Minitest::Test
       game_loop { m = part.outer_a(m & 15); m += part.outer_b(m & 15); m += part.outer_c(m & 15); m += part.outer_d(m & 15) }
     end
 
-    # What the game loop itself reads of each method's answer keeps a variable each (the main flow runs every
-    # routine from the middle of its lines); what a helper hands its method shares.
+    # What the game loop itself reads of each method's answer keeps a variable each (the main flow
+    # runs every routine from the middle of its lines); what a helper hands its method shares.
     assert_operator four - one, :<=, 4, "four methods kept #{four - one} more variables than one"
   end
 

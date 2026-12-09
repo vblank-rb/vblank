@@ -21,9 +21,9 @@ end
 # A Struct whose member is an Array, and a Struct an Array may hold.
 TableBox = Struct.new(:items)
 
-# The Arrays the game never changes, read at a place it works out, on the plain Ruby compiler: a table
-# in the cartridge, held to Ruby's own answers (RubyAnswers). The Arrays it changes are test_arrays.rb's,
-# and what each read costs is test_arrays_cost.rb's.
+# The Arrays the game never changes, read at a place it works out, on the plain Ruby compiler: a
+# table in the cartridge, held to Ruby's own answers (RubyAnswers). The Arrays it changes are
+# test_arrays.rb's, and what each read costs is test_arrays_cost.rb's.
 class TestArrayTables < Minitest::Test
   include RubyAnswers
 
@@ -376,7 +376,6 @@ class TestArrayTables < Minitest::Test
   # --- one table ---
 
   def test_one_table_however_many_reads_and_names
-
     skip_when_shortcut_is_off(:array_tables, "it counts the tables a build makes")
     names = tables_of do
       xs = [1, 2, 3]
@@ -415,7 +414,6 @@ class TestArrayTables < Minitest::Test
   end
 
   def test_a_table_is_as_narrow_as_its_values
-
     skip_when_shortcut_is_off(:narrow_tables, "it holds the width of a table")
     { [0, 255] => [:byte, false], [-128, 127] => [:byte, true], [0, 256] => [:half, false], [-129, 0] => [:half, true],
       [0, 65_536] => [:word, false], [-1, 40_000] => [:word, true] }.each do |values, (width, signed)|
@@ -564,9 +562,11 @@ class TestArrayTables < Minitest::Test
 
   # --- places that are proven, and facts that end ---
 
-  # A place whose tree proves it is in the Array is read with no test of it: none of these games stops.
+  # A place whose tree proves it is in the Array is read with no test of it: none of these games
+  # stops.
   def test_a_place_that_is_proven_is_not_tested
     skip_when_shortcut_is_off(:place_checks, "it counts the tests a read makes")
+    skip_when_shortcut_is_off(:copies_left_out, "a copy of a place hides that its tree proves it in the Array")
     program = built_program(:compiled) do
       map = Array.new(64) { |n| n }
       order = [2, 0, 1]
@@ -583,7 +583,8 @@ class TestArrayTables < Minitest::Test
     assert_equal 1, program.walk.count { |node| node.kind == :stop }, "only map[n] of the 70 rounds is tested"
   end
 
-  # A read under `if n < 64` of a 64-item Array needs no test of its place: the line before answered it (IR::KnownSizes).
+  # A read under `if n < 64` of a 64-item Array needs no test of its place: the line before answered
+  # it (IR::KnownSizes).
   def test_a_read_under_a_test_of_its_place_is_not_tested_again
     game = proc do
       map = Array.new(64) { |n| n }
@@ -594,13 +595,14 @@ class TestArrayTables < Minitest::Test
     end
 
     skip_when_shortcut_is_off(:sizes_in_flow, "it counts the tests a read makes")
+    skip_when_shortcut_is_off(:copies_left_out, "a copy of the place hides the test above from the read")
     assert_equal 0, built_program(:compiled, &game).walk.count { |node| node.kind == :stop }
     off = built_program(:compiled, shortcuts: VBlank::RubyCompiler::Shortcuts.without(:sizes_in_flow), &game)
     assert_equal 1, off.walk.count { |node| node.kind == :stop }, "with the pass off the test stays"
   end
 
-  # One that is not: a number one past the last, a loop's number kept past the loop or changed in it, a product
-  # past 32 bits.
+  # One that is not: a number one past the last, a loop's number kept past the loop or changed in
+  # it, a product past 32 bits.
   def test_a_place_that_is_not_proven_is_tested
     agrees("map[(a & 3) + 1]", reads: %i[a b], passes: 9, on: COMPILER) do
       map = [5, 6, 7, 8]
@@ -716,8 +718,9 @@ class TestArrayTables < Minitest::Test
 
   # --- what building costs ---
 
-  # Twenty reads whose nil the game tells, and twenty Arrays found changed after they were read, are each
-  # found in the build that finds the first number the game keeps. A read of a table needs none.
+  # Twenty reads whose nil the game tells, and twenty Arrays found changed after they were read, are
+  # each found in the build that finds the first number the game keeps. A read of a table needs
+  # none.
   def test_many_sites_are_found_in_one_build
     told = builds_of do |builds|
       builds << 1
