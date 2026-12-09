@@ -50,7 +50,7 @@ module VBlank
         Entry.new(name: :branches_not_taken,
                   proves: "a test on a known value decides the branch while building, and the other side is never walked",
                   plain: "both sides are walked behind a test the game makes on the known value",
-                  limit: "a side the known test rules out may hold code that cannot build there (a call on a number where the test shows it is not one, a `break` in a loop written out, a `console == :gbc` side)"),
+                  limit: "a side the known test rules out may hold code that cannot build there (a call on a number where the test shows it is not one, a `break` in a loop written out, a side taken only for one console, tested by its name)"),
         Entry.new(name: :not_nil,
                   proves: "a value tested or used once is not nil on the lines that follow",
                   plain: "every use of a value that may be nil tests it again",

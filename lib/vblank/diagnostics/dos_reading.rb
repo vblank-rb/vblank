@@ -20,18 +20,11 @@ module VBlank
       # else (IR::Backends::DOS::Runtime::Saving).
       SAVE_FILE = Verifier::SaveFileLayout.new(whole: IR::SaveLayout::SIZE, clock_bytes: 0)
 
-      def sprites(_name = nil) = refuse_dos_reader!(:sprites)
+      def sprites(_name = nil) = Console.for(console).refuse_unreadable_sprites!
 
       # No song is ever playing: the build refuses a game that plays one, which Lowering::NOT_LOWERED_YET
       # says (Reference#music_playing).
       def music_playing = nil
-
-      private
-
-      def refuse_dos_reader!(question)
-        raise ArgumentError, "The Verifier cannot read this back from a DOS program yet, so it cannot say " \
-                             "#{question}. Play it with VBlank::IR::Backends::DOS::HeadlessRun instead."
-      end
     end
   end
 end

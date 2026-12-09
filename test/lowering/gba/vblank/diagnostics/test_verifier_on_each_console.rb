@@ -21,14 +21,14 @@ class TestVerifierOnEachConsole < Minitest::Test
       reader = VBlank::Diagnostics::Verifier.new(dot_game(kit.name), frames: 10)
 
       assert_equal kit.description.screen_size, [reader.screen_width, reader.screen_height], kit.title
-      if kit.name == :dos
-        # A DOS program draws its sprites in software, and the reader cannot yet say whose each one is
-        # (DOSReading#sprites): it refuses in plain words, and the pixels still read.
-        error = assert_raises(ArgumentError) { reader.sprites(:dot) }
-        assert_match(/DOS program/, error.message)
-      else
+      if kit.reads_back_sprites?
         dot = reader.sprites(:dot)
         assert_equal [[:dot, 16, 24]], dot.map { |row| [row.name, row.x, row.y] }, kit.title
+      else
+        # The reader cannot say whose each sprite is on this console (Console::Kit#reads_back_sprites?):
+        # it refuses in plain words, and the pixels still read.
+        error = assert_raises(ArgumentError, kit.title) { reader.sprites(:dot) }
+        assert_match(/#{kit.title}/, error.message)
       end
       assert reader.pixel_is?(19, 27, :red), "the #{kit.title}'s dot is drawn where its row says"
       refute reader.pixel_is?(15, 27, :red), "the #{kit.title}'s dot starts where its row says"

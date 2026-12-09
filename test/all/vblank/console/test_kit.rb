@@ -62,6 +62,30 @@ class TestKit < Minitest::Test
     end
   end
 
+  # A console says whether it has an adapter for more controllers, and a reader opened for one with
+  # `multitap: true` is refused in plain words, never opened without it.
+  def test_a_console_without_a_multitap_refuses_to_open_a_reader_with_one
+    Console.kits.each do |kit|
+      assert_equal !kit.multitap_name.nil?, kit.multitap_available?, kit.title
+      next if kit.multitap_available?
+
+      error = assert_raises(ArgumentError, kit.title) { kit.open_probe("none.bin", save_dir: nil, multitap: true) }
+      assert_match(/no adapter/, error.message, kit.title)
+    end
+  end
+
+  # The reader refuses sprites for a console whose kit says it cannot read them back, in words from the kit.
+  def test_a_console_that_cannot_read_sprites_back_refuses_in_plain_words
+    refused = Console.kits.reject(&:reads_back_sprites?)
+
+    refute_empty refused
+    refused.each do |kit|
+      error = assert_raises(ArgumentError, kit.title) { kit.refuse_unreadable_sprites! }
+      assert_match(/#{kit.title}/, error.message)
+    end
+    Console.kits.select(&:reads_back_sprites?).each { |kit| assert_nil kit.refuse_unreadable_sprites!, kit.title }
+  end
+
   # A console setting (one only some consoles have) set for a build for a console without it is
   # refused rather than dropped: the author asked for something the cartridge would not have.
   def test_a_setting_only_the_advance_has_is_refused_on_a_color_build

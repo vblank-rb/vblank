@@ -59,6 +59,9 @@ module VBlank
     #                           a running cartridge as the one reader asks of one, with the
     #                           console's adapter for more controllers in its second port if asked
     #   multitap_name           that adapter's name (a Super Multitap, a Team Player), or nil
+    #   multitap_available?     whether the console has one
+    #   reads_back_sprites?     whether the reader can say whose each sprite is (`sprites`), and
+    #                           refuse_unreadable_sprites!, the plain refusal where it cannot
     #   dumps_ir?               whether `vblank build --format ir` can write its games
     #   routine_lister          what lists a routine of its cartridges (`dump_func`), or nil
     #   arm_listing?            whether `vblank build --dump-arm` can list its cartridges' ARM
@@ -100,6 +103,20 @@ module VBlank
       def name = description.name
       def title = description.title
       def measured_builds? = false
+
+      # Whether the one reader (Diagnostics::Verifier) can say whose each sprite is in a running
+      # cartridge of this console (`sprites`). Where it cannot, the reader refuses by
+      # #refuse_unreadable_sprites!, so a test or a caller asks here first and the two never disagree.
+      def reads_back_sprites? = true
+
+      # A plain refusal of a question about sprites, for a console whose reader cannot answer it.
+      def refuse_unreadable_sprites!
+        return if reads_back_sprites?
+
+        raise ArgumentError, "The Verifier cannot say whose each sprite is in a #{title} program yet. " \
+                             "To fix this, read the picture's pixels instead, or play the game with the " \
+                             "lowering's own headless run."
+      end
       def compared_side_by_side? = false
       def arm_listing? = false
       def routine_map_beside_cartridge? = false
@@ -158,9 +175,12 @@ module VBlank
       # players' controllers, by its maker's name, or nil for a console with none.
       def multitap_name = nil
 
+      # Whether the console has an adapter for more controllers (#multitap_name).
+      def multitap_available? = !multitap_name.nil?
+
       # A plain refusal of `multitap:` for a console with no such adapter.
       def refuse_missing_multitap!
-        return if multitap_name
+        return if multitap_available?
 
         raise ArgumentError, "`multitap: true` is set for a #{title} cartridge. A #{title} has no adapter for more " \
                              "controllers. To fix this, remove `multitap:`."
@@ -590,8 +610,13 @@ module VBlank
       # save in, the program's own folder is its drive, so the save file it keeps beside itself is there
       # for the reader afterwards.
       def open_core(path, save_dir:) = Diagnostics::Emulator.open_dos(path, hold: true, in_place: !save_dir.nil?)
-      # A PC has no multitap; the reader opens the program the same way whatever is asked.
-      def open_probe(path, save_dir:, multitap: false) = Diagnostics::DOSProbe.new(path, save_dir: save_dir)
+      def open_probe(path, save_dir:, multitap: false)
+        refuse_missing_multitap! if multitap
+        Diagnostics::DOSProbe.new(path, save_dir: save_dir)
+      end
+
+      # A DOS program draws its sprites in software, and the reader cannot yet say whose each one is.
+      def reads_back_sprites? = false
       def save_file_extension = ".sav"
       # The 386 reads a number of any size at any address, low byte first.
       def words_at_any_address? = true
