@@ -116,9 +116,9 @@ module VBlank
           CYCLES_A_COUNT = 128   # The SPC700's cycles in one count of timer 0, which counts 8000 a second (fullsnes, "SNES APU Timers")
           WAKE_MARGIN = FRAME_CYCLES - WAKE_CYCLES # The room left at the end of a wake before the next tick, as before the next blank
 
-          # What a driver that keeps the last request and starts effects on the next tick (Runtime::SoundProgram,
-          # "keeps_last_request") adds to a wake that closes a staged ask of an effect in a group: it is weighed against
-          # the pending one there (ask_weighed), about 45 instructions. Counted by hand from the code, at 4 cycles an
+          # What a driver that starts effects on the next tick adds, where an effect is in a group (Runtime::SoundProgram,
+          # ask_weighed): the ask is weighed against the pending one at the wake that hears it, about 45 instructions.
+          # A driver that keeps the last request does it as the wake closes the staged ask, any other as each ask arrives. Counted by hand from the code, at 4 cycles an
           # instruction (the SPC700's instructions take 2 to 8): not measured in bsnes.
           ASK_WEIGHED = 180
 
@@ -386,7 +386,7 @@ module VBlank
             @event_shared = effect_songs.any? { |song| IR::Tunes.recorded_parts(song).positive? } ? EVENT_SHARED : 0
             @key_on_parts = key_on_parts_for(plan.effects.zip(effect_songs), tunes.zip(tune_places), [words, free_words, mixed_words, group_words, turn_cycles], groups,
                                              [song_parts, levels, steps || swelling.positive?, slides, swelling.positive?, ends], voices, effect_voices)
-            @key_on_parts[0] += ASK_WEIGHED if keeps_last && timer&.starts_on_tick && group_words.positive?
+            @key_on_parts[0] += ASK_WEIGHED if timer&.starts_on_tick && group_words.positive?
             sides = CompactSongs.voice_parts_pan?(songs) # (CompactSongs, "Sides and volumes of the console's voices")
             @key_on_parts[-1] += fade_write_cycles(songs, sides: sides) if fades
             @key_on_parts[-1] += KEY_WRITE_DRUM_SWELL + (sides ? KEY_WRITE_DRUM_SWELL_SIDES : 0) if drums_swell

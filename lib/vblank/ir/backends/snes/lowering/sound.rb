@@ -203,7 +203,7 @@ module VBlank
             # A score's +tick_rate+ and the timer's own settings (+timer_rate+, +interrupt_rate+, +laid_in_ticks+ and +tick_rates+)
             # are read only on a sound driver's timer, and a game names one only where #timer_on_program? lets it.
             PLAIN_SONG_SETTINGS = %i[name voices total_frames loop_frame low_notes_intended priority group tick_rate cuts_own_notes note_fade_out
-                                     plays_once timer_rate interrupt_rate laid_in_ticks tick_rates starts_on_tick tick_count_at_song_start first_wake_at keeps_last_request silent_music_stops_ticks].freeze
+                                     plays_once timer_rate interrupt_rate laid_in_ticks tick_rates starts_on_tick tick_count_at_song_start first_wake_at keeps_last_request silent_music_stops_ticks on_tune_tempo].freeze
 
             # Whether +program+'s sound effects, each in one list, all have room in the sound program
             # (EffectPlan#fits?), and every one of them asked in one pass still leaves each wake inside
@@ -222,32 +222,22 @@ module VBlank
             # yet: no `play_song`, no recorded part, no music volume, none of the driver's habits and no
             # request at a row.
             #
-            # A driver that keeps the last request is played on the blank's wakes and the timer's
-            # alike. With `effects_start: :on_next_tick` the asks of earlier wakes wait for the tick beside
-            # the last of the wake after, and an ask of an effect in a group is weighed at the wake that hears it. A driver whose
-            # tick stops while the music is silent is played where the effects have a tempo of their own to count.
+            # A driver that keeps the last request is played on the blank's wakes and the timer's alike. With
+            # `effects_start: :on_next_tick` the asks of earlier wakes wait for the tick (beside the last of the wake after, on a
+            # driver that keeps the last request), and an ask of an effect in a group is weighed at the wake that hears it. A
+            # driver whose tick stops while the music is silent is played where the effects have a tempo of their own to count.
+            # Effects on the song's tempo (`effects_tempo: :song`) tick on the song's count; they are played alone, not yet with
+            # either of those two habits.
             def self.timer_on_program?(program)
               return true unless IR::SoundTimeline.of(program, program.described_console).timer?
 
               nodes = program.walk.to_a
               SNES::Runtime::SoundProgram.timer_clock(program) &&
-                (IR::Tunes.effect_count_at_song_start(program).nil? || SNES::Runtime::SoundProgram.timer_clock(program).effect_step < IR::Tunes::CLOCK_MODULUS) &&
-                !IR::Tunes.effects_on_tune_tempo?(program) &&
-                !grouped_effects_start_on_tick_without_last_request?(program) &&
-                !(SNES::Runtime::SoundProgram.timer_clock(program).silent_stops && SNES::Runtime::SoundProgram.timer_clock(program).effect_step >= IR::Tunes::CLOCK_MODULUS) &&
+                (IR::Tunes.effect_count_at_song_start(program).nil? || SNES::Runtime::SoundProgram.timer_clock(program).counts_effects?) &&
+                !(IR::Tunes.effects_on_tune_tempo?(program) && (IR::Tunes.effects_start_on_tick?(program) || IR::Tunes.silent_music_stops_ticks?(program))) &&
+                !(SNES::Runtime::SoundProgram.timer_clock(program).silent_stops && !SNES::Runtime::SoundProgram.timer_clock(program).counts_effects?) &&
                 songs_in_one_tempo?(program) &&
                 nodes.none? { |node| node.kind == :song && node.voices.any? { |part| IR::Tunes.part_kind(part) == :recorded } }
-            end
-
-            # Whether effects of a group start on a tick in a driver that hears every request. The interpreter cuts the
-            # group's sounding effect at the wake that picks the new ask up and starts the new one on the tick; the
-            # sound unit weighs a waiting ask only on the tick (that is `keeps_last_request`'s staging), so it would cut
-            # and start together and the cut would go unheard. It is refused until the sound unit weighs it at the wake.
-            def self.grouped_effects_start_on_tick_without_last_request?(program)
-              return false unless IR::Tunes.effects_start_on_tick?(program) && !IR::Tunes.keeps_last_request?(program)
-
-              effects = IR::Tunes.effects(program)
-              IR::Tunes.declared_songs(program).any? { |song| effects.include?(song.name) && song.group }
             end
 
             # Whether every song the game plays (not its effects) keeps one tempo, so the song count adds one step

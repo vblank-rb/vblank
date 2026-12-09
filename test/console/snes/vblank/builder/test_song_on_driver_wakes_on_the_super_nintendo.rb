@@ -14,8 +14,9 @@ require "test_helper"
 # 16 bits, and a tick is where it comes round. The song's start sets the count to 255/256 of a tick,
 # counted at that share until it comes round, so the song's first tick is on the first wake from its
 # start, and its tick t on the t-th tick after that. An effect counts on the same ticks (`effects_tempo:
-# :song`): it starts on the first wake of the frame it is taken up on, and a tick on that wake does not
-# move it on.
+# :song`): it starts on the first wake after the sound program hears its request, and a tick on that wake does
+# not move it on. A plain request is stamped where its pass ends, handed over at the blank's mark that follows, and
+# heard by the first wake after that one (Reference::SoundProgram, "The order at one moment").
 #
 # A song's notes are laid out in frames when the game is built, from its first tick on, and the wakes
 # fall at a different place in each frame, so a note is not always on its tick's frame. Its distance
@@ -23,12 +24,6 @@ require "test_helper"
 # sets gives, and does not change over the run. The effects' notes are worked out on the wakes as the
 # game plays, and fall on their tick's frame exactly.
 class TestSongOnDriverWakesOnTheSuperNintendo < Minitest::Test
-  # These answers count the effects' wakes a frame at a time, as the Super Nintendo's cartridge did before
-  # the sound program's one clock (IR::SoundTimeline). The C, JavaScript and Ruby builds play the
-  # interpreter's clock, which hears a row in its own frame, so the answers are written again with the
-  # Super Nintendo's own slice, and until then no build plays them.
-  def setup = skip_on_every_build("sound on the sound driver's timer, its answers on the program's clock")
-
   Score = VBlank::Audio::Score
 
   WAKES = Rational(8000, 0x60) # the driver's wakes a second, as it names them
@@ -44,8 +39,9 @@ class TestSongOnDriverWakesOnTheSuperNintendo < Minitest::Test
   EFFECT_PITCHES = [880, 659, 880].freeze # A5, E5, A5
   ASKED_EVERY = 120
   ASKED_ON = 50
-  # The pass that asks runs in the frame before the one its ask is taken up in, frames counted from 1.
-  TAKEN_UP_AFTER = 2
+  # The wake the song starts on, asked for in the first pass: a request is stamped where its pass ends, and the first
+  # wake past the blank after that starts it (an effect's request the same way).
+  SONG_STARTS_ON_WAKE = 2
   # A song's note against its tick: a frame either side of one distance (see above).
   BAND_FRAMES = 2
   # The first notes and the last, about a minute apart, keep that distance on average to a quarter of
@@ -99,40 +95,43 @@ class TestSongOnDriverWakesOnTheSuperNintendo < Minitest::Test
     notes
   end
 
-  # Every tick from the song's start, as [frame, the first wake of its frame], the key above.
-  private def ticks
-    frame_seconds = VBlank::Console::SUPER_NINTENDO.frame_seconds
-    rate = WAKES * SOUND_UNIT
-    start = TAKEN_UP_AFTER # the song is asked for on the first pass
-    count = until_tick = COUNT - 256 # 255/256 of a tick, set as the song starts
-    found = []
-    (1..).each do |k|
-      frame = (Rational(k) / (rate * frame_seconds)).ceil
-      break if frame > FRAMES
-      next if frame < start
+  # The driver's wake k, counted from 1, falls k wakes' time after the first blank. As
+  # the frames are counted from 1, that is the frame holding the moment k over the wake rate after the first blank.
+  private def wake_frame(wake) = 1 + (Rational(wake) / (WAKES * SOUND_UNIT * VBlank::Console::SUPER_NINTENDO.frame_seconds)).ceil
 
-      first_in_frame = (Rational(k - 1) / (rate * frame_seconds)).ceil < frame
+  # Every tick of the count from the song's start, as the wake it is on. The count is set to 255/256 of a tick
+  # on the wake the song starts on and adds that share until it comes round, and its step after.
+  private def tick_wakes
+    count = until_tick = COUNT - 256
+    found = []
+    (SONG_STARTS_ON_WAKE..).each do |wake|
+      break if wake_frame(wake) > FRAMES
+
       count += until_tick.nonzero? || STEP
       next if count < COUNT
 
       until_tick = 0
       count %= COUNT
-      found << [frame, first_in_frame]
+      found << wake
     end
     found
   end
 
   # The frame each of the song's notes falls on, its tick's.
-  private def song_key = ticks.map(&:first).each_slice(SONG_NOTE_EVERY).map(&:first)
+  private def song_key = tick_wakes.each_slice(SONG_NOTE_EVERY).map { |wakes| wake_frame(wakes.first) }
 
-  # Each of the effect's notes as [frame, pitch]: from the frame each ask is taken up on, the ticks after
-  # its first wake.
+  # The first wake past +moment+, seconds from the first blank.
+  private def first_wake_after(moment) = (moment * WAKES * SOUND_UNIT).floor + 1
+
+  # Each of the effect's notes as [frame, pitch]: an effect starts on the first wake past the blank after the one that
+  # stamps its request (its pass ends there), and its notes fall on the ticks of the count after that wake.
   private def effect_key
-    all = ticks
+    all = tick_wakes
+    frame_seconds = VBlank::Console::SUPER_NINTENDO.frame_seconds
     (ASKED_ON...FRAMES).step(ASKED_EVERY).flat_map do |asked|
-      start = asked + TAKEN_UP_AFTER
-      own = [start] + all.reject { |frame, first| frame < start || (frame == start && first) }.map(&:first)
-      EFFECT_TICKS.zip(EFFECT_PITCHES).filter_map { |tick, pitch| [own[tick], pitch] if own[tick] && own[tick] <= FRAMES }
+      start = first_wake_after((asked + 1) * frame_seconds)
+      own = [start] + all.select { |wake| wake > start }
+      EFFECT_TICKS.zip(EFFECT_PITCHES).filter_map { |tick, pitch| [wake_frame(own[tick]), pitch] if own[tick] && wake_frame(own[tick]) <= FRAMES }
     end
   end
 

@@ -1091,12 +1091,14 @@ module VBlank
               emit_level_routines(spc) if levels
               emit_voice_steps(spc, wobbles_at, shapes_at, slides_at, swells_at) if steps
               if effected
-                emit_effect_bits_taken(spc, ports, plan, first_voices, keeps_last: keeps_last, waits: !!(keeps_last && timer&.starts_on_tick))
-                emit_effect_bits_decided(spc, plan, first_voices, timer: timer, weighs_at_wake: !!(keeps_last && timer&.starts_on_tick && plan.effects.any? { |effect| effect.group.positive? }))
+                weighs_at_wake = !!(timer&.starts_on_tick && plan.effects.any? { |effect| effect.group.positive? })
+                emit_effect_bits_taken(spc, ports, plan, first_voices, keeps_last: keeps_last, waits: !!(keeps_last && timer&.starts_on_tick),
+                                                                      weighs_at_wake: weighs_at_wake)
+                emit_effect_bits_decided(spc, plan, first_voices, timer: timer, weighs_at_wake: weighs_at_wake)
                 emit_effect_frame(spc, steps, effect_lanes: lanes&.effects?)
               end
               emit_voice_writes_planned(spc, plan, levels, effect_lanes: lanes&.effects?, timer_songs: !timer&.song_steps.nil?,
-                                                    effects_tick_gated: !!(timer&.silent_stops && timer.effect_step < IR::Tunes::CLOCK_MODULUS))
+                                                    effects_tick_gated: !!(timer&.silent_stops && timer.counts_effects?))
               emit_claims(spc, levels, alone: alone, lane_levels: lanes&.levels?)
               emit_effect_tables(spc, plan, scripts, first_voices, started) if effected
               emit_song_tables(spc, plan, ends)
@@ -1535,7 +1537,15 @@ module VBlank
             # The timer a program wakes on: the divider timer 0 counts to between two wakes (+target+), and
             # what the effects' tempo count adds each wake, in 65536ths of a tick (+effect_step+,
             # IR::Tunes.effect_tempo_step), a whole tick or more where the driver names no tempo for them.
-            TimerClock = Data.define(:target, :effect_step, :song_steps, :starts_on_tick, :count_at_song_start, :first_start, :silent_stops)
+            #
+            # With +on_song_tempo+ (`effects_tempo: :song`) the effects tick on the song's count, and +effect_step+ is
+            # not used.
+            TimerClock = Data.define(:target, :effect_step, :song_steps, :starts_on_tick, :count_at_song_start, :first_start, :silent_stops,
+                                     :on_song_tempo) do
+              # Whether the effects have a count of ticks, either their own or the song's: a driver that names no
+              # tempo for them ticks them on every wake and keeps none.
+              def counts_effects? = on_song_tempo || effect_step < IR::Tunes::CLOCK_MODULUS
+            end
 
             # Where a driver that names its first wake (`first_wake_at:`) has the timer start: the number of the
             # mark that starts it (+mark+, the blank it comes at) and the counts of the timer to its first wake
@@ -1557,7 +1567,8 @@ module VBlank
               TimerClock.new(target: target.to_i, effect_step: IR::Tunes.effect_tempo_step(program) || IR::Tunes::CLOCK_MODULUS,
                              song_steps: song_steps(program, rate), starts_on_tick: IR::Tunes.effects_start_on_tick?(program),
                              count_at_song_start: IR::Tunes.effect_count_at_song_start(program), first_start: placed,
-                             silent_stops: IR::Tunes.silent_music_stops_ticks?(program) && SNES::Music.follows_level?(program))
+                             silent_stops: IR::Tunes.silent_music_stops_ticks?(program) && SNES::Music.follows_level?(program),
+                             on_song_tempo: IR::Tunes.effects_on_tune_tempo?(program))
             end
 
             # The FirstStart of +program+'s driver, or nil where it names no first wake. The timer starts at the
@@ -3514,27 +3525,93 @@ module VBlank
             # song_count_stepped, once a wake after the song it plays is settled: the song count adds the step of the song
             # playing, nothing while none plays, and the carry is whether the song ticks this wake, left in "song_tick"
             # (Reference::Player::TempoCount#stepped).
-            def self.emit_song_count_stepped(spc, timer)
-              spc.instance_eval do
-                label "song_count_stepped"
-                SoundProgram.emit_silent_count_stands_still(self, "song_count_silent", tick: "song_tick") if timer.silent_stops
-                mov :a, direct(PLAYING)
-                and_ :a, imm(SONG_ENDING - 1)
-                mov :y, :a
-                clrc
-                mov :a, abs_y("song_steps_low")
-                adc :a, abs("song_count_low")
-                mov abs("song_count_low"), :a
-                mov :a, abs_y("song_steps_high")
-                adc :a, abs("song_count_high")
-                mov abs("song_count_high"), :a
-                mov :a, imm(0)
-                adc :a, imm(0)
-                mov abs("song_tick"), :a
-                label "song_count_silent" if timer.silent_stops
-                ret
-              end
-            end
+def self.emit_song_count_stepped(spc, timer)
+  return emit_song_count_stepped_with_effects(spc, timer) if timer.on_song_tempo
+
+  spc.instance_eval do
+    label "song_count_stepped"
+    SoundProgram.emit_silent_count_stands_still(self, "song_count_silent", tick: "song_tick") if timer.silent_stops
+    mov :a, direct(PLAYING)
+    and_ :a, imm(SONG_ENDING - 1)
+    mov :y, :a
+    clrc
+    mov :a, abs_y("song_steps_low")
+    adc :a, abs("song_count_low")
+    mov abs("song_count_low"), :a
+    mov :a, abs_y("song_steps_high")
+    adc :a, abs("song_count_high")
+    mov abs("song_count_high"), :a
+    mov :a, imm(0)
+    adc :a, imm(0)
+    mov abs("song_tick"), :a
+    label "song_count_silent" if timer.silent_stops
+    ret
+  end
+end
+
+# ...in a driver whose effects tick on the song's count (`effects_tempo: :song`; Reference::Player#step_tempo_counts):
+# the count adds the share a song's start set (emit_song_count_started) while it is not nought, the playing song's step
+# after, and the tick is the effects' too, with whether the wake after this one ticks (effects_next_tick: the same
+# song's step, as the effects' own count does).
+def self.emit_song_count_stepped_with_effects(spc, timer)
+  share = timer.count_at_song_start
+  added = lambda do |name|
+    spc.instance_eval do
+      if share
+        mov :a, abs("effects_share_low")
+        mov abs("effects_added_low"), :a
+        mov :a, abs("effects_share_high")
+        mov abs("effects_added_high"), :a
+        or_ :a, abs("effects_added_low")
+        bne "song_added_#{name}"
+      end
+      mov :a, abs_y("song_steps_low")
+      mov abs("effects_added_low"), :a
+      mov :a, abs_y("song_steps_high")
+      mov abs("effects_added_high"), :a
+      label "song_added_#{name}" if share
+    end
+  end
+  spc.instance_eval do
+    label "song_count_stepped"
+    mov :a, direct(PLAYING)
+    and_ :a, imm(SONG_ENDING - 1)
+    mov :y, :a
+  end
+  added.call("now")
+  spc.instance_eval do
+    clrc
+    mov :a, abs("effects_added_low")
+    adc :a, abs("song_count_low")
+    mov abs("song_count_low"), :a
+    mov :a, abs("effects_added_high")
+    adc :a, abs("song_count_high")
+    mov abs("song_count_high"), :a
+    mov :a, imm(0)
+    adc :a, imm(0)
+    mov abs("song_tick"), :a
+    mov abs("effects_tick"), :a
+    if share
+      beq "song_share_kept"
+      mov :a, imm(0)
+      mov abs("effects_share_low"), :a
+      mov abs("effects_share_high"), :a
+      label "song_share_kept"
+    end
+  end
+  added.call("next")
+  spc.instance_eval do
+    mov :a, abs("song_count_low")
+    clrc
+    adc :a, abs("effects_added_low")
+    mov :a, abs("song_count_high")
+    adc :a, abs("effects_added_high")
+    mov :a, imm(0)
+    adc :a, imm(0)
+    mov abs("effects_next_tick"), :a
+    ret
+  end
+end
 
             # The wake's walk in a game with sound effects (Reference::Player#blank_wake): every effect,
             # highest rank first, and the song's frame before the first that does not outrank the tune,
@@ -3552,7 +3629,7 @@ module VBlank
                 bra "frame_walk_written"
                 label "frame_walk"
                 call "song_count_stepped" if timer&.song_steps
-                if timer && timer.effect_step < IR::Tunes::CLOCK_MODULUS && !lanes
+                if timer && timer.counts_effects? && !lanes
                   # A wake with no tick of the effects and nothing asked moves no effect, so there is no voice to plan
                   # for, and the voices the effects marked due stay marked for the wake whose tick moves them.
                   mov :a, abs("effects_tick")
@@ -3611,7 +3688,7 @@ module VBlank
                 mov :a, abs_y("effect_states")
                 beq "frame_effect_idle"
                 mov :x, :a # its state, kept a moment
-                if timer && timer.effect_step < IR::Tunes::CLOCK_MODULUS
+                if timer && timer.counts_effects?
                   # An effect sounding moves on only with the effects' tick (Reference::Player#walk_effects_on_wake), and
                   # keeps the voices its last step marked for the tick that moves it.
                   mov :a, abs("effects_tick")
@@ -3666,7 +3743,7 @@ module VBlank
                 bne "frame_done"
                 call "song_frame"
                 label "frame_done"
-                SoundProgram.emit_effects_marked_before_tick(self, count) if timer && timer.effect_step < IR::Tunes::CLOCK_MODULUS
+                SoundProgram.emit_effects_marked_before_tick(self, count) if timer && timer.counts_effects?
                 SoundProgram.emit_phase_mark(self, :walked)
                 call "player_voice_steps" if steps
                 SoundProgram.emit_phase_mark(self, :reading_ahead)
@@ -3827,7 +3904,8 @@ module VBlank
             # bits) the effects have a tick, left in "effects_tick" for the walk. A driver that names no
             # tempo for the effects ticks them on every wake, and keeps no count.
             def self.emit_effects_count_stepped(spc, timer)
-              return unless timer.effect_step < IR::Tunes::CLOCK_MODULUS
+              return unless timer.counts_effects?
+              return emit_song_count_started(spc, timer) if timer.on_song_tempo
               return emit_effects_count_stepped_with_share(spc, timer) if timer.count_at_song_start
 
               step = timer.effect_step
@@ -3852,6 +3930,32 @@ module VBlank
                 mov :a, imm(0)
                 adc :a, imm(0)
                 mov abs("effects_next_tick"), :a
+              end
+            end
+
+            # In a driver whose effects tick on the song's count (`effects_tempo: :song`), the wake's start: a switch to a
+            # song, seen before the wake's count steps (song_count_stepped, after the switch), sets the song's count and its
+            # share to the driver's figure, where the driver names one (Reference::Player#step_tempo_counts).
+            def self.emit_song_count_started(spc, timer)
+              start = timer.count_at_song_start or return
+              spc.instance_eval do
+                mov :a, direct(ASKED_SONG)
+                beq "song_start_unset"
+                mov :a, direct(ASKED_STOPS)
+                and_ :a, imm(STOPS_FIELD >> 8)
+                cmp :a, direct(STOPS_SEEN)
+                bne "song_start_set"
+                mov :a, direct(ASKED_SONG)
+                cmp :a, direct(PLAYING)
+                beq "song_start_unset"
+                label "song_start_set"
+                mov :a, imm(start & 0xFF)
+                mov abs("song_count_low"), :a
+                mov abs("effects_share_low"), :a
+                mov :a, imm(start >> 8)
+                mov abs("song_count_high"), :a
+                mov abs("effects_share_high"), :a
+                label "song_start_unset"
               end
             end
 
@@ -4843,9 +4947,9 @@ module VBlank
             # console has already weighed each ask of a group against the one before it in the pass,
             # so a group's asks reach the program as one, the end of its chain, and the work is a few
             # instructions a group asked, never a word of chains walked a bit at a time.
-            def emit_effect_bits_taken(spc, ports, plan, first_voices, keeps_last: false, waits: false)
+            def emit_effect_bits_taken(spc, ports, plan, first_voices, keeps_last: false, waits: false, weighs_at_wake: false)
               words = effect_words(plan.effects.size)
-              weighs_at_wake = waits && plan.effects.any? { |effect| effect.group.positive? }
+              weighs_on_arrival = weighs_at_wake && !waits
               mixed_free = SoundProgram.free_voices_by_word(plan, first_voices).include?(FREE_VOICES_MIXED)
               spc.instance_eval do
                 label "effect_bits"
@@ -4877,6 +4981,18 @@ module VBlank
                   mov :a, abs("asks_staged_priority")
                   mov direct(ASK_PRIORITY), :a
                   label "asks_listed"
+                elsif weighs_on_arrival # a driver that hears every ask: each is weighed as it arrives, which is at the wake that hears it
+                  mov abs("asks_staged_place"), :x
+                  mov :a, direct(ASK_GROUP)
+                  mov abs("asks_staged_group"), :a
+                  mov :a, direct(ASK_PRIORITY)
+                  mov abs("asks_staged_priority"), :a
+                  call "ask_weighed"
+                  mov :x, abs("asks_staged_place")
+                  mov :a, abs("asks_staged_group")
+                  mov direct(ASK_GROUP), :a
+                  mov :a, abs("asks_staged_priority")
+                  mov direct(ASK_PRIORITY), :a
                 elsif keeps_last # the ask that is not decided yet is not the last: this one replaces it
                   mov :a, abs("asks_in_count")
                   beq "effect_bits_replaced"
@@ -5057,7 +5173,7 @@ module VBlank
                 data_bytes(0)
                 label "asks_deciding"
                 data_bytes(0)
-                if waits
+                if waits || weighs_on_arrival
                   %w[asks_staged asks_staged_place asks_staged_group asks_staged_priority].each do |staged|
                     label staged
                     data_bytes(0)
@@ -5307,7 +5423,7 @@ module VBlank
                 # those it holds. Holding none at its end, it is not marked, and the walk alone ends
                 # it. X and Y are lost.
                 label "effect_due"
-                if timer && timer.effect_step < IR::Tunes::CLOCK_MODULUS
+                if timer && timer.counts_effects?
                   # Marked only where the next wake ticks the effects: a wake that does not moves no effect, so the
                   # marks wait for the wake before one that does (emit_effects_marked_before_tick).
                   mov :y, :a
