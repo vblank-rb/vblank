@@ -30,6 +30,7 @@ class TestSNESSoundDriverCost < Minitest::Test
   SEND_CLOCKS = 4 * 5 * 8 # One request: four port writes (counted by hand, above)
   WAKES = Rational(8000, 0x60)
   ON_TICK_BUDGET = SEND_CLOCKS # The mark that waits for the tick: measured 55 over a driver with no habits
+  PLAIN_BUDGET = 2600 # A driver with no habits, a frame: measured 2542 (3045 before rt_spc_publish returned at once on a pass that asked nothing)
   ROWS_BUDGET = 500 # ...and the rows' interrupt and its checks: measured 410 (448 with the last request kept)
 
   private def effect(key)
@@ -74,6 +75,7 @@ class TestSNESSoundDriverCost < Minitest::Test
     kept = sound_clocks({ effects_start: :on_next_tick, keeps_last_request: true }, rows: true)
 
     refute_predicate plain, :zero?, "the sound routines are seen by the profiler"
+    assert_operator plain, :<, PLAIN_BUDGET, "a plain frame costs #{plain.round} master clocks"
     assert_operator on_tick - plain, :<, ON_TICK_BUDGET, "on_next_tick costs #{(on_tick - plain).round} master clocks a frame more"
     assert_operator at_rows - plain, :<, ROWS_BUDGET, "rows cost #{(at_rows - plain).round} master clocks a frame more"
     assert_operator kept - plain, :<, ROWS_BUDGET, "rows with the last request kept cost #{(kept - plain).round} master clocks a frame more"
