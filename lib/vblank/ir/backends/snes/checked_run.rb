@@ -288,20 +288,25 @@ module VBlank
 
           # The one ordering that is held the other way: a note with a shape is written by the wake at the level its next step
           # gives (the sound program steps the shapes as the blank is counted, "blank_mixed"; the wake before the blank,
-          # which this frame's registers stand after, can already hold the level the blank's step gave), so the notes with
-          # a shape are held to the places after the blank's mix, and no other note is. A cartridge whose writes land a
-          # blank late is held to neither.
+          # which this frame's registers stand after, can already hold the level the blank's step gave). So the volume
+          # registers of a note with a shape that sounds in the place before the blank's mix and after it are held to the
+          # place after the mix, and every other register of it (pitch, source, ended, key-off) to the place before. A
+          # note that begins or ends at the mix is held to the place after, as the program writes it at its first level.
+          # A cartridge whose writes land a blank late is held to neither.
           def shaped_notes_stepped_by_blank_agree?(frame, after_mix, registers, voices)
             before = @interpreter_places_before_mix[frame]
             return false unless @timeline.timer? && before
 
-            held = before.zip(after_mix).map { |place, after| [place, after].any? { |held_place| held_place.voice&.envelope } ? after : place }
-            places_difference(frame, held, registers, voices).nil?
+            shaped = ->(place, after) { [place, after].any? { |held_place| held_place.voice&.envelope } }
+            held = before.zip(after_mix).map { |place, after| shaped.call(place, after) && !(place.voice && after.voice) ? after : place }
+            volumes = before.zip(after_mix).map { |place, after| after if shaped.call(place, after) && place.voice && after.voice }
+            places_difference(frame, held, registers, voices, volumes_from: volumes).nil?
           end
 
           # The first way +registers+ differ from +places+ (the interpreter's voices at pass +frame+), in words, or nil.
-          def places_difference(frame, places, registers, voices)
-            places.zip(voices).each do |place, voice|
+          # +volumes_from+ gives, for a place, the place whose note the volume registers are held to instead of its own.
+          def places_difference(frame, places, registers, voices, volumes_from: [])
+            places.zip(voices).each_with_index do |(place, voice), at|
               next unless voice
 
               note = place.voice
@@ -310,7 +315,11 @@ module VBlank
 
                 return "the wake ending pass #{frame}: the last note on voice #{voice} was not keyed off"
               end
-              wrong = recorded_voice_registers(note).filter_map do |register, expected|
+              expected_registers = recorded_voice_registers(note)
+              if (volume_place = volumes_from[at])
+                expected_registers = expected_registers.merge(recorded_voice_registers(volume_place.voice).slice(DSPWrites::VOLUME_LEFT, DSPWrites::VOLUME_RIGHT))
+              end
+              wrong = expected_registers.filter_map do |register, expected|
                 got = registers.getbyte((voice << 4) | register)
                 format("$%<register>02X holds $%<got>02X, not $%<expected>02X", register: (voice << 4) | register, got: got, expected: expected) if got != expected
               end

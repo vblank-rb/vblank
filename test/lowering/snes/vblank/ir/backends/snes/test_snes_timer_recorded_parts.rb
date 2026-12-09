@@ -116,6 +116,25 @@ class TestSNESTimerRecordedParts < Minitest::Test
     end
   end
 
+  # A cartridge that keys a shaped note off a wake early: each pass's registers have every voice's key-off bit set.
+  private def run_with_notes_keyed_off
+    Class.new(SNES::CheckedRun) do
+      private def dsp_registers_after_pass(pass)
+        registers = super&.dup or return
+        registers.setbyte(SNES::DSPWrites::KEY_OFF, 0xFF)
+        registers
+      end
+    end.new
+  end
+
+  # Only a shaped note's volume registers may match the place after the blank's mix; its key-off is the place before's.
+  def test_a_shaped_note_keyed_off_a_wake_early_disagrees_with_the_interpreter
+    failure = assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) do
+      run_with_notes_keyed_off.run(game(envelope: { decay: 0.1, sustain: 0.5, release: 0.05 }, volume: false, effect: false), frames: 100)
+    end
+    assert_match(/key-off bit is set/, failure.message)
+  end
+
   # Many wakes and blanks drift against each other, so the two meet at every offset.
   def test_the_cartridge_agrees_over_thousands_of_frames
     run = SNES::CheckedRun.new.run(game(envelope: { decay: 0.1, sustain: 0.5, release: 0.05 }), frames: 3000)
