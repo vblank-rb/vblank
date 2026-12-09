@@ -65,6 +65,7 @@ module VBlank
             elsif c.painted
               Paint.reserve(memory, chip: c.chip?, text_layer: c.text_layer, turns: c.paint_turns)
             end
+            SoundProgram.reserve_blank_path(memory) if c.sound_program && c.sound_timer
             Frame.reserve(memory, controllers: c.controllers, counts_players: c.counts_players)
             Picture.reserve(memory, bar: c.bar?, row_held: c.row_held, alone_flag_in_line_table: c.alone_flag_in_line_table,
                                     bends: c.bends, scene_bends: c.scene_bends,

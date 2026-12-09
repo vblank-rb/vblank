@@ -613,6 +613,16 @@ module VBlank
 
             module_function
 
+            # The numbers the blank's mark touches on every blank (rt_spc_frame_mark), in a game whose program wakes
+            # on its timer, put on the blank's interrupt's page (Memory#reserve_interrupt_page) so the mark names
+            # them on its own direct page. Must run before Frame.reserve and Sound.reserve, which would place them
+            # by the plain rule.
+            def reserve_blank_path(memory)
+              [Frame::SETTING_UP, Sound::LIVE, Sound::SENT, MARKS, BUSY, ASK_RING_HEAD, ASK_RING_TAIL].each do |name|
+                memory.reserve_interrupt_page(name, 2)
+              end
+            end
+
             # +effects+ is how many sound effects the game has.
             def reserve(memory, follows_level: false, effects: 0, timer: false, keeps_last: false)
               [WANTED, STOPS, STOPS_PUBLISHED, HELD_WANTED, HOLDS, HOLDS_PUBLISHED, PUBLISHING, CHANGED, PUBLISHED, MARKS, BUSY,
@@ -885,19 +895,20 @@ module VBlank
             def emit_frame_mark(asm, memory)
               at = ->(name, plus = 0) { asm.abs(memory[name], plus) }
               asm.label("rt_spc_frame_mark")
-              asm.lda(at.call(Frame::SETTING_UP))
-              asm.beq("rt_spc_frame_mark_done")
-              asm.lda(at.call(Sound::LIVE))
-              asm.beq("rt_spc_frame_mark_done")
               if SoundProgram.counts_blanks?(memory)
+                near = ->(name) { asm.direct(memory.interrupt_offset(name)) }
+                asm.lda(near.call(Frame::SETTING_UP))
+                asm.beq("rt_spc_frame_mark_done")
+                asm.lda(near.call(Sound::LIVE))
+                asm.beq("rt_spc_frame_mark_done")
                 # Only a command of the game's, or the row interrupt (SoundRows#emit_interrupt, which also sets BUSY
                 # while it sends), can hold the mailboxes here, and each sends what is owed as it ends (#emit_free), so
                 # the owed count is touched only then. A turn not sent now stays in the ring.
                 SoundProgram.emit_blank_stored(asm, memory)
-                asm.lda(at.call(BUSY))
+                asm.lda(near.call(BUSY))
                 asm.bne("rt_spc_frame_mark_held")
-                asm.ldx(at.call(ASK_RING_HEAD))
-                asm.cpx(at.call(ASK_RING_TAIL))
+                asm.ldx(near.call(ASK_RING_HEAD))
+                asm.cpx(near.call(ASK_RING_TAIL))
                 asm.beq("rt_spc_frame_mark_done")
                 asm.jsr(asm.abs("rt_spc_ring_sent"))
                 asm.bcs("rt_spc_frame_mark_late")
@@ -911,6 +922,10 @@ module VBlank
                 asm.rts
                 return
               end
+              asm.lda(at.call(Frame::SETTING_UP))
+              asm.beq("rt_spc_frame_mark_done")
+              asm.lda(at.call(Sound::LIVE))
+              asm.beq("rt_spc_frame_mark_done")
               asm.inc(at.call(OWED))
               asm.lda(at.call(BUSY))
               asm.beq("rt_spc_frame_mark_owed")
@@ -1013,17 +1028,18 @@ module VBlank
             # The blank's counter stored at the blank itself, even while BUSY ("### The blank counter"): it touches
             # mailbox 0 alone, so it never spoils a turn being set out, and only the turns a pass owes wait. A
             # turn that stepped the number before this store may write the counter's old value after it; the program
-            # takes a counter that went back as no blank (SoundProgram.emit_blank_told). A is 16 bits wide before and after.
+            # takes a counter that went back as no blank (SoundProgram.emit_blank_told). A is 16 bits wide before and after. Only the blank's
+            # interrupt calls it, so it names its numbers on that page's direct page (#reserve_blank_path).
             def self.emit_blank_stored(asm, memory)
-              at = ->(name, plus = 0) { asm.abs(memory[name], plus) }
+              near = ->(name) { asm.direct(memory.interrupt_offset(name)) }
               asm.sep(0x20)
-              asm.lda(at.call(Sound::SENT))
+              asm.lda(near.call(Sound::SENT))
               asm.clc
               asm.adc(0x10) # the counter's nibble, which wraps by itself
-              asm.sta(at.call(Sound::SENT))
+              asm.sta(near.call(Sound::SENT))
               asm.sta(asm.abs(Console::SNESHardware::APUIO0))
               asm.rep(0x20)
-              asm.inc(at.call(MARKS))
+              asm.inc(near.call(MARKS))
             end
 
             # A game that sends songs at screen rows notes a song request of the pass until the mark sends it (SoundRows).
