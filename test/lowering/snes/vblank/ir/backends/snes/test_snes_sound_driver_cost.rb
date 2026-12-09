@@ -35,10 +35,10 @@ class TestSNESSoundDriverCost < Minitest::Test
   SEND_CLOCKS = 4 * 5 * 8 # One request: four port writes (counted by hand, above)
   WAKES = Rational(8000, 0x60)
   ON_TICK_BUDGET = SEND_CLOCKS # The mark that waits for the tick: measured 55 over a driver with no habits
-  PLAIN_BUDGET = 1360 # A driver with no habits, a frame: measured 1359 (3045 before the cuts, in the order of the commits)
+  PLAIN_BUDGET = 1290 # A driver with no habits, a frame: measured 1287 (3045 before the cuts, in the order of the commits)
   ROWS_BUDGET = 480 # ...and the rows' interrupt and its checks: measured 461 (462 with the last request kept)
-  IDLE_BUDGET = 625 # A driver with no habits, a frame where nothing is asked: measured 621
-  ONE_REQUEST_BUDGET = 3930 # ...a frame where one effect is asked: measured 3929
+  IDLE_BUDGET = 545 # A driver with no habits, a frame where nothing is asked: measured 542 (621 before the idle blank was cut to a counter and one test)
+  ONE_REQUEST_BUDGET = 3895 # ...a frame where one effect is asked: measured 3889 (3929)
 
   private def effect(key)
     notes = [Score::Note.new(at: 0, key: key), Score::Note.new(at: 1, key: :C4), Score::Note.new(at: 2, key: :D4)]

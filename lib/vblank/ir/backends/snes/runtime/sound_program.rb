@@ -618,7 +618,7 @@ module VBlank
             # them on its own direct page. Must run before Frame.reserve and Sound.reserve, which would place them
             # by the plain rule.
             def reserve_blank_path(memory)
-              [Frame::SETTING_UP, Sound::LIVE, Sound::SENT, MARKS, BUSY, ASK_RING_HEAD, ASK_RING_TAIL].each do |name|
+              [Frame::SETTING_UP, Sound::SENT, MARKS, BUSY, ASK_RING_HEAD, ASK_RING_TAIL].each do |name|
                 memory.reserve_interrupt_page(name, 2)
               end
             end
@@ -897,19 +897,21 @@ module VBlank
               asm.label("rt_spc_frame_mark")
               if SoundProgram.counts_blanks?(memory)
                 near = ->(name) { asm.direct(memory.interrupt_offset(name)) }
+                # Frame::SETTING_UP is the one gate: it is set as the first pass ends, long after rt_sound_start
+                # made the program LIVE, so a blank that finds it set finds the program running.
                 asm.lda(near.call(Frame::SETTING_UP))
                 asm.beq("rt_spc_frame_mark_done")
-                asm.lda(near.call(Sound::LIVE))
-                asm.beq("rt_spc_frame_mark_done")
-                # Only a command of the game's, or the row interrupt (SoundRows#emit_interrupt, which also sets BUSY
-                # while it sends), can hold the mailboxes here, and each sends what is owed as it ends (#emit_free), so
-                # the owed count is touched only then. A turn not sent now stays in the ring.
                 SoundProgram.emit_blank_stored(asm, memory)
-                asm.lda(near.call(BUSY))
-                asm.bne("rt_spc_frame_mark_held")
+                # A blank with nothing in the ring has nothing more to do, held or not, which is the common one:
+                # the counter above is all it costs. Only a command of the game's, or the row interrupt
+                # (SoundRows#emit_interrupt, which also sets BUSY while it sends), can hold the mailboxes, and each
+                # sends what is owed as it ends (#emit_free), so a blank counts a mark owed only where turns wait
+                # in the ring. A turn not sent now stays in the ring.
                 asm.ldx(near.call(ASK_RING_HEAD))
                 asm.cpx(near.call(ASK_RING_TAIL))
                 asm.beq("rt_spc_frame_mark_done")
+                asm.lda(near.call(BUSY))
+                asm.bne("rt_spc_frame_mark_held")
                 asm.jsr(asm.abs("rt_spc_ring_sent"))
                 asm.bcs("rt_spc_frame_mark_late")
                 asm.label("rt_spc_frame_mark_done")
