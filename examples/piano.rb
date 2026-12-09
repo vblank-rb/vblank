@@ -58,6 +58,21 @@ module Piano
   CHORD_HOLD  = 60             # frames the chord stays down before lifting
   RELEASE     = 4             # lift a melody finger this many frames before its note ends
 
+  # The melody as two tables the piece reads by frame: the note that starts on a frame, and
+  # the frames a finger lifts on. A frame with no entry reads nil, so most frames cost a
+  # lookup and nothing else. TOTAL is the length of the piece in frames.
+  NOTE_STARTING = {}
+  FINGER_LIFTING = {}
+  starts_at = 0
+  MELODY.each do |letter, dur|
+    NOTE_STARTING[starts_at] = letter
+    FINGER_LIFTING[starts_at + dur - RELEASE] = true
+    starts_at += dur
+  end
+  TOTAL = starts_at
+  NOTE_STARTING.freeze
+  FINGER_LIFTING.freeze
+
   GAME = VBlank.game("PIANO", consoles: %i[gba dos], plain_ruby: :compiled) do
     # Tiled mode: the console composites the hands and the key-lights as hardware
     # sprites over the keyboard background — no framebuffer, no redraw by hand.
@@ -145,39 +160,36 @@ module Piano
       # --- Right hand: the melody. At each note's start, sound it, press the right
       # finger, light the right key; lift shortly before the note ends so the next
       # (or a repeated) note re-strikes. ---
-      cursor = 0
-      MELODY.each do |letter, dur|
-        if seq == cursor
+      note = NOTE_STARTING.fetch(seq, nil)
+      MEL_KEY.each_key do |letter|
+        if note == letter
           piano.play(MEL_PITCH[letter])
           rhand.face(MEL_FACE[letter])
           melody_light.move_to(MEL_KEY[letter] * KEY_W, HILITE_Y)
           melody_light.show
         end
-        if seq == cursor + dur - RELEASE
-          rhand.face(:rest)
-          melody_light.hide
-        end
-        cursor += dur
       end
-      total = cursor
+      if FINGER_LIFTING.fetch(seq, false)
+        rhand.face(:rest)
+        melody_light.hide
+      end
 
       # --- Left hand: a block chord on each downbeat. Its two notes sound in the
       # same frame as the melody note, so a downbeat is three voices at once — the
       # two-hand chord — which the mixer holds without any of them cutting out. ---
-      (0...total).step(MEASURE).each do |m|
-        if seq == m
-          piano.play(*CHORD_PITCH)
-          lhand.face(:chord)
-          chord_lights.each(&:show)
-        end
-        if seq == m + CHORD_HOLD
-          lhand.face(:rest)
-          chord_lights.each(&:hide)
-        end
+      beat = seq % MEASURE
+      if beat == 0
+        piano.play(*CHORD_PITCH)
+        lhand.face(:chord)
+        chord_lights.each(&:show)
+      end
+      if beat == CHORD_HOLD
+        lhand.face(:rest)
+        chord_lights.each(&:hide)
       end
 
       seq += 1
-      seq = 0 if seq >= total # loop the piece
+      seq = 0 if seq >= TOTAL # loop the piece
     end
   end
 
