@@ -148,6 +148,7 @@ module VBlank
                      .each_vblank { |frame| interpreted << moment_of(interpreter, frame, width, height) }
                      .run(program, frames: frames)
           @interpreter_sounds = interpreter.audio.dup
+          @interpreter_places = interpreter.sound_places
           interpreted << moment_of(interpreter, :end, width, height)
         end
 

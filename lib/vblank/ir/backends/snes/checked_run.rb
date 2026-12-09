@@ -92,50 +92,47 @@ module VBlank
 
           # Why KON, where it is not held to the log's last key-on (#dsp_difference), still holds nothing the game
           # never keys, and nothing on a pass other than the one that keys it. Between the read before this one
-          # (+at+ - 1) and this read, two kinds of key-on are made:
+          # (+at+ - 1) and this read, these key-ons are made, and KON is one of them:
           #
           # * Ones that must show: the log's own (DSPWrites.key_on_values_between) and a recording's voice on the
-          #   pass after its place starts holding the recording (#recording_voice_bits_started). KON is one of
-          #   them, and nothing else, so a key-on a pass late fails.
-          # * Ones that may show: a recording the log says plays, on a voice the log does not name
-          #   (#plays_recording?). A looping recording is logged each time round and keyed once, so none must.
+          #   pass after its place starts holding the recording (#recording_voice_bits_started). A key-on a pass
+          #   late fails.
+          # * Ones that may show, on the voice of the place the interpreter put the recording on
+          #   (#replayed_recording_bits): a recording the log says plays again, as a looping one does, which is
+          #   logged each time round and keyed once.
+          # * One that was still in the sound unit's list at the read before (Runtime::Strikes.key_ons_listed): the
+          #   unit strikes a listed note at its own tick, so a note listed earlier can be struck after one listed
+          #   later. Measured on a noise tune with a chime on the same ticks
+          #   (test_song_on_driver_wakes_on_the_super_nintendo): the chime's key-on, listed in one window, is
+          #   struck after the noise key-on of the next. Once the list no longer holds it, it is not allowed.
           #
           # Where nothing must show, KON may be what the read before held, since the register keeps the last
-          # key-on written until another comes. So may a key-on that was still waiting for its time at the read
-          # before (#key_on_pending_at?): the sound unit strikes a listed note at its own tick, and a note listed
-          # earlier can be struck after one listed later. Measured on a noise tune with a chime that falls on the
-          # same ticks (test_song_on_driver_wakes_on_the_super_nintendo): the chime's key-on, listed in one
-          # window, is struck after the noise key-on of the next.
+          # key-on written until another comes.
           def key_on_difference(at, entries, voicing, recording_voices)
             logged, registers = dsp_reads.fetch(at)
             before_logged, before_registers = at.zero? ? [0, nil] : dsp_reads.fetch(at - 1)
             held = registers.getbyte(DSPWrites::KEY_ON)
             must = DSPWrites.key_on_values_between(entries, before_logged, logged, voicing) +
                    recording_voice_bits_started(at, recording_voices)
-            may = []
-            may = recording_voices.map { |voice| 1 << voice } if entries[before_logged...logged].any? { |entry| plays_recording?(entry, voicing) }
-            before = before_registers&.getbyte(DSPWrites::KEY_ON) || 0
-            may << before if must.empty? || key_on_pending_at?(at - 1)
+            may = replayed_recording_bits(before_logged...logged, recording_voices)
+            may += listed_key_ons_each_read.fetch(at - 1) if at.positive?
+            may << (before_registers&.getbyte(DSPWrites::KEY_ON) || 0) if must.empty?
             return if (must + may).include?(held)
 
             format("$%<register>02X holds $%<got>02X, which no key-on of the log or of a recording since the pass before made",
                    register: DSPWrites::KEY_ON, got: held)
           end
 
-          # Whether a command of the sound unit's list was still waiting for its time at read +at+ (Runtime::Strikes), so
-          # a key-on the log counted could still be struck after one the log counts later.
-          def key_on_pending_at?(at) = at >= 0 && listed_each_read.fetch(at).positive?
-
-          # Whether the log +entry+ plays a recording, on a voice the log does not name (Runtime::Recordings chooses
-          # it): a game's own sample, or a note of a song or a sound effect that has a recorded part. Such a note
-          # can play the recording of a place again, which the places' record (HeadlessRun#places_by_pass) shows
-          # no change for.
-          def plays_recording?(entry, voicing)
-            case entry.first
-            when :sample then true
-            when :note, :sound_effect then voicing.parts.any? { |(name, channel), _| name == entry[1] && Music.recorded?(channel) }
-            else false
-            end
+          # The voice bit of each place the interpreter put a recording on for log entries +entries+ (a range of
+          # the log: a game's sample, a recorded note, a loop reaching its end again), by Reference#sound_places.
+          # A looping recording is logged each time round and keyed once, so such a bit may show and none must,
+          # and only the voice of the place the interpreter chose can: the cartridge's places are the
+          # interpreter's mix slots.
+          def replayed_recording_bits(entries, recording_voices)
+            entries.filter_map do |entry|
+              voice = recording_voices[@interpreter_places[entry]] if @interpreter_places.key?(entry)
+              1 << voice if voice
+            end.uniq
           end
 
           # The bit of each recording voice whose place started holding another recording on a pass from the one

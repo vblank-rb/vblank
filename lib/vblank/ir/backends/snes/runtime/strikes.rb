@@ -479,6 +479,22 @@ module VBlank
               registers.pack("C*")
             end
 
+            # The key-on each command still in the list (+ram+, the sound unit's memory) will write, in the order
+            # the list does them: a note's own voice bit (Sound::WHOLE_NOTE) or a value written to KON outright. A
+            # checked run holds KON to these where a listed note is struck at the sound unit's own time, which
+            # the registers alone do not show.
+            def key_ons_listed(ram)
+              at = ram.getbyte(LIST_HEAD)
+              Array.new(ram.getbyte(LISTED)) do
+                command, first, second = [LIST_COMMANDS, LIST_FIRSTS, LIST_SECONDS].map { |table| ram.getbyte(table + at) }
+                at = (at + 1) & (LIST_ENTRIES - 1)
+                case command & Sound::COMMAND_BITS
+                when Sound::WHOLE_NOTE then 1 << ((command & Sound::VOICE_BITS) >> 4)
+                when Sound::WRITE_DSP then second if first == DSPWrites::KEY_ON
+                end
+              end.compact
+            end
+
             # One command of the list done on +registers+ (an Array of the DSP's bytes), the note's bytes in
             # +next_bytes+ (NEXT_PITCH to NEXT_GAIN, from NEXT_PITCH on).
             def apply_listed_command(registers, next_bytes, command, first, second, chip_envelopes:, sides:)

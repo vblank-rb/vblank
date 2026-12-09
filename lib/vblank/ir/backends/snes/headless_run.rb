@@ -109,9 +109,9 @@ module VBlank
           # The pass each of #dsp_reads was taken at, in the same order.
           attr_reader :dsp_read_passes
 
-          # How many commands of the sound unit's list (Runtime::Strikes) were still waiting for their time at each of
-          # #dsp_reads: a note listed by the log's count and not struck yet.
-          attr_reader :listed_each_read
+          # The key-on bits of the commands still listed at each of #dsp_reads (Runtime::Strikes.key_ons_listed): a
+          # listed key-on may show in KON at the next read, and not before it is struck.
+          attr_reader :listed_key_ons_each_read
 
           # Each pass's recording places as #recording_places_at read them, by pass: nought for a
           # place that held none, every place kept. A voice's key-on of a recording is allowed on the
@@ -209,7 +209,7 @@ module VBlank
             @audio_handed = 0
             @dsp_reads = []
             @dsp_read_passes = []
-            @listed_each_read = []
+            @listed_key_ons_each_read = []
             @places_by_pass = {}
             @apu_ram = nil
             @sounding = nil
@@ -346,7 +346,7 @@ module VBlank
             unless sound_writes_waiting?
               @dsp_reads << [logged, dsp_registers_after_strikes]
               @dsp_read_passes << passes
-              @listed_each_read << (@places.runtime.key?(Runtime::Strikes::FROM_SENT) ? @core.apu_ram.getbyte(Runtime::Strikes::LISTED) : 0)
+              @listed_key_ons_each_read << (@places.runtime.key?(Runtime::Strikes::FROM_SENT) ? Runtime::Strikes.key_ons_listed(@core.apu_ram) : [])
             end
             logged
           end

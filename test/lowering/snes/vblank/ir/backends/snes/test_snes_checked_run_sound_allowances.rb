@@ -185,4 +185,15 @@ class TestSNESCheckedRunSoundAllowances < Minitest::Test
     failure = assert_raises(Disagreement) { run_keying_at_read(6, 0x20).run(sample_game, frames: 10) }
     assert_match(/\$4C/, failure.message)
   end
+
+  # A game's sample is keyed on the voice of the place the interpreter put it on (the first place, voice 4 here):
+  # the voice of another place, keyed in the same pass, is the wrong recording voice.
+  def test_a_sample_keyed_on_another_recording_voice_disagrees
+    assert_disagrees_on_the_sample_game(run_keying_at_read(1, 0x20))
+  end
+
+  private def assert_disagrees_on_the_sample_game(run)
+    failure = assert_raises(Disagreement) { run.run(sample_game, frames: 10) }
+    assert_match(/end of pass 1: .*\$4C/, failure.message) # on the pass the sample is keyed, not the one after
+  end
 end

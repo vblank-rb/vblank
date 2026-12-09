@@ -121,6 +121,7 @@ module VBlank
             @data = {}      # name -> the recording, as signed samples
             @tickets = 0    # how many sounds the game has started, for the next ticket
             @peak = 0
+            @place_of_entry = {} # log index -> the place that entry starts or restarts a recording on
             @drops = 0      # plays and notes that found every voice busy and were dropped
             @drops_music = 0 # ...and the most voices songs and effects held at one of those moments
             @slices = []
@@ -169,6 +170,13 @@ module VBlank
           end
 
           # --- what a test reads back ---
+
+          # The place (voice slot) each log entry started or restarted a recording on, by the entry's index
+          # in the log: a game's sample, a recorded note of a song or a sound effect, or a loop reaching its
+          # end again. A play or note that found every voice busy has none. A cartridge that gives each place
+          # a voice of its own keys that voice for the entry, so a checked run can hold the key-on register to
+          # it. Not part of the log, which every backend holds to the interpreter's.
+          def place_of_entry = @place_of_entry.dup
 
           # The names of the samples sounding right now — one entry per voice, so the same
           # sample played twice shows up twice. Lets a test see that several sounds really
@@ -224,6 +232,7 @@ module VBlank
                                                  LOUDNESS.fetch(node.volume, LOUDNESS[:full]), info.envelope))
             step_shape_at_start(voice) if voice.envelope
             @slots[free] = voice
+            @place_of_entry[@log.size - 1] = free
             record_peak_voices
           end
 
@@ -270,7 +279,11 @@ module VBlank
             totals = Array.new(@clock.samples_a_frame, 0)
             full_totals = (Array.new(@clock.samples_a_frame, 0) if @full_depth)
             @slots.each_with_index do |voice, slot|
-              @slots[slot] = nil if voice && !mix_voice(voice, totals, full_totals)
+              next unless voice
+
+              logged = @log.size
+              @slots[slot] = nil unless mix_voice(voice, totals, full_totals)
+              (logged...@log.size).each { |entry| @place_of_entry[entry] = slot } # a loop reaching its end again
             end
             @slices << totals.map { |total| total.clamp(-128, 127) }
             @full_depth_slices << full_totals.map { |total| total.clamp(-32_768, 32_767) } if full_totals
@@ -344,6 +357,8 @@ module VBlank
             own = cuts ? owned_slot(owner) : sounding_slot(owner)
             own = nil if own && !cuts && start_release!(@slots[own])
             slot = own || @slots.index(nil) || quietest_releasing_slot || lowest_ranked_slot_below(rank) or return record_drop
+            # The player logs the note after it is started, so its entry is the next one.
+            @place_of_entry[@log.size] = slot
             @slots[slot] = Voice.new(name: name, owner: owner, rank: rank,
                                      **recording_fields(name, frequency, info.loop_length, loudness,
                                                         envelope || info.envelope))
