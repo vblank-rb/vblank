@@ -585,7 +585,7 @@ module VBlank
         other = room.kind == :number && !room.or_nil? ? held_against(node) : nil
         absent = other || room.nil_in_item? ? nil : @builder.hidden_variable(:copy)
         if absent then absent.store!(1)
-        elsif other then value.store!(other.is_a?(Integer) ? (other.zero? ? 1 : 0) : other + 1)
+        elsif other then value.store!(other.is_a?(Integer) ? (other.zero? ? 1 : 0) : other ^ 1)
         else value.store!(room.nil_number)
         end
         if room.kind == :state
@@ -601,7 +601,7 @@ module VBlank
 
       # What the item read at +node+ is held against, a number written out or a variable that holds one, or nil where it is held
       # against nothing so. Nil is equal to no number, so the read gives a number that is not it where the place is past the end
-      # (ArrayCalls#item_where); a variable's number, plus one.
+      # (ArrayCalls#item_where); a variable's number with its lowest bit turned over (an exclusive or with 1, which the 65816 works out in one half, where a sum carries into the other).
       def held_against(node)
         held = @held_against&.fetch(node, nil)
         return held unless held.is_a?(Prism::LocalVariableReadNode)

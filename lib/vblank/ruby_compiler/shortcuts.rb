@@ -95,7 +95,7 @@ module VBlank
                   proves: "a name given a new Array, made from known items, is the only place that held the old, with no other local, part field, Struct member or item of setup holding it either, so the new one is made in the old one's row (ArrayPools)",
                   plain: "an Array a name is given in place of another takes a row that no variable holds, found as the game plays"),
         Entry.new(name: :item_against_variable,
-                  proves: "an Array's item read only to be compared with a variable that holds a number needs no flag for nil, since nil is equal to no number: where there is none the read gives that number plus one (ArrayCalls)",
+                  proves: "an Array's item read only to be compared with a variable that holds a number needs no flag for nil, since nil is equal to no number: where there is none the read gives that number with its lowest bit turned over (ArrayCalls)",
                   plain: "the read keeps a flag that says whether the place held an item, and the comparison tests it")
       ].freeze
 
