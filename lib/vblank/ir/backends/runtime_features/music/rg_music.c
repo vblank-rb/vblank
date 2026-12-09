@@ -155,6 +155,7 @@
 #define HABIT_KEEPS_LAST_REQUEST 16 /* a wake hears only the last effect and the last song asked before it */
 #define EFFECTS_ON_TUNE_TEMPO (EFFECT_DRIVER_HABITS & HABIT_TUNE_TEMPO)
 #define EFFECTS_START_ON_TICK (EFFECT_DRIVER_HABITS & HABIT_STARTS_ON_TICK)
+#define EFFECTS_AT_ONCE (EFFECT_DRIVER_HABITS >> 8) /* the most effects of no group running at once, nought for no cap */
 #define SILENT_MUSIC_STOPS_TICKS (EFFECT_DRIVER_HABITS & HABIT_SILENT_STOPS_TICKS)
 #define KEEPS_LAST_REQUEST (EFFECT_DRIVER_HABITS & HABIT_KEEPS_LAST_REQUEST)
 #define EFFECT_ROWS 7
@@ -1355,15 +1356,37 @@ static void step_tempo_counts(int32_t *song_tick, int32_t *effects_tick) {
  * those picked up, or for a driver that keys an effect only on a tick, those waiting when the effects'
  * count comes round. */
 static void mark_effects_starting(int32_t effects_tick) {
+  const int32_t at_once = EFFECTS_AT_ONCE;
+  const int holds = EFFECTS_START_ON_TICK || at_once;
   for (int32_t effect = 0; effect < EFFECT_COUNT; effect++) {
-    if (EFFECTS_START_ON_TICK) {
+    if (holds) {
       effect_waiting[effect] |= effect_asked[effect];
-      effect_asked_now[effect] = effects_tick && effect_waiting[effect];
-      if (effects_tick) effect_waiting[effect] = 0;
+      effect_asked_now[effect] = 0;
     } else {
       effect_asked_now[effect] = effect_asked[effect];
     }
     effect_asked[effect] = 0;
+  }
+  if (!holds || (EFFECTS_START_ON_TICK && !effects_tick)) return;
+
+  /* Those waiting start, highest rank first, an effect of no group only while fewer than +at_once+ of them
+   * run (Reference::Player#within_effects_at_once): one already running starts over and takes no room,
+   * and an effect of a group is never held back. The rest keep waiting. */
+  int32_t room = at_once;
+  if (at_once) {
+    for (int32_t effect = 0; effect < EFFECT_COUNT; effect++)
+      if (effect_row(effect)[EFFECT_GROUP] < 0 && effect_running[effect]) room--;
+  }
+  const int32_t *by_rank = effects_by_rank();
+  for (int32_t at = 0; at < EFFECT_COUNT; at++) {
+    const int32_t effect = by_rank[at];
+    if (!effect_waiting[effect]) continue;
+    if (at_once && effect_row(effect)[EFFECT_GROUP] < 0 && !effect_running[effect]) {
+      if (room <= 0) continue;
+      room--;
+    }
+    effect_asked_now[effect] = 1;
+    effect_waiting[effect] = 0;
   }
 }
 

@@ -166,6 +166,7 @@ RG_HABIT_SILENT_STOPS_TICKS = 4
 RG_HABIT_EFFECTS_TAKE_VOICES = 8
 RG_HABIT_KEEPS_LAST_REQUEST = 16
 def rg_effects_on_tune_tempo? = @rg_game_effects[6].anybits?(RG_HABIT_TUNE_TEMPO) # Whether the count is the tune's tempo
+def rg_effects_at_once = @rg_game_effects[6] >> 8 # The most effects of no group running at once, nought for no cap
 def rg_effects_start_on_tick? = @rg_game_effects[6].anybits?(RG_HABIT_STARTS_ON_TICK) # Whether an effect starts only on a wake holding a tick
 def rg_effects_take_voices? = @rg_game_effects[6].anybits?(RG_HABIT_EFFECTS_TAKE_VOICES) # Whether a voice an effect sounded on stays silent for the song
 def rg_silent_music_stops_ticks? = @rg_game_effects[6].anybits?(RG_HABIT_SILENT_STOPS_TICKS) # Whether the count stands still while the music is at volume 0
@@ -1029,15 +1030,38 @@ def rg_step_tempo_counts
 end
 
 def rg_mark_effects_starting(effects_tick)
+  at_once = rg_effects_at_once
+  holds = rg_effects_start_on_tick? || at_once.positive?
   rg_effect_count.times do |effect|
-    if rg_effects_start_on_tick?
+    if holds
       @rg_effect_waiting[effect] ||= @rg_effect_asked[effect]
-      @rg_effect_asked_now[effect] = effects_tick && @rg_effect_waiting[effect]
-      @rg_effect_waiting[effect] = false if effects_tick
+      @rg_effect_asked_now[effect] = false
     else
       @rg_effect_asked_now[effect] = @rg_effect_asked[effect]
     end
     @rg_effect_asked[effect] = false
+  end
+  return if !holds || (rg_effects_start_on_tick? && !effects_tick)
+
+  # Those waiting start, highest rank first, an effect of no group only while fewer than +at_once+ of them run
+  # (Reference::Player#within_effects_at_once): one already running starts over and takes no room, and an effect
+  # of a group is never held back. The rest keep waiting.
+  room = at_once
+  if at_once.positive?
+    rg_effect_count.times { |effect| room -= 1 if rg_effect_field(effect, RG_EFFECT_GROUP).negative? && @rg_effect_running[effect] }
+  end
+  by_rank = rg_effects_by_rank
+  rg_effect_count.times do |at|
+    effect = @rg_game_effects[by_rank + at]
+    next unless @rg_effect_waiting[effect]
+
+    if at_once.positive? && rg_effect_field(effect, RG_EFFECT_GROUP).negative? && !@rg_effect_running[effect]
+      next if room <= 0
+
+      room -= 1
+    end
+    @rg_effect_asked_now[effect] = true
+    @rg_effect_waiting[effect] = false
   end
 end
 
