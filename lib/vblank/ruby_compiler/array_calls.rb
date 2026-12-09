@@ -1044,7 +1044,8 @@ module VBlank
       # The walk at +node+ of +receiver+, an Array or a Range of numbers, given +arguments+, walked as the `each` ArrayWalks writes it out as.
       def walk_written_out(node, receiver, arguments)
         refuse_walk_block!(ArrayWalks.refusal(node))
-        written = ArrayWalks.written(node, leaves_by_break?(receiver) ? :break : :flag, given: !arguments.empty?)
+        fraction_key = ArrayWalks::KEYED_BESTS.include?(node.name) && @places.known?(fraction_key_of(node))
+        written = ArrayWalks.written(node, leaves_by_break?(receiver) ? :break : :flag, given: !arguments.empty?, fraction_key: fraction_key)
         forget_walk_locals(written)
         write_local(node, written.given.to_sym, 0, arguments.first) if written.given
         written.starts.each { |line| statement(line) }
@@ -1057,8 +1058,20 @@ module VBlank
           @walks_open.pop
           @unused_calls.delete(written.walk)
         end
+        note_fraction_key(node) if !fraction_key && ArrayWalks::KEYED_BESTS.include?(node.name) && refused_for_fraction_key?(node)
         value(written.answer)
       end
+
+      def fraction_key_of(node) = Places::FractionKeyKey.new(start_offset: node.location.start_offset, end_offset: node.location.end_offset)
+
+      # Was the line at +node+ kept as refused for comparing a fraction with a whole number (the best answer so far, started as 0)?
+      def refused_for_fraction_key?(node)
+        @builder.kept_error_messages.any? { |line| line.start_with?("#{place(node)}: ") && line.include?("between a whole number and a fraction") }
+      end
+
+      # A `min_by` or `max_by` was refused comparing a fraction with its whole-number start: the next build starts the best
+      # answer so far as a fraction (the refusal stands where the block's answer was not a fraction after all).
+      def note_fraction_key(node) = @places.note_found(fraction_key_of(node))
 
       # The locals a walk keeps its answer in start new at every call. A loop the game runs is walked more than once while
       # building, and a local left by an earlier walk of its body, at a shallower depth, would be written as the game's own

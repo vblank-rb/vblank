@@ -88,7 +88,7 @@ module VBlank
       def compared_with_fraction(number, name, other, place)
         return compared_with_fraction(other, COMPARISONS.fetch(name), number, place) if number.is_a?(Float)
         unless number.is_a?(DSL::Value) && other.is_a?(Float) && other.finite?
-          raise Refused.not_built_yet(place, "`#{name}` between a whole number and a fraction, one of them worked out as the game plays,")
+          raise Refused.not_built_yet(place, "`#{name}` between a whole number and a fraction, one of them worked out as the game plays (write both as fractions with `.to_f`, or both as whole numbers with `.to_i`),")
         end
 
         return beyond_every_number(name, other.positive?) if other > IR::Int32::MAX || other < IR::Int32::MIN

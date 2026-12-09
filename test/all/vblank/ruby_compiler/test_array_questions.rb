@@ -123,6 +123,39 @@ class TestArrayQuestions < Minitest::Test
     end
   end
 
+  def test_max_by_and_min_by_of_fraction_keys
+    agrees("fraction keys", reads: %i[a b c d e], passes: 7, on: COMPILER) do
+      xs = [5, 2, 8, 2]
+      n = 0
+      a = b = c = d = e = 0
+      game_loop do
+        n += 1
+        xs[1] = n
+        a = xs.max_by { |each| (each - n) * 0.5 }
+        b = xs.min_by { |each| (each - n) * 0.5 }
+        c = QUESTION_NUMBERS.min_by { |each| (each - n).abs * 0.25 }
+        d = xs.max_by { |each| each / 3.0 } || -1
+        e = xs.min_by { |each| each * 1.5 - n }
+      end
+    end
+  end
+
+  def test_find_index_and_index_of_fractions
+    agrees("find_index of fractions", reads: %i[a b c d], passes: 7, on: COMPILER) do
+      xs = [0.5, 1.5, 2.25]
+      n = 0
+      a = b = c = d = 0
+      game_loop do
+        n += 1
+        xs[1] = n * 0.5
+        a = xs.find_index(1.5) || -1
+        b = xs.index(2.25) || -1
+        c = xs.find_index { |each| each > n * 0.5 } || -1
+        d = xs.index { |each| each >= 1.0 } || -1
+      end
+    end
+  end
+
   def test_the_best_of_nothing_is_nil
     agrees("emptied Array", reads: %i[a b c d e f], passes: 6, on: COMPILER) do
       xs = [5, 2, 8]

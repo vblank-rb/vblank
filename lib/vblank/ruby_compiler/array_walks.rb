@@ -104,16 +104,16 @@ module VBlank
       end
 
       # The walk +node+ calls, written out, left by +leaves+ (:break or :flag): kept per Ractor by +node+.
-      def written(node, leaves, given:)
+      def written(node, leaves, given:, fraction_key: false)
         kept = Ractor.current[:vblank_ruby_compiler_array_walks] ||= ObjectSpace::WeakMap.new
-        (kept[node] ||= {})[[leaves, given]] ||= write(node, leaves, given)
+        (kept[node] ||= {})[[leaves, given, fraction_key]] ||= write(node, leaves, given, fraction_key)
       end
 
       # +node+'s walk written out, as text, then parsed, placed where +node+ is, and the game's block put in.
-      def write(node, leaves, given)
+      def write(node, leaves, given, fraction_key)
         suffix = "#{node.location.start_offset}_#{node.location.end_offset}"
         local = ->(role) { "__walk_#{role}_#{suffix}" }
-        text = source(node, local, leaves, given)
+        text = source(node, local, leaves, given, fraction_key)
         # `given = given` first, so Prism reads `given` as a local where the lines name it; it is never walked, since the
         # walk puts the value in the local itself.
         text = "#{local.call(:given)} = #{local.call(:given)}\n#{text}" if given
@@ -126,7 +126,7 @@ module VBlank
 
       # The text of +node+'s walk, each local named by +local+. +given+ where the call was given a value, which the walk
       # finds in the local `given` names.
-      def source(node, local, leaves, given)
+      def source(node, local, leaves, given, fraction_key)
         answer = local.call(:answer)
         item = item_name(node, local)
         test = node.block ? "(#{BODY})" : item
@@ -138,7 +138,7 @@ module VBlank
           when :none? then ["#{answer} = true", "items.each { |#{item}| #{none_asked(answer, test, leaves)} }"]
           when :one? then one_of(answer, item, test, leaves)
           when :find_index, :index then found_at(answer, local, item, given ? "(#{item} == #{local.call(:given)})" : test, leaves)
-          when :min_by, :max_by then best_by(node, answer, item, local)
+          when :min_by, :max_by then best_by(node, answer, item, local, fraction_key)
           when :count then counted(answer, item, local, test, given)
           when :sum then ["#{answer} = #{given ? local.call(:given) : 0}", "items.each { |#{item}| #{answer} += #{test} }"]
           else best(node, answer, local)
@@ -172,11 +172,11 @@ module VBlank
 
       # `max_by` and `min_by`: the first item whose block answer goes beyond every one before it, as Ruby's walk keeps it
       # (an item whose answer is level with the best does not replace it). The block is asked once for each item.
-      def best_by(node, answer, item, local)
+      def best_by(node, answer, item, local, fraction_key)
         key = local.call(:key)
         seen = local.call(:seen)
         better = node.name == :min_by ? "<" : ">"
-        ["#{answer} = nil", "#{key} = 0", "#{seen} = false",
+        ["#{answer} = nil", "#{key} = #{fraction_key ? '0.0' : '0'}", "#{seen} = false",
          "items.each { |#{item}| #{key}_now = (#{BODY}); if !#{seen} || #{key}_now #{better} #{key} then #{answer} = #{item}; #{key} = #{key}_now; #{seen} = true end }"]
       end
 

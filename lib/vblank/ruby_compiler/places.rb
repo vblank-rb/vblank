@@ -45,6 +45,10 @@ module VBlank
       ArraySizeKey = Data.define(:path)
       ArrayKindKey = Data.define(:path, :kind)
 
+      # A `min_by` or `max_by` whose block answers a fraction, by where the call is written: its walk keeps the best answer so
+      # far in a fraction, so the next build starts it as one (ArrayWalks.written).
+      FractionKeyKey = Data.define(:start_offset, :end_offset)
+
       # An Array of objects of the class named +kind_name+, known by +path+, given a room of +capacity+ items: the class's
       # room holds that many more where the game does not set its size (PerFrameVerbs#object_room_for).
       ObjectsHeldKey = Data.define(:kind_name, :path, :capacity)

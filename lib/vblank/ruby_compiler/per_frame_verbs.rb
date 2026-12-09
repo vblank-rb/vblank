@@ -470,6 +470,9 @@ module VBlank
 
       # The errors that stopped the walks of lines of per-frame code, kept while the rest of the game is walked, as
       # one (Refused.listing), or nil where there are none.
+      # The words of each error kept so far, one string for each.
+      def kept_error_messages = @ruby_compiler_kept_errors.map(&:message)
+
       def kept_error = @ruby_compiler_kept_errors.empty? ? nil : Refused.listing(@ruby_compiler_kept_errors)
 
       # Runs the block, the game's setup, +setup+ the game's block: its locals, where a verb that goes on reading a

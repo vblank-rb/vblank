@@ -330,7 +330,7 @@ class TestRefusals < Minitest::Test
     refused("x.nil?(1)", /`nil\?` on Integer/, on: :compiled) { m = 0; game_loop { m += 1; m += 1 if m.nil?(1) } }
     refused("fdiv", /`fdiv` on a number the game works out/, on: :compiled) { m = 0; f = 1.0; game_loop { m += 1; f = m.fdiv(2) } }
     refused("<=>()", /wrong number of arguments \(given 2, expected 1\)/, on: :compiled) { m = 0; game_loop { m += 1; m += m.<=>(1, 2) } }
-    refused("m < Infinity", /`<` between a whole number and a fraction, one of them worked out as the game plays,/, on: :compiled) { m = 0; game_loop { m += 1; m += 1 if m < Float::INFINITY } }
+    refused("m < Infinity", /`<` between a whole number and a fraction, one of them worked out as the game plays \(write both as fractions with `.to_f`/, on: :compiled) { m = 0; game_loop { m += 1; m += 1 if m < Float::INFINITY } }
     stops("m / 0", /divided by 0 \(ZeroDivisionError\)/, passes: 4, on: COMPILER) { m = n = k = 0; game_loop { m += 1; n = m / 0 if m > 2 } }
     refused("scene case no subject", /This `case` cannot run a scene, because it has no number to pick by\. A `case` that runs sc/, on: :compiled) { m = 0; scene(:a) { m += 1 }; scene(:b) { m += 2 }; game_loop { m += 1; case when m > 2 then call :a; when m > 1 then call :b; end } }
     refused("scene case func", /This `case` cannot run a scene, because `call :b` on the `when 2` side calls no scene\. A `/, on: :compiled) { m = 0; scene(:a) { m += 1 }; func(:b) { m += 2 }; game_loop { m += 1;  case m when 1 then call :a; when 2 then call :b; end } }
