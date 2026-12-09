@@ -234,9 +234,9 @@ module VBlank
             INTERRUPT_ON = Console::SNESHardware::NMI_ON | INTERRUPT_HELD_OFF
 
             # NMITIMEN written with +value+, A 16 bits wide before and after.
-            def emit_interrupt_setting(asm, value)
+            def emit_interrupt_setting(asm, value, rows: false)
               asm.sep(0x20)
-              asm.lda(value)
+              asm.lda(rows && value.positive? ? value | Console::SNESHardware::V_IRQ_ON : value)
               asm.sta(asm.abs(Console::SNESHardware::NMITIMEN))
               asm.rep(0x20)
             end
@@ -268,7 +268,7 @@ module VBlank
             # run reads (#emit_sleep_unless_in_blank gives the reason). +count_at+ is where the game
             # keeps its count of frames since power-on (#emit_setting_up_counted).
             def emit(asm, memory, pad:, tap: nil, sound: false, extra_buttons: false, controllers: 1, dims: false,
-                     sleeps_every_pass: false, count_at: nil, sound_program: false)
+                     sleeps_every_pass: false, count_at: nil, sound_program: false, sound_rows: false)
               at = ->(name, plus = 0) { asm.abs(memory[name], plus) }
 
               asm.label("rt_vblank_interrupt")
@@ -324,18 +324,23 @@ module VBlank
               asm.jsr(asm.abs("rt_pad_take_due"))
               asm.label("rt_wait_vblank_none_due")
               emit_setting_up_added(asm, at, count_at) if count_at
+              # The frame this pass began in, for a request sent at a row (SoundRows): a blank since is a row gone.
+              if sound_rows
+                asm.lda(at.call(FRAMES))
+                asm.sta(at.call(SoundRows::PASS_FRAME))
+              end
               asm.jsl(asm.long("rt_sound_frame")) if sound # the music of the frames the pass took (Sound)
               asm.rtl
 
               emit_show_pass_routines(asm, memory, at, dims, goes_on_in_blank: memory.reserved?(Sound::QUEUE) && !sleeps_every_pass,
                                                              count_at: count_at)
-              emit_buttons(asm, memory, Reading.new(pad: pad, tap: tap, extra_buttons: extra_buttons, controllers: controllers))
+              emit_buttons(asm, memory, Reading.new(pad: pad, tap: tap, extra_buttons: extra_buttons, controllers: controllers, rows: sound_rows))
               emit_stopping(asm, memory)
             end
 
             # How a runtime reads its controllers: the direct page it works in (+pad+, and +tap+ for
             # a Super Multitap), whether it turns X and Y round, and how many it reads.
-            Reading = Data.define(:pad, :tap, :extra_buttons, :controllers) do
+            Reading = Data.define(:pad, :tap, :extra_buttons, :controllers, :rows) do
               def multitap? = controllers == MULTITAP_CONTROLLERS
             end
 
@@ -701,7 +706,7 @@ module VBlank
               # held off is taken as soon as it is allowed again. A read of the console's still due is
               # taken first.
               asm.label("rt_read_buttons")
-              emit_interrupt_setting(asm, INTERRUPT_HELD_OFF)
+              emit_interrupt_setting(asm, INTERRUPT_HELD_OFF, rows: reading.rows)
               asm.lda(at.call(PAD_DUE))
               asm.beq("rt_read_buttons_none_due")
               asm.jsr(asm.abs("rt_pad_take"))
@@ -722,7 +727,7 @@ module VBlank
               emit_players_counted(asm, at, others.map(&:pressed), "rt_read_buttons_joined") if counted
               asm.lda(at.call(FRAMES))
               asm.tay
-              emit_interrupt_setting(asm, INTERRUPT_ON)
+              emit_interrupt_setting(asm, INTERRUPT_ON, rows: reading.rows)
               asm.tya
               asm.sec
               asm.sbc(at.call(FRAMES_MARK))
@@ -770,7 +775,7 @@ module VBlank
                 emit_blank_counted_by_hand(asm, memory, "rt_buttons_from_power_on_blank_counted")
                 asm.rep(0x20)
               end
-              emit_interrupt_setting(asm, INTERRUPT_ON)
+              emit_interrupt_setting(asm, INTERRUPT_ON, rows: reading.rows)
               asm.rtl
             end
 
@@ -809,11 +814,11 @@ module VBlank
               asm.rts
 
               asm.label("rt_pad_take_due")
-              emit_interrupt_setting(asm, INTERRUPT_HELD_OFF)
+              emit_interrupt_setting(asm, INTERRUPT_HELD_OFF, rows: reading.rows)
               asm.phx
               asm.jsr(asm.abs("rt_pad_take"))
               asm.plx
-              emit_interrupt_setting(asm, INTERRUPT_ON)
+              emit_interrupt_setting(asm, INTERRUPT_ON, rows: reading.rows)
               asm.rts
             end
 

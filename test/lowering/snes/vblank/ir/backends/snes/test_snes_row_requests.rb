@@ -1,0 +1,91 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+# A request sent at a screen row (`sent_after_rows:`) reaches the sound unit at that row of the frame, from
+# the screen's own timed interrupt (fullsnes, "SNES Timing H/V Counters" and "SNES Interrupts": NMITIMEN's
+# bit 5, VTIME), and not at the blank as a plain request does. Played in bsnes through SNES::CheckedRun, the
+# sound program agrees with the interpreter's row stamp (Reference#row_stamp, SoundTimeline#row).
+class TestSNESRowRequests < Minitest::Test
+  SNES = VBlank::IR::Backends::SNES
+  Score = VBlank::Audio::Score
+
+  # Timer 0 on the sound unit counts 8000 a second, so a divider of 96 wakes 83 and a third a second.
+  WAKES = Rational(8000, 96)
+
+  private def chime(key)
+    Score.new(tempo: 150, ticks_per_beat: 24, length: 4, plays_once: true,
+              parts: [Score::Part.new(notes: [Score::Note.new(at: 0, key: key), Score::Note.new(at: 1, key: :C5)])])
+  end
+
+  private def tune(key)
+    Score.new(tempo: 125, ticks_per_beat: 24, length: 8,
+              parts: [Score::Part.new(notes: (0...8).map { |at| Score::Note.new(at: at, key: key, length: 1) })])
+  end
+
+  # A game asking its effects, on each pass that +effects+ names, at the row given: { pass => [[effect, row]] }, and
+  # its song on the pass +song+ names, { pass => row }.
+  private def game(effects: {}, song: {})
+    chimes = { low: chime(:C4), high: chime(:G5) }
+    tunes = [tune(:C4), tune(:E4)]
+    VBlank.game("ROW REQUESTS", consoles: %i[snes]) do
+      screen :bitmap
+      enable_sound
+      sound_driver interrupts_per_second: WAKES
+      list = sound_effects :sfx, chimes
+      music = songs :music, tunes
+      count = var(:count, 0)
+      game_loop do
+        effects.each do |pass, asks|
+          asks.each { |name, row| list.play name, sent_after_rows: row if count == pass }
+        end
+        song.each { |pass, row| music.play(pass.odd? ? 1 : 0, sent_after_rows: row) if count == pass }
+        count.store! count + 1
+        wait_vblank
+      end
+    end.program(console: :snes)
+  end
+
+  private def on_the_sound_program?(program)
+    SNES.new.build(program).built.runtime.key?(SNES::Runtime::SoundProgram::PASS_BITS)
+  end
+
+  # A game that asks a sound effect at a row stays on the sound unit's program, instead of the console's
+  # own player, and plays as the interpreter does for a row early in the frame and one late in it.
+  def test_effects_sent_at_an_early_and_a_late_row_agree_with_the_interpreter
+    program = game(effects: { 20 => [[:low, 10]], 60 => [[:high, 200]] })
+    assert on_the_sound_program?(program), "on the sound program"
+
+    run = SNES::CheckedRun.new.run(program, frames: 120)
+
+    assert_operator run.audio.count { |entry| entry.first == :sound_effect }, :>=, 2
+  end
+
+  # Two rows in one pass, asked out of order, are each sent at their own row.
+  def test_effects_asked_at_two_rows_in_one_pass_are_sent_in_row_order
+    program = game(effects: { 20 => [[:low, 150], [:high, 30]] })
+    assert on_the_sound_program?(program), "on the sound program"
+
+    run = SNES::CheckedRun.new.run(program, frames: 120)
+
+    assert_operator run.audio.count { |entry| entry.first == :sound_effect }, :>=, 2
+  end
+
+  # A song asked at a row starts as the interpreter's does.
+  def test_a_song_sent_at_a_row_agrees_with_the_interpreter
+    program = game(song: { 5 => 120 })
+    assert on_the_sound_program?(program), "on the sound program"
+
+    run = SNES::CheckedRun.new.run(program, frames: 120)
+
+    assert_operator run.audio.count { |entry| entry.first == :note }, :>=, 1
+  end
+
+  # A game that names no row builds with no row code at all.
+  def test_a_game_with_no_row_requests_has_no_row_state
+    program = game(effects: { 20 => [[:low, nil]] })
+
+    assert on_the_sound_program?(program)
+    refute SNES.new.build(program).built.runtime.key?(SNES::Runtime::SoundRows::HELD_COUNT)
+  end
+end

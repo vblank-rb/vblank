@@ -396,8 +396,9 @@ module VBlank
           # (### Recorded parts), as the build keeps its recordings; +recording_voices+ are the voices
           # recordings play on, the first lane's place's first (SNES::Music.recording_voices).
           def initialize(songs, waves: [], follows_level: false, effect_lists: [], recorded: nil, recording_voices: DSPWrites::RECORDING_VOICES,
-                         timer: nil, keeps_last: false, &sound_of)
+                         timer: nil, keeps_last: false, at_rows: false, &sound_of)
             @songs = songs
+            @at_rows = at_rows
             @timer = timer
             @keeps_last = keeps_last
             @waves = waves
@@ -443,7 +444,8 @@ module VBlank
                                                    effect_lists: lists, recorded: recorded,
                                                    recording_voices: SNES::Music.recording_voices(program),
                                                    timer: Runtime::SoundProgram.timer_clock(program),
-                                                   keeps_last: IR::Tunes.keeps_last_request?(program), &)
+                                                   keeps_last: IR::Tunes.keeps_last_request?(program),
+                                                   at_rows: IR::Tunes.requests_at_rows?(program), &)
           end
 
           # The sound unit's timer the program wakes on (Runtime::SoundProgram::TimerClock), or nil for a game
@@ -452,6 +454,9 @@ module VBlank
 
           # Whether the game's driver keeps only the last request before a wake (Audio::SoundDriver's +keeps_last_request+).
           attr_reader :keeps_last
+
+          # Whether the game sends requests at a screen row (Runtime::SoundRows), so the sound unit takes a song asked alone.
+          attr_reader :at_rows
 
           # The voices recordings play on, the first lane's place's first.
           attr_reader :recording_voices

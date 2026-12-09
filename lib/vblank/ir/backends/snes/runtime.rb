@@ -28,6 +28,7 @@ require_relative "runtime/letterbox"
 require_relative "runtime/saving"
 require_relative "runtime/sound"
 require_relative "runtime/sound_program"
+require_relative "runtime/sound_rows"
 require_relative "runtime/strikes"
 require_relative "runtime/music"
 require_relative "runtime/effects"
@@ -79,6 +80,7 @@ module VBlank
             reserve_music(memory, c, notes_apart: notes_apart) if c.songs
             SoundProgram.reserve(memory, follows_level: c.follows_level, effects: c.effects, timer: c.sound_timer,
                                                                 keeps_last: c.keeps_last) if c.sound_program
+            SoundRows.reserve(memory) if c.sound_rows
             Recordings.reserve(memory, glides: c.glides, chip_envelopes: c.chip_envelopes, sides: c.recorded_pans) if c.samples
             Mosaic.reserve(memory) if c.mosaic
           end
@@ -104,7 +106,7 @@ module VBlank
             c = carries
             lowered = lowered_facts(c, lowering)
             vectors = W65816.new("runtime vectors", home: :first)
-            Boot.emit_vectors(vectors)
+            Boot.emit_vectors(vectors, sound_rows: c.sound_rows)
             asm = W65816.new("runtime")
             count_at = lowering.variables[IR::Frames::COUNT]
             counted = lowering.counts_from_power_on?
@@ -113,7 +115,7 @@ module VBlank
             pad = s.pad
             Frame.emit(asm, memory, pad: pad, tap: s.tap, sound: c.sound, extra_buttons: c.extra_buttons,
                                     controllers: c.controllers, dims: c.dims, sleeps_every_pass: sleeps_every_pass,
-                                    count_at: count_at, sound_program: c.sound_program)
+                                    count_at: count_at, sound_program: c.sound_program, sound_rows: c.sound_rows)
             Blank.emit(asm, memory, s.blank)
             lists = s.lists
             Lists.emit(asm, memory, lists)
@@ -231,6 +233,7 @@ module VBlank
             if carries.sound_program
               SoundProgram.emit(asm, memory, level_at: lowered[:level_at], effects: lowered[:compact_songs]&.effects,
                                              from_lists: lowered[:songs_from_lists])
+              SoundRows.emit(asm, memory, from_lists: lowered[:songs_from_lists], effects: carries.effects.positive?) if carries.sound_rows
             end
             if lowered[:music]
               Music.emit(asm, memory, level_at: lowered[:level_at], effects: carries.effects, recorded: lowered[:recorded_parts],

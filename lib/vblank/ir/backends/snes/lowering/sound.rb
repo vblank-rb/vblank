@@ -82,13 +82,20 @@ module VBlank
               nodes.all? do |node|
                 case node.kind
                 when :enable_sound, :stop_music, :hold_music, :sound_effect_list then true
-                when :play_song, :play_sound_effect then !node.sent_after_rows && !node.this_frame
-                when :play_from_list then !node.sent_after_rows && !node.this_frame && !list_span(program, node.name).nil?
+                when :play_song, :play_sound_effect then (!node.sent_after_rows || rows_sent?(program)) && !node.this_frame
+                when :play_from_list then (!node.sent_after_rows || rows_sent?(program)) && !node.this_frame && !list_span(program, node.name).nil?
                 when :song then plain_song?(node, levels: SNES::Music.follows_level?(program))
                 when :define_sound then false
                 else !STATEMENT_KINDS.include?(node.kind)
                 end
               end
+            end
+
+            # Whether the sound program sends requests at a screen row (`sent_after_rows:`): it wakes on a timer of its
+            # own, and keeps every request, where a driver that keeps only the last would weigh a row's request against
+            # the pass's (Runtime::SoundRows).
+            def self.rows_sent?(program)
+              IR::SoundTimeline.of(program, program.described_console).timer? && !IR::Tunes.keeps_last_request?(program)
             end
 
             # The number the first song of +program+'s song list +name+ is played by (SongTable#number) and how
@@ -869,12 +876,17 @@ module VBlank
             # Reference#exec_play_song: the tune named, from the next frame or from here.
             def emit_play_song(node)
               tune = Build.int(@music.number(node.name))
+              return runtime_call("rt_spc_play_at_row", [tune, row_line(node)]) if sound_program? && node.sent_after_rows
               return runtime_call("rt_spc_play", [tune]) if sound_program?
               return runtime_call("rt_music_play_at_row", [tune, row_share(node)]) if node.sent_after_rows
 
               routine = node.this_frame ? "rt_music_play_now" : "rt_music_play"
               runtime_call(routine, [tune])
             end
+
+            # The row a request sent at a screen row (`sent_after_rows:`) is sent at on the sound program: its whole
+            # lines, the timed interrupt coming at the start of a line (Runtime::SoundRows).
+            def row_line(node) = Build.int(node.sent_after_rows.floor)
 
             # How far into the frame a request sent at a screen row (`sent_after_rows:`) is, in 65536ths
             # of a wake of the sound driver, worked out here (IR::Tunes.request_row_share; Runtime::DriverWakes).
@@ -901,7 +913,10 @@ module VBlank
             def emit_play_from_list(node)
               if sound_program?
                 first, length = Sound.list_span(@program, node.name)
-                return runtime_call("rt_spc_play_from_list", [node.which, Build.int(first), Build.int(length)])
+                arguments = [node.which, Build.int(first), Build.int(length)]
+                return runtime_call("rt_spc_play_from_list_at_row", [*arguments, row_line(node)]) if node.sent_after_rows
+
+                return runtime_call("rt_spc_play_from_list", arguments)
               end
 
               list = [node.which, Build.int(@music.list_number(node.name))]
@@ -915,7 +930,10 @@ module VBlank
             def emit_play_sound_effect(node)
               if sound_program? # the list's first effect, in the order declared, and how many it holds (EffectPlan#lists)
                 first, length = EffectPlan.list_spans(@program).fetch(node.name)
-                return runtime_call("rt_spc_effect", [node.which, Build.int(first), Build.int(length)])
+                arguments = [node.which, Build.int(first), Build.int(length)]
+                return runtime_call("rt_spc_effect_at_row", [*arguments, row_line(node)]) if node.sent_after_rows
+
+                return runtime_call("rt_spc_effect", arguments)
               end
 
               list = [node.which, Build.int(@music.effect_list_number(node.name))]
