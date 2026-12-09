@@ -139,6 +139,21 @@ class TestShortcutsOff < Minitest::Test
     end
   end
 
+  def test_an_item_compared_with_a_variable_keeps_no_flag_for_nil_unless_the_shortcut_is_off
+    assert_planted_fault_goes_with_its_switch(:item_against_variable, 5, reads: %i[hits], passes: 12) do
+      ys = [1, 2]
+      fy = 0
+      hits = 0
+      k = 0
+      game_loop do
+        k += 1
+        fy = k % 3
+        # The third and fourth rounds read past the end, which is nil in Ruby, and nil is no number, 0 included.
+        repeat(4) { |i| hits += 1 if ys[i] == fy }
+      end
+    end
+  end
+
   # The interpreter keeps a table's entries whole whatever width it is given, so the width is read off the program.
   def test_a_table_entry_is_kept_narrow_unless_the_shortcut_is_off
     game = proc do

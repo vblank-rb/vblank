@@ -942,12 +942,18 @@ end
 
       def changed_by_word?(receiver, name) = name.end_with?("!") && receiver.is_a?(DSL::Value) && receiver.handle?
 
-      # The receiver of the call at +node+ is held against a whole number written out, and goes nowhere else
-      # (ArrayCalls#item_where).
+      # The receiver of the call at +node+ is held against a whole number written out, or a local that holds a number, and goes
+      # nowhere else (ArrayCalls#item_where). Of a local only a read is noted, as its Prism node, since the local is read where
+      # the receiver is.
       def note_held_against(node)
-        return unless %i[== !=].include?(node.name) && node.arguments && node.arguments.arguments.one? && node.arguments.arguments.first.is_a?(Prism::IntegerNode)
+        return unless %i[== !=].include?(node.name) && node.arguments && node.arguments.arguments.one?
 
-        (@held_against ||= {}.compare_by_identity)[written_in(node.receiver)] = node.arguments.arguments.first.value
+        against = node.arguments.arguments.first
+        held = case against
+               when Prism::IntegerNode then against.value
+               when Prism::LocalVariableReadNode then against
+               end
+        (@held_against ||= {}.compare_by_identity)[written_in(node.receiver)] = held if held
       end
 
       # The receiver of the call of +name+ at +node+. Where nil has no such method, it is read for nothing that

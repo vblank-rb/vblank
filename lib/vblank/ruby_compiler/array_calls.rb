@@ -582,10 +582,10 @@ module VBlank
       # nil: a number that is not that one answers as nil does.
       def item_where(node, room, test)
         value = @builder.hidden_variable(:taken, like: room.kind == :fraction ? 0.0 : nil)
-        other = room.kind == :number && !room.or_nil? ? @held_against&.fetch(node, nil) : nil
+        other = room.kind == :number && !room.or_nil? ? held_against(node) : nil
         absent = other || room.nil_in_item? ? nil : @builder.hidden_variable(:copy)
         if absent then absent.store!(1)
-        elsif other then value.store!(other.zero? ? 1 : 0)
+        elsif other then value.store!(other.is_a?(Integer) ? (other.zero? ? 1 : 0) : other + 1)
         else value.store!(room.nil_number)
         end
         if room.kind == :state
@@ -597,6 +597,23 @@ module VBlank
         return value if other
 
         Kinds::OrNil.new(room.kind, value, absent: absent)
+      end
+
+      # What the item read at +node+ is held against, a number written out or a variable that holds one, or nil where it is held
+      # against nothing so. Nil is equal to no number, so the read gives a number that is not it where the place is past the end
+      # (ArrayCalls#item_where); a variable's number, plus one.
+      def held_against(node)
+        held = @held_against&.fetch(node, nil)
+        return held unless held.is_a?(Prism::LocalVariableReadNode)
+
+        @builder.shortcuts.proved(:item_against_variable) { plain_number_variable(value(held)) }
+      end
+
+      # +given+ where it is a whole number or a variable holding one, which is not nil, else nil.
+      def plain_number_variable(given)
+        return given if given.is_a?(Integer)
+
+        given if given.is_a?(DSL::Value) && given.node.kind == :var_ref && !given.fraction? && !given.boolean?
       end
 
       def refuse_place_kind!(node, given)

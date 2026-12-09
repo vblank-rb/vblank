@@ -93,7 +93,10 @@ module VBlank
                   plain: "a read at the loop's number is tested like a read at any place the build knows nothing of"),
         Entry.new(name: :replaced_arrays,
                   proves: "a name given a new Array, made from known items, is the only place that held the old, with no other local, part field, Struct member or item of setup holding it either, so the new one is made in the old one's row (ArrayPools)",
-                  plain: "an Array a name is given in place of another takes a row that no variable holds, found as the game plays")
+                  plain: "an Array a name is given in place of another takes a row that no variable holds, found as the game plays"),
+        Entry.new(name: :item_against_variable,
+                  proves: "an Array's item read only to be compared with a variable that holds a number needs no flag for nil, since nil is equal to no number: where there is none the read gives that number plus one (ArrayCalls)",
+                  plain: "the read keeps a flag that says whether the place held an item, and the comparison tests it")
       ].freeze
 
       # What cannot be turned off, and why: each is part of what a kind of value is, so the compiler cannot
