@@ -302,4 +302,28 @@ end
 
     assert_operator run.audio.count { |entry| entry.first == :sound_effect }, :>=, 20
   end
+
+  # Forty effects asked in one pass, over the wake's bound (EffectWakeCost.passing_over), keep one wake going into the
+  # next tick, so that tick is found some samples late. A game with no recorded parts is held to the timer's own few
+  # samples of lateness (CheckedRun::TICK_FOUND_LATE_SAMPLES), which that is over.
+  def test_a_wake_that_runs_into_the_next_tick_is_found_in_a_game_with_no_recorded_parts
+    effects = (0...40).to_h { |n| [:"e#{n}", chime(:C5, length: 4)] }
+    program = VBlank.game("OVERRUN", consoles: %i[snes]) do
+      screen :bitmap
+      enable_sound
+      sound_driver interrupts_per_second: WAKES
+      sfx = sound_effects :sfx, effects
+      pass = var :pass, 0
+      game_loop do
+        pass += 1
+        effects.each_key { |name| sfx.play name } if pass == 30
+        wait_vblank
+      end
+    end.program(console: :snes)
+
+    failure = assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) do
+      SNES::EffectWakeCost.passing_over { SNES::CheckedRun.new.run(program, frames: 60) }
+    end
+    assert_match(/samples after the driver's clock/, failure.message)
+  end
 end

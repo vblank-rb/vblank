@@ -526,6 +526,14 @@ module VBlank
             BLANK_MIXED + LANES_COUNT + (@places * places_counted_each) + stepped + KEEP_RECORDINGS + (@places * places_kept_each)
           end
 
+          # The most, in the sound unit's samples, that a blank's work on the places (#blank_mixed_cycles) can put off the
+          # finding of a tick, in a game with recorded parts on a timer: nought for any other game.
+          def blank_work_samples
+            return 0 unless @tick_cycles && @places.positive?
+
+            (blank_mixed_cycles(@shaped).to_f / CYCLES_A_SAMPLE).ceil
+          end
+
           # The bytes a walked note's samples left are kept in (SoundProgram::LanesAt#walked_bytes).
           def walked_bytes = CompactSongs.walked_bytes(@walked)
 
