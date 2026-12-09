@@ -251,7 +251,12 @@ module VBlank
       def once_a_frame(*, &) = super(*, &per_frame_block(&))
       def every(*, &) = super(*, &per_frame_block(&))
       def after(*, &) = super(*, &per_frame_block(&))
-      def repeat(*, **, &) = super(*, **, &per_frame_block(&))
+      def repeat(count, **settings, &block)
+        walked = per_frame_block(&block)
+        return super(count, **settings, &walked) unless walked && (block.is_a?(WalkedBlock) || !RubyCompiler.records_itself?(block))
+
+        super(count, **settings) { |*given| with_loop_places(count, given.first) { walked.call(*given) } }
+      end
       def each_pass(*, &) = super(*, &per_frame_block(&))
 
       # What only this machine's person sees, written above the loop, is game code too: it draws every frame, with the player number
@@ -315,6 +320,7 @@ module VBlank
       end
 
       include ReadingVerbs::Setup
+      include LoopPlaces
       include KeptPlaces::Setup
 
       # A save record's `keep part:`, noted where it is written: a game whose objects live in a
@@ -419,6 +425,7 @@ module VBlank
         @ruby_compiler_scenes_by_name = []
         @ruby_compiler_scenes_known = false
         @ruby_compiler_places_below = {}
+        @ruby_compiler_places_inside = {}
         @ruby_compiler_calls = [].freeze
         @ruby_compiler_call_places = [].freeze
         @ruby_compiler_present = {}.compare_by_identity

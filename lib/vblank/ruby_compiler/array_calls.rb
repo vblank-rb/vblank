@@ -482,7 +482,7 @@ module VBlank
         item = room.read(at)
         return item if room.or_nil?
 
-        sure = room.known_size && (given.is_a?(Integer) || at.equal?(given))
+        sure = (room.known_size && (given.is_a?(Integer) || at.equal?(given))) || inside_place?(room, given)
         note_array_answer(room, item, site) unless sure
         item
       end
@@ -499,11 +499,21 @@ module VBlank
       # Is +given+, a place as the game wrote it, one the build knows the Array's item is at, or that it has
       # none at?
       def sure_place?(room, given)
+        return true if inside_place?(room, given)
         return false unless room.known_size
         return true if given.is_a?(Integer)
 
         below = given.is_a?(DSL::Value) && @builder.place_below(given)
         below && below <= room.known_size
+      end
+
+      # Is +given+ the number of a loop that counts the size of +room+'s Array, so a place in it (LoopPlaces)? An Array
+      # of a size the build knows is asked by #sure_place? alone.
+      def inside_place?(room, given)
+        return false if room.known_size || !given.is_a?(DSL::Value)
+
+        size = room.size
+        @builder.place_inside?(given, size).tap { size.discard! }
       end
 
       # `fetch` at +node+, of +room+'s Array at +given+: the item, or Ruby's IndexError, which stops the game.
@@ -617,7 +627,7 @@ module VBlank
       def worked_out_place(room, given)
         size = room.known_size
         below = @builder.place_below(given)
-        return given if size && below && below <= size
+        return given if (size && below && below <= size) || inside_place?(room, given)
 
         at = @builder.hidden_variable(:copy)
         at.store!(given)

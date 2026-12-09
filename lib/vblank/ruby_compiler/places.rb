@@ -88,6 +88,11 @@ module VBlank
       # A read of an Array that gives nil where Ruby does, in place of stopping the game (NilAnswers).
       NilAnswerSite = Data.define(:site)
 
+      # A `repeat` whose number the build took as a place that needs no test (LoopPlaces), until a build found its block
+      # writes what the proof rests on. +proof+ is :below (the number is 0 or more, and below the count) or :inside (it is
+      # below the size of the Array the loop counts).
+      UnprovenLoop = Data.define(:index, :proof)
+
       # A place that holds one of several objects, and one it may hold (Choices).
       ChoicePlace = Data.define(:site)
       ChoiceMember = Data.define(:site, :member)
