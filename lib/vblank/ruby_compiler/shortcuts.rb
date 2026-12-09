@@ -90,7 +90,10 @@ module VBlank
                   limit: "a read of a Hash at a place not proven in range may be nil, which the console refuses"),
         Entry.new(name: :loop_places,
                   proves: "the number of a `repeat` is 0 or more and below its count, and below the size of the Array the loop counts where its block leaves that size alone (LoopPlaces)",
-                  plain: "a read at the loop's number is tested like a read at any place the build knows nothing of")
+                  plain: "a read at the loop's number is tested like a read at any place the build knows nothing of"),
+        Entry.new(name: :replaced_arrays,
+                  proves: "a name given a new Array, made from known items, is the only place that held the old, with no other local, part field, Struct member or item of setup holding it either, so the new one is made in the old one's row (ArrayPools)",
+                  plain: "an Array a name is given in place of another takes a row that no variable holds, found as the game plays")
       ].freeze
 
       # What cannot be turned off, and why: each is part of what a kind of value is, so the compiler cannot

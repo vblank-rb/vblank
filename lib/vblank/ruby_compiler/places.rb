@@ -73,6 +73,7 @@ module VBlank
       ArrayPlace = Data.define(:site, :counted)
       ArrayMember = Data.define(:site, :member)
       ArrayOutlives = Data.define(:member)
+      ArrayReplaced = Data.define(:member)
       ArrayStart = Data.define(:member, :size)
       ArrayPoolSize = Data.define(:members, :capacity, :static_rows, :taken_rows, :generation)
 
@@ -1435,6 +1436,23 @@ module VBlank
           end
         end
         nil
+      end
+
+      # How many places setup's locals reach hold the Array at +path+: a local of the game block, a part's field, an item of
+      # another Array, a Struct's member. An Array held in one place only has no other name by which anything can keep it.
+      # Asked by ArrayPools, which decides where an Array's row is.
+      public def times_held_by_setup(path)
+        array = object_at(path)
+        names = objects_by_local_name.select { |_name, held| held.any? { |object| Places.same?(object, array) } }.keys
+        roots = [*root_objects, *builder_parts.map { |name, part| [part, [:self, name]] }, *@made.map { |object, path_made| [object, path_made] }]
+        in_parts = 0
+        reach_uncached(roots, copy: false).each_key do |object|
+          each_part(object, held_copy(object, copy: false)) do |step, part|
+            # A closure holds the variable itself, which is counted as the local it is, not a second place.
+            in_parts += 1 if Places.same?(part, array) && !(object.is_a?(Proc) && names.include?(step))
+          end
+        end
+        names.size + in_parts
       end
 
       # Does per-frame code change any Array, as far as this build has seen?

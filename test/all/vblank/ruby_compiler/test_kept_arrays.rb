@@ -57,6 +57,17 @@ class ArrayOther
   def longer(one, other) = [one.size, other.size, 3]
 end
 
+# A part that keeps an Array it is given, or passes one through.
+class ArrayKeeper
+  def initialize = @held = nil
+
+  attr_reader :held
+
+  def keep(items) = @held = items
+
+  def pass_through(items) = items
+end
+
 # A thing that cannot change, with a member that holds an Array.
 ArrayRead = Data.define(:items)
 
@@ -68,7 +79,7 @@ ArrayHeld = Struct.new(:items, :n)
 class TestKeptArrays < Minitest::Test
   include RubyAnswers
 
-  private def answer_parts = [*super, "ArrayHolder", "ArrayOther", "ArrayRead", "ArrayHeld"]
+  private def answer_parts = [*super, "ArrayHolder", "ArrayOther", "ArrayRead", "ArrayHeld", "ArrayKeeper"]
 
   def test_a_local_given_one_array_on_each_side_of_a_branch
     agrees("if a.odd?; q = [a]", reads: %i[a b], passes: 4, on: COMPILER) do
@@ -119,6 +130,216 @@ class TestKeptArrays < Minitest::Test
         xs << 4 if a.even?
         b = ((b * 3) + xs.sum + old.sum + (old.size * 10)) % 10_007
         c += 1 if old.equal?(xs)
+      end
+    end
+  end
+
+  def test_a_setup_local_started_over_with_known_items_and_added_to
+    agrees("xs = Array.new(capacity: 8)", reads: %i[a b], passes: 60, on: COMPILER) do
+      xs = Array.new(capacity: 8)
+      ys = [7]
+      a = 0
+      b = 0
+      game_loop do
+        a += 1
+        if a % 9 == 1
+          xs = Array.new(capacity: 8)
+          xs.push a
+          ys = [1, 2] if a > 20
+        end
+        xs.push a if xs.size < 8
+        b = ((b * 3) + xs.sum + xs.last + xs.first + ys.sum + xs.size) % 10_007
+      end
+    end
+  end
+
+  def test_a_setup_local_started_over_while_a_local_of_the_pass_holds_the_old_one
+    agrees("old = xs; xs = Array.new(capacity: 8)", reads: %i[a b], passes: 60, on: COMPILER) do
+      xs = Array.new(capacity: 8)
+      a = 0
+      b = 0
+      game_loop do
+        a += 1
+        xs.push a
+        old = xs
+        if a % 5 == 0
+          xs = Array.new(capacity: 8)
+          xs.push 100
+        end
+        b = ((b * 3) + old.sum + (old.size * 11) + xs.sum) % 10_007
+      end
+    end
+  end
+
+  # What else may hold the Array a name had when the name is given a new one, in place of it (:replaced_arrays): each is read
+  # after the name is given another, and must still answer what Ruby does.
+  def test_a_started_over_array_that_a_part_kept_in_a_field
+    agrees("keeper.keep(xs); xs = Array.new", reads: %i[a b], passes: 60, on: COMPILER) do
+      xs = Array.new(capacity: 8)
+      keeper = ArrayKeeper.new
+      a = 0
+      b = 0
+      game_loop do
+        a += 1
+        xs.push a if xs.size < 8
+        keeper.keep(xs) if a == 3
+        if a % 7 == 0
+          xs = Array.new(capacity: 8)
+          xs.push 100
+        end
+        b = ((b * 3) + xs.sum + (keeper.held ? keeper.held.sum : 0)) % 10_007
+      end
+    end
+  end
+
+  def test_a_started_over_array_that_a_part_method_holds_as_a_parameter_while_it_is_given_another
+    agrees("keeper.restart(xs)", reads: %i[a b], passes: 60, on: COMPILER) do
+      xs = Array.new(capacity: 8)
+      keeper = ArrayKeeper.new
+      a = 0
+      b = 0
+      game_loop do
+        a += 1
+        xs.push a if xs.size < 8
+        old = keeper.pass_through(xs)
+        if a % 7 == 0
+          xs = Array.new(capacity: 8)
+          xs.push 100
+        end
+        b = ((b * 3) + xs.sum + old.sum) % 10_007
+      end
+    end
+  end
+
+  def test_a_started_over_array_that_a_struct_field_holds
+    agrees("held = ArrayHeld.new(xs, 0); xs = Array.new", reads: %i[a b], passes: 60, on: COMPILER) do
+      xs = Array.new(capacity: 8)
+      held = ArrayHeld.new(xs, 0)
+      a = 0
+      b = 0
+      game_loop do
+        a += 1
+        xs.push a if xs.size < 8
+        if a % 7 == 0
+          xs = Array.new(capacity: 8)
+          xs.push 100
+        end
+        b = ((b * 3) + xs.sum + held.items.sum) % 10_007
+      end
+    end
+  end
+
+  def test_a_started_over_array_that_an_array_of_arrays_holds
+    agrees("rows = [xs]; xs = Array.new", reads: %i[a b], passes: 60, on: COMPILER) do
+      xs = Array.new(capacity: 8)
+      rows = [xs, [5]]
+      a = 0
+      b = 0
+      game_loop do
+        a += 1
+        xs.push a if xs.size < 8
+        if a % 7 == 0
+          xs = Array.new(capacity: 8)
+          xs.push 100
+        end
+        b = ((b * 3) + xs.sum + rows[0].sum) % 10_007
+      end
+    end
+  end
+
+  def test_a_started_over_array_that_a_local_of_a_block_holds
+    agrees("3.times { |i| old = xs }", reads: %i[a b], passes: 60, on: COMPILER) do
+      xs = Array.new(capacity: 8)
+      a = 0
+      b = 0
+      game_loop do
+        a += 1
+        xs.push a if xs.size < 8
+        2.times do |i|
+          old = xs
+          if a % 7 == 0 && i.zero?
+            xs = Array.new(capacity: 8)
+            xs.push 100
+          end
+          b = ((b * 3) + xs.sum + old.sum + i) % 10_007
+        end
+      end
+    end
+  end
+
+  def test_a_started_over_array_that_a_func_given_it_holds_across_the_new_one
+    agrees("func(:restart) { xs = Array.new }", reads: %i[a b], passes: 60, on: COMPILER) do
+      xs = Array.new(capacity: 8)
+      keeper = ArrayKeeper.new
+      a = 0
+      b = 0
+      func(:restart) do
+        xs = Array.new(capacity: 8)
+        xs.push 100
+      end
+      game_loop do
+        a += 1
+        xs.push a if xs.size < 8
+        keeper.keep(xs)
+        call :restart if a % 7 == 0
+        b = ((b * 3) + xs.sum + keeper.held.sum) % 10_007
+      end
+    end
+  end
+
+  def test_a_started_over_array_that_a_setup_local_holds_as_a_second_name
+    agrees("ys = xs; xs = Array.new", reads: %i[a b], passes: 60, on: COMPILER) do
+      xs = Array.new(capacity: 8)
+      ys = xs
+      a = 0
+      b = 0
+      game_loop do
+        a += 1
+        xs.push a if xs.size < 8
+        if a % 7 == 0
+          xs = Array.new(capacity: 8)
+          xs.push 100
+        end
+        b = ((b * 3) + xs.sum + ys.sum) % 10_007
+      end
+    end
+  end
+
+  def test_a_started_over_array_that_is_then_put_in_a_struct_field_and_started_over_again
+    agrees("held.items = xs; xs = Array.new", reads: %i[a b], passes: 60, on: COMPILER) do
+      xs = Array.new(capacity: 8)
+      held = ArrayHeld.new([0], 0)
+      a = 0
+      b = 0
+      game_loop do
+        a += 1
+        xs.push a if xs.size < 8
+        held.items = xs if a % 7 == 3
+        if a % 7 == 0
+          xs = Array.new(capacity: 8)
+          xs.push 100
+        end
+        b = ((b * 3) + xs.sum + held.items.sum) % 10_007
+      end
+    end
+  end
+
+  # An Array that holds Arrays and is changed is refused, so no list of lists can keep the old Array.
+  def test_a_started_over_array_that_is_then_put_in_a_list_of_lists_is_refused
+    refused("rows[0] = xs; xs = Array.new", /holds an Array/, on: :compiled) do
+      xs = Array.new(capacity: 8)
+      rows = [[1], [2]]
+      a = 0
+      b = 0
+      game_loop do
+        a += 1
+        xs.push a if xs.size < 8
+        rows[0] = xs if a % 7 == 3
+        if a % 7 == 0
+          xs = Array.new(capacity: 8)
+          xs.push 100
+        end
+        b = ((b * 3) + xs.sum + rows[0].sum) % 10_007
       end
     end
   end
@@ -249,6 +470,77 @@ class TestKeptArrays < Minitest::Test
           i += 1
         end
         b = ((b * 3) + best.sum + last.sum) % 10_007
+      end
+    end
+  end
+
+  # One made in a loop and kept by a name outside it takes one row only where nothing else holds it (ArrayOutlives): a part, a
+  # Struct, a list of lists or a second name that holds a round's Array keeps reading it once the next round has made another.
+  def test_one_made_in_a_loop_and_kept_outside_it_that_a_part_also_keeps
+    agrees("last = [i, a]; keeper.keep(last)", reads: %i[a b], passes: 30, on: COMPILER) do
+      keeper = ArrayKeeper.new
+      a = 0
+      b = 0
+      game_loop do
+        a += 1
+        last = nil
+        3.times do |i|
+          last = [i, a]
+          keeper.keep(last) if i.zero?
+        end
+        b = ((b * 3) + last.sum + keeper.held.sum) % 10_007
+      end
+    end
+  end
+
+  def test_one_made_in_a_loop_and_kept_outside_it_that_a_struct_also_holds
+    agrees("last = [i, a]; held.items = last", reads: %i[a b], passes: 30, on: COMPILER) do
+      held = ArrayHeld.new([0], 0)
+      a = 0
+      b = 0
+      game_loop do
+        a += 1
+        last = nil
+        3.times do |i|
+          last = [i, a]
+          held.items = last if i.zero?
+        end
+        b = ((b * 3) + last.sum + held.items.sum) % 10_007
+      end
+    end
+  end
+
+  def test_one_made_in_a_loop_and_kept_outside_it_that_a_second_name_also_holds
+    agrees("last = [i, a]; first = last", reads: %i[a b], passes: 30, on: COMPILER) do
+      a = 0
+      b = 0
+      game_loop do
+        a += 1
+        last = nil
+        first = nil
+        3.times do |i|
+          last = [i, a]
+          first = last if i.zero?
+        end
+        b = ((b * 3) + last.sum + first.sum) % 10_007
+      end
+    end
+  end
+
+  def test_one_made_in_a_loop_and_kept_outside_it_that_a_part_method_holds_as_a_parameter
+    agrees("last = [i, a]; keeper.pass_through(last)", reads: %i[a b], passes: 30, on: COMPILER) do
+      keeper = ArrayKeeper.new
+      a = 0
+      b = 0
+      game_loop do
+        a += 1
+        last = nil
+        kept = [0]
+        3.times do |i|
+          last = [i, a]
+          kept = keeper.pass_through(last) if i.zero?
+        end
+        b = ((b * 3) + last.sum + kept.sum) % 10_007
       end
     end
   end

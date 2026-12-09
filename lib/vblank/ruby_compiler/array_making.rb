@@ -244,6 +244,20 @@ module VBlank
 
       # --- where one is kept ---
 
+      # The line at +node+ gives a local of setup, which per-frame code writes, +given+. Where it is a new Array made right there from
+      # known items, it is noted as replacing the Array the local held (ArrayPools#note_replacing). Whether that puts it in the old
+      # one's row is for the pools to say once every line is met.
+      def note_array_replacing(node, given)
+        return unless given.is_a?(MadeArrayRoom) || given.is_a?(PooledArray)
+
+        proof = proc { given.record && node.is_a?(Prism::LocalVariableWriteNode) && written_in(node.value).equal?(given.record.node) && known_items?(given.record.items) }
+        @builder.array_pools.note_replacing(given.record.site) if @builder.shortcuts.proved?(:replaced_arrays, &proof)
+      end
+
+      # Are +items+, what an Array is made holding, numbers and names the build knows, and none the game works out?
+      def known_items?(items) = items.is_a?(Array) && items.all? { |item| item.nil? || item.is_a?(Numeric) || item.is_a?(Symbol) || item == true || item == false }
+
+
       # +given+ is put in the local +name+ of the scope +depth+ scopes out by the line at +node+. An Array that a loop the game
       # runs makes, kept by a name that outlives the round, is another on each round (ArrayPools#note_kept). It is one
       # Array's room still where that name is all that keeps it, the line that makes it puts it there, and the name holds no

@@ -35,6 +35,7 @@ module VBlank
         @undecided = []
         @counted = []
         @kept = []
+        @replacing = []
         @depths = Hash.new(0)
         @words = {}
         @pools = nil
@@ -114,6 +115,9 @@ module VBlank
         PooledArray.new(pool, 0, source: site)
       end
 
+      # The Array made at +site+ is given to a local in place of the one it held, from known items.
+      def note_replacing(site) = @replacing << Made.new(site: site)
+
       # What this build found, for the next.
       def decide!
         sites = [*@given.keys, *@flows.keys].uniq
@@ -124,7 +128,12 @@ module VBlank
           held_at(site).each { |member| note_member(site, member) }
         end
         note_outliving
+        note_replaced
       end
+
+      # Is each Array that +member+, made in per-frame code, in the row of the one its name held before? Then nothing else held that
+      # one: no pass local was given it (Kept), and no place but the one it is made for may hold what is made here.
+      def replaced?(member) = @places.known?(Places::ArrayReplaced.new(member: member))
 
       # The kind of the items of +array+, as the walk holds it, where a build knows one.
       def self.kind_of(builder, array)
@@ -165,6 +174,32 @@ module VBlank
       end
 
       private
+
+      # The Arrays made from known items in place of the one a name held, where nothing else can hold the old one, so it is gone
+      # when they are made. Each Array the name may hold, the new one and every one it replaces, must be held by that name alone:
+      # by no other place that holds several (@given, @flows), by no name of a pass (@kept), and, for one setup made, by no other
+      # local, part's field or item of setup's (Places#times_held_by_setup). Where one is unknown to this proof, the old Array
+      # may live on in a part, a Struct or a list of lists, so the new one is not made in its row.
+      def note_replaced
+        sites = [*@given.keys, *@flows.keys].uniq
+        @replacing.uniq.each do |member|
+          holders = sites.select { |site| held_at(site).include?(member) }
+          next unless holders.one?
+
+          row_holders = held_at(holders.first)
+          next unless row_holders.all? { |held| held_by_its_name_alone?(held, sites) }
+
+          @places.note_found(Places::ArrayReplaced.new(member: member))
+        end
+      end
+
+      # Is the Array +held+ held by one place that holds several, no name of a pass, and, where setup made it, no other place?
+      def held_by_its_name_alone?(held, sites)
+        return false if @kept.any? { |kept| kept.held == held || held_at(kept.held).include?(held) }
+        return false unless sites.one? { |site| held_at(site).include?(held) }
+
+        !held.is_a?(Setup) || @places.times_held_by_setup(held.path) == 1
+      end
 
       def note_member(site, member)
         @places.note_found(Places::ArrayMember.new(site: site, member: member))
@@ -258,6 +293,7 @@ module VBlank
         @rows_met = 0
         @starts = []
         @or_nil = members.any? { |member| @builder.or_nil?(item_site(member)) }
+        @one_row = one_row_of?(members)
         @kind = kind || kind_known
         @kind ||= :number if @or_nil
         @sized = members.empty? || members.any? { |member| @known.known?(Places::ArraySizeKey.new(path: path_of(member))) }
@@ -270,6 +306,9 @@ module VBlank
       def item_site(member) = [:array_item, path_of(member)].freeze
 
       def or_nil? = @or_nil
+
+      # Is each Array in the one row, so a name's number never changes?
+      def one_row? = @one_row
 
       # An item may be nil.
       def note_or_nil!
@@ -381,7 +420,7 @@ module VBlank
       end
 
       # Does each Array of +member+ take a row as it is made?
-      def takes_row?(member) = @pools.outlives?(member) || @places.any? { |key| key.counted && @pools.held_at(key.site).include?(member) }
+      def takes_row?(member) = !@pools.replaced?(member) && (@pools.outlives?(member) || @places.any? { |key| key.counted && @pools.held_at(key.site).include?(member) })
 
       # The variable named +name+ holds where a row of the pool starts; it +lasts+ past the pass, or does not.
       def note_root(name, lasts: false) = @roots[name] = lasts || @roots.fetch(name, false)
@@ -466,9 +505,22 @@ module VBlank
       end
 
       def next_static_row
+        if @one_row
+          @rows_met = 1
+          return 0
+        end
+
         base = @rows_met * stride
         @rows_met += 1
         base
+      end
+
+      # Is every Array of the pool in the one row, from power-on? So it is where one name holds each Array in turn, each given
+      # in place of the last, made from known items, with nothing else holding any (ArrayPools#note_replaced), and setup left at
+      # most one. The name is then the same number whichever Array it holds, and reads as a list's items do.
+      def one_row_of?(members)
+        made, setup = members.partition { |member| member.is_a?(ArrayPools::Made) }
+        !@or_nil && @places.one? && setup.size <= 1 && made.any? && made.all? { |member| @pools.replaced?(member) }
       end
 
       # +size+ is how many items the Array of +member+ starts with, nil where only the game knows, and +capacity+ the room its `Array.new` was given, or nil.
@@ -727,7 +779,7 @@ module VBlank
 
         def read
           pool = @pool or return stand_in
-          array = PooledArray.new(pool, @handle, source: @site)
+          array = PooledArray.new(pool, pool.one_row? ? 0 : @handle, source: @site)
           or_nil? ? OrNil.new(:array, @handle, array: array, source: @site) : array
         end
 
@@ -741,7 +793,7 @@ module VBlank
           note_kind(held)
           return undecide(held) unless @pool && (held.nil? || (held.is_a?(PooledArray) && held.pool.equal?(@pool)))
 
-          store_row(value)
+          store_row(value) unless @pool.one_row?
           self
         end
 

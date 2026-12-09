@@ -523,6 +523,7 @@ module VBlank
       # (Order#assigned).
       def write_local(node, name, depth, given)
         refuse_array_given_in_tick!(node, given) unless pass_local?(depth)
+        note_array_replacing(node, given) unless pass_local?(depth)
         return assigned(setup_variable(node, depth, name).write(given, place(node)), given) unless pass_local?(depth)
 
         scope = pass_scope(depth)

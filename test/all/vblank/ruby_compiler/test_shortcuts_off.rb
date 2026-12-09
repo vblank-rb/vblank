@@ -125,6 +125,20 @@ class TestShortcutsOff < Minitest::Test
     end
   end
 
+  def test_an_array_given_a_name_in_place_of_the_last_shares_its_row_unless_the_shortcut_is_off
+    assert_planted_fault_goes_with_its_switch(:replaced_arrays, true, reads: %i[m], passes: 5) do
+      xs = Array.new(2) { |i| i + 1 }
+      k = 0
+      m = 0
+      game_loop do
+        k += 1
+        # Each round reads the Array the name held, so the new one cannot be made in its row.
+        xs = Array.new(2 + (k % 2)) { |i| xs[1 - (i % 2)] + i }
+        m = (m * 7) + xs[0] + xs.size
+      end
+    end
+  end
+
   # The interpreter keeps a table's entries whole whatever width it is given, so the width is read off the program.
   def test_a_table_entry_is_kept_narrow_unless_the_shortcut_is_off
     game = proc do
