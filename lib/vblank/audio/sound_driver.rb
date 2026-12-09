@@ -40,6 +40,12 @@ module VBlank
     # - +keeps_last_request+: of the requests that reach the driver before one wake, it hears only the last
     #   effect and the last song or stop, as a driver reading one port that each request writes over does.
     #   VBlank's own way hears every request.
+    # - +effects_per_wake+: the most sound effects, of no group, that start on one wake of the timer. Effects asked
+    #   past it wait and are weighed again on the next wake, highest rank first, as a driver that takes one request
+    #   at a time does. An effect of a group is never held back, since the group cuts them against each other.
+    #   Nothing sets it by default: every effect asked starts on the wake that hears it. A console whose sound
+    #   program cannot start that many in one wake of its timer sets it as high as the wake allows
+    #   (Backends::SNES::EffectWakeCost), and a game that names more than that is refused.
     #
     # A request can also say at which screen row it is sent (`sfx.play :step, sent_after_rows: 32`),
     # counted from the start of the console's vertical blank, which is where the pass asking for it
@@ -47,7 +53,7 @@ module VBlank
     # (IR::SoundTimeline#row).
     SoundDriver = Data.define(:interrupts_per_second, :effects_tempo, :tick_count_at_song_start, :effects_start,
                               :silent_music_stops_ticks, :cuts_own_notes, :note_fade_out,
-                              :effects_take_voices_from_song, :first_wake_at, :keeps_last_request)
+                              :effects_take_voices_from_song, :first_wake_at, :keeps_last_request, :effects_per_wake)
 
     class SoundDriver
       EFFECTS_TEMPOS = %i[own song].freeze
@@ -55,7 +61,7 @@ module VBlank
 
       def initialize(interrupts_per_second: nil, effects_tempo: :own, tick_count_at_song_start: nil,
                      effects_start: :at_once, silent_music_stops_ticks: false, cuts_own_notes: false, note_fade_out: nil,
-                     effects_take_voices_from_song: false, first_wake_at: nil, keeps_last_request: false)
+                     effects_take_voices_from_song: false, first_wake_at: nil, keeps_last_request: false, effects_per_wake: nil)
         super
         refuse_unknown_choice!(:effects_tempo, effects_tempo, EFFECTS_TEMPOS)
         refuse_unknown_choice!(:effects_start, effects_start, EFFECT_STARTS)
@@ -67,6 +73,7 @@ module VBlank
         refuse_bad_rate!
         refuse_bad_tick_count!
         refuse_bad_first_wake!
+        refuse_bad_effects_per_wake!
       end
 
       # The settings of a sound effect's Score under this description: cutting its own notes as the
@@ -93,7 +100,8 @@ module VBlank
         { interrupt_rate: Rational(interrupts_per_second), first_wake_at: first_wake_at && Rational(first_wake_at),
           keeps_last_request: keeps_last_request, on_tune_tempo: effects_tempo == :song,
           tick_count_at_song_start: tick_count_at_song_start && Rational(tick_count_at_song_start),
-          starts_on_tick: starts_on_tick?, silent_music_stops_ticks: silent_music_stops_ticks }
+          starts_on_tick: starts_on_tick?, silent_music_stops_ticks: silent_music_stops_ticks,
+          effects_per_wake: effects_per_wake }
       end
 
       # ...and of a song's: how its notes fade, and whether a voice an effect sounded on stays silent for it.
@@ -138,6 +146,14 @@ module VBlank
                              "is to its next tick, a share of a tick from 0 up to 1 (255/256r is a count of $FF out of $100)."
       end
 
+      # The most effects a wake starts is a whole number from one.
+      def refuse_bad_effects_per_wake!
+        return if effects_per_wake.nil? || (effects_per_wake.is_a?(Integer) && effects_per_wake >= 1)
+
+        raise ArgumentError, "The sound driver has `effects_per_wake: #{effects_per_wake.inspect}`. It is the most sound effects " \
+                             "that start on one wake of the timer, a whole number from 1. Effects asked past it start on the next wake."
+      end
+
       # The first wake is a moment of the game's own, from its first pass on.
       def refuse_bad_first_wake!
         refuse_inexact!(:first_wake_at, first_wake_at, "1 / 2r")
@@ -163,7 +179,8 @@ module VBlank
 
         named = { effects_tempo: effects_tempo != :own, tick_count_at_song_start: !tick_count_at_song_start.nil?,
                   effects_start: effects_start != :at_once, silent_music_stops_ticks: silent_music_stops_ticks,
-                  first_wake_at: !first_wake_at.nil?, keeps_last_request: keeps_last_request }
+                  first_wake_at: !first_wake_at.nil?, keeps_last_request: keeps_last_request,
+                  effects_per_wake: !effects_per_wake.nil? }
         word = named.find { |_, given| given }&.first or return
         raise ArgumentError, "The sound driver has `#{word}:` and not `interrupts_per_second:`. It is about the " \
                              "driver's wakes. Add `interrupts_per_second:`, or remove `#{word}:`."
