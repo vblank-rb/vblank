@@ -890,7 +890,27 @@ module VBlank
               asm.beq("rt_spc_frame_mark_done")
               asm.lda(at.call(Sound::LIVE))
               asm.beq("rt_spc_frame_mark_done")
-              SoundProgram.emit_blank_stored(asm, memory) if SoundProgram.counts_blanks?(memory)
+              if SoundProgram.counts_blanks?(memory)
+                # Only a command of the game's can hold the mailboxes here, and it sends what is owed as it ends
+                # (#emit_free), so the owed count is touched only then. A turn not sent now stays in the ring.
+                SoundProgram.emit_blank_stored(asm, memory)
+                asm.lda(at.call(BUSY))
+                asm.bne("rt_spc_frame_mark_held")
+                asm.ldx(at.call(ASK_RING_HEAD))
+                asm.cpx(at.call(ASK_RING_TAIL))
+                asm.beq("rt_spc_frame_mark_done")
+                asm.jsr(asm.abs("rt_spc_ring_sent"))
+                asm.bcs("rt_spc_frame_mark_late")
+                asm.label("rt_spc_frame_mark_done")
+                asm.rts
+                asm.label("rt_spc_frame_mark_held")
+                asm.inc(at.call(OWED))
+                asm.rts
+                asm.label("rt_spc_frame_mark_late")
+                asm.inc(at.call(MARKS_LATE))
+                asm.rts
+                return
+              end
               asm.inc(at.call(OWED))
               asm.lda(at.call(BUSY))
               asm.beq("rt_spc_frame_mark_owed")
