@@ -62,8 +62,9 @@ module VBlank
           # not there for the interrupt to see, and a turn that is there is whole: the interrupt can fall
           # between any two instructions of the pass and finds one or the other. A blank that falls before the
           # tail moves sends the turns of the pass before, and so no turn is ever left owed across a blank by
-          # the pass. Only a command of the game's (below) still holds the mailboxes, and a turn the sound
-          # unit does not answer in time stays at the head for the next blank.
+          # the pass. Only a command of the game's (below), or the row interrupt where a game has rows
+          # (SoundRows), still holds the mailboxes, and a turn the sound unit does not answer in time stays at
+          # the head for the next blank.
           #
           # The game's own commands (a DSP write, Sound's rt_sound_write) use the same mailboxes, so the
           # interrupt must never write into them while one is being set out. A write marks itself BUSY;
@@ -891,8 +892,9 @@ module VBlank
               asm.lda(at.call(Sound::LIVE))
               asm.beq("rt_spc_frame_mark_done")
               if SoundProgram.counts_blanks?(memory)
-                # Only a command of the game's can hold the mailboxes here, and it sends what is owed as it ends
-                # (#emit_free), so the owed count is touched only then. A turn not sent now stays in the ring.
+                # Only a command of the game's, or the row interrupt (SoundRows#emit_interrupt, which also sets BUSY
+                # while it sends), can hold the mailboxes here, and each sends what is owed as it ends (#emit_free), so
+                # the owed count is touched only then. A turn not sent now stays in the ring.
                 SoundProgram.emit_blank_stored(asm, memory)
                 asm.lda(at.call(BUSY))
                 asm.bne("rt_spc_frame_mark_held")
