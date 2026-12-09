@@ -451,6 +451,7 @@ module VBlank
                 if player&.timer # and the blank counter it started with ("### The blank counter")
                   and_ :a, imm(0xF0)
                   mov direct(SoundProgram::BLANK_LAST), :a
+                  mov direct(SoundProgram::BLANK_OWED), imm(0)
                 end
               end
               SoundProgram.emit_log_start(spc, ends: !player.ends.nil?) if player
@@ -466,6 +467,7 @@ module VBlank
                   beq "wait_timer_idle"
                   jmp "timer_wake"
                   label "wait_timer_idle"
+                  call "blank_mixed_owed" unless player.lanes.nil? # no tick is due: the blank's work, after the words it brought
                   mov :a, direct(ports[0])
                   cmp :a, direct(LAST_ANSWERED)
                   beq "wait"

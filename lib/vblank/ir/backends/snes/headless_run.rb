@@ -584,7 +584,8 @@ module VBlank
           def blank_work_done?
             return true unless compact_songs_played.lanes?
 
-            (@core.apu_ram.getbyte(Runtime::SoundProgram::BLANK_LAST) & 0xF0) == (half(runtime_place(Runtime::Sound::SENT)) & 0xF0)
+            @core.apu_ram.getbyte(Runtime::SoundProgram::BLANK_OWED).zero? &&
+              (@core.apu_ram.getbyte(Runtime::SoundProgram::BLANK_LAST) & 0xF0) == (half(runtime_place(Runtime::Sound::SENT)) & 0xF0)
           end
 
           # The log entries the registers stand for: the console's and the wakes done so far, which on the

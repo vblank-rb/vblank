@@ -77,11 +77,22 @@ class TestSNESTimerRecordedParts < Minitest::Test
     assert_operator run.audio.size, :>, 0
   end
 
-  # The song asked part way through a pass of the timer's, not at the start.
+  # The song asked part way through a pass of the timer's, not at the start. At 17 a tick falls between the blank and
+  # the console's words in a game with a music volume, so the cartridge hears the ask a wake after the interpreter's grid.
   def test_a_song_started_later_agrees_too
-    run = SNES::CheckedRun.new.run(game(start: 19, effect: false), frames: 200)
+    run = SNES::CheckedRun.new.run(game(start: 17, effect: false), frames: 200)
 
     assert_operator run.audio.size, :>, 0
+  end
+
+  # The song asked on every early pass, so the ask meets every place a tick can fall beside the blank. At 17 the
+  # ask was read after a tick that fell while the blank's work on the places ran, so the first note came a wake late.
+  def test_a_song_started_on_any_early_pass_agrees
+    (1..60).each do |start|
+      run = SNES::CheckedRun.new.run(game(start: start, effect: false), frames: start + 40)
+
+      assert_operator run.audio.size, :>, 0, "start #{start}"
+    end
   end
 
   # Many wakes and blanks drift against each other, so the two meet at every offset.
