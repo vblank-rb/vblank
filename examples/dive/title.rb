@@ -116,7 +116,7 @@ module Dive
         build.draw_text "PRESS START", :center, 128, :white
       end
 
-      @swelling = build.var(:swelling, 1) # 1 while the disc is growing, 0 while it shrinks
+      @swelling = build.var(:swelling, true) # true while the disc is growing, false while it shrinks
       @shimmering = build.var(:shimmering, 0) # ...and how far through the shafts' cycle we are
     end
 
@@ -140,9 +140,9 @@ module Dive
 
     # In and out, for ever: turn round at each end and ease toward the other one.
     def breathe
-      @swelling = 0 if @sun.scale >= BIGGEST
-      @swelling = 1 if @sun.scale <= SMALLEST
-      if @swelling == 1
+      @swelling = false if @sun.scale >= BIGGEST
+      @swelling = true if @sun.scale <= SMALLEST
+      if @swelling
         @sun.scale.approach! BIGGEST, BREATH
       else
         @sun.scale.approach! SMALLEST, BREATH

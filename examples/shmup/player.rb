@@ -66,7 +66,7 @@ module Shmup
       @ship = build.sprite(:ship, at: [112, 132])
       @look = build.var(:ship_look, -1) # which look is in the tiles: 0 level, 1 banked; -1 until the first frame loads one
       @shot = build.sprite(:shot, at: [0, 0], shown: false)
-      @shot_live = build.var(:shot_live, 0) # 1 while a shot is in flight
+      @shot_live = build.var(:shot_live, false) # true while a shot is in flight
       @safe = build.var(:ship_safe, 0)      # frames left that the ship cannot be hit
     end
 
@@ -100,7 +100,7 @@ module Shmup
     # Let an enemy that got shot take the shot out of play, so the player can fire again.
     def reclaim_shot
       @shot.hide
-      @shot_live = 0
+      @shot_live = false
     end
 
     private
@@ -127,17 +127,17 @@ module Shmup
     end
 
     def fire_when_ready
-      if @shot_live == 0
+      unless @shot_live
         if @build.pressed(:a)
           @shot.move_to @ship.x + NOSE, @ship.y - 6
           @shot.show
-          @shot_live = 1
+          @shot_live = true
         end
       end
     end
 
     def fly_the_shot
-      if @shot_live == 1
+      if @shot_live
         @shot.move 0, -SHOT_SPEED # travel up
         reclaim_shot if @shot.above_top? # gone off the top: ready to fire again
       end

@@ -96,7 +96,7 @@ module Shmup
         respawn enemy if enemy.below_bottom?   # off the bottom: come round again
 
         # A live shot that lands: score it, take the shot out of play, send this one back.
-        if player.shot_live == 1
+        if player.shot_live
           if player.shot.overlaps?(enemy)
             hud.score_up
             @build.play_enemy_blast # a verb of the game's own (examples/shmup/blasts.rb)

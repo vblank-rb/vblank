@@ -191,8 +191,8 @@ module Jukebox
     # moves, the old tune fades out first, and only once nobody can hear it does this catch up
     # and the new one fade in. `switching` says a switch is waiting for that silence.
     playing   = 0
-    switching = false # Which sound effect was asked for last (1 HOORAY, 2 BLIP), whose name is lit.
-    asked = 0
+    switching = false
+    asked = :none # Which sound effect was asked for last, :hooray or :blip, whose name is lit.
     holding = false # true while SELECT is holding the tune
     humming = false # true while START has the hum on
 
@@ -282,15 +282,15 @@ module Jukebox
       # already using every voice is the priorities' to say, not this code's.
       if pressed(:a)
         sfx.play :hooray
-        asked = 1
+        asked = :hooray
       end
       if pressed(:b)
         sfx.play :blip
-        asked = 2
+        asked = :blip
       end
       clack.play if pressed(:r)
-      draw_text "A HOORAY", 64, EFFECTS_ROW, [:gray, :white], showing: asked == 1
-      draw_text "B BLIP", 136, EFFECTS_ROW, [:gray, :white], showing: asked == 2
+      draw_text "A HOORAY", 64, EFFECTS_ROW, [:gray, :white], showing: asked == :hooray
+      draw_text "B BLIP", 136, EFFECTS_ROW, [:gray, :white], showing: asked == :blip
 
       # --- Holding the tune, and the hum under it ---
       # A held tune stays held while `play_song` goes on naming it above, since naming the song

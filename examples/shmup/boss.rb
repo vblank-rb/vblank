@@ -118,7 +118,7 @@ module Shmup
       @drift = build.var(:boss_drift, -SWEEP)
       @fuse  = build.var(:boss_fuse, FUSE)
       @flash = build.var(:boss_flash, 0)
-      @rammed = build.var(:boss_rammed, 0) # so one swoop through the ship costs one life
+      @rammed = build.var(:boss_rammed, false) # so one swoop through the ship costs one life
       @due = build.var(:boss_due, WAVE) # frames until the next one turns up
       @blocks = build.var(:boss_blocks, 1) # how big the picture's blocks are, 1 being as drawn
 
@@ -170,7 +170,7 @@ module Shmup
         @drift = -SWEEP
         @hits = HITS
         @flash = 0
-        @rammed = 0
+        @rammed = false
         @boss.show
         @phase = ARRIVING
       end
@@ -206,10 +206,10 @@ module Shmup
     # boss's whole picture, so the left arm hits you as surely as the middle does.
     def drop_on_the_ship
       @boss.y += DIVE
-      if @rammed == 0 && @player.hittable && @player.ship.overlaps?(@boss)
+      if !@rammed && @player.hittable && @player.ship.overlaps?(@boss)
         @hud.hit
         @player.hurt
-        @rammed = 1
+        @rammed = true
       end
       climb_back if @boss.below_bottom?
       glow_while_hurt
@@ -218,7 +218,7 @@ module Shmup
     # Out of the bottom of the screen and round to the top again.
     def climb_back
       @boss.move_to EDGE, -H
-      @rammed = 0
+      @rammed = false
       @phase = ARRIVING
     end
 
@@ -243,7 +243,7 @@ module Shmup
     # A shot that lands scores, frees the shot, and knocks a hit off. The last one starts
     # the break-up instead.
     def take_fire
-      if @player.shot_live == 1
+      if @player.shot_live
         if @player.shot.overlaps?(@boss)
           @hud.score_up
           @player.reclaim_shot
