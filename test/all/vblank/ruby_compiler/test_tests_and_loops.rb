@@ -1748,14 +1748,83 @@ class TestTestsAndLoops < Minitest::Test
     end
   end
 
-  def test_break_in_a_repeat_that_also_has_a_next_is_still_refused
-    refused("break and next in repeat", /`break` out of a verb's block/, on: :compiled) do
+  def test_break_and_next_in_one_repeat_block
+    agrees("repeat(6) { |i| next if i.odd?; break if i + k > 7; m += 10 + i }", reads: %i[k m], passes: 8, on: COMPILER) do
+      k = m = 0
+      game_loop do
+        k += 1
+        repeat(6) do |i|
+          next if i.odd?
+          break if i + k > 7
+
+          m += 10 + i
+        end
+      end
+    end
+  end
+
+  def test_break_before_next_in_one_repeat_block_and_a_local_after_them
+    agrees("repeat(5) { break if i == n; t = i; next if t == 1; u = t * 3; m += u }", reads: %i[m], passes: 6, on: COMPILER) do
+      n = 0
       m = 0
       game_loop do
-        m += 1
-        repeat(3) do |i|
-          next if i == 1
-          break if m > 2
+        n += 1
+        repeat(5) do |i|
+          break if i == n
+
+          t = i
+          next if t == 1
+
+          u = t * 3
+          m += u
+        end
+        m += 100
+      end
+    end
+  end
+
+  def test_break_and_next_in_nested_repeats_leave_the_inner_only
+    agrees("repeat(3) { repeat(4) { next if j == 1; break if j == k; m += 1 }; outer += 1 }", reads: %i[k m outer], passes: 5, on: COMPILER) do
+      k = m = outer = 0
+      game_loop do
+        k += 1
+        repeat(3) do
+          repeat(4) do |j|
+            next if j == 1
+            break if j == k
+
+            m += 1
+          end
+          outer += 1
+        end
+      end
+    end
+  end
+
+  def test_break_in_every_ends_that_run_of_the_block
+    agrees("every(2) { break if n > 3; m += 1 }", reads: %i[n m], passes: 12, on: COMPILER) do
+      n = 0
+      m = 0
+      game_loop do
+        n += 1
+        every(2) do
+          break if n > 5
+
+          m += 1
+        end
+      end
+    end
+  end
+
+  def test_break_and_next_in_every
+    agrees("every(2) { next if n == 4; break if n > 7; m += 1 }", reads: %i[n m], passes: 12, on: COMPILER) do
+      n = 0
+      m = 0
+      game_loop do
+        n += 1
+        every(2) do
+          next if n == 4
+          break if n > 7
 
           m += 1
         end

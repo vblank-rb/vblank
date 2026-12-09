@@ -345,7 +345,6 @@ class TestRefusals < Minitest::Test
   def test_jumps_and_loops
     refused("next 1,2", /`next` with more than one value/, on: :compiled) { m = 0; game_loop { m += 1; 3.times { |i| next 1, 2 if m > 2 } } }
     refused("break top", /`break` out of a game block/, on: :compiled) { m = 0; game_loop { m += 1; break if m > 2 } }
-    refused("break in every", /`break` out of a verb's block/, on: :compiled) { m = 0; game_loop { m += 1; every(2) { break if m > 2; m += 1 } } }
     refused("loop break mixed", /A loop whose `break` gives a value on one path and none on another/, on: :compiled) { m = 0; game_loop { m += 1; x = loop { m += 1; break if m > 100; break 5 if m > 3 } ; m += x} }
     refused("begin while", /`begin \.\.\. end while`/, on: :compiled) { m = 0; game_loop { begin m += 1 end while m < 3 } }
     refused("times given nil", /`step` given a value that may be nil/, on: :compiled) { m = 0; n = nil; game_loop { m += 1; n = m if m == 2; n = nil if m == 3; 10.step(20, n) { |x| m += x } } }

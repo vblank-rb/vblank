@@ -64,6 +64,10 @@ module VBlank
         # Is the region the block of a `repeat` the game runs, which a `break` of its own leaves?
         attr_accessor :repeat_block
 
+        # In the one round of a verb's block (block_round): does a `break` end that round alone (`every`), or set
+        # this variable, which the repeat around the round reads to leave itself?
+        attr_accessor :break_ends_round, :break_flag
+
         # Is the loop's test being walked, where a jump is not built?
         attr_accessor :in_test
 
@@ -112,6 +116,9 @@ module VBlank
         return leave_repeat_block!(node, frame) if word == :break && frame.answer.repeat_block && !node.arguments
 
         refuse_not_built!(node, "`#{word}` out of a verb's block") if frame.played == :verb
+        if word == :break && frame.answer.block_round && !node.arguments && (frame.answer.break_ends_round || frame.answer.break_flag)
+          return leave_round_by_break!(node, frame)
+        end
         refuse_not_built!(node, "`break` out of a verb's block") if word == :break && frame.answer.block_round
         return leave_block_round!(node, frame) if word == :next && frame.answer.block_round
 
@@ -203,6 +210,14 @@ module VBlank
         note_jump(frame)
         @builder.record_loop_jump(:break)
         raise Stopped
+      end
+
+      # `break` at +node+ in a block that also has a `next`: the block's one round is left. In `every` that ends the run
+      # of the block, as Ruby's `break` leaves the verb that runs it once. In a `repeat` the round's flag is set first,
+      # and the repeat leaves itself where the round ended (#in_one_round_loop).
+      def leave_round_by_break!(node, frame)
+        frame.answer.break_flag&.store!(1)
+        leave_block_round!(node, frame)
       end
 
       # `break` at +node+ in the block of a `repeat` leaves that repeat: the IR's own break, which ends the
@@ -627,7 +642,8 @@ module VBlank
         receiver = receiver_changed_by_method(node, receiver)
         walk = self
         inner = WalkedBlock.new do |*given|
-          walk.walk_block_played(block, given, repeat: node.name == :repeat && receiver.equal?(@builder))
+          walk.walk_block_played(block, given, repeat: node.name == :repeat && receiver.equal?(@builder),
+                                        every: node.name == :every && receiver.equal?(@builder))
         end
         @builder.noting_verb_error { Calls.apply(receiver, node.name, arguments, keywords, &inner) }
       end
@@ -646,13 +662,16 @@ module VBlank
       public
 
       # Walks +block+ given +given+, as code the game runs on some passes or rounds alone.
-      def walk_block_played(block, given, repeat: false)
-        in_played_loop_or_branch(repeat_block: repeat && !(block.body && next_of_block?(block.body))) do
+      def walk_block_played(block, given, repeat: false, every: false)
+        body = block.body
+        nexts = body && jump_of_block?(body, Prism::NextNode)
+        breaks = body && jump_of_block?(body, Prism::BreakNode)
+        in_played_loop_or_branch(repeat_block: repeat && breaks && !nexts) do
           in_scope(block_locals(block, given)) do
-            if block.body && next_of_block?(block.body)
-              in_one_round_loop { statement(block.body) }
+            if nexts || (every && breaks)
+              in_one_round_loop(repeat_leaves: repeat && breaks, break_ends_round: every) { statement(body) }
             else
-              block.body && statement(block.body)
+              body && statement(body)
             end
           end
         end
@@ -660,22 +679,34 @@ module VBlank
 
       private
 
-      # Does +node+ hold a `next` that leaves the block it is the body of: not one of a block, a loop or a
-      # method inside it, which each have a `next` of their own?
-      def next_of_block?(node)
-        return true if node.is_a?(Prism::NextNode)
+      # Does +node+ hold a jump of +kind+ (`next` or `break`) that leaves the block it is the body of: not one of a
+      # block, a loop or a method inside it, which each have a jump of their own?
+      def jump_of_block?(node, kind)
+        return true if node.is_a?(kind)
         return false if node.is_a?(Prism::BlockNode) || node.is_a?(Prism::LambdaNode) || node.is_a?(Prism::DefNode)
         return false if node.is_a?(Prism::WhileNode) || node.is_a?(Prism::UntilNode) || node.is_a?(Prism::ForNode)
 
-        node.compact_child_nodes.any? { |child| next_of_block?(child) }
+        node.compact_child_nodes.any? { |child| jump_of_block?(child, kind) }
       end
 
       # Runs +body+ in a loop of one round that the game runs, which a `next` of the verb's block jumps out
       # of: the block's code ends there, and the game goes on after the verb's block.
-      def in_one_round_loop(&body)
+      def in_one_round_loop(repeat_leaves: false, break_ends_round: false, &body)
         answer = Answer.new(refusal: NO_LOOP_VALUE)
         answer.block_round = true
+        answer.break_ends_round = break_ends_round
+        if repeat_leaves
+          # A `break` here leaves the repeat the round is in, which the round's own break cannot reach: it sets this
+          # flag, and the repeat is left once the round has ended.
+          answer.break_flag = @builder.hidden_variable(:copy)
+          answer.break_flag.store!(0)
+        end
         @builder.repeat(1) { in_played_loop(answer, runs_once: true, &body) }
+        return unless repeat_leaves
+
+        (answer.break_flag > 0).open_branch # rubocop:disable Style/NumericPredicate -- the game's test
+        @builder.record_loop_jump(:break)
+        @builder.close_branch
       end
 
       # A played region that is no loop of Ruby's: a `break` in it is refused, as Ruby's `break`
