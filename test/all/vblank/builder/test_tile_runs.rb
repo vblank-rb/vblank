@@ -309,28 +309,16 @@ class TestTileRuns < Minitest::Test
     refute_equal WHITE, pixel(b.program, 4, 40, 28), "nothing in the second row's left"
   end
 
-  # A scene's parts made in `in_scene`: the list a sprite's picture is painted from, declared there too.
-  def test_a_painted_sprite_whose_list_an_in_scene_block_declares
-    b = Builder.new
-    b.instance_eval do
+  # A scene class's parts: the list a sprite's picture is painted from, declared in its `initialize` too.
+  def test_a_painted_sprite_whose_list_a_scene_class_declares
+    program = VBlank.game("TAGS", consoles: %i[gba], plain_ruby: :compiled) do
       screen :tiled
       colors :ink, [:transparent, :white]
-      tag = in_scene(:shown) do
-        canvas = list :canvas, capacity: 64, width: :byte, full_of: 0x11
-        image :tag, from: canvas, width: 16, height: 8, colors: :ink
-        sprite :tag, at: [40, 20]
-      end
-      scene(:shown) { tag.x += 0 }
-      mode = var :mode, 0
-      game_loop do
-        case mode
-        when 0 then call :shown
-        end
-      end
-    end
-    b.finalize_program
+      shown = scene TagScene
+      game_loop { shown.update }
+    end.program
 
-    assert_equal WHITE, pixel(b.program, 4, 40, 20)
+    assert_equal WHITE, pixel(program, 4, 40, 20)
   end
 
   def test_a_sprite_shows_its_lists_pixels_on_the_frame_after_changed
@@ -792,5 +780,18 @@ class TestTileRuns < Minitest::Test
     # A row of six words and two instructions: 32 bytes a picture, where a copy of its own
     # was over a hundred.
     assert_equal 19 * 32, sizes.last - sizes.first, "#{sizes.inspect}: each picture adds a row and two instructions"
+  end
+end
+
+# A scene that declares the list a sprite's picture is painted from.
+class TagScene < VBlank::Scene
+  def initialize
+    canvas = list :canvas, capacity: 64, width: :byte, full_of: 0x11
+    image :tag, from: canvas, width: 16, height: 8, colors: :ink
+    @tag = sprite :tag, at: [40, 20]
+  end
+
+  def update
+    @tag.x += 0
   end
 end
