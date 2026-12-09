@@ -12,10 +12,11 @@ class TestSoundDriverNotMadeYetGuardrail < Minitest::Test
   Check = VBlank::IR::Guardrails::Checks::SoundDriverNotMadeYet
   Rows = VBlank::IR::Guardrails::Checks::RowWithoutWakes
 
-  private def game(console, starts_on_tick: false, rows: nil, timer_rate: Rational(50), interrupt_rate: Rational(250, 3))
+  private def game(console, starts_on_tick: false, rows: nil, played: true, timer_rate: Rational(50), interrupt_rate: Rational(250, 3))
     effect = song(:"sfx.a", total_frames: 4, events: [[0, 880]], timer_rate: timer_rate, interrupt_rate: interrupt_rate,
                             starts_on_tick: starts_on_tick)
-    program(effect, sound_effect_list(:sfx, [:"sfx.a"]), play_sound_effect(:sfx, which: 0, sent_after_rows: rows)).tap do |made|
+    asks = played ? [play_sound_effect(:sfx, which: 0, sent_after_rows: rows)] : []
+    program(effect, sound_effect_list(:sfx, [:"sfx.a"]), *asks).tap do |made|
       made.console = console
     end
   end
@@ -23,7 +24,7 @@ class TestSoundDriverNotMadeYetGuardrail < Minitest::Test
   private def messages(program) = Check.new.detect(program).map(&:message)
 
   def test_sound_on_the_drivers_timer_is_refused_where_the_cartridge_does_not_make_it
-    %i[gba gbc snes genesis ps1].each do |console|
+    %i[gba gbc genesis ps1].each do |console|
       findings = Check.new.detect(game(console))
 
       assert_equal 1, findings.length, console
@@ -39,9 +40,19 @@ class TestSoundDriverNotMadeYetGuardrail < Minitest::Test
     assert_match(/sent_after_rows/, messages(game(:dos, rows: 30)).join("\n"))
   end
 
+  # The Super Nintendo's cartridge plays every habit in a game its sound program plays; a game of those habits
+  # that nothing asks for (so the program does not play it) is refused as on any console.
+  def test_snes_lets_through_a_game_its_sound_program_plays_and_refuses_one_it_does_not
+    assert_empty Check.new.detect(game(:snes, starts_on_tick: true, rows: 30))
+
+    unplayed = game(:snes, starts_on_tick: true, played: false)
+
+    assert_match(/on_next_tick/, messages(unplayed).join("\n"))
+  end
+
   def test_each_habit_is_refused_by_name
-    assert_match(/on_next_tick/, messages(game(:snes, starts_on_tick: true)).join("\n"))
-    assert_match(/sent_after_rows/, messages(game(:snes, rows: 30)).join("\n"))
+    assert_match(/on_next_tick/, messages(game(:genesis, starts_on_tick: true)).join("\n"))
+    assert_match(/sent_after_rows/, messages(game(:genesis, rows: 30)).join("\n"))
   end
 
   def test_a_game_naming_no_timer_is_quiet

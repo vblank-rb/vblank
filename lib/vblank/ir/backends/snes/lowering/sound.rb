@@ -233,9 +233,21 @@ module VBlank
               SNES::Runtime::SoundProgram.timer_clock(program) &&
                 (IR::Tunes.effect_count_at_song_start(program).nil? || SNES::Runtime::SoundProgram.timer_clock(program).effect_step < IR::Tunes::CLOCK_MODULUS) &&
                 !IR::Tunes.effects_on_tune_tempo?(program) &&
+                !grouped_effects_start_on_tick_without_last_request?(program) &&
                 !(SNES::Runtime::SoundProgram.timer_clock(program).silent_stops && SNES::Runtime::SoundProgram.timer_clock(program).effect_step >= IR::Tunes::CLOCK_MODULUS) &&
                 songs_in_one_tempo?(program) &&
                 nodes.none? { |node| node.kind == :song && node.voices.any? { |part| IR::Tunes.part_kind(part) == :recorded } }
+            end
+
+            # Whether effects of a group start on a tick in a driver that hears every request. The interpreter cuts the
+            # group's sounding effect at the wake that picks the new ask up and starts the new one on the tick; the
+            # sound unit weighs a waiting ask only on the tick (that is `keeps_last_request`'s staging), so it would cut
+            # and start together and the cut would go unheard. It is refused until the sound unit weighs it at the wake.
+            def self.grouped_effects_start_on_tick_without_last_request?(program)
+              return false unless IR::Tunes.effects_start_on_tick?(program) && !IR::Tunes.keeps_last_request?(program)
+
+              effects = IR::Tunes.effects(program)
+              IR::Tunes.declared_songs(program).any? { |song| effects.include?(song.name) && song.group }
             end
 
             # Whether every song the game plays (not its effects) keeps one tempo, so the song count adds one step
