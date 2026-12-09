@@ -3,13 +3,14 @@
 module VBlank
   module RubyCompiler
     # Ruby's operators that choose by whether a value is nil or false, mixed into Walk: `a || b` and
-    # `a && b` kept for what they give, `||=` and `&&=`, and `&.`. Each is a branch the game takes where
-    # it works the value out, so what Ruby skips does not run.
+    # `a && b` kept for what they give, `||=` and `&&=`, and `&.`. Each is a branch the game takes
+    # where it works the value out, so what Ruby skips does not run.
     #
     # ### What a chain is asked for
     #
-    # `lit && n || 5` gives a number, though `lit && n` by itself gives false or a number, two kinds no
-    # place holds together. So each side of a chain is walked for what the rest of it reads (+asked+):
+    # `lit && n || 5` gives a number, though `lit && n` by itself gives false or a number, two kinds
+    # no place holds together. So each side of a chain is walked for what the rest of it reads
+    # (+asked+):
     #
     # * `:value`, what it gives;
     # * `:where_true`, what it gives where that is true, and anything false where it is not: the left
@@ -17,7 +18,8 @@ module VBlank
     # * `:where_false`, the same the other way round: the left of `&&`;
     # * `:test`, whether it is true.
     module NilOperators
-      # What the left side of `&&` or `||` is asked for, by the operator and what the whole is asked for.
+      # What the left side of `&&` or `||` is asked for, by the operator and what the whole is asked
+      # for.
       LEFT_ASKED = Ractor.make_shareable(
         {
           Prism::OrNode => { value: :where_true, where_true: :where_true, where_false: :test },
@@ -25,8 +27,8 @@ module VBlank
         }
       )
 
-      # A chain of `||` or `&&` being walked: the +node+ it is written as, its +first+ side, +rest+, the sides
-      # after, and what is +asked+ of it (the module's comment).
+      # A chain of `||` or `&&` being walked: the +node+ it is written as, its +first+ side, +rest+,
+      # the sides after, and what is +asked+ of it (the module's comment).
       Chain = Data.define(:node, :first, :rest, :asked) do
         def either? = node.is_a?(Prism::OrNode)
 
@@ -34,8 +36,8 @@ module VBlank
         def first_asked = LEFT_ASKED.fetch(node.class).fetch(asked)
       end
 
-      # A side asked what it gives where it is false: the +test+ it is, and the one +value+ it gives then,
-      # nil or false.
+      # A side asked what it gives where it is false: the +test+ it is, and the one +value+ it gives
+      # then, nil or false.
       FalseSide = Data.define(:test, :value)
 
       # Where in its file an operator is, which the variable its answer is kept in is known by
@@ -66,8 +68,8 @@ module VBlank
       # `a && b` or `a || b` at +node+, for what is +asked+ of it (the module's comment).
       def joined_value(node, asked = :value) = joined_chain(node, chain_sides(node, node.class), asked)
 
-      # The sides the chain at +node+ joins by +operator+ (a class of node), in order: `(a || b) || c` gives
-      # what `a || (b || c)` does.
+      # The sides the chain at +node+ joins by +operator+ (a class of node), in order:
+      # `(a || b) || c` gives what `a || (b || c)` does.
       def chain_sides(node, operator)
         inner = written_in(node)
         inner.is_a?(operator) ? [*chain_sides(inner.left, operator), *chain_sides(inner.right, operator)] : [node]
@@ -121,24 +123,24 @@ module VBlank
       def side_truth(given) = given.is_a?(FalseSide) ? given.test : truth(given)
 
       # +chain+ as a test of +left+, what its first side gives, whose truth is +test+, and of the rest, where a
-      # test says all that is asked of it and the rest does nothing but answer. NOT_JOINED where it wants
-      # a branch.
+      # test says all that is asked of it and the rest does nothing but answer. NOT_JOINED where it
+      # wants a branch.
       def joined_without_branch(chain, left, test)
         return NOT_JOINED if chain.rest.any? { |each| acts?(each) } || (made?(@self) && @self.building?)
 
         asked_open(test, either: chain.either?) { joined_tests_value(chain, left, test, joined_rest(chain)) }
       end
 
-      # Raised out of a chain's right side that wants a branch, inside another's being walked on every
-      # path (#asked_open), which then wants one too. An Exception outside StandardError, so nothing
-      # between rescues it by mistake.
+      # Raised out of a chain's right side that wants a branch, inside another's being walked on
+      # every path (#asked_open), which then wants one too. An Exception outside StandardError, so
+      # nothing between rescues it by mistake.
       class WantsBranch < Exception # rubocop:disable Lint/InheritException -- a signal of the compiler's own
       end
 
-      # What the block gives, walked on every path knowing what +test+ being true (or false, for +either+)
-      # says: the right side of `&&` or `||`. NOT_JOINED, with everything it did taken back, where it
-      # records something, or has no answer there, or reads a list by what the left side says is not nil:
-      # where it is, that is the place of nothing.
+      # What the block gives, walked on every path knowing what +test+ being true (or false, for
+      # +either+) says: the right side of `&&` or `||`. NOT_JOINED, with everything it did taken
+      # back, where it records something, or has no answer there, or reads a list by what the left
+      # side says is not nil: where it is, that is the place of nothing.
       def asked_open(test, either:)
         mark = @builder.undo_mark
         outside = @asked_open
@@ -147,10 +149,11 @@ module VBlank
           asked = known_where(test)
           present = either ? asked.failed : asked.held
           note_on_side(present)
-          # Whole: a refusal of a line inside must reach the rescue below, which walks it again on its own path.
+          # Whole: a refusal of a line inside must reach the rescue below, which walks it again on
+          # its own path.
           given = @builder.walking_whole { @builder.asking_open { yield } }
           lists = present.any? && reads_list?(given.is_a?(FalseSide) ? given.test : given)
-          unless given.equal?(NOT_JOINED) || lists || @builder.recorded_since?(mark.statements)
+          unless given.equal?(NOT_JOINED) || lists || recorded_more_than_copies_since?(mark.statements)
             @builder.forget_present_since(mark)
             return given
           end
@@ -164,6 +167,18 @@ module VBlank
 
         @builder.undo_to(mark)
         NOT_JOINED
+      end
+
+      # Has anything but the copy of a variable (Builder#hidden_variable) been recorded since
+      # +mark+? The read of a variable cannot fail and nothing else depends on the copy, so a side
+      # that made only those is still one that gives an answer and does nothing. The copy of
+      # anything else, a list's item or a division, can stop the game, and stays on its side of the
+      # branch.
+      def recorded_more_than_copies_since?(mark)
+        return false unless @builder.recorded_since?(mark)
+
+        since = @builder.recorded_after(mark)
+        since.nil? || !since.all? { |statement| kept_copy?(statement) && statement.value.kind == :var_ref }
       end
 
       # +left+, whose truth is +test+, and +right+, the two sides of +chain+, joined as tests, or NOT_JOINED where
@@ -181,7 +196,8 @@ module VBlank
         when_false.nil? && chain.asked == :where_false && joined.is_a?(DSL::Condition) ? FalseSide.new(test: joined, value: nil) : joined
       end
 
-      # Is +left+, where it decides +chain+, what its truth is, or all one to what is asked of the chain?
+      # Is +left+, where it decides +chain+, what its truth is, or all one to what is asked of the
+      # chain?
       def left_gives_test?(chain, left)
         return true if value_where_false(left) == false
 
@@ -191,8 +207,8 @@ module VBlank
       # What #value_where_false gives for a value that is never false.
       ALWAYS_TRUE = Object.new.freeze
 
-      # The one value +given+, a side of a chain, has where it is false (nil or false), ALWAYS_TRUE where
-      # it never is, or NOT_JOINED where it may be either.
+      # The one value +given+, a side of a chain, has where it is false (nil or false), ALWAYS_TRUE
+      # where it never is, or NOT_JOINED where it may be either.
       def value_where_false(given)
         case given
         when FalseSide then given.value
@@ -230,9 +246,9 @@ module VBlank
         refuse_two_kinds!(chain.node, kinds.compact.uniq) if kinds.compact.uniq.size > 1
       end
 
-      # `a && b || c` and `a&.b || c`, where `b` is never nil or false: one branch on `a`, with no test of
-      # what `b` gives. NOT_JOINED, with everything it did taken back, where that is not how the first side
-      # of +chain+ is written, or `b` may be nil or false.
+      # `a && b || c` and `a&.b || c`, where `b` is never nil or false: one branch on `a`, with no
+      # test of what `b` gives. NOT_JOINED, with everything it did taken back, where that is not how
+      # the first side of +chain+ is written, or `b` may be nil or false.
       def joined_after_own_test(chain)
         inner = written_in(chain.first)
         return NOT_JOINED unless %i[value where_true].include?(chain.asked) && own_test?(inner) && !acts?(inner)
@@ -269,7 +285,8 @@ module VBlank
         end
       end
 
-      # What `b` gives in +inner+, `a && b` or, where +safe+, `a&.b` on +given+, which is not nil here.
+      # What `b` gives in +inner+, `a && b` or, where +safe+, `a&.b` on +given+, which is not nil
+      # here.
       def own_test_answer(inner, given, safe:)
         answer = safe ? call_on(inner, taken(taken_held(given))) : joined_side(inner.right, :where_true)
         throw :may_be_false, NOT_JOINED unless value_where_false(answer).equal?(ALWAYS_TRUE)
@@ -292,8 +309,8 @@ module VBlank
       end
 
       # +given+, what the sides of +chain+ after the first give, as it goes into the place of its answer: true,
-      # false or nil where it is asked what it gives where it is false, and nil for false where that is all
-      # one.
+      # false or nil where it is asked what it gives where it is false, and nil for false where that
+      # is all one.
       def right_kept(chain, given)
         return nil if chain.asked == :where_true && given.equal?(false)
         return given unless chain.asked == :where_false
@@ -325,9 +342,9 @@ module VBlank
 
       # --- ||= and &&= ---
 
-      # `||=`, or `&&=` where +and_write+, at +node+ on a place that holds +now+: Ruby's test of it, and the
-      # block, which writes the place, where that decides. The place read by +place_read+ is what it gives,
-      # where reading it is all a read does; otherwise its answer is kept.
+      # `||=`, or `&&=` where +and_write+, at +node+ on a place that holds +now+: Ruby's test of it,
+      # and the block, which writes the place, where that decides. The place read by +place_read+ is
+      # what it gives, where reading it is all a read does; otherwise its answer is kept.
       def logical_write(node, now, and_write:, place_read: nil)
         now = narrowed(now)
         test = truth(now)
@@ -359,8 +376,8 @@ module VBlank
         end
       end
 
-      # Is the local `||=` or `&&=` at +node+ writes one of the pass that no line before it set on any path?
-      # In a loop the game runs, a round before may have set it.
+      # Is the local `||=` or `&&=` at +node+ writes one of the pass that no line before it set on
+      # any path? In a loop the game runs, a round before may have set it.
       def set_nowhere_yet?(node)
         pass_local?(node.depth) && pass_scope(node.depth)[node.name].nil? && @loops.none?(&:played)
       end
@@ -371,8 +388,8 @@ module VBlank
         logical_write(node, now.call, and_write: and_write?(node), place_read: now) { write_instance_variable(node) }
       end
 
-      # `point.x ||= y` and `point.x &&= y`: the receiver, once, the reader, Ruby's test of what it gives,
-      # and the right side and the writer where it decides.
+      # `point.x ||= y` and `point.x &&= y`: the receiver, once, the reader, Ruby's test of what it
+      # gives, and the right side and the writer where it decides.
       def logical_write_by_call(node)
         with_receiver(node, node.read_name) do |receiver|
           now = value_in_room(apply(node, settled(receiver, node), node.read_name, [], {}), node)
@@ -388,8 +405,8 @@ module VBlank
 
       # --- &. ---
 
-      # What the block gives, handed the receiver of the write at +node+, whose reader is +name+, Taken. `point&.x += 1` on nil is
-      # nil, and nothing on its right side is worked out.
+      # What the block gives, handed the receiver of the write at +node+, whose reader is +name+,
+      # Taken. `point&.x += 1` on nil is nil, and nothing on its right side is worked out.
       def with_receiver(node, name)
         return yield(taken(receiver_value(node, name))) unless node.safe_navigation?
 
@@ -403,8 +420,9 @@ module VBlank
         played_branch(spot_of(node.call_operator_loc), present_test(receiver), [node], wanted: !unused?(node)) { |holds| yield(taken(taken_held(receiver))) if holds }
       end
 
-      # `receiver&.name(...)`: nil where the receiver is nil, with its arguments not worked out and its block
-      # not run, as Ruby skips them; the call otherwise. As a +test+, whether that is true.
+      # `receiver&.name(...)`: nil where the receiver is nil, with its arguments not worked out and
+      # its block not run, as Ruby skips them; the call otherwise. As a +test+, whether that is
+      # true.
       def safe_call(node, test: false)
         refuse_not_built!(node, "A block given to `#{node.name}`") if node.block && !node.block.is_a?(Prism::BlockNode)
         receiver = value(node.receiver)

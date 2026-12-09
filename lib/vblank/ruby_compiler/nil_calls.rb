@@ -10,12 +10,12 @@ module VBlank
     #
     # ### A value the game has tested
     #
-    # Inside `if @target`, and after a call that would have stopped the game, @target is known not to
-    # be nil, so it is the plain value and nothing tests it again. The walk notes the value there with
-    # where the build stood (Order#taken), and the note holds as long as nothing recorded since can
-    # have written what the value reads, which Order proves from what was recorded. Code the note
-    # does not reach (after the side it was made on, or in a loop opened since) has a container of
-    # its own that says so, and tests it again.
+    # Inside `if @target`, and after a call that would have stopped the game, @target is known not
+    # to be nil, so it is the plain value and nothing tests it again. The walk notes the value there
+    # with where the build stood (Order#taken), and the note holds as long as nothing recorded since
+    # can have written what the value reads, which Order proves from what was recorded. Code the
+    # note does not reach (after the side it was made on, or in a loop opened since) has a container
+    # of its own that says so, and tests it again.
     module NilCalls
       # What a test of the game's says of the values it asked, each as it was when asked
       # (Order::Taken): those known not to be nil where it holds (+held+), and where it does not
@@ -42,10 +42,10 @@ module VBlank
       # Does +noted+, a value noted with what is known of it, say it is not nil?
       def proves_present?(noted) = !(choice?(noted) && noted.or_nil?)
 
-      # Are +one+ and +other+ reads of one place: one variable, or a field of the object in one slot of a
-      # room, read by the same working-out?
+      # Are +one+ and +other+ reads of one place: one variable, or a field of the object in one slot
+      # of a room, read by the same working-out?
       def same_place?(one, other)
-        return one.handle.name == other.handle.name if one.handle.handle? && other.handle.handle?
+        return copy_origin_name(one.handle) == copy_origin_name(other.handle) if one.handle.handle? && other.handle.handle?
 
         !one.handle.handle? && !other.handle.handle? && one.handle.node.same_shape?(other.handle.node)
       end
@@ -83,8 +83,8 @@ module VBlank
         tested(one | other, held: known_of_either(known_by(one).held, known_by(other).held), failed: known_by(one).failed + known_by(other).failed)
       end
 
-      # What +known+ and +others+ say of one place that is one of several objects, where one or the other holds: the
-      # members of both.
+      # What +known+ and +others+ say of one place that is one of several objects, where one or the
+      # other holds: the members of both.
       def known_of_either(known, others)
         known.product(others).filter_map do |one, other|
           next unless choice_of(one.value) && choice_of(other.value) && same_place?(one.value, other.value)
@@ -105,12 +105,13 @@ module VBlank
       # On a side of a branch, just opened, where +asked+ (#known_where) are not nil.
       def note_on_side(asked) = asked.each { |each| note_present(each.value) }
 
-      # The values noted as not nil since there were +count+ notes (PerFrameVerbs#present_notes), that still
-      # are here.
+      # The values noted as not nil since there were +count+ notes (PerFrameVerbs#present_notes),
+      # that still are here.
       def present_since(count) = @builder.present_notes(self).drop(count).reject { |noted| written_since?(noted) }.map(&:value)
 
-      # Does +variable+ hold a number now, so that adding to it where it is leaves it as Ruby would: may
-      # it not be nil, or is it known not to be (the right side of `n += ...` may set it to nil)?
+      # Does +variable+ hold a number now, so that adding to it where it is leaves it as Ruby would:
+      # may it not be nil, or is it known not to be (the right side of `n += ...` may set it to
+      # nil)?
       def holds_value?(variable) = !variable.or_nil? || known_present?(variable.read)
 
       # --- calls ---
@@ -163,7 +164,8 @@ module VBlank
         end
       end
 
-      # What nil answers with true or false, and a number with its bits: two kinds no place holds together.
+      # What nil answers with true or false, and a number with its bits: two kinds no place holds
+      # together.
       NIL_BITS = %i[& | ^].freeze
 
       def nil_bits_message(node, name)
@@ -174,7 +176,8 @@ module VBlank
       # The kinds of value the walk orders.
       ORDERED_KINDS = %i[number fraction].freeze
 
-      # `<=>` of +one+ and +other+, numbers of which either may be nil: nil has an order with nil alone.
+      # `<=>` of +one+ and +other+, numbers of which either may be nil: nil has an order with nil
+      # alone.
       def or_nil_order(node, one, other)
         refuse_not_built!(node, "`<=>` on a value that may be nil") unless [one, other].all? { |side| side.nil? || ORDERED_KINDS.include?(or_nil?(side) ? side.kind : Kinds.of(side)) }
         if or_nil?(one)
@@ -198,8 +201,8 @@ module VBlank
       # What the walk answers of a value that may be nil from its place alone.
       ASKED_OF_PLACE = %i[nil? !].freeze
 
-      # A class whose objects answer `nil?` or `!` in their own way answers for themselves what the walk
-      # answers here from the place alone.
+      # A class whose objects answer `nil?` or `!` in their own way answers for themselves what the
+      # walk answers here from the place alone.
       def refuse_own_nil_methods!(node, given)
         given.object_kinds.each do |kind|
           own = ASKED_OF_PLACE.find { |name| game_source?(kind.instance_method(name)) }
@@ -262,7 +265,8 @@ module VBlank
         equal.is_a?(DSL::Condition) ? opposite(equal) : !equal
       end
 
-      # The same where one or both are Arrays or nil: `equal?` asks whether they are one, and the others what they hold.
+      # The same where one or both are Arrays or nil: `equal?` asks whether they are one, and the
+      # others what they hold.
       def two_arrays_compare(node, one, name, other)
         refuse_not_built!(node, "`#{name}` of two values that may be nil, one an Array,") unless name == :equal?
         return one.handle == other.handle if one.array && other.array && one.array.pool.equal?(other.array.pool)
@@ -321,8 +325,8 @@ module VBlank
       # The calls of an Array whose first argument is a place in it.
       ITEM_AT_PLACE = %i[[] []= at slice dig fetch].freeze
 
-      # Is `name` given +arguments+ a change that puts one item, which may be nil, in an Array, or a read that
-      # gives one where there is no item?
+      # Is `name` given +arguments+ a change that puts one item, which may be nil, in an Array, or a
+      # read that gives one where there is no item?
       def takes_nil_item?(name, arguments)
         return arguments.size == 1 if %i[<< push append].include?(name)
 
@@ -331,8 +335,8 @@ module VBlank
 
       def array?(value) = value.is_a?(ArrayRoom) || value.instance_of?(Array)
 
-      # Is +name+ on +receiver+ a verb, or a method of a handle of the game's, given a number that may be nil?
-      # None takes nil for a number, so the game stops there where it is nil.
+      # Is +name+ on +receiver+ a verb, or a method of a handle of the game's, given a number that
+      # may be nil? None takes nil for a number, so the game stops there where it is nil.
       def stops_given_nil?(receiver, name, arguments, keywords)
         return false if played?(receiver) || !Calls.verb?(receiver, name)
 
@@ -348,7 +352,8 @@ module VBlank
                        "To fix this, test the value for nil before this line.")
       end
 
-      # Is +name+ on +receiver+ a method of the game's own, one of its fields, or a `new` of its class?
+      # Is +name+ on +receiver+ a method of the game's own, one of its fields, or a `new` of its
+      # class?
       def takes_nil?(receiver, name)
         return true if (name == :new && game_class?(receiver)) || proc_call?(receiver, name)
         return false if receiver.equal?(@builder) || played?(receiver) || !(made?(receiver) || Kinds::MadeVariable.keepable?(receiver))
@@ -357,7 +362,8 @@ module VBlank
         game_source?(method) || attribute?(method) || member?(receiver, method) || method.owner.equal?(Comparable)
       end
 
-      # `receiver == other` and its relatives, where +other+ may be nil and +receiver+ is not, or is nil.
+      # `receiver == other` and its relatives, where +other+ may be nil and +receiver+ is not, or is
+      # nil.
       def compared_with_or_nil(node, receiver, name, other)
         differs = name == :!=
         return differs ? present_test(other) : nil_test(other) if receiver.nil?
@@ -372,7 +378,8 @@ module VBlank
         where_present(node, other, differs) { apply(node, receiver, name, [taken_held(other)], {}) }
       end
 
-      # What Ruby says of +name+ on +receiver+, a number, given nil, or nil where it is no operator of one.
+      # What Ruby says of +name+ on +receiver+, a number, given nil, or nil where it is no operator
+      # of one.
       def nil_operand_message(node, receiver, name)
         number = receiver.is_a?(Numeric) || (receiver.is_a?(DSL::Value) && !receiver.boolean?)
         return nil unless number
@@ -388,8 +395,9 @@ module VBlank
         receiver.is_a?(DSL::Value) && arguments.size == 1 && arguments.first.nil? && (COERCING.include?(name) || ORDERING.include?(name)) && !receiver.boolean?
       end
 
-      # `when given` on +subject+, either of which may be nil: Ruby's `given === subject`, so +given+'s own
-      # method is asked, and handed nil where +subject+ is nil. nil itself matches nil alone.
+      # `when given` on +subject+, either of which may be nil: Ruby's `given === subject`, so
+      # +given+'s own method is asked, and handed nil where +subject+ is nil. nil itself matches nil
+      # alone.
       def or_nil_when_test(condition, subject, given)
         answer = choice_when_test(condition, subject, given)
         return answer unless answer.equal?(ArrayCalls::NOT_ANSWERED)
@@ -413,8 +421,8 @@ module VBlank
         where_present(condition, subject, of_nil) { given_matches(condition, taken_held(subject), given) }
       end
 
-      # `given === subject`, +given+ an object: its own method, or Ruby's, which asks whether the two are one
-      # and then its `==`.
+      # `given === subject`, +given+ an object: its own method, or Ruby's, which asks whether the
+      # two are one and then its `==`.
       def object_matches(node, subject, given)
         return truth(apply(node, given, :===, [subject], {})) if game_source?(method_of(given, :===))
 
@@ -430,8 +438,9 @@ module VBlank
 
       # --- locals set on some paths ---
 
-      # What a local of the pass holding +held+ (Branches::Unset) gives, read at +node+: nil on the paths
-      # that did not set it. Its variable holds nil from the start of its scope, as Ruby's local does.
+      # What a local of the pass holding +held+ (Branches::Unset) gives, read at +node+: nil on the
+      # paths that did not set it. Its variable holds nil from the start of its scope, as Ruby's
+      # local does.
       def unset_local(node, held, depth)
         variable = held.variable
         variable.become_or_nil!(place(node))
@@ -439,8 +448,9 @@ module VBlank
         variable.read
       end
 
-      # The slot of the local +name+, read at +node+, which no line walked so far sets: one under a test
-      # known to fail, or after it in the loop the game runs. It holds nil from the start of its scope.
+      # The slot of the local +name+, read at +node+, which no line walked so far sets: one under a
+      # test known to fail, or after it in the loop the game runs. It holds nil from the start of
+      # its scope.
       def local_no_path_set(name, depth, node)
         variable = @builder.record_at(@scope_starts[-1 - depth]) { Kinds::Variable.made(@builder, name, nil, place(node)) }
         pass_scope(depth)[name] = Walk::Slot.new(value: variable, depth: @played_depth)
@@ -449,8 +459,9 @@ module VBlank
       # +variable+ set to nil at +start+ (a statement mark), once: where the walk took back the lines it
       # was set in, it is set again.
       #
-      # RowLiveness relies on it: a variable that holds where an Array's row starts is set before any line of its
-      # scope reads it, so the lines that name the variable are the only ones that need its row.
+      # RowLiveness relies on it: a variable that holds where an Array's row starts is set before
+      # any line of its scope reads it, so the lines that name the variable are the only ones that
+      # need its row.
       def set_nil_at_start(variable, start, node)
         @nil_set_at ||= {}.compare_by_identity
         set = @nil_set_at[variable]

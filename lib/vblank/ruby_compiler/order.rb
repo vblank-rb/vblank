@@ -31,6 +31,10 @@ module VBlank
         attr_reader :value, :mark, :loops
         attr_accessor :copy
 
+        # What the value is a slot of, so that copies of the slots of two kinds of object read at
+        # one line are known apart.
+        attr_accessor :slot_kind
+
         # The pool of Arrays that the value is where a row of starts, or nil (ArrayPool).
         attr_accessor :pool
 
@@ -73,6 +77,7 @@ module VBlank
       # read from may be given another object before the walk uses this one.
       def with_slot_number_taken(made)
         index = made.index.is_a?(Taken) ? made.index : taken(made.slot_number)
+        index.slot_kind ||= made.room.kind.name if index.is_a?(Taken)
         made.with_index(index).tap do |held|
           node = @found.node
           held.settle_index = ->(number) { settled(number, node) }
@@ -112,9 +117,11 @@ module VBlank
         # What is copied for one line may be several kinds, and a place that holds one of several
         # objects is known of by its name.
         name = choice_of(given.value) ? :taken_object : (or_nil?(given.value) && given.value.array ? :taken_array : :taken)
+        name = :"#{name}_slot_of_#{given.slot_kind}" if given.slot_kind
         given.copy = @builder.record_at(given.mark) { copy_read(Kinds::Variable.made(@builder, name, given.value, place(node)), given.value) }
         given.pool&.note_root(given.copy.name)
         note_copy_below(given)
+        note_copy_origin(given)
         given.copy
       end
 
@@ -129,6 +136,18 @@ module VBlank
         below = @builder.place_below(value)
         @builder.note_places_below(copy.node.name, below) if below
       end
+
+      # A copy of a number that may be nil reads the same place as what it was copied from, as far
+      # as a test of nil that noted one says of the other (NilCalls#same_place?).
+      def note_copy_origin(given)
+        return unless given.value.is_a?(Kinds::OrNil) && given.copy.is_a?(Kinds::OrNil) && given.value.handle.handle?
+
+        (@copy_origins ||= {})[given.copy.handle.name] = copy_origin_name(given.value.handle)
+      end
+
+      # The name of the variable that +handle+ is a copy of, taken as far back as copies go, or its
+      # own.
+      def copy_origin_name(handle) = @copy_origins&.fetch(handle.name, nil) || handle.name
 
       # What +variable+, a copy of +value+, gives: one of several objects, where +value+ is known to
       # be one of fewer than the variable may hold, is one of those.
