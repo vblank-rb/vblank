@@ -31,6 +31,9 @@ end
 # A plan worked out for a step while setting up, kept in a Hash by the step.
 KnownHashPlan = Data.define(:by)
 
+# A step a game keeps in a Hash by its name or its number.
+KnownHashMove = Data.define(:dx, :dy)
+
 # An object that answers `eql?` in its own way.
 class KnownHashKey
   def hash = 1
@@ -125,6 +128,43 @@ class TestKnownHashes < Minitest::Test
 
   def test_a_worked_out_key_of_a_kind_it_holds_none_of_stops_as_ruby_does
     stops("fetch", /key not found \(KeyError\)/, passes: 3, on: COMPILER) { h = { a: 3 }; m = 0; game_loop { m += 1; m += h.fetch(m) if m > 1 } }
+  end
+
+  def test_a_frozen_hash_of_data_at_a_worked_out_symbol_key
+    agrees("moves[names[k % 3]].dx", reads: %i[x y], passes: 7, on: COMPILER) do
+      moves = { walk: KnownHashMove.new(1, 0), run: KnownHashMove.new(3, 1), jump: KnownHashMove.new(0, -2) }.freeze
+      names = %i[walk run jump]
+      k = x = y = 0
+      game_loop do
+        k += 1
+        x += moves[names[k % 3]].dx
+        y += moves.fetch(names[(k + 1) % 3]).dy
+      end
+    end
+  end
+
+  def test_a_frozen_hash_of_data_at_a_worked_out_number_key
+    agrees("moves[k % 4 + 1].dx", reads: %i[x y], passes: 9, on: COMPILER) do
+      moves = { 1 => KnownHashMove.new(1, 0), 2 => KnownHashMove.new(3, 1), 3 => KnownHashMove.new(0, -2) }.freeze
+      k = x = y = 0
+      game_loop do
+        k += 1
+        move = moves[k % 3 + 1]
+        x += move.dx
+        y += move.dy * 2
+      end
+    end
+  end
+
+  def test_a_frozen_hash_of_data_at_a_key_it_lacks_stops_as_ruby_does
+    stops("moves[k].dx", /./, passes: 6, on: COMPILER) do
+      moves = { 1 => KnownHashMove.new(1, 0), 2 => KnownHashMove.new(3, 1) }.freeze
+      k = x = 0
+      game_loop do
+        k += 1
+        x += moves[k].dx
+      end
+    end
   end
 
   REFUSED = {

@@ -116,7 +116,7 @@ module VBlank
       # fallback, or nothing, where Ruby's KeyError stops the game. Items of one kind a table holds, nil aside.
       def read_at_worked_out_key(node, hash, key, missing)
         slots = key_slots(hash, Kinds.of(key))
-        return Walk::NOT_ANSWERED unless slots.items.none? { |item| played?(item) } && table_items?([*slots.items, *missing])
+        return Walk::NOT_ANSWERED unless slots.items.none? { |item| played?(item) } && (data_items?(slots.items, missing) || table_items?([*slots.items, *missing]))
 
         return found_in_search(node, slots, key, missing.first) if searched_in_table?(slots, key) && missing.compact.one? && slots.items.none?(&:nil?)
 
@@ -128,7 +128,17 @@ module VBlank
         return @builder.stop_here!(message) if count.zero?
 
         stop_where(at >= count) { message }
-        counted_below(at, count) { known_array_call(node, slots.items, :fetch, [at], {}) }
+        # An Array of objects is read by `[]` once the key is known to be there, which it has no `fetch` of.
+        counted_below(at, count) { known_array_call(node, slots.items, data_items?(slots.items, missing) ? :[] : :fetch, [at], {}) }
+      end
+
+      # Are +items+ objects of one `Data` class, which no line changes, with nothing to give where the key is none? The
+      # game stops where it reads one, as a place past the end of an Array of objects does, so a missing key gives no
+      # nil to test.
+      def data_items?(items, missing)
+        return false unless missing.compact.empty? && items.any?
+
+        items.all? { |item| item.is_a?(Data) && item.instance_of?(items.first.class) && item.frozen? }
       end
 
       # The item of +items+ at +at+, a slot from #key_slot, or +otherwise+ at slot +count+.

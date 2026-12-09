@@ -929,9 +929,8 @@ class TestDesignAppendix < Minitest::Test
     end
   end
 
-  # A Hash whose values are objects is not read at a key the game works out yet.
-  def test_a_frozen_hash_of_data_read_at_a_worked_out_key_is_refused
-    refused("hash[k % 3 + 1].b", /`\[\]` on Hash/, on: :compiled) do
+  def test_a_frozen_hash_of_data_read_at_a_worked_out_key
+    agrees("hash[k % 3 + 1].b", reads: %i[k m], passes: 6, on: COMPILER) do
       hash = { 1 => RowCell.new(1, 2), 2 => RowCell.new(3, 4), 3 => RowCell.new(5, 6) }.freeze
       k = m = 0
       game_loop do
