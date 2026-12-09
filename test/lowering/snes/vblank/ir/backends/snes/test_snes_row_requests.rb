@@ -239,6 +239,28 @@ class TestSNESRowRequests < Minitest::Test
     assert_operator run.audio.count { |entry| entry.first == :note }, :>=, 1
   end
 
+  # A row whose moment falls within a timer count of a wake: the interpreter's wake and the cartridge's tick can
+  # fall either side of the row's word. The wake before the row on the timeline is found late by the sound unit
+  # (a tick is found when its program next reads the timer), after the word, so the cartridge takes the request
+  # one wake before the interpreter does. The word's own moment, as the sound unit read it, says which was right.
+  def test_a_row_close_to_a_wake_is_taken_in_by_the_wake_its_word_reached
+    program = game(effects: { 21 => [[:low, 160]] })
+
+    run = SNES::CheckedRun.new.run(program, frames: 34)
+
+    assert_equal 1, run.audio.count { |entry| entry.first == :sound_effect }
+  end
+
+  # The same for a song, whose first note sounds a wake after the wake that takes the request in. The song's word
+  # is a command of three writes, not four, which the checker reads too.
+  def test_a_row_song_close_to_a_wake_is_taken_in_by_the_wake_its_word_reached
+    program = game(song: { 21 => 160 })
+
+    run = SNES::CheckedRun.new.run(program, frames: 34)
+
+    assert_operator run.audio.count { |entry| entry.first == :note }, :>=, 1
+  end
+
   # A game that names no row builds with no row code at all.
   def test_a_game_with_no_row_requests_has_no_row_state
     program = game(effects: { 20 => [[:low, nil]] })

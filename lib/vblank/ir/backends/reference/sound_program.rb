@@ -102,14 +102,22 @@ module VBlank
             @own = []        # the game's own sound the log holds from a pass not yet over, timed as it ends
             @timed = []      # every entry timed so far (PlacedSound)
             @stamp_moves = {} # blank frame => the moment its pass's plain requests are stamped at, instead of the blank
+            @row_moves = {}   # a request's row stamp => the moment it is stamped at instead
+            @row_stamps = []  # the row stamp of each request sent at a row, in the order sent, before any move
           end
 
           # Stamp the plain requests of the passes ending at these blanks (frame => moment) at the moment given, in
           # place of the blank. For a checker that holds a console to the interpreter where hardware has no single
           # right wake for a request, because it falls as close to a wake as the console can tell apart.
-          def move_stamps(moves)
+          #
+          # +rows+ does the same for the requests sent at a row, by the moment each row stamps it at (#row_stamps).
+          def move_stamps(moves, rows: {})
             @stamp_moves = moves
+            @row_moves = rows
           end
+
+          # The moment each request sent at a row was stamped at as the game sent it, in the order sent.
+          attr_reader :row_stamps
 
           # A request reached as the game runs, kept until a wake picks it up. +at_row+ is its moment for a
           # request sent at a row, or nil for a plain one, stamped as its pass ends. The kinds:
@@ -123,7 +131,8 @@ module VBlank
             sent = SentRequest.new(kind: kind, order: @sent += 1, details: details)
             return @plain << sent unless at_row
 
-            @requests << SoundRequest.new(**sent.to_h, stamp: Stamp.new(moment: at_row, rank: ROW_RANK))
+            @row_stamps << at_row
+            @requests << SoundRequest.new(**sent.to_h, stamp: Stamp.new(moment: @row_moves.fetch(at_row) { at_row }, rank: ROW_RANK))
           end
 
           # A request the game wants played where it asks (`this_frame: true`), in the pass that started at

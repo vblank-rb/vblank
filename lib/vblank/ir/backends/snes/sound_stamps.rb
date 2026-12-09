@@ -34,6 +34,13 @@ module VBlank
           # at the write of its number and at the program's read of it (nil until it is read).
           Word = Data.define(:command, :number, :written, :seen) do
             def mark? = command == Runtime::SoundProgram::FRAME_MARK || command >= Runtime::SoundProgram::LEVEL_MARK
+
+            # A word of a request sent at a screen row: an effect's bit (the command holds EFFECT_BITS and a place) or
+            # a song (ROW_SONG). A blank's asks are words of the first kind too, which only their moment tells apart.
+            def row_request?
+              command == Runtime::SoundProgram::ROW_SONG ||
+                command & ~Runtime::SoundProgram::EFFECT_BITS_PLACE == Runtime::SoundProgram::EFFECT_BITS
+            end
           end
 
           # The moments the words of one blank were seen between, first and last, on the timeline's axis.
@@ -101,19 +108,31 @@ module VBlank
             Span.new(first: moment_of(seen.min), last: moment_of(seen.max))
           end
 
+          # Where the sound unit read the word of a request sent at a row, on the timeline's axis: the first word of such
+          # a request written at or after +moment+, the row's own, which the timed interrupt sends at the line. Nil where
+          # none was written then or the sound unit has not read it yet.
+          def row_word_seen(moment)
+            word = @words.find { |held| held.row_request? && !held.mark? && moment_of(held.written) >= moment } or return nil
+            seen = word.seen or return nil
+
+            moment_of(seen)
+          end
+
           private
 
-          # Gathers the four writes of a word. The number in port 0 ends it, and a word of fewer than four writes
-          # is not the game's driver's (the sound unit's own boot program is sent bytes in two).
+          # Gathers the four writes of a word. The number in port 0 ends it, and a word of other writes than the
+          # game's driver's is not one (the sound unit's own boot program is sent bytes in two).
           def write_stamped(write)
             @held << write
             return unless write.address.zero?
 
             held = @held
             @held = []
-            return unless held.map(&:address) == [2, 3, 1, 0]
+            # A song at a row (Runtime::SoundRows) is the same without the write of port 3.
+            addresses = held.map(&:address)
+            return unless addresses == [2, 3, 1, 0] || (addresses == [2, 1, 0] && held[1].value == Runtime::SoundProgram::ROW_SONG)
 
-            word = Word.new(command: held[2].value, number: write.value, written: write.dsp_clocks, seen: nil)
+            word = Word.new(command: held[-2].value, number: write.value, written: write.dsp_clocks, seen: nil)
             mark_stamped(write) if word.mark?
             @words << word
             @unseen << @words.size - 1

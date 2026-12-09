@@ -197,11 +197,16 @@ module VBlank
         def timed_audio = @sound ? @sound.timed : []
 
         # Before a run: stamp the plain sound requests of the passes ending at these blanks (frame => moment) at the
-        # moment given and not at the blank (SoundProgram#move_stamps).
-        def move_request_stamps(moves)
+        # moment given and not at the blank, and the requests sent at a row (row stamp => moment) at the moment given
+        # (SoundProgram#move_stamps).
+        def move_request_stamps(moves, rows: {})
           @request_stamp_moves = moves
+          @row_stamp_moves = rows
           self
         end
+
+        # The moment each request sent at a row was stamped at, in the order sent (SoundProgram#row_stamps).
+        def row_request_stamps = @sound ? @sound.row_stamps : []
 
         # +save+ is the cartridge's save memory (an IR::SaveImage) — it outlives the
         # interpreter, so passing the same one to two Reference.new(...).run calls models
@@ -706,7 +711,7 @@ module VBlank
           @timer_handlers = Nodes::OnTimer.of(node)
           timeline = @sound_timeline = IR::SoundTimeline.of(node, @console)
           @sound = SoundProgram.new(player: @player, log: @sound_log, timeline: timeline, keeps_last_request: IR::Tunes.keeps_last_request?(node))
-          @sound.move_stamps(@request_stamp_moves) if @request_stamp_moves
+          @sound.move_stamps(@request_stamp_moves, rows: @row_stamp_moves || {}) if @request_stamp_moves
           @player.count_on_timer(Player::TimerCounting.of(node, timeline.wakes_a_second)) if timeline.timer?
           node.walk do |n|
             case n.kind

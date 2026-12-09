@@ -38,44 +38,81 @@ module VBlank
           def play_on_interpreter(program, frames, width, height, save)
             played = HeadlessRun.program_with_first_wake(program, measured_first_wake)
             @request_stamp_moves = {}
+            @row_stamp_moves = {}
             return super(played, frames, width, height, save) unless timeline.timer?
 
             super(played, frames, width, height, save.dup)
-            @request_stamp_moves = request_stamp_moves
+            @request_stamp_moves, @row_stamp_moves = request_stamp_moves
             super(played, frames, width, height, save)
           end
 
           def prepare_interpreter(interpreter)
             super
             @interpreter_in_play = interpreter
-            interpreter.move_request_stamps(@request_stamp_moves)
+            interpreter.move_request_stamps(@request_stamp_moves, rows: @row_stamp_moves)
           end
 
-          # Where to stamp the requests the cartridge took in by the wake next to the one the interpreter did
-          # (blank frame => moment): the nth sound effect started on one is the nth on the other. The interpreter
-          # stamps a request at its blank and takes it at the first wake after; the cartridge takes it at the first
-          # tick the sound unit finds after it has read the words (SoundStamps). Where the two wakes differ by one,
-          # the stamps say whether the cartridge was right to: a wake earlier needs its tick to have come after
-          # the first word of the blank was read, a wake later needs the tick before the last word was read. A
-          # request the stamps do not bear out is left, to be reported as a difference.
+          # Where to stamp the requests the cartridge took in by the wake next to the one the interpreter did, as two
+          # tables: blank frame => moment for the plain requests, and row stamp => moment for the requests sent at a row
+          # (the nth sound effect started on one is the nth on the other). The interpreter stamps a plain request at
+          # its blank and a row's at its row, and takes either at the first wake after; the cartridge takes it at the
+          # first tick the sound unit finds after it has read the words (SoundStamps). Where the two wakes differ by
+          # one, the stamps say whether the cartridge was right to: a wake earlier needs its tick to have come after
+          # the first word was read, a wake later needs the tick before the last word was read. A request the stamps
+          # do not bear out is left, to be reported as a difference.
+          #
+          # A row's word is the one the timed interrupt wrote at its line, so the moment the sound unit read it
+          # (SoundStamps#row_word_seen) is the whole of the evidence: how late the interrupt came, and a send put off
+          # for the mailboxes (Runtime::SoundRows) too, are in it.
           def request_stamp_moves
-            started = ->(entry) { entry.first == :sound_effect }
-            wanted = @interpreter_in_play.timed_audio.select { |placed| started.(placed.entry) }
-            taken = spc_entry_wakes.select { |_, entry| started.(entry) }
-            wanted.zip(taken).each_with_object({}) do |(placed, (took, entry)), moves|
+            wanted = starts_of(@interpreter_in_play.timed_audio) { |placed| placed.entry }
+            taken = starts_of(spc_entry_wakes) { |_, entry| entry }
+            rows = @interpreter_in_play.row_request_stamps
+            plain = {}
+            by_row = {}
+            wanted.zip(taken).each do |placed, (took, entry)|
               next if took.nil? || entry != placed.entry || !placed.wake&.timer?
 
-              wake = placed.wake.number
+              # A song's first note sounds a wake after the wake that took the request in.
+              lag = placed.entry.first == :note ? 1 : 0
+              wake = placed.wake.number - lag
+              took -= lag
               next unless (took - wake).abs == 1
 
+              row = rows.find { |stamp| stamp > timeline.timer_wake(wake - 1) && stamp <= timeline.timer_wake(wake) }
+              if row
+                by_row[row] = moved_stamp(took, wake) if row_word_bears_out?(row, took, wake)
+                next
+              end
+              next if placed.entry.first == :note # a plain song's start is not moved
               frame = (timeline.timer_wake(wake) / timeline.blank(1)).floor
-              blank = timeline.blank(frame)
-              next unless blank > timeline.timer_wake(wake - 1)
+              next unless timeline.blank(frame) > timeline.timer_wake(wake - 1)
               next unless words_bear_out?(frame, took, wake)
 
-              across = took < wake ? timeline.timer_wake(took) : timeline.timer_wake(wake)
-              moves[frame] = took < wake ? across - 1 : across + 1
+              plain[frame] = moved_stamp(took, wake)
             end
+            [plain, by_row]
+          end
+
+          # What in +logged+ (a log's entries, each read by the block as the entry) starts something a request asks for: a
+          # sound effect, and the first note of a song, which is a note not following a note of the same name. Each
+          # with what came with it, in order.
+          def starts_of(logged)
+            before = nil
+            logged.select do |item|
+              entry = yield(item)
+              name = entry[1] if entry.first == :note
+              started = entry.first == :sound_effect || (entry.first == :note && name != before)
+              before = name if entry.first == :note
+              started
+            end
+          end
+
+          # A moment to stamp a request at so the interpreter takes it in by wake +took+ (the cartridge's) and not +wake+
+          # (its own), which are next to each other: just before the earlier of the two wakes, or just after it.
+          def moved_stamp(took, wake)
+            across = took < wake ? timeline.timer_wake(took) : timeline.timer_wake(wake)
+            took < wake ? across - 1 : across + 1
           end
 
           # Whether the words of blank +frame+ were read as the cartridge's wake +took+ (not the interpreter's
@@ -85,6 +122,14 @@ module VBlank
             tick = stamps.tick_moment([took, wake].min) or return false
 
             took < wake ? tick > span.first : tick <= span.last
+          end
+
+          # The same for the word of the request sent at +row+, the moment of a row stamp.
+          def row_word_bears_out?(row, took, wake)
+            seen = stamps.row_word_seen(row) or return false
+            tick = stamps.tick_moment([took, wake].min) or return false
+
+            took < wake ? tick > seen : tick <= seen
           end
 
           def further_difference(program, before)
