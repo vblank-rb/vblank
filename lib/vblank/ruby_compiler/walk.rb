@@ -1042,6 +1042,7 @@ end
         end
         return call_scene_named(node, arguments.first) if name == :call && receiver.equal?(@builder) && arguments.one? && keywords.empty? && arguments.first.is_a?(Kinds::State)
         return place_sprite(node, receiver, name, arguments.first) if sprite_place?(receiver, name, arguments, keywords)
+        return place_pool_field(node, receiver, name, arguments.first) if pool_field_place?(receiver, name, arguments, keywords)
         # The sprite's own writers are setup's, and take a plain number alone (DSL::Sprite.refuse_unplain_place!).
         refuse_not_built!(node, "`#{name}` on #{Kinds::Variable.class_written(receiver)}") if sprite_writer?(receiver, name)
         return joined_text(receiver, arguments.first) if joins_played_text?(receiver, name, arguments, keywords)
@@ -1089,6 +1090,22 @@ end
 
       # Is +name+ on +receiver+ a sprite's `x=` or `y=`?
       def sprite_writer?(receiver, name) = %i[x= y=].include?(name) && PLACED_SPRITES.any? { |kind| receiver.instance_of?(kind) }
+
+      # Is +name+ on +receiver+ the writer of a field of a thing of a pool (`guard.ticks = 3`, `guard.state = :chase`), given
+      # a number or a name the field was declared with?
+      def pool_field_place?(receiver, name, arguments, keywords)
+        receiver.instance_of?(DSL::Pool::Instance) && name.end_with?("=") && keywords.empty? && arguments.one? &&
+          (Kinds.of(arguments.first) == :number || arguments.first.is_a?(Symbol)) && !receiver.field_place(name.to_s.chomp("=").to_sym).nil?
+      end
+
+      # A field of a pool's thing changed at +node+ to +given+, kept first where the answer is used, as a sprite's is
+      # (#place_sprite).
+      def place_pool_field(node, thing, name, given)
+        Fractions.refuse_unkept_place!(given, place(node))
+        kept = played?(given) && !unused?(node) ? @builder.hidden_variable(:copy, like: given).tap { |copy| copy.store!(given) } : given
+        thing.field_place(name.to_s.chomp("=").to_sym).store!(kept)
+        kept
+      end
 
       # The sprite's number changed at +node+, and what the assignment gives: the number stored, as it was then. A
       # number the game works out is read where it is used, so where the answer is used it is kept first, or a

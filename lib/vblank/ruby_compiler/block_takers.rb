@@ -17,7 +17,11 @@ module VBlank
       GAME_CODE = %i[game_loop scene func once_a_frame every after repeat each_pass draw_in_order].freeze
 
       # The verbs whose block is game code that the compiler does not build yet, or that take none.
-      NOT_BUILT = %i[pressed pulled held drawing_for_local_player].freeze
+      NOT_BUILT = %i[drawing_for_local_player].freeze
+
+      # The verbs that take no block, and raise their own plain-words error where they are given one, as they do on
+      # today's front end (Builder#reject_block!). The compiler lets that error speak, in setup and in game code alike.
+      TAKING_NONE = %i[pressed pulled held].freeze
 
       # What the library itself hands a block of its own, and no game calls.
       LIBRARYS_OWN = %i[record_at register_statements_for_value once_for_part record_conditional record_else with_expressions_untracked
@@ -25,12 +29,13 @@ module VBlank
                         keeping_part recording_repeat_of_pieces record_light_shape record_row_bend record_timer_tick with_test declare_instance_routine
                         declare_routine_once repeat_in_save_routine repeat_counting_in].freeze
 
-      # The methods of handles whose block is game code the compiler builds: `bounce!`'s is built where the method is
-      # written (Loops::HANDLE_BLOCK_METHODS), and refused when handed in setup (RubyCompiler.refuse_game_block!); a
-      # bend's and a light's shape's are asked for each row's answer as the game plays (PerFrameVerbs#game_answer_block); a data pack's
+      # The methods of handles whose block is game code the compiler builds. `bounce!`'s and a pool's `each` are built where
+      # the method is written (Loops::HANDLE_BLOCK_METHODS), and refused when handed in setup (RubyCompiler.refuse_game_block!).
+      # A pool's `func` is walked as a routine of the pool (PerFrameVerbs#declare_instance_routine). A bend's and a light's
+      # shape's are asked for each row's answer as the game plays (PerFrameVerbs#game_answer_block). A data pack's
       # `fill_from_copy` keeps its block, the unpacking's routine, which is walked as the unpacking is built
       # (PerFrameVerbs#walk_unpacking_routine).
-      HANDLES_GAME_CODE = { "Value" => %i[bounce!], "Background" => %i[scroll_each_row], "Timer" => %i[on_tick], "Spotlight" => %i[shape],
+      HANDLES_GAME_CODE = { "Value" => %i[bounce!], "Background" => %i[scroll_each_row], "Timer" => %i[on_tick], "Pool" => %i[each func], "Spotlight" => %i[shape],
                             "PackSlots" => %i[fill_from_copy] }.transform_values(&:freeze).freeze
 
       # The methods of handles whose block is game code that the compiler does not build yet: each refuses the game's
@@ -38,7 +43,7 @@ module VBlank
       # `menu`'s, which the walk runs, and refuses it there.
       HANDLES_NOT_BUILT = {
         "Branch" => %i[else], "List" => %i[each each_with_index sort! sort_by!],
-        "Pool" => %i[each func], "Items" => %i[item]
+        "Items" => %i[item]
       }.transform_values(&:freeze).freeze
 
       # The methods of handles that run no block of a game's: they raise an error that says so, belong to the library, or
@@ -64,7 +69,7 @@ module VBlank
       def self.refusing
         taking = VERB_MODULES.flat_map { |each| each.public_instance_methods(false).select { |name| takes_block?(each.instance_method(name)) } }
         # One that uses `yield` alone names no block, so those of NOT_BUILT are added.
-        (taking | NOT_BUILT) - SETUP - GAME_CODE - LIBRARYS_OWN
+        (taking | NOT_BUILT) - SETUP - GAME_CODE - LIBRARYS_OWN - TAKING_NONE
       end
 
       def self.takes_block?(method) = method.parameters.any? { |kind, _name| kind == :block }

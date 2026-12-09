@@ -18,7 +18,7 @@ class TestBlockTakers < Minitest::Test
   # --- every one is on a list ---
 
   def test_each_verb_that_takes_a_block_is_on_a_list
-    known = TAKERS::SETUP + TAKERS::GAME_CODE + TAKERS::NOT_BUILT + TAKERS::LIBRARYS_OWN
+    known = TAKERS::SETUP + TAKERS::GAME_CODE + TAKERS::NOT_BUILT + TAKERS::TAKING_NONE + TAKERS::LIBRARYS_OWN
     taking = TAKERS::VERB_MODULES.flat_map { |each| block_methods(each, each.public_instance_methods(false)) }.uniq
 
     assert_empty taking - known, "say in BlockTakers what its block is"
@@ -51,7 +51,6 @@ class TestBlockTakers < Minitest::Test
     "each_with_index" => proc { l = list(:l, capacity: 2); n = 0; l.each_with_index { |item, at| n += item + at }; game_loop { n = 0 } },
     "sort!" => proc { l = list(:l, capacity: 2); l.sort! { |a, b| b <=> a }; game_loop { l.length } },
     "sort_by!" => proc { l = list(:l, capacity: 2); l.sort_by! { |item| -item }; game_loop { l.length } },
-    "pressed" => proc { n = 0; pressed(:a) { n += 1 }; game_loop { n = 0 } },
     "drawing_for_local_player" => proc { n = 0; drawing_for_local_player { |me| n += me }; game_loop { n = 0 } }
   }.freeze
 
@@ -62,13 +61,26 @@ class TestBlockTakers < Minitest::Test
     end
   end
 
-  def test_the_block_of_a_pool_and_a_branch_is_refused
+  # The old front end raises the verb's own error for a block given to one that takes none, and so does the compiler,
+  # in setup and in game code.
+  def test_a_block_given_to_a_verb_that_takes_none_gets_the_verbs_own_error
+    {
+      "pressed in setup" => proc { n = 0; pressed(:a) { n += 1 }; game_loop { n = 0 } },
+      "held in game code" => proc { n = 0; game_loop { held(:left) { n += 1 } } },
+      "pulled in game code" => proc { n = 0; game_loop { pulled(:r2) { n += 1 } } }
+    }.each do |name, game|
+      BOTH.each do |front_end|
+        error = assert_raises(ArgumentError, "#{name} built #{front_end}") { built_program(front_end, &game) }
+        assert_match(/takes no block/, error.message, "#{name} built #{front_end}")
+      end
+    end
+  end
+
+  def test_the_block_of_a_branch_is_refused
     builder = VBlank::Builder.new
     builder.extend(VBlank::RubyCompiler::PerFrameVerbs)
     block = proc { 1 }
     asked = {
-      each: -> { VBlank::DSL::Pool.allocate.tap { |pool| set_builder(pool, builder) }.each(&block) },
-      func: -> { VBlank::DSL::Pool.allocate.tap { |pool| set_builder(pool, builder) }.func(:a, &block) },
       else: -> { VBlank::DSL::Branch.allocate.tap { |branch| set_builder(branch, builder) }.else(&block) }
     }
     asked.each do |name, call|

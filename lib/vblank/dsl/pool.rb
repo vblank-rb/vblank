@@ -760,7 +760,6 @@ module VBlank
       # Builder#verify_instance_routines!.
       #++
       def func(name, &block)
-        RubyCompiler.refuse_game_block!(@builder, :func, block)
         raise ArgumentError, "`pool :#{@name}` needs a block to make a routine out of." unless block
 
         @builder.declare_instance_routine(self, name, &block)
@@ -1596,6 +1595,10 @@ module VBlank
                                 "rectangle for overlaps?, the off-screen tests and clamp_to_screen. " \
                                 "#{@pool.pictures_fix}")
         end
+
+        # The place of the field +name+ at this instance's slot, or nil where the pool has no such field. Asked by the
+        # plain Ruby compiler's walk, which stores into it where game code writes `thing.name = number`.
+        public def field_place(name) = @pool.field?(name) ? @pool.field_ref(name, @index) : nil # :nodoc:
 
         # A field read like `b.x` becomes a FieldRef at this instance's slot.
         def method_missing(name, *args)

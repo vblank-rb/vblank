@@ -245,6 +245,9 @@ module VBlank
       private :scene_of_class, :scene_update_method, :walked_update, :scene_object_routine_name, :snake_case, :emit_scene_pass_start
 
       def func(name, *, **, &) = super(name, *, **, &per_frame_block(routine: name, &))
+
+      # A routine of a pool's, run for the thing a walk is on (`Pool#func`), is game code.
+      def declare_instance_routine(pool, name, &) = super(pool, name, &per_frame_block(routine: name, &))
       def once_a_frame(*, &) = super(*, &per_frame_block(&))
       def every(*, &) = super(*, &per_frame_block(&))
       def after(*, &) = super(*, &per_frame_block(&))

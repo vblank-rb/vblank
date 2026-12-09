@@ -495,6 +495,7 @@ module VBlank
         receiver = scene_or_game(node, receiver, node.name) if receiver.is_a?(DSL::Scene)
         return once(node) if node.receiver && once_on_builder?(node, receiver)
         return verb_with_block(node, receiver, block) if block_verb?(receiver, node.name)
+        return verb_given_a_block_it_rejects(node, receiver) if receiver.equal?(@builder) && BlockTakers::TAKING_NONE.include?(node.name)
 
         refuse_in_scene!(node) if receiver.equal?(@builder) && node.name == :in_scene && Calls.verb?(receiver, :in_scene)
         if own_method(settled(receiver, node), node.name)
@@ -526,6 +527,13 @@ module VBlank
         refuse_not_built!(node, "A block given to `#{node.name}`") unless walked
 
         known_or_counted(node, block, walked, receiver)
+      end
+
+      # A verb that takes no block (BlockTakers::TAKING_NONE), given one at +node+: the verb's own error says so, as on
+      # today's front end.
+      def verb_given_a_block_it_rejects(node, receiver)
+        arguments, keywords = arguments(node)
+        @builder.noting_verb_error { Calls.apply(receiver, node.name, arguments, keywords) { nil } }
       end
 
       # A block given to a Hash's method that is not a walk (`transform_keys`, `map`): the game keeps the Hash as it needs
@@ -612,7 +620,7 @@ module VBlank
 
       # The methods of handles whose block runs where the method is written, under the method's own
       # tests: `bounce!` runs it at each turn.
-      HANDLE_BLOCK_METHODS = Ractor.make_shareable({ DSL::Value => %i[bounce!] })
+      HANDLE_BLOCK_METHODS = Ractor.make_shareable({ DSL::Value => %i[bounce!], DSL::Pool => %i[each] })
 
       # Is +name+ on +receiver+ a verb that takes a block of per-frame code run where it is written?
       def block_verb?(receiver, name)
