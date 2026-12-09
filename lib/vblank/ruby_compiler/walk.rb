@@ -1033,6 +1033,7 @@ end
         # A made object may be a field of another one made here, so a making site goes first.
         made = making_call(node, receiver, name, arguments, keywords)
         return made unless made.equal?(NOT_MADE)
+        return bounds_asked_against_thing(receiver, arguments) if bounds_given_thing?(receiver, name, arguments, keywords)
         return made_argument_call(node, receiver, name, arguments, keywords) if [*arguments, *keywords.values].any? { |given| holds_made?(given) }
 
         # A part's own operators are its class's.

@@ -228,11 +228,22 @@ module VBlank
       # +name+, one of THING_VERBS, asked of +made+, a thing of a pool, given +arguments+ and +keywords+: run as the pool's
       # verb on its slot. A thing handed to it is its slot too.
       def drawn_thing_verb(node, made, name, arguments, keywords)
-        instance = ->(thing) { DSL::Pool::Instance.new(thing.room.pool, DSL::Value.new(@builder, DSL::Value.node_for(thing.slot_number))) }
-        given = arguments.map { |each| pool_thing?(each) ? instance.call(each) : settled(each, node) }
-        answer = Calls.apply(instance.call(made), name, given, keywords.transform_values { |each| settled(each, node) })
+        given = arguments.map { |each| pool_thing?(each) ? pool_instance_of(each) : settled(each, node) }
+        answer = Calls.apply(pool_instance_of(made), name, given, keywords.transform_values { |each| settled(each, node) })
         answer.is_a?(DSL::Pool::Instance) ? made : answer
       end
+
+      # The pool's verb for +thing+, a thing of a pool: its slot, as the pool answers for it.
+      def pool_instance_of(thing) = DSL::Pool::Instance.new(thing.room.pool, DSL::Value.new(@builder, DSL::Value.node_for(thing.slot_number)))
+
+      # Is +name+ on +receiver+ a sprite's or a box's `overlaps?` handed a thing of a pool (`post.overlaps?(walker)`)? Both
+      # ask the four edges of what they are given, which the pool's thing answers.
+      def bounds_given_thing?(receiver, name, arguments, keywords)
+        name == :overlaps? && keywords.empty? && arguments.one? && receiver.is_a?(DSL::Bounds) && pool_thing?(arguments.first)
+      end
+
+      # `receiver.overlaps?(thing)`, asked of the thing's slot.
+      def bounds_asked_against_thing(receiver, arguments) = Calls.apply(receiver, :overlaps?, [pool_instance_of(arguments.first)], {})
 
       def pool_thing?(value) = value.is_a?(Kinds::Made) && value.in_room? && value.room.is_a?(PoolRoom)
 

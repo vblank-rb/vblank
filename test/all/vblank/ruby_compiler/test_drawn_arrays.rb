@@ -151,6 +151,24 @@ class TestDrawnArrays < Minitest::Test
     end
   end
 
+  # A sprite asks its box against a thing's, where the thing is handed to it (`post.overlaps?(walker)`).
+  def test_a_sprite_asks_its_box_against_a_thing
+    same_on_both_front_ends(14) do |post|
+      walkers = Array.new(capacity: 3)
+      n = 0
+      game_loop do
+        n += 1
+        walkers << DrawnWalker.new(150 + (n * 10), 130, -8) if walkers.size < 3
+        walkers.each do |walker|
+          walker.x += walker.step
+          walker.face :up if post.overlaps?(walker)
+          walker.step = 8 if walker.x < 40
+        end
+        walkers.delete_if(&:off_screen?)
+      end
+    end
+  end
+
   # Setup puts the Array in a draw order with a sprite before the game adds any thing to it.
   def test_things_put_in_a_draw_order_with_a_sprite
     same_on_both_front_ends(12) do |post|
