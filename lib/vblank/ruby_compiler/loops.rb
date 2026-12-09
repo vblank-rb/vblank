@@ -660,8 +660,10 @@ module VBlank
       end
 
       def refuse_in_scene!(node)
-        raise Refused.at(place(node), "`in_scene` in code that runs as the game plays", why: "`in_scene` is setup, and runs one time.",
-                                                                                          fix: "To fix this, write it above `game_loop`, outside every `scene` and `func`.")
+        raise Refused.at(place(node), "`in_scene`, which is not a verb any more",
+                         why: "A scene that has its own sprites, backgrounds or setup is a class.",
+                         fix: "To fix this, write the scene as a class that inherits `VBlank::Scene`. Put the lines of the `in_scene` block in " \
+                              "`initialize`, and the code that runs each frame in `update`. Then write `scene YourClass` in the game's block.")
       end
 
       # A bend's block is asked for every row of every frame, so the bend is declared one time and is not a line the game
@@ -669,7 +671,7 @@ module VBlank
       def refuse_bend_in_game_code!(node)
         raise Refused.at(place(node), "`scroll_each_row` in code that runs as the game plays",
                          why: "A bend is declared one time. Its block is asked for each row as the screen is drawn, not when this line runs.",
-                         fix: "To fix this, write it where the background is made: in `in_scene(:name)`, in the `initialize` of a scene " \
+                         fix: "To fix this, write it where the background is made: in the `initialize` of a scene " \
                               "class, or above `game_loop`. The block can read the numbers that the scene changes.")
       end
 

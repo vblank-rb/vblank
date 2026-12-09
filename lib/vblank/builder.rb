@@ -31,7 +31,7 @@ VBlank.require_game_file "builder/spotlights"  # The circle a spotlight lights, 
 require_relative "builder/variables"
 VBlank.require_game_file "builder/control_flow"
 require_relative "builder/scenes"
-require_relative "builder/scene_parts"         # in_scene: a scene's parts, made in setup
+require_relative "builder/scene_parts"         # A scene class's parts, made in its initialize
 VBlank.require_game_file "builder/collision"
 require_relative "builder/tiled"
 require_relative "builder/tile_runs"
@@ -108,7 +108,7 @@ module VBlank
     include Variables  # set/var, add, sub, negate/flip, copy, abs, negate_abs, clamp, variables
     include ControlFlow # game_loop, wait_vblank, hold_frame, repeat, every, after, halt, debug_halt
     include Scenes     # func, call, scene, dump_func
-    include SceneParts # in_scene (a scene's parts, made in setup)
+    include SceneParts # The refusal of in_scene, and a scene class's parts made in initialize
     include Collision  # box (overlaps? lives on the shape — Box/Sprite via Bounds)
     include Tiled      # tiles, background (tiled-graphics surface; hardware lowering to follow)
     include TileRuns   # tiles from: a list — tiles the game paints as it runs
@@ -752,7 +752,7 @@ module VBlank
       resolve_hash_dispatches! # a Hash given to `call` is a scene dispatch or a call by number
       convert_scene_name_dispatches # `call mode` over scene names is a scene dispatch over them
       @scene_gates = scan_scene_gates # which state value each scene is shown for (from the scene dispatch)
-      fill_in_scene_gates! # ...which what `in_scene` declared is held to
+      fill_in_scene_gates! # ...which what a scene's `initialize` declared is held to
 
       # The program's default display mode — whatever the top-level `screen` left set.
       # Each scene starts from this, so one scene's `screen` (a tiled game) can't leak
@@ -2130,7 +2130,6 @@ module VBlank
     end
 
     def open_container(node, shown_while)
-      refuse_game_test_in_scene_setup!(node)
       @container_stack.push(node)
       @shown_while.push(shown_while)
     end
@@ -2958,7 +2957,6 @@ module VBlank
     # and with a container left open it would record whatever plain Ruby later runs on that thread
     # as game code.
     def push_container(node)
-      refuse_game_test_in_scene_setup!(node)
       record(node)
       depth = @container_stack.length
       shown_depth = @shown_while.length

@@ -76,7 +76,7 @@ module VBlank
         ensure_var(mask)
       end
 
-      # A run a block of `in_scene` declares is copied as its scene comes up, as the list holds it then, and before that the
+      # A run the `initialize` of a scene class declares is copied as its scene comes up, as the list holds it then, and before that the
       # place it goes to in video memory is another scene's. So a copy asked for as the game is set up is left out.
       def copied_as_scene_comes_up?(name) = !@scene_setup.nil? && tile_runs_in_scene_setups.include?(name)
 
@@ -271,7 +271,7 @@ module VBlank
 
       def refuse_tile_run_list_unfit!(name, list, count, what: "tiles", own_form: false)
         tile_bytes = own_form && console.tile_planes ? console.tile_planes * 8 : TILE_BYTES
-        # A list an `in_scene` block declared is in that scene's setup until the scenes are put in the program.
+        # A list the `initialize` of a scene class declared is in that scene's setup until the scenes are put in the program.
         declared = [*@program.walk, *@boot_inits, *scene_setups.each_value.flat_map { |setup| setup.node.walk.to_a }]
         made = declared.find { |node| node.kind == :list_new && node.name == list.name }
         unless made&.width == :byte

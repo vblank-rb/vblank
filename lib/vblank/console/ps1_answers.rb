@@ -211,7 +211,6 @@ module VBlank
         func: works("`fast:` means nothing on a PlayStation, which runs all of its code alike."),
         call: works,
         scene: works("see `func` for `fast:`."),
-        in_scene: works,
         uses: works("a pack's verbs are verbs of the game's own, and each one has its answer here."),
         data_pack: works("the program holds what each slot holds, as if the game had written it."),
         table_groups: works("the build makes a disc with each group on it: an image of its sectors (.bin) and the " \

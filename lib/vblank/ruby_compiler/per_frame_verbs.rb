@@ -44,9 +44,8 @@ module VBlank
         super(name, *, **, &per_frame_block(routine: name, &))
       end
 
-      # A scene written as a class (DSL::Scene, whose comment tells the game's side): made at once by its own
-      # `in_scene`, so what its `initialize` declares is the scene's, and its `update` walked as the scene's body, with
-      # `self` the scene. Gives the scene.
+      # A scene written as a class (DSL::Scene, whose comment tells the game's side): made at once by its `scene` line, so what its `initialize`
+      # declares is the scene's, and its `update` walked as the scene's body, with `self` the scene. Gives the scene.
       #
       # The game never names the scene: the routine has a name of the builder's own (#scene_object_routine_name), and
       # the scene is run by `scene.update` (#emit_scene_object_run).

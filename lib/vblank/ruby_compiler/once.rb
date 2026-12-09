@@ -555,7 +555,7 @@ module VBlank
       end
 
       # What a refusal met in a once that runs as the game plays adds: where else the part can be made.
-      PLAYED_ONCE_ADVICE = "To make the part while the game builds, make it with `in_scene` in setup, or above `game_loop`."
+      PLAYED_ONCE_ADVICE = "To make the part while the game builds, make it in a scene class's `initialize`, or above `game_loop`."
 
       # Runs the walk of the once at +site+, which runs as the game plays, adding why it does and PLAYED_ONCE_ADVICE
       # to a refusal it meets.

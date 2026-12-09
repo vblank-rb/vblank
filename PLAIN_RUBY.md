@@ -162,21 +162,24 @@ game_loop do
 end
 ```
 
-A scene's parts can also be made above the game loop, with `in_scene`. Its block is run at once, as the lines around it are, and what it declares (sprites, backgrounds, text) is on screen only while that scene is. The part is given the numbers that the game starts with.
+A scene that has sprites, backgrounds or setup of its own is a class that inherits `VBlank::Scene`. Its `initialize` runs one time, while the game is built, and what it declares (sprites, backgrounds, text) is on screen only while that scene is. Its `update` runs each frame the game calls it. An inline `scene :name do ... end` block holds only what runs each frame.
 
 ```ruby
-# A ship made above the game loop, which is on screen while the scene :play is
+# A ship made in the scene's initialize, which is on screen while the scene is
 class ShownShip
   def initialize(build) = @sprite = build.sprite(:ship, at: [120, 80])
   def step = @sprite.move(1, 0)
 end
 
+class Play < VBlank::Scene
+  def initialize = @ship = ShownShip.new(self)
+  def update = @ship.step
+end
+
 screen :tiled
 image(:ship, "#" => :white) { "########\n" * 8 }
-mode = :play
-ship = in_scene(:play) { ShownShip.new(self) }
-scene(:play) { ship.step }
-game_loop { call mode }
+play = scene Play
+game_loop { play.update }
 ```
 
 On the plain Ruby compiler a scene can be a class. Its `initialize` is run once, while the game is built, and what it declares belongs to that scene. Its `update` is game code. The game keeps the scene as an object and calls `update` on it: the scene that ran in a pass is the one on screen. Inside both methods the scene answers the game's verbs (`sprite`, `pressed`), so a part made with `Thing.new(self)` works as it does in a scene block.

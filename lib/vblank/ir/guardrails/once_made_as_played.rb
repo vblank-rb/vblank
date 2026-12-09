@@ -9,8 +9,8 @@ module VBlank
         #
         # > The `once` at <file:line> runs while the game plays, on the first pass that gets to it.
         # > It <reads `level`, which the game changes as it plays>. This costs one flag and
-        # > one test on each pass. To run it while the game builds, make the part with `in_scene` in
-        # > setup, or above `game_loop`.
+        # > one test on each pass. To run it while the game builds, make the part in a scene class's
+        # > `initialize`, or above `game_loop`.
         #
         # A `once` that only makes new things from values setup made runs while the game is built,
         # and costs the game nothing. One that reads or changes a
@@ -41,7 +41,7 @@ module VBlank
           def message(note)
             "The `once` at #{note.place} runs while the game plays, on the first pass that gets to it. It " \
               "#{note.reason}. This costs one flag and one test on each pass. To run it while the game builds, " \
-              "make the part with `in_scene` in setup, or above `game_loop`."
+              "make the part in a scene class's `initialize`, or above `game_loop`."
           end
         end
       end

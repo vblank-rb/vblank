@@ -106,7 +106,7 @@ module VBlank
         var: works, save_var: works, save_data: works, clock: works, saves_keep_everything: works,
         part: works, start_over: works,
         list: works,
-        func: works, call: works, scene: works, in_scene: works,
+        func: works, call: works, scene: works,
         uses: works("a pack's verbs are verbs of the game's own, and each one has its answer here."),
         data_pack: works("the cartridge holds what each slot holds, as if the game had written it."),
         table_groups: works("the cartridge holds every table in reach the whole time, so `load` reads nothing and costs nothing."),

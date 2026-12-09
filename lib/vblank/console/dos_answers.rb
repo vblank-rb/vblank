@@ -162,7 +162,6 @@ module VBlank
         list: works,
         func: works("`fast:` means nothing on DOS, which runs all of its code alike."),
         call: works,
-        in_scene: works,
         table_groups: works("the program holds every table in reach the whole time, so `load` reads nothing and costs nothing."),
         scene: works("see `func` for `fast:`."),
         uses: works("a pack's verbs are verbs of the game's own, and each one has its answer here."),

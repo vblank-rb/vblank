@@ -113,7 +113,6 @@ a test fails when the two differ. The Advance's answers are in `.claude/dsl/game
 - `list` — works: the same as on the Advance.
 - `func` — works: `fast:` means nothing on DOS, which runs all of its code alike.
 - `call` — works: the same as on the Advance.
-- `in_scene` — works: the same as on the Advance.
 - `table_groups` — works: the program holds every table in reach the whole time, so `load` reads nothing and costs nothing.
 - `scene` — works: see `func` for `fast:`.
 - `uses` — works: a pack's verbs are verbs of the game's own, and each one has its answer here.
