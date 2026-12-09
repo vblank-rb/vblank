@@ -19,12 +19,14 @@ require "stringio"
 # one send's work or less; with requests at rows, a timed interrupt for each send besides.
 #
 # The numbers below the budgets are measured, in master clocks a frame, with this test's game, which sends
-# 0.23 requests a frame: a driver with no habits 2475 (3045 before rt_spc_publish returned at once on a pass that
-# asked nothing, and rt_sound_frame worked its table places out once). The habits were measured on that earlier
-# build: on a tick 3100, with rows 3455, with rows and the last request kept 3493. A retail driver sends a request
+# 0.23 requests a frame: a driver with no habits 1860 (3045 before rt_spc_publish returned at once on a pass that
+# asked nothing, rt_sound_frame worked its table places out once, and the blank stored a counter instead of
+# waiting for the sound unit's answer to a mark). The habits, measured on the build before the counter: on a
+# tick 3100; with rows, 461 more than the plain frame, and 462 more with the last request kept. A retail driver sends a request
 # in four port writes and spends about 384 a frame in that routine (measured in Super Bomberman's retail ROM in
-# bsnes, the core's time count by address), so the plain frame is about six times theirs: the mark each blank sends
-# (rt_spc_frame_mark, mark_wait, mark_send, about 1190) is what a retail driver does not have. That is a gap tracked on
+# bsnes, the core's time count by address), so the plain frame is about five times theirs: the counter each blank stores
+# and the ring of turns it sends (rt_spc_frame_mark, rt_spc_ring_*, about 700) and the pass's own bookkeeping
+# (rt_sound_frame, 366) are what a retail driver does not have. That is a gap tracked on
 # its own; the budget here holds the plain frame where it is, and what the habits add.
 class TestSNESSoundDriverCost < Minitest::Test
   Score = VBlank::Audio::Score
@@ -33,8 +35,8 @@ class TestSNESSoundDriverCost < Minitest::Test
   SEND_CLOCKS = 4 * 5 * 8 # One request: four port writes (counted by hand, above)
   WAKES = Rational(8000, 0x60)
   ON_TICK_BUDGET = SEND_CLOCKS # The mark that waits for the tick: measured 55 over a driver with no habits
-  PLAIN_BUDGET = 2500 # A driver with no habits, a frame: measured 2475 (3045 before the cuts, in the order of the commits)
-  ROWS_BUDGET = 500 # ...and the rows' interrupt and its checks: measured 410 (448 with the last request kept)
+  PLAIN_BUDGET = 1900 # A driver with no habits, a frame: measured 1860 (3045 before the cuts, in the order of the commits)
+  ROWS_BUDGET = 480 # ...and the rows' interrupt and its checks: measured 461 (462 with the last request kept)
 
   private def effect(key)
     notes = [Score::Note.new(at: 0, key: key), Score::Note.new(at: 1, key: :C4), Score::Note.new(at: 2, key: :D4)]
