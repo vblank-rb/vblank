@@ -724,7 +724,7 @@ module VBlank
       # the verb hands it, the locals it may write made variables first.
       def verb_with_block(node, receiver, block)
         promote_written!(node, block)
-        arguments, keywords = verb_arguments(node)
+        arguments, keywords = verb_arguments(node, receiver)
         arguments = arguments.map { |given| verb_argument(node, node.name, given) }
         keywords = keywords.transform_values { |given| verb_argument(node, node.name, given) }
         # A written-out Array of numbers is handed on as its numbers (Walk#verb_argument); one the

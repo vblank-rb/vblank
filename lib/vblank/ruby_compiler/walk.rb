@@ -368,7 +368,7 @@ module VBlank
         given = given.first if names.size > 1 && given.size == 1 && given.first.is_a?(Array)
         # An Array holding values the game works out is taken apart the same way, each item as it
         # was when the Array was made.
-        given = given.first.items.map { |item| settled(item, node) } if names.size > 1 && given.size == 1 && given.first.is_a?(PlayedArray)
+        given = given.first.items.map { |item| settled_unless_handle(item, node, true) } if names.size > 1 && given.size == 1 && given.first.is_a?(PlayedArray)
         changed = node.body ? local_writes(node.body).filter_map { |depth, name| name if depth.zero? } : []
         names.each_with_index.each_with_object({}) do |(name, at), locals|
           taken_apart(node, name, given[at]).each { |each_name, held| locals[each_name] = as_local(held, node, changed: changed.include?(each_name), read_where_used: read_where_used) }
@@ -385,7 +385,7 @@ module VBlank
 
         items =
           if given.instance_of?(Array) then given
-          elsif given.is_a?(PlayedArray) then given.items.map { |item| settled(item, target) }
+          elsif given.is_a?(PlayedArray) then given.items.map { |item| settled_unless_handle(item, target, true) }
           elsif TAKEN_APART_WHOLE.any? { |kind| given.instance_of?(kind) } || (played?(given) && !or_nil?(given) && %i[number fraction flag state].include?(Kinds.of(given)))
             [given]
           else refuse_not_built!(target, "#{Kinds::Variable.class_words(given).sub(/\A[a-z]/, &:upcase)} taken apart into a block's names")
@@ -937,7 +937,7 @@ module VBlank
         # A changing word changes the variable, whatever its arguments did to the number.
         receiver = taken(receiver) unless changed_by_word?(receiver, node.name)
         note_bounce_speed_played(node)
-        arguments, keywords = drawn_with_room?(node) ? words_as_pieces { arguments(node) } : verb_arguments(node)
+        arguments, keywords = drawn_with_room?(node) ? words_as_pieces { arguments(node) } : verb_arguments(node, receiver)
         apply(node, settled(receiver, node), node.name, arguments, keywords)
       end
 
@@ -946,8 +946,11 @@ module VBlank
       # given, so each needs the variable itself, never a copy.
       NAMING_VARIABLES = %i[bounce! keep peek].freeze
 
-      # The arguments of the call at +node+.
-      def verb_arguments(node)
+      # The arguments of the call of +receiver+ at +node+. A method of the game's is handed the
+      # variables themselves, as Ruby hands it the objects, so what it changes with
+      # `store!` or `increase!` is the game's variable and no copy.
+      def verb_arguments(node, receiver)
+        return arguments(node, handles_live: true) if own_method(receiver.is_a?(Order::Taken) ? receiver.value : receiver, node.name)
         return arguments(node) unless NAMING_VARIABLES.include?(node.name)
 
         reading_live { arguments(node) }
@@ -1669,13 +1672,20 @@ end
       # The arguments of a call, and its keywords, in Ruby's order: each as it was when Ruby
       # worked it out, whatever a later one writes (Order). The tree is read, never changed: it
       # is kept for every build of the game.
-      def arguments(node)
+      def arguments(node, handles_live: false)
         given = node.arguments&.arguments || []
         written = given.last.is_a?(Prism::KeywordHashNode) ? given.last : nil
         given = given[0...-1] if written
         values = given.flat_map { |argument| argument.is_a?(Prism::SplatNode) ? splat_items(argument) : [taken(value(argument))] }
         keywords = written ? keyword_values(written) : {}
-        [values.map { |each_value| settled(each_value, node) }, keywords.transform_values { |each_value| settled(each_value, node) }]
+        [values.map { |each_value| settled_unless_handle(each_value, node, handles_live) },
+         keywords.transform_values { |each_value| settled_unless_handle(each_value, node, handles_live) }]
+      end
+
+      # +given+ as it is where +handles_live+ and it is a `var` the game made, a variable and no number read from it; else settled.
+      def settled_unless_handle(given, node, handles_live)
+        handle = given.is_a?(Order::Taken) && given.copy.nil? && given.value.is_a?(DSL::Value) && given.value.handle?
+        handles_live && handle ? given.value : settled(given, node)
       end
 
       # What `*items` at +node+ hands on: the items of an Array the game does not change, or none
