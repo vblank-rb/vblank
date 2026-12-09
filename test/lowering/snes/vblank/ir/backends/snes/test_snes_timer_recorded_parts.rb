@@ -95,6 +95,26 @@ class TestSNESTimerRecordedParts < Minitest::Test
     end
   end
 
+  # A checked run whose registers each pass are those the pass before left: a cartridge whose sound chip writes land
+  # a blank late.
+  private def run_with_writes_a_blank_late
+    Class.new(SNES::CheckedRun) do
+      private def dsp_registers_after_pass(pass) = super(pass - 1)
+    end.new
+  end
+
+  # The checked run holds each recorded voice's registers to the interpreter's place as it stood before the blank's mix
+  # (and a note with a shape to the place after it, which the program's first level for it is), not to either place in
+  # a blank's reach: writes a blank late fail, with a shape and with none.
+  def test_registers_a_blank_late_disagree_with_the_interpreter
+    [nil, { decay: 0.1, sustain: 0.5, release: 0.05 }].each do |envelope|
+      failure = assert_raises(VBlank::IR::Backends::RunComparison::Disagreement, "envelope #{envelope.inspect}") do
+        run_with_writes_a_blank_late.run(game(envelope: envelope, volume: false, effect: false), frames: 100)
+      end
+      assert_match(/the wake ending pass/, failure.message)
+    end
+  end
+
   # Many wakes and blanks drift against each other, so the two meet at every offset.
   def test_the_cartridge_agrees_over_thousands_of_frames
     run = SNES::CheckedRun.new.run(game(envelope: { decay: 0.1, sustain: 0.5, release: 0.05 }), frames: 3000)
