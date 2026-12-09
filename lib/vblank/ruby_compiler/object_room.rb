@@ -85,7 +85,12 @@ module VBlank
       # The room's lists of holders, and of the pass each slot was last made or let go of in.
       attr_reader :holders, :made_on
 
-      # A stop where every slot is held: the branch it is in, the variable the search for a slot
+# The room size from which a search for a free slot starts where the last one ended. A bigger room is searched
+# every time an object is made, and a lone search from slot 0 passes every slot held below the free one, which
+# is most of the room where objects are let go of about as they were made (a shower, a queue of bullets).
+SEARCH_FROM_CURSOR_AT = 16
+
+# A stop where every slot is held: the branch it is in, the variable the search for a slot
       # set, and the line that makes the object.
       FullStop = Data.define(:body, :found, :place)
 
@@ -106,6 +111,7 @@ module VBlank
         @made_at = place
         @capacity = capacity
         @pass = pass
+        @cursor = capacity >= SEARCH_FROM_CURSOR_AT ? builder.room_cursor_variable(ObjectRoom.list_base(kind)) : nil
         @held_kinds = {}
         @full_stops = []
         @field_kinds = samples.transform_values { nil }
@@ -209,9 +215,32 @@ module VBlank
         found
       end
 
-      # +found+ set to the first slot no object holds, or to less than nought where every one is held.
+      # +found+ set to a slot no object holds, or to less than nought where every one is held.
+      #
+      # A big room starts at the slot after the last one found, and goes round the end of the room to where it began, so a
+      # slot freed in about the order it was taken is found at once. Any free slot is the right answer: no line of the
+      # game can tell which of them it got.
       def search(found)
         found.store!(-1)
+        return search_from_first(found) unless @cursor
+
+        at = @builder.hidden_variable(:copy)
+        @builder.repeat(@capacity, stop_when: found >= 0) do |turn|
+          at.store!(@cursor + turn)
+          (at >= @capacity).open_branch
+          at.store!(at - @capacity)
+          @builder.close_branch
+          free = (@holders[at] == 0) & (@made_on[at] != @pass)
+          free.open_branch
+          found.store!(at)
+          @builder.close_branch
+        end
+        (found >= 0).open_branch
+        @cursor.store!(found + 1)
+        @builder.close_branch
+      end
+
+      def search_from_first(found)
         @builder.repeat(@capacity, stop_when: found >= 0) do |at|
           free = (@holders[at] == 0) & (@made_on[at] != @pass)
           free.open_branch

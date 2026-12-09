@@ -1283,6 +1283,9 @@ module VBlank
         @ruby_compiler_pass
       end
 
+      # The variable that holds where a room's search for a free slot starts: the slot after the last one it found (ObjectRoom#search).
+      def room_cursor_variable(base) = var(reserve_free_variable_name(:"#{base}_cursor"), 0)
+
       # Records what the block records before the game starts, once, in the order given: the lists
       # of a room and the objects setup made that start in it.
       def record_at_boot
