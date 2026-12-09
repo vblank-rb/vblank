@@ -116,6 +116,9 @@ module RubyPS1Emulator
       @frames = 0
       @sound_frames = 0
       @audio = []
+      @picture_bytes = String.new(encoding: Encoding::BINARY)
+      @last_picture_bytes = String.new(encoding: Encoding::BINARY)
+      @colors_of_last_picture = nil
       @opened = Opened.new(exe_path: exe_path, save_dir: save_dir, bios: bios)
       power_on(SETTINGS)
     end
@@ -252,15 +255,23 @@ module RubyPS1Emulator
     # 15 bits the chip shows (its top bit, the mask bit, dropped). Only those rows are read, in place: a
     # row that runs past video RAM's right edge goes round to its left, and one past the bottom to the
     # top, as the chip's own reading does.
+    #
+    # The rows are read into one String the Core keeps, and a picture of the same bytes as the last one
+    # asked for is the same list again: most frames of a game change little, and comparing bytes is far
+    # quicker than turning them into colours. So the list must not be changed by whoever is given it.
     def colors_at(left, top, width, height)
       left %= VRAM_WIDTH
       before_edge = [width, VRAM_WIDTH - left].min
-      Array.new(height) do |row|
+      @picture_bytes.clear
+      height.times do |row|
         line = ((top + row) % VRAM_HEIGHT) * VRAM_WIDTH * 2
-        bytes = @frontend.memory_read(VIDEO_RAM, line + (left * 2), before_edge * 2)
-        bytes += @frontend.memory_read(VIDEO_RAM, line, (width - before_edge) * 2) if width > before_edge
-        bytes.unpack("v*").map { |color| color & 0x7FFF }
-      end.flatten
+        @frontend.memory_read_into(VIDEO_RAM, line + (left * 2), before_edge * 2, @picture_bytes)
+        @frontend.memory_read_into(VIDEO_RAM, line, (width - before_edge) * 2, @picture_bytes) if width > before_edge
+      end
+      return @colors_of_last_picture if @colors_of_last_picture && @picture_bytes == @last_picture_bytes
+
+      @picture_bytes, @last_picture_bytes = @last_picture_bytes, @picture_bytes
+      @colors_of_last_picture = @last_picture_bytes.unpack("v*").map! { |color| color & 0x7FFF }.freeze
     end
 
     # THE CONSOLE'S WHOLE STATE, as Beetle PSX saves it: every chip's memory and registers, in its own

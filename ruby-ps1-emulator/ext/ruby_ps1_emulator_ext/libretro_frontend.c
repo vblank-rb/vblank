@@ -693,6 +693,19 @@ static VALUE frontend_memory_read(VALUE self, VALUE id, VALUE offset, VALUE coun
     return rb_str_new((const char *)memory_span(f, id, offset, length), length);
 }
 
+/* +count+ bytes of memory +id+ from +offset+, added to the end of +buffer+ (a String) instead of made
+ * into a String of their own, so a reader of many small parts makes no String for each. */
+static VALUE frontend_memory_read_into(VALUE self, VALUE id, VALUE offset, VALUE count, VALUE buffer)
+{
+    struct frontend *f = open_frontend(self);
+    long length = NUM2LONG(count);
+    Check_Type(buffer, T_STRING);
+    rb_str_modify(buffer);
+    const char *span = (const char *)memory_span(f, id, offset, length);
+    rb_str_cat(buffer, span, length);
+    return buffer;
+}
+
 /* +bytes+ written over memory +id+ from +offset+. */
 static VALUE frontend_memory_write(VALUE self, VALUE id, VALUE offset, VALUE bytes)
 {
@@ -767,6 +780,7 @@ void libretro_frontend_define(VALUE outer)
     rb_define_method(frontend, "memory_size", frontend_memory_size, 1);
     rb_define_method(frontend, "memory", frontend_memory, 1);
     rb_define_method(frontend, "memory_read", frontend_memory_read, 3);
+    rb_define_method(frontend, "memory_read_into", frontend_memory_read_into, 4);
     rb_define_method(frontend, "memory_write", frontend_memory_write, 3);
     rb_define_method(frontend, "serialize", frontend_serialize, 0);
     rb_define_method(frontend, "unserialize", frontend_unserialize, 1);
