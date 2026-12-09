@@ -167,6 +167,31 @@ class TestVerbsInGameCode < Minitest::Test
     end
   end
 
+# The speed is a plain number that only `bounce!` changes: it is a number the game changes all the same.
+def test_bounce_changes_a_plain_speed_that_nothing_else_writes
+  plays_as(proc do
+    screen :bitmap
+    x = var :x, 5
+    dx = var :dx, 3
+    game_loop do
+      x += dx
+      x.bounce!(dx, 0..30)
+      clear_screen :black
+      fill_rect x, 10, 4, 4, :white
+    end
+  end) do
+    screen :bitmap
+    x = 5
+    dx = 3
+    game_loop do
+      x += dx
+      x.bounce!(dx, 0..30)
+      clear_screen :black
+      fill_rect x, 10, 4, 4, :white
+    end
+  end
+end
+
   # Ruby reads the number before the arguments change it, and `bounce!` changes the number it read.
   def test_bounce_on_a_number_its_arguments_change_is_refused
     refused("bounce!", /`bounce!` on a number its own arguments change/, on: :compiled) do

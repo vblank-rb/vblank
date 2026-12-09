@@ -912,8 +912,18 @@ module VBlank
         receiver = node.receiver ? receiver_value(node, node.name) : @self
         # A changing word changes the variable, whatever its arguments did to the number.
         receiver = taken(receiver) unless changed_by_word?(receiver, node.name)
+        note_bounce_speed_played(node)
         arguments, keywords = drawn_with_room?(node) ? words_as_pieces { arguments(node) } : arguments(node)
         apply(node, settled(receiver, node), node.name, arguments, keywords)
+      end
+
+      # `x.bounce!(dx, range)` changes the speed `dx` at a wall. A local of setup that no line writes but this call
+      # changes is a number the game changes all the same, so it is kept as one and not read as the number setup left.
+      def note_bounce_speed_played(node)
+        speed = node.name == :bounce! && node.arguments&.arguments&.first
+        return unless speed.is_a?(Prism::LocalVariableReadNode) && !pass_local?(speed.depth)
+
+        setup_variable(speed, speed.depth, speed.name)
       end
 
 # `Array(x)` at +node+, of a value known while building: nil is no items, an Array is itself, and one word, number,
