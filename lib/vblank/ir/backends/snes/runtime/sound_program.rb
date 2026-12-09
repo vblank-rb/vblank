@@ -2927,8 +2927,10 @@ module VBlank
                 bne "blank_mixed_owed_one"
                 ret
                 label "blank_mixed_owed_one"
+                SoundProgram.emit_phase_mark(self, :blank_mixing)
                 call "blank_mixed"
                 dec direct(BLANK_OWED)
+                SoundProgram.emit_phase_mark(self, :blank_mixed)
                 bra "blank_mixed_owed"
                 label "blank_mixed"
                 call "count_places_off"
@@ -4431,7 +4433,12 @@ end
               song_relevelling: 39, # The song's frame begun, the notes held given a new level
               song_relevelled: 40,  # ...and given it, or the level as it was
               places_relevelling: 41, # The notes held told the new level, after the lanes are keyed (relevel_places)
-              places_relevelled: 42   # ...and told
+              places_relevelled: 42,  # ...and told
+              # In a game with recorded parts on a timer, outside any wake ("blank_mixed", "blanks_counted_since"):
+              blank_counting: 43,     # A blank's counting begun (blanks_counted_since)
+              blank_counted: 44,      # ...and done, the work it owes not
+              blank_mixing: 45,       # One blank's owed work on the places begun (blank_mixed)
+              blank_mixed: 46         # ...and done
             }.freeze
             # Fiber-local (Thread.current[]), as tests run side by side: a build in a fiber of its own
             # makes no marks, and the tests that read them then fail
@@ -4644,14 +4651,18 @@ end
                 bne "wait_turn_there"
                 mov :a, abs("timer_started") # a blank alone: once the timer has started, nothing is counted
                 bne "wait_blank_alone_done" unless mixes # ...but the places' blank work, where recorded parts sound
+                SoundProgram.emit_phase_mark(self, :blank_counting)
                 call "blanks_counted_since"
+                SoundProgram.emit_phase_mark(self, :blank_counted)
                 label "wait_blank_alone_done"
                 mov direct(Sound::LAST_ANSWERED), :x # nothing to answer, since only a turn's number is waited for
                 jmp "wait"
                 label "wait_turn_there"
                 mov :a, abs("timer_started")
                 bne "wait_turn_counted" unless mixes
+                SoundProgram.emit_phase_mark(self, :blank_counting)
                 call "blanks_counted_since"
+                SoundProgram.emit_phase_mark(self, :blank_counted)
                 label "wait_turn_counted"
                 mov :a, :x
                 label "wait_turn_taken"
