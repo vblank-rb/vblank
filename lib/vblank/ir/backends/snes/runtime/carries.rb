@@ -67,7 +67,7 @@ module VBlank
                                 :paint_turns, :third_layer, :chip_envelopes, :mosaic, :recorded_pans, :shown_band,
                                 :doubled, :boxes, :sprites_over_picture, :effect_clock_step, :effect_tempo_step,
                                 :effects_cut_notes, :note_fades, :effect_count_at_song_start, :tune_tempo_steps,
-                                :driver_habits, :sound_program, :sound_timer, :keeps_last) do
+                                :driver_habits, :sound_program, :sound_timer, :keeps_last, :sound_rows) do
             # What +program+ needs on +board+. The rest are what the build chose: +screen_colors+ and
             # +sprite_colors+ bring colours in by scene, +sprite_tiles+ and +background_tiles+ tiles.
             # +handover+ is what each of its scenes hands the next (SceneHandover) and +stacking+ how
@@ -120,7 +120,8 @@ module VBlank
                   tune_tempo_steps: IR::Tunes.tune_tempo_steps(program),
                   driver_habits: DriverWakes::Habits.named_in(program), sound_program: sound_program,
                   sound_timer: sound_program && !SNES::Runtime::SoundProgram.timer_clock(program).nil?,
-                  keeps_last: sound_program && IR::Tunes.keeps_last_request?(program))
+                  keeps_last: sound_program && IR::Tunes.keeps_last_request?(program),
+                  sound_rows: sound_program && IR::Tunes.requests_at_rows?(program))
             end
 
             # A Super FX on the board (Chip).

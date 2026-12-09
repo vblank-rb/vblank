@@ -186,6 +186,7 @@ module VBlank
       FORCED_BLANK = 0x80
       FULL_BRIGHTNESS = 0x0F
       NMI_ON = 0x80
+      V_IRQ_ON = 0x20 # NMITIMEN's bit 5: an interrupt where the picture reaches the line in VTIME
       AUTO_JOYPAD = 0x01
       VMAIN_WORD = 0x80 # Move on after the high byte (VMDATAH) is written, by one word
 

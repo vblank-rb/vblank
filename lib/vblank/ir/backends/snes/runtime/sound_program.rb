@@ -199,6 +199,11 @@ module VBlank
             EFFECT_BITS = 0x20
             EFFECT_BITS_BIT = 5
             EFFECT_BITS_PLACE = 0x1F
+
+            # The command a song asked at a screen row is sent as (Runtime::SoundRows): the song's number in mailbox 2.
+            # Bit 6 is set in no other command, as bit 5 is not set in any other.
+            ROW_SONG = 0x40
+            ROW_SONG_BIT = 6
             FREE_VOICES_MIXED = 0x80 # In player_word_free_voices, a word whose effects of no group play first on different voices
 
             # The command the blank's mark is, beside Sound's; in a game that sets the music volume,
@@ -1063,11 +1068,11 @@ module VBlank
             # voice stepped at the end of every wake.
             def emit_player(spc, rows_at:, plan:, levels: false, scripts: [], first_voices: [], started: [], wobbles_at: nil, shapes_at: nil, openings: [],
                             fades: false, slides_at: nil, alone: false, swells_at: nil, drum_swells: false, lanes: nil, ends: nil, sides_at: nil,
-                            timer: nil, keeps_last: false)
+                            timer: nil, keeps_last: false, at_rows: false)
               ports = Sound::PORTS
               effected = !plan.effects.empty?
               steps = !(wobbles_at.nil? && shapes_at.nil? && slides_at.nil? && swells_at.nil?)
-              emit_wake(spc, ports, levels, effected, timer: timer, keeps_last: keeps_last)
+              emit_wake(spc, ports, levels, effected, timer: timer, keeps_last: keeps_last, at_rows: at_rows)
               opened = opening_bytes(openings, levels)
               emit_switch(spc, opened, steps, lanes&.songs?, ends: !ends.nil?, lane_levels: lanes&.levels?, timer: !timer.nil?)
               emit_part_walk(spc, rows_at, levels, plan, steps, fades, drum_swells: drum_swells, lanes: lanes, ends: !ends.nil?, sides_at: sides_at,
@@ -1105,7 +1110,7 @@ module VBlank
               end
             end
 
-            def emit_wake(spc, ports, levels, effected, timer: nil, keeps_last: false)
+            def emit_wake(spc, ports, levels, effected, timer: nil, keeps_last: false, at_rows: false)
               spc.instance_eval do
                 label "frame_command"
                 if levels
@@ -1115,6 +1120,13 @@ module VBlank
                 cmp :a, imm(FRAME_MARK)
                 beq "frame"
                 jmp "answer"
+                if at_rows # a song asked at a screen row: the next wake switches to it, and no mark is counted
+                  label "row_song"
+                  mov direct(ASKED_SONG), direct(ports[2])
+                  mov :a, direct(Sound::LAST_ANSWERED)
+                  mov direct(ports[0]), :a
+                  jmp "wait"
+                end
                 if levels
                   label "frame_level"
                   and_ :a, imm(LEVEL_BITS)
