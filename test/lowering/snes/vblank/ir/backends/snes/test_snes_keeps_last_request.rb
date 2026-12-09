@@ -88,4 +88,39 @@ class TestSNESKeepsLastRequest < Minitest::Test
 
     assert_operator run.audio.count { |entry| entry.first == :note }, :>=, 10
   end
+
+  # With `effects_start: :on_next_tick` the asks of earlier wakes wait for the effects' tick beside the last ask of
+  # the wake after (Reference::Player#effects_starting), so two effects asked in different wakes between two ticks
+  # both start on the tick, and one asked twice before it starts once.
+  def test_effects_asked_in_earlier_wakes_wait_for_the_tick_beside_the_last_of_a_later_wake
+    effects = { free: one(:E5, length: 12), other: one(:A5, length: 12), third: one(:C5, length: 12) }
+    program = VBlank.game("KEEPS WAIT", consoles: %i[snes]) do
+      screen :bitmap
+      enable_sound
+      sound_driver interrupts_per_second: Rational(8000, 96), keeps_last_request: true, effects_start: :on_next_tick
+      list = sound_effects :sfx, effects
+      count = var(:count, 0)
+      game_loop do
+        list.play :free if count % 9 == 3
+        list.play :other if count % 11 == 5
+        list.play :third if count % 13 == 6
+        list.play :free if count % 13 == 7
+        count.store! count + 1
+        wait_vblank
+      end
+    end.program(console: :snes)
+    assert SNES.new.build(program).built.runtime.key?(SNES::Runtime::SoundProgram::PASS_BITS), "on the sound program"
+
+    run = SNES::CheckedRun.new.run(program, frames: 1200)
+
+    assert_operator run.audio.count { |entry| entry.first == :sound_effect }, :>=, 40
+  end
+
+  # Asks of effects in a group are weighed one by one in the order of their wakes, which the asks waiting for a tick do not
+  # keep, so the sound program does not play them: it is not made for such a game.
+  def test_effects_in_a_group_that_wait_for_a_tick_are_not_played_by_the_sound_program
+    program = effects_game(interrupts_per_second: SLOW, keeps_last_request: true, effects_start: :on_next_tick).program(console: :snes)
+
+    refute SNES::Lowering::Sound.timer_on_program?(program)
+  end
 end
