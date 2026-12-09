@@ -270,9 +270,9 @@ module VBlank
           end
 
           # In words, the run's passes left unread (#wake_delayed_by_blank_work?) where they are more than UNREAD_PASSES_SHARE
-          # of the passes played, or nil.
+          # of the passes played (a whole pass, so a short run may leave one), or nil.
           def unread_passes_difference
-            return if @passes_read_with_the_next_wake <= @wakes_by_pass.size * UNREAD_PASSES_SHARE
+            return if @passes_read_with_the_next_wake <= (@wakes_by_pass.size * UNREAD_PASSES_SHARE).ceil
 
             "#{@passes_read_with_the_next_wake} of #{@wakes_by_pass.size} passes had their wake's registers held to nothing, " \
               "more than #{(UNREAD_PASSES_SHARE * 100).to_i} in a hundred"
