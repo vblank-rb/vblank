@@ -97,7 +97,7 @@ module VBlank
 
       # The statements a block can record besides declarations (IR::Nodes' role), by the place each goes.
       # What is the scene's own goes in the scene's body.
-      SCENES_OWN = %i[object background backing_buffer screen affine_background].freeze # :nodoc:
+      SCENES_OWN = %i[object background backing_buffer screen affine_background scroll_rows].freeze # :nodoc:
 
       # The rest is setup, run one time: a list made and filled, and how something starts, which is a
       # number the framework keeps and shows from, whenever the scene comes up.
@@ -185,6 +185,7 @@ module VBlank
       # Asked as one is opened (Builder#push_container, #open_container); a handle's own tests come built and are not.
       def refuse_game_test_in_scene_setup!(node)
         return unless @scene_setup && %i[if repeat loop].include?(node.kind)
+        return if recording_row_bend?
         return unless node.attrs.values.grep(IR::Node).any? { |operand| operand.walk.any? { |inner| !%i[int binop].include?(inner.kind) } }
 
         raise ArgumentError, scene_setup_refusal("A test or a loop in #{@scene_setup.declaring_code_words} reads a number that the game " \
@@ -195,6 +196,7 @@ module VBlank
       # Asked of each statement recorded (#attach).
       def refuse_statement_in_scene_setup!(node)
         return unless @scene_setup
+        return if recording_row_bend?
 
         return if node.kind == :if && paints_sprite?(node)
 
@@ -203,6 +205,10 @@ module VBlank
         what = SceneParts.why_refused(refused)
         raise ArgumentError, scene_setup_refusal("A line in #{@scene_setup.declaring_code_words} #{what}", "in #{@scene_setup.body_words}")
       end
+
+      # Is the block of a bend (`scroll_each_row`) being recorded? Its lines are not setup: the bend asks them for each
+      # row as the screen is drawn, reading the numbers the game has then, so a test in it is asked every row.
+      def recording_row_bend? = @container_stack.any? { |node| node.kind == :scroll_rows }
 
       def setup_statement?(node)
         %i[declaration part].include?(node.class.role) || SCENES_OWN.include?(node.kind) || SETUP_LINES.include?(node.kind)

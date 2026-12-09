@@ -222,10 +222,40 @@ class SceneClassCounted < VBlank::Scene
   def done? = @n > 300
 end
 
+# A scene whose initialize makes a background and bends its rows by a number its update changes.
+class SceneClassBent < VBlank::Scene
+  def initialize
+    @slide = 0
+    logo = background :logo, tiles: :stripes, map: Array.new(20) { "#" * 30 }
+    logo.scroll_each_row { |row| row >= 40 ? @slide : 0 }
+  end
+
+  def update = @slide += 1
+end
+
 # A scene written as a class: its initialize is setup, run as Ruby while the game is built, and its update is the
 # scene's body, played each pass the scene is up.
 class TestSceneClasses < Minitest::Test
   include RubyAnswers
+
+  # A bend declared in initialize is asked each row as the screen is drawn, so the rows slide as update changes the number.
+  def test_a_bend_declared_in_initialize_follows_the_number_update_changes
+    bar_rows = lambda do |passes|
+      program = built_program(:compiled) do
+        screen :tiled
+        image(:bar, "." => :transparent, "#" => :red) { (["##......"] * 8).join("\n") }
+        tiles :stripes, "#" => :bar
+        title = scene SceneClassBent
+        game_loop { title.update }
+      end
+      screen = game_player.run(program, frames: passes).screen
+      [10, 60].map { |y| (0...12).map { |x| screen.pixel(x, y).to_i.zero? ? "." : "R" }.join }
+    end
+    first = bar_rows.call(2)
+    later = bar_rows.call(5)
+    assert_equal ["RR......RR.."] * 2, [first.first, later.first], "above the split line the bars sit as drawn"
+    refute_equal first.last, later.last, "below the split line the bars slid as update changed the number"
+  end
 
   def test_two_scene_classes_answer_as_ruby_does
     agrees("scene SceneClassOne, scene SceneClassTwo", reads: %i[m k], passes: 7, on: COMPILER) do

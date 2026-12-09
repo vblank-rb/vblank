@@ -506,6 +506,7 @@ module VBlank
         return apply_verb_that_takes_no_block(node, receiver) if receiver.equal?(@builder) && BlockTakers::TAKING_NONE.include?(node.name)
 
         refuse_in_scene!(node) if receiver.equal?(@builder) && node.name == :in_scene && Calls.verb?(receiver, :in_scene)
+        refuse_bend_in_game_code!(node) if receiver.is_a?(DSL::Background) && node.name == :scroll_each_row
         if own_method(settled(receiver, node), node.name)
           given = own_block_at(block, node.name)
           return catch(given.broken) { own_method_with_block(node, settled(receiver, node), given) }
@@ -661,6 +662,15 @@ module VBlank
       def refuse_in_scene!(node)
         raise Refused.at(place(node), "`in_scene` in code that runs as the game plays", why: "`in_scene` is setup, and runs one time.",
                                                                                           fix: "To fix this, write it above `game_loop`, outside every `scene` and `func`.")
+      end
+
+      # A bend's block is asked for every row of every frame, so the bend is declared one time and is not a line the game
+      # plays. In code that runs each frame there is no place to keep it.
+      def refuse_bend_in_game_code!(node)
+        raise Refused.at(place(node), "`scroll_each_row` in code that runs as the game plays",
+                         why: "A bend is declared one time. Its block is asked for each row as the screen is drawn, not when this line runs.",
+                         fix: "To fix this, write it where the background is made: in `in_scene(:name)`, in the `initialize` of a scene " \
+                              "class, or above `game_loop`. The block can read the numbers that the scene changes.")
       end
 
       # The verbs whose block runs where the verb is written, on some passes or some rounds: their

@@ -290,7 +290,7 @@ class TestVerbsInGameCode < Minitest::Test
   # A bend is declared once, where the background is made; written in per-frame code it would be declared again on
   # every pass.
   def test_scroll_each_row_in_game_code_is_refused
-    refused("scroll_each_row", /A block given to `scroll_each_row` cannot run on the console yet/, on: :compiled) do
+    refused("scroll_each_row", /`scroll_each_row` in code that runs as the game plays cannot run on the console/, on: :compiled) do
       screen :tiled
       image(:bar, "." => :transparent, "#" => :red) { (["##......"] * 8).join("\n") }
       tiles :stripes, "#" => :bar

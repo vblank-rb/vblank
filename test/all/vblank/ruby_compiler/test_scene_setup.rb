@@ -158,6 +158,67 @@ class TestSceneSetup < Minitest::Test
     end
   end
 
+  # A bend declared where the scene's parts are made, whose block reads a number the scene's body changes: asked each
+  # row as the screen is drawn, so the rows of the picture slide as the number moves.
+  def test_a_bend_declared_in_in_scene_follows_the_number_the_scene_changes
+    game = proc do
+      screen :tiled
+      image(:bar, "." => :transparent, "#" => :red) { (["##......"] * 8).join("\n") }
+      tiles :stripes, "#" => :bar
+      split_line = 40
+      slide = 0
+      in_scene(:title) do
+        logo = background :logo, tiles: :stripes, map: Array.new(20) { "#" * 30 }
+        logo.scroll_each_row { |row| row >= split_line ? slide : 0 }
+      end
+      state = 0
+      scene(:title) do
+        slide += 1
+        state = 1 if slide > 100
+      end
+      scene(:other) { slide += 1 }
+      game_loop do
+        case state
+        when 0 then call :title
+        when 1 then call :other
+        end
+      end
+    end
+    bar_rows = lambda do |passes|
+      screen = game_player.run(built_program(:compiled, &game), frames: passes).screen
+      [10, 60].map { |y| (0...12).map { |x| screen.pixel(x, y).to_i.zero? ? "." : "R" }.join }
+    end
+    first = bar_rows.call(2)
+    later = bar_rows.call(5)
+    assert_equal "RR......RR..", first.first, "above the split line the bars sit as drawn"
+    assert_equal "RR......RR..", later.first
+    refute_equal first.last, later.last, "below the split line the bars slid as the scene's number grew"
+  end
+
+  # A bend written in the scene's body is asked for each row, not when the line runs, so it is refused, naming where it goes.
+  def test_a_bend_in_a_scene_body_is_refused_naming_in_scene
+    refused("scroll_each_row in a scene", /`scroll_each_row` in code that runs as the game plays.*in `in_scene\(:name\)`.*initialize/m, on: :compiled) do
+      screen :tiled
+      image(:bar, "." => :transparent, "#" => :red) { (["##......"] * 8).join("\n") }
+      tiles :stripes, "#" => :bar
+      logo = background :logo, tiles: :stripes, map: Array.new(20) { "#" * 30 }
+      slide = 0
+      state = 0
+      scene(:title) do
+        logo.scroll_each_row { |row| row >= 40 ? slide : 0 }
+        slide += 1
+        state = 1 if slide > 100
+      end
+      scene(:other) { slide += 1 }
+      game_loop do
+        case state
+        when 0 then call :title
+        when 1 then call :other
+        end
+      end
+    end
+  end
+
   def test_game_code_is_no_place_for_it
     refused("in_scene in a scene", /`in_scene` in code that runs as the game plays cannot run on the console\..*setup, and runs one time.*To fix this, write it above `game_loop`/m, on: :compiled) do
       mode = k = 0
