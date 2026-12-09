@@ -182,17 +182,9 @@ class TestSNESRequestStampMoves < Minitest::Test
     assert_equal [row], found.by_row.keys
   end
 
-  # A song's start moves its pass's stamp where the words bear it out: a tick fell between the blank and the words, so
-  # the cartridge heard it a wake after the interpreter did.
-  def test_a_plain_songs_start_is_moved_where_its_words_come_after_a_tick
+  # A song's start never moves a plain stamp, whatever the words say.
+  def test_a_plain_songs_start_is_not_moved
     span = SNES::SoundStamps::Span.new(first: @timeline.timer_wake(@heard) + 1, last: @timeline.timer_wake(@heard) + 2)
-
-    assert_equal [@frame], moves(span: span, took_start: @heard + 2, start: @heard + 1, entry: SONG, starts_on_tick: false).plain.keys
-  end
-
-  # ...and not where its words were read before the tick, which is the wake the interpreter took it by.
-  def test_a_plain_songs_start_is_not_moved_where_its_words_were_read_before_the_tick
-    span = SNES::SoundStamps::Span.new(first: @timeline.timer_wake(@heard) - 2, last: @timeline.timer_wake(@heard) - 1)
 
     assert_empty moves(span: span, took_start: @heard + 2, start: @heard + 1, entry: SONG, starts_on_tick: false).plain
   end

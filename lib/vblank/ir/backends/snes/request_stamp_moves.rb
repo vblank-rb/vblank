@@ -47,8 +47,8 @@ module VBlank
           # made it) and the cartridge's (+taken+, each [wake number, entry]), the same requests in the same order.
           #
           # A plain request is moved by stamping its pass's blank, which moves every plain request of the pass. So a
-          # plain move is left where another start was heard by the same wake, which the stamp would move
-          # together, one of them unevidenced. A song sent at a row is moved on its own row's word, which is the whole of its evidence.
+          # plain move is left where a song's start was heard by the same wake, whose own start the stamp would move
+          # with it, unevidenced. A song sent at a row is moved on its own row's word, which is the whole of its evidence.
           def moves(wanted, taken)
             plain = {}
             by_row = {}
@@ -65,9 +65,7 @@ module VBlank
                 by_row[row] = moved_stamp(took, wake) if row_word_bears_out?(row, took, wake, from_start)
                 next
               end
-              # A song's own start is one of the songs heard by its wake, so anything else heard there holds the move
-              # to nothing: the stamp would move it too.
-              next if songs_heard.count(wake) > (lag.positive? ? 1 : 0)
+              next if lag.positive? || songs_heard.include?(wake) # a plain song's start is not moved
 
               frame = (@timeline.timer_wake(wake) / @timeline.blank(1)).floor
               next unless @timeline.blank(frame) > @timeline.timer_wake(wake - 1)
