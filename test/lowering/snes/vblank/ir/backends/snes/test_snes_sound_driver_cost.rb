@@ -19,10 +19,13 @@ require "stringio"
 # one send's work or less; with requests at rows, a timed interrupt for each send besides.
 #
 # The numbers below the budgets are measured, in master clocks a frame, with this test's game, which sends
-# 0.23 requests a frame: a driver with no habits 3045, on a tick 3100, with rows 3455, with rows and the
-# last request kept 3493. A retail driver sending the same requests spends about 200 a frame (counted by
-# hand: the sends' 160 each, and the ports read once a frame), so the plain frame's cost is not near
-# theirs; that is a gap tracked on its own, and the budget here only holds what the habits add.
+# 0.23 requests a frame: a driver with no habits 2475 (3045 before rt_spc_publish returned at once on a pass that
+# asked nothing, and rt_sound_frame worked its table places out once). The habits were measured on that earlier
+# build: on a tick 3100, with rows 3455, with rows and the last request kept 3493. A retail driver sends a request
+# in four port writes and spends about 384 a frame in that routine (measured in Super Bomberman's retail ROM in
+# bsnes, the core's time count by address), so the plain frame is about six times theirs: the mark each blank sends
+# (rt_spc_frame_mark, mark_wait, mark_send, about 1190) is what a retail driver does not have. That is a gap tracked on
+# its own; the budget here holds the plain frame where it is, and what the habits add.
 class TestSNESSoundDriverCost < Minitest::Test
   Score = VBlank::Audio::Score
 
