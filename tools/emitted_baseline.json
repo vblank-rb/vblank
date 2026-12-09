@@ -27,7 +27,7 @@
     },
     "breakout@gbc": {
       "code": 12320,
-      "data": 37857
+      "data": 37796
     },
     "buffered_bounce": {
       "code": 4942,
@@ -275,7 +275,7 @@
     },
     "pong_gbc@gbc": {
       "code": 14209,
-      "data": 26080
+      "data": 25248
     },
     "raycaster": {
       "code": 6296,

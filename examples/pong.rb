@@ -126,7 +126,7 @@ module PongGame
     cpu_y        = 68.0
     player_score = 0
     cpu_score    = 0
-    state        = 0    # 0=title, 1=playing, 2=player_wins, 3=cpu_wins, 4=difficulty
+    state        = :title # :title, :playing, :player_wins, :cpu_wins or :difficulty
     music_on     = 1 # 1=play the gameplay music, 0=don't (set from the title menu)
     # How hard the game is, which is the cpu paddle's speed and nothing else. It starts on
     # the harder of the two, which is the row the difficulty screen's cursor opens on.
@@ -152,7 +152,7 @@ module PongGame
       ball_y = 78
       zoom_timer = 0 # so the title starts unzoomed the next time it shows
       fade_music_in     # the last game faded its music out; this one brings it up again
-      state = 1
+      state = :playing
     end
 
     func :update_cpu do
@@ -201,7 +201,7 @@ module PongGame
       if ball_x <= 0
         cpu_score += 1
         if cpu_score >= WIN_SCORE
-          state = 3
+          state = :cpu_wins
           fade_music_out
         end
         beep :point
@@ -213,7 +213,7 @@ module PongGame
       if ball_x >= SCREEN_W
         player_score += 1
         if player_score >= WIN_SCORE
-          state = 2
+          state = :player_wins
           fade_music_out
         end
         beep :point
@@ -257,7 +257,7 @@ module PongGame
         # and 0 becomes 1.
         m.item([MUSIC_OFF, MUSIC_ON], showing: music_on) { music_on = 1 - music_on }
         # ...and a row that opens a screen of its own, below.
-        m.item(DIFFICULTY) { state = 4 }
+        m.item(DIFFICULTY) { state = :difficulty }
       end
 
       # Zoom the backdrop in once START is chosen, then hand off to :playing when the zoom
@@ -319,8 +319,8 @@ module PongGame
       diff_x = (SCREEN_W - text_width(NORMAL)) / 2
       menu :difficulty, at: [diff_x, 80], spacing: 16, color: :gray, picked: :white,
                         starts_on: 1 do |m|
-        m.item(NORMAL) { cpu_speed = CPU_NORMAL; state = 0 }
-        m.item(HARD)   { cpu_speed = CPU_HARD;   state = 0 }
+        m.item(NORMAL) { cpu_speed = CPU_NORMAL; state = :title }
+        m.item(HARD)   { cpu_speed = CPU_HARD;   state = :title }
       end
     end
 
@@ -339,7 +339,7 @@ module PongGame
       # Leaving before the fade is over stops the song there, so the next game starts it again.
       if pressed(:start)
         stop_music
-        state = 0
+        state = :title
       end
     end
 
@@ -351,18 +351,18 @@ module PongGame
 
       if pressed(:start)
         stop_music
-        state = 0
+        state = :title
       end
     end
 
     # --- Main loop ---
     game_loop do
       case state
-      when 0 then call :title
-      when 1 then call :playing
-      when 2 then call :player_wins
-      when 3 then call :cpu_wins
-      when 4 then call :difficulty
+      when :title then call :title
+      when :playing then call :playing
+      when :player_wins then call :player_wins
+      when :cpu_wins then call :cpu_wins
+      when :difficulty then call :difficulty
       end
     end
   end

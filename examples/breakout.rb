@@ -162,7 +162,7 @@ module Breakout
     # automatically whenever it changes (see the two game-ending branches in update_ball).
     # No save hardware to touch.
     high        = save_var :high_score, 0
-    state       = 0   # 0=title, 1=playing, 2=cleared, 3=game_over
+    state       = :title # :title, :playing, :cleared or :game_over
     blink       = true # flashes the title prompt
     drop        = layout.height # how far above the screen the title still is, as it drops in
     _hit        = 0    # scratch: where on the paddle the ball landed
@@ -263,7 +263,7 @@ module Breakout
         end
         if bricks_left <= 0 # wall cleared — you win
           high = score if score > high # record a new best (saved automatically)
-          state = 2
+          state = :cleared
           flash_screen :black, frames: 18 # cut to black, then bring the new screen up
         end
       end
@@ -283,7 +283,7 @@ module Breakout
         flash_screen :red, frames: 6
         if lives <= 0
           high = score if score > high # record a new best (saved automatically)
-          state = 3
+          state = :game_over
           # A flash toward BLACK is a scene change: the screen cuts to black and the
           # game-over screen rises out of it over the next few frames. Same verb as the
           # white one above, same machinery — a fade held at full and let go.
@@ -324,7 +324,7 @@ module Breakout
         drop = 0
         camera 0, 0
         start_over :play
-        state = 1
+        state = :playing
       end
     end
 
@@ -390,7 +390,7 @@ module Breakout
       draw_text "BEST", :right, 88, :gray, within: layout.stat_label
       draw_number :high_score, :left, 88, :white, digits: 3, within: layout.stat_number
       draw_text "PRESS START", :center, 112, :gray
-      state = 0 if pressed(:start)
+      state = :title if pressed(:start)
     end
 
     scene :game_over do
@@ -401,16 +401,16 @@ module Breakout
       draw_text "BEST", :right, 88, :gray, within: layout.stat_label
       draw_number :high_score, :left, 88, :white, digits: 3, within: layout.stat_number
       draw_text "PRESS START", :center, 112, :gray
-      state = 0 if pressed(:start)
+      state = :title if pressed(:start)
     end
 
     # --- Main loop: one scene runs per frame, chosen by the game state ---
     game_loop do
       case state
-      when 0 then call :title
-      when 1 then call :playing
-      when 2 then call :cleared
-      when 3 then call :game_over
+      when :title then call :title
+      when :playing then call :playing
+      when :cleared then call :cleared
+      when :game_over then call :game_over
       end
     end
   end
