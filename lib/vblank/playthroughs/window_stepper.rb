@@ -51,6 +51,12 @@ module VBlank
         @session.begin_play(device)
       end
 
+      # The window's computer clock (Live::Session#read_computer_clock), given on to a game that keeps
+      # one. A cartridge played in the emulator has the console's own clock and ignores the computer's.
+      def read_clock(time)
+        @game.read_clock(time) if @game.respond_to?(:read_clock)
+      end
+
       def step(count = 1, keys: nil)
         count.times do
           @game.step(1, keys: keys)
