@@ -232,22 +232,33 @@ module VBlank
                 return "the wake ending pass #{frame} was not read, so its recorded voices' registers were held to nothing"
               end
 
-              difference = places_difference(frame, places, registers, voices)
-              next if difference.nil? || places_before_blank_mix_agree?(frame, registers, voices)
+              difference = places_difference(frame, places_before_blank_mix(frame, places), registers, voices)
+              next if difference.nil? || shaped_notes_stepped_by_blank_agree?(frame, places, registers, voices)
 
               return difference
             end
             nil
           end
 
-          # On a timer, the registers read at a frame's end stand after the last wake before the blank, and the
-          # blank's own work on the places (the interpreter's mix and its shapes stepped) is done at a moment
-          # the read cannot tell apart: a frame ends a few samples after the blank, while the sound program
-          # may still be in a wake. So they are held to the places as they stood just before the blank's mix as
-          # well as just after it, and either is right.
-          def places_before_blank_mix_agree?(frame, registers, voices)
+          # On a timer, the registers read at a frame's end stand after the last wake before the blank, and the blank's
+          # own work on the places (the interpreter's mix and its shapes stepped) comes after that wake. So they are held to
+          # the places as they stood just before the blank's mix (Reference#before_each_mix), +after_mix+ where there is none.
+          def places_before_blank_mix(frame, after_mix)
             before = @interpreter_places_before_mix[frame]
-            @timeline.timer? && !before.nil? && places_difference(frame, before, registers, voices).nil?
+            @timeline.timer? && before ? before : after_mix
+          end
+
+          # The one ordering that is held the other way: a note with a shape is written by the wake at the level its next step
+          # gives (the sound program steps the shapes as the blank is counted, "blank_mixed"; the wake before the blank,
+          # which this frame's registers stand after, can already hold the level the blank's step gave), so the notes with
+          # a shape are held to the places after the blank's mix, and no other note is. A cartridge whose writes land a
+          # blank late is held to neither.
+          def shaped_notes_stepped_by_blank_agree?(frame, after_mix, registers, voices)
+            before = @interpreter_places_before_mix[frame]
+            return false unless @timeline.timer? && before
+
+            held = before.zip(after_mix).map { |place, after| [place, after].any? { |held_place| held_place.voice&.envelope } ? after : place }
+            places_difference(frame, held, registers, voices).nil?
           end
 
           # The first way +registers+ differ from +places+ (the interpreter's voices at pass +frame+), in words, or nil.
