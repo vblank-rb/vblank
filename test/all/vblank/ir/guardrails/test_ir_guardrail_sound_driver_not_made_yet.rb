@@ -12,9 +12,9 @@ class TestSoundDriverNotMadeYetGuardrail < Minitest::Test
   Check = VBlank::IR::Guardrails::Checks::SoundDriverNotMadeYet
   Rows = VBlank::IR::Guardrails::Checks::RowWithoutWakes
 
-  private def game(console, starts_on_tick: false, rows: nil, played: true, timer_rate: Rational(50), interrupt_rate: Rational(250, 3))
+  private def game(console, starts_on_tick: false, per_wake: nil, rows: nil, played: true, timer_rate: Rational(50), interrupt_rate: Rational(250, 3))
     effect = song(:"sfx.a", total_frames: 4, events: [[0, 880]], timer_rate: timer_rate, interrupt_rate: interrupt_rate,
-                            starts_on_tick: starts_on_tick)
+                            starts_on_tick: starts_on_tick, effects_per_wake: per_wake)
     asks = played ? [play_sound_effect(:sfx, which: 0, sent_after_rows: rows)] : []
     program(effect, sound_effect_list(:sfx, [:"sfx.a"]), *asks).tap do |made|
       made.console = console
@@ -48,6 +48,14 @@ class TestSoundDriverNotMadeYetGuardrail < Minitest::Test
     unplayed = game(:snes, starts_on_tick: true, played: false)
 
     assert_match(/on_next_tick/, messages(unplayed).join("\n"))
+  end
+
+  # `effects_per_wake:` is a habit of the driver's wakes too, so a console whose cartridge does not start effects a few
+  # a wake refuses it by name rather than starting every effect on the wake that hears it.
+  def test_effects_per_wake_is_refused_where_the_cartridge_does_not_make_it
+    %i[gba gbc genesis ps1 dos].each do |console|
+      assert_match(/effects_per_wake/, messages(game(console, per_wake: 2)).join("\n"), console)
+    end
   end
 
   def test_each_habit_is_refused_by_name

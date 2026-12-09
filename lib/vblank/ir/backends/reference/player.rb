@@ -39,7 +39,7 @@ module VBlank
           # nil), and the driver's habits (Audio::SoundDriver): the effects ticking on the song's count, an
           # effect keyed only on a tick, and silent music stopping the ticks.
           TimerCounting = Data.define(:effect_step, :song_steps, :count_at_song_start, :effects_on_song_tempo,
-                                      :starts_on_tick, :silent_stops_ticks) do
+                                      :starts_on_tick, :silent_stops_ticks, :effects_per_wake) do
             # ...for +program+, whose driver wakes +wakes_a_second+ times a second.
             def self.of(program, wakes_a_second)
               new(effect_step: IR::Tunes.effect_tempo_step(program) || IR::Tunes::CLOCK_MODULUS,
@@ -47,7 +47,8 @@ module VBlank
                   count_at_song_start: IR::Tunes.effect_count_at_song_start(program),
                   effects_on_song_tempo: IR::Tunes.effects_on_tune_tempo?(program),
                   starts_on_tick: IR::Tunes.effects_start_on_tick?(program),
-                  silent_stops_ticks: IR::Tunes.silent_music_stops_ticks?(program))
+                  silent_stops_ticks: IR::Tunes.silent_music_stops_ticks?(program),
+                  effects_per_wake: IR::Tunes.effects_per_wake(program))
             end
           end
 
@@ -324,16 +325,36 @@ module VBlank
           end
 
           # Step 3's effects: those picked up on this wake, or, for a driver that keys an effect only on a
-          # tick, those waiting when the effects' count comes round.
+          # tick, those waiting when the effects' count comes round; and, for a driver that starts only so
+          # many a wake (`effects_per_wake:`), no more than that many of no group, the rest waiting for the next
+          # wake (or tick) with the ones asked since.
           def effects_starting(effects_tick)
             asked = @asked.uniq
             @asked.clear
-            return asked unless @timer.starts_on_tick
+            if @timer.starts_on_tick
+              @waiting = (@waiting + asked).uniq
+              return [] unless effects_tick
+            elsif @timer.effects_per_wake
+              @waiting = (@waiting + asked).uniq
+            else
+              return asked
+            end
+            starting, @waiting = within_effects_per_wake(@waiting)
+            starting
+          end
 
-            @waiting = (@waiting + asked).uniq
-            return [] unless effects_tick
+          # +candidates+ split into those that start on this wake and those held back to the next. An effect of a group is
+          # never held back (the group cuts its effects against each other when they are asked). Those of no group start
+          # highest rank first, as many as the driver's limit allows, a rank's effects in the order they are declared.
+          # With no limit everything starts, in the order given.
+          def within_effects_per_wake(candidates)
+            limit = @timer.effects_per_wake
+            return [candidates, []] if limit.nil?
 
-            @waiting.shift(@waiting.size)
+            grouped, free = candidates.partition { |name| group_of(name) }
+            order = ranked_effects.map(&:first)
+            free = free.sort_by { |name| order.index(name) }
+            [grouped + free.first(limit), free.drop(limit)]
           end
 
           # One side of the tune on a timer wake: each effect starting keyed, each a group cut off let go,
