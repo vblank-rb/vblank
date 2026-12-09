@@ -141,12 +141,185 @@ module VBlank
       # +name+ asked of +receiver+ at +node+, which is played text, a number to_s is asked of, or words beside a text.
       def played_text_call(node, receiver, name, arguments, keywords)
         refuse_not_built!(node, "`#{name}` on played text, given keywords,") unless keywords.empty?
+        return known_words_and_text(node, receiver, name, arguments.first) if receiver.is_a?(String)
+        return number_text(node, receiver, name, arguments) unless receiver.is_a?(PlayedText)
+
         case [name, *arguments]
-        in [:to_s] then receiver.is_a?(PlayedText) ? receiver : joined_texts(node, [receiver])
+        in [:to_s | :itself | :freeze | :to_str] then receiver
+        in [:dup | :+@ | :clone] then joined_texts(node, [receiver])
         in [:size | :length] then receiver.size
+        in [:empty?] then receiver.size == 0 # rubocop:disable Style/NumericPredicate -- the game's test
         in [:+, other] then joined_texts(node, [receiver, text_argument(node, name, other)])
-        else refuse_not_built!(node, "`#{name}` on #{receiver.is_a?(PlayedText) ? 'text the game works out' : Kinds::Variable.class_written(receiver)}")
+        in [:<<, other] then append_in_place(node, receiver, text_argument(node, name, other))
+        in [:*, Integer => count] then repeated_text(node, receiver, count)
+        in [:== | :!= | :=== | :eql?, other] then text_equal(node, receiver, name, other)
+        in [:nil? | :!] then false
+        in [:upcase | :downcase] then case_changed_text(node, receiver, name)
+        in [:center | :ljust | :rjust, *given] then padded_text(node, receiver, name, given)
+        in [:to_i] then text_to_i(receiver)
+        in [:getbyte, at] then byte_at(node, receiver, at)
+        in [:sum] then byte_sum(receiver)
+        else refuse_not_built!(node, "`#{name}` on text the game works out")
         end
+      end
+
+      # A String known while building, asked +name+ with +other+, which is played text.
+      def known_words_and_text(node, receiver, name, other)
+        case name
+        when :+ then joined_texts(node, [receiver, other])
+        when :== | :!= | :=== | :eql? then text_equal(node, other, name, receiver)
+        else refuse_not_built!(node, "`#{name}` of words with text the game works out")
+        end
+      end
+
+      # `to_s` of a whole number the game works out, in base 10 or +arguments+' base.
+      def number_text(node, number, name, arguments)
+        base = arguments.empty? ? 10 : arguments.first
+        refuse_not_built!(node, "`to_s` of a number with a base other than 2, 8, 10 or 16") unless MOST_DIGITS.key?(base)
+        text = make_played_text(node, [])
+        append_number(text, settled(number, node), base)
+        text
+      end
+
+      # Adds +other+ to the end of +text+ itself, as Ruby's `<<` does.
+      def append_in_place(node, text, other)
+        if repeating_depth > text.depth
+          refuse_not_built!(node, "`<<` on text made outside the loop it is in, or in a loop whose rounds only the game can tell,")
+        end
+        append_piece(node, text, other)
+        text
+      end
+
+      # +text+ repeated +count+ times, a number written out.
+      def repeated_text(node, text, count)
+        refuse_not_built!(node, "`*` with a number below 0 on text the game works out") if count.negative?
+        made = make_played_text(node, [])
+        @builder.repeat(count) { append_text(made, text) }
+        made.room.grow_by(text.most * [count - 1, 0].max)
+        made
+      end
+
+      # `==` and its relatives of +text+ and +other+: words or text. Anything else is not equal.
+      def text_equal(node, text, name, other)
+        same = case other
+               when String
+                 refuse_not_built!(node, "`==` of text with words of more than 40 letters") if other.size > 40
+                 equal_arrays(node, text.room, other.bytes)
+               when PlayedText then equal_arrays(node, text.room, other.room)
+               else false
+               end
+        name == :!= ? !same : same
+      end
+
+      # +text+ with each letter written in capitals (`upcase`) or small letters (`downcase`).
+      def case_changed_text(node, text, name)
+        low, shift = name == :upcase ? [97, -32] : [65, 32]
+        made = make_played_text(node, [])
+        count = @builder.hidden_variable(:copy)
+        count.store!(text.size)
+        list = text.room.list
+        letter = @builder.hidden_variable(:copy)
+        @builder.repeat(count) do |at|
+          letter.store!(list[at])
+          (letter >= low).open_branch
+          (letter <= low + 25).open_branch
+          letter.store!(letter + shift)
+          @builder.close_branch
+          @builder.close_branch
+          made.room.push(letter)
+        end
+        made.room.grow_by(text.most)
+        made
+      end
+
+      # `center`, `ljust` or `rjust` of +text+ to a width written out, with a one-character pad.
+      def padded_text(node, text, name, given)
+        width, pad = given
+        refuse_not_built!(node, "`#{name}` to a width the game works out") unless width.is_a?(Integer)
+        pad = " " if given.size < 2
+        refuse_not_built!(node, "`#{name}` with other than one letter to pad with") unless pad.is_a?(String) && pad.size == 1 && pad.ord < 128
+
+        made = make_played_text(node, [])
+        room = made.room
+        total = @builder.hidden_variable(:copy)
+        before = @builder.hidden_variable(:copy)
+        total.store!(width - text.size)
+        (total < 0).open_branch
+        total.store!(0)
+        @builder.close_branch
+        before.store!(case name when :ljust then 0 when :rjust then total else total / 2 end)
+        @builder.repeat(before) { room.push(pad.ord) }
+        append_text(made, text)
+        @builder.repeat(total - before) { room.push(pad.ord) }
+        room.grow_by([width - text.most, 0].max)
+        made
+      end
+
+      # `to_i` of +text+: its leading spaces, a sign and digits, with a single `_` between digits, as Ruby reads them. A number
+      # past 32 bits wraps, as every number of the game does.
+      def text_to_i(text)
+        list = text.room.list
+        v = Array.new(8) { @builder.hidden_variable(:copy) }
+        state, now, result, sign, letter, digit, is_digit, used = v
+        [state, result, used].each { |each| each.store!(0) }
+        sign.store!(1)
+        count = @builder.hidden_variable(:copy)
+        count.store!(text.size)
+        @builder.repeat(count) do |at|
+          letter.store!(list[at])
+          digit.store!(letter - 48)
+          now.store!(state)
+          is_digit.store!(0)
+          branch_of((digit >= 0), (digit <= 9)) { is_digit.store!(1) }
+          # `now` is where the text was before this letter: 0 before anything, 1 after a sign, 2 in the digits, 3 after a
+          # `_` between digits, 4 ended.
+          branch_of(is_digit == 1, now != 4) do
+            result.store!((result * 10) + digit)
+            state.store!(2)
+          end
+          branch_of(is_digit == 0, now == 2) do
+            branch_of(letter == 95) { state.store!(3) }
+            branch_of(letter != 95) { state.store!(4) }
+          end
+          branch_of(is_digit == 0, now != 2, now != 0, now != 4) { state.store!(4) }
+          branch_of(is_digit == 0, now == 0) do
+            used.store!(0)
+            branch_of(letter == 45) { sign.store!(-1); state.store!(1); used.store!(1) }
+            branch_of(letter == 43) { state.store!(1); used.store!(1) }
+            branch_of(letter == 32) { used.store!(1) }
+            branch_of(letter >= 9, letter <= 13) { used.store!(1) }
+            branch_of(used == 0) { state.store!(4) }
+          end
+        end
+        result * sign
+      end
+
+      # Runs the block where every test of +tests+ holds.
+      def branch_of(*tests)
+        tests.each(&:open_branch)
+        yield
+        tests.each { @builder.close_branch }
+      end
+
+      # The code of the character at +at+, which Ruby answers nil past the end of the text: the game stops there.
+      def byte_at(node, text, at)
+        at = settled(at, node)
+        index = @builder.hidden_variable(:copy)
+        index.store!(at)
+        branch_of(index < 0) { @builder.record_stop("#{place(node)}: `getbyte` of a place before the start of the text, which Ruby answers with nil") }
+        branch_of(index >= text.size) { @builder.record_stop("#{place(node)}: `getbyte` of a place past the end of the text, which Ruby answers with nil") }
+        text.room.list[index]
+      end
+
+      # `sum` of +text+: its character codes added up, 16 bits kept as Ruby keeps them.
+      def byte_sum(text)
+        list = text.room.list
+        total = @builder.hidden_variable(:copy)
+        total.store!(0)
+        count = @builder.hidden_variable(:copy)
+        count.store!(text.size)
+        @builder.repeat(count) { |at| total.store!(total + list[at]) }
+        total & 0xFFFF
       end
 
       # +other+, handed to +name+ as words: a String or played text.
