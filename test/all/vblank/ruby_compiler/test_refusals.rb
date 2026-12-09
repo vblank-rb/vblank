@@ -321,7 +321,7 @@ class TestRefusals < Minitest::Test
     refused("state.size", /`size` on a Symbol the game works out/, on: :compiled) { m = 0; st = :a; game_loop { m += 1; st = :b if m > 2; m += st.size } }
     refused("state.==(1,2)", /`==` given 2 arguments/, on: :compiled) { m = 0; st = :a; game_loop { m += 1; st = :b if m > 2; m += 1 if st.==(:a, :b) } }
     refused("f(*xs)", /`\*xs`/, on: :compiled) { m = 0; pr = RefusedLineP.new(1); xs = [1, 2]; game_loop { m += 1; xs[0] = m; m += pr.both(*xs) } }
-    refused("f(**h)", /`\*\*h`/, on: :compiled) { m = 0; pr = RefusedLineP.new(1); h = { a: 1 }; game_loop { m += pr.kw(**h) } }
+    refused("f(**h)", /`\*\*h`/, on: :compiled) { m = 0; pr = RefusedLineP.new(1); h = { "a" => 1 }; game_loop { m += pr.kw(**h) } }
     refused("instance_eval", /`instance_eval`/, on: :compiled) { m = 0; game_loop { m += 1; instance_eval { m += 1 } } }
     refused("call m, table", /wrong number of arguments \(given 2, expected 1\)/, on: :compiled) { m = 0; func(:a) { m += 1 }; game_loop { m += 1; call m, [:a, :a] } }
   end
