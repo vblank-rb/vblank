@@ -1624,13 +1624,25 @@ end
       end
 
       def keyword_values(node)
-        node.elements.to_h do |element|
+        node.elements.each_with_object({}) do |element, found|
+          next found.merge!(double_splat_items(element)) if element.is_a?(Prism::AssocSplatNode)
+
           unless element.is_a?(Prism::AssocNode) && KEYWORD_NAMES.any? { |kind| element.key.is_a?(kind) }
             refuse_not_built!(element, "`#{element.slice}`")
           end
           key = value(element.key)
-          [key, key == :stop_when ? loop_test(element.value) : taken(value(element.value))]
+          found[key] = key == :stop_when ? loop_test(element.value) : taken(value(element.value))
         end
+      end
+
+      # What `**items` at +node+ hands on as keywords: the items of a Hash of Symbols setup made, as it holds them
+      # now, or none for nil. A key that is no Symbol cannot be a keyword.
+      def double_splat_items(node)
+        given = node.value && value(node.value)
+        return {} if given.nil?
+        refuse_not_built!(node, "`#{node.slice}`") unless given.instance_of?(Hash) && known_hash?(given) && given.each_key.all?(Symbol)
+
+        given.each_key.to_h { |key| [key, taken(hash_item(node, given, key))] }
       end
 
       # `stop_when:`'s test at +node+, worked out where it is written, before the loop. Ruby works a keyword out once,

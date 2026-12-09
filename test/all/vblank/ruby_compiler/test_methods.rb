@@ -1364,6 +1364,23 @@ class TestMethods < Minitest::Test
     end
   end
 
+  # A Hash of Symbols the game keeps as setup left it, given as `**settings`, is the keywords written out.
+  def test_keywords_given_from_a_hash_of_setup_with_a_double_splat
+    agrees("part.show(a, **settings), show(2, **none), show(3, by: 1, **settings)", reads: %i[a m], passes: 4, on: COMPILER) do
+      part = MethodKeywords.new(1, step: 4)
+      settings = { now: true, by: 7 }
+      none = {}
+      a = 0
+      m = 0
+      game_loop do
+        a += 1
+        m += part.show(a, **settings)
+        m += part.show(2, **none)
+        m += part.show(3, by: 1, **settings)
+      end
+    end
+  end
+
   def test_new_given_keywords_with_a_default_reading_another
     agrees("MethodKeywords.new(m, step: 3)", reads: %i[m], passes: 3, on: COMPILER) do
       m = 1
