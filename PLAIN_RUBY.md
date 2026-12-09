@@ -1438,7 +1438,7 @@ front end (`plain_ruby: :compiled`) an Array can hold `true` and `false`, or Sym
 builds there and `if answers[0]` reads it back. One Array holds one kind: not `true` beside a Symbol, and no `nil`. Its
 `sum`, `min` and `max` are refused, and a save record keeps an Array of one kind on the compiled front end (`keep taken`), where the game does not change its size and it holds no `nil`.
 
-Refused on the default front end:
+Refused:
 
 ```ruby
 screen :bitmap
