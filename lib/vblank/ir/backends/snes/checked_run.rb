@@ -261,10 +261,7 @@ module VBlank
                 return "the wake ending pass #{frame} was not read, so its recorded voices' registers were held to nothing"
               end
 
-              difference = places_difference(frame, places_before_blank_mix(frame, places), registers, voices)
-              next if difference.nil? || shaped_notes_stepped_by_blank_agree?(frame, places, registers, voices)
-
-              return difference
+              places_difference_at_blank_work(frame, places, registers, voices)&.then { |difference| return difference }
             end
             unread_passes_difference
           end
@@ -283,33 +280,36 @@ module VBlank
           # leave one.
           def unread_passes_allowed(passes) = (passes * UNREAD_PASSES_SHARE).ceil
 
-          # On a timer, the registers read at a frame's end stand after the last wake before the blank, and the blank's
-          # own work on the places (the interpreter's mix and its shapes stepped) comes after that wake. So they are held to
-          # the places as they stood just before the blank's mix (Reference#before_each_mix), +after_mix+ where there is none.
-          def places_before_blank_mix(frame, after_mix)
+          # The first way +registers+ differ from the interpreter's voices at pass +frame+, in words, or nil. +after_mix+ is the
+          # places as the blank's mix leaves them. On the timer the registers stand in one of two states, read from the run
+          # (HeadlessRun#blank_work_done_at_pass), and only that state is accepted where it is known:
+          #
+          # * Done: the program has done the blank's work, so every shaped note sounding on both sides of the mix is at the
+          #   volume the mix gives it.
+          # * Not done: older notes are still at the volume before the mix. A shaped note keyed this pass is the exception: the
+          #   program writes it at its first level while the place's own level is still nought, so it stands at the volume after,
+          #   and its place before is a note at level nought and climbing.
+          #
+          # A mixture, one older note before and another after, is a note stepped a blank late, and fails. A note that begins or ends at the mix
+          # is held to the place after, and every register but the volumes of a shaped note to the place before.
+          def places_difference_at_blank_work(frame, after_mix, registers, voices)
             before = @interpreter_places_before_mix[frame]
-            @timeline.timer? && before ? before : after_mix
-          end
-
-          # The one ordering that is held the other way: a note with a shape moves a step at each blank's mix, and the
-          # sound program writes a wake's voices from whichever step it has reached, the one before the mix or the one the mix
-          # gives (the program does the blank's work at the start of the next wake or where it waits, "blank_mixed", and a
-          # new note is written at the level its first step gives). Each such note's volume registers are held to either
-          # step, and every other register of it to the place before. A note that begins or ends at the mix is held to the
-          # place after. A cartridge whose writes land a blank late matches neither step.
-          def shaped_notes_stepped_by_blank_agree?(frame, after_mix, registers, voices)
-            before = @interpreter_places_before_mix[frame]
-            return false unless @timeline.timer? && before
+            return places_difference(frame, after_mix, registers, voices) unless @timeline.timer? && before
 
             pairs = before.zip(after_mix)
             shaped = ->(place, after) { [place, after].any? { |held_place| held_place.voice&.envelope } }
+            both = ->(place, after) { shaped.call(place, after) && place.voice && after.voice }
             held = pairs.map { |place, after| shaped.call(place, after) && !(place.voice && after.voice) ? after : place }
-            volumes = pairs.map { |place, after| after if shaped.call(place, after) && place.voice && after.voice }
-            places_difference(frame, held, registers, voices, volumes_from: volumes).nil?
+            stepped = pairs.map { |place, after| after if both.call(place, after) }
+            just_keyed = pairs.map do |place, after|
+              after if both.call(place, after) && place.voice.level.zero? && place.voice.phase == VBlank::Audio::Envelope::CLIMBING
+            end
+            done = blank_work_done_at_pass(frame) # known wherever registers were read
+            places_difference(frame, held, registers, voices, volumes_from: done ? stepped : just_keyed)
           end
 
           # The first way +registers+ differ from +places+ (the interpreter's voices at pass +frame+), in words, or nil.
-          # +volumes_from+ gives, for a place, another place whose note's volume registers may match instead of its own.
+          # +volumes_from+ gives, for a place, another place whose note's volume registers are held instead of its own.
           def places_difference(frame, places, registers, voices, volumes_from: [])
             places.zip(voices).each_with_index do |(place, voice), at|
               next unless voice
@@ -323,9 +323,11 @@ module VBlank
               other = volumes_from[at] && recorded_voice_registers(volumes_from[at].voice)
               wrong = recorded_voice_registers(note).filter_map do |register, expected|
                 got = registers.getbyte((voice << 4) | register)
-                next if got == expected || (other && [DSPWrites::VOLUME_LEFT, DSPWrites::VOLUME_RIGHT].include?(register) && got == other[register])
+                volume = [DSPWrites::VOLUME_LEFT, DSPWrites::VOLUME_RIGHT].include?(register)
+                held = other && volume ? other[register] : expected
+                next if got == held
 
-                format("$%<register>02X holds $%<got>02X, not $%<expected>02X", register: (voice << 4) | register, got: got, expected: expected)
+                format("$%<register>02X holds $%<got>02X, not $%<expected>02X", register: (voice << 4) | register, got: got, expected: held)
               end
               wrong = [*wrong, source_difference(registers, note, voice), key_off_difference(registers, note, voice)].compact
               next if wrong.empty?

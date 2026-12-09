@@ -147,6 +147,78 @@ class TestSNESTimerRecordedParts < Minitest::Test
     assert_match(/passes had their wake's registers held to nothing/, failure.message)
   end
 
+  # The passes a run leaves unread (+unread+ of them, the first ones with a wake) with the real allowance in force: no
+  # #unread_passes_allowed override, and each such pass counted as one whose wake was delayed by the blank's work.
+  private def run_leaving_passes_unread(unread)
+    Class.new(SNES::CheckedRun) do
+      define_method(:dsp_registers_after_pass) do |pass|
+        @left_unread ||= []
+        if @left_unread.size < unread && !@left_unread.include?(pass) && !@wakes_by_pass[pass].zero?
+          @left_unread << pass
+        end
+        @left_unread.include?(pass) ? nil : super(pass)
+      end
+      private :dsp_registers_after_pass
+      private def wake_delayed_by_blank_work?(_frame, _work) = true
+    end.new
+  end
+
+  # A hundred passes may leave one unread (CheckedRun::UNREAD_PASSES_SHARE, a hundredth, rounded up to a whole pass): a run
+  # at that allowance passes and one pass more fails.
+  def test_the_real_unread_passes_allowance_holds_at_one_in_a_hundred
+    shaped = { decay: 0.1, sustain: 0.5, release: 0.05 }
+    at_allowance = run_leaving_passes_unread(1).run(game(envelope: shaped, volume: false), frames: 100)
+
+    assert_equal 1, at_allowance.passes_read_with_the_next_wake
+    failure = assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) do
+      run_leaving_passes_unread(2).run(game(envelope: shaped, volume: false), frames: 100)
+    end
+    assert_match(/passes had their wake's registers held to nothing/, failure.message)
+  end
+
+  # A cartridge that writes one voice's volume a blank late: wherever the voice's note (source and pitch) is the same two
+  # passes before and one after, its volume registers are the pass before's. +log+ gets the pass of each volume it changed.
+  private def run_with_one_voice_volume_a_blank_late(log)
+    Class.new(SNES::CheckedRun) do
+      define_method(:dsp_registers_after_pass) do |pass|
+        registers = super(pass)&.dup or next nil
+        around = [super(pass - 2), super(pass - 1), super(pass + 1)]
+        next registers if around.any?(&:nil?)
+
+        voice = compact_songs_played.recording_voices.first
+        steady = [0x02, 0x03, 0x04].all? { |register| around.all? { |other| other.getbyte((voice << 4) | register) == registers.getbyte((voice << 4) | register) } }
+        next registers unless steady
+
+        [0, 1].each do |register|
+          at = (voice << 4) | register
+          next if registers.getbyte(at) == around[1].getbyte(at)
+
+          log << pass if register.zero?
+          registers.setbyte(at, around[1].getbyte(at))
+        end
+        registers
+      end
+      private :dsp_registers_after_pass
+    end.new
+  end
+
+  # A shaped note's volume is at the step the blank's work has reached, one step and not the other: a pass read after the
+  # work holds every note at the step after the mix, a pass read before holds older notes at the step before. So one
+  # voice's volume a blank late fails within a pass of its first, whether the lone shaped note sounds alone (no effect),
+  # beside an effect asked every third pass, or beside one asked every 41st.
+  def test_one_voice_volume_a_blank_late_fails_at_once
+    shaped = { decay: 0.1, sustain: 0.5, release: 0.05 }
+    [[false, 3, 0], [true, 3, 0], [true, 41, 7]].each do |effect, every, at|
+      log = []
+      failure = assert_raises(VBlank::IR::Backends::RunComparison::Disagreement, "effect #{effect} every #{every}") do
+        run_with_one_voice_volume_a_blank_late(log).run(game(envelope: shaped, volume: false, effect: effect, effect_every: every, effect_at: at, start: 3), frames: 300)
+      end
+      failed_at = failure.message[/pass (\d+)/, 1].to_i
+
+      assert_operator log.count { |pass| pass < failed_at }, :<=, 1, "effect #{effect} every #{every}: late volumes accepted"
+    end
+  end
+
   # A recorded effect asked every few passes, beside a song whose notes have a shape: notes begin at the blank where others
   # step. Each offset of the asking agrees (period 3 offset 0 once read pluck's volume as nought at pass 86).
   def test_shaped_notes_agree_with_an_effect_asked_every_few_passes

@@ -260,6 +260,7 @@ module VBlank
             @dsp_reads = []
             @listed_key_ons_each_read = []
             @dsp_by_wake = {}
+            @dsp_marks_by_wake = {}
             @wakes_by_pass = {}
             @pass_reads = {}
             @stopped_mid_frame = false
@@ -477,13 +478,27 @@ module VBlank
           # a frame that ended part way through one holds neither that wake's nor the one's before.
           def read_dsp_after_frame
             done = wakes_done
-            @dsp_by_wake[done] = @core.dsp_registers if wakes_settled?(done)
+            return unless wakes_settled?(done)
+
+            @dsp_by_wake[done] = @core.dsp_registers
+            @dsp_marks_by_wake[done] = marks_total(half(runtime_place(Runtime::SoundProgram::MARKS)))
           end
 
           # The S-DSP's registers as the sound program left them at the wake at the blank ending pass
           # +pass+, in a game on it with recorded parts: nil where no frame ended between that wake done
           # and the next.
           def dsp_registers_after_pass(pass) = @dsp_by_wake[@wakes_by_pass[pass]]
+
+          # Whether the registers read for pass +pass+ (#dsp_registers_after_pass) were read once the sound program had done the
+          # work of that pass's own blank (true), or only the work of the blanks before it (false): a read is kept only with the
+          # program idle (#wakes_settled?), and the blanks the console had marked then say which. Nil where no registers were read.
+          def blank_work_done_at_pass(pass)
+            read_marks = @dsp_marks_by_wake[@wakes_by_pass[pass]]
+            pass_marks = @pass_reads[pass]&.marks
+            return if read_marks.nil? || pass_marks.nil?
+
+            read_marks >= pass_marks
+          end
 
           # How many passes ended with the sound program part way through a wake (#read_sounds_of_program).
           attr_reader :unfinished_wakes
