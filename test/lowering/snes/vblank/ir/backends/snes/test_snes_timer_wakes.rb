@@ -303,7 +303,8 @@ end
     assert_operator run.audio.count { |entry| entry.first == :sound_effect }, :>=, 20
   end
 
-  # Forty effects asked in one pass, over the wake's bound (EffectWakeCost.passing_over), keep one wake going into the
+  # Forty effects asked in one pass, over the wake's bound (EffectWakeCost.passing_over, which also keeps the build from
+  # capping them at once), keep one wake going into the
   # next tick, so that tick is found some samples late. A game with no recorded parts is held to the timer's own few
   # samples of lateness (CheckedRun::TICK_FOUND_LATE_SAMPLES), which that is over. +envelope+ gives a recorded song
   # part its shape, which makes the blank's work on its places dearest.
@@ -325,7 +326,7 @@ end
         effects.each_key { |name| sfx.play name } if pass == 30
         wait_vblank
       end
-    end.program(console: :snes)
+    end.then { |game| SNES::EffectWakeCost.passing_over { game.program(console: :snes) } } # the build would cap the effects at once
   end
 
   private def assert_overrun_found_by_the_clock(program)

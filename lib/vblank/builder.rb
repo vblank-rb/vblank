@@ -880,6 +880,7 @@ module VBlank
       finalize_start_file_colors # last: a walk named in a routine built above makes colours too
       finalize_pack_frames
       refuse_unfilled_scene_gates!
+      cap_effects_at_once_to_what_fits # last: it weighs the finished program's songs and effects
     end
 
     # A routine the framework writes whose body depends on every line of the game, built only
@@ -1342,7 +1343,7 @@ module VBlank
       # A value used is nearly always one built a moment ago, so it is looked for from the end of the list.
       @untracked_expressions.reverse_each do |built|
         index = built.rindex { |each_value| each_value.equal?(value) }
-        next unless index
+        next if index.nil?
 
         built.delete_at(index)
         return
@@ -2718,7 +2719,7 @@ module VBlank
       @frame_boundaries.each do |wait_node|
         container = wait_node.parent
         at = container&.children&.index(wait_node)
-        next unless at
+        next if at.nil?
 
         things.reverse_each do |name, thing|
           node = yield(name, thing)
@@ -2814,7 +2815,7 @@ module VBlank
       # so the ones being kept are told now, when every line has been read.
       @inline_affine_nodes.each do |node|
         pivot = declared_background(node.name).pivot
-        next unless pivot
+        next if pivot.nil?
 
         node.around_x, node.around_y = pivot
         node.map_x, node.map_y = declared_background(node.name).pivot_map_point || pivot
@@ -2903,7 +2904,7 @@ module VBlank
       @frame_boundaries.each do |wait_node|
         container = wait_node.parent
         at = container&.children&.index(wait_node)
-        next unless at
+        next if at.nil?
 
         told.each_with_index do |layer, i|
           added = !layer.split && layer.shows.kind == :int && layer.shows.value == 100
@@ -2951,7 +2952,7 @@ module VBlank
       @frame_boundaries.each_with_index do |wait_node, boundary|
         container = wait_node.parent
         at = container&.children&.index(wait_node)
-        next unless at
+        next if at.nil?
 
         index = :"__once_a_frame_#{boundary}"
         ensure_var(index)
@@ -2973,7 +2974,7 @@ module VBlank
       @frame_boundaries.each do |wait_node|
         container = wait_node.parent
         at = container&.children&.index(wait_node)
-        next unless at
+        next if at.nil?
 
         @per_pass_routines.reverse_each do |name|
           node = Build.call(name)

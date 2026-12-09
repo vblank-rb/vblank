@@ -316,7 +316,9 @@ module VBlank
         fade_music_in: works,
         fade_music_out: works,
         sound_driver: works("every setting, `effects_start: :on_next_tick` and `silent_music_stops_ticks: true` " \
-                            "too, and a request's `sent_after_rows:`, played by the program on the sound CPU."),
+                            "too, and a request's `sent_after_rows:`, played by the program on the sound CPU. `effects_at_once:` works " \
+                            "too, but not with `effects_start: :on_next_tick`. A game that names none gets the most the " \
+                            "program can work in one wake, where its effects asked at once do not fit one."),
         songs: works("see `song`. #{Answers::GLIDES_CARRY_ON} #{Answers::NOTE_VOICES_NOT_UNDER_VOLUME} The songs " \
                      "stay in the cartridge, and the console reads their notes from there. They do not go into the " \
                      "sound chip's memory. A song can be longer than a bank of the cartridge: the notes go into " \
