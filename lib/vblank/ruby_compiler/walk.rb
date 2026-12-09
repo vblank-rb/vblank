@@ -133,9 +133,9 @@ module VBlank
       end
 
       # Walks the block's body, given what the verb handed the block.
-      def compile(given)
+      def compile(given, read_where_used: false)
         node = @found.node
-        in_scope(block_locals(node, given)) { leaving_on_played_tests(:block) { node.body && statement(node.body) } }
+        in_scope(block_locals(node, given, read_where_used: read_where_used)) { leaving_on_played_tests(:block) { node.body && statement(node.body) } }
         nil
       rescue Stopped
         nil

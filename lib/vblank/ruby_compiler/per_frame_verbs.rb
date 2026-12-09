@@ -254,6 +254,10 @@ module VBlank
       def repeat(*, **, &) = super(*, **, &per_frame_block(&))
       def each_pass(*, &) = super(*, &per_frame_block(&))
 
+      # What only this machine's person sees, written above the loop, is game code too: it draws every frame, with the player number
+      # asked where the picture is made. Written in game code, the walk hands it a WalkedBlock, which stays as it is.
+      def drawing_for_local_player(&) = super(&per_frame_block(read_where_used: true, &))
+
       # A timer's tick block is game code the timer runs between any two lines (`Timer#on_tick`).
       def record_timer_tick(name, &block)
         walked = per_frame_block(&block)
@@ -1556,7 +1560,7 @@ module VBlank
       # A block that compiles +block+ when the verb runs it, or +block+ itself where it is VBlank's
       # own: the library records its game code by hand, and none of it is a game's. +routine+ is
       # the `func` or `scene` the block is the body of.
-      def per_frame_block(routine: nil, &block)
+      def per_frame_block(routine: nil, read_where_used: false, &block)
         return block if block.nil? || block.is_a?(WalkedBlock) || RubyCompiler.records_itself?(block)
 
         found = Source.tree_of(block)
@@ -1567,7 +1571,7 @@ module VBlank
         places.note_root(binding)
         proc do |*given|
           builder.keeping_walk_error do
-            builder.with_unused_tests_dropped { Walk.new(builder, found, binding, places, settings, self_object: binding.receiver, routine: routine).compile(given) }
+            builder.with_unused_tests_dropped { Walk.new(builder, found, binding, places, settings, self_object: binding.receiver, routine: routine).compile(given, read_where_used: read_where_used) }
           end
           nil
         end

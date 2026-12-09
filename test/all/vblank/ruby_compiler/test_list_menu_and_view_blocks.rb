@@ -158,6 +158,29 @@ class TestListMenuAndViewBlocks < Minitest::Test
     assert_equal 0, pixels.last.last
   end
 
+  # A `drawing_for_local_player` written above the loop, over an Array setup made, tests `me` in a plain Ruby loop's block
+  # as the old front end does: the test is the game's, not a Ruby `if` on an object (examples/wanderers.rb's arrow).
+  def test_drawing_for_local_player_above_the_loop_tests_me_inside_a_plain_loop_as_on_the_old_front_end
+    game = proc do
+      screen :bitmap
+      columns = [10, 50]
+      drawing_for_local_player do |me|
+        columns.each.with_index(1) { |column, seat| draw_rect_at(column, 20, 4, 4, :green) if me == seat }
+      end
+      count = 0
+      game_loop { count += 1 }
+    end
+    pixels = %i[rewritten compiled].map do |front_end|
+      player = game_player
+      player.run(built_program(front_end, &game), frames: 3)
+      [player.screen.pixel(11, 21), player.screen.pixel(51, 21)]
+    end
+
+    assert_equal pixels.first, pixels.last
+    refute_equal 0, pixels.last.first
+    assert_equal 0, pixels.last.last
+  end
+
   # A `layer` block where the game plays runs its lines there, once, as the old front end does.
   def test_layer_in_game_code_plays_as_on_the_old_front_end
     old = same_as_old_front_end(3, %i[count]) do
