@@ -428,6 +428,20 @@ module VBlank
             end
           end
 
+          # Whether the game writes an item of a list of +width+ bytes it also takes from the front of, so wants the routine
+          # that writes at an index along such a list (Runtime::Lists#emit_narrow_slot).
+          def sets_queue_items?(width)
+            @reachable.any? { |node| node.kind == :list_set && queue_set_routine(node) == NARROW_LIST_ROUTINES.fetch(width).last.sub("item", "set") }
+          end
+
+          # The routine that writes the item +node+ sets, for a list taken from the front and kept in one or two bytes; nil
+          # for any other list.
+          def queue_set_routine(node)
+            return nil unless front_dropped_lists.include?(node.name) && !held_field?(node)
+
+            NARROW_LIST_ROUTINES[list_placed(node)[2]]&.last&.sub("item", "set")
+          end
+
           # How many bytes +list+ comes to, made on its own and thrown away. The Color measures its own
           # way rather than on copies of its state, and MeasuredOnCopies::OWN_WAYS gives the reason.
           def bytes_of(list)
@@ -1670,7 +1684,12 @@ module VBlank
           # game before anything is written.
           def emit_list_set(node)
             return if key_set_by_sort?(node)
-            return list_call("rt_list_set", node, node.index, node.value) if front_dropped_lists.include?(node.name)
+            if front_dropped_lists.include?(node.name)
+              routine = queue_set_routine(node)
+              return list_call("rt_list_set", node, node.index, node.value) unless routine
+
+              return emit_queue_item_set(node, routine)
+            end
 
             place, capacity, width = list_placed(node)
             if (slot = fixed_slot(node))
@@ -1699,6 +1718,27 @@ module VBlank
             value(node.index) if kept_list_index?(node.index, capacity)
             list_set_through_routine(place)
             @asm.label(done)
+          end
+
+          # The write of +node+ to a list of bytes or halves taken from the front: the index worked out and kept, then the
+          # value worked out and left in quick memory where the routine finds it, then the routine, which finds the slot.
+          def emit_queue_item_set(node, routine)
+            place, _capacity, width = list_placed(node)
+            value(node.index)
+            @asm.push(:bc)
+            @asm.push(:de)
+            low_value(node.value, width)
+            entry = Runtime::Lists.set_value_place(@memory)
+            @asm.load(:a, :e)
+            @asm.load_high(entry, :a)
+            if width == 2
+              @asm.load(:a, :d)
+              @asm.load_high(entry + 1, :a)
+            end
+            @asm.pop(:de)
+            @asm.pop(:bc)
+            @asm.load(:hl, place + Runtime::Lists::LENGTH)
+            @asm.call(routine)
           end
 
           # BCDE = the slot of one or two bytes at +slot+, its sign copied upward: a pool's sprite

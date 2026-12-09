@@ -420,6 +420,7 @@ module VBlank
                                              banked_colors: view.bank_background_colors && !lowering.drawn_palettes.nil?,
                                              fills: lowering.fills_lists?, queues: lowering.keeps_queues?,
                                              half_queues: lowering.keeps_half_queues?,
+                                             queue_sets: lowering.sets_queue_items?(1), half_queue_sets: lowering.sets_queue_items?(2),
                                              saves: SaveLayout.named_by?(program), save_list_moves: lowering.moves_lists_to_save?,
                                              list_packs: lowering.packs_lists?,
                                              sprites_over_picture: IR::SpritesOverPicture.any?(program),

@@ -40,7 +40,8 @@ module VBlank
             # +queues+ that it pushes bytes or takes from a front (Lowering#keeps_queues?), and
             # +half_queues+ that it pushes onto a list of halves or takes from one's front
             # (Lowering#keeps_half_queues?).
-            def emit(asm, memory, fills: false, queues: false, half_queues: false, save_moves: false, packs: false)
+            def emit(asm, memory, fills: false, queues: false, half_queues: false, save_moves: false, packs: false, queue_sets: false,
+                     half_queue_sets: false)
               q = Quick.for(memory)
               emit_helpers(asm, memory, q)
               emit_routines(asm, memory, q, fills)
@@ -48,6 +49,8 @@ module VBlank
               emit_list_pack(asm, memory, q) if packs
               widths = NARROW_WIDTHS.keys.select { |width| width == 1 ? queues : half_queues }
               emit_queue_routines(asm, memory, q, widths) if widths.any?
+              set_widths = NARROW_WIDTHS.keys.select { |width| width == 1 ? queue_sets : half_queue_sets }
+              emit_narrow_slot(asm, memory, q, set_widths, :set) if set_widths.any?
               emit_shift(asm, memory) if queues
               emit_start(asm)
             end
@@ -67,6 +70,10 @@ module VBlank
             # The same for rt_list_set_taken, whose third number, the value, a caller with an index
             # out of range never needs: the routine stops the game before it reads it.
             def set_places(memory) = [arg(memory, 0, 3), arg(memory, 1, 3)]
+
+            # Where the value rt_list_set_taken writes is: the third number of its three. The routines that write
+            # along a list taken from the front (rt_byte_list_set, rt_half_list_set) are handed the value there too.
+            def set_value_place(memory) = arg(memory, 2, 3)
 
             # The same for rt_list_push_taken and rt_list_drop_taken, [list, second number].
             def push_places(memory) = [arg(memory, 0, 2), arg(memory, 1, 2)]
@@ -418,7 +425,7 @@ module VBlank
             # the routine that knows its width and never looks.
             def emit_queue_routines(asm, memory, q, widths)
               emit_narrow_push(asm, memory, q, widths)
-              emit_narrow_item(asm, memory, q, widths)
+              emit_narrow_slot(asm, memory, q, widths, :item)
             end
 
             # The labels of the routine +verb+ ("push" or "item") for lists of +widths+, and the
@@ -553,8 +560,13 @@ module VBlank
             # rt_byte_list_item: BCDE = the item BCDE places along the list of bytes whose length is
             # at HL. rt_half_list_item: the same along a list of halves. Where both are one routine,
             # the Z flag marks "a byte" from where the slot is found to the read.
-            def emit_narrow_item(asm, memory, q, widths)
-              labels, name = narrow_names(widths, "item")
+            #
+            # rt_byte_list_set and rt_half_list_set (+verb+ :set) find the slot the same way and write the
+            # value the caller left in quick memory (where rt_list_set_taken takes it from, Lists.set_value_place),
+            # for a list the game writes at an index that also drops from its front. Without them that write
+            # goes through rt_list_set, which opens the list and finds the slot at each call.
+            def emit_narrow_slot(asm, memory, q, widths, verb)
+              labels, name = narrow_names(widths, verb.to_s)
               either = widths.length > 1
               labels.each { |label| asm.label(label) }
               asm.load(:a, :b)
@@ -606,8 +618,9 @@ module VBlank
               end
               asm.load(:de, HEADER)
               asm.add_hl(:de)
-              # a slot reads back with its top bit as the sign
-              if either
+              if verb == :set
+                emit_narrow_write(asm, memory, q, either: either, wide: widths.include?(2))
+              elsif either # a slot reads back with its top bit as the sign
                 asm.jump(:z, "rt_read_int8")
                 asm.jump("rt_read_int16")
               else
@@ -616,13 +629,31 @@ module VBlank
               asm.label("#{name}_past_16_bits")
               asm.inc(:hl)
               asm.label("#{name}_missing")
-              list_at, index_at = get_places(memory)
+              list_at, index_at = verb == :set ? set_places(memory) : get_places(memory)
               store_list_place(asm, list_at, LENGTH + 1)
               %i[e d c b].each_with_index do |reg, i|
                 asm.load(:a, reg)
                 asm.load_high(index_at + i, :a)
               end
-              asm.jump("rt_list_get_taken")
+              asm.jump(verb == :set ? "rt_list_set_taken" : "rt_list_get_taken")
+            end
+
+            # The value at Lists.set_value_place written at the slot HL is at: its low byte, and the next for a list of halves.
+            # Where both widths are one routine, the width kept in quick memory says which.
+            def emit_narrow_write(asm, memory, q, either:, wide:)
+              value_at = set_value_place(memory)
+              asm.load_high(:a, value_at)
+              asm.load([:hli], :a)
+              if either
+                asm.load_high(:a, q.width)
+                asm.dec(:a) # a list of bytes is done
+                asm.ret(:z)
+              end
+              if wide
+                asm.load_high(:a, value_at + 1)
+                asm.load([:hl], :a)
+              end
+              asm.ret
             end
 
             # The 16-bit number at HL into two registers, HL left past it.

@@ -115,6 +115,7 @@ module VBlank
           def sections(memory, main:, art:, music_level: nil, songs: false, music: nil, frame_begins: nil, runs: [],
                        drawn_palettes: nil, big_maps: nil, together: false, bar_rows: nil, bar_maps: false, clips: nil,
                        count_at: nil, banked_colors: false, fills: false, queues: false, half_queues: false,
+                       queue_sets: false, half_queue_sets: false,
                        sprites_over_picture: false, indexes_in_banks: false, byte_divides: false, saves: false, save_list_moves: false, list_packs: false,
                        clamps_outside: false, clamps_to_floor: false, far_words: false, walks_colors: false,
                        sprite_roles: nil)
@@ -131,7 +132,8 @@ module VBlank
             Calls.emit(asm, memory, clamps_outside: clamps_outside, clamps_to_floor: clamps_to_floor, far_words: far_words)
             Frame.emit(asm, memory, together: together, count_at: count_at, songs: songs)
             Lists.emit(asm, memory, fills: fills, queues: queues, half_queues: half_queues,
-                                    save_moves: save_list_moves, packs: list_packs)
+                                    save_moves: save_list_moves, packs: list_packs, queue_sets: queue_sets,
+                                    half_queue_sets: half_queue_sets)
             Picture.emit(asm, memory, sprite_tiles: art.sprite_tiles.length, background_tiles: art.background_tiles.length,
                                       runs: runs, drawn_palettes: drawn_palettes, lends: art.lending,
                                       palettes_in_use: art.palettes_in_use, groups: art.groups?, bar_rows: bar_rows,
