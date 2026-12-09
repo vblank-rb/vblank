@@ -233,6 +233,17 @@ module VBlank
             ASK_RING_HEAD = "rt spc ask ring head"
             ASK_RING_TAIL = "rt spc ask ring tail"
 
+            # Reserved in a game whose program wakes on its timer: nought until the pass asks anything (a song, a
+            # stop, a hold, an effect), so the pass's end tests one word to find it has nothing to publish. Set by
+            # each asking routine; rt_spc_publish clears it.
+            PENDING = "rt spc pending"
+
+            # Reserved where an effect with no group is asked by one turn made ahead (#emit_effect_asked_staged):
+            # where the next turn is added in ASK_RING, at or after the tail. The turns between the tail and this
+            # are the pass's, not the blank's yet; rt_spc_publish moves the tail to here with one store, the last
+            # thing it does. Where it is not reserved, the tail is the only place turns are added.
+            ASK_RING_STAGED = "rt spc ask ring staged"
+
             # Where the sound program keeps, in its direct page, the blank counter's last value it saw (its high
             # nibble), and the byte just read from mailbox 0 while it tells a blank from a turn.
             BLANK_LAST = 0x0D
@@ -246,6 +257,14 @@ module VBlank
 
             # Whether a game's blank only counts ("### The blank counter"): the program wakes on its timer.
             def self.counts_blanks?(memory) = memory.reserved?(ON_TIMER)
+
+            # Whether an effect with no group is asked by a turn made ahead (ASK_RING_STAGED): in a game whose program
+            # wakes on its timer and whose driver does not keep the last request, which weighs one ask against the
+            # next at the program's wake instead.
+            def self.stages_asks?(memory) = memory.reserved?(ASK_RING_STAGED)
+
+            # The same, asked of the +program+, for the lowering that picks the routine an ask calls.
+            def self.stages_asks_in?(program) = !timer_clock(program).nil? && !IR::Tunes.keeps_last_request?(program)
 
             # A 8 bits wide: mailbox 0 read, and the flags left so that the zero flag says the program has answered
             # the last turn sent. With the blank counter, only the turn's nibble is compared, since the counter's
@@ -631,8 +650,10 @@ module VBlank
               memory.reserve(ON_TIMER, 2) if timer
               if timer
                 memory.reserve(WORD_DUE, 2)
+                memory.reserve(PENDING, 2)
+                memory.reserve(ASK_RING_STAGED, 2) if effects.positive? && !keeps_last
                 [ASK_RING_HEAD, ASK_RING_TAIL].each { |name| memory.reserve(name, 2) }
-                [ASK_RING_COMMANDS, ASK_RING_WORDS].each { |name| memory.reserve_table(name, ask_ring_bytes(effects)) }
+                [ASK_RING_COMMANDS, ASK_RING_WORDS].each { |name| memory.reserve_table(name, ask_ring_bytes(effects, staged: effects.positive? && !keeps_last)) }
               end
               memory.reserve(LAST_ASK, 2) if keeps_last && effects.positive?
               if effects.positive?
@@ -651,7 +672,11 @@ module VBlank
 
             # The bytes of each table of ASK_RING for a game of +effects+ sound effects: a word a turn, room for
             # four passes' asks and words, and the one place that stays empty to tell a full ring from an empty one.
-            def ask_ring_bytes(effects) = (4 * (pass_bytes(effects) / 2 + 1) + 1) * 2
+            def ask_ring_bytes(effects, staged: false) = (4 * ((staged ? STAGED_ASKS_MOST : 0) + pass_bytes(effects) / 2 + 1) + 1) * 2
+
+            # The most turns a pass makes ahead (#emit_effect_asked_staged); the pass's further asks are listed and published
+            # as one turn for each word of sixteen effects.
+            STAGED_ASKS_MOST = 8
 
             # The sound program's words of asks for +effects+ sound effects: a byte for each eight,
             # two of them in each word of PASS_BITS.
@@ -668,34 +693,35 @@ module VBlank
               asm.label("rt_spc_play")
               asm.lda(asm.direct(Sound::R0))
               asm.sta(at.call(WANTED))
-              asm.inc(at.call(CHANGED))
+              emit_song_changed(asm, memory)
               emit_plain_song_noted(asm, memory)
               asm.rtl
               emit_play_from_list(asm, at, memory) if from_lists
               asm.label("rt_spc_stop")
               asm.stz(at.call(WANTED))
               asm.inc(at.call(STOPS))
-              asm.inc(at.call(CHANGED))
+              emit_song_changed(asm, memory)
               emit_plain_song_noted(asm, memory)
               asm.rtl
               asm.label("rt_spc_hold")
               asm.lda(HELD_BIT)
               asm.sta(at.call(HELD_WANTED))
               asm.inc(at.call(HOLDS))
-              asm.inc(at.call(CHANGED))
+              emit_song_changed(asm, memory)
               asm.rtl
               asm.label("rt_spc_release")
               asm.stz(at.call(HELD_WANTED))
               asm.inc(at.call(HOLDS))
-              asm.inc(at.call(CHANGED))
+              emit_song_changed(asm, memory)
               asm.rtl
               asks = memory.reserved?(PASS_BITS)
               emit_effect_asked(asm, memory, effects) if asks
+              counts = SoundProgram.counts_blanks?(memory)
+              ring_bytes = SoundProgram.ask_ring_bytes(effects ? effects.effects.size : 0, staged: stages_asks?(memory))
+              emit_effect_asked_staged(asm, memory, effects, ring_bytes) if stages_asks?(memory)
 
               emit_publish(asm, memory, level_at)
               emit_frame_mark(asm, memory)
-              counts = SoundProgram.counts_blanks?(memory)
-              ring_bytes = SoundProgram.ask_ring_bytes(effects ? effects.effects.size : 0)
               if counts
                 emit_ring_put(asm, memory, ring_bytes)
                 emit_ring_sent(asm, memory, ring_bytes)
@@ -703,6 +729,12 @@ module VBlank
                 emit_asks_sent(asm, memory) if asks
                 emit_asks_dropped(asm, memory) if memory.reserved?(LAST_ASK)
               end
+            end
+
+            # A song, stop or hold asked this pass: the word is to be published, and the pass has something pending.
+            def emit_song_changed(asm, memory)
+              asm.inc(asm.abs(memory[CHANGED]))
+              asm.inc(asm.abs(memory[PENDING])) if memory.reserved?(PENDING)
             end
 
             # rt_spc_play_from_list(which, first, length): the song at place +which+ (32 bits) of a list whose
@@ -719,7 +751,7 @@ module VBlank
               asm.clc
               asm.adc(asm.direct(Sound::R1))
               asm.sta(at.call(WANTED))
-              asm.inc(at.call(CHANGED))
+              emit_song_changed(asm, memory)
               emit_plain_song_noted(asm, memory)
               asm.label("rt_spc_play_from_list_out")
               asm.rtl
@@ -741,9 +773,11 @@ module VBlank
                 asm.cmp(at.call(PUBLISHED_LEVEL))
                 asm.bne("rt_spc_publish_changed")
               end
+              emit_staged_live(asm, memory)
               asm.rtl
               asm.label("rt_spc_publish_changed")
               asm.stz(at.call(CHANGED))
+              asm.stz(at.call(PENDING)) if memory.reserved?(PENDING)
               asm.lda(at.call(PUBLISHED))
               asm.and_a(0xFF00)
               asm.tay
@@ -817,6 +851,17 @@ module VBlank
               asm.lda(at.call(PUBLISHED))
               asm.jsr(asm.abs("rt_spc_ring_put"))
               asm.label("rt_spc_publish_word_queued")
+              emit_staged_live(asm, memory)
+            end
+
+            # In a game that stages its asks (ASK_RING_STAGED): the turns the pass added, made the blank's with the
+            # one store of the tail, the last thing rt_spc_publish does. A and X and Y are lost.
+            def emit_staged_live(asm, memory)
+              return unless stages_asks?(memory)
+
+              asm.ldx(asm.abs(memory[ASK_RING_STAGED]))
+              asm.stx(asm.abs(memory[ASK_RING_TAIL]))
+              asm.stz(asm.abs(memory[PENDING]))
             end
 
             # rt_spc_ring_put (a subroutine, A and X and Y 16 bits wide, X kept): the turn with command Y and word A
@@ -825,9 +870,10 @@ module VBlank
             # is and the turn is not made.
             def emit_ring_put(asm, memory, ring_bytes)
               at = ->(name, plus = 0) { asm.abs(memory[name], plus) }
+              add_at = stages_asks?(memory) ? ASK_RING_STAGED : ASK_RING_TAIL
               asm.label("rt_spc_ring_put")
               asm.phx
-              asm.ldx(at.call(ASK_RING_TAIL))
+              asm.ldx(at.call(add_at))
               asm.sta(memory.indexed(asm, ASK_RING_WORDS))
               asm.tya
               asm.sta(memory.indexed(asm, ASK_RING_COMMANDS))
@@ -839,7 +885,7 @@ module VBlank
               asm.label("rt_spc_ring_put_kept")
               asm.cpx(at.call(ASK_RING_HEAD))
               asm.beq("rt_spc_ring_put_full")
-              asm.stx(at.call(ASK_RING_TAIL))
+              asm.stx(at.call(add_at))
               asm.label("rt_spc_ring_put_full")
               asm.plx
               asm.rts
@@ -1075,6 +1121,7 @@ module VBlank
               asm.clc
               asm.adc(asm.direct(Sound::R1))
               asm.asl
+              asm.label("rt_spc_effect_chosen") # A the effect's number in the order declared, doubled
               asm.sta(asm.direct(this))
               asm.tax
               if memory.reserved?(LAST_ASK)
@@ -1143,6 +1190,7 @@ module VBlank
               asm.inx
               asm.inx
               asm.stx(at.call(TOUCHED_COUNT))
+              asm.inc(at.call(PENDING)) if memory.reserved?(PENDING)
               asm.ldx(asm.direct(last))
               asm.label("rt_spc_effect_listed")
               asm.lda(memory.indexed(asm, PASS_BITS))
@@ -1150,6 +1198,78 @@ module VBlank
               asm.sta(memory.indexed(asm, PASS_BITS))
               asm.rtl
               emit_effect_ask_tables(asm, plan)
+            end
+
+            # rt_spc_ask_<n>, one for each effect in no group, n its number in the order declared (EffectPlan::Effect#declared):
+            # the ask for that effect, a turn of the ring made ahead. The turn is the effect's own bit in its word and the
+            # command that carries that word (EFFECT_BITS), both worked out when the game is built, so the ask is one
+            # copy into ASK_RING at the staged place (ASK_RING_STAGED) and the pass has nothing to list or weigh.
+            # The sound unit takes each turn's bits in beside the others of the blank (the program merges them), so a
+            # turn for each ask is what a turn for the pass's whole word was.
+            #
+            # A pass that has asked STAGED_ASKS_MOST things already, or a ring with no room for the turn, leaves it to
+            # rt_spc_effect, which lists it in PASS_BITS for the pass's end to publish: the ring has room for those words beside
+            # the turns made ahead. A, X and Y are lost, and the registers rt_spc_effect needs are free at the call.
+            def emit_effect_asked_staged(asm, memory, plan, ring_bytes)
+              at = ->(name, plus = 0) { asm.abs(memory[name], plus) }
+              ranked = plan.effects
+              ranked.select { |effect| effect.group.zero? }.sort_by(&:declared).each do |effect|
+                rank = ranked.index(effect)
+                asm.label("rt_spc_ask_#{effect.declared}")
+                asm.ldx(effect.declared * 2)
+                asm.lda(1 << (rank & 15))
+                asm.ldy(EFFECT_BITS | (rank >> 4))
+                asm.jmp(asm.abs("rt_spc_ask_staged"))
+              end
+              command = asm.direct(Memory.register(3))
+              asm.label("rt_spc_ask_staged") # A the turn's word, Y its command, X the effect's number doubled
+              asm.phx
+              asm.sty(command)
+              asm.ldx(at.call(ASK_RING_STAGED))
+              asm.label("rt_spc_ask_staged_scan") # an earlier turn of the pass for the same word takes this bit too
+              asm.cpx(at.call(ASK_RING_TAIL))
+              asm.beq("rt_spc_ask_staged_new")
+              asm.dex
+              asm.dex
+              asm.bpl("rt_spc_ask_staged_look")
+              asm.ldx(ring_bytes - 2)
+              asm.label("rt_spc_ask_staged_look")
+              asm.pha
+              asm.lda(memory.indexed(asm, ASK_RING_COMMANDS))
+              asm.cmp(command)
+              asm.beq("rt_spc_ask_staged_merge")
+              asm.pla
+              asm.bra("rt_spc_ask_staged_scan")
+              asm.label("rt_spc_ask_staged_merge")
+              asm.pla
+              asm.ora(memory.indexed(asm, ASK_RING_WORDS))
+              asm.sta(memory.indexed(asm, ASK_RING_WORDS))
+              asm.plx
+              asm.rtl
+              asm.label("rt_spc_ask_staged_new")
+              asm.ldy(at.call(PENDING)) # the pass's asks so far: past STAGED_ASKS_MOST the rest go to rt_spc_effect
+              asm.cpy(STAGED_ASKS_MOST)
+              asm.bcs("rt_spc_ask_staged_full")
+              asm.ldx(at.call(ASK_RING_STAGED))
+              asm.sta(memory.indexed(asm, ASK_RING_WORDS))
+              asm.lda(command)
+              asm.sta(memory.indexed(asm, ASK_RING_COMMANDS))
+              asm.inx
+              asm.inx
+              asm.cpx(ring_bytes)
+              asm.bne("rt_spc_ask_staged_kept")
+              asm.ldx(0)
+              asm.label("rt_spc_ask_staged_kept")
+              asm.cpx(at.call(ASK_RING_HEAD))
+              asm.beq("rt_spc_ask_staged_full")
+              asm.stx(at.call(ASK_RING_STAGED))
+              asm.iny
+              asm.sty(at.call(PENDING))
+              asm.plx
+              asm.rtl
+              asm.label("rt_spc_ask_staged_full")
+              asm.pla
+              asm.jmp(asm.abs("rt_spc_effect_chosen"))
             end
 
             # In rt_spc_effect of a game whose driver keeps the last request: the pass's earlier ask, if any

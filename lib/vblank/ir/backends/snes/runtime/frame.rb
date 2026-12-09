@@ -260,6 +260,20 @@ module VBlank
               asm.label("rt_frame_begins_not_past")
             end
 
+            # The pass's requests, for the blank's mark (SoundProgram#emit_publish). Where the game's program wakes
+            # on its timer and sets no music volume, a pass that asked nothing finds PENDING nought and goes on without
+            # the call.
+            def emit_pass_published(asm, memory, at)
+              gated = memory.reserved?(SoundProgram::PENDING) && !memory.reserved?(SoundProgram::PUBLISHED_LEVEL)
+              if gated
+                asm.label("rt_spc_publish_gate")
+                asm.lda(at.call(SoundProgram::PENDING))
+                asm.beq("rt_wait_vblank_published")
+              end
+              asm.jsl(asm.long("rt_spc_publish"))
+              asm.label("rt_wait_vblank_published") if gated
+            end
+
             # +pad+ is two words of the direct page, the same on the game's page and the
             # interrupt's, that reading the controller works in, and +tap+ four more, for a game that
             # reads MULTITAP_CONTROLLERS (#emit_tap_bits). +controllers+ is how many the game reads
@@ -304,7 +318,7 @@ module VBlank
               asm.jsr(asm.abs("rt_frame_begins_unless_last"))
               asm.jsl(asm.long("rt_tint_prepare"))
               asm.jsl(asm.long("rt_picture_prepare"))
-              asm.jsl(asm.long("rt_spc_publish")) if sound_program # the pass's requests, for the blank's mark
+              emit_pass_published(asm, memory, at) if sound_program
               asm.lda(1)
               asm.sta(at.call(WAITING))
               asm.jsr(asm.abs("rt_show_pass"))
