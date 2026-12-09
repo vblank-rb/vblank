@@ -495,6 +495,7 @@ module VBlank
         receiver = scene_or_game(node, receiver, node.name) if receiver.is_a?(DSL::Scene)
         return once(node) if node.receiver && once_on_builder?(node, receiver)
         return verb_with_block(node, receiver, block) if block_verb?(receiver, node.name)
+        return image_with_block(node, receiver, block) if receiver.equal?(@builder) && node.name == :image && Calls.verb?(receiver, :image)
         return apply_verb_that_takes_no_block(node, receiver) if receiver.equal?(@builder) && BlockTakers::TAKING_NONE.include?(node.name)
 
         refuse_in_scene!(node) if receiver.equal?(@builder) && node.name == :in_scene && Calls.verb?(receiver, :in_scene)
@@ -527,6 +528,27 @@ module VBlank
         refuse_not_built!(node, "A block given to `#{node.name}`") unless walked
 
         known_or_counted(node, block, walked, receiver)
+      end
+
+      # `image` written where the game plays, given its art as a block. An image is made once, while the game builds,
+      # wherever it is written, so the block runs now: its art is a String the build works out, and it must record
+      # nothing for the game to play.
+      def image_with_block(node, receiver, block)
+        arguments, keywords = arguments(node)
+        art = nil
+        art_block = WalkedBlock.new do
+          mark = @builder.statement_mark
+          art = in_scope(block_locals(block, [])) { block.body ? value(block.body) : nil }
+          refuse_art_played!(node) if @builder.recorded_since?(mark) || !art.is_a?(String)
+          art
+        end
+        @builder.noting_verb_error { Calls.apply(receiver, :image, arguments, keywords, &art_block) }
+      end
+
+      def refuse_art_played!(node)
+        raise Refused.at(place(node), "An `image` whose art the game works out as it plays",
+                         why: "An image is made one time, when the game is built, so its art cannot depend on what the game does as it plays.",
+                         fix: "To fix this, write the art as text the block gives, such as a String of rows. Use `blit` to draw it where the game needs it.")
       end
 
       # A verb that takes no block (BlockTakers::TAKING_NONE), given one at +node+: the verb's own error says so, as on
