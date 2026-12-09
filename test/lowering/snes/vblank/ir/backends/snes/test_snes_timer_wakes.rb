@@ -307,8 +307,8 @@ end
   # next tick, so that tick is found some samples late. A game with no recorded parts is held to the timer's own few
   # samples of lateness (CheckedRun::TICK_FOUND_LATE_SAMPLES), which that is over. +envelope+ gives a recorded song
   # part its shape, which makes the blank's work on its places dearest.
-  private def overrun_program(recorded: false, envelope: nil)
-    effects = (0...40).to_h { |n| [:"e#{n}", chime(:C5, length: 4)] }
+  private def overrun_program(recorded: false, envelope: nil, effects_asked: 40)
+    effects = (0...effects_asked).to_h { |n| [:"e#{n}", chime(:C5, length: 4)] }
     part = Score::Part.new(plays: :pluck, envelope: envelope, notes: (0...6).map { |i| Score::Note.new(at: i * 16, key: :C4, length: 12) })
     song = Score.new(tempo: 120, ticks_per_beat: 24, length: 96, plays_once: false, priority: 5, parts: [part])
     VBlank.game("OVERRUN", consoles: %i[snes]) do
@@ -347,5 +347,20 @@ end
 
   def test_a_wake_that_runs_into_the_next_tick_is_found_in_a_game_with_a_shaped_recorded_part
     assert_overrun_found_by_the_clock(overrun_program(recorded: true, envelope: { decay: 0.1, sustain: 0.5, release: 0.05 }))
+  end
+
+  # A pass whose wake is not read is let go only where that wake began within the blank's work of a blank
+  # (CheckedRun#wake_delayed_by_blank_work?). Here the wake overruns and begins far from one: with the clock check off, so
+  # that it is not the one to fail, the unread pass fails the run (30 effects overrun by one pass, whose next wake is read).
+  def test_an_unread_pass_after_a_wake_that_overruns_fails_the_run
+    clock_unchecked = Class.new(SNES::CheckedRun) do
+      private def ticks_off_the_clock_difference(_program) = nil
+    end
+    program = overrun_program(recorded: true, envelope: { decay: 0.1, sustain: 0.5, release: 0.05 }, effects_asked: 30)
+
+    failure = assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) do
+      SNES::EffectWakeCost.passing_over { clock_unchecked.new.run(program, frames: 60) }
+    end
+    assert_match(/was not read/, failure.message)
   end
 end

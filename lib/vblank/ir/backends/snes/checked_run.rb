@@ -213,19 +213,27 @@ module VBlank
             super
           end
 
-          # How many passes had their wake's registers left unread because the next wake was done by the frame's end too, as
-          # #wake_delayed_by_blank_work? says. Every one is counted: the registers of such a pass are held to nothing, so a
-          # test can say how many a game may have.
+          # How many passes had their wake's registers left unread because the wake began at a blank and was still going at the
+          # frame's end, as #wake_delayed_by_blank_work? says. Every one is counted: the registers of such a pass are held to
+          # nothing, so a test can say how many a game may have.
           public attr_reader :passes_read_with_the_next_wake
 
+          # The share of a game's passes that may go unread that way before the run fails: a check that skips more than this
+          # is making little of the registers it was written to hold.
+          UNREAD_PASSES_SHARE = Rational(1, 100)
+
           # Whether the wake ending pass +frame+ was kept from being read by the blank's work on the places (Runtime::SoundProgram,
-          # "blank_mixed"), in a build that does that work (+blank_work+, EffectWakeCost#blank_work_samples above nought): on a
-          # timer the work is part of the wake that follows the blank, which with the wake's own makes most of the tick's period, so
-          # no frame may end in the little between the wake and the next, and its registers are never seen apart from the next
-          # wake's. That is so only where the next wake's were read; any other wake that goes unread fails the run. The wake's
-          # clock is still held to the driver's (#ticks_off_the_clock_difference).
-          def wake_delayed_by_blank_work?(frame, blank_work)
-            blank_work && @timeline.timer? && @dsp_by_wake.key?(@wakes_by_pass[frame] + 1)
+          # "blank_mixed"), in a build that does that work (+work+, EffectWakeCost#blank_work_samples above nought): a wake that
+          # began within +work+ samples of a blank does that work first, and with its own it makes most of the tick's period, so
+          # the frame ended before the little between it and the next wake, and its registers are never seen apart from the next
+          # wake's. That is so only where the next wake's were read; any other wake that goes unread, a wake that began far from a
+          # blank and overran, fails the run. The wake's clock is still held to the driver's (#ticks_off_the_clock_difference).
+          def wake_delayed_by_blank_work?(frame, work)
+            return false unless work.positive? && @timeline.timer? && @dsp_by_wake.key?(@wakes_by_pass[frame] + 1)
+
+            began = stamps.tick_moment(@wakes_by_pass[frame]) or return false
+            blank = @timeline.blank((began / @timeline.blank(1)).round)
+            @timeline.sample(began - blank).abs <= work
           end
 
           # A game on the sound program plays each recorded note on the voice of its place
@@ -242,13 +250,13 @@ module VBlank
 
             @recordings_laid = Hash.new { |laid, (name, back)| laid[[name, back]] = recording_as_laid(program, name, back) }
             voices = compact_songs_played.recording_voices
-            blank_work = EffectWakeCost.from_program(program).blank_work_samples.positive?
+            work = EffectWakeCost.from_program(program).blank_work_samples
             @interpreter_places.slice(*@wakes_by_pass.keys).each do |frame, places|
               next if @wakes_by_pass[frame].zero? # no wake yet
 
               registers = dsp_registers_after_pass(frame)
               if registers.nil?
-                next @passes_read_with_the_next_wake += 1 if wake_delayed_by_blank_work?(frame, blank_work)
+                next @passes_read_with_the_next_wake += 1 if wake_delayed_by_blank_work?(frame, work)
 
                 return "the wake ending pass #{frame} was not read, so its recorded voices' registers were held to nothing"
               end
@@ -258,7 +266,16 @@ module VBlank
 
               return difference
             end
-            nil
+            unread_passes_difference
+          end
+
+          # In words, the run's passes left unread (#wake_delayed_by_blank_work?) where they are more than UNREAD_PASSES_SHARE
+          # of the passes played, or nil.
+          def unread_passes_difference
+            return if @passes_read_with_the_next_wake <= @wakes_by_pass.size * UNREAD_PASSES_SHARE
+
+            "#{@passes_read_with_the_next_wake} of #{@wakes_by_pass.size} passes had their wake's registers held to nothing, " \
+              "more than #{(UNREAD_PASSES_SHARE * 100).to_i} in a hundred"
           end
 
           # On a timer, the registers read at a frame's end stand after the last wake before the blank, and the blank's
