@@ -101,6 +101,8 @@ module RubyGenesisEmulator
       @dir = Dir.mktmpdir("ruby-genesis-emulator")
       @frames = 0
       @picture = nil
+      @picture_buffer = String.new(encoding: Encoding::BINARY)
+      @picture_changed = false
       @audio = "".b
       @width = WIDTH
       @height = HEIGHT
@@ -150,19 +152,20 @@ module RubyGenesisEmulator
     # by #height of them row by row, red in the low three bits, then green, then blue.
     #
     # A picture that has not changed since the last one asked for is the same list again: most
-    # frames of a game change little, and comparing the bytes is far quicker than turning them into
-    # colours. So the list must not be changed by whoever is given it.
+    # frames of a game change little, and the frontend says whether the bytes it handed over differ
+    # from the ones it handed over before, which is far quicker than turning them into colours. So the
+    # list must not be changed by whoever is given it.
     def colors
-      return @colors if @colors && @colors_of == video_buffer
+      return @colors if @colors && !@picture_changed
 
-      @colors_of = video_buffer
+      @picture_changed = false
       # A lookup Array#values_at makes in C for every pixel, not a Ruby block run for each.
-      @colors = PIXEL_COLORS.values_at(*video_buffer.unpack("v*")).freeze
+      @colors = PIXEL_COLORS.values_at(*(@picture || video_buffer).unpack("v*")).freeze
     end
 
     # The last frame's picture as the core drew it: #width × #height pixels, two bytes each, row
-    # by row.
-    def video_buffer = @picture || ("\0".b * (@width * @height * 2))
+    # by row. A copy: the Core keeps one String for every frame's picture and writes the next frame into it.
+    def video_buffer = @picture&.dup || ("\0".b * (@width * @height * 2))
 
     # THE CONSOLE'S WHOLE STATE, as Genesis Plus GX saves it: every chip's memory and registers, in
     # its own format, for #unserialize to put back on a console playing the same cartridge.
@@ -370,12 +373,15 @@ module RubyGenesisEmulator
     # The picture handed over by the frame just played, if there was one. A frame the core drew
     # nothing new for keeps the last.
     def update_picture
-      bytes, width, height = @frontend.drain_picture
-      return unless bytes
+      different = @frontend.drain_picture_into(@picture_buffer)
+      return if different.nil?
 
+      width = @frontend.picture_width
+      height = @frontend.picture_height
+      @picture_changed = true if different || width != @width || height != @height
       @width = width
       @height = height
-      @picture = bytes
+      @picture = @picture_buffer
     end
 
     # Hands the core the cartridge's path and bytes, and plugs a pad into each of the two ports.

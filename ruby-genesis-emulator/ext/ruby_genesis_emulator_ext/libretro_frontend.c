@@ -630,16 +630,38 @@ static VALUE frontend_drain_audio(VALUE self)
     return samples;
 }
 
-/* The picture handed over since this was last asked, as [bytes, width, height] with each row packed
- * (width times two or four bytes, as the pixel format is), or nil when none was. */
-static VALUE frontend_drain_picture(VALUE self)
+/* The picture handed over since this was last asked, copied into +buffer+ (a String, which is
+ * made as long as the picture and filled), so a run of frames makes no String of a picture's size
+ * for each one. Answers nil when none was handed over, false when it is the bytes +buffer+
+ * already holds (nothing is copied), and true when +buffer+ now holds a different picture. Its
+ * size is #picture_width and #picture_height, each row packed (width times two or four bytes, as
+ * the pixel format is). */
+static VALUE frontend_drain_picture_into(VALUE self, VALUE buffer)
 {
     struct frontend *f = open_frontend(self);
     if (!f->picture_new) return Qnil;
 
+    Check_Type(buffer, T_STRING);
+    rb_str_modify(buffer);
     f->picture_new = false;
-    VALUE bytes = rb_str_new((const char *)f->picture, (long)((size_t)f->width * f->height * f->bytes_per_pixel));
-    return rb_ary_new_from_args(3, bytes, UINT2NUM(f->width), UINT2NUM(f->height));
+    long size = (long)((size_t)f->width * f->height * f->bytes_per_pixel);
+    if (RSTRING_LEN(buffer) == size && memcmp(RSTRING_PTR(buffer), f->picture, (size_t)size) == 0) return Qfalse;
+
+    rb_str_resize(buffer, size);
+    memcpy(RSTRING_PTR(buffer), f->picture, (size_t)size);
+    return Qtrue;
+}
+
+/* The width of the picture #drain_picture_into last handed over, in pixels. */
+static VALUE frontend_picture_width(VALUE self)
+{
+    return UINT2NUM(open_frontend(self)->width);
+}
+
+/* Its height, in pixels. */
+static VALUE frontend_picture_height(VALUE self)
+{
+    return UINT2NUM(open_frontend(self)->height);
 }
 
 static VALUE frontend_memory_size(VALUE self, VALUE id)
@@ -762,7 +784,9 @@ void libretro_frontend_define(VALUE outer)
     rb_define_method(frontend, "set_buttons", frontend_set_buttons, 2);
     rb_define_method(frontend, "run", frontend_run, 0);
     rb_define_method(frontend, "drain_audio", frontend_drain_audio, 0);
-    rb_define_method(frontend, "drain_picture", frontend_drain_picture, 0);
+    rb_define_method(frontend, "drain_picture_into", frontend_drain_picture_into, 1);
+    rb_define_method(frontend, "picture_width", frontend_picture_width, 0);
+    rb_define_method(frontend, "picture_height", frontend_picture_height, 0);
     rb_define_method(frontend, "memory_size", frontend_memory_size, 1);
     rb_define_method(frontend, "memory", frontend_memory, 1);
     rb_define_method(frontend, "memory_read", frontend_memory_read, 3);
