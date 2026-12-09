@@ -316,14 +316,22 @@ module VBlank
 
           # The cost of +program+'s dearest wake: its songs, its effects' lists, and whether it sets
           # the music volume.
-          def self.from_program(program, timer: Runtime::SoundProgram.timer_clock(program))
+          def self.from_program(program, timer: Runtime::SoundProgram.timer_clock(program), at_once: IR::Tunes.effects_at_once(program))
             songs = IR::Tunes.declared_songs(program)
             lists = program.walk.select { |node| node.kind == :sound_effect_list }.uniq(&:name)
             envelopes = CompactSongs.recorded_envelopes(program)
             new(songs, lists, levels: Music.follows_level?(program), enveloped: !envelopes.empty?, shaped: envelopes.any?(&:shape),
                               walked: envelopes.filter_map { |envelope| envelope.walk&.first }.max, chip: envelopes.any?(&:chip),
                               recording_voices: Music.recording_voices(program).size, keeps_last: IR::Tunes.keeps_last_request?(program),
-                              timer: timer, rows: IR::Tunes.row_request_count(program))
+                              timer: timer, rows: IR::Tunes.row_request_count(program), at_once: at_once)
+          end
+
+          # The most effects of no group a game can have running at once and still fit its timer's tick, or nil where even one
+          # does not: the cap the game gets where it names none (Audio::SoundDriver's +effects_at_once+).
+          def self.most_at_once_that_fits(program, timer: Runtime::SoundProgram.timer_clock(program))
+            free = EffectPlan.new(IR::Tunes.declared_songs(program), program.walk.select { |node| node.kind == :sound_effect_list }.uniq(&:name))
+                             .effects.count { |effect| effect.group.zero? }
+            free.downto(1).find { |count| from_program(program, timer: timer, at_once: count).fits? }
           end
 
           # +levels+ for a game that sets the music volume (Music.follows_level?), +enveloped+ for one
@@ -334,8 +342,11 @@ module VBlank
           # (one turn of asks a mark, replacing the one before it), +timer+ the game's TimerClock where its driver names
           # one (the wake is held to its tick) and +rows+ how many places of the game ask a request at a screen row, each
           # of which can be a turn of asks of its own before one wake (Runtime::SoundRows sends it in a word apart).
+          # +at_once+ is the most effects of no group running at once (Audio::SoundDriver's +effects_at_once+), nil for no cap.
+          # A wake then works at most that many of them, so the sum takes the ones that cost the most (#dearest_free_numbers) and
+          # leaves the others in the few instructions an effect not running costs. The asks, the words and the places stay the game's whole.
           def initialize(songs, lists, levels: false, enveloped: false, shaped: false, walked: nil, chip: false,
-                         recording_voices: DSPWrites::RECORDING_VOICES.size, keeps_last: false, timer: nil, rows: 0)
+                         recording_voices: DSPWrites::RECORDING_VOICES.size, keeps_last: false, timer: nil, rows: 0, at_once: nil)
             @tick_cycles = timer && (timer.target * CYCLES_A_COUNT)
             @enveloped = enveloped
             @shaped = shaped
@@ -356,7 +367,9 @@ module VBlank
             turn_cycles = keeps_last ? KEY_TURN + KEY_TURN_REPLACED : turns * KEY_TURN
             # A request at a row is its own word, taken in as a turn is: as many more turns as the console holds at once.
             turn_cycles += [rows, 0].max.positive? ? Runtime::SoundRows.held_most(rows) * KEY_TURN : 0
-            numbered = plan.effects.each_with_index
+            all_numbered = plan.effects.each_with_index
+            running = dearest_free_numbers(all_numbered, effect_songs, at_once)
+            numbered = all_numbered.select { |effect, number| effect.group.positive? || running.nil? || running.include?(number) }
             group_words = numbered.select { |effect, _| effect.group.positive? }.map { |_, number| number / 8 }.uniq.size
             # One ask a group at a mark: the console sends a pass's chain as its last ask, and two
             # passes' asks reach one mark only where a mark went unsent because the sound unit was
@@ -380,14 +393,16 @@ module VBlank
             effect_voices = voices_played(effect_songs)
             free = numbered.select { |effect, _| effect.group.zero? }.group_by { |_, number| number / 8 }.values
             free_words = free.size
-            mixed_words = free.count { |members| first_voices_differ?(members.map { |_, number| effect_songs[number] }) }
+            every_free = all_numbered.select { |effect, _| effect.group.zero? }.group_by { |_, number| number / 8 }
+            mixed_words = free.count { |members| first_voices_differ?(every_free.fetch(members.first.last / 8).map { |_, number| effect_songs[number] }) }
             tune_places = songs.each_index.reject { |number| effect_names.include?(songs[number].name) }
                                .map { |number| plan.song_places[number] }
             swelling = levels ? CompactSongs.swelling_voices(tunes).size : 0
             alone = levels && CompactSongs.squares_change_alone?(tunes)
             # An effect's event in a game whose effects have recorded parts (### Recorded parts)
             @event_shared = effect_songs.any? { |song| IR::Tunes.recorded_parts(song).positive? } ? EVENT_SHARED : 0
-            @key_on_parts = key_on_parts_for(plan.effects.zip(effect_songs), tunes.zip(tune_places), [words, free_words, mixed_words, group_words, turn_cycles], groups,
+            kept_pairs = numbered.map { |effect, number| [effect, effect_songs[number]] }
+            @key_on_parts = key_on_parts_for(kept_pairs, tunes.zip(tune_places), [words, free_words, mixed_words, group_words, turn_cycles], groups,
                                              [song_parts, levels, steps || swelling.positive?, slides, swelling.positive?, ends], voices, effect_voices)
             @key_on_parts[0] += ASK_WEIGHED if timer&.starts_on_tick && group_words.positive?
             sides = CompactSongs.voice_parts_pan?(songs) # (CompactSongs, "Sides and volumes of the console's voices")
@@ -396,9 +411,10 @@ module VBlank
             @key_on_parts[-1] += voices * KEY_WRITE_SIDES if sides
             @lanes = tunes.map { |song| IR::Tunes.recorded_parts(song) }.max || 0
             @lane_levels = levels && @lanes.positive? # (### Recorded parts)
-            lane_effects = plan.effects.zip(effect_songs).select { |_, song| IR::Tunes.recorded_parts(song).positive? }
-            @effects_recorded = !lane_effects.empty?
-            every_lane = @lanes + lane_effects.sum { |_, song| IR::Tunes.recorded_parts(song) }
+            every_lane_effects = plan.effects.zip(effect_songs).select { |_, song| IR::Tunes.recorded_parts(song).positive? }
+            lane_effects = kept_pairs.select { |_, song| IR::Tunes.recorded_parts(song).positive? }
+            @effects_recorded = !every_lane_effects.empty?
+            every_lane = @lanes + every_lane_effects.sum { |_, song| IR::Tunes.recorded_parts(song) }
             @places = CompactSongs.places_for(every_lane, shaped: shaped)
             @every_lane = every_lane
             @contended = every_lane > @places
@@ -406,7 +422,7 @@ module VBlank
             @key_on_parts[2] += lane_switch_cycles if @lanes.positive?
             @key_on_parts << lanes_frame_cycles(lane_effects) if @places.positive?
             voices_keyed = @key_on_parts.sum
-            heard = voices + resting(effect_songs).size # every note heard, a song's or an effect's
+            heard = voices + resting(kept_pairs.map(&:last)).size # every note heard, a song's or an effect's
             each_heard = (swelling.positive? ? SWELL_START : 0) + (fades || drums_swell ? SWELL_RISE : 0) + (slides ? SLIDE_START : 0) +
                          (alone ? CLAIM_ALONE : 0) + (steps ? HEARD_STEPS : 0)
             song_part = (@lanes.positive? ? LANE_VOICE_PART : SONG_PART) + (levels ? SONG_PART_LEVEL : 0)
@@ -416,7 +432,7 @@ module VBlank
             # The words of asks of no group decided at the mark, which the walk's sum takes up where
             # it counts their starts ("The asks and the walk together").
             free_decides = free_word_decide_cycles(numbered, effect_songs)
-            walk = walk_cycles(plan.effects.zip(effect_songs), effect_voices, free_decides, steps: steps) + song_frame + (heard * each_heard)
+            walk = walk_cycles(numbered, plan.effects.size, effect_songs, effect_voices, free_decides, steps: steps) + song_frame + (heard * each_heard)
             stepped = (steps ? STEPS : 0) + (slides ? SLIDE_STEP : 0) + (swelling.positive? ? SWELL_STEP + (swelling * SWELL_STEP_VOICE) : 0)
             read_ahead = READ_AHEAD + (song_parts.to_i * READ_AHEAD_PART) + (fades || alone ? square_parts(tunes) * READ_AHEAD_FADE : 0)
             read_ahead += places_ahead_cycles if @places.positive?
@@ -898,19 +914,36 @@ module VBlank
           # effect_finish), its steps stopped where +steps+. +effects+ are [EffectPlan::Effect, its
           # song] pairs in rank order, and +free_decides+ each word of effects of no group's
           # deciding (#free_word_decide_cycles).
-          def walk_cycles(effects, effect_voices, free_decides, steps:)
-            effect_songs = effects.map(&:last)
-            stepped = effect_songs.map { |song| most_events(song) * (EVENT + @event_shared) }.max(looks_at_most(effect_songs, effect_voices)).sum
-            numbered = effects.each_with_index
-            free, grouped = numbered.partition { |(effect, _), _| effect.group.zero? }
+          def walk_cycles(numbered, effect_count, effect_songs, effect_voices, free_decides, steps:)
+            working = numbered.map { |_, number| effect_songs.fetch(number) }
+            stepped = working.map { |song| most_events(song) * (EVENT + @event_shared) }.max(looks_at_most(working, effect_voices)).sum
+            free, grouped = numbered.partition { |effect, _| effect.group.zero? }
             # Every effect, and more where an ask of no group can be being reached (SoundProgram's
             # FREE_ASKS): each effect tests for its ask, and each word's first takes the word's asks.
-            asks = free.empty? ? 0 : (effects.size * WALK_ASKS) + (((effects.size + 7) / 8) * WALK_WORD)
-            walked = (effects.size * WALK) + asks +
-                     free.group_by { |_, number| number / 8 }.sum { |word, members| free_word_cycles(members.map { |(_, song), _| song }, free_decides.fetch(word)) } +
-                     grouped.group_by { |(effect, _), _| effect.group }.values
-                            .sum { |members| members.map { |(_, song), _| [START + due_start_cycles(song) + ENDED, later_cycles(song)].max }.max }
-            walked + stepped + ((effect_voices + resting(effect_songs).size) * HEARD) + (effect_voices * (RELEASE + (steps ? RELEASE_STEPS : 0) + DUE_HELD))
+            asks = free.empty? ? 0 : (effect_count * WALK_ASKS) + (((effect_count + 7) / 8) * WALK_WORD)
+            walked = (effect_count * WALK) + asks +
+                     free.group_by { |_, number| number / 8 }.sum { |word, members| free_word_cycles(members.map { |_, number| effect_songs.fetch(number) }, free_decides.fetch(word)) } +
+                     grouped.group_by { |effect, _| effect.group }.values
+                            .sum { |members| members.map { |_, number| song = effect_songs.fetch(number); [START + due_start_cycles(song) + ENDED, later_cycles(song)].max }.max }
+            walked + stepped + ((effect_voices + resting(working).size) * HEARD) + (effect_voices * (RELEASE + (steps ? RELEASE_STEPS : 0) + DUE_HELD))
+          end
+
+          # The numbers, in rank order, of the effects of no group a wake can have running when the game caps them at +at_once+
+          # (nil for no cap, and nil back): the +at_once+ that cost the most, each at its dearest frame and the notes it plays.
+          # Any other set of that many costs no more, since an effect's share is its own and the shared parts are the game's whole.
+          def dearest_free_numbers(numbered, effect_songs, at_once)
+            return nil if at_once.nil?
+
+            free = numbered.select { |effect, _| effect.group.zero? }
+            return nil if free.size <= at_once
+
+            free.max_by(at_once) { |_, number| free_effect_cycles(effect_songs.fetch(number)) }.map(&:last).to_set
+          end
+
+          # One effect of no group's dearest share of a wake: its start or its other frames, and the voices and places it works.
+          def free_effect_cycles(song)
+            [START_FREE + due_start_cycles(song) + lane_started_cycles(song), later_free_cycles(song)].max +
+              (own_voices(song).size * (HEARD + RELEASE)) + (IR::Tunes.recorded_parts(song) * (LANE_NOTE + LANE_FINISH_NOTE))
           end
 
           # A word of effects of no group in the walk, +songs+ its effects', +decide+ its asks'
