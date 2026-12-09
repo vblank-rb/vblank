@@ -142,14 +142,14 @@ class TestDiveExampleCartridge < Minitest::Test
     v = at_the_blackout
     BLACKOUT_BY.times do
       v.step(1, keys: KEY_DOWN)
-      break if v.var(:state) == Dive::OVER
+      break if v.var(:flow_state) == Dive::OVER
     end
-    assert_equal Dive::OVER, v.var(:state), "the world went dark and the dive never ended"
+    assert_equal Dive::OVER, v.var(:flow_state), "the world went dark and the dive never ended"
 
     v.step(1, keys: KEY_START)
     v.step(4)
 
-    assert_equal Dive::PLAY, v.var(:state), "START did not start another dive"
+    assert_equal Dive::PLAY, v.var(:flow_state), "START did not start another dive"
     assert_equal Dive::Gauge::FULL, v.var(:air), "the new dive did not start with a full tank"
   end
 

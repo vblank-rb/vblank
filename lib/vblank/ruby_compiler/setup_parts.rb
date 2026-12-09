@@ -33,7 +33,7 @@ module VBlank
         # A `part` line naming its part by anything but a Symbol written there (`part PLAY`) opens a part the tree does not tell.
         @named_parts = @lines.none? { |line| part_line?(line) && line.block.nil? && plain_part(line).nil? }
         @owners = {}
-        @call_lines = call_lines_of_the_game_block
+        @call_lines = game_block_call_lines
         @older = {}
         @marked = {}
       end
@@ -94,7 +94,7 @@ module VBlank
       def made_owners(name, part_calls, &older)
         found = owners(name, part_calls)
         return found unless found.is_a?(Array)
-        return found if writes_of(@block.body, name, 0) == 1 && @lines.any? { |line| made_on_the_line?(line, name, &older) }
+        return found if writes_of(@block.body, name, 0) == 1 && @lines.any? { |line| made_on_line?(line, name, &older) }
 
         Unknown.new(words: "where setup makes a field the game changes, of the object in `#{name}`",
                     fix: "To fix this, make the object with `#{name} = #{name.capitalize}.new` on a line of the game block, and set `#{name}` nowhere else.")
@@ -103,7 +103,7 @@ module VBlank
       private
 
       # The local each line of the game block that is `name = call { ... }` sets, by the line's number.
-      def call_lines_of_the_game_block
+      def game_block_call_lines
         @lines.each_with_object({}) do |line, found|
           next unless line.is_a?(Prism::LocalVariableWriteNode) && line.value.is_a?(Prism::CallNode) && line.value.block.is_a?(Prism::BlockNode)
 
@@ -158,7 +158,7 @@ module VBlank
 
       # Is +line+ `name = Kind.new(...)`, or a call given a block (`name = list.each_with_object({}) { ... }`) that gave an object
       # that was not older than the line (+older+ asks it of the local), so the block made it as the line ran?
-      def made_on_the_line?(line, name, &older)
+      def made_on_line?(line, name, &older)
         return false unless line.is_a?(Prism::LocalVariableWriteNode) && line.name == name && line.value.is_a?(Prism::CallNode)
 
         call = line.value

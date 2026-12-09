@@ -150,11 +150,11 @@ module VBlank
         freeze
       end
 
-      def on?(name) = !@off.include?(name)
+      def enabled?(name) = !@off.include?(name)
 
       # The answer of +proof+ where the shortcut +name+ is on, or nil where it is off and +proof+ never runs.
       def proved(name)
-        on?(name) ? yield : nil
+        enabled?(name) ? yield : nil
       end
 
       # Is +proof+'s answer true, where the shortcut +name+ is on?

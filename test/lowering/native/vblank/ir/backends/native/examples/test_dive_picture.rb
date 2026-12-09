@@ -32,9 +32,9 @@ class TestDivePicture < Minitest::Test
 
     assert_native_matches_reference program, frames: FRAMES, buttons: RUN, played: moments
 
-    assert_equal Dive::TITLE, moments[TITLE_FRAMES - 2].variables[:state], "the title should have had its forty frames"
-    assert(moments.any? { |moment| moment.variables[:blacking_out] == 1 }, "the air should have run out and the world gone dark")
-    assert(moments.any? { |moment| moment.variables[:state] == Dive::OVER }, "and the dive ended")
-    assert_equal Dive::PLAY, moments.last.variables[:state], "and START should have begun another"
+    assert_equal Dive::TITLE, moments[TITLE_FRAMES - 2].variables[:flow_state], "the title should have had its forty frames"
+    assert(moments.any? { |moment| moment.variables[:play_blacking_out] == 1 }, "the air should have run out and the world gone dark")
+    assert(moments.any? { |moment| moment.variables[:flow_state] == Dive::OVER }, "and the dive ended")
+    assert_equal Dive::PLAY, moments.last.variables[:flow_state], "and START should have begun another"
   end
 end

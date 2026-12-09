@@ -198,7 +198,7 @@ module VBlank
     # the width of a table, the rows of a pool. Where that shortcut is off (`rake test:compiler PLAIN=1`) it builds something else
     # by design, so the test is left out, saying +why+. A run with every shortcut on plays it.
     def skip_when_shortcut_is_off(name, why)
-      skip_on_this_machine("the shortcut #{name} is off: #{why}") unless RubyCompiler::Shortcuts.default.on?(name)
+      skip_on_this_machine("the shortcut #{name} is off: #{why}") unless RubyCompiler::Shortcuts.default.enabled?(name)
     end
 
     # The player's copy of the original +game+ (an Original::Game) is made from, for a test that reads

@@ -1472,17 +1472,17 @@ module VBlank
 
       # The passes that leave a copy out, or let variables share one, run only where the shortcut is on (Shortcuts).
       def drop_unneeded_field_copies
-        return unless shortcuts.on?(:copies_dropped)
+        return unless shortcuts.enabled?(:copies_dropped)
 
         super
         drop_unneeded_item_copies { |list| compiled_list?(list) }
       end
 
-      def drop_unread_pass_locals = (super if shortcuts.on?(:copies_dropped))
+      def drop_unread_pass_locals = (super if shortcuts.enabled?(:copies_dropped))
 
       # A check of an Array's size that the lines before it have answered is left out (IR::KnownSizes).
       def drop_checks_known_to_pass
-        return unless shortcuts.on?(:sizes_in_flow) || shortcuts.on?(:floors_of_nonnegatives)
+        return unless shortcuts.enabled?(:sizes_in_flow) || shortcuts.enabled?(:floors_of_nonnegatives)
 
         IR::KnownSizes.drop!(@program, IR::UnneededCopies.names_outside_main_flow(@program),
                              fraction_var: ->(name) { @fraction_vars.key?(name) },
@@ -1490,7 +1490,7 @@ module VBlank
                              prove_floors: ->(&proof) { shortcuts.proved?(:floors_of_nonnegatives, &proof) })
       end
 
-      def share_pass_local_slots = (super if shortcuts.on?(:copies_dropped))
+      def share_pass_local_slots = (super if shortcuts.enabled?(:copies_dropped))
 
       # The tables that the finished program reads are set aside before the game starts (ArrayTables).
       def emit_boot_inits

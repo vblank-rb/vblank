@@ -247,7 +247,7 @@ module VBlank
       def refuse_unpicked_scene_setups!
         unpicked = scene_setups.find { |routine, _| !@scene_gates.key?(routine) } or return
 
-        routine, setup = unpicked
+        _routine, setup = unpicked
         raise ArgumentError, "#{setup.line_words} at #{setup.at} makes a scene whose `update` the game loop never runs, so what " \
                              "it declares is never on screen. To fix this, call `update` of the scene in the game loop, or " \
                              "remove the `scene` line."
