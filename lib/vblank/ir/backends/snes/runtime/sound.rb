@@ -899,6 +899,10 @@ module VBlank
               asm.rep(0x20)
             end
 
+            # Whether rt_sound_frame has nothing to do: no songs or recordings played on the console's own player and no
+            # effects struck inside the frame. The pass's wait then does not call it.
+            def frame_idle?(memory, songs, samples) = !songs && !samples && !memory.reserved?(AHEAD)
+
             # rt_sound_frame, where a pass's wait ends: for every frame the pass took, the recordings'
             # count moved on and then the music played (Reference#advance_frame's order: the mix, then
             # the player); and, kept for the pass, which recordings sound then (Recordings). It ends at
@@ -906,6 +910,8 @@ module VBlank
             # marks sent, the interpreter's log as the pass's frame boundary leaves it
             # (HeadlessRun#read_pass_boundary); the label costs no bytes.
             def emit_frame(asm, memory, songs, samples)
+              return if frame_idle?(memory, songs, samples) # Frame.emit puts rt_sound_frame_done where the call would be
+
               asm.label("rt_sound_frame")
               if songs || samples
                 asm.lda(asm.abs(memory[Frame::FRAMES_TAKEN]))
