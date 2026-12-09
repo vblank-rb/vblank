@@ -34,20 +34,17 @@ module GridCursor
 
     # The cursor's cell, starting in the middle. It's just two variables counted in
     # cells; the board turns them into pixels.
-    cx = var :cx, cols / 2
-    cy = var :cy, rows / 2
-    board.set_cell cx, cy, :cyan
-    cursor = { x: cx, y: cy }
+    cursor = { x: var(:cx, cols / 2), y: var(:cy, rows / 2) }
+    board.set_cell cursor[:x], cursor[:y], :cyan
 
     game_loop do
       # Move one cell per tap. Each step is the incremental dance: rub out the cell
       # we're on, step the coordinate, keep it on the board, then light the cell we
       # land on. Two cells change and the picture never tears.
       step = proc do |axis, delta, last|
-        board.clear_cell cx, cy
-        cursor[axis] += delta
-        cursor[axis].clamp! 0, last
-        board.set_cell cx, cy, :cyan
+        board.clear_cell cursor[:x], cursor[:y]
+        cursor[axis] = (cursor[axis] + delta).clamp(0, last)
+        board.set_cell cursor[:x], cursor[:y], :cyan
       end
 
       step.call(:x, -1, cols - 1) if pressed(:left)

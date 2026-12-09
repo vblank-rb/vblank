@@ -27,7 +27,6 @@ class TestExamplesOnTheCompiler < Minitest::Test
   NOT_BUILT = {
     breakout: "breakout.rb: `start_over` or `keep part:` in a game where setup makes a field the game changes, of the object in `alive` cannot run on the console.",
     dive: "dive.rb: A place that holds the game and that the game changes cannot run on the console yet.",
-    grid_cursor: "grid_cursor.rb: A field that holds a `var` line's number, and that the game changes, where another place of setup holds it too, cannot run on the console yet.",
     hero: "hero.rb: A place that holds whole numbers, then is given a Symbol (another kind), cannot run on the console yet.",
     jukebox: "jukebox.rb: An Array that holds a number the game works out, and that the game changes, cannot run on the console yet.",
     meadow: "meadow.rb: `draw_text` under a test of a number that the game changes, above `game_loop`, cannot run on the console.",

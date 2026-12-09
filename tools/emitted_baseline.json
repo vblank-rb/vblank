@@ -134,19 +134,19 @@
       "data": 3089
     },
     "grid_cursor": {
-      "code": 6804,
+      "code": 6764,
       "data": 0
     },
     "grid_cursor@gbc": {
-      "code": 10960,
-      "data": 8416
+      "code": 10983,
+      "data": 7712
     },
     "grid_cursor@genesis": {
-      "code": 4500,
+      "code": 4492,
       "data": 44
     },
     "grid_cursor@snes": {
-      "code": 15286,
+      "code": 15314,
       "data": 555
     },
     "hero": {
