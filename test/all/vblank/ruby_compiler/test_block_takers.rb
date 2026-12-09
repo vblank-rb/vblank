@@ -46,7 +46,6 @@ class TestBlockTakers < Minitest::Test
 
   # Each block changes a number the old front end would change as the game plays.
   REFUSED = {
-    "on_tick" => proc { n = 0; t = timer(:t, per_second: 1); t.on_tick { n += 1 }; game_loop { n = 0 } },
     "bounce!" => proc { x = var(:x, 1); v = var(:v, 1); n = 0; x.bounce!(v, 0..9) { n += 1 }; game_loop { n = 0 } },
     "each" => proc { l = list(:l, capacity: 2); n = 0; l.each { |item| n += item }; game_loop { n = 0 } },
     "each_with_index" => proc { l = list(:l, capacity: 2); n = 0; l.each_with_index { |item, at| n += item + at }; game_loop { n = 0 } },

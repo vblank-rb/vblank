@@ -62,8 +62,7 @@ module VBlank
       # Builder#once_a_frame: one inside a routine nothing calls still runs once the timer does,
       # and a second block for the same timer replaces the first.
       def on_tick(&block)
-        RubyCompiler.refuse_game_block!(@builder, :on_tick, block)
-        @builder.record_container(IR::Build.on_timer(@name), &block)
+        @builder.record_timer_tick(@name, &block)
         self
       end
 

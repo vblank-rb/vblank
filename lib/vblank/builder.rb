@@ -1126,6 +1126,10 @@ module VBlank
       node
     end
 
+    # Records +block+ as what timer +name+ runs at each tick (Timer#on_tick). A hook of its own, so a game on the
+    # plain Ruby compiler has the block walked as game code (RubyCompiler::PerFrameVerbs#record_timer_tick).
+    def record_timer_tick(name, &block) = record_container(IR::Build.on_timer(name), &block)
+
     # A reusable hidden variable a handle can round-trip a read-modify-write through —
     # e.g. a {FieldRef} mutating a pool slot (load the slot, apply a Value mutator, store
     # it back). One is enough: such mutations are sequential statements, never nested.

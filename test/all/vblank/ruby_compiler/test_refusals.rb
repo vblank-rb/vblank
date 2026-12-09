@@ -553,8 +553,8 @@ class TestRefusals < Minitest::Test
     refused("xs[] ||=", /`xs\[\] \|\|= 1`/, on: :compiled) { m = 0; xs = [1]; game_loop { m += 1; xs[] ||= 1 } }
     refused("xs[] +=", /`xs\[\] \+= 1`/, on: :compiled) { m = 0; xs = [1]; game_loop { m += 1; xs[] += 1 } }
     refused("start_over arr", /`start_over` or `keep part:` in a game that changes an Array \(`\[k\]` made at/, on: :compiled) { part :play; ys = nil; k = 0; game_loop { k += 1; ys = [k] if k == 1; ys << k if ys.size < 3; start_over :play if k == 4 } }
-    refused("timer arr", /A block given to `on_tick` cannot run/, on: :compiled) { tick = timer :tick, per_second: 120; xs = [1]; k = 0; func(:a) { xs[0] += 1 }; tick.on_tick { call :a }; game_loop { k += 1; xs[0] = k } }
-    refused("timer row gone", /A block given to `on_tick` cannot run/, on: :compiled) { tick = timer :tick, per_second: 120; @a = [1]; @b = [2]; k = 0; func(:a) { @a[0] += 1 }; tick.on_tick { call :a }; game_loop { k += 1; @a = @b if k == 2; @b = [k] if k == 4 } }
+    refused("timer arr", /A timer.s `on_tick` block that uses/, on: :compiled) { tick = timer :tick, per_second: 120; xs = [1]; k = 0; func(:a) { xs[0] += 1 }; tick.on_tick { call :a }; game_loop { k += 1; xs[0] = k } }
+    refused("timer row gone", /A timer.s `on_tick` block that uses/, on: :compiled) { tick = timer :tick, per_second: 120; @a = [1]; @b = [2]; k = 0; func(:a) { @a[0] += 1 }; tick.on_tick { call :a }; game_loop { k += 1; @a = @b if k == 2; @b = [k] if k == 4 } }
   end
 
   def test_loops_rooms_and_onces

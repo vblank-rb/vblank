@@ -512,7 +512,17 @@ module VBlank
         start
       end
 
+      # Refuses an Array given to a place in a timer's `on_tick` block: the tick runs between any two lines, and the
+      # place would hold another Array part way through a line that reads it.
+      def refuse_array_given_in_tick!(node, given)
+        return unless @builder.walking_timer_tick?
+        return unless given.instance_of?(Array) || given.is_a?(ArrayRoom) || given.is_a?(MadeArrayRoom) || given.is_a?(PooledArray)
+
+        refuse_not_built!(node, "A timer's `on_tick` block that gives a place another Array")
+      end
+
       def write_field(node, object, name, given)
+        refuse_array_given_in_tick!(node, given)
         object = slot_of_setup_object(object, node) if room_object?(object)
         return write_made_field(node, object, name, given) if object.is_a?(Kinds::Made)
 

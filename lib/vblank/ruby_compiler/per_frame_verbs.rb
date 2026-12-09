@@ -251,6 +251,24 @@ module VBlank
       def repeat(*, **, &) = super(*, **, &per_frame_block(&))
       def each_pass(*, &) = super(*, &per_frame_block(&))
 
+      # A timer's tick block is game code the timer runs between any two lines (`Timer#on_tick`).
+      def record_timer_tick(name, &block)
+        walked = per_frame_block(&block)
+        super(name) do |*given|
+          was = @ruby_compiler_in_tick
+          @ruby_compiler_in_tick = true
+          begin
+            walked.call(*given)
+          ensure
+            @ruby_compiler_in_tick = was
+          end
+        end
+      end
+
+      # Is a timer's tick block being walked? A place given another Array there would change what the game's lines read
+      # while one of them is part way through, which no list of the build names (Walk#refuse_array_given_in_tick!).
+      def walking_timer_tick? = @ruby_compiler_in_tick == true
+
       # A bend asks its block each row's offset as the game plays (`Background#scroll_each_row`).
       def record_row_bend(name, row_var, &) = super(name, row_var, &game_answer_block(&))
 
