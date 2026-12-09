@@ -10,7 +10,7 @@ class TestSNESRowBands < Minitest::Test
   STEPS = 320
   ART = (["#.#.#.#."] * 8).join("\n").freeze
 
-  private def game(in_scene:)
+  private def game(inside_scene:)
     b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :snes))
     steps = STEPS
     b.instance_eval do
@@ -25,11 +25,11 @@ class TestSNESRowBands < Minitest::Test
         layer = background :logo, tiles: :set, map: "####"
         layer.scroll_each_row { |row| row >= split ? lower - upper : 0 }
       end
-      put_up.call unless in_scene
-      scene(:title) { put_up.call } if in_scene
+      put_up.call unless inside_scene
+      scene(:title) { put_up.call } if inside_scene
       var :state, 0
       game_loop do
-        call({ 0 => :title }, number: :state) if in_scene
+        call({ 0 => :title }, number: :state) if inside_scene
         repeat(steps) { work += 1 }
         lower += 1
       end
@@ -44,10 +44,10 @@ class TestSNESRowBands < Minitest::Test
   end
 
   def test_a_two_band_scroll_keeps_a_busy_pass_on_its_frame
-    assert_empty long_passes(game(in_scene: false))
+    assert_empty long_passes(game(inside_scene: false))
   end
 
   def test_a_two_band_scroll_in_a_scene_keeps_a_busy_pass_on_its_frame
-    assert_empty long_passes(game(in_scene: true))
+    assert_empty long_passes(game(inside_scene: true))
   end
 end

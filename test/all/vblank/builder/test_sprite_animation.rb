@@ -11,10 +11,10 @@ module SpriteAnimationGames
   # frames, over a white field. It halts after +run+ frames so what's on screen is
   # deterministic: it shows red for the first 4 frames, then blue for the next 4.
   #
-  # +in_scene+ declares the blinker inside a scene instead of above the game loop. A scene's
+  # +inside_scene+ declares the blinker inside a scene instead of above the game loop. A scene's
   # body is built after the loop that runs it, which is the order that once left such a
   # sprite on its first picture for ever.
-  private def blinker(mode:, run:, rate: 4, in_scene: false)
+  private def blinker(mode:, run:, rate: 4, inside_scene: false)
     builder = Builder.new
     builder.instance_eval do
       screen mode
@@ -33,7 +33,7 @@ module SpriteAnimationGames
         f += 1
         halt if f >= run
       end
-      if in_scene
+      if inside_scene
         var :state, 0
         scene :play do
           declare.call
@@ -81,13 +81,13 @@ class TestSpriteAnimation < Minitest::Test
   end
 
   def test_a_software_sprite_declared_inside_a_scene_cycles
-    assert_equal Color.resolve(:red),  spot(blinker(mode: :bitmap, run: 4, in_scene: true))
-    assert_equal Color.resolve(:blue), spot(blinker(mode: :bitmap, run: 6, in_scene: true)), "it has flipped"
+    assert_equal Color.resolve(:red),  spot(blinker(mode: :bitmap, run: 4, inside_scene: true))
+    assert_equal Color.resolve(:blue), spot(blinker(mode: :bitmap, run: 6, inside_scene: true)), "it has flipped"
   end
 
   def test_a_hardware_sprite_declared_inside_a_scene_cycles
-    assert_equal Color.resolve(:red),  spot(blinker(mode: :tiled, run: 3 + framework_drawing_lag, in_scene: true))
-    assert_equal Color.resolve(:blue), spot(blinker(mode: :tiled, run: 5 + framework_drawing_lag, in_scene: true)), "it has flipped"
+    assert_equal Color.resolve(:red),  spot(blinker(mode: :tiled, run: 3 + framework_drawing_lag, inside_scene: true))
+    assert_equal Color.resolve(:blue), spot(blinker(mode: :tiled, run: 5 + framework_drawing_lag, inside_scene: true)), "it has flipped"
   end
 
   # --- friendly guardrails ---

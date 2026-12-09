@@ -14,9 +14,9 @@ class TestSpriteAnimationCartridge < Minitest::Test
 
   def test_a_flipbook_declared_inside_a_scene_cycles_on_the_console
     %i[tiled bitmap].each do |mode|
-      red = assert_emulator_loads_rom(rom_for(blinker(mode: mode, run: 4, in_scene: true)), frames: 6)
+      red = assert_emulator_loads_rom(rom_for(blinker(mode: mode, run: 4, inside_scene: true)), frames: 6)
       assert red.red?(44, 44), "#{mode}: the first frame renders red, got 0x#{format('%04X', red.pixel_gba(44, 44))}"
-      blue = assert_emulator_loads_rom(rom_for(blinker(mode: mode, run: 6, in_scene: true)), frames: 8)
+      blue = assert_emulator_loads_rom(rom_for(blinker(mode: mode, run: 6, inside_scene: true)), frames: 8)
       assert blue.blue?(44, 44), "#{mode}: it has flipped to blue, got 0x#{format('%04X', blue.pixel_gba(44, 44))}"
     end
   end

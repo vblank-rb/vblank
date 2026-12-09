@@ -308,9 +308,9 @@ module PackTilePictureGames
 
   # A game of the made-up original for +platform+ whose map is +words+, its tile 2 taking turns
   # through the slot :belt. +step+ is run every pass, handed the group and a count of passes. With
-  # +in_scene+ the background is declared in the scene that shows it, the group outside it. With
+  # +inside_scene+ the background is declared in the scene that shows it, the group outside it. With
   # +second_key+ tile 3 takes turns too, through the same pictures one further on.
-  private def belt_game_and_file(folder, platform: :gba, words: WORDS, options: VBlank::Cartridge::Options.new, in_scene: false,
+  private def belt_game_and_file(folder, platform: :gba, words: WORDS, options: VBlank::Cartridge::Options.new, inside_scene: false,
                                  second_key: false, &step)
     layout = platform == :genesis ? MadeUpOriginalLayouts::HIGH_HALF_FIRST : LOW_HALF_FIRST
     from = original(folder, platform, [*PLACES, *BELT].map(&layout).join, words)
@@ -330,7 +330,7 @@ module PackTilePictureGames
         screen :tiled
         background :world, tiles: pack[:video], map: pack[:map], colors: pack[:palette], across: words.length
       end
-      if in_scene
+      if inside_scene
         var :where, 0
         scene :play do
           instance_exec(&show)
@@ -445,7 +445,7 @@ class TestPackTilePictures < Minitest::Test
   end
 
   def test_a_background_declared_in_a_scene_shows_the_picture_shown
-    program = belt_game(in_scene: true) { |belt, tick| belt.show 1 if tick == 6 }
+    program = belt_game(inside_scene: true) { |belt, tick| belt.show 1 if tick == 6 }
 
     assert_belt_shows(screen_after(program, 5), 0, "before")
     assert_belt_shows(screen_after(program, 10), 1, "after")

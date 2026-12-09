@@ -64,9 +64,9 @@ class TestPackBackgroundBanksOnTheColor < Minitest::Test
 
   # The eight-bank screen walked up from black, told a cell of tile 0 (which draws nothing) and one
   # of tile 1, both in bank 3: the blank one is written over a drawn cell on the second pass, and
-  # the drawn one over the next on the third. With +in_scene+ the screen is a scene's, and a second
+  # the drawn one over the next on the third. With +inside_scene+ the screen is a scene's, and a second
   # scene, never shown, draws from HUT_LISTS.
-  private def eight_banks_with_a_blank_told_cell(from, in_scene: false)
+  private def eight_banks_with_a_blank_told_cell(from, inside_scene: false)
     shown = EIGHT_BANKS_SCREEN
     hut_lists = HUT_LISTS
     blank = VBlank::Original::MapCell::Cell.new(tile: 0, bank: 3)
@@ -93,7 +93,7 @@ class TestPackBackgroundBanksOnTheColor < Minitest::Test
         world.set_cell 3, 0, blank if step == 2
         world.set_cell 4, 0, drawn if step == 3
       end
-      unless in_scene
+      unless inside_scene
         field.call
         next game_loop do
           wait_vblank
@@ -129,7 +129,7 @@ class TestPackBackgroundBanksOnTheColor < Minitest::Test
   def test_a_told_cell_that_draws_nothing_takes_no_list_in_a_scene_bringing_its_own_lists
     Dir.mktmpdir do |folder|
       from = color_original(folder, EIGHT_BANKS_SCREEN)
-      game_player.run(eight_banks_with_a_blank_told_cell(from, in_scene: true), frames: COLOR_WALK_STEPS + 4)
+      game_player.run(eight_banks_with_a_blank_told_cell(from, inside_scene: true), frames: COLOR_WALK_STEPS + 4)
     end
   end
 

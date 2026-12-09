@@ -21,7 +21,7 @@ class TestPackTilePicturesCartridge < Minitest::Test
 
   def test_the_cartridge_shows_the_tile_of_a_background_in_a_scene_as_the_interpreter_does
     Dir.mktmpdir do |folder|
-      program, = belt_game_and_file(folder, in_scene: true) { |belt, tick| belt.show((tick / 2) % 3) }
+      program, = belt_game_and_file(folder, inside_scene: true) { |belt, tick| belt.show((tick / 2) % 3) }
 
       assert_backends_agree(program, frames: 1..9, name: "PACKBELTS")
     end

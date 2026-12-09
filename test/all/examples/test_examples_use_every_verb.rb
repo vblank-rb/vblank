@@ -29,9 +29,6 @@ class TestExamplesUseEveryVerb < Minitest::Test
   # consoles could call it only behind a branch for one console. .claude/dsl/input.md shows it.
   # `pool` is what an Array of Structs is built as, and the examples write that Array
   # (examples/sparks.rb, dive, shmup), which builds a pool on the golden path all the same.
-  # `in_scene` builds what the same lines at the top of a scene's body build, which every example
-  # with scenes has (test/lowering/gba/vblank/builder/test_scene_parts_cartridge.rb holds the
-  # bytes alike), and moving an example's parts into one would change what that example shows.
   # `sound_driver` describes how a retail original's sound driver keeps time, for a port to sound as
   # it did; an example's songs keep VBlank's own time, and named with no settings it builds nothing.
   # Its tests play it on every run (test/all/vblank/builder/test_sound_driver.rb).
@@ -46,7 +43,7 @@ class TestExamplesUseEveryVerb < Minitest::Test
   # `seed` starts the game's random numbers, which the examples do as plain Ruby with `Random.new(seed)` (sparks, pacman,
   # shmup, wanderers), and that builds the same. test/all/vblank/builder/test_random.rb plays the verb on every run.
   NOT_FOR_AN_EXAMPLE = %i[debug_halt dump_func entry data_pack shell_screen colors_name_of built_for_computer?
-                          pulled pool in_scene sound_driver table_groups hold_frame adlib_song adlib_effect seed].freeze
+                          pulled pool sound_driver table_groups hold_frame adlib_song adlib_effect seed].freeze
 
   def test_every_verb_is_called_in_an_example
     called = Dir[VBlank.root.join("examples/**/*.rb").to_s].each_with_object(Set.new) do |path, names|
