@@ -1551,6 +1551,11 @@ module VBlank
     # The lines #record_handed_name_write kept, for the warning.
     attr_reader :handed_name_writes
 
+    # The place ("hero.rb:42") of the line the compiler is walking, or nil while no line is walked
+    # (RubyCompiler::PerFrameVerbs#at_source sets it). Messages::AuthorSource asks, since the walk's Ruby
+    # stack holds no frame of the author's file and reading it finds nothing.
+    attr_reader :walked_source
+
     # A line outside game code kept a button's answer in +local+ for game code to read
     # (DSL::Value#record_kept_button). One warning for each line.
     def record_kept_button(local)

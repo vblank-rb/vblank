@@ -389,7 +389,65 @@ class TestUnpackingRoutines < Minitest::Test
     end
   end
 
-  private
+# A routine walked from its tree knows the line it is walking, so a handle made on that line asks no Ruby stack for
+# the author's line: the stack of a walk holds no frame of the author's file, and reading all of it finds nothing.
+# The stack is read for what is declared before the walk, the same however long the routine is.
+def test_a_walked_routine_reads_the_ruby_stack_no_more_for_more_lines
+  Dir.mktmpdir do |folder|
+    from = original(folder)
+    short = reads_of_the_stack_for_author_lines { built_pack_of(short_routine_game(from)) }
+    long = reads_of_the_stack_for_author_lines { built_pack_of(long_routine_game(from)) }
+
+    assert_equal short, long
+  end
+end
+
+private
+
+def built_pack_of(game) = VBlank::Cartridge::EvaluatedGame.new(game_block_for(:compiled, game)).made_data_pack_file
+
+# How many times the author-line lookup reads the Ruby stack while the block runs.
+def reads_of_the_stack_for_author_lines
+  reads = 0
+  trace = TracePoint.new(:c_call) { |point| reads += 1 if point.method_id == :caller_locations && point.self.equal?(VBlank::Messages::AuthorSource) }
+  trace.enable { yield }
+  reads
+end
+
+# A game whose routine is one line.
+def short_routine_game(from)
+  proc do
+    pack = data_pack(from: from, version: "1") do |slots|
+      slots.numbers :out, count: 4, width: :byte, signed: false
+      slots.fill_from_copy { |copy, given| given[:out][0] = copy.byte(SPEEDS_AT) }
+    end
+    out = table :out, pack[:out]
+    m = 0
+    game_loop { m = out[0] }
+  end
+end
+
+# A game whose routine is a loop of arithmetic, each line of it walked from its tree.
+def long_routine_game(from)
+  proc do
+    pack = data_pack(from: from, version: "1") do |slots|
+      slots.numbers :out, count: 4, width: :byte, signed: false
+      slots.fill_from_copy do |copy, given|
+        total = 0
+        repeat(8) do |i|
+          total += (copy.byte(SPEEDS_AT + i) * 2) + 1
+          total ^= i << 1
+          total += copy.byte(SPEEDS_AT + 1) - (total >> 1)
+          total &= 0xFFFF
+        end
+        given[:out][0] = total & 0xFF
+      end
+    end
+    out = table :out, pack[:out]
+    m = 0
+    game_loop { m = out[0] }
+  end
+end
 
   # A compiled builder whose pack is left out, so its unpacking is built when it is asked for, not in a game's build.
   def compiled_unpacking_builder

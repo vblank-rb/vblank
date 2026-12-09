@@ -21,6 +21,10 @@ module VBlank
       # "file.rb:12", or nil when every frame is the framework's own — which happens when
       # the framework builds something for the author rather than at their asking.
       def author_source
+        # A line being walked by the compiler knows its own place, and its Ruby stack names only the compiler.
+        walked = Builder::Session.builder&.walked_source
+        return walked if walked
+
         from = 1
         size = FRAMES_FIRST
         # A few frames at a time: the author's code is nearest, and a backtrace of every frame is costly deep in a build.
