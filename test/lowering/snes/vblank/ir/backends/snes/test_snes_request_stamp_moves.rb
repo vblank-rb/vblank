@@ -11,10 +11,10 @@ class TestSNESRequestStampMoves < Minitest::Test
   Reference = VBlank::IR::Backends::Reference
 
   Started = Data.define(:entry, :wake)
-  FakeStamps = Struct.new(:span, :ticks) do
+  FakeStamps = Struct.new(:span, :ticks, :row_seen) do
     def words_span(_frame) = span
     def tick_moment(number) = ticks.call(number)
-    def row_word_seen(_moment) = nil
+    def row_word_seen(_moment) = row_seen
   end
 
   TICK_WAKES = 6
@@ -27,12 +27,21 @@ class TestSNESRequestStampMoves < Minitest::Test
     @frame = (@timeline.timer_wake(@heard) / @timeline.blank(1)).floor
   end
 
-  private def moves(span:, took_start:, starts_on_tick: true)
-    stamps = FakeStamps.new(span, ->(number) { @timeline.timer_wake(number) })
-    heard = [Reference::HeardEffect.new(name: :beep, wake: @heard)]
-    start = @heard + TICK_WAKES - 1
-    SNES::RequestStampMoves.new(timeline: @timeline, stamps: stamps, rows: [], heard_effects: heard, starts_on_tick: starts_on_tick)
-                           .moves([Started.new(entry: EFFECT, wake: Reference::Wake.timer(start))], [[took_start, EFFECT]])
+  # The wakes the effects' count came round on: a tick every TICK_WAKES wakes, one of them the interpreter's start.
+  private def ticks = (0..5).map { |at| @heard - 1 + (TICK_WAKES * at) }
+
+  private def hearing(wake, name: :beep) = Reference::HeardEffect.new(name: name, wake: wake)
+
+  # The interpreter started EFFECT (or +entry+) on wake +start+, the first tick after its hearing, and the cartridge
+  # started it on wake +took_start+.
+  private def moves(span:, took_start:, starts_on_tick: true, heard: [hearing(@heard)], start: @heard + TICK_WAKES - 1,
+                    effect_ticks: ticks, rows: [], row_seen: nil, entry: EFFECT, others: [])
+    stamps = FakeStamps.new(span, ->(number) { @timeline.timer_wake(number) }, row_seen)
+    SNES::RequestStampMoves.new(timeline: @timeline, stamps: stamps, rows: rows, heard_effects: heard, effect_ticks: effect_ticks,
+                                starts_on_tick: starts_on_tick)
+                           .moves([Started.new(entry: entry, wake: Reference::Wake.timer(start)),
+                                   *others.map { |other, wake, _| Started.new(entry: other, wake: Reference::Wake.timer(wake)) }],
+                                  [[took_start, entry], *others.map { |other, _, took| [took, other] }])
   end
 
   def test_a_request_heard_one_wake_late_moves_the_hearing_one_wake_whatever_the_ticks_distance
@@ -95,5 +104,76 @@ class TestSNESRequestStampMoves < Minitest::Test
     span = SNES::SoundStamps::Span.new(first: @timeline.timer_wake(@heard) + 1, last: @timeline.timer_wake(@heard + 1) - 1)
 
     assert_equal [@frame], moves(span: span, took_start: @heard + (2 * TICK_WAKES) - 1).plain.keys
+  end
+  # The start must be the first tick after the hearing it is worked out from: a hearing at or before the tick before
+  # it was another request's, which that tick started.
+  def test_a_start_with_no_hearing_since_the_tick_before_it_is_not_moved
+    span = SNES::SoundStamps::Span.new(first: @timeline.timer_wake(@heard) + 1, last: @timeline.timer_wake(@heard) + 2)
+
+    found = moves(span: span, took_start: @heard + (2 * TICK_WAKES) - 1, heard: [hearing(@heard)],
+                  effect_ticks: [@heard - 1, @heard, *ticks.drop(1)])
+
+    assert_empty found.plain
+  end
+
+  def test_a_start_with_no_hearing_recorded_is_not_moved
+    span = SNES::SoundStamps::Span.new(first: @timeline.timer_wake(@heard) + 1, last: @timeline.timer_wake(@heard) + 2)
+
+    assert_empty moves(span: span, took_start: @heard + (2 * TICK_WAKES) - 1, heard: []).plain
+  end
+
+  def test_a_cartridge_start_two_ticks_late_is_not_moved
+    span = SNES::SoundStamps::Span.new(first: @timeline.timer_wake(@heard) + 1, last: @timeline.timer_wake(@heard) + 2)
+
+    assert_empty moves(span: span, took_start: @heard + (3 * TICK_WAKES) - 1).plain
+  end
+
+  def test_a_cartridge_start_two_ticks_early_is_not_moved
+    span = SNES::SoundStamps::Span.new(first: @timeline.timer_wake(@heard - 1) - 2, last: @timeline.timer_wake(@heard - 1) - 1)
+
+    assert_empty moves(span: span, took_start: @heard - 1, start: @heard + TICK_WAKES - 1 + TICK_WAKES,
+                       heard: [hearing(@heard + TICK_WAKES)]).plain
+  end
+
+  def test_a_cartridge_start_that_is_no_tick_is_not_moved
+    span = SNES::SoundStamps::Span.new(first: @timeline.timer_wake(@heard) + 1, last: @timeline.timer_wake(@heard) + 2)
+
+    assert_empty moves(span: span, took_start: @heard + TICK_WAKES + 1).plain
+  end
+
+  SONG = [:note, :tune].freeze
+
+  # A plain request is moved by stamping its pass's blank, which moves a song's start of the pass too. A song's first
+  # note sounds a wake after the wake that took it in, so a song heard by the wake the effect is moved from is held
+  # to nothing by the effect's evidence.
+  def test_a_plain_effect_is_not_moved_where_a_song_was_heard_by_the_same_wake
+    span = SNES::SoundStamps::Span.new(first: @timeline.timer_wake(@heard) + 1, last: @timeline.timer_wake(@heard) + 2)
+
+    found = moves(span: span, took_start: @heard + 1, start: @heard, starts_on_tick: false, others: [[SONG, @heard + 1, @heard + 1]])
+
+    assert_empty found.plain
+  end
+
+  def test_a_plain_effect_is_moved_where_no_song_was_heard_by_its_wake
+    span = SNES::SoundStamps::Span.new(first: @timeline.timer_wake(@heard) + 1, last: @timeline.timer_wake(@heard) + 2)
+
+    assert_equal [@frame], moves(span: span, took_start: @heard + 1, start: @heard, starts_on_tick: false).plain.keys
+  end
+
+  # A song sent at a row is moved on the word of its own row, which is all of its evidence.
+  def test_a_songs_start_sent_at_a_row_is_moved_on_its_rows_word
+    row = @timeline.timer_wake(@heard) - 1
+    seen = @timeline.timer_wake(@heard) + 1
+
+    found = moves(span: nil, took_start: @heard + 2, start: @heard + 1, entry: SONG, rows: [row], row_seen: seen, starts_on_tick: false)
+
+    assert_equal [row], found.by_row.keys
+  end
+
+  # A song's start never moves a plain stamp, whatever the words say.
+  def test_a_plain_songs_start_is_not_moved
+    span = SNES::SoundStamps::Span.new(first: @timeline.timer_wake(@heard) + 1, last: @timeline.timer_wake(@heard) + 2)
+
+    assert_empty moves(span: span, took_start: @heard + 2, start: @heard + 1, entry: SONG, starts_on_tick: false).plain
   end
 end

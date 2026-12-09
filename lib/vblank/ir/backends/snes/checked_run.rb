@@ -59,6 +59,7 @@ module VBlank
             program = @program_in_play
             moves = RequestStampMoves.new(timeline: timeline, stamps: stamps, rows: @interpreter_in_play.row_request_stamps,
                                           heard_effects: @interpreter_in_play.heard_effects,
+                                          effect_ticks: @interpreter_in_play.effect_tick_wakes,
                                           starts_on_tick: IR::Tunes.effects_start_on_tick?(program))
             wanted = starts_of(@interpreter_in_play.timed_audio) { |placed| placed.entry }
             taken = starts_of(spc_entry_wakes) { |_, entry| entry }
