@@ -84,10 +84,25 @@ module VBlank
         super
       end
 
+      # The object in slot +number+, which the Array held, let go of by it.
+      def let_go_slot(number) = object_room.let_go!(object_room.stepped(:slot, number))
+
       # The object at +at+ let go of by the Array.
       def let_go_at(at) = object_room.let_go!(object_room.stepped(:slot, read_number(at)))
 
       private
+
+      # An item is a slot number, below the room's capacity, so on a console that reads narrow lists in place
+      # (Console::Description#narrow_list_slots) it is kept in as few bytes as the room's slots need.
+      def item_width
+        return super unless @builder.console.narrow_list_slots
+
+        capacity = object_room.capacity
+        return :byte if capacity <= 127
+        return :half if capacity <= 32_767
+
+        :word
+      end
 
       # The number of the slot of +value+, an object of the room.
       def slot_of(value, place)

@@ -211,7 +211,7 @@ module VBlank
                               :roomier_memory_bytes, :variables_go_far, :sprites_placed_before_wait, :rumbles, :plays_bios_start_up,
                               :whole_screen_size, :extension, :code_cache_bytes, :face_fill_skips_outside_window,
                               :face_fill_by_row_middles, :pixel_size, :shows_bigger_pixels, :bigger_pixels_fade_areas, :bigger_pixels_pixelate, :bigger_pixels_camera,
-                              :pose_lists, :sprites_in_blocks, :voices_read_sound_memory, :big_background_tiles,
+                              :pose_lists, :sprites_in_blocks, :voices_read_sound_memory, :big_background_tiles, :narrow_list_slots,
                               :shown_rows, :gives_up_rows, :save_memories, :sprite_rows_settled, :pool_layouts,
                               :screen_of_its_own, :largest_list_bytes, :sound_unit_hz, :cycles_a_line,
                               :background_colour_zero_drawn, :save_snapshots_in_save_memory, :mix_rates, :fm_voices) do
@@ -300,6 +300,11 @@ module VBlank
       # on a timer (+samples_a_copy+) or on voices of its own (+recording_voice_hz+). The mix runs at the
       # nearest of them to what the game's recordings ask for (SampleClock.on_rates).
       #
+      # +narrow_list_slots+ marks a console that reads and writes a list kept in bytes in place, where a list of whole
+      # numbers goes through general code: the compiler then keeps an Array of objects (a list of slot numbers) in the
+      # fewest bytes its slots need (RubyCompiler::ObjectArrayRoom#item_width). Where it is false such a list is
+      # whole numbers, which cost less code there.
+      #
       # +pool_layouts+ is the ways the console's build can keep a pool in memory (Backends::PoolLayout):
       # :lists, a list for each field, which every console has; :tables, the fields side by side, each
       # read with one index; :records, a record for each thing. A game may name one
@@ -312,7 +317,7 @@ module VBlank
                      save_memories: ADVANCE_SAVE_MEMORIES, layer_for_held_rows: false, cells_in_front: false, sprites_over_cells_in_front: false,
                      sprite_rows_settled: false, pool_layouts: %i[lists].freeze, screen_of_its_own: false, largest_list_bytes: nil, sound_unit_hz: nil,
                      cycles_a_line: nil, background_colour_zero_drawn: false, save_snapshots_in_save_memory: false, mix_rates: nil,
-                     fm_voices: 0, **rest) = super
+                     fm_voices: 0, narrow_list_slots: false, **rest) = super
 
       # Whether one sprite can show poses drawn from different lists of colours (see +pose_lists+).
       def poses_keep_own_lists? = pose_lists != :one
@@ -488,7 +493,7 @@ module VBlank
     # The Game Boy Color: a smaller screen, eight buttons, forty sprites and ten on a row, one
     # background, nothing that turns, lists of four colours, and a clock that counts days. What
     # each verb does on it is Console::ColorAnswers's to say.
-    COLOR = Description.new(name: :gbc, title: "Game Boy Color", screen_width: 160, screen_height: 144,
+    COLOR = Description.new(name: :gbc, title: "Game Boy Color", screen_width: 160, screen_height: 144, narrow_list_slots: true,
                             buttons: %i[a b select start right left up down].freeze, controllers: 1,
                             holds_background_above_row: false, background_box: nil, cells_in_front: true, sprites_over_cells_in_front: false,
                             background_colour_zero_drawn: true,

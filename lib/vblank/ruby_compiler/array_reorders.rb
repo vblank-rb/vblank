@@ -138,24 +138,37 @@ module VBlank
       def delete_where(node, room, block)
         kept = @builder.hidden_variable(:copy)
         kept.store!(0)
-        asking(node, block, room) do |at, item|
+        asking(node, block, room) do |at, read|
+          item = slot_held(room, read)
           deleted = truth(block_answer(node, block, [item]))
-          delete_or_keep(room, deleted, at, kept)
+          delete_or_keep(room, deleted, at, kept, item)
         end
         room.truncate(kept)
       end
 
-      # The item at +at+ taken out where +deleted+ holds, and moved down to +kept+ where it does not.
-      def delete_or_keep(room, deleted, at, kept)
+      # +item+, an object of +room+, with its slot's number put in a variable of its own, so that the block, the move and
+      # the letting go read the number from there and not from the Array each time.
+      def slot_held(room, item)
+        return item unless room.is_a?(ObjectArrayRoom)
+
+        slot = @builder.hidden_variable(:copy)
+        slot.store!(item.slot_number)
+        Kinds::Made.in_room(room.object_room, slot)
+      end
+
+      # The item at +at+ taken out where +deleted+ holds, and moved down to +kept+ where it does not. +item+ is what the
+      # block was handed, which for an object holds its slot's number in a variable (#slot_held).
+      def delete_or_keep(room, deleted, at, kept, item)
+        objects = room.is_a?(ObjectArrayRoom)
         keep = lambda do
-          room.move_item(kept, at)
+          objects ? room.put_number(kept, item.slot_number) : room.move_item(kept, at)
           kept.increase!(1)
         end
         return keep.call unless deleted
-        return room.is_a?(ObjectArrayRoom) && room.let_go_at(at) unless deleted.is_a?(DSL::Condition)
+        return objects && room.let_go_slot(item.slot_number) unless deleted.is_a?(DSL::Condition)
 
         branch = deleted.open_branch
-        room.let_go_at(at) if room.is_a?(ObjectArrayRoom)
+        room.let_go_slot(item.slot_number) if objects
         @builder.close_branch
         deleted.open_other_branch(branch)
         keep.call
