@@ -55,14 +55,16 @@ class TestSNESTimerWakeCost < Minitest::Test
     assert_equal cost.wake <= Cost::WAKE_CYCLES && cost.key_on <= Cost::KEY_ON_CYCLES, cost.fits?
   end
 
-  # A timer that ticks faster than the wake can end does not fit, and the game stays on the console's own player.
+  # A timer that ticks faster than the wake can end does not fit, and the build is refused (test_snes_sound_program_refused.rb).
   def test_a_tick_shorter_than_the_dearest_wake_does_not_fit
     fast = game({ interrupts_per_second: Rational(8000, 8) }) # 1000 ticks a second, 1024 cycles each
     cost = Cost.from_program(fast)
 
     assert_operator cost.wake, :>, cost.tick_cycles - Cost::WAKE_MARGIN
     refute_predicate cost, :fits?
-    refute SNES.new.build(fast).built.runtime.key?(SNES::Runtime::SoundProgram::PASS_BITS), "the console's own player"
+    error = assert_raises(VBlank::BuildError) { SNES.new.build(fast) }
+
+    assert_match(/#{cost.wake} cycles/, error.message)
   end
 
   # Each place that asks at a row can be a turn of asks of its own before one wake, up to as many as the console holds
