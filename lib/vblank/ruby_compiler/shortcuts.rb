@@ -87,7 +87,10 @@ module VBlank
         Entry.new(name: :place_checks,
                   proves: "a place the game works out is in the Array from its tree (a loop's number, a mask, a remainder)",
                   plain: "the place is tested against the Array's size before it is used, and an error is the game's stop",
-                  limit: "a read of a Hash at a place not proven in range may be nil, which the console refuses")
+                  limit: "a read of a Hash at a place not proven in range may be nil, which the console refuses"),
+        Entry.new(name: :loop_places,
+                  proves: "the number of a `repeat` is 0 or more and below its count, and below the size of the Array the loop counts where its block leaves that size alone (LoopPlaces)",
+                  plain: "a read at the loop's number is tested like a read at any place the build knows nothing of")
       ].freeze
 
       # What cannot be turned off, and why: each is part of what a kind of value is, so the compiler cannot

@@ -18,7 +18,7 @@ module VBlank
     # and the game is built again with no proof for that loop. A routine called from the block may do the same
     # unseen, so a `call` in the block is taken as writing them.
     #
-    # The proofs are shortcuts (`:place_checks`), so with that shortcut off the loop is built plain.
+    # The proofs are a shortcut (`:loop_places`), so with that shortcut off the loop is built plain.
     module LoopPlaces
       # The statements of a loop's block that change the size of the list +name+, apart from one that sets an item.
       RESHAPING_KINDS = %i[list_drop list_push list_new list_fill list_copy list_pack].freeze
@@ -33,7 +33,7 @@ module VBlank
         return yield unless at.is_a?(DSL::Value) && at.node.kind == :var_ref && !count.is_a?(DSL::Condition) && !(count.is_a?(DSL::Value) && count.fraction?)
 
         index = at.node.name
-        below = shortcuts.proved(:place_checks) { loop_places_below(index, count) }
+        below = shortcuts.proved(:loop_places) { loop_places_below(index, count) }
         return yield unless below
 
         inside = loop_places_inside(index, count)
@@ -53,7 +53,7 @@ module VBlank
         return false unless given.is_a?(DSL::Value) && given.node.kind == :var_ref && size.is_a?(DSL::Value)
 
         inside = @ruby_compiler_places_inside[given.node.name] or return false
-        shortcuts.proved(:place_checks) { inside.count.same_shape?(size.node) } ? true : false
+        shortcuts.proved(:loop_places) { inside.count.same_shape?(size.node) } ? true : false
       end
 
       private

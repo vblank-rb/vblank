@@ -918,6 +918,7 @@ spread through the code.
 | `copies_dropped` | keeps every variable the compiler made, none sharing a slot |
 | `narrow_tables` | keeps every table entry as a signed word |
 | `place_checks` | tests a place against the Array's size before use |
+| `loop_places` | tests a read at a `repeat`'s number like any place |
 
 Not switchable, since a kind must be known to build at all: a literal, Symbol, constant or part of setup is the real
 Ruby object (`literals_are_known`); a core method on known values has one answer (`known_answers`); a value's kind

@@ -114,6 +114,17 @@ class TestShortcutsOff < Minitest::Test
     end
   end
 
+  def test_a_loops_number_is_taken_below_its_count_unless_the_shortcut_is_off
+    assert_planted_fault_goes_with_its_switch(:loop_places, 1, reads: %i[m], passes: 3) do
+      items = [10, 20]
+      m = 0
+      game_loop do
+        # The third round reads past the end, which is nil in Ruby.
+        repeat(3) { |i| m += (items[i] || 7) }
+      end
+    end
+  end
+
   # The interpreter keeps a table's entries whole whatever width it is given, so the width is read off the program.
   def test_a_table_entry_is_kept_narrow_unless_the_shortcut_is_off
     game = proc do
