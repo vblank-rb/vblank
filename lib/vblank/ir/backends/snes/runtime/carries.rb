@@ -121,7 +121,7 @@ module VBlank
                   driver_habits: DriverWakes::Habits.named_in(program), sound_program: sound_program,
                   sound_timer: sound_program && !SNES::Runtime::SoundProgram.timer_clock(program).nil?,
                   keeps_last: sound_program && IR::Tunes.keeps_last_request?(program),
-                  sound_rows: sound_program && IR::Tunes.requests_at_rows?(program))
+                  sound_rows: (IR::Tunes.row_request_count(program).nonzero? if sound_program))
             end
 
             # A Super FX on the board (Chip).

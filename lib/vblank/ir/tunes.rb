@@ -683,7 +683,10 @@ module VBlank
       def first_wake_at(program) = program.walk.find { |node| node.kind == :song && node.first_wake_at }&.first_wake_at
 
       # Does any request say the screen row it is sent at (`sent_after_rows:`)?
-      def requests_at_rows?(program) = program.walk.any? { |node| ROW_REQUESTS.include?(node.kind) && node.sent_after_rows }
+      def requests_at_rows?(program) = row_request_count(program).positive?
+
+      # How many places of the game ask for a request at a screen row (a loop's place counts once).
+      def row_request_count(program) = program.walk.count { |node| ROW_REQUESTS.include?(node.kind) && node.sent_after_rows }
 
       ROW_REQUESTS = %i[play_sound_effect play_from_list play_song].freeze
 

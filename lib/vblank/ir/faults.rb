@@ -66,6 +66,13 @@ module VBlank
           "#{most} a pass. To fix this, ask for fewer sounds in one pass, or spread them over more passes."
       end
 
+      # More sound requests held for a screen row (`sent_after_rows:`) than the sound player has room for.
+      def too_many_row_requests(most)
+        "the game asked for more than #{most} sounds or songs at a screen row before their rows came, and the sound " \
+          "player holds at most #{most} of them. To fix this, ask for fewer at a screen row in one pass, or spread them " \
+          "over more passes."
+      end
+
       def picture_missing(pose, count)
         "a sprite is showing picture #{pose} of its #{count}"
       end

@@ -31,6 +31,7 @@ module VBlank
         DRAW_ORDER_NAMES_NONE = 15 # A run's draw order names none of its sprites: the place, the run's length
         STOPPED = 17 # The game stopped with a message (Nodes::Stop): the message's number (Stop.numbers)
         SOUND_QUEUE_FULL = 18 # More sound requests in one pass than the player's queue holds: how many it holds
+        SOUND_ROWS_FULL = 19 # More sound requests held for a screen row than the player has room for: how many it holds
       end
     end
   end
