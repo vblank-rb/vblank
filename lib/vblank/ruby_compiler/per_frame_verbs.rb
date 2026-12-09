@@ -342,11 +342,15 @@ module VBlank
       # (+live+), and where it is.
       RoutineCall = Data.define(:from, :to, :live, :place)
 
+      # The calls per-frame code makes, each a RoutineCall.
+      def routine_calls = @ruby_compiler_routine_calls
+
       # What a `call` of a name the game works out may run.
       ANY_ROUTINE = :any
 
       def note_routine_call(from, to, live, place)
         @ruby_compiler_routine_calls << RoutineCall.new(from: from, to: to, live: live, place: place)
+        array_pools.note_call_in_walk(to)
         # A call made inside a walk of an Array drawn as sprites, which a routine it runs may move (#refuse_drawn_moves_in_walks!).
         @ruby_compiler_places.array_rooms.grep(DrawnArray).select(&:walking?).each do |array|
           (@ruby_compiler_drawn_walk_calls ||= []) << DrawnWalkCall.new(array: array, to: to, place: place)

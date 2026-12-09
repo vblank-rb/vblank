@@ -251,7 +251,7 @@ module VBlank
         return unless given.is_a?(MadeArrayRoom) || given.is_a?(PooledArray)
 
         proof = proc { given.record && node.is_a?(Prism::LocalVariableWriteNode) && written_in(node.value).equal?(given.record.node) && known_items?(given.record.items) }
-        @builder.array_pools.note_replacing(given.record.site) if @builder.shortcuts.proved?(:replaced_arrays, &proof)
+        @builder.array_pools.note_replacing(given.record.site, @routine) if @builder.shortcuts.proved?(:replaced_arrays, &proof)
       end
 
       # Are +items+, what an Array is made holding, numbers and names the build knows, and none the game works out?

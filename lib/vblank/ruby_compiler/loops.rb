@@ -481,6 +481,13 @@ module VBlank
 
       # A call given a block: a counted walk, or `loop`.
       def call_with_block(node)
+        return @builder.array_pools.while_walking { call_with_block_walked(node) } if node.receiver
+
+        call_with_block_walked(node)
+      end
+
+      # The call at +node+, given a block, with the walk it opens counted (ArrayPools#while_walking).
+      def call_with_block_walked(node)
         return once(node) if once_call?(node)
         return walk_with_index(node) if with_index_call?(node)
         return walk_of_step(node) if step_walk_call?(node)

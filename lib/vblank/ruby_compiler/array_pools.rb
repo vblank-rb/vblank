@@ -36,6 +36,10 @@ module VBlank
         @counted = []
         @kept = []
         @replacing = []
+        @replaced_in_walk = []
+        @replaced_in = {}
+        @called_in_walk = []
+        @walking = 0
         @depths = Hash.new(0)
         @words = {}
         @pools = nil
@@ -115,8 +119,28 @@ module VBlank
         PooledArray.new(pool, 0, source: site)
       end
 
-      # The Array made at +site+ is given to a local in place of the one it held, from known items.
-      def note_replacing(site) = @replacing << Made.new(site: site)
+      # The Array made at +site+ is given to a local in place of the one it held, from known items. Where a walk is open, the walk
+      # may still hold the old one, so the new one is not made in its row.
+      def note_replacing(site, routine)
+        member = Made.new(site: site)
+        @replacing << member
+        @replaced_in[member] = routine
+        @replaced_in_walk << member if @walking.positive?
+      end
+
+      # A `call` of the routines +to+ (names, or RoutineCalls' ANY_ROUTINE) is written while a walk is open: the routine runs inside it.
+      def note_call_in_walk(to)
+        @called_in_walk.concat(Array(to)) if @walking.positive?
+      end
+
+      # Runs the block, which plays a walk of what a call is made on: a block given to `xs.each` goes on over the Array that
+      # `xs` held when it began, whatever `xs` is given while it runs, in the block or in a routine it calls.
+      def while_walking
+        @walking += 1
+        yield
+      ensure
+        @walking -= 1
+      end
 
       # What this build found, for the next.
       def decide!
@@ -187,10 +211,29 @@ module VBlank
           next unless holders.one?
 
           row_holders = held_at(holders.first)
+          next if row_holders.any? { |held| @replaced_in_walk.include?(held) || run_inside_walk?(@replaced_in[held]) }
           next unless row_holders.all? { |held| held_by_its_name_alone?(held, sites) }
 
           @places.note_found(Places::ArrayReplaced.new(member: member))
         end
+      end
+
+      # Does a walk reach the routine +name+ (nil: a line outside any) by a `call`, through any chain of calls?
+      def run_inside_walk?(name)
+        return false if name.nil?
+
+        edges = Hash.new { |hash, from| hash[from] = [] }
+        @builder.routine_calls.each { |each_call| edges[each_call.from].concat(Array(each_call.to)) if each_call.from }
+        reached = []
+        queue = @called_in_walk.dup
+        until queue.empty?
+          each = queue.shift
+          return true if each == PerFrameVerbs::ANY_ROUTINE || each == name
+
+          queue.concat(edges[each]) unless reached.include?(each)
+          reached << each
+        end
+        false
       end
 
       # Is the Array +held+ held by one place that holds several, no name of a pass, and, where setup made it, no other place?

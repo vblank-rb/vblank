@@ -344,6 +344,68 @@ class TestKeptArrays < Minitest::Test
     end
   end
 
+  # A walk holds the Array it started on: `xs.each` goes on over the old Array after `xs` is given a new one, which a func called
+  # from the block may do too.
+  def test_a_started_over_array_that_a_walk_of_it_still_holds
+    agrees("xs.each { xs = [4, 5, 6] }", reads: %i[a b], passes: 6, on: COMPILER) do
+      xs = [1, 2, 3]
+      a = 0
+      b = 0
+      game_loop do
+        a += 1
+        xs.each do |x|
+          b = ((b * 3) + x) % 10_007
+          xs = [4, 5, 6] if x == 1 || x == 4
+        end
+      end
+    end
+  end
+
+  def test_a_started_over_array_that_an_each_with_index_still_holds
+    agrees("xs.each_with_index { xs = [4, 5, 6] }", reads: %i[a b], passes: 6, on: COMPILER) do
+      xs = [1, 2, 3]
+      a = 0
+      b = 0
+      game_loop do
+        a += 1
+        xs.each_with_index do |x, i|
+          b = ((b * 3) + x + i) % 10_007
+          xs = [4, 5, 6] if x == 1 || x == 4
+        end
+      end
+    end
+  end
+
+  # `for` over an Array is not built, so no walk of that kind holds the old one.
+  def test_a_for_loop_over_an_array_is_refused
+    refused("for x in xs", /`for` over an Array/, on: :compiled) do
+      xs = [1, 2, 3]
+      b = 0
+      game_loop do
+        for x in xs
+          b += x
+          xs = [4, 5, 6] if x == 1
+        end
+      end
+    end
+  end
+
+  def test_a_started_over_array_that_a_walk_holds_while_a_func_it_calls_gives_the_name_another
+    agrees("xs.each { call :restart }", reads: %i[a b], passes: 6, on: COMPILER) do
+      xs = [1, 2, 3]
+      a = 0
+      b = 0
+      func(:restart) { xs = [4, 5, 6] }
+      game_loop do
+        a += 1
+        xs.each do |x|
+          b = ((b * 3) + x) % 10_007
+          call :restart if x == 1 || x == 4
+        end
+      end
+    end
+  end
+
   def test_two_arrays_swapped
     agrees("xs, ys = ys, xs", reads: %i[a b c], passes: 150, on: COMPILER) do
       xs = [1, 2, 3]
@@ -541,6 +603,41 @@ class TestKeptArrays < Minitest::Test
           kept = keeper.pass_through(last) if i.zero?
         end
         b = ((b * 3) + last.sum + kept.sum) % 10_007
+      end
+    end
+  end
+
+  # The same for an Array made on each round of a loop and kept by a name outside it (ArrayOutlives): a walk of the one the name
+  # holds goes on over it after the name is given the next.
+  def test_one_made_in_a_loop_and_kept_outside_it_that_a_walk_still_holds
+    agrees("last.each { last = [i, a] }", reads: %i[a b], passes: 30, on: COMPILER) do
+      a = 0
+      b = 0
+      game_loop do
+        a += 1
+        last = [1, 2, 3]
+        last.each do |x|
+          b = ((b * 3) + x + a) % 10_007
+          last = [x + 10, a] if x < 3
+        end
+        b = ((b * 3) + last.sum) % 10_007
+      end
+    end
+  end
+
+  def test_one_made_in_a_counted_loop_and_kept_outside_it_while_a_walk_of_the_last_runs
+    agrees("3.times { |i| last = [i, a] }; last.each", reads: %i[a b], passes: 30, on: COMPILER) do
+      a = 0
+      b = 0
+      game_loop do
+        a += 1
+        last = nil
+        3.times { |i| last = [i, a] }
+        last.each_with_index do |x, i|
+          b = ((b * 3) + x + i) % 10_007
+          2.times { |j| last = [j, a + x] } if i.zero?
+        end
+        b = ((b * 3) + last.sum) % 10_007
       end
     end
   end
