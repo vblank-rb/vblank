@@ -43,9 +43,10 @@ class TestSNESEffectsAtOnceBound < Minitest::Test
     # A cap as high as the ten effects is not made, and leaves the cap's own terms out, so the steps stop at nine.
     steps = (1..8).map { |count| wake_at_once(program, count + 1) - wake_at_once(program, count) }
 
-    # An effect of a recorded part costs a start, a lane's turn and its finish: about fourteen hundred cycles, which
-    # bsnes measures as the marginal wake of one more effect (test_snes_effect_walk_cost.rb), so each must be near it.
-    assert(steps.all? { |step| step.between?(1300, 1600) }, "each effect adds about 1450 cycles, not #{steps.inspect}")
+    # An effect of a recorded part costs a start, a lane's turn and its finish, which bsnes measures as the marginal wake of
+    # one more effect (test_snes_effect_walk_cost.rb), so a step must not be below it. The sum counts each effect as if it ran
+    # alone, which is a little above the measure where effects share a word, and no more than that.
+    assert(steps.all? { |step| step.between?(1300, 1800) }, "each effect adds one effect's cost, not #{steps.inspect}")
   end
 
   def test_the_cap_takes_the_dearest_effects
@@ -63,5 +64,40 @@ class TestSNESEffectsAtOnceBound < Minitest::Test
 
     assert SNES::EffectWakeCost.from_program(program, at_once: most).fits?
     refute SNES::EffectWakeCost.from_program(program, at_once: most + 1).fits?
+  end
+
+  # Effects of one, two and three recorded parts, some on the square voices, playing different notes: a game whose effects differ in
+  # more than their part count, so what a set of them costs is not the sum of one number each.
+  private def mixed_program
+    effects = {}
+    [1, 1, 2, 2, 1, 3, 2, 1, 1, 2].each_with_index do |count, number|
+      notes = [Score::Note.new(at: 0, key: :C4, length: 6), Score::Note.new(at: number.even? ? 12 : 2, key: :D4, length: 3)]
+      parts = Array.new(count) { |part| Score::Part.new(plays: (number % 3).zero? && part.zero? ? nil : :organ, notes: notes) }
+      effects[:"e#{number}"] = Score.new(tempo: 150, parts: parts)
+    end
+    VBlank.game("MIXED AT ONCE", consoles: %i[snes]) do
+      enable_sound
+      sound_driver interrupts_per_second: WAKES
+      instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4, holds_from: 0
+      sfx = sound_effects :sfx, effects
+      pass = var :pass, 0
+      game_loop do
+        pass += 1
+        effects.each_key { |name| sfx.play name } if pass == 35
+      end
+    end.program(console: :snes)
+  end
+
+  # The wake is an upper bound: whichever effects of no group the cap lets run, their wake costs no more than the sum says.
+  def test_the_sum_is_at_least_the_wake_of_any_set_the_cap_lets_run
+    program = SNES::EffectWakeCost.passing_over { mixed_program }
+    (1..3).each do |count|
+      bound = wake_at_once(program, count)
+      (0...10).to_a.combination(count) do |set|
+        wake = SNES::EffectWakeCost.from_program(program, at_once: count, running: set).wake
+
+        assert_operator bound, :>=, wake, "cap #{count}, effects #{set.inspect}"
+      end
+    end
   end
 end
