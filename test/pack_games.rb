@@ -84,7 +84,7 @@ module PackGames
   end
 
   # The parts a difference can be in: +:refusal+ (the console refuses the all-in-one build and plays the
-  # one with its pack left out), or what PackParity.found_difference finds first: +:picture+,
+  # one with its pack left out), or a part PackParity.found_differences finds: +:picture+,
   # +:mixed_sound+ or +:sound_log+.
   DIFFERENCE_PARTS = %i[refusal picture mixed_sound sound_log].freeze
 
@@ -100,8 +100,12 @@ module PackGames
 
     def shown_on?(console) = consoles.nil? || consoles.include?(console)
 
-    # Whether a difference found in +found_part+ (PackParity.found_difference's) is the one registered.
+    # Whether a difference found in +found_part+ (a PackParity.found_differences part) is the one registered.
     def explains?(found_part) = part == found_part
+
+    # The parts of +found+ (PackParity.found_differences) this mark does not cover: every part a game differs in must
+    # be the registered one, so a game marked for its picture whose sound log differs too is a new fault.
+    def unexplained_parts(found) = found.map(&:part).reject { |found_part| explains?(found_part) }
   end
 
   # One registered game. +kit+ is the class its block runs on an instance of.

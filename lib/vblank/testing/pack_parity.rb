@@ -81,23 +81,23 @@ module VBlank
       end
 
       # How the build handed its pack (+handed+) differs from the all-in-one build (+wanted+), in
-      # words that name the first pass they part on, or nil where they are alike.
-      def self.difference(wanted, handed) = found_difference(wanted, handed)&.words
+      # words that name the first pass they part on in the first part that differs, or nil where they are alike.
+      def self.difference(wanted, handed) = found_differences(wanted, handed).first&.words
 
       # The part a difference is in: +:picture+, +:mixed_sound+ or +:sound_log+, with the words that say it.
       FoundDifference = Data.define(:part, :words)
 
-      # The first part of +handed+ that differs from +wanted+ (the picture, then the mixed sound, then the
-      # sound log), or nil where they are alike.
-      def self.found_difference(wanted, handed)
+      # Every part of +handed+ that differs from +wanted+ (the picture, the mixed sound, the sound log, in that
+      # order), empty where they are alike. A game registered as differing in one part must not differ in another,
+      # so the check needs them all.
+      def self.found_differences(wanted, handed)
         parts = { picture: -> { picture_difference(wanted.pictures, handed.pictures) },
                   mixed_sound: -> { mixed_sound_difference(wanted.mixed_sound, handed.mixed_sound) },
                   sound_log: -> { sound_log_difference(wanted.sound_log, handed.sound_log) } }
-        parts.each do |part, look|
+        parts.filter_map do |part, look|
           words = look.call
-          return FoundDifference.new(part: part, words: words) if words
+          FoundDifference.new(part: part, words: words) if words
         end
-        nil
       end
 
       def self.picture_difference(wanted, handed)

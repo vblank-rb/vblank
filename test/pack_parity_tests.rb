@@ -69,7 +69,7 @@ module PackParityTests
       assert_registered_as_built(game)
       assert wanted.shows_or_sounds?, "#{game.name}: the all-in-one build shows a black screen and makes no sound in " \
                                       "#{game.passes} passes, so there is nothing to compare. Make the game draw or sound."
-      assert_alike_or_registered_difference(game, VBlank::Testing::PackParity.found_difference(wanted, handed))
+      assert_alike_or_registered_difference(game, VBlank::Testing::PackParity.found_differences(wanted, handed))
       assert_written_without_the_packs_numbers(game, left_out.program, whole.pack_file)
     end
   end
@@ -203,16 +203,19 @@ module PackParityTests
     end
   end
 
+  # +found+ is every part the two builds differ in (PackParity.found_differences), empty where they play alike.
   private def assert_alike_or_registered_difference(game, found)
     unless game.differs&.shown_on?(game_console)
-      return assert_nil found, "#{game.name}: built with its pack left out and handed its pack, the game does not " \
-                               "play as its all-in-one build. #{found&.words}"
+      return assert_empty found, "#{game.name}: built with its pack left out and handed its pack, the game does not " \
+                                 "play as its all-in-one build. #{found.map(&:words).join(' ')}"
     end
 
-    refute_nil found, "#{game.name} is registered as a game its two builds show differently today " \
-                      "(#{game.differs.what}), and they now play alike. Take `differs:` off its line in test/pack_games.rb."
-    assert game.differs.explains?(found.part), "#{game.name} is registered as differing in its #{game.differs.part} " \
-                                               "(#{game.differs.what}), and it differs in its #{found.part} instead. #{found.words}"
+    refute_empty found, "#{game.name} is registered as a game its two builds show differently today " \
+                        "(#{game.differs.what}), and they now play alike. Take `differs:` off its line in test/pack_games.rb."
+    unexplained = game.differs.unexplained_parts(found)
+    assert_empty unexplained, "#{game.name} is registered as differing in its #{game.differs.part} " \
+                              "(#{game.differs.what}), and it differs in its #{unexplained.join(' and ')} too. " \
+                              "#{found.map(&:words).join(' ')}"
   end
 
   # The build with its pack left out, written out, holds none of the numbers the file puts into it
