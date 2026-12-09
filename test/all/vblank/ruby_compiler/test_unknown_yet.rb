@@ -13,6 +13,18 @@ class UnknownYetWords
   def width = 3
 end
 
+# A scene whose words are made by a part its initialize makes.
+class UnknownYetTitle < VBlank::Scene
+  def initialize(made) = @words = UnknownYetWords.new(self, made)
+  def width = @words.width
+  def update = nil
+end
+
+# A scene with nothing of its own.
+class UnknownYetPlay < VBlank::Scene
+  def update = nil
+end
+
 # A part whose method holds two lines the compiler refuses.
 class UnknownYetRefusing
   def initialize(name) = @name = name
@@ -209,18 +221,17 @@ class TestUnknownYet < Minitest::Test
       state = 0
       m = 0
       n = 0
-      words = nil
-      in_scene(:title) { words = UnknownYetWords.new(self, made) }
-      scene(:title) do
-        n += words.width
-        m += 1
-        state = 1 if m > 2
-      end
-      scene(:play) { n += 100 * made.size }
+      title = scene UnknownYetTitle, made
+      play = scene UnknownYetPlay
       game_loop do
-        case state
-        when 0 then call :title
-        when 1 then call :play
+        if state == 0
+          title.update
+          n += title.width
+          m += 1
+          state = 1 if m > 2
+        else
+          play.update
+          n += 100 * made.size
         end
       end
     end

@@ -518,56 +518,6 @@ class TestSceneClasses < Minitest::Test
   KEYS = { 4 => [:a], 9 => [:b], 14 => [:a], 21 => [:b], 27 => [:a], 33 => [:b] }.freeze
   PASSES = 40
 
-  # The answer key is the same game written with scene blocks and in_scene: the same pictures and sound, pass by pass.
-  # Its state starts at a number no scene has, as no scene object has run before the first pass.
-  def test_scene_classes_play_as_scene_blocks_with_in_scene
-    expected = in_scene_seen(false)
-    assert_operator expected.uniq.size, :>, 2, "the game must change as it plays"
-    assert_equal expected, scene_classes_seen
-  end
-
-  # A wait the game writes before the scene runs shows the scene of the pass before, as a `case` shows its scene: a game
-  # that writes its own waits (`frame_sync: :manual`) writes one there.
-  def test_a_wait_before_update_shows_the_scene_before
-    assert_equal in_scene_seen(true), scene_classes_seen(true)
-  end
-
-  # Passes that run no scene's update, several in a row, leave the scene that ran last on screen, as a `case` not run
-  # leaves its scene: a pause does not blank the screen.
-  def test_passes_with_no_update_keep_the_last_scene_shown
-    assert_equal in_scene_seen(false, pausing: true), scene_classes_seen(pausing: true)
-  end
-
-  private def in_scene_seen(wait, pausing: false)
-    passes_seen(wait: wait) do
-      TestSceneClasses.screens_and_swimmers(self)
-      where = SceneClassTotal.new
-      fish = in_scene(:scene_class_sea) { [SceneClassSwimmer.new(self, :fish, 10), SceneClassSwimmer.new(self, :eel, 100)] }
-      crab = in_scene(:scene_class_shore) { SceneClassSwimmer.new(self, :crab, 60) }
-      scene(:scene_class_sea) do
-        fish.each(&:swim)
-        where.n = 1 if pressed(:b)
-      end
-      scene(:scene_class_shore) do
-        crab.swim
-        where.n = 0 if pressed(:b)
-      end
-      state = 9
-      k = 0
-      game_loop do
-        wait_vblank if wait
-        k += 1
-        unless pausing && k >= 15 && k < 20
-          state = where.n
-          case state
-          when 0 then call :scene_class_sea
-          when 1 then call :scene_class_shore
-          end
-        end
-      end
-    end
-  end
-
   # The fish are the sea's and the crab is the shore's: each shows, and never in the same picture.
   # The scene line takes a scene block's settings, `loads_first:` among them: the scene taking over on pass 3 has its
   # pictures put up on that pass and starts its work on the next, as a scene block given it does.

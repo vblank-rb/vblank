@@ -383,54 +383,6 @@ class TestDrawnArrays < Minitest::Test
     assert_equal added_by_update, added_by_routine
   end
 
-  # The same in a scene whose setup is an `in_scene` block.
-  def test_things_of_an_in_scene_block_put_in_a_draw_order_and_added_by_a_routine
-    by_routine = scene_screens do
-      drops = nil
-      in_scene(:play) do
-        post = sprite(:post, at: [60, 100])
-        drops = Array.new(capacity: 2)
-        draw_in_order(post, drops) { |thing| thing.y }
-      end
-      func(:add_drop) do
-        drops << DrawnFaller.new(58, 90, 1) if drops.empty?
-        drops.each { |drop| drop.y += drop.speed }
-        drops.delete_if { |drop| drop.y > 110 }
-      end
-      scene(:play) { call :add_drop }
-      state = 0
-      game_loop do
-        state = 0
-        case state
-        when 0 then call :play
-        end
-      end
-    end
-    by_scene = scene_screens do
-      drops = nil
-      in_scene(:play) do
-        post = sprite(:post, at: [60, 100])
-        drops = Array.new(capacity: 2)
-        draw_in_order(post, drops) { |thing| thing.y }
-      end
-      scene(:play) do
-        drops << DrawnFaller.new(58, 90, 1) if drops.empty?
-        drops.each { |drop| drop.y += drop.speed }
-        drops.delete_if { |drop| drop.y > 110 }
-      end
-      state = 0
-      game_loop do
-        state = 0
-        case state
-        when 0 then call :play
-        end
-      end
-    end
-
-    assert_operator by_scene.uniq.size, :>, 1, "the picture never changes"
-    assert_equal by_scene, by_routine
-  end
-
   # The questions every Array answers, and a block whose answer the build knows.
   def test_questions_and_known_answers
     same_on_both_front_ends(6) do
