@@ -129,8 +129,7 @@ module RubyGBAEmulator
         collect_changes if @watchers
         collect_display_writes if @display_writes
       end
-      @prev_pixels = @pixels
-      @pixels = @core.video_buffer
+      keep_pixels
       self
     end
 
@@ -523,7 +522,7 @@ module RubyGBAEmulator
     #
     # @return [String] raw pixel bytes; raises until at least one {#step} has run
     def frame_buffer
-      pixels!
+      pixels!.dup
     end
 
     # --- questions about the whole screen ------------------------------------------------
@@ -752,8 +751,7 @@ module RubyGBAEmulator
       @core.set_keys(keys_mask(keys))
       cycles = @core.measure_frame_busy_cycles
       @frames_run += 1
-      @prev_pixels = @pixels
-      @pixels = @core.video_buffer
+      keep_pixels
       cycles
     end
 
@@ -800,8 +798,7 @@ module RubyGBAEmulator
       @core.set_keys(keys_mask(keys))
       busy, active = @core.measure_frame_work
       @frames_run += 1
-      @prev_pixels = @pixels
-      @pixels = @core.video_buffer
+      keep_pixels
       FrameCost.new(busy_cycles: busy, active_cycles: active, cycles_per_scanline: cycles_per_scanline)
     end
 
@@ -1013,8 +1010,7 @@ module RubyGBAEmulator
       step(settle, keys: keys) if settle.positive?
       raw = @core.profile(frames, keys_mask(keys), gap_ends.to_a)
       @frames_run += frames
-      @prev_pixels = @pixels
-      @pixels = @core.video_buffer
+      keep_pixels
       in_picture = raw[:gap_writes].group_by(&:first)
       passes = raw[:passes].each_with_index.map do |(missed, ended_before, gap), at|
         writes = in_picture.fetch(at, []).map do |_, from, to, first_row, last_row, count|
@@ -1328,6 +1324,14 @@ module RubyGBAEmulator
       GBA_BTN_BITS.fetch(name) do
         raise ArgumentError, "unknown button #{name.inspect} — known: #{GBA_BTN_BITS.keys.join(', ')}"
       end
+    end
+
+    # Reads the picture the frame just played left, keeping the one before it. Two Strings are
+    # written in turn, so a run of steps makes no String of a picture's size for each. Nothing outside
+    # the Probe holds either: {#frame_buffer} hands out a copy.
+    def keep_pixels
+      @prev_pixels, @pixels = @pixels, (@prev_pixels || String.new(encoding: Encoding::BINARY))
+      @core.video_buffer_into(@pixels)
     end
 
     # The current frame's raw pixels, or a friendly error if nothing's run yet.

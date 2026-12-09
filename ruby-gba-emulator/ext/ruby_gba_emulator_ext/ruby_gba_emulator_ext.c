@@ -866,6 +866,26 @@ mgba_core_video_buffer(VALUE self)
     return str;
 }
 
+/* Core#video_buffer_into(buffer) — the same picture as #video_buffer, written into +buffer+ (a
+ * String, made as long as the picture) instead of a String of its own, so a reader that asks after
+ * every frame makes no String of a picture's size for each. Answers +buffer+. */
+static VALUE
+mgba_core_video_buffer_into(VALUE self, VALUE buffer)
+{
+    struct mgba_core *mc = get_mgba_core(self);
+    long npixels = (long)mc->width * mc->height;
+
+    Check_Type(buffer, T_STRING);
+    rb_str_modify(buffer);
+    rb_str_resize(buffer, npixels * (long)sizeof(uint32_t));
+    uint32_t *dst = (uint32_t *)RSTRING_PTR(buffer);
+    const uint32_t *src = (const uint32_t *)mc->video_buffer;
+
+    for (long i = 0; i < npixels; i++)
+        dst[i] = src[i] & 0x00FFFFFF;
+    return buffer;
+}
+
 /* --------------------------------------------------------- */
 /* Core#video_buffer_argb                                    */
 /* Returns pixel data with R↔B swapped for SDL ARGB8888.     */
@@ -5419,6 +5439,7 @@ Init_ruby_gba_emulator_ext(void)
     rb_define_method(cCore, "complaints",  mgba_core_complaints, 0);
     rb_define_method(cCore, "run_frame",   mgba_core_run_frame, 0);
     rb_define_method(cCore, "video_buffer", mgba_core_video_buffer, 0);
+    rb_define_method(cCore, "video_buffer_into", mgba_core_video_buffer_into, 1);
     rb_define_method(cCore, "video_buffer_argb", mgba_core_video_buffer_argb, 0);
     rb_define_method(cCore, "audio_buffer", mgba_core_audio_buffer, 0);
     rb_define_method(cCore, "set_keys",    mgba_core_set_keys, 1);
