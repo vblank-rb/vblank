@@ -24,6 +24,7 @@ require_relative "snes/music"
 require_relative "snes/compact_songs"
 require_relative "snes/effect_plan"
 require_relative "snes/effect_wake_cost"
+require_relative "snes/sound_program_refusal"
 require_relative "snes/song_banks"
 require_relative "snes/text_layer_art"
 require_relative "snes/runtime"
@@ -259,6 +260,7 @@ module VBlank
           carries = cache.facts.carries(board, screen_colors: settings.screen_colors, sprite_colors: settings.sprite_colors,
                                                sprite_tiles: settings.sprite_tiles, background_tiles: settings.background_tiles,
                                                console_player: settings.console_player)
+          SoundProgramRefusal.refuse!(program, chip: carries.chip?) unless settings.console_player
           Runtime.reserve(memory, carries, notes_apart: settings.notes_apart)
           Runtime::Frame.reserve_last_pass(memory) if cache.plan.keeps_last_pass_number?
           memory.keep_scratch_room(Runtime.scratch_bytes(carries, fractions: Lowering.fractions_named?(program)))
@@ -329,7 +331,8 @@ module VBlank
           when Memory::NearFull then settings.with(far_tables: true) unless settings.far_tables
           when Runtime::Music::NotesApartUnheld then settings.with(notes_apart: true) unless settings.notes_apart
           when Runtime::Sound::TooBig
-            return settings.with(console_player: true) if lowering.sound_program?
+            # A game on a timer driver has no console player to fall back to (SoundProgramRefusal): the error stands.
+            return settings.with(console_player: true) if lowering.sound_program? && !lowering.timer_driver?
 
             settings.with(scene_recordings: true) unless settings.scene_recordings || !lowering.recordings_of_one_scene?
           when Art::TooManyHeldBackgroundLists then settings.with(shared_held_lists: true)

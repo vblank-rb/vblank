@@ -231,12 +231,24 @@ module VBlank
             def self.timer_on_program?(program)
               return true unless IR::SoundTimeline.of(program, program.described_console).timer?
 
-              nodes = program.walk.to_a
-              SNES::Runtime::SoundProgram.timer_clock(program) &&
-                (IR::Tunes.effect_count_at_song_start(program).nil? || SNES::Runtime::SoundProgram.timer_clock(program).counts_effects?) &&
-                !(SNES::Runtime::SoundProgram.timer_clock(program).silent_stops && !SNES::Runtime::SoundProgram.timer_clock(program).counts_effects?) &&
-                songs_in_one_tempo?(program) &&
-                nodes.none? { |node| node.kind == :song && node.voices.any? { |part| IR::Tunes.part_kind(part) == :recorded } }
+              timer_habits_played?(program) && !recorded_part_on_timer?(program)
+            end
+
+            # Whether the timer and the driver's habits in +program+ are ones the sound program plays, a
+            # recorded part aside (#recorded_part_on_timer?).
+            def self.timer_habits_played?(program)
+              clock = SNES::Runtime::SoundProgram.timer_clock(program)
+              clock &&
+                (IR::Tunes.effect_count_at_song_start(program).nil? || clock.counts_effects?) &&
+                !(clock.silent_stops && !clock.counts_effects?) &&
+                songs_in_one_tempo?(program)
+            end
+
+            # Whether a song has a recorded part, which the sound program does not play on a timer yet.
+            # The one clause that keeps a recorded part off a timer: the work that plays them there
+            # deletes this method, its use in #timer_on_program? and its reason in SoundProgramRefusal.
+            def self.recorded_part_on_timer?(program)
+              program.walk.any? { |node| node.kind == :song && node.voices.any? { |part| IR::Tunes.part_kind(part) == :recorded } }
             end
 
             # Whether every song the game plays (not its effects) keeps one tempo, so the song count adds one step
@@ -903,6 +915,11 @@ module VBlank
               @sound_program
             end
             public :sound_program?
+
+            # Whether the game's sound driver names a timer, which only the sound program follows.
+            # Public for SNES#settings_after.
+            def timer_driver? = IR::SoundTimeline.of(@program, @program.described_console).timer?
+            public :timer_driver?
 
             def emit_hold_music(node)
               return runtime_call(node.held ? "rt_spc_hold" : "rt_spc_release", []) if sound_program?
