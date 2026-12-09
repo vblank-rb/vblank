@@ -919,22 +919,23 @@ module VBlank
               end
               asm.jsr(asm.abs("rt_recordings_kept_for_pass")) if samples
               emit_ahead_sent_at_frame(asm, memory) if memory.reserved?(AHEAD)
+              # The pass's place in each table is worked out once: the pass's number in Y, its place in the
+              # table of words in X, doubled for the table of two words.
+              asm.lda(asm.abs(memory[Frame::PASSES]))
+              asm.tay
+              asm.and_a(Frame::STEPS_KEPT - 1)
+              asm.asl
               if memory.reserved?(SoundProgram::MARKS) # the marks sent by then, before the pass's number (SoundProgram)
-                asm.lda(asm.abs(memory[Frame::PASSES]))
-                asm.and_a(Frame::STEPS_KEPT - 1)
-                asm.asl
                 asm.tax
                 asm.lda(asm.abs(memory[SoundProgram::MARKS]))
                 asm.sta(memory.indexed(asm, SoundProgram::MARKS_BY_PASS))
+                asm.txa
               end
-              asm.lda(asm.abs(memory[Frame::PASSES]))
-              asm.and_a(Frame::STEPS_KEPT - 1)
-              asm.asl
               asm.asl
               asm.tax
               asm.lda(asm.abs(memory[LOGGED]))
               asm.sta(memory.indexed(asm, LOGGED_BY_PASS, 2))
-              asm.lda(asm.abs(memory[Frame::PASSES]))
+              asm.tya
               asm.sta(memory.indexed(asm, LOGGED_BY_PASS))
               asm.rtl
             end
