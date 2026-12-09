@@ -2,16 +2,23 @@
 
 require "test_helper"
 require "dsl_verbs"
+require "ruby_answers"
 
-# What a block of in_scene can do: every verb a game can write is on one of the two lists here, and is called in a block. A
-# new verb goes on one: where a block cannot use it and it records no statement to be refused by, it asks
+# What a scene class's `initialize` can do: every verb a game can write is on one of the two lists here, and is called in an `initialize`. A
+# new verb goes on one: where a scene's `initialize` cannot use it and it records no statement to be refused by, it asks
 # SceneParts#refuse_verb_in_scene_setup! first.
 class TestScenePartsVerbs < Minitest::Test
   include DslVerbs
+  include RubyAnswers
 
-  Builder = VBlank::Builder
+MAP = "##"
 
-  MAP = "##"
+# A scene whose `initialize` runs the lines it is given, as the scene's own.
+class VerbsScene < VBlank::Scene
+  def initialize(lines) = @result = instance_exec(&lines)
+
+  def update = nil
+end
 
   # Blocks the verbs below are given, made by methods, since a constant's block is shared between Ractors.
   def self.tune = proc { tempo 120; voice(:lead) { note :C4, :quarter } }
@@ -39,7 +46,7 @@ class TestScenePartsVerbs < Minitest::Test
   def self.allowed = {
     adlib_effect: -> { enable_sound; adlib_effect :ping, ticks_per_second: 140, block: 4, pitches: [0x41, 0x44, 0], instrument: TestScenePartsVerbs.adlib_voice },
     adlib_song: -> { enable_sound; adlib_song :tune, ticks_per_second: 700, writes: [[0x20, 0x21, 0], [0xb0, 0x32, 700]] },
-    background: -> { background :ground, tiles: :set, map: MAP },
+    background: -> { background :hills, tiles: :set, map: MAP },
     built_for?: -> { built_for?(:gba) },
     change_picture: -> { place(:room, pictures: %i[block inked], &TestScenePartsVerbs.room); change_picture :room, slot: 0, to: :inked },
     feature?: -> { feature?(:bat) },
@@ -63,7 +70,7 @@ class TestScenePartsVerbs < Minitest::Test
     color: -> { color(:red) },
     color_walk: -> { color_walk :ink, from: :black },
     colors: -> { colors :more, %i[transparent blue] },
-    colors_in_use: -> { colors :others, %i[transparent green]; colors_in_use [:others] },
+    colors_in_use: -> { colors_in_use [:others] },
     colors_name_of: -> { colors_name_of :inked },
     define_sound: -> { define_sound :ping, frequency: 440 },
     draw_in_order: -> { draw_in_order sprite(:block, at: [0, 0]), sprite(:inked, at: [8, 0]) },
@@ -181,38 +188,44 @@ class TestScenePartsVerbs < Minitest::Test
     hold_frame: -> { hold_frame }
   }
 
+  # What a refusal says: the scene setup's own words, or, for a verb whose block the compiler cannot build, the compiler's.
+  SETUP_WORDS = /`initialize` runs one time, while the game is built.*To fix this, put the line/m
+  OWN_WORDS = { menu: /A block given to `menu` cannot run on the console yet/ }.freeze
+
   def test_every_verb_is_on_one_list
     known = self.class.allowed.keys + self.class.refused.keys
 
-    assert_empty (dsl_verbs - [:in_scene] - known).sort, "say in allowed or refused what each does in a block of in_scene"
+    assert_empty (dsl_verbs - known).sort, "say in allowed or refused what each does in a scene class's initialize"
     assert_empty self.class.allowed.keys & self.class.refused.keys
   end
 
   allowed.each_key do |verb|
-    define_method(:"test_#{verb.to_s.delete('?')}_can_be_used") { in_a_block(&self.class.allowed.fetch(verb)) }
+    define_method(:"test_#{verb.to_s.delete('?')}_can_be_used") { in_an_initialize(&self.class.allowed.fetch(verb)) }
   end
 
   refused.each_key do |verb|
     define_method(:"test_#{verb.to_s.delete('?')}_is_refused") do
-      error = assert_raises(ArgumentError) { in_a_block(&self.class.refused.fetch(verb)) }
-      assert_match(/`in_scene\(:play\)`.*runs one time, when the game starts.*To fix this, put the line/, error.message)
+      error = assert_raises(StandardError) { in_an_initialize(&self.class.refused.fetch(verb)) }
+      assert_match(OWN_WORDS.fetch(verb, SETUP_WORDS), error.message)
     end
   end
 
-  private def in_a_block(&use)
-    options = VBlank::Cartridge::Options.new(console: :gba, consoles: %i[gba], players: 2, features: { bat: [] })
-    builder = Builder.new(options: options)
-    builder.instance_eval do
+  private def in_an_initialize(&use)
+    VBlank.game("VERBS", consoles: %i[gba], players: 2, features: { bat: [] }, plain_ruby: :compiled) do
       screen :tiled
       layers :back, :front
       colors :ink, %i[transparent red]
       colors :pale, %i[transparent white]
+      colors :others, %i[transparent green]
       image(:block, "#" => :red) { "########\n" * 8 }
       image(:inked, colors: :ink, "#" => :red) { "########\n" * 8 }
       image(:inked_too, colors: :ink, "#" => :red) { "########\n" * 8 }
       tiles :set, "#" => :block
       func(:helper) {}
-      in_scene(:play) { instance_exec(&use) }
-    end
+      sprite :inked, at: [100, 100], draw_with: :ink
+      sprite :inked_too, at: [120, 100], draw_with: :others
+      holder = scene TestScenePartsVerbs::VerbsScene, use
+      game_loop { holder.update }
+    end.program
   end
 end
