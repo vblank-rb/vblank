@@ -165,4 +165,24 @@ class TestSNESCheckedRunSoundAllowances < Minitest::Test
   def test_a_recording_voice_key_on_where_none_starts_disagrees
     assert_disagrees(run_keying_at_read(12, 0x20), recording_game, /\$4C/)
   end
+
+  # A game's own recording played once, with no effect striking: the sample is logged once, and no recording
+  # voice is keyed on any pass after it.
+  private def sample_game
+    clip = (((-7..7).to_a + (-7..7).to_a.reverse) * 2).map { |n| n * 16 }.pack("c*")
+    build = VBlank::IR::Build
+    build.program(build.enable_sound, build.sample(:clip, clip, 32_000), build.play_sample(:clip),
+                  build.loop_(build.wait_vblank)).tap { |program| program.console = :snes }
+  end
+
+  def test_the_sample_game_agrees_with_the_interpreter_as_it_is
+    SNES::CheckedRun.new.run(sample_game, frames: 10)
+  end
+
+  # Where nothing strikes, KON is held the same way: a recording voice's bit on a pass the log plays no recording
+  # on, with another voice's bit held before, is no key-on the game made.
+  def test_a_recording_voice_key_on_where_the_log_plays_none_disagrees_where_nothing_strikes
+    failure = assert_raises(Disagreement) { run_keying_at_read(6, 0x20).run(sample_game, frames: 10) }
+    assert_match(/\$4C/, failure.message)
+  end
 end

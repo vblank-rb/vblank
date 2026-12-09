@@ -57,9 +57,8 @@ module VBlank
           # held to the log's last key-on either: it holds whichever voice was keyed on last, and a note struck at
           # its tick's own time is keyed after a tune's note the log puts later in the frame. Each key-on is still
           # in the log, so KON is held, read by read, to the key-ons the log makes between one read and the next
-          # and the recordings that start then, or to what the read before held (#key_on_difference). Where
-          # recordings play and nothing strikes, KON is held to nought and the keys the log and the recordings
-          # make (#key_on_never_made_difference).
+          # and the recordings that start then, or to what the read before held (#key_on_difference). The same holds
+          # where recordings play and nothing strikes.
           def dsp_difference(strikes: false)
             voicing = rom.built.sound_voicing
             recordings = !rom.built.recording_names.empty?
@@ -80,12 +79,10 @@ module VBlank
                 format("$%<register>02X holds $%<got>02X, the log says $%<value>02X", register: register, got: got,
                                                                                        value: value) if got != value
               end
-              keyed = if strikes
-                        key_on_difference(i, logged_entries, voicing, recording_voices)
-                      elsif recordings
-                        key_on_never_made_difference(held.getbyte(DSPWrites::KEY_ON), logged_entries.take(logged), voicing, 0xFF & ~console_bits)
-                      end
-              wrong << keyed if keyed
+              if strikes || recordings
+                keyed = key_on_difference(i, logged_entries, voicing, recording_voices)
+                wrong << keyed if keyed
+              end
               next if wrong.empty?
 
               return "the wait at the end of pass #{i + 1}: the sound unit's DSP registers: #{wrong.join(', ')}"
@@ -95,40 +92,50 @@ module VBlank
 
           # Why KON, where it is not held to the log's last key-on (#dsp_difference), still holds nothing the game
           # never keys, and nothing on a pass other than the one that keys it. Between the read before this one
-          # (+at+ - 1) and this, the keys made are the log's own (DSPWrites.key_on_values_between) and a recording's
-          # voice, on the pass its place starts holding the recording (#recording_voice_bits_started). Where there are
-          # some, KON is one of them. Where there are none, KON is what the read before held, since the register
-          # keeps the last key-on written until another comes.
+          # (+at+ - 1) and this read, two kinds of key-on are made:
+          #
+          # * Ones that must show: the log's own (DSPWrites.key_on_values_between) and a recording's voice on the
+          #   pass after its place starts holding the recording (#recording_voice_bits_started). KON is one of
+          #   them, and nothing else, so a key-on a pass late fails.
+          # * Ones that may show: a recording the log says plays, on a voice the log does not name
+          #   (#plays_recording?). A looping recording is logged each time round and keyed once, so none must.
+          #
+          # Where nothing must show, KON may be what the read before held, since the register keeps the last
+          # key-on written until another comes. So may a key-on that was still waiting for its time at the read
+          # before (#key_on_pending_at?): the sound unit strikes a listed note at its own tick, and a note listed
+          # earlier can be struck after one listed later. Measured on a noise tune with a chime that falls on the
+          # same ticks (test_song_on_driver_wakes_on_the_super_nintendo): the chime's key-on, listed in one
+          # window, is struck after the noise key-on of the next.
           def key_on_difference(at, entries, voicing, recording_voices)
             logged, registers = dsp_reads.fetch(at)
             before_logged, before_registers = at.zero? ? [0, nil] : dsp_reads.fetch(at - 1)
             held = registers.getbyte(DSPWrites::KEY_ON)
-            keyed = DSPWrites.key_on_values_between(entries, before_logged, logged, voicing)
-            keyed += recording_voice_bits_started(at, recording_voices)
-            if keyed.empty?
-              before = before_registers&.getbyte(DSPWrites::KEY_ON) || 0
-              return if held == before
-
-              return format("$%<register>02X holds $%<got>02X, where nothing was keyed on since the pass before, which held $%<before>02X",
-                            register: DSPWrites::KEY_ON, got: held, before: before)
-            end
-            return if keyed.include?(held)
+            must = DSPWrites.key_on_values_between(entries, before_logged, logged, voicing) +
+                   recording_voice_bits_started(at, recording_voices)
+            may = []
+            may = recording_voices.map { |voice| 1 << voice } if entries[before_logged...logged].any? { |entry| plays_recording?(entry, voicing) }
+            before = before_registers&.getbyte(DSPWrites::KEY_ON) || 0
+            may << before if must.empty? || key_on_pending_at?(at - 1)
+            return if (must + may).include?(held)
 
             format("$%<register>02X holds $%<got>02X, which no key-on of the log or of a recording since the pass before made",
                    register: DSPWrites::KEY_ON, got: held)
           end
 
-          # Why KON, in a game that plays recordings but strikes no effects in the frame, holds nothing the game
-          # never keys: nought, one voice's bit that +entries+ key on, or one that a recording plays on
-          # (+recording_bits+, the voices the console's own sounds do not use). Recordings there are keyed on
-          # when a place's recording is played again as well as when a place starts holding one, which the
-          # places' record (HeadlessRun#places_by_pass) does not say, so a recording voice's bit is held to no pass.
-          def key_on_never_made_difference(held, entries, voicing, recording_bits)
-            recorded = (0..7).map { |voice| 1 << voice }.select { |bit| recording_bits.anybits?(bit) }
-            return if ([0, *DSPWrites.key_on_values_between(entries, 0, entries.size, voicing)] + recorded).include?(held)
+          # Whether a command of the sound unit's list was still waiting for its time at read +at+ (Runtime::Strikes), so
+          # a key-on the log counted could still be struck after one the log counts later.
+          def key_on_pending_at?(at) = at >= 0 && listed_each_read.fetch(at).positive?
 
-            format("$%<register>02X holds $%<got>02X, which no key-on of the log or of a recording made",
-                   register: DSPWrites::KEY_ON, got: held)
+          # Whether the log +entry+ plays a recording, on a voice the log does not name (Runtime::Recordings chooses
+          # it): a game's own sample, or a note of a song or a sound effect that has a recorded part. Such a note
+          # can play the recording of a place again, which the places' record (HeadlessRun#places_by_pass) shows
+          # no change for.
+          def plays_recording?(entry, voicing)
+            case entry.first
+            when :sample then true
+            when :note, :sound_effect then voicing.parts.any? { |(name, channel), _| name == entry[1] && Music.recorded?(channel) }
+            else false
+            end
           end
 
           # The bit of each recording voice whose place started holding another recording on a pass from the one
