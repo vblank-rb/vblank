@@ -202,15 +202,27 @@ module VBlank
           # The view over a painted picture is read as the picture is, from the scroll the pass
           # shown asked for.
           def picture_now(_camera)
-            buffer = @core.video_buffer
             width = @core.width
             height = @core.height
-            shown = Array.new(width * height) do |i|
-              at = i * 4
-              (buffer.getbyte(at) >> 3) | ((buffer.getbyte(at + 1) >> 3) << 5) | ((buffer.getbyte(at + 2) >> 3) << 10)
-            end
+            shown = shown_colors(width, height)
             camera_x, camera_y = view_over_painting
             Picture.new(shown: shown, width: width, height: height, camera_x: camera_x, camera_y: camera_y)
+          end
+
+          # The emulator's picture as a list of 15-bit colours. The emulator writes it into one String this run
+          # keeps (the one before it in another), and a picture of the same bytes as the last is the same
+          # list again, so a screen that does not change makes nothing new. The list is never changed.
+          def shown_colors(width, height)
+            @picture_bytes ||= String.new(encoding: Encoding::BINARY)
+            @last_picture_bytes ||= String.new(encoding: Encoding::BINARY)
+            buffer = @core.video_buffer_into(@picture_bytes)
+            return @last_shown if @last_shown && buffer == @last_picture_bytes
+
+            @picture_bytes, @last_picture_bytes = @last_picture_bytes, @picture_bytes
+            @last_shown = Array.new(width * height) do |i|
+              at = i * 4
+              (buffer.getbyte(at) >> 3) | ((buffer.getbyte(at + 1) >> 3) << 5) | ((buffer.getbyte(at + 2) >> 3) << 10)
+            end.freeze
           end
 
           # Where the view sits over a painted picture: the scroll the game last asked for
