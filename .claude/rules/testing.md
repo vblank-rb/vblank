@@ -326,6 +326,16 @@ wrong copy offset or count where a solid fill only proves something drew. For ed
 assert the wrap target (e.g. `(239, y-1)`) is background, since the bug is a row wrapping onto
 its neighbour.
 
+## A checker is never loosened to make a test pass
+
+A checker (`CheckedRun`, `PlaysAlike`, a tolerance, an allowance, a skipped frame) that disagrees
+with the cartridge is assumed right until shown otherwise: the cartridge is fixed first. A checker
+is loosened only when a measurement on the hardware's emulator shows the cartridge's state is one
+the real hardware also reaches, and then only by that one state, named in a comment with its
+measurement. Never "either side", a margin over the worst seen, or a skip without a count. Every
+loosening comes with a test in which a cartridge wrong in the nearest way (a step late, a tick late,
+one voice behind) still fails, and the commit says it loosened a checker, so review looks there first.
+
 ## Guardrail tests
 
 Assert the friendly error a misuse raises: its class and a key phrase, never the exact wording.
