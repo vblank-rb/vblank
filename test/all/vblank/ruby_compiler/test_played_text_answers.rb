@@ -142,7 +142,51 @@ class TestPlayedTextAnswers < Minitest::Test
     end
   end
 
-# --- what stops and what is refused ---
+  # --- format and String#% ---
+
+  def test_format_writes_numbers_in_a_width_with_spaces_zeros_and_signs
+    agrees("format", reads: %i[plain padded zeros left signed], passes: 6, on: COMPILER) do
+      n = 3
+      plain = padded = zeros = left = signed = 0
+      game_loop do
+        n = (n * -7) + 2
+        plain = format("HP %d/%d", n, 100).sum
+        padded = format("[%6d]", n).sum
+        zeros = format("[%06d]", n).sum
+        left = format("[%-6d]", n).sum
+        signed = (format("%+d", n) + format("% d", n)).sum
+      end
+    end
+  end
+
+  def test_format_writes_hex_binary_and_text
+    agrees("format of other types", reads: %i[hex upper bits words percent], passes: 5, on: COMPILER) do
+      n = 1
+      hex = upper = bits = words = percent = 0
+      game_loop do
+        n = (n * 5) + 11
+        hex = format("%x|%04x", n, n).sum
+        upper = format("%X", n).sum
+        bits = format("%b|%o", n, n).sum
+        label = "ab#{n}"
+        words = format("<%8s><%-8s>", label, label).sum
+        percent = ("%d%% of %s" % [n, label]).sum
+      end
+    end
+  end
+
+  def test_a_format_of_a_negative_number_in_hex_stops_the_game_where_ruby_writes_dots
+    stops("hex of a negative", /`%x` of a number below 0/, passes: 3, on: COMPILER) do
+      n = 2
+      size = 0
+      game_loop do
+        n -= 1
+        size = format("%x", n).size
+      end
+    end
+  end
+
+  # --- what stops and what is refused ---
 
   def test_a_character_past_the_end_stops_the_game_where_ruby_answers_nil
     stops("getbyte past the end", /getbyte/, passes: 2, on: COMPILER) do

@@ -133,7 +133,7 @@ module VBlank
         return false if @text_as_pieces || @builder.on_tiled_screen?
 
         receiver.is_a?(PlayedText) || (name == :to_s && played_number?(receiver)) ||
-          (receiver.is_a?(String) && arguments.any?(PlayedText))
+          (receiver.is_a?(String) && (arguments.any?(PlayedText) || formats_played?(receiver, name, arguments)))
       end
 
       def played_number?(value) = value.is_a?(DSL::Value) && Kinds.of(value) == :number
@@ -167,6 +167,7 @@ module VBlank
       def known_words_and_text(node, receiver, name, other)
         case name
         when :+ then joined_texts(node, [receiver, other])
+        when :% then formatted_text(node, receiver, other.is_a?(Walk::PlayedArray) ? other.items : Array(other))
         when :== | :!= | :=== | :eql? then text_equal(node, other, name, receiver)
         else refuse_not_built!(node, "`#{name}` of words with text the game works out")
         end
@@ -332,6 +333,124 @@ module VBlank
       # A new text holding +pieces+ one after the other.
       def joined_texts(node, pieces)
         make_played_text(node, pieces.map { |piece| piece.is_a?(DSL::Value) ? settled(piece, node) : piece })
+      end
+
+      # --- format ---
+
+      # What one directive of a format is: `%` flags, a width, a precision, a type letter; or words between directives.
+      FORMAT_PART = /%([-0+ ]*)(\d*)(\.\d+)?([a-zA-Z%])|[^%]+|%/
+      FORMAT_BASES = { "d" => 10, "i" => 10, "x" => 16, "X" => 16, "o" => 8, "b" => 2 }.freeze
+
+      # Is `"..." % given` a format of values the game works out?
+      def formats_played?(receiver, name, arguments)
+        name == :% && arguments.one? && receiver.is_a?(String) && formatted_values(arguments.first).any? { |given| played_format_value?(given) }
+      end
+
+      def formatted_values(given) = given.is_a?(Walk::PlayedArray) ? given.items : (given.is_a?(Array) ? given : [given])
+
+      def played_format_value?(given) = given.is_a?(PlayedText) || played?(given) || given.is_a?(Order::Taken)
+
+      # `format(template, *values)` or `sprintf` at +node+: Ruby's own where nothing is the game's, otherwise played text.
+      def format_call(node)
+        given, keywords = arguments(node)
+        refuse_not_built!(node, "`#{node.name}` given keywords") unless keywords.empty?
+        template, *values = given
+        refuse_not_built!(node, "`#{node.name}` of a format the game works out") unless template.is_a?(String)
+        return format(template, *values) unless values.any? { |each| played_format_value?(each) }
+
+        formatted_text(node, template, values)
+      end
+
+      # +template+ with +values+ put where its directives are: `%d`, `%i`, `%s`, `%x`, `%X`, `%o`, `%b` and `%%`, with the
+      # flags `-`, `0`, `+` and a space, and a width.
+      def formatted_text(node, template, values)
+        made = make_played_text(node, [])
+        left = values.dup
+        template.to_enum(:scan, FORMAT_PART).map { Regexp.last_match }.each do |part|
+          if part[4].nil?
+            refuse_not_built!(node, "A format with a `%` that no directive follows") if part[0] == "%"
+            append_letters(node, made, part[0])
+          else
+            append_directive(node, made, part, left)
+          end
+        end
+        made
+      end
+
+      def append_directive(node, made, part, left)
+        flags, width, precision, type = part[1], part[2].to_i, part[3], part[4]
+        return append_letters(node, made, "%") if type == "%"
+
+        refuse_not_built!(node, "`%#{type}` in a format (only %d, %i, %s, %x, %X, %o, %b and %%)") unless type == "s" || FORMAT_BASES.key?(type)
+        refuse_not_built!(node, "A precision in a format of text the game works out") if precision
+        refuse_not_built!(node, "A format that asks for more values than it is given") if left.empty?
+        given = settled(left.shift, node)
+        return append_known_directive(node, made, part, given) unless played_format_value?(given)
+
+        source = type == "s" ? given : number_for_format(node, type, given)
+        text = source.is_a?(PlayedText) ? source : directive_digits(node, flags, type, source)
+        return append_text(made, text) if width.zero?
+
+        pad_into(made, text, width, flags, numeric: type != "s")
+      end
+
+      # A value that is no number nor text of the game's, written by Ruby's own format.
+      def append_known_directive(node, made, part, given)
+        refuse_not_built!(node, "A format given #{Kinds::Variable.class_words(given)}") unless [Integer, String, Symbol].any? { |kind| given.is_a?(kind) }
+        append_letters(node, made, format(part[0], given))
+      end
+
+      def number_for_format(node, type, given)
+        refuse_not_built!(node, "`%#{type}` of #{Kinds::Variable.class_words(given)}") unless played_number?(given)
+        given
+      end
+
+      # The digits of +number+ for a directive, with a sign for the `+` and space flags, as a text of its own.
+      def directive_digits(node, flags, type, number)
+        text = make_played_text(node, [])
+        base = FORMAT_BASES.fetch(type, 10)
+        unless base == 10
+          # Ruby writes a negative `%x` as two's complement dots (`..f`), which no digits here do.
+          branch_of(number < 0) { @builder.record_stop("#{place(node)}: `%#{type}` of a number below 0, which Ruby writes as dots and digits (`..f`)") }
+        end
+        sign = flags.include?("+") ? 43 : (flags.include?(" ") ? 32 : nil)
+        branch_of(number >= 0) { text.room.push(sign) } if sign
+        text.room.grow_by(1) if sign
+        append_number(text, number, base, upper: type == "X")
+        text
+      end
+
+      # +text+ put in +made+ in a field of +width+: to the right of its spaces, to the left of them where the flag is `-`,
+      # and after its sign among zeros where the flag is `0` on a number.
+      def pad_into(made, text, width, flags, numeric:)
+        room = made.room
+        list = text.room.list
+        total = @builder.hidden_variable(:copy)
+        total.store!(width - text.size)
+        branch_of(total < 0) { total.store!(0) }
+        if flags.include?("-")
+          append_text(made, text)
+          @builder.repeat(total) { room.push(32) }
+        elsif flags.include?("0") && numeric
+          head = @builder.hidden_variable(:copy)
+          head.store!(0)
+          branch_of(text.size > 0) do
+            letter = list[0]
+            branch_of(letter == 45) { head.store!(1) }
+            branch_of(letter == 43) { head.store!(1) }
+            branch_of(letter == 32) { head.store!(1) }
+          end
+          @builder.repeat(head) { |at| room.push(list[at]) }
+          @builder.repeat(total) { room.push(48) }
+          count = @builder.hidden_variable(:copy)
+          count.store!(text.size - head)
+          @builder.repeat(count) { |at| room.push(list[head + at]) }
+          room.grow_by(text.most)
+        else
+          @builder.repeat(total) { room.push(32) }
+          append_text(made, text)
+        end
+        room.grow_by(width)
       end
 
       # --- where it is handed on ---

@@ -891,6 +891,7 @@ module VBlank
         return raise_as_stop(node) if node.name == :raise && node.receiver.nil? && !node.block && core_method?(@self, :raise, Kernel)
         return name_error_stop(node) if node.variable_call? && @self.equal?(@builder) && !@builder.respond_to?(node.name, true)
 
+        return format_call(node) if %i[format sprintf].include?(node.name) && node.receiver.nil? && !node.block && core_method?(@self, node.name, Kernel)
         return array_made_of(node) if node.name == :Array && node.receiver.nil? && !node.block && core_method?(@self, :Array, Kernel)
 
         refuse_call!(node) if node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode)
