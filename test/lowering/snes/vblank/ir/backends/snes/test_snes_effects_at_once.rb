@@ -102,4 +102,31 @@ class TestSNESEffectsAtOnce < Minitest::Test
       assert_operator real, :>=, bound * 0.8, "a cap of #{cap}: the sum says #{bound}, bsnes takes #{real}"
     end
   end
+
+  # The game names no cap, and ten effects asked at once do not fit one tick: the build gives it the largest cap that does.
+  def test_a_game_that_names_no_cap_gets_the_most_that_fits
+    program = game(limit: nil).program(console: :snes)
+
+    assert_equal 4, VBlank::IR::Tunes.effects_at_once(program), "the cap the build gave it"
+    assert_equal SNES::EffectWakeCost.most_at_once_that_fits(program), VBlank::IR::Tunes.effects_at_once(program)
+    assert SNES::EffectWakeCost.from_program(program).fits?
+  end
+
+  def test_a_game_that_names_no_cap_and_needs_none_is_given_none
+    program = game(count: 3, limit: nil).program(console: :snes)
+
+    assert_nil VBlank::IR::Tunes.effects_at_once(program)
+  end
+
+  def test_the_cartridge_agrees_with_the_interpreter_under_the_cap_the_build_chose
+    run = SNES::CheckedRun.new.run(game(limit: nil).program(console: :snes), frames: 300)
+
+    assert_operator run.audio.size, :>, 20, "the effects sounded"
+  end
+
+  def test_every_wake_ends_inside_its_tick_under_the_cap_the_build_chose
+    tick = SNES::Runtime::SoundProgram.timer_clock(game(limit: nil).program(console: :snes)).target * SNES::EffectWakeCost::CYCLES_A_COUNT
+
+    assert_operator wake_lengths(game(limit: nil)).max, :<=, tick - SNES::EffectWakeCost::WAKE_MARGIN
+  end
 end
