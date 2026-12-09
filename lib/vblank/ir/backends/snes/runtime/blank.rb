@@ -98,7 +98,7 @@ module VBlank
               asm.bcc("rt_blank_room_there")
               asm.beq("rt_blank_room_there")
               # Short of room as the blank's copying starts, no blank has more: it goes now.
-              emit_line_now(asm)
+              emit_line_now(asm, guarded: rows_sent?(memory))
               asm.cmp(FIRST_BLANK_LINE)
               asm.bcc("rt_blank_room_wait")
               asm.cmp(COPY_START_LINE + 1)
@@ -113,7 +113,7 @@ module VBlank
               asm.label("rt_blank_time")
               asm.lda(asm.abs(memory[Frame::DISPLAY_ON]))
               asm.beq("rt_blank_time_there")
-              emit_line_now(asm)
+              emit_line_now(asm, guarded: rows_sent?(memory))
               asm.cmp(FIRST_BLANK_LINE)
               asm.bcc("rt_blank_time_wait")
               asm.cmp(LINES - 1)
@@ -127,7 +127,7 @@ module VBlank
               asm.label("rt_blank_time_for_cells")
               asm.lda(asm.abs(memory[Frame::DISPLAY_ON]))
               asm.beq("rt_blank_cells_there")
-              emit_line_now(asm)
+              emit_line_now(asm, guarded: rows_sent?(memory))
               asm.cmp(FIRST_BLANK_LINE)
               asm.bcc("rt_blank_cells_wait")
               asm.cmp(LINES - LINES_FOR_CELLS)
@@ -146,7 +146,7 @@ module VBlank
               asm.lda(BLANK_BYTES)
               asm.rts
               asm.label("rt_blank_left_on")
-              emit_line_now(asm)
+              emit_line_now(asm, guarded: rows_sent?(memory))
               asm.cmp(FIRST_BLANK_LINE)
               asm.bcc("rt_blank_left_none")
               asm.eor(0xFFFF)
@@ -209,7 +209,7 @@ module VBlank
               asm.bcc("rt_blank_room_there")
               asm.beq("rt_blank_room_there")
               # Short of room as the window opens, no window has more: it goes now.
-              emit_line_now(asm)
+              emit_line_now(asm, guarded: rows_sent?(memory))
               asm.cmp(last)
               asm.bcc("rt_blank_room_wait")
               asm.beq("rt_blank_room_wait")
@@ -239,7 +239,7 @@ module VBlank
               # on, nought or less when there are none. Below the band they are the rest of the frame
               # and the lines above the band; above it, the lines to the one before FIRST.
               asm.label("rt_blank_lines")
-              emit_line_now(asm)
+              emit_line_now(asm, guarded: rows_sent?(memory))
               asm.cmp(last)
               asm.bcc("rt_blank_lines_above")
               asm.beq("rt_blank_lines_above")
@@ -325,12 +325,26 @@ module VBlank
               asm.plx
             end
 
+            # Whether the game sends sound at screen rows, so its pass's read of the line is guarded (#emit_line_now).
+            def rows_sent?(memory) = memory.reserved?(SoundRows::HELD_COUNT)
+
             # A = the line the picture is on now (OPVCT, nine bits), latched by reading SLHV, which
             # latches only while WRIO's top bit is set (rt_picture_start sets it). STAT78 is read
             # first so OPVCT gives its low byte, then its ninth bit. (fullsnes, "SNES PPU Timers and
             # Status".) Leaves A 16 bits wide.
-            def emit_line_now(asm)
+            #
+            # The timed interrupt of a game that sends sound at screen rows (SoundRows) reads the line the
+            # same way, and its read of STAT78 sends the next OPVCT read back to the low byte. One coming
+            # between this read's two OPVCT reads would make the second one the low byte again, so the
+            # interrupt is held off from before STAT78 to after it (PHP, SEI, then PLP puts it back as it was),
+            # when +guarded+. A game that sends none has no such interrupt and no guard. The interrupt's own
+            # read runs with it held off already.
+            def emit_line_now(asm, guarded: false)
               h = Console::SNESHardware
+              if guarded
+                asm.php
+                asm.sei
+              end
               asm.sep(0x20)
               asm.lda(asm.abs(h::STAT78))
               asm.lda(asm.abs(h::SLHV))
@@ -339,6 +353,7 @@ module VBlank
               asm.lda(asm.abs(h::OPVCT))
               asm.and_a(0x01)
               asm.xba
+              asm.plp if guarded
               asm.rep(0x20)
             end
           end

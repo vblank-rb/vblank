@@ -138,6 +138,28 @@ class TestSNESRowRequests < Minitest::Test
     assert_operator run.audio.count { |entry| entry.first == :sound_effect }, :>=, 1
   end
 
+  # The timed interrupt reads the line counter too (STAT78, SLHV, OPVCT), and a read of STAT78 sends the next
+  # OPVCT read back to the low byte (fullsnes, "SNES PPU Timers and Status"). One that came between the pass's
+  # two OPVCT reads would turn its second read into the low byte again. So the pass's read holds the interrupt
+  # off from before STAT78 until after the second OPVCT, as PHP, SEI ... PLP.
+  def test_the_pass_reads_the_line_counter_with_the_timed_interrupt_held_off
+    asm = SNES::W65816.new("line")
+    SNES::Runtime::Blank.emit_line_now(asm, guarded: true)
+    bytes = asm.bytes.unpack("C*")
+    php = 0x08
+    sei = 0x78
+    plp = 0x28
+    rep_a = [0xC2, 0x20]
+    stat78 = [0xAD, 0x3F, 0x21]
+    opvct = [0xAD, 0x3D, 0x21]
+    triples = bytes.each_cons(3).to_a
+
+    assert_equal [php, sei], bytes.first(2)
+    assert_equal [plp, *rep_a], bytes.last(3)
+    assert_operator triples.index(stat78), :>, 1
+    assert_operator triples.rindex(opvct), :<, bytes.size - 3
+  end
+
   # A game that names no row builds with no row code at all.
   def test_a_game_with_no_row_requests_has_no_row_state
     program = game(effects: { 20 => [[:low, nil]] })
