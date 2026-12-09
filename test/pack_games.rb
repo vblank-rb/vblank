@@ -1759,6 +1759,16 @@ module PackGames
                               tempo: 150, length: 96, plays_once: true)] }
         end
       end,
+      # A part whose own loop (`length:` and `loop_from:`) is numbers of the pack: the all-in-one build reads them
+      # (PackScores#pack_part_loop), and the build that reads its pack as the game starts refuses them in plain words
+      # (PackScores#refuse_looped_part_from_pack!).
+      game(:song_part_loop_of_pack_numbers, passes: 90, presses: { 1 => [:a] },
+                                            refused: refused_by_builder("a part whose loop is a number of the data pack")) do |folder, options|
+        scores_game(folder, options, { melody: MELODY }) do |notes_of, _settings, timing|
+          { songs: [Score.new(parts: [Part.new(notes: notes_of.(:melody), length: timing.fetch(:length), loop_from: timing.fetch(:loop_from))],
+                              tempo: 150)] }
+        end
+      end,
       # The same song, its two parts' records kept in one slot and read through views of notes.
       game(:song_of_pack_notes_through_views, passes: 90, presses: { 1 => [:a] }) do |folder, options|
         scores_game(folder, options, { melody: MELODY, bass: BASS }, views: true) do |notes_of|
