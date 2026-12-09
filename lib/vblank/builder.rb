@@ -1304,6 +1304,15 @@ module VBlank
       children.slice!((start + 1)..)
     end
 
+    # How many places the builder is recording into, one inside another (a branch, a loop, a routine), and the way back to
+    # that many after a walk of a verb's block stopped part way (RubyCompiler::Loops#verb_with_block).
+    def container_depth = @container_stack.size # :nodoc:
+
+    # Stops recording into the places opened since the builder was recording into +depth+ of them.
+    def close_containers_to(depth) # :nodoc:
+      @container_stack.pop while @container_stack.size > depth
+    end
+
     # The statements recorded since +mark+, taken out as #take_statements_since takes them, but for
     # those #record_at put at +mark+ itself, which belong before it and stay (PlainRuby::Jumps: a
     # round of `loop do` taken back, whose field copies were placed where the field was given).

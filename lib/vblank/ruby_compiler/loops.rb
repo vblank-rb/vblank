@@ -658,7 +658,15 @@ module VBlank
                                         every: node.name == :every && receiver.equal?(@builder),
                                         read_where_used: node.name == :drawing_for_local_player)
         end
-        @builder.noting_verb_error { Calls.apply(receiver, node.name, arguments, keywords, &inner) }
+        depth = @builder.container_depth
+        begin
+          @builder.noting_verb_error { Calls.apply(receiver, node.name, arguments, keywords, &inner) }
+        rescue StandardError
+          # A block walked inside the verb stopped part way, in a branch or a routine the verb had opened: the line walk that
+          # catches this takes the line back, and records into the place the line began in.
+          @builder.close_containers_to(depth)
+          raise
+        end
       end
 
       # The handle +receiver+, Taken, whose method at +node+ changes the handle itself (`x.bounce!`). Ruby reads the

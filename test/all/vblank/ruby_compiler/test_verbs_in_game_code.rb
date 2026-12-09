@@ -180,11 +180,15 @@ class TestVerbsInGameCode < Minitest::Test
     end
   end
 
-  def test_a_block_given_to_layer_in_game_code_is_refused
-    refused("layer", /A block given to `layer` cannot run on the console yet/, on: :compiled) do
+  # A `layer` block where the game plays runs its lines there: a line that is not built is refused as it is outside one.
+  def test_a_layer_block_in_game_code_refuses_what_is_not_built_inside_it
+    refused("layer", /A block given to `image` cannot run on the console yet/, on: :compiled) do
       screen :tiled
       layers :top
-      game_loop { layer(:top) { wait_vblank } }
+      image(:brick, "#" => :orange) { "#" }
+      tiles(:ground, "#" => :brick)
+      background(:floor, tiles: :ground, map: ["#"])
+      game_loop { layer(:top) { image(:dot, "#" => :red) { "#" } } }
     end
   end
 
@@ -492,12 +496,12 @@ class TestVerbsInGameCode < Minitest::Test
     end
   end
 
-  def test_a_block_given_to_a_menu_row_is_refused
-    refused("item", /A block given to `item` cannot run on the console yet/, on: :compiled) do
+  # A menu row's block is game code, walked where it is written: what it does not build is refused as it is outside a menu.
+  def test_a_menu_rows_block_refuses_what_is_not_built_inside_it
+    refused("item", /A block given to `image` cannot run on the console yet/, on: :compiled) do
       screen :bitmap
-      n = 0
       game_loop do
-        menu(:rows, at: [40, 20]) { |m| m.item("GO") { n += 1 } }
+        menu(:rows, at: [40, 20]) { |m| m.item("GO") { image(:dot, "#" => :red) { "#" } } }
       end
     end
   end
