@@ -145,8 +145,8 @@ module ClockFace
       draw_text "SECONDS", :left, RUNNING_ROW, :gray, within: 142...SCREEN_W
     end
 
-    # The second the face shows. It starts at one the clock never reads, so the first pass paints.
-    shown = -1
+    # The second the face shows. It starts as none, so the first pass paints.
+    shown = nil
 
     game_loop do
       # A cartridge with no clock chip never moves `second`, so the seconds the console has

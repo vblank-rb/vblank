@@ -165,7 +165,6 @@ module Breakout
     state       = :title # :title, :playing, :cleared or :game_over
     blink       = true # flashes the title prompt
     drop        = layout.height # how far above the screen the title still is, as it drops in
-    _hit        = 0    # scratch: where on the paddle the ball landed
 
     # Then one game's play. A new game needs every brick standing, the score at nought and
     # the lives full again, and that is a lot of things to put back by hand. `part :play`
@@ -224,19 +223,17 @@ module Breakout
       # re-trigger on the way back up. Where the ball meets the paddle sets the new
       # sideways direction and steepness: near the left edge it goes hard-left, near
       # the right, hard-right. That's the whole skill of the game — you aim with the
-      # paddle. `_hit` is the ball's centre measured from the paddle's left side.
+      # paddle. `hit` is the ball's centre measured from the paddle's left side.
       if ball_dy >= 0
         if ball.overlaps?(paddle)
           ball_dy.negate_abs!                      # always send it back up
-          _hit = ball_x
-          _hit += BALL_SIZE / 2
-          _hit -= paddle_x
+          hit = ball_x + (BALL_SIZE / 2) - paddle_x
           quarter = PADDLE_W / 4
-          if _hit < quarter
+          if hit < quarter
             ball_dx = -4
-          elsif _hit < quarter * 2
+          elsif hit < quarter * 2
             ball_dx = -2
-          elsif _hit < quarter * 3
+          elsif hit < quarter * 3
             ball_dx = 2
           else
             ball_dx = 4
@@ -309,11 +306,7 @@ module Breakout
       draw_text "BEST", :right, 70, :gray, within: layout.stat_label
       draw_number :high_score, :left, 70, :white, digits: 3, within: layout.stat_number
       every(0.5, :seconds) do
-        if blink
-          blink = false
-        else
-          blink = true
-        end
+        blink = !blink
       end
       draw_text "PRESS START", :center, 96, :gray if blink
 
