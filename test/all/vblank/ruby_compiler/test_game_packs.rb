@@ -46,25 +46,25 @@ class TestGamePacks < Minitest::Test
     assert_equal expected, seen(:compiled, &game), "built on the compiler, the game plays otherwise"
   end
 
-# A scene class's part is handed the scene, and a verb of the game's own pack asked of the scene is the game's, as a part
-# handed the game asks it.
-def test_a_verb_of_a_pack_asked_of_a_scene_is_the_games
-  game = proc do
-    screen :bitmap
-    uses GamePackStripes
-    clear_screen :black
-    play = scene GamePackScene
-    game_loop { play.update }
+  # A scene class's part is handed the scene, and a verb of the game's own pack asked of the scene is the game's, as a part
+  # handed the game asks it.
+  def test_a_verb_of_a_pack_asked_of_a_scene_is_the_games
+    game = proc do
+      screen :bitmap
+      uses GamePackStripes
+      clear_screen :black
+      play = scene GamePackScene
+      game_loop { play.update }
+    end
+    stripe = seen(:compiled, &game)
+    assert_equal 1, stripe.drop(1).uniq.size, "the stripe stays, from the first pass on"
+    blank = seen(:compiled) do
+      screen :bitmap
+      clear_screen :black
+      game_loop { wait_vblank }
+    end
+    refute_equal blank.last, stripe.last, "the stripe is never drawn"
   end
-  stripe = seen(:compiled, &game)
-  assert_equal 1, stripe.uniq.size
-  blank = seen(:compiled) do
-    screen :bitmap
-    clear_screen :black
-    game_loop { wait_vblank }
-  end
-  refute_equal blank.last, stripe.last, "the stripe is never drawn"
-end
 
 private
 

@@ -57,7 +57,7 @@ class PlantedProof < VBlank::RubyCompiler::Shortcuts
   def proved(name, &)
     return super unless name == @name
 
-    on?(name) ? @answer : nil
+    enabled?(name) ? @answer : nil
   end
 end
 
