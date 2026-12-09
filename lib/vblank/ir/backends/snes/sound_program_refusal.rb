@@ -47,7 +47,19 @@ module VBlank
             cost = EffectWakeCost.from_program(program)
             return [] if cost.fits? || cost.tick_cycles.nil?
 
-            wake_cost_reasons(cost)
+            wake_cost_reasons(cost) + at_once_reasons(program)
+          end
+
+          # Where the game names `effects_at_once:`, the number that fits in its place (EffectWakeCost.most_at_once_that_fits).
+          def self.at_once_reasons(program)
+            named = IR::Tunes.effects_at_once(program) or return []
+            most = EffectWakeCost.most_at_once_that_fits(program)
+            if most.nil?
+              ["The sound driver names `effects_at_once: #{named}`. Not even one effect at a time fits in one tick. Make the effects simpler."]
+            else
+              ["The sound driver names `effects_at_once: #{named}`. The sound program cannot run that many effects at once inside one tick. " \
+               "The most it can run is #{most}. Use `effects_at_once: #{most}` or a lower number, or leave it out."]
+            end
           end
 
           def self.wake_cost_reasons(cost)

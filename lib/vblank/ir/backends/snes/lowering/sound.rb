@@ -203,7 +203,7 @@ module VBlank
             # A score's +tick_rate+ and the timer's own settings (+timer_rate+, +interrupt_rate+, +laid_in_ticks+ and +tick_rates+)
             # are read only on a sound driver's timer, and a game names one only where #timer_on_program? lets it.
             PLAIN_SONG_SETTINGS = %i[name voices total_frames loop_frame low_notes_intended priority group tick_rate cuts_own_notes note_fade_out
-                                     plays_once timer_rate interrupt_rate laid_in_ticks tick_rates starts_on_tick tick_count_at_song_start first_wake_at keeps_last_request silent_music_stops_ticks on_tune_tempo].freeze
+                                     plays_once timer_rate interrupt_rate laid_in_ticks tick_rates starts_on_tick tick_count_at_song_start first_wake_at keeps_last_request silent_music_stops_ticks on_tune_tempo effects_at_once].freeze
 
             # Whether +program+'s sound effects, each in one list, all have room in the sound program
             # (EffectPlan#fits?), and every one of them asked in one pass still leaves each wake inside
@@ -240,6 +240,7 @@ module VBlank
               clock &&
                 (IR::Tunes.effect_count_at_song_start(program).nil? || clock.counts_effects?) &&
                 !(clock.silent_stops && !clock.counts_effects?) &&
+                !(clock.at_once && clock.starts_on_tick) && # a cap on a driver that starts effects on a tick is not made yet
                 songs_in_one_tempo?(program)
             end
 

@@ -1,0 +1,105 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "stringio"
+
+# `sound_driver effects_at_once:` on the Super Nintendo's sound program (SNES::Runtime::SoundProgram): ten sound effects with
+# recorded parts asked in one pass are too dear for one wake of the driver's timer, so no more than the cap run at once
+# and the rest wait, highest rank first, for one to end (Reference::Player#effects_starting does the same). Every wake then
+# ends inside its tick, in bsnes, and the cartridge agrees with the interpreter.
+class TestSNESEffectsAtOnce < Minitest::Test
+  SNES = VBlank::IR::Backends::SNES
+  Score = VBlank::Audio::Score
+
+  # Timer 0 counts 8000 a second, so a divider of 96 wakes 83 and a third a second.
+  WAKES = Rational(8000, 96)
+  PORT_ZERO = 0x2140
+  FRAME_SAMPLES = 533 # 32,000 samples a second over about 60 frames
+  SETTLED_FRAMES = 30 # Frames from power-on past the sound unit being sent its program
+  PHASE_MARK = SNES::Runtime::SoundProgram::PHASE_MARK
+  ASKED_AT = 35       # The pass every effect is asked in
+
+  # +count+ effects of no group, each a recorded part of two notes, all asked in one pass on the driver's timer, which starts
+  # with at most +limit+ of them running where it is given.
+  private def game(count: 10, limit: nil)
+    keys = %i[C4 D4 E4 F4 G4 A4 B4 C5 D5 E5]
+    effects = count.times.to_h do |number|
+      notes = Array.new(2) { |note| Score::Note.new(at: note * 12, key: keys[number % keys.size], length: 6) }
+      [:"e#{number}", Score.new(tempo: 150, ticks_per_beat: 24, length: 24, plays_once: true, parts: [Score::Part.new(plays: :click, notes: notes)])]
+    end
+    driver = { interrupts_per_second: WAKES, effects_at_once: limit }.compact
+    VBlank.game("AT ONCE", consoles: %i[snes]) do
+      screen :bitmap
+      enable_sound
+      sound_driver(**driver)
+      instrument :click, pcm: [70, -70] * 200, rate: 8000, note: :C4
+      sfx = sound_effects :sfx, effects
+      pass = var :pass, 0
+      game_loop do
+        pass += 1
+        effects.each_key { |name| sfx.play name } if pass == ASKED_AT
+        wait_vblank
+      end
+    end
+  end
+
+  # Each wake of +built+ over +frames+ frames, as the sound unit's cycles from its first phase mark to the end of the wake.
+  private def wake_lengths(built, frames: 80)
+    phases = SNES::Runtime::SoundProgram::PHASES.invert
+    rom = SNES::Runtime::SoundProgram.marking_phases { built.build_rom(console: :snes, out: StringIO.new, err: StringIO.new, profile: false, from_cache: false) }
+    VBlank::Playthroughs::Probe.open(rom) do |probe|
+      probe.watch_sound
+      writes = Array.new(frames) { probe.step.sound_writes }.drop(SETTLED_FRAMES).flatten
+      marks = writes.select { |write| write.chip == :dsp && write.address == PHASE_MARK }
+      began = nil
+      marks.filter_map do |mark|
+        phase = phases.fetch(mark.value)
+        began = mark.sample if phase == :deciding
+        next unless phase == :wake_ended && began
+
+        ((mark.sample - began) * SNES::EffectWakeCost::CYCLES_A_SAMPLE).tap { began = nil }
+      end
+    end
+  end
+
+  def test_ten_recorded_effects_asked_together_play_from_the_sound_program_under_a_cap
+    program = game(limit: 4).program(console: :snes)
+
+    assert SNES.new.build(program).built.runtime.key?(SNES::Runtime::SoundProgram::PASS_BITS), "on the sound program"
+  end
+
+  def test_the_cartridge_agrees_with_the_interpreter_while_the_effects_hold_the_rest_back
+    run = SNES::CheckedRun.new.run(game(limit: 4).program(console: :snes), frames: 300)
+
+    assert_operator run.audio.size, :>, 20, "the effects sounded"
+  end
+
+  def test_every_wake_ends_inside_its_tick_where_the_cap_holds_the_rest_back
+    tick = SNES::Runtime::SoundProgram.timer_clock(game(limit: 4).program(console: :snes)).target * SNES::EffectWakeCost::CYCLES_A_COUNT
+    lengths = wake_lengths(game(limit: 4))
+
+    assert_operator lengths.size, :>, 30, "wakes were read"
+    assert_operator lengths.max, :<=, tick - SNES::EffectWakeCost::WAKE_MARGIN, "the longest wake, in cycles, against its tick"
+  end
+
+  def test_a_cap_above_what_fits_is_refused_with_the_number_that_does
+    error = assert_raises(SNES::LoweringError) { game(limit: 9).program(console: :snes).then { |program| SNES.new.build(program) } }
+
+    assert_match(/effects_at_once: 9/, error.message)
+    assert_match(/most it can run is 4/, error.message, "the number that fits")
+  end
+
+  # The sum the build checks the game against, held to bsnes: the dearest wake never takes more than the sum says, and the sum
+  # is no more than a fifth over it, so what the cap's holding and counting cost (EffectWakeCost's CAP terms) is in it, no less
+  # and no more. One effect at a time and four are the two ends of what fits.
+  def test_the_dearest_wake_is_within_the_sum_the_cap_is_checked_against
+    [1, 4].each do |cap|
+      built = game(limit: cap)
+      bound = SNES::EffectWakeCost.from_program(built.program(console: :snes)).wake
+      real = wake_lengths(built).max
+
+      assert_operator real, :<=, bound, "a cap of #{cap}: bsnes takes #{real}, the sum says #{bound}"
+      assert_operator real, :>=, bound * 0.8, "a cap of #{cap}: the sum says #{bound}, bsnes takes #{real}"
+    end
+  end
+end

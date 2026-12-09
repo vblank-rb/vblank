@@ -40,7 +40,8 @@ class TestSNESEffectsAtOnceBound < Minitest::Test
 
   def test_each_effect_the_cap_lets_run_adds_what_one_effect_costs
     program = program([1] * 10)
-    steps = (1..9).map { |count| wake_at_once(program, count + 1) - wake_at_once(program, count) }
+    # A cap as high as the ten effects is not made, and leaves the cap's own terms out, so the steps stop at nine.
+    steps = (1..8).map { |count| wake_at_once(program, count + 1) - wake_at_once(program, count) }
 
     # An effect of a recorded part costs a start, a lane's turn and its finish: about fourteen hundred cycles, which
     # bsnes measures as the marginal wake of one more effect (test_snes_effect_walk_cost.rb), so each must be near it.

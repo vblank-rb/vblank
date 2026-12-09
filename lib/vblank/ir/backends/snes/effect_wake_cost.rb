@@ -134,6 +134,13 @@ module VBlank
           KEY_GROUP_WORD = 95        # ...and each holding effects of a group, those asked gathered
           KEY_DECIDE_GROUP = 120     # ...each group asked, weighed against its pending one and asked
           KEY_GROUP_VOICES = 22      # ...and in a game whose effects of a group differ in the voices they play first on, those voices gathered
+          CAP_MERGE = 43             # A driver that caps the effects of no group running at once: the held asks listed with the new ones in word order, begun and ended (SoundProgram.emit_effects_capped)
+          CAP_MERGE_WORD = 52        # ...each word, a held ask of it asked again and its word listed
+          CAP_COUNT = 22             # ...the room counted from the effects sounding, begun and ended
+          CAP_COUNT_EFFECT = 21      # ...each effect, its state looked at, and counted where it sounds
+          CAP_COUNT_GROUPED = 7      # ...and in a game with effects of a group, whether it is of no group
+          CAP_WORD = 282             # ...each word decided, its eight effects' asks weighed against the room, and its held asks kept
+          CAP_ASKED = 27             # ...and each effect of no group asked in it, more than one it passes over
           KEY_CUT = 120              # ...and that pending one cut off, the voices it holds found and its word marked
           KEY_CUT_IN_WORD = 85       # ...or, in a group whose effects are all in one word, gathered with the word's asks
           KEY_CUT_PARTS = 25         # ...and in a group with an effect of several voices, the voices that one holds found one by one
@@ -357,6 +364,9 @@ module VBlank
             @pans = CompactSongs.recorded_parts_pan?(songs)
             @silent = CompactSongs.recorded_parts_silent?(songs)
             plan = EffectPlan.new(songs, lists)
+            # A cap the effects cannot reach is not made (SoundProgram.emit_effects_capped), and costs nothing.
+            at_once = nil if at_once && at_once >= plan.effects.count { |effect| effect.group.zero? }
+            @capped = !at_once.nil?
             effect_names = lists.flat_map(&:effects)
             effect_songs = plan.effects.map { |effect| songs.fetch(effect.song_number - 1) }
             words = (plan.effects.size + 7) / 8
@@ -405,6 +415,7 @@ module VBlank
             @key_on_parts = key_on_parts_for(kept_pairs, tunes.zip(tune_places), [words, free_words, mixed_words, group_words, turn_cycles], groups,
                                              [song_parts, levels, steps || swelling.positive?, slides, swelling.positive?, ends], voices, effect_voices)
             @key_on_parts[0] += ASK_WEIGHED if timer&.starts_on_tick && group_words.positive?
+            @key_on_parts[1] += capped_decide_cycles(words, plan.effects, plan.effects.any? { |effect| effect.group.positive? }) if @capped
             sides = CompactSongs.voice_parts_pan?(songs) # (CompactSongs, "Sides and volumes of the console's voices")
             @key_on_parts[-1] += fade_write_cycles(songs, sides: sides) if fades
             @key_on_parts[-1] += KEY_WRITE_DRUM_SWELL + (sides ? KEY_WRITE_DRUM_SWELL_SIDES : 0) if drums_swell
@@ -938,6 +949,15 @@ module VBlank
             return nil if free.size <= at_once
 
             free.max_by(at_once) { |_, number| free_effect_cycles(effect_songs.fetch(number)) }.map(&:last).to_set
+          end
+
+          # What a driver that caps the effects of no group running at once adds to deciding the asks (SoundProgram.emit_effects_capped):
+          # the held asks listed with the new ones in word order, the room counted from every effect's state, and each word's effects
+          # weighed against it, at the dearest every word decided with each effect of no group in it asked and passed over.
+          def capped_decide_cycles(words, effects, grouped)
+            asked = effects.count { |effect| effect.group.zero? }
+            CAP_MERGE + (words * (CAP_MERGE_WORD + CAP_WORD)) + CAP_COUNT + (effects.size * (CAP_COUNT_EFFECT + (grouped ? CAP_COUNT_GROUPED : 0))) +
+              (asked * CAP_ASKED)
           end
 
           # One effect of no group's dearest share of a wake: its start or its other frames, and the voices and places it works.
