@@ -116,7 +116,11 @@ work is for, such as `rake test:lowering:genesis TEST=<file>` for a Genesis fix,
 `rake test TEST=<file>` plays the file on every lowering, about two dozen runs, and is for a change
 to what every lowering reads (the DSL, the IR, the interpreter). `rake test:compiler`,
 `rake emitted:check` and `tools/compiler_faults.rb` run only where the change reaches them. The
-other lowerings wait for the operator's full run. A run you stop leaves no child process behind. **Never run `rake test:golden` unless the operator asks, and `rake test:all`
+other lowerings wait for the operator's full run. **Several files go in one call, never a loop of one
+call per file** (the operator, 2026-12-09): `rake test:lowering:snes TEST=a.rb,b.rb,c.rb` plays them
+all in one process, with their tests spread over every core by minitest-ractor, where a loop leaves
+the machine mostly idle. A list of files is a comma-joined `TEST=`, and runs for two different
+lowerings may go at the same time. A run you stop leaves no child process behind. **Never run `rake test:golden` unless the operator asks, and `rake test:all`
 at most once a day and only after asking.** `rake test:all` takes the machine for about four and three-quarter hours (measured
 2026-11-17: twenty runs of 3 to 21 minutes, the computer builds playing once per console) and stops work while
 it does, so never start it, or a whole lowering's run, without the operator's say-so. The golden
