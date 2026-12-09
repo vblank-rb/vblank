@@ -29,8 +29,17 @@ class TestGenesisFastRecordings < Minitest::Test
   # within half a decibel. A cartridge at the same level as the Ruby build, or a decibel from this, fails
   # the gain check. The other consoles' cartridges sit at their own distances from that mix, so the mix is a
   # common scale and not a level a cartridge must match.
-  HEARD_AS_RUBY = { quiet_below_db: 40, loudness_db_apart: 3, mel_db_apart: 20, noise_floor_db_apart: 12,
-                    rolloff_hz_apart: 6_000, gain_db_expected: 6.02, gain_db_apart: 0.5 }.freeze
+  HEARD_AS_RUBY = { quiet_below_db: 40, loudness_db_apart: 3, noise_floor_db_apart: 12,
+                    gain_db_expected: 6.02, gain_db_apart: 0.5 }.freeze
+
+  # The tone and the rolloff, held to what each recording measures against the Ruby build (the emulator and the
+  # comparison are deterministic, so these are the measured values, rounded up in the last digit shown): the
+  # cartridge's DAC holds each sample where the Ruby build's mix smooths it, so its high sounds stop lower, by
+  # more the more samples a step reads. A cartridge that is further from the Ruby build than this fails.
+  # Measured: three samples a step (15 up, 15 down at 39000 a second) 11.2 dB of tone and 3933 Hz of rolloff;
+  # the highest step (15000 up, 15000 down at 3,400,000 a second) 3.2 dB and 81 Hz.
+  HEARD_TONE_AND_ROLLOFF = { 39_000 => { mel_db_apart: 11.3, rolloff_hz_apart: 3_940 },
+                             3_400_000 => { mel_db_apart: 3.3, rolloff_hz_apart: 81 } }.freeze
 
   # Fifteen samples up and fifteen down, at 39000 a second: 1300 waves a second, read about three
   # samples a step, more than the sound processor can copy ahead of itself.
@@ -115,7 +124,8 @@ class TestGenesisFastRecordings < Minitest::Test
     assert_operator gaps.max, :<, wave * 1.25, "no wave is held long"
     assert_operator gaps.min, :>, wave * 0.75, "and none cut short"
     assert_sounds_like rom, heard_as_ruby(game), VBlank.playthrough("listen") { wait frames: FRAMES - SETTLING },
-                       lead_in: VBlank.playthrough("settling") { wait frames: SETTLING }, **HEARD_AS_RUBY
+                       lead_in: VBlank.playthrough("settling") { wait frames: SETTLING },
+                       **HEARD_AS_RUBY, **HEARD_TONE_AND_ROLLOFF.fetch(rate)
   end
 
   # Genesis Plus GX's output is heard settling for a few frames after power-on, on any cartridge, so
