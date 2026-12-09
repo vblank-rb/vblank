@@ -342,4 +342,35 @@ class TestSavesKeepEverything < Minitest::Test
     end
     assert_match(/two times/, message)
   end
+  # An Array of setup that game code changes is a list the build finds on a later pass, so a name left out for it is
+  # one the game has declared by the end, as on the old front end.
+  def test_a_list_the_game_changes_can_be_left_out_by_name_on_both_front_ends
+    %i[rewritten compiled].each do |front_end|
+      program = built_program(front_end) do
+        hearts = 3
+        shown = Array.new(3, 0)
+        save_data(:file) { keep hearts }
+        saves_keep_everything except: [:shown]
+        game_loop do
+          hearts += 1
+          shown[0] += 1
+        end
+      end
+
+      assert_operator program.walk.count { |node| node.kind == :list_new && node.name == :shown }, :>=, 1, front_end.to_s
+    end
+  end
+
+  def test_a_name_left_out_that_is_no_list_or_number_is_refused_on_the_compiler
+    error = assert_raises(ArgumentError) do
+      built_program(:compiled) do
+        hearts = 3
+        save_data(:file) { keep hearts }
+        saves_keep_everything except: [:nothing_like_it]
+        game_loop { hearts += 1 }
+      end
+    end
+
+    assert_match(/nothing_like_it/, error.message)
+  end
 end

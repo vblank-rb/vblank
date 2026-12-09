@@ -277,8 +277,11 @@ module VBlank
         @variables.each do |name|
           state[name] = "the variable :#{name}" unless scratch?(name) || set_each_pass?(name) || unsaved_variable?(name) || persisted?(name)
         end
-        @program.walk do |node|
-          state[node.name] = "the list :#{node.name}" if node.kind == :list_new && !scratch?(node.name)
+        # A list the plain Ruby compiler makes for an Array of setup is a statement run at power-on, not yet in the program.
+        [@program, *@boot_inits].each do |tree|
+          tree.walk do |node|
+            state[node.name] = "the list :#{node.name}" if node.kind == :list_new && !scratch?(node.name)
+          end
         end
         declared_pools.each { |pool| state[pool.name] = "the pool :#{pool.name}" unless scratch?(pool.name) }
         state[:random_numbers] = "the random numbers (:random_numbers)" if @prng_used
