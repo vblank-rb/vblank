@@ -269,6 +269,12 @@ task :plain_words do
   abort unless PlainWordsScan.run
 end
 
+desc "How big the code and the tests are: files, lines, classes and methods for each part"
+task :stats do
+  require_relative "tools/code_stats"
+  CodeStats.run
+end
+
 desc "Lint with RuboCop (performance cops only)"
 task :rubocop do
   sh "rubocop"
