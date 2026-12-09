@@ -100,7 +100,8 @@ module VBlank
       #   those of the original's platform.
       # * `cache:` - a folder, which git must ignore, to keep what the unpacking routine writes in,
       #   so a later build with the same copy and routine reads it back instead of running the
-      #   routine again. A game's tests keep packs without this (Original::PackCache.default_folder).
+      #   routine again. Without it every build keeps packs in the game's own cache folder
+      #   (Original::PackCache.default_folder); `cache: false` keeps none.
       def data_pack(from:, version: nil, formats: [], cache: nil, &declare)
         refuse_verb_in_scene_setup!(:data_pack, :game)
         refuse_second_data_pack!
@@ -946,7 +947,7 @@ module VBlank
       end
 
       # The pack the routine +whole+ (an Original::RoutineBuild) writes, for the copy whose SHA-1 is
-      # +sha1+ and the build +build_version+, read back from +cache+ (a folder, or nil for none)
+      # +sha1+ and the build +build_version+, read back from +cache+ (a folder; nil for the default folder, false for none)
       # where it is kept, part by part where the routine is in parts (+make_parts+ makes its
       # Original::UnpackingParts).
       #
@@ -957,8 +958,8 @@ module VBlank
         play = lambda do |path, played = nil, _part_names = nil|
           play_unpacking(played || whole.unpacking, path, sha1: sha1, build_version: build_version)
         end
-        cache ||= Original::PackCache.default_folder(from: declared_in)
-        return Original::Pack.read_from_temporary_file(&play) if cache.nil?
+        cache = Original::PackCache.default_folder(from: declared_in) if cache.nil?
+        return Original::Pack.read_from_temporary_file(&play) unless cache
 
         kept = Original::PackCache.new(cache)
         parts = make_parts.call

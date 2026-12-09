@@ -362,14 +362,16 @@ from that copy. The game's code says each piece's shape and size; it never depen
   `unpacking.write_pack_fastest(path, sha1:, build_version:)`; one that reads the routine's lists
   and variables calls `unpacking.run_fastest` (or `run_as_c`, `run_as_ruby` for one way).
 
-  **A game's tests keep packs without being told**, in `.cache/vblank/packs` of the game's own repository
-  (`Cartridge::CacheFolder`, found from the file that declares the pack; the folder ignores itself, and
-  `DataGuard` refuses a commit that stages a file in it), whenever `vblank/testing` is
-  loaded (`PackCache.default_folder`); `VBLANK_PACK_CACHE=<folder>` names another and `0` turns it off. A
-  build from the command line keeps them only where the game names `cache:`.
+  **Every build keeps packs without being told**: `vblank build`, `run` and `preview` as well as a
+  game's tests keep the unpacked pack in `.cache/vblank/packs` of the game's own repository
+  (`Cartridge::CacheFolder`, found from the file that declares the pack; the folder ignores itself before
+  the first pack is written, and `DataGuard` refuses a commit that stages a file in it). A game outside
+  any repository keeps them in `~/.cache/vblank/packs`. `cache: "folder"` names another folder,
+  `cache: false` keeps none, and `VBLANK_PACK_CACHE=<folder>` names another for every game (`0` turns
+  it off); see `PackCache.default_folder`.
 
   **Keep what the unpacking wrote between builds** with `data_pack from: ..., version: ..., cache:
-  ".cache/packs"`, a folder git ignores. With `cache:` a later build with the same copy, the same
+  ".cache/packs"`, a folder git ignores. A later build with the same copy, the same
   routine, the same slots, the same version and the same VBlank reads the pack file back instead
   (`Original::PackCache`). "The same VBlank" means the part of VBlank a pack is built and played
   with (`Original::PackLibrary`): every file under its `lib` except the folders no unpacking uses,
@@ -414,7 +416,7 @@ from that copy. The game's code says each piece's shape and size; it never depen
   `Original::PackCache.new(folder).slot_bytes(pack.unpacking, parts: pack.unpacking_parts) { |playing, parts| playing.slot_bytes_in(playing.run_fastest) }`:
   the block plays the unpacking it is handed (`playing`, which holds only the parts named), not the
   whole one. Without `parts:` it caches the whole routine as one entry. Leave `cache:` out and
-  every build runs the routine. A build that leaves the pack out never runs the routine, so it keeps
+  the game's cache folder is used; `cache: false` runs the routine every build. A build that leaves the pack out never runs the routine, so it keeps
   nothing.
 
   **A part in pieces**, so a player's machine unpacks it on several cores. The game declares the pieces;

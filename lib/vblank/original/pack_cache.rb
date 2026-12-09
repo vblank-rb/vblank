@@ -9,7 +9,7 @@ module VBlank
     # What a port's unpacking routine wrote, cached between builds. Built all-in-one, the routine
     # runs as the game is built (Builder::DataPacks#play_unpacking), which for a big port is a long
     # wait every build, though neither the player's copy nor the routine changed. A game that names
-    # a folder caches the pack file there and a later build hits:
+    # a folder (or none, and the game's own cache folder is used) caches the pack file there and a later build hits:
     #
     #   pack = data_pack(from: original, version: "1", cache: ".cache/packs") { |slots| ... }
     #
@@ -48,25 +48,28 @@ module VBlank
       EXPIRE_DAYS = 7
       SECONDS_A_DAY = 86_400
 
-      # The setting that names the folder a game's tests keep packs in, or turns that off with 0.
+      # The setting that names the folder every build keeps packs in, or turns that off with 0.
       DEFAULT_SETTING = "VBLANK_PACK_CACHE"
 
       # Where packs are kept for a game that names no folder (`cache:` of Builder#data_pack), or nil
       # where they are not.
       #
-      # A game's own tests build the game again in every process they play it in, and a big port's
-      # unpacking routine takes many seconds of each build, so a game's test run keeps packs by
-      # default: in the game's repository, with every other cache (Cartridge::CacheFolder), found from
-      # +from+, a file of the game's. That is the case where a test harness is loaded (vblank/testing),
-      # and no other: a build from the command line unpacks as it always did, unless the game names a
-      # folder. VBLANK_PACK_CACHE names another folder, or is 0 for none. VBlank's own tests set it to 0,
-      # since several of them watch an unpacking routine run.
+      # A big port's unpacking routine takes many seconds of each build, and neither the player's copy
+      # nor the routine changes between most builds, so every build keeps packs by default: a game's
+      # tests, `vblank build`, `run` and `preview` alike. They go in the game's repository, with every
+      # other cache (Cartridge::CacheFolder), found from +from+, a file of the game's; a game outside
+      # any repository keeps them in the user's own cache folder. The folder ignores itself before a
+      # pack is written to it, and Original::DataGuard refuses a commit that stages a file from it.
+      #
+      # A game names its own folder with `cache:` of Builder#data_pack, or turns this off with
+      # `cache: false`. VBLANK_PACK_CACHE names another folder for every game, or is 0 for none.
+      # VBlank's own tests set it to 0, since several of them watch an unpacking routine run.
       def self.default_folder(from: nil)
         named = Ractor.current[:vblank_pack_cache_default] || ENV.fetch(DEFAULT_SETTING, "")
         return nil if named == "0"
         return File.expand_path(named) unless named.empty?
 
-        Cartridge::CacheFolder.for("packs", from: from) if defined?(VBlank::Testing::CartridgeCache)
+        Cartridge::CacheFolder.for("packs", from: from)
       end
 
       # Runs the block in this Ractor with the default folder (#default_folder) +named+ as VBLANK_PACK_CACHE would
