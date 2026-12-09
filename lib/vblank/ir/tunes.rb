@@ -672,9 +672,9 @@ module VBlank
       def effects_start_on_tick?(program) = program.walk.any? { |node| node.kind == :song && node.starts_on_tick }
 
       # ...and skip its tick while the music is at volume 0 (Audio::SoundDriver's +silent_music_stops_ticks+)?
-      # The most sound effects of no group a wake of the driver's timer starts (Audio::SoundDriver's +effects_per_wake+), or nil
-      # for no limit.
-      def effects_per_wake(program) = program.walk.find { |node| node.kind == :song && node.effects_per_wake }&.effects_per_wake
+      # The most sound effects of no group running at once, as the game names it (Audio::SoundDriver's +effects_at_once+), or nil
+      # where it names none.
+      def effects_at_once(program) = program.walk.find { |node| node.kind == :song && node.effects_at_once }&.effects_at_once
 
       def silent_music_stops_ticks?(program) = program.walk.any? { |node| node.kind == :song && node.silent_music_stops_ticks }
 

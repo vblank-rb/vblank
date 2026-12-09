@@ -11,7 +11,7 @@ module VBlank
         # > that makes it.
         #
         # What can be named: the driver's timer itself (`sound_driver interrupts_per_second:`),
-        # `effects_start: :on_next_tick`, `silent_music_stops_ticks: true` and `effects_per_wake:` on `sound_driver`, and `sent_after_rows:` on a request (Audio::SoundDriver). The interpreter plays
+        # `effects_start: :on_next_tick`, `silent_music_stops_ticks: true` and `effects_at_once:` on `sound_driver`, and `sent_after_rows:` on a request (Audio::SoundDriver). The interpreter plays
         # them all; a build that does not is refused here, rather than playing the effects on other beats
         # than the interpreter does.
         #
@@ -56,7 +56,7 @@ module VBlank
                 found[TIMER] ||= node if node.interrupt_rate
                 found["`effects_start: :on_next_tick`"] ||= node if node.starts_on_tick
                 found["`silent_music_stops_ticks: true`"] ||= node if node.silent_music_stops_ticks
-                found["`effects_per_wake:`"] ||= node if node.effects_per_wake
+                found["`effects_at_once:`"] ||= node if node.effects_at_once
               elsif Tunes::ROW_REQUESTS.include?(node.kind) && node.sent_after_rows
                 found["a request with `sent_after_rows:`"] ||= node
               end
