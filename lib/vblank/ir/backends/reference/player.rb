@@ -39,7 +39,7 @@ module VBlank
           # nil), and the driver's habits (Audio::SoundDriver): the effects ticking on the song's count, an
           # effect keyed only on a tick, and silent music stopping the ticks.
           TimerCounting = Data.define(:effect_step, :song_steps, :count_at_song_start, :effects_on_song_tempo,
-                                      :starts_on_tick, :silent_stops_ticks, :effects_per_wake) do
+                                      :starts_on_tick, :silent_stops_ticks, :effects_at_once) do
             # ...for +program+, whose driver wakes +wakes_a_second+ times a second.
             def self.of(program, wakes_a_second)
               new(effect_step: IR::Tunes.effect_tempo_step(program) || IR::Tunes::CLOCK_MODULUS,
@@ -48,7 +48,7 @@ module VBlank
                   effects_on_song_tempo: IR::Tunes.effects_on_tune_tempo?(program),
                   starts_on_tick: IR::Tunes.effects_start_on_tick?(program),
                   silent_stops_ticks: IR::Tunes.silent_music_stops_ticks?(program),
-                  effects_per_wake: IR::Tunes.effects_per_wake(program))
+                  effects_at_once: IR::Tunes.effects_at_once(program))
             end
           end
 
@@ -325,36 +325,39 @@ module VBlank
           end
 
           # Step 3's effects: those picked up on this wake, or, for a driver that keys an effect only on a
-          # tick, those waiting when the effects' count comes round; and, for a driver that starts only so
-          # many a wake (`effects_per_wake:`), no more than that many of no group, the rest waiting for the next
-          # wake (or tick) with the ones asked since.
+          # tick, those waiting when the effects' count comes round; and, for a driver that runs only so many
+          # effects at once (`effects_at_once:`), no more than there is room for, the rest waiting, with the
+          # ones asked since, for a wake with room.
           def effects_starting(effects_tick)
             asked = @asked.uniq
             @asked.clear
             if @timer.starts_on_tick
               @waiting = (@waiting + asked).uniq
               return [] unless effects_tick
-            elsif @timer.effects_per_wake
+            elsif @timer.effects_at_once
               @waiting = (@waiting + asked).uniq
             else
               return asked
             end
-            starting, @waiting = within_effects_per_wake(@waiting)
+            starting, @waiting = within_effects_at_once(@waiting)
             starting
           end
 
-          # +candidates+ split into those that start on this wake and those held back to the next. An effect of a group is
-          # never held back (the group cuts its effects against each other when they are asked). Those of no group start
-          # highest rank first, as many as the driver's limit allows, a rank's effects in the order they are declared.
-          # With no limit everything starts, in the order given.
-          def within_effects_per_wake(candidates)
-            limit = @timer.effects_per_wake
+          # +candidates+ split into those that start on this wake and those held back. An effect of a group is never held back
+          # (the group cuts its effects against each other when they are asked), and nor is an effect already running, which
+          # starts over and takes no room. Of the rest, of no group, as many start as there is room for beside the effects of
+          # no group running, highest rank first, a rank's effects in the order they are declared. With no limit everything
+          # starts, in the order given.
+          def within_effects_at_once(candidates)
+            limit = @timer.effects_at_once
             return [candidates, []] if limit.nil?
 
             grouped, free = candidates.partition { |name| group_of(name) }
+            again, new = free.partition { |name| @running.key?(name) }
             order = ranked_effects.map(&:first)
-            free = free.sort_by { |name| order.index(name) }
-            [grouped + free.first(limit), free.drop(limit)]
+            room = [limit - @running.keys.count { |name| group_of(name).nil? }, 0].max
+            new = new.sort_by { |name| order.index(name) }
+            [grouped + again + new.first(room), new.drop(room)]
           end
 
           # One side of the tune on a timer wake: each effect starting keyed, each a group cut off let go,
@@ -390,15 +393,14 @@ module VBlank
               # A voice a sound effect holds with a higher rank, or a mixer with no voice this note
               # can have: the part carries on in time, silent here, and is heard again from its
               # next note once there is one.
-              shared = !channel.nil?
               sounds = sounds?(kind, part, event)
               # A voice a sound effect has sounded on, under a driver whose effects keep it from the song
               # until the song starts again: the part carries on in time, silent there for good.
-              if shared && song.effects_take_voices && @taken_from_song.include?(channel)
+              if channel && song.effects_take_voices && @taken_from_song.include?(channel)
                 @cursors[number] += 1
                 next
               end
-              heard = if shared
+              heard = if channel
                         claim_channel(channel, rank, sounds: sounds)
                       elsif lane
                         # A rest is heard whether or not the part still had a voice to give back.
@@ -412,14 +414,12 @@ module VBlank
                       else
                         true
                       end
-              unless heard
-                @cursors[number] += 1
-                next
-              end
+              # What a note that was not heard returns is nil or false, by which call decided it.
+              next @cursors[number] += 1 if [nil, false].include?(heard)
 
               @log << [:note, @playing, frequency]
               log_fm_instrument(channel, part, event) if kind == :fm && sounds
-              set_voice(channel, @playing, part, event) if shared
+              set_voice(channel, @playing, part, event) unless channel.nil?
               if channel && level
                 written = frequency.zero? ? 0 : volume || part.volume
                 if kind == :noise || IR::Tunes.changes_by_itself?(part, event)
@@ -588,7 +588,7 @@ module VBlank
               next unless offset == run.frame
 
               run.cursors[number] += 1
-              if lane
+              unless lane.nil?
                 heard = play_recorded_note(owner: [name, lane], rank: rank, name: instrument || part.instrument, cuts: song.cuts_own_notes,
                                            frequency: sounds?(kind, part, event) ? frequency : 0,
                                            envelope: envelope || part.envelope,

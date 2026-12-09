@@ -2250,7 +2250,7 @@ module VBlank
                  cuts_own_notes: :flag, note_fade_out: :rate, tick_count_at_song_start: :rate,
                  on_tune_tempo: :flag, tick_rate: :rate, starts_on_tick: :flag, silent_music_stops_ticks: :flag,
                  loop_start: :frames, loop_length: :frames, effects_take_voices: :flag, laid_in_ticks: :flag,
-                 tick_rates: :tempo_table, first_wake_at: :rate, keeps_last_request: :flag, effects_per_wake: :int
+                 tick_rates: :tempo_table, first_wake_at: :rate, keeps_last_request: :flag, effects_at_once: :int
 
         # +length_from_file+ is where the song's length and the tick it comes round to are in the
         # file the program is handed as it starts (a StartFile::SongLength), or absent for a song
