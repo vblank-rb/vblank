@@ -649,8 +649,9 @@ module VBlank
         field_variable(key, object, name, place)
       end
 
-      # What +object+'s field +name+ holds as setup left it.
+      # What +object+'s field +name+ holds as setup left it. A Hash's field is its item at the key +name+ (KnownHashes).
       def self.field_start(object, name)
+        return object.fetch(name) if object.instance_of?(Hash)
         return object[name] if object.is_a?(Struct) && !name.start_with?("@")
         return members_of(object).fetch(name) if object.is_a?(Data) && !name.start_with?("@")
 

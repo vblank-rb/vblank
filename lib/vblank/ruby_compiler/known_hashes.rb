@@ -4,14 +4,21 @@ module VBlank
   module RubyCompiler
     # What per-frame code asks of a Hash setup made, mixed into Walk: an item at a key, and a walk of its items.
     #
-    # ### Never changed while the game plays
+    # ### What the game changes while it plays
     #
-    # Per-frame code asks a Hash only what #known_hash_call answers, a list of readers, and every other method
-    # on a Hash is refused (Hash is no class of CoreEffects::PURE, so no other call runs while building). A
+    # Per-frame code asks a Hash only what #known_hash_call answers, a list of readers and `[]=`, and every other
+    # method on a Hash is refused (Hash is no class of CoreEffects::PURE, so no other call runs while building). A
     # Hash handed to a method of the game's own is walked under the same list, and a `once` that runs while
-    # building writes only a Hash it made itself (OnceAllowList). So nothing the game does as it plays can
-    # change a Hash, and what setup left in one is what it holds on every pass. The rule fails closed: a
-    # new way to change a Hash is a method this list does not name, and is refused until it is added here.
+    # building writes only a Hash it made itself (OnceAllowList). So the game changes a Hash by `[]=` alone, and
+    # only the item at a key the Hash holds already: the Hash keeps its keys. The rule fails closed: a new way to
+    # change a Hash is a method this list does not name, and is refused until it is added here.
+    #
+    # ### An item the game changes
+    #
+    # An item that a line writes is a variable on the console, as an object's field is (Places#write_field): the
+    # Hash's path from the locals of setup and the key name it. It starts as what setup left at the key, and a line
+    # that reads the key reads that variable. An Array of the Hash's keys is as setup left it, but what holds its
+    # values, or one item at a key the game works out, is refused where an item of it is a variable.
     #
     # ### A key known while building
     #
@@ -49,16 +56,17 @@ module VBlank
         return Walk::NOT_ANSWERED unless keywords.empty? && known_hash?(hash)
 
         case [name, *arguments]
+        in [:[]=, key, item] if known_key?(key) then write_hash_item(node, hash, key, item)
         in [:[], key] if worked_out_key?(hash, key) then read_at_worked_out_key(node, hash, key, [hash.default])
         in [:fetch, key] if worked_out_key?(hash, key) then read_at_worked_out_key(node, hash, key, [])
         in [:fetch, key, otherwise] if worked_out_key?(hash, key) then read_at_worked_out_key(node, hash, key, [otherwise])
         in [:key? | :has_key? | :include? | :member?, key] if worked_out_key?(hash, key) then worked_out_key_held(node, hash, key)
-        in [:[], key] if known_key?(key) then hash[key]
-        in [:fetch, key] if known_key?(key) then hash.fetch(key) { @builder.stop_here!("#{place(node)}: key not found: #{key.inspect} (KeyError)") }
-        in [:fetch, key, otherwise] if known_key?(key) then hash.fetch(key, otherwise)
+        in [:[], key] if known_key?(key) then hash_item(node, hash, key)
+        in [:fetch, key] if known_key?(key) then hash.key?(key) ? hash_item(node, hash, key) : @builder.stop_here!("#{place(node)}: key not found: #{key.inspect} (KeyError)")
+        in [:fetch, key, otherwise] if known_key?(key) then hash.key?(key) ? hash_item(node, hash, key) : otherwise
         in [:key? | :has_key? | :include? | :member?, key] if known_key?(key) then hash.key?(key)
-        in [:keys] then hash_items(hash, :keys) { hash.keys }
-        in [:values] then hash_items(hash, :values) { hash.values }
+        in [:keys] then hash_items(node, hash, :keys) { hash.keys }
+        in [:values] then hash_items(node, hash, :values) { hash.values }
         in [:size | :length | :count] then hash.size
         in [:empty?] then hash.empty?
         in [:nil? | :!] then false
@@ -67,8 +75,31 @@ module VBlank
       end
 
       # The keys or the values of +hash+ as an Array, one for the whole build, as what setup left in it is.
-      def hash_items(hash, name)
+      def hash_items(node, hash, name)
+        refuse_not_built!(node, "`#{name}` of a Hash that the game changes") if name == :values && hash_changed?(hash)
+
         ((@builder.hash_items[hash] ||= {})[name] ||= yield.freeze)
+      end
+
+      # The item of +hash+ at +key+, a key it holds or the default's: the variable of an item the game changes, or
+      # what setup left there.
+      def hash_item(node, hash, key)
+        return hash[key] unless hash.key?(key) && @places.played_field?(hash, key)
+
+        @places.read_field(hash, key, place(node)).read
+      end
+
+      # Does a line of the game write an item of +hash+?
+      def hash_changed?(hash) = hash.each_key.any? { |key| @places.played_field?(hash, key) }
+
+      # `hash[key] = given`: the variable of the item at +key+ is given it. A key the Hash lacks would make it
+      # longer, which a Hash the console keeps cannot.
+      def write_hash_item(node, hash, key, given)
+        refuse_not_built!(node, "A key added to a Hash") unless hash.key?(key)
+        refuse_not_built!(node, "A Hash item at a key that is not a Symbol or a whole number, written") unless key.instance_of?(Symbol) || key.instance_of?(Integer)
+        refuse_not_built!(node, "A Hash that no local of setup holds, written") if @places.path_of(hash).nil?
+        refuse_frozen!(node, hash)
+        assigned(@places.write_field(hash, key, place(node)).write(given, place(node)), given)
       end
 
       # What a walk of +hash+ by +name+ goes round (Loops::Rounds), or nil where it is none.
@@ -80,8 +111,9 @@ module VBlank
         refuse_not_built!(node, "A walk of a Hash of more than #{Loops::MOST_ROUNDS_WRITTEN_OUT} items") if pairs.size > Loops::MOST_ROUNDS_WRITTEN_OUT
         item = lambda do |at|
           refuse_not_built!(node, "A walk of a Hash that the game leaves part way") if played?(at)
-          note_item_used(pairs[at].last, hash)
-          { pair: pairs[at], key: pairs[at].first, value: pairs[at].last }.fetch(WALKS.fetch(name))
+          held = hash_item(node, hash, pairs[at].first)
+          note_item_used(held, hash)
+          { pair: [pairs[at].first, held], key: pairs[at].first, value: held }.fetch(WALKS.fetch(name))
         end
         Loops::Rounds.new(count: pairs.size, values: ->(_at) { [] }, item: item)
       end
@@ -115,6 +147,8 @@ module VBlank
       # The item of +hash+ at +key+, or what +missing+ holds where it has none: the Hash's default or `fetch`'s
       # fallback, or nothing, where Ruby's KeyError stops the game. Items of one kind a table holds, nil aside.
       def read_at_worked_out_key(node, hash, key, missing)
+        refuse_not_built!(node, "An item of a Hash that the game changes, read at a key the game works out,") if hash_changed?(hash)
+
         slots = key_slots(hash, Kinds.of(key))
         return Walk::NOT_ANSWERED unless slots.items.none? { |item| played?(item) } && (data_items?(slots.items, missing) || table_items?([*slots.items, *missing]))
 

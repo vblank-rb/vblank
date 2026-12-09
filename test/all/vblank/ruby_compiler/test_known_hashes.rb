@@ -83,6 +83,26 @@ class TestKnownHashes < Minitest::Test
     define_method(:"test_#{name.tr(' ?', '__')}") { agrees(name, reads: %i[m], passes: 4, on: COMPILER, &game) }
   end
 
+  # Items of a Hash that the game changes (RubyCompiler::KnownHashes#write_hash_item): each is a variable of its own.
+  CHANGED = {
+    "an item set" => proc { h = { a: 3, b: 5 }; k = m = 0; game_loop { k += 1; h[:a] = k; m = h[:a] * 10 + h[:b] } },
+    "an item changed by an operator" => proc { h = { a: 3, b: 5 }; m = 0; game_loop { h[:a] += 2; h[:b] -= 1; m = h[:a] * 100 + h[:b] } },
+    "an item changed by one name and read by another" => proc { h = { a: 3 }; g = h; m = 0; game_loop { g[:a] += 1; m = h[:a] + h.fetch(:a) } },
+    "an item given the other's" => proc { h = { a: 3, b: 5 }; m = 0; game_loop { h[:a] += 1; h[:b] = h[:a] + h[:b]; m = h[:b] } },
+    "an item set in a test" => proc { h = { x: 0, dx: 2 }; m = 0; game_loop { h[:x] += h[:dx]; h[:dx] = -2 if h[:x] >= 6; h[:dx] = 2 if h[:x] <= 0; m = h[:x] } },
+    "an item set to a flag" => proc { h = { on: false }; k = m = 0; game_loop { k += 1; h[:on] = k.odd?; m += h[:on] ? 1 : 10 } },
+    "an item of a Hash in an Array" => proc { hs = [{ x: 1, d: 2 }, { x: 10, d: 3 }]; m = 0; game_loop { hs.each { |h| h[:x] += h[:d]; h[:d] = -h[:d] if h[:x] > 12 }; m = hs[0][:x] * 100 + hs[1][:x] } },
+    "an item of a Hash in a Hash" => proc { h = { inner: { a: 1 } }; m = 0; game_loop { h[:inner][:a] += 3; m = h[:inner][:a] } },
+    "an item at a number key" => proc { h = { 1 => 4, 2 => 6 }; m = 0; game_loop { h[2] += h[1]; m = h[2] } },
+    "an item that setup changes first" => proc { h = { a: 1 }; h[:a] = 7; m = 0; game_loop { h[:a] += 1; m = h[:a] } },
+    "an item walked" => proc { h = { a: 1, b: 2 }; m = 0; game_loop { h[:a] += 1; h.each { |key, value| m += value * (key == :a ? 10 : 1) } } },
+    "an item changed and the keys read" => proc { h = { a: 1, b: 2 }; m = 0; game_loop { h[:b] += 1; m += h.keys.size + h.size + h[:b] } }
+  }.freeze
+
+  CHANGED.each do |name, game|
+    define_method(:"test_changed_#{name.tr(' ?', '__')}") { agrees(name, reads: %i[m], passes: 6, on: COMPILER, &game) }
+  end
+
   # Read at a key the game works out: a run of keys, keys apart, Symbols and flags as keys, a key of no kind the
   # Hash holds, and each answer for a key that is not there.
   WORKED_OUT = {
@@ -177,7 +197,11 @@ class TestKnownHashes < Minitest::Test
     "Strings as values at a key the game works out" => [/on Hash/, proc { h = { 1 => "a" }; m = 0; game_loop { m += 1; m += 1 if h[m] } }],
     "objects as values at a key the game works out" => [/on Hash/, proc { h = { 0 => KnownHashPart.new }; m = 0; game_loop { m = 1 - m; m += 1 if h[m] } }],
     "a Hash made as the game plays" => [/cannot run on the console/, proc { m = 0; game_loop { h = { 1 => m }; m += h[1] } }],
-    "a change" => [/on Hash/, proc { h = { a: 3 }; m = 0; game_loop { m += 1; h[:a] = m } }],
+    "a key added" => [/key added to a Hash/, proc { h = { a: 3 }; m = 0; game_loop { m += 1; h[:b] = m } }],
+    "an item written at a key of a String" => [/not a Symbol or a whole number/, proc { h = { "a" => 3 }; m = 0; game_loop { m += 1; h["a"] = m } }],
+    "an item written of a frozen Hash" => [/frozen Hash/, proc { h = { a: 3 }.freeze; m = 0; game_loop { m += 1; h[:a] = m } }],
+    "the values of a Hash the game changes" => [/`values` of a Hash that the game changes/, proc { h = { a: 3, b: 4 }; m = 0; game_loop { h[:a] += 1; m = h.values[0] } }],
+    "an item written, then read at a key the game works out" => [/read at a key the game works out/, proc { h = { 0 => 3, 1 => 4 }; k = m = 0; game_loop { k += 1; h[0] += 1; m = h[k % 2] } }],
     "a default made by a block" => [/on Hash/, proc { h = Hash.new { |hash, key| hash[key] = 4 }; m = 0; game_loop { m += h[:a] } }],
     "a key with its own eql" => [/on Hash/, proc { h = { KnownHashKey.new => 3 }; m = 0; game_loop { m += h[:a] || 1 } }],
     "a key asked for with its own eql" => [/on Hash/, proc { h = { a: 3 }; key = KnownHashKey.new; m = 0; game_loop { m += h[key] || 1 } }],
