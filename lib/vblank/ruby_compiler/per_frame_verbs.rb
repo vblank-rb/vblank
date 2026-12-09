@@ -26,16 +26,16 @@ module VBlank
           emit_scene_pass_start
           walked.call(*given)
         end
-        # Ruby never comes back from the loop, so setup's lines below it are watched from here (BelowLoop). Only setup
-        # runs a loop: the walk refuses one in per-frame code.
+        # Ruby never comes back from the loop, so setup's lines below it are watched from here
+        # (BelowLoop). Only setup runs a loop: the walk refuses one in per-frame code.
         @ruby_compiler_below_loop ||= BelowLoop.new(caller_locations(0), Source.tree_of(@ruby_compiler_setup))
         made
       end
 
-      # `game_variables` in the game block, for the block's own instance variables: a name of the game's own, or
-      # `saved: false`, read where the walk makes each variable (Places#chosen_name, Places#note_field_marks). One named
-      # bare asks nothing more, since the walk finds what per-frame code changes. Today's front end rewrites the line
-      # into the same call.
+      # `game_variables` in the game block, for the block's own instance variables: a name of the
+      # game's own, or `saved: false`, read where the walk makes each variable (Places#chosen_name,
+      # Places#note_field_marks). One named bare asks nothing more, since the walk finds what
+      # per-frame code changes. Today's front end rewrites the line into the same call.
       def game_variables(*names, **settings) = DSL::GameVariables.name_game_variables(self, *names, **settings)
 
       def scene(name, *, **, &)
@@ -44,16 +44,20 @@ module VBlank
         super(name, *, **, &per_frame_block(routine: name, &))
       end
 
-      # A scene written as a class (DSL::Scene, whose comment tells the game's side): made at once by its `scene` line, so what its `initialize`
-      # declares is the scene's, and its `update` walked as the scene's body, with `self` the scene. Gives the scene.
+      # A scene written as a class (DSL::Scene, whose comment tells the game's side): made at once
+      # by its `scene` line, so what its `initialize` declares is the scene's, and its
+      # `update` walked as the scene's body, with `self` the scene. Gives the scene.
       #
-      # The game never names the scene: the routine has a name of the builder's own (#scene_object_routine_name), and
-      # the scene is run by `scene.update` (#emit_scene_object_run).
+      # The game never names the scene: the routine has a name of the builder's own
+      # (#scene_object_routine_name), and the scene is run by `scene.update`
+      # (#emit_scene_object_run).
       #
-      # The scene is a part no local of setup holds, so the paths to its fields start at it, as at a part that is the
-      # `self` of a game block (Places#note_block_self), and its fields that `update` changes belong to the scene
-      # (Places#field_part_owners): `start_over scene` puts them back as `initialize` left them, and so does a
-      # `start_over` of a part open where the `scene` line is (`part :play`), as for any part made there.
+      # The scene is a part no local of setup holds, so the paths to its fields start at it, as at a
+      # part that is the
+      # `self` of a game block (Places#note_block_self), and its fields that `update` changes belong
+      # to the scene (Places#field_part_owners): `start_over scene` puts them back as
+      # `initialize` left them, and so does a `start_over` of a part open where the
+      # `scene` line is (`part :play`), as for any part made there.
       def scene_of_class(scene_class, *given, **given_keywords, &block)
         if block
           raise ArgumentError, "`scene #{scene_class}` is given a block. A scene class does its work each pass in its `update`. " \
@@ -78,60 +82,65 @@ module VBlank
         made
       end
 
-      # The settings a `scene` line takes for the scene itself, as a scene block's line does (Builder#scene), and never
-      # hands on to `initialize`.
+      # The settings a `scene` line takes for the scene itself, as a scene block's line does
+      # (Builder#scene), and never hands on to `initialize`.
       SCENE_SETTINGS = %i[fast loads_first measure_holding].freeze
 
       # +text+, a class's name, in snake case: `FieldSelect` is `field_select`.
       def snake_case(text) = text.gsub(/([a-z\d])([A-Z])/, '\1_\2').gsub(/([A-Z]+)([A-Z][a-z])/, '\1_\2').downcase
 
-      # The scene objects the game declared (#scene_of_class), each by its scene's name. A scene's number, which the
-      # variable that picks a scene object holds while it runs (#emit_scene_object_run), is its place here counting from 1.
+      # The scene objects the game declared (#scene_of_class), each by its scene's name. A scene's
+      # number, which the variable that picks a scene object holds while it runs
+      # (#emit_scene_object_run), is its place here counting from 1.
       def scene_objects = @ruby_compiler_scene_objects ||= {}.compare_by_identity
 
       # The name of +object+'s scene, where it is a scene object, or nil.
       def scene_object_name(object) = @ruby_compiler_scene_objects&.[](object)
 
-      # The parts and scenes a scene object's own fields belong to, by the scene object: its scene, and the parts open
-      # where its `scene` line is.
+      # The parts and scenes a scene object's own fields belong to, by the scene object: its scene,
+      # and the parts open where its `scene` line is.
       def scene_object_owners = @ruby_compiler_scene_object_owners ||= {}.compare_by_identity
 
-      # What the game handed each scene object's `initialize`, by the scene object: what the scene did not make itself.
+      # What the game handed each scene object's `initialize`, by the scene object: what the scene
+      # did not make itself.
       def scene_object_given = @ruby_compiler_scene_object_given ||= {}.compare_by_identity
 
-      # What each scene object's `initialize` made: the objects whose own `initialize` ran while it did. An object it
-      # reaches that is not among them was made elsewhere (a class's field, a default argument), so it is not the scene's
-      # to put back (Places#index_owning_roots).
+      # What each scene object's `initialize` made: the objects whose own `initialize` ran while it
+      # did. An object it reaches that is not among them was made elsewhere (a class's field, a
+      # default argument), so it is not the scene's to put back (Places#index_owning_roots).
       def scene_object_made = @ruby_compiler_scene_object_made ||= {}.compare_by_identity
 
-      # Every object whose `initialize` ran while the game's block did, scenes' included: what a line of the game block
-      # made, as against what a class's field or a constant held before the block ran (Places#made_by?).
+      # Every object whose `initialize` ran while the game's block did, scenes' included: what a
+      # line of the game block made, as against what a class's field or a constant held before the
+      # block ran (Places#made_by?).
       def setup_initialized = @ruby_compiler_setup_initialized ||= []
 
-      # Runs the block, adding to +initialized+ each object whose `initialize`, written in Ruby, runs meanwhile, the
-      # block's own included.
+      # Runs the block, adding to +initialized+ each object whose `initialize`, written in Ruby,
+      # runs meanwhile, the block's own included.
       #
       # ### Why each `initialize` is watched on its own
       #
-      # A trace of every Ruby call, let alone every C call, runs this block for each Integer#+ and method call a setup
-      # makes, which costs a game that unpacks a data pack several times its build. So a trace is set on each
-      # `initialize` written in Ruby that a class has, and nothing else is watched: the cost follows the
-      # initializes that run. An object whose class has no `initialize` of Ruby's (a Struct's, a Set's), or whose class
-      # the block defines as it runs, is not recorded, and Places#made_by? does not take it as made.
+      # A trace of every Ruby call, let alone every C call, runs this block for each Integer#+ and
+      # method call a setup makes, which costs a game that unpacks a data pack several times its
+      # build. So a trace is set on each `initialize` written in Ruby that a class has, and nothing
+      # else is watched: the cost follows the initializes that run. An object whose class has no
+      # `initialize` of Ruby's (a Struct's, a Set's), or whose class the block defines as it runs,
+      # is not recorded, and Places#made_by? does not take it as made.
       #
       # ### Why each watch is set once
       #
-      # Setting a trace on a method costs far more than the calls it then sees, and a build runs setup again each time
-      # it learns more and makes each scene on its own. So a method is traced the first time a build meets it, and the
-      # trace stays for the life of the Ractor, adding to whichever recordings are open (InitializeWatch).
+      # Setting a trace on a method costs far more than the calls it then sees, and a build runs
+      # setup again each time it learns more and makes each scene on its own. So a method is traced
+      # the first time a build meets it, and the trace stays for the life of the Ractor, adding to
+      # whichever recordings are open (InitializeWatch).
       def recording_initialized(initialized)
         watch = InitializeWatch.current
         watch.trace_all(initializes_in_ruby)
         watch.recording(initialized) { yield }
       end
 
-      # Each `initialize` written in Ruby that a class has, once: a class that inherits one shares it with the class
-      # that wrote it.
+      # Each `initialize` written in Ruby that a class has, once: a class that inherits one shares
+      # it with the class that wrote it.
       def initializes_in_ruby
         found = {}.compare_by_identity
         classes = [BasicObject]
@@ -146,17 +155,17 @@ module VBlank
         found.values
       end
 
-      # The `initialize` +kind+ has, or nil where it has none. A method another Ractor defined from a block it did not
-      # share cannot be read from here, and is left unwatched.
+      # The `initialize` +kind+ has, or nil where it has none. A method another Ractor defined from
+      # a block it did not share cannot be read from here, and is left unwatched.
       def initialize_of(kind)
         kind.instance_method(:initialize) if kind.private_method_defined?(:initialize)
       rescue RuntimeError
         nil
       end
 
-      # A name for the next scene of the class +scene_class+: the class's own last name in snake case (`Title` is
-      # `:title`), with a number after it for a second scene of one class. It is never the game's to write, and a
-      # build's report names the scene by it.
+      # A name for the next scene of the class +scene_class+: the class's own last name in snake
+      # case (`Title` is `:title`), with a number after it for a second scene of one class. It is
+      # never the game's to write, and a build's report names the scene by it.
       def scene_object_routine_name(scene_class)
         base = snake_case(scene_class.name.to_s.split("::").last.to_s)
         base = "scene" if base.empty?
@@ -164,25 +173,27 @@ module VBlank
         taken.zero? ? base.to_sym : :"#{base}_#{taken + 1}"
       end
 
-      # Records the run of the scene object +scene+ for this pass, which `scene.update` asks for at +place+: the scene
-      # dispatch, as a `case` that picks scenes records it, on a variable of the builder's own that holds the scene's
-      # number (`up`, the one the scene's parts are shown by). A second variable (`ran`) holds the number of the scene
-      # that ran in this pass, and 0 until one runs.
+      # Records the run of the scene object +scene+ for this pass, which
+      # `scene.update` asks for at +place+: the scene dispatch, as a `case` that picks scenes
+      # records it, on a variable of the builder's own that holds the scene's number
+      # (`up`, the one the scene's parts are shown by). A second variable (`ran`) holds the number
+      # of the scene that ran in this pass, and 0 until one runs.
       #
       # ### Which scene's parts show
       #
-      # `up` changes only where a scene's `update` runs. So the scene whose `update` ran last is the one up, until
-      # another scene's `update` runs: a pass, or many, that run none change nothing, as a `case` that picks scenes
-      # left unrun leaves its scene up, and a wait the game writes before `update` shows the scene that ran before.
-      # Only `ran` goes back to 0 as a pass starts (#emit_scene_pass_start).
+      # `up` changes only where a scene's `update` runs. So the scene whose `update` ran last is the
+      # one up, until another scene's `update` runs: a pass, or many, that run none change nothing,
+      # as a `case` that picks scenes left unrun leaves its scene up, and a wait the game writes
+      # before `update` shows the scene that ran before. Only `ran` goes back to 0 as a pass starts
+      # (#emit_scene_pass_start).
       #
-      # A second scene run in one pass stops the game, naming the line: the parts on screen are one scene's, and
-      # the build cannot choose which scene's the player was meant to see. A run inside a scene or a `func` is
-      # refused before this (Walk#scene_update).
+      # A second scene run in one pass stops the game, naming the line: the parts on screen are one
+      # scene's, and the build cannot choose which scene's the player was meant to see. A run inside
+      # a scene or a `func` is refused before this (Walk#scene_update).
       #
-      # The stop is the compiler's own check, not a raise of Ruby's, so it is marked checked, as a check of a place in an
-      # Array is: the build does not warn of it at every `update`. A `case` that picks one scene a pass is how a game
-      # runs its scenes, and never reaches it.
+      # The stop is the compiler's own check, not a raise of Ruby's, so it is marked checked, as a
+      # check of a place in an Array is: the build does not warn of it at every `update`. A `case`
+      # that picks one scene a pass is how a game runs its scenes, and never reaches it.
       def emit_scene_object_run(scene, place)
         emit_scene_ran_check(place)
         emit_scene_object_pick(scene)
@@ -204,8 +215,9 @@ module VBlank
         record(IR::Build.set(@ruby_compiler_scene_up.node.name, IR::Build.int(number)))
       end
 
-      # One scene dispatch running whichever of +scenes+ is up: the same `case` a `call` of a name the game keeps builds, so a
-      # lowering that works out each scene's own pictures and colours sees one dispatch however many scenes pick.
+      # One scene dispatch running whichever of +scenes+ is up: the same `case` a `call` of a name
+      # the game keeps builds, so a lowering that works out each scene's own pictures and colours
+      # sees one dispatch however many scenes pick.
       def emit_scene_cases_of(scenes)
         emit_scene_case(@ruby_compiler_scene_up, scenes.map { |scene| [[scene_object_number(scene)], scene_objects.fetch(scene)] })
       end
@@ -227,8 +239,8 @@ module VBlank
                              "`update`. To fix this, write `def update` in #{scene_class}.#{Messages::AuthorSource.at_author_line}"
       end
 
-      # The block a scene's routine is built from: +update+ walked from its tree, with +scene+ its `self`, as the
-      # walk of a method of a part is (Methods#walk_method), in the scene +name+.
+      # The block a scene's routine is built from: +update+ walked from its tree, with +scene+ its
+      # `self`, as the walk of a method of a part is (Methods#walk_method), in the scene +name+.
       def walked_update(scene, update, name)
         found = Source.method_tree(update)
         builder = self
@@ -258,8 +270,9 @@ module VBlank
       end
       def each_pass(*, &) = super(*, &per_frame_block(&))
 
-      # What only this machine's person sees, written above the loop, is game code too: it draws every frame, with the player number
-      # asked where the picture is made. Written in game code, the walk hands it a WalkedBlock, which stays as it is.
+      # What only this machine's person sees, written above the loop, is game code too: it draws
+      # every frame, with the player number asked where the picture is made. Written in game code,
+      # the walk hands it a WalkedBlock, which stays as it is.
       def drawing_for_local_player(&) = super(&per_frame_block(read_where_used: true, &))
 
       # A timer's tick block is game code the timer runs between any two lines (`Timer#on_tick`).
@@ -276,26 +289,28 @@ module VBlank
         end
       end
 
-      # Is a timer's tick block being walked? A place given another Array there would change what the game's lines read
-      # while one of them is part way through, which no list of the build names (Walk#refuse_array_given_in_tick!).
+      # Is a timer's tick block being walked? A place given another Array there would change what
+      # the game's lines read while one of them is part way through, which no list of the build
+      # names (Walk#refuse_array_given_in_tick!).
       def walking_timer_tick? = @ruby_compiler_in_tick == true
 
       # A bend asks its block each row's offset as the game plays (`Background#scroll_each_row`).
       def record_row_bend(name, row_var, &) = super(name, row_var, &game_answer_block(&))
 
-      # A light's shape asks its block each row's width or edges as the game plays (`Spotlight#shape`).
+      # A light's shape asks its block each row's width or edges as the game plays
+      # (`Spotlight#shape`).
       def record_light_shape(light, &) = super(light, &game_answer_block(&))
 
-      # An order asks its block each thing's number before every frame is drawn. One given an Array of Structs drawn as
-      # sprites waits for the walk to make its pool (#put_by_draw_order).
+      # An order asks its block each thing's number before every frame is drawn. One given an Array
+      # of Structs drawn as sprites waits for the walk to make its pool (#put_by_draw_order).
       def draw_in_order(*things, **settings, &key)
         return put_by_draw_order(things, settings, key) if things.any? { |thing| drawn_array_given?(thing) }
 
         super(*things, **settings, &game_answer_block(answer_only: :draw_in_order, &key))
       end
 
-      # A block of the game's, handed to any other verb that takes one (BlockTakers), is refused. Made of text, since a
-      # method made from a block cannot run in another Ractor.
+      # A block of the game's, handed to any other verb that takes one (BlockTakers), is refused.
+      # Made of text, since a method made from a block cannot run in another Ractor.
       BlockTakers.refusing.each do |name|
         class_eval(<<~RUBY, __FILE__, __LINE__ + 1)
           def #{name}(*, **, &block)
@@ -305,8 +320,9 @@ module VBlank
         RUBY
       end
 
-      # The arguments a verb goes on reading, handed to it in setup walked as game code (ReadingVerbs). Made of text,
-      # as above. Defined here, not in ReadingVerbs::Setup, so a walk's call of the verb finds it among the builder's.
+      # The arguments a verb goes on reading, handed to it in setup walked as game code
+      # (ReadingVerbs). Made of text, as above. Defined here, not in ReadingVerbs::Setup, so a
+      # walk's call of the verb finds it among the builder's.
       ReadingVerbs::ARGUMENTS.each_key do |name|
         class_eval(<<~RUBY, __FILE__, __LINE__ + 1)
           def #{name}(*given, **settings, &block)
@@ -326,13 +342,14 @@ module VBlank
       # room refuses it (#refuse_unplaceable_parts!), as it refuses `start_over` (#note_part_reset).
       def note_kept_part(_part) = @ruby_compiler_part_resets << Messages::AuthorSource.author_file_and_line
 
-      # The name of the part a save record keeps whole: a scene object kept whole (`keep part: title`) is its scene's
-      # state (#scene_of_class).
+      # The name of the part a save record keeps whole: a scene object kept whole
+      # (`keep part: title`) is its scene's state (#scene_of_class).
       def kept_part_name(part) = scene_object_name(part) || super
       private :note_kept_part, :kept_part_name
 
-      # A scene object named (`start_over title`) is its scene: what the scene declared, and its own instance variables
-      # that `update` changes (Places#field_part_owners), go back as `initialize` left them.
+      # A scene object named (`start_over title`) is its scene: what the scene declared, and its own
+      # instance variables that `update` changes (Places#field_part_owners), go back as `initialize`
+      # left them.
       def start_over(*names) = super(*names.map { |name| scene_object_name(name) || name })
 
       # A `call` per-frame code makes: the routine it is written in (+from+, a `func` or `scene`
@@ -350,7 +367,8 @@ module VBlank
       def note_routine_call(from, to, live, place)
         @ruby_compiler_routine_calls << RoutineCall.new(from: from, to: to, live: live, place: place)
         array_pools.note_call_in_walk(to)
-        # A call made inside a walk of an Array drawn as sprites, which a routine it runs may move (#refuse_drawn_moves_in_walks!).
+        # A call made inside a walk of an Array drawn as sprites, which a routine it runs may move
+        # (#refuse_drawn_moves_in_walks!).
         @ruby_compiler_places.array_rooms.grep(DrawnArray).select(&:walking?).each do |array|
           (@ruby_compiler_drawn_walk_calls ||= []) << DrawnWalkCall.new(array: array, to: to, place: place)
         end
@@ -362,9 +380,10 @@ module VBlank
       # The routine +routine+ adds to, or takes from, +array+, an Array drawn as sprites.
       def note_drawn_move(array, routine) = ((@ruby_compiler_drawn_moves ||= Hash.new { |hash, key| hash[key] = Set.new })[array] << routine)
 
-      # Refuses a `call`, inside a walk of an Array drawn as sprites, of a routine that adds to the Array or takes from it,
-      # directly or through any chain of calls: Ruby's walk would reach a thing added or moved during it, and the pool's
-      # walks the things it had when it began (DrawnArrayCalls#refuse_in_own_walk!, for a change written in the walk).
+      # Refuses a `call`, inside a walk of an Array drawn as sprites, of a routine that adds to the
+      # Array or takes from it, directly or through any chain of calls: Ruby's walk would reach a
+      # thing added or moved during it, and the pool's walks the things it had when it began
+      # (DrawnArrayCalls#refuse_in_own_walk!, for a change written in the walk).
       def refuse_drawn_moves_in_walks!
         moves = @ruby_compiler_drawn_moves or return
         edges = Hash.new { |hash, name| hash[name] = Set.new }
@@ -446,7 +465,8 @@ module VBlank
         @ruby_compiler_scene_case_fault = nil
       end
 
-      # The folder of the game's own file, whose constants are the game's in each file it is split into.
+      # The folder of the game's own file, whose constants are the game's in each file it is split
+      # into.
       def note_game_folder(folder) = @ruby_compiler_game_folder = folder
       def game_folder = @ruby_compiler_game_folder
 
@@ -456,9 +476,10 @@ module VBlank
       # Which shortcuts the compiler may take in this build (Shortcuts).
       def shortcuts = @ruby_compiler_settings.shortcuts
 
-      # Walks +block+, a routine of the data pack's unpacking (`slots.fill_from_copy`), on this builder, the
-      # unpacking's: handed +given+ (the copy, the pack, the release's name and a piece's number), with this builder its
-      # `self`, as Ruby's `instance_exec` makes it. A line that is refused is kept, as a line of per-frame code is.
+      # Walks +block+, a routine of the data pack's unpacking (`slots.fill_from_copy`), on this
+      # builder, the unpacking's: handed +given+ (the copy, the pack, the release's name and a
+      # piece's number), with this builder its `self`, as Ruby's `instance_exec` makes it. A line
+      # that is refused is kept, as a line of per-frame code is.
       def walk_unpacking_routine(block, given)
         found = Source.tree_of(block)
         binding = block.binding
@@ -469,8 +490,9 @@ module VBlank
         nil
       end
 
-      # Walks the routine of +format+ (Original::Packing::Format), a method of the port's, handed +kit+ (its
-      # Original::Packing::BlockKit), with the format its `self`, as a method of the game's is walked.
+      # Walks the routine of +format+ (Original::Packing::Format), a method of the port's, handed
+      # +kit+ (its Original::Packing::BlockKit), with the format its `self`, as a method of the
+      # game's is walked.
       def walk_format_routine(format, kit)
         found = Source.method_tree(format.singleton_class.instance_method(:routine))
         @ruby_compiler_in_format_routine = true
@@ -484,13 +506,14 @@ module VBlank
         @ruby_compiler_in_format_routine = false
       end
 
-      # Is a format's routine (#walk_format_routine) being walked, with the methods it calls? A test it works out and
-      # keeps in a local (`stop = count >= limit`) is kept as the test, which a loop it is handed to (`stop_when: stop`)
-      # asks again each round, as today's front end reads it, and not as the answer it gave where it was written.
+      # Is a format's routine (#walk_format_routine) being walked, with the methods it calls? A test
+      # it works out and keeps in a local (`stop = count >= limit`) is kept as the test, which a
+      # loop it is handed to (`stop_when: stop`) asks again each round, as today's front end reads
+      # it, and not as the answer it gave where it was written.
       def walking_format_routine? = @ruby_compiler_in_format_routine == true
 
-      # Runs the block, a verb given what per-frame code hands it. An error it raises may be of a place this
-      # build reads as setup left it (RubyCompiler.build_onces_known).
+      # Runs the block, a verb given what per-frame code hands it. An error it raises may be of a
+      # place this build reads as setup left it (RubyCompiler.build_onces_known).
       def noting_verb_error
         yield
       rescue StandardError => e
@@ -514,15 +537,16 @@ module VBlank
       # The places that take a variable's number.
       def var_copies = @ruby_compiler_var_copies
 
-      # The errors that stopped the walks of lines of per-frame code, kept while the rest of the game is walked, as
-      # one (Refused.listing), or nil where there are none.
-      # The words of each error kept so far, one string for each.
+      # The errors that stopped the walks of lines of per-frame code, kept while the rest of the
+      # game is walked, as one (Refused.listing), or nil where there are none. The words of each
+      # error kept so far, one string for each.
       def kept_error_messages = @ruby_compiler_kept_errors.map(&:message)
 
       def kept_error = @ruby_compiler_kept_errors.empty? ? nil : Refused.listing(@ruby_compiler_kept_errors)
 
-      # Runs the block, the game's setup, +setup+ the game's block: its locals, where a verb that goes on reading a
-      # number reads them (ReadingVerbs), are those of the one run of the block, taken as it starts.
+      # Runs the block, the game's setup, +setup+ the game's block: its locals, where a verb that
+      # goes on reading a number reads them (ReadingVerbs), are those of the one run of the block,
+      # taken as it starts.
       def running_setup(setup)
         @ruby_compiler_in_setup = true
         @ruby_compiler_setup = setup
@@ -552,22 +576,23 @@ module VBlank
         !@ruby_compiler_kept_errors.empty? && !@ruby_compiler_in_setup && !error.is_a?(IR::InvariantError)
       end
 
-      # How many statements a call's code holds before it is made a routine of its own (#hoist_into_routine).
-      # Under it a call costs more than it saves: a routine's call and return, and its own place in the
-      # quick memory's choosing, against a few lines.
+      # How many statements a call's code holds before it is made a routine of its own
+      # (#hoist_into_routine). Under it a call costs more than it saves: a routine's call and
+      # return, and its own place in the quick memory's choosing, against a few lines.
       HOIST_AT_STATEMENTS = 40
 
-      # What the statements recorded since +mark+ do, made a routine of its own named after +hint+ with a
-      # call in their place, when they are many (HOIST_AT_STATEMENTS). The code of a long method the game
-      # loop calls is then in the routine and not in the loop, so the loop stays small enough for the console's
-      # quick memory, where code runs about two and a half times faster than from the cartridge. A routine
-      # holds what the call built in the order the call built it, so the game does the same.
+      # What the statements recorded since +mark+ do, made a routine of its own named after +hint+
+      # with a call in their place, when they are many (HOIST_AT_STATEMENTS). The code of a long
+      # method the game loop calls is then in the routine and not in the loop, so the loop stays
+      # small enough for the console's quick memory, where code runs about two and a half times
+      # faster than from the cartridge. A routine holds what the call built in the order the call
+      # built it, so the game does the same.
       #
-      # A call that builds what an earlier call built, statement for statement and variable for variable, calls
-      # that call's routine: the same method on the same part with the same known numbers is built once, however
-      # many lines call it. Except where the call's +answer+ names a variable the call made for itself: the routine
-      # writes the first call's, so a second call's answer would read one nothing writes. That call gets a routine
-      # of its own.
+      # A call that builds what an earlier call built, statement for statement and variable for
+      # variable, calls that call's routine: the same method on the same part with the same known
+      # numbers is built once, however many lines call it. Except where the call's +answer+ names a
+      # variable the call made for itself: the routine writes the first call's, so a second call's
+      # answer would read one nothing writes. That call gets a routine of its own.
       def hoist_into_routine(mark, hint, variables_before, answer, reused: [])
         children = mark.container.children
         start = index_of_mark(children, mark) + 1
@@ -586,8 +611,9 @@ module VBlank
         record(IR::Build.call(name))
       end
 
-      # Do +children+ from index +start+ on hold +limit+ statements or more, counting those inside them? It stops at +limit+, so
-      # a container of thousands of statements is not walked whole to learn it holds forty.
+      # Do +children+ from index +start+ on hold +limit+ statements or more, counting those inside
+      # them? It stops at +limit+, so a container of thousands of statements is not walked whole to
+      # learn it holds forty.
       def at_least_statements?(children, start, limit)
         counted = 0
         (start...children.length).each do |at|
@@ -599,16 +625,18 @@ module VBlank
         false
       end
 
-      # The variable for the local at +place+ that a method's call gives a number, +like+. Where the call
-      # (#keeping_call_locals) is of a method, a variable an earlier call freed holds it, whichever method and
-      # whichever local the earlier call had it for: a method called at a hundred lines, and a hundred methods
-      # called one after another, would keep a variable for each local, and the console's quick memory is small.
-      # Outside a call it is a new one, as ever.
+      # The variable for the local at +place+ that a method's call gives a number, +like+. Where the
+      # call (#keeping_call_locals) is of a method, a variable an earlier call freed holds it,
+      # whichever method and whichever local the earlier call had it for: a method called at a
+      # hundred lines, and a hundred methods called one after another, would keep a variable for
+      # each local, and the console's quick memory is small. Outside a call it is a new one, as
+      # ever.
       #
-      # A freed variable is one its call has ended with and no answer names (#free_call_locals), so nothing
-      # reads it again before this call sets it. A local another call has not yet ended with is not freed, so a
-      # local the caller reads after a call keeps its own variable. Calls are kept apart where a handler or a bend
-      # can stop the code they are written in (#recording_owner), and by the kind of number.
+      # A freed variable is one its call has ended with and no answer names (#free_call_locals), so
+      # nothing reads it again before this call sets it. A local another call has not yet ended with
+      # is not freed, so a local the caller reads after a call keeps its own variable. Calls are
+      # kept apart where a handler or a bend can stop the code they are written in
+      # (#recording_owner), and by the kind of number.
       def local_copy_for(place, like)
         frame = @ruby_compiler_call_locals.last
         return local_copy_variable(like: like) if frame.nil? || @ruby_compiler_copies_set_earlier.to_i.positive?
@@ -621,7 +649,8 @@ module VBlank
       end
 
       # What the block gives, and the variables the calls it walked made for their locals
-      # (#local_copy_for), as [answer, names]; a call's variables are its own until #free_call_locals.
+      # (#local_copy_for), as [answer, names]; a call's variables are its own until
+      # #free_call_locals.
       def keeping_call_locals
         made = []
         @ruby_compiler_call_locals.push(made)
@@ -633,9 +662,9 @@ module VBlank
         [answer, made]
       end
 
-      # The variables +made+ (from #keeping_call_locals), which no +answer+ names, are free for a later call
-      # to hold its locals in. An answer that is not a plain number or word and not a value frees none: it may
-      # hold them in ways this does not look.
+      # The variables +made+ (from #keeping_call_locals), which no +answer+ names, are free for a
+      # later call to hold its locals in. An answer that is not a plain number or word and not a
+      # value frees none: it may hold them in ways this does not look.
       def free_call_locals(made, answer)
         names = made.map(&:last)
         return if names.empty? || answer_names_any?(answer, names)
@@ -643,18 +672,19 @@ module VBlank
         made.each { |key, name| (@ruby_compiler_free_locals[key] ||= []) << name }
       end
 
-      # Does the routine +name+ write a variable that a call being walked now holds for one of its locals? The
-      # routine writes the variables of the call that made it, and a variable freed since may be held by a call
-      # that reaches the same code from inside (a method that calls itself, or two that call each other): calling
-      # the routine there would write over the local that call is part way through.
+      # Does the routine +name+ write a variable that a call being walked now holds for one of its
+      # locals? The routine writes the variables of the call that made it, and a variable freed
+      # since may be held by a call that reaches the same code from inside (a method that calls
+      # itself, or two that call each other): calling the routine there would write over the local
+      # that call is part way through.
       def routine_writes_held_local?(name)
         written = @ruby_compiler_hoisted.fetch(name)
         @ruby_compiler_call_locals.any? { |held| held.any? { |_, variable| written.include?(variable) } }
       end
 
-      # Does what a call gave back, +answer+, name one of the variables +own+? A number or a word names none.
-      # A value is looked through for them. Anything else (an object made by the call, a part of one) may hold
-      # them in ways this does not look, so it is taken to name them.
+      # Does what a call gave back, +answer+, name one of the variables +own+? A number or a word
+      # names none. A value is looked through for them. Anything else (an object made by the call, a
+      # part of one) may hold them in ways this does not look, so it is taken to name them.
       def answer_names_any?(answer, own)
         case answer
         when nil, true, false, Numeric, Symbol, String then false
@@ -663,9 +693,10 @@ module VBlank
         end
       end
 
-      # What +body+ holds, for telling two calls that built the same code. The variables each call made for itself
-      # (+own+: a flag that a `return` sets, a copy of a number) have names that differ from call to call, so each is
-      # named by the order it first appears in. A part's own fields are not among them, since each part's differ.
+      # What +body+ holds, for telling two calls that built the same code. The variables each call
+      # made for itself (+own+: a flag that a `return` sets, a copy of a number) have names that
+      # differ from call to call, so each is named by the order it first appears in. A part's own
+      # fields are not among them, since each part's differ.
       def shape_of(body, own)
         names = own.to_h { |name| [name, nil] }
         renamed = ->(value) do
@@ -679,10 +710,11 @@ module VBlank
         renamed.call(body.map(&:to_h))
       end
 
-      # Runs the block with +source+ ("hero.rb:42") as the line being compiled: the statements it builds are
-      # stamped with it, where the Ruby stack names only the block the compiler was walking. A method's lines
-      # walked inside a loop's block then keep their own lines, so a routine's map of its code, line by line,
-      # says which method the bytes came from (Builder#caller_source_location reads it).
+      # Runs the block with +source+ ("hero.rb:42") as the line being compiled: the statements it
+      # builds are stamped with it, where the Ruby stack names only the block the compiler was
+      # walking. A method's lines walked inside a loop's block then keep their own lines, so a
+      # routine's map of its code, line by line, says which method the bytes came from
+      # (Builder#caller_source_location reads it).
       def at_source(source)
         before = @walked_source
         @walked_source = source
@@ -691,14 +723,16 @@ module VBlank
         @walked_source = before
       end
 
-      # Runs the block, the walk of a line or a block of per-frame code. What stops it may be what the build does not
-      # know yet, which a line not walked so far changes, so the error is kept, the line is left out, and the build goes
-      # on (RubyCompiler.build_onces_known raises the errors where nothing more is learnt). Was it left out?
+      # Runs the block, the walk of a line or a block of per-frame code. What stops it may be what
+      # the build does not know yet, which a line not walked so far changes, so the error is kept,
+      # the line is left out, and the build goes on (RubyCompiler.build_onces_known raises the
+      # errors where nothing more is learnt). Was it left out?
       #
-      # Every line so stopped is kept, so one build names them all. A line walked again (a method called twice) is
-      # kept once. A refusal that only follows from a line left out before it (Refused::LeftOut) is not kept: the
-      # line it names is fine. Where +passing+ is given, an error of that class is not kept here but goes on to the
-      # walk around (a call too deep, which a line walked alone would walk again at every depth).
+      # Every line so stopped is kept, so one build names them all. A line walked again (a method
+      # called twice) is kept once. A refusal that only follows from a line left out before it
+      # (Refused::LeftOut) is not kept: the line it names is fine. Where +passing+ is given, an
+      # error of that class is not kept here but goes on to the walk around (a call too deep, which
+      # a line walked alone would walk again at every depth).
       def keeping_walk_error(passing: nil)
         mark = undo_mark
         yield
@@ -707,7 +741,8 @@ module VBlank
         raise unless e.is_a?(Refused) || verb_error?(e)
         raise if passing && e.is_a?(passing)
 
-        # Lines inside this one that were left out are refused whatever this line does, so their errors stay.
+        # Lines inside this one that were left out are refused whatever this line does, so their
+        # errors stay.
         inside = @ruby_compiler_kept_errors.drop(mark.kept_errors)
         undo_to(mark)
         inside.each { |kept| keep_walk_error(kept) }
@@ -716,8 +751,8 @@ module VBlank
         true
       end
 
-      # A line walked twice is kept once, though what it was handed may differ (a String, then an Array) and with it
-      # the words: the line is the same.
+      # A line walked twice is kept once, though what it was handed may differ (a String, then an
+      # Array) and with it the words: the line is the same.
       def keep_walk_error(error)
         return if error.is_a?(Refused::LeftOut) && !@ruby_compiler_kept_errors.empty?
         return if @ruby_compiler_kept_errors.any? { |kept| kept_error_key(kept) == kept_error_key(error) }
@@ -725,8 +760,8 @@ module VBlank
         @ruby_compiler_kept_errors << error
       end
 
-      # The calls the walk is in that +error+ has not named yet, the innermost first, put in its words. Those it passed
-      # on its way out of a call were named as it left (Walk#in_called_walk).
+      # The calls the walk is in that +error+ has not named yet, the innermost first, put in its
+      # words. Those it passed on its way out of a call were named as it left (Walk#in_called_walk).
       def name_calls_of(error)
         return unless error.is_a?(Refused)
 
@@ -736,10 +771,11 @@ module VBlank
       def kept_error_key(error) = error.message[Refused::PLACE] || error.message
       private :keep_walk_error, :kept_error_key, :name_calls_of
 
-      # Runs the block, a walk whose refusal must reach the code around it whole: a `once` made as the game plays adds
-      # its advice to it (Once#with_once_advice), a trial walk answers by it (ReadingVerbs::Setup#played_input?), and a
-      # walk that tries one way walks another on it (ChoiceCalls#choice_test, NilOperators#asked_open).
-      # No line inside is left out on its own (Exits#line_statement), so the refusal of any line stops the walk.
+      # Runs the block, a walk whose refusal must reach the code around it whole: a `once` made as
+      # the game plays adds its advice to it (Once#with_once_advice), a trial walk answers by it
+      # (ReadingVerbs::Setup#played_input?), and a walk that tries one way walks another on it
+      # (ChoiceCalls#choice_test, NilOperators#asked_open). No line inside is left out on its own
+      # (Exits#line_statement), so the refusal of any line stops the walk.
       def walking_whole
         @ruby_compiler_whole_walks += 1
         yield
@@ -750,8 +786,9 @@ module VBlank
       # May a line of the walk be left out on its own where it is refused (#walking_whole)?
       def lines_left_out? = @ruby_compiler_whole_walks.zero?
 
-      # Records the dispatch that runs one scene of +arms+ ([[numbers], scene]) by +subject+, as today's front
-      # end does for a `case` that picks scenes, or gives false where they are none (Scenes#scene_case?).
+      # Records the dispatch that runs one scene of +arms+ ([[numbers], scene]) by +subject+, as
+      # today's front end does for a `case` that picks scenes, or gives false where they are none
+      # (Scenes#scene_case?).
       def record_scene_dispatch(subject, arms)
         return false unless scene_case?(subject, arms)
 
@@ -765,12 +802,14 @@ module VBlank
       # Is +name+ a scene declared by now, that no `func` shares?
       def scene_named?(name) = declared_scene?(name)
 
-      # A `call` of the Symbol +handle+ holds, recorded: the stop where it names no scene (+stop+, a branch), and the
-      # dispatch that runs scenes (+dispatch+). The +call+ is as RoutineCall has it, but for what it may run.
+      # A `call` of the Symbol +handle+ holds, recorded: the stop where it names no scene (+stop+, a
+      # branch), and the dispatch that runs scenes (+dispatch+). The +call+ is as RoutineCall has
+      # it, but for what it may run.
       SceneByName = Data.define(:handle, :stop, :dispatch, :call)
 
-      # Records the dispatch that runs the scene whose name +handle+ holds. Which scenes the game declares is known
-      # once its setup has run (#convert_scene_name_dispatches), so it is completed then.
+      # Records the dispatch that runs the scene whose name +handle+ holds. Which scenes the game
+      # declares is known once its setup has run (#convert_scene_name_dispatches), so it is
+      # completed then.
       def record_scene_by_name(handle, routine, live, place)
         stop = DSL::Condition.new(self, IR::Build.int(0)).open_branch
         record_stop("#{place}: `call` is given a name that is no scene of the game. To fix this, give the game a `scene` of that " \
@@ -783,8 +822,9 @@ module VBlank
         complete_scene_by_name(by_name) if @ruby_compiler_scenes_known
       end
 
-      # Refuses a `call` of a Symbol that may name a `func`: the dispatch runs scenes, and Ruby would run the func.
-      # Asked once the build is settled, when every Symbol a place may hold is known.
+      # Refuses a `call` of a Symbol that may name a `func`: the dispatch runs scenes, and Ruby
+      # would run the func. Asked once the build is settled, when every Symbol a place may hold is
+      # known.
       def refuse_funcs_called_as_scenes!
         @ruby_compiler_scenes_by_name.each do |by_name|
           held = @state_names.held_by(by_name.handle.name) || @ruby_compiler_states.keys.compact
@@ -795,10 +835,11 @@ module VBlank
         end
       end
 
-      # Runs the block, the walk of a block of per-frame code, and forgets the tests it made that nothing uses. A test
-      # whose answer is dropped is a line of Ruby that does nothing (`k > 3` alone, what `f = k > 3` gives as a line),
-      # and the walk itself branches on every `if`, so it is no mistake of the author's
-      # (IR::Guardrails::Checks::OrphanedCondition): setup's tests are, which Ruby takes as true.
+      # Runs the block, the walk of a block of per-frame code, and forgets the tests it made that
+      # nothing uses. A test whose answer is dropped is a line of Ruby that does nothing (`k > 3`
+      # alone, what `f = k > 3` gives as a line), and the walk itself branches on every `if`, so it
+      # is no mistake of the author's (IR::Guardrails::Checks::OrphanedCondition): setup's tests
+      # are, which Ruby takes as true.
       def with_unused_tests_dropped
         before = {}.compare_by_identity
         @pending_conditions.each { |test| before[test] = true }
@@ -807,8 +848,8 @@ module VBlank
         @pending_conditions.select! { |test| before.key?(test) }
       end
 
-      # Runs the block, the walk of code Ruby runs on some passes, recorded where every pass runs it: the
-      # right side of `&&` or `||` that only answers.
+      # Runs the block, the walk of code Ruby runs on some passes, recorded where every pass runs
+      # it: the right side of `&&` or `||` that only answers.
       def asking_open
         outside = @ruby_compiler_asking_open
         @ruby_compiler_asking_open = true
@@ -841,9 +882,10 @@ module VBlank
         @ruby_compiler_call_places = outside_places
       end
 
-      # What a variable the walk makes for +name+ at +place+ is known by from one build of the game to
-      # the next (Places::OrNilPlace): its name, where it is made, and the calls the walk is in. The
-      # rounds of a loop written out make one each, all known as one: where one may hold nil, all may.
+      # What a variable the walk makes for +name+ at +place+ is known by from one build of the game
+      # to the next (Places::OrNilPlace): its name, where it is made, and the calls the walk is in.
+      # The rounds of a loop written out make one each, all known as one: where one may hold nil,
+      # all may.
       def variable_site(name, place) = [:made, name, place, (place.offset if place.is_a?(Source::Place)), @ruby_compiler_calls].freeze
 
       # Is the screen one the console draws as sprites (a tiled screen)?
@@ -854,7 +896,8 @@ module VBlank
       def held_kind(site, place) = @ruby_compiler_places.held_kind(site, place)
       def note_held_kind(site, kind) = @ruby_compiler_places.note_held_kind(site, kind)
 
-      # The number a place of a Symbol or nil holds for nil: one of the states' numbers, which no name has.
+      # The number a place of a Symbol or nil holds for nil: one of the states' numbers, which no
+      # name has.
       def nil_state_number = state_number(nil, nil)
 
       # Runs the block, setup code of the game's, where `Array.new` takes an Array's settings.
@@ -863,12 +906,13 @@ module VBlank
       # What +array+'s `Array.new` was given (ArraySettings::Given).
       def compiled_array_settings(array) = @ruby_compiler_array_settings.fetch(array, ArraySettings::NONE)
 
-      # Where setup made an Array with `capacity:` among the sprites, the layer open there (+layer+), and the setup of
-      # the scene being declared there (+scene_setup+, SceneParts::Setup, or nil outside one): an Array of Structs drawn
-      # as sprites takes that place when its pool is declared (#declaring_where_made), so its things are in front of the
-      # sprites declared before it and behind those declared after, in that layer and that scene, as a sprite or a pool
-      # declared on that line would be. An object of its own, never equal to another, so each Array's place is found by
-      # identity.
+      # Where setup made an Array with `capacity:` among the sprites, the layer open there
+      # (+layer+), and the setup of the scene being declared there (+scene_setup+,
+      # SceneParts::Setup, or nil outside one): an Array of Structs drawn as sprites takes that
+      # place when its pool is declared (#declaring_where_made), so its things are in front of the
+      # sprites declared before it and behind those declared after, in that layer and that scene, as
+      # a sprite or a pool declared on that line would be. An object of its own, never equal to
+      # another, so each Array's place is found by identity.
       class SpritePlace
         attr_reader :layer, :scene_setup
 
@@ -888,10 +932,11 @@ module VBlank
       # Did setup make +array+ with `capacity:` (#note_array_made)?
       def made_with_capacity?(array) = @ruby_compiler_sprite_places&.key?(array) || false
 
-      # Runs the block, which declares +array+'s pool, in the layer and the scene open where setup made the Array, and
-      # puts the sprites it declares at the Array's place (SpritePlace) rather than after every sprite declared since.
-      # The pool is declared where the walk first meets the Array, which may be the body of a routine built after the
-      # scene's setup: there no scene is open, and the pool would be in none.
+      # Runs the block, which declares +array+'s pool, in the layer and the scene open where setup
+      # made the Array, and puts the sprites it declares at the Array's place (SpritePlace) rather
+      # than after every sprite declared since. The pool is declared where the walk first meets the
+      # Array, which may be the body of a routine built after the scene's setup: there no scene is
+      # open, and the pool would be in none.
       def declaring_where_made(array)
         place = @ruby_compiler_sprite_places&.[](array) or return yield
         before = @sprite_objects.size
@@ -908,19 +953,20 @@ module VBlank
         made
       end
 
-      # The places setup's Arrays kept among the sprites (SpritePlace) that no pool took are left out first.
+      # The places setup's Arrays kept among the sprites (SpritePlace) that no pool took are left
+      # out first.
       def finalize_present_lists
         @sprite_objects.reject! { |each| each.is_a?(SpritePlace) }
         super
       end
 
       # +kind+, a Struct given `drawn_as` while this build sets up: it may be one a method made, named with Ruby's
-      # `set_temporary_name` rather than a constant (after its block, so the name is read when asked), which only this
-      # build's setup holds.
+      # `set_temporary_name` rather than a constant (after its block, so the name is read when
+      # asked), which only this build's setup holds.
       def note_drawn_class(kind) = (@ruby_compiler_drawn_classes ||= []) << kind
 
-      # The class named +name+ that an Array was found to hold in a build before: the one this build's setup made under
-      # that name (#note_drawn_class), or else the constant.
+      # The class named +name+ that an Array was found to hold in a build before: the one this
+      # build's setup made under that name (#note_drawn_class), or else the constant.
       def class_named(name) = @ruby_compiler_drawn_classes&.find { |kind| kind.name == name } || Object.const_get(name)
 
       # A name on the console for +array+'s list, +label+ or a free one like it.
@@ -942,27 +988,29 @@ module VBlank
       # The statements that run before the game starts.
       def boot_statements = @boot_inits
 
-      # `draw_in_order` given +things+, among them an Array of Structs drawn as sprites (DrawnArray), its +settings+ and
-      # its +key+ block. Setup runs before the walk of per-frame code finds what the game adds to the Array and makes its
-      # pool, so the order is put by until the walk ends (#finalize_program), and the Array stands for its pool then.
+      # `draw_in_order` given +things+, among them an Array of Structs drawn as sprites
+      # (DrawnArray), its +settings+ and its +key+ block. Setup runs before the walk of per-frame
+      # code finds what the game adds to the Array and makes its pool, so the order is put by until
+      # the walk ends (#finalize_program), and the Array stands for its pool then.
       def put_by_draw_order(things, settings, key)
         (@ruby_compiler_draw_orders ||= []) << [things, settings, key, Messages::AuthorSource.author_file_and_line]
         nil
       end
 
-      # Is +thing+, given to `draw_in_order`, an Array that may be drawn as sprites: one setup left empty, or holding
-      # Structs `drawn_as` a picture?
+      # Is +thing+, given to `draw_in_order`, an Array that may be drawn as sprites: one setup left
+      # empty, or holding Structs `drawn_as` a picture?
       def drawn_array_given?(thing)
         thing.instance_of?(Array) && thing.all? { |item| item.is_a?(Struct) && !DSL::StructSettings.drawing_of(item.class).empty? }
       end
 
-      # The draw orders put by, each given its Arrays' pools, once every routine and scene is built (the first of the
-      # steps after the bodies, Builder#finalize_program): a routine built after the game loop may be what adds to an
-      # Array, and makes its pool.
+      # The draw orders put by, each given its Arrays' pools, once every routine and scene is built
+      # (the first of the steps after the bodies, Builder#finalize_program): a routine built after
+      # the game loop may be what adds to an Array, and makes its pool.
       def finalize_scene_sprite_handover
         (@ruby_compiler_draw_orders || []).each do |things, settings, key, place|
           pools = things.map { |thing| drawn_array_given?(thing) ? drawn_pool_of(thing, place) : thing }.compact
-          # An order of fewer than two things puts nothing in front of anything: what the game gave all left out but one.
+          # An order of fewer than two things puts nothing in front of anything: what the game gave
+          # all left out but one.
           next if pools.size < 2
 
           # No Array is left among them, so this is the verb's own.
@@ -971,11 +1019,12 @@ module VBlank
         super
       end
 
-      # The pool +array+, given to `draw_in_order` at +place+, is kept as, or nil where the game never meets the Array.
+      # The pool +array+, given to `draw_in_order` at +place+, is kept as, or nil where the game
+      # never meets the Array.
       def drawn_pool_of(array, place)
         drawn = @ruby_compiler_places.room_held(array)
-        # An Array the build never met has nothing added to it and nothing walked: it draws nothing, as in Ruby, and
-        # takes no place in the order.
+        # An Array the build never met has nothing added to it and nothing walked: it draws nothing,
+        # as in Ruby, and takes no place in the order.
         return nil if drawn.nil?
         return drawn.pool if drawn.is_a?(DrawnArray)
 
@@ -987,12 +1036,13 @@ module VBlank
       # The most rounds a loop of +count+ (a node) goes, or nil where its tree does not say.
       def most_rounds(count) = count.kind == :int ? count.value : number_below(count)&.pred
 
-      # The tables of the Arrays that per-frame code never changes, read at a place the game works out (ArrayTables).
+      # The tables of the Arrays that per-frame code never changes, read at a place the game works
+      # out (ArrayTables).
       attr_reader :array_tables
 
-      # Refuses a read of an Array as a table where the game changes the Array. Once the build is settled, every
-      # line that reads an Array known to change reads its room, but one walked as setup ran, before the place
-      # the Array is known by held it.
+      # Refuses a read of an Array as a table where the game changes the Array. Once the build is
+      # settled, every line that reads an Array known to change reads its room, but one walked as
+      # setup ran, before the place the Array is known by held it.
       def refuse_changed_tables!
         _, place = @array_tables.arrays_read.find { |array, _| @ruby_compiler_places.changed_array?(array) }
         return unless place
@@ -1004,12 +1054,14 @@ module VBlank
       # (IR::Guardrails::Checks::ArrayRoomGuessed).
       def guessed_array_rooms = compiled_array_rooms.select(&:guessed?)
 
-      # Each text of per-frame code that can be long (Guardrails::Checks::PlayedTextLarge), made again on every pass.
+      # Each text of per-frame code that can be long (Guardrails::Checks::PlayedTextLarge), made
+      # again on every pass.
       def large_played_texts
         compiled_array_rooms.grep(TextRoom).reject(&:taken_back?).select { |room| room.most > IR::Guardrails::Checks::PlayedTextLarge::MOST_SMALL_CHARACTERS }
       end
 
-      # The reads of an Array where Ruby may give nil, and what the game does with what they give (NilAnswers).
+      # The reads of an Array where Ruby may give nil, and what the game does with what they give
+      # (NilAnswers).
       attr_reader :nil_answers
 
       # The places that hold one of several objects (Choices).
@@ -1021,13 +1073,16 @@ module VBlank
       # Does the read of an Array known by +site+ give nil, as far as the builds before this found?
       def nil_answer_site?(site) = @ruby_compiler_places.nil_answer_site?(site)
 
-      # Has the build found a read that surely gives nil, and that it took as a number? It is noted for the next.
+      # Has the build found a read that surely gives nil, and that it took as a number? It is noted
+      # for the next.
       def nil_answers_found? = @ruby_compiler_places.note_nil_answer_sites(@nil_answers.sites_told)
 
-      # May +value+ be what a read gives that this build takes as a number, and that the next gives nil?
+      # May +value+ be what a read gives that this build takes as a number, and that the next gives
+      # nil?
       def nil_unknown_yet?(value) = @nil_answers.sites_of(value).any? { |site| !nil_answer_site?(site) }
 
-      # ...and one that gives nil because it is only compared, which is known of a walk that knows all else?
+      # ...and one that gives nil because it is only compared, which is known of a walk that knows
+      # all else?
       def compared_nil_answers_found? = @ruby_compiler_places.note_nil_answer_sites(@nil_answers.sites_compared)
 
       # The number the game's loop named +name+ counts with is 0 or more and below +count+ while the
@@ -1040,9 +1095,14 @@ module VBlank
         @ruby_compiler_places_below[name] = outside
       end
 
-      # The number +value+, a played whole number, is always below, and 0 or more, as its tree proves: a
-      # loop's number, a mask, a remainder of a known number, a number held to known ends, an entry of a
-      # table, and what any of them comes to added, multiplied or shifted down. Nil where it proves nothing.
+      # The variable named +name+, only ever set from a number below +count+ and 0 or more, is
+      # always below +count+.
+      def note_places_below(name, count) = @ruby_compiler_places_below[name] = count
+
+      # The number +value+, a played whole number, is always below, and 0 or more, as its tree
+      # proves: a loop's number, a mask, a remainder of a known number, a number held to known ends,
+      # an entry of a table, and what any of them comes to added, multiplied or shifted down. Nil
+      # where it proves nothing.
       def place_below(value) = shortcuts.proved(:place_checks) { number_below(value.node) }
 
       # Do the objects made at +site+ (Making::Site) change after they are made, in this build?
@@ -1057,8 +1117,9 @@ module VBlank
       # +samples+ (name to a value of the field's kind). +place+ is the line that needs it.
       def object_room_for(kind, samples, place)
         @ruby_compiler_rooms.fetch(kind) do
-          # Where the game does not set it: the default, and twice what its Arrays of the class can hold, since an object taken
-          # out keeps its slot until the pass ends, so a pass that takes every one out and adds as many needs both.
+          # Where the game does not set it: the default, and twice what its Arrays of the class can
+          # hold, since an object taken out keeps its slot until the pass ends, so a pass that takes
+          # every one out and adds as many needs both.
           size = @ruby_compiler_settings.rooms.fetch(kind.name) { ObjectRoom::DEFAULT_SLOTS + (2 * @ruby_compiler_places.objects_held(kind.name)) }
           @ruby_compiler_rooms[kind] = ObjectRoom.new(self, kind, size, samples, room_pass_number(place), place)
         end
@@ -1072,8 +1133,8 @@ module VBlank
         object_room_for(start.class, Kinds::MadeVariable.fields_of(start), place)
       end
 
-      # The room of +kind+, which a field of a room's objects holds one of: made already, or with the
-      # fields an earlier build found (#object_room_named).
+      # The room of +kind+, which a field of a room's objects holds one of: made already, or with
+      # the fields an earlier build found (#object_room_named).
       def object_room_of(kind) = @ruby_compiler_rooms.fetch(kind) { object_room_named(kind.name) }
 
       # The room of the class named +name+, or nil where no line of this build has made it and no
@@ -1105,15 +1166,17 @@ module VBlank
       def compiled_list?(name) = object_room_list?(name) || compiled_array_rooms.any? { |room| room.list_names.include?(name) }
 
       # A variable for a number one step of a room's keeps and reads back before it ends (the slot a
-      # field held, as another is written there), one for each +role+ in the whole game: no step of a
-      # room's holds another, and nothing that could stop one part way uses a room
+      # field held, as another is written there), one for each +role+ in the whole game: no step of
+      # a room's holds another, and nothing that could stop one part way uses a room
       # (#refuse_rooms_between_lines!).
       def object_step_variable(role) = @ruby_compiler_object_steps[role] ||= hidden_variable(:copy)
 
-      # Declares +name+, a routine of a full room's (RoomSearch), with the body the block records, once.
+      # Declares +name+, a routine of a full room's (RoomSearch), with the body the block records,
+      # once.
       def declare_room_routine(name, &) = @functions.key?(name) || declare_func(name, &)
 
-      # Records what the block records in +body+, a branch recorded before, in place of what it holds.
+      # Records what the block records in +body+, a branch recorded before, in place of what it
+      # holds.
       def record_in_place_of(body)
         body.children.clear
         open_container(body, @shown_while.last)
@@ -1124,16 +1187,17 @@ module VBlank
       # A `start_over` per-frame code makes, at +place+ (Walk#apply).
       def note_part_reset(place) = @ruby_compiler_part_resets << place
 
-      # `part`, counted: SetupParts tells a local's part from the `part` lines of the game block, which holds only where
-      # those are every `part` the build ran.
+      # `part`, counted: SetupParts tells a local's part from the `part` lines of the game block,
+      # which holds only where those are every `part` the build ran.
       def part(name, &)
         @ruby_compiler_part_calls += 1
         super
       end
 
-      # Runs the block with +owners+, the parts and scenes, as all that is in force (Parts#part_owners_here): what it
-      # declares belongs to those alone. A place of setup is declared as per-frame code is walked, where whatever part
-      # setup left open, or the scene being walked, says nothing about it.
+      # Runs the block with +owners+, the parts and scenes, as all that is in force
+      # (Parts#part_owners_here): what it declares belongs to those alone. A place of setup is
+      # declared as per-frame code is walked, where whatever part setup left open, or the scene
+      # being walked, says nothing about it.
       def with_part_owners(owners)
         around = @part_owners_named
         @part_owners_named = owners
@@ -1142,8 +1206,9 @@ module VBlank
         @part_owners_named = around
       end
 
-      # The parts the local of setup +key+ (Places::Key) belongs to, by the line of setup that first sets it
-      # (SetupParts). Where that cannot be told, none, and noted at +place+: a game that puts a part back is refused.
+      # The parts the local of setup +key+ (Places::Key) belongs to, by the line of setup that first
+      # sets it (SetupParts). Where that cannot be told, none, and noted at +place+: a game that
+      # puts a part back is refused.
       def setup_part_owners(key, place)
         # An unpacking (UnpackingBlock) runs no setup and puts no part back.
         return [] unless @ruby_compiler_setup_parts
@@ -1157,9 +1222,11 @@ module VBlank
         []
       end
 
-      # Did the object the game block's local +name+ holds exist before the line that set it ran? Then it was made before, and
-      # keeps its owner. SetupParts#existed_before? answers from whether Ruby saw the object allocated on that line; where it cannot (setup is not on
-      # the main Ractor) an object another local of the game block reaches is older (Places#older_object_in_game_block?).
+      # Did the object the game block's local +name+ holds exist before the line that set it ran?
+      # Then it was made before, and keeps its owner. SetupParts#existed_before? answers from
+      # whether Ruby saw the object allocated on that line; where it cannot (setup is not on the
+      # main Ractor) an object another local of the game block reaches is older
+      # (Places#older_object_in_game_block?).
       def setup_object_older?(name)
         found = @ruby_compiler_setup_parts.existed_before?(name)
         found.nil? ? @ruby_compiler_places.older_object_in_game_block?(name) : found
@@ -1174,7 +1241,8 @@ module VBlank
       # Is +name+ a local of the game block itself, and no local of the code around it?
       def game_block_own_local?(name) = !@ruby_compiler_setup_parts.nil? && @ruby_compiler_setup_parts.declares?(name)
 
-      # The parts the object the game block's local +name+ holds belongs to (SetupParts#made_owners), as
+      # The parts the object the game block's local +name+ holds belongs to
+      # (SetupParts#made_owners), as
       # #setup_part_owners has them.
       def setup_made_part_owners(name, place)
         return [] unless @ruby_compiler_setup_parts
@@ -1186,20 +1254,23 @@ module VBlank
         []
       end
 
-      # What SetupParts#made_owners finds for the game block's local +name+: the parts, an Array, or why not (an Unknown),
-      # with nothing noted.
+      # What SetupParts#made_owners finds for the game block's local +name+: the parts, an Array, or
+      # why not (an Unknown), with nothing noted.
       def made_part_owners_found(name)
         @ruby_compiler_setup_parts ? @ruby_compiler_setup_parts.made_owners(name, @ruby_compiler_part_calls) { |local| setup_object_older?(local) } : []
       end
 
-      # A place the game changes, at +place+, whose part cannot be told, and why (SetupParts::Unknown).
+      # A place the game changes, at +place+, whose part cannot be told, and why
+      # (SetupParts::Unknown).
       def note_unplaced_part(place, unknown) = @ruby_compiler_unplaced_parts << [place, unknown]
 
-      # The list +name+, made at power-on and then given +pushes+ (statements), as `start_over` makes it again: the
-      # same pushes after it is made, as a build started in a chosen state does (ChosenStarts).
+      # The list +name+, made at power-on and then given +pushes+ (statements), as `start_over`
+      # makes it again: the same pushes after it is made, as a build started in a chosen state does
+      # (ChosenStarts).
       def note_list_start_pushes(name, pushes) = @ruby_compiler_list_starts[name] = pushes
 
-      # The list +name+ made again as power-on made it (Parts#emit_list_start), with the items setup's Array gave it.
+      # The list +name+ made again as power-on made it (Parts#emit_list_start), with the items
+      # setup's Array gave it.
       def emit_list_start(name)
         pushes = @ruby_compiler_list_starts[name]
         return super if pushes.nil? || chosen_list_start?(name)
@@ -1209,12 +1280,14 @@ module VBlank
       end
       private :emit_list_start
 
-      # Refuses `start_over` and `keep part:` in a game that changes an Array made in per-frame code, or whose objects
-      # live in a room of many slots (ObjectRoom). Putting a part back as it was declared would have to put
-      # back each slot's fields and holders with the places that hold them, which the room does not do yet.
+      # Refuses `start_over` and `keep part:` in a game that changes an Array made in per-frame
+      # code, or whose objects live in a room of many slots (ObjectRoom). Putting a part back as it
+      # was declared would have to put back each slot's fields and holders with the places that hold
+      # them, which the room does not do yet.
       #
-      # An Array per-frame code makes and only reads is made again where its line runs, so it has nothing to put back and
-      # is not named. Every Array that is named is named at once, so a game finds all it must change in one build.
+      # An Array per-frame code makes and only reads is made again where its line runs, so it has
+      # nothing to put back and is not named. Every Array that is named is named at once, so a game
+      # finds all it must change in one build.
       def refuse_unplaceable_parts!
         return if @ruby_compiler_part_resets.empty?
 
@@ -1232,10 +1305,12 @@ module VBlank
         end
       end
 
-      # Refuses `start_over` and `keep part:` in a game with a place whose part cannot be told (SetupParts). Asked of the
-      # settled build, since a field an earlier build met may live in a room the settled one finds.
+      # Refuses `start_over` and `keep part:` in a game with a place whose part cannot be told
+      # (SetupParts). Asked of the settled build, since a field an earlier build met may live in a
+      # room the settled one finds.
       #
-      # Every such place is named in the one refusal (Refused.listing), so a game finds all of them in one build.
+      # Every such place is named in the one refusal (Refused.listing), so a game finds all of them
+      # in one build.
       def refuse_unplaced_parts!
         return if @ruby_compiler_part_resets.empty? || @ruby_compiler_unplaced_parts.empty?
 
@@ -1250,9 +1325,9 @@ module VBlank
       # The words a refusal names each block by that runs between any two lines of the game.
       BLOCKS_BETWEEN_LINES = { on_timer: "A timer's `on_tick` block", scroll_rows: "A block that bends a background's rows" }.freeze
 
-      # Refuses a block that runs between any two lines of the game, or a routine it calls, that uses
-      # an object of a room. It could run in the middle of a line that takes a slot or writes a field,
-      # whose steps keep a number between them (#object_step_variable).
+      # Refuses a block that runs between any two lines of the game, or a routine it calls, that
+      # uses an object of a room. It could run in the middle of a line that takes a slot or writes a
+      # field, whose steps keep a number between them (#object_step_variable).
       def refuse_rooms_between_lines!
         return if @ruby_compiler_rooms.empty? && compiled_array_rooms.empty?
 
@@ -1297,7 +1372,8 @@ module VBlank
         @ruby_compiler_pass
       end
 
-      # The variable that holds where a room's search for a free slot starts: the slot after the last one it found (ObjectRoom#search).
+      # The variable that holds where a room's search for a free slot starts: the slot after the
+      # last one it found (ObjectRoom#search).
       def room_cursor_variable(base) = var(reserve_free_variable_name(:"#{base}_cursor"), 0)
 
       # Records what the block records before the game starts, once, in the order given: the lists
@@ -1365,8 +1441,8 @@ module VBlank
       # place noted as written is played, which only costs a variable where it was known; the loop
       # walked again as the game's writes the same places. A copy put at the mark itself (Order: a
       # value taken before the loop and copied while it was walked) belongs before it and stays,
-      # since what took it keeps reading the copy. An error kept for a line left out in what is taken
-      # back goes too: what is taken back is walked again, or another way, and keeps its own.
+      # since what took it keeps reading the copy. An error kept for a line left out in what is
+      # taken back goes too: what is taken back is walked again, or another way, and keeps its own.
       def undo_to(mark)
         @ruby_compiler_kept_errors.slice!(mark.kept_errors..)
         take_round_since(mark.statements)
@@ -1376,9 +1452,10 @@ module VBlank
         @ruby_compiler_present = mark.present.dup
       end
 
-      # Drops the routines #hoist_into_routine made after the first +kept+: the calls to them were taken back
-      # with the statements (#undo_to), and a routine nothing calls would stay in the cartridge and take a
-      # place in the console's quick memory. Walking what was taken back again makes the routines it needs.
+      # Drops the routines #hoist_into_routine made after the first +kept+: the calls to them were
+      # taken back with the statements (#undo_to), and a routine nothing calls would stay in the
+      # cartridge and take a place in the console's quick memory. Walking what was taken back again
+      # makes the routines it needs.
       def forget_routines_hoisted_since(kept)
         gone = @ruby_compiler_hoisted.keys.drop(kept)
         return if gone.empty?
@@ -1395,14 +1472,16 @@ module VBlank
         return nil unless @container_stack.any? { |container| container.equal?(mark.container) }
 
         children = mark.container.children
-        # A mark is taken just before the statements asked about, so it is found from the end of a long list.
+        # A mark is taken just before the statements asked about, so it is found from the end of a
+        # long list.
         start = mark.last ? children.rindex { |statement| statement.equal?(mark.last) } : -1
         start ? children.drop(start + 1) : nil
       end
 
-      # Refuses the block +found+ that +verb+ asked for an answer where what it recorded since +mark+ changes anything
-      # of the game's (#game_answer_block). What a block that only works its answer out records is tests and the
-      # variables of its own the walk made, which hold the answer and its locals: those made since the build had made
+      # Refuses the block +found+ that +verb+ asked for an answer where what it recorded since
+      # +mark+ changes anything of the game's (#game_answer_block). What a block that only works its
+      # answer out records is tests and the variables of its own the walk made, which hold the
+      # answer and its locals: those made since the build had made
       # +names_before+ names of its own. A stop is no change either.
       def refuse_changes_by_answer_block!(verb, found, mark, names_before)
         own = unique_names.drop(names_before)
@@ -1412,11 +1491,12 @@ module VBlank
         raise Refused.not_built_yet("#{File.basename(found.file)}:#{found.node.location.start_line}", "A `#{verb}` block that changes the game")
       end
 
-      # What a block that only works an answer out records besides setting its own variables (#refuse_changes_by_answer_block!).
+      # What a block that only works an answer out records besides setting its own variables
+      # (#refuse_changes_by_answer_block!).
       ANSWER_BLOCK_STATEMENTS = %i[if else stop].freeze
 
-      # Does +node+, recorded by a block asked for an answer, change the game: set a variable not among +own+, or do
-      # anything but work a value out, test or stop?
+      # Does +node+, recorded by a block asked for an answer, change the game: set a variable not
+      # among +own+, or do anything but work a value out, test or stop?
       def changes_game?(node, own)
         return !own.include?(node.var) if node.kind == :set
 
@@ -1435,7 +1515,8 @@ module VBlank
         raise Stopped
       end
 
-      # The one source of random numbers a `Random` stands for so far, as [key, place], or nil (StandIns).
+      # The one source of random numbers a `Random` stands for so far, as [key, place], or nil
+      # (StandIns).
       def random_source = @ruby_compiler_random_source
 
       def note_random_source(key, place) = @ruby_compiler_random_source = [key, place]
@@ -1477,7 +1558,8 @@ module VBlank
       # Ruby's remainder takes the sign of what it is divided by.
       def remainder_below(divisor) = divisor.kind == :int && divisor.value.positive? ? divisor.value : nil
 
-      # The passes that leave a copy out, or let variables share one, run only where the shortcut is on (Shortcuts).
+      # The passes that leave a copy out, or let variables share one, run only where the shortcut is
+      # on (Shortcuts).
       def drop_unneeded_field_copies
         return unless shortcuts.enabled?(:copies_dropped)
 
@@ -1487,7 +1569,8 @@ module VBlank
 
       def drop_unread_pass_locals = (super if shortcuts.enabled?(:copies_dropped))
 
-      # A check of an Array's size that the lines before it have answered is left out (IR::KnownSizes).
+      # A check of an Array's size that the lines before it have answered is left out
+      # (IR::KnownSizes).
       def drop_checks_known_to_pass
         return unless shortcuts.enabled?(:sizes_in_flow) || shortcuts.enabled?(:floors_of_nonnegatives)
 
@@ -1499,7 +1582,8 @@ module VBlank
 
       def share_pass_local_slots = (super if shortcuts.enabled?(:copies_dropped))
 
-      # The tables that the finished program reads are set aside before the game starts (ArrayTables).
+      # The tables that the finished program reads are set aside before the game starts
+      # (ArrayTables).
       def emit_boot_inits
         ArrayGrowth.new(self, @program).note_growth(@made_arrays.all_rooms, @array_pools.all_pools)
         dropped = @made_arrays.remove_taken_back!
@@ -1531,14 +1615,16 @@ module VBlank
         note_routine_call(call.from, scenes, call.live, call.place)
       end
 
-      # The first step of the builder's end: the game block has run, so setup's objects change only where a once runs.
+      # The first step of the builder's end: the game block has run, so setup's objects change only
+      # where a once runs.
       def resolve_hash_dispatches!
         @ruby_compiler_places&.setup_finished!
         super
       end
 
-      # Refuses a `call` of no routine, or of a scene by its name: the verb's own check, made once every routine is
-      # recorded. A build that does not know the number a `case` picks scenes by is played yet records one.
+      # Refuses a `call` of no routine, or of a scene by its name: the verb's own check, made once
+      # every routine is recorded. A build that does not know the number a `case` picks scenes by is
+      # played yet records one.
       def verify_targets_defined!
         noting_verb_error { super }
       rescue ArgumentError
@@ -1563,8 +1649,8 @@ module VBlank
         object_rooms.find { |room| names.any? { |name| room.list?(name) } }
       end
 
-      # Builds every routine, and then what a full room does, which reads every room the game's lines
-      # made (RoomSearch): its routines are built by the second call.
+      # Builds every routine, and then what a full room does, which reads every room the game's
+      # lines made (RoomSearch): its routines are built by the second call.
       def emit_bodies(...)
         late, others = @functions.partition { |name, _| @ruby_compiler_places.late_routine?(name.to_s.delete_prefix("_scene_").to_sym) }
         @functions.replace([*others, *late].to_h) unless late.empty?
@@ -1572,8 +1658,9 @@ module VBlank
         super if RoomSearch.emit_full_room_code!(self, object_rooms)
       end
 
-      # Where a pass of the game loop starts: the rooms' pass number goes up there, once #room_pass_number makes it. The
-      # loop's body is walked once, before any routine's, and no second loop is (BelowLoop).
+      # Where a pass of the game loop starts: the rooms' pass number goes up there, once
+      # #room_pass_number makes it. The loop's body is walked once, before any routine's, and no
+      # second loop is (BelowLoop).
       def mark_pass_start
         @ruby_compiler_pass_starts << statement_mark
       end
@@ -1615,15 +1702,17 @@ module VBlank
         end
       end
 
-      # A block that walks +block+ as game code each time the verb asks it for an answer, handed what the verb hands
-      # it, and gives the block's answer: for a verb that keeps asking as the game plays, a bend asking each row how
-      # far it moves (Builder#record_row_bend), an order asking each sprite's number (Builder#draw_in_order). The locals
-      # of setup it reads are the game's, as they are on that pass.
-      # A refusal inside it stops the build there, as no answer can stand in for one that was not built.
+      # A block that walks +block+ as game code each time the verb asks it for an answer, handed
+      # what the verb hands it, and gives the block's answer: for a verb that keeps asking as the
+      # game plays, a bend asking each row how far it moves (Builder#record_row_bend), an order
+      # asking each sprite's number (Builder#draw_in_order). The locals of setup it reads are the
+      # game's, as they are on that pass. A refusal inside it stops the build there, as no answer
+      # can stand in for one that was not built.
       #
       # +answer_only+ names a verb that also asks the block while building, as an order asks each thing's number to learn
-      # its kind (Builder#refuse_mixed_key_kinds!): what such a block changed would be changed once before the game
-      # starts, so a block of that verb that changes anything of the game's is refused (#refuse_changes_by_answer_block!).
+      # its kind (Builder#refuse_mixed_key_kinds!): what such a block changed would be changed once
+      # before the game starts, so a block of that verb that changes anything of the game's is
+      # refused (#refuse_changes_by_answer_block!).
       def game_answer_block(answer_only: nil, &block)
         return block if block.nil? || block.is_a?(WalkedBlock) || RubyCompiler.records_itself?(block)
 

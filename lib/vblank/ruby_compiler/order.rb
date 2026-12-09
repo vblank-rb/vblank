@@ -114,7 +114,20 @@ module VBlank
         name = choice_of(given.value) ? :taken_object : (or_nil?(given.value) && given.value.array ? :taken_array : :taken)
         given.copy = @builder.record_at(given.mark) { copy_read(Kinds::Variable.made(@builder, name, given.value, place(node)), given.value) }
         given.pool&.note_root(given.copy.name)
+        note_copy_below(given)
         given.copy
+      end
+
+      # A copy of a number the tree proves is a place in an Array (PerFrameVerbs#place_below) is one
+      # too: the copy is only ever set from that number, so it keeps the proof where its tree is out
+      # of sight.
+      def note_copy_below(given)
+        value = given.value
+        copy = given.copy
+        return unless value.is_a?(DSL::Value) && copy.is_a?(DSL::Value) && copy.node.kind == :var_ref
+
+        below = @builder.place_below(value)
+        @builder.note_places_below(copy.node.name, below) if below
       end
 
       # What +variable+, a copy of +value+, gives: one of several objects, where +value+ is known to

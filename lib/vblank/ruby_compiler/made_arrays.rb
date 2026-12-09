@@ -2,13 +2,14 @@
 
 module VBlank
   module RubyCompiler
-    # One Array that per-frame code makes: `[]`, `[a, b]`, `Array.new(n)` or `[0] * n`, each time the walk meets
-    # the line.
+    # One Array that per-frame code makes: `[]`, `[a, b]`, `Array.new(n)` or `[0] * n`, each time
+    # the walk meets the line.
     #
     # +site+ is what the line is known by from one build of the game to the next (PerFrameVerbs#variable_site), which
-    # the rounds of a loop written out share. +items+ are what it holds as it is made, the played ones Taken
-    # (Order), or nil where only the game knows how many there are. +depth+ is how many loops the game runs are open
-    # around the line (Walk#repeating_depth), and +node+ is the line's own.
+    # the rounds of a loop written out share. +items+ are what it holds as it is made, the played
+    # ones Taken (Order), or nil where only the game knows how many there are. +depth+ is how many
+    # loops the game runs are open around the line (Walk#repeating_depth), and +node+ is the line's
+    # own.
     MadeArray = Data.define(:site, :place, :written, :items, :depth, :node, :settings) do
       # How a message names it, between backticks.
       def words = "#{written}` made at `#{place}"
@@ -18,18 +19,21 @@ module VBlank
     #
     # ### One that is only read
     #
-    # It is what its items are: a frozen Ruby Array where the build knows each, and a Walk::PlayedArray where the game
-    # works one out. Nothing is set aside for it, and its answers are known or worked out from its items.
+    # It is what its items are: a frozen Ruby Array where the build knows each, and a
+    # Walk::PlayedArray where the game works one out. Nothing is set aside for it, and its answers
+    # are known or worked out from its items.
     #
     # ### One that needs a room
     #
-    # A line that changes it, through any name, or that asks it what its items do not say, needs the items in memory. Such a line
-    # is found as the walk goes. The build goes on to find the others, and the game is built again knowing the sites
-    # (Places::MadeArrayKey). From then on each time the walk meets the line is an Array of a room of its own (MadeArrayRoom),
-    # emptied and filled where the line runs, and every name for it is that room.
+    # A line that changes it, through any name, or that asks it what its items do not say, needs the
+    # items in memory. Such a line is found as the walk goes. The build goes on to find the others,
+    # and the game is built again knowing the sites (Places::MadeArrayKey). From then on each time
+    # the walk meets the line is an Array of a room of its own (MadeArrayRoom), emptied and filled
+    # where the line runs, and every name for it is that room.
     #
-    # That is Ruby's answer while the room never has to hold two Arrays at once, which is told where a name is given one
-    # (Walk#note_array_kept): a local is gone when its scope ends, and a round of a loop makes the Array again.
+    # That is Ruby's answer while the room never has to hold two Arrays at once, which is told where
+    # a name is given one (Walk#note_array_kept): a local is gone when its scope ends, and a round
+    # of a loop makes the Array again.
     class MadeArrays
       def initialize(builder, places)
         @builder = builder
@@ -49,7 +53,8 @@ module VBlank
       # The MadeArray that +array+, what the walk holds, is, or nil.
       def record_of(array) = @records[array]
 
-      # The room of +array+, what the walk holds for one that this build has found to need it, or nil.
+      # The room of +array+, what the walk holds for one that this build has found to need it, or
+      # nil.
       def room_of(array) = @rooms[array]
 
       # +array+, Ruby's own, is read from the constant +name+.
@@ -63,7 +68,8 @@ module VBlank
       # Is +value+ an Array as the walk holds one?
       def array?(value) = value.is_a?(ArrayRoom) || value.is_a?(Walk::PlayedArray) || value.instance_of?(Array)
 
-      # The room of a new +record+. +kinds+ are the kinds of its items, each once (Kinds.of), nil aside.
+      # The room of a new +record+. +kinds+ are the kinds of its items, each once (Kinds.of), nil
+      # aside.
       def make_room(record, kinds)
         sized = record.items.nil? || @places.known?(Places::ArraySizeKey.new(path: record.site))
         room = MadeArrayRoom.new(@builder, record, kind: kinds.first || @places.array_kind_learnt(record.site), sized: sized)
@@ -90,25 +96,29 @@ module VBlank
       # Each room made in this build.
       attr_reader :all_rooms
 
-      # Forgets each room whose making was taken back (PerFrameVerbs#undo_to), and gives the statements that set them aside.
+      # Forgets each room whose making was taken back (PerFrameVerbs#undo_to), and gives the
+      # statements that set them aside.
       def remove_taken_back!
         gone, @all_rooms = @all_rooms.partition(&:taken_back?)
         gone.flat_map(&:made)
       end
     end
 
-    # An Array that per-frame code makes and changes: what it is on the console. A list of a fixed room, emptied and filled
-    # where the line that makes it runs (MadeArrays), and an ArrayRoom in everything it is asked.
+    # An Array that per-frame code makes and changes: what it is on the console. A list of a fixed
+    # room, emptied and filled where the line that makes it runs (MadeArrays), and an ArrayRoom in
+    # everything it is asked.
     #
     # ### The room
     #
-    # The most items the build can see: those it is made with, and one for each item a line adds, times the rounds of the
-    # loops around that line which the build knows (ArrayGrowth). An Array that is added to in a loop whose rounds only
-    # the game knows has ArrayRoom::DEFAULT_ROOM, as one of setup's has, and the build warns of it.
+    # The most items the build can see: those it is made with, and one for each item a line adds,
+    # times the rounds of the loops around that line which the build knows (ArrayGrowth). An Array
+    # that is added to in a loop whose rounds only the game knows has ArrayRoom::DEFAULT_ROOM, as
+    # one of setup's has, and the build warns of it.
     class MadeArrayRoom < ArrayRoom
       attr_reader :record
 
-      # Each line that adds an item after the Array is made, and the statement that empties it as it is made.
+      # Each line that adds an item after the Array is made, and the statement that empties it as it
+      # is made.
       attr_reader :pushes, :made_by
 
       def initialize(builder, record, kind:, sized:) # rubocop:disable Lint/MissingSuper -- setup left nothing in it to start from
@@ -146,7 +156,8 @@ module VBlank
       # Was the line that makes it taken back?
       def taken_back? = @taken_back
 
-      # The most items it may hold: known once every line that adds to it is recorded (#note_most_added).
+      # The most items it may hold: known once every line that adds to it is recorded
+      # (#note_most_added).
       def capacity
         return @settings.capacity if @settings.capacity
         return @array.size unless @sized || @added_to
@@ -171,7 +182,8 @@ module VBlank
         end
       end
 
-      # The Array made again, holding +items+ (values of its kind or nil), worked out before it is emptied.
+      # The Array made again, holding +items+ (values of its kind or nil), worked out before it is
+      # emptied.
       def fill(items)
         return if empty_for_good?
 
@@ -202,7 +214,8 @@ module VBlank
         @pushes << @builder.statement_mark.last
       end
 
-      # The stops where the Array is full, each with the test it is under, that no line reaches: the build counted what is added.
+      # The stops where the Array is full, each with the test it is under, that no line reaches: the
+      # build counted what is added.
       def unneeded_full_stops = guessed? || @settings.capacity ? [] : @full_stops.map(&:branch)
 
       # The stop where the Array is full: the branch it is in, and itself.
@@ -222,7 +235,8 @@ module VBlank
 
       private
 
-      # A stop where the Array is full, whose test and words are known once its room is (#note_most_added).
+      # A stop where the Array is full, whose test and words are known once its room is
+      # (#note_most_added).
       def full_stop(place, making)
         branch = DSL::Condition.new(@builder, IR::Build.int(0)).open_branch
         @builder.record_stop("", checked: true)
@@ -280,7 +294,8 @@ module VBlank
         @program = program
       end
 
-      # Notes the room of each of +rooms+ (MadeArrayRoom), and the sizes of each of +pools+ (ArrayPool).
+      # Notes the room of each of +rooms+ (MadeArrayRoom), and the sizes of each of +pools+
+      # (ArrayPool).
       def note_growth(rooms, pools)
         return if rooms.empty? && pools.empty?
 
@@ -295,7 +310,8 @@ module VBlank
         pools.each { |pool| pool.note_sizes(self) }
       end
 
-      # The most items lines add to one Array of +pool+ (ArrayPool), none of which lasts past the pass, or nil.
+      # The most items lines add to one Array of +pool+ (ArrayPool), none of which lasts past the
+      # pass, or nil.
       def most_added_to_pool(pool)
         # One that outlives a round may be added to on each, and made on one of them.
         return most_made_per_pass(pool.pushes) if pool.taking?
@@ -308,7 +324,8 @@ module VBlank
         counts.any?(&:nil?) ? nil : counts.sum
       end
 
-      # The most items the line that makes an Array of +pool+ fills it with, where only the game knows how many, or nil.
+      # The most items the line that makes an Array of +pool+ fills it with, where only the game
+      # knows how many, or nil.
       def most_filled(pool)
         made = pool.makings.filter_map { |statement| @found[statement] }
         counts = pool.fills.filter_map { |fill| @found[fill] }.map { |around| made.filter_map { |making| times(making, around) }.min }
@@ -329,7 +346,8 @@ module VBlank
         node.statement_bodies.each { |child| find(child, inside) }
       end
 
-      # The most times a statement in +around+ runs in a pass, or nil. +seen+ are the routines asked of already.
+      # The most times a statement in +around+ runs in a pass, or nil. +seen+ are the routines asked
+      # of already.
       def runs_per_pass(around, seen = [])
         around.drop(1).reduce(1) do |so_far, statement|
           rounds =
@@ -352,8 +370,8 @@ module VBlank
         counts.empty? || counts.any?(&:nil?) ? nil : counts.sum
       end
 
-      # The most items lines add to the Array of +room+ after it is made each time, or nil where the build cannot tell.
-      # One that was taken back (PerFrameVerbs#undo_to) is in no program.
+      # The most items lines add to the Array of +room+ after it is made each time, or nil where the
+      # build cannot tell. One that was taken back (PerFrameVerbs#undo_to) is in no program.
       def most_added(room)
         made = @found[room.made_by]
         counts = room.pushes.filter_map { |push| @found[push] }.map { |around| made ? times(made, around) : nil }
@@ -378,15 +396,19 @@ module VBlank
       end
 
       # The most that +count+, a variable, ever holds, where each line that sets it says so, or nil.
-      def most_held(count)
-        return nil unless count.kind == :var_ref
+      #
+      # A copy of another variable is held as much as that one, which +asked+ (the names of
+      # variables already asked of) keeps from going round for ever.
+      def most_held(count, asked = [])
+        return nil unless count.kind == :var_ref && !asked.include?(count.name)
 
         values = values_set.fetch(count.name, nil) or return nil
-        most = values.map { |value| value && @builder.most_rounds(value) }
+        most = values.map { |value| value && (@builder.most_rounds(value) || (value.kind == :var_ref && most_held(value, [*asked, count.name]))) || nil }
         most.any? { |each| each.nil? || each.negative? } ? nil : most.max
       end
 
-      # What each variable is set to by each statement that names it as no number it reads: nil for one that is no plain set.
+      # What each variable is set to by each statement that names it as no number it reads: nil for
+      # one that is no plain set.
       def values_set
         @values_set ||= [*@found.keys, *@builder.boot_statements].each_with_object(Hash.new { |hash, name| hash[name] = [] }) do |statement, found|
           statement.named_operands.flat_map { |_field, held| Array(held).flatten.grep(Symbol) }.each do |name|
@@ -402,8 +424,8 @@ module VBlank
     end
 
     module Kinds
-      # A local of the pass, or a test's answer, that is a name for one Array, whatever path set it. Given another, or nil,
-      # it is a place that holds several from the next build on (ArrayPools).
+      # A local of the pass, or a test's answer, that is a name for one Array, whatever path set it.
+      # Given another, or nil, it is a place that holds several from the next build on (ArrayPools).
       class HeldArray < Variable
         def initialize(builder, array, site)
           super(builder, nil, :array, site: site)
@@ -437,7 +459,8 @@ module VBlank
 
         private
 
-        # The place is read as one that holds any Array. This build is thrown away when it ends, and the game built again.
+        # The place is read as one that holds any Array. This build is thrown away when it ends, and
+        # the game built again.
         def hold_several(place)
           @several ||= ArrayReference.new(@builder, :array, @site, nil, counted: false).tap { |several| several.write(@array, place) }
         end
