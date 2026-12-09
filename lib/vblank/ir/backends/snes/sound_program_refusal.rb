@@ -80,6 +80,12 @@ module VBlank
             end
             return ["A song changes its tempo. The sound program counts the timer with one steady tempo for each song."] unless Lowering::Sound.songs_in_one_tempo?(program)
 
+            clock = Runtime::SoundProgram.timer_clock(program)
+            if clock.at_once && clock.starts_on_tick
+              return ["The sound driver names `effects_at_once: #{clock.at_once}` and `effects_start: :on_next_tick`. " \
+                      "The sound program cannot use both. Remove `effects_at_once:` or `effects_start: :on_next_tick`."]
+            end
+
             ["The sound driver's habits (the effects' count at a song's start, or silent music that stops ticks) are not a set the sound program plays."]
           end
 
