@@ -82,6 +82,36 @@ class TestListMenuAndViewBlocks < Minitest::Test
     assert_equal answers.first, answers.last
   end
 
+  # A menu made on one side of a test, in a local the same side reads (`opening`'s frame sets the cursor), is walked as
+  # on the old front end.
+  def test_a_menu_in_a_local_made_under_a_test_is_set_where_it_is_made_as_on_the_old_front_end
+    game = proc do
+      screen :tiled
+      second = false
+      open_on = 2
+      count = 0
+      game_loop do
+        second = true if pressed(:b)
+        if second
+          rows = menu(:second, at: [10, 10]) do |m|
+            m.item("ONE") { count += 1 }
+            m.item("TWO") { count += 10 }
+            m.item("THREE") { count += 100 }
+          end
+          rows.picked = open_on if pressed(:b)
+        end
+      end
+    end
+    answers = %i[rewritten compiled].map do |front_end|
+      player = game_player.input_each_frame { |frame| { 2 => [:b], 6 => [:a] }.fetch(frame, []) }
+      player.run(built_program(front_end, &game), frames: 8)
+      player[:count]
+    end
+
+    assert_equal 100, answers.first
+    assert_equal answers.first, answers.last
+  end
+
   # A row's `showing:` given a number its own block changes follows that number, as on the old front end.
   def test_a_menu_rows_showing_follows_the_number_its_block_changes_as_on_the_old_front_end
     game = proc do

@@ -632,10 +632,13 @@ module VBlank
         slot.nil? || @known_on_side.key?(slot)
       end
 
-      # Is +given+ a handle of an unpacking routine (UnpackingHandles), the first value of a local made here, under a
-      # loop or a side the game runs? The handle is the same object on every round, which no place of the game holds,
-      # so the local names it, as a local of a method does (`slot = pack[:walls]` in a `repeat`).
-      def unpacking_handle_first?(slot, given) = slot.nil? && UnpackingHandles.handle?(given)
+      # Is +given+ a handle, the first value of a local made here, under a loop or a side the game runs? One is a handle
+      # of an unpacking routine (UnpackingHandles) or the Menu a `menu` line gives back. The handle is the same object on
+      # every round, which no place of the game holds, so the local names it, as a local of a method does
+      # (`slot = pack[:walls]` in a `repeat`, `rows = menu(...) { }` on a side of a test).
+      def unpacking_handle_first?(slot, given)
+        slot.nil? && (UnpackingHandles.handle?(given) || given.is_a?(Effects::Packs::Menus::Menu))
+      end
 
       def keep_handle(scope, name, given)
         scope[name] = Slot.new(value: given, depth: @played_depth)
@@ -1044,6 +1047,7 @@ end
         return call_scene_named(node, arguments.first) if name == :call && receiver.equal?(@builder) && arguments.one? && keywords.empty? && arguments.first.is_a?(Kinds::State)
         return place_sprite(node, receiver, name, arguments.first) if sprite_place?(receiver, name, arguments, keywords)
         return place_pool_field(node, receiver, name, arguments.first) if pool_field_place?(receiver, name, arguments, keywords)
+        return place_menu_pick(node, receiver, arguments.first) if menu_pick_place?(receiver, name, arguments, keywords)
         # The sprite's own writers are setup's, and take a plain number alone (DSL::Sprite.refuse_unplain_place!).
         refuse_not_built!(node, "`#{name}` on #{Kinds::Variable.class_written(receiver)}") if sprite_writer?(receiver, name)
         return joined_text(receiver, arguments.first) if joins_played_text?(receiver, name, arguments, keywords)
@@ -1136,6 +1140,20 @@ end
         Fractions.refuse_unkept_place!(given, place(node))
         kept = played?(given) && !unused?(node) ? @builder.hidden_variable(:copy, like: given).tap { |copy| copy.store!(given) } : given
         (name == :x= ? sprite.x : sprite.y).store!(kept)
+        kept
+      end
+
+      # Is `rows.picked = n` at hand: the cursor of a menu a `menu` line gave back, set to a row?
+      def menu_pick_place?(receiver, name, arguments, keywords)
+        receiver.is_a?(Effects::Packs::Menus::Menu) && name == :picked= && keywords.empty? && arguments.one?
+      end
+
+      # The cursor of +menu+ jumped to the row +given+ at +node+, as the old front end writes `menu.picked = n`: the menu
+      # keeps its row in a variable, so this stores to it.
+      def place_menu_pick(node, menu, given)
+        Fractions.refuse_unkept_place!(given, place(node))
+        kept = played?(given) && !unused?(node) ? @builder.hidden_variable(:copy, like: given).tap { |copy| copy.store!(given) } : given
+        menu.picked.store!(kept)
         kept
       end
 
