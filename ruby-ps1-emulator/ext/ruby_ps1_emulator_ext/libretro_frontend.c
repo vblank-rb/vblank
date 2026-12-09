@@ -631,18 +631,6 @@ static VALUE frontend_drain_audio(VALUE self)
     return samples;
 }
 
-/* The picture handed over since this was last asked, as [bytes, width, height] with each row packed
- * (width times two or four bytes, as the pixel format is), or nil when none was. */
-static VALUE frontend_drain_picture(VALUE self)
-{
-    struct frontend *f = open_frontend(self);
-    if (!f->picture_new) return Qnil;
-
-    f->picture_new = false;
-    VALUE bytes = rb_str_new((const char *)f->picture, (long)((size_t)f->width * f->height * f->bytes_per_pixel));
-    return rb_ary_new_from_args(3, bytes, UINT2NUM(f->width), UINT2NUM(f->height));
-}
-
 static VALUE frontend_memory_size(VALUE self, VALUE id)
 {
     struct frontend *f = open_frontend(self);
@@ -776,7 +764,6 @@ void libretro_frontend_define(VALUE outer)
     rb_define_method(frontend, "set_buttons", frontend_set_buttons, 2);
     rb_define_method(frontend, "run", frontend_run, 0);
     rb_define_method(frontend, "drain_audio", frontend_drain_audio, 0);
-    rb_define_method(frontend, "drain_picture", frontend_drain_picture, 0);
     rb_define_method(frontend, "memory_size", frontend_memory_size, 1);
     rb_define_method(frontend, "memory", frontend_memory, 1);
     rb_define_method(frontend, "memory_read", frontend_memory_read, 3);
