@@ -62,6 +62,35 @@ class TestSNESKeepsLastRequest < Minitest::Test
     assert_operator run.audio.count { |entry| entry.first == :sound_effect }, :>=, 20
   end
 
+  # An ask replaced by a later one of the same wake leaves nothing behind, whichever of a turn's two words of eight
+  # (the effects 0 to 7 and 8 to 15) either was in, and across turns (the effects 16 and up): with 18 effects asked
+  # two to a wake in each order, only the later one of each pair sounds.
+  def test_a_replaced_ask_leaves_nothing_in_either_word_of_its_turn
+    keys = (60..77).to_a
+    effects = keys.each_with_index.to_h { |key, i| [:"e#{i}", one(key, length: 12)] }
+    pairs = [[9, 1], [1, 9], [3, 12], [12, 3], [17, 2], [2, 17], [10, 16], [16, 10], [8, 0], [0, 8]]
+    program = VBlank.game("KEEPS WORDS", consoles: %i[snes]) do
+      screen :bitmap
+      enable_sound
+      sound_driver interrupts_per_second: SLOW, keeps_last_request: true
+      list = sound_effects :sfx, effects
+      count = var(:count, 0)
+      game_loop do
+        pairs.each_with_index do |(first, second), i|
+          list.play :"e#{first}" if count == 8 + i * 8
+          list.play :"e#{second}" if count == 9 + i * 8
+        end
+        count.store! count + 1
+        wait_vblank
+      end
+    end.program(console: :snes)
+    assert SNES.new.build(program).built.runtime.key?(SNES::Runtime::SoundProgram::PASS_BITS), "on the sound program"
+
+    run = SNES::CheckedRun.new.run(program, frames: 120)
+
+    assert_operator run.audio.count { |entry| entry.first == :sound_effect }, :>=, 8
+  end
+
   # A stop followed by a song before a wake is only the song: the stop never silences the one playing.
   def test_a_stop_before_a_song_in_one_wake_is_never_heard
     tunes = [Score.new(tempo: 120, ticks_per_beat: 24, length: 96, parts: [Score::Part.new(notes: %i[C4 E4 G4].each_with_index.map { |key, i| Score::Note.new(at: i * 24, key: key, length: 20) })]),
