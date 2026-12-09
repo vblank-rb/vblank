@@ -122,7 +122,7 @@ module VBlank
         # Every slot copied as it is must lie inside the copy, whichever way the pack is made.
         copied = copy_release_slots.reject(&:filled_by_routine?).to_h { |slot| [slot.name, slot.cut_from(bytes)] }
         routines = slots.routines
-        @unpacking_compiled = RubyCompiler.unpacking_compiled?(self, routines)
+        @unpacking_compiled = RubyCompiler.unpacking_compiled?(self, routines, reading.formats)
         # The whole routine, built the first time something asks for it (Original::RoutineBuild):
         # a pack the cache keeps already needs none. Its build records the names it made, the
         # slots each part used, which the split for several workers is built from
@@ -217,7 +217,7 @@ module VBlank
         slots = DSL::PackSlots.new(platform: from.platform)
         yield slots
         refuse_unfilled_slots!(slots)
-        @unpacking_compiled = RubyCompiler.unpacking_compiled?(self, slots.routines)
+        @unpacking_compiled = RubyCompiler.unpacking_compiled?(self, slots.routines, reading.formats)
         refuse_places_not_matching_releases!(slots, from, nil)
         layout = Original::Pack.layout(slots.list, build_version: version)
         @program.start_file = IR::StartFile.new(called: PACK_FILE_TITLE, size: layout.size, checks: layout.checks)
@@ -646,7 +646,7 @@ module VBlank
           return RubyCompiler.refusing_unread_game_code(game_folder, routines) { build.call(nil) }
         end
 
-        RubyCompiler.unpacking_built(self) do |start|
+        RubyCompiler.unpacking_built(self, reading.formats) do |start|
           slot_uses.each_value(&:clear)
           built_names.clear
           part_programs&.clear

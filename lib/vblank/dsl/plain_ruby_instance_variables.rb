@@ -149,6 +149,16 @@ module VBlank
         def self.changing_attributes_by_file = @changing_attributes_by_file || {}.freeze
         def self.game_file_loaders = @game_file_loaders || {}.freeze
 
+        # The game files loaded as Ruby loads them, since the game is read by the compiler (Game#require_game_file), as a
+        # set of paths. Their code is not rewritten, so it works only where the compiler walks it.
+        def self.compiled_game_files = @compiled_game_files || Set.new.freeze
+
+        def self.record_compiled_game_file(path)
+          return if Ractor.current != Ractor.main || compiled_game_files.include?(path)
+
+          @compiled_game_files = Ractor.make_shareable(compiled_game_files | [path])
+        end
+
         def self.record_changing_attributes(path, names)
           return if names.empty? || Ractor.current != Ractor.main
 

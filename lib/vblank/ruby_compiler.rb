@@ -225,8 +225,12 @@ module VBlank
     # What the block gives, the build of a data pack's unpacking in the game +builder+ builds, done again from the start
     # until it is settled, as a game's build is (Cartridge::EvaluatedGame): the block is handed the UnpackingBlock to
     # start its builder with, and builds the whole program on it.
-    def unpacking_built(builder)
-      block = UnpackingBlock.made(builder.compiler_settings, builder.game_folder)
+    def unpacking_built(builder, formats)
+      block = if compiling?(builder)
+                UnpackingBlock.made(builder.compiler_settings, builder.game_folder)
+              else
+                UnpackingBlock.made(Settings.new, compiled_formats_folder(formats))
+              end
       loop do
         built = nil
         # A build of its own, which may come after the game's: its files are asked of once (Source.checking_files_once).
@@ -241,8 +245,13 @@ module VBlank
     # (`VBlank.require_game_file`): such a routine is built by that, so a game can move to the compiler with its
     # unpacking left as it is. Routines read both ways are refused, since one program holds them all. VBlank's own
     # routines are read either way.
-    def unpacking_compiled?(builder, routines)
-      return false unless compiling?(builder)
+    #
+    # A builder that is not on the compiler (a game's test makes one with `Builder.new`) builds the unpacking on the
+    # compiler where a format given to it (+formats+) has its routine in a game file loaded as Ruby loads it
+    # (#compiled_game_format?). Run unrewritten, such a routine tests a value with Ruby's `if`, which a value answers
+    # as true each time.
+    def unpacking_compiled?(builder, routines, formats)
+      return !routines.empty? && formats.any? { |format| compiled_game_format?(format) } unless compiling?(builder)
 
       games = routines.reject { |each| library_block?(each.block) }
       rewritten, compiled = games.partition { |each| rewritten_file?(each.block.source_location&.first) }
@@ -492,6 +501,19 @@ module VBlank
     # Does +block+ record its game code itself when it runs: VBlank's own, or written in a file today's front end read?
     # A verb runs it as it is.
     def records_itself?(block) = library_block?(block) || rewritten_file?(block.source_location&.first)
+
+    # The folder of the game files +formats+ are in, whose constants an unpacking on a bare builder may use: the folder
+    # the game's own file is in, for a game that keeps its files together.
+    def compiled_formats_folder(formats)
+      format = formats.find { |each| compiled_game_format?(each) }
+      File.dirname(format.singleton_class.instance_method(:routine).source_location.first)
+    end
+
+    # Is +format+'s routine in a game file that was loaded as Ruby loads it, since its game is read by the compiler?
+    def compiled_game_format?(format)
+      path = format.singleton_class.instance_method(:routine).source_location&.first
+      !path.nil? && DSL::PlainRuby::InstanceVariables.compiled_game_files.include?(path)
+    end
 
     # Is +method+, a format's routine (Original::Packing::Format), walked from its tree in an unpacking on the compiler?
     # Not where it records its game code itself: VBlank's own formats, and a port's in a file today's front end read.

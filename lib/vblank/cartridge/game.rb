@@ -610,7 +610,10 @@ module VBlank
     def require_game_file(name)
       from = caller_locations(1, 1).first.path
       path = File.expand_path("#{name}.rb", File.dirname(from))
-      return require(path) if !DSL::PlainRuby.library_file?(path) && game_file_compiled?(from)
+      if !DSL::PlainRuby.library_file?(path) && game_file_compiled?(from)
+        DSL::PlainRuby::InstanceVariables.record_compiled_game_file(path)
+        return require(path)
+      end
 
       # Every file running now brought this one in: a game's writer names are those of the files
       # its own file brought in (DSL::PlainRuby::InstanceVariables.changing_attributes_loaded_by).
