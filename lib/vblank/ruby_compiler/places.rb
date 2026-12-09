@@ -133,6 +133,7 @@ module VBlank
         @written = Set.new
         @roots = []
         @root_names = {}.compare_by_identity
+        @constant_arrays = {}.compare_by_identity
         @block_self_objects_cache = nil
         @block_selves = []
         @made = []
@@ -1438,8 +1439,11 @@ module VBlank
         nil
       end
 
+      # The game read +array+ by the name of a constant, which holds it for as long as the game runs.
+      def note_constant_array(array) = @constant_arrays[array] = true
+
       # How many places setup's locals reach hold the Array at +path+: a local of the game block, a part's field, an item of
-      # another Array, a Struct's member. An Array held in one place only has no other name by which anything can keep it.
+      # another Array, a Struct's member, a constant the game reads. An Array held in one place only has no other name by which anything can keep it.
       # Asked by ArrayPools, which decides where an Array's row is.
       public def times_held_by_setup(path)
         array = object_at(path)
@@ -1452,7 +1456,7 @@ module VBlank
             in_parts += 1 if Places.same?(part, array) && !(object.is_a?(Proc) && names.include?(step))
           end
         end
-        names.size + in_parts
+        names.size + in_parts + (@constant_arrays.key?(array) ? 1 : 0)
       end
 
       # Does per-frame code change any Array, as far as this build has seen?

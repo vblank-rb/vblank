@@ -691,6 +691,7 @@ module VBlank
         found = Constants.read(name, place: place(node), nesting: @found.nesting, allow: @settings.allow,
                                      folders: [File.dirname(File.expand_path(@found.file)), @builder.game_folder].map { |folder| "#{folder}/" })
         @builder.made_arrays.note_constant(found, name) if found.instance_of?(Array)
+        @places.note_constant_array(found) if found.instance_of?(Array)
         note_constant_part(found, name)
         found
       end
@@ -720,6 +721,7 @@ module VBlank
         found = owner_constant(owner, node.name)
         Constants.refuse_with_own_words!(found.name.to_sym, place(node)) if found.is_a?(Module) && found.name
         @builder.made_arrays.note_constant(found, node.slice) if found.instance_of?(Array)
+        @places.note_constant_array(found) if found.instance_of?(Array)
         @places.note_constant_part(found, owner, node.name) if Kinds::MadeVariable.keepable?(found) && owner.name
         found
       end
