@@ -935,6 +935,9 @@ module VBlank
                 arguments = [node.which, Build.int(first), Build.int(length)]
                 return runtime_call("rt_spc_effect_at_row", [*arguments, row_line(node)]) if node.sent_after_rows
 
+                ask = literal_ungrouped_effect(node, first, length)
+                return runtime_call("rt_spc_ask_#{ask}", []) if ask
+
                 return runtime_call("rt_spc_effect", arguments)
               end
 
@@ -943,6 +946,17 @@ module VBlank
 
               routine = node.this_frame ? "rt_sfx_play_now" : "rt_sfx_play"
               runtime_call(routine, list)
+            end
+
+            # The number, in the order declared, of the effect a play_sound_effect asks for where the game names it (a
+            # literal place in a list of +length+ starting at +first+) and it is in no group, in a game whose asks are made
+            # ahead (Runtime::SoundProgram.stages_asks_in?): the routine rt_spc_ask_<n> has the turn ready. Nil otherwise.
+            def literal_ungrouped_effect(node, first, length)
+              return unless node.which.kind == :int && node.which.value.between?(0, length - 1)
+              return unless Runtime::SoundProgram.stages_asks_in?(@program)
+
+              declared = first + node.which.value
+              declared if EffectPlan.ungrouped_declared(@program).include?(declared)
             end
 
             # Reference#exec_wave's entry.

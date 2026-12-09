@@ -32,6 +32,15 @@ module VBlank
           # how many it holds.
           def self.list_spans(program) = spans_of(program.walk.select { |node| node.kind == :sound_effect_list }.uniq(&:name))
 
+          # The numbers, in the order declared, of the effects of +program+ that are in no group.
+          def self.ungrouped_declared(program)
+            lists = program.walk.select { |node| node.kind == :sound_effect_list }.uniq(&:name)
+            songs = IR::Tunes.declared_songs(program)
+            lists.flat_map(&:effects).each_with_index.filter_map do |name, declared|
+              declared if songs.find { |song| song.name == name }.group.nil?
+            end
+          end
+
           def self.spans_of(lists)
             first = 0
             lists.to_h { |list| [list.name, [first, list.effects.size]].tap { first += list.effects.size } }
