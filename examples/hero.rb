@@ -274,12 +274,12 @@ module Hero
     # Said once, this makes the build refuse any variable or list that no file keeps and that
     # is not named here. What is named here is what a load must leave alone: the file screen,
     # its menu and which file is picked, and the sign's box, which a fresh walk opens shut.
-    saves_keep_everything except: %i[slot saved mode shown number choosing next_choosing
-                                     actions note reading typed pen tick]
+    saves_keep_everything except: %i[slot saved mode shown number choosing next_choosing opening open_on
+                                     note reading typed pen tick]
 
     slot = 0     # the file picked on the file screen, and the one START saves to
     saved = 0   # frames left of "SAVED" after START
-    mode = var :mode, :files
+    mode = :files
     shown = Array.new(3, 0) # each file's steps, for the file screen
     number = 1 # the picked file's number, as the second step shows it
 
@@ -287,7 +287,10 @@ module Hero
     # on screen changes at the top of a frame, never part way through one — both menus read
     # the A button, and a press that opened the second step must not also choose in it.
     choosing = false
-    next_choosing = false # --- PICTURES THE GAME DRAWS WHILE IT RUNS ---
+    next_choosing = false
+    opening = false # the first frame of the second step
+    open_on = 0 # the row its cursor opens on: 0 for a file with a walk in it, 1 for an empty one
+    # --- PICTURES THE GAME DRAWS WHILE IT RUNS ---
     #
     # Everything above was drawn before the game was built. These two are drawn by the game,
     # out of what is happening: a box along the bottom that a signpost's words are typed into
@@ -306,6 +309,9 @@ module Hero
     note = Array.new(capacity: 32, width: :byte) # the sign's words, as letters, put together as you read
     box = canvas :box, width: 192, height: 16, colors: [:transparent, :white, rgb(2, 4, 12)],
                        as: two_backgrounds ? :sprite : :tiles
+    # The map the box's tiles are shown through: a blank screen's worth of rows with the box along the bottom,
+    # three tiles in from each side. Worked out once, here, since it never changes.
+    box_map = two_backgrounds ? nil : Array.new(18) { [nil] * 30 } + box.cells.map { |row| [nil] * 3 + row + [nil] * 3 }
     trail = canvas :trail, width: 32, height: 32, colors: %i[transparent white blue], as: :sprite
     reading = false # true while the sign's box is open
     typed = 0     # how many of its letters are up
@@ -375,6 +381,7 @@ module Hero
     # `files[slot].good?` every frame.
     scene :files do
       hero.hide
+      opening = next_choosing && !choosing
       choosing = next_choosing
       number = slot + 1
       layer(:words) do
@@ -386,7 +393,6 @@ module Hero
 
         # Second step, written first: on the frame a file is picked this menu is not yet up,
         # so the press that picked the file is not taken as a choice here too.
-        actions = nil
         if choosing
           draw_text "FILE", 72, 32, :yellow
           draw_number number, 104, 32, :yellow, digits: 1
@@ -411,6 +417,8 @@ module Hero
             end
             m.item("BACK") { next_choosing = false }
           end
+          # The cursor opens on CONTINUE for a file there is something in, and on NEW GAME for an empty one.
+          actions.picked = open_on if opening
         end
 
         # EVERY LETTER ON THIS SCREEN IS A SPRITE, and a game has 128 of those for all its
@@ -430,13 +438,7 @@ module Hero
             3.times do |n|
               m.item("FILE #{n + 1}") do
                 slot = n
-                # The cursor opens on CONTINUE for a file there is something in, and on NEW
-                # GAME for an empty one.
-                if files[n].good?
-                  actions.picked = 0
-                else
-                  actions.picked = 1
-                end
+                open_on = files[n].good? ? 0 : 1
                 next_choosing = true
               end
             end
@@ -494,9 +496,7 @@ module Hero
         if two_backgrounds
           sprite :box, at: [24, 144]
         else
-          edge = [nil] * 3
-          rows = box.cells.map { |row| edge + row + edge }
-          background :sign_box, tiles: :box, map: Array.new(18) { [nil] * 30 } + rows
+          background :sign_box, tiles: :box, map: box_map
         end
         sprite :trail, at: [204, 4]
       end
