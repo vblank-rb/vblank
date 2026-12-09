@@ -1281,6 +1281,41 @@ module VBlank
               asm.label("rt_spc_ask_staged_full")
               asm.lda(declared)
               asm.jmp(asm.abs("rt_spc_effect_chosen"))
+              emit_listed_ask_put(asm, memory, ring_bytes)
+            end
+
+            # rt_spc_ask_listed (a subroutine, A the word of effect bits a pass listed in PASS_BITS, Y its command, X
+            # and A lost): the listed word as a turn of the ring. A turn made ahead this pass for the same word (the
+            # same command) takes its bits instead, so a pass makes one turn for a word whichever way its effects were
+            # asked: the sound unit takes a turn's bits together, and two turns would sound them a turn apart.
+            def emit_listed_ask_put(asm, memory, ring_bytes)
+              at = ->(name, plus = 0) { asm.abs(memory[name], plus) }
+              command = asm.direct(Memory.register(3))
+              asm.label("rt_spc_ask_listed")
+              asm.sty(command)
+              asm.ldx(at.call(ASK_RING_STAGED))
+              asm.cpx(at.call(ASK_RING_TAIL))
+              asm.beq("rt_spc_ask_listed_put")
+              asm.label("rt_spc_ask_listed_scan")
+              asm.dex
+              asm.dex
+              asm.bpl("rt_spc_ask_listed_look")
+              asm.ldx(ring_bytes - 2)
+              asm.label("rt_spc_ask_listed_look")
+              asm.pha
+              asm.lda(memory.indexed(asm, ASK_RING_COMMANDS))
+              asm.cmp(command)
+              asm.beq("rt_spc_ask_listed_merge")
+              asm.pla
+              asm.cpx(at.call(ASK_RING_TAIL))
+              asm.bne("rt_spc_ask_listed_scan")
+              asm.label("rt_spc_ask_listed_put")
+              asm.jmp(asm.abs("rt_spc_ring_put"))
+              asm.label("rt_spc_ask_listed_merge")
+              asm.pla
+              asm.ora(memory.indexed(asm, ASK_RING_WORDS))
+              asm.sta(memory.indexed(asm, ASK_RING_WORDS))
+              asm.rts
             end
 
             # In rt_spc_effect of a game whose driver keeps the last request: the pass's earlier ask, if any
@@ -1365,7 +1400,7 @@ module VBlank
               asm.ora(EFFECT_BITS)
               asm.tay
               asm.pla
-              asm.jsr(asm.abs("rt_spc_ring_put"))
+              asm.jsr(asm.abs(stages_asks?(memory) ? "rt_spc_ask_listed" : "rt_spc_ring_put"))
               asm.lda(0)
               asm.sta(memory.indexed(asm, PASS_BITS))
               asm.label("rt_spc_publish_asks_next")
