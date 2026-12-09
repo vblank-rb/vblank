@@ -208,7 +208,7 @@ be removed while that program runs),
 `pixelate_backgrounds_tests.rb` (the backgrounds in blocks and the sprites as drawn, `pixelate ..., sprites: false`, played by each console whose display shows it: the Advance, the Super Nintendo and DOS),
 `pixelate_above_row_tests.rb` (those, with backgrounds in blocks under one held above a row, played by each console that holds one and shows blocks: the Super Nintendo and DOS),
 `ruby_answers.rb` (plain Ruby game code run as plain Ruby and as the game, its names compared, for
-`test_plain_ruby_answers.rb`) and `ruby_answers_parts.rb` (that suite's Structs and parts, a game file), `scene_setup_parts.rb` (the part of `test_scene_setup.rb`'s cases as a game file, for today's front end),
+`test_plain_ruby_answers.rb`) and `ruby_answers_parts.rb` (that suite's Structs and parts, a game file),
 `first_pass_presses.rb` (presses counted from a game's first pass, for a game that sets up save
 records first),
 `power_on_frame_games.rb` (a screen held to a reading of `frames_since_power_on`, built with and without
