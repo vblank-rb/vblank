@@ -9,17 +9,11 @@ require "test_helper"
 # frames the faster clock gives, which a clock of exactly 8000 counts over 0x60 puts a frame later or
 # earlier.
 #
-# The answer key is the driver's interrupts in real time: interrupt k at k over the rate, in the frame
-# that time falls in, each adding the driver's tempo step to a count of 16 bits, a tick where it comes
-# round. An effect starts on the first interrupt of the frame it is taken up on, and a tick on that same
-# interrupt does not move it on.
+# The answer key is the driver's interrupts in real time: interrupt k one over the rate after the first
+# frame is shown, in the frame that time falls in, each adding the driver's tempo step to a count of 16
+# bits, a tick where it comes round. An effect starts on the first interrupt past where its ask is
+# stamped, and a tick on that same interrupt does not move it on.
 class TestSoundEffectOnTimerOnTheSuperNintendo < Minitest::Test
-  # These answers count the effects' wakes a frame at a time, as the Super Nintendo's cartridge did before
-  # the sound program's one clock (IR::SoundTimeline). The C, JavaScript and Ruby builds play the
-  # interpreter's clock, which hears a row in its own frame, so the answers are written again with the
-  # Super Nintendo's own slice, and until then no build plays them.
-  def setup = skip_on_every_build("sound on the sound driver's timer, its answers on the program's clock")
-
   Score = VBlank::Audio::Score
 
   NOMINAL = Rational(8000, 0x60) # a sound unit timer's interrupts a second, as the driver names them
@@ -63,29 +57,27 @@ class TestSoundEffectOnTimerOnTheSuperNintendo < Minitest::Test
     frames
   end
 
-  # The frames the notes fall on with the sound unit's timer interrupting +rate+ times a second.
-  private def predicted(rate)
-    frame_seconds = VBlank::Console::SUPER_NINTENDO.frame_seconds
-    step = (Rational(TICK_RATE) / NOMINAL * 65_536).floor # the driver's own tempo add, read from it
-    count = 0
-    ticks = []
-    (1..).each do |k|
-      frame = (Rational(k) / (rate * frame_seconds)).ceil
-      break if frame > FRAMES
-
-      first_in_frame = (Rational(k - 1) / (rate * frame_seconds)).ceil < frame
-      count += step
-      next if count < 65_536
-
-      count -= 65_536
-      ticks << [frame, first_in_frame]
-    end
-    (ASKED_ON...FRAMES).step(ASKED_EVERY).flat_map do |asked|
-      start = asked + 2 # the first frame the player can take the ask up on
-      own = [start] + ticks.reject { |frame, first| frame < start || (frame == start && first) }.map(&:first)
-      NOTE_TICKS.filter_map { |tick| own[tick] }
-    end
+# The frames the notes fall on with the sound unit's timer interrupting +rate+ times a second: wake k is
+# at the first frame's blank plus k over the rate (IR::SoundTimeline#first_wake), each in the frame its
+# time falls in. An ask sent with no row is stamped where its pass ends, a frame past the one it starts
+# in, and starts on the first wake past that; a tick on that same wake does not move it on.
+private def predicted(rate)
+  frame_seconds = VBlank::Console::SUPER_NINTENDO.frame_seconds
+  step = (Rational(TICK_RATE) / NOMINAL * 65_536).floor # the driver's own tempo add, read from it
+  count = 0
+  wakes = (1..).lazy.map { |k| frame_seconds + (Rational(k) / rate) }.take_while { |time| time <= FRAMES * frame_seconds }.map do |time|
+    count += step
+    ticked = count >= 65_536
+    count -= 65_536 if ticked
+    [time, ticked]
+  end.to_a
+  (ASKED_ON...FRAMES).step(ASKED_EVERY).flat_map do |asked|
+    stamped = (asked + 2) * frame_seconds
+    start = wakes.index { |time, _| time > stamped } or next []
+    own = [wakes[start].first] + wakes.drop(start + 1).select(&:last).map(&:first)
+    NOTE_TICKS.filter_map { |tick| own[tick] && (own[tick] / frame_seconds).ceil }
   end
+end
 
   def test_the_effects_notes_fall_where_the_sound_units_own_clock_puts_them
     program = game

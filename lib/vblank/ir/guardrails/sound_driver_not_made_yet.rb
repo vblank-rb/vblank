@@ -18,7 +18,8 @@ module VBlank
         # The interpreter's sound program runs them on the one clock of exact moments (IR::SoundTimeline,
         # Reference::SoundProgram), and so do the C, JavaScript and Ruby runtimes, which play a game as any
         # console. So this is a check only a build that makes a cartridge runs (Guardrails::CARTRIDGE_CHECKS),
-        # and each console's cartridge is let through once its own sound program is made.
+        # and each console's cartridge is let through once its own sound program is made: the DOS one plays the timer's
+        # wakes alone, and the Super Nintendo's plays all of them in a game it plays (#played_by_the_sound_program?).
         class SoundDriverNotMadeYet
           NAME = :sound_driver_not_made_yet
           PLAIN_NAME = "a sound driver's habit that the console's build does not make yet"
@@ -30,6 +31,8 @@ module VBlank
 
           def detect(program)
             console = program.described_console
+            return [] if console.name == :snes && played_by_the_sound_program?(program)
+
             made = MADE.fetch(console.name, [])
             habits(program).except(*made).map do |what, node|
               Finding.new(check: NAME, severity: :error, node: node, message: message(what, console))
@@ -37,6 +40,13 @@ module VBlank
           end
 
           private
+
+          # The Super Nintendo makes every habit, in a game its sound program plays (Backends::SNES::Lowering::Sound.sound_program?:
+          # one that fits a tick of the timer, with plain songs and effects). A game of its habits that the program does not
+          # play would sound on the console's own player, on other beats than the interpreter's, so it is refused.
+          def played_by_the_sound_program?(program)
+            Backends::SNES::Lowering::Sound.sound_program?(program)
+          end
 
           # Each habit the program names, with the node that names it first.
           def habits(program)

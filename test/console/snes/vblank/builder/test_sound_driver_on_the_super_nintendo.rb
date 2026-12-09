@@ -18,11 +18,6 @@ require "test_helper"
 # Each game is played by the run's own player, which holds it to the interpreter frame by frame, and
 # what was heard is read from the interpreter's log.
 class TestSoundDriverOnTheSuperNintendo < Minitest::Test
-  # These answers count the effects' wakes a frame at a time, as the Super Nintendo's cartridge did before
-  # the sound program's one clock (IR::SoundTimeline). The C, JavaScript and Ruby builds play the
-  # interpreter's clock, which hears a row in its own frame, so the answers are written again with the
-  # Super Nintendo's own slice, and until then no build plays them.
-  def setup = skip_on_every_build("sound on the sound driver's timer, its answers on the program's clock")
 
   Score = VBlank::Audio::Score
 
@@ -100,7 +95,7 @@ class TestSoundDriverOnTheSuperNintendo < Minitest::Test
     frames
   end
 
-  # Every wake through FRAMES, as [time, frame, holds a tick], frames counted from 1: the key above.
+  # Every wake through FRAMES (the first one wake after the first frame is shown: IR::SoundTimeline#first_wake), as [time, frame, holds a tick], frames counted from 1: the key above.
   # With +reset_after+, [time, share], the count is set to the share on the first wake past that time, and
   # counted at it until it comes round, as a song's start sets it; with +silent_from+, no wake from that
   # time adds anything.
@@ -110,7 +105,7 @@ class TestSoundDriverOnTheSuperNintendo < Minitest::Test
     step = (Rational(TICK_RATE) / WAKES * 65_536).floor # the driver's own tempo add, read from it
     count = 0
     until_tick = 0
-    (1..).lazy.map { |k| Rational(k) / rate }.take_while { |time| time <= FRAMES * frame_seconds }.map do |time|
+    (1..).lazy.map { |k| frame_seconds + (Rational(k) / rate) }.take_while { |time| time <= FRAMES * frame_seconds }.map do |time|
       if reset_after && time > reset_after.first
         count = until_tick = reset_after.last
         reset_after = nil
@@ -135,6 +130,10 @@ class TestSoundDriverOnTheSuperNintendo < Minitest::Test
     frame_seconds = VBlank::Console::SUPER_NINTENDO.frame_seconds
     ((on + 1) * frame_seconds) + (Rational(row) * LINE_CYCLES / VBlank::Console::SUPER_NINTENDO.cycles_a_second)
   end
+
+  # When a request sent with no row in the pass whose count is +on+ is stamped: where the pass ends, a frame
+  # past where a request at row 0 is sent (the console's build hands plain requests over as the pass ends).
+  private def plain_stamped_at(on) = sent_at(on, 0) + VBlank::Console::SUPER_NINTENDO.frame_seconds
 
   def test_two_effects_at_different_rows_each_start_on_the_tick_their_row_predicts
     program = game({ 40 => [[:a, 10]], 80 => [[:b, 200]] }, effects_start: :on_next_tick)
@@ -166,11 +165,22 @@ class TestSoundDriverOnTheSuperNintendo < Minitest::Test
   def test_an_effect_asked_with_no_row_before_starts_from_its_row_later
     ons = (30..70).reject { |on| predicted(on, 200, on_tick: true) == predicted(on, 0, on_tick: true) }
     (18..21).to_a.product(ons.first(2)).each do |cut_on, on|
-      program = game({ cut_on => [[:a, nil], [:b, 0]], on => [[:a, 200]] }, group: :voice, effects_start: :on_next_tick)
+      program = game({ cut_on => [[:a, nil], [:b, 0]], on => [[:a, 200]] }, group: :voice, effects_start: :on_next_tick, keeps_last_request: true)
 
       assert_equal predicted(on, 200, on_tick: true), first_notes(program)[:"sfx.a"].last, "cut on #{cut_on}, asked on #{on}"
       play_checked(program)
     end
+  end
+
+  # Effects of a group that start on a tick, in a driver that hears every request, are not made yet: the
+  # interpreter cuts the sounding one at the wake that hears the new ask and the sound unit would cut it on
+  # the tick, so the cut would go unheard. The build refuses it rather than play it differently.
+  def test_grouped_effects_on_a_tick_without_keeping_the_last_request_are_not_played_by_the_sound_program
+    grouped = game({ 20 => [[:a, nil]] }, group: :voice, effects_start: :on_next_tick)
+    kept = game({ 20 => [[:a, nil]] }, group: :voice, effects_start: :on_next_tick, keeps_last_request: true)
+
+    refute VBlank::IR::Backends::SNES::Lowering::Sound.sound_program?(grouped)
+    assert VBlank::IR::Backends::SNES::Lowering::Sound.sound_program?(kept)
   end
 
   # An effect not keyed on a tick starts on the first wake past its row, part way through the frame:
@@ -186,7 +196,7 @@ class TestSoundDriverOnTheSuperNintendo < Minitest::Test
 
   # Two requests sent before one wake: the driver reads the port once, and hears the last.
   def test_of_two_requests_before_one_wake_the_last_sent_is_heard
-    program = game({ 40 => [[:a, 4], [:b, 6]] })
+    program = game({ 40 => [[:a, 4], [:b, 6]] }, keeps_last_request: true)
     play_checked(program)
     heard = first_notes(program)
 
@@ -203,7 +213,7 @@ class TestSoundDriverOnTheSuperNintendo < Minitest::Test
       keys = SONG_ROWS.map do |row|
         program = game({ song_on + 10 => [[:a, nil]] }, song_on: [song_on, row], effects_start: :on_next_tick,
                                                         tick_count_at_song_start: 255 / 256r)
-        ticks = wakes(reset_after: [sent_at(song_on, row), 0xFF00]).select { |time, _, ticked| ticked && time > sent_at(song_on + 10, 0) }
+        ticks = wakes(reset_after: [sent_at(song_on, row), 0xFF00]).select { |time, _, ticked| ticked && time > plain_stamped_at(song_on + 10) }
         key = ticks.first(3).map { |_, frame, _| frame }
 
         assert_equal key, note_frames(program), "song on #{song_on}, row #{row}"
