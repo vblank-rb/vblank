@@ -22,39 +22,39 @@
       "data": 0
     },
     "breakout": {
-      "code": 71048,
+      "code": 66024,
       "data": 0
     },
     "breakout@gbc": {
-      "code": 12498,
-      "data": 45335
+      "code": 12320,
+      "data": 37857
     },
     "buffered_bounce": {
       "code": 4942,
       "data": 0
     },
     "buffered_bounce@snes": {
-      "code": 16063,
+      "code": 16135,
       "data": 555
     },
     "cave": {
-      "code": 38464,
+      "code": 38548,
       "data": 0
     },
     "chip_band": {
-      "code": 36820,
+      "code": 36828,
       "data": 0
     },
     "chip_band@gbc": {
       "code": 13555,
-      "data": 13480
+      "data": 13544
     },
     "clock": {
-      "code": 25718,
+      "code": 26682,
       "data": 0
     },
     "corridor": {
-      "code": 10270,
+      "code": 10662,
       "data": 0
     },
     "cube3d": {
@@ -66,7 +66,7 @@
       "data": 5044
     },
     "dive": {
-      "code": 58528,
+      "code": 58516,
       "data": 0
     },
     "everywhere": {
@@ -78,7 +78,7 @@
       "data": 3344
     },
     "everywhere@genesis": {
-      "code": 4964,
+      "code": 4972,
       "data": 792
     },
     "everywhere@snes": {
@@ -86,23 +86,23 @@
       "data": 2574
     },
     "floating_digits": {
-      "code": 11656,
+      "code": 11816,
       "data": 0
     },
     "floating_digits@snes": {
-      "code": 17722,
+      "code": 17998,
       "data": 12275
     },
     "flowers": {
-      "code": 2872,
+      "code": 3080,
       "data": 0
     },
     "flowers@gbc": {
       "code": 6719,
-      "data": 4720
+      "data": 4800
     },
     "flowers@snes": {
-      "code": 5862,
+      "code": 6142,
       "data": 2832
     },
     "font_styles": {
@@ -150,23 +150,23 @@
       "data": 555
     },
     "hero": {
-      "code": 81940,
+      "code": 82828,
       "data": 0
     },
     "hero@snes": {
-      "code": 51636,
+      "code": 52041,
       "data": 13831
     },
     "jukebox": {
-      "code": 73438,
+      "code": 73506,
       "data": 0
     },
     "lake": {
-      "code": 4894,
+      "code": 4882,
       "data": 0
     },
     "lake@snes": {
-      "code": 6374,
+      "code": 6404,
       "data": 5636
     },
     "level": {
@@ -186,11 +186,11 @@
       "data": 3977
     },
     "lit_corridor": {
-      "code": 40448,
+      "code": 40620,
       "data": 0
     },
     "lit_corridor@ps1": {
-      "code": 35028,
+      "code": 35112,
       "data": 6316
     },
     "maze": {
@@ -210,27 +210,27 @@
       "data": 3322
     },
     "meadow": {
-      "code": 34796,
+      "code": 34976,
       "data": 0
     },
     "pacman": {
-      "code": 14352,
+      "code": 14332,
       "data": 0
     },
     "pacman@gbc": {
       "code": 8320,
-      "data": 13808
+      "data": 13792
     },
     "pacman@ps1": {
-      "code": 17040,
+      "code": 17028,
       "data": 15360
     },
     "pacman@snes": {
-      "code": 15655,
+      "code": 15645,
       "data": 7330
     },
     "panorama": {
-      "code": 156312,
+      "code": 156464,
       "data": 0
     },
     "parallax": {
@@ -266,23 +266,23 @@
       "data": 555
     },
     "pong": {
-      "code": 43700,
+      "code": 43940,
       "data": 0
     },
     "pong_gbc": {
-      "code": 43008,
+      "code": 43296,
       "data": 0
     },
     "pong_gbc@gbc": {
       "code": 14209,
-      "data": 25776
+      "data": 26080
     },
     "raycaster": {
-      "code": 6112,
+      "code": 6352,
       "data": 0
     },
     "raycaster@snes": {
-      "code": 16556,
+      "code": 16771,
       "data": 2667
     },
     "rotozoom_bg": {
@@ -330,32 +330,32 @@
       "data": 3977
     },
     "shmup": {
-      "code": 36732,
+      "code": 36604,
       "data": 0
     },
     "snake": {
-      "code": 38752,
+      "code": 37204,
       "data": 0
     },
     "snake@snes": {
-      "code": 31455,
+      "code": 28650,
       "data": 16690
     },
     "snake_buffered": {
-      "code": 40412,
+      "code": 38872,
       "data": 0
     },
     "sparks": {
-      "code": 3144,
+      "code": 2852,
       "data": 0
     },
     "sparks@gbc": {
-      "code": 11409,
+      "code": 11474,
       "data": 9360
     },
     "sparks@snes": {
-      "code": 18195,
-      "data": 611
+      "code": 18277,
+      "data": 597
     },
     "sprite_mover": {
       "code": 12964,
@@ -390,19 +390,19 @@
       "data": 6855
     },
     "tower": {
-      "code": 15948,
+      "code": 15916,
       "data": 0
     },
     "tower@gbc": {
       "code": 8557,
-      "data": 15920
+      "data": 15840
     },
     "tower@genesis": {
-      "code": 6468,
+      "code": 6436,
       "data": 3740
     },
     "tower@snes": {
-      "code": 11778,
+      "code": 11702,
       "data": 8091
     },
     "two_rooms": {
@@ -414,23 +414,23 @@
       "data": 7076
     },
     "wanderers": {
-      "code": 2304,
+      "code": 2284,
       "data": 0
     },
     "wanderers@gbc": {
       "code": 7931,
-      "data": 5488
+      "data": 5472
     },
     "wanderers@genesis": {
-      "code": 6732,
+      "code": 6724,
       "data": 3152
     },
     "wanderers@ps1": {
-      "code": 13764,
+      "code": 13752,
       "data": 9664
     },
     "wanderers@snes": {
-      "code": 10178,
+      "code": 10168,
       "data": 3297
     }
   }
