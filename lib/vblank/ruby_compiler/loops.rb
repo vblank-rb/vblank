@@ -357,6 +357,8 @@ module VBlank
             make_played_where_nil_ends_it!
             refuse_endless_build_loop!(node, rounds += 1)
             refuse_bare_number_loop!(node) if number_taken_as_true && !leaves_the_loop?(node.statements)
+            # Past the most rounds written out the rounds walked are taken back and the loop is the game's, as a counted walk's is.
+            raise PlayedJump, @loops.last if rounds > MOST_ROUNDS_WRITTEN_OUT
             break if round_of_statements(round, node.statements) == :break
           end
         end

@@ -540,6 +540,37 @@ class TestTestsAndLoops < Minitest::Test
     end
   end
 
+  # A `while` of a known count longer than Loops::MOST_ROUNDS_WRITTEN_OUT is a loop the game runs, as a counted walk
+  # of that length is, and is not written out round by round: a loop of thousands of rounds would be thousands of
+  # statements to build, to check and to lower.
+  def test_a_known_while_of_many_rounds_answers_as_ruby_does
+    agrees("while i < 300 on known numbers", reads: %i[m], passes: 2, on: COMPILER) do
+      m = 0
+      game_loop do
+        i = 0
+        while i < 300
+          m += i
+          i += 1
+        end
+      end
+    end
+  end
+
+  def test_a_known_while_of_many_rounds_is_not_written_out_round_by_round
+    program = built_program(:compiled) do
+      m = 0
+      game_loop do
+        i = 0
+        while i < 300
+          m += i
+          i += 1
+        end
+      end
+    end
+
+    assert_operator program.walk.count, :<, 100, "the loop of 300 rounds was written out as #{program.walk.count} nodes"
+  end
+
   def test_times_upto_downto_step_and_each_with_index_over_known_counts
     agrees("known counted walks", reads: %i[m], passes: 2, on: COMPILER) do
       m = 0
