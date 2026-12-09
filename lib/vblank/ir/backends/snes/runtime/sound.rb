@@ -467,7 +467,11 @@ module VBlank
                   beq "wait_timer_idle"
                   jmp "timer_wake"
                   label "wait_timer_idle"
-                  call "blank_mixed_owed" unless player.lanes.nil? # no tick is due: the blank's work, after the words it brought
+                  unless player.lanes.nil? # no tick is due: the blank's work, after the words it brought
+                    SoundProgram.emit_phase_mark(self, :blank_owing)
+                    call "blank_mixed_owed"
+                    SoundProgram.emit_phase_mark(self, :blank_owed)
+                  end
                   mov :a, direct(ports[0])
                   cmp :a, direct(LAST_ANSWERED)
                   beq "wait"

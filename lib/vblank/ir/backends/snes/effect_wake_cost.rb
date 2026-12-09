@@ -234,7 +234,7 @@ module VBlank
           OPEN_LANE_CHIP = 33        # ...and the chip's own bytes
           OPEN_LANE_PAN = 11         # ...and its right side's volume
           BLANK_MIXED = 17           # On a timer, the blank's owed work on the places called and returned, one blank's counted down (blank_mixed, between its marks)
-          BLANK_OWED_ROUND = 27      # ...and the check for work owed, with nothing left, when a wake starts or the program waits (counted)
+          BLANK_OWED_ROUND = 29      # ...and the check for work owed: its call, the test, the loop round and the return, around one blank's work (blank_mixed_owed, between its marks)
           BLANK_COUNTED = 80         # ...and every blank counted as it is seen, the work it owes added to (blanks_counted_since, between its marks)
           KEEP_RECORDINGS = 26       # The places' recordings kept for a reader at the wake's end
           KEEP_RECORDING = 19        # ...each place's, and whose it is
