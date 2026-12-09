@@ -37,4 +37,12 @@ class TestRactorSettings < Minitest::Test
     assert settings.key?("RUBY_GC_HEAP_0_INIT_SLOTS")
     refute applied({}).key?("RUBY_GC_HEAP_0_INIT_SLOTS")
   end
+
+  # Room for gigabytes of dead picture copies between collections grew a checked run past 5 GB.
+  def test_the_roomy_heap_keeps_rubys_own_malloc_limits
+    settings = applied({}, roomy_heap: true)
+
+    refute settings.key?("RUBY_GC_MALLOC_LIMIT")
+    refute settings.key?("RUBY_GC_OLDMALLOC_LIMIT")
+  end
 end
