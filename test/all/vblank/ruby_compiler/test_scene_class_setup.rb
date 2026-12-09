@@ -52,6 +52,38 @@ SetupSpark = Struct.new(:x, :y) do
   drawn_as :block
 end
 
+# A scene that makes one sprite for each of the +count+ it is handed, as Ruby counts them.
+class SetupSpritesByTimes < VBlank::Scene
+  attr_reader :made
+
+  def initialize(count)
+    @made = 0
+    count.times do |at|
+      @made += 1
+      sprite :block, at: [8 + at * 16, 40]
+    end
+  end
+
+  def update = nil
+end
+
+# The same, counted by the game's own `repeat` over a number the game keeps.
+class SetupSpritesByRepeat < VBlank::Scene
+  attr_reader :made
+
+  def initialize
+    @made = 0
+    @count = var(:count, 1)
+    repeat(@count) do |at|
+      sprite :block, at: [8 + at * 16, 40]
+    end
+  end
+
+  def update
+    @count += 1
+  end
+end
+
 # What a scene class's `initialize` puts up is there from the scene's first pass, played on the interpreter: a bend that reads the
 # scene's own number, an Array filled one time, and an Array of sprites that is full on the first pass.
 class TestSceneClassSetup < Minitest::Test
@@ -130,5 +162,33 @@ class TestSceneClassSetup < Minitest::Test
       end
     end, frames: 4)
     assert_equal [0, 1, 1, 1], counts, "one spark from the first pass on (nothing has run before it)"
+  end
+  # `initialize` runs one time, while the game is built, and Ruby's `times` counts there: the game changes its number
+  # afterwards and the scene still made what it made, as Ruby says.
+  def test_a_times_loop_in_initialize_over_a_number_the_game_changes_counts_once
+    agrees("times in initialize", reads: %i[m k], passes: 8, on: COMPILER) do
+      screen :tiled
+      TestSceneClassSetup.block_picture(self)
+      k = m = 0
+      level = 1
+      play = scene SetupSpritesByTimes, level
+      game_loop do
+        k += 1
+        level += 1
+        play.update
+        m = play.made
+      end
+    end
+  end
+
+  # A `repeat` over a game number would be asked again on each pass of the scene, where Ruby runs `initialize` one time, so
+  # the sprites it makes could not be the ones Ruby made: refused where it is written.
+  def test_a_repeat_in_initialize_over_a_number_the_game_changes_is_refused
+    refused("repeat in initialize", /A test or a loop in the `initialize` of SetupSpritesByRepeat reads a number that the game changes.*put the line in `update`/m, on: :compiled) do
+      screen :tiled
+      TestSceneClassSetup.block_picture(self)
+      play = scene SetupSpritesByRepeat
+      game_loop { play.update }
+    end
   end
 end

@@ -2130,6 +2130,7 @@ module VBlank
     end
 
     def open_container(node, shown_while)
+      refuse_game_test_in_scene_setup!(node)
       @container_stack.push(node)
       @shown_while.push(shown_while)
     end
@@ -2957,6 +2958,7 @@ module VBlank
     # and with a container left open it would record whatever plain Ruby later runs on that thread
     # as game code.
     def push_container(node)
+      refuse_game_test_in_scene_setup!(node)
       record(node)
       depth = @container_stack.length
       shown_depth = @shown_while.length

@@ -157,6 +157,19 @@ module VBlank
           (statement.kind == :set && statement.var == IR::Nodes::Program::SHOWN_SCREEN_VARIABLE)
       end
 
+      # A test or a loop of the game's own, in a scene's `initialize`, on a number the game changes. `initialize` runs
+      # one time, while the game is built, and Ruby decides a test or counts a loop there. The loop a game number makes (a
+      # `repeat`) would be run again each pass of the scene, so the build and Ruby would answer differently.
+      # Asked as one is opened (Builder#push_container, #open_container); a handle's own tests come built and are not.
+      def refuse_game_test_in_scene_setup!(node)
+        return unless @scene_setup && %i[if repeat loop].include?(node.kind)
+        return if recording_row_bend?
+        return unless node.attrs.values.grep(IR::Node).any? { |operand| operand.walk.any? { |inner| !%i[int binop].include?(inner.kind) } }
+
+        raise ArgumentError, scene_setup_refusal("A test or a loop in #{@scene_setup.declaring_code_words} reads a number that the game " \
+                                                 "changes", "in #{@scene_setup.body_words}")
+      end
+
       # Asked of each statement recorded (#attach).
       def refuse_statement_in_scene_setup!(node)
         return unless @scene_setup
