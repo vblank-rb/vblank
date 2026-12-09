@@ -92,7 +92,7 @@ module VBlank
             difference = self.class.sounds_difference(@interpreter_sounds, audio_played)
             difference ||= unfinished_wakes_difference
             difference ||= late_marks_difference
-            difference ||= ticks_off_the_clock_difference
+            difference ||= ticks_off_the_clock_difference(program)
             difference ||= dropped_writes_difference
             difference ||= recorded_voices_difference(program)
             difference ||= dsp_difference(strikes: !IR::Tunes.effect_clock_step(program, program.described_console).nil?)
@@ -105,20 +105,22 @@ module VBlank
           # the interpreter's grid starts from can itself be late; a tick a whole count off is another tick, which
           # is a timer running at another rate, or a wake that kept the program from reading it.
           #
-          # On a timer, a game with recorded parts also does the blank's work on its places in the way of a wake
-          # (Runtime::SoundProgram, "blank_mixed"; EffectWakeCost#blank_mixed_cycles), which can fall just before a tick. The
-          # shaped game of test_snes_timer_recorded_parts.rb, played 3000 frames, found a tick 37 samples late, the most.
-          TICK_FOUND_LATE_SAMPLES = 48
+          # A game with recorded parts on a timer also does the blank's work on its places before the wake that follows
+          # it (Runtime::SoundProgram, "blank_mixed"), which can fall just before a tick. Its tolerance is that much more,
+          # from the build's own bound (EffectWakeCost#blank_work_samples), and no more: a wake that overruns into the
+          # next tick in any other game still fails at once.
+          TICK_FOUND_LATE_SAMPLES = 4
 
-          # The first tick that fell farther from its wake on the timeline than TICK_FOUND_LATE_SAMPLES, in words,
+          # The first tick that fell farther from its wake on the timeline than TICK_FOUND_LATE_SAMPLES and the build's blank work, in words,
           # or nil. The interpreter's wakes are the driver's exact grid from the cartridge's first tick, so a
           # timer that runs at another rate, or a wake that took the sound unit away from its timer, shows here.
-          def ticks_off_the_clock_difference
+          def ticks_off_the_clock_difference(program)
             return unless stamps
 
+            allowed = TICK_FOUND_LATE_SAMPLES + EffectWakeCost.from_program(program).blank_work_samples
             (1..stamps.ticks_seen).each do |number|
               off = timeline.sample(stamps.tick_moment(number) - timeline.timer_wake(number))
-              next if off.abs <= TICK_FOUND_LATE_SAMPLES
+              next if off.abs <= allowed
 
               return "the sound unit's wake #{number} started #{off.abs.to_f.round(1)} samples #{off.negative? ? 'before' : 'after'} the driver's clock puts it"
             end
