@@ -35,7 +35,7 @@ class TestSNESSoundDriverCost < Minitest::Test
   SEND_CLOCKS = 4 * 5 * 8 # One request: four port writes (counted by hand, above)
   WAKES = Rational(8000, 0x60)
   ON_TICK_BUDGET = SEND_CLOCKS # The mark that waits for the tick: measured 55 over a driver with no habits
-  PLAIN_BUDGET = 1450 # A driver with no habits, a frame: measured 1407 (3045 before the cuts, in the order of the commits)
+  PLAIN_BUDGET = 1360 # A driver with no habits, a frame: measured 1359 (3045 before the cuts, in the order of the commits)
   ROWS_BUDGET = 480 # ...and the rows' interrupt and its checks: measured 461 (462 with the last request kept)
 
   private def effect(key)

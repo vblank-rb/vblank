@@ -186,6 +186,18 @@ module VBlank
             @next_scratch.tap { @next_scratch += bytes }
           end
 
+          # +bytes+ for +name+ on the blank's interrupt's page ($0100 up), and its 16-bit address there. The
+          # interrupt names these by their direct page offset (#interrupt_offset), a byte shorter and a
+          # cycle quicker each time than the 16-bit address, which is what the game's code still names
+          # them by. The offset comes from the runtime's scratch, so nothing else the interrupt keeps on
+          # its page can share it, and the game's page keeps that byte unused.
+          def reserve_interrupt_page(name, bytes)
+            @places.fetch(name) { @places[name] = INTERRUPT_PAGE + scratch(bytes) }
+          end
+
+          # The direct page offset, on the blank's interrupt's page, of a place #reserve_interrupt_page gave.
+          def interrupt_offset(name) = self[name] - INTERRUPT_PAGE
+
           # How many bytes of the direct page are between the runtime's scratch and the variables kept
           # there.
           def scratch_free = @direct_low - @next_scratch
