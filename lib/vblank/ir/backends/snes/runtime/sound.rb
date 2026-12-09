@@ -469,7 +469,7 @@ module VBlank
                   mov :a, direct(ports[0])
                   cmp :a, direct(LAST_ANSWERED)
                   beq "wait"
-                  SoundProgram.emit_blank_told(self)
+                  SoundProgram.emit_blank_told(self, mixes: !player.lanes.nil?)
                 end
                 if strikes
                   mov :a, direct(Strikes::TIMER_0_COUNTER) # read, and so cleared

@@ -575,7 +575,16 @@ module VBlank
             begun = @stamps.ticks_seen
             return false if done > begun
 
-            done == begun ? true : nil
+            done == begun && blank_work_done? ? true : nil
+          end
+
+          # Whether the sound program has taken in every blank the console sent, where it does work at each (Runtime::SoundProgram,
+          # "blank_mixed", in a game with recorded parts on a timer): its last blank counted (BLANK_LAST) is the console's. A
+          # registers read before then holds the places as they stood before the blank's mix, which the interpreter's moment is read after.
+          def blank_work_done?
+            return true unless compact_songs_played.lanes?
+
+            (@core.apu_ram.getbyte(Runtime::SoundProgram::BLANK_LAST) & 0xF0) == (half(runtime_place(Runtime::Sound::SENT)) & 0xF0)
           end
 
           # The log entries the registers stand for: the console's and the wakes done so far, which on the

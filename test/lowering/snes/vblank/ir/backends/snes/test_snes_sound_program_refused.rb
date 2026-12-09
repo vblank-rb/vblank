@@ -34,11 +34,10 @@ class TestSNESSoundProgramRefused < Minitest::Test
     end.program(console: :snes)
   end
 
-  def test_a_recorded_song_on_a_timer_driver_is_refused_naming_the_recording
-    error = assert_raises(VBlank::BuildError) { SNES.new.build(game(recorded: true)) }
+  def test_a_recorded_song_on_a_timer_driver_is_not_refused_for_being_recorded
+    runtime = SNES.new.build(game(recorded: true)).built.runtime
 
-    assert_match(/recorded/, error.message)
-    assert_match(/timer/, error.message)
+    assert runtime.key?(SNES::Runtime::SoundProgram::MARKS)
   end
 
   def test_a_wake_too_dear_for_its_tick_is_refused_with_its_cycles_and_the_tick

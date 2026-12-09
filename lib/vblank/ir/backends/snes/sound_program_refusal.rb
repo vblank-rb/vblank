@@ -30,7 +30,6 @@ module VBlank
             found << "The board has a Super FX chip. The sound program cannot run on that board." if chip
             found.concat(effect_reasons(program))
             found.concat(timer_reasons(program))
-            found << "A recorded part is on a timer. The sound program does not play recorded parts on a timer yet." if Lowering::Sound.recorded_part_on_timer?(program)
             found << "A recorded part is one the sound program cannot play." unless Lowering::Sound.recorded_parts_played?(program)
             found << "A song that plays once has a length the sound program cannot count." unless Lowering::Sound.ends_counted?(program)
             found << "The game asks for sound in a way the sound program does not play yet." if found.empty?

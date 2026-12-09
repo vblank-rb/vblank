@@ -1,0 +1,93 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+# A song with recorded parts, at a music volume, on a sound driver's timer plays from the sound program
+# (SNES::Runtime::SoundProgram) and agrees with the interpreter (Reference::Player, Reference::Mixer) in
+# SNES::CheckedRun for a whole song, a recorded sound effect beside it.
+class TestSNESTimerRecordedParts < Minitest::Test
+  SNES = VBlank::IR::Backends::SNES
+  Score = VBlank::Audio::Score
+
+  # Timer 0 on the sound unit counts 8000 a second, so a divider of 96 wakes 83 and a third a second.
+  WAKES = Rational(8000, 96)
+
+  private def tune(plays, envelope)
+    keys = %i[C4 E4 G4 C5 G4 E4]
+    Score.new(tempo: 120, ticks_per_beat: 24, length: 96, plays_once: true, priority: 5,
+              parts: [Score::Part.new(plays: plays, envelope: envelope, notes: keys.each_with_index.map { |key, i| Score::Note.new(at: i * 16, key: key, length: 12) })])
+  end
+
+  private def click(envelope)
+    Score.new(tempo: 150, ticks_per_beat: 24, length: 8, plays_once: true,
+              parts: [Score::Part.new(plays: :click, envelope: envelope, notes: [Score::Note.new(at: 0, key: :C4, length: 6)])])
+  end
+
+  # A song of one recorded part (+plays+ names its instrument, +envelope+ the shape of its notes), a recorded
+  # effect beside it where +effect+, and the music volume lowered at pass 20 where +volume+.
+  private def game(volume: true, effect: true, plays: :pluck, start: 0, envelope: nil)
+    song = tune(plays, envelope)
+    chime = click(envelope)
+    VBlank.game("TIMER RECORDED", consoles: %i[snes]) do
+      screen :bitmap
+      enable_sound
+      sound_driver interrupts_per_second: WAKES
+      instrument :pluck, pcm: [50, -50] * 400, rate: 8000, note: :C4
+      instrument :click, pcm: [70, -70] * 200, rate: 8000, note: :C4
+      fx = sound_effects :sfx, { click: chime }
+      music = songs :music, [song]
+      count = var(:count, 0)
+      game_loop do
+        music.play 0 if count == start
+        music_volume 60 if volume && count == 20
+        fx.play :click if effect && count % 41 == 7
+        count.store! count + 1
+        wait_vblank
+      end
+    end.program(console: :snes)
+  end
+
+  def test_a_recorded_part_at_a_music_volume_on_a_timer_plays_from_the_sound_program
+    program = game
+
+    assert SNES::Lowering::Sound.timer_on_program?(program), "the sound program plays it"
+    assert SNES.new.build(program).built.runtime.key?(SNES::Runtime::SoundProgram::PASS_BITS), "on the sound program"
+  end
+
+  # A song's recorded notes and a recorded effect beside them, the music volume lowered part way: the
+  # recordings sounding, and what each voice of the sound chip is told, agree after every pass.
+  def test_the_cartridge_agrees_with_the_interpreter_for_a_whole_song
+    run = SNES::CheckedRun.new.run(game, frames: 600)
+
+    assert_operator run.audio.size, :>, 0
+  end
+
+  # A recording runs out on the blank's beat, not the timer's: the interpreter's mix counts a recording's
+  # frames at each blank (Reference#advance_frame), and the timer wakes between blanks.
+  def test_a_recording_ends_on_the_blank_and_not_on_a_wake
+    run = SNES::CheckedRun.new.run(game(volume: false, effect: false), frames: 40)
+
+    assert_operator run.audio.size, :>, 1
+  end
+
+  # Notes that fall away by a shape step it at each blank too, so each voice's volume agrees pass by pass.
+  def test_notes_with_a_shape_fall_on_the_blank_beat
+    run = SNES::CheckedRun.new.run(game(envelope: { decay: 0.1, sustain: 0.5, release: 0.05 }), frames: 600)
+
+    assert_operator run.audio.size, :>, 0
+  end
+
+  # The song asked part way through a pass of the timer's, not at the start.
+  def test_a_song_started_later_agrees_too
+    run = SNES::CheckedRun.new.run(game(start: 19, effect: false), frames: 200)
+
+    assert_operator run.audio.size, :>, 0
+  end
+
+  # Many wakes and blanks drift against each other, so the two meet at every offset.
+  def test_the_cartridge_agrees_over_thousands_of_frames
+    run = SNES::CheckedRun.new.run(game(envelope: { decay: 0.1, sustain: 0.5, release: 0.05 }), frames: 3000)
+
+    assert_operator run.audio.size, :>, 100
+  end
+end
