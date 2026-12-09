@@ -1937,6 +1937,50 @@ class TestSNESSoundProgramCost < Minitest::Test
     assert_operator cycles, :>, term * 9 / 10, "#{named}: its terms are no more than it costs"
   end
 
+  # On a timer, a blank's work on the places runs where a wake starts or the program waits (SoundProgram, "blank_mixed"), so
+  # a blank can fall just before a wake and the wake's sum holds it (EffectWakeCost#blank_work_cycles). Timed in bsnes
+  # by the program's phase marks, eight places each running out and sounding again: one blank's owed work comes within its
+  # terms with no shape, and a blank counted as the program sees it within BLANK_COUNTED. With a shape, the dearest step
+  # (a note coming down to its sustain) is not reached by the game whose places run out, which the pieces' tests above
+  # pin apart, so the whole is held to its terms from above and to four fifths of them from below.
+  public def test_a_blanks_work_on_the_places_on_a_timer_comes_within_its_terms
+    cost = SNES::EffectWakeCost
+    flat = timer_lanes_game(nil)
+    wakes = lane_wakes(flat, frames: 300)
+    flat_cost = cost.from_program(flat.program(console: :snes))
+    assert_term dearest_span(wakes, :blank_mixing, :blank_mixed), flat_cost.blank_mixed_cycles, "one blank's work on the places"
+    assert_term dearest_span(wakes, :blank_counting, :blank_counted), cost::BLANK_COUNTED, "a blank counted"
+
+    shaped = timer_lanes_game(FALLING)
+    shaped_cost = cost.from_program(shaped.program(console: :snes))
+    stepping = dearest_span(lane_wakes(shaped, frames: 300), :blank_mixing, :blank_mixed)
+    assert_operator stepping, :<=, shaped_cost.blank_mixed_cycles, "one blank's work with a shape, in cycles, against its terms"
+    assert_operator stepping, :>, shaped_cost.blank_mixed_cycles * 8 / 10, "one blank's work with a shape: its terms are no more than it costs"
+  end
+
+  # Eight lanes each sounding six notes of a recording that runs out in a few frames, on a sound driver's timer, the
+  # recording's notes with +envelope+'s shape (nil for none).
+  def timer_lanes_game(envelope)
+    song = VBlank::Audio::Score.new(tempo: 120, ticks_per_beat: 24, length: 96, plays_once: false, priority: 5,
+                                    parts: Array.new(8) do
+                                      VBlank::Audio::Score::Part.new(plays: :organ, envelope: envelope,
+                                                                     notes: (0...6).map { |i| VBlank::Audio::Score::Note.new(at: i * 16, key: :C4, length: 12) })
+                                    end)
+    VBlank.game("TIMER LANES", consoles: %i[snes]) do
+      screen :bitmap
+      enable_sound
+      sound_driver interrupts_per_second: Rational(8000, 96)
+      instrument :organ, pcm: [40, -40] * 200, rate: 8000, note: :C4
+      music = songs :music, [song]
+      count = var(:count, 0)
+      game_loop do
+        music.play 0 if count == 3
+        count.store! count + 1
+        wait_vblank
+      end
+    end
+  end
+
   # Two songs of eight held organs, switched every forty passes, beside +effects+ (a Score each, by name).
   def eight_lanes_switching_game(effects)
     VBlank.game("EIGHT LANES", consoles: %i[gba snes]) do
