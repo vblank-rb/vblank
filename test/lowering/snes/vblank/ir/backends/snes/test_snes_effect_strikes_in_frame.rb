@@ -15,15 +15,26 @@ require "slow_pass_games"
 # one before it left, counted in sample pairs from power-on, and the pairs a second the emulator
 # gives out, from how many its frames held.
 class TestSNESEffectStrikesInFrame < Minitest::Test
-# These answers are for the effects the main processor struck inside a frame (Runtime::Strikes), which the sound
-# program (Runtime::SoundProgram) replaced where it plays a game. Played as the build is now, six of the seventeen
-# are refused by the build's checks, three disagree (the first note is heard a frame later, the grid of key-ons is
-# not the 384 samples of the old strikes, a tune beside the effect keeps its own pitch a note later), and the cost
-# test measures the old routines. They want writing again from the sound program's wakes, as
-# test/console/snes/vblank/builder/test_sound_driver_on_the_super_nintendo.rb is, so they stay skipped until then.
-def setup = skip_on_snes("effects struck inside a frame; the sound program's wakes replaced them")
+  # A game that asks for sound effects on a sound driver's timer is played by the sound unit's own program
+  # (Runtime::SoundProgram), which wakes on timer 0 and keys each note on at the wake its tick falls on, and takes
+  # a request in at the first wake past the blank that sent it (IR::SoundTimeline). So a note is as far from the
+  # one before as the wakes between their ticks, a whole number of wakes, not a number of frames. The answers
+  # below are those wakes', read in the emulator's sound.
 
   include EffectStrikesHeard
+
+  # The most wakes a second the sound program's dearest wake fits in one tick of its timer (EffectWakeCost#fits?),
+  # found by building this file's effect on dividers of the sound unit's timer from 17 up: 8000 counts a second over 30.
+  MOST_WAKES_A_SECOND = Rational(8000, 30)
+
+  # The sound driver's wakes a second for an effect ticking +rate+ times a second: twice as often, or the most the
+  # program fits where that is more, on a divider of the sound unit's timer (8000 counts a second;
+  # SoundProgram.timer_clock), the most whole counts that keep the wakes at that or fewer.
+  private def driver_wakes(console, rate)
+    return super unless console == :snes
+
+    Rational(8000, (Rational(8000) / [2 * rate, MOST_WAKES_A_SECOND].min).ceil)
+  end
 
   DSP = VBlank::IR::Backends::SNES::DSPWrites
   Score = VBlank::Audio::Score
@@ -31,6 +42,7 @@ def setup = skip_on_snes("effects struck inside a frame; the sound program's wak
   Note = Score::Note
 
   HEARD_ABOVE = 400
+  SOUND_UNIT = Rational(32_040, 32_000) # how much faster the sound unit's clock runs than named (the SNESdev wiki, "S-SMP")
   SILENCE = 160 # pairs no louder than that in a row: longer than any wave of the note passing nought
   PLAYED_ON = 10
   FRAMES = 120
@@ -70,16 +82,16 @@ def setup = skip_on_snes("effects struck inside a frame; the sound program's wak
     struck = (0...notes).map { |n| Note.new(at: n * apart, key: keys[n % keys.size], length: lasting) }
     effect = Score.new(tempo: rate, ticks_per_beat: 60, length: notes * apart, plays_once: true, parts: [Part.new(notes: struck)])
     wakes = (interrupts || driver_wakes(:snes, rate) if on_timer)
+    # A tune of a wave part and a noise part, a note on each every sixteenth (6 ticks of 24 a beat): on voices other than
+    # the one the effect's notes are heard on, so its own notes are not taken for the effect's.
+    sixteenths = ->(key, plays) { Part.new(plays: plays, notes: (0...16).map { |n| Note.new(at: n * 6, key: key, length: 5) }) }
+    tune = Score.new(tempo: 120, ticks_per_beat: 24, length: 96, parts: [sixteenths.(:C3, :noise), sixteenths.(:C4, :wave)])
     proc do
       enable_sound
       sound_driver interrupts_per_second: wakes if wakes
       if song
-        song(:tune) do
-          voice(:low) { 256.times { note :C3, :sixteenth } }
-          voice(:middle) { 256.times { note :G3, :sixteenth } }
-          voice(:high, plays: :wave) { 256.times { note :C4, :sixteenth } }
-        end
-        play_song :tune
+        music = songs(:music, [tune])
+        music.play 0
       end
       Array.new(filled) { |n| var(:"filled_#{n}", 0) }.each_with_index { |kept, n| kept.write_value(n) }
       sfx = sound_effects :sfx, { chime: effect }
@@ -131,7 +143,9 @@ def setup = skip_on_snes("effects struck inside a frame; the sound program's wak
     reader&.close
   end
 
-  private def assert_struck_apart(rate:, apart:, lasting:, notes: 5, **)
+  private def wake_pairs(rate) = 32_040.0 / driver_wakes(:snes, rate)
+
+  private def assert_struck_apart(rate:, apart:, lasting:, notes: 5, near: NEAR, **)
     sound = heard(game(rate: rate, apart: apart, lasting: lasting, notes: notes, **))
     yield sound if block_given?
     expected = apart * sound.pairs_a_second / rate
@@ -140,7 +154,7 @@ def setup = skip_on_snes("effects struck inside a frame; the sound program's wak
     # The first note is struck as the effect starts, at the frame's start (Reference::Player#advance);
     # the notes after it are struck on their ticks.
     sound.onsets.drop(1).each_cons(2) do |was, now|
-      assert_in_delta expected, now - was, NEAR, "notes #{apart} ticks apart at #{rate} a second: #{sound.onsets.inspect}"
+      assert_in_delta expected, now - was, near, "notes #{apart} ticks apart at #{rate} a second: #{sound.onsets.inspect}"
     end
   end
 
@@ -151,7 +165,7 @@ def setup = skip_on_snes("effects struck inside a frame; the sound program's wak
   INTERRUPTS = Rational(8000, 0x60)
   INTERRUPT_SAMPLES = 384
   KEY_ON = 0x4C
-  GRID_NEAR = 24 # samples, under a millisecond: the frame's mark is sent a little after the frame begins
+  GRID_NEAR = 24 # samples, under a millisecond: the wake keys its note on a little after it begins, by the work it does first
 
   def test_notes_on_a_drivers_interrupt_are_struck_on_its_grid
     rom = game(rate: 51, apart: 2, lasting: 1, notes: 8, interrupts: INTERRUPTS)
@@ -167,9 +181,14 @@ def setup = skip_on_snes("effects struck inside a frame; the sound program's wak
     gaps.each do |gap|
       interrupts = (gap / INTERRUPT_SAMPLES).round
 
-      assert_includes [3, 4], interrupts, "notes two ticks apart: #{gaps.map(&:to_f).inspect}"
+      assert_includes 2..4, interrupts, "notes two ticks apart: #{gaps.map(&:to_f).inspect}"
       assert_in_delta interrupts * INTERRUPT_SAMPLES, gap, GRID_NEAR, "on the interrupts' grid: #{gaps.map(&:to_f).inspect}"
     end
+    # The first note is struck at the wake that took the request in; the six after it are two ticks of 51 a second
+    # apart each, 3.27 wakes of 83 and a third a second, which come to 20 of them, give or take the one that a tick's
+    # place among the wakes moves.
+    later = gaps.drop(1).sum / INTERRUPT_SAMPLES
+    assert_in_delta 6 * 2 * INTERRUPTS / 51, later, 1, "six gaps of two ticks: #{gaps.map(&:to_f).inspect}"
   end
 
   def test_notes_a_frame_and_a_fifth_of_ticks_apart_are_struck_as_far_apart_as_their_ticks
@@ -189,26 +208,26 @@ def setup = skip_on_snes("effects struck inside a frame; the sound program's wak
     VBlank::IR::Backends::SNES::CheckedRun.new.run(game_program(rate: 50, apart: 3, lasting: 1, filled: FILLING), frames: PLAYED_ON + 30)
   end
 
-  # A sound driver strikes an effect's first note the moment it is told, whatever its timer is doing:
-  # so the effect is first heard on the frame it is taken up, the frame the same effect counted in
-  # frames is first heard on. Asked for on six frames running, each holding the timer's tick at a
-  # different place, or none.
+  # The first note is struck at the first wake past the blank that took the request in (IR::SoundTimeline): the
+  # same blank the effect counted in frames is struck at, so at most one wake later. Asked for from six frames
+  # running, each holding the timer's wake at a different place.
   FIRST_HEARD_FROM = (10..15)
-  def test_the_first_note_is_heard_on_the_frame_the_effect_is_taken_up
+  def test_the_first_note_is_heard_at_the_first_wake_after_the_frame_the_effect_is_taken_up
     FIRST_HEARD_FROM.each do |played_on|
       timed = heard(game(rate: 50, apart: 3, lasting: 1, played_on: played_on))
       framed = heard(game(rate: 50, apart: 3, lasting: 1, played_on: played_on, on_timer: false))
-      frame_of = ->(sound) { sound.onsets.first * FRAMES / sound.left.size }
+      wake_pairs = timed.pairs_a_second / (driver_wakes(:snes, 50) * SOUND_UNIT)
+      late = timed.onsets.first - framed.onsets.first
 
-      assert_equal frame_of.call(framed), frame_of.call(timed), "asked for from frame #{played_on}"
+      assert_operator late, :>=, -NEAR, "asked for from frame #{played_on}: the timed effect is no earlier than the framed one"
+      assert_operator late, :<=, wake_pairs + NEAR, "asked for from frame #{played_on}: heard within a wake of it"
     end
   end
 
-  # Four ticks a frame: each note falls on whichever of its frame's ticks it does.
-  # NEAR here is the old model's, a timer at the tick rate; the Super Nintendo's slice works it out again
-  # for ticks falling on wakes of 480 a second.
+  # Four ticks a frame: each note falls on the wake its tick comes at. The driver wakes as often as the program fits (266 and
+  # two thirds a second), little more than a wake a tick, so a note is out by a wake at most from where its tick falls.
   def test_notes_on_later_ticks_of_a_frame_are_struck_at_their_own_ticks
-    assert_struck_apart(rate: 240, apart: 5, lasting: 2)
+    assert_struck_apart(rate: 240, apart: 5, lasting: 2, near: wake_pairs(240) + NEAR)
   end
 
   # A game whose pass takes several frames plays the music of all of them as its wait ends, one after
@@ -251,10 +270,13 @@ def setup = skip_on_snes("effects struck inside a frame; the sound program's wak
     end
   end
 
+  # Each run's notes are read at their own onsets: a build with a tune sends a longer sound program and asks
+  # for the effect a little later than one without.
   private def assert_same_pitches(alone, beside)
     assert_equal 8, alone.onsets.size
-    expected = wave_lengths_after(alone, alone.onsets)
-    got = wave_lengths_after(beside, alone.onsets)
+    assert_equal 8, beside.onsets.size
+    expected = wave_lengths_after(alone, alone.onsets).first(7) # the eighth's wave is past the run's end in the later run
+    got = wave_lengths_after(beside, beside.onsets).first(7)
     expected.zip(got).each do |want, have|
       assert_in_delta want, have, WAVE_NEAR, "each note's wave beside the tune: #{got.inspect}, alone: #{expected.inspect}"
     end
@@ -268,28 +290,28 @@ def setup = skip_on_snes("effects struck inside a frame; the sound program's wak
                         heard(game(rate: 50, apart: 3, lasting: 2, notes: 8, keys: %i[A5 E5], song: true)))
   end
 
+  # Nearly two ticks a frame, on 133 wakes a second: the most the program fits beside a tune of two parts is 8000/60
+  # (dividers of 56 and below were refused when this was written), and an effect must tick less often than the driver wakes.
   def test_each_note_on_later_ticks_keeps_its_own_pitch_beside_a_tune
-    assert_same_pitches(heard(game(rate: 240, apart: 5, lasting: 2, notes: 8, keys: %i[A5 E5])),
-                        heard(game(rate: 240, apart: 5, lasting: 2, notes: 8, keys: %i[A5 E5], song: true)))
+    wakes = Rational(8000, 60)
+    assert_same_pitches(heard(game(rate: 100, apart: 5, lasting: 2, notes: 8, keys: %i[A5 E5], interrupts: wakes)),
+                        heard(game(rate: 100, apart: 5, lasting: 2, notes: 8, keys: %i[A5 E5], song: true, interrupts: wakes)))
   end
 
-  # Eight ticks a frame, each striking a note of its own, then G5 held: more than the line ahead holds
-  # in a frame, so some of a tick's commands come through the queue, each after the time it was due,
-  # and the sound unit does each as it comes. The pitch of a note and the note itself are then done in
-  # different turns of its wait, and the note still sounds at its own pitch. Measured over frames
+  # A burst of ticks, each striking a note of its own, then G5 held: however long the burst, the held note sounds at
+  # its own pitch, since the sound unit's program writes a note's pitch and its key-on in one wake. Measured over frames
   # HELD_FRAMES, while G5 is held: its wave is 61 pairs, C6's before it 46.
   #
-  # The effect ticks 479 times a second, not 480: a frame plays eight wakes at most
-  # (Guardrails::Checks::EffectTimerTooFast), so the driver wakes 480 times a second, the most that keeps
-  # the Super Nintendo's frames to eight, and the effect must tick less often than it wakes.
+  # The effect ticks 250 times a second, and the driver wakes 8000/30 times a second, the most the program fits
+  # (MOST_WAKES_A_SECOND): the effect must tick less often than the driver wakes.
   HELD_FRAMES = (20...28)
   private def held_wave_length(burst)
     notes = (0...burst).map { |n| Note.new(at: n, key: n.even? ? :C4 : :C6, length: 1) }
     notes << Note.new(at: burst, key: :G5, length: 120)
-    effect = Score.new(tempo: 479, ticks_per_beat: 60, length: burst + 120, plays_once: true, parts: [Part.new(notes: notes)])
+    effect = Score.new(tempo: 250, ticks_per_beat: 60, length: burst + 120, plays_once: true, parts: [Part.new(notes: notes)])
     cartridge = VBlank.build("STRIKES", console: :snes, out: nil, err: nil) do
       enable_sound
-      sound_driver interrupts_per_second: 480
+      sound_driver interrupts_per_second: MOST_WAKES_A_SECOND
       sfx = sound_effects :sfx, { chime: effect }
       pass = var :pass, 0
       game_loop do
@@ -322,65 +344,10 @@ def setup = skip_on_snes("effects struck inside a frame; the sound program's wak
     assert_equal quiet.dsp_reads.size, run.dsp_reads.size
   end
 
-  # The game's own sound over the effect (EffectStrikesHeard), within an eighth of a frame of where it
-  # is heard with the effect at the frame's start, at a tick a frame and a fifth, the rate a Super
-  # Nintendo sound driver's effects commonly keep. Left on the list, the effect's strike keys its note
-  # on over the game's sound part way through the frame.
-  #
-  GAME_SOUND_NEAR = Rational(1, 8)
-  GAME_SOUND_RATE = 50
-
-  # At four ticks a frame, within half a frame. A frame's pass waits while its notes go through the
-  # mailboxes, which carry a few dozen commands a frame: a note told whole is two commands, so four
-  # ticks are some seventeen with their timing, sent in under half a frame. Sent as nine writes a
-  # note, they filled the mailboxes and the game's own sound waited two frames behind them.
-  GAME_SOUND_NEAR_AT_FOUR_A_FRAME = Rational(1, 2)
-
-  def test_the_games_beep_is_heard_soon_over_four_ticks_a_frame
-    assert_game_sound_heard_over_effect(:snes, :beep, near: GAME_SOUND_NEAR_AT_FOUR_A_FRAME)
-  end
-
-  # What a frame spends sending its line ahead to the sound unit (Sound#emit_ahead_sent_straight, its
-  # rt_sound_ahead_ labels), in lines of the picture, at four ticks a frame, a note on each: the
-  # console's clocks there each frame, read from bsnes. Measured 15 lines: MARK and the first tick's
-  # notes, each command waiting on the sound unit's some 150 cycles to list it, the later ticks' sent
-  # from the game's wait (Strikes::HELD_OFFSET). From 64 before the commands were answered as copied,
-  # sent straight from the line, closed once a frame and the later ticks left to the wait. A Super
-  # Nintendo's own sound driver takes a frame's commands in under a line (fullsnes, "SNES APU Main
-  # CPU Communication Port"), so this budget holds the cost where it is, not where it belongs.
-  SENDING_LINES_A_FRAME = 16
-  SENDING_FRAMES = ((EffectStrikesHeard::STARTED_ON + 2)...(EffectStrikesHeard::STARTED_ON + 12))
-
-  def test_sending_four_ticks_a_frame_costs_the_frame_no_more_than_its_budget
-    rom = game_sound_cartridge(:snes, true, :beep)
-    labels = rom.built.code.map { |label, address| [address, label] }.sort
-    label_at = ->(address) { labels[(labels.bsearch_index { |(at, _)| at > address } || labels.size) - 1][1] }
-    VBlank::Diagnostics::Emulator.load_snes!
-    sending = VBlank::Diagnostics::Emulator.with_cartridge(rom, file_name: "game.sfc") do |core|
-      core.take_processor_time
-      Array.new(SENDING_FRAMES.end) do |frame|
-        core.run_frame
-        spent = core.take_processor_time
-        next unless SENDING_FRAMES.cover?(frame)
-
-        spent.sum { |address, clocks| label_at.call(address & 0xFFFFFF).start_with?("rt_sound_ahead_") ? clocks : 0 }
-      end.compact
-    end
-    lines = sending.sum.fdiv(sending.size * VBlank::Diagnostics::SNESProfiler::LINE_CLOCKS)
-
-    assert_operator lines, :>, 1, "the frame sends the line ahead while the effect plays"
-    assert_operator lines, :<=, SENDING_LINES_A_FRAME, "lines a frame spent sending the line ahead"
-  end
-
-  def test_the_games_beep_before_a_listed_strike_on_its_voice_is_heard_over_it
-    assert_game_sound_heard_over_effect(:snes, :beep, near: GAME_SOUND_NEAR, rate: GAME_SOUND_RATE)
-  end
-
-  def test_the_games_wave_before_a_listed_strike_on_its_voice_is_heard_over_it
-    assert_game_sound_heard_over_effect(:snes, :wave, near: GAME_SOUND_NEAR, rate: GAME_SOUND_RATE)
-  end
-
-  def test_the_tune_taking_back_a_voice_the_effect_lets_go_is_heard_on
-    assert_tune_heard_after_effect_lets_go(:snes)
+  # A game's own sound (`define_sound`) beside effects on a sound driver's timer is not made on the Super Nintendo yet:
+  # the sound unit's program decides what sounds at each wake, and the build says so rather than playing the
+  # game's sound out of step with it.
+  def test_a_game_with_its_own_sound_beside_a_drivers_timer_is_refused_for_now
+    assert_raises(VBlank::StoppedByChecks) { game_sound_cartridge(:snes, true, :beep) }
   end
 end
