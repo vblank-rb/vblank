@@ -18,18 +18,17 @@ class TestGenesisFastRecordings < Minitest::Test
 
   # How close the cartridge is held to the game built as Ruby. Measured on a recording read at its own
   # rate, which both play cleanly: the cartridge's DAC holds each sample where the Ruby build's mix
-  # smooths it, which moves the tone by about 17 dB of the mel distance at worst and the rolloff by
-  # under a thousand hertz, and the two keep the same loudness from moment to moment.
+  # smooths it, which moves the tone and the rolloff a little, and the two keep the same loudness from
+  # moment to moment.
   #
-  # The whole sound is held too, to one level gap. The Ruby build (like the native one) mixes a recording's 8-bit
-  # sample at 128 a step (MIX_STEP in rg_sound.c), so a clip of plus and minus 100 peaks at 12800. The Genesis
-  # cartridge's DAC steps 64 a sample, so the same clip measured in Genesis Plus GX peaks at about 6400 (rms 6231 of an
-  # ideal 6400, the rest the emulator's output filter): half, 6.02 dB. The other consoles' cartridges sit at their own
-  # distances from that mix (measured with this clip: Advance +3.2 dB, Color -7.3, Super Nintendo +5.9), so the mix is
-  # a common scale, not a level a cartridge must match, and the Genesis's is the DAC's own. The cartridge is not fixed:
-  # it writes the sample the recording holds. The gap named is that 6.02 dB (gain_db_expected), and 0.5 around it for
-  # the filter (6.0 and 6.2 measured on the two clips here): a cartridge at the same level as the Ruby build, or a
-  # decibel from this, fails the gain check.
+  # The whole sound is held too, to one level gap. The Ruby build (like the native one) mixes a recording's
+  # 8-bit sample at 128 a step (MIX_STEP in native/runtime/rg_sound.c). The Genesis lowering stores the
+  # recording's samples unscaled (genesis/lowering/sound.rb, sample + 128), so its DAC steps half as far a
+  # sample, and the cartridge sits 6 dB under the Ruby build: the DAC's own level, not a fault. The
+  # emulator's output filter moves it a little either way, so the gap is held to 6.02 dB (gain_db_expected)
+  # within half a decibel. A cartridge at the same level as the Ruby build, or a decibel from this, fails
+  # the gain check. The other consoles' cartridges sit at their own distances from that mix, so the mix is a
+  # common scale and not a level a cartridge must match.
   HEARD_AS_RUBY = { quiet_below_db: 40, loudness_db_apart: 3, mel_db_apart: 20, noise_floor_db_apart: 12,
                     rolloff_hz_apart: 6_000, gain_db_expected: 6.02, gain_db_apart: 0.5 }.freeze
 
