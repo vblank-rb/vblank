@@ -116,8 +116,8 @@ module VBlank
         # ...and whose each of them is — see {Mixer#owners}.
         def sound_owners = @mixer.owners
 
-        # The place each log entry started or restarted a recording on — see {Mixer#place_of_entry}.
-        def sound_places = @mixer.place_of_entry
+        # The place each log entry started a recording on — see {Mixer#places_by_entry}.
+        def sound_places = @mixer.places_by_entry
 
         # What this run could not play — see {Mixer#drops}.
         def sound_drops = @mixer.drops

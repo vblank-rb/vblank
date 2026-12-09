@@ -196,4 +196,66 @@ class TestSNESCheckedRunSoundAllowances < Minitest::Test
     failure = assert_raises(Disagreement) { run.run(sample_game, frames: 10) }
     assert_match(/end of pass 1: .*\$4C/, failure.message) # on the pass the sample is keyed, not the one after
   end
+
+  # A checked run for a cartridge that put each recording on the second place when the interpreter chose the
+  # first, and the other way: its record of the places and its KON both say so, as a cartridge choosing the
+  # wrong free place would leave them.
+  private def run_with_places_swapped
+    swap = ->(keys) { ((keys & 0x10) << 1) | ((keys & 0x20) >> 1) | (keys & ~0x30 & 0xFF) }
+    Class.new(SNES::CheckedRun) do
+      define_method(:dsp_registers_after_strikes) do
+        registers = super().dup
+        registers.tap { |r| r.setbyte(DSP::KEY_ON, swap.call(r.getbyte(DSP::KEY_ON))) }
+      end
+      define_method(:recording_places_at) do |frame|
+        places = super(frame)
+        places.empty? ? places : [places[1], places[0], *places.drop(2)]
+      end
+    end.new
+  end
+
+  # The voice a recording is keyed on is the one of the place the interpreter put it on, so a cartridge's own
+  # record of its places cannot make its voice the right one.
+  def test_a_recorded_note_on_the_wrong_recording_voice_disagrees
+    assert_disagrees(run_with_places_swapped, recording_game, /\$4C/)
+  end
+
+  def test_a_sample_on_the_wrong_recording_voice_with_places_to_match_disagrees
+    assert_disagrees_on_the_sample_game(run_with_places_swapped)
+  end
+
+  # A looping sample, then a beep that is keyed after it: the loop's end comes round every frame and is
+  # logged each time, and keyed once.
+  private def looping_sample_game
+    clip = (((-7..7).to_a + (-7..7).to_a.reverse) * 2).map { |n| n * 16 }.pack("c*")
+    build = VBlank::IR::Build
+    build.program(build.enable_sound, build.sample(:clip, clip, 32_000), build.play_sample(:clip, loop: true),
+                  build.beep(1000, duty: :eighth, decay: :none),
+                  build.loop_(build.wait_vblank)).tap { |program| program.console = :snes }
+  end
+
+  def test_the_looping_sample_game_agrees_with_the_interpreter_as_it_is
+    SNES::CheckedRun.new.run(looping_sample_game, frames: 10)
+  end
+
+  # The loop's voice is not keyed again where its loop comes round: a cartridge that does is a restart of
+  # the sample the game started once.
+  def test_a_looping_sample_keyed_again_at_its_loop_end_disagrees
+    failure = assert_raises(Disagreement) { run_keying_at_read(5, 0x10).run(looping_sample_game, frames: 10) }
+    assert_match(/pass 5: .*\$4C/, failure.message)
+  end
+
+  # Two key-ons waiting in the sound unit's list are struck in the order listed, so what shows is the last one
+  # still listed, never the earlier: a stand-in list of two, at the read after the real chime is listed, with KON
+  # showing the earlier one.
+  def test_the_earlier_of_two_listed_key_ons_disagrees_where_effects_strike
+    wrong = Class.new(SNES::CheckedRun) do
+      define_method(:listed_key_ons_each_read) { super().each_with_index.map { |bits, read| read == 17 ? [0x04, *bits] : bits } }
+      define_method(:dsp_registers_after_strikes) do
+        @reads_made = (@reads_made || 0) + 1
+        super().dup.tap { |r| r.setbyte(DSP::KEY_ON, 0x04) if @reads_made == 19 }
+      end
+    end.new
+    assert_disagrees(wrong, striking_game, /pass 19: .*\$4C/)
+  end
 end

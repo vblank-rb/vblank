@@ -94,17 +94,19 @@ module VBlank
           # never keys, and nothing on a pass other than the one that keys it. Between the read before this one
           # (+at+ - 1) and this read, these key-ons are made, and KON is one of them:
           #
-          # * Ones that must show: the log's own (DSPWrites.key_on_values_between) and a recording's voice on the
-          #   pass after its place starts holding the recording (#recording_voice_bits_started). A key-on a pass
-          #   late fails.
-          # * Ones that may show, on the voice of the place the interpreter put the recording on
-          #   (#replayed_recording_bits): a recording the log says plays again, as a looping one does, which is
-          #   logged each time round and keyed once.
-          # * One that was still in the sound unit's list at the read before (Runtime::Strikes.key_ons_listed): the
-          #   unit strikes a listed note at its own tick, so a note listed earlier can be struck after one listed
-          #   later. Measured on a noise tune with a chime on the same ticks
+          # * Ones that must show: the log's own (DSPWrites.key_on_values_between), and the voice of the place the
+          #   interpreter put each recording the log starts on (#interpreter_recording_voice_bits). The places are
+          #   the interpreter's, never the cartridge's own record of them, so a cartridge that picks the wrong place
+          #   does not make its own voice the required one. A key-on a pass late fails. A looping recording is
+          #   logged each time round and keyed once, and the interpreter names no place for a loop coming round, so
+          #   none of those must show, and none may.
+          # * One still in the sound unit's list at the read before (Runtime::Strikes.key_ons_listed): the unit
+          #   strikes a listed note at its own tick, so a note listed earlier can be struck after one listed later.
+          #   Measured on a noise tune with a chime on the same ticks
           #   (test_song_on_driver_wakes_on_the_super_nintendo): the chime's key-on, listed in one window, is
-          #   struck after the noise key-on of the next. Once the list no longer holds it, it is not allowed.
+          #   struck after the noise key-on of the next. Only the last one listed is allowed: the list's commands
+          #   are struck in order, so that is the one left standing, and a drop that turns a listed note into a
+          #   key-off has already taken it out of the list.
           #
           # Where nothing must show, KON may be what the read before held, since the register keeps the last
           # key-on written until another comes.
@@ -113,9 +115,9 @@ module VBlank
             before_logged, before_registers = at.zero? ? [0, nil] : dsp_reads.fetch(at - 1)
             held = registers.getbyte(DSPWrites::KEY_ON)
             must = DSPWrites.key_on_values_between(entries, before_logged, logged, voicing) +
-                   recording_voice_bits_started(at, recording_voices)
-            may = replayed_recording_bits(before_logged...logged, recording_voices)
-            may += listed_key_ons_each_read.fetch(at - 1) if at.positive?
+                   interpreter_recording_voice_bits(before_logged...logged, recording_voices)
+            may = []
+            may << listed_key_ons_each_read.fetch(at - 1).last if at.positive? && listed_key_ons_each_read.fetch(at - 1).any?
             may << (before_registers&.getbyte(DSPWrites::KEY_ON) || 0) if must.empty?
             return if (must + may).include?(held)
 
@@ -123,35 +125,14 @@ module VBlank
                    register: DSPWrites::KEY_ON, got: held)
           end
 
-          # The voice bit of each place the interpreter put a recording on for log entries +entries+ (a range of
-          # the log: a game's sample, a recorded note, a loop reaching its end again), by Reference#sound_places.
-          # A looping recording is logged each time round and keyed once, so such a bit may show and none must,
-          # and only the voice of the place the interpreter chose can: the cartridge's places are the
-          # interpreter's mix slots.
-          def replayed_recording_bits(entries, recording_voices)
+          # The voice bit of the place the interpreter put each recording on that log entries +entries+ (a range
+          # of the log) start: a game's sample or a recorded note (Reference#sound_places). The cartridge's places
+          # are the interpreter's mix slots, each with a voice of its own.
+          def interpreter_recording_voice_bits(entries, recording_voices)
             entries.filter_map do |entry|
               voice = recording_voices[@interpreter_places[entry]] if @interpreter_places.key?(entry)
               1 << voice if voice
             end.uniq
-          end
-
-          # The bit of each recording voice whose place started holding another recording on a pass from the one
-          # the read before read +at+ was taken at, up to the pass before +at+'s own (HeadlessRun#places_by_pass): the
-          # sound program keys a place's voice on in the pass after the one its place fills (measured on the
-          # recording game of test_snes_checked_run_sound_allowances.rb: the place holds the recording at pass 2,
-          # KON shows it at pass 3). A place's index is its voice's place among +recording_voices+
-          # (SNES::Music.recording_voices).
-          def recording_voice_bits_started(at, recording_voices)
-            from = at.zero? ? 0 : dsp_read_passes.fetch(at - 1)
-            (from..(dsp_read_passes.fetch(at) - 1)).flat_map do |pass|
-              now = places_by_pass[pass] or next []
-              earlier = places_by_pass[pass - 1] || []
-              now.each_index.filter_map do |place|
-                next if now[place].first.zero? || now[place].first == earlier.dig(place, 0)
-
-                1 << recording_voices[place] if recording_voices[place]
-              end
-            end
           end
 
           # The interpreter's picture over the cartridge's screen, as the cartridge's Moments hold it
