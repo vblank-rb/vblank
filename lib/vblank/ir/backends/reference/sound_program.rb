@@ -28,6 +28,10 @@ module VBlank
         # ...and that request with the stamp it is picked up by: its row's, or its pass's end.
         SoundRequest = Data.define(:kind, :order, :details, :stamp)
 
+        # A sound effect a timer wake heard, by name and by the wake's number: the wake that took the request in,
+        # which under `effects_start: :on_next_tick` is not the wake the effect starts on.
+        HeardEffect = Data.define(:name, :wake)
+
         # One entry of the sound log with the moment it was made at: the wake that made it (a Wake), or nil
         # for the game's own sound, made by its pass and stamped at the pass's end; and where that moment is
         # on the sound unit's own clock, in samples, or nil on a console whose sound unit keeps none.
@@ -104,6 +108,7 @@ module VBlank
             @stamp_moves = {} # blank frame => the moment its pass's plain requests are stamped at, instead of the blank
             @row_moves = {}   # a request's row stamp => the moment it is stamped at instead
             @row_stamps = []  # the row stamp of each request sent at a row, in the order sent, before any move
+            @heard_effects = [] # each sound effect a timer wake took in (HeardEffect), in the order heard
           end
 
           # Stamp the plain requests of the passes ending at these blanks (frame => moment) at the moment given, in
@@ -118,6 +123,10 @@ module VBlank
 
           # The moment each request sent at a row was stamped at as the game sent it, in the order sent.
           attr_reader :row_stamps
+
+          # Each sound effect a timer wake took in, with the wake's number, in the order heard (HeardEffect). A
+          # request replaced before a wake under `keeps_last_request`, or refused by its group, is not in it.
+          attr_reader :heard_effects
 
           # A request reached as the game runs, kept until a wake picks it up. +at_row+ is its moment for a
           # request sent at a row, or nil for a plain one, stamped as its pass ends. The kinds:
@@ -214,7 +223,10 @@ module VBlank
             due, @requests = @requests.partition { |request| request.stamp < stamp }
             due = due.sort_by { |request| [request.stamp, request.order] }
             due = last_of_each(due) if @keeps_last_request
-            due.each { |request| pick_up(request) }
+            due.each do |request|
+              name = pick_up(request)
+              @heard_effects << HeardEffect.new(name: name, wake: @woken) if request.kind == :effect && name
+            end
           end
 
           # Of +due+, only the last request in each slot (REQUEST_SLOT_BY_KIND), with every request of a

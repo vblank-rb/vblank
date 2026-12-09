@@ -208,6 +208,9 @@ module VBlank
         # The moment each request sent at a row was stamped at, in the order sent (SoundProgram#row_stamps).
         def row_request_stamps = @sound ? @sound.row_stamps : []
 
+        # Each sound effect a timer wake took in, with that wake's number (Reference::SoundProgram#heard_effects).
+        def heard_effects = @sound ? @sound.heard_effects : []
+
         # +save+ is the cartridge's save memory (an IR::SaveImage) — it outlives the
         # interpreter, so passing the same one to two Reference.new(...).run calls models
         # a power cycle (the second boot sees what the first one saved). Defaults to a
