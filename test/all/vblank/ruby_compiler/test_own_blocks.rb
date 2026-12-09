@@ -335,7 +335,6 @@ class TestOwnBlocks < Minitest::Test
     "a Symbol to each given an argument" => [/`&:step` given to `count`/, proc { parts = [OwnBlockPart.new]; m = 0; game_loop { m += parts.count(1, &:step) } }],
     "a block read from a field" => [/`&@add`/, proc { part = OwnBlockHolder.new; m = 0; game_loop { m += part.walk } }],
     "no block handed on" => [/`&nil`|`&none`/, proc { m = 0; none = nil; game_loop { m += 1; [1].each(&none) } }],
-    "a Symbol to map" => [/A block given to `map`/, proc { parts = [OwnBlockPart.new]; m = 0; game_loop { m += parts.map(&:n).size } }],
     "a Symbol to a walk of a String" => [/`&:upcase` given to `each_char`/, proc { m = 0; game_loop { m += 1; "ab".each_char(&:upcase) } }],
     "a Symbol to what may be nil" => [/`&:succ` given to `each`/, proc { m = 0; game_loop { m += 1; xs = m > 2 ? [1, 2] : nil; xs.each(&:succ) } }],
     "a break of two values" => [/`break` of more than one value/, proc { part = OwnBlockPart.new; m = 0; game_loop { m += 1; part.once_each { break 1, 2 } } }],

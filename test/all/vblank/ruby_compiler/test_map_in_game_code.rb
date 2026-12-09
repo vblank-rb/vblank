@@ -15,6 +15,7 @@ class TestMapInGameCode < Minitest::Test
     "rows of text" => proc { m = 0; game_loop { rows = (0...3).map { |r| (0...4).map { |c| (r + c).even? ? "#" : "$" }.join }; m += rows[1].size * 10 + rows.size } },
     "the widest of two texts" => proc { m = 0; game_loop { m += %w[ab abcd].map { |row| row.size }.max } },
     "Symbols" => proc { a = m = 0; game_loop { a += 1; names = [:a, :b].map { |s| s }; m += names[a % 2] == :b ? 1 : 10 } },
+    "a Symbol handed on" => proc { m = 0; game_loop { m += [1, 2].map(&:succ).sum } },
     "a map of a map" => proc { m = 0; game_loop { m += [1, 2].map { |x| [x, x * 2].map { |y| y + 1 }.sum }.sum } },
     "Array.new given a block that gives text" => proc { m = 0; game_loop { rows = Array.new(3) { |at| "#" * (at + 1) }; m += rows[2].size + rows.size } },
     "Array.new of text with no name for the round" => proc { m = 0; game_loop { rows = Array.new(2) { "ab" }; m += rows[0].size + rows[1].size } }
