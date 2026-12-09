@@ -392,6 +392,7 @@ module VBlank
           def mix_see_through_with(*) = raise(RunComparison::AsksTheInterpreter,
                                               "to mix a see-through layer by a console chip's rules (`mix_see_through_with`)")
           def log = refuse_unanswered!(:log)
+          def sound_places = refuse_unanswered!(:sound_places)
           def screen_mode = refuse_unanswered!(:screen_mode)
           def sprites_by_depth = refuse_unanswered!(:sprites_by_depth)
           def write_save_copy(*) = refuse_unanswered!(:write_save_copy)
