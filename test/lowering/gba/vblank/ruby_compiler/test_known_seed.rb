@@ -53,7 +53,7 @@ class TestKnownSeed < Minitest::Test
 
   private def digest_of_build(forced: true)
     VBlank::RubyCompiler::KnownSeed.with(folder: @folder, forced: forced) do
-      Digest::SHA256.hexdigest(game_counting_runs.build_rom(console: :gba, from_cache: false).buffer.to_s)
+      Digest::SHA256.hexdigest(game_counting_runs.build_rom(console: :gba, from_cache: false, out: StringIO.new, err: StringIO.new).buffer.to_s)
     end
   end
 
