@@ -33,6 +33,8 @@ class TestPlaythroughSteering < Minitest::Test
   private def catching
     VBlank.playthrough "catch three" do
       steer "catch the prize three times", within: 500 do |game|
+        # Before the first frame, memory holds what it held at power-on: all ones on the Color.
+        next [] unless game.game_started?
         next :done if game.var(:caught) >= 3
 
         if game.var(:me) < game.var(:prize) then [:right]
