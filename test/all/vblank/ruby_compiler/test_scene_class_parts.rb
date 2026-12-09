@@ -633,9 +633,64 @@ class TestSceneClassParts < Minitest::Test
     end
   end
 
+  def test_a_scene_line_above_the_games_screen_line_is_refused
+    refused("scene above screen", /`scene PartsOneBlock`.*above the game's `screen :tiled` line.*put the `screen` line above the `scene` line/m, on: :compiled) do
+      TestSceneClassParts.block_picture(self)
+      play = scene PartsOneBlock
+      screen :tiled
+      game_loop { play.update }
+    end
+  end
+
+  def test_a_scene_line_inside_a_layer_block_is_refused
+    refused("scene in a layer", /`scene PartsOneBlock` is inside `layer :front`.*put the `layer :front` block inside `initialize`/m, on: :compiled) do
+      screen :tiled
+      layers :behind, :front
+      TestSceneClassParts.block_picture(self)
+      play = nil
+      layer(:front) { play = scene PartsOneBlock }
+      game_loop { play.update }
+    end
+  end
+
+  def test_a_scene_line_inside_another_scenes_initialize_is_refused
+    refused("scene in initialize", /`scene PartsOneBlock` is inside the `initialize` of PartsMakesAScene.*write each `scene` line on its own/m, on: :compiled) do
+      screen :tiled
+      TestSceneClassParts.block_picture(self)
+      outer = scene PartsMakesAScene
+      game_loop { outer.update }
+    end
+  end
+
+  def test_a_scene_reading_the_screens_size_before_its_size_line_is_refused
+    refused("size read before size line", /reads the screen's size \(`screen_width`\) before `screen :bitmap, size: \[160, 100\]`.*put the `screen` line first in the scene/m, on: :compiled) do
+      screen :bitmap, size: [320, 200]
+      play = scene PartsReadsSizeFirst
+      game_loop { play.update }
+    end
+  end
+
+  # An error thrown out of a scene's `initialize` and rescued by the game leaves the builder out of that scene's setup: the next
+  # `scene` line is judged on its own, and the one left over is the failed scene, which nothing runs. Were the builder left in
+  # the failed `initialize`, the next line would be refused as inside it.
+  def test_the_builder_is_put_back_after_a_scene_initialize_fails
+    refused("scene after a failed initialize", /`scene PartsChangesItsBackground`.*update.*never runs/m, on: :compiled) do
+      screen :tiled
+      TestSceneClassParts.block_picture(self)
+      tiles :ground, "#" => :block
+      begin
+        scene PartsChangesItsBackground
+      rescue ArgumentError
+        nil
+      end
+      play = scene PartsOneBlock
+      game_loop { play.update }
+    end
+  end
+
   # What a scene declares is made for the kind of screen it has: a `screen` line after what it declared is refused.
   def test_another_kind_of_screen_in_update_is_refused
-    refused("screen :bitmap in update", /`screen :bitmap` line/, on: :compiled) do
+    refused("screen :bitmap in update", /`screen :bitmap` line.*To fix this, put the `screen` line first in `initialize`/m, on: :compiled) do
       screen :tiled
       TestSceneClassParts.block_picture(self)
       play = scene PartsSwitchesScreen
@@ -678,4 +733,23 @@ end
 class PartsSwitchesScreen < VBlank::Scene
   def initialize = sprite(:block, at: [0, 0])
   def update = screen(:bitmap)
+end
+
+class PartsOneBlock < VBlank::Scene
+  def initialize = sprite(:block, at: [0, 0])
+  def update = nil
+end
+
+class PartsMakesAScene < VBlank::Scene
+  def initialize = @inner = scene(PartsOneBlock)
+  def update = nil
+end
+
+class PartsReadsSizeFirst < VBlank::Scene
+  def initialize
+    @width = screen_width
+    screen :bitmap, size: [160, 100]
+  end
+
+  def update = nil
 end
