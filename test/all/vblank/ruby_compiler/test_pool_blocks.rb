@@ -112,3 +112,86 @@ class TestPoolBlockRefusals < Minitest::Test
     end
   end
 end
+
+# A field of a thing of a pool written in game code: a fraction or a value the game works out plays as on the old front end,
+# and a field the pool lacks or a value no field holds is refused in words.
+class TestPoolFieldWrites < Minitest::Test
+  include RubyAnswers
+
+  private def same_as_old_front_end(passes, reads, &game)
+    old = played_game(passes, :rewritten, &game)
+    built = played_game(passes, :compiled, &game)
+    reads.each { |read| assert_equal old[read], built[read], "#{read} after #{passes} passes" }
+    old
+  end
+
+  def test_a_fraction_written_to_a_fraction_field_plays_as_on_the_old_front_end
+    old = same_as_old_front_end(3, %i[shown]) do
+      shown = 0.0
+      things = pool :thing, x: 0.0, capacity: 2
+      things.spawn(x: 1.0)
+      game_loop { things.each { |thing| shown = (thing.x = 0.75) } }
+    end
+
+    assert_equal 0.75, old[:shown]
+  end
+
+  def test_a_fraction_the_game_works_out_written_to_a_field_plays_as_on_the_old_front_end
+    same_as_old_front_end(3, %i[shown]) do
+      shown = 0.0
+      step = var(:step, 0.5)
+      things = pool :thing, x: 0.0, capacity: 2
+      things.spawn(x: 1.0)
+      game_loop { things.each { |thing| thing.x = step * 2.5; shown = thing.x } }
+    end
+  end
+
+  # A fraction into a field of whole numbers is the field's own error, as on the old front end.
+  def test_a_fraction_written_to_a_whole_field_gets_the_fields_own_error
+    game = proc do
+      things = pool :thing, x: 0, capacity: 2
+      things.spawn(x: 1)
+      game_loop { things.each { |thing| thing.x = 0.5 } }
+    end
+    %i[rewritten compiled].each do |front_end|
+      error = assert_raises(ArgumentError, front_end.to_s) { built_program(front_end, &game) }
+      assert_match(/holds whole numbers/, error.message, front_end.to_s)
+    end
+  end
+
+  def test_a_field_the_pool_lacks_is_refused_naming_its_fields
+    refused("a field the pool lacks", /no field :zz\. Its fields are :x/, on: :compiled) do
+      things = pool :thing, x: 0, capacity: 2
+      things.spawn(x: 1)
+      game_loop { things.each { |thing| thing.zz = 1 } }
+    end
+  end
+
+  def test_a_name_no_field_or_variable_has_is_refused_at_build_time
+    refused("a name given to a number field", /name :foo given to the field :x/, on: :compiled) do
+      things = pool :thing, x: 0, capacity: 2
+      things.spawn(x: 1)
+      game_loop { things.each { |thing| thing.x = :foo } }
+    end
+  end
+
+  def test_the_name_of_a_variable_given_to_a_field_plays_as_on_the_old_front_end
+    old = same_as_old_front_end(2, %i[shown]) do
+      shown = 0
+      speed = var(:speed, 7)
+      things = pool :thing, x: 0, capacity: 2
+      things.spawn(x: 1)
+      game_loop { things.each { |thing| thing.x = :speed; shown = thing.x } }
+    end
+
+    assert_equal 7, old[:shown]
+  end
+
+  def test_a_value_no_field_holds_is_refused
+    refused("a String given to a field", /String given to the field :x/, on: :compiled) do
+      things = pool :thing, x: 0, capacity: 2
+      things.spawn(x: 1)
+      game_loop { things.each { |thing| thing.x = "no" } }
+    end
+  end
+end

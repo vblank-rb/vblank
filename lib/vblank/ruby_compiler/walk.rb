@@ -1092,20 +1092,41 @@ end
       # Is +name+ on +receiver+ a sprite's `x=` or `y=`?
       def sprite_writer?(receiver, name) = %i[x= y=].include?(name) && PLACED_SPRITES.any? { |kind| receiver.instance_of?(kind) }
 
-      # Is +name+ on +receiver+ the writer of a field of a thing of a pool (`guard.ticks = 3`, `guard.state = :chase`), given
-      # a number or a name the field was declared with?
+      # Is +name+ on +receiver+ a writer, `guard.ticks = 3`, `guard.state = :chase`, of a thing of a pool? What it is given
+      # and whether the pool has the field are asked where it is built (#place_pool_field).
       def pool_field_place?(receiver, name, arguments, keywords)
-        receiver.instance_of?(DSL::Pool::Instance) && name.end_with?("=") && keywords.empty? && arguments.one? &&
-          (Kinds.of(arguments.first) == :number || arguments.first.is_a?(Symbol)) && !receiver.field_place(name.to_s.chomp("=").to_sym).nil?
+        receiver.instance_of?(DSL::Pool::Instance) && name.match?(/\A[a-z_]\w*=\z/) && keywords.empty? && arguments.one?
       end
 
       # A field of a pool's thing changed at +node+ to +given+, kept first where the answer is used, as a sprite's is
-      # (#place_sprite).
+      # (#place_sprite). A field the pool lacks, and a value no field holds, are refused in words.
       def place_pool_field(node, thing, name, given)
+        refuse_pool_field_write!(node, thing, name.to_s.chomp("=").to_sym, given)
         Fractions.refuse_unkept_place!(given, place(node))
         kept = played?(given) && !unused?(node) ? @builder.hidden_variable(:copy, like: given).tap { |copy| copy.store!(given) } : given
         thing.field_place(name.to_s.chomp("=").to_sym).store!(kept)
         kept
+      end
+
+      # Refuses `thing.field = given` at +node+ where the pool has no such field, or where +given+ is not a whole number, a
+      # fraction, a name the field was declared with, or the name of a variable of the game. Ruby's `NoMethodError` says only
+      # that the method is missing; a field written wrong is told with the fields the pool has.
+      def refuse_pool_field_write!(node, thing, field, given)
+        pool = thing.pool_name
+        unless thing.field_place(field)
+          raise Refused.at(place(node), "`#{field}=` on a thing of the pool `#{pool}`", why: "The pool has no field :#{field}. Its fields are #{thing.field_words}.",
+                                                                                   fix: "To fix this, write a field the pool has, or add `#{field}: 0` where the pool is declared.")
+        end
+        if given.is_a?(Symbol)
+          return if thing.name_field?(field) || @builder.variable_declared?(given)
+
+          raise Refused.at(place(node), "The name :#{given} given to the field :#{field} of the pool `#{pool}`", why: "The field holds a number, and :#{given} is not a variable of the game.",
+                                                                                                         fix: "To fix this, give a number, or declare the field with a name, such as `#{field}: :#{given}`.")
+        end
+        return if %i[number fraction].include?(Kinds.of(given))
+
+        raise Refused.at(place(node), "#{Kinds::Variable.class_words(given).sub(/\A[a-z]/, &:upcase)} given to the field :#{field} of the pool `#{pool}`", why: "A field holds a whole number, a fraction or a name.",
+                                                                                                                                                    fix: "To fix this, give the field a number.")
       end
 
       # The sprite's number changed at +node+, and what the assignment gives: the number stored, as it was then. A

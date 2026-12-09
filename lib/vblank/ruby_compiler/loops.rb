@@ -356,7 +356,7 @@ module VBlank
 
             make_played_where_nil_ends_it!
             refuse_endless_build_loop!(node, rounds += 1)
-            refuse_bare_number_loop!(node) if number_taken_as_true && !leaves_the_loop?(node.statements)
+            refuse_bare_number_loop!(node) if number_taken_as_true && !ends_loop?(node.statements)
             # Past the most rounds written out the rounds walked are taken back and the loop is the game's, as a counted walk's is.
             raise PlayedJump, @loops.last if rounds > MOST_ROUNDS_WRITTEN_OUT
             break if round_of_statements(round, node.statements) == :break
@@ -455,12 +455,12 @@ module VBlank
       end
 
       # Whether a `break`, a `return` or a `raise` written in +node+ can end the loop it is in.
-      def leaves_the_loop?(node)
+      def ends_loop?(node)
         return false if node.nil?
         return true if node.is_a?(Prism::BreakNode) || node.is_a?(Prism::ReturnNode)
         return true if node.is_a?(Prism::CallNode) && node.receiver.nil? && %i[raise fail throw exit abort].include?(node.name)
 
-        node.compact_child_nodes.any? { |child| leaves_the_loop?(child) }
+        node.compact_child_nodes.any? { |child| ends_loop?(child) }
       end
 
       # A test that is one name and nothing more: `while left`.
@@ -495,7 +495,7 @@ module VBlank
         receiver = scene_or_game(node, receiver, node.name) if receiver.is_a?(DSL::Scene)
         return once(node) if node.receiver && once_on_builder?(node, receiver)
         return verb_with_block(node, receiver, block) if block_verb?(receiver, node.name)
-        return verb_given_a_block_it_rejects(node, receiver) if receiver.equal?(@builder) && BlockTakers::TAKING_NONE.include?(node.name)
+        return apply_verb_that_takes_no_block(node, receiver) if receiver.equal?(@builder) && BlockTakers::TAKING_NONE.include?(node.name)
 
         refuse_in_scene!(node) if receiver.equal?(@builder) && node.name == :in_scene && Calls.verb?(receiver, :in_scene)
         if own_method(settled(receiver, node), node.name)
@@ -531,7 +531,7 @@ module VBlank
 
       # A verb that takes no block (BlockTakers::TAKING_NONE), given one at +node+: the verb's own error says so, as on
       # today's front end.
-      def verb_given_a_block_it_rejects(node, receiver)
+      def apply_verb_that_takes_no_block(node, receiver)
         arguments, keywords = arguments(node)
         @builder.noting_verb_error { Calls.apply(receiver, node.name, arguments, keywords) { nil } }
       end
@@ -613,10 +613,12 @@ module VBlank
       # The verbs whose block runs where the verb is written, on some passes or some rounds: their
       # block is walked here, inside the walk's scopes, as a played branch's side is. `inside` runs its
       # block once, at once, drawing in an area of the screen: walked as a played side too, which asks no
-      # more of the block than Ruby's single run does, but keeps a local it sets as a variable. `layer` is
-      # not here: what its block declares is setup, and in per-frame code it is refused. `menu` runs its
-      # block once, at once, handed the rows to add to; a row's own block is refused (BlockTakers).
-      BLOCK_VERBS = %i[every after repeat inside menu drawing_for_local_player].freeze
+      # more of the block than Ruby's single run does, but keeps a local it sets as a variable. `layer` in per-frame
+      # code runs its block once, at once, as `inside` does: what it declares is setup and is refused there, and a line
+      # the game plays in it is walked where it is written. `menu` runs its block once, at once, handed the rows to add
+      # to; a row's own block is walked as game code too (HANDLE_BLOCK_METHODS). `drawing_for_local_player` runs its
+      # block once, at once, handed the player number.
+      BLOCK_VERBS = %i[every after repeat inside layer menu drawing_for_local_player].freeze
 
       # The methods of handles whose block runs where the method is written, under the method's own
       # tests: `bounce!` runs it at each turn.

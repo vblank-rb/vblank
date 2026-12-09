@@ -28,6 +28,18 @@ stays for the lowering's own tests and for a reader following a build; a game ne
 | `sparks.min`, `max`, `minmax` | one walk each, by the Struct's own order |
 | `sparks.blocked_by(room)`, `sparks.put_in_layer :walking` | VBlank's words: the pool's own, told on `collision.md` and `layers.md` |
 
+**Writing a field of a thing in game code.** In a walk, or in a routine of the pool (`pool.func`), `thing.field = value`
+changes one field of that thing, where the walk's thing is. The value is one of these:
+
+- a whole number, a fraction or a number the game works out. A fraction goes into a field declared with a fraction
+  (`x: 0.0`). Into a field of whole numbers it raises the field's own error, as on the `pool` verb.
+- a name, for a field declared with one (`state: :idle`). A new name joins the names the field holds.
+- the name of a variable of the game, as a Symbol (`thing.x = :speed`). A Symbol that is no variable, for a field that
+  holds numbers, is refused when the game builds, so a wrong name cannot read as 0.
+
+The write gives the number it stored. A field the pool lacks is refused naming the fields it has. Any other value, such
+as a String, is refused too.
+
 **Where each setting is written:**
 
 - `capacity:` and `fast:` on `Array.new`. `capacity:` is needed; `fast:` is told on `lists.md`

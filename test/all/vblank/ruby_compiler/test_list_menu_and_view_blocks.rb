@@ -3,7 +3,7 @@
 require "test_helper"
 require "ruby_answers"
 
-# A `list`'s `each` and `each_with_index`, a menu row's block and `drawing_for_local_player`'s are game code the cartridge
+# A `list`'s `each` and `each_with_index`, a menu row's block, `layer` where the game plays and `drawing_for_local_player`'s are game code the cartridge
 # runs as the game plays. On the compiler they are walked as game code where they are written. The answer key is the same
 # game on today's front end.
 class TestListMenuAndViewBlocks < Minitest::Test
@@ -103,6 +103,25 @@ class TestListMenuAndViewBlocks < Minitest::Test
     assert_equal pixels.first, pixels.last
     refute_equal 0, pixels.last.first
     assert_equal 0, pixels.last.last
+  end
+
+  # A `layer` block where the game plays runs its lines there, once, as the old front end does.
+  def test_layer_in_game_code_plays_as_on_the_old_front_end
+    old = same_as_old_front_end(3, %i[count]) do
+      screen :tiled
+      layers :back, :front
+      image(:brick, "#" => :orange) { "#" }
+      tiles(:ground, "#" => :brick)
+      background(:floor, tiles: :ground, map: ["#"])
+      count = 0
+      func(:bump) { layer(:front) { count += 2 } }
+      game_loop do
+        count += 1
+        call :bump
+      end
+    end
+
+    assert_equal 9, old[:count]
   end
 
   # The player number is not kept in a variable, so a block that changes the game is refused as on the old front end.

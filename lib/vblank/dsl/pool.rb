@@ -609,6 +609,9 @@ module VBlank
       # Whether +name+ is one of this pool's fields (used by an instance handle).
       def field?(name) = @fields.key?(name) # :nodoc:
 
+      # Was +field+ declared with a name, `state: :idle`?
+      def name_field?(field) = @field_names.key?(field) # :nodoc:
+
       # Adds a live thing to the pool, setting the fields named.
       #
       # A field left out starts at the value it was declared with. All the fields are set
@@ -1599,6 +1602,12 @@ module VBlank
         # The place of the field +name+ at this instance's slot, or nil where the pool has no such field. Asked by the
         # plain Ruby compiler's walk, which stores into it where game code writes `thing.name = number`.
         public def field_place(name) = @pool.field?(name) ? @pool.field_ref(name, @index) : nil # :nodoc:
+
+        # The pool's name, whether it declared +field+ with a name (`state: :idle`), and its fields in words, for the same walk's
+        # refusals of a write that no field takes.
+        public def pool_name = @pool.name # :nodoc:
+        public def name_field?(field) = @pool.name_field?(field) # :nodoc:
+        public def field_words = @pool.field_names.map { |each| ":#{each}" }.join(", ") # :nodoc:
 
         # A field read like `b.x` becomes a FieldRef at this instance's slot.
         def method_missing(name, *args)

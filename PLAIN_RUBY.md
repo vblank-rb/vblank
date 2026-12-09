@@ -320,7 +320,7 @@ A Range of game numbers, `low..high`, builds. `a <=> b` and `[a, b] <=> [c, d]` 
 
 ### An Array of Structs
 
-Many things of one kind, each with fields, are an Array of Structs: bullets, enemies, sparks. Where game code puts `Spark.new(...)` into an Array made with `capacity:`, the game keeps it as a pool. Each thing a walk hands the block is a `Spark` whose fields change where they stand.
+Many things of one kind, each with fields, are an Array of Structs: bullets, enemies, sparks. Where game code puts `Spark.new(...)` into an Array made with `capacity:`, the game keeps it as a pool. Each thing a walk hands the block is a `Spark` whose fields change where they stand. A field takes a whole number, a fraction or a number the game works out, as `spark.vy = 1.5` does.
 
 ```ruby
 Spark = Struct.new(:x, :y, :vy)
