@@ -82,6 +82,8 @@ module VBlank
                        list_drop list_sort list_pack if else repeat break_repeat next_repeat stop_full enable_sound
                        scroll_background background_colors place_bar color_list_holds copy_tiles load_sprite_tiles].freeze # :nodoc:
 
+      HOLDERS = %i[if else repeat loop].freeze # :nodoc: The statements that hold others
+
       # What a verb that a block cannot use is told, where the verb records no statement to be told by.
       WHY_REFUSED = {
         frames: "is for code that runs each frame",
@@ -115,6 +117,7 @@ module VBlank
         @scene_laid_out = setup.name
         @container_stack = [setup.node]
         open_scene_screen(setup.screen || screen.with(size_read: nil, line_written: false))
+        error_around = $!
         yield
       ensure
         if around
@@ -122,6 +125,8 @@ module VBlank
           @scene_setup, @building_scene, @current_scene_gate, @scene_laid_out, @container_stack = around
           open_scene_screen(screen)
           @shown_while.slice!(tests_open..) # an error leaves open the test it is under
+          # However the block was left, but for an error of its own, which says what is wrong first.
+          refuse_mixed_test!(setup, shown) if $!.equal?(error_around)
           move_setup_lines_out(setup, shown)
         end
       end
@@ -155,6 +160,22 @@ module VBlank
       def declared_by_scene?(statement)
         SCENES_OWN.include?(statement.kind) ||
           (statement.kind == :set && statement.var == IR::Nodes::Program::SHOWN_SCREEN_VARIABLE)
+      end
+
+      # A test or a loop in `initialize` is recorded once and run on every pass of the scene, where Ruby ran it one time. So
+      # what is under one is all the scene's (a sprite, a background) or all setup (a line that changes a field or a number).
+      def refuse_mixed_test!(setup, shown)
+        setup.node.children.drop(shown).each do |statement|
+          next unless HOLDERS.include?(statement.kind)
+
+          lines = statement.each.reject { |inner| HOLDERS.include?(inner.kind) || (inner.class.role == :declaration && !declared_by_scene?(inner)) }
+          next if lines.all? { |inner| declared_by_scene?(inner) } || lines.none? { |inner| declared_by_scene?(inner) }
+
+          raise ArgumentError, "A test or a loop in #{setup.declaring_code_words} (scene at #{setup.at}) holds a sprite or a background " \
+                               "and also a line that changes a number or an Array. #{setup.runs_once_words} so the loop would run again " \
+                               "each pass of the scene. To fix this, put the line that changes the number outside the test or the loop, " \
+                               "or in #{setup.body_words}."
+        end
       end
 
       # A test or a loop of the game's own, in a scene's `initialize`, on a number the game changes. `initialize` runs

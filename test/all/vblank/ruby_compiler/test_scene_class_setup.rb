@@ -84,6 +84,21 @@ class SetupSpritesByRepeat < VBlank::Scene
   end
 end
 
+# A scene whose `initialize` counts a field in the same loop that makes a sprite.
+class SetupCountsInSpriteLoop < VBlank::Scene
+  attr_reader :made
+
+  def initialize
+    @made = 0
+    repeat(1) do
+      @made += 1
+      sprite :block, at: [40, 40]
+    end
+  end
+
+  def update = nil
+end
+
 # What a scene class's `initialize` puts up is there from the scene's first pass, played on the interpreter: a bend that reads the
 # scene's own number, an Array filled one time, and an Array of sprites that is full on the first pass.
 class TestSceneClassSetup < Minitest::Test
@@ -188,6 +203,16 @@ class TestSceneClassSetup < Minitest::Test
       screen :tiled
       TestSceneClassSetup.block_picture(self)
       play = scene SetupSpritesByRepeat
+      game_loop { play.update }
+    end
+  end
+  # A loop that makes a sprite and also changes a field would run again on each pass of the scene, where Ruby ran
+  # `initialize` one time (a count of 1 on every pass in Ruby, a count that grows in the game): refused.
+  def test_a_loop_in_initialize_that_makes_a_sprite_and_counts_a_field_is_refused
+    refused("mixed loop in initialize", /A test or a loop in the `initialize` of SetupCountsInSpriteLoop.*holds a sprite or a background and also a line that changes a number.*outside the test or the loop/m, on: :compiled) do
+      screen :tiled
+      TestSceneClassSetup.block_picture(self)
+      play = scene SetupCountsInSpriteLoop
       game_loop { play.update }
     end
   end
