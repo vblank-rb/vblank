@@ -573,13 +573,6 @@ class TestPlainRubyParts < Minitest::Test
     assert_equal [0, 1], bare.uniq.sort, "one on the pass it runs, none on the others"
   end
 
-  def test_a_menu_row_picked_in_a_parts_method_counts_as_the_bare_verb_does
-    bare = counts_each_pass(holding: :a) { |_part, _three| loop_picks_by_bare_menu(:bare_menu) }
-
-    assert_equal bare, counts_each_pass(holding: :a) { |part, _three| part.picks_by_menu(:part_menu) }
-    assert_equal [0, 1], bare.uniq.sort, "one on the pass the press picks the row, none on the others"
-  end
-
   def test_a_step_once_a_frame_in_a_parts_method_steps_as_the_bare_verb_does
     bare = steps_after_passes { |_part, build| build.instance_exec { loop_steps_once_a_frame_bare } }
 

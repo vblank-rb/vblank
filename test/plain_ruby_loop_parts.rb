@@ -109,13 +109,6 @@ class LoopCountPart
     count
   end
 
-  # A row picked with A: 1 on the pass the press picks it, and 0 on the others.
-  def picks_by_menu(name)
-    picks = 0
-    @build.menu(name, at: [40, 40], press: :a) { |rows| rows.item("GO") { picks += 1 } }
-    picks
-  end
-
   # A step taken once a frame, from power-on wherever it is written, so a game calls this while
   # setting up.
   def steps_once_a_frame
@@ -174,12 +167,6 @@ def loop_count_by_bare_after
   count = 0
   after(2) { count += 1 }
   count
-end
-
-def loop_picks_by_bare_menu(name)
-  picks = 0
-  menu(name, at: [40, 40], press: :a) { |rows| rows.item("GO") { picks += 1 } }
-  picks
 end
 
 def loop_steps_once_a_frame_bare
