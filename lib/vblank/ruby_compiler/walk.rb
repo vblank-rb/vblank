@@ -955,7 +955,7 @@ module VBlank
       def call(node)
         refuse_reflection!(node)
         if node.name == :raise && node.receiver.nil? && !node.block && core_method?(@self, :raise, Kernel)
-          return library_walk? ? raise_while_building(node) : raise_as_stop(node)
+          return library_walk? && @played_depth.zero? ? raise_while_building(node) : raise_as_stop(node)
         end
         return name_error_stop(node) if node.variable_call? && @self.equal?(@builder) && !@builder.respond_to?(node.name, true)
 
