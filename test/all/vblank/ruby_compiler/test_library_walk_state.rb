@@ -107,4 +107,16 @@ class TestLibraryWalkState < Minitest::Test
 
     assert_equal 2, player[:ticks]
   end
+
+  def test_a_verb_may_keep_an_array_on_the_builder_and_add_to_it
+    game = VBlank.game("KEEPS", consoles: %i[gba], plain_ruby: :compiled) do
+      uses LibraryWalkPacks::KeepsAListOnTheBuilder
+      screen :bitmap
+      meet_color :red
+      meet_color :green
+      game_loop { meet_color :red }
+    end
+
+    game.checked_program(err: nil, console: :gba)
+  end
 end

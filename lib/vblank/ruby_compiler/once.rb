@@ -482,6 +482,8 @@ module VBlank
         return now unless now.nil?
 
         made = value(node.value)
+        # A verb adds to the list or Hash it keeps for the build, but a walked literal is frozen.
+        made = made.dup if (made.is_a?(Array) || made.is_a?(Hash)) && made.frozen?
         Places.set_field(@self, name, made)
         made
       end

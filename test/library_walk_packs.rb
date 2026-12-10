@@ -143,6 +143,15 @@ module LibraryWalkPacks
     def kept_answers = @kept_answers ||= {}
   end
 
+  # A verb that keeps an Array on the builder and adds to it, as one keeps colours it has met.
+  module KeepsAListOnTheBuilder
+    def meet_color(color)
+      @met_colors ||= []
+      @met_colors << color unless @met_colors.include?(color)
+      @met_colors.size
+    end
+  end
+
   # A verb that writes numbers of a light, given known numbers.
   module WritesLightNumbers
     def dim_the_light_fully
