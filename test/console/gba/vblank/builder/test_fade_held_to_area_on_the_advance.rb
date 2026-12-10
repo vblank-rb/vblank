@@ -112,17 +112,17 @@ class TestFadeHeldToAreaOnTheAdvance < Minitest::Test
   # The view of a first-person game fading out with its status bar left alone, and coming back:
   # `fade_out` and `fade_in` say the rectangle once, the way they say `under:`.
   private def fading_view
-    program do
+    VBlank.game("FADEVIEW", consoles: %i[gba], plain_ruby: :compiled) do
       screen :bitmap
       clear_screen :white
       fill_rect 0, 128, 240, 32, :blue
-      step = var :step, 0
+      step = 0
       game_loop do
         step += 1
         fade_out frames: 6, inside: [0, 0, 240, 128] if step == 2
         fade_in if step == 12
       end
-    end
+    end.program(console: :gba)
   end
 
   def test_fade_out_held_to_the_view_leaves_the_status_bar_as_drawn
@@ -207,11 +207,11 @@ class TestFadeHeldToAreaOnTheAdvance < Minitest::Test
   # handing over to a tiled game, each fading part of itself, and a tint said on the tiled
   # screen kept onto the bitmap one, which reaches the whole of it.
   def test_a_held_fade_crosses_a_change_of_screen
-    game = program do
+    game = VBlank.game("FADECROSS", consoles: %i[gba], plain_ruby: :compiled) do
       image(:white_tile, "#" => :white) { (["#" * 8] * 8).join("\n") }
       tiles :set, "#" => :white_tile
-      mode = var :mode, 0
-      step = var :step, 0
+      mode = 0
+      step = 0
       scene(:title) do
         screen :bitmap
         clear_screen :white
@@ -228,9 +228,12 @@ class TestFadeHeldToAreaOnTheAdvance < Minitest::Test
         step += 1
         mode = 1 if step == 4
         mode = 0 if step == 10
-        call({ 0 => :title, 1 => :play }, number: :mode)
+        case mode
+        when 0 then call :title
+        when 1 then call :play
+        end
       end
-    end
+    end.program(console: :gba)
     [2, 6, 9, 14].each { |frames| assert_backends_agree(game, frames: frames, console_frames: frames + 2) }
   end
 
