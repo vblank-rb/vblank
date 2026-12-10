@@ -1122,6 +1122,7 @@ end
       # method on known inputs, or a core operator with a played side. Nothing else runs while
       # building.
       def apply(node, receiver, name, arguments, keywords)
+        return light_number_written(receiver, name, arguments.first) if light_number_written?(receiver, name, arguments)
         return library_slot_store(receiver, arguments) if library_slot_written?(receiver, name, arguments)
         return library_call(node, receiver, name, arguments, keywords) if library_known_call?(receiver, name, arguments, keywords)
         return stand_in_call(node, receiver, name, arguments, keywords) if StandIns.answers?(receiver)
@@ -1219,7 +1220,6 @@ end
         answer = part_call(node, receiver, name, arguments, keywords)
         return answer unless answer.equal?(NOT_A_PART)
         return no_method_stop(node, name) if receiver.nil? && !nil.respond_to?(name)
-        return light_number_written(receiver, name, arguments.first) if light_number_written?(receiver, name, arguments)
 
         refuse_not_built!(node, "`#{name}` on #{Kinds::Variable.class_written(receiver)}")
       end

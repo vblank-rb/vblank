@@ -132,4 +132,14 @@ module LibraryWalkPacks
       nil
     end
   end
+
+  # A verb that writes numbers of a light, given known numbers.
+  module WritesLightNumbers
+    def dim_the_light_fully
+      light = spotlight at: [120, 80], radius: 40, dark: 0
+      light.radius = 0
+      light.dark = 100
+      nil
+    end
+  end
 end

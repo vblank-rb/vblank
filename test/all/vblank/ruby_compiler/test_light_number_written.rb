@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "library_walk_packs"
 
 # `light.radius = n` and `light.dark = n` in game code change the light's own numbers, as the
 # light's readers name them.
@@ -34,5 +35,19 @@ class TestLightNumberWritten < Minitest::Test
     outside = pixel_after(5)
 
     refute_equal outside, pixel_after(8), "darker once the dark is 100"
+  end
+
+  def test_a_verb_of_the_library_writes_known_numbers_to_a_light
+    game = VBlank.game("LIGHT", consoles: %i[gba], plain_ruby: :compiled) do
+      uses LibraryWalkPacks::WritesLightNumbers
+      screen :tiled
+      image(:white_tile, "#" => :white) { (["#" * 8] * 8).join("\n") }
+      tiles :set, "#" => :white_tile
+      background :room, tiles: :set, map: ["#" * 32] * 32
+      dim_the_light_fully
+      game_loop {}
+    end
+
+    assert_equal VBlank::Testing.shown(:black), game_player.run(game.program(console: :gba), frames: 3).screen.pixel(140, 80)
   end
 end
