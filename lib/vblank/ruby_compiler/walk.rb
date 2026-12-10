@@ -938,19 +938,42 @@ module VBlank
         receiver = taken(receiver) unless changed_by_word?(receiver, node.name)
         note_bounce_speed_played(node)
         arguments, keywords = drawn_with_room?(node) ? words_as_pieces { arguments(node) } : verb_arguments(node, receiver)
-        apply(node, settled(receiver, node), node.name, arguments, keywords)
+        live = test_of_handle?(receiver, node.name)
+        answer = apply(node, settled_unless_handle(receiver, node, live), node.name, arguments, keywords)
+        note_lazy_test(answer) if live
+        answer
       end
+
+      # +answer+, a test or a number worked out from variables the game made and read where it is
+      # used, is one that stays lazy: another test or number worked out from it reads those
+      # variables where it is used too.
+      def note_lazy_test(answer)
+        return unless answer.is_a?(DSL::Condition) || answer.is_a?(DSL::Value)
+
+        (@lazy_tests ||= {}.compare_by_identity)[answer.node] = true
+      end
+
+      # Is +receiver+ a `var` the game made, asked a question (`==`, `<`) by +name+? Ruby's answer
+      # is a test that reads the variable each time it is asked, as a Condition kept in a local
+      # is, so a copy made here would show the number as it was and not as it is where the test
+      # is used.
+      def test_of_handle?(receiver, name) = TEST_NAMES.include?(name) && handle_unwritten?(receiver)
 
       # Verbs that name a variable of the game in their arguments:
       # `bounce!` changes the speed it is given, and `keep` and `peek` name the variable they are
       # given, so each needs the variable itself, never a copy.
       NAMING_VARIABLES = %i[bounce! keep peek].freeze
 
+      # The words that ask a number a question, or work one out, whose answer reads the variable
+      # where it is used.
+      TEST_NAMES = %i[== != < <= > >= + - * & | ^ << >>].freeze
+
       # The arguments of the call of +receiver+ at +node+. A method of the game's is handed the
       # variables themselves, as Ruby hands it the objects, so what it changes with
       # `store!` or `increase!` is the game's variable and no copy.
       def verb_arguments(node, receiver)
         return arguments(node, handles_live: true) if own_method(receiver.is_a?(Order::Taken) ? receiver.value : receiver, node.name)
+        return arguments(node, handles_live: true) if test_of_handle?(receiver, node.name)
         return arguments(node) unless NAMING_VARIABLES.include?(node.name)
 
         reading_live { arguments(node) }
@@ -1685,9 +1708,21 @@ end
       # +given+ as it is where +handles_live+ and it is a `var` the game made that nothing wrote since Ruby read it:
       # a variable and no number read from it. Anything else is settled.
       def settled_unless_handle(given, node, handles_live)
-        handle = given.is_a?(Order::Taken) && given.copy.nil? && given.value.is_a?(DSL::Value) && given.value.handle?
-        handles_live && handle && !written_since?(given) ? given.value : settled(given, node)
+        handles_live && handle_unwritten?(given) ? given.value : settled(given, node)
       end
+
+      # Is +given+ a variable the game made, or a test or number worked out lazily from such
+      # (#note_lazy_test), read and not written since?
+      def handle_unwritten?(given)
+        return false unless given.is_a?(Order::Taken) && given.copy.nil?
+
+        (handle_value?(given.value) || lazy_test?(given.value)) && !written_since?(given)
+      end
+
+      def handle_value?(value) = value.is_a?(DSL::Value) && value.handle?
+
+      # Was +value+ worked out lazily from variables of the game's (#note_lazy_test)?
+      def lazy_test?(value) = (value.is_a?(DSL::Condition) || value.is_a?(DSL::Value)) && !@lazy_tests.nil? && @lazy_tests.key?(value.node)
 
       # What `*items` at +node+ hands on: the items of an Array the game does not change, or none
       # for nil.
