@@ -667,7 +667,7 @@ module VBlank
       def write_stamp(object, name, place) = @write_stamps[field_key(object, name, place)]
 
       # A field no other build found a timer's handler or a bend to touch. A key of this is added to
-      # the known keys where one did (#field_reads_a_handler_touches), and the next build reads that
+      # the known keys where one did (#handler_touched_known_fields), and the next build reads that
       # field from its variable.
       NoKnownFieldKey = Data.define(:path, :name)
 
@@ -684,6 +684,15 @@ module VBlank
       # A read of the field +name+ of +object+ was left out for the number the lines before gave it.
       def note_known_field_read(object, name, place, variable)
         @known_field_reads[field_key(object, name, place)] = variable.handle.name
+      end
+
+      # The keys (NoKnownFieldKey) of fields whose read was left out and whose variable +outside+
+      # (the names the statements outside the main flow mention, or nil where any may) holds: a
+      # handler can change the field between any two lines.
+      def handler_touched_known_fields(outside)
+        @known_field_reads.filter_map do |key, name|
+          NoKnownFieldKey.new(path: key.path, name: key.name) if outside.nil? || outside.include?(name)
+        end.to_set
       end
 
       # What +object+'s field +name+ holds as setup left it. A Hash's field is its item at the key +name+ (KnownHashes).

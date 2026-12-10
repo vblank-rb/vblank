@@ -251,6 +251,28 @@ class TestKnownFields < Minitest::Test
     assert_equal (1 + 2 + 3 + 4) + (4 * 100), player[:total]
   end
 
+  # A timer's handler runs between any two lines, so a field it writes is not the number the line
+  # before gave it: the test stays in the program (a tick at the vblank cannot show it in the
+  # interpreter, which runs the handler there).
+  def test_a_field_a_timer_s_handler_writes_is_still_tested
+    assert_equal 1, tests_of_the_field { |g| timer(:beat, per_second: 120).on_tick { g.off! } }
+  end
+
+  def test_a_field_a_routine_a_timer_s_handler_calls_writes_is_still_tested
+    assert_equal 1, tests_of_the_field { |g|
+      func(:calm) { g.off! }
+      timer(:beat, per_second: 120).on_tick { call :calm }
+    }
+  end
+
+  def test_a_field_no_handler_touches_is_not_tested
+    assert_equal 0, tests_of_the_field { |g| timer(:beat, per_second: 120).on_tick { g.steps } }
+  end
+
+  def test_a_field_a_bend_reads_is_not_tested_in_the_lines_that_set_it
+    assert_equal 0, tests_of_the_field(bend: true) { |_g| nil }
+  end
+
   # A field that holds a `var` line's number shares that variable, which `roll` writes.
   def test_a_roll_of_a_var_a_field_holds_ends_what_is_known
     player = played_game(3, :compiled) do
@@ -304,5 +326,27 @@ class TestKnownFields < Minitest::Test
   def played_with_saves(program, pressing, frames: 8)
     player = game_player(save: SaveImage.new)
     player.input_each_frame(&presses_from_first_pass(pressing)).run(program, frames: frames)
+  end
+
+  # How many tests of the part's field the built game holds: `g.on!` then `g.read(r)`, with +setup+
+  # run on the part before the game's loop.
+  def tests_of_the_field(bend: false, &setup)
+    built = VBlank.game("KNOWN", consoles: %i[gba], plain_ruby: :compiled) do
+      screen :tiled
+      image(:light, "#" => :white) { "########\n" * 8 }
+      tiles :set, "l" => :light
+      logo = background :logo, tiles: :set, map: Array.new(20) { "l" * 30 }
+      g = KnownGauge.new
+      logo.scroll_each_row { |_row| g.steps } if bend
+      instance_exec(g, &setup)
+      r = 0
+      total = 0
+      game_loop do
+        r += 1
+        g.on!
+        total += g.read(r)
+      end
+    end
+    built.program.walk.count { |node| node.kind == :if }
   end
 end

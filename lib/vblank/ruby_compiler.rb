@@ -364,6 +364,11 @@ module VBlank
       builder.refuse_rooms_between_lines!
       builder.refuse_funcs_called_as_scenes!
       builder.compiled_places.share_unproven_reads(builder.program)
+      touched = builder.compiled_places.handler_touched_known_fields(
+        IR::UnneededCopies.names_outside_main_flow(builder.program)
+      )
+      return block.rebuilt_with(known: block.known | touched) unless touched.subset?(block.known)
+
       builder.nil_answers_found?
       written = found_by(builder, block.known) | builder.room_fields_learnt(block.known)
       if written.subset?(block.known)
