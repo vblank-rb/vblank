@@ -28,8 +28,10 @@ module VBlank
       module_function
 
       # What +name+ on +receiver+ given +arguments+ answers, one or more of them played, or NONE.
-      # +place+ is where the line is ("game.rb:42"), for the words a stop gives.
-      def answer(builder, settings, receiver, name, arguments, place)
+      # +place+ is where the line is ("game.rb:42"), for the words a stop gives. +in_library+ is
+      # true where the line is in a file of the library walked as game code, whose stops the
+      # game's author cannot change (#stop_on_ends_out_of_order).
+      def answer(builder, settings, receiver, name, arguments, place, in_library: false)
         past = PastNumbers.answer(builder, receiver, name, arguments, place)
         return past unless past.equal?(NONE)
 
@@ -63,7 +65,7 @@ module VBlank
         when :remainder then whole?(receiver, arguments) ? remainder(builder, receiver, arguments.first, place) : NONE
         when :fdiv, :divmod then raise Refused.not_built_yet(place, "`#{name}` on a number the game works out")
         when :<=> then arguments.size == 1 ? order(receiver, arguments.first) : NONE
-        when :clamp then receiver.is_a?(DSL::Value) ? clamp(builder, receiver, arguments, place) : NONE
+        when :clamp then receiver.is_a?(DSL::Value) ? clamp(builder, receiver, arguments, place, in_library) : NONE
         when :anybits?, :allbits?, :nobits?
           whole?(receiver, arguments) && receiver.is_a?(DSL::Value) ? bits_test(receiver, name, arguments.first) : NONE
         else NONE
@@ -124,7 +126,7 @@ module VBlank
       # number, the missing end the farthest a whole number reaches, so the lowering's test of
       # it never holds. An exclusive Range is Ruby's ArgumentError, a stop where the line runs, and
       # so are ends out of order (#stop_on_ends_out_of_order).
-      def clamp(builder, number, arguments, place)
+      def clamp(builder, number, arguments, place, in_library = false)
         low, high =
           case arguments
           in [low, high] then [low, high]
@@ -134,14 +136,15 @@ module VBlank
           end
         other = [low, high].find { |each_end| !each_end.nil? && !each_end.is_a?(Numeric) && !number?(each_end) }
         raise Refused.not_built_yet(place, "`clamp` given #{Kinds::Variable.class_words(other)}") if other
-        stop_on_ends_out_of_order(builder, low, high, place)
+        stop_on_ends_out_of_order(builder, low, high, place, in_library)
         number.clamp(*PastNumbers.clamp_ends(number, low, high, place))
       end
 
       # Ruby's ArgumentError for a clamp whose low end is above its high end: a stop where the line
       # runs, on every pass where the ends are known, and on the passes they are out of order where
-      # the game works one out.
-      def stop_on_ends_out_of_order(builder, low, high, place)
+      # the game works one out. The stop under played ends is not warned of where the line is in
+      # the library (+in_library+): the game's author cannot change it.
+      def stop_on_ends_out_of_order(builder, low, high, place, in_library = false)
         return if low.nil? || high.nil?
 
         message = "#{place}: min argument must be less than or equal to max argument (ArgumentError)"
@@ -149,7 +152,7 @@ module VBlank
         return unless Kinds.played?(low) || Kinds.played?(high)
 
         out_of_order = low.is_a?(DSL::Value) ? low > high : high < low
-        out_of_order.record_branch { builder.record_stop(message) }
+        out_of_order.record_branch { builder.record_stop(message, checked: in_library) }
       end
 
       # Ruby's `<=>` of two numbers, one or both played: 1, 0 or -1 as a played number. A known

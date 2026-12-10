@@ -1200,7 +1200,7 @@ end
         # A part's own operators are its class's.
         if (!made_or_setup?(receiver) && [receiver, *arguments].any? { |given| played?(given) }) || Arithmetic.rounds_toward_zero?(@settings, name)
           opened = arguments.map { |given| given.is_a?(PlayedRange) ? settled_range(given, node) : given }
-          answer = Arithmetic.answer(@builder, @settings, receiver, name, opened, place(node))
+          answer = Arithmetic.answer(@builder, @settings, receiver, name, opened, place(node), in_library: library_walk?)
           # An answer known whatever the numbers are: nothing works them out.
           [receiver, *opened].each { |given| unused_until_asked(given) } if known_answer?(answer)
           note_order_answer(name, [receiver, *arguments], answer)
