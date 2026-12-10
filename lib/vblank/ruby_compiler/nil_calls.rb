@@ -36,7 +36,16 @@ module VBlank
       end
 
       def known_present?(given)
-        @builder.shortcuts.proved?(:not_nil) { @builder.present_notes(self).any? { |noted| proves_present?(noted.value) && same_place?(noted.value, given) && !written_since?(noted) } }
+        @builder.shortcuts.proved?(:not_nil) { @builder.present_notes(self).any? { |noted| proves_present?(noted.value) && same_place?(noted.value, given) && !written_since?(noted) && !origin_written_since?(noted) } }
+      end
+
+      # May what +noted+, a copy, was made from have been written since the copy was made? Only
+      # copies recorded since leave it alone.
+      def origin_written_since?(noted)
+        return false unless noted.value.is_a?(Kinds::OrNil) && noted.value.handle.handle? && copy_origin(noted.value.handle)
+
+        since = @builder.recorded_after(copy_mark(noted.value.handle))
+        since.nil? || !since.all? { |statement| kept_copy?(statement) }
       end
 
       # Does +noted+, a value noted with what is known of it, say it is not nil?

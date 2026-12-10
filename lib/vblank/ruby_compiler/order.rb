@@ -142,12 +142,19 @@ module VBlank
       def note_copy_origin(given)
         return unless given.value.is_a?(Kinds::OrNil) && given.copy.is_a?(Kinds::OrNil) && given.value.handle.handle?
 
-        (@copy_origins ||= {})[given.copy.handle.name] = copy_origin_name(given.value.handle)
+        (@copy_origins ||= {})[given.copy.handle.name] = copy_origin(given.value.handle) || given.value
+        (@copy_marks ||= {})[given.copy.handle.name] = given.mark
       end
 
       # The name of the variable that +handle+ is a copy of, taken as far back as copies go, or its
       # own.
-      def copy_origin_name(handle) = @copy_origins&.fetch(handle.name, nil) || handle.name
+      def copy_origin_name(handle) = copy_origin(handle)&.handle&.name || handle.name
+
+      # What +handle+ is a copy of, taken as far back as copies go: nil where it is no copy.
+      def copy_origin(handle) = @copy_origins&.fetch(handle.name, nil)
+
+      # Where the build stood when +handle+, a copy, was read from what it is a copy of.
+      def copy_mark(handle) = @copy_marks&.fetch(handle.name, nil)
 
       # What +variable+, a copy of +value+, gives: one of several objects, where +value+ is known to
       # be one of fewer than the variable may hold, is one of those.
