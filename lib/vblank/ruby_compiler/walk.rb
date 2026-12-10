@@ -1098,6 +1098,17 @@ end
       # Is +node+ being read as the receiver of such a call, and nothing else?
       def receiver_read?(node) = !@receiver_read.nil? && @receiver_read.equal?(node)
 
+      # Is this `light.radius = n` or `light.dark = n`, a write to a number of a light the game
+      # holds (DSL::Spotlight), which has a reader for each and no writer?
+      def light_number_written?(receiver, name, arguments)
+        receiver.is_a?(DSL::Spotlight) && %i[radius= dark=].include?(name) && arguments.size == 1
+      end
+
+      def light_number_written(receiver, name, given)
+        (name == :radius= ? receiver.radius : receiver.dark).store!(given)
+        given
+      end
+
       # `begin ... end` at +node+ with no `rescue`, `else` or `ensure`: its lines, and the last
       # one's answer.
       def plain_begin(node)
@@ -1208,6 +1219,7 @@ end
         answer = part_call(node, receiver, name, arguments, keywords)
         return answer unless answer.equal?(NOT_A_PART)
         return no_method_stop(node, name) if receiver.nil? && !nil.respond_to?(name)
+        return light_number_written(receiver, name, arguments.first) if light_number_written?(receiver, name, arguments)
 
         refuse_not_built!(node, "`#{name}` on #{Kinds::Variable.class_written(receiver)}")
       end
