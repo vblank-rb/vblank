@@ -312,7 +312,7 @@ class TestSNESPicture < Minitest::Test
   # most one step of the console's line table counts), to the top, past the bottom and above it,
   # and a cell of it changes.
   def test_a_status_bar_hides_the_field_under_it_wherever_it_is_put
-    run = checked(frames: 14) do
+    run = checked_compiled("SNESBAR", frames: 14) do
       screen :tiled
       image(:dark, "#" => :blue) { "########\n" * 8 }
       image(:star, "#" => :yellow, "." => :blue) { "........\n...#....\n..###...\n...#....\n" + ("........\n" * 4) }
@@ -1247,6 +1247,12 @@ class TestSNESPicture < Minitest::Test
     builder.instance_eval(&game)
     builder.finalize_program
     builder.program.copy.tap { |program| program.console = :snes }
+  end
+
+  # The same, with the game built on the compiler as a game file is: a game whose bar moves.
+  private def checked_compiled(name, frames:, &game)
+    program = VBlank.game(name, consoles: %i[gba], plain_ruby: :compiled, &game).program(console: :gba)
+    SNES::CheckedRun.new.run(program.copy.tap { |built| built.console = :snes }, frames: frames)
   end
 
   private def checked(frames: nil, built_for: nil, &game)
