@@ -61,6 +61,13 @@ class TestObjectArraysCost < Minitest::Test
   # field at a place is two list reads where parallel lists by hand read one: the slot's number, then the field. Seven
   # instructions more a read. Adding an object costs its room's search for a free slot and its holder counts
   # (KEPT_OBJECT_ROOM in test_made_objects_cost.rb), against lists by hand that move every field.
+  #
+  # The gap is the reference itself, not a shape the compiler could fold away: the item's slot is a
+  # number worked out as the game plays, so reading it is a full list read (Lists#eval_list_get: the
+  # index, the compare that bounds it to the capacity, the shift, the base, the add and the load).
+  # The field's read then bounds it again, though a slot number is always inside its room. Skipping
+  # that bound would take a list read told its index is in range, as `table_get` has (`in_range`),
+  # and saves two of the seven instructions, not all.
   MOVED_FIELD_READ_BYTES = 28
 
   def test_a_field_of_an_array_whose_items_move_costs_one_more_read
