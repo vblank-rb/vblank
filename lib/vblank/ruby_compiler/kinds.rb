@@ -252,6 +252,7 @@ module VBlank
           site = builder.variable_site(name, place)
           return ArrayReference.made(builder, name, value, place, site) if array_reference?(builder, value, site)
           return HeldArray.new(builder, value, site) if builder.made_arrays.array?(value)
+          value = MadeVariable.as_made(value) if MadeVariable.record_value?(value) && !builder.choices.choice?(site) && !builder.room_class?(value.class)
           return ChoiceVariable.made(builder, name, value, place, site) if choice_made?(builder, value, site)
           return NilVariable.made(builder, name, site, place) if value.nil?
           return made_or_nil(builder, name, value, place, site) if value.is_a?(OrNil)
@@ -790,6 +791,19 @@ module VBlank
 
           start.singleton_methods.empty?
         end
+
+        # Is +value+ a record setup made (a Data, or a Struct frozen in setup) whose fields are
+        # plain values? Nothing can change one, so every name for it is as good as a copy, and a
+        # place keeps its fields as it keeps a record read from an Array (ArrayRecords). One that
+        # holds an Array or an object keeps its identity through them, so it is no record.
+        def self.record_value?(value)
+          return false unless (value.is_a?(Data) || (value.is_a?(Struct) && value.frozen?)) && keepable?(value)
+
+          fields_of(value).each_value.all? { |held| held.nil? || ArrayTable::KINDS.key?(Kinds.of(held)) }
+        end
+
+        # +record+, a record setup made, as an object kept by value.
+        def self.as_made(record) = Made.new(record.class, fields_of(record))
 
         # Each field of +object+, a real object setup made, and what it holds.
         def self.fields_of(object)

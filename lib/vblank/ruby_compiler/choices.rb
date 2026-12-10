@@ -49,7 +49,6 @@ module VBlank
         def one_number? = true
       end
 
-
       NONE = None.new(first: Kinds::OrNil::NIL_SLOT)
 
       # What a place is given, as it is known from one build of the game to the next: a room's object or one kept by
@@ -146,13 +145,24 @@ module VBlank
           add(site, value.in_room? ? InRoom.new(kind_name: value.kind.name) : ByValue.new(kind_name: value.kind.name))
         when nil then nil
         else
-          add(site, @builder.room_class?(value.class) ? InRoom.new(kind_name: value.class.name) : known_part(value, place))
+          add(site, held_by_value?(value) ? ByValue.new(kind_name: value.class.name) : known_part_or_room(value, place))
         end
       end
 
       # What the place at +from+ holds goes into the one at +site+.
       def note_flow(site, from)
         @flows[site] << from unless site == from || @flows[site].include?(from)
+      end
+
+      # Is +value+ a record setup made, which no line can change (a Data, or a frozen Struct), so
+      # that every name for it is the same as a copy of it and the place may keep it as its fields,
+      # as it keeps the records read from an Array?
+      def held_by_value?(value)
+        Kinds::MadeVariable.record_value?(value) && !@builder.room_class?(value.class) && !value.class.name.nil?
+      end
+
+      def known_part_or_room(value, place)
+        @builder.room_class?(value.class) ? InRoom.new(kind_name: value.class.name) : known_part(value, place)
       end
 
       # What this build found of every place, for the next: those that are choices, with what each may hold.

@@ -94,6 +94,51 @@ class TestArrayRecords < Minitest::Test
     end
   end
 
+  # A local given a record at a known place, then one at a place the game works out: both are
+  # records kept by value.
+  def test_a_record_at_a_known_place_then_at_a_worked_out_place
+    agrees("st = STATES[0]; st = STATES[st.after]", reads: %i[a i], passes: 7, on: COMPILER) do
+      st = STATES[0]
+      i = 0
+      a = 0
+      game_loop do
+        a += st.ticks
+        st = STATES[st.after]
+        i += 1
+      end
+    end
+  end
+
+  def test_a_record_walked_by_a_loop_from_a_known_place
+    agrees("while i < n", reads: %i[a n], passes: 6, on: COMPILER) do
+      n = 0
+      a = 0
+      game_loop do
+        n += 1
+        st = STATES[0]
+        i = 0
+        while i < n
+          a += st.ticks
+          st = STATES[st.after]
+          i += 1
+        end
+      end
+    end
+  end
+
+  # Which record a local kept from a known place is stays refused, as it is for one read at a place.
+  def test_which_record_a_local_kept_from_a_known_place_is_refused
+    refused("st.equal?(STATES[1])", /`equal\?` on a RecordState made as the game plays/, on: :compiled) do
+      n = 0
+      a = 0
+      game_loop do
+        n += 1
+        st = STATES[n % 3]
+        a += 1 if st.equal?(STATES[1])
+      end
+    end
+  end
+
   def test_methods_of_the_record_are_walked
     agrees("STATES[n].long?", reads: %i[a b n], passes: 5, on: COMPILER) do
       n = 0
