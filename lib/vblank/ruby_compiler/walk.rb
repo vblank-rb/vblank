@@ -103,6 +103,7 @@ module VBlank
         # Where each of them starts (a statement mark), and how many loops the game runs are open
         # there, in the same order.
         @scope_starts = []
+        @known_block = nil
         @scope_depths = []
         @played_depth = 0
         @known_fields = known_fields
@@ -264,6 +265,7 @@ module VBlank
         when Prism::IndexOrWriteNode, Prism::IndexAndWriteNode then logical_write_item(node)
         when Prism::ReturnNode then return_from(node)
         when Prism::RangeNode then range(node)
+        when Prism::LambdaNode then library_lambda(node)
         when Prism::ArrayNode then known_array(node)
         when Prism::HashNode then known_hash(node)
         when Prism::LocalVariableReadNode then local(node)
@@ -516,7 +518,7 @@ module VBlank
         refuse_outer_local!(node, name, depth, slot.value)
         return unset_local(node, slot.value, depth) if slot.value.is_a?(Branches::Unset)
 
-        refuse_kept_block!(node, slot.value) if slot.value.is_a?(OwnBlocks::OwnBlock)
+        refuse_kept_block!(node, slot.value) if slot.value.is_a?(OwnBlocks::OwnBlock) && !library_walk?
         slot.value.is_a?(Kinds::Variable) ? slot.value.read : slot.value
       end
 
@@ -547,6 +549,7 @@ module VBlank
         scope = pass_scope(depth)
         note_array_kept(node, name, depth, given)
         slot = scope[name]
+        return write_handle_local(scope, slot, name, given) if handle_local_write?(slot, given)
         if slot && slot.value.is_a?(Kinds::Variable)
           return assigned(slot.value.write(given, place(node)), given)
         elsif slot && slot.value.is_a?(Branches::Unset)
@@ -556,7 +559,7 @@ module VBlank
           return assigned(scope[name].value, given)
         elsif slot && slot.depth < @played_depth
           raise IR::InvariantError, "#{place(node)}: `#{name}` was not made a variable before the branch that writes it"
-        elsif played?(given) || @played_depth.positive?
+        elsif played?(given) || (@played_depth.positive? && !born_in_this_side?(slot, depth))
           return keep_known_on_side(node, scope, name, given) if known_on_side?(slot, given)
           return keep_handle(scope, name, given) if unpacking_handle_first?(slot, given)
 
@@ -567,6 +570,34 @@ module VBlank
         # local is a name for it, so a `once` may not turn it into one kept in variables after.
         given.escape! if made?(given)
         scope[name] = Slot.new(value: given, depth: @played_depth)
+        given
+      end
+
+      # Is the local at +depth+, set now for the first time (+slot+ is nil), one made in the side of
+      # a played test that its scope began in? Nothing outside the side reads it, so what it is set
+      # to stays known.
+      def born_in_this_side?(slot, depth)
+        slot.nil? && @scope_starts[-1 - depth].container.equal?(@builder.statement_mark.container)
+      end
+
+      # Is the write of +given+ to a local (holding +slot+) in VBlank's own code one that names a
+      # variable of the game? `pick = var :pick, 0` names it, and a later `pick = 1` changes the
+      # variable.
+      def handle_local_write?(slot, given)
+        return false unless library_walk?
+
+        held = slot&.value
+        (held.is_a?(DSL::Value) && held.handle?) || (slot.nil? && given.is_a?(DSL::Value) && given.handle?)
+      end
+
+      # Keeps the variable +given+ in the local, or stores +given+ to the one the local holds.
+      def write_handle_local(scope, slot, name, given)
+        held = slot&.value
+        if held.is_a?(DSL::Value) && held.handle?
+          held.store!(given) unless held.equal?(given)
+        else
+          scope[name] = Slot.new(value: given, depth: @played_depth)
+        end
         given
       end
 
@@ -660,7 +691,7 @@ module VBlank
       # so the local names it, as a local of a method does (`slot = pack[:walls]` in a `repeat`,
       # `rows = menu(...) { }` on a side of a test).
       def unpacking_handle_first?(slot, given)
-        slot.nil? && (UnpackingHandles.handle?(given) || UnpackingHandles.routine_variable?(given) || given.is_a?(Effects::Packs::Menus::Menu) || (given.is_a?(DSL::Condition) && @builder.walking_format_routine?))
+        slot.nil? && (UnpackingHandles.handle?(given) || UnpackingHandles.routine_variable?(given) || given.is_a?(Effects::Packs::Menus::Menu) || (given.is_a?(DSL::Condition) && (@builder.walking_format_routine? || library_walk?)))
       end
 
       def keep_handle(scope, name, given)
@@ -923,7 +954,9 @@ module VBlank
 
       def call(node)
         refuse_reflection!(node)
-        return raise_as_stop(node) if node.name == :raise && node.receiver.nil? && !node.block && core_method?(@self, :raise, Kernel)
+        if node.name == :raise && node.receiver.nil? && !node.block && core_method?(@self, :raise, Kernel)
+          return library_walk? ? raise_while_building(node) : raise_as_stop(node)
+        end
         return name_error_stop(node) if node.variable_call? && @self.equal?(@builder) && !@builder.respond_to?(node.name, true)
 
         return format_call(node) if %i[format sprintf].include?(node.name) && node.receiver.nil? && !node.block && core_method?(@self, node.name, Kernel)
@@ -972,7 +1005,8 @@ module VBlank
         values, keywords = taken_arguments(node)
         receiver_live = lazy_unwritten?(receiver)
         held = receiver.is_a?(Order::Taken) ? receiver.value : receiver
-        handles_live = receiver_live || own_method(held, node.name) || Calls.verb?(held, node.name)
+        handles_live = receiver_live || own_method(held, node.name) || Calls.verb?(held, node.name) ||
+                       (held.equal?(@builder) && game_pack_method?(node.name))
         settle = lambda do
           [values.map { |each_value| settled_unless_live(each_value, node, handles_live) },
            keywords.transform_values { |each_value| settled_unless_live(each_value, node, handles_live) }]
@@ -1015,6 +1049,7 @@ end
       def call_handing_block_on(node)
         receiver = node.receiver ? taken(receiver_value(node, node.name)) : @self
         receiver = scene_or_game(node, receiver, node.name) if receiver.is_a?(DSL::Scene)
+        return verb_handed_block(node, receiver) if receiver.equal?(@builder) && library_walk? && Calls.verb?(receiver, node.name)
         return handed_block_call(node, receiver) unless own_method(settled(receiver, node), node.name)
 
         receiver = settled(receiver, node)
@@ -1062,6 +1097,7 @@ end
       # method on known inputs, or a core operator with a played side. Nothing else runs while
       # building.
       def apply(node, receiver, name, arguments, keywords)
+        return library_call(node, receiver, name, arguments, keywords) if library_known_call?(receiver, name, arguments, keywords)
         return stand_in_call(node, receiver, name, arguments, keywords) if StandIns.answers?(receiver)
         return played_text_call(node, receiver, name, arguments, keywords) if played_text_asked?(receiver, name, arguments)
         return scene_update(node, receiver, arguments, keywords) if name == :update && @builder.scene_object_name(receiver)
@@ -1159,6 +1195,53 @@ end
         return no_method_stop(node, name) if receiver.nil? && !nil.respond_to?(name)
 
         refuse_not_built!(node, "`#{name}` on #{Kinds::Variable.class_written(receiver)}")
+      end
+
+      # Is +name+ asked of +receiver+ in a walk of VBlank's own code, with nothing the game works
+      # out in the call? Such a line is setup of the verb, so Ruby runs it, and an error it raises
+      # is the build's.
+      def library_known_call?(receiver, name, arguments, keywords)
+        return false unless library_walk? && !receiver.equal?(@builder) && !receiver.is_a?(OwnBlocks::OwnBlock)
+        return true if library_object_made?(receiver, name) || library_record?(receiver) || library_identity_asked?(receiver, name, arguments)
+
+        [receiver, *arguments, *keywords.values].none? { |given| unknown_to_ruby?(given) }
+      end
+
+      # Is +name+ a question of what +receiver+ is, `equal?`, or `is_a?` of a number or test the
+      # game works out? VBlank's own code asks it of the object the game handed over, which Ruby
+      # answers: the handle of a variable is a DSL::Value, whatever the variable will hold.
+      def library_identity_asked?(receiver, name, arguments)
+        return false unless arguments.size == 1
+
+        name == :equal? || (%i[is_a? kind_of?].include?(name) && arguments.first.is_a?(Module) &&
+                            (receiver.is_a?(DSL::Value) || receiver.is_a?(DSL::Condition)))
+      end
+
+      # Is +receiver+ a record (a Data) of VBlank's own that holds what it is given, numbers the
+      # game works out among it?
+      def library_record?(receiver)
+        receiver.is_a?(Data) && receiver.class.name.to_s.start_with?("VBlank::") && !played?(receiver)
+      end
+
+      # Is +name+ `new` asked of one of VBlank's own classes, which holds the numbers it is given as
+      # a handle does?
+      def library_object_made?(receiver, name)
+        name == :new && receiver.is_a?(Class) && receiver.name.to_s.start_with?("VBlank::")
+      end
+
+      # Is +given+ a value that lives on the console, or one the walk stands in for, which Ruby
+      # cannot be handed?
+      def unknown_to_ruby?(given)
+        played?(given) || [PlayedArray, PlayedRange, Kinds::Made, ArrayRoom, DrawnArray, Order::Taken, Kinds::State,
+                           Kinds::OrNil, Kinds::Choice].any? { |kind| given.is_a?(kind) } ||
+          given.is_a?(Branches::Unset)
+      end
+
+      # +name+ asked of +receiver+ with Ruby's own method, whatever it raises.
+      # A block of the walk handed to it is a Proc that walks it where the method calls it.
+      def library_call(node, receiver, name, arguments, keywords)
+        arguments = arguments.map { |given| given.is_a?(OwnBlocks::OwnBlock) ? walked_block_of(node, given) : given }
+        Calls.apply(receiver, name, arguments, keywords)
       end
 
       # Is `+` at hand joining words with a number the game changes (DSL::TextWithNumbers) to words,
@@ -1327,7 +1410,9 @@ end
         forget_known_fields! unless verb_keeps_known_fields?(receiver, name)
         answer = @builder.noting_verb_error { Calls.apply(receiver, name, arguments, keywords) }
         @places.note_call(@builder.statement_mark.last, @routine) if calls_routine
-        answer
+        # A verb that draws or records gives back the node it made, which VBlank's own code never
+        # reads.
+        answer.is_a?(IR::Node) && library_walk? ? nil : answer
       end
 
       # The modules of the builder's verbs that write no variable of the game: they draw, make
@@ -1598,8 +1683,15 @@ end
       end
 
       # `raise` at +node+: the game stops there, on the pass the line runs, with the words Ruby
-      # prints for an error nothing rescues (IR::Nodes::Stop). The error and its words must be
-      # known while building.
+      # prints for an error nothing rescues (IR::Nodes::Stop). The error and its words must be known
+      # while building. `raise` at +node+ in a walk of VBlank's own code: where the walk reaches it
+      # the build is wrong, so it raises as Ruby does, for the author to read. Only a path the build
+      # takes is walked.
+      def raise_while_building(node)
+        given, = arguments(node)
+        @builder.noting_verb_error { raise(*given) }
+      end
+
       def raise_as_stop(node)
         given, = arguments(node)
         refuse_not_built!(node, "`raise` of words the game works out") if given.any? { |each| played?(each) }
@@ -1814,8 +1906,11 @@ end
       end
 
       # Is +statement+ the store of a copy the walk keeps of a value (Builder#hidden_variable), no
-      # place of the game's?
-      def kept_copy?(statement) = statement.kind == :set && statement.var.start_with?(IR::Build::KEPT_VARIABLE_PREFIX)
+      # place of the game's? In VBlank's own code a routine the test's working out was moved into is
+      # a copy too: it sets what the test reads.
+      def kept_copy?(statement)
+        (statement.kind == :set && statement.var.start_with?(IR::Build::KEPT_VARIABLE_PREFIX)) || (library_walk? && statement.kind == :call)
+      end
 
       # What names a keyword: a Symbol, or a String, as in an image's letters.
       KEYWORD_NAMES = [Prism::SymbolNode, Prism::StringNode].freeze

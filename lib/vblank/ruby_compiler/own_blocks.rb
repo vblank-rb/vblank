@@ -144,6 +144,12 @@ module VBlank
         arguments, keywords = arguments(node)
         ready_locals_of!(node, block)
         catch(block.broken) { walk_method(node, @builder, method, arguments, keywords, block: block) }
+      rescue ArgumentError
+        # A verb that refused what it was handed (a row's `showing:` given a number setup left, not
+        # the number the game changes) never ran the block's rows, and nothing else would show the
+        # build that the number changes.
+        note_block_writes_played(node, block.node)
+        raise
       end
 
       # Is +name+ on +receiver+, an object made as the game plays, a method of the game's own?
@@ -186,6 +192,8 @@ module VBlank
 
       # Is +node+, the value of an assignment, a proc or lambda made where it is written: `proc { }`, `lambda { }`, `-> { }`?
       def proc_made?(node)
+        return false if library_walk?
+
         return true if node.is_a?(Prism::LambdaNode)
 
         node.is_a?(Prism::CallNode) && node.receiver.nil? && MADE_PROCS.key?(node.name) && node.arguments.nil? &&
@@ -211,6 +219,33 @@ module VBlank
         pass_scope(node.depth)[node.name] = Walk::Slot.new(value: made, depth: @played_depth)
         nil
       end
+
+      # Is this walk of a file of VBlank's own written as game code
+      # (RubyCompiler::LIBRARY_GAME_CODE)? Its blocks and `&block` parameters are held as values and
+      # handed to its verbs, as Ruby does.
+      def library_walk? = RubyCompiler.library_game_code?(File.expand_path(@found.file))
+
+      # The verb at +node+ of +receiver+, given `&block`: the block walked where the verb runs it.
+      def verb_handed_block(node, receiver)
+        block = block_handed_on(node.block)
+        arguments, keywords = verb_arguments(node, receiver)
+        handed = block.is_a?(OwnBlock) ? walked_block_of(node, block) : block
+        @builder.noting_verb_error { Calls.apply(receiver, node.name, arguments, keywords, &handed) }
+      end
+
+      # `-> { }` at +node+ in a walk of VBlank's own code: a Proc made while building, which walks
+      # the lambda's body where it is called, in the scopes it was written in.
+      def library_lambda(node)
+        refuse_not_built!(node, "`#{node.slice}`") unless library_walk?
+
+        held = Loops::ScopesHeld.new(scopes: @scopes.dup, starts: @scope_starts.dup, depths: @scope_depths.dup)
+        WalkedBlock.new do |*given|
+          with_scopes_held(held) { in_scope(block_locals(node, given)) { node.body && value(node.body) } }
+        end
+      end
+
+      # A Proc that walks +block+, an OwnBlock, where the method it is handed to calls it.
+      def walked_block_of(node, block) = WalkedBlock.new { |*given| run_block(node, block, given) }
 
       # What `&block` at +node+, a call's last argument, hands on: an OwnBlock, a Proc setup made, or nil.
       def block_handed_on(node)
@@ -299,7 +334,7 @@ module VBlank
 
       # A local of the code around the block this walk is of.
       def refuse_outer_local!(node, name, depth, held)
-        return if @outer_scopes.nil? || @scopes.size - 1 - depth >= @outer_scopes || readable_in_block?(held)
+        return if @outer_scopes.nil? || @scopes.size - 1 - depth >= @outer_scopes || readable_in_block?(held) || library_walk?
 
         what = held.is_a?(OwnBlock) ? "a block or a proc" : Kinds::Variable.class_words(held.is_a?(Kinds::Variable) ? held.read : held)
         refuse_not_built!(node, "`#{name}`, which holds #{what}, read in a block given to a method,")
@@ -328,7 +363,11 @@ module VBlank
 
         # A thing of an Array drawn as sprites is handed on as a walk of the Array hands it: its slot.
         refuse_not_built!(node, "A value of this kind given to a block") unless arguments.all? { |given| plain_given?(given) || pool_thing?(given) }
+        kept = @builder.kept_error_count
         answer = block.walk.walk_own_block(block, self, arguments, node, wanted: !unused?(node))
+        # VBlank's own code stops at the first error in the block it runs: what follows is a result
+        # of that error.
+        raise @builder.kept_error_after(kept) if library_walk? && @builder.kept_error_count > kept
         refuse_not_built!(node, "A block given to a method that gives #{Kinds::Variable.class_words(answer)}") unless answer.nil? || plain_given?(answer)
         answer
       end

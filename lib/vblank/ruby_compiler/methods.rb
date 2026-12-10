@@ -224,7 +224,7 @@ module VBlank
       def game_pack_method?(name)
         method = method_of(@builder, name)
         return false if method.nil? || !game_source?(method) || method.owner.singleton_class?
-        return false if method.source_location.first.start_with?(VBlank::LIBRARY_FOLDER)
+        return false if method.source_location.first.start_with?(VBlank::LIBRARY_FOLDER) && !Calls.walked_library_method?(method)
 
         !method.owner.is_a?(Class) || method.owner.equal?(Object)
       end
@@ -490,6 +490,10 @@ module VBlank
         # copy.
         return given if !given.nil? && given.equal?(@builder.unpacking_piece)
         return given unless played?(given)
+        # VBlank's own code is handed a variable of the game itself, as Ruby hands it the object, to
+        # change with `store!`.
+        return given if library_walk? && given.is_a?(DSL::Value) && given.handle?
+
         site = @builder.variable_site(name, place(node))
         return Kinds::Variable.made(@builder, name, given, place(node)) if !copied_parameter?(given) || @builder.or_nil?(site)
 

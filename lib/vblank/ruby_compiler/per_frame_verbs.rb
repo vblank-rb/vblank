@@ -531,6 +531,9 @@ module VBlank
       # Is +error+ one that a verb raised for what per-frame code handed it?
       def verb_error?(error) = !@ruby_compiler_verb_error.nil? && @ruby_compiler_verb_error.equal?(error)
 
+      # Is the game's own code being read above its loop, where no frame is being built?
+      def outside_frame? = !@building_scene && @container_stack.length <= 1 && @scene_setup.nil?
+
       # A variable the compiler makes for a place of the game's is no `var` line's (VarCopies).
       def var(name, *, **)
         made = super
@@ -548,6 +551,13 @@ module VBlank
       # game is walked, as one (Refused.listing), or nil where there are none. The words of each
       # error kept so far, one string for each.
       def kept_error_messages = @ruby_compiler_kept_errors.map(&:message)
+
+      # How many errors are kept so far, and the first one kept after +count+ of them (nil where
+      # none was). Code of VBlank's own that runs a block of the game's reads them, since what
+      # follows an error in that block is a result of it.
+      def kept_error_count = @ruby_compiler_kept_errors.size
+
+      def kept_error_after(count) = @ruby_compiler_kept_errors[count]
 
       def kept_error = @ruby_compiler_kept_errors.empty? ? nil : Refused.listing(@ruby_compiler_kept_errors)
 

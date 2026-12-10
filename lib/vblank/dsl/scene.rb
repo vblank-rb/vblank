@@ -160,7 +160,8 @@ module VBlank
       private def game_verb?(name)
         return game.respond_to?(name) unless game.is_a?(Builder)
 
-        RubyCompiler::Calls.verb?(game, name) || (game.singleton_class.method_defined?(name) && !Builder.method_defined?(name))
+        RubyCompiler::Calls.verb?(game, name) || RubyCompiler::Calls.walked_library_verb?(game, name) ||
+          (game.singleton_class.method_defined?(name) && !Builder.method_defined?(name))
       end
     end
   end

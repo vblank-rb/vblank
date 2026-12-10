@@ -139,7 +139,7 @@ module VBlank
       # too deep goes on to the walk around: kept here, a method that calls itself twice would be walked again at
       # every depth.
       def line_statement(line)
-        return statement(line) if @exit.nil? || !@loops.all?(&:played) || !@builder.lines_left_out?
+        return statement(line) if library_walk? || @exit.nil? || !@loops.all?(&:played) || !@builder.lines_left_out?
 
         left_out = @builder.keeping_walk_error(passing: Refused::TooDeep) { statement(line) }
         note_locals_left_out(line) if left_out

@@ -17,7 +17,7 @@ class TestListMenuAndViewBlocks < Minitest::Test
     old
   end
 
-  def test_list_each_plays_as_on_the_old_front_end
+  def test_list_each_plays
     old = same_as_old_front_end(3, %i[total]) do
       items = list(:items, capacity: 3)
       items.push(4)
@@ -32,7 +32,7 @@ class TestListMenuAndViewBlocks < Minitest::Test
     assert_equal 9, old[:total]
   end
 
-  def test_list_each_with_index_plays_as_on_the_old_front_end
+  def test_list_each_with_index_plays
     old = same_as_old_front_end(2, %i[total]) do
       items = list(:items, capacity: 3)
       items.push(1)
@@ -48,7 +48,7 @@ class TestListMenuAndViewBlocks < Minitest::Test
   end
 
   # An item pushed while the game plays is walked too: the count is the list's length where the walk starts.
-  def test_list_each_walks_what_the_game_pushed_as_on_the_old_front_end
+  def test_list_each_walks_what_the_game_pushed
     same_as_old_front_end(4, %i[total]) do
       items = list(:items, capacity: 4)
       total = 0
@@ -61,7 +61,7 @@ class TestListMenuAndViewBlocks < Minitest::Test
   end
 
   # A menu row's block runs when the row is picked: down once, then the button that picks.
-  def test_a_menu_rows_block_runs_when_the_row_is_picked_as_on_the_old_front_end
+  def test_a_menu_rows_block_runs_when_the_row_is_picked
     game = proc do
       screen :tiled
       count = 0
@@ -72,19 +72,15 @@ class TestListMenuAndViewBlocks < Minitest::Test
         end
       end
     end
-    answers = %i[rewritten compiled].map do |front_end|
-      player = game_player.input_each_frame { |frame| { 3 => [:down], 5 => [:a] }.fetch(frame, []) }
-      player.run(built_program(front_end, &game), frames: 8)
-      player[:count]
-    end
+    player = game_player.input_each_frame { |frame| { 3 => [:down], 5 => [:a] }.fetch(frame, []) }
+    player.run(built_program(:compiled, &game), frames: 8)
 
-    assert_equal 10, answers.first
-    assert_equal answers.first, answers.last
+    assert_equal 10, player[:count]
   end
 
   # A menu made on one side of a test, in a local the same side reads (`opening`'s frame sets the cursor), is walked as
   # on the old front end.
-  def test_a_menu_in_a_local_made_under_a_test_is_set_where_it_is_made_as_on_the_old_front_end
+  def test_a_menu_in_a_local_made_under_a_test_is_set_where_it_is_made
     game = proc do
       screen :tiled
       second = false
@@ -102,18 +98,14 @@ class TestListMenuAndViewBlocks < Minitest::Test
         end
       end
     end
-    answers = %i[rewritten compiled].map do |front_end|
-      player = game_player.input_each_frame { |frame| { 2 => [:b], 6 => [:a] }.fetch(frame, []) }
-      player.run(built_program(front_end, &game), frames: 8)
-      player[:count]
-    end
+    player = game_player.input_each_frame { |frame| { 2 => [:b], 6 => [:a] }.fetch(frame, []) }
+    player.run(built_program(:compiled, &game), frames: 8)
 
-    assert_equal 100, answers.first
-    assert_equal answers.first, answers.last
+    assert_equal 100, player[:count]
   end
 
   # A row's `showing:` given a number its own block changes follows that number, as on the old front end.
-  def test_a_menu_rows_showing_follows_the_number_its_block_changes_as_on_the_old_front_end
+  def test_a_menu_rows_showing_follows_the_number_its_block_changes
     game = proc do
       screen :tiled
       on = 1
@@ -125,17 +117,13 @@ class TestListMenuAndViewBlocks < Minitest::Test
         end
       end
     end
-    answers = %i[rewritten compiled].map do |front_end|
-      player = game_player.input_each_frame { |frame| { 3 => [:down], 5 => [:a] }.fetch(frame, []) }
-      player.run(built_program(front_end, &game), frames: 8)
-      [player[:on], player[:count]]
-    end
+    player = game_player.input_each_frame { |frame| { 3 => [:down], 5 => [:a] }.fetch(frame, []) }
+    player.run(built_program(:compiled, &game), frames: 8)
 
-    assert_equal 10, answers.first.last
-    assert_equal answers.first, answers.last
+    assert_equal [0, 10], [player[:on], player[:count]]
   end
 
-  def test_drawing_for_local_player_draws_as_on_the_old_front_end
+  def test_drawing_for_local_player_draws
     game = proc do
       screen :bitmap
       left = 5
@@ -160,7 +148,7 @@ class TestListMenuAndViewBlocks < Minitest::Test
 
   # A `drawing_for_local_player` written above the loop, over an Array setup made, tests `me` in a plain Ruby loop's block
   # as the old front end does: the test is the game's, not a Ruby `if` on an object (examples/wanderers.rb's arrow).
-  def test_drawing_for_local_player_above_the_loop_tests_me_inside_a_plain_loop_as_on_the_old_front_end
+  def test_drawing_for_local_player_above_the_loop_tests_me_inside_a_plain_loop
     game = proc do
       screen :bitmap
       columns = [10, 50]
@@ -182,7 +170,7 @@ class TestListMenuAndViewBlocks < Minitest::Test
   end
 
   # A `layer` block where the game plays runs its lines there, once, as the old front end does.
-  def test_layer_in_game_code_plays_as_on_the_old_front_end
+  def test_layer_in_game_code_plays
     old = same_as_old_front_end(3, %i[count]) do
       screen :tiled
       layers :back, :front

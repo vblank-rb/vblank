@@ -485,6 +485,14 @@ module VBlank
     # end (Testing::RewrittenBlocks), and a game on the compiler's are not.
     def compiling?(builder) = builder.is_a?(PerFrameVerbs)
 
+    # The files of VBlank's own library written as game code: their verbs are walked where a game
+    # calls them, as a pack's of the game's are, and never run while the game builds. Paths under
+    # the library folder, without `.rb`.
+    LIBRARY_GAME_CODE = Ractor.make_shareable(%w[effects/packs/menu].map { |name| "#{VBlank::LIBRARY_FOLDER}vblank/#{name}.rb" })
+
+    # Is +path+ a file of the library written as game code (LIBRARY_GAME_CODE)?
+    def library_game_code?(path) = LIBRARY_GAME_CODE.include?(path)
+
     # Refuses +block+, handed to +name+ in +builder+'s game, where it is the game's own and the game is on the compiler
     # (BlockTakers): run as plain Ruby, what the cartridge must do would be done once, while building.
     #
@@ -492,6 +500,9 @@ module VBlank
     # the general words.
     def refuse_game_block!(builder, name, block, fix: nil)
       return if block.nil? || !compiling?(builder) || block.is_a?(WalkedBlock) || records_itself?(block)
+      # A verb of the library written as game code, called above the game's loop, runs as Ruby and
+      # says so there.
+      return if builder.outside_frame? && builder.respond_to?(name, true) && Calls.walked_library_method?(builder.method(name))
 
       file, line = block.source_location
       place = file ? "#{File.basename(file)}:#{line}" : Messages::AuthorSource.author_file_and_line

@@ -108,6 +108,7 @@ module VBlank
 
       # `break` or `next` at +node+.
       def jump(node, word)
+        return leave_known_block(node, word) if @known_block && @loops.size == @known_block.loops
         return give_answer(node, word) if @next_answers && word == :next && @loops.empty?
         return leave_own_block!(node, :break) if @running && word == :break && @loops.empty?
 
@@ -512,6 +513,7 @@ module VBlank
         receiver = scene_or_game(node, receiver, node.name) if receiver.is_a?(DSL::Scene)
         return once(node) if node.receiver && once_on_builder?(node, receiver)
         return verb_with_block(node, receiver, block) if block_verb?(receiver, node.name)
+        return known_with_block(node, receiver, block) if library_walk? && !receiver.equal?(@builder) && known_walk_receiver?(node, receiver)
         return image_with_block(node, receiver, block) if receiver.equal?(@builder) && node.name == :image && Calls.verb?(receiver, :image)
         return apply_verb_that_takes_no_block(node, receiver) if receiver.equal?(@builder) && BlockTakers::TAKING_NONE.include?(node.name)
 
@@ -726,11 +728,54 @@ module VBlank
         return UnpackingHandles.block_method?(receiver, name) if UnpackingHandles.handle?(receiver)
 
         listed = if receiver.equal?(@builder)
-                   BLOCK_VERBS.include?(name)
+                   BLOCK_VERBS.include?(name) || library_walk?
                  else
                    HANDLE_BLOCK_METHODS.any? { |kind, names| receiver.instance_of?(kind) && names.include?(name) }
                  end
         listed && Calls.verb?(receiver, name)
+      end
+
+      # Is +receiver+, taken here for a call with a block in VBlank's own code, a real object with
+      # nothing the game works out in the call's arguments? Ruby then walks it, calling the block
+      # for each round.
+      def known_walk_receiver?(node, receiver)
+        receiver = settled(receiver, node)
+        arguments, keywords = arguments(node)
+        [receiver, *arguments, *keywords.values].none? { |given| unknown_to_ruby?(given) }
+      end
+
+      # +receiver+'s method at +node+ given the block of VBlank's own code written there: Ruby's own method runs, and
+      # calls a Proc that walks the block each round, in the walk's scopes.
+      def known_with_block(node, receiver, block)
+        receiver = settled(receiver, node)
+        arguments, keywords = arguments(node)
+        running = KnownBlock.new(next_tag: Object.new, break_tag: Object.new, loops: @loops.size)
+        inner = WalkedBlock.new { |*given| walk_known_block(block, given, running) }
+        catch(running.break_tag) { Calls.apply(receiver, node.name, arguments, keywords, &inner) }
+      end
+
+      # What a block of VBlank's own code, run by Ruby's method on a known receiver, leaves by:
+      # where a `next` throws to, where a `break` does, and how many loops of the game the walk was
+      # in, which a jump inside is not to cross.
+      KnownBlock = Data.define(:next_tag, :break_tag, :loops)
+
+      # Walks +block+ for one round Ruby's method makes, handed +given+, and gives what the round
+      # answers.
+      def walk_known_block(block, given, running)
+        outer = @known_block
+        @known_block = running
+        catch(running.next_tag) do
+          in_scope(block_locals(block, given)) { block.body && value(block.body) }
+        end
+      ensure
+        @known_block = outer
+      end
+
+      # `next` or `break` at +node+ in a block run by Ruby's own method (#known_with_block): it
+      # leaves the round, or the call.
+      def leave_known_block(node, word)
+        given = node.arguments&.arguments&.first
+        throw(word == :next ? @known_block.next_tag : @known_block.break_tag, given && value(given))
       end
 
       # A verb given a block of per-frame code: the block is walked when the verb runs it, with what

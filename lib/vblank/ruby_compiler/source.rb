@@ -49,7 +49,7 @@ module VBlank
       def method_tree(method, called_at: nil)
         file, line = method.source_location
         place = "#{File.basename(file)}:#{line}"
-        if file.start_with?(VBlank::LIBRARY_FOLDER)
+        if file.start_with?(VBlank::LIBRARY_FOLDER) && !RubyCompiler.library_game_code?(file)
           raise Refused.not_built_yet(called_at || place, "`#{method.name}`, a method of VBlank's own,")
         end
         if file.start_with?(RUBY_LIBRARY)

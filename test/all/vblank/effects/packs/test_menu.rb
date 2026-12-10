@@ -35,31 +35,31 @@ class TestMenu < Minitest::Test
   # block ran, so the action half is observable too. The same program is built for
   # either screen — that one verb reads the same way on both is the thing under test
   # in the tiled section below.
-  private def menu_program(press: :a, repeat_every: nil, on: :bitmap, starts_on: nil, &extra)
+  # `reacting` is what the game does with the menu's answer: nil nothing, :count_moves counts the
+  # frames the cursor moved on, :store_on_third stores 99 while the cursor is on row 2.
+  private def menu_program(press: :a, repeat_every: HELD_REPEAT, on: :bitmap, starts_on: nil, reacting: nil)
     build_program do
       screen on
       chose = var :chose, 0
       game_loop do
         clear_screen :black if on == :bitmap
-        options = { at: [X, Y], spacing: SPACING, color: :gray, picked: :white,
-                    disabled: :red, press: press }
-        options[:repeat_every] = repeat_every if repeat_every
-        options[:starts_on] = starts_on if starts_on
-        m = menu(:main, **options) do |rows|
+        m = menu(:main, at: [X, Y], spacing: SPACING, color: :gray, picked: :white,
+                        disabled: :red, press: press, repeat_every: repeat_every,
+                        starts_on: starts_on) do |rows|
           ROWS.each_with_index do |label, i|
             rows.item(label, enabled: i != 1) { chose = i + 1 }
           end
         end
-        instance_exec(m, chose, &extra) if extra
+        chose += 1 if reacting == :count_moves && m.moved
+        chose = 99 if reacting == :store_on_third && m.picked == 2
       end
     end
   end
 
+  HELD_REPEAT = VBlank::Effects::Packs::Menus::HELD_REPEAT_FRAMES
+
   private def build_program(&block)
-    builder = Builder.new
-    builder.instance_eval(&block)
-    builder.finalize_program
-    builder.program
+    VBlank.game("MENU", consoles: %i[gba], plain_ruby: :compiled, &block).checked_program(err: nil, console: :gba)
   end
 
   # Run a program, feeding it a fresh set of held buttons each frame.
@@ -186,7 +186,7 @@ class TestMenu < Minitest::Test
   # raced down the list one row a frame can land on the right row by coincidence, and
   # in a three-row walk it often does.
   private def counting_moves(repeat_every:)
-    menu_program(repeat_every: repeat_every) { |m, chose| chose.increase! 1 if m.moved }
+    menu_program(repeat_every: repeat_every, reacting: :count_moves)
   end
 
   def test_holding_a_button_walks_the_list_instead_of_racing_down_it
@@ -240,14 +240,14 @@ class TestMenu < Minitest::Test
   end
 
   def test_a_menu_can_be_read_and_moved_by_the_game
-    program = menu_program { |m, chose| chose.store! 99 if m.picked == 2 }
+    program = menu_program(reacting: :store_on_third)
     i = walk(program, frames: 3) { |f| f == 1 ? [:down] : [] }
 
     assert_equal 99, i[:chose], "the game read which row the cursor is on"
   end
 
   def test_moved_is_true_only_on_the_frame_the_cursor_changed_rows
-    program = menu_program { |m, chose| chose.increase! 1 if m.moved }
+    program = menu_program(reacting: :count_moves)
     i = walk(program, frames: 10) { |f| f == 1 ? [:down] : [] }
 
     assert_equal 1, i[:chose], "one move in ten frames is one `moved`"
@@ -560,8 +560,8 @@ class TestMenu < Minitest::Test
   # that a game cannot tell, because they are the bitmap tests again with one word
   # changed.
 
-  private def tiled_menu(**options, &extra)
-    menu_program(on: :tiled, **options, &extra)
+  private def tiled_menu(**options)
+    menu_program(on: :tiled, **options)
   end
 
   def test_a_tiled_menu_draws_its_rows_in_the_same_three_colours
@@ -592,7 +592,7 @@ class TestMenu < Minitest::Test
   end
 
   def test_a_tiled_menu_holds_its_repeat_the_same_way
-    program = tiled_menu(repeat_every: 60) { |m, chose| chose.increase! 1 if m.moved }
+    program = tiled_menu(repeat_every: 60, reacting: :count_moves)
     i = walk(program, frames: 30) { |_f| [:down] }
 
     assert_equal 1, i[:chose], "one move, and the wait swallows the other 29 frames"
@@ -756,7 +756,7 @@ class TestMenu < Minitest::Test
   # Row TWO can be picked while `open` is 1 (said as a test), row three while `open` is not
   # 0 (said as the variable itself). B opens and closes both: every console has one.
 
-  private def changing_menu(on: :bitmap, opens_at: nil, repeat_every: nil)
+  private def changing_menu(on: :bitmap, opens_at: nil, repeat_every: HELD_REPEAT)
     build_program do
       screen on
       chose = var :chose, 0
@@ -767,9 +767,8 @@ class TestMenu < Minitest::Test
         t += 1
         open = 1 - open if pressed(:b)
         open = 1 if opens_at && t == opens_at
-        options = { at: [X, Y], spacing: SPACING, color: :gray, picked: :white, disabled: :red }
-        options[:repeat_every] = repeat_every if repeat_every
-        menu(:main, **options) do |rows|
+        menu(:main, at: [X, Y], spacing: SPACING, color: :gray, picked: :white, disabled: :red,
+                    repeat_every: repeat_every) do |rows|
           rows.item("ONE") { chose = 1 }
           rows.item("TWO", enabled: open == 1) { chose = 2 }
           rows.item("THREE", enabled: open) { chose = 3 }

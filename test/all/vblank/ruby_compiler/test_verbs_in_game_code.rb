@@ -507,7 +507,7 @@ end
 
   # The block is run where `menu` is written, handed the rows; the handle says which row is picked.
   def test_menu_adds_its_rows_and_is_read_back
-    plays_alike(keys: { 4 => %i[down], 12 => %i[down], 20 => %i[up] }) do
+    game = proc do
       screen :bitmap
       labels = %w[ONE TWO THREE]
       game_loop do
@@ -518,6 +518,16 @@ end
         fill_rect 0, 100, (rows.picked + 1) * 10, 4, :red
         fill_rect 0, 110, 8, 4, :green if rows.moved
       end
+    end
+    keys = { 4 => %i[down], 12 => %i[down], 20 => %i[up] }
+    red = VBlank::Testing.shown(:red)
+    # Each bar is as wide as the row the cursor is on, and one more wide than the row's number.
+    { 3 => 10, 8 => 20, 16 => 30, 24 => 20 }.each do |frames, width|
+      player = game_player.input_each_frame { |frame| keys.fetch(frame, []) }
+      player.run(built_program(:compiled, &game), frames: frames)
+
+      assert_equal red, player.screen.pixel(width - 1, 101), "at pass #{frames} the bar reaches #{width}"
+      refute_equal red, player.screen.pixel(width, 101), "at pass #{frames} the bar stops at #{width}"
     end
   end
 
