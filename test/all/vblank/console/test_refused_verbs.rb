@@ -66,7 +66,7 @@ class TestRefusedVerbs < Minitest::Test
   private def said_building(kit, game)
     err = StringIO.new
     error = assert_raises(VBlank::BuildError) do
-      VBlank.build("REFUSED", console: kit.name, out: StringIO.new, err: err, &game)
+      VBlank.build("REFUSED", console: kit.name, plain_ruby: :compiled, out: StringIO.new, err: err, &game)
     end
     "#{err.string} #{error.message}".gsub(/\s+/, " ")
   end
@@ -110,7 +110,7 @@ class TestRefusedVerbs < Minitest::Test
       assert_match(/must write `sprites: false`/, said)
     end
     [tiled_game { pixelate 4, sprites: false }, tiled_game { pixelate_out sprites: false; pixelate_in }].each do |game|
-      VBlank.build("BLOCKS", console: :snes, out: StringIO.new, err: StringIO.new, &game)
+      VBlank.build("BLOCKS", console: :snes, plain_ruby: :compiled, out: StringIO.new, err: StringIO.new, &game)
     end
   end
 

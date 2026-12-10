@@ -10,15 +10,13 @@ require "test_helper"
 # bigger blocks as the frames pass, and as it was drawn again once the walk comes back.
 class TestScreenPixelate < Minitest::Test
   private def program(&block)
-    b = Builder.new
-    b.instance_eval(&block)
-    b.finalize_program
-    b.program
+    VBlank.game("FADES", consoles: %i[gba], plain_ruby: :compiled, &block)
+         .program(console: :gba)
   end
 
   # A painted screen with nothing on a grid, so every size of block is a different
-  # picture. +timeline+ is run each frame with the frame's number.
-  private def painted_game(&timeline)
+  # picture. `pixelate_out` is asked on frame +out_at+ and `pixelate_in` on frame +in_at+.
+  private def painted_game(out_at: nil, in_at: nil, frames: nil, duration: nil)
     program do
       screen :bitmap
       frame = var :frame, 0
@@ -27,7 +25,8 @@ class TestScreenPixelate < Minitest::Test
         9.times { |i| fill_rect 3 + (i * 25), 5 + (i * 13), 14, 9, %i[red green blue][i % 3] }
         12.times { |i| pixel 7 + (i * 19), 150 - (i * 11), :white }
         frame += 1
-        instance_exec(frame, &timeline)
+        pixelate_out frames: frames, duration: duration if frame == out_at
+        pixelate_in if frame == in_at
       end
     end
   end
@@ -35,10 +34,10 @@ class TestScreenPixelate < Minitest::Test
   # --- what it refuses and warns about ---
 
   def test_a_length_that_is_not_a_positive_whole_number_of_frames_is_refused
-    error = assert_raises(ArgumentError) { painted_game { |_frame| pixelate_out frames: 0 } }
+    error = assert_raises(ArgumentError) { painted_game(out_at: 2, frames: 0) }
 
     assert_match(/positive whole number of frames/, error.message)
-    assert_raises(ArgumentError) { painted_game { |_frame| pixelate_out frames: 4, duration: 1 } }
+    assert_raises(ArgumentError) { painted_game(out_at: 2, frames: 4, duration: 1) }
   end
 
   private def findings_for(program)
@@ -46,11 +45,8 @@ class TestScreenPixelate < Minitest::Test
   end
 
   def test_pixelating_out_and_never_in_is_a_warning
-    stuck = painted_game { |frame| pixelate_out if frame == 2 }
-    back = painted_game do |frame|
-      pixelate_out if frame == 2
-      pixelate_in if frame == 50
-    end
+    stuck = painted_game(out_at: 2)
+    back = painted_game(out_at: 2, in_at: 50)
 
     assert_includes findings_for(stuck), :pixelated_out_never_in
     refute_includes findings_for(back), :pixelated_out_never_in

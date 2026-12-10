@@ -20,11 +20,8 @@ module PlacedFadeAcrossScenesGames
   #
   # +with_sprite+ adds a green sprite to the room's layer that every scene shows, +back_on+ is the
   # turn the title takes over again, and +stack+ names the layers back to front.
-  def faded_title_then_room(with_sprite: false, back_on: nil, stack: %i[ground water], title: nil, playing: nil)
-    title ||= proc { fade :black, 50, under: :water }
-    playing ||= proc {}
-    builder = VBlank::Builder.new
-    builder.instance_eval do
+  def faded_title_then_room(with_sprite: false, back_on: nil, stack: %i[ground water], title: :fade_water, playing: :nothing)
+    VBlank.game("PLACEDFADE", consoles: %i[gba], plain_ruby: :compiled) do
       screen :tiled
       layers(*stack)
       image(:white_tile, "#" => :white) { (["#" * 8] * 8).join("\n") }
@@ -36,44 +33,56 @@ module PlacedFadeAcrossScenesGames
       layer(:ground) { sprite :guy, at: [200, 20] } if with_sprite
       mode = var :mode, 0
       turn = var :turn, 0
+      pond = ["r" * 4] * 4
+      fog = ["b" * 4] * 4
       scene(:title) do
-        layer(:water) { background :pond, tiles: :set, map: ["r" * 4] * 4 }
-        instance_exec(&title)
+        layer(:water) { background :pond, tiles: :set, map: pond }
+        case title
+        when :fade_water then fade :black, 50, under: :water
+        when :fade_all then fade :black, 50
+        when :tint_all then tint :blue, 50
+        end
       end
-      scene(:playing) { instance_exec(turn, &playing) }
+      scene(:playing) do
+        case playing
+        when :fade_less then fade :black, 25, under: :water
+        when :lift then fade :black, 0 if turn == CHANGES_ON + 3
+        when :fade_in then fade_in frames: 4 if turn == CHANGES_ON + 3
+        when :painted
+          screen :bitmap
+          clear_screen :green
+        when :mist then layer(:mist, shows: 50, shows_behind: 50) { background :fog, tiles: :set, map: fog }
+        end
+      end
       game_loop do
         turn += 1
         mode.store!(1) if turn == CHANGES_ON
         mode.store!(0) if back_on && turn == back_on
         call({ 0 => :title, 1 => :playing }, number: :mode)
       end
-    end
-    builder.finalize_program
-    builder.program
+    end.program(console: :gba)
   end
 
   # The room fades under another amount in the second scene.
-  def room_fading_less = faded_title_then_room(playing: proc { fade :black, 25, under: :water })
+  def room_fading_less = faded_title_then_room(playing: :fade_less)
 
   # The second scene takes the fade off, with a fade of nothing, three turns after it takes over.
-  def room_lifting_the_fade = faded_title_then_room(playing: proc { |turn| fade :black, 0 if turn == CHANGES_ON + 3 })
+  def room_lifting_the_fade = faded_title_then_room(playing: :lift)
 
   # ...and with `fade_in`, over four frames.
-  def room_fading_in = faded_title_then_room(playing: proc { |turn| fade_in frames: 4 if turn == CHANGES_ON + 3 })
+  def room_fading_in = faded_title_then_room(playing: :fade_in)
 
   # The second scene is painted, a green screen, where the title's is drawn from tiles.
-  def painted_room = faded_title_then_room(playing: proc { screen :bitmap; clear_screen :green })
+  def painted_room = faded_title_then_room(playing: :painted)
 
   # The title fades the whole screen, or tints it, and no layer is named.
-  def title_fading_everything = faded_title_then_room(title: proc { fade :black, 50 })
-  def title_tinting_everything = faded_title_then_room(title: proc { tint :blue, 50 })
+  def title_fading_everything = faded_title_then_room(title: :fade_all)
+  def title_tinting_everything = faded_title_then_room(title: :tint_all)
 
   # The second scene puts blue mist over the top left corner, in a layer in front of the pond's
   # that shows half of itself and half of what is behind it.
   def room_with_mist(with_sprite: false)
-    faded_title_then_room(with_sprite: with_sprite, stack: %i[ground water mist], playing: proc {
-      layer(:mist, shows: 50, shows_behind: 50) { background :fog, tiles: :set, map: ["b" * 4] * 4 }
-    })
+    faded_title_then_room(with_sprite: with_sprite, stack: %i[ground water mist], playing: :mist)
   end
 end
 

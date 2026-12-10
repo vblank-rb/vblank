@@ -7,6 +7,7 @@ require "test_helper"
 # before. Each is refused; a plain fade beside a light is not.
 class TestIrGuardrailLightCannotShare < Minitest::Test
   Check = VBlank::IR::Guardrails::Checks::LightCannotShare
+  POND = Ractor.make_shareable([("#" * 32)] * 20)
 
   # A tiled room with a light, and +said+ run before the loop. +loop+ false leaves the game
   # with no frames, and +outside+ is the light's (`outside: :nothing` shows nothing outside it).
@@ -34,7 +35,7 @@ class TestIrGuardrailLightCannotShare < Minitest::Test
 
   def test_a_light_beside_a_see_through_layer_is_an_error
     found = findings do
-      layer(:water, transparency: 40) { background :pond, tiles: :set, map: ["#" * 32] * 20 }
+      layer(:water, transparency: 40) { background :pond, tiles: :set, map: POND }
     end
 
     assert_equal [:light_cannot_share], found.map(&:check)
@@ -47,7 +48,7 @@ class TestIrGuardrailLightCannotShare < Minitest::Test
   # display a see-through layer mixes with, and the two share a screen.
   def test_a_light_that_shows_nothing_outside_it_beside_a_see_through_layer_is_fine
     found = findings(outside: :nothing) do
-      layer(:water, transparency: 40) { background :pond, tiles: :set, map: ["#" * 32] * 20 }
+      layer(:water, transparency: 40) { background :pond, tiles: :set, map: POND }
     end
 
     assert_empty found
@@ -69,46 +70,58 @@ class TestIrGuardrailLightCannotShare < Minitest::Test
     assert_match(/remove `under: :ui`/, found.first.message)
   end
 
-  # A game of two scenes, :title and :playing, on a tiled screen: +title+ and +playing+ are each
-  # scene's body, and +before+ is run before either.
+  # A game of two scenes, :title and :playing, on a tiled screen: +title+ and +playing+ list what
+  # each scene does (:water sees through a layer, :iris_out and :iris_in work the light,
+  # :placed_fade fades under the ui layer), and +before+ may be :light_showing_nothing_outside.
   private def scene_findings(title:, playing:, before: nil)
-    builder = Builder.new
-    builder.instance_eval do
+    program = VBlank.game("SCENES", consoles: %i[gba], plain_ruby: :compiled) do
       screen :tiled
       layers :ground, :water, :ui
       image(:tile, "#" => :white) { (["#" * 8] * 8).join("\n") }
       tiles :set, "#" => :tile
       layer(:ground) { background :room, tiles: :set, map: ["#" * 32] * 20 }
-      instance_exec(&before) if before
+      spotlight outside: :nothing if before == :light_showing_nothing_outside
       var :mode, 0
-      scene(:title) { instance_exec(&title) }
-      scene(:playing) { instance_exec(&playing) }
+      scene(:title) do
+        title.each do |part|
+          case part
+          when :water then layer(:water, transparency: 40) { background :pond, tiles: :set, map: POND }
+          when :iris_out then iris_out from: 150, by: 4
+          when :iris_in then iris_in by: 4, to: 150
+          when :placed_fade then fade :black, 50, under: :ui
+          end
+        end
+      end
+      scene(:playing) do
+        playing.each do |part|
+          case part
+          when :iris_out then iris_out from: 150, by: 4
+          when :placed_fade then fade :black, 50, under: :ui
+          end
+        end
+      end
       game_loop { call({ 0 => :title, 1 => :playing }, number: :mode) }
-    end
-    builder.finalize_program
-    Check.new.detect(builder.program)
+    end.program(console: :gba)
+    Check.new.detect(program)
   end
-
-  private def see_through_water = -> { layer(:water, transparency: 40) { background :pond, tiles: :set, map: ["#" * 32] * 20 } }
 
   # The display's mixing is set a frame at a time, so a scene that sees through a layer and a
   # scene with the light can take turns with it: the light is off while the first is up.
   def test_a_light_in_one_scene_and_a_see_through_layer_in_another_is_fine
-    assert_empty scene_findings(title: see_through_water, playing: -> { iris_out from: 150, by: 4 })
+    assert_empty scene_findings(title: [:water], playing: [:iris_out])
   end
 
   # The same through a whole build, every check and every step of finishing the program
   # included: the switch the build adds to each scene is not the game moving the light.
   def test_a_whole_build_with_the_light_and_a_see_through_layer_in_different_scenes_builds
-    water = see_through_water
-    rom = VBlank.build("TURNS", console: :gba, out: StringIO.new, err: StringIO.new) do
+    rom = VBlank.build("TURNS", console: :gba, plain_ruby: :compiled, out: StringIO.new, err: StringIO.new) do
       screen :tiled
       layers :ground, :water
       image(:tile, "#" => :white) { (["#" * 8] * 8).join("\n") }
       tiles :set, "#" => :tile
       layer(:ground) { background :room, tiles: :set, map: ["#" * 32] * 20 }
       var :mode, 0
-      scene(:title) { instance_exec(&water) }
+      scene(:title) { layer(:water, transparency: 40) { background :pond, tiles: :set, map: POND } }
       scene(:playing) { iris_out from: 150, by: 4 }
       game_loop { call({ 0 => :title, 1 => :playing }, number: :mode) }
     end
@@ -117,12 +130,11 @@ class TestIrGuardrailLightCannotShare < Minitest::Test
   end
 
   def test_a_light_in_one_scene_and_a_placed_fade_in_another_is_fine
-    assert_empty scene_findings(title: -> { fade :black, 50, under: :ui }, playing: -> { iris_out from: 150, by: 4 })
+    assert_empty scene_findings(title: [:placed_fade], playing: [:iris_out])
   end
 
   def test_a_scene_that_sees_through_a_layer_and_uses_the_light_is_an_error
-    water = see_through_water
-    found = scene_findings(title: -> { instance_exec(&water); iris_out from: 150, by: 4 }, playing: -> {})
+    found = scene_findings(title: %i[water iris_out], playing: [])
 
     assert_equal [:light_cannot_share], found.map(&:check)
     assert_match(/scene :title/, found.first.message)
@@ -132,22 +144,19 @@ class TestIrGuardrailLightCannotShare < Minitest::Test
   # A scene that sees through a layer and closes a circle that shows nothing outside it: the
   # game's light is declared so before the scenes.
   def test_a_scene_that_sees_through_a_layer_and_closes_a_circle_showing_nothing_outside_is_fine
-    water = see_through_water
-    found = scene_findings(before: -> { spotlight outside: :nothing },
-                           title: -> { instance_exec(&water); iris_out from: 150, by: 4 }, playing: -> {})
+    found = scene_findings(before: :light_showing_nothing_outside, title: %i[water iris_out], playing: [])
 
     assert_empty found
   end
 
   def test_a_whole_build_with_a_see_through_layer_and_a_circle_showing_nothing_outside_builds
-    water = see_through_water
-    rom = VBlank.build("SHUTS", console: :gba, out: StringIO.new, err: StringIO.new) do
+    rom = VBlank.build("SHUTS", console: :gba, plain_ruby: :compiled, out: StringIO.new, err: StringIO.new) do
       screen :tiled
       layers :ground, :water
       image(:tile, "#" => :white) { (["#" * 8] * 8).join("\n") }
       tiles :set, "#" => :tile
       layer(:ground) { background :room, tiles: :set, map: ["#" * 32] * 20 }
-      instance_exec(&water)
+      layer(:water, transparency: 40) { background :pond, tiles: :set, map: POND }
       spotlight outside: :nothing
       turn = var :turn, 0
       game_loop do
@@ -161,7 +170,7 @@ class TestIrGuardrailLightCannotShare < Minitest::Test
   end
 
   def test_a_scene_that_fades_under_a_layer_and_uses_the_light_is_an_error
-    found = scene_findings(title: -> { fade :black, 50, under: :ui; iris_in by: 4, to: 150 }, playing: -> {})
+    found = scene_findings(title: %i[placed_fade iris_in], playing: [])
 
     assert_equal [:light_cannot_share], found.map(&:check)
     assert_match(/scene :title/, found.first.message)
@@ -171,8 +180,7 @@ class TestIrGuardrailLightCannotShare < Minitest::Test
   # A fade placed in the stack by the game loop itself, outside every scene, is in force in all of
   # them, the light's scene too.
   def test_a_placed_fade_outside_every_scene_is_an_error
-    builder = Builder.new
-    builder.instance_eval do
+    program = VBlank.game("OUTSIDE", consoles: %i[gba], plain_ruby: :compiled) do
       screen :tiled
       layers :ground, :ui
       image(:tile, "#" => :white) { (["#" * 8] * 8).join("\n") }
@@ -184,9 +192,8 @@ class TestIrGuardrailLightCannotShare < Minitest::Test
         fade :black, 50, under: :ui
         call({ 0 => :playing }, number: :mode)
       end
-    end
-    builder.finalize_program
-    found = Check.new.detect(builder.program)
+    end.program(console: :gba)
+    found = Check.new.detect(program)
 
     assert_equal [:light_cannot_share], found.map(&:check)
     assert_match(/remove `under: :ui`/, found.first.message)

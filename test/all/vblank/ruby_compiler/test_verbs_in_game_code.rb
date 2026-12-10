@@ -503,7 +503,7 @@ end
 
   # The drawing is a routine of its own, which the game's per-frame code asks to be drawn again.
   def test_redraw_on_change_draws_its_block_after_a_change
-    plays_alike do
+    game = proc do
       screen :bitmap, tear_free: true
       score = 0
       board = redraw_on_change(:board) { fill_rect 0, 0, score * 4 + 1, 8, :white }
@@ -512,6 +512,14 @@ end
         board.changed if score % 5 == 0
         board.draw
       end
+    end
+    white = VBlank::Testing.shown(:white)
+    # The block draws again at each score that is a multiple of 5, so the bar is as wide as that.
+    { 6 => 21, 12 => 41, 19 => 57 }.each do |frames, width|
+      player = game_player.run(built_program(:compiled, &game), frames: frames)
+
+      assert_equal white, player.screen.pixel(width - 1, 4), "at pass #{frames} the bar reaches #{width}"
+      refute_equal white, player.screen.pixel(width + 4, 4), "at pass #{frames} the bar stops near #{width}"
     end
   end
 

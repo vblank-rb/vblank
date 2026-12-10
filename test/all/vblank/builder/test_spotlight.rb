@@ -17,10 +17,8 @@ require "test_helper"
 # refuses.
 class TestSpotlight < Minitest::Test
   private def program(&block)
-    b = Builder.new
-    b.instance_eval(&block)
-    b.finalize_program
-    b.program
+    VBlank.game("FADES", consoles: %i[gba], plain_ruby: :compiled, &block)
+         .program(console: :gba)
   end
 
   # A room drawn all in white, with a light at (120, 80) and +said+ run before the loop.
@@ -100,11 +98,11 @@ class TestSpotlight < Minitest::Test
   # anything else (an `iris_out`) gives the game a light that darkens.
   def test_a_light_given_by_an_iris_cannot_be_told_later_to_show_nothing_outside
     error = assert_raises(ArgumentError) do
-      program do
+      VBlank.game("LIGHT", consoles: %i[gba], plain_ruby: :compiled) do
         screen :tiled
         iris_out
         spotlight outside: :nothing
-      end
+      end.program(console: :gba)
     end
 
     assert_match(/before the first `iris_out`/, error.message)

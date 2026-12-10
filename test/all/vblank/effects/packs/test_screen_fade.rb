@@ -25,15 +25,13 @@ module ScreenFadeGames
   BLACK = 0
 
   private def program(&block)
-    b = Builder.new
-    b.instance_eval(&block)
-    b.finalize_program
-    b.program
+    VBlank.game("FADES", consoles: %i[gba], plain_ruby: :compiled, &block)
+         .program(console: :gba)
   end
 
   # A slow fade out and back sets a slow speed. A bare flash after it is still a hit, so it
   # has to last as long as a flash says it does, not as long as the fade before it took.
-  private def after_a_slow_fade(&effect)
+  private def after_a_slow_fade(flash_frames: nil)
     program do
       screen :bitmap
       frame = var :frame, 0
@@ -42,7 +40,7 @@ module ScreenFadeGames
         frame += 1
         fade_out :black, frames: 40 if frame == 2
         fade_in frames: 40 if frame == 50
-        instance_exec(&effect) if frame == 100
+        flash_screen :white, frames: flash_frames if frame == 100
       end
     end
   end
@@ -60,7 +58,7 @@ module ScreenFadeGames
   # A tiled screen is set up by sending its tiles and maps, which is what makes a real game's
   # setting up long, so it is asked too; there a whole screenful of scenery stands in for the
   # painted screen.
-  private def opening_on(screen_kind, &effect)
+  private def opening_on(screen_kind, effect)
     tile = (["#" * 8] * 8).join("\n")
     program do
       screen screen_kind
@@ -71,15 +69,13 @@ module ScreenFadeGames
       else
         clear_screen :red
       end
-      instance_exec(&effect)
+      flash_screen :black, frames: 30 if effect == :flash
+      fade :black if effect == :fade
       game_loop { nil }
     end
   end
 
-  OPENINGS = Ractor.make_shareable({
-                                     flash: -> { flash_screen :black, frames: 30 },
-                                     fade: -> { fade :black },
-                                   })
+  OPENINGS = %i[flash fade].freeze
 end
 
 class TestScreenFade < Minitest::Test
@@ -88,14 +84,15 @@ class TestScreenFade < Minitest::Test
 
   # A red screen that starts a fade on frame 2. Reading one spot every frame gives the
   # whole ramp, which is the only way to see an effect that exists over time.
-  private def fading_game(&fade)
+  private def fading_game(verb, color = nil, frames: nil, duration: nil)
     program do
       screen :bitmap
       frame = var :frame, 0
       game_loop do
         clear_screen :red
         frame += 1
-        instance_exec(&fade) if frame == 2
+        fade_out color, frames: frames, duration: duration if verb == :fade_out && frame == 2
+        flash_screen color, frames: frames if verb == :flash_screen && frame == 2
       end
     end
   end
@@ -103,7 +100,7 @@ class TestScreenFade < Minitest::Test
   # --- fading out and back in ---
 
   def test_a_fade_out_darkens_the_picture_until_nothing_shows_through
-    seen = ramp(fading_game { fade_out :black, frames: 6 }, 12)
+    seen = ramp(fading_game(:fade_out, :black, frames: 6), 12)
 
     assert_equal RED, seen.first, "before the fade the picture is as drawn"
     assert_equal BLACK, seen.last, "after it nothing of the picture shows"
@@ -112,7 +109,7 @@ class TestScreenFade < Minitest::Test
   end
 
   def test_the_screen_stays_faded_until_something_brings_it_back
-    seen = ramp(fading_game { fade_out :black, frames: 4 }, 40)
+    seen = ramp(fading_game(:fade_out, :black, frames: 4), 40)
 
     assert_equal BLACK, seen.last, "a fade that arrives holds there rather than drifting back"
   end
@@ -139,8 +136,8 @@ class TestScreenFade < Minitest::Test
   # that pinned "arrives on frame 9" would break on any change to where the effect runs in
   # a frame without anything being wrong.
   def test_a_longer_fade_takes_proportionally_longer
-    short = ramp(fading_game { fade_out :black, frames: 6 }, 60).index(BLACK)
-    long = ramp(fading_game { fade_out :black, frames: 12 }, 60).index(BLACK)
+    short = ramp(fading_game(:fade_out, :black, frames: 6), 60).index(BLACK)
+    long = ramp(fading_game(:fade_out, :black, frames: 12), 60).index(BLACK)
 
     refute_nil short, "the short fade has to arrive at all"
     assert_in_delta 2.0, long.to_f / short, 0.5,
@@ -148,8 +145,8 @@ class TestScreenFade < Minitest::Test
   end
 
   def test_a_duration_in_seconds_is_the_same_as_the_frames_it_works_out_to
-    by_frames = ramp(fading_game { fade_out :black, frames: 30 }, 90).index(BLACK)
-    by_seconds = ramp(fading_game { fade_out :black, duration: 0.5 }, 90).index(BLACK)
+    by_frames = ramp(fading_game(:fade_out, :black, frames: 30), 90).index(BLACK)
+    by_seconds = ramp(fading_game(:fade_out, :black, duration: 0.5), 90).index(BLACK)
 
     assert_equal by_frames, by_seconds, "half a second is thirty frames"
   end
@@ -160,7 +157,7 @@ class TestScreenFade < Minitest::Test
   # the way to full would read as a soft glow rather than a hit, so the level is applied
   # before it is moved and this is what says so.
   def test_a_flash_is_at_full_on_the_frame_it_is_seen_first
-    seen = ramp(fading_game { flash_screen :white, frames: 6 }, 12)
+    seen = ramp(fading_game(:flash_screen, :white, frames: 6), 12)
     lit = seen.index { |px| px != RED }
 
     refute_nil lit, "the flash has to show at all"
@@ -174,8 +171,8 @@ class TestScreenFade < Minitest::Test
   end
 
   def test_a_bare_flash_lasts_as_long_as_a_six_frame_flash_whatever_came_before
-    bare = frames_not_red(after_a_slow_fade { flash_screen :white }, from: 99, to: 160)
-    six = frames_not_red(after_a_slow_fade { flash_screen :white, frames: 6 }, from: 99, to: 160)
+    bare = frames_not_red(after_a_slow_fade, from: 99, to: 160)
+    six = frames_not_red(after_a_slow_fade(flash_frames: 6), from: 99, to: 160)
 
     assert_operator six, :>, 0, "the six-frame flash has to show at all"
     assert_equal six, bare, "a bare flash is six frames, not the speed of the fade before it"
@@ -195,7 +192,7 @@ class TestScreenFade < Minitest::Test
         fade_out :black if frame == 20
       end
     end
-    half_second = fading_game { fade_out :black, frames: 30 }
+    half_second = fading_game(:fade_out, :black, frames: 30)
 
     arrives = ramp(quick_then_bare, 80).index(BLACK) - 18
     expected = ramp(half_second, 80).index(BLACK)
@@ -203,7 +200,7 @@ class TestScreenFade < Minitest::Test
   end
 
   def test_a_flash_toward_black_is_the_scene_change_cut
-    seen = ramp(fading_game { flash_screen :black, frames: 8 }, 20)
+    seen = ramp(fading_game(:flash_screen, :black, frames: 8), 20)
 
     assert_equal BLACK, seen[seen.index { |px| px != RED }], "it cuts to black at once"
     assert_equal RED, seen.last, "then reveals what is drawn underneath"
@@ -283,7 +280,7 @@ class TestScreenFade < Minitest::Test
   # ramp; only the verb the branch reaches for changes.
 
   def test_a_flash_in_a_colour_goes_full_on_the_frame_it_is_seen_first
-    seen = ramp(fading_game { flash_screen :green, frames: 6 }, 12)
+    seen = ramp(fading_game(:flash_screen, :green, frames: 6), 12)
     lit = seen.index { |px| px != RED }
 
     refute_nil lit, "the flash has to show at all"
@@ -388,8 +385,8 @@ class TestScreenFade < Minitest::Test
   def test_a_fade_with_no_game_loop_points_at_a_fade_written_in_an_else_branch
     prog = program do
       screen :bitmap
-      over = var :over, 0
-      if over == 1
+      over = false
+      if over
         clear_screen :red
       else
         fade_out
@@ -440,10 +437,10 @@ class TestScreenFade < Minitest::Test
 
   # It is in force on the first frame shown (see opening_on).
   def test_the_first_frame_of_a_game_that_opens_on_an_effect_has_the_effect
-    OPENINGS.each do |name, effect|
+    OPENINGS.each do |effect|
       %i[bitmap tiled].each do |kind|
-        assert_equal BLACK, game_player.run(opening_on(kind, &effect), frames: 1).screen.pixel(120, 80),
-                     "the first frame of a #{kind} game opening on a #{name} showed the picture without it"
+        assert_equal BLACK, game_player.run(opening_on(kind, effect), frames: 1).screen.pixel(120, 80),
+                     "the first frame of a #{kind} game opening on a #{effect} showed the picture without it"
       end
     end
   end

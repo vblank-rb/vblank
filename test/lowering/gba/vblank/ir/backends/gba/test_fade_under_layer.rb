@@ -46,8 +46,10 @@ class TestFadeUnderLayer < Minitest::Test
     b
   end
 
-  private def interpreted(builder, frames: 8)
-    i = Reference.new.run(builder.program, frames: frames)
+  private def interpreted(builder, frames: 8) = interpreted_program(builder.program, frames: frames)
+
+  private def interpreted_program(program, frames: 8)
+    i = Reference.new.run(program, frames: frames)
     reading { |x, y| i.screen.pixel(x, y) }
   end
 
@@ -241,8 +243,7 @@ class TestFadeUnderLayer < Minitest::Test
   # --- the effect pack carries the layer through ---
 
   private def pack_game(under:)
-    b = Builder.new
-    b.instance_eval do
+    VBlank.game("PACKFADE", consoles: %i[gba], plain_ruby: :compiled) do
       screen :tiled
       layers :world, :ui
       image(:grass, "#" => :green) { (["#" * 8] * 8).join("\n") }
@@ -254,13 +255,11 @@ class TestFadeUnderLayer < Minitest::Test
         fade_out under: under, frames: 4 if started == 0
         started = 1
       end
-    end
-    b.finalize_program
-    b
+    end.program(console: :gba)
   end
 
   def test_fade_out_takes_a_layer_and_the_hud_survives_the_ramp
-    picture = interpreted(pack_game(under: :ui), frames: 12)
+    picture = interpreted_program(pack_game(under: :ui), frames: 12)
 
     assert_equal BLACK, picture[:field], "the field faded out over the ramp"
     assert_equal WHITE, picture[:hud], "and the score is still readable"

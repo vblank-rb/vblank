@@ -10,10 +10,8 @@ class TestColorWalk < Minitest::Test
   private def rgb5(red, green, blue) = red | (green << 5) | (blue << 10)
 
   private def built(&block)
-    b = Builder.new
-    b.instance_eval(&block)
-    b.finalize_program
-    b.program
+    VBlank.game("FADES", consoles: %i[gba], plain_ruby: :compiled, &block)
+         .program(console: :gba)
   end
 
   # The lists a walk of +own+ names, step by step, as the builder declared them; +walk+ is

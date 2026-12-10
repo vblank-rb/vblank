@@ -17,12 +17,12 @@ module TintedHandover
 
   # Two scenes on two screens and a tint said once before the loop, which takes +ground+
   # toward +toward+. The game starts on +from+'s scene and moves to +to+'s on its fourth pass,
-  # where it stays. +before_loop+ is said after the tint.
-  def tinted_handover(from, to, amount: 50, ground: :green, toward: :red, &before_loop)
+  # where it stays. +after_tint+ is said after the tint: nil, :fade_to_black_at_once, :tint_off,
+  # :fade_to_black_half or :settled_redout.
+  def tinted_handover(from, to, amount: 50, ground: :green, toward: :red, after_tint: nil)
     tile = Minitest::Test::SOLID_TILE
     screens = [from, to]
-    b = VBlank::Builder.new
-    b.instance_eval do
+    VBlank.game("TINTED", consoles: %i[gba], plain_ruby: :compiled) do
       TintedHandover.say_screen(self, from)
       image(:ground, "#" => ground) { tile }
       tiles :grass, "#" => :ground
@@ -41,15 +41,18 @@ module TintedHandover
       end
       level = 50
       tint toward, amount == :worked_out ? level : amount
-      instance_eval(&before_loop) if before_loop
+      case after_tint
+      when :fade_to_black_at_once then fade :black, 0
+      when :tint_off then tint :red, 0
+      when :fade_to_black_half then fade :black, 50
+      when :settled_redout then fade_out :red, frames: 2
+      end
       game_loop do
         ticks += 1
         state = 1 if ticks == 4
         call({ 0 => :screen0, 1 => :screen1 }, number: :state)
       end
-    end
-    b.finalize_program
-    b.program
+    end.program(console: :gba)
   end
 
   # The colour in the middle of the screen once the game is on its second screen.

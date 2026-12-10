@@ -493,6 +493,10 @@ module VBlank
       effects/packs/screen_shake
       effects/packs/pulse
       effects/packs/follow_camera
+      effects/packs/screen_fade
+      effects/packs/screen_pixelate
+      effects/packs/iris
+      effects/packs/redraw_on_change
       effects/packs/music_fade
     ].freeze
     LIBRARY_GAME_CODE = Ractor.make_shareable(

@@ -14,10 +14,8 @@ class TestTintAcrossScreens < Minitest::Test
   include TintedHandover
 
   private def program(&body)
-    b = VBlank::Builder.new
-    b.instance_eval(&body)
-    b.finalize_program
-    b.program
+    VBlank.game("FADES", consoles: %i[gba], plain_ruby: :compiled, &body)
+         .program(console: :gba)
   end
 
   GREEN = 0x03E0
@@ -48,7 +46,7 @@ class TestTintAcrossScreens < Minitest::Test
   # bring back on the next screen.
   def test_a_fade_after_the_tint_leaves_nothing_to_bring_back
     %i[plain tiled].permutation.each do |from, to|
-      handover = tinted_handover(from, to) { fade :black, 0 }
+      handover = tinted_handover(from, to, after_tint: :fade_to_black_at_once)
 
       assert_backends_agree(handover, frames: 10, console_frames: 12, name: "TFADE")
       assert_equal GREEN, shown_after_handover(handover), "from #{from} to #{to}"
@@ -58,7 +56,7 @@ class TestTintAcrossScreens < Minitest::Test
   # Lifted on one screen, it stays lifted on the next.
   def test_a_tint_lifted_stays_lifted
     %i[plain tiled].permutation.each do |from, to|
-      handover = tinted_handover(from, to) { tint :red, 0 }
+      handover = tinted_handover(from, to, after_tint: :tint_off)
 
       assert_backends_agree(handover, frames: 10, console_frames: 12, name: "TLIFT")
       assert_equal GREEN, shown_after_handover(handover), "from #{from} to #{to}"
@@ -68,7 +66,7 @@ class TestTintAcrossScreens < Minitest::Test
   # A fade the display holds stays on through the change, whatever the tint did before it.
   def test_a_fade_held_by_the_display_stays_on
     %i[plain tiled].permutation.each do |from, to|
-      handover = tinted_handover(from, to) { fade :black, 50 }
+      handover = tinted_handover(from, to, after_tint: :fade_to_black_half)
 
       assert_backends_agree(handover, frames: 10, console_frames: 12, name: "THELD")
       refute_equal GREEN, shown_after_handover(handover), "from #{from} to #{to}"
@@ -81,7 +79,7 @@ class TestTintAcrossScreens < Minitest::Test
 
   def test_a_settled_redout_stays_red_on_the_next_screen
     %i[plain tiled].permutation.each do |from, to|
-      handover = tinted_handover(from, to, amount: 0) { fade_out :red, frames: 2 }
+      handover = tinted_handover(from, to, amount: 0, after_tint: :settled_redout)
 
       assert_backends_agree(handover, frames: 10, console_frames: 12, name: "TREDOUT")
       assert_equal RED, shown_after_handover(handover), "from #{from} to #{to}"

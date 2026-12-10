@@ -220,7 +220,7 @@ class TestBuildReport < Minitest::Test
   # A tiled game that fades out over +frames+, placed under a HUD when +under+ says so.
   private def fading_game(frames, under: nil)
     tile = SOLID_TILE
-    VBlank.build("BRFD", console: :gba, out: nil, err: nil) do
+    VBlank.build("BRFD", console: :gba, plain_ruby: :compiled, out: nil, err: nil) do
       screen :tiled
       image(:red_art, "#" => :red) { tile }
       image(:badge, "#" => :green) { tile }

@@ -20,6 +20,18 @@ class TestLightCost < Minitest::Test
     end
   end
 
+  # A white room whose loop would call `iris_out` on a variable that never says so.
+  private def room_with_iris_never_called
+    VBlank.build("LIGHTCOST", console: :gba, plain_ruby: :compiled, out: StringIO.new, err: StringIO.new) do
+      screen :tiled
+      image(:white_tile, "#" => :white) { (["#" * 8] * 8).join("\n") }
+      tiles :set, "#" => :white_tile
+      background :room, tiles: :set, map: ["#" * 32] * 32
+      later = var :later, 0
+      game_loop { iris_out from: 150, by: 4 if later == 1 }
+    end
+  end
+
   # Instructions a frame rather than the share of each frame spare: every game here keeps up with
   # plenty to spare, so no pass spills into the next frame and the count reads the right way round,
   # and it says the light's rows in the same unit the console spends on them.
@@ -38,12 +50,7 @@ class TestLightCost < Minitest::Test
   # A game with an iris it has not called yet has a light that reaches past the screen and
   # darkens nothing.
   def test_a_light_that_darkens_nothing_costs_next_to_nothing
-    never = lambda {
-      later = var :later, 0
-      iris_out from: 150, by: 4 if later == 1
-    }
-
-    assert_operator light_cost(each: never), :<, CHEAP
+    assert_operator per_frame(room_with_iris_never_called) - per_frame(room), :<, CHEAP
   end
 
   def test_a_lantern_that_stands_still_costs_next_to_nothing
@@ -101,7 +108,7 @@ class TestLightCost < Minitest::Test
   # In a scene that sees through a layer the light is switched off, and costs nothing there.
   def test_a_light_switched_off_in_a_scene_costs_next_to_nothing
     with_title = lambda do |iris|
-      VBlank.build("LIGHTOFF", console: :gba, out: StringIO.new, err: StringIO.new) do
+      VBlank.build("LIGHTOFF", console: :gba, plain_ruby: :compiled, out: StringIO.new, err: StringIO.new) do
         screen :tiled
         layers :ground, :water
         image(:white_tile, "#" => :white) { (["#" * 8] * 8).join("\n") }
@@ -109,7 +116,8 @@ class TestLightCost < Minitest::Test
         layer(:ground) { background :room, tiles: :set, map: ["#" * 32] * 32 }
         var :mode, 0
         later = var :later, 0
-        scene(:title) { layer(:water, transparency: 50) { background :pond, tiles: :set, map: ["#" * 32] * 32 } }
+        pond = ["#" * 32] * 32
+        scene(:title) { layer(:water, transparency: 50) { background :pond, tiles: :set, map: pond } }
         scene(:playing) { iris_out from: 150, by: 4 if iris && later == 1 }
         game_loop { call({ 0 => :title, 1 => :playing }, number: :mode) }
       end

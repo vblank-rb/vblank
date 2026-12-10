@@ -3,14 +3,14 @@
 require_relative "effects/packs/walk_length"  # How long an effect's walk is, shared by the packs below
 # A pack is written in normal Ruby as a game is, so it comes in the way a part of a game does.
 require_relative "effects/packs/screen_shake"
-VBlank.require_game_file "effects/packs/screen_fade"
-VBlank.require_game_file "effects/packs/screen_pixelate"
-VBlank.require_game_file "effects/packs/iris"
+require_relative "effects/packs/screen_fade"
+require_relative "effects/packs/screen_pixelate"
+require_relative "effects/packs/iris"
 require_relative "effects/packs/music_fade"
 require_relative "effects/packs/follow_camera"
 require_relative "effects/packs/pulse"
 require_relative "effects/packs/menu"
-VBlank.require_game_file "effects/packs/redraw_on_change"
+require_relative "effects/packs/redraw_on_change"
 
 module VBlank
   # The effect registry: how a verb gets added to the DSL from outside the
