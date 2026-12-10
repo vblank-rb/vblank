@@ -559,13 +559,6 @@ class TestPlainRubyParts < Minitest::Test
     player[:taken]
   end
 
-  def test_a_job_started_in_a_parts_method_steps_as_the_bare_verb_does
-    bare = steps_after_passes { |_part, build| build.instance_exec { loop_steps_each_pass_bare(:bare_job) } }
-
-    assert_equal bare, steps_after_passes { |part, _build| part.steps_each_pass(:part_job) }
-    assert_operator bare, :>, 1
-  end
-
   def test_a_count_by_after_in_a_parts_method_counts_as_the_bare_verb_does
     bare = counts_each_pass(passes: 4) { |_part, _three| loop_count_by_bare_after }
 

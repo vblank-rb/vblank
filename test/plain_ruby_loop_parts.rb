@@ -94,14 +94,6 @@ class LoopCountPart
     count
   end
 
-  # A step taken once a pass from when it starts, counting in a name the method set before it.
-  # A job is made once, so a game calls this while setting up.
-  def steps_each_pass(name)
-    steps = 0
-    @build.each_pass(name) { |_job| steps += 1 }.start
-    steps
-  end
-
   # Once, two frames in: 1 on the pass that runs it, and 0 on the others.
   def counted_by_after
     count = 0
@@ -131,12 +123,6 @@ def loop_count_by_bare_every
   count = 0
   every(2) { count += 1 }
   count
-end
-
-def loop_steps_each_pass_bare(name)
-  steps = 0
-  each_pass(name) { |_job| steps += 1 }.start
-  steps
 end
 
 # A method of the game file's own, called bare from a game block, so its verbs are the builder's.

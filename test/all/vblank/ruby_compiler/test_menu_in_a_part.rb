@@ -8,6 +8,15 @@ class MenuPickPart
     @build = build
   end
 
+  attr_reader :steps
+
+  # A step taken once a pass from when it starts, counting in a field of the part. A job is made
+  # once, so a game calls this while setting up.
+  def steps_each_pass(name)
+    @steps = 0
+    @build.each_pass(name) { |_job| @steps += 1 }.start
+  end
+
   # A row picked with A: 1 on the pass the press picks it, and 0 on the others.
   def picks_by_menu(name)
     picks = 0
@@ -16,8 +25,35 @@ class MenuPickPart
   end
 end
 
-# A menu row picked from a part's method counts as the same menu written in the game loop.
+# A menu row picked, or a job started, from a part's method counts as the same verb written in
+# the game.
 class TestMenuInAPart < Minitest::Test
+  # The steps a job has taken after four passes, started in the game's own code or in a part's.
+  private def steps_after_passes(bare:)
+    program = VBlank.game("STEPS", consoles: %i[gba], plain_ruby: :compiled) do
+      screen :bitmap
+      part = MenuPickPart.new(self)
+      steps = 0
+      if bare
+        each_pass(:bare_job) { |_job| steps += 1 }.start
+      else
+        part.steps_each_pass(:part_job)
+      end
+      taken = 0
+      game_loop { taken = bare ? steps : part.steps }
+    end.program(console: :gba)
+    player = game_player
+    player.run(program, frames: 4)
+    player[:taken]
+  end
+
+  def test_a_job_started_in_a_parts_method_steps_as_the_bare_verb_does
+    bare = steps_after_passes(bare: true)
+
+    assert_equal 5, bare, "one step as it starts, and one for each of four passes"
+    assert_equal bare, steps_after_passes(bare: false)
+  end
+
   # The picks each pass of a compiled game reports, with A held from the start.
   private def picks_each_pass(bare:)
     program = VBlank.game("PICKS", consoles: %i[gba], plain_ruby: :compiled) do

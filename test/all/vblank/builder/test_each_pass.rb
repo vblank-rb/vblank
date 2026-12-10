@@ -10,63 +10,80 @@ require "test_helper"
 # A pass told to take several frames is the interpreter's alone to be told, so that test is in
 # test/interpreter/vblank/builder/test_each_pass_interpreter.rb.
 class TestEachPass < Minitest::Test
-  # A white bitmap room whose loop counts its turns and runs +each+ after the count; +before+
-  # runs before the loop. Read at the end of each turn: the steps taken and the turn.
-  private def steps_by_turn(frames, before: nil, &each)
-    b = Builder.new
-    b.instance_eval do
-      screen :bitmap
-      var :steps, 0
-      turn = 0
-      instance_exec(&before) if before
-      game_loop do
-        turn += 1
-        instance_exec(turn, &each)
-      end
-    end
-    b.finalize_program
+  # The steps taken, read at the end of each turn of a game's loop: the first is read before turn 1,
+  # so turn n's end is at n.
+  private def steps_by_turn(program, frames)
     seen = []
     run = game_player
     run.each_vblank { seen << run[:steps] }
-    run.run(b.program, frames: frames)
-    seen # the first is read before turn 1, so turn n's end is at n
+    run.run(program, frames: frames)
+    seen
   end
 
-  # A step that counts itself and stops after four.
-  private def counting = lambda {
-    steps = var :steps, 0
-    each_pass(:counting) do |job|
-      steps += 1
-      job.stop if steps == 4
+  private def game(&block)
+    VBlank.game("PASSES", consoles: %i[gba], plain_ruby: :compiled, &block).program(console: :gba)
+  end
+
+  # A step that counts itself and stops after four, started on turn 3.
+  private def counting_started_on(turn_to_start)
+    game do
+      screen :bitmap
+      steps = 0
+      each_pass(:counting) do |job|
+        steps += 1
+        job.stop if steps == 4
+      end
+      turn = 0
+      game_loop do
+        turn += 1
+        each_pass(:counting).start if turn == turn_to_start
+      end
     end
-  }
+  end
 
   def test_start_takes_a_step_on_its_own_pass_and_one_a_pass_until_stop
-    seen = steps_by_turn(10, before: counting) { |turn| each_pass(:counting).start if turn == 3 }
+    seen = steps_by_turn(counting_started_on(3), 10)
 
     assert_equal [0, 0, 0, 1, 2, 3, 4, 4, 4, 4], seen
   end
 
   def test_starting_a_running_step_does_nothing
-    seen = steps_by_turn(6, before: counting) { |turn| each_pass(:counting).start if turn >= 2 && turn <= 4 }
+    program = game do
+      screen :bitmap
+      steps = 0
+      each_pass(:counting) do |job|
+        steps += 1
+        job.stop if steps == 4
+      end
+      turn = 0
+      game_loop do
+        turn += 1
+        each_pass(:counting).start if turn >= 2 && turn <= 4
+      end
+    end
 
-    assert_equal [0, 0, 1, 2, 3, 4], seen
+    assert_equal [0, 0, 1, 2, 3, 4], steps_by_turn(program, 6)
   end
 
   # A step that stops its own job and starts it again keeps running, and takes its next step on
   # the next pass rather than again at once.
   def test_a_step_that_restarts_its_own_job_takes_its_next_step_next_pass
-    restarting = lambda {
-      steps = var :steps, 0
+    program = game do
+      screen :bitmap
+      steps = 0
       each_pass(:restarting) do |job|
         steps += 1
         job.stop
         job.start
       end
-    }
-    seen = steps_by_turn(6, before: restarting) { |turn| each_pass(:restarting).start if turn == 2 }
+      turn = 0
+      game_loop do
+        turn += 1
+        each_pass(:restarting).start if turn == 2
+      end
+    end
 
-    assert_equal [0, 0, 1, 2, 3, 4], seen
+    assert_equal [0, 0, 1, 2, 3, 4], steps_by_turn(program, 6)
   end
 
   def test_each_pass_needs_a_block_to_make_a_step
