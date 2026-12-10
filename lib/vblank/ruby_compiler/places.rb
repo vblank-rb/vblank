@@ -147,6 +147,8 @@ module VBlank
         @field_uses = {}
         @setup_make_onces = {}
         @routine_reads = []
+        @write_stamps = Hash.new(0)
+        @known_field_reads = {}
         @unplaceable = []
         @routine_calls = {}.compare_by_identity
         @once_reached = {}.compare_by_identity
@@ -656,7 +658,32 @@ module VBlank
         @unreached.clear
         note_field_use(object, name, place)
         @written << key
+        @write_stamps[key] += 1
         field_variable(key, object, name, place)
+      end
+
+      # How many times the walk has written the field +name+ of +object+: a number the walk kept of
+      # what a write gave is good while this is as it was, whoever wrote.
+      def write_stamp(object, name, place) = @write_stamps[field_key(object, name, place)]
+
+      # A field no other build found a timer's handler or a bend to touch. A key of this is added to
+      # the known keys where one did (#field_reads_a_handler_touches), and the next build reads that
+      # field from its variable.
+      NoKnownFieldKey = Data.define(:path, :name)
+
+      # Is the field +name+ of +object+ one a read may be left out for? Not where a handler touched
+      # it, and not where setup gave it a `var` or a handle's number: that variable is shared with
+      # the verbs that write it (`roll`, a sprite's `move_to`), which the lines do not show as a
+      # write of the field.
+      def known_field_allowed?(object, name, place)
+        return false if Places.field_start(object, name).is_a?(DSL::Value)
+
+        !@known.include?(NoKnownFieldKey.new(path: path_of(object), name: name))
+      end
+
+      # A read of the field +name+ of +object+ was left out for the number the lines before gave it.
+      def note_known_field_read(object, name, place, variable)
+        @known_field_reads[field_key(object, name, place)] = variable.handle.name
       end
 
       # What +object+'s field +name+ holds as setup left it. A Hash's field is its item at the key +name+ (KnownHashes).

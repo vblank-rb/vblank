@@ -37,6 +37,7 @@ require_relative "ruby_compiler/loop_places"      # What a `repeat`'s number is 
 require_relative "ruby_compiler/per_frame_verbs"  # The builder of a game built on the compiler
 require_relative "ruby_compiler/calls"            # A call per-frame code makes, run for real
 require_relative "ruby_compiler/branches"         # The tests of per-frame code
+require_relative "ruby_compiler/known_fields"     # The numbers fields of parts hold after a line set them
 require_relative "ruby_compiler/loops"            # The loops of per-frame code
 require_relative "ruby_compiler/setup_parts"      # Which part a local of setup belongs to
 require_relative "ruby_compiler/methods"          # The methods of the game's own objects

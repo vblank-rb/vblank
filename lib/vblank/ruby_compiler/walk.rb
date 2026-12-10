@@ -90,9 +90,10 @@ module VBlank
       # many of the game's methods are being walked around it. +repeating+ is how many loops the
       # game runs, and verbs' blocks run on some rounds, are open in the walks around it. +routine+
       # is the `func` or `scene` the code is in, and +outer_live+ whether a local of a walk around
-      # this one holds a value the game works out (#live_locals?).
+      # this one holds a value the game works out (#live_locals?). +known_fields+ is the KnownFields
+      # a method's walk shares with the walk that calls it.
       def initialize(builder, found, binding, places, settings, self_object: builder, calls_deep: 0, repeating: 0,
-                     routine: nil, outer_live: false)
+                     routine: nil, outer_live: false, known_fields: KnownFields.new)
         @builder = builder
         @found = found
         @binding = binding
@@ -104,6 +105,7 @@ module VBlank
         @scope_starts = []
         @scope_depths = []
         @played_depth = 0
+        @known_fields = known_fields
         @loops = []
         @self = self_object
         @calls_deep = calls_deep
@@ -341,6 +343,7 @@ module VBlank
           else PerFrameVerbs::ANY_ROUTINE
           end
         @builder.note_routine_call(@routine, targets, live_locals?, place(node))
+        forget_known_fields!
       end
 
       # --- scopes of the pass ---
@@ -1292,6 +1295,7 @@ end
       def note_scene_updates(node, scenes)
         @builder.note_routine_call(@routine, scenes.map { |scene| @builder.scene_object_name(scene) }, live_locals?, place(node))
         @places.note_call(@builder.statement_mark.last, @routine)
+        forget_known_fields!
         nil
       end
 
@@ -1319,9 +1323,40 @@ end
         calls_routine = name == :call && receiver.equal?(@builder)
         note_routine_call(node, arguments) if calls_routine
         @builder.note_part_reset(place(node)) if name == :start_over && receiver.equal?(@builder)
+        forget_known_fields! unless verb_keeps_known_fields?(receiver, name)
         answer = @builder.noting_verb_error { Calls.apply(receiver, name, arguments, keywords) }
         @places.note_call(@builder.statement_mark.last, @routine) if calls_routine
         answer
+      end
+
+      # The modules of the builder's verbs that write no variable of the game: they draw, make
+      # sound, or ask a button or a box. A verb that takes a variable's name to write (`roll`, a
+      # sprite's layer or pose pick) is not here. Any other verb may put a variable back
+      # (`start_over`, `call`, a save's `load`), so it ends what is known of every field
+      # (KnownFields).
+      #
+      # Must list only modules whose verbs never write a variable the game keeps.
+      KEEPING_VERB_MODULES = [
+        Builder::Drawing, Builder::Sound, Builder::Music, Builder::SampledAudio, Builder::Text,
+        Builder::Collision, Builder::Layers, Builder::Input
+      ].freeze
+
+      # The handles whose methods write no variable of the game: they change a picture.
+      KEEPING_HANDLES = [
+        DSL::Background, DSL::StatusBar, DSL::Canvas, DSL::Sprite, DSL::HardwareSprite, DSL::Box,
+        DSL::Table
+      ].freeze
+
+      # Does the verb or handle method +name+ of +receiver+ leave every field as it was? The answer
+      # is no unless the verb is known to write nothing, so a verb added later ends what is known
+      # until it is listed. A number's operators and questions only build a new value.
+      def verb_keeps_known_fields?(receiver, name)
+        return false if name.end_with?("!", "=")
+        return KEEPING_VERB_MODULES.include?(receiver.method(name).owner) if receiver.is_a?(Builder)
+        return true if KEEPING_HANDLES.any? { |kind| receiver.is_a?(kind) }
+
+        builds_value = receiver.is_a?(DSL::Value) || receiver.is_a?(DSL::Condition)
+        builds_value && name.match?(/\A(?:[^a-z_]|.*\?\z)/)
       end
 
       # +given+, what the verb +name+ is handed: a written-out Array of numbers is the numbers, each as it was when
@@ -1344,6 +1379,7 @@ end
         refuse_not_built!(node, "The answer of `call` of a Symbol the game works out") unless unused?(node)
 
         @builder.record_scene_by_name(state.handle, @routine, live_locals?, place(node))
+        forget_known_fields!
         nil
       end
 

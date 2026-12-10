@@ -386,7 +386,7 @@ module VBlank
         refuse_not_built!(node, "#{Kinds::Variable.kind_words(being_made.kind).sub(/\Aa/, 'A')} handed to `#{node.name}` while its `initialize` runs") if being_made
         walk = Walk.new(@builder, found, binding, @places, @settings,
                         self_object: self_object, calls_deep: @calls_deep + 1, repeating: repeating_depth,
-                        routine: @routine, outer_live: live_locals?)
+                        routine: @routine, outer_live: live_locals?, known_fields: @known_fields)
         walk.called_from(node, @found.file)
         # An object kept by value goes to the method with its fields read now, and its answer comes
         # back to be taken here (Order#carried).
@@ -537,7 +537,10 @@ module VBlank
 
         @places.note_field_use(object, name, place(node), routine: @routine)
         variable = @places.read_field(object, name, place(node))
-        return variable.read if variable
+        if variable
+          known = known_field_answer(object, name, variable, node)
+          return known ? known.first : variable.read
+        end
 
         @places.note_unmade_read(object, name, place(node), routine: @routine, receiver: receiver)
         start = Places.field_start(object, name)
@@ -561,8 +564,53 @@ module VBlank
 
         refuse_frozen!(node, object)
         refuse_routine_change_outside!(node, object) if @builder.walking_unpacking_routine? && !object.equal?(@builder)
-        assigned(@places.write_field(object, name, place(node)).write(given, place(node)), given)
+        answer = assigned(@places.write_field(object, name, place(node)).write(given, place(node)), given)
+        note_known_field(object, name, given, node)
+        answer
       end
+
+      # --- a field's number the lines before gave it ---
+
+      # What a field of a part holds in the lines straight after the game set it to a number it
+      # wrote, as a local of the pass holds one until its next write (#write_local): the number, so
+      # a test of it is worked out while building and only the side it takes is built (KnownFields).
+      # The field is still written, since a routine, a timer's handler or a bend reads the variable.
+
+      # Remembers that the field +name+ of +object+ now holds +given+, if that is a number or a flag
+      # written in the game, and forgets what it held otherwise.
+      def note_known_field(object, name, given, node)
+        key = [object.__id__, name]
+        @known_fields.forget(key)
+        return unless known_field_kept?(object, name, node) && (given.instance_of?(Integer) || given.equal?(true) || given.equal?(false))
+
+        @known_fields.set(key, given, @places.write_stamp(object, name, place(node)))
+      end
+
+      # The number the field +name+ of +object+ holds as the lines before set it, in an Array so
+      # that false is an answer, or nil where it is not known. +variable+ is what reads it
+      # otherwise.
+      def known_field_answer(object, name, variable, node)
+        return nil unless known_field_kept?(object, name, node)
+
+        known = @known_fields.read([object.__id__, name], @places.write_stamp(object, name, place(node)))
+        return nil unless known
+
+        @places.note_known_field_read(object, name, place(node), variable)
+        known
+      end
+
+      # Is a number known for this field at all? Only an instance variable of a part, in code that
+      # runs the pass: a timer's handler runs between any two lines, and an unpacking routine is a
+      # program of its own.
+      def known_field_kept?(object, name, node)
+        name.start_with?("@") && !object.equal?(@builder) && !object.frozen? && !@builder.walking_timer_tick? &&
+          !@builder.walking_unpacking_routine? && @places.known_field_allowed?(object, name, place(node))
+      end
+
+      # Ends what is known of every field: where the game picks a side of a test or goes round a
+      # loop, a routine may run and change a field, or another part's method does. A field known
+      # before it is read from its variable after.
+      def forget_known_fields! = @known_fields.forget_all!
 
       def refuse_frozen!(node, object)
         refuse_not_built!(node, "A change to a field of a frozen #{object.class}") if object.frozen? && !object.equal?(@builder) && !made?(object)

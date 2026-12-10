@@ -290,6 +290,7 @@ module VBlank
       def recorded_side(scope, before, unset: [])
         unset.each { |name| scope[name] = Walk::Slot.new(value: unset_variable(scope[name].value), depth: @played_depth) }
         @played_depth += 1
+        forget_known_fields!
         begin
           begin
             yield
@@ -299,6 +300,7 @@ module VBlank
           make_known_on_side_variables!
         ensure
           @played_depth -= 1
+          forget_known_fields!
           @builder.close_branch
         end
         (scope.keys - before).reject { |name| unset.include?(name) && scope[name].value.is_a?(Unset) }
@@ -375,6 +377,7 @@ module VBlank
         return false unless @builder.record_scene_dispatch(picked.is_a?(Kinds::State) ? picked.handle : picked, arms)
 
         arms.each { |_, name| @builder.note_routine_call(@routine, [name], live_locals?, place(node)) }
+        forget_known_fields!
         true
       end
 

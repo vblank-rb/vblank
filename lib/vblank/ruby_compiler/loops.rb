@@ -323,9 +323,11 @@ module VBlank
         unset = unset_locals
         @loops.push(frame)
         @played_depth += 1
+        forget_known_fields!
         yield
       ensure
         @played_depth -= 1
+        forget_known_fields!
         leave_loop(frame)
         unset = unset.reject { |local| set_before_jump?(answer, local.scope, local.name) } if runs_once
         unset_again(unset)
@@ -867,11 +869,13 @@ module VBlank
         unset = unset_locals
         @loops.push(frame)
         @played_depth += 1
+        forget_known_fields!
         yield
       rescue Stopped
         nil
       ensure
         @played_depth -= 1
+        forget_known_fields!
         leave_loop(frame)
         unset_again(unset)
       end
