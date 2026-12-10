@@ -42,7 +42,14 @@ module VBlank
         @rooms = {}.compare_by_identity
         @all_rooms = []
         @constants = {}.compare_by_identity
+        @rest_names = {}.compare_by_identity
       end
+
+      # +array+ is what the method's rest parameter +name+ (`*names`) holds.
+      def note_rest(array, name) = @rest_names[array] = name
+
+      # The name of the rest parameter that +array+ holds, or nil.
+      def rest_name_of(array) = @rest_names[array]
 
       # Is each Array made at +site+ in a room in this build?
       def in_room?(site) = @places.known?(Places::MadeArrayKey.new(site: site))

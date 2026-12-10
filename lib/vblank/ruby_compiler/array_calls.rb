@@ -814,6 +814,8 @@ module VBlank
         return changed_made_array(made, name) if made
 
         array = receiver.is_a?(ArrayRoom) ? receiver.array : receiver
+        rest = @builder.made_arrays.rest_name_of(array)
+        refuse_not_built!(node, "`*#{rest}`, a method's rest parameter, which cannot be changed,") if rest
         room = @places.changed_array_room(array, place(node), sized: SIZING.include?(name))
         @builder.stop_here!("#{place(node)}: can't modify frozen Array: #{array.inspect} (FrozenError)") if array.frozen?
 

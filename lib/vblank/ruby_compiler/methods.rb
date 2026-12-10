@@ -402,11 +402,11 @@ module VBlank
         return refuse_arity!(node, arguments) if parameters.nil? && !arguments.empty?
         return {} if parameters.nil?
 
-        unless parameters.rest.nil? && parameters.posts.empty? && parameters.keywords.all? { |each| KEYWORD_PARAMETERS.include?(each.class) } &&
+        unless rest_parameter_is_built?(parameters.rest) && parameters.posts.empty? && parameters.keywords.all? { |each| KEYWORD_PARAMETERS.include?(each.class) } &&
                parameters.keyword_rest.nil? && (parameters.block.nil? || takes_block?(parameters.block)) && parameters.requireds.all?(Prism::RequiredParameterNode)
           refuse_not_built!(parameters, "A #{@found.node.is_a?(Prism::DefNode) ? 'method' : 'lambda'} that takes `#{parameters.slice}`")
         end
-        most = parameters.requireds.size + parameters.optionals.size
+        most = parameters.rest ? Float::INFINITY : parameters.requireds.size + parameters.optionals.size
         refuse_arity!(node, arguments) unless arguments.size.between?(parameters.requireds.size, most)
         stop_on_keyword_mismatch!(node, parameters, keywords)
 
@@ -416,12 +416,28 @@ module VBlank
           given = in_scope(locals) { value(optional.value) } if arguments.size <= parameters.requireds.size + at
           locals[optional.name] = parameter(optional.name, given, node)
         end
+        locals[parameters.rest.name] = rest_arguments(parameters, arguments, node) if parameters.rest&.name
         parameters.keywords.each do |keyword|
           given = keywords.fetch(keyword.name) { in_scope(locals) { value(keyword.value) } }
           locals[keyword.name] = parameter(keyword.name, given, node)
         end
         locals[parameters.block.name] = @own_block if parameters.block&.name
         locals
+      end
+
+      # Is +rest+, a method's `*names` or none, one the walk gives? A `*` with no name is,
+      # and takes its arguments away.
+      def rest_parameter_is_built?(rest) = rest.nil? || rest.is_a?(Prism::RestParameterNode)
+
+      # The arguments past the required and optional ones, which `*names` holds: an Array of
+      # what is known while building, as `[a, b]` written in the line is. One the game works
+      # out is not built, since the Array would have to be made as the game plays.
+      def rest_arguments(parameters, arguments, node)
+        spare = arguments.drop(parameters.requireds.size + parameters.optionals.size)
+        if spare.any? { |given| played?(given) || given.is_a?(Kinds::Made) }
+          refuse_not_built!(node, "`#{parameters.rest.slice}` given a value the game works out, in `#{call_word(node)}`,")
+        end
+        spare.freeze.tap { |held| @builder.made_arrays.note_rest(held, parameters.rest.name) }
       end
 
       # The keyword parameters the walk gives a method: `now:`, which must be given, and `now: false`. A
