@@ -23,8 +23,7 @@ module SpotlightOutsideNothingGames
   # every turn, and opens again from turn OPENS_ON. +screen_options+ are the screen's, and
   # +said+ is run before the loop.
   def clouds_under_a_closing_circle(light: { outside: :nothing }, **screen_options, &said)
-    builder = VBlank::Builder.new
-    builder.instance_eval do
+    VBlank.game("CLOUDS", consoles: %i[gba], plain_ruby: :compiled) do
       screen :tiled, **screen_options
       layers :ground, :clouds
       image(:white_tile, "#" => :white) { (["#" * 8] * 8).join("\n") }
@@ -33,16 +32,14 @@ module SpotlightOutsideNothingGames
       layer(:ground) { background :room, tiles: :set, map: ["#" * 32] * 32 }
       layer(:clouds, shows: 50, shows_behind: 50) { background :sky, tiles: :set, map: ["r" * 32] * 32 }
       spotlight(**light)
-      turn = var :turn, 0
+      turn = 0
       instance_exec(&said) if said
       game_loop do
         turn += 1
         iris_out at: [120, 80], from: 60, by: 10 if turn == CLOSES_ON
         iris_in by: 10, to: 60, dark: 0 if turn == OPENS_ON
       end
-    end
-    builder.finalize_program
-    builder.program
+    end.program(console: :gba)
   end
 end
 
