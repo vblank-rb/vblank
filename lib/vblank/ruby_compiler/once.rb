@@ -229,6 +229,7 @@ module VBlank
       # (NilOperators#logical_write_instance_variable).
       def make_once(node)
         name = node.name
+        return library_memo(node) if library_walk? && @self.equal?(@builder)
         return logical_write_of_made(node) if made?(@self) || room_object?(@self)
         # Setup code has no loop or pass to jump out of.
         @places.share_make_once(@self, name, place(node)) if leaving_jump(node.value)
@@ -470,6 +471,19 @@ module VBlank
 
         now = -> { made_field(node, object, node.name) }
         logical_write(node, now.call, and_write: false, place_read: now) { write_made_field(node, object, node.name, value(node.value)) }
+      end
+
+      # `@x ||= ...` on the builder in VBlank's own code: what a verb keeps for the build, as Ruby
+      # does. The right side is walked the first time the line is reached, on whatever side of a
+      # game's test that is, and the builder keeps its answer.
+      def library_memo(node)
+        name = node.name
+        now = Places.field_start(@self, name)
+        return now unless now.nil?
+
+        made = value(node.value)
+        Places.set_field(@self, name, made)
+        made
       end
 
       # `@x ||= ...` at +node+ made as the game plays: its right side walked as per-frame code on the

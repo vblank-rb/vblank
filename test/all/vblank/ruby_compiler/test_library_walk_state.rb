@@ -28,4 +28,16 @@ class TestLibraryWalkState < Minitest::Test
 
     assert_equal 12, player[:got], "the third pass gives 3 times the 4 the begin worked out"
   end
+
+  def test_a_variable_made_by_a_verb_is_made_once
+    player = played(LibraryWalkPacks::VariableMadeOnce) do
+      ticks = 0
+      game_loop do
+        ticks += 1
+        count_up_once_made
+      end
+    end
+
+    assert_equal 3, player[:made_count], "three calls changed the one variable"
+  end
 end

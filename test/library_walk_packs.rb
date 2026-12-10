@@ -77,4 +77,13 @@ module LibraryWalkPacks
     end
   end
 
+  # A variable made the first time the verb is called, kept in an instance variable of the builder.
+  module VariableMadeOnce
+    def count_up_once_made
+      @made_count ||= var :made_count, 0
+      @made_count += 1
+      nil
+    end
+  end
+
 end
