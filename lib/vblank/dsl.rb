@@ -56,7 +56,7 @@ require_relative "dsl/screen_spot"         # Where a point of a place lands on t
 require_relative "dsl/timer"
 require_relative "dsl/clock"               # The date and time, as the cartridge's clock keeps them
 VBlank.require_game_file "dsl/pass_job"    # A step an effect takes once a pass, started and stopped by the game
-VBlank.require_game_file "dsl/spotlight"   # The game's light, and the darkness outside it
+require_relative "dsl/spotlight"           # The game's light, and the darkness outside it
 require_relative "dsl/sample"
 require_relative "dsl/instrument"
 require_relative "dsl/score_list"
