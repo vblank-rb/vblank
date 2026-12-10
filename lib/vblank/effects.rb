@@ -9,7 +9,7 @@ VBlank.require_game_file "effects/packs/iris"
 VBlank.require_game_file "effects/packs/music_fade"
 VBlank.require_game_file "effects/packs/follow_camera"
 VBlank.require_game_file "effects/packs/pulse"
-VBlank.require_game_file "effects/packs/menu"
+require_relative "effects/packs/menu"
 VBlank.require_game_file "effects/packs/redraw_on_change"
 
 module VBlank

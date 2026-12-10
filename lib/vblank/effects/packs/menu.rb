@@ -184,8 +184,8 @@ module VBlank
           end
         end
 
-        # Declares a menu: a list of rows, a cursor that moves between them, and a block for each row
-        # saying what picking it does.
+        # Declares a menu: a list of rows, a cursor that moves between them, and a block for each
+        # row saying what picking it does.
         #
         # ```ruby
         # menu :main, at: [80, 60] do |m|
@@ -195,10 +195,10 @@ module VBlank
         # end
         # ```
         #
-        # Up and down move the cursor and wrap at both ends. A row that cannot be picked is stepped
-        # over and not landed on, and is drawn in its own dim colour. Holding a button walks the list
-        # instead of moving one row and stopping. The button named by `press:` runs the picked row's
-        # block.
+        # Up and down move the cursor and wrap at both ends. A row that cannot be picked is
+        # stepped over and not landed on, and is drawn in its own dim colour. Holding a button
+        # walks the list instead of moving one row and stopping. The button named by `press:`
+        # runs the picked row's block.
         #
         # Write it where your frame's work goes, inside your `game_loop` or inside a `scene`. A menu
         # reads the buttons and draws itself again on every frame, so a menu written above the loop
@@ -333,21 +333,13 @@ module VBlank
         # the last one.
         def menu_move(items, pick, wait, moved, repeat_every)
           moved.store! 0
-          if held(:up) || held(:down)
-            if wait == 0
+          (held(:up) | held(:down)).record_branch do
+            (wait == 0).record_branch do
               wait.store! repeat_every
               moved.store! 1
-              if held(:down)
-                menu_step(items, pick, 1)
-              else
-                menu_step(items, pick, -1)
-              end
-            else
-              wait.decrease! 1
-            end
-          else
-            wait.store! 0
-          end
+              held(:down).record_branch { menu_step(items, pick, 1) }.else { menu_step(items, pick, -1) }
+            end.else { wait.decrease! 1 }
+          end.else { wait.store! 0 }
         end
 
         # One step of the cursor, wrapping at the end it walked off.
@@ -375,7 +367,7 @@ module VBlank
           items.each_index do |i|
             next if items[i].enabled
 
-            pick.store! menu_next_pickable(items, i, direction) if pick == i
+            (pick == i).record_branch { pick.store! menu_next_pickable(items, i, direction) }
           end
         end
 
@@ -384,10 +376,10 @@ module VBlank
           last = items.length - 1
           if direction.positive?
             pick.increase! 1
-            pick.store! 0 if pick > last
+            (pick > last).record_branch { pick.store! 0 }
           else
             pick.decrease! 1
-            pick.store! last if pick < 0
+            (pick < 0).record_branch { pick.store! last }
           end
         end
 
@@ -398,9 +390,9 @@ module VBlank
             next if item.enabled.equal?(false)
 
             here = (pick == i)
-            menu_enabled_at_runtime?(item) ? here && menu_can_pick(item) : here
+            menu_enabled_at_runtime?(item) ? here & menu_can_pick(item) : here
           end
-          tests.reduce { |either, test| either || test }
+          tests.reduce { |either, test| either | test }
         end
 
         # The next row that can be picked, walking from +from+ in +direction+ and
@@ -419,7 +411,7 @@ module VBlank
         def menu_choose(items, pick, press)
           return if items.none?(&:action)
 
-          if pressed(press)
+          pressed(press).record_branch do
             items.each_with_index do |item, i|
               next unless item.action
 
@@ -428,7 +420,7 @@ module VBlank
               # A row the game has shut does nothing, even with the cursor on it.
               here = (pick == i)
               here &= menu_can_pick(item) if menu_enabled_at_runtime?(item)
-              item.action.call if here
+              here.record_branch { item.action.call }
             end
           end
         end
@@ -456,7 +448,7 @@ module VBlank
               # on screen and the others are simply not drawn.
               next draw.call if item.labels.length == 1
 
-              draw.call if item.showing == nth
+              (item.showing == nth).record_branch { draw.call }
             end
           end
         end
@@ -475,9 +467,9 @@ module VBlank
         # shut, and the usual pair of colours while it is open.
         def menu_draw_row(item, words:, row:, style:, picked_when:)
           if menu_enabled_at_runtime?(item)
-            if menu_can_pick(item)
+            menu_can_pick(item).record_branch do
               menu_draw_open_row(item, words: words, row: row, style: style, picked_when: picked_when)
-            else
+            end.else do
               draw_text words, style.x, row, style.disabled, font: style.font
             end
             return
@@ -496,7 +488,7 @@ module VBlank
                     font: style.font, showing: picked_when.call
           return if style.cursor.empty?
 
-          if picked_when.call
+          picked_when.call.record_branch do
             draw_text style.cursor, style.cursor_x, row, bright, font: style.font
           end
         end
@@ -537,11 +529,7 @@ module VBlank
           return enabled unless enabled.is_a?(DSL::Condition)
 
           open = var :"__menu_#{name}_open_#{row}", 0
-          if enabled
-            open = 1
-          else
-            open = 0
-          end
+          enabled.record_branch { open.store! 1 }.else { open.store! 0 }
           open
         end
 
