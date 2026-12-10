@@ -25,6 +25,30 @@ module DoubledWhereFlagged
   end
 end
 
+# A packed format of the port's own whose routine keeps a test of `ended` in a local, hands it to a
+# loop as its stop test, and sets `ended` in the loop's body after three bytes.
+module StoppedByKeptTest
+  extend VBlank::Original::Packing::Format
+  unpacks :stopped_by_kept_test
+
+  def self.routine(block)
+    at = block.variable(:at)
+    written = block.variable(:written)
+    ended = block.variable(:ended)
+    at.store!(block.from)
+    written.store!(0)
+    ended.store!(0)
+    block.expect_size(3)
+    stop = ended == 1
+    block.repeat(8, stop_when: stop) do
+      block.write(block.byte(at))
+      at.increase!(1)
+      written.increase!(1)
+      ended.store!(1) if written >= 3
+    end
+  end
+end
+
 # A method a routine calls, which the routine's walk reads from its tree.
 module Doubling
   def self.doubled(byte) = byte * 2
@@ -127,8 +151,30 @@ class TestUnpackingRoutines < Minitest::Test
     end
   end
 
-  # A block of the game's handed to a routine today's front end read is not rewritten: run by the routine, its test
-  # would be decided as it is built, and the loop would count to 5. It is refused, naming its line.
+  # The routine keeps a test of `ended` in a local before the loop, and the loop's body sets
+  # `ended` after three bytes. The test is asked of `ended` each round, as the DSL's lazy test
+  # is, so the loop stops with three bytes written. A copy of `ended` made where the test was
+  # kept would never see it change, and the loop would go on to read past the copy's end.
+  def test_a_test_kept_in_a_local_is_asked_of_the_variable_each_round
+    Dir.mktmpdir do |folder|
+      from = copy_of(folder, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].pack("C*"))
+      packs, player = packs_and_player do
+        pack = data_pack(from: from, version: "1", formats: [StoppedByKeptTest]) do |slots|
+          slots.numbers :out, count: 3, width: :byte, signed: false
+          slots.fill_from_copy { |copy, given| copy.unpack_stopped_by_kept_test at: 0, into: given[:out] }
+        end
+        out = table :out, pack[:out]
+        last = 0
+        game_loop { last = out[2] }
+      end
+
+      assert_equal 3, player[:last]
+    end
+  end
+
+  # A block of the game's handed to a routine today's front end read is not rewritten: run by the
+  # routine, its test would be decided as it is built, and the loop would count to 5. It is
+  # refused, naming its line.
   def test_a_block_of_the_games_run_by_a_routine_todays_front_end_read_is_refused
     Dir.mktmpdir do |folder|
       from = original(folder)
