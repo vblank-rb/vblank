@@ -7,7 +7,6 @@ require "test_helper"
 # before. Each is refused; a plain fade beside a light is not.
 class TestIrGuardrailLightCannotShare < Minitest::Test
   Check = VBlank::IR::Guardrails::Checks::LightCannotShare
-  POND = Ractor.make_shareable([("#" * 32)] * 20)
 
   # A tiled room with a light, and +said+ run before the loop. +loop+ false leaves the game
   # with no frames, and +outside+ is the light's (`outside: :nothing` shows nothing outside it).
@@ -35,7 +34,7 @@ class TestIrGuardrailLightCannotShare < Minitest::Test
 
   def test_a_light_beside_a_see_through_layer_is_an_error
     found = findings do
-      layer(:water, transparency: 40) { background :pond, tiles: :set, map: POND }
+      layer(:water, transparency: 40) { background :pond, tiles: :set, map: ["#" * 32] * 20 }
     end
 
     assert_equal [:light_cannot_share], found.map(&:check)
@@ -48,7 +47,7 @@ class TestIrGuardrailLightCannotShare < Minitest::Test
   # display a see-through layer mixes with, and the two share a screen.
   def test_a_light_that_shows_nothing_outside_it_beside_a_see_through_layer_is_fine
     found = findings(outside: :nothing) do
-      layer(:water, transparency: 40) { background :pond, tiles: :set, map: POND }
+      layer(:water, transparency: 40) { background :pond, tiles: :set, map: ["#" * 32] * 20 }
     end
 
     assert_empty found
@@ -85,7 +84,7 @@ class TestIrGuardrailLightCannotShare < Minitest::Test
       scene(:title) do
         title.each do |part|
           case part
-          when :water then layer(:water, transparency: 40) { background :pond, tiles: :set, map: POND }
+          when :water then layer(:water, transparency: 40) { background :pond, tiles: :set, map: ["#" * 32] * 20 }
           when :iris_out then iris_out from: 150, by: 4
           when :iris_in then iris_in by: 4, to: 150
           when :placed_fade then fade :black, 50, under: :ui
@@ -121,7 +120,7 @@ class TestIrGuardrailLightCannotShare < Minitest::Test
       tiles :set, "#" => :tile
       layer(:ground) { background :room, tiles: :set, map: ["#" * 32] * 20 }
       var :mode, 0
-      scene(:title) { layer(:water, transparency: 40) { background :pond, tiles: :set, map: POND } }
+      scene(:title) { layer(:water, transparency: 40) { background :pond, tiles: :set, map: ["#" * 32] * 20 } }
       scene(:playing) { iris_out from: 150, by: 4 }
       game_loop { call({ 0 => :title, 1 => :playing }, number: :mode) }
     end
@@ -156,7 +155,7 @@ class TestIrGuardrailLightCannotShare < Minitest::Test
       image(:tile, "#" => :white) { (["#" * 8] * 8).join("\n") }
       tiles :set, "#" => :tile
       layer(:ground) { background :room, tiles: :set, map: ["#" * 32] * 20 }
-      layer(:water, transparency: 40) { background :pond, tiles: :set, map: POND }
+      layer(:water, transparency: 40) { background :pond, tiles: :set, map: ["#" * 32] * 20 }
       spotlight outside: :nothing
       turn = var :turn, 0
       game_loop do

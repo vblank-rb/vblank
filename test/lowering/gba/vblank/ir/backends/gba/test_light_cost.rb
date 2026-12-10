@@ -116,8 +116,7 @@ class TestLightCost < Minitest::Test
         layer(:ground) { background :room, tiles: :set, map: ["#" * 32] * 32 }
         var :mode, 0
         later = var :later, 0
-        pond = ["#" * 32] * 32
-        scene(:title) { layer(:water, transparency: 50) { background :pond, tiles: :set, map: pond } }
+        scene(:title) { layer(:water, transparency: 50) { background :pond, tiles: :set, map: ["#" * 32] * 32 } }
         scene(:playing) { iris_out from: 150, by: 4 if iris && later == 1 }
         game_loop { call({ 0 => :title, 1 => :playing }, number: :mode) }
       end

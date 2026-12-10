@@ -33,10 +33,8 @@ module PlacedFadeAcrossScenesGames
       layer(:ground) { sprite :guy, at: [200, 20] } if with_sprite
       mode = var :mode, 0
       turn = var :turn, 0
-      pond = ["r" * 4] * 4
-      fog = ["b" * 4] * 4
       scene(:title) do
-        layer(:water) { background :pond, tiles: :set, map: pond }
+        layer(:water) { background :pond, tiles: :set, map: ["r" * 4] * 4 }
         case title
         when :fade_water then fade :black, 50, under: :water
         when :fade_all then fade :black, 50
@@ -51,7 +49,7 @@ module PlacedFadeAcrossScenesGames
         when :painted
           screen :bitmap
           clear_screen :green
-        when :mist then layer(:mist, shows: 50, shows_behind: 50) { background :fog, tiles: :set, map: fog }
+        when :mist then layer(:mist, shows: 50, shows_behind: 50) { background :fog, tiles: :set, map: ["b" * 4] * 4 }
         end
       end
       game_loop do

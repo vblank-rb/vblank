@@ -385,8 +385,8 @@ class TestScreenFade < Minitest::Test
   def test_a_fade_with_no_game_loop_points_at_a_fade_written_in_an_else_branch
     prog = program do
       screen :bitmap
-      over = false
-      if over
+      over = var :over, 0
+      if over == 1
         clear_screen :red
       else
         fade_out
