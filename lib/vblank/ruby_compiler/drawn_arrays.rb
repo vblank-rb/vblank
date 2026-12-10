@@ -247,7 +247,7 @@ module VBlank
       # verb on its slot. A thing handed to it is its slot too.
       def drawn_thing_verb(node, made, name, arguments, keywords)
         given = arguments.map { |each| pool_thing?(each) ? pool_instance_of(each) : settled(each, node) }
-        answer = Calls.apply(pool_instance_of(made), name, given, keywords.transform_values { |each| settled(each, node) })
+        answer = apply(node, pool_instance_of(made), name, given, keywords.transform_values { |each| settled(each, node) })
         answer.is_a?(DSL::Pool::Instance) ? made : answer
       end
 
@@ -261,7 +261,7 @@ module VBlank
       end
 
       # `receiver.overlaps?(thing)`, asked of the thing's slot.
-      def bounds_asked_against_thing(receiver, arguments) = Calls.apply(receiver, :overlaps?, [pool_instance_of(arguments.first)], {})
+      def bounds_asked_against_thing(node, receiver, arguments) = apply(node, receiver, :overlaps?, [pool_instance_of(arguments.first)], {})
 
       def pool_thing?(value) = value.is_a?(Kinds::Made) && value.in_room? && value.room.is_a?(PoolRoom)
 

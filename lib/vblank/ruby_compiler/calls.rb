@@ -64,17 +64,19 @@ module VBlank
       # (a handle's `overlaps?` over a walked `Bounds#overlaps?`). The file with the first has to be
       # walked with the second (RubyCompiler::LIBRARY_GAME_FILES).
       def refuse_run_over_walked_method!(receiver, name)
-        return unless receiver.respond_to?(name, true)
+        refuse_method_over_walked!(behind_setup_walker(receiver.method(name))) if receiver.respond_to?(name, true)
+      end
 
-        method = behind_setup_walker(receiver.method(name))
+      # The same, for +method+ itself.
+      def refuse_method_over_walked!(method)
         return if walked_library_method?(method)
 
         walked = super_methods(method).find { |above| walked_library_method?(above) }
         return if walked.nil?
 
         raise RubyCompiler::WalkedMethodRunAsRuby,
-              "#{walked.owner}##{name} is walked as written, and #{method.owner}##{name} runs it as Ruby. " \
-              "Add the file of #{method.owner} to RubyCompiler::LIBRARY_GAME_FILES too."
+              "#{walked.owner}##{method.name} is walked as written, and #{method.owner}##{method.name} " \
+              "runs it as Ruby. Add the file of #{method.owner} to RubyCompiler::LIBRARY_GAME_FILES too."
       end
 
       # The methods +method+ stands over, nearest first.

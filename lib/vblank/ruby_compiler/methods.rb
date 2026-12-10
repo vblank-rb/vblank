@@ -356,6 +356,7 @@ module VBlank
       # Walks +method+ on +receiver+ given +arguments+, in a walk of its own whose `self` is the
       # receiver.
       def walk_method(node, receiver, method, arguments, keywords = {}, block: nil)
+        Calls.refuse_method_over_walked!(method)
         building = receiver.is_a?(Kinds::Made) && receiver.building?
         read_made_fields!(receiver, node) if building
         mark = @builder.statement_mark

@@ -2,6 +2,7 @@
 
 require "test_helper"
 require "ruby_answers"
+require "zlib"
 
 # A drop drawn as a sprite at its x and y, falling by a method of its own.
 DrawnDrop = Struct.new(:x, :y, :speed) do
@@ -148,6 +149,17 @@ end
 # things show at their x and y. What the screen shows on every frame is held to the old front end, which keeps such an
 # Array as a pool too (DSL::StructArray).
 class TestDrawnArrays < Minitest::Test
+  FACES_AND_BOXES_PICTURES = [
+    2384017472, 3571932163, 2389031515, 2791196643, 3524551506,
+    2308287760, 3111873404, 1121104483, 2170906219, 1431392554,
+    1505897429, 922417686, 2774060898, 4218752642
+  ].freeze
+  SPRITE_ASKS_PICTURES = [
+    2384017472, 3571932163, 2379542676, 678451301, 2308439388,
+    1607495377, 1015960699, 2013170836, 588566174, 2708494825,
+    1196220933, 1448694567, 1990044389, 3960458142
+  ].freeze
+
   include RubyAnswers
 
   def test_things_added_moved_and_taken_out
@@ -194,7 +206,7 @@ class TestDrawnArrays < Minitest::Test
 
   # A thing's own verbs, which its Struct does not have: facing, its box against a sprite's, the screen's edges.
   def test_things_face_and_ask_their_boxes
-    things_ask_their_boxes(14) do |post|
+    things_ask_their_boxes(14, FACES_AND_BOXES_PICTURES) do |post|
       walkers = Array.new(capacity: 3)
       n = 0
       game_loop do
@@ -217,7 +229,7 @@ class TestDrawnArrays < Minitest::Test
 
   # A sprite asks its box against a thing's, where the thing is handed to it (`post.overlaps?(walker)`).
   def test_a_sprite_asks_its_box_against_a_thing
-    things_ask_their_boxes(14) do |post|
+    things_ask_their_boxes(14, SPRITE_ASKS_PICTURES) do |post|
       walkers = Array.new(capacity: 3)
       n = 0
       game_loop do
@@ -904,18 +916,20 @@ class TestDrawnArrays < Minitest::Test
     screens
   end
 
-  # +game+ built on the compiler, whose things ask `overlaps?` and `off_screen?`. The old front end cannot
-  # play those: `Bounds` is walked as written, and Ruby takes its `||` and `&&` as the last alone.
-  private def things_ask_their_boxes(frames, &game)
+  # +game+ built on the compiler, whose things ask `overlaps?` and `off_screen?`, shows +pictures+ on
+  # one that read `Bounds` as Ruby, when it still played these games (the commit before
+  # one that read VBlank's own `Bounds` as Ruby, when it still played these games (the commit before
+  # `Bounds` was walked).
+  private def things_ask_their_boxes(frames, pictures, &game)
     program = built_program(:compiled) do
       post = TestDrawnArrays.drawn_screen(self)
       instance_exec(post, &game)
     end
     screens = []
     player = game_player
-    player.each_vblank { screens << player.screen.shown.hash }
+    player.each_vblank { screens << Zlib.crc32(player.screen.shown.join(",")) }
     player.run(program, frames: frames)
-    assert_operator screens.uniq.size, :>, 1, "the picture never changes"
+    assert_equal pictures, screens
   end
 
   # +game+ built on both front ends shows the same picture on each of +frames+ frames.
