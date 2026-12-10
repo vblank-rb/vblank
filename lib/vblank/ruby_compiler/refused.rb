@@ -9,6 +9,10 @@ module VBlank
     #
     # A constant outside the subset is the one exception: it keeps the words today's front end
     # gives it, with its `allow:` way out (Constants).
+    # Raised where Ruby would run a method of a library file the walk reads
+    # (Calls.refuse_run_over_walked_method!). A fault of the library, never of a game.
+    class WalkedMethodRunAsRuby < StandardError; end
+
     class Refused < BuildError
       # Say where this refusal was reached from: +place+ ("game.rb:42") is the line of a call, the innermost call first.
       # The words then end with the lines that called the method it is in, so a person can find the line of the game that

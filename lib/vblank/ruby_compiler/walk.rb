@@ -1437,6 +1437,7 @@ end
 
       # The verb, or a handle's method, +name+ asked of +receiver+ at +node+.
       def verb_call(node, receiver, name, arguments, keywords)
+        Calls.refuse_run_over_walked_method!(receiver, name)
         refuse_not_built!(node, "A state handed to `#{name}`") if [*arguments, *keywords.values].any?(Kinds::State)
         UnpackingHandles.refuse_unread_arguments!(place(node), name, arguments, keywords) if UnpackingHandles.handle?(receiver)
         arguments = arguments.map { |given| verb_argument(node, name, given) }

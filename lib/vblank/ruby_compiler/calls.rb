@@ -59,6 +59,27 @@ module VBlank
         method
       end
 
+      # Stops a method Ruby runs from calling `super` into a method of a file the walk reads.
+      # Ruby's `a && b && c` answers its last test alone, so the build would be wrong with no error
+      # (a handle's `overlaps?` over a walked `Bounds#overlaps?`). The file with the first has to be
+      # walked with the second (RubyCompiler::LIBRARY_GAME_FILES).
+      def refuse_run_over_walked_method!(receiver, name)
+        return unless receiver.respond_to?(name, true)
+
+        method = behind_setup_walker(receiver.method(name))
+        return if walked_library_method?(method)
+
+        walked = super_methods(method).find { |above| walked_library_method?(above) }
+        return if walked.nil?
+
+        raise RubyCompiler::WalkedMethodRunAsRuby,
+              "#{walked.owner}##{name} is walked as written, and #{method.owner}##{name} runs it as Ruby. " \
+              "Add the file of #{method.owner} to RubyCompiler::LIBRARY_GAME_FILES too."
+      end
+
+      # The methods +method+ stands over, nearest first.
+      def super_methods(method) = Enumerator.produce(method.super_method, &:super_method).take_while { |above| above }
+
       # Is +name+ on +builder+ a verb of the library written as game code, which a game's walk walks
       # and a scene's `initialize` hands to the game as Ruby?
       def walked_library_verb?(builder, name)
@@ -67,7 +88,7 @@ module VBlank
 
       # Is +receiver+ a handle whose methods are written as game code, so a game's walk walks them
       # where it calls them (a picture of `redraw_on_change`)? A menu's handles are run as Ruby.
-      def walked_handle?(receiver) = receiver.is_a?(Effects::Packs::RedrawOnChange::Shown)
+      def walked_handle?(receiver) = receiver.is_a?(Effects::Packs::RedrawOnChange::Shown) || receiver.is_a?(DSL::Bounds)
 
       # Is +name+ on +receiver+ a verb, or a method of a handle the DSL hands a game?
       def verb?(receiver, name)

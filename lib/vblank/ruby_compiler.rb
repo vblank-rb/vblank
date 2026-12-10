@@ -502,6 +502,8 @@ module VBlank
     # the library folder, without `.rb`.
     LIBRARY_GAME_FILES = %w[
       effects/packs/menu
+      dsl/bounds
+      dsl/pixel_bounds
       effects/packs/screen_shake
       effects/packs/pulse
       effects/packs/follow_camera

@@ -31,8 +31,8 @@ require_relative "dsl/struct_settings"       # What a Struct's block says about 
 require_relative "dsl/plain_ruby_struct_methods"  # A Struct's methods, read as game code wherever written
 # A handle that does its work in game words is written in normal Ruby, as a game is, so it comes in
 # the way a part of a game does. Everything above this line is what that needs.
-VBlank.require_game_file "dsl/bounds"
-VBlank.require_game_file "dsl/pixel_bounds"
+require_relative "dsl/bounds"
+require_relative "dsl/pixel_bounds"
 require_relative "dsl/box"
 require_relative "dsl/sort_order"   # Which way a game's sort! or sort_by! puts an Array
 require_relative "dsl/list"
