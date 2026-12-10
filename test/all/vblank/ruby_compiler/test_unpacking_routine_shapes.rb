@@ -15,6 +15,10 @@ module UnpackingShapes
     names << base
     names.size
   end
+
+  # Text kept as bytes, by name, and where each name's bytes go in a slot.
+  EXTRAS = { first: "AB".b, second: ("wxyz" * 18).b }.freeze
+  STARTS = { first: 0, second: 4 }.freeze
 end
 
 # A data pack's unpacking routine (`slots.fill_from_copy`) written in the shapes a port's own
@@ -61,6 +65,85 @@ class TestUnpackingRoutineShapes < Minitest::Test
         end
         out = table :out, pack[:out]
         game_loop { out[0] }
+      end
+    end
+  end
+
+  # `bytes.each_byte.with_index { |byte, n| ... }` of Strings a Hash of the port's own holds,
+  # one past the most rounds the build writes out.
+  def test_each_byte_with_index_walks_the_bytes_of_a_string
+    Dir.mktmpdir do |folder|
+      from = original(folder)
+      packs, player = packs_and_player do
+        pack = data_pack(from: from, version: "1") do |slots|
+          slots.numbers :out, count: 80, width: :byte, signed: false
+          slots.fill_from_copy do |_copy, given|
+            UnpackingShapes::EXTRAS.each do |name, bytes|
+              at = UnpackingShapes::STARTS.fetch(name)
+              bytes.each_byte.with_index { |byte, n| given[:out][at + n] = byte }
+            end
+          end
+        end
+        out = table :out, pack[:out]
+        total = 0
+        game_loop { total = out[0] + out[1] + out[4] + out[39] + out[75] }
+      end
+
+      assert_equal 65 + 66 + 119 + 122 + 122, player[:total]
+      assert_equal packs.fetch(:rewritten), packs.fetch(:compiled)
+    end
+  end
+
+  # `each_byte` with a block, and a byte used as the number it is.
+  def test_each_byte_with_a_block_hands_each_byte_of_a_string
+    Dir.mktmpdir do |folder|
+      from = original(folder)
+      packs, player = packs_and_player do
+        pack = data_pack(from: from, version: "1") do |slots|
+          slots.numbers :out, count: 8, width: :byte, signed: false
+          slots.fill_from_copy do |copy, given|
+            at = copy.byte(SPEEDS_AT) - 10
+            "abc".each_byte do |byte|
+              given[:out][at] = byte
+              at += 1
+            end
+          end
+        end
+        out = table :out, pack[:out]
+        total = 0
+        game_loop { total = out[0] + out[2] }
+      end
+
+      assert_equal 97 + 99, player[:total]
+      assert_equal packs.fetch(:rewritten), packs.fetch(:compiled)
+    end
+  end
+
+  # `each_byte` is a String's: an Array or a Range has none, and Ruby stops there.
+  def test_each_byte_with_index_on_an_array_or_a_hash_is_refused_naming_each_byte
+    Dir.mktmpdir do |folder|
+      from = original(folder)
+      refused("each_byte of an Array", /`each_byte`/, on: :compiled) do
+        pack = data_pack(from: from, version: "1") do |slots|
+          slots.numbers :out, count: 8, width: :byte, signed: false
+          slots.fill_from_copy do |_copy, given|
+            [1, 2, 3].each_byte.with_index { |byte, n| given[:out][n] = byte }
+          end
+        end
+        out = table :out, pack[:out]
+        total = 0
+        game_loop { total = out[0] }
+      end
+      refused("each_byte of a Hash", /`each_byte`/, on: :compiled) do
+        pack = data_pack(from: from, version: "1") do |slots|
+          slots.numbers :out, count: 8, width: :byte, signed: false
+          slots.fill_from_copy do |_copy, given|
+            UnpackingShapes::STARTS.each_byte.with_index { |byte, n| given[:out][n] = byte }
+          end
+        end
+        out = table :out, pack[:out]
+        total = 0
+        game_loop { total = out[0] }
       end
     end
   end

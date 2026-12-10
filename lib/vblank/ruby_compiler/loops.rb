@@ -540,7 +540,8 @@ module VBlank
           refuse_array_call!(node, node.name, receiver) unless COUNTED.fetch(Array).include?(node.name) && arguments.empty?
           return walk_array(node, receiver, node.name, block)
         end
-        walked = counted_walk(node, node.name, receiver, arguments)
+        receiver, name = bytes_walk_of(receiver, node.name, arguments)
+        walked = counted_walk(node, name, receiver, arguments)
         refuse_block_on_hash!(node) if walked.nil? && receiver.instance_of?(Hash)
         refuse_not_built!(node, "A block given to `#{node.name}`") unless walked
 
@@ -612,7 +613,10 @@ module VBlank
 
       # Is +node+ `items.each.with_index(n) { ... }`: `each` given no block, then walked with its
       # index counted from n?
-      def with_index_call?(node) = node.name == :with_index && enumerator_of?(node.receiver, :each) && node.receiver.arguments.nil?
+      def with_index_call?(node)
+        node.name == :with_index && node.receiver.respond_to?(:arguments) && node.receiver.arguments.nil? &&
+          (enumerator_of?(node.receiver, :each) || enumerator_of?(node.receiver, :each_byte))
+      end
 
       # Is +node+ `range.step(n).each { ... }` or `from.step(to, by).each { ... }`: the walk
       # `step` makes, walked by `each`?
@@ -640,10 +644,14 @@ module VBlank
         names = parameter_names(node.block, taking_apart: true)
         offset = 0 unless names.size > 1 && names_taken_apart(names[1]).any? { |name| named_in?(node.block.body, name) }
         walked = receiver_or_stop(node, settled(receiver, node), :each)
+        if node.receiver.name == :each_byte
+          refuse_not_built!(node, "`each_byte` on #{Kinds::Variable.class_words(walked)}") unless walked.instance_of?(String)
+          walked = walked.bytes.freeze
+        end
         return walk_array(node, walked, :each_with_index, node.block, index_from: offset) if walked.is_a?(ArrayRoom)
 
         rounds = [Array, Range].any? { |kind| walked.instance_of?(kind) } && counted_walk(node, :each_with_index, walked, [])
-        refuse_not_built!(node, "`each.with_index` on #{Kinds::Variable.class_words(walked)}") unless rounds
+        refuse_not_built!(node, "`#{node.receiver.name}.with_index` on #{Kinds::Variable.class_words(walked)}") unless rounds
 
         counted_from = rounds.with(values: lambda { |at|
           *walked_values, index = rounds.values.call(at)
@@ -903,6 +911,15 @@ module VBlank
           Rounds.new(count: receiver.size, values: ->(_at) { [] }, item: ->(at) { walked_item(node, receiver, (at * -1) + last) })
         else Rounds.new(count: receiver.size, values: ->(at) { [at] }, item: ->(at) { walked_item(node, receiver, at) })
         end
+      end
+
+      # `each_byte` of a String known while building is `each` of its bytes, an Array of whole
+      # numbers: the same walk, written out for a few and a loop of the game's for many. Gives
+      # +receiver+ and +name+ as the walk is to count them.
+      def bytes_walk_of(receiver, name, arguments)
+        return [receiver, name] unless name == :each_byte && receiver.instance_of?(String) && arguments.empty?
+
+        [receiver.bytes.freeze, :each]
       end
 
       # `each_slice(per) { |a, b| ... }` of +receiver+, an Array of a size the build knows: a round
