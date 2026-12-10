@@ -109,6 +109,25 @@ class TestArrayRecords < Minitest::Test
     end
   end
 
+  # A place setup gave a record, given records at known places and worked-out ones as the game
+  # plays, where the read of the Array at a place stays a table's.
+  def test_a_record_kept_past_the_pass_given_known_places
+    agrees("st = STATES[0]; st = STATES[st.after]", reads: %i[a n], passes: 8, on: COMPILER) do
+      st = STATES[1]
+      n = 0
+      a = 0
+      game_loop do
+        n += 1
+        a += st.ticks + STATES[n % 3].after
+        st = STATES[0] if n.odd?
+        st = STATES[st.after] if n % 3 == 0
+        st = STATES[2] if n == 6
+        past = STATES[n]
+        a += past ? past.ticks : 100
+      end
+    end
+  end
+
   def test_a_record_walked_by_a_loop_from_a_known_place
     agrees("while i < n", reads: %i[a n], passes: 6, on: COMPILER) do
       n = 0

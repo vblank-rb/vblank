@@ -749,7 +749,10 @@ module VBlank
           fields = made.fields.keys.to_h do |field|
             [field, Variable.made(builder, field_label(name, field), made.value_of(field), place)]
           end
-          new(builder, made.kind, fields, made.sites, site: site, name: name).tap { |variable| variable.start_beside_nil!(place) }
+          new(builder, made.kind, fields, made.sites, site: site, name: name).tap do |variable|
+            variable.start_beside_nil!(place)
+            builder.nil_answers.flow_to_made_place(made, variable.nil_spot)
+          end
         end
 
         # Keeps a flag for nil where the place was found to hold nil.
@@ -831,13 +834,17 @@ module VBlank
           raise Refused.not_built_yet(place, "#{kind} that a `once` makes as the game plays, kept in a second place,")
         end
 
+        # What the answer of a read past the end of an Array, kept in this place, is known by
+        # (NilAnswers): asking the place for nil asks the reads that gave it.
+        def nil_spot = [:made_place, __id__].freeze
+
         # What a read of the place gives: the object, its fields read from their variables.
         def read
           return @stand_in.read if @stand_in
 
           made = Made.new(@made_kind, @fields.transform_values(&:read), sites: @sites.dup.freeze).tap do |held|
             held.source = @site
-            held.nil_spot = [:made_place, __id__].freeze
+            held.nil_spot = nil_spot
           end
           or_nil? ? OrNil.new(:made, @absent, absent: @absent, made: made, source: @site) : made
         end
@@ -850,6 +857,7 @@ module VBlank
           return write_made_or_nil(value, place) if value.is_a?(OrNil) && value.made
           return become_or_nil!(place) if value.is_a?(OrNil) && value.room
 
+          value = MadeVariable.as_made(value) if value.instance_of?(@made_kind) && MadeVariable.record_value?(value)
           MadeVariable.refuse_placed!(value, place, @builder) if value.is_a?(Made) && value.placed? && value.kind.equal?(@made_kind)
           MadeVariable.refuse_placed!(value, place) if value.is_a?(Made) && value.placed?
           # Another object setup made, which another name may change: the class needs a room.
@@ -885,7 +893,7 @@ module VBlank
 
         def write_fields(value, place)
           value.escape!
-          @builder.nil_answers.flow_to_made_place(value, [:made_place, __id__].freeze)
+          @builder.nil_answers.flow_to_made_place(value, nil_spot)
           @start = nil
           @builder.choices.note_given(@site, value, place) if @site
           note_sites(value.sites)
