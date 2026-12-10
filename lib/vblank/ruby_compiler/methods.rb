@@ -216,12 +216,17 @@ module VBlank
         walk_method(node, receiver, method, arguments, keywords)
       end
 
-      # Is +name+ a verb of one of the game's own packs (`uses`): a method the builder answers that is written in a file of the
-      # game's, not VBlank's, in a module (a `def` in the game block is the builder's own method, which is not built yet)? It is
-      # walked as the game's method, with the game as `self`.
+      # Is +name+ a verb of one of the game's own packs (`uses`), or a helper the game's file wrote
+      # at its top, outside the game and any class (a private method of Object)? Either is a method
+      # the builder answers that is written in a file of the game's, not VBlank's, in a module or in
+      # Object (a `def` in the game block is the builder's own method, which is not built yet). It
+      # is walked as the game's method, with the game as `self`.
       def game_pack_method?(name)
         method = method_of(@builder, name)
-        !method.nil? && game_source?(method) && !method.owner.singleton_class? && !method.owner.is_a?(Class) && !method.source_location.first.start_with?(VBlank::LIBRARY_FOLDER)
+        return false if method.nil? || !game_source?(method) || method.owner.singleton_class?
+        return false if method.source_location.first.start_with?(VBlank::LIBRARY_FOLDER)
+
+        !method.owner.is_a?(Class) || method.owner.equal?(Object)
       end
 
       # Is +name+ on +receiver+, a module or a class, a method of its own that the game wrote?
