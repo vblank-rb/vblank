@@ -33,13 +33,23 @@ class TestSetupTraceCost < Minitest::Test
   SLOWER_THAN_PLAIN_RUBY_BY_AT_MOST = 3
   NOISE_SECONDS = 0.05
 
+  # Each round times plain Ruby, an empty build and the build with the work one after the other,
+  # so a machine busy during a round slows all three together. Another process's work in the middle
+  # of one round can still skew it, so the test passes if any round is inside the limit: a build
+  # whose watch costs per call is over it in every round.
+  ROUNDS = 3
+
   def test_a_setup_of_many_c_calls_builds_close_to_the_speed_of_plain_ruby
-    plain = seconds { SetupTraceWork.unpack(UNPACKED) }
-    empty = seconds { build_with_setup(0) }
-    built = seconds { build_with_setup(UNPACKED) }
-    work = built - empty
+    rounds = Array.new(ROUNDS) do
+      plain = seconds { SetupTraceWork.unpack(UNPACKED) }
+      empty = seconds { build_with_setup(0) }
+      built = seconds { build_with_setup(UNPACKED) }
+      [built - empty, plain]
+    end
+    work, plain = rounds.min_by { |round_work, round_plain| round_work - (round_plain * SLOWER_THAN_PLAIN_RUBY_BY_AT_MOST) }
     assert_operator work, :<, plain * SLOWER_THAN_PLAIN_RUBY_BY_AT_MOST + NOISE_SECONDS,
-                    "setup's work took #{work.round(2)} s to build against #{plain.round(2)} s in plain Ruby"
+                    "setup's work took #{work.round(2)} s to build against #{plain.round(2)} s in plain Ruby, " \
+                    "in the best of #{ROUNDS} rounds"
   end
 
   private
