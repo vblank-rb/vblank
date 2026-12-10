@@ -65,4 +65,16 @@ module LibraryWalkPacks
       raise ArgumentError, "this is always wrong"
     end
   end
+
+  # A `begin ... end` with no rescue, giving the answer of its last line.
+  module PlainBeginAnswer
+    def doubled_in_a_begin(step)
+      twice = begin
+        half = 2
+        half * 2
+      end
+      step * twice
+    end
+  end
+
 end

@@ -1,0 +1,31 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "library_walk_packs"
+
+# VBlank's own code that keeps state in variables of the game it names (`total = var :total, 0`),
+# written as Ruby and walked as it is: a `begin`, a variable made the first time a verb is called,
+# a Hash of variables, a local that names one, and a verb called above the game's loop.
+class TestLibraryWalkState < Minitest::Test
+  private def played(pack, frames: 3, &game_body)
+    game = VBlank.game("STATE", consoles: %i[gba], plain_ruby: :compiled) do
+      uses pack
+      screen :bitmap
+      instance_exec(&game_body)
+    end
+    game_player.run(game.checked_program(err: nil, console: :gba), frames: frames)
+  end
+
+  def test_a_begin_without_a_rescue_gives_its_last_line
+    player = played(LibraryWalkPacks::PlainBeginAnswer) do
+      got = 0
+      pick = 0
+      game_loop do
+        pick += 1
+        got = doubled_in_a_begin(pick)
+      end
+    end
+
+    assert_equal 12, player[:got], "the third pass gives 3 times the 4 the begin worked out"
+  end
+end
