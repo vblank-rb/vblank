@@ -30,6 +30,21 @@ module LightShapeTests
     assert_equal [false, true], [screen.pixel(140, 40) == WHITE, screen.pixel(140, 120) == WHITE]
   end
 
+  # A shape that gives a row's two edges, [left, right], worked out from the light's middle: 10 on
+  # a side above row 80 and 30 below.
+  def test_a_light_s_shape_gives_two_edges_the_game_works_out
+    program = built_program(:compiled) do
+      LightShapeTests.lit_room(self)
+      light = spotlight at: [120, 80], radius: 30, dark: 100
+      light.shape { |row| [light.x - (row < 80 ? 10 : 30), light.x + (row < 80 ? 10 : 30)] }
+      game_loop { wait_vblank }
+    end
+    screen = game_player.run(program, frames: 3).screen
+    assert_equal [false, true, true, false],
+                 [screen.pixel(140, 40) == WHITE, screen.pixel(140, 120) == WHITE,
+                  screen.pixel(100, 120) == WHITE, screen.pixel(160, 120) == WHITE]
+  end
+
   # A room all white.
   def self.lit_room(game)
     game.instance_eval do

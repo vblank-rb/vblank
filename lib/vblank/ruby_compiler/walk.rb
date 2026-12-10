@@ -152,12 +152,14 @@ module VBlank
       # name the block does not change reads it where it is, with no copy kept for every row.
       def compile_answer(given)
         @next_answers = true
-        walk_body_for_answer(@found.node, true, returns: false) do
+        answer = walk_body_for_answer(@found.node, true, returns: false) do
           @reading_handed = true
           block_locals(@found.node, given)
         ensure
           @reading_handed = false
         end
+        # A block that answers `[left, right]` gives the verb its two numbers, not the walk's Array.
+        answer.is_a?(PlayedArray) ? answer.items.map { |item| settled(item, @found.node) } : answer
       end
 
       # Walks the method this walk was made for, given +given+, its answer unused: a scene class's
