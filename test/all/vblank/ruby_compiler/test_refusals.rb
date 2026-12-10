@@ -382,10 +382,13 @@ class TestRefusals < Minitest::Test
     refused("xs[0, 1] += ", /`xs\[0, 1\] \+= \[m\]`/, on: :compiled) { m = 0; xs = [1, nil]; game_loop { m += 1; xs[0, 1] += [m] } }
   end
 
-  def test_tests_of_several_kinds
+  def test_a_call_of_a_symbol_from_a_table
     skip_when_shortcut_is_off(:place_checks, "it holds a refusal that rests on a place proven in range")
     skip_when_shortcut_is_off(:copies_left_out, "it holds a refusal that rests on no copy: a copy of the Symbol is a place the game keeps")
     refused("call TABLE[m]", /`call` of a Symbol that no place of the game keeps/, on: :compiled) { m = 0; ss = [:a, :b]; scene(:a) { m += 1 }; scene(:b) { m += 2 }; game_loop { m += 1; call ss[m % 2] } }
+  end
+
+  def test_tests_of_several_kinds
     refused("m / flag", /`\/` of a number and true or false/, on: :compiled) { m = 0; game_loop { m += 1; m += m / (m > 2) } }
     refused("not choice chain", /`!` of a chain that gives an object with its own `!`/, on: :compiled) { m = 0; a = RefusedBranchNot.new(1); b = RefusedBranchPt.new(1, 2); @c = a; game_loop { m += 1; @c = m.even? ? a : b;  m += 1 if !(@c && @c) } }
     refused("not choice chain2", /`!` of a chain that gives an object with its own `!`/, on: :compiled) { m = 0; a = RefusedBranchNot.new(1); b = RefusedBranchPt.new(1, 2); @c = a; game_loop { m += 1; @c = m.even? ? a : b;  m += 1 if !(m > 2 && @c) } }
