@@ -485,6 +485,18 @@ module VBlank
     # end (Testing::RewrittenBlocks), and a game on the compiler's are not.
     def compiling?(builder) = builder.is_a?(PerFrameVerbs)
 
+    # Stops a game that tested a value the game works out in the code above its loop, which runs as
+    # Ruby. Ruby takes any object as true, so `if over == 1` there takes its first side whatever
+    # `over` holds, and the test it made is left over. The game's walked code never leaves one.
+    def refuse_tests_on_game_values_in_setup!(builder)
+      return unless compiling?(builder) && !builder.pending_conditions.empty?
+
+      where = builder.pending_conditions.filter_map(&:source).first
+      raise Refused, "#{where ? "#{where[%r{[^/]+\.rb:\d+}] || where}: " : ""}A test on a value the game works out " \
+                     "cannot run above the game loop. Ruby takes it as true, so the first side of the `if` would " \
+                     "always be built. To fix this, move the test into the `game_loop` or a `scene`."
+    end
+
     # The files of VBlank's own library written as game code: their verbs are walked where a game
     # calls them, as a pack's of the game's are, and never run while the game builds. Paths under
     # the library folder, without `.rb`.

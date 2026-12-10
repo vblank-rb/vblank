@@ -381,12 +381,30 @@ class TestScreenFade < Minitest::Test
     refute_includes warnings(prog), :faded_out_never_in
   end
 
+  # Above the loop a test on a value the game works out cannot choose a side, so the build says so.
+  def test_a_test_on_a_game_value_above_the_loop_is_refused_naming_its_line
+    error = assert_raises(VBlank::RubyCompiler::Refused) do
+      program do
+        screen :bitmap
+        over = var :over, 0
+        if over == 1
+          clear_screen :red
+        else
+          fade_out
+        end
+        halt
+      end
+    end
+
+    assert_match(/test_screen_fade\.rb:\d+/, error.message)
+  end
+
   # The warning points at the line that faded, even when that line is down an else branch.
   def test_a_fade_with_no_game_loop_points_at_a_fade_written_in_an_else_branch
     prog = program do
       screen :bitmap
-      over = var :over, 0
-      if over == 1
+      over = false
+      if over
         clear_screen :red
       else
         fade_out
