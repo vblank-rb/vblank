@@ -142,4 +142,16 @@ class TestLibraryWalkState < Minitest::Test
     assert_equal VBlank::Testing.shown(:red), mark.call(2), "the change paints the picture"
     assert_equal VBlank::Testing.shown(:green), mark.call(5), "and a pass with no change leaves what is drawn on top"
   end
+
+  def test_a_verb_may_hand_on_the_expression_a_number_is_made_of
+    game = VBlank.game("NODE", consoles: %i[gba], plain_ruby: :compiled) do
+      uses LibraryWalkPacks::HandsOnNumberNode
+      screen :bitmap
+      x = var :x, 0
+      check_node_of(x)
+      game_loop { check_node_of(x) }
+    end
+
+    game.checked_program(err: nil, console: :gba)
+  end
 end

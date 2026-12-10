@@ -1454,8 +1454,12 @@ end
         @places.note_call(@builder.statement_mark.last, @routine) if calls_routine
         # A verb that draws or records gives back the node it made, which VBlank's own code never
         # reads.
-        answer.is_a?(IR::Node) && library_walk? ? nil : answer
+        answer.is_a?(IR::Node) && library_walk? && !node_of_number?(receiver, name) ? nil : answer
       end
+
+      # Is this `value.node`, the expression a number is made of? Library code hands it on, as in
+      # `Build.pixels_overlap(a_x: x.node)`, and it is no statement the verb recorded.
+      def node_of_number?(receiver, name) = receiver.is_a?(DSL::Value) && name == :node
 
       # The modules of the builder's verbs that write no variable of the game: they draw, make
       # sound, or ask a button or a box. A verb that takes a variable's name to write (`roll`, a

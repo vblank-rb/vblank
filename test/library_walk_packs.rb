@@ -161,4 +161,13 @@ module LibraryWalkPacks
       nil
     end
   end
+
+  # A verb that hands on the expression a number is made of, as collision code hands it on.
+  module HandsOnNumberNode
+    def check_node_of(number)
+      raise ArgumentError, "the number has no expression" if number.node.nil?
+
+      nil
+    end
+  end
 end
