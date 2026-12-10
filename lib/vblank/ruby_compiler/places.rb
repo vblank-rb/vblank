@@ -1602,6 +1602,34 @@ module VBlank
         counts
       end
 
+      # Does a place of setup hold +number+: a field of the game block or of a part, an item of an
+      # Array, or a local of the game's? Asked of a number a line of setup used as a variable
+      # handle, to tell a game's number from any other. Setup has not ended, so the places are
+      # those the game block set so far, not the paths found for a walk.
+      def setup_holds_number?(number)
+        seen = {}.compare_by_identity
+        queue = own_game_values
+        until queue.empty?
+          object = queue.shift
+          return true if object.instance_of?(number.class) && object == number
+          next if seen.key?(object) || object.is_a?(Numeric) || object.nil? || object.is_a?(Symbol) || object.is_a?(String)
+
+          seen[object] = true
+          parts(object).each { |_step, part| queue << part }
+        end
+        false
+      end
+
+      # What the game block holds: its fields (not the builder's own) and the locals of its setup.
+      def own_game_values
+        fields = @builder.instance_variables.reject { |name| @builders_own.include?(name) || name.start_with?("@ruby_compiler_") }
+        # The compiler reading what the game block set on its builder.
+        held = fields.map { |name| @builder.instance_variable_get(name) } # rubocop:disable VBlank/ReachAround -- reading what setup made
+        binding = @builder.setup_binding
+        locals = binding ? binding.local_variables.map { |name| binding.local_variable_get(name) } : []
+        [*held, *locals]
+      end
+
       # The one search for paths that serves every target asked while a walk runs, where setup does not run and the graph
       # stays as it is (#forget_unreached starts another once it changes). It makes the same answers as #path_to.
       def path_search

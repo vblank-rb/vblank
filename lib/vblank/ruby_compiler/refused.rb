@@ -35,19 +35,34 @@ module VBlank
       HANDLE_METHODS = %i[name value node source owner_name flip flip! approach approach! increase! decrease! clamp! abs!
                           bounce! negate_abs negate_abs! store! boolean? fraction?].freeze
 
-      # The refusal for +error+, a NoMethodError of a line of the game's, where it asks a plain number for one of
-      # HANDLE_METHODS; nil for any other error, which stays Ruby's. The line is the first one in the game's own files,
-      # so a method of a part the game wrote is named where it asks.
-      def self.refusal_for_handle_method_on_number(error, library_folder)
-        return unless error.receiver.is_a?(Numeric) && HANDLE_METHODS.include?(error.name)
+      # The refusal for +error+, a NoMethodError of a line of the game's, where it asks a number
+      # for one of HANDLE_METHODS and +places+ (Places) say a place of setup holds that number; nil
+      # for any other error, which stays Ruby's. The line is the first one in the game's own
+      # files, so a method of a part the game wrote is named where it asks, and the line that
+      # called it follows where that is another line of the game's.
+      def self.refusal_for_handle_method_on_number(error, library_folder, places)
+        number = error.receiver
+        return unless number.is_a?(Numeric) && HANDLE_METHODS.include?(error.name) && places.setup_holds_number?(number)
 
-        line = error.backtrace_locations&.first
-        return if line.nil? || line.path.start_with?(library_folder)
+        lines = (error.backtrace_locations || []).reject { |line| line.path.start_with?(library_folder) }
+        return if lines.empty? || lines.first.path != error.backtrace_locations.first.path
 
-        at("#{File.basename(line.path)}:#{line.lineno}", "`#{error.name}` called on a number,",
-           why: "A number is a plain Ruby number on the compiler. It has no `#{error.name}`, as a variable handle had on today's front end.",
-           fix: "To fix this, pass the place or its name where the method asks the number, or write what `#{error.name}` gave at the line that calls it.")
+        words = ["On the compiler, a game number is a plain Ruby number. A plain number has no `#{error.name}`."]
+        caller_line = lines[1]
+        if caller_line && game_file?(caller_line) && game_line(caller_line) != game_line(lines.first)
+          words << "The method that has this line was called at #{game_line(caller_line)}."
+        end
+        words << "To fix this, use the number directly. Or give the method the object that holds the number."
+        new("#{game_line(lines.first)}: This line calls `#{error.name}` on the number #{number}.\n#{words.join("\n")}")
       end
+
+      def self.game_line(line) = "#{File.basename(line.path)}:#{line.lineno}"
+
+      # The folders of Ruby's own files and of gems, whose lines are not the game's.
+      NOT_GAME_FOLDERS = Ractor.make_shareable([RbConfig::CONFIG["rubylibdir"], *Gem.path].map(&:dup))
+
+      # Is +line+ in a file of the game's, not one of Ruby's own or of a gem?
+      def self.game_file?(line) = NOT_GAME_FOLDERS.none? { |folder| line.path.start_with?(folder) }
 
       # Part of Ruby the compiler does not build yet, though the design says it will.
       def self.not_built_yet(place, what)

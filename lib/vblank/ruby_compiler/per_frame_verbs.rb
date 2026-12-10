@@ -566,7 +566,7 @@ module VBlank
         rescue BelowLoop::Reached => e
           raise BelowLoop.refusal(e)
         rescue NoMethodError => e
-          raise Refused.refusal_for_handle_method_on_number(e, VBlank::LIBRARY_FOLDER) || e
+          raise Refused.refusal_for_handle_method_on_number(e, VBlank::LIBRARY_FOLDER, @ruby_compiler_places) || e
         ensure
           @ruby_compiler_below_loop&.stop
           @ruby_compiler_setup_parts.finish_watches(@ruby_compiler_setup_binding)
