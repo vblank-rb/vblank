@@ -1900,17 +1900,19 @@ end
         # The copy of the test itself is made by `settled`, where no proof leaves it out, and it
         # goes in at the mark.
         made_now = (@builder.recorded_after(mark) || []).reject { |statement| before.any? { |each| each.equal?(statement) } }
-        copies = made_now + before.select { |statement| kept_copy?(statement) }
+        copies = made_now + before.select { |statement| test_statement_to_repeat?(statement) }
         @builder.note_test_statements(read, copies)
         test
       end
 
       # Is +statement+ the store of a copy the walk keeps of a value (Builder#hidden_variable), no
-      # place of the game's? In VBlank's own code a routine the test's working out was moved into is
-      # a copy too: it sets what the test reads.
-      def kept_copy?(statement)
-        (statement.kind == :set && statement.var.start_with?(IR::Build::KEPT_VARIABLE_PREFIX)) || (library_walk? && statement.kind == :call)
-      end
+      # place of the game's?
+      def kept_copy?(statement) = statement.kind == :set && statement.var.start_with?(IR::Build::KEPT_VARIABLE_PREFIX)
+
+      # Is +statement+, recorded as a loop's test was worked out, one to make again before each
+      # round? In VBlank's own code a routine the working out was moved into is: it sets what the
+      # test reads.
+      def test_statement_to_repeat?(statement) = kept_copy?(statement) || (library_walk? && statement.kind == :call)
 
       # What names a keyword: a Symbol, or a String, as in an image's letters.
       KEYWORD_NAMES = [Prism::SymbolNode, Prism::StringNode].freeze
