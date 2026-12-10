@@ -488,7 +488,16 @@ module VBlank
     # The files of VBlank's own library written as game code: their verbs are walked where a game
     # calls them, as a pack's of the game's are, and never run while the game builds. Paths under
     # the library folder, without `.rb`.
-    LIBRARY_GAME_CODE = Ractor.make_shareable(%w[effects/packs/menu].map { |name| "#{VBlank::LIBRARY_FOLDER}vblank/#{name}.rb" })
+    LIBRARY_GAME_FILES = %w[
+      effects/packs/menu
+      effects/packs/screen_shake
+      effects/packs/pulse
+      effects/packs/follow_camera
+      effects/packs/music_fade
+    ].freeze
+    LIBRARY_GAME_CODE = Ractor.make_shareable(
+      LIBRARY_GAME_FILES.map { |name| "#{VBlank::LIBRARY_FOLDER}vblank/#{name}.rb" }
+    )
 
     # Is +path+ a file of the library written as game code (LIBRARY_GAME_CODE)?
     def library_game_code?(path) = LIBRARY_GAME_CODE.include?(path)

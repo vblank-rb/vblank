@@ -6,10 +6,8 @@ require "test_helper"
 # on the Advance's cartridge (test/lowering/gba/vblank/effects/packs/test_follow_camera_cartridge.rb).
 module FollowCameraGames
   private def program(&block)
-    b = VBlank::Builder.new
-    b.instance_eval(&block)
-    b.finalize_program
-    b.program
+    VBlank.game("FOLLOW", consoles: %i[gba], plain_ruby: :compiled, &block)
+         .program(console: :gba)
   end
 
   # A green world with one blue tile as a landmark you can watch slide by, and a red

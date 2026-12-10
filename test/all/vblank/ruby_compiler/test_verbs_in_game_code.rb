@@ -477,8 +477,10 @@ end
     end
   end
 
+  # The fade is the library's own game code, walked as written: the volume steps down from where it
+  # was once the fade starts, holds at nothing, and steps back up when the fade in starts.
   def test_music_fades_out_and_in
-    plays_alike do
+    game = proc do
       enable_sound
       song(:tune) { note :C4, :whole }
       t = 0
@@ -489,6 +491,14 @@ end
         fade_music_in frames: 8 if t == 20
       end
     end
+    volume = ->(frames) { game_player.run(built_program(:compiled, &game), frames: frames).music_volume }
+
+    assert_equal 100, volume.call(4), "full before the fade starts"
+    assert_operator volume.call(8), :<, 100, "going down"
+    assert_equal 0, volume.call(16), "silent when the fade out is over"
+    assert_equal 0, volume.call(19), "and held there"
+    assert_operator volume.call(24), :>, 0, "coming back"
+    assert_equal 100, volume.call(34), "full when the fade in is over"
   end
 
   # The drawing is a routine of its own, which the game's per-frame code asks to be drawn again.

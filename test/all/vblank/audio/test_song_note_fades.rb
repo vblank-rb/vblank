@@ -163,9 +163,8 @@ class TestSongNoteFades < Minitest::Test
 
   # A pad swelling in from nothing, a step every 64th of a second, under the music volume the
   # block sets.
-  private def swelling_pad_game(&volume)
-    b = Builder.new
-    b.instance_eval do
+  private def swelling_pad_game(volumes: {}, fade_out_at: nil)
+    VBlank.game("SWELL", consoles: %i[gba], plain_ruby: :compiled) do
       screen :bitmap
       clear_screen :black
       enable_sound
@@ -176,12 +175,11 @@ class TestSongNoteFades < Minitest::Test
       count = 0
       game_loop do
         count += 1
-        instance_exec(count, &volume)
+        volumes.each { |at, level| music_volume level if count == at }
+        fade_music_out frames: 20 if fade_out_at && count == fade_out_at
         wait_vblank
       end
-    end
-    b.finalize_program
-    b.program
+    end.program(console: :gba)
   end
 
   private def loudness_of_pad(program, frames:)
@@ -192,7 +190,7 @@ class TestSongNoteFades < Minitest::Test
   # full, whatever the music volume is. So the player counts with it, and when the note reaches
   # the loudest the music volume lets a note be, strikes it again there, holding.
   def test_a_swelling_note_stops_at_the_music_volume
-    entries = loudness_of_pad(swelling_pad_game { |count| music_volume 50 if count == 1 }, frames: 40)
+    entries = loudness_of_pad(swelling_pad_game(volumes: { 1 => 50 }), frames: 40)
 
     assert_equal [:loudness, 1, 7], entries.last, "at half, the pad holds at 7 of 15"
     assert_equal 1, entries.count { |entry| entry[2] == 7 }, "and is struck there once"
@@ -201,7 +199,7 @@ class TestSongNoteFades < Minitest::Test
   # ...AND fades with the music. While the music fades out, the pad held at the music volume is
   # struck lower each time the volume drops below it, down to nothing.
   def test_a_swelling_note_fades_out_with_the_music
-    entries = loudness_of_pad(swelling_pad_game { |count| fade_music_out frames: 20 if count == 30 }, frames: 80)
+    entries = loudness_of_pad(swelling_pad_game(fade_out_at: 30), frames: 80)
     struck_down = entries.drop(1).map { |entry| entry[2] } # past the note's own start, at nothing
 
     assert_operator struck_down.first.to_i, :>, 7, "the pad had swelled up before the fade"
@@ -211,18 +209,14 @@ class TestSongNoteFades < Minitest::Test
 
   # ...AND SWELLS ON when the music volume comes back up, from where it was held.
   def test_a_held_swell_swells_on_when_the_music_comes_back
-    entries = loudness_of_pad(swelling_pad_game do |count|
-      music_volume 50 if count == 1
-      music_volume 100 if count == 40
-    end, frames: 60)
+    entries = loudness_of_pad(swelling_pad_game(volumes: { 1 => 50, 40 => 100 }), frames: 60)
 
     assert_equal [:loudness, 1, 7, NoteFade.swelling(1)], entries.last, "struck at 7 again, swelling"
   end
 
   # A drum hit swelling in from nothing on the noise voice, under the music volume the block sets.
-  private def swelling_drum_game(&volume)
-    b = Builder.new
-    b.instance_eval do
+  private def swelling_drum_game(volumes: {}, fade_out_at: nil)
+    VBlank.game("SWELL", consoles: %i[gba], plain_ruby: :compiled) do
       screen :bitmap
       clear_screen :black
       enable_sound
@@ -233,12 +227,11 @@ class TestSongNoteFades < Minitest::Test
       count = 0
       game_loop do
         count += 1
-        instance_exec(count, &volume)
+        volumes.each { |at, level| music_volume level if count == at }
+        fade_music_out frames: 20 if fade_out_at && count == fade_out_at
         wait_vblank
       end
-    end
-    b.finalize_program
-    b.program
+    end.program(console: :gba)
   end
 
   private def loudness_of_drum(program, frames:)
@@ -247,22 +240,19 @@ class TestSongNoteFades < Minitest::Test
 
   # A drum hit is held the same way, on the noise voice.
   def test_a_swelling_drum_hit_stops_at_the_music_volume
-    entries = loudness_of_drum(swelling_drum_game { |count| music_volume 50 if count == 1 }, frames: 40)
+    entries = loudness_of_drum(swelling_drum_game(volumes: { 1 => 50 }), frames: 40)
 
     assert_equal [:loudness, 4, 7], entries.last, "at half, the hit holds at 7 of 15"
   end
 
   def test_a_swelling_drum_hit_fades_out_with_the_music
-    entries = loudness_of_drum(swelling_drum_game { |count| fade_music_out frames: 20 if count == 30 }, frames: 80)
+    entries = loudness_of_drum(swelling_drum_game(fade_out_at: 30), frames: 80)
 
     assert_equal [:loudness, 4, 0], entries.last, "the hit is silent at the end of the fade"
   end
 
   def test_a_held_drum_hit_swells_on_when_the_music_comes_back
-    entries = loudness_of_drum(swelling_drum_game do |count|
-      music_volume 50 if count == 1
-      music_volume 100 if count == 40
-    end, frames: 60)
+    entries = loudness_of_drum(swelling_drum_game(volumes: { 1 => 50, 40 => 100 }), frames: 60)
 
     assert_equal [:loudness, 4, 7, NoteFade.swelling(1)], entries.last, "struck at 7 again, swelling"
   end

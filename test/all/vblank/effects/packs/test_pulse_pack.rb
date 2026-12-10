@@ -21,8 +21,7 @@ module PulsePackGames
 
   # A pulse from its own size up to half again, run for +frames+ frames.
   private def pulse_program(frames, to: 1.5, from: 1.0, over: SECONDS)
-    builder = VBlank::Builder.new
-    builder.instance_eval do
+    VBlank.game("PULSE", consoles: %i[gba], plain_ruby: :compiled) do
       screen :tiled
       image(:floor, "#" => :blue) { (["########"] * 8).join("\n") }
       image(:block, "#" => :red) { BLOCK }
@@ -36,9 +35,7 @@ module PulsePackGames
         f += 1
         halt if f >= frames
       end
-    end
-    builder.finalize_program
-    builder.program
+    end.program(console: :gba)
   end
 end
 

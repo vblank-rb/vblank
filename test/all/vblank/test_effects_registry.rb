@@ -104,10 +104,8 @@ class TestEffectsRegistry < Minitest::Test
   end
 
   private def program(&block)
-    b = VBlank::Builder.new
-    b.instance_eval(&block)
-    b.finalize_program
-    b.program
+    VBlank.game("EFFECT", consoles: %i[gba], plain_ruby: :compiled, &block)
+         .program(console: :gba)
   end
 
   # --- what ships by default ---
