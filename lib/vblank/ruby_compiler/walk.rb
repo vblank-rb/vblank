@@ -1117,6 +1117,10 @@ end
         library_walk? && receiver.is_a?(DSL::StatusBar) && name == :top= && arguments.size == 1
       end
 
+      def game_test_asked?(receiver, name, arguments)
+        library_walk? && receiver.equal?(DSL::PlainRuby::Steps) && name == :game_test? && arguments.size == 1
+      end
+
       def bar_top_written(receiver, given)
         receiver.top.store!(given)
         given
@@ -1143,6 +1147,11 @@ end
       def apply(node, receiver, name, arguments, keywords)
         return light_number_written(receiver, name, arguments.first) if light_number_written?(receiver, name, arguments)
         return bar_top_written(receiver, arguments.first) if bar_top_written?(receiver, name, arguments)
+        # Whether a value is a test the game plays (a library file asks, to branch on both sides of
+        # a `now:` flag), answered as the value is, with nothing recorded.
+        if game_test_asked?(receiver, name, arguments)
+          return DSL::PlainRuby::Steps.game_test?(arguments.first)
+        end
         return library_slot_store(receiver, arguments) if library_slot_written?(receiver, name, arguments)
         return library_call(node, receiver, name, arguments, keywords) if library_known_call?(receiver, name, arguments, keywords)
         return stand_in_call(node, receiver, name, arguments, keywords) if StandIns.answers?(receiver)
