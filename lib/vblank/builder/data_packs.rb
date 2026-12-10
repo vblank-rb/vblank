@@ -702,11 +702,13 @@ module VBlank
               number = maker.var(Original::Unpacking::PIECE_PLAYED, 0)
               number.store!(chosen[0])
               building.enter(routine, number)
+              maker.unpacking_piece = number
               run_unpacking_routine(maker, routine, [reader, pack, release.name, number])
             elsif routine.pieced?
               maker.recording_repeat_of_pieces do
                 maker.repeat(routine.pieces) do |number|
                   building.enter(routine, number)
+                  maker.unpacking_piece = number
                   run_unpacking_routine(maker, routine, [reader, pack, release.name, number])
                 end
               end
@@ -722,6 +724,7 @@ module VBlank
                                                 functions: maker.declared_function_names - functions_before)
           end
           building.enter(nil)
+          maker.unpacking_piece = nil
           pack.record_uses_in(nil)
           refuse_pieced_slot_shared!(slots, routines, slot_uses) unless piece
           refuse_frames_of_pieced_slot!(frames)

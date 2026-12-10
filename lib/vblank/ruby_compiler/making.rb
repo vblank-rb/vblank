@@ -127,11 +127,18 @@ module VBlank
       # +name+ on +receiver+ where it makes an object: `new` of a game's class, a copy, or a Data's
       # `with`. NOT_MADE where it does not.
       def making_call(node, receiver, name, arguments, keywords)
+        return receiver.members if name == :members && arguments.empty? && keywords.empty? && members_class?(receiver)
         return make_new(node, receiver, arguments, keywords) if name == :new && game_class?(receiver)
         return copy_object(node, receiver, name, arguments, keywords) if COPY_METHODS.include?(name) && copyable?(receiver, name)
         return copy_data_with(node, receiver, arguments, keywords) if name == :with && data_with?(receiver)
 
         NOT_MADE
+      end
+
+      # Is +receiver+ a Struct or Data class of the game's own, whose `members` are the names it was
+      # defined with?
+      def members_class?(receiver)
+        receiver.is_a?(Class) && (receiver < Struct || receiver < Data) && !receiver.name.to_s.start_with?("VBlank::")
       end
 
       # Is +kind+ a class of the game's own, whose `new` is Ruby's own?
@@ -183,7 +190,7 @@ module VBlank
         raise NeedsRoom.new(made.kind, @builder) if repeating?
 
         variables = made.fields.to_h do |name, held|
-          [name, Kinds::Variable.made(@builder, Kinds::MadeVariable.field_label(:made, name), settled(held, node), place(node))]
+          [name, ordinary_or_fixed_field(node, name, settled(held, node))]
         end
         made.place_in!(variables)
         made
@@ -653,7 +660,7 @@ module VBlank
 
       def made_field(node, made, name)
         if made.placed?
-          variable = made.fields[name] or refuse_new_field!(node, made, name)
+          variable = made.fields[name] or refuse_new_field!(node, made, name, read: true)
           return variable.read
         end
         made.fields.key?(name) ? settled(made.value_of(name), node) : nil
@@ -661,7 +668,9 @@ module VBlank
 
       def write_made_field(node, made, name, given)
         if made.placed?
-          variable = made.fields[name] or refuse_new_field!(node, made, name)
+          refuse_routine_change_outside!(node, made) if @builder.walking_unpacking_routine? && !made.made_by_walk?
+          variable = made.fields[name] || made_late_field(node, made, name, given)
+          variable = made.fields[name] = ordinary_field_from(node, name, variable) if piece_field_changed?(variable, given)
           answer = assigned(variable.write(given, place(node)), given)
           # A field in a room is read from its list, a number worked out that the line's answer
           # may leave unused, as an assignment's answer often is.
@@ -690,10 +699,63 @@ module VBlank
         given
       end
 
+      # Is +variable+ a field holding the piece number that +given+ is a different number for?
+      def piece_field_changed?(variable, given) = variable.is_a?(Kinds::FixedField) && variable.number? && !given.equal?(variable.read)
+
+      def ordinary_field_from(node, name, fixed)
+        Kinds::Variable.made(@builder, Kinds::MadeVariable.field_label(:made, name), fixed.read, place(node))
+      end
+
+      # A change a part of an unpacking makes to an object made outside it: the routine runs as a
+      # program of its own, before the game, so the game would never see the change.
+      def refuse_routine_change_outside!(node, object)
+        kind = object.is_a?(Kinds::Made) ? object.kind : object.class
+        refuse_not_built!(node, "A change in an unpacking routine to a field of #{Kinds::Variable.kind_words(kind)} the game made " \
+                                "outside it, which the game would not see,")
+      end
+
       # The variable field +name+ of +made+ is kept in, where a once keeps it, or nil.
       def made_field_variable(made, name) = made.placed? ? made.fields[name] : nil
 
-      def refuse_new_field!(node, made, name)
+      # The field +name+ of +made+, kept in variables, that its `initialize` did not set and the
+      # line at +node+ sets first, to +given+: a variable of its own from here, or a handle held as
+      # it is (Kinds::FixedField).
+      #
+      # Only a part an unpacking routine made sets a field late, at the top of the routine. Ruby
+      # reads a field no line has set as nil, so one first set under a test or in a loop the console
+      # runs would be taken as set on every pass: that is refused, and the part sets it in
+      # `initialize`. An object the game made outside the routine, or a slot of a room of many,
+      # keeps its fields.
+      def made_late_field(node, made, name, given)
+        refuse_new_field!(node, made, name) unless @builder.walking_unpacking_routine? && made.made_by_walk? && !made.in_room?
+        unless @builder.statement_mark.container.equal?(made.built_in)
+          refuse_not_built!(node, "`#{name}` set on #{Kinds::Variable.kind_words(made.kind)} under a test or in a loop the game " \
+                                  "makes, which its `initialize` does not set,")
+        end
+        given = settled(given, node)
+        made.fields[name] = ordinary_or_fixed_field(node, name, given)
+      end
+
+      def ordinary_or_fixed_field(node, name, given)
+        return Kinds::FixedField.new(given) if fixed_field_value?(given)
+
+        Kinds::Variable.made(@builder, Kinds::MadeVariable.field_label(:made, name), given, place(node))
+      end
+
+      # Is +value+, a field's value, held as it is by an object an unpacking routine makes: a
+      # handle, an object, or the piece a part in pieces is handed (a slot asks for that very
+      # number, never a copy of it)?
+      def fixed_field_value?(value)
+        return false unless @builder.walking_unpacking_routine?
+
+        Kinds::FixedField.holds?(value) || (!value.nil? && value.equal?(@builder.unpacking_piece))
+      end
+
+      def refuse_new_field!(node, made, name, read: false)
+        if read && @builder.walking_unpacking_routine?
+          refuse_not_built!(node, "`#{name}` read on #{Kinds::Variable.kind_words(made.kind)} before a line sets it, which its " \
+                                  "`initialize` does not set,")
+        end
         refuse_not_built!(node, "`#{name}` set on #{Kinds::Variable.kind_words(made.kind)} made as the game plays, which its `initialize` does not set,")
       end
 

@@ -144,6 +144,9 @@ module VBlank
       def refuse_array_item!(node, item, distinct: false, making: "`Array.new`")
         Fractions.refuse_unkept_place!(item, place(node))
         return if distinct && item.instance_of?(String)
+        # A list or table the game made is a handle: one object, never a value the console keeps in
+        # the Array.
+        return if distinct && (item.is_a?(DSL::List) || item.is_a?(DSL::Table))
         return if item.nil? || (Kinds.of(item) && !choice_of(item)) || (or_nil?(item) && Kinds::Variable::KIND_WORDS.key?(item.kind) && !choice_of(item))
 
         refuse_not_built!(node, "#{making} of #{Kinds::Variable.class_words(item)}")
@@ -256,7 +259,6 @@ module VBlank
 
       # Are +items+, what an Array is made holding, numbers and names the build knows, and none the game works out?
       def known_items?(items) = items.is_a?(Array) && items.all? { |item| item.nil? || item.is_a?(Numeric) || item.is_a?(Symbol) || item == true || item == false }
-
 
       # +given+ is put in the local +name+ of the scope +depth+ scopes out by the line at +node+. An Array that a loop the game
       # runs makes, kept by a name that outlives the round, is another on each round (ArrayPools#note_kept). It is one

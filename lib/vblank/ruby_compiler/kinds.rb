@@ -49,6 +49,43 @@ module VBlank
         end
       end
 
+      # A field of an object an unpacking routine makes, kept in variables, that holds an object or
+      # a handle as it is: the game itself (`@b`), a handle of the routine (`@copy`, `@pack`), a
+      # table, a list or another made object. None of those is a number the console can keep, so the
+      # field is read as it is and cannot be set to another. The piece number a part in pieces is
+      # handed is held as it is too, since a slot's `piece(number)` asks for that very value; the
+      # first line that sets the field to a different number makes it an ordinary variable
+      # (Making#write_made_field).
+      class FixedField
+        # Is +value+ a handle, or an object kept in variables, which a field holds as it is?
+        def self.holds?(value)
+          # An object is held as it is: one kept in variables is the one object, and one kept by
+          # value is never changed (a line that changes it makes the build start again with its
+          # class kept in variables).
+          return true if value.is_a?(Made)
+
+          value.is_a?(Builder) || value.is_a?(DSL::Table) || value.is_a?(DSL::List) ||
+            value.class.name.to_s.start_with?("VBlank::Original::")
+        end
+
+        def initialize(held) = @held = held
+
+        def read = @held
+
+        # Is what the field holds a number (the piece number) and not a handle?
+        def number? = !self.class.holds?(@held)
+
+        # What the field holds after a write of +given+: no number, so nothing is noted present.
+        def read_after(_given) = nil
+
+        # Setting the field to what it holds already is no change.
+        def write(given, place)
+          return self if given.equal?(@held)
+
+          raise Refused.not_built_yet(place, "A field that holds #{Variable.class_words(@held)}, changed,")
+        end
+      end
+
       # An object per-frame code made (`Vec.new(x, y)`, `point.dup`, `reading.with(level: 2)`): an
       # object of a game's own class, held by the walk as its fields, never as a real Ruby object.
       #
@@ -136,6 +173,14 @@ module VBlank
         end
 
         def made_here? = @made_here
+
+        # Was the object, or the one it was copied from, made by a line the walk met, and not one
+        # setup made or a place was left holding?
+        def made_by_walk?
+          root = self
+          root = root.origin while root.origin
+          root.made_here?
+        end
 
         # The making sites the object, or the one it was copied from, may have been made at.
         def sites = @origin ? @origin.sites : @sites
@@ -474,6 +519,7 @@ module VBlank
           return "an object of a class with no name" if kind.name.nil?
           # A game writes `table`, never the class it hands back.
           return "a table" if kind <= DSL::Table
+          return "a list" if kind <= DSL::List
 
           shown = kind.name.to_s
           "#{shown.match?(/\A[AEIOU]/) ? 'an' : 'a'} #{shown}"

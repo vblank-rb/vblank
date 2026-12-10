@@ -481,6 +481,9 @@ module VBlank
         return taken(given) if given.is_a?(PooledArray)
         # A variable of a format routine's own is handed on as the variable, as it is held in a local (UnpackingHandles).
         return given if UnpackingHandles.routine_variable?(given)
+        # The piece a part in pieces is handed goes on as it is: a slot's `piece(number)` refuses a
+        # copy.
+        return given if !given.nil? && given.equal?(@builder.unpacking_piece)
         return given unless played?(given)
         site = @builder.variable_site(name, place(node))
         return Kinds::Variable.made(@builder, name, given, place(node)) if !copied_parameter?(given) || @builder.or_nil?(site)
@@ -557,6 +560,7 @@ module VBlank
         return write_made_field(node, object, name, given) if object.is_a?(Kinds::Made)
 
         refuse_frozen!(node, object)
+        refuse_routine_change_outside!(node, object) if @builder.walking_unpacking_routine? && !object.equal?(@builder)
         assigned(@places.write_field(object, name, place(node)).write(given, place(node)), given)
       end
 
@@ -578,6 +582,9 @@ module VBlank
         now = settled(now, node)
         refuse_frozen!(node, @self)
         variable = @self.is_a?(Kinds::Made) ? made_field_variable(@self, node.name) : @places.write_field(@self, node.name, place(node))
+        # A field that holds a handle has no number to count up: the write below decides what it may
+        # do.
+        variable = nil if variable.is_a?(Kinds::FixedField)
         if variable && %i[+ -].include?(operator) && variable.kind == :number && Kinds.of(given) == :number && now.equal?(variable.handle) && holds_value?(variable)
           operator == :+ ? variable.increase!(given) : variable.decrease!(given)
           return note_written(variable).read

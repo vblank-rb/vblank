@@ -1664,6 +1664,11 @@ module VBlank
 
     def share_slots_across_routines = @share_slots_across_routines != false
 
+    # The number a data pack's part in pieces is handed as its piece (Builder::DataPacks), or nil.
+    # The routine's code hands it on as it is (a method's parameter, a field of the part), since a
+    # slot's `piece(number)` asks for this very value and refuses a copy of it.
+    attr_accessor :unpacking_piece
+
     # The copies and the locals the plain Ruby compiler kept that are never alive together, given one variable between them
     # (IR::SharedSlots), the variables given up forgotten.
     def share_pass_local_slots

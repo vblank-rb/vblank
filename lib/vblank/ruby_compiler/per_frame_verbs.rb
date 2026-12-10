@@ -484,11 +484,18 @@ module VBlank
         found = Source.tree_of(block)
         binding = block.binding
         @ruby_compiler_places.note_root(binding)
+        @ruby_compiler_in_unpacking_routine = true
         keeping_walk_error do
           with_unused_tests_dropped { Walk.new(self, found, binding, @ruby_compiler_places, @ruby_compiler_settings, self_object: self).compile(given) }
         end
         nil
+      ensure
+        @ruby_compiler_in_unpacking_routine = false
       end
+
+      # Is a data pack's unpacking routine being walked? A part there sets its fields as it runs,
+      # which a game's object made as the game plays may not.
+      def walking_unpacking_routine? = @ruby_compiler_in_unpacking_routine == true
 
       # Walks the routine of +format+ (Original::Packing::Format), a method of the port's, handed
       # +kit+ (its Original::Packing::BlockKit), with the format its `self`, as a method of the
