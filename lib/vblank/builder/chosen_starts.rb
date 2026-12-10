@@ -145,7 +145,7 @@ module VBlank
 
       # Every start the build was given names a variable or list the game declared: asked once every
       # routine is built, since a scene's body declares its own.
-      def refuse_starts_not_declared!
+      def refuse_starts_not_declared! # :nodoc:
         unused = @build_options.starts.keys - (@starts_used || Set.new).to_a
         return if unused.empty?
 
