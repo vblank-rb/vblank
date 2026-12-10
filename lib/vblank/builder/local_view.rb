@@ -125,7 +125,7 @@ module VBlank
       # Raises for the first statement under +statement+ that is not a drawing one.
       def refuse_writes_outside_drawing!(statement)
         statement.each do |inner|
-          next if inner.category == :draw || inner.kind == :if || DECLARATIONS.include?(inner.class.role) || copy_of_a_number?(inner)
+          next if inner.category == :draw || inner.kind == :if || DECLARATIONS.include?(inner.class.role) || kept_number_copy?(inner)
 
           raise ArgumentError, "`drawing_for_local_player` can only draw, and #{view_line(inner)} changes the " \
                                "game (#{inner.kind}). Each machine has its own player number, so a game that " \
@@ -137,7 +137,7 @@ module VBlank
       # Is +statement+ the store of a copy the compiler made of a number the block reads? Only the
       # block reads it: a copy read outside the views is refused with the number itself
       # (#refuse_local_player_outside_views!).
-      def copy_of_a_number?(statement) = statement.kind == :set && statement.var.start_with?(Build::KEPT_VARIABLE_PREFIX)
+      def kept_number_copy?(statement) = statement.kind == :set && statement.var.start_with?(Build::KEPT_VARIABLE_PREFIX)
 
       def view_line(node) = node.source ? "the line at #{node.source}" : "a line in the block"
 
