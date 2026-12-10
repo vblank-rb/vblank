@@ -552,11 +552,11 @@ module VBlank
       # error kept so far, one string for each.
       def kept_error_messages = @ruby_compiler_kept_errors.map(&:message)
 
-      # How many errors are kept so far, and the first one kept after +count+ of them (nil where
-      # none was). Code of VBlank's own that runs a block of the game's reads them, since what
-      # follows an error in that block is a result of it.
+      # How many errors are kept so far. Code of VBlank's own that runs a block of the game's reads
+      # it before and after, since what follows an error in that block is a result of it.
       def kept_error_count = @ruby_compiler_kept_errors.size
 
+      # The first error kept after +count+ of them, or nil where there is none.
       def kept_error_after(count) = @ruby_compiler_kept_errors[count]
 
       def kept_error = @ruby_compiler_kept_errors.empty? ? nil : Refused.listing(@ruby_compiler_kept_errors)

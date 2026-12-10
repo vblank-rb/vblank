@@ -529,6 +529,14 @@ end
       assert_equal red, player.screen.pixel(width - 1, 101), "at pass #{frames} the bar reaches #{width}"
       refute_equal red, player.screen.pixel(width, 101), "at pass #{frames} the bar stops at #{width}"
     end
+    # The green bar is up on the passes the cursor moved: where a button went down.
+    green = VBlank::Testing.shown(:green)
+    [3, 4, 5, 11, 12, 13, 20, 21].each do |frames|
+      player = game_player.input_each_frame { |frame| keys.fetch(frame, []) }
+      player.run(built_program(:compiled, &game), frames: frames)
+
+      assert_equal keys.key?(frames), player.screen.pixel(3, 111) == green, "the green bar at pass #{frames}"
+    end
   end
 
   # A menu row's block is game code, walked where it is written: what it does not build is refused as it is outside a menu.

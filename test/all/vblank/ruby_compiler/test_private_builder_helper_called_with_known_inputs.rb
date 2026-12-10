@@ -1,9 +1,9 @@
 # frozen_string_literal: true
 
 require "test_helper"
+
 # A private helper of the builder, written with no receiver and given what is known while
 # building, runs as Ruby does: its own friendly error is the game's.
-# as Ruby does: its own friendly error is the game's.
 class TestPrivateBuilderHelperCalledWithKnownInputs < Minitest::Test
   private def build(&block)
     game = VBlank.game("HELPERS", consoles: %i[gba], plain_ruby: :compiled, &block)
