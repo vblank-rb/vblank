@@ -53,7 +53,8 @@ module VBlank
 
       # `{ key: item }` written at +node+: a Hash of the items as Ruby works them out, each key and
       # item in the order written. A key must be one Ruby finds by its value (VALUE_KEYS), written
-      # out; a `**` of another Hash is not built.
+      # out; a `**` of another Hash is not built. An item the game works out is refused: only a
+      # place the game keeps holds a number that changes.
       def known_hash(node)
         node.elements.each_with_object({}) do |element, made|
           refuse_not_built!(element, "`#{element.slice}` in a Hash") unless element.is_a?(Prism::AssocNode)
@@ -63,7 +64,10 @@ module VBlank
             refuse_not_built!(element.key, "A Hash key worked out by the game")
           end
 
-          made[key] = settled(value(element.value), element)
+          item = settled(value(element.value), element)
+          refuse_not_built!(element, "`#{node.slice}`") if played?(item) || item.is_a?(Kinds::Made)
+
+          made[key] = item
         end
       end
 
