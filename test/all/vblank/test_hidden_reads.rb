@@ -29,6 +29,8 @@ class TestHiddenReads < Minitest::Test
       "the Advance's build writing its tint note and a layer's list address at power-on is the test",
     "test/all/vblank/ruby_compiler/test_local_slots.rb" =>
       "hand-built trees name the compiler's kept copies, which are what SharedSlots renames",
+    "test/all/vblank/ir/test_shared_slots.rb" =>
+      "hand-built trees name the compiler's kept copies, which are what IR::SharedSlots shares",
     "test/all/vblank/test_hidden_reads.rb" => "this file names the pattern it looks for",
   }.freeze
 
