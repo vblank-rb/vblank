@@ -41,14 +41,17 @@ module VBlank
 
       # +receiver+'s method +name+, given +arguments+ and +keywords+.
       def apply(receiver, name, arguments, keywords, &)
-        # The game's own call, named by the game: this is Ruby applying it.
-        receiver.public_send(name, *arguments, **keywords, &)
+        # The game's own call, named by the game: this is Ruby applying it. A private method of the
+        # builder is one Ruby lets a call with no receiver reach, which is how the game wrote it.
+        return receiver.public_send(name, *arguments, **keywords, &) if receiver.respond_to?(name)
+
+        receiver.__send__(name, *arguments, **keywords, &) # rubocop:disable VBlank/ReachAround -- no receiver written
       end
 
       # Is +name+ on +receiver+ a verb, or a method of a handle the DSL hands a game?
       def verb?(receiver, name)
         return UnpackingHandles.game_method?(receiver, name) if UnpackingHandles.handle?(receiver)
-        return false unless receiver.respond_to?(name)
+        return false unless receiver.respond_to?(name, receiver.is_a?(Builder))
 
         owner = receiver.method(name).owner
         modules = receiver.is_a?(Builder) ? VERB_MODULES : HANDLE_MODULES
