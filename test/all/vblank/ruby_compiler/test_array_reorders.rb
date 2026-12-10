@@ -5,6 +5,7 @@ require "ruby_answers"
 
 # An enemy a game keeps in an Array, taken out once it is spent and sorted by where it stands.
 ReorderFoe = Struct.new(:x, :hp)
+ReorderWeight = Struct.new(:w, :id)
 
 # A spark of the game's own class, which rises and burns out.
 class ReorderSpark
@@ -158,6 +159,28 @@ class TestArrayReorders < Minitest::Test
       end
     end
   end
+
+    # A key that is one field is read where the sort compares; level keys keep their order,
+    # fractions and negatives included, and a key worked out from the field still has its list.
+    def test_sort_of_objects_by_a_field_with_level_keys
+      agrees("foes.sort_by! { |f| f.w }", reads: %i[a b c n], passes: 6, on: COMPILER) do
+        foes = [ReorderWeight.new(1.5, 1), ReorderWeight.new(-2.0, 2), ReorderWeight.new(1.5, 3), ReorderWeight.new(0.25, 4)]
+        a = 0
+        b = 0
+        c = 0
+        n = 0
+        game_loop do
+          n += 1
+          foes[n % 4].w = (n % 3) * 0.5 - 0.5
+          foes.sort_by! { |foe| foe.w }
+          a = (foes[0].id * 1000) + (foes[1].id * 100) + (foes[2].id * 10) + foes[3].id
+          foes.sort_by! { |foe| -foe.id }
+          b = (foes[0].id * 1000) + (foes[3].id * 10)
+          foes.sort_by!(&:id)
+          c = (foes[0].id * 1000) + (foes[3].id * 10)
+        end
+      end
+    end
 
   # The title's actors as Mean Bean Machine's plain Ruby reading of them keeps them: parts made in setup, each run once a
   # frame by a method of its own; sparks started now and then in the lowest free actor slot, each rising until it has

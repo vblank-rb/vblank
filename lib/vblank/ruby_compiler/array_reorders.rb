@@ -198,7 +198,14 @@ module VBlank
 
       # `sort_by!` of +room+'s items with +block+: each item's key worked out once, from the front, into a list beside the
       # items, then both put in order of the keys.
+      #
+      # Where the key is one field of the object and nothing else, `sort_by! { |s| s.y }` or
+      # `sort_by!(&:y)`, no key list is kept: the field is read through the item's slot where the
+      # sort compares (#sort_by_field), as the keys of parallel lists are, and the walk that fills a
+      # key list is not played.
       def sort_by_keys(node, room, block)
+        return sort_by_field(node, room, block) if room.is_a?(ObjectArrayRoom) && field_key_block?(block, room.object_room.kind)
+
         keys = nil
         asking(node, block, room) do |at, item|
           key = block_answer(node, block, [item])
@@ -209,6 +216,42 @@ module VBlank
         return unless keys
 
         insertion_sort(room, keys) { |at, held_key| keys[at] > held_key }
+      end
+
+      # Is +block+ the read of one member of its item, which asks nothing of the game and so may be
+      # asked again of an item wherever the sort compares it? A Struct's or Data's own reader has no
+      # source in Ruby, as one the game wrote has.
+      def field_key_block?(block, kind)
+        names = parameter_names(block)
+        body = block.body&.body
+        return false unless names.one? && body&.one?
+
+        call = body.first
+        call.is_a?(Prism::CallNode) && call.receiver.is_a?(Prism::LocalVariableReadNode) && call.receiver.name == names.first &&
+          call.arguments.nil? && call.block.nil? && !call.safe_navigation? && kind.respond_to?(:members) && kind.members.include?(call.name) &&
+          kind.method_defined?(call.name) && kind.instance_method(call.name).source_location.nil?
+      end
+
+      # `sort_by!` of +room+'s objects by one field: the field of the item at a place compared with
+      # the held item's, which is read once for each round of the sort.
+      def sort_by_field(node, room, block)
+        promote_written!(node, block)
+        (@walks_open ||= []).push(node.name)
+        key_of = lambda do |item|
+          answer = nil
+          in_played_loop do
+            answer = block_answer(node, block, [item])
+            refuse_key!(node, answer, :sort_by!)
+          end
+          answer
+        end
+        begin
+          insertion_sort(room, nil, held_key_of: ->(held) { key_of.call(held_item(room, held)) }) do |at, held_key|
+            key_of.call(room.read(at)) > held_key
+          end
+        ensure
+          @walks_open.pop
+        end
       end
 
       # The list the keys of a `sort_by!` of +room+ are kept in while it sorts, as many as its room, of +key+'s kind.
@@ -251,10 +294,15 @@ module VBlank
       # What +room+ holds as +held+, the number of an item kept aside.
       def held_item(room, held) = room.is_a?(ObjectArrayRoom) ? Kinds::Made.in_room(room.object_room, held) : held
 
+      # A variable of its own holding +key+, a key worked out once for the round.
+      def held_key_variable(key)
+        @builder.hidden_variable(:copy, like: Kinds.of(key) == :fraction ? 0.0 : nil).tap { |variable| variable.store!(key) }
+      end
+
       # +room+'s items put in order, keeping level items in theirs, with +keys+ beside them where given. The block is asked
       # whether the item at a place goes after the one held aside, given the place and the held item's number (or key),
       # and gives a test the game makes.
-      def insertion_sort(room, keys = nil)
+      def insertion_sort(room, keys = nil, held_key_of: nil)
         rounds = @builder.hidden_variable(:copy)
         rounds.store!(room.size - 1)
         held = @builder.hidden_variable(:copy, like: room.kind == :fraction ? 0.0 : nil)
@@ -263,7 +311,8 @@ module VBlank
         placed = @builder.hidden_variable(:copy)
         @builder.repeat(rounds) do |round|
           held.store!(room.read_number(round + 1))
-          held_key&.store!(keys[round + 1])
+          held_key&.store!(keys[round + 1]) if keys
+          held_key = held_key_variable(held_key_of.call(held)) if held_key_of
           at.store!(round)
           placed.store!(0)
           @builder.repeat(round + 1, stop_when: placed == 1) do

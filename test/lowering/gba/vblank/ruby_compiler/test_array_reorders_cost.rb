@@ -68,10 +68,13 @@ class TestArrayReordersCost < Minitest::Test
     assert_operator array, :<=, by_hand * (1 + SORT_WORK_PAST_BY_HAND), [array, by_hand].inspect
   end
 
-  # Sparks sorted by height each frame: a key worked out for each into a list beside them, then an insertion sort of the
-  # key list and the list of their slots. By hand: an insertion sort of the two lists the sparks are kept in, by one of
-  # them. Past it: the walk that fills the key list, and a variable or two more a round of the sort.
-  SORT_BY_WORK_PAST_BY_HAND = 0.6
+  # Sparks sorted by height each frame, the key being one field of the spark: the field is read
+  # through the spark's slot where the sort compares, and the held spark's once a round, with no key
+  # list. By hand: an insertion sort of the two lists the sparks are kept in, by one of them. What
+  # is left is the object's own reference: each comparison reads the slot's number from the Array's
+  # list and then the field at it, one list read more than parallel lists, the same read as
+  # MOVED_FIELD_READ_BYTES in test_object_arrays_cost.rb.
+  SORT_BY_WORK_PAST_BY_HAND = 0.13
 
   def test_sort_by_of_objects_costs_what_a_sort_of_parallel_lists_by_hand_does
     array = profiled do
