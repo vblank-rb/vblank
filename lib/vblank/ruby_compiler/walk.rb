@@ -1682,10 +1682,11 @@ end
          keywords.transform_values { |each_value| settled_unless_handle(each_value, node, handles_live) }]
       end
 
-      # +given+ as it is where +handles_live+ and it is a `var` the game made, a variable and no number read from it; else settled.
+      # +given+ as it is where +handles_live+ and it is a `var` the game made that nothing wrote since Ruby read it:
+      # a variable and no number read from it. Anything else is settled.
       def settled_unless_handle(given, node, handles_live)
         handle = given.is_a?(Order::Taken) && given.copy.nil? && given.value.is_a?(DSL::Value) && given.value.handle?
-        handles_live && handle ? given.value : settled(given, node)
+        handles_live && handle && !written_since?(given) ? given.value : settled(given, node)
       end
 
       # What `*items` at +node+ hands on: the items of an Array the game does not change, or none
