@@ -265,6 +265,7 @@ module VBlank
         when Prism::ReturnNode then return_from(node)
         when Prism::RangeNode then range(node)
         when Prism::ArrayNode then known_array(node)
+        when Prism::HashNode then known_hash(node)
         when Prism::LocalVariableReadNode then local(node)
         when Prism::ItLocalVariableReadNode then pass_local(0, :it, node)
         when Prism::LocalVariableWriteNode then write_local(node, node.name, node.depth, value(node.value))

@@ -51,6 +51,22 @@ module VBlank
 
       private
 
+      # `{ key: item }` written at +node+: a Hash of the items as Ruby works them out, each key and
+      # item in the order written. A key must be one Ruby finds by its value (VALUE_KEYS), written
+      # out; a `**` of another Hash is not built.
+      def known_hash(node)
+        node.elements.each_with_object({}) do |element, made|
+          refuse_not_built!(element, "`#{element.slice}` in a Hash") unless element.is_a?(Prism::AssocNode)
+
+          key = value(element.key)
+          unless VALUE_KEYS.any? { |kind| key.instance_of?(kind) }
+            refuse_not_built!(element.key, "A Hash key worked out by the game")
+          end
+
+          made[key] = settled(value(element.value), element)
+        end
+      end
+
       # +name+ asked of +hash+, or NOT_ANSWERED.
       def known_hash_call(node, hash, name, arguments, keywords)
         return Walk::NOT_ANSWERED unless keywords.empty? && known_hash?(hash)
