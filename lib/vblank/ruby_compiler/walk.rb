@@ -1111,6 +1111,17 @@ end
         given
       end
 
+      # Is this `self.top = row` in a library file, a write to the number a status bar's reader
+      # answers, which has a reader and no writer?
+      def bar_top_written?(receiver, name, arguments)
+        library_walk? && receiver.is_a?(DSL::StatusBar) && name == :top= && arguments.size == 1
+      end
+
+      def bar_top_written(receiver, given)
+        receiver.top.store!(given)
+        given
+      end
+
       # Is +name+ a method of a pool thing that runs as Ruby? A library one written as game code
       # (`off_screen?` of Bounds) is walked, as on a sprite: Ruby's `||` answers its first test.
       def pool_thing_verb?(receiver, name)
@@ -1131,6 +1142,7 @@ end
       # building.
       def apply(node, receiver, name, arguments, keywords)
         return light_number_written(receiver, name, arguments.first) if light_number_written?(receiver, name, arguments)
+        return bar_top_written(receiver, arguments.first) if bar_top_written?(receiver, name, arguments)
         return library_slot_store(receiver, arguments) if library_slot_written?(receiver, name, arguments)
         return library_call(node, receiver, name, arguments, keywords) if library_known_call?(receiver, name, arguments, keywords)
         return stand_in_call(node, receiver, name, arguments, keywords) if StandIns.answers?(receiver)
@@ -1462,8 +1474,9 @@ end
         answer = @builder.noting_verb_error { Calls.apply(receiver, name, arguments, keywords) }
         @places.note_call(@builder.statement_mark.last, @routine) if calls_routine
         # A verb that draws or records gives back the node it made, which VBlank's own code never
-        # reads.
-        answer.is_a?(IR::Node) && library_walk? && !node_of_number?(receiver, name) ? nil : answer
+        # reads, but for the hook a handle records its own statement through, whose node the handle
+        # hands on (`record_inline_bar_node(record_statement(...))` in DSL::StatusBar).
+        answer.is_a?(IR::Node) && library_walk? && !node_of_number?(receiver, name) && name != :record_statement ? nil : answer
       end
 
       # Is this `value.node`, the expression a number is made of? Library code hands it on, as in
