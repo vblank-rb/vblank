@@ -1,0 +1,88 @@
+# Calls
+
+Part of [the plain Ruby compiler](../plain-ruby-compiler.md).
+
+One scene shows four of the five ways a call can go:
+
+```ruby
+scene :play do
+  ship.step                  # 1: a method with Ruby source, walked
+  draw_rect_at x, y, 2, 2    # 2: a verb, called for real while building
+  n = [3, 4].max             # 3: a pure core method on known inputs, answered while building
+  hits.push(n + hp)          # 4: any other core method, compiled from the prelude
+end                          # 5: a gem's C method is refused
+```
+
+```
+call --> has Ruby source?        --yes--> 1 walk it
+     --> verb or handle method?  --yes--> 2 call it for real
+     --> core method, known?     --yes--> 3 answer while building
+     --> core method, played?    --yes--> 4 compile from the prelude
+     --> no Ruby source, no core --------> 5 refuse with the one error
+```
+
+The choice depends on the receiver's real class and the method it reaches. The file the call
+is in does not matter.
+
+
+
+A call in per-frame code goes one of five ways, chosen by the receiver's real class and the method
+it reaches, never by the file it is in:
+
+1. **A method with Ruby source** (a `def`, a `define_method` block, a lambda, a block): walked.
+   Its body is per-frame code with `self` the real receiver. The tree comes from the method's
+   `source_location` parsed by Prism, cached per file. `attr_reader`, `attr_writer`,
+   `attr_accessor`, Struct and Data members, `Forwardable`'s `def_delegator(s)`, `Comparable`'s
+   operators and `Struct#==` have no Ruby source and are primitives the compiler knows. A method made
+   by `eval` of a string, or by `class_eval` with a string, has no source to read and is refused in
+   per-frame code with the one error; `define_method` with a block, in setup, is fine.
+2. **A verb or a handle's method** (Builder, `DSL::Value`, a sprite, a list): called for real while
+   building, handed played values as the IR handles the verbs already take. This is how IR is made.
+3. **A pure core method on known inputs**: called for real while building, and its answer is
+   known. `RubyCompiler::CoreEffects` is the table that says which core methods are pure (`+`,
+   `Integer#abs`, `Array#size`, `Array#map` with a pure block, `Hash#fetch`, `String#upcase`,
+   `Comparable#clamp`, `Math.sqrt` ...). A block handed to one must be pure too, which the walk
+   checks.
+4. **Any other core method**: compiled, from the prelude ([the prelude and fast paths](prelude-and-fast-paths.md)). This covers a pure method with a
+   played input, a method that changes its receiver (`push`, `<<`, `[]=`, `sort!`, `clear`,
+   `delete`, `String#<<`, `upcase!`), which is a write of the receiver's place whatever its
+   arguments, and a method that draws a random number (`Array#sample`, `shuffle`, `Kernel#rand`, a stood-in
+   `Random#rand`), which draws from the game's own random numbers, as `rand` does,
+   on every pass.
+5. **A method with no Ruby source outside the core** (a gem's C extension): refused with the one
+   error, which says to do that work in setup or in a `once` block.
+
+`CoreEffects` takes the place of today's `CallChanges` and `ItemQuestions`: one table, keyed by
+class and method, of pure, changes-its-receiver, or draws-a-random-number.
+
+**Tests and loops** mean what Ruby says, with Ruby's truth (only nil and false are false). A test
+on a known value compiles one branch; on a played value both, as the game's branch. `while`,
+`until`, `loop`, `times`, `upto`, `step`, `each`, `for` over played bounds or a played collection
+are loops the game runs; over known ones the build goes round while building, each round written out
+with its own known values, up to 64 rounds, and a longer count is a loop the game runs with its count
+known. A known loop with a `break` or `next` under a played test is the game's loop: the rounds
+walked are taken back and it is compiled again as one. Decision: write out at most 64 rounds, since a
+round that reads a Ruby Array by its index needs the Array as a table, which is the collections' task;
+the profile line (`rom.profile`) says which a loop became. `break`, `break value`, `next`, `redo`, `return` from a method or a routine,
+and `next` and `break` in `game_loop` mean Ruby's jumps. `begin`, `rescue`, `ensure` and `retry`
+are compiled for the errors the game raises and for the errors Ruby raises as the game plays (the stop kind, below).
+
+**Errors.** Ruby raises an error as a line runs, and so does the game. A `raise`, and an error
+Ruby itself would raise (a method on nil, `sort!` on Structs with no `<=>`, a write to a frozen
+Struct, a `Rational` from a negative power), is compiled as a **stop**: on the pass the line runs,
+the game stops with the error's message and line, on every lowering. The build stops instead only
+when the error is on every path from power-on (it is in setup, or it runs on the first pass under
+no test the game makes), since then no play of the game avoids it. An error on a path that may run
+is a build warning naming the line, so it is not first met on a console.
+
+`stop` is a new IR kind: a message number, which the build keeps the text for, the way a `log`
+line's is kept. Each lowering ends the game there and makes the message readable (the
+interpreter raises `IR::ProgramError` with it; the C, JavaScript and Ruby builds print it; each
+console halts with the number where its reader finds it). It is added by the epic's third task, on
+every lowering, and goes in the conformance fixture. The existing `stop_full` (a full list) becomes
+one use of it.
+
+**Pattern matching**, multiple assignment, splats, keyword arguments, `defined?`, `__method__`,
+`instance_variable_get` and `send` with a known name mean what Ruby says. Reflection with a played
+name is refused.
+

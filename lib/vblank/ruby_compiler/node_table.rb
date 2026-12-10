@@ -12,8 +12,8 @@ module VBlank
     # they are what parses the game. A newer Prism with a kind nobody decided has no row, and the
     # node-table test fails on it until somebody gives it one.
     #
-    # A `:compiled` row is a promise of the design (docs/plain-ruby-compiler.md), not a claim that
-    # the walk builds it today: a kind the walk has not learned yet stops with
+    # A `:compiled` row is a promise of the design (docs/plain-ruby-compiler/prism-nodes.md), not a
+    # claim that the walk builds it today: a kind the walk has not learned yet stops with
     # Refused.not_built_yet, naming it.
     module NodeTable
       # What the compiler does with one kind of node. +refusal+ is the Refusal for a `:refused` row.

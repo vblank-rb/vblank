@@ -42,10 +42,11 @@ class CostShip
 end
 
 # What an object kept by value costs on the Advance: the ARM the GBA lowering emits for a game that
-# makes one each pass, against the same game written with a number for each field, as a game
-# writes it by hand today. A straight run of instructions, so its size is its cost
-# (.claude/testing/costs.md). The design's bar (docs/plain-ruby-compiler.md, "Fast paths come from
-# what games write"): a game's own small value Struct costs what the same arithmetic by hand costs.
+# makes one each pass, against the same game written with a number for each field, as a game writes
+# it by hand today. A straight run of instructions, so its size is its cost
+# (.claude/testing/costs.md). The design's bar (docs/plain-ruby-compiler/prelude-and-fast-paths.md,
+# "Fast paths come from what games write"): a game's own small value Struct costs what the same
+# arithmetic by hand costs.
 class TestMadeObjectsCost < Minitest::Test
   def test_a_sum_of_two_structs_costs_what_the_sums_by_hand_cost
     made = emitted_size do

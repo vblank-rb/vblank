@@ -9,9 +9,10 @@ require "ruby_answers"
 # Things an Array of a case holds.
 CollectionSpark = Struct.new(:x, :y)
 
-# The rows of the design's appendix (docs/plain-ruby-compiler.md, "PLAIN_RUBY.md's 94 cases on the
-# compiler") for Arrays and Hashes, each one held to Ruby's own answers (RubyAnswers). The rows for Structs and parts
-# in Arrays are in test_design_appendix.rb; the row's own words name its test.
+# The rows of the design's appendix (docs/plain-ruby-compiler/appendix-94-cases.md, "PLAIN_RUBY.md's
+# 94 cases on the compiler") for Arrays and Hashes, each one held to Ruby's own answers
+# (RubyAnswers). The rows for Structs and parts in Arrays are in test_design_appendix.rb; the row's
+# own words name its test.
 #
 # A row Ruby answers and the compiler builds is `agrees`. A row that makes a new Array, Hash or text as the game
 # plays, or grows a Hash, is outside the list of what per-frame code may use, so it is `refused` naming its line.

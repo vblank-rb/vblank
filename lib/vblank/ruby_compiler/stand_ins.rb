@@ -5,7 +5,8 @@ require "date"
 module VBlank
   module RubyCompiler
     # Random, Time, Date and DateTime in per-frame code, stood in for by what the console has
-    # (docs/plain-ruby-compiler.md, "Stand-ins"). In setup the classes are Ruby's own.
+    # (docs/plain-ruby-compiler/constants-and-stand-ins.md,
+    # "Stand-ins"). In setup the classes are Ruby's own.
     #
     # A `Random` is the game's own random numbers (the `rand` verb, `.claude/dsl/randomness.md`), and `rand` on one
     # draws from them. The console has one stream, so a game may use one `Random`. A `Random` made in setup starts the

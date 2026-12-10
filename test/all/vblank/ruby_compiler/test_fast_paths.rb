@@ -11,9 +11,9 @@ CompiledRank = Struct.new(:value) do
 end
 
 # The constructs the games write by hand today, on the plain Ruby compiler: each answers as Ruby
-# does, and costs what the console's own games pay for the job (docs/plain-ruby-compiler.md, "Fast
-# paths come from what games write"): a clamp is one held number, `[a, b].max` builds no Array,
-# and a test of bits is one mask.
+# does, and costs what the console's own games pay for the job
+# (docs/plain-ruby-compiler/prelude-and-fast-paths.md, "Fast paths come from what games write"):
+# a clamp is one held number, `[a, b].max` builds no Array, and a test of bits is one mask.
 class TestFastPaths < Minitest::Test
   include RubyAnswers
 

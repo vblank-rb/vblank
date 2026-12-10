@@ -32,10 +32,10 @@ class TestNodeTable < Minitest::Test
     assert_equal :compiled, NodeTable.row(Prism::IfNode).per_frame
   end
 
-  # The design's list of refused kinds, in "Every Prism node is decided", is the table's.
+  # The design's list of refused kinds, in docs/plain-ruby-compiler/prism-nodes.md, is the table's.
   def test_the_refused_rows_are_the_ones_the_design_lists
-    page = File.read(VBlank.root.join("docs", "plain-ruby-compiler.md"))
-    list = page[/^## Every Prism node is decided\n.*?these rows are\nrefused.*?\n(.*?)^Every other row/m, 1]
+    page = File.read(VBlank.root.join("docs", "plain-ruby-compiler", "prism-nodes.md"))
+    list = page[/^# Every Prism node is decided\n.*?these rows are\nrefused.*?\n(.*?)^Every other row/m, 1]
     listed = list.scan(/`(\w+Node)`/).flatten.map(&:to_sym)
 
     assert_equal NodeTable::REFUSED.keys.sort, listed.sort

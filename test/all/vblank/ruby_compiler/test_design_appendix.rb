@@ -153,10 +153,11 @@ end
 # A table of records a game reads at a number it works out.
 RowCell = Data.define(:a, :b)
 
-# The rows of the design's appendix (docs/plain-ruby-compiler.md, "PLAIN_RUBY.md's 94 cases on the
-# compiler") for numbers, tests, loops, methods, Structs and parts, each one a case held to Ruby's own answers
-# (RubyAnswers): the row's own words name its test. A row Ruby answers is `agrees`; a row whose answer is a
-# stop where the line runs is `stops`; and a row the compiler does not build yet is `refused` in plain words.
+# The rows of the design's appendix (docs/plain-ruby-compiler/appendix-94-cases.md, "PLAIN_RUBY.md's
+# 94 cases on the compiler") for numbers, tests, loops, methods, Structs and parts, each one a case
+# held to Ruby's own answers (RubyAnswers): the row's own words name its test. A row Ruby answers is
+# `agrees`; a row whose answer is a stop where the line runs is `stops`; and a row the compiler does
+# not build yet is `refused` in plain words.
 class TestDesignAppendix < Minitest::Test
   include RubyAnswers
 

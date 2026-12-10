@@ -4,9 +4,10 @@ require "test_helper"
 require "ruby_answers"
 require "date"
 
-# Random, Time, Date and DateTime in per-frame code of a game on the compiler (docs/plain-ruby-compiler.md,
-# "Stand-ins"). Each draws or reads what the verb it stands for does, and Time, Date and DateTime answer what Ruby
-# answers for the moment the console's clock holds. A method with no meaning on the console is refused in words.
+# Random, Time, Date and DateTime in per-frame code of a game on the compiler
+# (docs/plain-ruby-compiler/constants-and-stand-ins.md, "Stand-ins"). Each draws or reads what the
+# verb it stands for does, and Time, Date and DateTime answer what Ruby answers for the moment the
+# console's clock holds. A method with no meaning on the console is refused in words.
 class TestStandIns < Minitest::Test
   include RubyAnswers
 

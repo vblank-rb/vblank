@@ -29,7 +29,7 @@ module VBlank
     # ### The list
     #
     # LIST is what each switch turns off, and what is built instead. It is also in
-    # docs/plain-ruby-compiler.md, under "Shortcuts and their switches".
+    # docs/plain-ruby-compiler/shortcuts.md.
     #
     # ### A fault planted for a test
     #
