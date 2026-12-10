@@ -507,6 +507,7 @@ module VBlank
       dsl/pixel_bounds
       dsl/spotlight
       dsl/pass_job
+      dsl/status_bar
       effects/packs/screen_shake
       effects/packs/pulse
       effects/packs/follow_camera

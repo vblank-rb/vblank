@@ -65,7 +65,7 @@ require_relative "dsl/sound_effect_list"
 require_relative "dsl/background_cell_blocks" # A block of a background's cells changed in one line
 VBlank.require_game_file "dsl/background"
 require_relative "dsl/pack_cells"          # The cells a background from the data pack may be written later
-VBlank.require_game_file "dsl/status_bar"
+require_relative "dsl/status_bar"
 require_relative "dsl/tile_run"            # Tiles whose pixels the game paints, in a list of its own
 require_relative "dsl/tile_picture_group"  # Tiles taking turns through pictures in the cartridge
 require_relative "dsl/pack_tile_picture_group" # A data pack's tiles taking turns through pictures of the pack
