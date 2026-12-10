@@ -118,15 +118,18 @@ class TestPoolSprites < Minitest::Test
   # off_screen? works on an instance: one spawned past the edge removes itself, an
   # on-screen one stays.
   def test_off_screen_test_works_on_an_instance
-    prog = enemy_program do |b, enemies|
+    game = VBlank.game("OFFSCREEN", consoles: %i[gba], plain_ruby: :compiled) do
+      screen :tiled
+      image(:ufo, "#" => :green) { "########\n" * 8 }
+      enemies = pool :enemy, x: 0, y: 0, capacity: 8, image: :ufo
       enemies.spawn x: 300, y: 60 # off the right edge
       enemies.spawn x: 40, y: 60  # on screen
-      b.game_loop do
-        b.wait_vblank
+      game_loop do
+        wait_vblank
         enemies.each { |e| e.remove if e.off_screen? }
       end
     end
-    i = game_player.run(prog)
+    i = game_player.run(game.program(console: :gba), frames: 3)
     assert_equal 1, i[VBlank::DSL::Pool.count_var(:enemy)], "the off-screen instance was removed, the on-screen one kept"
   end
 

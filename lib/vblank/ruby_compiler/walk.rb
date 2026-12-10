@@ -1109,6 +1109,12 @@ end
         given
       end
 
+      # Is +name+ a method of a pool thing that runs as Ruby? A library one written as game code
+      # (`off_screen?` of Bounds) is walked, as on a sprite: Ruby's `||` answers its first test.
+      def pool_thing_verb?(receiver, name)
+        receiver.is_a?(DSL::Pool::Instance) && receiver.respond_to?(name) && !Calls.walked_library_method?(receiver.method(name))
+      end
+
       # `begin ... end` at +node+ with no `rescue`, `else` or `ensure`: its lines, and the last
       # one's answer.
       def plain_begin(node)
@@ -1150,7 +1156,7 @@ end
         return drawn_array_call(node, receiver, name, arguments, keywords) if receiver.is_a?(DrawnArray)
         # A pool's thing, as a draw order's block is handed one: its fields and its verbs
         # (DrawnArrayCalls::THING_VERBS).
-        return Calls.apply(receiver, name, arguments, keywords) if receiver.is_a?(DSL::Pool::Instance) && receiver.respond_to?(name)
+        return Calls.apply(receiver, name, arguments, keywords) if pool_thing_verb?(receiver, name)
         if receiver.is_a?(ArrayRoom) || receiver.instance_of?(Array)
           answer = array_call(node, receiver, name, arguments, keywords)
           return answer unless answer.equal?(NOT_ANSWERED)
