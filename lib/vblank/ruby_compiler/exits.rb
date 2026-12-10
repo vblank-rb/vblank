@@ -28,7 +28,7 @@ module VBlank
       # flag's start), and, once a played test may leave, the flag and the answer kept.
       class Exit
         attr_reader :start, :kind
-        attr_accessor :flag, :answer, :taken
+        attr_accessor :flag, :answer, :taken, :handle_answer
 
         # +kind+ is :method or :block.
         def initialize(start, kind)
@@ -36,6 +36,7 @@ module VBlank
           @kind = kind
           @flag = nil
           @answer = nil
+          @handle_answer = nil
           @taken = 0
         end
       end
@@ -59,7 +60,7 @@ module VBlank
         return answer unless @exit.flag && kind == :method
         return nil unless @answer_wanted
 
-        @exit.answer.read
+        @exit.answer.nil? ? @exit.handle_answer : @exit.answer.read
       end
 
       # What a method gives where every path through it left or stopped.
@@ -109,10 +110,22 @@ module VBlank
 
       def keep_exit_answer(node, answer)
         return if answer.equal?(Loops::ENDS_BY_LEAVING)
+        return keep_handle_answer(node, answer) if answer_handle?(answer)
 
         return @exit.answer.write(answer, place(node)) if @exit.answer
 
         @exit.answer = Kinds::Variable.made(@builder, :answer, answer, place(node))
+      end
+
+      # Is +answer+ a handle setup made and the game never makes again (the game's light), which no
+      # place holds? Every way out of the method must give the very same one.
+      def answer_handle?(answer) = Kinds.read_only_handle?(answer) || answer.is_a?(DSL::Spotlight)
+
+      def keep_handle_answer(node, answer)
+        kept = @exit.handle_answer
+        refuse_not_built!(node, "A method that gives a different handle on a different pass,") unless kept.nil? || kept.equal?(answer)
+
+        @exit.handle_answer = answer
       end
 
       # The lines of +node+ walked in turn, the last for its value where +wanted+. A line after one
