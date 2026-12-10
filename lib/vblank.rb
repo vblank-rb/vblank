@@ -156,7 +156,7 @@ module VBlank
                  profile: false, settings: {}, save_memory: nil, stack_room: nil, console: nil, variant: nil,
                  sprite_piece_size: {}, cartridge: true, for_computer: false, players: nil, consoles: nil,
                  pack_at_start: false, features: {}, features_built: nil, starts: {}, on_read: nil,
-                 plain_ruby: :rewritten, division: nil, rooms: nil, evaluated: nil, &block)
+                 plain_ruby: :compiled, division: nil, rooms: nil, evaluated: nil, &block)
     block = game_block(block, plain_ruby: plain_ruby, division: division, rooms: rooms) if block
     # The settings that say how the game is built travel as one value from here on (see
     # {Cartridge::Options}), checked now so a setting that cannot be right stops the build first.
@@ -283,8 +283,8 @@ module VBlank
     output&.close
   end
 
-  # How plain Ruby game code is read: by the source rewrite, today's front end and the default, or
-  # by the compiler from plain Ruby to the IR, which a game opts in to.
+  # How plain Ruby game code is read: by the compiler from plain Ruby to the IR, the default, or
+  # by the old source rewrite, which a game opts in to.
   PLAIN_RUBY_FRONT_ENDS = %i[rewritten compiled].freeze
 
   # What a game runs for its +block+, read as +plain_ruby+ says (`:rewritten` or `:compiled`), with
@@ -294,8 +294,8 @@ module VBlank
   # front ends sit behind one seam.
   def self.game_block(block, plain_ruby:, allow: [], division: nil, rooms: nil)
     unless PLAIN_RUBY_FRONT_ENDS.include?(plain_ruby)
-      raise ArgumentError, "plain_ruby: is #{plain_ruby.inspect}. It must be :rewritten, the default, or " \
-                           ":compiled, for the plain Ruby compiler."
+      raise ArgumentError, "plain_ruby: is #{plain_ruby.inspect}. It must be :compiled, the default, or " \
+                           ":rewritten, for the old source rewrite."
     end
     return block if block.is_a?(RubyCompiler::GameBlock)
     if plain_ruby == :rewritten

@@ -563,10 +563,11 @@ module VBlank
     # The block is written in normal Ruby (see DSL::PlainRuby). +allow+ names libraries it may use,
     # on the author's word that they are safe here.
     #
-    # +plain_ruby+ is how that Ruby is read: `:rewritten`, today's source rewrite and the default,
-    # or `:compiled`, the compiler from plain Ruby to the IR (RubyCompiler), which runs setup as Ruby
-    # and compiles per-frame code from its tree. Left out, it is VBlank.plain_ruby_front_end. +division+, on the compiler alone, is how `/` and `%`
-    # round a whole number: `:floor`, Ruby's and the default, or `:toward_zero`. +rooms+, on the
+    # +plain_ruby+ is how that Ruby is read: `:compiled`, the default, the compiler from plain Ruby to
+    # the IR (RubyCompiler), which runs setup as Ruby and compiles per-frame code from its tree, or
+    # `:rewritten`, the old source rewrite. Left out, it is VBlank.plain_ruby_front_end. +division+,
+    # on the compiler alone, is how `/` and `%` round a whole number: `:floor`, Ruby's and the
+    # default, or `:toward_zero`. +rooms+, on the
     # compiler alone, is how many objects of each class made as the game plays it may keep at
     # once, `rooms: { Ball => 16 }` (RubyCompiler::ObjectRoom).
     def game(title, code: nil, maker: nil, frame_sync: :auto, fast_cartridge: nil, fast_code: nil,
@@ -590,12 +591,12 @@ module VBlank
       handle.register
     end
 
-    # How a game that names no `plain_ruby:` is read: `:rewritten`, or what VBLANK_PLAIN_RUBY names, so
-    # that a game can be tried on the compiler as it stands
+    # How a game that names no `plain_ruby:` is read: `:compiled`, or what VBLANK_PLAIN_RUBY
+    # names, so that a game can be tried on the compiler as it stands
     # (`VBLANK_PLAIN_RUBY=compiled vblank build game.rb`).
     def plain_ruby_front_end
       named = ENV.fetch("VBLANK_PLAIN_RUBY", "")
-      named.empty? ? :rewritten : named.to_sym
+      named.empty? ? :compiled : named.to_sym
     end
 
     # `require_relative` for a file of a game written in normal Ruby (see DSL::PlainRuby): a part

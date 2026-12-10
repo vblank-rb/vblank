@@ -27,9 +27,9 @@ class TestPlainRubyFrontEnd < Minitest::Test
   REWRITTEN = "-1"
   COMPILED = "-2"
 
-  def test_unset_and_empty_are_the_rewrite
-    assert_equal REWRITTEN, answer(nil)
-    assert_equal REWRITTEN, answer("")
+  def test_unset_and_empty_are_the_compiler
+    assert_equal COMPILED, answer(nil)
+    assert_equal COMPILED, answer("")
   end
 
   def test_the_compiler
@@ -48,7 +48,7 @@ class TestPlainRubyFrontEnd < Minitest::Test
   end
 
   def test_another_name_is_refused
-    assert_match(/plain_ruby: is :other\. It must be :rewritten/, answer("other"))
+    assert_match(/plain_ruby: is :other\. It must be :compiled/, answer("other"))
   end
 
   # What the game's number comes to, or the error.
