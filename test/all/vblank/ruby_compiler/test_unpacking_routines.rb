@@ -49,6 +49,92 @@ module StoppedByKeptTest
   end
 end
 
+# The same with the test worked out as `ended % 2 == 1`.
+module StoppedByKeptModulo
+  extend VBlank::Original::Packing::Format
+  unpacks :stopped_by_kept_modulo
+
+  def self.routine(block)
+    at = block.variable(:at)
+    written = block.variable(:written)
+    ended = block.variable(:ended)
+    at.store!(block.from)
+    written.store!(0)
+    ended.store!(0)
+    block.expect_size(3)
+    stop = ended % 2 == 1
+    block.repeat(8, stop_when: stop) do
+      block.write(block.byte(at))
+      at.increase!(1)
+      written.increase!(1)
+      ended.store!(1) if written >= 3
+    end
+  end
+end
+
+# The same with the test worked out as `ended / 1 == 1`.
+module StoppedByKeptDivision
+  extend VBlank::Original::Packing::Format
+  unpacks :stopped_by_kept_division
+
+  def self.routine(block)
+    at = block.variable(:at)
+    written = block.variable(:written)
+    ended = block.variable(:ended)
+    at.store!(block.from)
+    written.store!(0)
+    ended.store!(0)
+    block.expect_size(3)
+    stop = ended / 1 == 1
+    block.repeat(8, stop_when: stop) do
+      block.write(block.byte(at))
+      at.increase!(1)
+      written.increase!(1)
+      ended.store!(1) if written >= 3
+    end
+  end
+end
+
+# The same with the test worked out as `(-ended) == -1`.
+module StoppedByKeptNegation
+  extend VBlank::Original::Packing::Format
+  unpacks :stopped_by_kept_negation
+
+  def self.routine(block)
+    at = block.variable(:at)
+    written = block.variable(:written)
+    ended = block.variable(:ended)
+    at.store!(block.from)
+    written.store!(0)
+    ended.store!(0)
+    block.expect_size(3)
+    stop = (-ended) == -1
+    block.repeat(8, stop_when: stop) do
+      block.write(block.byte(at))
+      at.increase!(1)
+      written.increase!(1)
+      ended.store!(1) if written >= 3
+    end
+  end
+end
+
+# The same with a test of the byte the routine is about to read, which the loop moves on.
+module StoppedByKeptByte
+  extend VBlank::Original::Packing::Format
+  unpacks :stopped_by_kept_byte
+
+  def self.routine(block)
+    at = block.variable(:at)
+    at.store!(block.from)
+    block.expect_size(3)
+    stop = block.byte(at) == 4
+    block.repeat(8, stop_when: stop) do
+      block.write(block.byte(at))
+      at.increase!(1)
+    end
+  end
+end
+
 # A method a routine calls, which the routine's walk reads from its tree.
 module Doubling
   def self.doubled(byte) = byte * 2
@@ -162,6 +248,79 @@ class TestUnpackingRoutines < Minitest::Test
         pack = data_pack(from: from, version: "1", formats: [StoppedByKeptTest]) do |slots|
           slots.numbers :out, count: 3, width: :byte, signed: false
           slots.fill_from_copy { |copy, given| copy.unpack_stopped_by_kept_test at: 0, into: given[:out] }
+        end
+        out = table :out, pack[:out]
+        last = 0
+        game_loop { last = out[2] }
+      end
+
+      assert_equal 3, player[:last]
+    end
+  end
+
+  # The same kept test, worked out from a remainder of a variable: it is asked each round too.
+  def test_a_remainder_test_kept_in_a_local_is_asked_each_round
+    Dir.mktmpdir do |folder|
+      from = copy_of(folder, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].pack("C*"))
+      _packs, player = packs_and_player do
+        pack = data_pack(from: from, version: "1", formats: [StoppedByKeptModulo]) do |slots|
+          slots.numbers :out, count: 3, width: :byte, signed: false
+          slots.fill_from_copy { |copy, given| copy.unpack_stopped_by_kept_modulo at: 0, into: given[:out] }
+        end
+        out = table :out, pack[:out]
+        last = 0
+        game_loop { last = out[2] }
+      end
+
+      assert_equal 3, player[:last]
+    end
+  end
+
+  # The same kept test, worked out from a quotient of a variable: it is asked each round too.
+  def test_a_quotient_test_kept_in_a_local_is_asked_each_round
+    Dir.mktmpdir do |folder|
+      from = copy_of(folder, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].pack("C*"))
+      _packs, player = packs_and_player do
+        pack = data_pack(from: from, version: "1", formats: [StoppedByKeptDivision]) do |slots|
+          slots.numbers :out, count: 3, width: :byte, signed: false
+          slots.fill_from_copy { |copy, given| copy.unpack_stopped_by_kept_division at: 0, into: given[:out] }
+        end
+        out = table :out, pack[:out]
+        last = 0
+        game_loop { last = out[2] }
+      end
+
+      assert_equal 3, player[:last]
+    end
+  end
+
+  # The same kept test, worked out from a variable negated: it is asked each round too.
+  def test_a_negation_test_kept_in_a_local_is_asked_each_round
+    Dir.mktmpdir do |folder|
+      from = copy_of(folder, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].pack("C*"))
+      _packs, player = packs_and_player do
+        pack = data_pack(from: from, version: "1", formats: [StoppedByKeptNegation]) do |slots|
+          slots.numbers :out, count: 3, width: :byte, signed: false
+          slots.fill_from_copy { |copy, given| copy.unpack_stopped_by_kept_negation at: 0, into: given[:out] }
+        end
+        out = table :out, pack[:out]
+        last = 0
+        game_loop { last = out[2] }
+      end
+
+      assert_equal 3, player[:last]
+    end
+  end
+
+  # The same kept test, worked out from a byte of the copy at a place the loop moves.
+  # It is asked each round too.
+  def test_a_copy_byte_test_kept_in_a_local_is_asked_each_round
+    Dir.mktmpdir do |folder|
+      from = copy_of(folder, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].pack("C*"))
+      _packs, player = packs_and_player do
+        pack = data_pack(from: from, version: "1", formats: [StoppedByKeptByte]) do |slots|
+          slots.numbers :out, count: 3, width: :byte, signed: false
+          slots.fill_from_copy { |copy, given| copy.unpack_stopped_by_kept_byte at: 0, into: given[:out] }
         end
         out = table :out, pack[:out]
         last = 0
