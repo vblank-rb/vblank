@@ -42,7 +42,7 @@
       "data": 0
     },
     "chip_band": {
-      "code": 36828,
+      "code": 36692,
       "data": 0
     },
     "chip_band@gbc": {
@@ -150,15 +150,15 @@
       "data": 555
     },
     "hero": {
-      "code": 82764,
+      "code": 83516,
       "data": 0
     },
     "hero@snes": {
-      "code": 51924,
+      "code": 53318,
       "data": 13831
     },
     "jukebox": {
-      "code": 73506,
+      "code": 73534,
       "data": 0
     },
     "lake": {
@@ -266,16 +266,16 @@
       "data": 555
     },
     "pong": {
-      "code": 43916,
+      "code": 44092,
       "data": 0
     },
     "pong_gbc": {
-      "code": 43272,
+      "code": 43424,
       "data": 0
     },
     "pong_gbc@gbc": {
       "code": 14209,
-      "data": 25248
+      "data": 25296
     },
     "raycaster": {
       "code": 6332,
