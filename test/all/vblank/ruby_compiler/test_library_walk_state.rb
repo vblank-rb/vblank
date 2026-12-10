@@ -52,4 +52,16 @@ class TestLibraryWalkState < Minitest::Test
 
     assert_equal 6, player[:hash_total], "the third pass wrote 3 times 2"
   end
+
+  def test_a_local_that_names_a_variable_changes_it_under_a_test_the_game_works_out
+    player = played(LibraryWalkPacks::HandleWrittenUnderATest) do
+      pick = 0
+      game_loop do
+        pick += 1
+        write_when_big(pick)
+      end
+    end
+
+    assert_equal 3, player[:handle_level], "set from the third pass, where the step passes 2"
+  end
 end

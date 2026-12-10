@@ -800,7 +800,7 @@ module VBlank
         walk = self
         # A menu row's block is run by `menu` after the block that adds the rows is done: the scopes
         # around it are those of the line that wrote it, which Prism's depths of its locals count.
-        held = ScopesHeld.new(scopes: @scopes.dup, starts: @scope_starts.dup, depths: @scope_depths.dup) if receiver.instance_of?(Effects::Packs::Menus::Items)
+        held = ScopesHeld.new(scopes: @scopes.dup, starts: @scope_starts.dup, depths: @scope_depths.dup) if library_walk? || receiver.instance_of?(Effects::Packs::Menus::Items)
         inner = WalkedBlock.new do |*given|
           walk.with_scopes_held(held) do
             walk.walk_block_played(block, given, repeat: node.name == :repeat && receiver.equal?(@builder),

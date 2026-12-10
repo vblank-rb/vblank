@@ -95,4 +95,13 @@ module LibraryWalkPacks
     end
   end
 
+  # A local that names a variable of the game, written under a test the game works out.
+  module HandleWrittenUnderATest
+    def write_when_big(step)
+      level = var :handle_level, 1
+      level = step if step > 2
+      nil
+    end
+  end
+
 end
