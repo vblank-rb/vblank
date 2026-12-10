@@ -22,7 +22,7 @@
       "data": 0
     },
     "breakout": {
-      "code": 66044,
+      "code": 66052,
       "data": 0
     },
     "breakout@gbc": {
@@ -54,7 +54,7 @@
       "data": 0
     },
     "corridor": {
-      "code": 10610,
+      "code": 10646,
       "data": 0
     },
     "cube3d": {
@@ -278,7 +278,7 @@
       "data": 25248
     },
     "raycaster": {
-      "code": 6296,
+      "code": 6332,
       "data": 0
     },
     "raycaster@snes": {

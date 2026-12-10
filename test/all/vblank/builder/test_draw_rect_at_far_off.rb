@@ -64,6 +64,24 @@ class TestDrawRectAtFarOff < Minitest::Test
     end
   end
 
+  def test_a_rectangle_at_the_top_of_the_range_on_a_tear_free_screen_draws_nothing
+    [[2_147_483_645, 20], [20, 2_147_483_645], [2_147_483_647, 2_147_483_647]].each do |across, down|
+      b = Builder.new
+      b.instance_eval do
+        screen :bitmap, tear_free: true
+        left = var :left, across
+        top = var :top, down
+        game_loop do
+          clear_screen :black
+          draw_rect_at left, top, 6, 4, :white
+        end
+      end
+      b.finalize_program
+
+      assert_backends_agree(b.program, frames: 3, name: "PAGED")
+    end
+  end
+
   def test_a_rectangle_at_the_top_of_the_range_in_y_draws_nothing
     b = Builder.new
     b.instance_eval do

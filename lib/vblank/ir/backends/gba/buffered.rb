@@ -351,20 +351,25 @@ module VBlank
             needs_clip = @emitter.gensym
             done = @emitter.gensym
 
+            # The rect fits whole when it starts inside the area and its far edge is no further than
+            # the area's. The far edge is never worked out as a sum: a left edge or a size near the
+            # ends of the range of a number would wrap round to look like one on the screen. The
+            # left edge is compared with the area's far edge less the size instead, which cannot
+            # wrap.
             @emitter.emit(ASM.cmp_imm(RECT_X, @framebuffer.clip_left))
             @emitter.emit_branch(:bcond, needs_clip, cond: :lt)
-            @primitives.emit_add_const(ACC, RECT_X, w, TMP)
-            @emitter.emit(ASM.cmp_imm(ACC, @framebuffer.clip_right))
-            @emitter.emit_branch(:bcond, needs_clip, cond: :gt)
+            emit_branch_if_past(RECT_X, @framebuffer.clip_right - w, needs_clip)
             @emitter.emit(ASM.cmp_imm(RECT_Y, @framebuffer.clip_top))
             @emitter.emit_branch(:bcond, needs_clip, cond: :lt)
             if h
-              @primitives.emit_add_const(ACC, RECT_Y, h, TMP)
+              emit_branch_if_past(RECT_Y, @framebuffer.clip_bottom - h, needs_clip)
             else
-              @emitter.emit(ASM.add_reg(ACC, RECT_Y, RECT_ROWS_LEFT))
+              @emitter.emit(ASM.cmp_imm(RECT_ROWS_LEFT, 0)) # a height of nothing is for the general clip
+              @emitter.emit_branch(:bcond, needs_clip, cond: :le)
+              @emitter.emit(ASM.rsb_imm(ACC, RECT_ROWS_LEFT, @framebuffer.clip_bottom))
+              @emitter.emit(ASM.cmp_reg(RECT_Y, ACC))
+              @emitter.emit_branch(:bcond, needs_clip, cond: :gt)
             end
-            @emitter.emit(ASM.cmp_imm(ACC, @framebuffer.clip_bottom))
-            @emitter.emit_branch(:bcond, needs_clip, cond: :gt)
 
             parity = Parity.of(node.x)
             rows = { w: w, h: h, scratch: scratch, index: index }
@@ -387,6 +392,18 @@ module VBlank
             emit_buffered_rect_clip_and_rows(node, scratch, index)
 
             @emitter.place_label(done)
+          end
+
+          # Jump to +label+ when +reg+ is more than +limit+, a number known while building that may
+          # be below nothing.
+          def emit_branch_if_past(reg, limit, label)
+            if limit >= 0 && ASM.encode_rotated_immediate(limit)
+              @emitter.emit(ASM.cmp_imm(reg, limit))
+            else
+              @emitter.emit_number(TMP, limit)
+              @emitter.emit(ASM.cmp_reg(reg, TMP))
+            end
+            @emitter.emit_branch(:bcond, label, cond: :gt)
           end
 
           # A rect with at least one edge the game works out as it runs, so the clip has
@@ -429,13 +446,15 @@ module VBlank
           def emit_buffered_rect_clip_and_rows(node, scratch, index)
             done = @emitter.gensym
 
-            # right = x + width, unclipped, worked out before x itself is touched.
-            @emitter.emit(ASM.add_reg(RECT_RIGHT, RECT_X, RECT_MIDDLE))
-            keep_right = @emitter.gensym
-            @emitter.emit(ASM.cmp_imm(RECT_RIGHT, @framebuffer.clip_right))
-            @emitter.emit_branch(:bcond, keep_right, cond: :le)
-            @emitter.emit_number(RECT_RIGHT, @framebuffer.clip_right)
-            @emitter.place_label(keep_right)
+            # right = min(x + width, clip_right), worked out before x itself is touched and never
+            # as a sum that could wrap: see Drawing#emit_draw_rect_at_computed. A width below one
+            # draws nothing.
+            @emitter.emit(ASM.cmp_imm(RECT_MIDDLE, 0))
+            @emitter.emit_branch(:bcond, done, cond: :le)
+            @emitter.emit(ASM.rsb_imm(TMP, RECT_MIDDLE, @framebuffer.clip_right))
+            @emitter.emit(ASM.cmp_reg(RECT_X, TMP))
+            @emitter.emit(ASM.mov_imm_cond(:gt, RECT_RIGHT, @framebuffer.clip_right))
+            @emitter.emit(ASM.add_reg_cond(:le, RECT_RIGHT, RECT_X, RECT_MIDDLE))
 
             keep_left = @emitter.gensym
             @emitter.emit(ASM.cmp_imm(RECT_X, @framebuffer.clip_left))
@@ -446,9 +465,10 @@ module VBlank
             # A rect the game shrank to nothing, or slid entirely off the area, draws
             # nothing — and a block fill asked for zero units would move 65536 of them,
             # so this is not optional.
-            @emitter.emit(ASM.sub_reg(RECT_MIDDLE, RECT_RIGHT, RECT_X))
-            @emitter.emit(ASM.cmp_imm(RECT_MIDDLE, 0))
+            # The two are compared before they are subtracted, so the difference is a small number.
+            @emitter.emit(ASM.cmp_reg(RECT_RIGHT, RECT_X))
             @emitter.emit_branch(:bcond, done, cond: :le)
+            @emitter.emit(ASM.sub_reg(RECT_MIDDLE, RECT_RIGHT, RECT_X))
 
             @emitter.emit(ASM.sub_imm(RECT_RIGHT, RECT_RIGHT, 1))       # the last column, one back from "past the end"
             @emitter.emit(ASM.and_imm(RECT_LEFT, RECT_X, 1))            # starts on an odd column?
