@@ -40,4 +40,16 @@ class TestLibraryWalkState < Minitest::Test
 
     assert_equal 3, player[:made_count], "three calls changed the one variable"
   end
+
+  def test_a_variable_kept_in_a_hash_changes_when_the_hash_item_is_written
+    player = played(LibraryWalkPacks::VariableInAHash) do
+      pick = 0
+      game_loop do
+        pick += 1
+        store_in_a_hash(pick)
+      end
+    end
+
+    assert_equal 6, player[:hash_total], "the third pass wrote 3 times 2"
+  end
 end

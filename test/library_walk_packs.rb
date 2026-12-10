@@ -86,4 +86,13 @@ module LibraryWalkPacks
     end
   end
 
+  # A Hash holding a variable of the game, and a write to one of its keys.
+  module VariableInAHash
+    def store_in_a_hash(step)
+      slots = { total: var(:hash_total, 0) }
+      slots[:total] = step * 2
+      nil
+    end
+  end
+
 end

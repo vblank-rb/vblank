@@ -65,11 +65,15 @@ module VBlank
           end
 
           item = settled(value(element.value), element)
-          refuse_not_built!(element, "`#{node.slice}`") if played?(item) || item.is_a?(Kinds::Made)
+          refuse_not_built!(element, "`#{node.slice}`") if (played?(item) && !library_handle?(item)) || item.is_a?(Kinds::Made)
 
           made[key] = item
         end
       end
+
+      # Is +item+ a variable of the game that VBlank's own code names, as a Hash of them does (`{
+      # left: left }`)?
+      def library_handle?(item) = library_walk? && item.is_a?(DSL::Value) && item.handle?
 
       # +name+ asked of +hash+, or NOT_ANSWERED.
       def known_hash_call(node, hash, name, arguments, keywords)
