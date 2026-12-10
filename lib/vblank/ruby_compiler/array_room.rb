@@ -147,6 +147,10 @@ end
         [DEFAULT_ROOM, @array.size].max
       end
 
+      # +declaration+, the node that makes a list beside the Array, is given the Array's capacity again each time an add
+      # makes it larger: a line met after it may add the item that the list must have room for.
+      def keep_sized_with(declaration) = @made << declaration
+
       # Was the room guessed: added to, with no `capacity:` given?
       def guessed? = @added_to && @settings.capacity.nil?
 

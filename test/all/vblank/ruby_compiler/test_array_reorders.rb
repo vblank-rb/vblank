@@ -160,31 +160,50 @@ class TestArrayReorders < Minitest::Test
     end
   end
 
-    # A key that is one field is read where the sort compares; level keys keep their order,
-    # fractions and negatives included, and a key worked out from the field still has its list.
-    def test_sort_of_objects_by_a_field_with_level_keys
-      agrees("foes.sort_by! { |f| f.w }", reads: %i[a b c n], passes: 6, on: COMPILER) do
-        foes = [ReorderWeight.new(1.5, 1), ReorderWeight.new(-2.0, 2), ReorderWeight.new(1.5, 3), ReorderWeight.new(0.25, 4)]
-        a = 0
-        b = 0
-        c = 0
-        n = 0
-        game_loop do
-          n += 1
-          foes[n % 4].w = (n % 3) * 0.5 - 0.5
-          foes.sort_by! { |foe| foe.w }
-          a = (foes[0].id * 1000) + (foes[1].id * 100) + (foes[2].id * 10) + foes[3].id
-          foes.sort_by! { |foe| -foe.id }
-          b = (foes[0].id * 1000) + (foes[3].id * 10)
-          foes.sort_by!(&:id)
-          c = (foes[0].id * 1000) + (foes[3].id * 10)
-        end
+  # A key that is one field is read where the sort compares; level keys keep their order,
+  # fractions and negatives included, and a key worked out from the field still has its list.
+  def test_sort_of_objects_by_a_field_with_level_keys
+    agrees("foes.sort_by! { |f| f.w }", reads: %i[a b c n], passes: 6, on: COMPILER) do
+      foes = [ReorderWeight.new(1.5, 1), ReorderWeight.new(-2.0, 2), ReorderWeight.new(1.5, 3), ReorderWeight.new(0.25, 4)]
+      a = 0
+      b = 0
+      c = 0
+      n = 0
+      game_loop do
+        n += 1
+        foes[n % 4].w = (n % 3) * 0.5 - 0.5
+        foes.sort_by! { |foe| foe.w }
+        a = (foes[0].id * 1000) + (foes[1].id * 100) + (foes[2].id * 10) + foes[3].id
+        foes.sort_by! { |foe| -foe.id }
+        b = (foes[0].id * 1000) + (foes[3].id * 10)
+        foes.sort_by!(&:id)
+        c = (foes[0].id * 1000) + (foes[3].id * 10)
       end
     end
+  end
 
-  # The title's actors as Mean Bean Machine's plain Ruby reading of them keeps them: parts made in setup, each run once a
-  # frame by a method of its own; sparks started now and then in the lowest free actor slot, each rising until it has
-  # run its calls, then deleted and its slot freed.
+  # The Array grows on a line after the sort, so the keys list needs room for the items it will hold
+  # by then.
+  def test_sort_by_a_worked_out_key_of_an_array_added_to_after_it
+    agrees("foes.sort_by! { -x }; foes << spare", reads: %i[a n], passes: 6, on: COMPILER) do
+      foes = [ReorderFoe.new(2, 0), ReorderFoe.new(2, 2), ReorderFoe.new(2, 3)]
+      spare = ReorderFoe.new(7, 9)
+      a = 0
+      n = 0
+      game_loop do
+        n += 1
+        2.times do
+          foes.sort_by! { |foe| -foe.x }
+          foes << spare if foes.size < 5
+        end
+        a = (a * 3) + foes.size + foes[0].hp
+      end
+    end
+  end
+
+  # The title's actors as Mean Bean Machine's plain Ruby reading of them keeps them: parts
+  # made in setup, each run once a frame by a method of its own; sparks started now and then in the
+  # lowest free actor slot, each rising until it has run its calls, then deleted and its slot freed.
   def test_the_title_actors_shape
     agrees("title actors", reads: %i[shown n], passes: 40, on: COMPILER, rooms: { ReorderSpark => 6 }) do
       parts = [ReorderFoe.new(3, 0), ReorderFoe.new(-5, 0), ReorderFoe.new(8, 0)]

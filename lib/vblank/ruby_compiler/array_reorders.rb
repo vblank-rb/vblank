@@ -257,7 +257,11 @@ module VBlank
       # The list the keys of a `sort_by!` of +room+ are kept in while it sorts, as many as its room, of +key+'s kind.
       def sort_keys(node, room, key)
         name = @builder.compiled_array_name(:sort_keys, [], place(node), words: "the keys `sort_by!` sorts `#{room.written}` by")
-        @builder.record_at_boot { @builder.declare_list(name, capacity: room.capacity, holds: Kinds.of(key) == :fraction ? 0.0 : nil, full_of: 0) }
+        @builder.record_at_boot do
+          @builder.declare_list(name, capacity: room.capacity, holds: Kinds.of(key) == :fraction ? 0.0 : nil, full_of: 0).tap do
+            room.keep_sized_with(@builder.statement_mark.last)
+          end
+        end
       end
 
       def refuse_key!(node, key, name)
