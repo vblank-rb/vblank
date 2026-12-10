@@ -399,7 +399,7 @@ module VBlank
         # A variable for a state, kept in a byte: it holds the number of a name, never more than
         # MOST_STATE_NAMES of them.
         def self.state_variable(builder, name, start, _place)
-          builder.var(builder.reserve_free_variable_name(name), start, width: :byte)
+          builder.declaring_state_variable { builder.var(builder.reserve_free_variable_name(name), start, width: :byte) }
         end
 
         # What a read of the place gives: a number's handle, a flag's test, a state's State, or an

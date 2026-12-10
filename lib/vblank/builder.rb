@@ -775,7 +775,7 @@ module VBlank
       lay_out_save_records
       emit_bodies(emitted, default_screen_mode)
       refuse_scene_without_screen_line! # every scene's body is built by now
-      refuse_starts_not_declared! # ...and so is every `var` and `list` a start can name
+      refuse_starts_not_declared! unless starts_checked_by_compiler? # ...and so is every `var` and `list` a start can name
       # Every line of game code is recorded, so each plain flag's tests and changes are known.
       @instance_variable_uses.refuse_game_flags!
       drop_unwritten_handed_copies # ...and so is every line that gives a handed copy a number

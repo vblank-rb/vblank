@@ -1430,6 +1430,25 @@ module VBlank
       # The number the Symbol +name+ is kept as in a state (Kinds::State): one numbering for the
       # whole game, each name given the next number the first time a place holds it or a test
       # names it. +place+ is where the line is, for the refusal past the most names a byte holds.
+      # Declares a variable that holds the numbers of names, which a build started in a chosen state
+      # may start at a name (Builder::ChosenStarts).
+      def declaring_state_variable
+        @ruby_compiler_declaring_state = true
+        yield
+      ensure
+        @ruby_compiler_declaring_state = false
+      end
+
+      def declaring_state_variable? = @ruby_compiler_declaring_state == true
+
+      def starts_checked_by_compiler? = true
+
+      # The Symbols the variable +name+ is given, or nil where it may hold any the game names.
+      def names_held_by(name) = state_names.held_by(name)&.to_a
+
+      # The number the game gives the Symbol +start+, for the variable +name+.
+      def number_of_name(_name, start) = @ruby_compiler_states.fetch(start)
+
       def state_number(name, place)
         @ruby_compiler_states.fetch(name) do
           if @ruby_compiler_states.size >= Kinds::MOST_STATE_NAMES

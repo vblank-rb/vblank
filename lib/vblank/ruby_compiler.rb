@@ -382,6 +382,7 @@ module VBlank
         builder.compiled_places.refuse_names_given_twice!
         builder.choices.refuse_writes_left_out!
         builder.array_pools.refuse_undecided!
+        builder.refuse_starts_not_declared!
         builder.var_copies.refuse_lost_changes!(builder.program)
         builder.var_copies.refuse_two_names!(builder.compiled_places)
         return builder.refuse_changed_tables!

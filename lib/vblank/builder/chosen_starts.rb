@@ -43,7 +43,7 @@ module VBlank
         start = start ? 1 : 0 if [true, false].include?(start)
         kind_problem = if start.is_a?(Array)
                          "is a list of items"
-                       elsif start.is_a?(Symbol) && !@name_vars.key?(name)
+                       elsif start.is_a?(Symbol) && !@name_vars.key?(name) && !declaring_state_variable?
                          "is a name, and :#{name} holds numbers"
                        elsif !start.is_a?(Symbol) && @name_vars.key?(name)
                          "is not a name, and :#{name} holds names"
@@ -118,15 +118,30 @@ module VBlank
       # given is refused, since the game could never hold it: it is almost always misspelt.
       def number_chosen_name_starts!
         (@chosen_name_starts || []).each do |name, start, waiting|
-          held = @name_vars.fetch(name)
-          unless held.names.include?(start)
+          names = names_held_by(name)
+          if names && !names.include?(start)
             raise ArgumentError, "The build starts :#{name} at :#{start}, and the game never gives :#{name} that " \
-                                 "name. It gives #{held.names.map { |known| ":#{known}" }.join(', ')}. To fix this, " \
+                                 "name. It gives #{names.map { |known| ":#{known}" }.join(', ')}. To fix this, " \
                                  "use one of those names."
           end
-          @boot_inits[@boot_inits.index { |node| node.equal?(waiting) }] = Build.set(name, Build.int(held.number_for(start)))
+          @boot_inits[@boot_inits.index { |node| node.equal?(waiting) }] = Build.set(name, Build.int(number_of_name(name, start)))
         end
       end
+
+      # The names the variable +name+ is given, in number order, or nil where it may hold any name.
+      def names_held_by(name) = @name_vars.fetch(name).names
+
+      # The number the variable +name+ holds for the name +start+.
+      def number_of_name(name, start) = @name_vars.fetch(name).number_for(start)
+
+      # Is a variable that holds names being declared by something other than a `var :name, :title`
+      # line? Not here; the plain Ruby compiler declares one for a local that holds a Symbol.
+      def declaring_state_variable? = false
+
+      # Does the plain Ruby compiler ask #refuse_starts_not_declared! itself, in the build that
+      # settles which places the game has? An earlier build may not know a place yet, so the start
+      # naming it would be refused too soon.
+      def starts_checked_by_compiler? = false
 
       # Every start the build was given names a variable or list the game declared: asked once every
       # routine is built, since a scene's body declares its own.
@@ -145,6 +160,9 @@ module VBlank
                              "or list :#{name} with `var` or `list`. To fix this, use the name of one it declares, or " \
                              "build it with the feature that declares it."
       end
+
+      # Asked by RubyCompiler.next_build, in the build that settles the game's places.
+      public :refuse_starts_not_declared!
     end
   end
 end
