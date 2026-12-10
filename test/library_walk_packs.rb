@@ -1,0 +1,68 @@
+# frozen_string_literal: true
+
+# Small packs written the way VBlank's own library is, for the tests of how the compiler walks that
+# code. This file counts as library code (RubyCompiler.library_game_code?) so a game's `uses` of one
+# of its modules walks it as the library's own is walked.
+module LibraryWalkPacks
+  FILE = __FILE__
+
+  # Asks the compiler's own question of a path, with this file's path answered yes.
+  module ThisFileIsLibraryCode
+    def library_game_code?(path) = path == FILE || super
+  end
+  VBlank::RubyCompiler.singleton_class.prepend(ThisFileIsLibraryCode)
+
+  # A block Ruby runs, leaving a round with `next` under a test the game works out.
+  module NextUnderPlayedTest
+    def marks(pick)
+      n = 0
+      [10, 20, 30].each_with_index do |_x, i|
+        next if pick == i
+
+        n += 1
+      end
+      n
+    end
+  end
+
+  # The same, leaving the call with `break`.
+  module BreakUnderPlayedTest
+    def marks_until(pick)
+      n = 0
+      [10, 20, 30].each_with_index do |_x, i|
+        break if pick == i
+
+        n += 1
+      end
+      n
+    end
+  end
+
+  # A `next` under a test that setup settled, which Ruby takes as it does anywhere.
+  module NextUnderKnownTest
+    def marks_known
+      n = 0
+      [10, 20, 30].each_with_index do |_x, i|
+        next if i == 1
+
+        n += 1
+      end
+      n
+    end
+  end
+
+  # A `raise` under a test the game works out, and one that nothing the game works out reaches.
+  module RaiseUnderPlayedTest
+    def guarded(pick)
+      raise ArgumentError, "pick out of range" if pick > 5
+
+      pick
+    end
+  end
+
+  module RaiseOnTheBuildsPath
+    def always_stops
+      raise ArgumentError, "this is always wrong"
+    end
+  end
+end

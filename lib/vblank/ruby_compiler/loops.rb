@@ -749,7 +749,7 @@ module VBlank
       def known_with_block(node, receiver, block)
         receiver = settled(receiver, node)
         arguments, keywords = arguments(node)
-        running = KnownBlock.new(next_tag: Object.new, break_tag: Object.new, loops: @loops.size)
+        running = KnownBlock.new(next_tag: Object.new, break_tag: Object.new, loops: @loops.size, played_depth: @played_depth)
         inner = WalkedBlock.new { |*given| walk_known_block(block, given, running) }
         catch(running.break_tag) { Calls.apply(receiver, node.name, arguments, keywords, &inner) }
       end
@@ -757,7 +757,7 @@ module VBlank
       # What a block of VBlank's own code, run by Ruby's method on a known receiver, leaves by:
       # where a `next` throws to, where a `break` does, and how many loops of the game the walk was
       # in, which a jump inside is not to cross.
-      KnownBlock = Data.define(:next_tag, :break_tag, :loops)
+      KnownBlock = Data.define(:next_tag, :break_tag, :loops, :played_depth)
 
       # Walks +block+ for one round Ruby's method makes, handed +given+, and gives what the round
       # answers.
@@ -774,6 +774,9 @@ module VBlank
       # `next` or `break` at +node+ in a block run by Ruby's own method (#known_with_block): it
       # leaves the round, or the call.
       def leave_known_block(node, word)
+        if @played_depth > @known_block.played_depth
+          refuse_not_built!(node, "`#{word}` under a test the game works out, in a block Ruby runs,")
+        end
         given = node.arguments&.arguments&.first
         throw(word == :next ? @known_block.next_tag : @known_block.break_tag, given && value(given))
       end
