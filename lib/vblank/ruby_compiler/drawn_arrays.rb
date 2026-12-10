@@ -21,7 +21,7 @@ module VBlank
     class DrawnArray
       attr_reader :array, :pool, :room, :written, :place, :kind
 
-      # +array+ is setup's empty Array, given +capacity+, of the Struct +kind+; +name+ the pool's name.
+      # +array+ is setup's Array, given +capacity+, of the Struct +kind+; +name+ the pool's name.
       def initialize(builder, array, kind, capacity:, name:, written:, place:)
         @builder = builder
         @array = array
@@ -46,6 +46,24 @@ module VBlank
         # A block of VBlank's own, which records itself (RubyCompiler.records_itself?).
         @pool = builder.declaring_where_made(array) { layer ? builder.layer(layer) { made.call } : made.call }
         @room.pool = @pool
+      end
+
+      # Puts the things setup put in the Array in the pool, before the game starts, in the order
+      # setup put them: the game shows them from its first frame, as an Array filled in
+      # `initialize` does in Ruby. It is a routine of its own, built last, since what the game does
+      # with the pool, such as drawing its things with other colours, changes what adding a thing
+      # writes, and that is known only once the game's lines are all read. A field that is not a
+      # number the pool keeps for it is refused (PoolRoom#accepted).
+      def fill_from_setup
+        return if @array.empty?
+
+        things = @array.map do |item|
+          @kind.members.to_h { |member| [member, @room.accepted(member, item[member], @place)] }
+        end
+        routine = @pool.part_name(:setup_fill)
+        @builder.func(routine) { things.each { |values| @pool.spawn_with(values, during_walk: false) } }
+        @builder.build_last(routine)
+        @builder.call_routine_at_boot(routine)
       end
 
       # Is a walk of it being built?

@@ -184,11 +184,22 @@ module VBlank
         # Asked of every Array the walk meets, so from the few paths known to be played rather than by
         # a search for the Array's own.
         key = array_key_of(array)
+        # Things drawn as sprites are a pool whether or not a line changes the Array: setup's
+        # things are put in the pool, and the lines that walk it change the things.
+        return changed_array_room(array, place, sized: false) if key.nil? && drawn_things_array?(array)
+
         # No line met so far changes the Array: it is read as a table (Shortcuts :array_tables).
         return nil if @builder.shortcuts.proved?(:array_tables) { key.nil? }
 
         key && make_array_room(array, @paths[array] ||= key.path, place)
       end
+
+      # Does +array+, an Array setup made, hold things of a Struct that is `drawn_as` a picture?
+      def drawn_things_array?(array)
+        first = array.first
+        first.is_a?(Struct) && !DSL::StructSettings.drawing_of(first.class).empty? && !@builder.compiled_array_settings(array).capacity.nil?
+      end
+      private :drawn_things_array?
 
       # The first known ArrayKey whose path leads to +array+, or nil. While a walk runs, the objects the known paths
       # lead to are listed once and found by identity, since the walk asks it of every Array it
@@ -783,17 +794,35 @@ module VBlank
       def drawn_array(array, kind, path, place)
         capacity = @builder.compiled_array_settings(array).capacity
         written = written_place(path)
-        unless capacity && array.empty?
-          raise Refused.at(place, "The Array `#{written}` of #{kind.name} things drawn as sprites, #{capacity ? 'which setup puts things in' : 'with no `capacity:`'},",
-                           why: "The console keeps a fixed number of sprites for it, set aside before the game starts, and fills them as the game plays.",
-                           fix: "To fix this, make it with `Array.new(capacity: 16)`, and add each thing with `<<` in the game's code.")
+        unless capacity
+          raise Refused.at(place, "The Array `#{written}` of #{kind.name} things drawn as sprites, with no `capacity:`,",
+                           why: "The console keeps a fixed number of sprites for it, set aside before the game starts.",
+                           fix: "To fix this, make it with `Array.new(capacity: 16)`, and add each thing with `<<`.")
+        end
+        refuse_shared_setup_things!(array, kind, written, place)
+        if array.size > capacity
+          raise Refused.at(place, "The Array `#{written}` of #{kind.name} things drawn as sprites, which setup puts #{array.size} things in, past its `capacity: #{capacity}`,",
+                           why: "The console keeps a fixed number of sprites for it, set aside before the game starts.",
+                           fix: "To fix this, give it a larger `capacity:`, or put fewer things in it.")
         end
 
         # A pool's name has no two underscores together, which a path from a part of a class inside a module has
         # (`Shop__Counter_1_items`, #block_self_objects), so the name the build frees is of the label without them.
         label = place_label(path).to_s.squeeze("_").delete_suffix("_").to_sym
         DrawnArray.new(@builder, array, kind, capacity: capacity, name: @builder.compiled_array_name(label, array, place),
-                                              written: written, place: place)
+                                              written: written, place: place).tap { |drawn| drawn.fill_from_setup }
+      end
+
+      # Refuses +array+'s setup things where one is put in twice, or held by another place of
+      # setup: a thing of a drawn Array is its slot in the pool, so a name for it elsewhere would
+      # not be the thing that is drawn.
+      def refuse_shared_setup_things!(array, kind, written, place)
+        holdings = setup_holdings_of(array)
+        return if array.all? { |thing| holdings[thing] == 1 }
+
+        raise Refused.at(place, "The Array `#{written}` of #{kind.name} things drawn as sprites, which setup fills with a thing put in twice or held by another place too,",
+                         why: "A thing of such an Array is its slot in the console's sprites, so another name for it would not be the thing that is drawn.",
+                         fix: "To fix this, make each thing new on the line that adds it: `drops << #{kind.name}.new(...)`.")
       end
 
       # The class of the objects +array+ holds, setup's or those the game was found to add (ObjectArrayRoom), or nil
@@ -1548,6 +1577,29 @@ module VBlank
         found = walking? && !Places.same?(object, @builder) ? path_search.path_to(object) : path_to(object)
         found ? @paths[object] = found : @unreached[object] = true
         found
+      end
+
+      # How many times setup's places hold each of +things+: once for each Array slot, field or
+      # local that reaches it, however many paths lead to that place. An Array of drawn things
+      # that setup fills holds each once.
+      def setup_holdings_of(things)
+        counts = {}.compare_by_identity
+        things.each { |thing| counts[thing] = 0 }
+        seen = {}.compare_by_identity
+        queue = [*root_objects, *builder_parts.map { |name, part| [part, [:self, name]] }, *@made,
+                 *block_self_objects].map(&:first)
+        queue.each { |start| counts[start] += 1 if counts.key?(start) }
+        until queue.empty?
+          object = queue.shift
+          next if seen.key?(object)
+
+          seen[object] = true
+          parts(object).each do |_step, part|
+            counts[part] += 1 if counts.key?(part)
+            queue << part unless part.is_a?(Numeric) || part.nil? || part.is_a?(Symbol) || part.is_a?(String)
+          end
+        end
+        counts
       end
 
       # The one search for paths that serves every target asked while a walk runs, where setup does not run and the graph

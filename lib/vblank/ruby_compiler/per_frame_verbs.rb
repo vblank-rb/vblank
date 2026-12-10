@@ -1010,10 +1010,13 @@ module VBlank
         thing.instance_of?(Array) && thing.all? { |item| item.is_a?(Struct) && !DSL::StructSettings.drawing_of(item.class).empty? }
       end
 
-      # The draw orders put by, each given its Arrays' pools, once every routine and scene is built
-      # (the first of the steps after the bodies, Builder#finalize_program): a routine built after
-      # the game loop may be what adds to an Array, and makes its pool.
+      # Records the boot calls asked for (#call_routine_at_boot), and the draw orders put by, each
+      # given its Arrays' pools, once every routine and scene is built (the first of the steps
+      # after the bodies, Builder#finalize_program): a routine built after the game loop may be
+      # what adds to an Array, and makes its pool. The boot calls come last among the boot
+      # statements, since their routines write lists that the walk made.
       def finalize_scene_sprite_handover
+        (@ruby_compiler_boot_calls || []).each { |name| at_boot(IR::Build.call(name)) }
         (@ruby_compiler_draw_orders || []).each do |things, settings, key, place|
           pools = things.map { |thing| drawn_array_given?(thing) ? drawn_pool_of(thing, place) : thing }.compact
           # An order of fewer than two things puts nothing in front of anything: what the game gave
@@ -1391,6 +1394,10 @@ module VBlank
         take_statements_since(mark).each { |statement| at_boot(statement) }
         answer
       end
+
+      # Calls the routine +name+ once before the game starts, after everything else recorded at
+      # boot: the lists a routine's lines write are made by then, whichever line asked for them.
+      def call_routine_at_boot(name) = (@ruby_compiler_boot_calls ||= []) << name
 
       # Makes a part once, in per-frame code: the block runs as setup code the first time the build
       # reaches the line, and every pass gets its answer back (Once). In setup, which runs once,

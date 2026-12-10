@@ -68,6 +68,70 @@ class DrawnOrderRoutineScene < VBlank::Scene
   def update = call(:add_drop)
 end
 
+# A scene whose setup fills the Array its drops are drawn from, as DrawnOrderScene does on its
+# first update.
+class DrawnSetupFillScene < VBlank::Scene
+  def initialize
+    @post = sprite(:post, at: [60, 100])
+    @drops = Array.new(capacity: 2)
+    @drops << DrawnFaller.new(58, 90, 1)
+    draw_in_order(@post, @drops) { |thing| thing.y }
+  end
+
+  def update
+    @drops.each { |drop| drop.y += drop.speed }
+    @drops.delete_if { |drop| drop.y > 110 }
+  end
+end
+
+# The same, which only moves the things it was set up with: no line adds to the Array or takes
+# from it.
+class DrawnSetupWalkScene < VBlank::Scene
+  def initialize
+    @post = sprite(:post, at: [60, 100])
+    @drops = Array.new(capacity: 2)
+    @drops << DrawnFaller.new(58, 90, 1)
+    draw_in_order(@post, @drops) { |thing| thing.y }
+  end
+
+  def update = @drops.each { |drop| drop.y += drop.speed }
+end
+
+# A scene whose setup puts three things in an Array that holds two.
+class DrawnOverfilledScene < VBlank::Scene
+  def initialize
+    @drops = Array.new(capacity: 2)
+    3.times { |at| @drops << DrawnFaller.new(10 * at, 90, 1) }
+  end
+
+  def update = @drops.each { |drop| drop.y += drop.speed }
+end
+
+# A scene whose setup puts a drop in its Array and keeps the same drop in a field of its own.
+class DrawnHeldDropScene < VBlank::Scene
+  attr_reader :hero
+
+  def initialize
+    @hero = DrawnFaller.new(58, 90, 1)
+    @drops = Array.new(capacity: 2)
+    @drops << @hero
+  end
+
+  def update = @drops.each { |drop| drop.y += drop.speed }
+end
+
+# A scene whose setup puts one drop in its Array twice.
+class DrawnTwiceDropScene < VBlank::Scene
+  def initialize
+    one = DrawnFaller.new(58, 90, 1)
+    @drops = Array.new(capacity: 2)
+    @drops << one
+    @drops << one
+  end
+
+  def update = @drops.each { |drop| drop.y += drop.speed }
+end
+
 # A part keeping drops drawn as sprites, which hands each to the block its caller gives.
 class DrawnDropKeeper
   attr_reader :drops
@@ -383,6 +447,54 @@ class TestDrawnArrays < Minitest::Test
     assert_equal added_by_update, added_by_routine
   end
 
+  # A scene class that fills the Array its drops are drawn from in `initialize` shows them from
+  # the first frame, as the same scene filling it on its first update does.
+  def test_a_scene_class_filling_a_drawn_array_in_its_setup
+    filled_in_setup = scene_screens { play = scene(DrawnSetupFillScene); game_loop { play.update } }
+    filled_in_update = scene_screens { play = scene(DrawnOrderScene); game_loop { play.update } }
+
+    assert_operator filled_in_setup.uniq.size, :>, 1, "the picture never changes"
+    assert_equal filled_in_update, filled_in_setup
+  end
+
+  # The same where no line adds to the Array or takes from it, so nothing in the game's code says
+  # it is a pool.
+  def test_a_scene_class_that_only_moves_the_drawn_things_its_setup_made
+    walked = scene_screens { play = scene(DrawnSetupWalkScene); game_loop { play.update } }
+    kept = scene_screens { play = scene(DrawnSetupFillScene); game_loop { play.update } }
+
+    assert_operator walked.uniq.size, :>, 1, "the picture never changes"
+    assert_equal kept.first(8), walked.first(8)
+  end
+
+  # More things put in the Array by setup than its capacity holds are refused by name, not built
+  # short.
+  def test_a_drawn_array_filled_past_its_capacity_in_setup_is_refused
+    error = assert_raises(VBlank::RubyCompiler::Refused) do
+      scene_screens do
+        play = scene(DrawnOverfilledScene)
+        game_loop { play.update }
+      end
+    end
+
+    assert_includes error.message, "capacity"
+  end
+
+  # A thing of a drawn Array is its slot, so setup's thing that another place holds too, or that
+  # is put in twice, is refused by name: a thing must be new on the line that adds it.
+  def test_a_drawn_array_filled_with_a_thing_another_place_holds_is_refused
+    [DrawnHeldDropScene, DrawnTwiceDropScene].each do |scene_class|
+      error = assert_raises(VBlank::RubyCompiler::Refused) do
+        scene_screens do
+          play = scene(scene_class)
+          game_loop { play.update }
+        end
+      end
+
+      assert_includes error.message, "new on the line that adds it"
+    end
+  end
+
   # The questions every Array answers, and a block whose answer the build knows.
   def test_questions_and_known_answers
     same_on_both_front_ends(6) do
@@ -604,7 +716,6 @@ class TestDrawnArrays < Minitest::Test
       end
     end
   end
-
 
   def test_hunt_last_adds_twice
     agrees("several adds in one step on last", reads: %i[m], passes: 2, on: COMPILER) do
