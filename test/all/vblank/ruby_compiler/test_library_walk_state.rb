@@ -64,4 +64,13 @@ class TestLibraryWalkState < Minitest::Test
 
     assert_equal 3, player[:handle_level], "set from the third pass, where the step passes 2"
   end
+
+  def test_a_library_file_may_name_numeric
+    player = played(LibraryWalkPacks::NamesNumeric) do
+      got = 0
+      game_loop { got = checked_unit(5) }
+    end
+
+    assert_equal 10, player[:got]
+  end
 end

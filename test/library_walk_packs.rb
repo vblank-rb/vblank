@@ -104,4 +104,13 @@ module LibraryWalkPacks
     end
   end
 
+  # A constant of Ruby that every library file may name.
+  module NamesNumeric
+    def checked_unit(step)
+      raise ArgumentError, "a unit is a number" unless 2.is_a?(Numeric)
+
+      step * 2
+    end
+  end
+
 end

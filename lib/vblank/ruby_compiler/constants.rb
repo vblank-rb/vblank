@@ -27,7 +27,7 @@ module VBlank
       NIL_TRUE_AND_FALSE = %i[NilClass TrueClass FalseClass].freeze
 
       # Ruby's values and the modules that work on them, which reach nothing outside the game.
-      RUBY_VALUES = %i[Array Comparable Data Float Hash Integer Math Range Rational String Struct Symbol].freeze
+      RUBY_VALUES = %i[Array Comparable Data Float Hash Integer Math Numeric Range Rational String Struct Symbol].freeze
 
       # Ruby's own errors, which reach nothing outside the game either: a game raises one to stop
       # its build with words of its own (`raise ArgumentError, "A speed is from 1 to 8."`).
