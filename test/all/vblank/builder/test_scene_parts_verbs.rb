@@ -40,7 +40,6 @@ class TestScenePartsVerbs < Minitest::Test
     score.new(tempo: 120, length: 96, parts: [score::Part.new(plays: :noise, notes: [score::Note.new(at: 0, key: :C4)])])
   end
 
-
   # A verb that declares, or is known while building, or sets how something starts.
   # A method, since a constant's blocks are shared between Ractors and no test's game code.
   def self.allowed = {
@@ -65,7 +64,8 @@ class TestScenePartsVerbs < Minitest::Test
     box: -> { box(0, 0, 8, 8) },
     built_for_computer?: -> { built_for_computer? },
     canvas: -> { canvas :paper, width: 16, height: 16, colors: :ink },
-    chance: -> { var(:lucky, 0); chance(50) },
+    # A test left over above the loop is refused, so this one is dropped.
+    chance: -> { var(:lucky, 0); chance(50).discard! },
     clock: -> { clock },
     color: -> { color(:red) },
     color_walk: -> { color_walk :ink, from: :black },
