@@ -153,6 +153,8 @@ module VBlank
       end
 
       def times_array(node, array, count)
+        return array * count if known_text_rows?(array, count)
+
         refuse_changed_times!(node, array)
         array = array.items if array.is_a?(Walk::PlayedArray)
         return make_array(node, array * count) if count.is_a?(Integer) && count >= 0
@@ -160,6 +162,14 @@ module VBlank
 
         refuse_not_built!(node, "`*` of an Array of #{array.size} items by a number the game works out") unless array.size == 1
         make_array_as_played(node, count, ArraySettings::NONE, "negative argument") { settled(array.first, node) }
+      end
+
+      # Is this `["#" * 32] * 20`: an Array the build knows, of text, times a number it knows? Ruby
+      # makes it as written: a known value the game reads (a map's rows), not an Array the console
+      # keeps.
+      def known_text_rows?(array, count)
+        count.is_a?(Integer) && count >= 0 && array.instance_of?(Array) &&
+          array.all? { |item| item.instance_of?(String) }
       end
 
       def refuse_changed_times!(node, array)
