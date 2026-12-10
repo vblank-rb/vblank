@@ -53,6 +53,15 @@ module VBlank
         declare_func(name, fast: fast, on_chip: on_chip, wrote: "func :#{name}", &block)
       end
 
+      # A routine that draws one letter of a font held in a table (DSL::ListText), with +glyph_rows+
+      # saying where the letter's parts are. The body is written in plain steps, which every
+      # lowering can run; a lowering with a quicker way to stamp a letter's rows reads +glyph_rows+
+      # and writes that instead. Asked by the words a list holds (DSL::ListText); documented there.
+      def glyph_rows_func(name, glyph_rows, &block)  # :nodoc:
+        @func_glyph_rows[name] = glyph_rows
+        declare_func(name, wrote: "func :#{name}", &block)
+      end
+
       # The names of the routines declared so far, scenes' among them. Asked by the build of an
       # unpacking routine, to tell which routines each of its parts declared
       # (Original::PartPrograms).

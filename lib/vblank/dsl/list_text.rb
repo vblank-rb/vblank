@@ -21,6 +21,7 @@ module VBlank
         @list = list
         @font = font
         @color = color
+        @tables = builder.canvas_font_tables(font)
       end
 
       def draw(x, y, from, length)
@@ -44,37 +45,55 @@ module VBlank
       def routine
         @routine ||= begin
           name = part(:line)
-          tables = @builder.canvas_font_tables(@font)
+          glyph = glyph_routine
           builder = @builder
           list = @list
-          color = @color
           pen = var(:pen)
-          top = var(:top)
           at = var(:at)
           letters = var(:letters)
           code = var(:code)
           wide = var(:wide)
-          bits = var(:bits)
-          rows = tables.rows
-          widths = tables.widths
-          tall = tables.height
-          gap = tables.spacing
+          widths = @tables.widths
+          gap = @tables.spacing
           @builder.func(name) do
             builder.repeat(letters) do
               code = list[at]
               wide = widths[code]
-              builder.repeat(tall) do |row|
-                bits = rows[(code * tall) + row]
-                builder.repeat(wide) do |col|
-                  builder.draw_rect_at(pen + col, top + row, 1, 1, color) if ((bits >> (wide - 1 - col)) & 1) == 1
-                end
-              end
+              builder.call(glyph)
               pen += wide + gap
               at += 1
             end
           end
           name
         end
+      end
+
+      # The routine that paints the letter in :code, which is :wide across, with its top left at
+      # :pen and :top: each lit pixel a rectangle of its own, where a lowering has no quicker way.
+      # It says where the letter's parts are, so a lowering that can stamp a letter's rows whole
+      # does (Func#glyph_rows).
+      def glyph_routine
+        name = part(:glyph)
+        builder = @builder
+        color = @color
+        pen = var(:pen)
+        top = var(:top)
+        code = var(:code)
+        wide = var(:wide)
+        bits = var(:bits)
+        rows = @tables.rows
+        tall = @tables.height
+        spelled = [part(:code), part(:wide), part(:pen), part(:top), rows.name, tall, color,
+                   VBlank::Builder::Canvases::LETTER_CODES * tall]
+        @builder.glyph_rows_func(name, spelled) do
+          builder.repeat(tall) do |row|
+            bits = rows[(code * tall) + row]
+            builder.repeat(wide) do |col|
+              builder.draw_rect_at(pen + col, top + row, 1, 1, color) if ((bits >> (wide - 1 - col)) & 1) == 1
+            end
+          end
+        end
+        name
       end
     end
   end

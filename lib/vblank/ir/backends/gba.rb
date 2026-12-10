@@ -33,6 +33,7 @@ require_relative "gba/held_tiles" # a held background's cell changes, written to
 require_relative "gba/background_drawing" # putting background layers up, and changing them as the game runs
 require_relative "gba/framebuffer"
 require_relative "gba/scene_entry"
+require_relative "gba/glyph_rows_stamp" # one letter of a font held in a table, a row of bits at a time
 require_relative "gba/drawing"
 require_relative "gba/quick_memory_plan" # what goes in the quick memory, worked out from plain numbers
 require_relative "gba/top_of_quick_memory" # what the build holds back at its top: the stack, the divide routines
@@ -663,7 +664,6 @@ module VBlank
                                    build_options: { fast_cartridge: @fast_cartridge, fast_code: @fast_code,
                                                     stack_room: @stack_room })
         end
-
 
         # The runs of the sprite table drawn in an order the program works out, given the way a
         # reader of the finished cartridge needs them (see BuildRecord#sprite_runs).
@@ -1972,7 +1972,6 @@ module VBlank
 
         BG_SHARED_PAL = :__bg_shared_pal   # The one palette every layer indexes into
         BG_SHARED_CHAR = :__bg_shared_char # Every layer's tile pictures, uploaded as one piece
-
 
         # How many cells one screen block holds: a block is 2K and a regular map's cell is
         # a halfword, so 32x32 of them is exactly one.

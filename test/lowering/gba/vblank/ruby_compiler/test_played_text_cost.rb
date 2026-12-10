@@ -32,20 +32,30 @@ class TestPlayedTextCost < Minitest::Test
     assert_operator built - base, :<=, FORMAT_BUDGET
   end
 
-  # A gap, written here so it cannot grow unseen: `draw_text` of a list of character codes (DSL::ListText) reads each
-  # letter's rows out of the font's tables as the game runs and paints each lit pixel as a rectangle, so a letter costs
-  # several times what a digit of `draw_number` does. Played text is drawn that way. Drawing "S #{s}" costs this many
-  # instructions a frame at most, where `draw_number s, 8, 8, :white, digits: 4` costs about a fifth of it. The way to close
-  # it is a faster ListText routine (a letter's rows blitted whole, as a known word is), which every list of codes then gets.
-  DRAW_GAP_INSTRUCTIONS = 5600
+  # Drawing "S #{s}" (two letters and the digits of s) costs no more than this many instructions a
+  # frame, where `draw_number s, 8, 8, :white, digits: 4` costs about four fifths of it. It was five
+  # times that when each lit pixel was a rectangle of its own.
+  DRAW_INSTRUCTIONS = 1250
 
-  def test_drawing_played_text_is_the_known_gap_to_draw_number
+  # A letter of a list of character codes (DSL::ListText) is drawn by the same kind of loop
+  # `draw_number` draws a digit with: the row of the letter read once, then a store for each lit
+  # pixel and nothing for the unlit ones. So the digits of played text cost no more than the
+  # digits `draw_number` draws, the letter's width and the next letter's place included.
+  SAME_DIGITS_RATIO = 1.0
+
+  def test_drawing_played_text_costs_about_what_drawing_a_number_does
     base = profiled { s = 5; game_loop { s += 1 } }
     text = profiled { s = 5; game_loop { s += 1; draw_text "S #{s}", 8, 8, :white } }
+
+    assert_operator text - base, :<=, DRAW_INSTRUCTIONS
+  end
+
+  def test_drawing_the_digits_of_played_text_costs_about_what_draw_number_does
+    base = profiled { s = 5; game_loop { s += 1 } }
+    text = profiled { s = 5; game_loop { s += 1; draw_text "#{s}", 8, 8, :white } }
     number = profiled { s = 5; game_loop { s += 1; draw_number s, 8, 8, :white, digits: 4 } }
 
-    assert_operator text - base, :<=, DRAW_GAP_INSTRUCTIONS
-    assert_operator text - base, :>, 2 * (number - base), "drawing played text is no longer the gap: say so, and tighten the pin"
+    assert_operator text - base, :<=, SAME_DIGITS_RATIO * (number - base)
   end
 
   private

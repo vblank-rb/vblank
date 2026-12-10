@@ -15,7 +15,6 @@ module VBlank
     # The behaviour every node shares (children, parent, walking, categories) is mixed in
     # from {Node} and names no kind, so nothing here is known to it.
     module Nodes
-
       class Abs
         include Node
         kind :abs
@@ -1158,12 +1157,26 @@ module VBlank
       # scene while it measures it: a list of frames, each the buttons down on it, played round
       # and round. nil for a scene measured with nothing pressed, and for every routine that is
       # not a scene. Nothing the routine does depends on it, so no lowering reads it.
+      #
+      # +glyph_rows+ marks a routine whose body draws one letter of a font held in a table, in a
+      # plain loop over rows and columns that any lowering can run. It lists, in this order, what a
+      # lowering needs to draw the letter some quicker way and write that in place of the body:
+      #
+      # * the names of the variables holding the letter's code, its width, and the left and top
+      #   of where it goes;
+      # * the name of the table holding a row of bits for each row of each letter, letter after
+      #   letter, a row's leftmost pixel the highest of its width's bits;
+      # * how many rows a letter has, the colour it is drawn in, and how many entries the table has.
+      #
+      # The body still says what the routine does, and a lowering with no quicker way lowers it as
+      # it is.
       class Func
         include Node
         kind :func
         declaration!
         category :control
-        operands name: :name, fast: :flag, loads_first: :flag, on_chip: :flag, measure_holding: :list
+        operands name: :name, fast: :flag, loads_first: :flag, on_chip: :flag, measure_holding: :list,
+                 glyph_rows: :list
       end
 
       # A part of the picture that everything inside this stays within. Whatever the children

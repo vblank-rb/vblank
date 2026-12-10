@@ -79,6 +79,7 @@ module VBlank
             @placement = placement
             # What a scene does once as it takes over, and the notes saying whose is up.
             @scene_entry = SceneEntry.new(emitter: emitter, primitives: primitives)
+            @glyph_rows_stamp = GlyphRowsStamp.new(emitter: emitter, primitives: primitives, framebuffer: framebuffer)
             @background_drawing.scene_entry = @scene_entry
             @layout = nil
           end
@@ -87,6 +88,11 @@ module VBlank
             @layout = value
             @scene_entry.layout = value
           end
+
+          # The body of a routine that draws one letter of a font held in a table (Func#glyph_rows),
+          # written in place of the loops the program says, on a screen painted straight into video
+          # memory.
+          def emit_glyph_rows_body(glyph_rows) = @glyph_rows_stamp.emit_body(glyph_rows)
 
           # The notes saying whose scenery and sprite pictures are up, for code outside a scene
           # that touches what the scene put up (see PaletteTint#emit_recolored_banks).
@@ -2148,7 +2154,6 @@ module VBlank
             @emitter.emit(ASM.add_reg(2, 2, 1))            # r2 = the pixel's VRAM address
             @emitter.emit(ASM.store_halfword(8, 2))        # write the color
           end
-
         end
       end
     end

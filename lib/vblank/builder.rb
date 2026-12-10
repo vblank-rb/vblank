@@ -198,6 +198,7 @@ module VBlank
       @tile_pose_sets = {}     # a pose drawn from sprite tiles → the set's name
       @func_fast = {}          # name → where the author insisted the routine live (func fast:)
       @func_on_chip = {}       # name → true for a routine to run on a cartridge's chip (func on_chip:)
+      @func_glyph_rows = {}    # name → where a letter's parts are, for a routine that draws one (Func#glyph_rows)
       @scene_loads_first = {}  # scene routine → true where its work waits a pass (scene loads_first:)
       @scene_measure_holding = {} # scene routine → the frames of buttons it is measured holding (scene measure_holding:)
       @dump_requests = []      # function names to disassemble from the lowered ROM
@@ -873,7 +874,7 @@ module VBlank
           @scene_laid_out = @scene_routines&.[](name) # the scene this body is, by its name, or nil
           setup = begin_body_with_scene_setup(name, default_screen_mode)
           push_container(Build.func(name, fast: @func_fast[name], loads_first: @scene_loads_first[name],
-                                          on_chip: @func_on_chip[name],
+                                          on_chip: @func_on_chip[name], glyph_rows: @func_glyph_rows[name],
                                           measure_holding: @scene_measure_holding[name])) do
             add_scene_setup_to_body(setup) if setup
             with_part_owners_of_routine(name) { run_block(&block) }

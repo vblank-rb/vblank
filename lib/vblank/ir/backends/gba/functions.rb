@@ -115,7 +115,11 @@ module VBlank
                 # that has that pass to itself.
                 @drawing.emit_return_on_arrival_pass(name)
               end
-              fnode.children.each { |stmt| @lowering.statement(stmt) }
+              if fnode.kind == :func && fnode.glyph_rows && @lowering.mode == Modes::DIRECT
+                @drawing.emit_glyph_rows_body(fnode.glyph_rows)
+              else
+                fnode.children.each { |stmt| @lowering.statement(stmt) }
+              end
             end
             @emitter.emit(ASM.pop(15))                           # pop {pc}  (return)
             @fault_stops&.emit_pending # where its stops go, inside its span
