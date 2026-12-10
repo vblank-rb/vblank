@@ -32,9 +32,10 @@ module VBlank
       # The compiler made the variable +name+ for a place of the game's.
       def note_own(name) = @own << name
 
-      # The changing +word+ was asked of +receiver+ at +place+.
+      # The changing +word+ was asked of +receiver+ at +place+. A number with no name of its own
+      # (a field of a pool's thing) is no variable a `var` line made, so it takes none's number.
       def note_change(receiver, word, place)
-        @changes << Change.new(name: receiver.name, word: word, place: place) if receiver.is_a?(DSL::Value) && receiver.handle?
+        @changes << Change.new(name: receiver.name, word: word, place: place) if receiver.is_a?(DSL::Value) && receiver.handle? && receiver.name
       end
 
       # Per-frame code used +value+, what setup left in the place +key+ (a local, a field or an item), which the

@@ -249,4 +249,17 @@ class TestVarCopiesInAModule < Minitest::Test
       game_loop { h += 1; VarCopyHolder.part.x.each { |each_number| m = each_number } }
     end
   end
+
+  # A word asked of a field of a pool's thing (`m.x.approach!`) is a place with no `var` line's
+  # name, so it takes no variable's number and the build goes on.
+  def test_a_word_asked_of_a_pool_fields_number_builds
+    VBlank.build("FIELD", console: :gba, out: StringIO.new, err: StringIO.new) do
+      movers = pool :mover, x: 0.0, capacity: 4
+      game_loop do
+        movers.spawn(x: 9.0)
+        movers.each { |m| m.x.approach! 10.0, 0.25 }
+        halt
+      end
+    end
+  end
 end
