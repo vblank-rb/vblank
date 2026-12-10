@@ -65,6 +65,10 @@ module VBlank
         builder.respond_to?(name) && walked_library_method?(builder.method(name))
       end
 
+      # Is +receiver+ a handle whose methods are written as game code, so a game's walk walks them
+      # where it calls them (a picture of `redraw_on_change`)? A menu's handles are run as Ruby.
+      def walked_handle?(receiver) = receiver.is_a?(Effects::Packs::RedrawOnChange::Shown)
+
       # Is +name+ on +receiver+ a verb, or a method of a handle the DSL hands a game?
       def verb?(receiver, name)
         return UnpackingHandles.game_method?(receiver, name) if UnpackingHandles.handle?(receiver)
@@ -73,7 +77,7 @@ module VBlank
         owner = receiver.method(name).owner
         modules = receiver.is_a?(Builder) ? VERB_MODULES : HANDLE_MODULES
         return false if COMPILER_METHODS.include?(name)
-        return false if receiver.is_a?(Builder) && walked_library_method?(receiver.method(name))
+        return false if walked_library_method?(receiver.method(name)) && (receiver.is_a?(Builder) || walked_handle?(receiver))
 
         modules.include?(owner) && (receiver.is_a?(Builder) || HANDLE_MODULES.any? { |kind| receiver.is_a?(kind) })
       end

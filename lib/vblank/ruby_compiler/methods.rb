@@ -631,7 +631,26 @@ module VBlank
         given = value(node.value)
         return write_builder_note(node, given) if builder_note?(given)
 
-        write_field(node, @self, node.name, given)
+        write_instance_field(node, given)
+      end
+
+      # Writes +given+ to this object's instance variable. In VBlank's own code an instance
+      # variable that holds a variable of the game (`@todo = builder.var(...)`) is the variable
+      # for good, so a later write changes what it holds (`store!`), as Ruby changes the object.
+      def write_instance_field(node, given)
+        held = library_handle_field(node)
+        return write_field(node, @self, node.name, given) if held.nil? || (given.is_a?(DSL::Value) && given.handle?)
+
+        held.store!(given)
+        given
+      end
+
+      # The variable of the game that a field holds in the library's own code, or nil.
+      def library_handle_field(node)
+        return nil unless library_walk? && !@self.equal?(@builder) && !@self.is_a?(Kinds::Made) && Places.field_set?(@self, node.name)
+
+        held = Places.field_start(@self, node.name)
+        held if held.is_a?(DSL::Value) && held.handle?
       end
 
       # Is +given+, written to an instance variable of the builder in VBlank's own code, a note the
@@ -666,7 +685,7 @@ module VBlank
           return note_written(variable).read
         end
 
-        write_field(node, @self, node.name, apply(node, now, operator, [given], {}))
+        write_instance_field(node, apply(node, now, operator, [given], {}))
       end
 
       # `point.x += 1` and its relatives: the receiver, the reader, the right side, the operator,

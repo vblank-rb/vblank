@@ -119,4 +119,27 @@ class TestLibraryWalkState < Minitest::Test
 
     game.checked_program(err: nil, console: :gba)
   end
+
+  # A picture of redraw_on_change is an object of the library whose methods are written as game
+  # code, and whose `@todo` holds a variable of the game: `changed` and `draw` change it, they do
+  # not replace it.
+  def test_the_methods_of_a_redraw_on_change_picture_change_the_variable_it_holds
+    game = VBlank.game("PICTURE", consoles: %i[gba], plain_ruby: :compiled) do
+      screen :bitmap
+      clear_screen :black
+      pass = 0
+      bar = redraw_on_change(:bar) { fill_rect 0, 0, 240, 40, :red }
+      game_loop do
+        pass += 1
+        bar.changed if pass == 2
+        bar.draw
+        fill_rect 100, 10, 20, 20, :green if pass == 3
+      end
+    end
+    mark = ->(frames) { game_player.run(game.program(console: :gba), frames: frames).screen.pixel(105, 15) }
+
+    assert_equal VBlank::Testing.shown(:black), mark.call(1), "nothing is painted before a change"
+    assert_equal VBlank::Testing.shown(:red), mark.call(2), "the change paints the picture"
+    assert_equal VBlank::Testing.shown(:green), mark.call(5), "and a pass with no change leaves what is drawn on top"
+  end
 end
