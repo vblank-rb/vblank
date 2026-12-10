@@ -484,7 +484,17 @@ module VBlank
         walked = SetupVerbs.new
         names.each do |name|
           walked.define_method(name) do |*arguments, **keywords, &block|
-            return super(*arguments, **keywords, &block) if block || !outside_frame? || @ruby_compiler_walking_setup_verb
+            # A verb handed a block, and a helper the verb calls while it runs, run as Ruby.
+            return super(*arguments, **keywords, &block) if !outside_frame? || @ruby_compiler_walking_setup_verb
+
+            if block
+              @ruby_compiler_walking_setup_verb = true
+              begin
+                return super(*arguments, **keywords, &block)
+              ensure
+                @ruby_compiler_walking_setup_verb = false
+              end
+            end
 
             walk_library_verb_in_setup(method(name).super_method, arguments, keywords)
           end

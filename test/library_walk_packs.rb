@@ -133,6 +133,16 @@ module LibraryWalkPacks
     end
   end
 
+  # A verb given a block above the loop, which asks a public helper of its file for what it keeps.
+  module VerbWithBlockAndHelper
+    def keep_block_answer(&block)
+      kept_answers[:block] = block.call
+      nil
+    end
+
+    def kept_answers = @kept_answers ||= {}
+  end
+
   # A verb that writes numbers of a light, given known numbers.
   module WritesLightNumbers
     def dim_the_light_fully

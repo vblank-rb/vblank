@@ -97,4 +97,14 @@ class TestLibraryWalkState < Minitest::Test
 
     assert_equal 3, player[:pick], "the game played all three passes"
   end
+
+  def test_a_verb_given_a_block_above_the_loop_may_call_a_helper_of_its_file
+    player = played(LibraryWalkPacks::VerbWithBlockAndHelper, frames: 2) do
+      keep_block_answer { 7 }
+      ticks = 0
+      game_loop { ticks += 1 }
+    end
+
+    assert_equal 2, player[:ticks]
+  end
 end
