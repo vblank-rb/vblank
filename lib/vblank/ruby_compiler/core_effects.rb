@@ -74,6 +74,8 @@ module VBlank
       # Is +name+ asked of +receiver+, given +arguments+, a pure core method? `!` is, of every class here: a game's
       # object may have a `!` of its own, which is walked.
       def pure?(receiver, name, arguments = [])
+        return true if asks_kind_only?(receiver, name)
+
         if receiver.instance_of?(Array)
           return true if ARRAY_SHAPE.include?(name)
           return true if ARRAY_OF_WORDS.include?(name) && words?(receiver) && arguments.all? { |given| words?(given) }
@@ -90,6 +92,12 @@ module VBlank
         kept = PURE[receiver.class] || LIBRARY_READERS[receiver.class] or return false
 
         name == :! || kept.include?(name)
+      end
+
+      # Is `is_a?`, `kind_of?` or `nil?` asked of an Array, a Hash or a Range written out? Its class
+      # is the same on every pass.
+      def asks_kind_only?(receiver, name)
+        [Array, Hash, Range].any? { |kind| receiver.instance_of?(kind) } && KIND_QUESTIONS.include?(name)
       end
 
       # Is +receiver+ one of VBlank's own values, a handle a verb gave setup (a status bar, a list of sounds) or a
