@@ -26,6 +26,52 @@ module StatusBarGames
     b.program
   end
 
+  # A game for this run's console, built on the compiler as a game file is built: the block is read
+  # as game code, where `program` plays it on a builder. A game whose bar moves is one of these,
+  # since `move_to` is written as game code.
+  def compiled_program(name, &block)
+    VBlank.game(name, consoles: [game_console], plain_ruby: :compiled, &block)
+          .program(console: game_console, variant: VBlank::Testing.variant)
+  end
+
+  # The art and tiles of #bar_game, drawn into +game+: a red field with a blue row every fourth row,
+  # and a green bar's tiles.
+  def self.draw_bar_art(game)
+    game.instance_eval do
+      screen :tiled
+      image(:red_art, "#" => :red) { Minitest::Test::SOLID_TILE }
+      image(:blue_art, "#" => :blue) { Minitest::Test::SOLID_TILE }
+      image(:green_art, "#" => :green) { Minitest::Test::SOLID_TILE }
+      tiles :field_tiles, "#" => :red_art, "o" => :blue_art
+      tiles :bar_tiles, "#" => :green_art, "o" => :blue_art
+    end
+  end
+
+  # The art, tiles and field of #bar_game_under_a_sprite, drawn into +game+, before its bar and its
+  # sprite.
+  def self.draw_bar_under_a_sprite(game)
+    game.instance_eval do
+      screen :tiled
+      image(:red_art, "#" => :red) { Minitest::Test::SOLID_TILE }
+      image(:green_art, "#" => :green) { Minitest::Test::SOLID_TILE }
+      image(:ball, "#" => :white) { Minitest::Test::SOLID_TILE }
+      tiles :field_tiles, "#" => :red_art
+      tiles :bar_tiles, "#" => :green_art
+      background :field, tiles: :field_tiles, map: Array.new(32) { "#" * 32 }
+    end
+  end
+
+  # The art and tiles of #movable_bar_game, drawn into +game+: a red field and a green bar.
+  def self.draw_movable_bar_art(game)
+    game.instance_eval do
+      screen :tiled
+      image(:red_art, "#" => :red) { Minitest::Test::SOLID_TILE }
+      image(:green_art, "#" => :green) { Minitest::Test::SOLID_TILE }
+      tiles :field_tiles, "#" => :red_art
+      tiles :bar_tiles, "#" => :green_art
+    end
+  end
+
   # A field of red tiles with a blue row every fourth row, scrolled down a pixel a pass, and a
   # green bar two rows tall whose top is at the bottom of the screen less +from_bottom+. The game
   # loop's body is handed the bar and a counter of the passes.

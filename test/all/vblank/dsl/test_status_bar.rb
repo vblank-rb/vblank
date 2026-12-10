@@ -14,7 +14,17 @@ class TestStatusBarHandle < Minitest::Test
   # The game slides the bar down three rows a pass until it is out of view, and the field shows
   # at the bottom of the screen again. A row past the bottom is the bottom.
   def test_the_bar_slides_down_out_of_view_and_the_field_shows_under_it
-    prog = bar_game { |bar, step| bar.move_to bar.top + 3 if step > 1 }
+    prog = compiled_program("BARSLIDE") do
+      StatusBarGames.draw_bar_art(self)
+      field = background :field, tiles: :field_tiles, map: Array.new(32) { |r| ((r % 4).zero? ? "o" : "#") * 32 }
+      bar = status_bar :score, tiles: :bar_tiles, map: ["#" * 32, "#" * 32], top: screen_height - 16
+      step = 0
+      game_loop do
+        field.scroll_by 0, 1
+        bar.move_to bar.top + 3 if step > 1
+        step += 1
+      end
+    end
     bottom = screen_height - 1
 
     assert_equal GREEN, picture(prog, 2).pixel(8, bottom)
@@ -25,7 +35,15 @@ class TestStatusBarHandle < Minitest::Test
 
   # A row above the top of the screen is the top: the whole screen is the bar.
   def test_a_bar_moved_above_the_top_covers_the_whole_screen
-    prog = bar_game { |bar, _step| bar.move_to(-20) }
+    prog = compiled_program("BARTOP") do
+      StatusBarGames.draw_bar_art(self)
+      field = background :field, tiles: :field_tiles, map: Array.new(32) { |r| ((r % 4).zero? ? "o" : "#") * 32 }
+      bar = status_bar :score, tiles: :bar_tiles, map: ["#" * 32, "#" * 32], top: screen_height - 16
+      game_loop do
+        field.scroll_by 0, 1
+        bar.move_to(-20)
+      end
+    end
 
     assert_equal GREEN, picture(prog, 4).pixel(8, 8)
     assert_equal BLACK, picture(prog, 4).pixel(8, 40), "past its two rows"
@@ -51,10 +69,17 @@ class TestStatusBarHandle < Minitest::Test
   # Moved and covering in one pass, the menu comes up whole: no frame shows the bar at its new row
   # with a sprite over it. The run checks every pass's picture.
   def test_a_bar_raised_and_covering_in_one_pass_hides_the_sprites_on_that_frame
-    prog = bar_game_under_a_sprite do |bar, step|
-      if step == 3
-        bar.move_to screen_height - 32
-        bar.covers_sprites = true
+    prog = compiled_program("BARRAISED") do
+      StatusBarGames.draw_bar_under_a_sprite(self)
+      bar = status_bar :score, tiles: :bar_tiles, map: ["#" * 32, "#" * 32], top: screen_height - BAR_HEIGHT
+      sprite :ball, at: [40, screen_height - BAR_HEIGHT - 4]
+      step = 0
+      game_loop do
+        if step == 3
+          bar.move_to screen_height - 32
+          bar.covers_sprites = true
+        end
+        step += 1
       end
     end
 
@@ -63,10 +88,17 @@ class TestStatusBarHandle < Minitest::Test
 
   # A bar raised to the top covers every sprite.
   def test_a_bar_at_the_top_of_the_screen_covering_sprites_hides_them_all
-    prog = bar_game_under_a_sprite do |bar, step|
-      if step == 3
-        bar.move_to 0
-        bar.covers_sprites = true
+    prog = compiled_program("BARATTOP") do
+      StatusBarGames.draw_bar_under_a_sprite(self)
+      bar = status_bar :score, tiles: :bar_tiles, map: ["#" * 32, "#" * 32], top: screen_height - BAR_HEIGHT
+      sprite :ball, at: [40, screen_height - BAR_HEIGHT - 4]
+      step = 0
+      game_loop do
+        if step == 3
+          bar.move_to 0
+          bar.covers_sprites = true
+        end
+        step += 1
       end
     end
 

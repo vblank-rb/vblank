@@ -12,13 +12,13 @@ class TestStatusBarOnTheAdvance < Minitest::Test
 
   # A painted screen, then a tiled one with a bar moved to the top.
   def test_a_bar_beside_a_painted_screen
-    prog = program do
+    prog = compiled_program("BARPAINT") do
       image(:red_art, "#" => :red) { SOLID_TILE }
       image(:green_art, "#" => :green) { SOLID_TILE }
       tiles :field_tiles, "#" => :red_art
       tiles :bar_tiles, "#" => :green_art
-      state = var :state, 0
-      tick = var :tick, 0
+      state = 0
+      tick = 0
       scene(:paint) do
         screen :bitmap
         fill_rect 0, 40, 40, 8, :blue
@@ -33,7 +33,10 @@ class TestStatusBarOnTheAdvance < Minitest::Test
         tick += 1
         state = 1 if tick == 6
         state = 0 if tick == 12
-        call({ 0 => :paint, 1 => :play }, number: :state)
+        case state
+        when 0 then call :paint
+        when 1 then call :play
+        end
       end
     end
 

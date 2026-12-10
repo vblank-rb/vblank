@@ -19,7 +19,7 @@ module ColorScreenGames
   # two rows tall with a white cell at each end of its first row, and a white square walking down
   # through the bar. The bar starts at the foot of the screen and climbs a row a pass until its top
   # is 100 rows down; from the eighth pass it covers the sprites.
-  BAR = Ractor.make_shareable(VBlank.game("BORDERBAR", consoles: %i[gbc gba], variants: { gba: :color_screen }) do
+  BAR = Ractor.make_shareable(VBlank.game("BORDERBAR", consoles: %i[gbc gba], variants: { gba: :color_screen }, plain_ruby: :compiled) do
     screen :tiled
     image(:red_art, "#" => :red) { "########\n" * 8 }
     image(:blue_art, "#" => :blue) { "########\n" * 8 }

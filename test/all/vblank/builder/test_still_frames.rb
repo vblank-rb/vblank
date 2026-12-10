@@ -284,16 +284,23 @@ class TestStillFrames < Minitest::Test
   # A status bar slid down off the field it covered: the field shows where the bar was.
   def test_a_status_bar_moved_on_a_still_screen_shows_the_field_where_it_was
     bar_row = screen_height - 40
-    prog = still_game do
+    prog = VBlank.game("STILLBAR", consoles: [game_console], plain_ruby: :compiled) do
+      screen :tiled
+      image(:red_art, "#" => :red) { SOLID_TILE }
+      image(:blue_art, "#" => :blue) { SOLID_TILE }
+      image(:green_art, "#" => :green) { SOLID_TILE }
+      image(:ball, "#" => :white) { SOLID_TILE }
+      tiles :set, "#" => :red_art, "o" => :blue_art, "g" => :green_art
+      sprite :ball, at: [120, 90]
       field = background :field, tiles: :set, map: RED_FIELD
       bar = status_bar :score, tiles: :set, map: ["g" * 32] * 5, top: bar_row
-      tick = var :tick, 0
+      tick = 0
       game_loop do
         field.scroll_to(*SCROLL)
         tick += 1
         bar.move_to screen_height if tick == CHANGE_AT
       end
-    end
+    end.program(console: game_console, variant: VBlank::Testing.variant)
 
     assert_equal RED, shown_at_the_end(prog, [8, bar_row + 4])
   end

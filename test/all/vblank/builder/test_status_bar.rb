@@ -263,22 +263,20 @@ class TestStatusBar < Minitest::Test
   # A bar moved in the pass its field first goes up shows at the row it was moved to on that frame:
   # nothing has put it up from its corner.
   def test_a_bar_moved_in_the_pass_its_field_first_goes_up_shows_moved
-    prog = program do
+    prog = compiled_program("BARMOVED") do
       screen :tiled
       image(:red_art, "#" => :red) { SOLID_TILE }
       image(:green_art, "#" => :green) { SOLID_TILE }
       tiles :field_tiles, "#" => :red_art
       tiles :bar_tiles, "#" => :green_art
-      step = var :step, 0
-      bar = nil
-      func(:put_up_bar) { bar = status_bar :score, tiles: :bar_tiles, map: ["#" * 32, "#" * 32], top: screen_height - 16 }
+      step = 0
+      bar = status_bar :score, tiles: :bar_tiles, map: ["#" * 32, "#" * 32], top: screen_height - 16
       func(:put_up_field) do
         background :field, tiles: :field_tiles, map: Array.new(32) { "#" * 32 }
         bar.move_to screen_height - 40
       end
       game_loop do
         call :put_up_field
-        call :put_up_bar if step >= 3
         step += 1
       end
     end
@@ -290,14 +288,12 @@ class TestStatusBar < Minitest::Test
   # A bar placed before anything has put it up shows at the row it was placed at, from the first
   # background put up: only its own line puts it at the row it was declared with.
   def test_a_bar_placed_before_it_first_goes_up_shows_where_it_was_placed
-    prog = movable_bar_game do
-      step = var :step, 0
-      call :move_bar
+    prog = compiled_program("BARPLACED") do
+      StatusBarGames.draw_movable_bar_art(self)
+      bar = status_bar :score, tiles: :bar_tiles, map: ["#" * 32, "#" * 32], top: screen_height - BAR_HEIGHT
+      bar.move_to screen_height - 40
       background :field, tiles: :field_tiles, map: Array.new(32) { "#" * 32 }
-      game_loop do
-        call :put_up_bar if step >= 3
-        step += 1
-      end
+      game_loop { wait_vblank }
     end
 
     assert_equal GREEN, picture(prog, 1).pixel(8, screen_height - 30), "the bar's placed top"
@@ -306,13 +302,14 @@ class TestStatusBar < Minitest::Test
 
   # ...and one placed in an earlier pass stays there while its field goes up again on every pass.
   def test_a_bar_placed_in_an_earlier_pass_stays_placed_as_its_field_goes_up_again
-    prog = movable_bar_game do
-      step = var :step, 0
+    prog = compiled_program("BARPLACEDEARLIER") do
+      StatusBarGames.draw_movable_bar_art(self)
+      bar = status_bar :score, tiles: :bar_tiles, map: ["#" * 32, "#" * 32], top: screen_height - BAR_HEIGHT
+      step = 0
       func(:put_up_field) { background :field, tiles: :field_tiles, map: Array.new(32) { "#" * 32 } }
       game_loop do
         call :put_up_field
-        call :move_bar if step == 0
-        call :put_up_bar if step >= 5
+        bar.move_to screen_height - 40 if step == 0
         step += 1
       end
     end
@@ -338,10 +335,31 @@ class TestStatusBar < Minitest::Test
   # row it was declared with, until the game places it again — as a background comes back to its
   # corner and its first map.
   def test_a_scene_that_comes_back_puts_its_bar_up_as_declared
-    prog = scene_leaves_and_comes_back do |tick|
-      bar = status_bar :score, tiles: :bar_tiles, map: ["#" * 32, "#" * 32], top: screen_height - 16
-      bar.move_to 40 if tick == 2
-      bar.set_tile 1, 0, "o" if tick == 3
+    prog = compiled_program("BARBACK") do
+      screen :tiled
+      image(:red_art, "#" => :red) { SOLID_TILE }
+      image(:green_art, "#" => :green) { SOLID_TILE }
+      image(:blue_art, "#" => :blue) { SOLID_TILE }
+      tiles :field_tiles, "#" => :red_art
+      tiles :bar_tiles, "#" => :green_art, "o" => :blue_art
+      background :field, tiles: :field_tiles, map: Array.new(32) { "#" * 32 }
+      state = 0
+      tick = 0
+      scene(:play) do
+        bar = status_bar :score, tiles: :bar_tiles, map: ["#" * 32, "#" * 32], top: screen_height - 16
+        bar.move_to 40 if tick == 2
+        bar.set_tile 1, 0, "o" if tick == 3
+      end
+      scene(:pause) {}
+      game_loop do
+        tick += 1
+        state = 1 if tick == 5
+        state = 0 if tick == 8
+        case state
+        when 0 then call :play
+        when 1 then call :pause
+        end
+      end
     end
 
     assert_equal GREEN, picture(prog, 4).pixel(20, 44), "moved up"
