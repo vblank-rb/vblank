@@ -524,6 +524,7 @@ module VBlank
     def library_game_code?(path) = LIBRARY_GAME_CODE.include?(path)
 
     SetupHandles.walk_in_setup(DSL::PassJob)
+    SetupHandles.walk_in_setup(DSL::StatusBar)
 
     # Refuses +block+, handed to +name+ in +builder+'s game, where it is the game's own and the game is on the compiler
     # (BlockTakers): run as plain Ruby, what the cartridge must do would be done once, while building.

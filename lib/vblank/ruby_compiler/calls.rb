@@ -91,7 +91,8 @@ module VBlank
       # Is +receiver+ a handle whose methods are written as game code, so a game's walk walks them
       # where it calls them (a picture of `redraw_on_change`)? A menu's handles are run as Ruby.
       def walked_handle?(receiver)
-        receiver.is_a?(Effects::Packs::RedrawOnChange::Shown) || receiver.is_a?(DSL::Bounds) || receiver.is_a?(DSL::PassJob)
+        receiver.is_a?(Effects::Packs::RedrawOnChange::Shown) || receiver.is_a?(DSL::Bounds) || receiver.is_a?(DSL::PassJob) ||
+          receiver.is_a?(DSL::StatusBar)
       end
 
       # Is +name+ on +receiver+ a verb, or a method of a handle the DSL hands a game?
