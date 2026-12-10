@@ -9,6 +9,11 @@ module VBlank
     module SetupHandles
       module_function
 
+      # Methods that hand their block to the builder's own code and run no game code of their
+      # own, so a game never calls them and the wrapper would only hide that they take a block
+      # (BlockTakers::HANDLES_TAKING_NONE).
+      YIELDING = %i[with_step_being_built].freeze
+
       # Puts the walk in front of each public method of +handle_class+ that is written as game code.
       # A call given a block, or made while no game is being built or while a library method is
       # already walked, runs as Ruby.
@@ -19,10 +24,11 @@ module VBlank
         walked = PerFrameVerbs::SetupVerbs.new
         handle_class.public_instance_methods(false).each do |name|
           next unless Calls.walked_library_method?(handle_class.instance_method(name))
+          next if YIELDING.include?(name)
 
           walked.module_eval(<<~RUBY, __FILE__, __LINE__ + 1)
-            def #{name}(*arguments, **keywords, &block)
-              return super unless block.nil? && RubyCompiler::SetupHandles.walks_in_setup?
+            def #{name}(*arguments, **keywords)
+              return super if block_given? || !RubyCompiler::SetupHandles.walks_in_setup?
               RubyCompiler::SetupHandles.walk(self, :#{name}, arguments, keywords)
               self
             end
