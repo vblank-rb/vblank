@@ -659,7 +659,16 @@ module VBlank
       # told on the builder as Ruby does, whichever side of a test the game works out the line is
       # on, since both sides are built.
       def builder_note?(given)
-        library_walk? && @self.equal?(@builder) && [Symbol, Integer, String, NilClass, TrueClass, FalseClass].any? { |kind| given.instance_of?(kind) }
+        library_walk? && @self.equal?(@builder) &&
+          ([Symbol, Integer, String, NilClass, TrueClass, FalseClass].any? { |kind| given.instance_of?(kind) } || rectangle_note?(given))
+      end
+
+      # Is +given+ a Hash of words to Arrays of whole numbers written out, the rectangle a screen
+      # fade is held to (`{ inside: [0, 0, 240, 128] }`)? It is the same on every pass.
+      def rectangle_note?(given)
+        given.instance_of?(Hash) && given.all? do |word, edges|
+          word.instance_of?(Symbol) && edges.instance_of?(Array) && edges.all? { |edge| edge.instance_of?(Integer) }
+        end
       end
 
       def write_builder_note(node, given)
