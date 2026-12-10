@@ -1370,7 +1370,7 @@ end
 
       # +given+ is asked what nil answers otherwise than a number (NilAnswers).
       def note_nil_asked(given)
-        @builder.nil_answers.note_asked(given) if given.is_a?(DSL::Value)
+        @builder.nil_answers.note_asked(given) if given.is_a?(DSL::Value) || given.is_a?(Kinds::Made)
       end
 
       # Is +name+ asked whether a number is nil, where the next build knows the number may be?

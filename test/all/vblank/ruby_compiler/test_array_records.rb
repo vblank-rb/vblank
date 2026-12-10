@@ -152,14 +152,35 @@ class TestArrayRecords < Minitest::Test
         a += STATES[n].ticks
       end
     end
-    # Ruby's nil, tested, would be a choice of nil and a record, which is not built yet: the game stops there too.
-    stops("STATES[n] tested for nil", /cannot keep nil in place of a record yet/, passes: 4, on: COMPILER) do
+  end
+
+  # A read past the end that the game tests gives nil as Ruby does; only a tested read pays for the
+  # flag.
+  def test_a_place_past_the_end_tested_for_nil_gives_nil
+    agrees("STATES[n] tested through a local", reads: %i[a n], passes: 5, on: COMPILER) do
       n = 0
       a = 0
       game_loop do
         n += 1
         state = STATES[n]
         a += state ? state.ticks : 100
+      end
+    end
+    agrees("STATES[n].nil?", reads: %i[a n], passes: 5, on: COMPILER) do
+      n = 0
+      a = 0
+      game_loop do
+        n += 1
+        a += 1 if STATES[n].nil?
+      end
+    end
+    agrees("STATES[n] counting back from the end", reads: %i[a n], passes: 5, on: COMPILER) do
+      n = 0
+      a = 0
+      game_loop do
+        n -= 1
+        state = STATES[n]
+        a += state.nil? ? 100 : state.ticks
       end
     end
   end

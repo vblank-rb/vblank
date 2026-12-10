@@ -199,6 +199,13 @@ module VBlank
         def from_records? = @from_records || (@origin&.from_records? || false)
 
         def read_from_records! = @from_records = true
+
+        # Where the answer of a read that Ruby gives nil for, past the end of an Array, is known by
+        # (NilAnswers), or nil for an object that is none such. A copy the walk carries has its
+        # origin's.
+        def nil_spot = @nil_spot || @origin&.nil_spot
+
+        attr_writer :nil_spot
       end
 
       # A variable that holds one place's value on the console, of one kind, or nil beside it where
@@ -814,7 +821,10 @@ module VBlank
         def read
           return @stand_in.read if @stand_in
 
-          made = Made.new(@made_kind, @fields.transform_values(&:read), sites: @sites.dup.freeze).tap { |held| held.source = @site }
+          made = Made.new(@made_kind, @fields.transform_values(&:read), sites: @sites.dup.freeze).tap do |held|
+            held.source = @site
+            held.nil_spot = [:made_place, __id__].freeze
+          end
           or_nil? ? OrNil.new(:made, @absent, absent: @absent, made: made, source: @site) : made
         end
 
@@ -861,6 +871,7 @@ module VBlank
 
         def write_fields(value, place)
           value.escape!
+          @builder.nil_answers.flow_to_made_place(value, [:made_place, __id__].freeze)
           @start = nil
           @builder.choices.note_given(@site, value, place) if @site
           note_sites(value.sites)

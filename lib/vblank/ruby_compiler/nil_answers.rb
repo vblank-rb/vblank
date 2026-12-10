@@ -44,6 +44,13 @@ module VBlank
         @flows[from] << spot_of(target) if from
       end
 
+      # +made+, an object kept by value, was put in a place whose objects are known by +spot+: what asks the place
+      # for nil asks the read that gave it.
+      def flow_to_made_place(made, spot)
+        from = spot_of(made)
+        @flows[from] << spot if from
+      end
+
       # +value+ is put in +array+, Ruby's own, and what a read known by +site+ gives is from it.
       def flow_into_array(value, array)
         from = spot_of(value)
@@ -94,6 +101,7 @@ module VBlank
 
       def spot_of(value)
         case value
+        when Kinds::Made then value.nil_spot
         when Symbol then [:list, value].freeze
         when DSL::Value then @sites[value] || (value.handle? ? [:variable, value.name].freeze : nil)
         end

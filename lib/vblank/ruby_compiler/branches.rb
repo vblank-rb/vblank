@@ -45,12 +45,20 @@ module VBlank
           return undecided_test if @builder.nil_unknown_yet?(given)
 
           true
+        when Kinds::Made then record_truth(given)
         when Kinds::State
           # True whatever it holds, as a number is.
           unused_until_asked(given.handle)
           true
         else given
         end
+      end
+
+      # An object is true, unless it is one a read past the end of an Array gave, which the next
+      # build knows may be nil.
+      def record_truth(given)
+        note_nil_asked(given)
+        @builder.nil_unknown_yet?(given) ? undecided_test : given
       end
 
       # The test +node+ is, where nothing reads more of it than whether it holds: `a || b` may have a

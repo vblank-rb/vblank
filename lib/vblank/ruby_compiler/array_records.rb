@@ -33,11 +33,41 @@ module VBlank
 
       # The record of +array+ at +given+, a place the game works out, read by the call at +node+ named +name+; nil
       # where the build knows there is none.
+      #
+      # A place past the end is Ruby's nil. Where a build found the game asks the read for nil
+      # (NilAnswers), the next keeps the record beside a flag that says whether there is one
+      # (#read_record_or_nil), so only a tested read pays for it; any other read past the end stops
+      # the game, in words.
       def read_record(node, array, given, name)
         tables = record_tables(node, array)
         first = tables.values.first
+        site = nil_answer_site(node, name)
+        return read_record_or_nil(node, array, tables, given) if @builder.nil_answer_site?(site) && !sure_place?(first, given)
+
         at = array_place(node, first, given) { no_record_message(node, name) } or return nil
-        record_at(array, tables, stepped_place(at))
+        record_at(array, tables, stepped_place(at)).tap { |record| record.nil_spot = site unless sure_place?(first, given) }
+      end
+
+      # The record at +given+ if there is one, else nil, as a place that holds a record and a flag.
+      def read_record_or_nil(node, array, tables, given)
+        refuse_nil_field!(node, array)
+        first = tables.values.first
+        start = Kinds::Made.new(array.first.class, Kinds::MadeVariable.fields_of(array.first))
+        held = Kinds::MadeVariable.absent(@builder, :record, Kinds::MadeKind.of(start), nil)
+        # The place keeps what the last pass wrote, so it starts as nil on every pass.
+        held.write_absent(1)
+        inside, at = place_in_array(node, first, given)
+        inside.open_branch
+        held.write(record_at(array, tables, stepped_place(at)), place(node))
+        @builder.close_branch
+        held.read
+      end
+
+      def refuse_nil_field!(node, array)
+        field = Kinds::MadeVariable.fields_of(array.first).each_key.find { |name| array.any? { |record| Places.field_start(record, name).nil? } }
+        return unless field
+
+        refuse_not_built!(node, "An Array of records whose `#{field.to_s.delete('@')}` may be nil, read at a place that may be past the end,")
       end
 
       # The record of +array+, walked as the game plays, on round +at+.
@@ -52,7 +82,7 @@ module VBlank
       # it tests the answer for nil.
       def no_record_message(node, name)
         "#{place(node)}: The Array `#{written_array(node)[/\A[^\[.]+/]}` has no such item, so `#{name}` gives nil in Ruby. The game " \
-          "cannot keep nil in place of a record yet. To fix this, compare the place with `size` before this line."
+          "stops there. To fix this, compare the place with `size` before this line, or test the answer for nil."
       end
 
       # A field read where the record is and used, or never: nothing is pending until a line uses it.
