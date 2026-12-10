@@ -1117,8 +1117,14 @@ end
         library_walk? && receiver.is_a?(DSL::StatusBar) && name == :top= && arguments.size == 1
       end
 
+      # The module a library file asks whether a value is a test the game plays. Named by its text:
+      # the compiler stands on pieces of its own (TestNoOldFrontEndPieces), and the file that asks
+      # (dsl/status_bar.rb) is written against the old front end's.
+      GAME_TEST_ASKED_OF = "VBlank::DSL::PlainRuby::Steps"
+
       def game_test_asked?(receiver, name, arguments)
-        library_walk? && receiver.equal?(DSL::PlainRuby::Steps) && name == :game_test? && arguments.size == 1
+        library_walk? && name == :game_test? && arguments.size == 1 && receiver.is_a?(Module) &&
+          receiver.name == GAME_TEST_ASKED_OF
       end
 
       def bar_top_written(receiver, given)
@@ -1150,7 +1156,7 @@ end
         # Whether a value is a test the game plays (a library file asks, to branch on both sides of
         # a `now:` flag), answered as the value is, with nothing recorded.
         if game_test_asked?(receiver, name, arguments)
-          return DSL::PlainRuby::Steps.game_test?(arguments.first)
+          return Kinds.of(arguments.first) == :flag
         end
         return library_slot_store(receiver, arguments) if library_slot_written?(receiver, name, arguments)
         return library_call(node, receiver, name, arguments, keywords) if library_known_call?(receiver, name, arguments, keywords)
