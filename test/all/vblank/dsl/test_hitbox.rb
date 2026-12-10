@@ -35,8 +35,7 @@ class TestHitbox < Minitest::Test
   # (1 if they collided). Both get the same +hitbox+ so the box rule under test is what
   # decides it.
   private def collided?(ax, bx, hitbox: nil)
-    b = Builder.new
-    b.instance_eval do
+    b = VBlank.game("CONVERTED", consoles: %i[gba], plain_ruby: :compiled) do
       screen :bitmap
       clear_screen :black
       image(:dot, "." => :transparent, "#" => :white) { DOT_ART }
@@ -49,8 +48,7 @@ class TestHitbox < Minitest::Test
         halt
       end
     end
-    b.finalize_program
-    game_player.run(b.program, frames: 3)[:hit] == 1
+    game_player.run(b.program(console: :gba), frames: 3)[:hit] == 1
   end
 
   # Full 8x8 boxes at x100 (100..107) and x105 (105..112) overlap, but the 4x4 visible
@@ -105,8 +103,7 @@ class TestHitbox < Minitest::Test
   # A posed/animated sprite holds one collision box across its frames: the union of
   # every pose's visible pixels, so the box doesn't jitter as the picture changes.
   def test_a_posed_sprites_box_is_the_union_of_its_poses
-    b = Builder.new
-    b.instance_eval do
+    b = VBlank.game("CONVERTED", consoles: %i[gba], plain_ruby: :compiled) do
       screen :bitmap
       clear_screen :black
       image(:wide, "." => :transparent, "#" => :white) { "########\n########" } # visible full width
@@ -120,10 +117,9 @@ class TestHitbox < Minitest::Test
         halt
       end
     end
-    b.finalize_program
     # The union includes the wide pose (full 8 wide), so the box reaches x108 and touches
     # the bar even though the sprite currently shows the narrow pose.
-    assert_equal 1, game_player.run(b.program, frames: 3)[:hit],
+    assert_equal 1, game_player.run(b.program(console: :gba), frames: 3)[:hit],
                  "the collision box covers the widest pose, not just the one on screen"
   end
 end

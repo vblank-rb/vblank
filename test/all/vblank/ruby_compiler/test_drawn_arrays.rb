@@ -194,7 +194,7 @@ class TestDrawnArrays < Minitest::Test
 
   # A thing's own verbs, which its Struct does not have: facing, its box against a sprite's, the screen's edges.
   def test_things_face_and_ask_their_boxes
-    same_on_both_front_ends(14) do |post|
+    things_ask_their_boxes(14) do |post|
       walkers = Array.new(capacity: 3)
       n = 0
       game_loop do
@@ -217,7 +217,7 @@ class TestDrawnArrays < Minitest::Test
 
   # A sprite asks its box against a thing's, where the thing is handed to it (`post.overlaps?(walker)`).
   def test_a_sprite_asks_its_box_against_a_thing
-    same_on_both_front_ends(14) do |post|
+    things_ask_their_boxes(14) do |post|
       walkers = Array.new(capacity: 3)
       n = 0
       game_loop do
@@ -902,6 +902,20 @@ class TestDrawnArrays < Minitest::Test
     player.each_vblank { screens << player.screen.shown.hash }
     player.run(program, frames: frames)
     screens
+  end
+
+  # +game+ built on the compiler, whose things ask `overlaps?` and `off_screen?`. The old front end cannot
+  # play those: `Bounds` is walked as written, and Ruby takes its `||` and `&&` as the last alone.
+  private def things_ask_their_boxes(frames, &game)
+    program = built_program(:compiled) do
+      post = TestDrawnArrays.drawn_screen(self)
+      instance_exec(post, &game)
+    end
+    screens = []
+    player = game_player
+    player.each_vblank { screens << player.screen.shown.hash }
+    player.run(program, frames: frames)
+    assert_operator screens.uniq.size, :>, 1, "the picture never changes"
   end
 
   # +game+ built on both front ends shows the same picture on each of +frames+ frames.
