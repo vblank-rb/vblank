@@ -57,7 +57,7 @@ class TestTestsAndLoops < Minitest::Test
 
   # Setup's tests are Ruby's own, which takes one of the game's as true.
   def test_a_test_in_setup_that_ruby_takes_as_true_stops_the_build
-    refused("if hp > 2 in setup", /You made a test like `x > 5`, but the game does not use it/, on: :compiled) do
+    refused("if hp > 2 in setup", /test on a value the game works out cannot run above the game loop/, on: :compiled) do
       hp = var :hp, 3
       start = hp > 2 ? 1 : 0
       m = 0
