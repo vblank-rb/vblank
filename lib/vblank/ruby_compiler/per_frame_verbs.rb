@@ -505,14 +505,24 @@ module VBlank
       # Walks +method+, a verb of the library written as game code, called above the game's loop
       # with +arguments+ and +keywords+.
       def walk_library_verb_in_setup(method, arguments, keywords)
+        walk_library_method_in_setup(self, method, arguments, keywords)
+      end
+
+      # Walks +method+, a method of +receiver+ (this builder, or a handle of the library written as
+      # game code), called above the game's loop with +arguments+ and +keywords+.
+      def walk_library_method_in_setup(receiver, method, arguments, keywords)
         found = Source.method_tree(method)
         @ruby_compiler_walking_setup_verb = true
-        Walk.new(self, found, nil, @ruby_compiler_places, @ruby_compiler_settings, self_object: self)
+        Walk.new(self, found, nil, @ruby_compiler_places, @ruby_compiler_settings, self_object: receiver)
             .call_method(arguments, found.node, wanted: false, keywords: keywords)
         nil
       ensure
         @ruby_compiler_walking_setup_verb = false
       end
+
+      # Is the game's own code being read above its loop, with no library method being walked there
+      # already? A handle's method called then is walked (SetupHandles).
+      def walks_handle_methods_in_setup? = outside_frame? && !@ruby_compiler_walking_setup_verb
 
       # The folder of the game's own file, whose constants are the game's in each file it is split
       # into.

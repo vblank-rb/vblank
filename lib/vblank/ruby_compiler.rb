@@ -36,6 +36,7 @@ require_relative "ruby_compiler/initialize_watch"  # The traces that tell which 
 require_relative "ruby_compiler/loop_places"      # What a `repeat`'s number is known to be, where its block reads an Array
 require_relative "ruby_compiler/per_frame_verbs"  # The builder of a game built on the compiler
 require_relative "ruby_compiler/calls"            # A call per-frame code makes, run for real
+require_relative "ruby_compiler/setup_handles"    # A handle of the library walked where a game calls it above its loop
 require_relative "ruby_compiler/branches"         # The tests of per-frame code
 require_relative "ruby_compiler/known_fields"     # The numbers fields of parts hold after a line set them
 require_relative "ruby_compiler/loops"            # The loops of per-frame code
@@ -520,6 +521,8 @@ module VBlank
 
     # Is +path+ a file of the library written as game code (LIBRARY_GAME_CODE)?
     def library_game_code?(path) = LIBRARY_GAME_CODE.include?(path)
+
+    SetupHandles.walk_in_setup(DSL::PassJob)
 
     # Refuses +block+, handed to +name+ in +builder+'s game, where it is the game's own and the game is on the compiler
     # (BlockTakers): run as plain Ruby, what the cartridge must do would be done once, while building.
