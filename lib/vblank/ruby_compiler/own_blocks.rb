@@ -137,6 +137,25 @@ module VBlank
         end
       end
 
+      # Is +name+ on +receiver+, an object made as the game plays, a method of the game's own?
+      def made_game_method?(receiver, name)
+        return false unless made?(receiver)
+
+        method = method_of(receiver, name)
+        !method.nil? && game_source?(method) && !attribute?(method) && !member?(receiver, method)
+      end
+
+      # The method +node+ names on +made+, given +block+ (an OwnBlock), walked with the object
+      # as `self`.
+      def made_method_with_block(node, made, block)
+        method = method_of(made, node.name)
+        return hidden_method_stop(node, made, method) if hidden_from?(node, made, method)
+
+        arguments, keywords = arguments(node)
+        ready_locals_of!(node, block)
+        catch(block.broken) { walk_method(node, made, method, arguments, keywords, block: block) }
+      end
+
       # The method +name+ of +receiver+, an object setup made, that the game wrote, or nil.
       def own_method(receiver, name)
         # `Array.new` is the walk's own, however a game's file changes it.

@@ -515,6 +515,7 @@ module VBlank
 
         refuse_in_scene!(node) if receiver.equal?(@builder) && node.name == :in_scene && Calls.verb?(receiver, :in_scene)
         refuse_bend_in_game_code!(node) if receiver.is_a?(DSL::Background) && node.name == :scroll_each_row
+        return made_method_with_block(node, settled(receiver, node), own_block_at(block, node.name)) if made_game_method?(settled(receiver, node), node.name)
         if own_method(settled(receiver, node), node.name)
           given = own_block_at(block, node.name)
           return catch(given.broken) { own_method_with_block(node, settled(receiver, node), given) }

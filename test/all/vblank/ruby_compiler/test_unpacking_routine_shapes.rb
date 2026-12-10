@@ -19,6 +19,28 @@ module UnpackingShapes
   # Text kept as bytes, by name, and where each name's bytes go in a slot.
   EXTRAS = { first: "AB".b, second: ("wxyz" * 18).b }.freeze
   STARTS = { first: 0, second: 4 }.freeze
+
+  # An object a routine makes, of a class of the port's own, holding the routine's handles.
+  # Its method hands each pixel it works out to the block it was given.
+  class Lines
+    def initialize(builder, copy, pack)
+      @builder = builder
+      @copy = copy
+      @pack = pack
+    end
+
+    def letter(number, column:, &put)
+      @builder.repeat(3) do |x|
+        @builder.repeat(2) { |y| put.call(column + x, y, @copy.byte(number + x)) }
+      end
+    end
+
+    private def secret = yield
+
+    def each_pixel(number)
+      @builder.repeat(2) { |x| yield x, @copy.byte(number + x) }
+    end
+  end
 end
 
 # A data pack's unpacking routine (`slots.fill_from_copy`) written in the shapes a port's own
@@ -119,6 +141,55 @@ class TestUnpackingRoutineShapes < Minitest::Test
     end
   end
 
+  # `Lines.new(b, copy, pack).letter(n, ...) do |x, y, place| ... end`: a block given to a method
+  # of an object the routine makes, which the method calls from loops of the game's.
+  def test_a_block_given_to_a_method_of_an_object_the_routine_made_is_called_by_it
+    Dir.mktmpdir do |folder|
+      from = original(folder)
+      packs, player = packs_and_player do
+        pack = data_pack(from: from, version: "1") do |slots|
+          slots.numbers :out, count: 32, width: :byte, signed: false
+          slots.fill_from_copy do |copy, given|
+            tiles = given[:out]
+            UnpackingShapes::Lines.new(self, copy, given).letter(SPEEDS_AT, column: 1) do |x, y, place|
+              tiles[(y * 8) + x] = place if place != 0
+            end
+          end
+        end
+        out = table :out, pack[:out]
+        total = 0
+        game_loop { total = out[1] + out[2] + out[3] + out[9] + out[10] + out[11] }
+      end
+
+      # Each round's byte is the speed at that place of the made-up copy: 10, 30 and 50, twice.
+      assert_equal (10 + 30 + 50) * 2, player[:total]
+      assert_equal packs.fetch(:rewritten), packs.fetch(:compiled)
+    end
+  end
+
+  # The same with `yield` in the method, and a local the block changes.
+  def test_a_yield_in_a_method_of_an_object_the_routine_made_runs_the_block
+    Dir.mktmpdir do |folder|
+      from = original(folder)
+      packs, player = packs_and_player do
+        pack = data_pack(from: from, version: "1") do |slots|
+          slots.numbers :out, count: 8, width: :byte, signed: false
+          slots.fill_from_copy do |copy, given|
+            sum = 0
+            UnpackingShapes::Lines.new(self, copy, given).each_pixel(SPEEDS_AT) { |x, byte| sum += byte + x }
+            given[:out][0] = sum
+          end
+        end
+        out = table :out, pack[:out]
+        total = 0
+        game_loop { total = out[0] }
+      end
+
+      assert_equal 10 + 30 + 1, player[:total]
+      assert_equal packs.fetch(:rewritten), packs.fetch(:compiled)
+    end
+  end
+
   # `each_byte` is a String's: an Array or a Range has none, and Ruby stops there.
   def test_each_byte_with_index_on_an_array_or_a_hash_is_refused_naming_each_byte
     Dir.mktmpdir do |folder|
@@ -145,6 +216,28 @@ class TestUnpackingRoutineShapes < Minitest::Test
         total = 0
         game_loop { total = out[0] }
       end
+    end
+  end
+
+  # A `private` or `protected` method is not one a routine may call on an object it made.
+  def test_a_private_method_given_a_block_on_an_object_the_routine_made_is_a_stop_as_the_routine_runs
+    Dir.mktmpdir do |folder|
+      from = original(folder)
+      error = assert_raises(ArgumentError) do
+        VBlank::Cartridge::EvaluatedGame.new(game_block_for(:compiled, proc do
+          pack = data_pack(from: from, version: "1") do |slots|
+            slots.numbers :out, count: 8, width: :byte, signed: false
+            slots.fill_from_copy do |copy, given|
+              UnpackingShapes::Lines.new(self, copy, given).secret { given[:out][0] = 1 }
+            end
+          end
+          out = table :out, pack[:out]
+          total = 0
+          game_loop { total = out[0] }
+        end)).made_data_pack_file
+      end
+
+      assert_match(/private method 'secret' called for an instance of/, error.message)
     end
   end
 

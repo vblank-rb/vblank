@@ -350,14 +350,18 @@ module VBlank
 
       # Walks +method+ on +receiver+ given +arguments+, in a walk of its own whose `self` is the
       # receiver.
-      def walk_method(node, receiver, method, arguments, keywords = {})
+      def walk_method(node, receiver, method, arguments, keywords = {}, block: nil)
         building = receiver.is_a?(Kinds::Made) && receiver.building?
         read_made_fields!(receiver, node) if building
         mark = @builder.statement_mark
         variables_before = @builder.variables_named
         answer, locals = @builder.keeping_call_locals do
           in_called_walk(node, Source.method_tree(method, called_at: place(node)), nil, carried(receiver), arguments, keywords) do |walk, given, given_keywords|
-            walk.call_method(given, node, wanted: answer_wanted?(node, method), keywords: given_keywords)
+            if block
+              walk.call_method_with_block(given, node, block, wanted: answer_wanted?(node, method), keywords: given_keywords)
+            else
+              walk.call_method(given, node, wanted: answer_wanted?(node, method), keywords: given_keywords)
+            end
           end
         end
         made_fields_taken!(receiver) if building
