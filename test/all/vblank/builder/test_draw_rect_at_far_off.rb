@@ -1,0 +1,81 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "differential"
+
+# A rectangle whose left edge the game works out can be anywhere in the range of a number. One past
+# the right edge of the screen draws nothing, however far past, and adding its width to a left edge
+# at the top of the range must not wrap round to look like a rectangle on the screen.
+class TestDrawRectAtFarOff < Minitest::Test
+  include Differential
+
+  def test_a_rectangle_at_the_top_of_the_number_range_draws_nothing
+    [2_147_483_647, 2_147_483_646, 2_147_483_600, 1_000_000].each do |across|
+      b = Builder.new
+      b.instance_eval do
+        screen :bitmap
+        left = var :left, across
+        game_loop do
+          clear_screen :black
+          draw_rect_at left, 22, 2, 1, :white
+        end
+      end
+      b.finalize_program
+
+      assert_backends_agree(b.program, frames: 3, name: "FAR")
+    end
+  end
+
+  # The width is added to the left edge only where the sum stays a number: a width near the top of
+  # the range, from a left edge on the screen, fills to the edge of the screen.
+  def test_a_rectangle_of_a_huge_width_fills_to_the_edge_of_the_screen
+    [2_147_483_600, 2_147_483_647, 1_000_000].each do |wide|
+      b = Builder.new
+      b.instance_eval do
+        screen :bitmap
+        across = var :across, wide
+        game_loop do
+          clear_screen :black
+          draw_rect_at 100, 20, across, 4, :white
+        end
+      end
+      b.finalize_program
+
+      assert_backends_agree(b.program, frames: 3, name: "WIDE")
+    end
+  end
+
+  def test_a_rectangle_of_a_width_below_nothing_draws_nothing
+    [0, -1, -2_147_483_648].each do |wide|
+      b = Builder.new
+      b.instance_eval do
+        screen :bitmap
+        across = var :across, wide
+        left = var :left, -2_147_483_640
+        game_loop do
+          clear_screen :black
+          draw_rect_at 100, 20, across, 4, :white
+          draw_rect_at left, 30, across, 4, :white
+        end
+      end
+      b.finalize_program
+
+      assert_backends_agree(b.program, frames: 3, name: "NONE")
+    end
+  end
+
+  def test_a_rectangle_at_the_top_of_the_range_in_y_draws_nothing
+    b = Builder.new
+    b.instance_eval do
+      screen :bitmap
+      top = var :top, 2_147_483_645
+      game_loop do
+        clear_screen :black
+        draw_rect_at 20, top, 6, 4, :white
+      end
+    end
+    b.finalize_program
+
+    assert_backends_agree(b.program, frames: 3, name: "DOWN")
+  end
+end

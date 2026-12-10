@@ -134,7 +134,7 @@
       "data": 3089
     },
     "grid_cursor": {
-      "code": 6764,
+      "code": 6692,
       "data": 0
     },
     "grid_cursor@gbc": {
@@ -230,7 +230,7 @@
       "data": 7330
     },
     "panorama": {
-      "code": 156496,
+      "code": 156488,
       "data": 0
     },
     "parallax": {
@@ -266,11 +266,11 @@
       "data": 555
     },
     "pong": {
-      "code": 43940,
+      "code": 43916,
       "data": 0
     },
     "pong_gbc": {
-      "code": 43296,
+      "code": 43272,
       "data": 0
     },
     "pong_gbc@gbc": {
@@ -334,7 +334,7 @@
       "data": 0
     },
     "snake": {
-      "code": 37004,
+      "code": 36956,
       "data": 0
     },
     "snake@snes": {
@@ -346,7 +346,7 @@
       "data": 0
     },
     "sparks": {
-      "code": 2852,
+      "code": 2844,
       "data": 0
     },
     "sparks@gbc": {

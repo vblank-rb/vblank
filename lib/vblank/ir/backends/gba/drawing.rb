@@ -1592,19 +1592,22 @@ module VBlank
 
             skip = @emitter.gensym
 
-            # right = x + width, unclipped, worked out before x itself is touched.
+            # right = min(x + width, clip_right), without ever adding where the sum could wrap: a
+            # left edge or a width near the ends of the range of a number must not come round to
+            # look like a rectangle on the screen. A width below one draws nothing, said first for a
+            # width the game works out. Then the sum is taken only where it is no more than
+            # clip_right, which is where x is no more than clip_right less the width, and a number
+            # that stays a number.
             if width
-              @primitives.emit_add_const(ACC, x_reg, width, TMP)
+              emit_right_edge_of_known_width(x_reg, width)
             else
-              @emitter.emit(ASM.add_reg(ACC, x_reg, CONTROL_REG)) # CONTROL_REG still holds the raw width here
+              @emitter.emit(ASM.cmp_imm(CONTROL_REG, 0)) # CONTROL_REG still holds the raw width here
+              @emitter.emit_branch(:bcond, skip, cond: :le)
+              @emitter.emit(ASM.rsb_imm(TMP, CONTROL_REG, @framebuffer.clip_right))
+              @emitter.emit(ASM.cmp_reg(x_reg, TMP))
+              @emitter.emit(ASM.mov_imm_cond(:gt, ACC, @framebuffer.clip_right))
+              @emitter.emit(ASM.add_reg_cond(:le, ACC, x_reg, CONTROL_REG))
             end
-
-            # right := min(right, clip_right)
-            keep_right = @emitter.gensym
-            @emitter.emit(ASM.cmp_imm(ACC, @framebuffer.clip_right))
-            @emitter.emit_branch(:bcond, keep_right, cond: :le)
-            @emitter.emit_number(ACC, @framebuffer.clip_right)
-            @emitter.place_label(keep_right)
 
             # x_reg := max(x_reg, clip_left)
             keep_left = @emitter.gensym
@@ -1616,10 +1619,11 @@ module VBlank
             # width := right - x_reg. Nothing left of the row to draw at all bails the
             # whole rect, the same way a width of zero already did — a rect the game
             # shrank to nothing, or slid entirely off the area, draws nothing either way.
-            @emitter.emit(ASM.sub_reg(TMP, ACC, x_reg))
-            @emitter.emit(ASM.cmp_imm(TMP, 0))
+            # The two are compared before they are subtracted, so the difference is always a small
+            # number.
+            @emitter.emit(ASM.cmp_reg(ACC, x_reg))
             @emitter.emit_branch(:bcond, skip, cond: :le)
-            @emitter.emit(ASM.mov_reg(CONTROL_REG, TMP))
+            @emitter.emit(ASM.sub_reg(CONTROL_REG, ACC, x_reg))
             @emitter.emit_number(ACC, @framebuffer.dma_fill_control_halfwords(0))
             @emitter.emit(ASM.orr_reg(CONTROL_REG, CONTROL_REG, ACC)) # ...now it is a control word
 
@@ -1632,6 +1636,27 @@ module VBlank
               end
             end
             @emitter.place_label(skip)
+          end
+
+          # ACC = min(x + width, clip_right) for a width of one or more known while building (see
+          # #emit_draw_rect_at_computed): the sum where x is no more than clip_right less the width,
+          # and clip_right where it is more. A move or an add that is skipped costs one cycle,
+          # where a jump costs three.
+          def emit_right_edge_of_known_width(x_reg, width)
+            limit = @framebuffer.clip_right - width
+            if ASM.encode_rotated_immediate(limit) && limit >= 0
+              @emitter.emit(ASM.cmp_imm(x_reg, limit))
+            else
+              @emitter.emit_number(TMP, limit)
+              @emitter.emit(ASM.cmp_reg(x_reg, TMP))
+            end
+            @emitter.emit(ASM.mov_imm_cond(:gt, ACC, @framebuffer.clip_right))
+            if ASM.encode_rotated_immediate(width)
+              @emitter.emit(ASM.add_imm_cond(:le, ACC, x_reg, width))
+            else
+              @emitter.emit_number(TMP, width)
+              @emitter.emit(ASM.add_reg_cond(:le, ACC, x_reg, TMP))
+            end
           end
 
           # The register a computed width, and then the fill's control word built from
