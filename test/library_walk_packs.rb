@@ -121,4 +121,15 @@ module LibraryWalkPacks
       nil
     end
   end
+
+  # A verb that notes on the builder where it was called from, and says so if told two places.
+  module NotesAPlaceOnTheBuilder
+    def mark_place(place, pick)
+      if @marked_place && @marked_place != place
+        raise ArgumentError, "already marked :#{@marked_place}, now :#{place}"
+      end
+      @marked_place = place if pick > 1
+      nil
+    end
+  end
 end

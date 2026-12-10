@@ -84,4 +84,17 @@ class TestLibraryWalkState < Minitest::Test
 
     assert_equal 7, player[:home_copy], "the write changed the game's variable, not a local of the verb"
   end
+
+  def test_a_note_a_verb_keeps_on_the_builder_holds_under_a_test_the_game_works_out
+    player = played(LibraryWalkPacks::NotesAPlaceOnTheBuilder) do
+      pick = 0
+      game_loop do
+        pick += 1
+        mark_place(:left, pick)
+        mark_place(:left, pick + 1)
+      end
+    end
+
+    assert_equal 3, player[:pick], "the game played all three passes"
+  end
 end

@@ -627,7 +627,26 @@ module VBlank
 
       def instance_variable(node) = field(node, @self, node.name, receiver: receiver_read?(node))
 
-      def write_instance_variable(node) = write_field(node, @self, node.name, value(node.value))
+      def write_instance_variable(node)
+        given = value(node.value)
+        return write_builder_note(node, given) if builder_note?(given)
+
+        write_field(node, @self, node.name, given)
+      end
+
+      # Is +given+, written to an instance variable of the builder in VBlank's own code, a note the
+      # build keeps for itself (`@screen_pixelate_place = under`)? A verb keeps what it has been
+      # told on the builder as Ruby does, whichever side of a test the game works out the line is
+      # on, since both sides are built.
+      def builder_note?(given)
+        library_walk? && @self.equal?(@builder) && [Symbol, Integer, String, NilClass, TrueClass, FalseClass].any? { |kind| given.instance_of?(kind) }
+      end
+
+      def write_builder_note(node, given)
+        refuse_frozen!(node, @self)
+        Places.set_field(@self, node.name, given)
+        given
+      end
 
       # `@x += 1` and its relatives: the field read, the right side, then the write, as Ruby runs
       # them. Where nothing on the right side wrote the field, `+=` and `-=` are its variable's own
