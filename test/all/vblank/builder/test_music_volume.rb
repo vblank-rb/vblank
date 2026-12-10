@@ -51,6 +51,29 @@ module MusicVolumeGames
     b.program
   end
 
+  # The same one held note, named on the first pass, with music fades written as the game's
+  # own code:
+  # a fade out begun on each pass +fade_outs+ names, for as many frames as it says, and a fade in
+  # begun on each pass +fade_ins+ names (no frames: as long as the fade out was).
+  private def fading_note_game(fade_outs: {}, fade_ins: {})
+    VBlank.game("FADING", consoles: %i[gba], plain_ruby: :compiled) do
+      screen :bitmap
+      enable_sound
+      song :hold do
+        tempo 60
+        volume 12
+        note :C4, :whole
+      end
+      pass = 0
+      game_loop do
+        pass += 1
+        play_song :hold if pass == 1
+        fade_outs.each { |at, frames| fade_music_out frames: frames if pass == at }
+        fade_ins.each { |at, frames| fade_music_in frames: frames if pass == at }
+      end
+    end.program(console: :gba)
+  end
+
   # A drum part: a hit every second, at volume 12.
   private def drum_game(&body)
     b = Builder.new
@@ -131,7 +154,7 @@ class TestMusicVolume < Minitest::Test
   # at full, the last at nothing, the same reckoning `fade_out` makes for the screen — and holds
   # it there. The song goes on playing, silently, until something brings it back.
   def test_a_fade_out_walks_the_music_down_to_silence_and_holds_it_there
-    program = held_note_game(named_once: true) { |pass| fade_music_out frames: 5 if pass == 10 }
+    program = fading_note_game(fade_outs: { 10 => 5 })
     heard = loudness_by_frame(program, 30, stops: true).reject { |frame, _| frame == 2 }
 
     assert_equal [[[1, 9]], [[1, 6]], [[1, 3]], [[1, 0]]], heard.values
@@ -141,10 +164,7 @@ class TestMusicVolume < Minitest::Test
   # Brought in, the music comes up from where it is to full over the frames it was given —
   # after a fade out, from nothing.
   def test_a_fade_in_brings_the_music_up_from_silence
-    program = held_note_game(named_once: true) do |pass|
-      fade_music_out frames: 2 if pass == 5
-      fade_music_in frames: 5 if pass == 10
-    end
+    program = fading_note_game(fade_outs: { 5 => 2 }, fade_ins: { 10 => 5 })
     heard = loudness_by_frame(program, 30).select { |frame, _| frame > 10 }
 
     assert_equal [[[1, 3]], [[1, 6]], [[1, 9]], [[1, 12]]], heard.values
@@ -153,10 +173,7 @@ class TestMusicVolume < Minitest::Test
   # A fade in said while the music is fading out turns the fade round from where it is, rather
   # than dropping to silence first and coming up from there.
   def test_a_fade_in_during_a_fade_out_turns_round_where_it_is
-    program = held_note_game(named_once: true) do |pass|
-      fade_music_out frames: 5 if pass == 10
-      fade_music_in if pass == 12
-    end
+    program = fading_note_game(fade_outs: { 10 => 5 }, fade_ins: { 12 => nil })
     heard = loudness_by_frame(program, 30).reject { |frame, _| frame == 2 }.values.flatten(1)
 
     refute_includes heard, [1, 0], "it never went silent (#{heard.inspect})"
@@ -165,17 +182,14 @@ class TestMusicVolume < Minitest::Test
 
   # ...and one said while the music is already at full has nothing to bring up.
   def test_a_fade_in_at_full_volume_changes_nothing
-    program = held_note_game(named_once: true) { |pass| fade_music_in if pass == 10 }
+    program = fading_note_game(fade_ins: { 10 => nil })
 
     assert_equal({ 2 => [[1, 12]] }, loudness_by_frame(program, 30))
   end
 
   # A fade in said with no length comes up as fast as the last fade out went down.
   def test_a_fade_in_with_no_length_takes_as_long_as_the_fade_out_did
-    program = held_note_game(named_once: true) do |pass|
-      fade_music_out frames: 3 if pass == 5
-      fade_music_in if pass == 15
-    end
+    program = fading_note_game(fade_outs: { 5 => 3 }, fade_ins: { 15 => nil })
     heard = loudness_by_frame(program, 30).select { |frame, _| frame > 15 }
 
     assert_equal [[[1, 6]], [[1, 12]]], heard.values
@@ -184,10 +198,8 @@ class TestMusicVolume < Minitest::Test
   # --- guardrails ---
 
   private def warnings(&block)
-    b = Builder.new
-    b.instance_eval(&block)
-    b.finalize_program
-    VBlank::IR::Guardrails::Validator.new.run(b.program, autofix: false).warnings.map(&:check)
+    program = VBlank.game("WARNED", consoles: %i[gba], plain_ruby: :compiled, &block).program(console: :gba)
+    VBlank::IR::Guardrails::Validator.new.run(program, autofix: false).warnings.map(&:check)
   end
 
   # A song faded out goes on playing silently, and so does every song after it — the game plays
@@ -294,8 +306,7 @@ class TestMusicVolume < Minitest::Test
   # What lets a game wait for a fade: `music_volume` with no number reads how loud the music is
   # now, 0 to 100. A song switched while nobody can hear it is a song switched without a jump.
   def test_the_music_volume_reads_back_how_loud_the_music_is_now
-    b = Builder.new
-    b.instance_eval do
+    program = VBlank.game("LOUD", consoles: %i[gba], plain_ruby: :compiled) do
       screen :bitmap
       enable_sound
       pass = 0
@@ -307,9 +318,8 @@ class TestMusicVolume < Minitest::Test
         fade_music_out frames: 4 if pass == 2
         silent_at = pass if music_volume == 0 && silent_at == 0
       end
-    end
-    b.finalize_program
-    run = game_player.run(b.program, frames: 20)
+    end.program(console: :gba)
+    run = game_player.run(program, frames: 20)
 
     assert_equal 100, run[:loud_at_start]
     assert_equal 5, run[:silent_at],

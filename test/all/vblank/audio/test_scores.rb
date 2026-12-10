@@ -52,6 +52,24 @@ module ScoresGames
     b.program
   end
 
+  # The score played on the first pass, faded out on the fourth and back in on the twelfth,
+  # written as game code.
+  private def faded_game(score)
+    scores = [score]
+    VBlank.game("SCOREFADE", consoles: %i[gba], plain_ruby: :compiled) do
+      screen :bitmap
+      enable_sound
+      music = songs :music, scores
+      pass = 0
+      game_loop do
+        pass += 1
+        music.play 0 if pass == 1
+        fade_music_out frames: 4 if pass == 4
+        fade_music_in frames: 4 if pass == 12
+      end
+    end.program(console: :gba)
+  end
+
   # One note held for the whole of a song twenty frames long.
   private def held_note(plays: nil, **options)
     Score.new(tempo: 150, length: 20, **options, parts: [Part.new(plays: plays, notes: [Note.new(at: 0, key: :C5)])])
@@ -255,11 +273,7 @@ class TestScores < Minitest::Test
   # back to the written 12.
   def test_the_music_fades_reach_a_song_that_plays_once
     volumes = lambda do |score|
-      program = game([score]) do |music, pass|
-        music.play 0
-        fade_music_out frames: 4 if pass == 4
-        fade_music_in frames: 4 if pass == 12
-      end
+      program = faded_game(score)
       game_player.run(program, frames: 20).audio.select { |entry| entry[0] == :loudness }.map(&:last)
     end
     once = volumes.call(held_note(plays_once: true))
