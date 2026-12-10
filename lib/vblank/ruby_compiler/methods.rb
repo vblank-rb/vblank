@@ -244,7 +244,7 @@ module VBlank
       def method_of(receiver, name)
         return receiver.kind.instance_method(name) if receiver.is_a?(Kinds::Made)
 
-        Kernel.instance_method(:method).bind_call(receiver, name) # rubocop:disable VBlank/ReachAround -- the compiler finding the method a call reaches
+        Calls.behind_setup_walker(Kernel.instance_method(:method).bind_call(receiver, name)) # rubocop:disable VBlank/ReachAround -- the compiler finding the method a call reaches
       rescue NameError
         nil
       end

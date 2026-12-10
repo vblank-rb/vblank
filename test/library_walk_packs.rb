@@ -113,4 +113,12 @@ module LibraryWalkPacks
     end
   end
 
+  # A verb that names a variable and then writes it, called above the game's loop as well as in it.
+  module NamesAVariableThenWritesIt
+    def remember_start(start)
+      home = var :home_copy, 0
+      home = start
+      nil
+    end
+  end
 end

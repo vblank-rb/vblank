@@ -73,4 +73,15 @@ class TestLibraryWalkState < Minitest::Test
 
     assert_equal 10, player[:got]
   end
+
+  def test_a_verb_that_names_a_variable_above_the_loop_writes_that_variable
+    player = played(LibraryWalkPacks::NamesAVariableThenWritesIt, frames: 2) do
+      start = 7
+      remember_start(start)
+      ticks = 0
+      game_loop { ticks += 1 }
+    end
+
+    assert_equal 7, player[:home_copy], "the write changed the game's variable, not a local of the verb"
+  end
 end

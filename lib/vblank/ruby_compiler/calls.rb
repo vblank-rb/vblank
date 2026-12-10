@@ -26,7 +26,7 @@ module VBlank
       end.push(Effects::Packs::RedrawOnChange::Shown, Effects::Packs::Menus::Menu, Effects::Packs::Menus::Items).freeze
 
       # The compiler's own methods on a builder, which no game calls.
-      COMPILER_METHODS = %i[start_compiling walk_unpacking_routine walk_format_routine refuse_changes_by_answer_block! kept_error_count kept_error_after outside_frame? compiled_places state_number declaring_state_variable declaring_state_variable? starts_checked_by_compiler? refuse_starts_not_declared! names_held_by number_of_name made_once once_played? played_once_note played_once_notes undo_mark undo_to
+      COMPILER_METHODS = %i[start_compiling walk_unpacking_routine walk_format_routine refuse_changes_by_answer_block! kept_error_count kept_error_after outside_frame? walk_library_verbs_called_in_setup walk_library_verb_in_setup compiled_places state_number declaring_state_variable declaring_state_variable? starts_checked_by_compiler? refuse_starts_not_declared! names_held_by number_of_name made_once once_played? played_once_note played_once_notes undo_mark undo_to
                             recorded_after record_stop stop_here! compiler_settings shortcuts changing_site? note_routine_call note_drawn_move refuse_drawn_moves_in_walks!
                             note_drawn_class class_named note_array_made declaring_where_made finalize_present_lists finalize_scene_sprite_handover
                             refuse_recursive_calls! room_class? object_room_for object_room_holding object_rooms
@@ -50,7 +50,14 @@ module VBlank
 
       # Is +method+ written in a library file the compiler reads as written? Such a verb is walked
       # where a game calls it, as a pack's of the game's is, and never run while building.
-      def walked_library_method?(method) = RubyCompiler.library_game_code?(method.source_location&.first)
+      def walked_library_method?(method) = RubyCompiler.library_game_code?(behind_setup_walker(method).source_location&.first)
+
+      # +method+ as the verb it stands in front of, where it is one a builder was given to walk
+      # above the game's loop (PerFrameVerbs#walk_library_verbs_called_in_setup).
+      def behind_setup_walker(method)
+        method = method.super_method while method.owner.is_a?(PerFrameVerbs::SetupVerbs)
+        method
+      end
 
       # Is +name+ on +builder+ a verb of the library written as game code, which a game's walk walks
       # and a scene's `initialize` hands to the game as Ruby?

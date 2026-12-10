@@ -56,6 +56,7 @@ module VBlank
             refuse_taken_pack_name!(pack, name)
           end
           extend(pack)
+          walk_library_verbs_called_in_setup if respond_to?(:walk_library_verbs_called_in_setup, true)
           @game_packs = game_packs + [pack]
         end
         nil

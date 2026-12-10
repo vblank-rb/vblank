@@ -463,6 +463,45 @@ module VBlank
         @ruby_compiler_hash_items = {}.compare_by_identity
         @ruby_compiler_var_copies = VarCopies.new
         @ruby_compiler_scene_case_fault = nil
+        walk_library_verbs_called_in_setup
+      end
+
+      # The module #walk_library_verbs_called_in_setup puts in front of a builder's verbs. A method
+      # found on it is the verb behind it, for the compiler (Calls.behind_setup_walker).
+      class SetupVerbs < Module; end
+
+      # Makes each verb of the library written as game code walked where a game calls it above its
+      # loop, as it is walked where a game calls it inside the loop. Run as Ruby there, a verb that
+      # names a variable of the game (`home = var :home, 0`) and then writes it (`home = sprite.x`)
+      # would change its own local, not the variable.
+      def walk_library_verbs_called_in_setup
+        walkers = singleton_class.ancestors.grep(SetupVerbs)
+        names = singleton_class.ancestors.reject { |mod| mod.is_a?(SetupVerbs) }.flat_map do |mod|
+          mod.public_instance_methods(false).select { |name| Calls.walked_library_method?(mod.instance_method(name)) }
+        end.uniq.reject { |name| walkers.any? { |walker| walker.method_defined?(name, false) } }
+        return if names.empty?
+
+        walked = SetupVerbs.new
+        names.each do |name|
+          walked.define_method(name) do |*arguments, **keywords, &block|
+            return super(*arguments, **keywords, &block) if block || !outside_frame? || @ruby_compiler_walking_setup_verb
+
+            walk_library_verb_in_setup(method(name).super_method, arguments, keywords)
+          end
+        end
+        singleton_class.prepend(walked)
+      end
+
+      # Walks +method+, a verb of the library written as game code, called above the game's loop
+      # with +arguments+ and +keywords+.
+      def walk_library_verb_in_setup(method, arguments, keywords)
+        found = Source.method_tree(method)
+        @ruby_compiler_walking_setup_verb = true
+        Walk.new(self, found, nil, @ruby_compiler_places, @ruby_compiler_settings, self_object: self)
+            .call_method(arguments, found.node, wanted: false, keywords: keywords)
+        nil
+      ensure
+        @ruby_compiler_walking_setup_verb = false
       end
 
       # The folder of the game's own file, whose constants are the game's in each file it is split
