@@ -137,6 +137,15 @@ module VBlank
         end
       end
 
+      # A verb of a game's pack (Methods#game_pack_method?) called at +node+ with the block +block+
+      # (an OwnBlock), walked with the game as `self`.
+      def pack_method_with_block(node, block)
+        method = method_of(@builder, node.name)
+        arguments, keywords = arguments(node)
+        ready_locals_of!(node, block)
+        catch(block.broken) { walk_method(node, @builder, method, arguments, keywords, block: block) }
+      end
+
       # Is +name+ on +receiver+, an object made as the game plays, a method of the game's own?
       def made_game_method?(receiver, name)
         return false unless made?(receiver)

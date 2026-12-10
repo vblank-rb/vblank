@@ -523,6 +523,8 @@ module VBlank
           return catch(given.broken) { own_method_with_block(node, settled(receiver, node), given) }
         end
 
+        return pack_method_with_block(node, own_block_at(block, node.name)) if receiver.equal?(@builder) && game_pack_method?(node.name)
+
         arguments, keywords = arguments(node)
         receiver = receiver_or_stop(node, settled(receiver, node), node.name)
         if %i[upto downto].include?(node.name) && Kinds.of(receiver) == :number
