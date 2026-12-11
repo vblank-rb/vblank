@@ -112,16 +112,20 @@ module VBlank
         # that body wrote.
         def write(given, place)
           body = @builder&.walking_body
-          @writers[body] = true if body
+          played = body&.on_played_side?
+          @writers[body] = true if body && !played
           return self if given.equal?(@held)
-          return rebind(given) if @builder && Kinds.read_only_handle?(@held) && Kinds.read_only_handle?(given)
+          return rebind(given, place, played) if @builder && Kinds.read_only_handle?(@held) && Kinds.read_only_handle?(given)
 
           raise Refused.not_built_yet(place, "A field that holds #{Variable.class_words(@held)}, changed,")
         end
 
         private
 
-        def rebind(given)
+        def rebind(given, place, played)
+          # Which side of a test or round the game works out runs is known only as it plays.
+          raise Refused.not_built_yet(place, "A local set to a handle on one side of a test the game works out, or in a round it works out,") if played
+
           unless @unwritten_reads.empty?
             raise Refused.not_built_yet(@unwritten_reads.first, "A local that several scene bodies set to a handle of their own, read before its body sets it,")
           end

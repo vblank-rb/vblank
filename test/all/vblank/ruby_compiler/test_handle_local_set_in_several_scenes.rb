@@ -92,4 +92,29 @@ class TestHandleLocalSetInSeveralScenes < Minitest::Test
     end
     assert_equal 8, game_player.run(program, frames: 8).var(:seen)
   end
+
+  # Which side of a test the game works out runs is known only as it plays, so the local cannot be
+  # rebound to the handle of one of them while the game is built.
+  def test_a_sprite_local_set_on_both_sides_of_a_test_the_game_works_out_is_refused
+    error = assert_raises(VBlank::RubyCompiler::Refused) do
+      compiled_program do
+        screen :tiled
+        image(:dot, "#" => :white) { "#{'#' * 8}\n" * 8 }
+        hero = nil
+        flag = var :flag, 1
+        scene :first do
+          if flag == 1
+            hero = sprite :a_hero, image: :dot, at: [8, 16]
+          else
+            hero = sprite :b_hero, image: :dot, at: [64, 16]
+          end
+          hero.x = 100
+        end
+        which = var :which, 0
+        game_loop { call({ 0 => :first }, number: :which) }
+      end
+    end
+
+    assert_match(/test_handle_local_set_in_several_scenes.rb:\d+/, error.message)
+  end
 end

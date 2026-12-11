@@ -185,6 +185,10 @@ module VBlank
         end
       end
 
+      # Is the walk on one side of a test the game works out, or in a round it works out? What it
+      # sets there may or may not happen as the game plays (Kinds::FixedField#write asks).
+      def on_played_side? = @played_depth.positive?
+
       private
 
       # The kinds of node that make less of an answer nothing uses (#unused?).
