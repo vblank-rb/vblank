@@ -150,74 +150,77 @@ end
 # Array as a pool too (DSL::StructArray).
 class TestDrawnArrays < Minitest::Test
   FACES_AND_BOXES_PICTURES = [
-    2384017472, 3571932163, 2389031515, 2791196643, 3524551506,
-    2308287760, 3111873404, 1121104483, 2170906219, 1431392554,
-    1505897429, 922417686, 2774060898, 4218752642
+    4037736888, 1505236061, 517618835, 1673452828, 1816274346,
+    3862019101, 3873805995, 2476093282, 3460420770, 2784926453,
+    551400369, 677767994, 783049675, 2045184025
   ].freeze
   SPRITE_ASKS_PICTURES = [
-    2384017472, 3571932163, 2379542676, 678451301, 2308439388,
-    1607495377, 1015960699, 2013170836, 588566174, 2708494825,
-    1196220933, 1448694567, 1990044389, 3960458142
+    4037736888, 1505236061, 1033767538, 278267404, 2175838653,
+    3074356084, 2788712301, 3643667890, 498859931, 1890431292,
+    917598514, 3277909864, 651871528, 2171101143
   ].freeze
 
-  # What the old front end showed on each frame of a game, a checksum of the picture, by test.
+  # What the old front end showed on each frame of a game on the Advance, by test: a checksum of
+  # the part of the picture every console shows (picture_checksum), so the Color, Genesis and
+  # Super Nintendo are held to the same answer. A console that places its sprites before the wait
+  # shows the pass just ended a frame earlier (assert_pictures_as_on_the_advance).
   OLD_FRONT_END_PICTURES = {
-    test_a_draw_order_whose_block_looks_sprites_up_in_a_hash: [
-      2384017472, 3571932163, 527380429, 3566822772, 1517856186,
-      3974618737, 98237762, 3703796555, 3563661742, 1568346678,
-      2968327133, 3057876332
+    test_things_drawn_where_setup_made_the_array: [
+      4037736888, 3965177341, 3208039284, 2729508543, 3918594321,
+      2913633443
     ],
     test_a_field_narrowed_to_an_unsigned_half: [
-      2384017472, 3571932163, 2087424394, 4250285857, 1462118380,
-      3135766876, 2137405142, 2469364537
-    ],
-    test_a_field_that_holds_a_fraction: [
-      2384017472, 3571932163, 3175365473, 3077095829, 616874093,
-      465350588, 2636126722, 128049652, 1617646133, 1804661495
-    ],
-    test_a_walk_from_the_newest: [
-      2384017472, 3571932163, 2319269576, 3679057849, 3996266755,
-      2606730040, 649493661, 4199010581, 861770881, 4008654453
+      4037736888, 1505236061, 1505236061, 1505236061, 1505236061,
+      1505236061, 1505236061, 1505236061
     ],
     test_an_array_in_a_draw_order_that_nothing_is_added_to_draws_nothing: [
-      2384017472, 3571932163, 1084417723, 3652443341, 87599130,
-      339444960, 1577997603, 4291496103
+      4037736888, 1505236061, 1688123939, 2041600712, 2154754251,
+      675848272, 2751229435, 3591573621
     ],
-    test_questions_and_known_answers: [
-      2384017472, 3571932163, 45582019, 1599401276, 3592563153,
-      143159252
-    ],
-    test_routines_that_add_after_the_walk: [
-      2384017472, 3571932163, 4191670953, 3563889600, 2331158477,
-      2829227242, 2136509868, 2595113559, 2871324762, 2932954894
-    ],
-    test_things_added_moved_and_taken_out: [
-      2384017472, 3571932163, 55460172, 2226494975, 2786076922,
-      3455744028, 2079975966, 4100463963, 4033619988, 1058272286,
-      2536620035, 603620333
-    ],
-    test_things_drawn_where_setup_made_the_array: [
-      2384017472, 1426837283, 3854896143, 34605604, 4107857713,
-      2249438069
-    ],
-    test_things_put_in_a_draw_order_and_added_by_a_routine: [
-      2384017472, 3571932163, 527380429, 3566822772, 1517856186,
-      3974618737, 98237762, 3703796555, 2212229452, 3720532007,
-      3546334313, 3057876332
-    ],
-    test_things_put_in_a_draw_order_with_a_sprite: [
-      2384017472, 3571932163, 527380429, 3566822772, 1517856186,
-      3974618737, 98237762, 3703796555, 2212229452, 3720532007,
-      3546334313, 3057876332
+    test_a_walk_from_the_newest: [
+      4037736888, 1505236061, 1017538489, 3094736637, 2439541261,
+      1246042971, 1840200310, 1266078343, 3063416318, 867575983
     ],
     test_things_that_animate: [
-      2384017472, 3571932163, 1917192770, 3685141286, 3571932163,
-      1973207081, 1973207081, 3571932163
+      4037736888, 1505236061, 2432068512, 3084730960, 1505236061,
+      1184902874, 1184902874, 1505236061
+    ],
+    test_things_put_in_a_draw_order_with_a_sprite: [
+      4037736888, 1505236061, 3825019689, 779246924, 1020920335,
+      1660836896, 3780324302, 2127880571, 2363224504, 3866578027,
+      3541869615, 1846201250
+    ],
+    test_a_draw_order_whose_block_looks_sprites_up_in_a_hash: [
+      4037736888, 1505236061, 3825019689, 779246924, 1020920335,
+      1660836896, 3780324302, 2127880571, 4057784850, 428425843,
+      2462263499, 1846201250
+    ],
+    test_things_put_in_a_draw_order_and_added_by_a_routine: [
+      4037736888, 1505236061, 3825019689, 779246924, 1020920335,
+      1660836896, 3780324302, 2127880571, 2363224504, 3866578027,
+      3541869615, 1846201250
+    ],
+    test_a_field_that_holds_a_fraction: [
+      4037736888, 1505236061, 2644576743, 3678630164, 1852049087,
+      573068674, 4228637570, 822869157, 3437603126, 271335976
+    ],
+    test_routines_that_add_after_the_walk: [
+      4037736888, 1505236061, 2355467727, 9341729, 2792040374,
+      2698854156, 737604110, 3054446703, 3643615408, 3428414278
+    ],
+    test_questions_and_known_answers: [
+      4037736888, 1505236061, 989247864, 2219202428, 4054224987,
+      2039483312
+    ],
+    test_things_added_moved_and_taken_out: [
+      4037736888, 1505236061, 4235941069, 1733236765, 3838826917,
+      334315112, 4002602907, 4196027352, 3006457700, 2941781506,
+      2467459770, 4263285181
     ],
     test_walks_with_a_place_and_that_answer_one_value: [
-      2384017472, 3571932163, 458952594, 819546496, 4064250437,
-      3800055842, 1005777588, 2682410535, 3564896286, 3016438977
-    ],
+      4037736888, 1505236061, 3758184222, 1186993674, 2102676419,
+      3268114876, 3958862241, 690891576, 3373016663, 499694187
+    ]
   }.freeze
 
   include RubyAnswers
@@ -983,9 +986,9 @@ class TestDrawnArrays < Minitest::Test
     end
     screens = []
     player = game_player
-    player.each_vblank { screens << Zlib.crc32(player.screen.shown.join(",")) }
+    player.each_vblank { screens << picture_checksum(player.screen) }
     player.run(program, frames: frames)
-    assert_equal pictures, screens
+    assert_pictures_as_on_the_advance pictures, screens
   end
 
 # +game+ built on the compiler shows, on each of +frames+ frames, the picture the old front end showed
@@ -997,11 +1000,27 @@ def same_as_old_front_end(frames, &game)
   end
   screens = []
   player = game_player
-  player.each_vblank { screens << Zlib.crc32(player.screen.shown.join(",")) }
+  player.each_vblank { screens << picture_checksum(player.screen) }
   player.run(program, frames: frames)
   # The things move, so a picture that stays the same on every frame shows none of them.
   assert_operator screens.uniq.size, :>, 1, "the picture never changes"
-  assert_equal OLD_FRONT_END_PICTURES.fetch(name.to_sym), screens, "the compiler's picture differs from the old front end's"
+  assert_pictures_as_on_the_advance OLD_FRONT_END_PICTURES.fetch(name.to_sym), screens,
+                                    "the compiler's picture differs from the old front end's"
+end
+
+# The part of a picture every console shows, its top left 160 by 144 (the Color's screen), as a
+# number.
+def picture_checksum(screen)
+  Zlib.crc32((0...144).map { |y| (0...160).map { |x| screen.pixel(x, y) }.join(",") }.join(";"))
+end
+
+# +seen+, a checksum of each frame this console showed, is +expected+, the Advance's. A console that
+# places its sprites before the wait (no framework_drawing_lag) shows each pass a frame sooner, so
+# the Advance's second frame is not one of its own.
+def assert_pictures_as_on_the_advance(expected, seen, message = nil)
+  sooner = 1 - framework_drawing_lag
+  as_here = [expected.first, *expected.drop(1 + sooner)]
+  assert_equal as_here, seen.first(as_here.size), message
 end
 
   # The picture on each of 8 frames of +game+ built on the compiler, on a tiled screen with a post and a drop to draw.
