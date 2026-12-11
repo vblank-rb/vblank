@@ -84,6 +84,12 @@ module ManyRoomsGame
       path = table :path, PATH + [PATH.last]
       var :state, 0
       tick = 0
+      room_pictures = (0...ROOMS).to_h do |room|
+        [room, POT_PICTURES[room * POTS, POTS] + STATUE_PICTURES[room * STATUES, STATUES]]
+      end
+      rooms_beside = ManyRoomsGame.rooms_beside
+      pot_faces = POT_PICTURES.to_h { |name| [name, name] }
+      statue_faces = STATUE_PICTURES.to_h { |name| [name, name] }
       scene(:play) do
         step = var :step, 0
         phase = var :phase, 0
@@ -91,25 +97,23 @@ module ManyRoomsGame
         beside = var :beside, 0
         across = var :across, 0
         down = var :down, 0
-        rooms = picture_groups :rooms, (0...ROOMS).to_h { |room|
-          [room, POT_PICTURES[room * POTS, POTS] + STATUE_PICTURES[room * STATUES, STATUES]]
-        }, up_together: ManyRoomsGame.rooms_beside
+        rooms = picture_groups :rooms, room_pictures, up_together: rooms_beside
         pots = pool :pot, x: 0, y: 0, room: 0, n: 0, capacity: POTS * 2,
-                          facing: POT_PICTURES.to_h { |name| [name, name] }
+                          facing: pot_faces
         statues = pool :statue, x: 0, y: 0, room: 0, n: 0, capacity: STATUES * 2,
-                                facing: STATUE_PICTURES.to_h { |name| [name, name] }
+                                facing: statue_faces
         hero = sprite :hero, frames: %i[hero_a hero_b], rate: 4, at: [104, 120]
         sprite :heart, facing: { full: :heart }, at: [4, 4]
 
         # Stand +thing+ where its room is on the screen: its own place in the room, less how far the
         # screen has slid, and a screen further on for a thing of the room being slid to.
-        stand = lambda do |thing, home_x, home_y|
-          coming = thing.room != here
-          thing.x = home_x - across
-          thing.y = home_y - down
+        stand = lambda do |thing, home_x, home_y, in_room, slid_across, slid_down|
+          coming = thing.room != in_room
+          thing.x = home_x - slid_across
+          thing.y = home_y - slid_down
           if coming
-            thing.x += across.clamp(0, 1) * 240
-            thing.y += down.clamp(0, 1) * 160
+            thing.x += slid_across.clamp(0, 1) * 240
+            thing.y += slid_down.clamp(0, 1) * 160
           end
         end
 
@@ -139,11 +143,11 @@ module ManyRoomsGame
         statues.each { |statue| statue.remove if statue.room != here && statue.room != beside }
 
         pots.each do |pot|
-          stand.call(pot, 8 + (pot.n * 72), 24)
+          stand.call(pot, 8 + (pot.n * 72), 24, here, across, down)
           pot.face POT_PICTURES, showing: (pot.room * POTS) + pot.n
         end
         statues.each do |statue|
-          stand.call(statue, 16 + (statue.n * 120), 64)
+          stand.call(statue, 16 + (statue.n * 120), 64, here, across, down)
           statue.face STATUE_PICTURES, showing: (statue.room * STATUES) + statue.n
         end
         hero.x = 20 + (phase * 20)
