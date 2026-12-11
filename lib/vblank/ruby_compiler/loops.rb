@@ -719,6 +719,11 @@ module VBlank
       # block once, at once, handed the player number.
       BLOCK_VERBS = %i[every after repeat inside layer menu drawing_for_local_player func].freeze
 
+      # Does +name+ on +receiver+ declare a routine, walked after the block that wrote it?
+      def routine_verb?(receiver, name) = receiver.equal?(@builder) && ROUTINE_VERBS.include?(name)
+
+      ROUTINE_VERBS = %i[func once_a_frame each_pass].freeze
+
       # The methods of handles whose block runs where the method is written, under the method's own
       # tests: `bounce!` runs it at each turn.
       HANDLE_BLOCK_METHODS = Ractor.make_shareable({ DSL::Value => %i[bounce!], DSL::Pool => %i[each], DSL::List => %i[each each_with_index], Effects::Packs::Menus::Items => %i[item] })
@@ -821,7 +826,11 @@ module VBlank
         walk = self
         # A menu row's block is run by `menu` after the block that adds the rows is done: the scopes
         # around it are those of the line that wrote it, which Prism's depths of its locals count.
-        held = ScopesHeld.new(scopes: @scopes.dup, starts: @scope_starts.dup, depths: @scope_depths.dup) if library_walk? || receiver.instance_of?(Effects::Packs::Menus::Items)
+        # A routine block (`func`, `once_a_frame`, `each_pass`) is walked after the block that wrote
+        # it has ended, with the same scopes around it.
+        holds_scopes = library_walk? || receiver.instance_of?(Effects::Packs::Menus::Items) ||
+                       routine_verb?(receiver, node.name)
+        held = ScopesHeld.new(scopes: @scopes.dup, starts: @scope_starts.dup, depths: @scope_depths.dup) if holds_scopes
         inner = WalkedBlock.new do |*given|
           walk.with_scopes_held(held) do
             walk.walk_block_played(block, given, repeat: node.name == :repeat && receiver.equal?(@builder),
