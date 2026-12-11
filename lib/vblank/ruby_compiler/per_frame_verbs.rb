@@ -452,6 +452,7 @@ module VBlank
         @ruby_compiler_pass_starts = []
         @ruby_compiler_pass = nil
         @ruby_compiler_part_resets = []
+        @ruby_compiler_start_overs = []
         @ruby_compiler_part_calls = 0
         @ruby_compiler_unplaced_parts = []
         @ruby_compiler_list_starts = {}
@@ -1291,7 +1292,21 @@ module VBlank
       end
 
       # A `start_over` per-frame code makes, at +place+ (Walk#apply).
-      def note_part_reset(place) = @ruby_compiler_part_resets << place
+      def note_part_reset(place)
+        @ruby_compiler_start_overs << place
+        @ruby_compiler_part_resets << place
+      end
+
+      # The lists of the objects in each Array a part holds, made members of the part, so a save
+      # that keeps the part keeps its objects' fields with the list of their slots.
+      def add_room_lists_to_parts
+        @made_arrays.all_rooms.grep(ObjectArrayRoom).each do |room|
+          lists = room.object_room.saved_lists or next
+          with_part_owners(room.part_owners) do
+            lists.each { |list| add_part_member(:list, list.name) }
+          end
+        end
+      end
 
       # `part`, counted: SetupParts tells a local's part from the `part` lines of the game block,
       # which holds only where those are every `part` the build ran.
@@ -1393,9 +1408,10 @@ module VBlank
       private :emit_list_start
 
       # Refuses `start_over` and `keep part:` in a game that changes an Array made in per-frame
-      # code, or whose objects live in a room of many slots (ObjectRoom). Putting a part back as it
-      # was declared would have to put back each slot's fields and holders with the places that hold
-      # them, which the room does not do yet.
+      # code, and `start_over` in a game whose objects live in a room of many slots (ObjectRoom).
+      # Putting a part back as it was declared would have to put back each slot's fields and holders
+      # with the places that hold them, which the room does not do yet. A save that keeps a part
+      # keeps the room's lists with the part's Arrays (#add_room_lists_to_parts) and puts them back.
       #
       # An Array per-frame code makes and only reads is made again where its line runs, so it has
       # nothing to put back and is not named. Every Array that is named is named at once, so a game
@@ -1410,8 +1426,9 @@ module VBlank
           raise Refused.not_built_yet(@ruby_compiler_part_resets.compact.first || arrays.first.place,
                                       "`start_over` or `keep part:` in a game that changes #{noun} (#{words.join(', ')}),")
         end
-        unless @ruby_compiler_rooms.empty?
-          raise Refused.not_built_yet(@ruby_compiler_part_resets.compact.first || object_rooms.first.made_at,
+        unless @ruby_compiler_rooms.empty? || @ruby_compiler_start_overs.empty?
+          place = @ruby_compiler_start_overs.compact.first || object_rooms.first.made_at
+          raise Refused.not_built_yet(place,
                                       "`start_over` or `keep part:` in a game whose objects live in a room (#{object_rooms.first.kind.name} objects " \
                                       "kept after the pass),")
         end

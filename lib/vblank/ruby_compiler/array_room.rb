@@ -56,6 +56,9 @@ module VBlank
       # Ruby's own Array, as setup left it.
       attr_reader :array
 
+      # The parts and scenes whose Array this is (SetupParts).
+      attr_reader :part_owners
+
       # How a message names the Array: by the place that holds it, as the game writes it (`trail`,
       # `@xs`, `rows[0]`).
       attr_reader :written

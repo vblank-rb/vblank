@@ -136,6 +136,10 @@ module VBlank
         part_members.fetch(name, [])
       end
 
+      # Every list the game made for objects it kept in an Array, a member of the parts that hold
+      # the Array: none for a game on the rewritten front end, which keeps them in pools.
+      def add_room_lists_to_parts; end
+
       # The parts and scenes the game has, as a sentence for a refusal naming one it does not.
       # Asked by start_over's refusal and by Saves for `keep part:`.
       # Asked by a `save_data` record that keeps a part; documented on `keep part:` of `save_data`.
