@@ -1,0 +1,52 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "compiled_program"
+
+# One local above the loop that several scene bodies each set to a handle of their own (a
+# background, a sprite): Ruby rebinds the local, and each body uses the one it set.
+class TestHandleLocalSetInSeveralScenes < Minitest::Test
+  include CompiledProgram
+
+  def test_a_background_local_set_in_each_scene_is_the_one_that_scene_made
+    program = compiled_program do
+      screen :tiled
+      image(:white_tile, "#" => :white) { "#{'#' * 8}\n" * 8 }
+      image(:red_tile, "#" => :red) { "#{'#' * 8}\n" * 8 }
+      tiles :first_tiles, "#" => :white_tile
+      tiles :second_tiles, "#" => :red_tile
+      board = nil
+      scene :first do
+        board = background :first_board, tiles: :first_tiles, map: ["#"]
+      end
+      scene :second do
+        board = background :second_board, tiles: :second_tiles, map: ["#"]
+      end
+      which = var :which, 1
+      game_loop { call({ 0 => :first, 1 => :second }, number: :which) }
+    end
+    screen = game_player.run(program, frames: 3).screen
+
+    assert_equal VBlank::Testing.shown(VBlank::Graphics::Color.resolve(:red)), screen.pixel(2, 2)
+  end
+
+  def test_a_sprite_local_set_in_each_scene_is_the_one_that_scene_made
+    program = compiled_program do
+      screen :tiled
+      image(:dot, "#" => :white) { "#{'#' * 8}\n" * 8 }
+      hero = nil
+      scene :first do
+        hero = sprite :left_hero, image: :dot, at: [8, 16]
+      end
+      scene :second do
+        hero = sprite :right_hero, image: :dot, at: [64, 16]
+      end
+      which = var :which, 1
+      game_loop { call({ 0 => :first, 1 => :second }, number: :which) }
+    end
+    screen = game_player.run(program, frames: 3).screen
+    white = VBlank::Testing.shown(VBlank::Graphics::Color.resolve(:white))
+
+    assert_equal white, screen.pixel(66, 18)
+  end
+end

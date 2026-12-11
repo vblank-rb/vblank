@@ -30,7 +30,7 @@ module VBlank
       # Is +value+ a handle of the game's own that setup made and the game never makes again, such as a table in the
       # cartridge or a sprite? A place that holds one of several is a choice (Choices), each a part setup made, and a call
       # on it a branch on which, each side calling the one it is.
-      def self.read_only_handle?(value) = value.is_a?(DSL::Table) || value.is_a?(DSL::HardwareSprite) || value.is_a?(DSL::PackTilePictureGroup) || value.is_a?(DSL::StatusBar) || value.is_a?(DSL::Mark)
+      def self.read_only_handle?(value) = value.is_a?(DSL::Table) || value.is_a?(DSL::HardwareSprite) || value.is_a?(DSL::PackTilePictureGroup) || value.is_a?(DSL::StatusBar) || value.is_a?(DSL::Mark) || value.is_a?(DSL::Background)
 
       # The kind of +value+ (:number, :fraction, :flag, :state or :choice), or nil for a value no place
       # holds yet. A fraction is a kind of its own: a place holding whole numbers cannot hold one.
@@ -78,11 +78,22 @@ module VBlank
         # What the field holds after a write of +given+: no number, so nothing is noted present.
         def read_after(_given) = nil
 
-        # Setting the field to what it holds already is no change.
+        # Setting the field to what it holds already is no change. A handle setup made, given where
+        # the field held another (a scene body's `board = background ...` over the one the scene
+        # before it made), is the local rebound, as Ruby rebinds it: the one a body reads is the one
+        # that body wrote.
         def write(given, place)
           return self if given.equal?(@held)
+          return rebind(given) if Kinds.read_only_handle?(@held) && Kinds.read_only_handle?(given)
 
           raise Refused.not_built_yet(place, "A field that holds #{Variable.class_words(@held)}, changed,")
+        end
+
+        private
+
+        def rebind(given)
+          @held = given
+          self
         end
       end
 

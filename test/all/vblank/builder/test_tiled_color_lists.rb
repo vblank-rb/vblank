@@ -135,9 +135,9 @@ class TestTiledColorLists < Minitest::Test
       step = 0
       lists = ->(k) { (0...8).to_h { |n| [:"own#{k}_#{n}", (0...steps).map { |s| :"step#{k}_#{n}_#{s}" }] } }
       if scenes.zero?
-        lone_board = background :board, tiles: :set0, map: map
+        board = background :board, tiles: :set0, map: map
         game_loop do
-          lone_board.draw_with(lists.call(0), showing: step)
+          board.draw_with(lists.call(0), showing: step)
           step += 1 if step < steps - 1
         end
       else
