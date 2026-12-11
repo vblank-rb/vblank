@@ -1088,10 +1088,23 @@ module VBlank
             def grid_of(bg, which)
               @grids[[bg.object_id, which]] ||= begin
                 map = bg.every_map.fetch(which)
-                columns, rows = TileMap.size_of(map)
+                columns, rows = size_shared_with_scenes_on_plane(bg, map)
                 cells = map.map { |row| Array(row).map { |tile| placed_cell_of(bg, tile) } }
                 @art.grid(cells, columns, rows)
               end
+            end
+
+            # The columns and rows a put-up of +map+ writes. Scenes whose own scenery shares a plane
+            # each put their map up over the last one's, so each map is written as large as the
+            # biggest of them and what it does not cover goes empty, as it is for the interpreter.
+            # Any other map is written at its own size.
+            def size_shared_with_scenes_on_plane(bg, map)
+              own = TileMap.size_of(map)
+              sharing = @layers.select { |_, plane| plane == layer_of(bg) }.keys
+              return own if sharing.length < 2
+
+              sizes = sharing.flat_map { |other| other.every_map.map { |other_map| TileMap.size_of(other_map) } }
+              [sizes.map(&:first).max, sizes.map(&:last).max]
             end
 
             # The cell of +bg+'s map showing tile +tile+ (#cell_of), with its priority set where the tile is
