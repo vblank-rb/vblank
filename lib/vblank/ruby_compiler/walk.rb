@@ -747,8 +747,6 @@ module VBlank
         # A trailing comma (`first, = pair`) is a rest that takes nothing: the targets before it
         # take the first items.
         rest = node.rest.is_a?(Prism::SplatNode) ? node.rest : nil
-        refuse_not_built!(node, "`#{node.slice}`") if !node.rights.empty? && rest.nil?
-
         targets = [*node.lefts, *node.rights]
         receivers = targets.map { |target| target.is_a?(Prism::CallTargetNode) ? taken(value(target.receiver)) : nil }
         array = node.value.is_a?(Prism::ArrayNode) ? written_out_array(node) : value(node.value)
@@ -779,13 +777,25 @@ module VBlank
         [left_items, rest_items, right_items]
       end
 
+      # The right side `a, b = 1, 2, 3` or `a, b = *pair, 3` writes out: every value is worked out,
+      # in order, as Ruby does, and a splat of an Array spreads its items. The targets take what
+      # they can: a missing value is nil and a value over is dropped (#split_items).
       def written_out_array(node)
-        size = node.value.elements.size
-        fits = node.rest.nil? ? size == node.lefts.size : size >= node.lefts.size + node.rights.size
-        refuse_not_built!(node, "`#{node.slice}`") unless fits && node.value.elements.none?(Prism::SplatNode)
-
-        values = node.value.elements.map { |element| taken(value(element)) }.freeze
+        values = node.value.elements.flat_map { |element| written_out_items(element) }.freeze
         values.any?(Taken) ? PlayedArray.new(items: values) : values
+      end
+
+      # The values one element of a written-out right side gives: itself, or what a splat spreads.
+      def written_out_items(element)
+        return [taken(value(element))] unless element.is_a?(Prism::SplatNode)
+
+        spread = element.expression && value(element.expression)
+        case spread
+        when nil then []
+        when PlayedArray then spread.items
+        when Array then spread.map { |item| taken(item) }
+        else refuse_not_built!(element, "`#{element.slice}`")
+        end
       end
 
       def items_of_array(node, array)

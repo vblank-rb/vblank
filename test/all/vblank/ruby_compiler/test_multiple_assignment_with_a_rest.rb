@@ -45,4 +45,33 @@ class TestMultipleAssignmentWithARest < Minitest::Test
       end
     end
   end
+
+  # Ruby works out every value on the right and drops the ones no name takes.
+  def test_more_values_than_names_are_dropped_and_fewer_are_nil
+    agrees("a, b = 1, 2, 3 and a, b, c = 4, 5", reads: %i[a b c], passes: 3, on: COMPILER) do
+      a = b = c = 0
+      step = 0
+      game_loop do
+        step += 1
+        first, second = step, 2, 3
+        third, fourth, fifth = 4, step
+        a = first + second
+        b = third + fourth
+        c = fifth.nil? ? 7 : 8
+      end
+    end
+  end
+
+  def test_a_splat_of_an_array_on_the_right_spreads_its_items
+    agrees("a, b, c = *pair, 3", reads: %i[a b c], passes: 3, on: COMPILER) do
+      pair = [5, 6]
+      a = b = c = 0
+      game_loop do
+        first, second, third = *pair, 7
+        a = first
+        b = second
+        c = third
+      end
+    end
+  end
 end
