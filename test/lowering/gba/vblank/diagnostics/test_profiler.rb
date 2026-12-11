@@ -520,37 +520,38 @@ class TestProfiler < Minitest::Test
     assert_operator result.unattributed, :<, 5.0, "what ran outside every named routine: #{shares.inspect}"
   end
 
-  # A swap keeps the number each name had on that line, as Ruby does, so the build holds one copy.
   def test_the_profile_lists_the_variables_normal_ruby_needed
     rom = VBlank.build("HIDDEN", console: :gba, out: StringIO.new, err: StringIO.new) do
       a = 1
       b = 2
+      target = nil
       game_loop do
         a, b = b, a
+        target = a if pressed(:a)
+        target = nil if target
       end
     end
     out = StringIO.new
     rom.profile(out: out, frames: 5)
 
-    assert_includes out.string, "hidden variables: 1 (4 bytes)"
+    assert_includes out.string, "hidden variables: 2 (8 bytes)"
     assert_includes out.string, "a, b = b, a"
-    assert_includes out.string, "To need no copy"
+    assert_includes out.string, "target = nil"
+    assert_includes out.string, "a number such as -1"
   end
 
   def test_the_profile_as_data_lists_the_hidden_variables
     rom = VBlank.build("HIDDEN", console: :gba, out: StringIO.new, err: StringIO.new) do
       a = 1
       b = 2
-      game_loop do
-        a, b = b, a
-      end
+      game_loop { a, b = b, a }
     end
     out = StringIO.new
     rom.profile(format: :json, out: out, frames: 5)
     hidden = JSON.parse(out.string).fetch("hidden_variables")
 
     assert_equal [1, 4], [hidden["count"], hidden["bytes"]]
-    assert_equal "copy", hidden["lines"].first["why"]
+    assert_equal "swap", hidden["lines"].first["why"]
   end
 
   def test_a_game_needing_no_hidden_variable_lists_none
@@ -611,7 +612,7 @@ class TestProfiler < Minitest::Test
     rom = VBlank.build("PHLD2", console: :gba, code: "PHL2", maker: "01", out: nil, err: nil) do
       screen :bitmap
       clear_screen :black
-      state = var :state, 1
+      state = 1
       x = 0
 
       scene(:busy) { call :the_work; state = 2 } # leaves immediately

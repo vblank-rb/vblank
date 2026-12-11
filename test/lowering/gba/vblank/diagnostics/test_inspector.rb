@@ -388,9 +388,9 @@ class TestInspector < Minitest::Test
 
   def test_no_unknown_instructions_in_pong
     rom = VBlank.build("PONG", console: :gba, code: "BPNG", maker: "01", validate: false, out: nil, err: nil) do
-      player_y = var :player_y, 0
+      player_y = 0
       screen :bitmap
-      state = var :state, 0
+      state = 0
       scene :title do
         clear_screen :black
         draw_text "HI", 100, 76, :white
