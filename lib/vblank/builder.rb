@@ -1578,6 +1578,13 @@ module VBlank
     # What the build added for the author that the author never wrote, for `rom.profile`.
     def hidden_variable_notes = @hidden_variable_notes
 
+    # Lists the variable +name+, made beside a place for the game, as a hidden variable of kind
+    # +why+ (Diagnostics::HiddenVariables::WORDS) at the line being built. An internal hook.
+    def note_hidden_variable(name, why)
+      source = Messages::AuthorSource.author_source
+      @hidden_variable_notes << HiddenVariableNote.new(name:, source:, why:)
+    end
+
     # The hidden variable +name+ holds the number of the plain local +local+ (Value#owner_name=),
     # for Cartridge::Game#copies_that_differed to name it.
     def record_hidden_variable_local(name, local)

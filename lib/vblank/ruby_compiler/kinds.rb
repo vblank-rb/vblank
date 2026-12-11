@@ -288,7 +288,9 @@ module VBlank
 
         # The variable beside the number +name+ that is 1 where its place holds nil.
         def self.absent_variable(builder, name, start)
-          builder.var(builder.reserve_free_variable_name(:"#{name}_is_nil"), start, width: :byte)
+          builder.var(builder.reserve_free_variable_name(:"#{name}_is_nil"), start, width: :byte).tap do |made|
+            builder.note_hidden_variable(made.name, :truth)
+          end
         end
 
         # A new variable named +name+ (or a free name like it), holding values of +value+'s kind,
