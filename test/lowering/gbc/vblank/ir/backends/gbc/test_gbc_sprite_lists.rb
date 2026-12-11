@@ -32,9 +32,10 @@ class TestGBCSpriteLists < Minitest::Test
   # scenes, three sprites each, each sprite stepping through 33 lists of its own. That is 297
   # lists in all, more than the 254 a build numbers for the whole game, and 99 for any one
   # scene, since a scene never shows another's sprites. +size+ is the ships' width and height, so
-  # a ship of 16 is four pieces. +filler+ lines of code the first scene never runs fill the
-  # cartridge's first bank, so the other scenes' code goes in the second.
-  def self.fading_scenes(scenes: 3, sprites: 3, steps: 33, size: 8, filler: 0)
+  # a ship of 16 is four pieces. With +filler+, 70 written-out rounds of code the first scene never
+  # runs fill the cartridge's first bank, so the ship's pieces go in the third bank and the other
+  # scenes' code stays in the second.
+  def self.fading_scenes(scenes: 3, sprites: 3, steps: 33, size: 8, filler: false)
     ship = Array.new(size * size) { |i| ((i % size) + (i / size)).even? ? :red : :green }
     VBlank.game("FADING SCENES", consoles: %i[gbc]) do
       screen :tiled
@@ -42,18 +43,87 @@ class TestGBCSpriteLists < Minitest::Test
       showing = 0
       scenes.times do |s|
         scene :"fading#{s}" do
-          if s.zero? && filler.positive?
+          if s.zero? && filler
             never = var :never, 0
             if never == 1
               # A number of its own each round, not one that counts up, so the rounds stay
               # written out: rounds alike, or differing only by a count, are made one loop.
-              filler.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
+              60.times { |i| never = never + ((i * 7919) % 251) }
             end
           end
           ships = (0...sprites).map do |n|
             lists = (0...steps).map do |step|
-              colors :"fade#{s}_#{n}_#{step}", [:transparent, Color.rgb(step % 32, (s * sprites) + n, step / 32),
-                                                Color.rgb(31 - (step % 32), s, n)]
+              colors :"fade#{s}_#{n}_#{step}", [:transparent, VBlank::Graphics::Color.rgb(step % 32, (s * sprites) + n, step / 32),
+                                                VBlank::Graphics::Color.rgb(31 - (step % 32), s, n)]
               :"fade#{s}_#{n}_#{step}"
             end
             [sprite(:"ship#{s}_#{n}", at: [16 + (n * 16), 16 + (s * 16)], facing: { ship: :ship }), lists]
@@ -69,7 +139,7 @@ class TestGBCSpriteLists < Minitest::Test
         end
       end
       game_loop do
-        call scenes.times.to_h { |s| [s, :"fading#{s}"] }, number: :showing
+        call scenes.times.to_h { |s| [s, :"fading#{s}"] }, number: showing
       end
     end
   end
@@ -82,9 +152,9 @@ class TestGBCSpriteLists < Minitest::Test
   # A scene's own list is copied in from the bank that scene's colours are in, on the sprite's first
   # piece, and the pieces' bank has to be put back after it for the rest. This game is laid out so
   # that the bank put back would otherwise be the code's, not the pieces': the later scenes' code
-  # is in the second bank, the ship's pieces in what room is left in the first.
+  # is in the second bank, the ship's pieces in the third.
   def test_scenes_fading_sprites_of_many_pieces_play_as_the_interpreter_plays_them
-    game = TestGBCSpriteLists.fading_scenes(size: 16, filler: 450)
+    game = TestGBCSpriteLists.fading_scenes(size: 16, filler: true)
     code = GBC.new.build(game.program(console: :gbc)).built.code
     assert_operator code.fetch("art_lent_scene_1_colors").bank, :positive?
     refute_equal code.fetch("art_pieces_0").bank, code.fetch("routine _scene_fading1").bank,
