@@ -529,11 +529,11 @@ class TestRefusals < Minitest::Test
 
   def test_numbers_given_what_is_no_number
     stops("m + :a", /:m can't be coerced into Integer \(TypeError\)/, passes: 4, on: COMPILER) { m = 0; game_loop { m += 1; m += m + :m if m > 2 } }
-    stops("m > :a", /comparison of Integer with :m failed \(ArgumentError\)/, passes: 4, on: COMPILER) { m = 0; game_loop { m += 1; m += 1 if m > 2 && m > :m } }
+    stops("m > :a", /comparison of Integer with :m failed(: coercion was not possible)? \(ArgumentError\)/, passes: 4, on: COMPILER) { m = 0; game_loop { m += 1; m += 1 if m > 2 && m > :m } }
     stops("m * 'a'", /String can't be coerced into Integer \(TypeError\)/, passes: 4, on: COMPILER) { m = 0; game_loop { m += 1; m += m * "a" if m > 2 } }
     stops("m - [1]", /Array can't be coerced into Integer \(TypeError\)/, passes: 4, on: COMPILER) { m = 0; game_loop { m += 1; m += m - [1] if m > 2 } }
     stops("f + :m", /:m can't be coerced into Float \(TypeError\)/, passes: 4, on: COMPILER) { m = 0; f = 1.5; game_loop { m += 1; f += f - :m if m > 2 } }
-    stops("m.between?(:m, 5)", /comparison of Integer with :m failed \(ArgumentError\)/, passes: 4, on: COMPILER) { m = 0; game_loop { m += 1; m += 1 if m > 2 && m.between?(:m, 5) } }
+    stops("m.between?(:m, 5)", /comparison of Integer with :m failed(: coercion was not possible)? \(ArgumentError\)/, passes: 4, on: COMPILER) { m = 0; game_loop { m += 1; m += 1 if m > 2 && m.between?(:m, 5) } }
     refused("m.clamp(:m, 5)", /`clamp` given a Symbol/, on: :compiled) { m = 0; game_loop { m += 1; m = m.clamp(:m, 5) } }
     refused("m + pr", /`\+` of a number and a RefusedNumberLeaves/, on: :compiled) { m = 0; pr = RefusedNumberLeaves.new; game_loop { m += 1; m += m + pr } }
   end
