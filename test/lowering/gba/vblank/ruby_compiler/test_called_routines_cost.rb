@@ -11,6 +11,9 @@ require "tmpdir"
 # loop stays small enough for the console's quick memory, where code runs about two and a half
 # times faster than from the cartridge.
 class TestCalledRoutinesCost < Minitest::Test
+  # A game written to a file defines classes, and a worker cannot set a constant of Object.
+  runs_on_the_main_ractor!
+
   # The most bytes the loop's code takes with four parts' long updates called from it. Measured
   # when this was written, the loop alone is 272 bytes and one update 484. Written in the loop, the
   # four updates made it 2156.
