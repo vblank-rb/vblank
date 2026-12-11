@@ -379,9 +379,11 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   # A planner reached from a routine every pass calls, keeping what it plans with `@plan ||= plan`:
-  # Ruby runs the plan once, making one buffer and filling it, and so does the build.
+  # Ruby runs the plan once, making one buffer and filling it. The plan sets `@planned` of the
+  # planner, an object the once did not make, so the once runs as the game plays (OnceAllowList) and
+  # the buffer is one the game makes every pass: refused, with where else to make the part.
   def test_a_planner_kept_with_or_equals_from_a_routine
-    agrees("@plan ||= plan, making an AnswerTileBuffer", reads: %i[n], passes: 3) do
+    refused("@plan ||= plan, making an AnswerTileBuffer", /holds an Array made in per-frame code.*changes `@planned` of an object it did not make.*scene class's `initialize`/m) do
       bonus = AnswerKeptOncePlanner.new(self)
       n = 0
       func(:answer_once_frame) { bonus.step }
@@ -2373,9 +2375,12 @@ class TestPlainRubyAnswers < Minitest::Test
 
   # A part made above the game loop counts, in a number, the screens kept with `||=` in a scene.
   # Ruby makes each screen once, so the count goes up once, while building, as it would above
-  # the loop: it names a routine, and reads as the number it reached.
+  # the loop: it names a routine, and reads as the number it reached. The screen's `initialize`
+  # changes the count of `drains`, an object the once did not make, so the once runs as the game
+  # plays (OnceAllowList) and a routine's name cannot be made from the count: refused, with where
+  # else to make the part.
   def test_a_number_another_part_changes_while_a_kept_part_is_made_stays_ruby_s
-    agrees("@screen ||= AnswerDrainedScreen.new(drains) in a scene", reads: %i[m n], passes: 3) do
+    refused("@screen ||= AnswerDrainedScreen.new(drains) in a scene", /A String with an Integer the game works out in it.*changes `@drains` of an object it did not make.*scene class's `initialize`/m) do
       drains = AnswerDrains.new
       m = n = 0
       func(:answer_drain1) { m += 1 }
@@ -2390,9 +2395,10 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
-  # The same count kept by the right side of `||=` from a class method, any calls down.
+  # The same count kept by the right side of `||=` from a class method, any calls down: refused the
+  # same way.
   def test_a_number_another_part_changes_in_a_kept_right_side_stays_ruby_s
-    agrees("@routine ||= drains.declare in a scene", reads: %i[m n], passes: 3) do
+    refused("@routine ||= drains.declare in a scene", /A String with an Integer the game works out in it.*changes `@drains` of an object it did not make.*scene class's `initialize`/m) do
       drains = AnswerDrains.new
       m = n = 0
       func(:answer_drain1) { m += 2 }
@@ -2407,9 +2413,11 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
-  # The same count kept in a Struct's field made above the game loop.
+  # The same count kept in a Struct's field made above the game loop: the once uses `point`, which a
+  # once that runs while the game builds cannot use, so it runs as the game plays, and is refused
+  # the same way.
   def test_a_field_changed_while_a_kept_part_is_made_stays_ruby_s
-    agrees("@screen ||= AnswerPointCountedScreen.new(point) in a scene", reads: %i[m n], passes: 3) do
+    refused("@screen ||= AnswerPointCountedScreen.new(point) in a scene", /A String with an Integer the game works out in it.*uses `point`.*scene class's `initialize`/m) do
       point = AnswerPoint.new(0, 0, 0)
       m = n = 0
       func(:answer_drain1) { m += 3 }
@@ -2489,9 +2497,11 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
-  # Made once, the kept object hands its block over once, while building, as in Ruby.
+  # Made once, the kept object hands its block over once in Ruby. Handing a block to `hooks`, an
+  # object the once did not make, makes the once run as the game plays (OnceAllowList), and a block
+  # cannot be handed on while the game plays: refused, with where else to make the part.
   def test_an_object_kept_with_or_equals_hands_another_a_block_as_it_is_made
-    agrees("@hooked ||= AnswerHooked.new(hooks)", reads: %i[m], passes: 3) do
+    refused("@hooked ||= AnswerHooked.new(hooks)", /A block in a method of an object made as the game plays.*hands `after` a block.*scene class's `initialize`/m) do
       hooks = AnswerHooks.new
       m = 0
       game_loop do

@@ -233,9 +233,8 @@ module VBlank
         return logical_write_of_made(node) if made?(@self) || room_object?(@self)
         # Setup code has no loop or pass to jump out of.
         @places.share_make_once(@self, name, place(node)) if leaving_jump(node.value)
-        return logical_write_instance_variable(node) if @places.shared_make_once?(@self, name)
-
         site = Site.new(file: @found.file, offset: node.location.start_offset)
+        return with_once_advice(site) { logical_write_instance_variable(node) } if @places.shared_make_once?(@self, name)
         return played_make_once(node) if @builder.once_played?(site)
         return logical_write_instance_variable(node) if @places.read_field(@self, name, place(node))
 
@@ -496,13 +495,14 @@ module VBlank
       # one another name holds too. Any other is a test of @x and a write (Places#share_make_once).
       def played_make_once(node)
         name = node.name
-        return logical_write_instance_variable(node) unless @places.note_make_once_field(@self, name, place(node))
+        site = Site.new(file: @found.file, offset: node.location.start_offset)
+        return with_once_advice(site) { logical_write_instance_variable(node) } unless @places.note_make_once_field(@self, name, place(node))
 
         record = played_once_record(node, [:field, @self.__id__, name])
         played_branch(node, !record.ran.read, [node.value], wanted: false) do |first|
           next unless first
 
-          given = with_once_advice(Site.new(file: @found.file, offset: node.location.start_offset)) { value(node.value) }
+          given = with_once_advice(site) { value(node.value) }
           if falsy_answer?(given) || made_here_array?(given) || given.is_a?(Walk::PlayedArray) ||
              (made_array?(given) && record.answered && !record.known.equal?(given)) || choice_of(given)&.rooms? || (made?(given) && (given.in_room? || !given.fresh?))
             @places.share_make_once(@self, name, place(node))
@@ -580,6 +580,8 @@ module VBlank
         @builder.walking_whole(&)
       rescue Refused => e
         note = @builder.played_once_note(site)
+        raise e unless note
+
         raise e.exception("#{e.message}\nThis line is in a `once` that runs while the game plays, because it #{note.reason}. #{PLAYED_ONCE_ADVICE}")
       end
 
