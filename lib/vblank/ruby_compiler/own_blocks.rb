@@ -152,7 +152,7 @@ module VBlank
         arguments, keywords = arguments(node)
         block = node.block
         promote_written!(node, block)
-        walk_method(node, receiver, method, arguments, keywords, block: walked_block_for(node, receiver, block))
+        walk_method(node, receiver, method, arguments, keywords, block: walked_block_for(node, receiver, block), inline: true)
       end
 
       # A verb of a game's pack (Methods#game_pack_method?) called at +node+ with the block +block+

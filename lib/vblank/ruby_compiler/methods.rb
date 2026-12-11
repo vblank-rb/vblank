@@ -360,8 +360,11 @@ module VBlank
       end
 
       # Walks +method+ on +receiver+ given +arguments+, in a walk of its own whose `self` is the
-      # receiver.
-      def walk_method(node, receiver, method, arguments, keywords = {}, block: nil)
+      # receiver. The code it builds is a routine the call calls, or, given +inline+, is left
+      # where the call is written: a pool's `each` is the walk itself, and a routine around it
+      # would cost a call and keep the walk from stepping its things as a pool's own walk does.
+      def walk_method(node, receiver, method, arguments, keywords = {}, block: nil,
+                      inline: false)
         Calls.refuse_method_over_walked!(method)
         building = receiver.is_a?(Kinds::Made) && receiver.building?
         read_made_fields!(receiver, node) if building
@@ -377,7 +380,7 @@ module VBlank
           end
         end
         made_fields_taken!(receiver) if building
-        @builder.hoist_into_routine(mark, hoisted_name(receiver, method), variables_before, answer, reused: locals.map(&:last)) unless building
+        @builder.hoist_into_routine(mark, hoisted_name(receiver, method), variables_before, answer, reused: locals.map(&:last)) unless building || inline
         @builder.free_call_locals(locals, answer)
         answer
       end
