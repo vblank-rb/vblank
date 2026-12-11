@@ -257,8 +257,8 @@ end
     end
   end
 
-  def test_names_and_the_rest_are_refused
-    refused("one, *rest", /`one, \*rest = xs`/, on: :compiled) { m = 0; xs = [1, 2]; game_loop { one, *rest = xs; m += one + rest.size } }
+  def test_a_rest_target_takes_what_is_left
+    agrees("one, *rest", reads: %i[m], passes: 2, on: COMPILER) { m = 0; xs = [1, 2]; game_loop { one, *rest = xs; m += one + rest.size } }
   end
 
   def test_an_array_the_game_changes_taken_apart_is_refused
