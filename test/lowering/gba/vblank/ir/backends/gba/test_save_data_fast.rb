@@ -199,7 +199,7 @@ class TestSaveDataFast < Minitest::Test
   # about two thirds of what the record's routines need, so the record stays too big for the room
   # as its routines grow or shrink by a few hundred bytes: at 6850 slots the room was eight bytes
   # short, and a lowering that wrote one instruction fewer made it fit.
-  private def game_with_no_room(&saving)
+  private def game_with_no_room
     VBlank.game("SAVEFULL", consoles: %i[gba]) do
       screen :bitmap
       hearts = var :hearts, 3
@@ -207,13 +207,13 @@ class TestSaveDataFast < Minitest::Test
       files = save_data(:file, fast: true) { keep hearts }
       game_loop do
         hoard.push 1
-        instance_exec(files, &saving)
+        files[0].save if pressed(:a)
       end
     end
   end
 
   def test_a_record_whose_routines_do_not_fit_says_which_record_and_what_to_do
-    game = game_with_no_room { |files| files[0].save if pressed(:a) }
+    game = game_with_no_room
     error = assert_raises(GBA::LoweringError) { game.build_rom(out: StringIO.new, err: StringIO.new, profile: false) }
 
     assert_match(/save_data :file, fast: true/, error.message)
@@ -252,7 +252,7 @@ class TestSaveDataFast < Minitest::Test
       game_loop do
         files[0].save if pressed(:a)
         pile.push 1
-        300.times { |n| spin += 1 + (n.even? ? 5 : -5) }
+        20.times { |m| 15.times { |n| spin += 1 + ((m + n).even? ? 5 : -5) } }
       end
     end
   end
