@@ -59,7 +59,11 @@ module VBlank
       def self.refuse_other_console!(program, console)
         return unless checked?(program) && program.console && program.console != console
 
-        test = caller_locations.find { |line| line.path.match?(%r{/test/}) }
+        lines = caller_locations
+        # A fixture under test/fixtures stands for a game's own suite, which may name a console.
+        return if lines.any? { |line| line.absolute_path.to_s.include?("/test/fixtures/") }
+
+        test = lines.find { |line| line.path.match?(%r{/test/}) }
         place = "#{test&.path&.sub(%r{.*/test/}, 'test/')}:#{test&.lineno}"
         raise BuiltForAnotherConsole,
               "The test at #{place} plays a game built for the #{Console.described(program.console).title} " \
