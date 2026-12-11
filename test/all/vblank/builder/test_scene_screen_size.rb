@@ -14,36 +14,47 @@ class TestSceneScreenSize < Minitest::Test
   # or the interpreter, which is the answer key for every build. A cartridge plays its console's.
   private def plays_computer_builds? = computer_run? || !VBlank::Testing.checked?
 
-  private def game(consoles = %i[gba], &block) = VBlank.game("SCENESIZE", consoles: consoles, &block)
+  private def game(consoles = %i[gba], plain_ruby: :compiled, &block)
+    VBlank.game("SCENESIZE", consoles: consoles, plain_ruby: plain_ruby, &block)
+  end
 
   private def refusal(&block)
     assert_raises(ArgumentError) { game(&block).program(for_computer: true) }
   end
 
-  # The sizes each scene read while it was built, by scene.
+  # The sizes each scene read as it ran, by scene: the first pass runs the still, the next the
+  # play.
   private def sizes_read(for_computer:)
-    read = {}
-    game do
+    made = game do
       screen :bitmap, size: [320, 200]
       mode = :still
+      still_width = still_height = play_width = play_height = 0
       scene(:still) do
         screen :bitmap
-        read[:still] = [screen_width, screen_height]
+        still_width = screen_width
+        still_height = screen_height
+        mode = :play
       end
       scene(:play) do
         screen :bitmap, size: [240, 160]
-        read[:play] = [screen_width, screen_height]
+        play_width = screen_width
+        play_height = screen_height
       end
       game_loop do
-        mode = :play if pressed(:a)
-        call mode
+        case mode
+        when :still then call :still
+        when :play then call :play
+        end
       end
-    end.program(for_computer: for_computer)
-    read
+    end
+    played = game_player.run(made.program(console: game_console, for_computer: for_computer), frames: 3)
+    { still: [played[:still_width], played[:still_height]], play: [played[:play_width], played[:play_height]] }
   end
 
   def test_a_computer_build_lays_each_scene_out_on_its_own_size
-    assert_equal({ still: [320, 200], play: [240, 160] }, sizes_read(for_computer: true))
+    answer = plays_computer_builds? ? { still: [320, 200], play: [240, 160] } : { still: [240, 160], play: [240, 160] }
+
+    assert_equal answer, sizes_read(for_computer: plays_computer_builds?)
   end
 
   def test_a_console_lays_every_scene_out_on_its_own_screen
@@ -54,7 +65,7 @@ class TestSceneScreenSize < Minitest::Test
   # as a routine of its own, after the scene's: it is laid out on the scene's size all the same.
   def test_routines_written_inside_a_scene_take_its_size
     read = {}
-    game do
+    game(plain_ruby: :rewritten) do
       screen :bitmap, size: [320, 200]
       mode = :play
       scene(:play) do
@@ -77,7 +88,7 @@ class TestSceneScreenSize < Minitest::Test
 
   # Centred text in a sized scene's `once_a_frame` is centred on the scene's screen.
   def test_centred_text_in_a_sized_scenes_routine_is_centred_on_its_screen
-    made = game([game_console]) do
+    made = game([game_console], plain_ruby: :rewritten) do
       screen :bitmap, size: [320, 200]
       mode = :play
       scene(:play) do

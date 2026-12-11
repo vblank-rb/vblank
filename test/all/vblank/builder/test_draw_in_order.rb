@@ -698,7 +698,7 @@ class TestDrawInOrder < Minitest::Test
   # worked out and never used: `by:` is used, so a game that names one builds, on each front end.
   def test_a_game_taking_turns_by_a_number_builds_with_the_checks_on
     block = BLOCK
-    [[{}, true], [{}, false], [{ plain_ruby: :compiled }, false]].each do |front_end, turn_by_round|
+    [[{ plain_ruby: :rewritten }, true], [{ plain_ruby: :rewritten }, false], [{ plain_ruby: :compiled }, false]].each do |front_end, turn_by_round|
       game = VBlank.game("TURNS", consoles: %i[gba], **front_end) do
         screen :tiled
         image(:one, "#" => :red) { block }

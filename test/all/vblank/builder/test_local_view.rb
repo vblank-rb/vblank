@@ -94,7 +94,9 @@ class TestLocalView < Minitest::Test
   end
 
   def test_the_player_number_cannot_be_used_outside_the_block
-    error = assert_raises(ArgumentError) do
+    # The compiler stops a number that may be the player's, or nothing, handed to a variable: the
+    # number the block leaves in the slot is not one the game can tell.
+    error = assert_raises(VBlank::RubyCompiler::Refused) do
       game do
         kept = var :kept, 0
         # A slot that is never a number keeps the Array Ruby's, holding the player number itself.
@@ -106,7 +108,7 @@ class TestLocalView < Minitest::Test
       end.checked_program(err: nil, console: :gba)
     end
 
-    assert_match(/outside that block/, error.message)
+    assert_match(/may be nil/, error.message)
   end
 
   def test_a_block_with_nothing_to_draw_is_a_friendly_error
@@ -124,7 +126,9 @@ class TestLocalView < Minitest::Test
       screen :tiled
       image(:square, "#" => :red) { "########\n" * 8 }
       image(:bar, "#" => :white, "." => :transparent) { ("........\n" * 6) + ("########\n" * 2) }
-      squares = [sprite(:square, at: [40, 40]), sprite(:square, at: [80, 40])]
+      first = sprite(:square, at: [40, 40])
+      second = sprite(:square, at: [80, 40])
+      squares = [first, second]
       drawing_for_local_player do |me|
         squares.each.with_index(1) { |square, player| mark over: square, with: :bar if me == player }
       end
@@ -181,9 +185,10 @@ class TestLocalView < Minitest::Test
           screen :tiled
           image(:square, "#" => :red) { "########\n" * 8 }
           square = sprite :square, at: [40, 40]
-          marker = nil
-          drawing_for_local_player { |_me| marker = mark(over: square, with: :square) }
-          game_loop { word == :hide ? marker.hide : marker.move_to(1, 1) }
+          drawing_for_local_player do |_me|
+            word == :hide ? mark(over: square, with: :square).hide : mark(over: square, with: :square).move_to(1, 1)
+          end
+          game_loop { wait_vblank }
         end.checked_program(err: nil, console: :gba)
       end
 
