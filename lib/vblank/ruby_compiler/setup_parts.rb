@@ -75,10 +75,63 @@ module VBlank
           trace.tap { |each| each.enable(target: setup, target_line: lineno) }
         end
         traces.push(*watch_rebinds(setup))
+        traces.push(*watch_endless_number_loops(setup))
         yield
       ensure
         traces&.each(&:disable)
       end
+
+# A `while` on one local that holds a number, with nothing in its body that can leave it or give
+# the local anything but a number, never ends: Ruby takes every number as true, 0 too. Setup is
+# Ruby, so the build would stop for ever; each such loop is refused as it starts, where it is
+# written, as a loop of per-frame code is (Loops#refuse_bare_number_loop!).
+private def watch_endless_number_loops(setup)
+  endless_number_loop_lines.map do |lineno, name|
+    TracePoint.new(:line) do |point|
+      next unless point.binding.local_variable_defined?(name) && point.binding.local_variable_get(name).is_a?(Numeric)
+
+      raise Refused.at("#{File.basename(@file)}:#{lineno}", "A loop on a number with no comparison",
+                       why: "This loop's test is a number that the game keeps, with no comparison. In Ruby, every number is true, 0 too. So a `while` on it never stops.",
+                       fix: "To fix this, compare the number. For a number that is not 0, write `n != 0` or `n > 0`.")
+    end.tap { |trace| trace.enable(target: setup, target_line: lineno) }
+  end
+end
+
+# Line number → the local named alone as the test of a `while` of the game block whose body leaves
+# it no way out (no `break`, `return` or `raise`) and writes the local only with an operator.
+private def endless_number_loop_lines
+  found = {}
+  queue = [@block.body]
+  until queue.empty?
+    node = queue.shift
+    next unless node.is_a?(Prism::Node)
+
+    found[node.location.start_line] = node.predicate.name if endless_while?(node)
+    queue.concat(node.compact_child_nodes)
+  end
+  found
+end
+
+private def endless_while?(node)
+  node.is_a?(Prism::WhileNode) && node.predicate.is_a?(Prism::LocalVariableReadNode) &&
+    !leaves_loop?(node.statements) && !writes_other_than_by_operator?(node.statements, node.predicate.name)
+end
+
+private def leaves_loop?(node)
+  return false if node.nil?
+  return true if node.is_a?(Prism::BreakNode) || node.is_a?(Prism::ReturnNode)
+  return true if node.is_a?(Prism::CallNode) && node.receiver.nil? && %i[raise fail throw exit abort].include?(node.name)
+
+  node.compact_child_nodes.any? { |child| leaves_loop?(child) }
+end
+
+private def writes_other_than_by_operator?(node, name)
+  return false if node.nil?
+  return true if [Prism::LocalVariableWriteNode, Prism::LocalVariableOrWriteNode, Prism::LocalVariableAndWriteNode,
+                  Prism::LocalVariableTargetNode].any? { |kind| node.is_a?(kind) && node.name == name }
+
+  node.compact_child_nodes.any? { |child| writes_other_than_by_operator?(child, name) }
+end
 
       # A `var` that setup gives a number again, as `count = count + 2` or `x = 5`, changes the
       # variable: the name keeps the variable, which is what plain Ruby assignment means in game

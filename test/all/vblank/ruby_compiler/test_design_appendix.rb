@@ -452,6 +452,22 @@ class TestDesignAppendix < Minitest::Test
     end
   end
 
+  # The same loop written before the game loop runs in setup as plain Ruby: it is refused too, and
+  # the build does not go round for ever.
+  def test_while_on_a_bare_number_in_setup
+    worker = Thread.new do
+      refused("setup while n", /every number is true|never stops/i, on: :compiled) do
+        n = 5
+        n -= 1 while n
+        game_loop { clear_screen :black }
+      end
+    end
+    return if worker.join(20)
+
+    worker.kill
+    flunk "the build was still going after 20 seconds"
+  end
+
   # The same loop with a `break` under a game test in it is Ruby's too: it ends where the `break` does.
   def test_while_on_a_bare_number_that_a_break_leaves
     agrees("while left ... break if left < k", reads: %i[left k], passes: 4, on: COMPILER) do
@@ -865,8 +881,9 @@ class TestDesignAppendix < Minitest::Test
       end
     end
   end
-  # Setup is real Ruby, so a setup loop that never ends hangs the build as Ruby would. A thread says where it is, with
-  # the teaching line where the test is a bare number, and the build goes on until the person stops it.
+  # Setup is real Ruby, so a setup loop that never ends hangs the build as Ruby would. A thread says
+  # where it is, and the build goes on until the person stops it. (A name holding a number is
+  # refused as the loop starts; one holding `true` is Ruby's own endless loop.)
   def test_a_setup_loop_that_never_ends_says_where
     said = StringIO.new
     logger = VBlank.logger
@@ -876,12 +893,13 @@ class TestDesignAppendix < Minitest::Test
       worker = Thread.new do
         built_program(:compiled) do
           n = 5
-          n -= 1 while n
+          going = true
+          n -= 1 while going
           game_loop { n += 1 }
         end
       end
       200.times do
-        break if said.string.include?("n -= 1 while n")
+        break if said.string.include?("n -= 1 while going")
 
         sleep 0.05
       end
@@ -889,8 +907,7 @@ class TestDesignAppendix < Minitest::Test
     worker.kill
     worker.join
 
-    assert_match(/Still building after \d+ s, at test_design_appendix\.rb:\d+ \(n -= 1 while n\)/, said.string)
-    assert_match(/every number is true/, said.string)
+    assert_match(/Still building after \d+ s, at test_design_appendix\.rb:\d+ \(n -= 1 while going\)/, said.string)
   ensure
     VBlank.logger = logger
   end
