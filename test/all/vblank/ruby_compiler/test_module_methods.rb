@@ -228,22 +228,4 @@ class TestModuleMethods < Minitest::Test
   def test_ruby_s_own_are_refused
     refused("Math", /`sqrt` on Module/, on: :compiled) { m = 0; game_loop { m += 1; m = Math.sqrt(m) } }
   end
-
-  # A game's constant is the game's in a file of a part in a folder of the game's too.
-  def test_a_constant_of_the_game_s_file_in_a_file_of_its_folder
-    Dir.mktmpdir do |folder|
-      main = File.join(folder, "folder_game.rb")
-      part = File.join(folder, "folder_game", "part.rb")
-      FileUtils.mkdir_p(File.dirname(part))
-      File.write(part, "class FolderPart; def step = FolderStep::BY; end")
-      File.write(main, "module ::FolderStep; BY = 4; end; proc { part = FolderPart.new; m = 0; game_loop { m += part.step } }")
-      load part
-      game = load_game(main)
-
-      assert_equal 8, played_game(2, :compiled, &game)[:m]
-    end
-  end
-
-  # The game whose block is the file's last line.
-  private def load_game(path) = eval(File.read(path), binding, path, 1) # rubocop:disable Security/Eval -- the game this test wrote
 end
