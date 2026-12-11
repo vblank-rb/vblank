@@ -40,6 +40,13 @@ module VBlank
                   scopes: found.scopes)
       end
 
+      # Is +block+ written as a block or lambda in its file? A Proc made from a method has the
+      # line of the method's `def` (Ruby 4.1 gives it one), where no block opens.
+      def written_as_block?(block)
+        file, line = block.source_location
+        openings_by_line(file).fetch(line, []).any? { |opening| !opening.node.is_a?(Prism::DefNode) }
+      end
+
       # The nodes that read or write a local, with how many scopes out it was declared (`depth`).
       LOCAL_NODES = [Prism::LocalVariableReadNode, Prism::LocalVariableWriteNode, Prism::LocalVariableTargetNode,
                      Prism::LocalVariableOperatorWriteNode, Prism::LocalVariableOrWriteNode,
