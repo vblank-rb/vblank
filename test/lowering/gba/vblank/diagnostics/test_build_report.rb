@@ -124,9 +124,8 @@ class TestBuildReport < Minitest::Test
     rom = VBlank.build("BRCOST", console: :gba, maker: "01", out: StringIO.new, err: StringIO.new) do
       screen :tiled
       x = var :x, 0
-      names = Array.new(60) { |n| :"pic#{n}" }
       scene(:play) do
-        names.each { |name| image(name, "#" => :red) { "########\n" * 8 } }
+        1200.times { |n| image(:"pic#{n}", "#" => :red) { "########\n" * 8 } }
         45.times { |a| 45.times { |b| x = (x * (((a ^ b) ^ 1) + 3)) + (x / 7) } }
         sprite :pic0, at: [0, 0]
       end

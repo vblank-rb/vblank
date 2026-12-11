@@ -1148,13 +1148,24 @@ module VBlank
           counted_loop(node, block, rounds, answer)
           answer.variable ? answer.variable.read : settled(kept, node)
         end
-        return played.call if played?(count) || (count > MOST_ROUNDS_WRITTEN_OUT && !array_of_handles?(receiver))
+        return played.call if played?(count) || (count > MOST_ROUNDS_WRITTEN_OUT && !array_of_handles?(receiver) && !only_images?(block))
 
         known_loop(played, finished: ->(answer) { answer.broke ? answer.given : receiver }) do |round|
           count.times do |at|
             given = round_values(block, rounds, at)
             break if round.call { in_scope(block_locals(block, given)) { block.body && statement(block.body) } } == :break
           end
+        end
+      end
+
+      # Does +block+ do nothing but make images (`image(:"pic#{n}", ...) { ... }`)? An image is made
+      # once, while the game is built, so each round of such a loop runs then, however many there
+      # are, and the game plays none of them. A name worked out from the round's number is known
+      # there.
+      def only_images?(block)
+        body = block.is_a?(Prism::BlockNode) ? block.body : nil
+        body.is_a?(Prism::StatementsNode) && body.body.all? do |line|
+          line.is_a?(Prism::CallNode) && line.receiver.nil? && line.name == :image
         end
       end
 
