@@ -17,6 +17,11 @@ class TestPlainRubyPartRefusals < Minitest::Test
 
   private def bring_in(name) = VBlank.require_game_file("../../../fixtures/game_parts_refused/#{name}", plain_ruby: :rewritten)
 
+  # The refusals of a file brought in with `require_relative` are the old rewrite's: the
+  # compiler reads a file however it came in. Bringing a file in with `plain_ruby: :rewritten`
+  # marks this file as one that names the rewrite, so each test starts with that.
+  def setup = bring_in("raises_friendly_error")
+
   def test_a_part_calling_outside_the_game_is_refused
     error = assert_raises(Refused) { bring_in("calls_system") }
 
