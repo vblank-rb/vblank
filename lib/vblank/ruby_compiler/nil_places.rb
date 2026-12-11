@@ -153,6 +153,7 @@ module VBlank
         private
 
         def learn(value, place)
+          return learn_handle(value) if Kinds.read_only_handle?(value)
           return learn_array(value, place) if @builder.made_arrays.array?(value) || (value.is_a?(OrNil) && value.array)
 
           kind = kind_given(value, place)
@@ -161,6 +162,11 @@ module VBlank
           # It held nil before, as code walked again will read it.
           @held.become_or_nil!(place) if kind == :choice
         end
+
+        # A place given a handle setup made (a status bar a routine declares and another moves)
+        # holds that one handle from here on: it is made once, where its line is built, and no pass
+        # makes another.
+        def learn_handle(value) = @held = FixedField.new(value)
 
         # A place given an Array holds one of several or nil (ArrayPools) from the next build on.
         def learn_array(value, _place)
