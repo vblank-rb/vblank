@@ -159,9 +159,12 @@ module VBlank
 
       # What the block gives, walked on every path knowing what +test+ being true (or false, for
       # +either+) says: the right side of `&&` or `||`. NOT_JOINED, with everything it did taken
-      # back, where it records something, or has no answer there, or reads a list's item. An item
-      # read past the end of a list stops the game, so the right side is worked out only where the
-      # left has not decided: a branch inside a branch, as Ruby runs it, which also skips the read.
+      # back, where it records something, or has no answer there, or reads a list by what the left
+      # side says is not nil (where it is, that is the place of nothing), or reads several items of
+      # lists. Joined, the console works the right side out whenever the left is false, so a right
+      # side of several reads, as the checks of a pool's things against each other are, costs a
+      # branch inside a branch less than the reads it skips. One read costs about as much as that
+      # branch, so a right side of one stays joined.
       def asked_open(test, either:)
         mark = @builder.undo_mark
         outside = @asked_open
@@ -173,7 +176,8 @@ module VBlank
           # Whole: a refusal of a line inside must reach the rescue below, which walks it again on
           # its own path.
           given = @builder.walking_whole { @builder.asking_open { yield } }
-          lists = reads_list?(given.is_a?(FalseSide) ? given.test : given)
+          answer = given.is_a?(FalseSide) ? given.test : given
+          lists = (present.any? && reads_list?(answer)) || reads_many_list_items?(answer)
           unless given.equal?(NOT_JOINED) || lists || recorded_more_than_copies_since?(mark.statements)
             @builder.forget_present_since(mark)
             return given
@@ -189,6 +193,9 @@ module VBlank
         @builder.undo_to(mark)
         NOT_JOINED
       end
+
+      # Does working +test+ out read the items of lists in more than one place?
+      def reads_many_list_items?(test) = test.is_a?(DSL::Condition) && test.node.walk.count { |part| part.kind == :list_get } > 1
 
       # Has anything but the copy of a variable (Builder#hidden_variable) been recorded since
       # +mark+? The read of a variable cannot fail and nothing else depends on the copy, so a side
