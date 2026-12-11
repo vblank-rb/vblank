@@ -12,27 +12,31 @@ require "screen_backdrop_games"
 class TestRoutinePieces < Minitest::Test
   include VBlank::Testing::Pictures
   # Additions a frame in the busy part, and in each of the parts that never run.
-  BUSY_ADDS = 800
-  IDLE_ADDS = 150
+  # Written as a loop in a loop, since the build writes out a loop of 64 turns or fewer and plays a
+  # longer one, whose routine would be a few instructions.
+  BUSY_ROWS = 40
+  BUSY_COLUMNS = 20
+  BUSY_ADDS = BUSY_ROWS * BUSY_COLUMNS
+  IDLE_ROWS = 15
+  IDLE_COLUMNS = 10
+  IDLE_ADDS = IDLE_ROWS * IDLE_COLUMNS
   IDLE_PARTS = 16
 
   # A game whose one routine does BUSY_ADDS additions a frame, and, with +idle_parts+, holds that
   # many parts more of IDLE_ADDS additions each under tests that never hold: with all sixteen, the
   # routine is bigger than the quick memory could ever give it.
   private def adding_game(name, idle_parts:)
-    busy = BUSY_ADDS
-    idle = IDLE_ADDS
     VBlank.build(name, console: :gba, out: StringIO.new, err: StringIO.new) do
       a = 0
       b = 0
       t = 0
       func(:work) do
         if t >= 0
-          busy.times { |n| a += 1 + (n.even? ? 5 : -5) }
+          BUSY_ROWS.times { |m| BUSY_COLUMNS.times { |n| a += 1 + ((m + n).even? ? 5 : -5) } }
         end
         idle_parts.times do |part|
           if t == -1 - (part ^ 1)
-            idle.times { |n| b += 1 + (n.even? ? 5 : -5) }
+            IDLE_ROWS.times { |m| IDLE_COLUMNS.times { |n| b += 1 + ((m + n).even? ? 5 : -5) } }
           end
         end
       end
@@ -76,9 +80,11 @@ class TestRoutinePieces < Minitest::Test
   # A routine whose busy part is a counted loop of three lines. Its loop also holds +inside+ parts of
   # +idle+ additions that never run, and +outside+ parts more follow the loop, so with sixteen of
   # each the loop alone is bigger than the quick memory's room.
-  private def looping_game(name, inside:, outside:, idle: IDLE_ADDS)
+  private def looping_game(name, inside:, outside:, idle_rows: IDLE_ROWS, idle_columns: IDLE_COLUMNS)
     turns = BUSY_TURNS
     VBlank.build(name, console: :gba, out: StringIO.new, err: StringIO.new) do
+      rows = idle_rows
+      columns = idle_columns
       a = 0
       b = 0
       c = 0
@@ -90,13 +96,13 @@ class TestRoutinePieces < Minitest::Test
           c += 3
           inside.times do |part|
             if t == -1 - (part ^ 1)
-              idle.times { |n| b += 1 + (n.even? ? 5 : -5) }
+              rows.times { |m| columns.times { |n| b += 1 + ((m + n).even? ? 5 : -5) } }
             end
           end
         end
         outside.times do |part|
           if t == -100 - (part ^ 1)
-            idle.times { |n| b += 1 + (n.even? ? 5 : -5) }
+            rows.times { |m| columns.times { |n| b += 1 + ((m + n).even? ? 5 : -5) } }
           end
         end
       end
@@ -114,7 +120,7 @@ class TestRoutinePieces < Minitest::Test
   # that fits. Left whole, its busy lines ran from the cartridge.
   def test_a_busy_loop_bigger_than_the_quick_memory_runs_its_busy_lines_there
     big = looping_game("BIGLOOP", inside: LOOP_IDLE_PARTS, outside: IDLE_PARTS)
-    small = looping_game("SMALLLOOP", inside: LOOP_IDLE_PARTS, outside: IDLE_PARTS, idle: 1)
+    small = looping_game("SMALLLOOP", inside: LOOP_IDLE_PARTS, outside: IDLE_PARTS, idle_rows: 1, idle_columns: 1)
 
     assert_operator busy_cycles(big), :<=, busy_cycles(small) * 1.1,
                     "the big routine's busy loop costs what the same loop costs in a routine that fits"
@@ -146,8 +152,6 @@ class TestRoutinePieces < Minitest::Test
   # (ScreenBackdropGames). The cut lowers a copy of the program, so what the screen's plan knows
   # by its nodes (a scene's own `screen` line) has to be planned from the copy.
   private def sky_title_running_big_routine
-    busy = BUSY_ADDS
-    idle = IDLE_ADDS
     b = VBlank::Builder.new
     b.instance_eval do
       screen :tiled
@@ -158,11 +162,11 @@ class TestRoutinePieces < Minitest::Test
       c = 0
       func(:work) do
         if tick >= 0
-          busy.times { |n| a += 1 + (n.even? ? 5 : -5) }
+          BUSY_ROWS.times { |m| BUSY_COLUMNS.times { |n| a += 1 + ((m + n).even? ? 5 : -5) } }
         end
         IDLE_PARTS.times do |part|
           if tick == -1 - (part ^ 1)
-            idle.times { |n| c += 1 + (n.even? ? 5 : -5) }
+            IDLE_ROWS.times { |m| IDLE_COLUMNS.times { |n| c += 1 + ((m + n).even? ? 5 : -5) } }
           end
         end
       end
@@ -212,8 +216,6 @@ class TestRoutinePieces < Minitest::Test
   # a cartridge) so a backend of either kind above can lower it. Measured, the busy piece is worth
   # more than the list, so the cut plan moves the list to the roomy memory; the plan whole keeps it.
   private def adding_game_with_list(slots:)
-    busy = BUSY_ADDS
-    idle = IDLE_ADDS
     VBlank.game("CUTLIST", consoles: %i[gba]) do
       a = 0
       b = 0
@@ -221,11 +223,11 @@ class TestRoutinePieces < Minitest::Test
       hoard = list :hoard, capacity: slots, full_of: 0
       func(:work) do
         if t >= 0
-          busy.times { |n| a += 1 + (n.even? ? 5 : -5) }
+          BUSY_ROWS.times { |m| BUSY_COLUMNS.times { |n| a += 1 + ((m + n).even? ? 5 : -5) } }
         end
         IDLE_PARTS.times do |part|
           if t == -1 - (part ^ 1)
-            idle.times { |n| b += 1 + (n.even? ? 5 : -5) }
+            IDLE_ROWS.times { |m| IDLE_COLUMNS.times { |n| b += 1 + ((m + n).even? ? 5 : -5) } }
           end
         end
       end
@@ -262,20 +264,19 @@ class TestRoutinePieces < Minitest::Test
   # room is not left whole one build and cut the next. Two parts that never run, so the remainder is
   # a few tests a frame.
   private def adding_game_of_two_idle_parts
-    busy = BUSY_ADDS
     VBlank.game("CUTAGAIN", consoles: %i[gba]) do
       a = 0
       b = 0
       t = 0
       func(:work) do
         if t >= 0
-          busy.times { |n| a += 1 + (n.even? ? 5 : -5) }
+          BUSY_ROWS.times { |m| BUSY_COLUMNS.times { |n| a += 1 + ((m + n).even? ? 5 : -5) } }
         end
         if t == -1
-          900.times { |n| b += 1 + (n.even? ? 5 : -5) }
+          30.times { |m| 30.times { |n| b += 1 + ((m + n).even? ? 5 : -5) } }
         end
         if t == -2
-          900.times { |n| b += 1 + (n.even? ? 5 : -5) }
+          30.times { |m| 30.times { |n| b += 1 + ((m + n).even? ? 5 : -5) } }
         end
       end
       game_loop do
