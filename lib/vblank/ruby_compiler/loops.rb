@@ -826,9 +826,14 @@ module VBlank
         receiver = settled(receiver, node)
         arguments, keywords = arguments(node)
         running = KnownBlock.new(next_tag: Object.new, break_tag: Object.new, loops: @loops.size, played_depth: @played_depth)
-        inner = WalkedBlock.new { |*given| walk_known_block(block, given, running) }
+        ignored = BLOCK_VALUE_IGNORED.include?(node.name)
+        inner = WalkedBlock.new { |*given| walk_known_block(block, given, running, ignored: ignored) }
         catch(running.break_tag) { Calls.apply(receiver, node.name, arguments, keywords, &inner) }
       end
+
+      # The methods of Ruby that run a block for its effect and drop what each round answers.
+      BLOCK_VALUE_IGNORED = %i[each each_with_index each_with_object times upto downto step reverse_each
+                               each_char each_byte each_key each_value each_pair].freeze
 
       # What a block of VBlank's own code, run by Ruby's method on a known receiver, leaves by:
       # where a `next` throws to, where a `break` does, and how many loops of the game the walk was
@@ -837,11 +842,17 @@ module VBlank
 
       # Walks +block+ for one round Ruby's method makes, handed +given+, and gives what the round
       # answers.
-      def walk_known_block(block, given, running)
+      def walk_known_block(block, given, running, ignored: false)
         outer = @known_block
         @known_block = running
         catch(running.next_tag) do
-          in_scope(block_locals(block, given)) { block.body && value(block.body) }
+          in_scope(block_locals(block, given)) do
+            next unless block.body
+
+            # A round whose answer Ruby drops is walked as a statement: a test that ends it has no
+            # answer to keep in a variable.
+            ignored ? statement(block.body) : value(block.body)
+          end
         end
       ensure
         @known_block = outer

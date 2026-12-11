@@ -170,4 +170,13 @@ module LibraryWalkPacks
       nil
     end
   end
+
+  # A block Ruby runs for its effect, whose last line is a test on the game's numbers.
+  module EachEndingInTest
+    def count_big(limit)
+      n = 0
+      [10, 20, 30].each { |x| n += 1 if x > 5 && n < limit }
+      n
+    end
+  end
 end
