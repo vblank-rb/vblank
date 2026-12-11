@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 
 # Pictures grouped by room on the color, which draws its sprites from 256 tiles. A game of six
 # rooms in a row, each with three pictures of 32x32 of its own — 48 tiles a room, 288 in all — fits,
@@ -9,6 +10,8 @@ require "test_helper"
 # two blanks, the frame waiting for the second (Runtime::PictureGroups); test_picture_groups.rb plays
 # the rest on every lowering.
 class TestGBCPictureGroups < Minitest::Test
+  include CompiledProgram
+
   GBC = VBlank::IR::Backends::GBC
 
   ROOMS = 6
@@ -42,8 +45,7 @@ class TestGBCPictureGroups < Minitest::Test
   # picture groups.
   private def rooms(grouped: true, count: ROOMS)
     names = TestGBCPictureGroups.names(count)
-    builder = Builder.new
-    builder.instance_eval do
+    builder = compiled_game do
       screen :tiled
       names.each_with_index do |name, n|
         image(name, "#" => :white, "r" => :red, "g" => :green, "." => :transparent) { TestGBCPictureGroups.art(n) }
@@ -77,7 +79,6 @@ class TestGBCPictureGroups < Minitest::Test
         touching += 1 if left.overlaps?(right)
       end
     end
-    builder.finalize_program
     builder.program
   end
 
@@ -114,8 +115,7 @@ class TestGBCPictureGroups < Minitest::Test
   private def two_rooms(sprites:, then_up: 0, shared: false)
     names = TestGBCPictureGroups.names(2)
     first = names[0, PICTURES_A_ROOM] + (shared ? [names[PICTURES_A_ROOM]] : [])
-    builder = Builder.new
-    builder.instance_eval do
+    builder = compiled_game do
       screen :tiled
       names.each_with_index do |name, n|
         image(name, "#" => :white, "r" => :red, "g" => :green, "." => :transparent) { TestGBCPictureGroups.art(n) }
@@ -138,7 +138,6 @@ class TestGBCPictureGroups < Minitest::Test
         end
       end
     end
-    builder.finalize_program
     builder.program
   end
 
@@ -185,8 +184,7 @@ class TestGBCPictureGroups < Minitest::Test
   # slots: the first room up from power-on, and from CHANGE_PASS +beside+ in the second slot.
   private def rooms_in_a_row(beside:)
     names = TestGBCPictureGroups.names(3)
-    builder = Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    builder.instance_eval do
+    builder = compiled_game(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       screen :tiled
       names.each_with_index do |name, n|
         image(name, "#" => :white, "r" => :red, "g" => :green, "." => :transparent) { TestGBCPictureGroups.art(n) }
@@ -201,7 +199,6 @@ class TestGBCPictureGroups < Minitest::Test
         shelf.show 0, beside if passes >= CHANGE_PASS
       end
     end
-    builder.finalize_program
     builder.program
   end
 

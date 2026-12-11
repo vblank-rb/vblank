@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 
 # A sprite of several poses walking many lists of colours keeps a row for every pose under every list,
 # poses times lists, and a few such sprites fading through a screen's worth of lists come to more than
@@ -8,13 +9,14 @@ require "test_helper"
 # with those rows in the cartridge's banks (GBC#build), read with their bank put in view, and plays as
 # it does on the interpreter.
 class TestGBCBankedTables < Minitest::Test
+  include CompiledProgram
+
   SPRITES = 12
   POSES = 5
   LISTS = 50
 
   private def many_posed_sprites_walking_many_lists
-    b = Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    b.instance_eval do
+    b = compiled_game(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       screen :tiled
       LISTS.times { |s| colors :"fade#{s}", [:transparent, rgb(s % 32, 31 - (s % 32), 8), rgb(4, s % 32, 31 - (s % 32))] }
       poses = (0...POSES).map do |p|
@@ -31,7 +33,6 @@ class TestGBCBankedTables < Minitest::Test
         balls.each { |ball| ball.draw_with((0...LISTS).map { |s| :"fade#{s}" }, showing: step) }
       end
     end
-    b.finalize_program
     b.program
   end
 
@@ -39,8 +40,7 @@ class TestGBCBankedTables < Minitest::Test
   # kept as it was is placed from rows kept in the banks too, its picture changed where it is in the
   # table when only its pose or its list changed, and placed afresh when it moves.
   private def still_sprites_walking_many_lists
-    b = Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    b.instance_eval do
+    b = compiled_game(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       screen :tiled
       LISTS.times { |s| colors :"fade#{s}", [:transparent, rgb(s % 32, 31 - (s % 32), 8), rgb(4, s % 32, 31 - (s % 32))] }
       poses = (0...POSES).map do |p|
@@ -63,7 +63,6 @@ class TestGBCBankedTables < Minitest::Test
         balls.each { |ball| ball.face(poses, showing: pose) }
       end
     end
-    b.finalize_program
     b.program
   end
 
@@ -71,8 +70,7 @@ class TestGBCBankedTables < Minitest::Test
   # for by itself, but too many together for the part always in view. The game reads every one of
   # them each pass, at an index that moves.
   private def many_tables(count, entries)
-    b = Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    b.instance_eval do
+    b = compiled_game(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       screen :bitmap
       tables = (0...count).map { |n| table :"forces#{n}", Array.new(entries) { |i| ((i * 37) + (n * 11)) % 900 - 450 } }
       at = 0
@@ -82,7 +80,6 @@ class TestGBCBankedTables < Minitest::Test
         tables.each { |forces| total += forces[at] }
       end
     end
-    b.finalize_program
     b.program
   end
 

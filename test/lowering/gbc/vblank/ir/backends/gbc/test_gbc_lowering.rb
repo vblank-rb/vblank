@@ -1,11 +1,14 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 
 # The color's lowering, the IR straight to SM83 (GBC::Lowering). Each game here is built by it and
 # played as a Color cartridge against the interpreter after every pass (GBC::CheckedRun), so a
 # variable or a pixel that differs anywhere fails the test besides what it asserts.
 class TestGBCLowering < Minitest::Test
+  include CompiledProgram
+
   GBC = VBlank::IR::Backends::GBC
 
   def test_what_the_hardware_lacks_is_refused_naming_it
@@ -18,7 +21,7 @@ class TestGBCLowering < Minitest::Test
   # A tiled screen: a background, a sprite moved by a held button and drawn from another colour
   # list once it is held, a second sprite it collides with, and a fade coming in.
   def test_tiled_game_plays_as_the_interpreter_plays_it
-    game = program do
+    game = compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       screen :tiled
       image(:grass, "g" => :green) { "#{'g' * 8}\n" * 8 }
       image(:mud, "m" => :orange) { "#{'m' * 8}\n" * 8 }
@@ -48,7 +51,7 @@ class TestGBCLowering < Minitest::Test
   # put in front of it, and then given a number naming no layer, which puts it back where it was
   # declared; a second sprite stays in front all along, the two crossing.
   def test_a_sprite_that_changes_layer_plays_as_the_interpreter_plays_it
-    game = program do
+    game = compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       screen :tiled
       layers :back, :world, :front
       image(:grass, "g" => :green, "." => :transparent) { "#{'g.' * 4}\n" * 8 }
@@ -191,7 +194,7 @@ class TestGBCLowering < Minitest::Test
   # voice: built by the lowering, and the game around them plays as the interpreter plays it. What
   # the speaker makes is not compared on the Color's run yet.
   def test_game_with_sound_plays_as_the_interpreter_plays_it
-    game = program do
+    game = compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       enable_sound
       define_sound :ping, frequency: 880, duty: :quarter, decay: :fast, volume: 12
       song(:tune) { note :C4, :quarter }

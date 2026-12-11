@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 require "stringio"
 
 # A sprite's place takes two bytes of work memory on the Color when the build proves each number
@@ -8,14 +9,15 @@ require "stringio"
 # (Runtime::KeptSprites, rt_sprite_posed_read), so two bytes hold all it reads, and a sprite that
 # goes off any edge is hidden or clipped as the interpreter shows it.
 class TestGBCSpritePlaceStorage < Minitest::Test
+  include CompiledProgram
+
   GBC = VBlank::IR::Backends::GBC
   SPRITES = 3
 
   # Sprites that walk across the screen and past every edge, wrapping at a number the proof bounds
   # (a remainder: 0 to 239 across, 0 to 191 down).
   private def walking_game
-    b = Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    b.instance_eval do
+    b = compiled_game(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       screen :tiled
       image(:dot, "#" => :white, "." => :red) { (["#.#.#.#."] * 8).join("\n") }
       walkers = Array.new(SPRITES) { |n| sprite :dot, at: [8 + (n * 40), 8 + (n * 20)] }
@@ -26,15 +28,13 @@ class TestGBCSpritePlaceStorage < Minitest::Test
         end
       end
     end
-    b.finalize_program
     b.program
   end
 
   # The same walkers, each with a pose the game steps, so each is placed from a block of its
   # numbers (Lowering::Picture#posed_sprite_block).
   private def posed_walking_game
-    b = Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    b.instance_eval do
+    b = compiled_game(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       screen :tiled
       image(:dot_a, "#" => :white, "." => :red) { (["#.#.#.#."] * 8).join("\n") }
       image(:dot_b, "#" => :white, "." => :blue) { (["##..##.."] * 8).join("\n") }
@@ -49,7 +49,6 @@ class TestGBCSpritePlaceStorage < Minitest::Test
         end
       end
     end
-    b.finalize_program
     b.program
   end
 
@@ -93,8 +92,7 @@ class TestGBCSpritePlaceStorage < Minitest::Test
   # Sprites that go left and up past the edges, so a place is negative as two bytes, and one place
   # written a number and then written the same number again.
   private def retreating_game
-    b = Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    b.instance_eval do
+    b = compiled_game(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       screen :tiled
       image(:dot, "#" => :white) { (["########"] * 8).join("\n") }
       walkers = Array.new(SPRITES) { |n| sprite :dot, at: [100 + (n * 8), 80] }
@@ -108,7 +106,6 @@ class TestGBCSpritePlaceStorage < Minitest::Test
         steady.y = 30
       end
     end
-    b.finalize_program
     b.program
   end
 
@@ -119,8 +116,7 @@ class TestGBCSpritePlaceStorage < Minitest::Test
   # Thirty sprites of one scene named narrow by the game: the check that a place was changed is
   # jumped over by more than a short jump reaches, and the build must still link.
   def test_a_narrow_variable_many_sprites_are_placed_from_still_builds
-    b = Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    b.instance_eval do
+    b = compiled_game(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       screen :tiled
       image(:dot, "#" => :white) { (["########"] * 8).join("\n") }
       showing = var :showing, 0, width: :byte
@@ -133,15 +129,13 @@ class TestGBCSpritePlaceStorage < Minitest::Test
       end
       game_loop { call({ 0 => :one, 1 => :two }, number: :showing) }
     end
-    b.finalize_program
     built_game(b.program)
   end
 
   # A pose the game declared one byte wide and sets to a written number, over and over, then a
   # different one: the sprite is marked changed only when the number differs, with one byte compared.
   def test_a_one_byte_pose_written_a_literal_number_shows_as_the_interpreter_shows
-    b = Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    b.instance_eval do
+    b = compiled_game(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       screen :tiled
       image(:dot_a, "#" => :white) { (["########"] * 8).join("\n") }
       image(:dot_b, "#" => :red, "." => :blue) { (["##..##.."] * 8).join("\n") }
@@ -158,7 +152,6 @@ class TestGBCSpritePlaceStorage < Minitest::Test
         hero.face %i[dot_a dot_b], showing: pose
       end
     end
-    b.finalize_program
     GBC::CheckedRun.new.run(b.program, frames: 100)
   end
 
@@ -166,8 +159,7 @@ class TestGBCSpritePlaceStorage < Minitest::Test
   # nought and past the poses, so the runtime tells a pose in range from one out of it, as many bytes
   # as the proof leaves the pose (NarrowVariables::Roles).
   private def stepping_game(modulus:, below:)
-    b = Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    b.instance_eval do
+    b = compiled_game(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       screen :tiled
       image(:dot_a, "#" => :white) { (["########"] * 8).join("\n") }
       image(:dot_b, "#" => :red) { (["########"] * 8).join("\n") }
@@ -178,7 +170,6 @@ class TestGBCSpritePlaceStorage < Minitest::Test
         walkers.each { |walker| walker.face %i[dot_a dot_b], showing: step }
       end
     end
-    b.finalize_program
     b.program
   end
 
@@ -195,8 +186,7 @@ class TestGBCSpritePlaceStorage < Minitest::Test
   end
 
   def test_a_pose_the_proof_cannot_bound_is_kept_whole_and_shows_as_the_interpreter_shows
-    b = Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    b.instance_eval do
+    b = compiled_game(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       screen :tiled
       image(:dot_a, "#" => :white) { (["########"] * 8).join("\n") }
       image(:dot_b, "#" => :red) { (["########"] * 8).join("\n") }
@@ -207,7 +197,6 @@ class TestGBCSpritePlaceStorage < Minitest::Test
         walker.face %i[dot_a dot_b], showing: step
       end
     end
-    b.finalize_program
     program = b.program
     assert_equal 4, built_game(program).variable_bytes(:step)
     GBC::CheckedRun.new.run(program, frames: 60)
@@ -216,8 +205,7 @@ class TestGBCSpritePlaceStorage < Minitest::Test
   # A sprite hidden and shown as the game runs, with two poses so it is placed from a block: whether
   # it is on is a variable proven in a byte, read as one byte.
   def test_a_sprite_hidden_and_shown_has_its_on_kept_in_a_byte_and_shows_as_the_interpreter_shows
-    b = Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    b.instance_eval do
+    b = compiled_game(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       screen :tiled
       image(:dot_a, "#" => :white) { (["########"] * 8).join("\n") }
       image(:dot_b, "#" => :red) { (["########"] * 8).join("\n") }
@@ -233,7 +221,6 @@ class TestGBCSpritePlaceStorage < Minitest::Test
         end
       end
     end
-    b.finalize_program
     program = b.program
     assert_equal 1, built_game(program).variable_bytes(:__obj1_on)
     GBC::CheckedRun.new.run(program, frames: 60)
