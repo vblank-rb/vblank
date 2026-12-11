@@ -27,7 +27,7 @@ require_relative "builder/input"
 require_relative "builder/local_view"
 require_relative "builder/drawing"
 require_relative "builder/places"
-VBlank.require_game_file "builder/spotlights"  # The circle a spotlight lights, a row at a time
+require_relative "builder/spotlights"  # The circle a spotlight lights, a row at a time
 require_relative "builder/variables"
 VBlank.require_game_file "builder/control_flow"
 require_relative "builder/scenes"

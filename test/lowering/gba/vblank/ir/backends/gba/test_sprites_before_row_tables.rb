@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 require "differential"
 
 # The light's rows are worked out at the end of a pass, not in the gap between frames (see
@@ -10,11 +11,11 @@ require "differential"
 # sprites at the very top that swap which is in front on every pass are what shows it: drawn
 # from a half-written table, the screen shows the pass before's order.
 class TestSpritesBeforeRowTables < Minitest::Test
+  include CompiledProgram
   include Differential
 
   private def swapping_under_a_busy_light
-    b = VBlank::Builder.new
-    b.instance_eval do
+    compiled_program do
       screen :tiled
       image(:white_tile, "#" => :white) { (["#" * 8] * 8).join("\n") }
       tiles :set, "#" => :white_tile
@@ -44,8 +45,6 @@ class TestSpritesBeforeRowTables < Minitest::Test
         light.move_to 100 + (pass & 15), 80
       end
     end
-    b.finalize_program
-    b.program
   end
 
   def test_sprites_at_the_top_swap_on_the_frame_they_are_told_under_a_busy_light

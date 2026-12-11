@@ -304,7 +304,35 @@ module VBlank
 
       # A light's shape asks its block each row's width or edges as the game plays
       # (`Spotlight#shape`).
-      def record_light_shape(light, &) = super(light, &game_answer_block(&))
+      #
+      # The locals of setup that the game changes and the shape reads are declared first, as
+      # variables of the game. Declared while the shape is recorded, they would be taken as
+      # variables the shape declares itself, which start every row afresh.
+      def record_light_shape(light, &block)
+        declare_played_locals_read_by(block)
+        super(light, &game_answer_block(&block))
+      end
+
+      # Declares the game variable of each local of setup that +block+ reads and that per-frame code
+      # writes.
+      def declare_played_locals_read_by(block)
+        return if block.nil? || block.is_a?(WalkedBlock) || RubyCompiler.records_itself?(block)
+
+        found = Source.tree_of(block)
+        binding = block.binding
+        read_outer_locals(found.node, 0) do |node, entered|
+          key = Places.key(found.file, found.scopes.fetch(node.depth - entered), node.name)
+          @ruby_compiler_places.read(key, binding, Source.place(found.file, node))
+        end
+      end
+
+      # Gives +each+ the local reads under +node+ that reach past +entered+ scopes, the number of
+      # blocks, methods and classes between +node+'s own scope and where the walk began.
+      def read_outer_locals(node, entered, &each)
+        each.call(node, entered) if node.is_a?(Prism::LocalVariableReadNode) && node.depth >= entered
+        inside = entered + (Source::SCOPES.any? { |kind| node.is_a?(kind) } ? 1 : 0)
+        node.compact_child_nodes.each { |child| read_outer_locals(child, inside, &each) }
+      end
 
       # An order asks its block each thing's number before every frame is drawn. One given an Array
       # of Structs drawn as sprites waits for the walk to make its pool (#put_by_draw_order).
@@ -535,11 +563,12 @@ module VBlank
       # game code), called above the game's loop with +arguments+ and +keywords+.
       def walk_library_method_in_setup(receiver, method, arguments, keywords)
         found = Source.method_tree(method)
+        was_walking = @ruby_compiler_walking_setup_verb
         @ruby_compiler_walking_setup_verb = true
         Walk.new(self, found, nil, @ruby_compiler_places, @ruby_compiler_settings, self_object: receiver)
             .call_method(arguments, found.node, wanted: true, keywords: keywords)
       ensure
-        @ruby_compiler_walking_setup_verb = false
+        @ruby_compiler_walking_setup_verb = was_walking
       end
 
       # Is the game's own code being read above its loop, with no library method being walked there

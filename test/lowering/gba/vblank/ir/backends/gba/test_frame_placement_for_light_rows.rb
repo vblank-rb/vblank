@@ -1,19 +1,20 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 
 # Which code gets the console's quick memory when a moving light's rows are worked out every frame and the game
 # loop's body is large and mostly code a frame never reaches. The light's rows are a routine the build wrote with no
 # lines of the program in it, so its work is read off the verb that made it (Placement#generated_routine_work).
 # With room for one, the rows must win.
 class TestFramePlacementForLightRows < Minitest::Test
+  include CompiledProgram
   Placement = VBlank::IR::Backends::GBA::Placement
 
   LIGHT_ROWS = :__light_rows
 
   private def program_with_light(cold_statements: 600, filler: nil)
-    builder = Builder.new
-    builder.instance_eval do
+    compiled_program do
       screen :tiled
       image(:white_tile, "#" => :white) { (["#" * 8] * 8).join("\n") }
       tiles :set, "#" => :white_tile
@@ -30,8 +31,6 @@ class TestFramePlacementForLightRows < Minitest::Test
         end
       end
     end
-    builder.finalize_program
-    builder.program
   end
 
   private def lowered(program, **opts)

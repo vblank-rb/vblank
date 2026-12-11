@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 require "tmpdir"
 require "differential"
 
@@ -10,6 +11,7 @@ require "differential"
 # can leave that value in force for part of a picture, and no reading taken once a frame would show
 # it. Each pass has to say its last word and nothing before it.
 class TestBlendControlWrites < Minitest::Test
+  include CompiledProgram
   include Differential
 
   BLEND_CONTROL = VBlank::Console::Hardware::REG_BLDCNT
@@ -19,11 +21,11 @@ class TestBlendControlWrites < Minitest::Test
   TURN = 6 # the pass the game changes scene on
 
   # A title that sees through water, a dim room faded under a lid, and a scene with a light, which
-  # runs +lit+ on each pass. The game starts in scene +from+ and changes to +to+ on pass 6.
-  private def three_scenes(from:, to:, lit: nil)
+  # tints the screen in the scene with the light when +tinted+. The game starts in scene +from+
+  # and changes to +to+ on pass 6.
+  private def three_scenes(from:, to:, tinted: false)
     numbers = { title: 0, dim: 1, playing: 2 }
-    b = Builder.new
-    b.instance_eval do
+    compiled_program do
       screen :tiled
       layers :ground, :water
       image(:white_tile, "#" => :white) { (["#" * 8] * 8).join("\n") }
@@ -38,15 +40,13 @@ class TestBlendControlWrites < Minitest::Test
         layer(:water) { background :lid, tiles: :set, map: ["r" * 32] * 32 }
         fade :black, 50, under: :water
       end
-      scene(:playing) { instance_exec(&lit) if lit }
+      scene(:playing) { tint :red, 30 if tinted }
       game_loop do
         turn += 1
         mode = numbers.fetch(to) if turn == TURN
         call({ 0 => :title, 1 => :dim, 2 => :playing }, number: :mode)
       end
     end
-    b.finalize_program
-    b.program
   end
 
   # The values written to blend control, oldest first.
@@ -81,7 +81,7 @@ class TestBlendControlWrites < Minitest::Test
   # A tint takes the place of a fade the display was doing, and hands the blend back if one was. The
   # light's darkening looks like such a fade, and is not one.
   def test_a_tint_in_a_lit_scene_leaves_the_light_alone
-    game = three_scenes(from: :title, to: :playing, lit: -> { tint :red, 30 })
+    game = three_scenes(from: :title, to: :playing, tinted: true)
 
     assert_equal DARKEN_EVERYTHING, distinct_runs(blend_control_values(game, "TINT")).last
     assert_backends_agree(game, frames: [3, 8, 12], name: "TINTED")
@@ -90,8 +90,7 @@ class TestBlendControlWrites < Minitest::Test
   # A fade on every pass of a game with a light and no scenes, which walks the colours and puts
   # away any fade the display was doing.
   def test_a_fade_on_every_pass_leaves_the_light_on
-    b = Builder.new
-    b.instance_eval do
+    b_program = compiled_program do
       screen :tiled
       image(:white_tile, "#" => :white) { (["#" * 8] * 8).join("\n") }
       tiles :set, "#" => :white_tile
@@ -102,8 +101,7 @@ class TestBlendControlWrites < Minitest::Test
         wait_vblank
       end
     end
-    b.finalize_program
 
-    assert_backends_agree(b.program, frames: [3, 8], name: "FADED")
+    assert_backends_agree(b_program, frames: [3, 8], name: "FADED")
   end
 end

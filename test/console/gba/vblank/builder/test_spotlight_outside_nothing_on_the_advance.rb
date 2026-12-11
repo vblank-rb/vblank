@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 require "differential"
 
 # Small games whose light shows nothing outside it (`spotlight outside: :nothing`) over a
@@ -50,6 +51,7 @@ end
 # colour shows. The part of the display that mixes the picture is never asked for, which is what
 # lets a see-through layer go on mixing inside the circle while it closes.
 class TestSpotlightOutsideNothingOnTheAdvance < Minitest::Test
+  include CompiledProgram
   include Differential
   include SpotlightOutsideNothingGames
 
@@ -151,8 +153,7 @@ class TestSpotlightOutsideNothingOnTheAdvance < Minitest::Test
   # A title half faded under its front layer, then from turn 6 a scene whose light shows nothing
   # outside it. +with_sprite+ adds a green sprite in the room's layer, inside the light.
   private def faded_title_then_light(with_sprite: false)
-    builder = Builder.new
-    builder.instance_eval do
+    compiled_program do
       screen :tiled
       layers :ground, :water
       image(:white_tile, "#" => :white) { (["#" * 8] * 8).join("\n") }
@@ -175,8 +176,6 @@ class TestSpotlightOutsideNothingOnTheAdvance < Minitest::Test
         call({ 0 => :title, 1 => :playing }, number: :mode)
       end
     end
-    builder.finalize_program
-    builder.program
   end
 
   # A fade placed in the stack still takes turns with the light, scene by scene: the light is off

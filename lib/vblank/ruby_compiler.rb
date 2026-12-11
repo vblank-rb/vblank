@@ -533,6 +533,7 @@ module VBlank
       effects/packs/iris
       effects/packs/redraw_on_change
       effects/packs/music_fade
+      builder/spotlights
     ].freeze
     LIBRARY_GAME_CODE = Ractor.make_shareable(
       LIBRARY_GAME_FILES.map { |name| "#{VBlank::LIBRARY_FOLDER}vblank/#{name}.rb" }
@@ -548,6 +549,7 @@ module VBlank
     SetupHandles.walk_in_setup(DSL::HardwareSprite)
     SetupHandles.walk_in_setup(DSL::Background)
     SetupHandles.walk_under_verbs(DSL::ListText)
+    SetupHandles.walk_under_verbs(Builder::Spotlights.singleton_class, only: %i[work_out_half_width])
 
     # Refuses +block+, handed to +name+ in +builder+'s game, where it is the game's own and the game is on the compiler
     # (BlockTakers): run as plain Ruby, what the cartridge must do would be done once, while building.

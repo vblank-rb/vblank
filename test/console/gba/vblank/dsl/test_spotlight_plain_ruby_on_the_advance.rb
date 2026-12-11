@@ -1,13 +1,15 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 
 # A light in a game written in normal Ruby. Only the Advance has a light, so this is played only
 # as the Advance, where TestPlainRuby is played as every console.
 class TestSpotlightPlainRubyOnTheAdvance < Minitest::Test
+  include CompiledProgram
+
   def test_a_light_moved_to_two_variables_takes_their_numbers
-    builder = Builder.new
-    game = VBlank::DSL::PlainRuby.rewrite(proc do
+    program = compiled_program do
       screen :tiled
       # Something for the screen to show, or every build refuses the game as a black screen.
       image(:floor, "#" => :orange) { "########\n" * 8 }
@@ -25,11 +27,9 @@ class TestSpotlightPlainRubyOnTheAdvance < Minitest::Test
         x += 0
         y += 0
       end
-    end)
-    builder.instance_eval(&game)
-    builder.finalize_program
+    end
     player = game_player
-    player.run(builder.program, frames: 2)
+    player.run(program, frames: 2)
 
     assert_equal [30, 40], [player[:seen_x], player[:seen_y]]
   end

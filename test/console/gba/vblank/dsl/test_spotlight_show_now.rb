@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 require "differential"
 require "midpoint_circle"
 
@@ -8,12 +9,12 @@ require "midpoint_circle"
 # count of it (test/lowering/gba/vblank/dsl/test_spotlight_show_now_cartridge.rb).
 module SpotlightShowNowGames
   include SharedConstants
+  include CompiledProgram
 
   # A white room under a shaped light, whose loop opens the light three times a turn, waiting for
   # the next frame after each, and counts its turns and its waits.
   private def loop_waiting_under_a_shaped_light
-    waiting = Builder.new
-    waiting.instance_eval do
+    compiled_program do
       screen :tiled
       image(:white_tile, "#" => :white) { (["#" * 8] * 8).join("\n") }
       tiles :set, "#" => :white_tile
@@ -37,8 +38,6 @@ module SpotlightShowNowGames
         light.radius = 10
       end
     end
-    waiting.finalize_program
-    waiting.program
   end
 end
 
@@ -57,8 +56,7 @@ class TestSpotlightShowNow < Minitest::Test
   # A white room under a light that starts shut and black, whose loop counts its turns and opens
   # the light to 4 on turn OPENS, then 4 more each turn; with +now+ it shows the first at once.
   private def opening_game(now:)
-    b = Builder.new
-    b.instance_eval do
+    compiled_program do
       screen :tiled
       image(:white_tile, "#" => :white) { (["#" * 8] * 8).join("\n") }
       tiles :set, "#" => :white_tile
@@ -74,8 +72,6 @@ class TestSpotlightShowNow < Minitest::Test
         end
       end
     end
-    b.finalize_program
-    b.program
   end
 
   # Each row's lit span on every picture: entry n is read at the end of turn n.
@@ -113,8 +109,7 @@ class TestSpotlightShowNow < Minitest::Test
   # the outer loop's count alone: the loop makes all its passes, and the light it sets after
   # them is the size that count says.
   def test_showing_the_light_now_inside_a_loop_keeps_the_loops_count
-    counted = Builder.new
-    counted.instance_eval do
+    counted_program = compiled_program do
       screen :tiled
       image(:white_tile, "#" => :white) { (["#" * 8] * 8).join("\n") }
       tiles :set, "#" => :white_tile
@@ -136,11 +131,10 @@ class TestSpotlightShowNow < Minitest::Test
         end
       end
     end
-    counted.finalize_program
-    seen = pictures(counted.program, 4)
+    seen = pictures(counted_program, 4)
 
     assert_same_spans game_circle_spans(120, 80, 30), seen[3], "three passes make a radius of 30"
-    assert_backends_agree(counted.program, frames: [3, 4], name: "SHOWLOOP")
+    assert_backends_agree(counted_program, frames: [3, 4], name: "SHOWLOOP")
   end
 
   # ...and so does the gap between frames, where the same working out runs: a loop that waits for
@@ -155,8 +149,7 @@ class TestSpotlightShowNow < Minitest::Test
   # on its first pass, and every backend shows it on the same picture; a scene the light is off
   # in shows nothing however often it asks.
   def test_showing_the_light_now_as_a_scene_takes_turns_with_it
-    taking_turns = Builder.new
-    taking_turns.instance_eval do
+    taking_turns_program = compiled_program do
       screen :tiled
       layers :ground, :water
       image(:white_tile, "#" => :white) { (["#" * 8] * 8).join("\n") }
@@ -176,8 +169,7 @@ class TestSpotlightShowNow < Minitest::Test
         call({ 0 => :title, 1 => :playing }, number: :mode)
       end
     end
-    taking_turns.finalize_program
 
-    assert_backends_agree(taking_turns.program, frames: (OPENS - 1..OPENS + 2), name: "SHOWTURNS")
+    assert_backends_agree(taking_turns_program, frames: (OPENS - 1..OPENS + 2), name: "SHOWTURNS")
   end
 end

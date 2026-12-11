@@ -1,21 +1,18 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 require "differential"
 require "midpoint_circle"
 
 # The tests of test_spotlight_shape.rb whose games have a light, which darkens everything outside a
 # circle, and a Game Boy Color's hardware cannot, so they play on the Advance's runs alone.
 class TestSpotlightShapeOnTheAdvance < Minitest::Test
+  include CompiledProgram
   include Differential
   include MidpointCircle
 
-  private def program(&block)
-    b = Builder.new
-    b.instance_eval(&block)
-    b.finalize_program
-    b.program
-  end
+  private def program(&block) = compiled_program(&block)
 
   # A room drawn all in white, with a light at (120, 80) and +said+ run before the loop.
   private def lit_room(radius: 40, dark: 100, &said)
@@ -62,10 +59,16 @@ class TestSpotlightShapeOnTheAdvance < Minitest::Test
   # A shape that reads a number the game changes is worked out again when it changes, on every
   # backend alike.
   def test_a_shape_that_reads_a_changing_number_is_worked_out_again
-    widening = lit_room do |light|
+    widening = program do
+      screen :tiled
+      image(:white_tile, "#" => :white) { (["#" * 8] * 8).join("\n") }
+      tiles :set, "#" => :white_tile
+      background :room, tiles: :set, map: ["#" * 32] * 32
+      light = spotlight at: [120, 80], radius: 40, dark: 100
       reach = 10
       once_a_frame { reach += 5 }
       light.shape { |row| reach - (row - light.y).abs }
+      game_loop {}
     end
 
     assert_backends_agree(widening, frames: [2, 4, 7], name: "WIDEN")
@@ -91,7 +94,12 @@ class TestSpotlightShapeOnTheAdvance < Minitest::Test
   # A copy reads a variable as surely as an expression does, so a shape that copies a number the
   # game changes is worked out again when it changes.
   def test_a_shape_that_copies_a_changing_number_is_worked_out_again
-    widening = lit_room do |light|
+    widening = program do
+      screen :tiled
+      image(:white_tile, "#" => :white) { (["#" * 8] * 8).join("\n") }
+      tiles :set, "#" => :white_tile
+      background :room, tiles: :set, map: ["#" * 32] * 32
+      light = spotlight at: [120, 80], radius: 40, dark: 100
       reach = 10
       once_a_frame { reach += 5 }
       light.shape do |_row|
@@ -99,6 +107,7 @@ class TestSpotlightShapeOnTheAdvance < Minitest::Test
         mine = reach
         mine + 0
       end
+      game_loop {}
     end
 
     assert_backends_agree(widening, frames: [2, 4, 7], name: "COPY")

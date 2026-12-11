@@ -1,19 +1,21 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 
 # What a background held to a box (`show_only_inside`) cannot share the display with. One box is one
 # of the display's windows, so a screen holds one background to a box. On the Advance the light,
 # a status bar and the fades held to part of the picture use the same windows.
 class TestIRGuardrailBoxedBackgroundCannotShare < Minitest::Test
+  include CompiledProgram
+
   Guardrails = VBlank::IR::Guardrails
 
   private def validator = Guardrails::Validator.new(checks: [Guardrails::Checks::BoxedBackgroundCannotShare.new])
 
   # A game on the Advance with a background held to a box, and whatever +more+ adds.
   private def boxed_program(&more)
-    b = Builder.new(options: VBlank::Cartridge::Options.new(console: :gba))
-    b.instance_eval do
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gba)) do
       screen :tiled
       image(:i_blue, "#" => :blue) { "########\n" * 8 }
       tiles :t, "#" => :i_blue
@@ -21,8 +23,6 @@ class TestIRGuardrailBoxedBackgroundCannotShare < Minitest::Test
       instance_eval(&more) if more
       game_loop { dialogue.show_only_inside 8, 8, 40, 40 }
     end
-    b.finalize_program
-    b.program
   end
 
   private def refusal(program) = validator.run(program, autofix: false).errors.first&.message
@@ -46,8 +46,7 @@ class TestIRGuardrailBoxedBackgroundCannotShare < Minitest::Test
   # A background only hidden whole (`hide`) is its layer switched off on the Advance, so it takes
   # no window.
   def test_a_hidden_background_and_a_light_are_fine
-    b = Builder.new(options: VBlank::Cartridge::Options.new(console: :gba))
-    b.instance_eval do
+    b_program = compiled_program(options: VBlank::Cartridge::Options.new(console: :gba)) do
       screen :tiled
       image(:i_blue, "#" => :blue) { "########\n" * 8 }
       tiles :t, "#" => :i_blue
@@ -55,16 +54,14 @@ class TestIRGuardrailBoxedBackgroundCannotShare < Minitest::Test
       spotlight at: [120, 80], radius: 30
       game_loop { sword.hide }
     end
-    b.finalize_program
 
-    assert_nil refusal(b.program)
+    assert_nil refusal(b_program)
   end
 
   # `show_everywhere` alone asks for a box as it always did: it is `hide` that marks a background
   # as hidden whole.
   def test_show_everywhere_alone_and_a_light_are_still_refused
-    b = Builder.new(options: VBlank::Cartridge::Options.new(console: :gba))
-    b.instance_eval do
+    b_program = compiled_program(options: VBlank::Cartridge::Options.new(console: :gba)) do
       screen :tiled
       image(:i_blue, "#" => :blue) { "########\n" * 8 }
       tiles :t, "#" => :i_blue
@@ -72,9 +69,8 @@ class TestIRGuardrailBoxedBackgroundCannotShare < Minitest::Test
       spotlight at: [120, 80], radius: 30
       game_loop { dialogue.show_everywhere }
     end
-    b.finalize_program
 
-    assert_match(/background :dialogue to a box.*a light/, refusal(b.program))
+    assert_match(/background :dialogue to a box.*a light/, refusal(b_program))
   end
 
   def test_two_backgrounds_held_to_boxes_on_one_screen_are_refused

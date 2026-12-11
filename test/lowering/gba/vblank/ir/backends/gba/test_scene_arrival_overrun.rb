@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 
 # A scene whose setup runs past the gap between pictures, on the console. Putting a scene's
 # backgrounds up sends their pictures and maps into video memory with the layers switched off, and
@@ -14,6 +15,7 @@ require "test_helper"
 # picture is then the backdrop from top to bottom, whatever the timing, and the one after it is the
 # scene, whole.
 class TestSceneArrivalOverrun < Minitest::Test
+  include CompiledProgram
   HANDED_OVER_AT = 4
   TITLE = (0...64).map { |at| at.even? ? :green : :blue }
 
@@ -75,9 +77,9 @@ class TestSceneArrivalOverrun < Minitest::Test
     handed_over_at = HANDED_OVER_AT
     late_line = late == true ? LATE_LINE : late
     spacing = bordered ? OWN_SPACING_BORDERED : OWN_SPACING
-    b = bordered ? Builder.new(options: VBlank::Cartridge::Options.new(console: :gba, variant: :color_screen)) : Builder.new
-    b.extend(VBlank::Builder::Debug)
-    b.instance_eval do
+    options = VBlank::Cartridge::Options.new(console: :gba, variant: :color_screen) if bordered
+    compiled_program(options: options) do
+      extend(VBlank::Builder::Debug) # read_scanline
       if painted
         screen :bitmap, tear_free: painted == :tear_free
       elsif lit_title
@@ -109,7 +111,8 @@ class TestSceneArrivalOverrun < Minitest::Test
       end
       # With +shared+, a background every scene shows, declared outside them.
       background :shared, tiles: :stripes, map: Array.new(20) { |row| Array.new(30) { |col| (row + col) % tile_count } } if shared
-      scene(:title) { background :title, tiles: :title_tiles, map: Array.new(20) { [0] * 30 } if title_scenery && !painted }
+      title_map = Array.new(20) { [0] * 30 }
+      scene(:title) { background :title, tiles: :title_tiles, map: title_map if title_scenery && !painted }
       own_sprites.times { |n| image(:"own_#{n}", width: 64, height: 64, data: TestSceneArrivalOverrun.numbered_picture(n)) }
       scene(:play) do
         layers.times do |number|
@@ -149,8 +152,6 @@ class TestSceneArrivalOverrun < Minitest::Test
         state = 1 if pass == handed_over_at - 1 && own_sprites.positive?
       end
     end
-    b.finalize_program
-    b.program
   end
 
   # Each picture from the handover on, as the rows of it that are one colour (the backdrop).

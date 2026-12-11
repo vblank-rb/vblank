@@ -18,7 +18,7 @@ class TestMeasuredLightRowsPlacement < Minitest::Test
   end
 
   private def game(filler: nil)
-    VBlank.game("MLRP", consoles: %i[gba], code: "MLRP", maker: "01") do
+    VBlank.game("MLRP", consoles: %i[gba], code: "MLRP", maker: "01", plain_ruby: :compiled) do
       screen :tiled
       image(:white_tile, "#" => :white) { (["#" * 8] * 8).join("\n") }
       tiles :set, "#" => :white_tile

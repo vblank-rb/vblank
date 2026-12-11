@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 require "background_switch_tests"
 
 # A background switched off and on again, on the Advance: the tests every console that can leave a
@@ -8,13 +9,28 @@ require "background_switch_tests"
 # Advance's own. Its display switches each layer on and off with a bit of its display control
 # register, so a hidden background takes none of the display's windows, which a light needs.
 class TestBackgroundSwitch < Minitest::Test
+  include CompiledProgram
   include BackgroundSwitchTests
 
   def test_a_hidden_background_and_a_light_share_one_screen
-    game = switched_game do |sword, passes|
-      spotlight at: [120, 80], radius: 40, dark: 100
-      sword.hide if passes == 5
-      sword.show if passes == 10
+    game = compiled_program do
+      screen :tiled
+      image(:green_tile, "#" => :green) { (["#" * 8] * 8).join("\n") }
+      image(:red_tile, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      tiles :sky_set, "#" => :green_tile
+      tiles :front_set, "#" => :red_tile
+      passes = var :passes, 0
+      layers :back, :front
+      layer(:back) { background :sky, tiles: :sky_set, map: Array.new(32) { "#" * 32 } }
+      layer :front do
+        sword = background :sword, tiles: :front_set, map: Array.new(32) { "#" * 32 }
+        spotlight at: [120, 80], radius: 40, dark: 100
+        game_loop do
+          passes += 1
+          sword.hide if passes == 5
+          sword.show if passes == 10
+        end
+      end
     end
 
     assert_equal RED, game_player.run(game, frames: 3).screen.pixel(120, 80), "before hide, in the light"

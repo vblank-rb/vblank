@@ -72,15 +72,20 @@ module VBlank
       # read (`draw_text` of a list makes a DSL::ListText and calls its `draw`), wherever in the
       # game that is. The verb runs as Ruby; what it calls here is game code and is walked,
       # unless a library method is being walked already.
-      def walk_under_verbs(helper_class)
+      #
+      # Given +only+, just those methods are walked. A helper's other methods build nodes from the
+      # values they are given, which Ruby does well, and a walk would take them for the game's own
+      # arithmetic.
+      def walk_under_verbs(helper_class, only: nil)
         walked = PerFrameVerbs::SetupVerbs.new
         helper_class.public_instance_methods(false).each do |name|
+          next if only && !only.include?(name)
           next unless Calls.walked_library_method?(helper_class.instance_method(name))
           next unless Source.written_with_def?(Calls.behind_setup_walker(helper_class.instance_method(name)))
 
           walked.module_eval(<<~RUBY, __FILE__, __LINE__ + 1)
             def #{name}(*arguments, **keywords)
-              return super if block_given? || !RubyCompiler::SetupHandles.walks_under_verbs?
+              return super if block_given? || !RubyCompiler::SetupHandles.walks_under_verbs?(caller_locations(1, 1).first)
               RubyCompiler::SetupHandles.walk(self, :#{name}, arguments, keywords)
             end
           RUBY
@@ -88,10 +93,12 @@ module VBlank
         helper_class.prepend(walked)
       end
 
-      # Is a game on the compiler being read, with no library method walked already?
-      def walks_under_verbs?
+      # Is a game on the compiler being read, with no library method walked already? Called from
+      # a verb that runs as Ruby, it is walked even then: a walked verb that calls such a verb
+      # (`iris_out` calling `spotlight`) does not walk what the verb calls, since Ruby runs it.
+      def walks_under_verbs?(called_from = nil)
         builder = Builder::Session.builder
-        RubyCompiler.compiling?(builder) && !builder.walking_library_method?
+        RubyCompiler.compiling?(builder) && (!builder.walking_library_method? || called_by_library_code?(called_from))
       end
 
       # Is a game on the compiler being read above its loop, with no library method walked there

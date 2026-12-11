@@ -1,17 +1,18 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 
 # A fade held to a rectangle beside something that needs the same part of the display: a light,
 # a see-through layer, or a fade placed in the stack. Each is refused; a plain fade or a tint
 # beside a held one is not.
 class TestIrGuardrailHeldFadeCannotShare < Minitest::Test
+  include CompiledProgram
   Check = VBlank::IR::Guardrails::Checks::HeldFadeCannotShare
 
   # A tiled room with a fade held to its top half, and +said+ run before the loop.
   private def findings(&said)
-    builder = Builder.new
-    builder.instance_eval do
+    builder_program = compiled_program do
       screen :tiled
       layers :ground, :water, :ui
       image(:tile, "#" => :white) { (["#" * 8] * 8).join("\n") }
@@ -22,8 +23,7 @@ class TestIrGuardrailHeldFadeCannotShare < Minitest::Test
       instance_exec(&said) if said
       game_loop { nil }
     end
-    builder.finalize_program
-    Check.new.detect(builder.program)
+    Check.new.detect(builder_program)
   end
 
   def test_a_held_fade_alone_or_beside_a_plain_fade_or_a_tint_is_fine

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 
 # `light.shape { |row| ... }` and `light.circle(row)`: a light given a shape of the game's own, a
 # row of the screen at a time. What is asserted is the picture — each row's lit span — and that
@@ -9,14 +10,10 @@ require "test_helper"
 # that could change anything or carry anything from one row to the next would show differently
 # there. Those shapes are refused, and the refusals are asserted too.
 class TestSpotlightShape < Minitest::Test
+  include CompiledProgram
   WHITE = Color.resolve(:white)
 
-  private def program(&block)
-    b = Builder.new
-    b.instance_eval(&block)
-    b.finalize_program
-    b.program
-  end
+  private def program(&block) = compiled_program(&block)
 
   # A room drawn all in white, with a light at (120, 80) and +said+ run before the loop.
   private def lit_room(radius: 40, dark: 100, &said)
@@ -88,16 +85,24 @@ class TestSpotlightShape < Minitest::Test
     assert_match(/list/, error.message)
   end
 
-  def test_a_shape_that_stops_the_game_or_a_timer_is_refused
-    stops = [-> { halt }, lambda {
-      t = timer :tick, per_second: 60
-      t.stop
-    }]
-    stops.each do |stop|
-      error = assert_raises(ArgumentError) { lit_room { |light| light.shape { |_row| instance_exec(&stop); 20 } } }
+  def test_a_shape_that_stops_the_game_is_refused
+    error = assert_raises(ArgumentError) { lit_room { |light| light.shape { |_row| halt; 20 } } }
 
-      assert_match(/A shape can only work numbers out/, error.message)
+    assert_match(/A shape can only work numbers out/, error.message)
+  end
+
+  def test_a_shape_that_stops_a_timer_is_refused
+    error = assert_raises(ArgumentError) do
+      lit_room do |light|
+        light.shape do |_row|
+          t = timer :tick, per_second: 60
+          t.stop
+          20
+        end
+      end
     end
+
+    assert_match(/A shape can only work numbers out/, error.message)
   end
 
   def test_a_light_has_one_shape

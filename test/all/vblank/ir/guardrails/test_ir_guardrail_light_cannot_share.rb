@@ -1,18 +1,19 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 
 # A spotlight beside something that needs the same part of the display: a see-through
 # layer, a fade placed in the stack, a bitmap screen, or no frames to work the light out
 # before. Each is refused; a plain fade beside a light is not.
 class TestIrGuardrailLightCannotShare < Minitest::Test
+  include CompiledProgram
   Check = VBlank::IR::Guardrails::Checks::LightCannotShare
 
   # A tiled room with a light, and +said+ run before the loop. +loop+ false leaves the game
   # with no frames, and +outside+ is the light's (`outside: :nothing` shows nothing outside it).
   private def findings(loop: true, outside: :darkened, &said)
-    builder = Builder.new
-    builder.instance_eval do
+    builder_program = compiled_program do
       screen :tiled
       layers :ground, :water, :ui
       image(:tile, "#" => :white) { (["#" * 8] * 8).join("\n") }
@@ -23,8 +24,7 @@ class TestIrGuardrailLightCannotShare < Minitest::Test
       instance_exec(&said) if said
       game_loop { nil } if loop
     end
-    builder.finalize_program
-    Check.new.detect(builder.program)
+    Check.new.detect(builder_program)
   end
 
   def test_a_light_alone_or_beside_a_plain_fade_is_fine

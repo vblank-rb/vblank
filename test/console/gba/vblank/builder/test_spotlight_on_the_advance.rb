@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 require "differential"
 require "midpoint_circle"
 
@@ -17,17 +18,13 @@ require "midpoint_circle"
 # amount the light says; and then that the console draws the same picture pixel for pixel,
 # which is what holds the circle's edge to one rule on both backends.
 class TestSpotlightOnTheAdvance < Minitest::Test
+  include CompiledProgram
   include Differential
   include MidpointCircle # and its WIDTH and HEIGHT, the screen's
 
   WHITE = Color.resolve(:white)
 
-  private def program(&block)
-    b = Builder.new
-    b.instance_eval(&block)
-    b.finalize_program
-    b.program
-  end
+  private def program(&block) = compiled_program(&block)
 
   # A room drawn all in white, with a light at (120, 80) and +said+ run before the loop.
   private def lit_room(radius: 40, dark: 75, &said)
@@ -190,9 +187,10 @@ class TestSpotlightOnTheAdvance < Minitest::Test
 
   # A title that sees through red water to a white room, then from frame 6 a scene with a light
   # of darkness 100. +back+ starts in the lit scene and goes to the title instead, and
-  # +with_sprite+ adds a green sprite in the room's layer, inside the light.
-  private def title_then_light(title: nil, back: false, with_sprite: false)
-    title ||= -> { layer(:water, transparency: 50) { background :pond, tiles: :set, map: ["r" * 32] * 32 } }
+  # +with_sprite+ adds a green sprite in the room's layer, inside the light. The title is red water
+  # (+title+ :water), or a fade placed under a layer of water (:fade), or the same over a small pond
+  # (:small_fade).
+  private def title_then_light(title: :water, back: false, with_sprite: false)
     program do
       screen :tiled
       layers :ground, :water
@@ -205,7 +203,17 @@ class TestSpotlightOnTheAdvance < Minitest::Test
       mode = var :mode, back ? 1 : 0
       turn = var :turn, 0
       spotlight at: [120, 80], radius: 40, dark: 100
-      scene(:title) { instance_exec(&title) }
+      scene(:title) do
+        if title == :water
+          layer(:water, transparency: 50) { background :pond, tiles: :set, map: ["r" * 32] * 32 }
+        elsif title == :fade
+          layer(:water) { background :pond, tiles: :set, map: ["r" * 32] * 32 }
+          fade :black, 50, under: :water
+        else
+          layer(:water) { background :pond, tiles: :set, map: ["r" * 4] * 4 }
+          fade :black, 50, under: :water
+        end
+      end
       scene(:playing) {}
       game_loop do
         turn += 1
@@ -238,10 +246,7 @@ class TestSpotlightOnTheAdvance < Minitest::Test
   # The same with a fade placed in the stack in place of the water: the title is half faded
   # under the water's place, the light off, and then the next scene is lit.
   def test_a_light_is_off_in_a_scene_that_fades_under_a_layer
-    fading = title_then_light(title: lambda {
-      layer(:water) { background :pond, tiles: :set, map: ["r" * 32] * 32 }
-      fade :black, 50, under: :water
-    })
+    fading = title_then_light(title: :fade)
     title = shown(fading, frames: 3)
 
     assert_equal title.pixel(120, 80), title.pixel(5, 5), "the title is faded the same everywhere"
@@ -253,10 +258,7 @@ class TestSpotlightOnTheAdvance < Minitest::Test
   # the room and a sprite in its layer are as drawn inside the light, from the pass the lit
   # scene takes over.
   def test_a_lit_scene_takes_the_fade_of_the_scene_before_off
-    fading = title_then_light(with_sprite: true, title: lambda {
-      layer(:water) { background :pond, tiles: :set, map: ["r" * 4] * 4 }
-      fade :black, 50, under: :water
-    })
+    fading = title_then_light(with_sprite: true, title: :small_fade)
     title = shown(fading, frames: 3)
     changing = shown(fading, frames: 6)
     playing = shown(fading, frames: 12)

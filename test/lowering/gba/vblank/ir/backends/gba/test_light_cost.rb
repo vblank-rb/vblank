@@ -10,7 +10,7 @@ require "test_helper"
 class TestLightCost < Minitest::Test
   # A white room, with +light+ run before the loop and +each+ inside it.
   private def room(light: nil, each: nil)
-    VBlank.build("LIGHTCOST", console: :gba, out: StringIO.new, err: StringIO.new) do
+    VBlank.build("LIGHTCOST", console: :gba, plain_ruby: :compiled, out: StringIO.new, err: StringIO.new) do
       screen :tiled
       image(:white_tile, "#" => :white) { (["#" * 8] * 8).join("\n") }
       tiles :set, "#" => :white_tile
