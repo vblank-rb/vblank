@@ -61,9 +61,10 @@ module BigMapsGames
       test.tileset(self)
       pass = 0
       mode = var :mode, 0
+      playing_map = test.scrambled(100, 90)
       scene(:menu) { nil }
       scene(:playing) do
-        ground = background :ground, tiles: :ground, map: test.scrambled(100, 90)
+        ground = background :ground, tiles: :ground, map: playing_map
         ground.scroll_to 40, 24
       end
       game_loop do

@@ -43,8 +43,8 @@ class TestBigMapsCartridge < Minitest::Test
   end
 
   # A scene owning a big room takes over every fourth pass, for one pass. +body+ is what else
-  # its body does on that pass.
-  private def taking_over_every_fourth_pass(name, &body)
+  # its body does on that pass: names the map +show+, or none.
+  private def taking_over_every_fourth_pass(name, show: nil)
     big = (["#" * 100] * 90).freeze
     VBlank.build(name, console: :gba, out: nil, err: nil) do
       screen :tiled
@@ -52,10 +52,11 @@ class TestBigMapsCartridge < Minitest::Test
       tiles :ground, "#" => :floor
       pass = 0
       mode = 0
+      shown = show
       scene(:waiting) { nil }
       scene(:playing) do
         ground = background :ground, tiles: :ground, map: { first: big, second: big }
-        instance_exec(ground, &body) if body
+        ground.show_map shown if shown
       end
       game_loop do
         pass += 1
@@ -72,8 +73,8 @@ class TestBigMapsCartridge < Minitest::Test
   # declared, on every backend, and the frame after shows the map named.
   def test_a_scene_taking_over_fills_the_view_of_its_big_room_once
     assert_equal 5 * VIEW_CELLS, cells_copied(taking_over_every_fourth_pass("BIGT1"))
-    assert_equal 5 * VIEW_CELLS, cells_copied(taking_over_every_fourth_pass("BIGT2") { |ground| ground.show_map :first })
-    assert_equal 10 * VIEW_CELLS, cells_copied(taking_over_every_fourth_pass("BIGT3") { |ground| ground.show_map :second })
+    assert_equal 5 * VIEW_CELLS, cells_copied(taking_over_every_fourth_pass("BIGT2", show: :first))
+    assert_equal 10 * VIEW_CELLS, cells_copied(taking_over_every_fourth_pass("BIGT3", show: :second))
   end
 
   # A scene's first takeover, named at the end of the pass before — as a file screen does on START
