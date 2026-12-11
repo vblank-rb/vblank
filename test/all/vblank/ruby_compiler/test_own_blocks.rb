@@ -135,7 +135,6 @@ class OwnBlockPoker
   protected def poke = @pokes += 1
 end
 
-
 # An object whose own method changes a field.
 class BumpedOwnBlockObject
   attr_reader :n
@@ -266,7 +265,8 @@ class TestOwnBlocks < Minitest::Test
     "break out of a loop of the method" => proc { part = OwnBlockPart.new; m = 0; game_loop { m += part.many_sum { |at| break 100 + at if at == 1; at } } },
     "break out of a block handed on" => proc { part = OwnBlockPart.new; m = 0; game_loop { part.step; m += part.handed { |given| break given * part.n } } },
     "break through an ensure" => proc { part = OwnBlockPart.new; m = 0; game_loop { m += part.flagged { break 5 } * 10; m += part.stage } },
-    "return through an ensure" => proc { part = OwnBlockPart.new; m = 0; game_loop { m += OwnBlockReturner.through_ensure(part) * 10; m += part.stage } }
+    "return through an ensure" => proc { part = OwnBlockPart.new; m = 0; game_loop { m += OwnBlockReturner.through_ensure(part) * 10; m += part.stage } },
+    "an object given to the block" => proc { part = OwnBlockPart.new; m = 0; game_loop { m += part.with_one(AnswerOwnBlock.new(m)) { |o| o.n } } }
   }.freeze
 
   LEAVING.each do |name, game|
@@ -314,7 +314,6 @@ class TestOwnBlocks < Minitest::Test
     "a proc read in a block" => [/`f`, which holds a block or a proc, read in a block given to a method/, proc { part = OwnBlockPart.new; m = 0; game_loop { f = proc { 1 }; m = part.once_each { f.call } } }],
     "an object of the pass the block gives another" => [/A block that writes `o`, given to `once_each`/, proc { part = OwnBlockPart.new; m = 0; game_loop { o = AnswerOwnBlock.new(m); m = part.once_each { o = AnswerOwnBlock.new(1); o.n } } }],
     "a write of an object of the pass" => [/`o`/, proc { part = OwnBlockPart.new; m = 0; game_loop { o = AnswerOwnBlock.new(m); part.once_each { o = AnswerOwnBlock.new(2) }; m += 1 } }],
-    "an object given to the block" => [/given to a block|cannot run/, proc { part = OwnBlockPart.new; m = 0; game_loop { m += part.with_one(AnswerOwnBlock.new(m)) { |o| o.n } } }],
     "an object the block gives" => [/that gives|cannot run/, proc { part = OwnBlockPart.new; m = 0; game_loop { o = part.once_each { AnswerOwnBlock.new(m) }; m += o.n } }],
     "a block in a made object's method" => [/made as the game plays/, proc { part = OwnBlockPart.new; m = 0; game_loop { m += AnswerOwnBlock.new(m).run(part) } }],
     "keywords given to yield" => [/Keywords given to `yield`/, proc { part = OwnBlockPart.new; m = 0; game_loop { m += part.keyworded { 1 } } }],

@@ -147,9 +147,9 @@ class TestPlainFileStructs < Minitest::Test
     end
   end
 
-  # A Data object is followed as a copy, which `it` cannot be given.
-  def test_a_data_object_from_a_game_number_handed_to_it_is_refused
-    refused("PlainFilePoints.yield_fixed_at(score) { score += 1; n = it.x }", /`it` or `_1`.*name the block's parameter/m) do
+  # A Data object is a copy of the number it was made from, which the block reads as `it`.
+  def test_a_data_object_from_a_game_number_handed_to_it_keeps_a_copy
+    agrees("PlainFilePoints.yield_fixed_at(score) { score += 1; n = it.x }", reads: %i[n], passes: 3) do
       score = n = 0
       game_loop do
         PlainFilePoints.yield_fixed_at(score) do
@@ -227,9 +227,9 @@ class TestPlainFileStructs < Minitest::Test
     end
   end
 
-  # A frozen object holding a number the game works out cannot be given its own copy.
-  def test_a_frozen_object_made_from_a_game_number_is_refused
-    refused("PlainFilePoints.frozen_at(score)", /frozen.*do not freeze it/m) do
+  # A frozen object holds the number it was made from, as Ruby keeps it.
+  def test_a_frozen_object_made_from_a_game_number_keeps_it
+    agrees("PlainFilePoints.frozen_at(score)", reads: %i[n], passes: 3) do
       score = 0
       point = PlainFilePoints.frozen_at(score)
       n = 0

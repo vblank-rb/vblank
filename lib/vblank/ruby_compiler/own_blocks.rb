@@ -387,7 +387,7 @@ module VBlank
         return walk_proc(node, block, arguments, {}) if block.is_a?(Proc)
 
         # A thing of an Array drawn as sprites is handed on as a walk of the Array hands it: its slot.
-        refuse_not_built!(node, "A value of this kind given to a block") unless arguments.all? { |given| plain_given?(given) || pool_thing?(given) }
+        refuse_not_built!(node, "A value of this kind given to a block") unless arguments.all? { |given| plain_given?(given) || pool_thing?(given) || made?(given) }
         kept = @builder.kept_error_count
         answer = block.walk.walk_own_block(block, self, arguments, node, wanted: !unused?(node))
         # VBlank's own code stops at the first error in the block it runs: what follows is a result
