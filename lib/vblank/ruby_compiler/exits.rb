@@ -137,7 +137,7 @@ module VBlank
         lines.each_with_index do |line, at|
           last = at == lines.size - 1
           taken = @exit&.taken
-          given = @builder.at_source(place(line).to_s) { leaving_line(line) { last && wanted ? value(line) : line_statement(line) } }
+          given = @builder.at_source(author_source(line)) { leaving_line(line) { last && wanted ? value(line) : line_statement(line) } }
           left = @exit && @exit.taken != taken
           break_on_exit_flag if left && @loops.last&.played == true
           return guarded_lines(node, lines.drop(at + 1), wanted) if left && !last

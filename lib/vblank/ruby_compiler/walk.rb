@@ -300,6 +300,10 @@ module VBlank
       # arguments and answer at that node.
       def place(node) = Source.place(node.equal?(@call_node) ? @caller_file : @found.file, node)
 
+      # The file and line of +node+, as the build names where a statement came from: with the
+      # directory, so a report can read the line the author wrote there.
+      def author_source(node) = "#{node.equal?(@call_node) ? @caller_file : @found.file}:#{node.location.start_line}"
+
       def refuse_not_built!(node, what) = raise(Refused.not_built_yet(place(node), what))
 
       # Is +object+ a value that lives on the console?

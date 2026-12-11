@@ -1097,7 +1097,13 @@ module VBlank
       end
 
       # The name on the console of the place +steps+ (a path, and a field's name) lead to.
-      def place_label(steps) = steps.flatten.join("_").delete("@").to_sym
+      # The game block's own name is not part of it: the instance variable `@score` of the
+      # game block is `score`.
+      def place_label(steps)
+        names = steps.flatten
+        names = names.drop(1) if names.first == :self
+        names.join("_").delete("@").to_sym
+      end
 
       def field_key(object, name, place)
         path = path_of(object)
@@ -1112,17 +1118,50 @@ module VBlank
       def field_variable(key, object, name, place)
         label = chosen_name(object, name) || place_label([*key.path, name])
         start = Places.field_start(object, name)
-        if start.is_a?(DSL::Value) && start.handle? && !@variables.key?(key) && places_holding(start.name).size > 1
-          raise Refused.not_built_yet(place, "A field that holds a `var` line's number, and that the game changes, where another place of setup holds it too,")
-        end
-
         return @variables[key] if @variables.key?(key)
+
+        start = copy_of_shared_variable(start, object, name) if start.is_a?(DSL::Value) && start.handle? && places_holding(start.name).size > 1
 
         owners = field_part_owners(key, object, name, place)
         @variables[key] = @builder.with_part_owners(owners) do
           kept_start(Kinds::Variable.started(@builder, label, start, place, site: [key].freeze), start, place, [key].freeze)
         end
         @variables[key].tap { |variable| note_field_marks(variable, object, name) }
+      end
+
+      # A variable of its own that starts holding the number of +start+, a `var` line's variable
+      # that more than one place of setup holds. In Ruby the field holds the number, so a line
+      # that gives it another leaves the other places as they were. Where no line gives it one,
+      # the build leaves the copy out (Builder#drop_unwritten_handed_copies). The copy is noted
+      # at the line of the class's `initialize` that handed the field the number, where the
+      # report points the author.
+      def copy_of_shared_variable(start, object, name)
+        make = lambda do
+          @builder.handed_copy_variable(like: start).tap { |copy| @builder.record_at_boot { copy.store!(start) } }
+        end
+        handed_at = line_handing_field(object, name)
+        handed_at ? @builder.at_source(handed_at, &make) : make.call
+      end
+
+      # "file.rb:12", the first line of +object+'s class's `initialize` that sets the field
+      # +name+, or nil where the class has none of the game's own or sets no such field there.
+      def line_handing_field(object, name)
+        method = object.class.instance_method(:initialize)
+        return unless method.source_location && !method.source_location.first.start_with?(VBlank::LIBRARY_FOLDER) && Source.written_with_def?(method)
+
+        found = Source.method_tree(method)
+        write = first_field_write(found.node, name)
+        "#{found.file}:#{write.location.start_line}" if write
+      end
+
+      def first_field_write(node, name)
+        return node if node.is_a?(Prism::InstanceVariableWriteNode) && node.name == name
+
+        node.compact_child_nodes.each do |child|
+          found = first_field_write(child, name)
+          return found if found
+        end
+        nil
       end
 
       # The variable name `game_variables` gives +object+'s field +name+, or nil. The game block's line names the
@@ -1151,6 +1190,7 @@ module VBlank
         return if object.is_a?(Module) || handle.nil?
 
         marks = DSL::GameVariables
+        @builder.instance_variable_uses.note_part_variable(handle.name, object, name)
         @builder.note_unsaved_variable(handle.name) if marked_unsaved?(object, name)
         chosen = chosen_name(object, name) or return
         chooser = if object.is_a?(Builder)
