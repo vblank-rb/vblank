@@ -277,12 +277,22 @@ class TestPackBackgrounds < Minitest::Test
     Dir.mktmpdir do |folder|
       first = see_through_first(OTHER)
       second = see_through_first(LATER)
-      program = game_drawn_from_bank_0(folder) do |world|
+      words = [ADVANCE_CELL.(1)]
+      from = original(folder, :gba, PLACES.map(&LOW_HALF_FIRST).join, words)
+      program = compiled_evaluated do
+        screen :tiled
+        pack = data_pack from: from, version: "1" do |slots|
+          slots.tiles :video, at: 0x100, count: 4, colors: 16
+          slots.numbers :map, at: 0x20, count: 1, width: :half, signed: false
+          slots.colors :palette, at: 0x40, count: 32
+        end
+        world = background :world, tiles: pack[:video], map: pack[:map], colors: pack[:palette], across: 1, cell: 8
         colors :first, first
         colors :second, second
         step = var :step, 1
         world.draw_with({ palette_0: %i[first second], palette_1: %i[first second] }, showing: step)
-      end
+        game_loop { wait_vblank }
+      end.program
       screen = game_player.run(program, frames: 3).screen
 
       assert_equal second.fetch(PLACES[1][1]), screen.pixel(1, 0), "bank 0's tile at step 1, beside bank 1 that no cell uses"
