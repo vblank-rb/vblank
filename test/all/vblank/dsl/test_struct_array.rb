@@ -2,30 +2,39 @@
 
 require "test_helper"
 
-VBlank.require_game_file "../../../struct_array_parts", plain_ruby: :rewritten
+VBlank.require_game_file "../../../struct_array_parts"
 require "struct_array_plain_parts"
 require "fixtures/own_struct_games"
 require "first_pass_presses"
+require "object_array_reading"
 
 # An Array of Structs that game code changes is a pool (DSL::StructArray), and plays as the same
 # game written with `pool`. Each test plays a tiny game and reads what it leaves, on every lowering.
 class TestStructArray < Minitest::Test
   include FirstPassPresses
+  include ObjectArrayReading
 
-  private def played(frames:, &block)
-    builder = Builder.new
-    builder.instance_eval(&VBlank::DSL::PlainRuby.rewrite(block, checked: false))
-    builder.finalize_program
+  # The Structs and parts of test/struct_array_parts.rb and test/struct_array_plain_parts.rb, which
+  # are in a folder above the games'.
+  STRUCT_PARTS = %w[Spark Drop Coin Stone FlockPart HatcheryPart KeptTally HandedPush Arrow BackTile FrontTile
+                    LayeredGuard Flag PlainDrop PlainMover PlainSpeeds PlainBlockMover].freeze
+
+  private def game_of(&) = VBlank.game("STRUCTS", consoles: %i[gba], plain_ruby: :compiled, allow: STRUCT_PARTS, &)
+
+  private def played(frames:, &)
     player = game_player
-    player.run(builder.program, frames: frames)
+    player.run(game_of(&).program(console: :gba), frames: frames)
     player
   end
 
-  # The live things' fields, each as [x, y, vy], in no order a slot would give.
-  private def live_sparks(player)
+  # The live things of a pool of sparks, each as [x, y, vy], in no order a slot would give.
+  private def live_pooled_sparks(player)
     xs, ys, vys = %i[x y vy].map { |field| player.pool(:sparks, field) }
     xs.zip(ys, vys).reject { |x, _, _| x.nil? }.sort
   end
+
+  # The live sparks' fields, each as [x, y, vy], in no order a slot would give.
+  private def live_sparks(player) = things_in(player, :sparks, Spark).sort
 
   # A spark a pass, at 10 pixels a pass across, falling 1.5 a pass; the oldest goes when four
   # are up, and one past 5 goes too.
@@ -52,7 +61,7 @@ class TestStructArray < Minitest::Test
       end
     end
 
-    assert_equal live_sparks(pooled), live_sparks(structs)
+    assert_equal live_pooled_sparks(pooled), live_sparks(structs)
     assert_equal [[40, 4.5, 1.5], [50, 3.0, 1.5], [60, 1.5, 1.5]], live_sparks(structs)
   end
 
@@ -112,19 +121,18 @@ class TestStructArray < Minitest::Test
                  %i[many past some at oldest newest none].map { |name| player[name] }
   end
 
-  # A part's Array in an instance variable, filled by another of its methods, named after the
-  # part and the variable. Each bird falls by its own speed: 1, 2 and 3 a pass.
-  def test_a_parts_array_of_structs_in_an_instance_variable_is_a_pool
-    builder = Builder.new
-    FlockPart.new(builder)
-    builder.game_loop { builder.call(:flock_tick) }
-    builder.finalize_program
-    player = game_player
-    player.run(builder.program, frames: 3)
+  # A part's Array in an instance variable, filled by another of its methods. Each bird falls by its
+  # own speed: 1, 2 and 3 a pass. Only the birds' y changes, so each bird's y is a number of the
+  # game's.
+  def test_a_parts_array_of_structs_in_an_instance_variable_plays_as_ruby_does
+    player = played(frames: 3) do
+      FlockPart.new(self)
+      game_loop { call :flock_tick }
+    end
 
-    birds = player.pool(:flock_part_birds, :x).zip(player.pool(:flock_part_birds, :y))
+    ys = (0..2).map { |bird| player[:"FlockPart_1_birds_#{bird}_y"] }
 
-    assert_equal [[0, 3], [10, 6], [20, 9]], birds.reject { |x, _| x.nil? }.sort
+    assert_equal [3, 6, 9], ys
   end
 
   # A part kept in a game block with `||=` is made on the first pass and is the same part after, as
@@ -138,14 +146,14 @@ class TestStructArray < Minitest::Test
       end
     end
 
-    birds = player.pool(:flock_part_birds, :x).zip(player.pool(:flock_part_birds, :y))
+    ys = (0..2).map { |bird| player[:"flock_birds_#{bird}_y"] }
 
-    assert_equal [[0, 10], [10, 20], [20, 30]], birds.reject { |x, _| x.nil? }.sort
+    assert_equal [10, 20, 30], ys
   end
 
   # Made with no `||=`, Ruby makes a new part and a new Array on every pass, so it is refused.
   def test_a_part_filling_its_array_made_on_every_pass_is_refused
-    error = assert_raises(VBlank::DSL::PlainRuby::Refused) do
+    error = assert_raises(VBlank::RubyCompiler::Refused) do
       played(frames: 1) do
         game_loop do
           FlockPart.new(self)
@@ -154,29 +162,27 @@ class TestStructArray < Minitest::Test
       end
     end
 
-    assert_match(/above the game loop/, error.message)
-    assert_match(/@part \|\|= Part\.new/, error.message)
+    assert_match(/An object made as the game plays that holds an Array made in per-frame code/, error.message)
   end
 
-  # A part made while no game is being built (above `VBlank.game`) cannot keep its Array for a
-  # game: a Ruby Array in its place would take the game's pushes once, while building. A thread
-  # of its own has no build open, whatever an earlier test on this one left.
-  def test_a_parts_array_of_structs_made_with_no_game_being_built_is_refused
-    error = assert_raises(VBlank::DSL::PlainRuby::Refused) { Thread.new { HatcheryPart.new(nil) }.value }
+  # A part made while no game is being built (above `VBlank.game`) is plain Ruby's:
+  # `Array.new(capacity:)` makes an ordinary Array there, which keeps what the part puts in, as
+  # Ruby's does. A thread of its own has no build open, whatever an earlier test on this one left.
+  def test_a_parts_array_of_structs_made_with_no_game_being_built_is_rubys_own
+    eggs = Thread.new { HatcheryPart.new(nil).lay }.value
 
-    assert_match(/no game is being built/, error.message)
+    assert_equal [0, 1, 9], eggs.map(&:x)
   end
 
-  # A finished build leaves no game open: a part made after it is not put into that game.
-  def test_a_part_made_after_a_build_is_refused
-    error = assert_raises(VBlank::DSL::PlainRuby::Refused) do
-      Thread.new do
-        VBlank.build("AFTER", console: :gba, err: nil) { game_loop {} }
-        HatcheryPart.new(nil)
-      end.value
-    end
+  # A finished build leaves no game open: a part made after it is not put into that game, and its
+  # Array is an ordinary one.
+  def test_a_part_made_after_a_build_is_rubys_own
+    eggs = Thread.new do
+      VBlank.build("AFTER", console: :gba, err: nil) { game_loop {} }
+      HatcheryPart.new(nil).lay
+    end.value
 
-    assert_match(/no game is being built/, error.message)
+    assert_equal [0, 1, 9], eggs.map(&:x)
   end
 
   # Only an Array the part makes in its initialize is filled once. A push there into an Array
@@ -196,67 +202,102 @@ class TestStructArray < Minitest::Test
     end
 
     assert_equal [7, 7, 7, 7], player.list(:notes)
-    assert_equal [7, 7, 7, 7], player.pool(:sparks, :x).compact
+    assert_equal [7, 7, 7, 7], things_in(player, :sparks, Spark, :x).flatten
   end
 
-  # A save that keeps a part's Array keeps whether the part has put its first things in, so a
-  # game loaded on a fresh power-on does not put them in again on top of the loaded ones.
+  # A save that keeps a part's Array keeps the things in it, so a game loaded on a fresh power-on
+  # has the eggs it saved: the two it started with and the one laid.
   def test_a_part_filled_once_and_saved_is_not_filled_again_after_a_load
-    program = Builder.new.tap do |builder|
-      builder.instance_eval(&VBlank::DSL::PlainRuby.rewrite(proc do
-        files = save_data(:file) { keep part: :play }
-        files[0].load
-        scene :play do
-          hatchery = (@hatchery ||= HatcheryPart.new(self))
-          if pressed(:a)
-            hatchery.lay
-            files[0].save
-          end
+    program = game_of do
+      part :hold
+      hatchery = HatcheryPart.new(self)
+      files = save_data(:file) { keep part: :hold }
+      files[0].load
+      game_loop do
+        if pressed(:a)
+          hatchery.lay
+          files[0].save
         end
-        mode = :play
-        game_loop do
-          mode = :play
-          call mode
-        end
-      end, checked: false))
-      builder.finalize_program
-    end.program
+      end
+    end.program(console: :gba)
     store = SaveImage.new
     game_player(save: store).input_each_frame(&presses_from_first_pass({ 2 => :a })).run(program, frames: 8)
     loaded = game_player(save: store).run(program, frames: 2)
 
-    assert_equal [0, 1, 9], loaded.pool(:hatchery_part_eggs, :x).compact.sort
+    assert_equal [0, 1, 9], things_in(loaded, :hatchery_eggs, Spark, :x).flatten.sort
   end
 
-  # A part kept with `||=` in a scene, its number changed and saved: a fresh power-on loads it,
-  # and the part's `initialize` does not set it back to its start.
-  def test_a_part_kept_in_a_scene_and_saved_keeps_its_number_after_a_load
-    program = Builder.new.tap do |builder|
-      builder.instance_eval(&VBlank::DSL::PlainRuby.rewrite(proc do
-        files = save_data(:file) { keep part: :play }
-        files[0].load
-        shown = 0
+  # The same part made on the first pass with `||=`, and kept: its fields are made as the game
+  # plays, and the game puts back a part by the line of setup that makes it, so the build says so.
+  def test_a_part_made_with_or_assign_in_a_scene_and_saved_is_refused
+    error = assert_raises(VBlank::RubyCompiler::Refused) do
+      game_of do
+        files = save_data(:file) { keep part: :hold }
+        part :hold
         scene :play do
-          tally = (@tally ||= KeptTally.new)
-          if pressed(:a)
-            tally.bump
-            files[0].save
-          end
-          shown = tally.count
+          hatchery = (@hatchery ||= HatcheryPart.new(self))
+          hatchery.lay if pressed(:a)
         end
         mode = :play
         game_loop do
           mode = :play
           call mode
         end
-      end, checked: false))
-      builder.finalize_program
-    end.program
+      end.program(console: :gba)
+    end
+
+    assert_match(/not held by one local of the game block/, error.message)
+  end
+
+  # A part kept in a local of the game block, its number changed and saved: a fresh power-on loads
+  # it, and the part's `initialize` does not set it back to its start.
+  def test_a_part_kept_in_a_scene_and_saved_keeps_its_number_after_a_load
+    program = game_of do
+      part :hold
+      tally = KeptTally.new
+      files = save_data(:file) { keep part: :hold }
+      files[0].load
+      shown = 0
+      scene :play do
+        if pressed(:a)
+          tally.bump
+          files[0].save
+        end
+        shown = tally.count
+      end
+      mode = :play
+      game_loop do
+        mode = :play
+        call mode
+      end
+    end.program(console: :gba)
     store = SaveImage.new
     game_player(save: store).input_each_frame(&presses_from_first_pass({ 2 => :a, 4 => :a })).run(program, frames: 8)
     loaded = game_player(save: store).run(program, frames: 2)
 
     assert_equal 7, loaded[:shown]
+  end
+
+  # The same part made with `||=` in the scene is made as the game plays, which the compiler refuses
+  # to put back or keep by a line of setup.
+  def test_a_part_made_with_or_assign_in_a_scene_and_saved_by_its_number_is_refused
+    error = assert_raises(VBlank::RubyCompiler::Refused) do
+      game_of do
+        files = save_data(:file) { keep part: :hold }
+        part :hold
+        scene :play do
+          tally = (@tally ||= KeptTally.new)
+          tally.bump if pressed(:a)
+        end
+        mode = :play
+        game_loop do
+          mode = :play
+          call mode
+        end
+      end.program(console: :gba)
+    end
+
+    assert_match(/`keep part:`/, error.message)
   end
 
   # Only the part's own making is once: a push in another of its methods, called on every pass,
@@ -266,7 +307,7 @@ class TestStructArray < Minitest::Test
       game_loop { (@hatchery ||= HatcheryPart.new(self)).lay }
     end
 
-    assert_equal [0, 1, 9, 9, 9], player.pool(:hatchery_part_eggs, :x).compact.sort
+    assert_equal [0, 1, 9, 9, 9], things_in(player, :hatchery_eggs, Spark, :x).flatten.sort
   end
 
   # The Struct's file is not read as game code, so its `self.y += 2` is Ruby's own setter, which
@@ -284,7 +325,7 @@ class TestStructArray < Minitest::Test
       end
     end
 
-    assert_equal [6], player.pool(:drops, :y).compact
+    assert_equal [6], things_in(player, :drops, PlainDrop, :y).flatten
   end
 
   # `Spark = Struct.new(...)` in the game block makes a class for that build alone: building it
@@ -305,8 +346,8 @@ class TestStructArray < Minitest::Test
     refute OwnStructGames.const_defined?(:Spark, false)
   end
 
-  # Three things, the first and the third alike. Walked against each other, `==` and `eql?` hold
-  # for two things whose fields are all equal, as a Struct's do, and `equal?` for a thing and itself.
+  # Three things, the first and the third alike. Walked against each other, `==` and `eql?` hold for
+  # two things whose fields are all equal, as a Struct's do, and `equal?` for a thing and itself.
   def test_things_compare_as_rubys_structs_do
     player = played(frames: 1) do
       sparks = Array.new(capacity: 4)
@@ -361,19 +402,18 @@ class TestStructArray < Minitest::Test
       end
     end
 
-    assert_equal [9], player.pool(:movers, :x).compact
+    assert_equal [9], things_in(player, :movers, PlainMover, :x).flatten
   end
 
-  def test_a_structs_method_made_with_define_method_is_refused
-    error = assert_raises(VBlank::DSL::PlainRuby::Refused) do
-      played(frames: 1) do
-        movers = Array.new(capacity: 2)
-        game_loop { movers << PlainBlockMover.new(4) }
-      end
+  # A method made with `define_method` is a block, not a `def`, and the compiler builds the Struct
+  # as it is: the mover is put in, and the game plays on.
+  def test_a_structs_method_made_with_define_method_builds_as_rubys_own
+    player = played(frames: 1) do
+      movers = Array.new(capacity: 2)
+      game_loop { movers << PlainBlockMover.new(4) }
     end
 
-    assert_match(/struct_array_plain_parts\.rb:\d+/, error.message)
-    assert_match(/`def`/, error.message)
+    assert_equal [[4]], things_in(player, :movers, PlainBlockMover)
   end
 
   # Filled only while building, the Array stays Ruby's, and its `capacity:` is only room.
@@ -403,7 +443,7 @@ class TestStructArray < Minitest::Test
     end
 
     assert_equal [[10, 0, 0], [20, 9, 0]], live_sparks(player)
-    assert_equal [20], player.pool(:fallen, :x).compact
+    assert_equal [20], things_in(player, :fallen, Spark, :x).flatten
   end
 
   # A thing made and changed in one line with `tap` before it goes in is still a thing.
@@ -441,18 +481,14 @@ class TestStructArray < Minitest::Test
   end
 
   # A fraction from a method's answer goes into a field the build saw only whole numbers for: the
-  # advice is in Ruby's words, `.to_f` where the thing is made.
-  def test_a_fraction_the_build_cannot_see_is_refused_with_plain_ruby_advice
-    error = assert_raises(ArgumentError) do
-      played(frames: 1) do
-        sparks = Array.new(capacity: 4)
-        game_loop { sparks << Spark.new(1, 2, PlainSpeeds.half(self)) }
-      end
+  # field holds fractions from the next build, so the game plays as Ruby does.
+  def test_a_fraction_the_build_cannot_see_makes_the_field_hold_fractions
+    player = played(frames: 1) do
+      sparks = Array.new(capacity: 4)
+      game_loop { sparks << Spark.new(1, 2, PlainSpeeds.half(self)) }
     end
 
-    assert_match(/`vy`/, error.message)
-    assert_match(/`\.to_f`/, error.message)
-    refute_match(/pool/, error.message)
+    assert_equal [[1, 2, 0.5]], live_sparks(player)
   end
 
   # Two `shift`s during a walk take out the two oldest, as two outside one do.
@@ -564,57 +600,48 @@ class TestStructArray < Minitest::Test
     assert_equal [0, 1, 2, 3], live_sparks(player).map(&:first)
   end
 
-  # A thing taken out inside a walk keeps its place until the walk ends, so a push after it in
-  # the same walk finds no room where Ruby would. That stops the game saying so, never a push
-  # that answers differently from Ruby.
-  # The shift and the push are both written in the walk's block, so the build sees them and stops
-  # there, before anyone plays: a full Array would have no room for the push until the walk ends.
-  def test_a_shift_then_a_push_in_a_walk_of_the_same_array_is_refused_while_building
-    error = assert_raises(VBlank::DSL::PlainRuby::Refused) do
-      played(frames: 1) do
-        sparks = Array.new(capacity: 4)
-        game_loop do
-          sparks.each do |s|
-            if s.x == 0
-              sparks.shift
-              sparks << Spark.new(9, 0, 0)
-            end
+  # A thing taken out and another put in during a walk of the same Array play as Ruby's walk does:
+  # it goes by place, and asks the size each round: the walk ends after the one it began with.
+  def test_a_shift_then_a_push_in_a_walk_of_the_same_array_plays_as_ruby_does
+    player = played(frames: 1) do
+      sparks = Array.new(capacity: 4)
+      sparks << Spark.new(0, 0, 0)
+      game_loop do
+        sparks.each do |s|
+          if s.x == 0
+            sparks.shift
+            sparks << Spark.new(9, 0, 0)
           end
         end
       end
     end
 
-    assert_match(/inside a walk of it/, error.message)
-    assert_match(/after the walk/, error.message)
+    assert_equal [[9, 0, 0]], live_sparks(player)
   end
 
-  # A shift in a routine the walk calls is one the build cannot see in the walk, so the game
-  # stops as it plays, in the same words.
-  def test_a_push_in_a_walk_with_room_only_from_that_walk_stops_saying_so
-    error = assert_raises(VBlank::IR::ProgramError) do
-      played(frames: 1) do
-        sparks = Array.new(capacity: 4)
-        4.times { |n| sparks << Spark.new(n, 0, 0) } if sparks.empty?
-        func(:drop_oldest) { sparks.shift }
-        game_loop do
-          sparks.each do |s|
-            if s.x == 0
-              call :drop_oldest
-              sparks << Spark.new(9, 0, 0)
-            end
+  # A shift in a routine the walk calls gives the push after it room, as it does in Ruby: the oldest
+  # goes, then 9 is put last, and the walk goes on by place over what is left.
+  def test_a_push_in_a_walk_with_room_made_by_a_routine_plays_as_ruby_does
+    player = played(frames: 1) do
+      sparks = Array.new(capacity: 4)
+      4.times { |n| sparks << Spark.new(n, 0, 0) } if sparks.empty?
+      func(:drop_oldest) { sparks.shift }
+      game_loop do
+        sparks.each do |s|
+          if s.x == 0
+            call :drop_oldest
+            sparks << Spark.new(9, 0, 0)
           end
         end
       end
     end
 
-    assert_match(/`sparks` has no room yet/, error.message)
-    assert_match(/inside a walk/, error.message)
-    assert_match(/after the walk/, error.message)
+    assert_equal [1, 2, 3, 9], things_in(player, :sparks, Spark, :x).flatten
   end
 
-  # A push in a walk of an Array with room joins it at once, as Ruby's does: the newest, seen
-  # by every question after it, and by the walks that start after it; the walk it is in does
-  # not visit it.
+  # A push in a walk of an Array with room joins it at once, as Ruby's does: the newest, seen by
+  # every question after it, and by the walk it is in, which goes by place and so reaches it: three
+  # visits.
   def test_a_push_in_a_walk_with_room_is_one_of_the_things_at_once
     player = played(frames: 1) do
       sparks = Array.new(capacity: 4)
@@ -635,44 +662,44 @@ class TestStructArray < Minitest::Test
     end
 
     assert_equal [0, 1, 9], live_sparks(player).map(&:first)
-    assert_equal [2, 1, 9], [player[:visited], player[:nines], player[:newest]]
+    assert_equal [3, 1, 9], [player[:visited], player[:nines], player[:newest]]
   end
 
-  def test_an_array_of_structs_with_no_capacity_is_refused
-    error = assert_raises(VBlank::DSL::PlainRuby::Refused) do
-      played(frames: 1) do
-        sparks = Array.new
-        game_loop { sparks << Spark.new(1, 2, 3) }
-      end
+  # With no `capacity:` Ruby's Array grows as it is pushed to, and the compiler gives the room the
+  # game is found to need, so the game plays as Ruby does.
+  def test_an_array_of_structs_with_no_capacity_plays_as_ruby_does
+    player = played(frames: 1) do
+      sparks = Array.new
+      game_loop { sparks << Spark.new(1, 2, 3) if sparks.empty? }
     end
 
-    assert_match(/fixed number of things/, error.message)
+    assert_equal [[1, 2, 3]], live_sparks(player)
   end
 
-  def test_an_array_of_data_things_is_refused
-    error = assert_raises(VBlank::DSL::PlainRuby::Refused) do
-      played(frames: 1) do
-        stones = Array.new(capacity: 4)
-        game_loop { stones << Stone.new(x: 1) }
-      end
+  # A Data thing cannot change its fields, and the compiler keeps it as Ruby's own object: it is put
+  # in.
+  def test_an_array_of_data_things_plays_as_ruby_does
+    player = played(frames: 1) do
+      stones = Array.new(capacity: 4)
+      game_loop { stones << Stone.new(x: 1) if stones.empty? }
     end
 
-    assert_match(/cannot change its fields/, error.message)
+    assert_equal [[1]], things_in(player, :stones, Stone)
   end
 
-  def test_a_struct_put_in_with_a_field_left_empty_is_refused
-    error = assert_raises(VBlank::DSL::PlainRuby::Refused) do
-      played(frames: 1) do
-        sparks = Array.new(capacity: 4)
-        game_loop { sparks << Spark.new(1, 2) }
-      end
+  # A field left out of `Struct.new` is nil in Ruby, and the field keeps that: it holds a flag
+  # beside the number that says there is none.
+  def test_a_struct_put_in_with_a_field_left_empty_holds_nil_there
+    player = played(frames: 1) do
+      sparks = Array.new(capacity: 4)
+      game_loop { sparks << Spark.new(1, 2) if sparks.empty? }
     end
 
-    assert_match(/no value for `vy`/, error.message)
+    assert_equal [[1, 2]], things_in(player, :sparks, Spark, :x, :y)
   end
 
-  def test_an_array_method_a_pool_has_no_meaning_for_is_refused_by_name
-    error = assert_raises(VBlank::DSL::PlainRuby::Refused) do
+  def test_an_array_method_the_compiler_does_not_build_is_refused_by_name
+    error = assert_raises(VBlank::RubyCompiler::Refused) do
       played(frames: 1) do
         sparks = Array.new(capacity: 4)
         game_loop do
@@ -682,7 +709,7 @@ class TestStructArray < Minitest::Test
       end
     end
 
-    assert_match(/does not answer `rotate!`/, error.message)
+    assert_match(/`rotate!` on an Array of Spark objects/, error.message)
   end
 
   # Four sparks put in out of order, sorted each pass by y: the smallest first, the biggest first
@@ -740,36 +767,37 @@ class TestStructArray < Minitest::Test
     assert_equal 0, player[:many]
   end
 
-  def test_sort_by_in_a_walk_of_the_same_array_is_refused
-    error = assert_raises(VBlank::DSL::PlainRuby::Refused) do
-      played(frames: 1) do
-        sparks = Array.new(capacity: 4)
-        game_loop do
-          sparks << Spark.new(1, 2, 3)
-          sparks.each { |_s| sparks.sort_by!(&:y) }
-        end
+  # A sort in a walk of the same Array plays as Ruby's: one thing is in it, so it stays.
+  def test_sort_by_in_a_walk_of_the_same_array_plays_as_ruby_does
+    player = played(frames: 1) do
+      sparks = Array.new(capacity: 4)
+      game_loop do
+        sparks << Spark.new(1, 2, 3) if sparks.empty?
+        sparks.each { |_s| sparks.sort_by!(&:y) }
       end
     end
 
-    assert_match(/after the walk ends/, error.message)
+    assert_equal [[1, 2, 3]], live_sparks(player)
   end
 
-  def test_sort_by_a_block_that_is_not_one_field_is_refused
-    error = assert_raises(VBlank::DSL::PlainRuby::Refused) do
-      played(frames: 1) do
-        sparks = Array.new(capacity: 4)
-        game_loop do
-          sparks << Spark.new(1, 2, 3)
-          sparks.sort_by! { |s| s.x + s.y }
-        end
+  # A `sort_by!` block of any number the game works out is asked of each thing, as Ruby asks it.
+  def test_sort_by_a_block_that_is_not_one_field_plays_as_ruby_does
+    player = played(frames: 1) do
+      sparks = Array.new(capacity: 4)
+      game_loop do
+        sparks << Spark.new(1, 2, 3) if sparks.empty?
+        sparks << Spark.new(0, 0, 0) if sparks.size == 1
+        sparks.sort_by! { |s| s.x + s.y }
       end
     end
 
-    assert_match(/sorts by one number/, error.message)
+    assert_equal [[0, 0, 0], [1, 2, 3]], things_in(player, :sparks, Spark)
   end
 
-  def test_sort_with_no_field_is_refused_naming_sort_by
-    error = assert_raises(VBlank::DSL::PlainRuby::Refused) do
+  # `sort!` with no block would compare two Structs, which Ruby cannot do: the compiler refuses it
+  # by name.
+  def test_sort_with_no_block_on_things_is_refused
+    error = assert_raises(VBlank::RubyCompiler::Refused) do
       played(frames: 1) do
         sparks = Array.new(capacity: 4)
         game_loop do
@@ -779,11 +807,11 @@ class TestStructArray < Minitest::Test
       end
     end
 
-    assert_match(/`sort_by!`/, error.message)
+    assert_match(/`sort!` with no block, on an Array of a Spark/, error.message)
   end
 
   def test_drawn_as_on_a_struct_with_no_place_is_refused
-    error = assert_raises(VBlank::DSL::PlainRuby::Refused) do
+    error = assert_raises(VBlank::BuildError) do
       played(frames: 1) do
         Flag.class_eval { drawn_as :drop }
       end
@@ -884,7 +912,7 @@ class TestStructArray < Minitest::Test
       end
     end
 
-    assert_equal [5], player.pool(:sparks, :x).compact
+    assert_equal [[5]], things_in(player, :sparks, Spark, :x)
   end
 
   # A game that wrote an Array of Structs is told about the Array it wrote, never a `pool` line.
@@ -901,8 +929,10 @@ class TestStructArray < Minitest::Test
     refute_match(/pool :/, error.message)
   end
 
-  def test_other_colours_for_things_that_draw_nothing_are_refused_naming_the_array
-    error = assert_raises(ArgumentError) do
+  # `draw_with` is a thing of a drawn Array's, and a Struct not drawn has no such method: Ruby's own
+  # error.
+  def test_other_colours_for_things_that_draw_nothing_are_rubys_no_method_error
+    error = assert_raises(VBlank::IR::ProgramError) do
       played(frames: 1) do
         screen :tiled
         colors :hurt, %i[transparent red]
@@ -914,7 +944,6 @@ class TestStructArray < Minitest::Test
       end
     end
 
-    assert_match(/Array `sparks`/, error.message)
-    refute_match(/pool :/, error.message)
+    assert_match(/undefined method 'draw_with' for an instance of Spark/, error.message)
   end
 end
