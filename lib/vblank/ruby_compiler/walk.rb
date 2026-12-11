@@ -630,21 +630,48 @@ module VBlank
       # right, each as it was when Ruby worked it out (Order), then each target written from the
       # left. Its answer is the right side's Array, as Ruby's is. The right side is a written-out
       # list of values, or an Array the game does not change, with nil for an item it has not.
+      #
+      # A rest (`first, *middle, last = items`, `*, last = items`) takes the items the targets on
+      # both sides leave, as an Array; an unnamed one takes them and writes them nowhere.
       def multiple_write(node)
         # A trailing comma (`first, = pair`) is a rest that takes nothing: the targets before it
         # take the first items.
-        rest_taken = !(node.rest.nil? || node.rest.is_a?(Prism::ImplicitRestNode))
-        refuse_not_built!(node, "`#{node.slice}`") if rest_taken || !node.rights.empty?
+        rest = node.rest.is_a?(Prism::SplatNode) ? node.rest : nil
+        refuse_not_built!(node, "`#{node.slice}`") if !node.rights.empty? && rest.nil?
 
-        receivers = node.lefts.map { |target| target.is_a?(Prism::CallTargetNode) ? taken(value(target.receiver)) : nil }
+        targets = [*node.lefts, *node.rights]
+        receivers = targets.map { |target| target.is_a?(Prism::CallTargetNode) ? taken(value(target.receiver)) : nil }
         array = node.value.is_a?(Prism::ArrayNode) ? written_out_array(node) : value(node.value)
-        node.lefts.zip(items_of_array(node, array), receivers) { |target, given, receiver| write_target(target, settled(given, target), receiver) }
+        left_items, rest_items, right_items = split_items(node, array)
+        node.lefts.zip(left_items, receivers) { |target, given, receiver| write_target(target, settled(given, target), receiver) }
+        write_target(rest.expression, rest_items, nil) if rest&.expression
+        node.rights.zip(right_items, receivers.drop(node.lefts.size)) do |target, given, receiver|
+          write_target(target, settled(given, target), receiver)
+        end
         array
+      end
+
+      # The items of +array+ for the targets left of a rest, for the rest (an Array, as the right
+      # side is: an Array holding played items stays one), and for the targets right of it. An
+      # item the right side lacks is nil, as in Ruby: the left targets are given theirs first.
+      def split_items(node, array)
+        items = items_of_array(node, array)
+        lefts = node.lefts.size
+        rights = node.rights.size
+        left_items = items.first(lefts)
+        left_items += [nil] * (lefts - left_items.size)
+        left_over = items.drop(lefts)
+        rest_size = [left_over.size - rights, 0].max
+        rest_items = left_over.first(rest_size)
+        rest_items = PlayedArray.new(items: rest_items) if array.is_a?(PlayedArray)
+        right_items = left_over.drop(rest_size)
+        right_items += [nil] * (rights - right_items.size)
+        [left_items, rest_items, right_items]
       end
 
       def written_out_array(node)
         size = node.value.elements.size
-        fits = node.rest.nil? ? size == node.lefts.size : size >= node.lefts.size
+        fits = node.rest.nil? ? size == node.lefts.size : size >= node.lefts.size + node.rights.size
         refuse_not_built!(node, "`#{node.slice}`") unless fits && node.value.elements.none?(Prism::SplatNode)
 
         values = node.value.elements.map { |element| taken(value(element)) }.freeze
