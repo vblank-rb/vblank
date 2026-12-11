@@ -1254,8 +1254,8 @@ class TestTestsAndLoops < Minitest::Test
     end
   end
 
-  def test_a_break_with_a_value_from_a_while_the_game_runs_is_refused_for_now
-    refused("while ... break n end", /`break` with a value out of a `while`/, on: :compiled) do
+  def test_a_break_with_a_value_from_a_while_the_game_runs
+    agrees("while ... break n end", reads: %i[m], passes: 4) do
       n = 0
       m = 0
       game_loop do

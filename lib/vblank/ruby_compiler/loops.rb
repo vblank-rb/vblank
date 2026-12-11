@@ -299,10 +299,11 @@ module VBlank
       # and stops the game where it is in none.
       def enumerator_next(node, enumerator)
         items = enumerator.size.nil? ? refuse_not_built!(node, "`next` on an Enumerator of unknown size") : enumerator.dup.to_a.freeze
-        position = @builder.enumerator_position(enumerator) do
-          @builder.var(@builder.reserve_free_variable_name(:enumerator_at), 0).tap do |made|
-            @builder.note_variable_with_no_var_line(made.name)
-          end
+        position = @builder.enumerator_position(enumerator)
+        unless position
+          position = @builder.var(@builder.reserve_free_variable_name(:enumerator_at), 0)
+          @builder.note_variable_with_no_var_line(position.name)
+          @builder.note_enumerator_position(enumerator, position)
         end
         forever = @loops.reverse.find { |frame| frame.answer.forever }
         done = position >= items.size

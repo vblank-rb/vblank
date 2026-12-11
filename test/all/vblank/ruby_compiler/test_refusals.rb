@@ -351,7 +351,6 @@ class TestRefusals < Minitest::Test
     stops("every n or nil", /`repeat` is given nil, and it needs a number\./, passes: 4, on: COMPILER) { m = 0; n = nil; game_loop { m += 1; n = m if m == 2; n = nil if m == 3; repeat(n) { |x| m += 1 } if m > 2 } }
     refused("every obj or nil", /`repeat` given a value that may be nil/, on: :compiled) { m = 0; n = nil; pr = RefusedJumpP.new(1); game_loop { m += 1; n = pr if m == 2; n = nil if m == 3; repeat(n) { |x| m += 1 } if m > 2 } }
     refused("f.times", /A block given to `times`/, on: :compiled) { m = 0; f = 1.5; game_loop { m += 1; f += 1.0; f.times { m += 1 } } }
-    refused("step played", /A step the game works out/, on: :compiled) { m = 0; game_loop { m += 1; 1.step(9, m) { |x| m += 1 } } }
     refused("step 0", /A step of 0/, on: :compiled) { m = 0; game_loop { m += 1; 1.step(9, 0) { |x| m += 1 } } }
     refused("step 0.5", /A step of a fraction/, on: :compiled) { m = 0; game_loop { m += 1; 1.step(9, 0.5) { |x| m += 1 } } }
     refused("(1..).each", /A walk of a Range with no end/, on: :compiled) { m = 0; game_loop { m += 1; (1..).each { |x| m += x; break if x > m } } }

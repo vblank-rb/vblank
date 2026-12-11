@@ -1580,9 +1580,12 @@ module VBlank
     def hidden_variable_notes = @hidden_variable_notes
 
     # The variable that counts the items an Enumerator of setup has given a game's `next` so far,
-    # one for each Enumerator (by identity), made by +make+ the first time one is asked for.
+    # one for each Enumerator (by identity), or nil before one is kept.
     # Plain Ruby game code only (RubyCompiler::Loops#enumerator_next).
-    def enumerator_position(enumerator, &make) = (@enumerator_positions ||= {}.compare_by_identity)[enumerator] ||= make.call
+    def enumerator_position(enumerator) = (@enumerator_positions ||= {}.compare_by_identity)[enumerator]
+
+    # Keeps +variable+ as the one that counts +enumerator+'s items (#enumerator_position).
+    def note_enumerator_position(enumerator, variable) = (@enumerator_positions ||= {}.compare_by_identity)[enumerator] = variable
 
     # Lists the variable +name+, made beside a place for the game, as a hidden variable of kind
     # +why+ (Diagnostics::HiddenVariables::WORDS) at the line being built. An internal hook.
