@@ -55,11 +55,16 @@ module VBlank
             loop do
               @block = block
               again = RubyCompiler.build_onces_known(block) { run_block(block, make) }
-              block = again || RubyCompiler.next_build(block, @builder) or break
+              round = block
+              block = again || RubyCompiler.next_build(round, @builder)
+              round.release_builder if round.is_a?(RubyCompiler::GameBlock)
+              break unless block
             end
             seed&.write(@block, kept, outcome, unneeded: RubyCompiler::KnownSeed.unfound_in(@builder, @block.known))
           end
           @block.take_back_constants! if @block.is_a?(RubyCompiler::GameBlock)
+        ensure
+          @block.release_builder if @block.is_a?(RubyCompiler::GameBlock)
         end
         # Nothing changes the tree after this, so every pass that reads it can read an index
         # rather than walking it again (see IR::Node#mark_written!).

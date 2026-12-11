@@ -150,6 +150,12 @@ module VBlank
       # (OutsideState#take_back_constants!).
       def take_back_constants! = GameBlock.kept(@token).outside&.take_back_constants!
 
+      # Lets go of the builder the game was last built on, once the build is over. The entry in KEPT
+      # holds the builder, the builder holds this block, and the block holds the token the entry is
+      # found by: a WeakKeyMap does not let go of an entry whose value reaches its key, so without
+      # this each game built in a process stays in memory with its parse trees and its program.
+      def release_builder = GameBlock.kept(@token).builder = nil
+
       # Where each Ractor keeps what the builds in it write, by the token of the block that is built (+token+, made with
       # the block). A game kept in a constant is made shareable (Cartridge::Game#initialize), so its block is frozen and
       # cannot hold what a build writes, and a block that refers to itself cannot be made shareable. The token is a frozen
