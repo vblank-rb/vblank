@@ -66,14 +66,13 @@ class TestGenesisBackgroundColors < Minitest::Test
       tiles :wall, "#" => :bar
       state = var :state, 0
       tick = var :tick, 0
-      hall_rays = cellar_rays = nil # locals of the game block, which a scene's own lines set
       scene :hall do
-        hall_rays = background :rays, tiles: :wall, map: Array.new(20) { "#" * 30 }
-        hall_rays.draw_with :warm
+        rays = background :rays, tiles: :wall, map: Array.new(20) { "#" * 30 }
+        rays.draw_with :warm
       end
       scene :cellar do
-        cellar_rays = background :rays, tiles: :wall, map: Array.new(20) { "# " * 15 }
-        cellar_rays.draw_with :own
+        rays = background :rays, tiles: :wall, map: Array.new(20) { "# " * 15 }
+        rays.draw_with :own
       end
       game_loop do
         tick += 1

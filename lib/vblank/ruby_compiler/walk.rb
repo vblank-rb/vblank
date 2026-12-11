@@ -653,8 +653,21 @@ module VBlank
         # An object kept by value is held in the local as it is, each field as Ruby took it; the
         # local is a name for it, so a `once` may not turn it into one kept in variables after.
         given.escape! if made?(given)
+        note_handle_made_by_body(node, name, given)
         scope[name] = Slot.new(value: given, depth: @played_depth)
         given
+      end
+
+      # A handle (a background, a sprite) that a line of a `scene` or `func` body made and keeps in
+      # a local is no local of the game block, so no path of setup reaches it. Its fields, written
+      # by the verbs told to it (`wall.draw_with :own`), are reached by the line that made it, as a
+      # make-once's are (Once): the same line is the same path from one build to the next.
+      def note_handle_made_by_body(node, name, given)
+        return unless @routine && given.class.name.to_s.start_with?("VBlank::DSL::") && !given.is_a?(DSL::Value)
+        return if @places.path_of(given)
+
+        line = node.location.start_line
+        @places.note_made(given, [:body, @routine, name, File.basename(@found.file), line])
       end
 
       # Is the local at +depth+, set now for the first time (+slot+ is nil), one made in the side of
