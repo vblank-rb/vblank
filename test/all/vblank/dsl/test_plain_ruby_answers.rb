@@ -82,7 +82,7 @@ class TestPlainRubyAnswers < Minitest::Test
 
   # What the compiler says of each it does not build: its refusal, naming the line and the call.
   EQUALITY_REFUSALS = {
-    "[a, b].uniq" => /`uniq` on an Array of values the game works out/,
+    "[a, b].uniq" => /`uniq` cannot run on the console/,
     "[1, 2].uniq { n + a }" => /A block given to `uniq` cannot run/,
     "[a, b].tally" => /`tally` makes a Hash of counts/,
     "[a, b].group_by" => /`group_by` on an Array of values the game works out/,
@@ -97,9 +97,9 @@ class TestPlainRubyAnswers < Minitest::Test
     "[a, b].union([7])" => /`union` on an Array of values the game works out/,
     "[a, b].intersect?([7])" => /`intersect\?` on an Array of values the game works out/,
     "[a, b].delete(7)" => /`delete` on an Array made as the game plays/,
-    "sizes.counts.uniq" => /`uniq` on an Array that the game changes/,
+    "sizes.counts.uniq" => /`uniq` cannot run on the console/,
     "[p, q].index(q)" => /`index` on Array cannot run/,
-    "[p, q].uniq" => /`uniq` on Array cannot run/,
+    "[p, q].uniq" => /`uniq` cannot run on the console/,
     "[p, q] - [q]" => /`-` on Array cannot run/
   }.freeze
 
@@ -1290,7 +1290,7 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   def test_a_hash_changed_at_a_new_key_is_refused
-    refused("h[:z] = 1 on { a: 1 }", /A\ key\ added\ to\ a\ Hash\ cannot\ run\ on\ the\ console\ yet/) do
+    refused("h[:z] = 1 on { a: 1 }", /A\ key\ added\ to\ a\ Hash\ \(`:z`\)\ cannot\ run\ on\ the\ console/) do
       h = { a: 1 }
       game_loop { h[:z] = 1 }
     end
@@ -1301,7 +1301,7 @@ class TestPlainRubyAnswers < Minitest::Test
       h = { a: 1, b: 2 }
       game_loop { h.store(:a, h[:a] + 1) }
     end
-    refused("h.delete(:a) in the game loop", /`delete`\ on\ Hash\ cannot\ run\ on\ the\ console\ yet/) do
+    refused("h.delete(:a) in the game loop", /`delete`\ on\ a\ Hash\ the\ game\ keeps\ cannot\ run\ on\ the\ console/) do
       h = { a: 1, b: 2 }
       game_loop { h.delete(:a) }
     end
@@ -2380,7 +2380,7 @@ class TestPlainRubyAnswers < Minitest::Test
   # plays (OnceAllowList) and a routine's name cannot be made from the count: refused, with where
   # else to make the part.
   def test_a_number_another_part_changes_while_a_kept_part_is_made_stays_ruby_s
-    refused("@screen ||= AnswerDrainedScreen.new(drains) in a scene", /A String with an Integer the game works out in it.*changes `@drains` of an object it did not make.*scene class's `initialize`/m) do
+    refused("@screen ||= AnswerDrainedScreen.new(drains) in a scene", /A Symbol with an Integer the game works out in it.*changes `@drains` of an object it did not make.*scene class's `initialize`/m) do
       drains = AnswerDrains.new
       m = n = 0
       func(:answer_drain1) { m += 1 }
@@ -2398,7 +2398,7 @@ class TestPlainRubyAnswers < Minitest::Test
   # The same count kept by the right side of `||=` from a class method, any calls down: refused the
   # same way.
   def test_a_number_another_part_changes_in_a_kept_right_side_stays_ruby_s
-    refused("@routine ||= drains.declare in a scene", /A String with an Integer the game works out in it.*changes `@drains` of an object it did not make.*scene class's `initialize`/m) do
+    refused("@routine ||= drains.declare in a scene", /A Symbol with an Integer the game works out in it.*changes `@drains` of an object it did not make.*scene class's `initialize`/m) do
       drains = AnswerDrains.new
       m = n = 0
       func(:answer_drain1) { m += 2 }
@@ -2417,7 +2417,7 @@ class TestPlainRubyAnswers < Minitest::Test
   # once that runs while the game builds cannot use, so it runs as the game plays, and is refused
   # the same way.
   def test_a_field_changed_while_a_kept_part_is_made_stays_ruby_s
-    refused("@screen ||= AnswerPointCountedScreen.new(point) in a scene", /A String with an Integer the game works out in it.*uses `point`.*scene class's `initialize`/m) do
+    refused("@screen ||= AnswerPointCountedScreen.new(point) in a scene", /A Symbol with an Integer the game works out in it.*uses `point`.*scene class's `initialize`/m) do
       point = AnswerPoint.new(0, 0, 0)
       m = n = 0
       func(:answer_drain1) { m += 3 }
@@ -2435,7 +2435,7 @@ class TestPlainRubyAnswers < Minitest::Test
   # Not kept, the count goes up on every pass in Ruby, so it is a game number, and a routine's
   # name cannot be made from it.
   def test_a_number_another_part_changes_on_every_pass_names_no_routine
-    refused("AnswerDrainedScreen.new(drains) in a scene", /A\ String\ with\ an\ Integer\ the\ game\ works\ out\ in\ it\ cannot\ run\ on\ the\ console\ yet/) do
+    refused("AnswerDrainedScreen.new(drains) in a scene", /A\ Symbol\ with\ an\ Integer\ the\ game\ works\ out\ in\ it\ cannot\ run\ on\ the\ console/) do
       drains = AnswerDrains.new
       scene(:answer_unkept_drain) { AnswerDrainedScreen.new(drains) }
       mode = :answer_unkept_drain
@@ -2445,7 +2445,7 @@ class TestPlainRubyAnswers < Minitest::Test
 
   # Handed back nil, `||=` keeps nothing, and Ruby makes a screen again on the next pass.
   def test_a_number_changed_in_a_right_side_handing_back_nil_names_no_routine
-    refused("@lost_screen ||= AnswerDrainedScreen.lost(drains) in a scene", /A\ String\ with\ an\ Integer\ the\ game\ works\ out\ in\ it\ cannot\ run\ on\ the\ console\ yet/) do
+    refused("@lost_screen ||= AnswerDrainedScreen.lost(drains) in a scene", /A\ Symbol\ with\ an\ Integer\ the\ game\ works\ out\ in\ it\ cannot\ run\ on\ the\ console/) do
       drains = AnswerDrains.new
       scene(:answer_lost_drain) { @lost_screen ||= AnswerDrainedScreen.lost(drains) }
       mode = :answer_lost_drain
@@ -2646,8 +2646,8 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
-  def test_a_number_asked_a_verb_a_game_number_does_not_answer_is_refused
-    refused("a.gcd(4)", /`gcd`\ on\ Integer\ cannot\ run\ on\ the\ console\ yet/) do
+  def test_a_number_asked_a_verb_a_game_number_does_not_answer_is_built
+    agrees("a.gcd(4)", reads: %i[m], passes: 4) do
       a = 3
       m = 0
       game_loop do
