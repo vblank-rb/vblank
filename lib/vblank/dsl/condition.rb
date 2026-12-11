@@ -33,6 +33,7 @@ module VBlank
         @builder = builder
         @node = node
         @source = self.class.author_source
+        @library_verb = self.class.library_game_verb(builder)
         # Enter the builder's "pending" set on birth; a branch or & / | take us back out
         # once we're used. Whatever never leaves was built and never branched on —
         # the fingerprint of a comparison dropped into a native `if`.
@@ -49,6 +50,12 @@ module VBlank
       # Where the author built this Condition ("file.rb:line"), or nil if it can't be
       # pinned down — used to point the orphaned-Condition diagnostic at their code.
       attr_reader :source # :nodoc:
+
+      # The verb of a library file written as game code (RubyCompiler::LIBRARY_GAME_FILES)
+      # that made this test while running as plain Ruby in a game the compiler does not
+      # build, or nil. Ruby takes such a test as true in the `if` that holds it
+      # (Builder#refuse_library_tests_taken_as_true!).
+      attr_reader :library_verb # :nodoc:
 
       # Plain words, for a message: Ruby's own would print the whole build this test belongs to,
       # which on a large game takes minutes.
@@ -162,6 +169,21 @@ module VBlank
         @builder.consume_condition(self)
         @builder.consume_condition(other)
         Condition.new(@builder, Build.binop(op, @node, other.node))
+      end
+
+      # The name of the verb the game called, when a method of a library file written as
+      # game code is making a test in a build that is not on the compiler; nil otherwise.
+      # Only the nearest frames are looked at, so a game of many tests pays little.
+      def self.library_game_verb(builder)
+        return if RubyCompiler.compiling?(builder)
+
+        frames = caller_locations(2, 40)
+        inside = frames.index { |frame| RubyCompiler.library_game_code?(frame.path) }
+        return unless inside
+
+        outermost = inside
+        outermost += 1 while frames[outermost + 1]&.path&.start_with?(Messages::AuthorSource::LIB_DIR)
+        frames[outermost].base_label
       end
 
       # The first call-stack frame outside the library — the author's line — as

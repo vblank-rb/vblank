@@ -750,6 +750,7 @@ module VBlank
     # call and case target names a function that exists. Called automatically by
     # VBlank.build after the DSL block.
     def finalize_program
+      refuse_library_tests_taken_as_true!
       resolve_hash_dispatches! # a Hash given to `call` is a scene dispatch or a call by number
       convert_scene_name_dispatches # `call mode` over scene names is a scene dispatch over them
       @scene_gates = scan_scene_gates # which state value each scene is shown for (from the scene dispatch)
@@ -1220,6 +1221,23 @@ module VBlank
     # silently ignored). The orphaned-Condition guardrail reports these.
     def pending_conditions
       @pending_conditions
+    end
+
+    # Stops a game not on the compiler whose call of a library verb made a test nothing
+    # branched on. The verb's file is written as game code, which only the compiler reads:
+    # run as plain Ruby, Ruby takes the test in its `if` as true, so
+    # `angle += 360 if angle < 0` would add 360 every time.
+    def refuse_library_tests_taken_as_true!
+      pending = @pending_conditions.find(&:library_verb)
+      return unless pending
+
+      where = pending.source
+      place = where ? "#{where[%r{[^/]+\.rb:\d+}] || where}: " : ""
+      verb = pending.library_verb
+      raise BuildError, "#{place}`#{verb}` does not work in a game that is not built with " \
+                        "`plain_ruby: :compiled`. In that game, Ruby takes each test in `#{verb}` " \
+                        "as true, so the answer is wrong. " \
+                        "To fix this, add `plain_ruby: :compiled` to `VBlank.game`."
     end
 
     # The hook behind Branch#else: gather the else block's statements

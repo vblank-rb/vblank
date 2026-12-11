@@ -65,10 +65,8 @@ module PartGames
   end
 
   private def built(&block)
-    builder = VBlank::Builder.new
-    builder.instance_eval(&block)
-    builder.finalize_program
-    builder.program
+    VBlank.game("PARTS", consoles: [game_console], plain_ruby: :compiled, &block)
+          .program(console: game_console, variant: VBlank::Testing.variant)
   end
 
   # Each button on a frame of its own, two apart: frame number => button.

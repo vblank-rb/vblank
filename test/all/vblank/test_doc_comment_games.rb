@@ -164,6 +164,9 @@ class TestDocCommentGames < Minitest::Test
   private def declared_game(example, folder, index, module_name: "Example")
     code = example.code.sub(/VBlank\.build\(\s*("[^"]*"),\s*console:\s*(:\w+)\s*\)\s*do/,
                             'VBlank.game(\1, consoles: [\2]) do')
+    # The library's own verbs are written as game code, which only the compiler reads, so an example
+    # is built on the compiler unless it names a front end itself.
+    code = code.sub(/VBlank\.game([ (]\s*"[^"]*",)/, 'VBlank.game\1 plain_ruby: :compiled,') unless code.include?("plain_ruby:")
     path = File.join(folder, "#{module_name.downcase}_#{index}.rb")
     File.write(path, "module TestDocCommentGames::#{module_name}#{index}\n#{code}end\n")
     VBlank.forget_registered_games!

@@ -120,7 +120,7 @@ class TestSaveDataKeepPart < Minitest::Test
   # A job in the part saves from inside its own step, then stops; after a load, starting it takes
   # its first step on that pass, as a start always does. +seen+ is the count just after the start.
   private def job_game
-    built do
+    VBlank.game("JOBSAVE", consoles: [game_console], plain_ruby: :compiled) do
       screen :tiled, backdrop: :black
       seen = var :seen, 0
       game = save_data(:game) { keep part: :play }
@@ -138,7 +138,7 @@ class TestSaveDataKeepPart < Minitest::Test
           seen = count
         end
       end
-    end
+    end.program(console: game_console, variant: VBlank::Testing.variant)
   end
 
   def test_a_save_made_inside_a_step_starts_the_job_again_on_its_first_step

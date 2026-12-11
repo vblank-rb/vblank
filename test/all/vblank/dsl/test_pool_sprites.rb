@@ -91,8 +91,7 @@ class TestPoolSprites < Minitest::Test
   # overlaps? works on an instance (its box is its x/y plus the image's size): an
   # overlapping box registers a hit, a far one does not.
   def test_an_instance_collides_via_its_sprite_box
-    b = Builder.new
-    b.instance_eval do
+    game = VBlank.game("INSTANCEBOX", consoles: %i[gba], plain_ruby: :compiled) do
       screen :tiled
       image(:ufo, "#" => :green) { "########\n" * 8 }
       near_hit = 0
@@ -109,8 +108,7 @@ class TestPoolSprites < Minitest::Test
         end
       end
     end
-    b.finalize_program
-    i = game_player.run(b.program)
+    i = game_player.run(game.program(console: :gba))
     assert_equal 1, i[:near_hit], "the instance overlapping the box registers a hit"
     assert_equal 0, i[:far_hit], "and doesn't false-positive on a far box"
   end

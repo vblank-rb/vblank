@@ -529,15 +529,6 @@ class TestPlainRubyRefusals < Minitest::Test
     assert rom, "the game builds"
   end
 
-  def test_a_flag_on_a_vblank_handle_is_a_test
-    built do
-      game_loop do
-        rows = menu(:main, at: [40, 40]) { |row| row.item("GO") { wait_vblank } }
-        wait_vblank if rows.moved
-      end
-    end
-  end
-
   def test_a_file_of_game_code_brought_in_with_require_relative_is_refused
     error = assert_raises(Refused) { VBlank::DSL::PlainRuby.rewrite(GameWithPlainHelper.block) }
 

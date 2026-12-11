@@ -845,4 +845,27 @@ class TestMenu < Minitest::Test
     assert_backends_agree(changing_menu(opens_at: 8, repeat_every: 3), frames: 14, keys: [:down])
     assert_backends_agree(changing_menu(on: :tiled, opens_at: 8, repeat_every: 3), frames: 14, keys: [:down])
   end
+
+  def test_a_number_changed_by_a_menu_row_is_a_variable
+    game = VBlank.game("MENUROW", consoles: %i[gba], plain_ruby: :compiled) do
+      picked = 0
+      game_loop { menu(:main, at: [40, 40], press: :a) { |rows| rows.item("GO") { picked = 7 } } }
+    end
+    player = game_player
+    player.hold(:a)
+    player.run(game.program(console: :gba), frames: 3)
+
+    assert_equal 7, player[:picked]
+  end
+
+  def test_a_flag_on_a_menu_is_a_test
+    game = VBlank.game("MENUFLAG", consoles: %i[gba], plain_ruby: :compiled) do
+      game_loop do
+        rows = menu(:main, at: [40, 40]) { |row| row.item("GO") { wait_vblank } }
+        wait_vblank if rows.moved
+      end
+    end
+
+    refute_empty game.program(console: :gba).children
+  end
 end

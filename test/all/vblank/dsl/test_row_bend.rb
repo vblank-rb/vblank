@@ -37,8 +37,7 @@ module RowBendGames
   # the rows from row 40 down back by it. Only a scroll and a bend from one pass, shown together,
   # leave those rows standing still.
   private def scroll_cancelled_by_bend(&bend)
-    b = VBlank::Builder.new
-    b.instance_eval do
+    game = VBlank.game("CANCELBEND", consoles: %i[gba], plain_ruby: :compiled) do
       screen :tiled
       image :bar, "." => :transparent, "#" => :red do
         (["##......"] * 8).join("\n")
@@ -52,8 +51,7 @@ module RowBendGames
         water.scroll_to across, 0
       end
     end
-    b.finalize_program
-    b.program
+    game.program(console: :gba)
   end
 
   # A bend whose block counts into :asked each time it is asked for a row, under a scrolling
