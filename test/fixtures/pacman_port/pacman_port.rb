@@ -107,7 +107,7 @@ UNDRAWN_SLOTS = Ractor.make_shareable(
 
   # Pac-Man as a port of +from+; +version+ names the build in its data pack.
   def self.game(from = original, version: "1")
-    VBlank.game("PACMAN", consoles: %i[gba]) do
+    VBlank.game("PACMAN", consoles: %i[gba], plain_ruby: :compiled) do
       screen :tiled
       here = Layout.new(width: screen_width, height: screen_height)
 

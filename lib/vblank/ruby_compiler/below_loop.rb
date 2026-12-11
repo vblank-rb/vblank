@@ -70,7 +70,7 @@ module VBlank
       def calls_out(frames)
         steps = []
         frames.each_with_index do |frame, at|
-          next if NOT_THE_GAMES.match?(frame.path)
+          next if NOT_THE_GAMES.match?(frame.path) || !File.file?(frame.path)
 
           inner = frames[at - 1]
           name = inner.base_label.to_sym
