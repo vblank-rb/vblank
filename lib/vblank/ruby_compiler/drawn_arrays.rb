@@ -22,7 +22,7 @@ module VBlank
       attr_reader :array, :pool, :room, :written, :place, :kind
 
       # +array+ is setup's Array, given +capacity+, of the Struct +kind+; +name+ the pool's name.
-      def initialize(builder, array, kind, capacity:, name:, written:, place:)
+      def initialize(builder, array, kind, capacity:, name:, written:, place:, blocked_by: nil)
         @builder = builder
         @array = array
         @kind = kind
@@ -45,6 +45,7 @@ module VBlank
         end
         # A block of VBlank's own, which records itself (RubyCompiler.records_itself?).
         @pool = builder.declaring_where_made(array) { layer ? builder.layer(layer) { made.call } : made.call }
+        @pool.blocked_by(blocked_by) if blocked_by
         @room.pool = @pool
       end
 

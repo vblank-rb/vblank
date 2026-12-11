@@ -791,10 +791,22 @@ module VBlank
         room = kind ? ObjectArrayRoom : ArrayRoom
         given = kind ? { object_kind: kind } : {}
         learnt = kind ? nil : array_kind_learnt(path)
+        refuse_blocked_by_unless_drawn!(array, place) if kind || learnt
         @array_rooms[array] = room.new(@builder, array, **given, label: place_label(path), written: written_place(path),
                                                                  settings: @builder.compiled_array_settings(array), learnt: learnt,
                                                                  site: [:array_item, path].freeze, sized: @known.include?(ArraySizeKey.new(path: path)),
                                                                  place: place, part_owners: array_part_owners(array, place))
+      end
+
+      # `blocked_by` was asked of +array+, which holds things not drawn as sprites (an Array
+      # made empty is known to hold them once a build has seen what the game adds): no tile stops
+      # them.
+      def refuse_blocked_by_unless_drawn!(array, place)
+        return unless @builder.compiled_array_settings(array).blocked_by
+
+        raise Refused.at(place, "`blocked_by` on an Array of things that are not drawn as sprites,",
+                         why: "Only a thing shown as a sprite has a place to stop at a wall.",
+                         fix: "To fix this, give its Struct `drawn_as`, or test walls in the game's code.")
       end
 
       # The Struct `drawn_as` a picture whose objects +array+ holds, setup's or those the game was found to add, or nil.
@@ -825,7 +837,10 @@ module VBlank
         # (`Shop__Counter_1_items`, #block_self_objects), so the name the build frees is of the label without them.
         label = place_label(path).to_s.squeeze("_").delete_suffix("_").to_sym
         DrawnArray.new(@builder, array, kind, capacity: capacity, name: @builder.compiled_array_name(label, array, place),
-                                              written: written, place: place).tap { |drawn| drawn.fill_from_setup }
+                                              written: written, place: place,
+                                              blocked_by: @builder.compiled_array_settings(array)
+                                                                   .blocked_by)
+                  .tap { |drawn| drawn.fill_from_setup }
       end
 
       # Refuses +array+'s setup things where one is put in twice, or held by another place of

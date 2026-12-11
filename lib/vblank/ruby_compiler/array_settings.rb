@@ -8,7 +8,11 @@ module VBlank
     # and keeps them by that Array. Any other call is Ruby's own.
     module ArraySettings
       # What one `Array.new` was given. +capacity+ is the most items the Array may hold, or nil.
-      Given = Data.define(:capacity, :width, :fast)
+      # +blocked_by+ is the background the Array's things were told to stop against (`blocked_by`
+      # below), or nil.
+      Given = Data.define(:capacity, :width, :fast, :blocked_by) do
+        def initialize(capacity:, width:, fast:, blocked_by: nil) = super
+      end
 
       # An Array given none.
       NONE = Given.new(capacity: nil, width: :word, fast: nil)
@@ -26,6 +30,24 @@ module VBlank
           return super if keywords.empty?
 
           ArraySettings.make(self, *given, **keywords, &)
+        end
+      end
+
+      # `blocked_by(background)` of an Array made with `capacity:` while a game's setup runs: its
+      # things, where they are drawn as sprites, stop against the background's solid tiles, as a
+      # pool's do (DSL::Pool#blocked_by). It is no method of Ruby's Array, so an Array that is not
+      # one the game keeps, or any call outside a build, is the NoMethodError Ruby gives.
+      module Blocking
+        def blocked_by(background)
+          table = Thread.current[TABLE]
+          given = table&.[](self)
+          unless given&.capacity
+            raise NoMethodError.new("undefined method 'blocked_by' for an instance of Array", :blocked_by,
+                                    receiver: self)
+          end
+
+          table[self] = given.with(blocked_by: background)
+          self
         end
       end
 
@@ -84,5 +106,6 @@ module VBlank
     end
 
     Array.singleton_class.prepend(ArraySettings::TakenOff)
+    Array.prepend(ArraySettings::Blocking)
   end
 end
