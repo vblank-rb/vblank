@@ -1541,6 +1541,23 @@ module VBlank
         @ruby_compiler_declaring_state = false
       end
 
+      # "file.rb:12", the first line of the game block that gives the local +name+ nil, or nil where
+      # there is none: where the profile says a place that may hold nil got its second variable.
+      def setup_nil_source(name)
+        return nil unless name && @ruby_compiler_setup
+
+        found = Source.tree_of(@ruby_compiler_setup)
+        write = found.node.then { |node| nil_writes_of(node, name).min_by { |each| each.location.start_offset } }
+        write && "#{found.file}:#{write.location.start_line}"
+      end
+
+      # Each write of +name+, a local, of nil in the tree +node+.
+      def nil_writes_of(node, name)
+        own = node.is_a?(Prism::LocalVariableWriteNode) && node.name == name && node.value.is_a?(Prism::NilNode)
+        [*(node if own), *node.compact_child_nodes.flat_map { |child| nil_writes_of(child, name) }]
+      end
+      private :nil_writes_of
+
       def declaring_state_variable? = @ruby_compiler_declaring_state == true
 
       def starts_checked_by_compiler? = true

@@ -282,14 +282,17 @@ module VBlank
           raise Refused.not_built_yet(place, "A `var` line's number, then given nil,") unless @site
           @builder.note_or_nil(@site)
           @or_nil = true
-          @absent = Variable.absent_variable(@builder, @handle.name, 0) if %i[number fraction].include?(@kind)
+          local = @site.is_a?(Array) ? @site[1] : nil
+          @absent = Variable.absent_variable(@builder, @handle.name, 0, local: local) if %i[number fraction].include?(@kind)
           @builder.note_set_each_pass(@absent.name) if @absent && @set_each_pass
         end
 
         # The variable beside the number +name+ that is 1 where its place holds nil.
-        def self.absent_variable(builder, name, start)
+        # +local+ is the setup local whose place it is, where there is one: the profile names the line of
+        # setup that gave it nil.
+        def self.absent_variable(builder, name, start, local: nil)
           builder.var(builder.reserve_free_variable_name(:"#{name}_is_nil"), start, width: :byte).tap do |made|
-            builder.note_hidden_variable(made.name, :truth)
+            builder.note_hidden_variable(made.name, :truth, source: builder.setup_nil_source(local))
           end
         end
 
@@ -360,7 +363,7 @@ module VBlank
             when :flag then builder.var(builder.reserve_free_variable_name(name), 0, width: :byte)
             else builder.hidden_variable(:copy, like: value.handle)
             end
-          absent = value.absent && absent_variable(builder, handle.name, 0)
+          absent = value.absent && absent_variable(builder, handle.name, 0, local: site.is_a?(Array) ? site[1] : nil)
           new(builder, handle, value.kind, site: site, or_nil: true, absent: absent).tap(&:note_set_each_pass).write(value, place)
         end
 

@@ -232,7 +232,7 @@ module VBlank
           when MadeKind then MadeVariable.absent(@builder, name, kind, @site)
           when ThingKind then ThingReference.new(@builder, name, @builder.declared_pool_named(kind.pool_name), site: @site, or_nil: true)
           when :number, :fraction
-            or_nil(@builder.var(name, kind == :number ? 0 : 0.0), kind, absent: Variable.absent_variable(@builder, name, 1))
+            or_nil(@builder.var(name, kind == :number ? 0 : 0.0), kind, absent: Variable.absent_variable(@builder, name, 1, local: @name))
           when :flag then or_nil(@builder.var(name, OrNil::NIL_FLAG, width: :byte), kind)
           when :state then or_nil(Variable.state_variable(@builder, name, @builder.nil_state_number, nil), kind)
           else

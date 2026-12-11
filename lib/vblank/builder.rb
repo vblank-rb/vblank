@@ -1580,8 +1580,8 @@ module VBlank
 
     # Lists the variable +name+, made beside a place for the game, as a hidden variable of kind
     # +why+ (Diagnostics::HiddenVariables::WORDS) at the line being built. An internal hook.
-    def note_hidden_variable(name, why)
-      source = Messages::AuthorSource.author_source
+    def note_hidden_variable(name, why, source: nil)
+      source ||= Messages::AuthorSource.author_source
       @hidden_variable_notes << HiddenVariableNote.new(name:, source:, why:)
     end
 
