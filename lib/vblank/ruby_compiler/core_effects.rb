@@ -43,6 +43,10 @@ module VBlank
       LIBRARY_READERS = { Graphics::Font => %i[height spacing width cell_w text_width].freeze, DSL::HardwareSprite => IDENTITY,
                           DSL::Sprite => IDENTITY }.freeze
 
+      # The functions of VBlank's colour module that turn written numbers and names into a colour
+      # number.
+      COLOR_FUNCTIONS = %i[rgb rgb8 resolve].freeze
+
       # The pure methods of an Array whose items are all numbers or nil. Of any other Array they may call
       # a game's own `<=>` or `==`, which is per-frame code.
       ARRAY_OF_NUMBERS = %i[max min sum size length first last include? count index].freeze
@@ -84,6 +88,7 @@ module VBlank
           return receiver.all? { |item| item.nil? || item.is_a?(Numeric) } && ARRAY_OF_NUMBERS.include?(name)
         end
 
+        return COLOR_FUNCTIONS.include?(name) && arguments.all? { |given| written_out?(given) } if receiver.equal?(Graphics::Color)
         return pure_of_range?(receiver, name) if receiver.instance_of?(Range)
         return HASH_READS.include?(name) && words?(receiver) && arguments.all? { |given| words?(given) } if receiver.instance_of?(Hash)
         return true if name == :nil? && library_value?(receiver)
@@ -93,6 +98,9 @@ module VBlank
 
         name == :! || kept.include?(name)
       end
+
+      # Is +given+ a number or a name, one that is the same on every pass?
+      def written_out?(given) = given.is_a?(Integer) || given.is_a?(Symbol) || given.is_a?(String)
 
       # Is `is_a?`, `kind_of?` or `nil?` asked of an Array, a Hash or a Range written out? Its class
       # is the same on every pass.
