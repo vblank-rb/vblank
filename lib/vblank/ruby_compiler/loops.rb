@@ -542,6 +542,8 @@ module VBlank
         end
 
         return pack_method_with_block(node, own_block_at(block, node.name)) if receiver.equal?(@builder) && game_pack_method?(node.name)
+        handle_method = walked_handle_method(settled(receiver, node), node.name)
+        return walked_handle_method_with_block(node, settled(receiver, node), handle_method) if handle_method
 
         arguments, keywords = arguments(node)
         receiver = receiver_or_stop(node, settled(receiver, node), node.name)
@@ -774,7 +776,7 @@ module VBlank
 
       # The methods of handles whose block runs where the method is written, under the method's own
       # tests: `bounce!` runs it at each turn.
-      HANDLE_BLOCK_METHODS = Ractor.make_shareable({ DSL::Value => %i[bounce!], DSL::Pool => %i[each], DSL::List => %i[each each_with_index], Effects::Packs::Menus::Items => %i[item] })
+      HANDLE_BLOCK_METHODS = Ractor.make_shareable({ DSL::Value => %i[bounce!], DSL::List => %i[each each_with_index], Effects::Packs::Menus::Items => %i[item] })
 
       # Is +name+ on +receiver+ a verb that takes a block of per-frame code run where it is written?
       def block_verb?(receiver, name)
@@ -871,21 +873,7 @@ module VBlank
           keywords = keywords.transform_values { |given| given_or_stop(node, given, node.name) }
         end
         receiver = receiver_changed_by_method(node, receiver)
-        walk = self
-        # A menu row's block is run by `menu` after the block that adds the rows is done: the scopes
-        # around it are those of the line that wrote it, which Prism's depths of its locals count.
-        # A routine block (`func`, `once_a_frame`, `each_pass`) is walked after the block that wrote
-        # it has ended, with the same scopes around it.
-        holds_scopes = library_walk? || receiver.instance_of?(Effects::Packs::Menus::Items) ||
-                       routine_verb?(receiver, node.name)
-        held = ScopesHeld.new(scopes: @scopes.dup, starts: @scope_starts.dup, depths: @scope_depths.dup) if holds_scopes
-        inner = WalkedBlock.new do |*given|
-          walk.with_scopes_held(held) do
-            walk.walk_block_played(block, given, repeat: node.name == :repeat && receiver.equal?(@builder),
-                                          every: node.name == :every && receiver.equal?(@builder),
-                                          read_where_used: node.name == :drawing_for_local_player)
-          end
-        end
+        inner = walked_block_for(node, receiver, block)
         depth = @builder.container_depth
         begin
           @builder.noting_verb_error { Calls.apply(receiver, node.name, arguments, keywords, &inner) }
@@ -896,6 +884,26 @@ module VBlank
           @builder.close_containers_to(depth)
           note_block_writes_played(node, block)
           raise
+        end
+      end
+
+      # The block +block+ given to the call at +node+ on +receiver+, as a proc that walks it,
+      # played, each time the method that runs it hands it values.
+      def walked_block_for(node, receiver, block)
+        walk = self
+        # A menu row's block is run by `menu` after the block that adds the rows is done: the scopes
+        # around it are those of the line that wrote it, which Prism's depths of its locals count.
+        # A routine block (`func`, `once_a_frame`, `each_pass`) is walked after the block that wrote
+        # it has ended, with the same scopes around it.
+        holds_scopes = library_walk? || receiver.instance_of?(Effects::Packs::Menus::Items) ||
+                       routine_verb?(receiver, node.name)
+        held = ScopesHeld.new(scopes: @scopes.dup, starts: @scope_starts.dup, depths: @scope_depths.dup) if holds_scopes
+        WalkedBlock.new do |*given|
+          walk.with_scopes_held(held) do
+            walk.walk_block_played(block, given, repeat: node.name == :repeat && receiver.equal?(@builder),
+                                                 every: node.name == :every && receiver.equal?(@builder),
+                                                 read_where_used: node.name == :drawing_for_local_player)
+          end
         end
       end
 

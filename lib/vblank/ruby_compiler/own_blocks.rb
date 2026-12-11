@@ -137,6 +137,24 @@ module VBlank
         end
       end
 
+      # The method +name+ of +receiver+, a handle of the library written as game code (a pool),
+      # that the walk walks where a game calls it with a block, or nil.
+      def walked_handle_method(receiver, name)
+        return nil if library_walk? || receiver.equal?(@builder) || played?(receiver) || !receiver.is_a?(DSL::Pool)
+
+        method = method_of(receiver, name)
+        method if method && Calls.walked_library_method?(method)
+      end
+
+      # +method+ of +receiver+, a handle of the library, called at +node+ with the game's block: walked with
+      # the block as the method's own, which a `yield` in it runs.
+      def walked_handle_method_with_block(node, receiver, method)
+        arguments, keywords = arguments(node)
+        block = node.block
+        promote_written!(node, block)
+        walk_method(node, receiver, method, arguments, keywords, block: walked_block_for(node, receiver, block))
+      end
+
       # A verb of a game's pack (Methods#game_pack_method?) called at +node+ with the block +block+
       # (an OwnBlock), walked with the game as `self`.
       def pack_method_with_block(node, block)
@@ -363,6 +381,9 @@ module VBlank
 
       # Runs +block+ at +node+, given +arguments+, and gives its answer.
       def run_block(node, block, arguments)
+        # A block the compiler hands a walked library method (DrawnArrays#walk_pool_each) is run as
+        # it stands.
+        return block.call(*arguments) if block.is_a?(WalkedBlock)
         return walk_proc(node, block, arguments, {}) if block.is_a?(Proc)
 
         # A thing of an Array drawn as sprites is handed on as a walk of the Array hands it: its slot.

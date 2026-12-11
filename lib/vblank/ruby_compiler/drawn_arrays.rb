@@ -183,8 +183,7 @@ module VBlank
           nil
         in [:clear]
           refuse_in_own_walk!(node, array, name)
-          # A block of VBlank's own, which records itself (RubyCompiler.records_itself?); a Symbol's has no file to tell it by.
-          array.pool.each { |instance| instance.remove } # rubocop:disable Style/SymbolProc
+          walk_pool_each(node, array.pool) { |instance| instance.remove }
           array
         in [:size | :length | :count] then array.size
         in [:empty?] then array.size == 0 # rubocop:disable Style/NumericPredicate -- the game's test
@@ -280,6 +279,14 @@ module VBlank
         array
       end
 
+      # Walks `Pool#each` of +pool+ at +node+, as a game's own `each` of it is walked, and runs the
+      # block for each thing, handed what `each` yields. The method's own blocks run inside the
+      # walk, where its `yield` can reach the block.
+      def walk_pool_each(node, pool, **settings)
+        method = method_of(pool, :each)
+        walk_method(node, pool, method, [], settings, block: WalkedBlock.new { |*given| yield(*given) })
+      end
+
       # +name+ (WALKS) of +array+ given +block+, at +node+. `reverse_each` walks from the newest thing to the oldest.
       def drawn_walk(node, array, name, block)
         refuse_not_built!(node, "`#{name}` on #{drawn_words(array)}") unless WALKS.include?(name)
@@ -288,7 +295,7 @@ module VBlank
         promote_written!(node, block)
         position = name == :each_with_index ? @builder.hidden_variable(:position).tap { |at| at.store!(0) } : nil
         array.walking(removing: %i[delete_if reject!].include?(name)) do
-          array.pool.each(newest_first: name == :reverse_each, reach_pushed: true) do |instance|
+          walk_pool_each(node, array.pool, newest_first: name == :reverse_each, reach_pushed: true) do |instance|
             thing = array.thing(instance.index)
             in_played_loop(played: :drawn_walk) do
               if %i[delete_if reject!].include?(name)

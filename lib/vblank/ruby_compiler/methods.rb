@@ -704,8 +704,13 @@ module VBlank
         return builder_keeps?(given) if @self.equal?(@builder)
 
         library_handle_object?(@self) &&
-          (given.nil? || given.instance_of?(Symbol) || library_object_note?(given))
+          (given.nil? || given.instance_of?(Symbol) || library_object_note?(given) || build_count_note?(given))
       end
+
+      # Is +given+ a count or a flag a pool keeps while it builds a walk (`@walks_building`,
+      # `@pushed_in_walk`)? A pool writes the program of its walks as it is built, so those are
+      # numbers of the build, the same on every pass, never a number the cartridge keeps.
+      def build_count_note?(given) = @self.is_a?(DSL::Pool) && [Integer, TrueClass, FalseClass].any? { |kind| given.instance_of?(kind) }
 
       def builder_keeps?(given)
         [Symbol, Integer, String, NilClass, TrueClass, FalseClass].any? { |kind| given.instance_of?(kind) } ||
@@ -745,6 +750,8 @@ module VBlank
       # changing words.
       def change_instance_variable(node)
         operator = node.binary_operator
+        return change_build_count(node, operator) if build_count_field?(node)
+
         now = taken(narrowed(field(node, @self, node.name)))
         given = value(node.value)
         now = settled(now, node)
@@ -759,6 +766,19 @@ module VBlank
         end
 
         write_instance_field(node, apply(node, now, operator, [given], {}))
+      end
+
+      # Is the field at +node+ a count or a flag a pool keeps while it builds a walk
+      # (#build_count_note?), holding one now?
+      def build_count_field?(node)
+        library_walk? && @self.is_a?(DSL::Pool) && Places.field_set?(@self, node.name) &&
+          [Integer, TrueClass, FalseClass].any? { |kind| Places.field_start(@self, node.name).instance_of?(kind) }
+      end
+
+      # `@count += 1` on a count of the build: worked out now, as Ruby does, and kept on the pool.
+      def change_build_count(node, operator)
+        now = Places.field_start(@self, node.name)
+        write_builder_note(node, apply(node, now, operator, [value(node.value)], {}))
       end
 
       # `point.x += 1` and its relatives: the receiver, the reader, the right side, the operator,
