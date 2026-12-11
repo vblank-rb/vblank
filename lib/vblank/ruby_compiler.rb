@@ -544,6 +544,7 @@ module VBlank
     # folder, without `.rb`, each with the names of its methods written as game code.
     LIBRARY_GAME_METHODS = {
       "builder/spotlights" => %i[work_out_half_width],
+      "builder/sprites" => %i[write_picked_pose write_picked_choice kept_step],
       "builder/collision" => %i[record_wall_change record_walls_brought_up build_tile_collision]
     }.freeze
 

@@ -28,7 +28,7 @@ module VBlank
       LIBRARYS_OWN = %i[record_at register_statements_for_value once_for_part record_conditional record_else with_expressions_untracked
                         record_container drop_unneeded_item_copies recording_at_boot making_part keeping_in_part_made_every_pass
                         keeping_part recording_repeat_of_pieces record_light_shape record_row_bend record_timer_tick with_test declare_instance_routine
-                        declare_routine_once repeat_in_save_routine repeat_counting_in glyph_rows_func].freeze
+                        declare_routine_once repeat_in_save_routine repeat_counting_in glyph_rows_func write_picked_pose].freeze
 
       # The methods of handles whose block is game code the compiler builds. `bounce!`'s and a pool's `each` are built where
       # the method is written (Loops::HANDLE_BLOCK_METHODS), and refused when handed in setup (RubyCompiler.refuse_game_block!).
