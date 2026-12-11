@@ -569,6 +569,7 @@ module VBlank
         end
         receiver, name = bytes_walk_of(receiver, node.name, arguments)
         walked = counted_walk(node, name, receiver, arguments)
+        return hash_block_walk(node, receiver, block) if walked.nil? && hash_block_walk?(node, receiver, arguments, keywords)
         refuse_block_on_hash!(node) if walked.nil? && receiver.instance_of?(Hash)
         refuse_not_built!(node, "A block given to `#{node.name}`") unless walked
 

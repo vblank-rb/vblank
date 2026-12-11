@@ -111,9 +111,33 @@ module VBlank
 
       # The keys or the values of +hash+ as an Array, one for the whole build, as what setup left in it is.
       def hash_items(node, hash, name)
-        refuse_not_built!(node, "`#{name}` of a Hash that the game changes") if name == :values && hash_changed?(hash)
+        return changed_hash_values(node, hash) if name == :values && hash_changed?(hash)
 
         ((@builder.hash_items[hash] ||= {})[name] ||= yield.freeze)
+      end
+
+      # The values of +hash+, which the game changes, as an Array of what each holds now: made where
+      # the line runs, so it is the numbers then, as Ruby's `values` is.
+      def changed_hash_values(node, hash)
+        items = hash.each_key.map { |key| taken(hash_item(node, hash, key)) }
+        make_array(node, items)
+      end
+
+      # `hash.map { |key, value| ... }` or `hash.sum { ... }` at +node+, +hash+ a Hash setup made:
+      # the block walked once for each pair, in the Hash's order, handed the key and what the item
+      # holds as the walk reaches it. `map` gives the Array of what the blocks gave, and `sum` their
+      # total, as Ruby adds them from 0.
+      def hash_block_walk(node, hash, block)
+        jump = block.body && leaving_jump(block.body)
+        refuse_not_built!(jump, "`#{jump.slice.split.first}` out of the block of `#{node.name}`") if jump
+        refuse_not_built!(node, "A walk of a Hash of more than #{Loops::MOST_ROUNDS_WRITTEN_OUT} items") if hash.size > Loops::MOST_ROUNDS_WRITTEN_OUT
+        answers = hash.each_key.map do |key|
+          given = [key, hash_item(node, hash, key)]
+          taken(in_scope(block_locals(block, given)) { block.body && value(block.body) })
+        end
+        return make_array(node, answers) if node.name == :map
+
+        answers.reduce(0) { |total, answer| apply(node, total, :+, [settled(answer, node)], {}) }
       end
 
       # The item of +hash+ at +key+, a key it holds or the default's: the variable of an item the game changes, or
@@ -156,6 +180,13 @@ module VBlank
           { pair: [pairs[at].first, held], key: pairs[at].first, value: held }.fetch(WALKS.fetch(name))
         end
         Loops::Rounds.new(count: pairs.size, values: ->(_at) { [] }, item: item)
+      end
+
+      # Is +node+ `map` or `sum` given a block, on +receiver+, a Hash setup made whose keys are
+      # known?
+      def hash_block_walk?(node, receiver, arguments, keywords)
+        %i[map sum].include?(node.name) && node.block.is_a?(Prism::BlockNode) && arguments.empty? && keywords.empty? &&
+          receiver.instance_of?(Hash) && known_hash?(receiver)
       end
 
       # Is +hash+ one whose items Ruby finds by a key alone, with nothing of the game's run?

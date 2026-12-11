@@ -53,6 +53,8 @@ class TestKnownHashes < Minitest::Test
     "an object" => proc { part = KnownHashPart.new; m = 0; game_loop { m += part.own } },
     "a list in it" => proc { part = KnownHashPart.new; k = m = 0; game_loop { k = (k + 1) % 3; m = part.item(k) } },
     "key?" => proc { h = { a: 3 }; m = 0; game_loop { m += (h.key?(:a) ? 1 : 0) + (h.include?(:b) ? 10 : 0) + (h.empty? ? 100 : 0) } },
+    "the values of a Hash the game changes" => proc { h = { a: 3, b: 4 }; m = 0; game_loop { h[:a] += 1; m = h.values[0] + h.values.sum } },
+    "sum given a block" => proc { h = { a: 3, b: 4 }; m = 0; game_loop { h[:a] += 1; m += h.sum { |_, value| value } } },
     "its size" => proc { h = { a: 3, b: 1 }; m = 0; game_loop { m += h.size + h.keys.size + h.values[1] } },
     "keys at a place the game works out" => proc { h = { 3 => 30, 5 => 50 }; k = m = 0; game_loop { k = 1 - k; m = h.keys[k] * 100 + h.values[k] } },
     "each" => proc { h = { 2 => 3, 4 => 5 }; k = m = 0; game_loop { k += 1; h.each { |key, value| m += key * value * k } } },
@@ -200,14 +202,13 @@ class TestKnownHashes < Minitest::Test
     "a key added" => [/key added to a Hash/, proc { h = { a: 3 }; m = 0; game_loop { m += 1; h[:b] = m } }],
     "an item written at a key of a String" => [/not a Symbol or a whole number/, proc { h = { "a" => 3 }; m = 0; game_loop { m += 1; h["a"] = m } }],
     "an item written of a frozen Hash" => [/frozen Hash/, proc { h = { a: 3 }.freeze; m = 0; game_loop { m += 1; h[:a] = m } }],
-    "the values of a Hash the game changes" => [/`values` of a Hash that the game changes/, proc { h = { a: 3, b: 4 }; m = 0; game_loop { h[:a] += 1; m = h.values[0] } }],
     "an item written, then read at a key the game works out" => [/read at a key the game works out/, proc { h = { 0 => 3, 1 => 4 }; k = m = 0; game_loop { k += 1; h[0] += 1; m = h[k % 2] } }],
     "a default made by a block" => [/on Hash/, proc { h = Hash.new { |hash, key| hash[key] = 4 }; m = 0; game_loop { m += h[:a] } }],
     "a key with its own eql" => [/on Hash/, proc { h = { KnownHashKey.new => 3 }; m = 0; game_loop { m += h[:a] || 1 } }],
     "a key asked for with its own eql" => [/on Hash/, proc { h = { a: 3 }; key = KnownHashKey.new; m = 0; game_loop { m += h[key] || 1 } }],
     "a walk left part way" => [/leaves part way/, proc { h = { 2 => 3, 4 => 5 }; m = 0; game_loop { h.each { |key, value| break if m > 3; m += value } } }],
     "a long walk" => [/more than 64 items/, proc { h = (0..70).to_h { |at| [at, at] }; m = 0; game_loop { h.each { |_, value| m += value } } }],
-    "another question" => [/given to `sum`/, proc { h = { a: 3 }; m = 0; game_loop { m += h.sum { |_, value| value } } }]
+    "another question" => [/given to `min_by`/, proc { h = { a: 3 }; m = 0; game_loop { m += h.min_by { |_, value| value }[1] } }]
   }.freeze
 
   REFUSED.each do |name, (words, game)|

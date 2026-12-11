@@ -1276,22 +1276,27 @@ class TestPlainRubyAnswers < Minitest::Test
     end
     agrees("h[:a] &&= 5 in the game loop", reads: %i[n]) do
       h = { a: 1, b: 2 }
+      n = 0
       game_loop do
         h[:b] += 1
         h[:a] &&= 5
+        n = h[:a] + h[:b]
       end
     end
     agrees("h[:a] ||= true on false in the game loop", reads: %i[n]) do
       h = { a: false, b: 2 }
+      n = 0
       game_loop do
         h[:b] += 1
         h[:a] ||= true
+        n = h[:a] ? h[:b] : 0
       end
     end
   end
 
-  def test_values_of_a_hash_of_game_numbers_kept_are_refused
-    refused("v = h.values, then h[:a] += 1", /`values`\ of\ a\ Hash\ that\ the\ game\ changes\ cannot\ run\ on\ the\ console\ yet/) do
+  # An Array of a Hash's values holds the numbers as they were when it was made, as Ruby's does.
+  def test_values_of_a_hash_of_game_numbers_kept_hold_what_they_were
+    agrees("v = h.values, then h[:a] += 1", reads: %i[m], passes: 3) do
       h = { a: 1, b: 2 }
       m = 0
       game_loop do
