@@ -201,8 +201,11 @@ module VBlank
         jump = block.body && leaving_jump(block.body)
         refuse_not_built!(jump, "`#{jump.slice.split.first}` out of the block of `#{node.name}`") if jump
         refuse_not_built!(node, "A walk of a Hash of more than #{Loops::MOST_ROUNDS_WRITTEN_OUT} items") if hash.size > Loops::MOST_ROUNDS_WRITTEN_OUT
+        # `select`, `filter` and `reject` hand the key and the value as two; `map` and `sum` hand
+        # the pair.
+        one_name = !HASH_FILTERS.include?(node.name) && parameter_names(block, taking_apart: true).size == 1
         answers = hash.each_key.map do |key|
-          given = [key, hash_item(node, hash, key)]
+          given = one_name ? [make_array(node, [key, taken(hash_item(node, hash, key))])] : [key, hash_item(node, hash, key)]
           taken(in_scope(block_locals(block, given)) { block.body && value(block.body) })
         end
         return hash_kept_by(node, hash, answers) if HASH_FILTERS.include?(node.name)

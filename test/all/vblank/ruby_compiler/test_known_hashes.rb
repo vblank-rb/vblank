@@ -214,4 +214,19 @@ class TestKnownHashes < Minitest::Test
   REFUSED.each do |name, (words, game)|
     define_method(:"test_#{name.tr(' ', '_')}_is_refused") { refused(name, words, on: :compiled, &game) }
   end
+
+  # A block that names one parameter is handed the pair, `[key, value]`, as Ruby hands it.
+  def test_a_hash_block_with_one_parameter_is_given_the_pair
+    agrees("h.map { |pair| pair.size }, pair[1]", reads: %i[a b c d], passes: 3) do
+      h = { k: 0, j: 5 }
+      a = b = c = d = 0
+      game_loop do
+        h[:k] += 1
+        a = h.map { |pair| pair.size }.sum
+        b = h.map { |pair| pair[1] }.sum
+        c = h.sum { |pair| pair.size }
+        d = h.select { |one| one.is_a?(Symbol) }.size
+      end
+    end
+  end
 end
