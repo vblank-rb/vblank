@@ -1555,11 +1555,20 @@ module VBlank
       def places_holding(variable)
         holds = ->(value) { value.is_a?(DSL::Value) && value.handle? && value.name == variable }
         places = objects_by_local_name.select { |_name, held| held.any?(&holds) }.keys.map(&:to_s)
+        places.concat(builder_fields_holding(&holds).map(&:to_s))
         reached = reach_uncached([*root_objects, *builder_parts.map { |name, part| [part, [:self, name]] }, *@made.map { |object, path| [object, path] }])
         reached.each do |object, found|
           each_part(object, found.held) { |step, part| places << written_place([*reached_path(reached, object), step]) if holds.call(part) }
         end
         places
+      end
+
+      # The builder's own instance variables (`@held`) that hold what +holds+ is true of: a field of
+      # the game block is a place of its own to Ruby, though no part of the game is behind it.
+      def builder_fields_holding(&holds)
+        @builder.instance_variables.select do |name|
+          holds.call(@builder.instance_variable_get(name)) # rubocop:disable VBlank/ReachAround -- the compiler reading what setup made
+        end
       end
 
       # A place setup's locals reach, other than the local +key+, that holds the `var` line's number +variable+, as a
