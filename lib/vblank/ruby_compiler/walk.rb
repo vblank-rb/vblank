@@ -121,6 +121,8 @@ module VBlank
         @locals_left_out = {}.compare_by_identity
         # The locals kept known on a side of a played test, by slot (#keep_known_on_side).
         @known_on_side = {}.compare_by_identity
+        # The locals made by a `var` line in per-frame code, by slot: a write to one writes it.
+        @var_slots = {}.compare_by_identity
         @exit = nil
         @unused_calls = {}.compare_by_identity
         @leaving_lines = 0
@@ -610,7 +612,8 @@ module VBlank
         note_array_kept(node, name, depth, given)
         slot = scope[name]
         note_local_taken_from_a_call(node, scope, name, given, slot)
-        return write_handle_local(scope, slot, name, given) if writes_game_variable_local?(slot, given)
+        return write_handle_local(scope, slot, name, given) if writes_game_variable_local?(slot, given) || @var_slots.key?(slot)
+        return keep_var_line_local(scope, name, given) if made_by_var_line?(node, given) && !library_walk?
         if slot && slot.value.is_a?(Kinds::Variable)
           return assigned(slot.value.write(given, place(node)), given)
         elsif slot && slot.value.is_a?(Branches::Unset)
@@ -639,6 +642,22 @@ module VBlank
       # to stays known.
       def born_in_this_side?(slot, depth)
         slot.nil? && @scope_starts[-1 - depth].container.equal?(@builder.statement_mark.container)
+      end
+
+      # Is +node+ the line `steps = var :steps, 0`, which gives +given+, the variable it made, to a
+      # name?
+      def made_by_var_line?(node, given)
+        return false unless node.is_a?(Prism::LocalVariableWriteNode) && node.value.is_a?(Prism::CallNode)
+
+        node.value.name == :var && node.value.receiver.nil? && given.is_a?(DSL::Value) && given.handle?
+      end
+
+      # The local +name+ is the variable +given+ that its `var` line made: a later write to it
+      # writes the variable.
+      def keep_var_line_local(scope, name, given)
+        scope[name] = Slot.new(value: given, depth: @played_depth)
+        @var_slots[scope[name]] = true
+        given
       end
 
       # Is the write of +given+ to a local (holding +slot+) in VBlank's own code one that names a
