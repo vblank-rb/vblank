@@ -82,7 +82,6 @@ class TestPlainRubyAnswers < Minitest::Test
 
   # What the compiler says of each it does not build: its refusal, naming the line and the call.
   EQUALITY_REFUSALS = {
-    "[a, b].uniq" => /`uniq` cannot run on the console/,
     "[1, 2].uniq { n + a }" => /A block given to `uniq` cannot run/,
     "[a, b].tally" => /`tally` makes a Hash of counts/,
     "[a, b].group_by" => /`group_by` on an Array of values the game works out/,
@@ -97,14 +96,13 @@ class TestPlainRubyAnswers < Minitest::Test
     "[a, b].union([7])" => /`union` on an Array of values the game works out/,
     "[a, b].intersect?([7])" => /`intersect\?` on an Array of values the game works out/,
     "[a, b].delete(7)" => /`delete` on an Array made as the game plays/,
-    "sizes.counts.uniq" => /`uniq` cannot run on the console/,
     "[p, q].index(q)" => /`index` on Array cannot run/,
     "[p, q].uniq" => /`uniq` cannot run on the console/,
     "[p, q] - [q]" => /`-` on Array cannot run/
   }.freeze
 
   # The ones it builds, answered as Ruby answers them.
-  EQUALITY_BUILT = ["[a, b].index(7)", "[a, b].find_index(7)", "[1, 7].index(a)"].freeze
+  EQUALITY_BUILT = ["[a, b].uniq", "sizes.counts.uniq", "[a, b].index(7)", "[a, b].find_index(7)", "[1, 7].index(a)"].freeze
 
   def test_equality_questions_on_game_numbers_are_refused
     assert_equal EQUALITY_QUESTIONS.sort, (EQUALITY_REFUSALS.keys + EQUALITY_BUILT).sort
@@ -3277,8 +3275,7 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   def test_equality_questions_on_game_numbers
-    known_gap("uniq and index", gap: "uniq, index, tally and other equality questions on game numbers build without a word and answer wrong",
-                                reads: %i[m n]) do
+    agrees("uniq and index", reads: %i[m n]) do
       a = 3
       b = 3
       m = n = 0
