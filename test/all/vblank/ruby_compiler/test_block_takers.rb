@@ -134,7 +134,7 @@ class TestBlockTakers < Minitest::Test
   # The names of +owner+'s methods that take a block, by name or with `yield`.
   def block_methods(owner, names)
     names.select do |name|
-      method = owner.instance_method(name)
+      method = VBlank::RubyCompiler::Calls.behind_setup_walker(owner.instance_method(name))
       TAKERS.takes_block?(method) || yields?(definition_of(method))
     end
   end
