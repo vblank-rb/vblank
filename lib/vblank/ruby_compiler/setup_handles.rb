@@ -29,7 +29,7 @@ module VBlank
 
           walked.module_eval(<<~RUBY, __FILE__, __LINE__ + 1)
             def #{name}(*arguments, **keywords)
-              return super if block_given? || !RubyCompiler::SetupHandles.walks_in_setup?
+              return super if block_given? || !RubyCompiler::SetupHandles.walks_in_setup?(caller_locations(1, 1).first)
               RubyCompiler::SetupHandles.walk(self, :#{name}, arguments, keywords)
             end
           RUBY
@@ -65,9 +65,21 @@ module VBlank
 
       # Is a game on the compiler being read above its loop, with no library method walked there
       # already?
-      def walks_in_setup?
+      def walks_in_setup?(called_from = nil)
+        return false if called_by_library_code?(called_from)
+
         builder = Builder::Session.builder
         RubyCompiler.compiling?(builder) && builder.walks_handle_methods_in_setup?
+      end
+
+      # Was a handle's method called from a line of VBlank's own that is not written as game code?
+      # A verb that makes the handle and records its trees (`sprite` calling `draw_initial`) runs
+      # as Ruby, and so does what it calls.
+      def called_by_library_code?(location)
+        return false if location.nil?
+
+        path = location.absolute_path.to_s
+        path.start_with?(VBlank::LIBRARY_FOLDER) && !RubyCompiler.library_game_code?(path)
       end
 
       # Walks +name+ of +receiver+, a handle, as the game's code above the loop.
