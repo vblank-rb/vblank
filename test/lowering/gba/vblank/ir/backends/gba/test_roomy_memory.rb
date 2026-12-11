@@ -182,7 +182,7 @@ class TestRoomyMemory < Minitest::Test
       screen :bitmap
       hoard = list :hoard, capacity: 7300
       total = var :total, 0
-      func(:tally, fast: true) { 200.times { |n| total += ADDS_BY_ROUND[n] } }
+      func(:tally, fast: true) { 20.times { |m| 10.times { |k| total += ADDS_BY_ROUND[(m * 10) + k] } } }
       game_loop do
         hoard.push 1
         call :tally
@@ -202,7 +202,7 @@ class TestRoomyMemory < Minitest::Test
       hoard = list :hoard, capacity: 7300
       total = 0
       spin = var :spin, 0
-      func(:tally, fast: true) { 200.times { |n| spin += ADDS_BY_ROUND[n] } }
+      func(:tally, fast: true) { 20.times { |m| 10.times { |k| spin += ADDS_BY_ROUND[(m * 10) + k] } } }
       clear_screen :black
       repeat(8) { hoard.push 3 }
       repeat(8) { |n| total += hoard[n] }
@@ -230,7 +230,7 @@ class TestRoomyMemory < Minitest::Test
       rocks = pool :rock, x: 0, y: 0, capacity: 400
       dust = list :dust, capacity: 5700
       spin = var :spin, 0
-      func(:tally, fast: true) { 150.times { |n| spin += ADDS_BY_ROUND[n] } }
+      func(:tally, fast: true) { 15.times { |m| 10.times { |k| spin += ADDS_BY_ROUND[(m * 10) + k] } } }
       game_loop do
         rocks.spawn(x: 1, y: 2)
         rocks.each { |rock| rock.x += 1 }
@@ -253,7 +253,7 @@ class TestRoomyMemory < Minitest::Test
       cold = list :cold, capacity: 7300
       spin = var :spin, 0
       cold.push 1
-      game_loop { 300.times { |n| spin += ADDS_BY_ROUND[n] } }
+      game_loop { 20.times { |m| 15.times { |k| spin += ADDS_BY_ROUND[(m * 15) + k] } } }
     end
 
     assert_includes rom.built.placement.funcs, GBA::Placement::FRAME_ROUTINE
@@ -267,7 +267,9 @@ class TestRoomyMemory < Minitest::Test
       screen :bitmap
       trickle = list :trickle, capacity: TRICKLE_WORDS
       spin = var :spin, 0
-      func(:busy) { BUSY_ADDS.times { |n| spin += ADDS_BY_ROUND[n] } }
+      func(:busy) do
+        BUSY_ROWS.times { |m| BUSY_COLUMNS.times { |k| spin += ADDS_BY_ROUND[(m * BUSY_COLUMNS) + k] } }
+      end
       game_loop do
         trickle[3] = spin
         call :busy
@@ -276,7 +278,10 @@ class TestRoomyMemory < Minitest::Test
   end
 
   TRICKLE_WORDS = 6000
-  BUSY_ADDS = 600
+  # Each routine is a loop in a loop, which the build writes out: a loop of more than 64 turns is
+  # played, and its routine a few instructions.
+  BUSY_ROWS = 30
+  BUSY_COLUMNS = 20
 
   # A list a frame barely reads gives way to a routine it runs all the time, once the game is
   # measured. A word kept in the roomy memory costs a few cycles each time it is read, and a frame
@@ -303,8 +308,12 @@ class TestRoomyMemory < Minitest::Test
       trickle = list :trickle, capacity: SHARED_TRICKLE_WORDS
       spin = var :spin, 0
       where = 0
-      func(:left_work) { LEFT_ADDS.times { |n| spin += ADDS_BY_ROUND[n] } }
-      func(:right_work) { RIGHT_ADDS.times { |n| spin += ADDS_BY_ROUND[n] + 1 } }
+      func(:left_work) do
+        LEFT_ROWS.times { |m| LEFT_COLUMNS.times { |k| spin += ADDS_BY_ROUND[(m * LEFT_COLUMNS) + k] } }
+      end
+      func(:right_work) do
+        RIGHT_ROWS.times { |m| RIGHT_COLUMNS.times { |k| spin += ADDS_BY_ROUND[(m * RIGHT_COLUMNS) + k] + 1 } }
+      end
       scene(:left) { 3.times { call :left_work } }
       scene(:right) { call :right_work }
       game_loop do
@@ -316,8 +325,10 @@ class TestRoomyMemory < Minitest::Test
   end
 
   SHARED_TRICKLE_WORDS = 2500
-  LEFT_ADDS = 750
-  RIGHT_ADDS = 1375
+  LEFT_ROWS = 30
+  LEFT_COLUMNS = 25
+  RIGHT_ROWS = 55
+  RIGHT_COLUMNS = 25
 
   # ...AND the same in a game that keeps a set for each screen. Each screen's routine goes in its
   # own screen's set, and the list a frame barely touches is what gives way. Weighed as something
