@@ -12,6 +12,7 @@ require_relative "ruby_compiler/constants"        # The rule for a constant name
 require_relative "ruby_compiler/core_effects"     # Which core methods are pure
 require_relative "ruby_compiler/kinds"            # The kinds of value a played place holds
 require_relative "ruby_compiler/nil_places"       # What a place that may hold nil is on the console
+require_relative "ruby_compiler/thing_reference"   # A local that holds a thing of a pool
 require_relative "ruby_compiler/choices"          # The places that hold one of several objects
 require_relative "ruby_compiler/nil_answers"      # The reads of an Array whose nil the game can tell
 require_relative "ruby_compiler/state_names"      # The Symbols each variable of a Symbol may hold

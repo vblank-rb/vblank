@@ -977,6 +977,9 @@ module VBlank
       def held_kind(site, place) = @ruby_compiler_places.held_kind(site, place)
       def note_held_kind(site, kind) = @ruby_compiler_places.note_held_kind(site, kind)
 
+      # The pool the game declared named +name+ (ThingReference), or nil.
+      def declared_pool_named(name) = declared_pools.find { |pool| pool.name == name }
+
       # The number a place of a Symbol or nil holds for nil: one of the states' numbers, which no
       # name has.
       def nil_state_number = state_number(nil, nil)

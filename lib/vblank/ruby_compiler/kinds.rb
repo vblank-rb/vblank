@@ -300,6 +300,7 @@ module VBlank
           value = MadeVariable.as_made(value) if MadeVariable.record_value?(value) && !builder.choices.choice?(site) && !builder.room_class?(value.class)
           return ChoiceVariable.made(builder, name, value, place, site) if choice_made?(builder, value, site)
           return NilVariable.made(builder, name, site, place) if value.nil?
+          return ThingReference.made(builder, name, value, place, site) if ThingReference.holds?(value)
           return made_or_nil(builder, name, value, place, site) if value.is_a?(OrNil)
           return ObjectReference.made(builder, name, value, value.room, place, site) if value.is_a?(Made) && value.in_room?
           if value.is_a?(Made)

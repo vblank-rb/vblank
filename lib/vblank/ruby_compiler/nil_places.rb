@@ -22,11 +22,11 @@ module VBlank
         # What a place of an object of a room or nil holds for nil: the number of no slot.
         NIL_SLOT = -1
 
-        attr_reader :kind, :handle, :absent, :room, :choice, :made, :array, :source
+        attr_reader :kind, :handle, :absent, :room, :choice, :made, :array, :source, :pool
 
         # +choice+ is the Choice it is where it is not nil, +made+ the object kept by value, and +source+ the place it
         # was read from. +array+ is the Array it is where it is not nil (PooledArray).
-        def initialize(kind, handle, absent: nil, room: nil, choice: nil, made: nil, array: nil, source: nil)
+        def initialize(kind, handle, absent: nil, room: nil, choice: nil, made: nil, array: nil, source: nil, pool: nil) # rubocop:disable Metrics/ParameterLists -- what a place may hold
           @kind = kind
           @handle = handle
           @absent = absent
@@ -35,10 +35,11 @@ module VBlank
           @made = made
           @array = array
           @source = source
+          @pool = pool
         end
 
         # Is the value kept as the number of a slot, or where a row starts, or may it be?
-        def slots? = !@room.nil? || !@array.nil? || (!@choice.nil? && @choice.rooms?)
+        def slots? = !@room.nil? || !@array.nil? || !@pool.nil? || (!@choice.nil? && @choice.rooms?)
 
         # The classes of the objects it may be.
         def object_kinds = @choice ? @choice.members.map(&:kind).uniq : [@room&.kind || @made&.kind].compact
@@ -78,6 +79,7 @@ module VBlank
           when :flag then condition(builder, :!=, @handle, 0)
           when :state then State.new(handle: @handle)
           when :object then Made.in_room(@room, @handle).tap { |made| made.source = @source }
+          when :thing then DSL::Pool::Instance.new(@pool, @handle)
           when :choice then @choice
           when :made then @made
           when :array then @array
@@ -91,7 +93,7 @@ module VBlank
           case @kind
           when :flag then condition(builder, holds_nil ? :== : :!=, @handle, NIL_FLAG)
           when :state then condition(builder, holds_nil ? :== : :!=, @handle, builder.nil_state_number)
-          when :object, :choice, :array then condition(builder, holds_nil ? :< : :>=, @handle, 0)
+          when :object, :choice, :array, :thing then condition(builder, holds_nil ? :< : :>=, @handle, 0)
           else condition(builder, holds_nil ? :!= : :==, @absent, 0)
           end
         end
@@ -110,6 +112,10 @@ module VBlank
 
         def kind = Object.const_get(kind_name)
       end
+
+      # The pool whose thing a place that holds nil was found to be given (ThingReference), by its
+      # name.
+      ThingKind = Data.define(:pool_name)
 
       # A place that has been given nil and nothing else, as far as this build has seen. It takes its
       # kind from the first other value it is given, and the game is built again from the start
@@ -153,6 +159,7 @@ module VBlank
         private
 
         def learn(value, place)
+          return learn_thing(value, place) if value.is_a?(DSL::Pool::Instance) || (value.is_a?(OrNil) && value.kind == :thing)
           return learn_handle(value) if Kinds.read_only_handle?(value)
           return learn_array(value, place) if @builder.made_arrays.array?(value) || (value.is_a?(OrNil) && value.array)
 
@@ -162,6 +169,20 @@ module VBlank
           # It held nil before, as code walked again will read it.
           @held.become_or_nil!(place) if kind == :choice
         end
+
+        # A place given a thing of a pool (ThingReference): it keeps the number of the thing's slot.
+        # One kept past the pass would hold the number of a slot that another thing may take, so it
+        # is refused.
+        def learn_thing(value, place)
+          raise Refused.not_built_yet(place, "A thing of a pool, kept in a place that lasts past the pass,") if @counted
+
+          kind = ThingKind.new(pool_name: pool_of(value).name)
+          @builder.note_held_kind(@site, kind)
+          @held = variable_of(kind)
+        end
+
+        # The pool of the thing +value+ is, or of the thing it may be.
+        def pool_of(value) = value.is_a?(OrNil) ? value.pool : Places.field_start(value, :@pool)
 
         # A place given a handle setup made (a status bar a routine declares and another moves)
         # holds that one handle from here on: it is made once, where its line is built, and no pass
@@ -209,6 +230,7 @@ module VBlank
           name = @builder.reserve_free_variable_name(@builder.compiled_places.name_beside_setup(@name))
           case kind
           when MadeKind then MadeVariable.absent(@builder, name, kind, @site)
+          when ThingKind then ThingReference.new(@builder, name, @builder.declared_pool_named(kind.pool_name), site: @site, or_nil: true)
           when :number, :fraction
             or_nil(@builder.var(name, kind == :number ? 0 : 0.0), kind, absent: Variable.absent_variable(@builder, name, 1))
           when :flag then or_nil(@builder.var(name, OrNil::NIL_FLAG, width: :byte), kind)
