@@ -2,6 +2,7 @@
 
 require "test_helper"
 require "differential"
+require "compiled_program"
 
 # Sprites drawn in an order the game works out. A top-down game draws whichever character
 # stands lower on the screen in front: walk round below something and you are drawn over it,
@@ -15,12 +16,18 @@ require "differential"
 # test/lowering/gba/vblank/builder/test_draw_in_order_cartridge.rb, which plays the game kept
 # here in DrawInOrderGames.
 module DrawInOrderGames
+  include CompiledProgram
   include SharedConstants # Builder, which the games below name from inside the module
 
   BLOCK = Ractor.make_shareable(Array.new(16) { "#" * 16 }.join("\n"))
   ENEMY_AT = [60, 60].freeze
 
-  private def program(&block)
+  # Built on the compiler: a pool's `each` is game code, which only the compiler reads.
+  private def program(&block) = compiled_program(&block)
+
+  # Built as written, for a test that changes the finished tree by hand, or that holds one number
+  # under two names, which the compiler refuses.
+  private def raw_program(&block)
     b = Builder.new
     b.instance_eval(&block)
     b.finalize_program
@@ -111,7 +118,7 @@ module DrawInOrderGames
   private def hand_ordered_program(&game)
     block = BLOCK
     enemy_at = ENEMY_AT
-    prog = program do
+    prog = raw_program do
       screen :tiled
       image(:enemy, "#" => :red) { block }
       image(:hero, "#" => :green) { block }
@@ -678,7 +685,7 @@ class TestDrawInOrder < Minitest::Test
   def test_taking_turns_by_a_number_of_the_games_own
     block = BLOCK
     at = TURNS_AT
-    prog = program do
+    prog = raw_program do
       screen :tiled
       image(:block_red, "#" => :red) { block }
       image(:block_green, "#" => :green) { block }

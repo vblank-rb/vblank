@@ -2,6 +2,7 @@
 
 require "test_helper"
 require "differential"
+require "compiled_program"
 
 # The console lends its groups of sprite colours to the lists things on screen are wearing.
 # A game whose things between them wear more lists than the console has groups still fits,
@@ -14,6 +15,8 @@ require "differential"
 
 # The games both files play.
 module SpriteBorrowedColorsGames
+  include CompiledProgram
+
   OWN = [:transparent, :red, :green].freeze
 
   # An 8x8 thing, left half the first colour of its list and right half the second.
@@ -26,26 +29,38 @@ module SpriteBorrowedColorsGames
   # Kind +n+'s list: two colours no other kind has.
   def self.colors_of_kind(n) = [:transparent, VBlank::Graphics::Color.rgb(n, 31 - n, 5), VBlank::Graphics::Color.rgb(31 - n, n, 9)]
 
+  # A game that walks no pool, built as written.
   private def built(&body)
-    klass = SpriteBorrowedColorsGames
     builder = VBlank::Builder.new
     builder.instance_eval do
       screen :tiled
       image :ship, width: 8, height: 8, data: SHIP, colors: OWN
-      (0...KINDS).each { |n| colors :"kind#{n}", klass.colors_of_kind(n) }
+      (0...KINDS).each { |n| colors :"kind#{n}", SpriteBorrowedColorsGames.colors_of_kind(n) }
       instance_eval(&body)
     end
     builder.finalize_program
     builder.program
   end
 
+  # The thing's picture and the twenty kinds' lists, declared by a game that walks a pool: its
+  # block is built on the compiler (CompiledProgram) and calls this back as
+  # `test.declare_ship_and_kinds(self)`. Public for that reason.
+  def declare_ship_and_kinds(game)
+    klass = SpriteBorrowedColorsGames
+    game.instance_eval do
+      screen :tiled
+      image :ship, width: 8, height: 8, data: SHIP, colors: OWN
+      (0...KINDS).each { |n| colors :"kind#{n}", klass.colors_of_kind(n) }
+    end
+  end
+
   # Things of every kind in turn: one made every third pass, each standing at a place of
   # its kind's own and gone nine passes later, so three or four are on screen at a time and
-  # every spare group has been lent out by the fiftieth pass. +before+ declares more above
-  # the loop; +each_pass+ runs in it, handed the pass number.
-  private def things_coming_and_going(before: nil, &each_pass)
-    built do
-      instance_exec(&before) if before
+  # every spare group has been lent out by the fiftieth pass.
+  private def things_coming_and_going
+    test = self
+    compiled_program do
+      test.declare_ship_and_kinds(self)
       things = pool :thing, x: 0, y: 0, kind: 0, age: 0, capacity: 4, image: :ship
       made = var :made, 0
       tick = var :tick, 0
@@ -60,7 +75,84 @@ module SpriteBorrowedColorsGames
           thing.remove if thing.age > 9
           thing.draw_with KIND_LISTS, showing: thing.kind
         end
-        instance_exec(tick, &each_pass) if each_pass
+      end
+    end
+  end
+
+  # The same, under a red tint.
+  private def things_coming_and_going_tinted
+    test = self
+    compiled_program do
+      test.declare_ship_and_kinds(self)
+      things = pool :thing, x: 0, y: 0, kind: 0, age: 0, capacity: 4, image: :ship
+      made = var :made, 0
+      tick = var :tick, 0
+      game_loop do
+        tick += 1
+        if tick % 3 == 1
+          things.spawn x: ((made % 10) * 20) + 10, y: ((made / 10) % 2 * 20) + 40, kind: made % KINDS
+          made += 1
+        end
+        things.each do |thing|
+          thing.age += 1
+          thing.remove if thing.age > 9
+          thing.draw_with KIND_LISTS, showing: thing.kind
+        end
+        tint :red, 40
+      end
+    end
+  end
+
+  # The same, beside a sprite that never moves and is drawn with one list the whole game.
+  private def things_coming_and_going_beside_a_still_ship
+    test = self
+    compiled_program do
+      test.declare_ship_and_kinds(self)
+      sprite(:ship, at: [200, 120]).draw_with :kind5
+      things = pool :thing, x: 0, y: 0, kind: 0, age: 0, capacity: 4, image: :ship
+      made = var :made, 0
+      tick = var :tick, 0
+      game_loop do
+        tick += 1
+        if tick % 3 == 1
+          things.spawn x: ((made % 10) * 20) + 10, y: ((made / 10) % 2 * 20) + 40, kind: made % KINDS
+          made += 1
+        end
+        things.each do |thing|
+          thing.age += 1
+          thing.remove if thing.age > 9
+          thing.draw_with KIND_LISTS, showing: thing.kind
+        end
+      end
+    end
+  end
+
+  # The same, beside a sprite that is hidden from the fifth pass to the fiftieth.
+  private def things_coming_and_going_beside_a_hidden_ship
+    test = self
+    compiled_program do
+      test.declare_ship_and_kinds(self)
+      watcher = sprite(:ship, at: [200, 120])
+      things = pool :thing, x: 0, y: 0, kind: 0, age: 0, capacity: 4, image: :ship
+      made = var :made, 0
+      tick = var :tick, 0
+      game_loop do
+        tick += 1
+        if tick % 3 == 1
+          things.spawn x: ((made % 10) * 20) + 10, y: ((made / 10) % 2 * 20) + 40, kind: made % KINDS
+          made += 1
+        end
+        things.each do |thing|
+          thing.age += 1
+          thing.remove if thing.age > 9
+          thing.draw_with KIND_LISTS, showing: thing.kind
+        end
+        watcher.draw_with :kind7
+        if tick > 4 && tick < 50
+          watcher.hide
+        else
+          watcher.show
+        end
       end
     end
   end
@@ -76,7 +168,7 @@ class TestSpriteBorrowedColors < Minitest::Test
 
   # A list's colours go in through the tint in force, as any list's do.
   def test_lent_colors_go_in_through_a_tint
-    tinted = things_coming_and_going { |_tick| tint :red, 40 }
+    tinted = things_coming_and_going_tinted
 
     [4, 25].each { |frames| assert_backends_agree(tinted, frames: frames) }
   end
@@ -84,7 +176,7 @@ class TestSpriteBorrowedColors < Minitest::Test
   # A sprite that never moves, drawn with one list the whole game, keeps that list's group
   # while every other group is lent and lent again around it.
   def test_a_sprite_that_never_moves_keeps_its_group
-    still = things_coming_and_going(before: -> { sprite(:ship, at: [200, 120]).draw_with :kind5 })
+    still = things_coming_and_going_beside_a_still_ship
 
     [50, 70].each { |frames| assert_backends_agree(still, frames: frames) }
   end
@@ -92,15 +184,7 @@ class TestSpriteBorrowedColors < Minitest::Test
   # Hidden, a sprite wears nothing, so its group goes to other lists; shown again, it
   # borrows one afresh and its colours are copied in again.
   def test_a_sprite_shown_again_borrows_again
-    watcher = nil
-    hidden = things_coming_and_going(before: -> { watcher = sprite(:ship, at: [200, 120]) }) do |tick|
-      watcher.draw_with :kind7
-      if tick > 4 && tick < 50
-        watcher.hide
-      else
-        watcher.show
-      end
-    end
+    hidden = things_coming_and_going_beside_a_hidden_ship
 
     [45, 52, 60].each { |frames| assert_backends_agree(hidden, frames: frames) }
   end
@@ -109,7 +193,9 @@ class TestSpriteBorrowedColors < Minitest::Test
   # the groups lent out are written again from the lists that hold them. The second scene has
   # a sprite of its own drawn with a list that borrows too.
   def test_lent_colors_survive_a_scene_taking_over
-    switching = built do
+    test = self
+    switching = compiled_program do
+      test.declare_ship_and_kinds(self)
       image :dot, width: 8, height: 8, data: Array.new(64, :blue), colors: %i[transparent blue white]
       things = pool :thing, x: 0, y: 0, kind: 0, capacity: 4, image: :ship
       4.times { |n| things.spawn x: 10 + (n * 20), y: 40, kind: n * 3 }

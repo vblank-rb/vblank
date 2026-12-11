@@ -2,12 +2,14 @@
 
 require "test_helper"
 require "differential"
+require "compiled_program"
 
 # A sprite that draws with a different set of colours while the game runs — a character that
 # cannot be hit flashing warm, a poisoned enemy turning green. Its picture does not change:
 # every pixel keeps its place in the sprite's own list of colours, and only the colours those
 # places show are swapped for the ones in another list.
 class TestSpriteDrawsWith < Minitest::Test
+  include CompiledProgram
   include Differential
 
   OWN = [:transparent, :red, :green].freeze
@@ -301,8 +303,7 @@ class TestSpriteDrawsWith < Minitest::Test
   # Two ships in a pool, and only the one on the right is hurt. After a few frames the hurt
   # one is removed and a new one spawned into its slot, which must not inherit its colours.
   private def pool_program(respawn_at: nil)
-    builder = Builder.new
-    builder.instance_eval do
+    program = compiled_program do
       screen :tiled
       image :ship, width: 8, height: 8, data: SHIP, colors: OWN
       colors :hurt, HURT
@@ -323,8 +324,6 @@ class TestSpriteDrawsWith < Minitest::Test
         ships.spawn x: 80, y: 40 if respawn_at && frame == respawn_at
       end
     end
-    builder.finalize_program
-    builder.program
   end
 
   def test_each_instance_of_a_pool_draws_with_its_own_choice
@@ -343,8 +342,7 @@ class TestSpriteDrawsWith < Minitest::Test
   # A pool that reuses its oldest instance when full takes a different spawn path; the new
   # instance still starts in its own colours.
   def test_an_instance_that_takes_over_the_oldest_slot_starts_in_its_own_colors
-    builder = Builder.new
-    builder.instance_eval do
+    program = compiled_program do
       screen :tiled
       image :ship, width: 8, height: 8, data: SHIP, colors: OWN
       colors :hurt, HURT
@@ -359,8 +357,7 @@ class TestSpriteDrawsWith < Minitest::Test
         ships.spawn x: 80, y: 40 if frame == 3
       end
     end
-    builder.finalize_program
-    i = game_player.run(builder.program, frames: 5)
+    i = game_player.run(program, frames: 5)
 
     assert_equal Color.resolve(:red), i.screen.pixel(81, 41)
   end
@@ -369,8 +366,7 @@ class TestSpriteDrawsWith < Minitest::Test
   # pool of one list takes the hash as draw_with that list; poses of several lists are in
   # test/pose_color_list_tests.rb, since the Advance refuses such a pool.
   def test_an_instance_told_a_list_for_its_list_draws_with_it_then_its_own_again
-    builder = Builder.new
-    builder.instance_eval do
+    program = compiled_program do
       screen :tiled
       colors :ship_colors, OWN
       image :ship, width: 8, height: 8, data: SHIP, colors: :ship_colors
@@ -387,11 +383,10 @@ class TestSpriteDrawsWith < Minitest::Test
         end
       end
     end
-    builder.finalize_program
-    hurt = game_player.run(builder.program, frames: 3)
+    hurt = game_player.run(program, frames: 3)
 
     assert_equal [Color.resolve(:red), Color.resolve(:yellow)], [hurt.screen.pixel(41, 41), hurt.screen.pixel(81, 41)]
-    healed = game_player.run(builder.program, frames: 7)
+    healed = game_player.run(program, frames: 7)
 
     assert_equal [Color.resolve(:red), Color.resolve(:red)], [healed.screen.pixel(41, 41), healed.screen.pixel(81, 41)]
   end
