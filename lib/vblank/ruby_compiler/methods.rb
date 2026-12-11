@@ -440,10 +440,12 @@ module VBlank
       # and takes its arguments away.
       def rest_parameter_is_built?(rest) = rest.nil? || rest.is_a?(Prism::RestParameterNode)
 
-      # Is +rest+, a method's `**names` or none, one the walk gives? Only a named `**names` is.
-      # It holds the keywords the method does not name, as a Hash.
+      # Is +rest+, a method's `**names` or none, one the walk gives? Only a named `**names` of a
+      # method is: it holds the keywords the method does not name, as a Hash. A lambda's is not.
       def keyword_rest_is_built?(rest)
-        rest.nil? || (rest.is_a?(Prism::KeywordRestParameterNode) && !rest.name.nil?)
+        return true if rest.nil?
+
+        rest.is_a?(Prism::KeywordRestParameterNode) && !rest.name.nil? && @found.node.is_a?(Prism::DefNode)
       end
 
       # The keywords given that +parameters+ does not name, which `**names` holds. A Hash of items
