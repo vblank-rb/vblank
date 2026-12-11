@@ -176,7 +176,6 @@ module VBlank
       # are Ruby's own. What a class mixes in says nothing of whose its objects are.
       def defined_in(kind) = kind.ancestors.grep(Class).lazy.filter_map { |each| OutsideReach.file_of(each) }.first
 
-
       # What +object+ holds now (Shape).
       def shape_of(object)
         case object
@@ -213,13 +212,25 @@ module VBlank
 
       def locals_of(block) = OutsideState.locals_of(block)
 
-      # The locals a block can reach where it was made, each its name then its value. None for a block made from a Symbol,
-      # or one made shareable, which has no Binding to ask.
+      # The locals a block can reach where it was made, each its name then its value. None for a
+      # block made from a Symbol, or one made shareable, which has no Binding to ask.
+      #
+      # Only the locals the block's code names: a local the method assigns after the block is in the
+      # Binding too, and no line of the block reads or sets it, so putting it back would undo what
+      # the method did with it since.
       def self.locals_of(block)
         held = block.binding
-        held.local_variables.flat_map { |name| [name, held.local_variable_get(name)] }
+        named = local_names_in(block)
+        held.local_variables.select { |name| named.nil? || named.include?(name) }.flat_map { |name| [name, held.local_variable_get(name)] }
       rescue ArgumentError
         []
+      end
+
+      # The names of the locals +block+'s code reads or sets, or nil where its tree cannot be found.
+      def self.local_names_in(block)
+        SetupWatch.reads_of(Source.tree_of(block).node).locals
+      rescue Refused
+        nil
       end
 
       # Each constant written in one of the game's files, or in the file of setup or of a block around it, its full name
