@@ -75,21 +75,24 @@ class TestUnpackingRoutineShapes < Minitest::Test
     end
   end
 
-  # What the copy holds is worked out as the routine runs, so it cannot be one of the names
-  # a `*names` holds.
-  def test_a_value_read_from_the_copy_given_to_a_rest_parameter_is_refused
-    Dir.mktmpdir do |folder|
-      from = original(folder)
-      refused("a played value in *names", /`\*names` given a value the game works out/, on: :compiled) do
-        pack = data_pack(from: from, version: "1") do |slots|
-          slots.numbers :out, count: 8, width: :byte, signed: false
-          slots.fill_from_copy { |copy, given| given[:out][0] = UnpackingShapes.counted(1, copy.byte(SPEEDS_AT)) }
-        end
-        out = table :out, pack[:out]
-        game_loop { out[0] }
+# What the copy holds is worked out as the routine runs, and it is one of the names a `*names`
+# holds: the method counts the names, so the count is known before any value is.
+def test_a_value_read_from_the_copy_given_to_a_rest_parameter_is_counted
+  Dir.mktmpdir do |folder|
+    from = original(folder)
+    _packs, player = packs_and_player do
+      pack = data_pack(from: from, version: "1") do |slots|
+        slots.numbers :out, count: 8, width: :byte, signed: false
+        slots.fill_from_copy { |copy, given| given[:out][0] = UnpackingShapes.counted(1, copy.byte(SPEEDS_AT)) }
       end
+      out = table :out, pack[:out]
+      total = 0
+      game_loop { total = out[0] }
     end
+
+    assert_equal 2, player[:total]
   end
+end
 
   # `bytes.each_byte.with_index { |byte, n| ... }` of Strings a Hash of the port's own holds,
   # one past the most rounds the build writes out.

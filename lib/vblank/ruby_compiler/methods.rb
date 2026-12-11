@@ -522,13 +522,13 @@ module VBlank
       end
 
       # The arguments past the required and optional ones, which `*names` holds: an Array of
-      # what is known while building, as `[a, b]` written in the line is. One the game works
-      # out is not built, since the Array would have to be made as the game plays.
+      # what is known while building, as `[a, b]` written in the line is, or one holding values
+      # the game works out, kept item by item as a written-out Array of them is (PlayedArray).
       def rest_arguments(parameters, arguments, node)
         spare = arguments.drop(parameters.requireds.size + parameters.optionals.size)
-        if spare.any? { |given| played?(given) || given.is_a?(Kinds::Made) }
-          refuse_not_built!(node, "`#{parameters.rest.slice}` given a value the game works out, in `#{call_word(node)}`,")
-        end
+        worked_out = spare.any? { |given| played?(given) || given.is_a?(Kinds::Made) }
+        return Walk::PlayedArray.new(items: spare.freeze) if worked_out
+
         spare.freeze.tap { |held| @builder.made_arrays.note_rest(held, parameters.rest.name) }
       end
 
