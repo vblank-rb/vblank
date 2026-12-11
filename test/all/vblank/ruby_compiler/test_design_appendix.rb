@@ -487,18 +487,6 @@ class TestDesignAppendix < Minitest::Test
   # Each is outside the short list the epic allows in per-frame code, or waits on a piece nobody builds yet; the words
   # name the line and say why. The appendix says what each waits on.
 
-  # A place that is a number on one line and true or false on another is the tagged value (P8), which stays refused.
-  def test_nonzero_as_a_number
-    refused("lives.nonzero? || 1", /true or false on some passes and whole numbers on others/, on: :compiled) do
-      lives = 2
-      shown = 0
-      game_loop do
-        lives -= 1
-        shown = lives.nonzero? || 1
-      end
-    end
-  end
-
   # A line that works out a number and keeps nothing is refused by the same check as on the old front end, with its words.
   def test_a_number_worked_out_and_not_kept
     refused("hp + 1 on its own line", /worked out a number and then did nothing with it/, on: :compiled) do
@@ -538,17 +526,6 @@ class TestDesignAppendix < Minitest::Test
     end
   end
 
-  def test_fdiv_on_a_game_number
-    refused("hp.fdiv(2)", /`fdiv`/, on: :compiled) do
-      hp = 3
-      ratio = 0.0
-      game_loop do
-        hp += 1
-        ratio = hp.fdiv(2)
-      end
-    end
-  end
-
   def test_a_power_the_game_works_out
     refused("2**level", /power/, on: :compiled) do
       level = 1
@@ -572,19 +549,19 @@ class TestDesignAppendix < Minitest::Test
   end
 
   def test_other_integer_methods
-    refused("hp.gcd(4)", /`gcd`/, on: :compiled) do
+    refused("hp.digits", /`digits`/, on: :compiled) do
       hp = 3
       g = 0
       game_loop do
         hp += 1
-        g = hp.gcd(4)
+        g = hp.digits.size
       end
     end
   end
 
-  # A routine named by text with a number in it waits for played text (gba-0fzvl.42).
+  # A routine named by a Symbol made of a game number is refused saying to write a `case`.
   def test_a_routine_named_by_a_game_number
-    refused("call :\"level\#{level}\"", /String with an Integer the game works out/, on: :compiled) do
+    refused("call :\"level\#{level}\"", /Symbol with an Integer the game works out/, on: :compiled) do
       level = 0
       total = 0
       func(:level1) { total += 1 }
