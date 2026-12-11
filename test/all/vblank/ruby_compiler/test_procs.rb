@@ -50,6 +50,19 @@ class TestProcs < Minitest::Test
   include RubyAnswers
 
   # One shared between Ractors has no binding, and one of a Symbol no code.
+# A Proc made from a Symbol asks the Symbol's method of its first argument, given the rest.
+def test_a_proc_made_from_a_symbol_asks_the_method_of_its_first_argument
+  agrees("add = :+.to_proc; add.call(m, 3); :succ.to_proc", reads: %i[m n], passes: 4, on: COMPILER) do
+    m = n = 0
+    add = :+.to_proc
+    next_of = :succ.to_proc
+    game_loop do
+      m = add.call(m, 3)
+      n = next_of.call(m)
+    end
+  end
+end
+
   def test_a_proc_with_no_binding
     refused("a shareable block called", /A Proc made to be shared between Ractors/, on: :compiled) do
       step = Ractor.shareable_proc { 4 }
@@ -532,8 +545,7 @@ class TestProcs < Minitest::Test
     "break" => [/`break` out of a game block/, proc { m = 0; add = -> { m += 1; break if m > 2 }; game_loop { add.call } }],
     "an Array taken apart" => [/An Array taken apart into the names of a proc/, proc { m = 0; add = proc { |a, b| m += a + b }; game_loop { add.call([1, 2]) } }],
     "itself" => [/A method that calls itself/, proc { m = 0; add = nil; add = -> { m += 1; add.call }; game_loop { add.call } }],
-    "of a Symbol" => [/A Proc made from a method or a Symbol/, proc { m = 0; add = :succ.to_proc; game_loop { m = add.call(m) } }],
-    "of a method" => [/A Proc made from a method or a Symbol/, proc { m = 0; add = ProcPart.new.method(:add_twice).to_proc; game_loop { m += 1; add.call(m) } }], # rubocop:disable VBlank/ReachAround -- what is refused
+    "of a method" => [/A Proc made from a method/, proc { m = 0; add = ProcPart.new.method(:add_twice).to_proc; game_loop { m += 1; add.call(m) } }], # rubocop:disable VBlank/ReachAround -- what is refused
     "a library" => [/A Proc of VBlank's own/, proc { m = 0; own = VBlank::Messages::MadeNames::DIGIT_WORDS; game_loop { m += 1; own.call(m) } }],
     "another of its methods" => [/`curry` on Proc/, proc { m = 0; add = ->(a) { m += a }; game_loop { add.curry } }]
   }.freeze

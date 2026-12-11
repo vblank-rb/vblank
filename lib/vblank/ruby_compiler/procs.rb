@@ -38,13 +38,26 @@ module VBlank
         # One made from a method or a Symbol has no code of its own: no iseq, or, from Ruby 4.1,
         # the line of a `def`.
         made_from_method = RubyVM::InstructionSequence.of(block).nil? || !Source.written_as_block?(block)
-        refuse_not_built!(node, "A Proc made from a method or a Symbol") if made_from_method
+        return call_symbol_proc(node, block, arguments, keywords) if made_from_method && symbol_proc_name(block)
+        refuse_not_built!(node, "A Proc made from a method") if made_from_method
         refuse_not_built!(node, "A Proc of VBlank's own") if block.source_location.first.start_with?(VBlank::LIBRARY_FOLDER)
 
         binding = Procs.binding_of(block) or refuse_not_built!(node, "A Proc made to be shared between Ractors")
         in_called_walk(node, Source.tree_of(block), binding, binding.receiver, arguments, keywords) do |walk, given, given_keywords|
           walk.call_proc(block, given, node, wanted: !unused?(node), keywords: given_keywords)
         end
+      end
+
+      # The name a Proc made from a Symbol (`:succ.to_proc`) calls, or nil for any other Proc. Ruby
+      # shows it in the Proc's own description, `(&:succ)`.
+      def symbol_proc_name(block) = block.inspect[/\(&:([^)\s]+)\)/, 1]&.to_sym
+
+      # `proc.call(receiver, *arguments)` of a Proc made from a Symbol: the Symbol's method of the
+      # first argument, given the rest.
+      def call_symbol_proc(node, block, arguments, keywords)
+        refuse_not_built!(node, "A Proc made from a Symbol, given no receiver,") if arguments.empty?
+
+        apply(node, settled(arguments.first, node), symbol_proc_name(block), arguments.drop(1), keywords)
       end
 
       # The locals of +block+'s body, given +arguments+.
