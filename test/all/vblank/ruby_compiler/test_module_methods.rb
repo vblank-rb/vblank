@@ -51,7 +51,7 @@ end
 # A function that asks VBlank's own for an answer.
 module FunctionsAskingTheLibrary
   RED_LINE = __LINE__ + 1
-  def self.red = VBlank::Graphics::Color.resolve(:red)
+  def self.red = VBlank::Graphics::Color.from_hex("ff0000")
 end
 
 # A class whose `size` is a method Ruby's library writes for it.
@@ -204,13 +204,13 @@ class TestModuleMethods < Minitest::Test
   end
 
   def test_vblank_s_own_are_refused
-    refused("VBlank's", /`resolve`, a method of VBlank's own,/, on: :compiled) { m = 0; game_loop { m += VBlank::Graphics::Color.resolve(:red) } }
+    refused("VBlank's", /`from_hex`, a method of VBlank's own,/, on: :compiled) { m = 0; game_loop { m += VBlank::Graphics::Color.from_hex("ff0000") } }
   end
 
   # The refusal names the game's line that called the method, not the library's line that defines it.
   def test_vblank_s_own_called_by_a_game_method_is_refused_at_the_game_s_line
     line = FunctionsAskingTheLibrary::RED_LINE
-    refused("VBlank's", /test_module_methods\.rb:#{line}: `resolve`, a method of VBlank's own,/, on: :compiled) do
+    refused("VBlank's", /test_module_methods\.rb:#{line}: `from_hex`, a method of VBlank's own,/, on: :compiled) do
       m = 0
       game_loop { m += FunctionsAskingTheLibrary.red }
     end
