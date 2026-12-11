@@ -472,7 +472,7 @@ class TestRefusals < Minitest::Test
     refused("n == st two kinds", /`==` of two values that may be nil, of two kinds,/, on: :compiled) { m = 0; n = nil; s = nil; game_loop { m += 1; n = m if m == 2; n = nil if m == 3; s = :a if m == 2; s = nil if m == 4; m += 1 if n == s } }
     refused("number given nil names", /`gcd` given a value that may be nil/, on: :compiled) { m = 0; n = nil; game_loop { m += 1; n = m if m == 2; n = nil if m == 3; m += 3.gcd(n) } }
     refused("case n when OwnCase", /A `when` of a class with its own `===` on a value that may be nil/, on: :compiled) { m = 0; n = nil; game_loop { m += 1; n = m if m == 2; n = nil if m == 3; case n when RefusedMaybeOwnCase then m += 10 end } }
-    refused("&. &blk", /A block given to `hit`/, on: :compiled) { m = 0; a = RefusedMaybeA.new(1); b = proc { }; game_loop { m += 1; a&.hit(&b) } }
+    refused("&. &blk", /`&b` given to `hit`/, on: :compiled) { m = 0; a = RefusedMaybeA.new(1); b = proc { }; game_loop { m += 1; a&.hit(&b) } }
   end
 
   def test_once_and_make_once

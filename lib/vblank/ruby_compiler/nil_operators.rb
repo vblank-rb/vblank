@@ -452,7 +452,6 @@ module VBlank
       # its block not run, as Ruby skips them; the call otherwise. As a +test+, whether that is
       # true.
       def safe_call(node, test: false)
-        refuse_not_built!(node, "A block given to `#{node.name}`") if node.block && !handed_safe_block?(node)
         receiver = value(node.receiver)
         return nil if receiver.nil?
 
@@ -472,11 +471,6 @@ module VBlank
           call.call.tap { |given| discard_answer(node, given) } if holds
         end
         test ? truth(answer) : answer
-      end
-
-      # Is the block of the safe call at +node+ a game block, or a name handed as one (`&:none?`)?
-      def handed_safe_block?(node)
-        node.block.is_a?(Prism::BlockNode) || (node.block.is_a?(Prism::BlockArgumentNode) && node.block.expression.is_a?(Prism::SymbolNode))
       end
 
       # The call at +node+ made on +receiver+, Taken.

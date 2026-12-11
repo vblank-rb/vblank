@@ -108,6 +108,20 @@ class TestNilOperators < Minitest::Test
 
   # --- a || b and a && b kept for what they give ---
 
+  # A block kept in a local and handed to a safe call runs where the receiver is there, not on nil.
+  def test_a_block_handed_to_a_safe_call_runs_only_on_a_receiver_that_is_there
+    agrees("xs&.each(&add)", reads: %i[m], passes: 6, on: COMPILER) do
+      m = 0
+      xs = [10, 20]
+      add = proc { |item| m += item }
+      game_loop do
+        m += 1
+        xs = nil if m > 3
+        xs&.each(&add)
+      end
+    end
+  end
+
   def test_a_value_or_another
     agrees("m = n || k; m = n && n + 1", reads: %i[m o p], passes: 8, on: COMPILER) do
       n = nil
