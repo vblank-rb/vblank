@@ -413,7 +413,7 @@ module VBlank
         return {} if parameters.nil?
 
         unless rest_parameter_is_built?(parameters.rest) && parameters.posts.empty? && parameters.keywords.all? { |each| KEYWORD_PARAMETERS.include?(each.class) } &&
-               parameters.keyword_rest.nil? && (parameters.block.nil? || takes_block?(parameters.block)) && parameters.requireds.all?(Prism::RequiredParameterNode)
+               keyword_rest_is_built?(parameters.keyword_rest) && (parameters.block.nil? || takes_block?(parameters.block)) && parameters.requireds.all?(Prism::RequiredParameterNode)
           refuse_not_built!(parameters, "A #{@found.node.is_a?(Prism::DefNode) ? 'method' : 'lambda'} that takes `#{parameters.slice}`")
         end
         most = parameters.rest ? Float::INFINITY : parameters.requireds.size + parameters.optionals.size
@@ -431,6 +431,7 @@ module VBlank
           given = keywords.fetch(keyword.name) { in_scope(locals) { value(keyword.value) } }
           locals[keyword.name] = parameter(keyword.name, given, node)
         end
+        locals[parameters.keyword_rest.name] = keyword_rest_arguments(parameters, keywords, node) if parameters.keyword_rest
         locals[parameters.block.name] = @own_block if parameters.block&.name
         locals
       end
@@ -438,6 +439,23 @@ module VBlank
       # Is +rest+, a method's `*names` or none, one the walk gives? A `*` with no name is,
       # and takes its arguments away.
       def rest_parameter_is_built?(rest) = rest.nil? || rest.is_a?(Prism::RestParameterNode)
+
+      # Is +rest+, a method's `**names` or none, one the walk gives? Only a named `**names` is.
+      # It holds the keywords the method does not name, as a Hash.
+      def keyword_rest_is_built?(rest)
+        rest.nil? || (rest.is_a?(Prism::KeywordRestParameterNode) && !rest.name.nil?)
+      end
+
+      # The keywords given that +parameters+ does not name, which `**names` holds. A Hash of items
+      # known while building, as a Hash written out is: one the game works out is not built.
+      def keyword_rest_arguments(parameters, keywords, node)
+        taken = parameters.keywords.map(&:name)
+        kept = keywords.reject { |name, _| taken.include?(name) }
+        kept.each_value do |given|
+          refuse_not_built!(node, "`#{parameters.keyword_rest.slice}` given a value the game works out, in `#{call_word(node)}`,") if played?(given) || given.is_a?(Kinds::Made)
+        end
+        kept
+      end
 
       # The arguments past the required and optional ones, which `*names` holds: an Array of
       # what is known while building, as `[a, b]` written in the line is. One the game works
@@ -459,7 +477,7 @@ module VBlank
       def refuse_keywords_to_none!(node, parameters, keywords)
         return if keywords.empty?
 
-        refuse_not_built!(node, "Keywords given to `#{call_word(node)}`, which takes none,") if parameters.nil? || parameters.keywords.empty?
+        refuse_not_built!(node, "Keywords given to `#{call_word(node)}`, which takes none,") if parameters.nil? || (parameters.keywords.empty? && parameters.keyword_rest.nil?)
         refuse_not_built!(node, "A keyword that is not a Symbol, given to `#{call_word(node)}`,") unless keywords.keys.all?(Symbol)
       end
 
@@ -468,7 +486,7 @@ module VBlank
       def stop_on_keyword_mismatch!(node, parameters, keywords)
         taken = parameters.keywords.map(&:name)
         missing = parameters.keywords.filter_map { |each| each.name if each.is_a?(Prism::RequiredKeywordParameterNode) && !keywords.key?(each.name) }
-        unknown = keywords.keys - taken
+        unknown = parameters.keyword_rest ? [] : keywords.keys - taken
         words, names = missing.empty? ? ["unknown", unknown] : ["missing", missing]
         return if names.empty?
 
