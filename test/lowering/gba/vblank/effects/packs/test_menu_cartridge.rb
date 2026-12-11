@@ -9,16 +9,19 @@ require "all/vblank/effects/packs/test_menu"
 class TestMenuCartridge < Minitest::Test
   include MenuLayout
 
+  # The rows, named in this file so a menu block of the game can read them: a constant of another
+  # folder is not part of the game.
+  ROWS = MenuLayout::ROWS
+
   # ---- on a tiled screen ----
 
   def test_a_tiled_menu_moves_on_real_hardware
     require_emulator!
     rom = VBlank.build("TMENU", console: :gba, code: "BTMN", maker: "01", validate: false, out: nil, err: nil) do
       screen :tiled
-      labels = ROWS
       game_loop do
         menu(:main, at: [X, Y], spacing: SPACING, picked: :white, color: :gray) do |rows|
-          labels.each_with_index { |label, i| rows.item(label, enabled: i != 1) }
+          ROWS.each_with_index { |label, i| rows.item(label, enabled: i != 1) }
         end
       end
     end
@@ -41,11 +44,10 @@ class TestMenuCartridge < Minitest::Test
     require_emulator!
     rom = VBlank.build("MENU", console: :gba, code: "BMNU", maker: "01", validate: false, out: nil, err: nil) do
       screen :bitmap
-      labels = ROWS
       game_loop do
         clear_screen :black
         menu(:main, at: [X, Y], spacing: SPACING, picked: :white, color: :gray) do |rows|
-          labels.each_with_index { |label, i| rows.item(label, enabled: i != 1) }
+          ROWS.each_with_index { |label, i| rows.item(label, enabled: i != 1) }
         end
       end
     end

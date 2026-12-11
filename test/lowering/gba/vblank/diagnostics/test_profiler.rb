@@ -615,7 +615,7 @@ class TestProfiler < Minitest::Test
     rom = VBlank.build("PHLD2", console: :gba, code: "PHL2", maker: "01", out: nil, err: nil) do
       screen :bitmap
       clear_screen :black
-      state = var :state, 1
+      state = 1
       x = 0
 
       scene(:busy) { call :the_work; state = 2 } # leaves immediately
@@ -623,7 +623,7 @@ class TestProfiler < Minitest::Test
       func(:the_work) { repeat(2000) { x += 1 } }
 
       game_loop do
-        call({ 1 => :busy, 2 => :idle }, number: :state)
+        call({ 1 => :busy, 2 => :idle }, number: state)
       end
     end
 

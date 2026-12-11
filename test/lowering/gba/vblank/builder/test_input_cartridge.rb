@@ -86,8 +86,8 @@ class TestInputCartridge < Minitest::Test
     end
 
     assert_operator skip_of_held_branch(one), :>, 0, "BNE should jump forward over the set block"
-    assert_operator skip_of_held_branch(two), :>, skip_of_held_branch(one),
-                    "BNE should skip a bigger block farther"
+    assert_equal instructions(two).size - instructions(one).size, skip_of_held_branch(two) - skip_of_held_branch(one),
+                 "BNE should skip the extra statement and nothing past it"
   end
 
   # ========================================================================

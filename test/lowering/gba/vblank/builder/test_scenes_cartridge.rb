@@ -90,7 +90,7 @@ class TestScenesCartridge < Minitest::Test
 
   def test_scene_dispatch_with_input_transition
     rom = build do
-      state = var :state, 0
+      state = 0
       screen :bitmap
 
       scene :title do
@@ -104,7 +104,7 @@ class TestScenesCartridge < Minitest::Test
       end
 
       game_loop do
-        call({ 0 => :title, 1 => :playing }, number: :state)
+        call({ 0 => :title, 1 => :playing }, number: state)
       end
     end
     assert_operator rom.size, :>, 0

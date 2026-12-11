@@ -66,7 +66,7 @@ module ListReadingTests
   def test_a_list_declared_again_reads_at_the_last_declarations_capacity
     built = VBlank.build("LISTAGAIN", console: console, out: nil, err: nil) do
       screen :bitmap
-      n = var :n, 0
+      n = 0
       scene(:big) do
         list :marks, capacity: 8, full_of: 0
         n = 1
@@ -76,7 +76,7 @@ module ListReadingTests
         marks[1] = -5
         n = 2
       end
-      game_loop { call({ 0 => :big, 1 => :small }, number: :n) }
+      game_loop { call({ 0 => :big, 1 => :small }, number: n) }
     end
     got = cartridge(built)
 
