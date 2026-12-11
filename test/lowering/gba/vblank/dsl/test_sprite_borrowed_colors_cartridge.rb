@@ -61,7 +61,10 @@ class TestSpriteBorrowedColorsCartridge < Minitest::Test
   # once, a later one too: a pool short of one group from the start, and a ship wearing one
   # more list that shows only after the first frames have been read.
   def test_each_list_drawn_in_colors_not_its_own_is_named_once
-    told = words_logged_playing(built do
+    test = self
+    kind_lists = KIND_LISTS
+    told = words_logged_playing(compiled_program do
+      test.declare_ship_and_kinds(self)
       things = pool :thing, x: 0, y: 0, kind: 0, capacity: KINDS, image: :ship
       (GROUPS_LENT + 1).times { |n| things.spawn x: ((n % 10) * 20) + 10, y: ((n / 10) * 20) + 40, kind: n }
       colors :hero_colors, [:transparent, VBlank::Graphics::Color.rgb(1, 2, 30), VBlank::Graphics::Color.rgb(30, 2, 1)]
@@ -70,7 +73,7 @@ class TestSpriteBorrowedColorsCartridge < Minitest::Test
       game_loop do
         tick += 1
         hero.show if tick == 8
-        things.each { |thing| thing.draw_with KIND_LISTS, showing: thing.kind }
+        things.each { |thing| thing.draw_with kind_lists, showing: thing.kind }
         hero.draw_with :hero_colors
       end
     end)
@@ -81,10 +84,13 @@ class TestSpriteBorrowedColorsCartridge < Minitest::Test
 
   # +count+ things standing still, each wearing a list of its own.
   private def kinds_on_the_screen(count)
-    built do
+    test = self
+    kind_lists = KIND_LISTS
+    compiled_program do
+      test.declare_ship_and_kinds(self)
       things = pool :thing, x: 0, y: 0, kind: 0, capacity: KINDS, image: :ship
       count.times { |n| things.spawn x: ((n % 10) * 20) + 10, y: ((n / 10) * 20) + 40, kind: n }
-      game_loop { things.each { |thing| thing.draw_with KIND_LISTS, showing: thing.kind } }
+      game_loop { things.each { |thing| thing.draw_with kind_lists, showing: thing.kind } }
     end
   end
 
@@ -117,14 +123,17 @@ class TestSpriteBorrowedColorsCartridge < Minitest::Test
   # of things that found no group, which the profile reports, stays at nought.
   def test_things_off_the_screen_borrow_no_group
     shown = GROUPS_LENT
-    parked = built do
+    test = self
+    kind_lists = KIND_LISTS
+    parked = compiled_program do
+      test.declare_ship_and_kinds(self)
       things = pool :thing, x: 0, y: 0, kind: 0, capacity: KINDS, image: :ship
       shown.times do |n|
         x = n.zero? ? -4 : ((n % 10) * 20) + 10
         things.spawn x: x, y: ((n / 10) * 20) + 40, kind: OFF_SCREEN.size + n
       end
       OFF_SCREEN.each_with_index { |(x, y), n| things.spawn x: x, y: y, kind: n }
-      game_loop { things.each { |thing| thing.draw_with KIND_LISTS, showing: thing.kind } }
+      game_loop { things.each { |thing| thing.draw_with kind_lists, showing: thing.kind } }
     end
 
     assert_each_on_screen_wears_its_own(parked)
@@ -147,7 +156,10 @@ class TestSpriteBorrowedColorsCartridge < Minitest::Test
   def test_things_at_the_edge_borrow_only_while_on_the_screen
     edge_kinds = ON_THE_EDGE.size + PAST_THE_EDGE.size
     plain = GROUPS_LENT - ON_THE_EDGE.size - 1 # ...and one turned thing on the screen
-    edges = built do
+    test = self
+    kind_lists = KIND_LISTS
+    edges = compiled_program do
+      test.declare_ship_and_kinds(self)
       things = pool :thing, x: 0, y: 0, kind: 0, capacity: KINDS, image: :ship
       plain.times { |n| things.spawn x: ((n % 10) * 20) + 10, y: ((n / 10) * 20) + 80, kind: edge_kinds + 2 + n }
       (ON_THE_EDGE + PAST_THE_EDGE).each_with_index { |(x, y), n| things.spawn x: x, y: y, kind: n }
@@ -155,7 +167,7 @@ class TestSpriteBorrowedColorsCartridge < Minitest::Test
         sprite(:ship, at: [x, y]).tap { |ship| ship.face_angle(45) }.then { |ship| [ship, :"kind#{edge_kinds + n}"] }
       end
       game_loop do
-        things.each { |thing| thing.draw_with KIND_LISTS, showing: thing.kind }
+        things.each { |thing| thing.draw_with kind_lists, showing: thing.kind }
         turned.each { |ship, list| ship.draw_with list }
       end
     end

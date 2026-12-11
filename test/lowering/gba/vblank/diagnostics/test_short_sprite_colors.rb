@@ -2,6 +2,7 @@
 
 require "test_helper"
 require "stringio"
+require "compiled_program"
 
 # A sprite drawn in another list's colours because the console ran out of groups to lend.
 #
@@ -11,6 +12,7 @@ require "stringio"
 # stops and the build cannot know, since it depends on what is on screen together, so a run
 # has to count it and the profile has to say so.
 class TestShortSpriteColors < Minitest::Test
+  include CompiledProgram
   include EmulatorSupport
 
   OWN = [:transparent, :red, :green].freeze
@@ -19,8 +21,7 @@ class TestShortSpriteColors < Minitest::Test
   # Each thing wears a list of its own, and +shown+ of them stand on screen together. The
   # ship's own colours take one group of the sixteen, so fifteen are left to lend.
   private def things_on_screen(shown)
-    b = Builder.new
-    b.instance_eval do
+    compiled_program do
       screen :tiled
       image :ship, width: 8, height: 8, data: SHIP, colors: OWN
       lists = (0...20).map do |n|
@@ -30,8 +31,6 @@ class TestShortSpriteColors < Minitest::Test
       shown.times { |n| things.spawn x: ((n % 10) * 20) + 10, y: ((n / 10) * 20) + 40, kind: n }
       game_loop { things.each { |thing| thing.draw_with lists, showing: thing.kind } }
     end
-    b.finalize_program
-    b.program
   end
 
   private def profiled(program, **options)

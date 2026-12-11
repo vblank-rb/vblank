@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 
 # Forty pieces of sprites on the screen. The Color's sprite table holds forty entries, and each is
 # one 8×8 piece of a sprite, so a 16×16 sprite takes four. The table is filled front-most first, so
@@ -8,14 +9,14 @@ require "test_helper"
 # at all, on any line. The lines here are never crowded (ten pieces a line at most), so only the
 # table's size leaves anything out.
 class TestFortySpritePiecesOnTheColor < Minitest::Test
+  include CompiledProgram
+
   RED = Color.resolve(:red)
   GREEN = Color.resolve(:green)
 
+  # Built on the compiler: a pool's `each` is game code, which only the compiler reads.
   private def program(&block)
-    b = Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    b.instance_eval(&block)
-    b.finalize_program
-    b.program
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc), &block)
   end
 
   # A red square furthest back (declared first, so every other is drawn over it), then +bars+

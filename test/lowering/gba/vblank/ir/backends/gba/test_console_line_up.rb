@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 
 require "differential"
 
@@ -10,6 +11,7 @@ require "differential"
 # emulator, so it is the GBA lowering's; on a native run the same helper hands back the game
 # as C's picture, and none of this applies. test_differential.rb holds what is true of both.
 class TestConsoleLineUp < Minitest::Test
+  include CompiledProgram
   include Differential
 
   # A full 32x32 checkerboard map — the whole grid the console gives a background.
@@ -166,7 +168,7 @@ class TestConsoleLineUp < Minitest::Test
   # a push for every field of every slot. That is one fill a list now, so the setup here is
   # work the game does itself before its loop, enough to take the console past the offset.
   private def slow_to_boot
-    build do
+    compiled_program do
       screen :tiled
       image(:brick, "#" => :red) { SOLID_TILE }
       image(:floor, "#" => :blue) { SOLID_TILE }

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 require "differential"
 
 # Where a scene's moving sprites are written from. The console composes its picture from a
@@ -14,6 +15,7 @@ require "differential"
 # that memory from whatever runs every frame: a file-select screen shown once pushed the
 # playing scene out, and the whole of play then ran from the cartridge.
 class TestSceneSpriteWrites < Minitest::Test
+  include CompiledProgram
   include Differential
   include VBlank::Console::Hardware
 
@@ -24,12 +26,8 @@ class TestSceneSpriteWrites < Minitest::Test
   PLAYING_SPRITES = VBlank::Messages::MadeNames.make(:scene_sprites, scene: :playing)
   FILES_SPRITES = VBlank::Messages::MadeNames.make(:scene_sprites, scene: :files)
 
-  private def built(&block)
-    builder = Builder.new
-    builder.instance_eval(&block)
-    builder.finalize_program
-    builder.program
-  end
+  # Built on the compiler: a pool's `each` is game code, which only the compiler reads.
+  private def built(&block) = compiled_program(&block)
 
   # A game of two screens: play, with a hero the game moves, and a file screen with +markers+
   # that slide down. The game walks between them on its own, so both backends see the same

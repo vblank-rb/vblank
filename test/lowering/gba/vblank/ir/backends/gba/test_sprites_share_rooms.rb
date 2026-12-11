@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 require "differential"
 
 # The things of a pool kept to one frame at a time share their rooms by pose.
@@ -10,6 +11,7 @@ require "differential"
 # the same pose draw from one room, so the pose is copied once, and a pose let go of stays in
 # its room until another pose needs the room.
 class TestSpritesShareRooms < Minitest::Test
+  include CompiledProgram
   include Differential
 
   # Fifteen colours, so every picture is stored the small way (half a byte a pixel).
@@ -31,17 +33,14 @@ class TestSpritesShareRooms < Minitest::Test
     end
   end
 
-  # A program built through the DSL; the block is handed this test, for its pictures.
-  private def program(&block)
-    b = Builder.new
-    b.instance_exec(self, &block)
-    b.finalize_program
-    b.program
-  end
+  # A program built through the DSL on the compiler: a pool's `each` is game code, which only the
+  # compiler reads. A game that wants this test's pictures names it first (`t = self`).
+  private def program(&block) = compiled_program(&block)
 
   # Three things: two showing one pose, and one showing another.
   private def two_alike_and_one_not
-    program do |t|
+    t = self
+    program do
       screen :tiled
       POSES.each_with_index { |name, n| image name, width: 64, height: 64, data: t.big_art(n) }
       tick = 0
@@ -71,7 +70,8 @@ class TestSpritesShareRooms < Minitest::Test
   # was let go of in, with more different poses over the run than there are rooms; and then the
   # game leaves for a scene whose pictures go into the same memory, and comes back.
   private def busy_room
-    program do |t|
+    t = self
+    program do
       screen :tiled
       POSES.each_with_index { |name, n| image name, width: 64, height: 64, data: t.big_art(n) }
       banners = (0...8).map { |n| :"banner_#{n}" }
@@ -208,7 +208,8 @@ class TestSpritesShareRooms < Minitest::Test
   # same pose on no frame, and then the same one on every frame.
   private def giants
     poses = (0...64).map { |n| :"giant_#{n}" }
-    program do |t|
+    t = self
+    program do
       screen :tiled
       poses.each_with_index { |name, n| image name, width: 48, height: 48, data: t.growing_art(n), transparent: true }
       tick = 0
@@ -244,7 +245,8 @@ class TestSpritesShareRooms < Minitest::Test
   # Not a pool: two sprites the author declared, showing the same frames at different rates, so
   # they show the same pose on some frames and different ones on others.
   private def two_dancers
-    program do |t|
+    t = self
+    program do
       screen :tiled
       POSES.each_with_index { |name, n| image name, width: 64, height: 64, data: t.big_art(n) }
       sprite :left, at: [8, 8], frames: POSES, rate: 1
@@ -256,7 +258,8 @@ class TestSpritesShareRooms < Minitest::Test
   # The same pictures in a different order: stored once whole, but pose 1 of one is not pose 1 of
   # the other, so a room holding one's pose 1 must not be drawn from as the other's.
   private def same_pictures_in_another_order
-    program do |t|
+    t = self
+    program do
       screen :tiled
       POSES.each_with_index { |name, n| image name, width: 64, height: 64, data: t.big_art(n) }
       sprite :left, at: [8, 8], frames: POSES + [POSES.last], rate: 1

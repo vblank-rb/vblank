@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 
 # A crowded line on the Genesis. As it draws a line of the screen the console takes the first 20
 # entries of its sprite table that reach the line, front-most first, and leaves the rest out of
@@ -8,16 +9,16 @@ require "test_helper"
 # the pixels off the screen and the see-through ones too, and the entry that crosses 320 is drawn
 # only as far as the pixels left. A picture drawn all over up to 32 wide is one entry.
 class TestSpritesOnALineOnTheGenesis < Minitest::Test
+  include CompiledProgram
+
   RED = Color.resolve(:red)
   GREEN = Color.resolve(:green)
   RED_DOT_ROWS = (["r" * 8] * 8).join("\n")
   GREEN_BAR_ROWS = (["g" * 32] * 8).join("\n")
 
+  # Built on the compiler: a pool's `each` is game code, which only the compiler reads.
   private def program(&block)
-    b = Builder.new(options: VBlank::Cartridge::Options.new(console: :genesis))
-    b.instance_eval(&block)
-    b.finalize_program
-    b.program
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :genesis), &block)
   end
 
   # A red 8×8 furthest back, four lines above a row of 20 green ones beside it: 21 sprites on lines

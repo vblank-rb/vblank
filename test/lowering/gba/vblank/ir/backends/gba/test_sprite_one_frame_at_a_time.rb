@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 require "differential"
 
 # A character costs the sprite memory of the frame it is showing, not of every frame it could
@@ -10,6 +11,7 @@ require "differential"
 # animations can fill that on its own, and then nobody else fits beside it, even though it
 # only ever shows one frame at a time.
 class TestSpriteOneFrameAtATime < Minitest::Test
+  include CompiledProgram
   include Differential
 
   SPRITE_MEMORY = 32 * 1024
@@ -43,13 +45,9 @@ class TestSpriteOneFrameAtATime < Minitest::Test
     end
   end
 
-  # A program built through the DSL; the block is handed this test, for its pictures.
-  private def program(&block)
-    b = Builder.new
-    b.instance_exec(self, &block)
-    b.finalize_program
-    b.program
-  end
+  # A program built through the DSL on the compiler: a pool's `each` is game code, which only the
+  # compiler reads. A game that wants this test's pictures names it first (`t = self`).
+  private def program(&block) = compiled_program(&block)
 
   private def sprite_memory_used(prog)
     backend = GBA.new
@@ -68,7 +66,8 @@ class TestSpriteOneFrameAtATime < Minitest::Test
   def link_pose(facing, what, n) = :"link_#{facing}_#{what}#{n}"
 
   private def link_screen
-    program do |t|
+    t = self
+    program do
       screen :tiled
       poses = {}
       picture = 0
@@ -109,7 +108,8 @@ class TestSpriteOneFrameAtATime < Minitest::Test
   # A hero who keeps one frame at a time, and a pool of guards walking beside him. The guards'
   # four frames are stored once for all of them, which is less than a frame each.
   private def cast_screen(guard_frames:)
-    program do |t|
+    t = self
+    program do
       screen :tiled
       hero = (0...63).map { |n| :"hero_#{n}" }
       hero.each_with_index { |name, n| image name, width: 32, height: 32, data: t.frame_art(n) }
@@ -139,7 +139,8 @@ class TestSpriteOneFrameAtATime < Minitest::Test
   # through, so a frame drawn from another one's pictures, reversed, is among the ones compared.
   private def turning_screen
     facings = %i[down up right].to_h { |dir| [dir, (0...21).map { |n| :"hero_#{dir}_#{n}" }] }
-    program do |t|
+    t = self
+    program do
       screen :tiled
       facings.values.flatten.each_with_index { |name, n| image name, width: 32, height: 32, data: t.frame_art(n) }
       image :enemy_0, width: 32, height: 32, data: t.frame_art(100)
@@ -162,7 +163,8 @@ class TestSpriteOneFrameAtATime < Minitest::Test
   # A 48x48 character is bigger than any one picture the console draws, so each frame is cut
   # into pieces — and a frame that draws less is cut into fewer, smaller ones.
   private def big_character_screen
-    program do |t|
+    t = self
+    program do
       screen :tiled
       frames = (0...33).map { |n| :"giant_#{n}" }
       frames.each_with_index do |name, n|
@@ -188,7 +190,8 @@ class TestSpriteOneFrameAtATime < Minitest::Test
   # animate slowly here so that nothing else would copy it. +cast+ names each character of the
   # :playing scene and whether it keeps one frame (70 of them) or its whole two.
   private def two_scene_screen(cast)
-    program do |t|
+    t = self
+    program do
       screen :tiled
       art = 0
       frames = cast.to_h do |name, many|
@@ -199,7 +202,8 @@ class TestSpriteOneFrameAtATime < Minitest::Test
       image :banner, width: 32, height: 32, data: t.frame_art(2000)
       state = 0
       tick = 0
-      scene(:playing) { frames.each_with_index { |(name, poses), n| sprite name, at: [40 + (n * 80), 40], frames: poses, rate: 60 } }
+      standing = frames.each_with_index.map { |(name, poses), n| [name, poses, 40 + (n * 80)] }
+      scene(:playing) { standing.each { |name, poses, x| sprite name, at: [x, 40], frames: poses, rate: 60 } }
       scene(:paused) { sprite :banner, at: [40, 40] }
       game_loop do
         tick += 1
@@ -256,7 +260,8 @@ class TestSpriteOneFrameAtATime < Minitest::Test
   # What has to fit is what every screen shows plus one scene's. Here the pictures every screen
   # shows are the most of any one group, and none of them animates; the hero in the scene does.
   def test_a_scene_character_keeps_one_frame_when_the_pictures_on_every_screen_are_the_most
-    prog = program do |t|
+    t = self
+    prog = program do
       screen :tiled
       40.times do |n|
         image :"statue_#{n}", width: 32, height: 32, data: t.frame_art(1000 + n)
@@ -276,7 +281,8 @@ class TestSpriteOneFrameAtATime < Minitest::Test
   # nothing back while the others still show the set, and keeping all eight costs eight frames,
   # more than the set. Keeping the three-frame sprite beside them to one frame is what fits.
   def test_sprites_that_share_their_pictures_are_not_kept_to_one_frame_when_that_gives_nothing_back
-    prog = program do |t|
+    t = self
+    prog = program do
       screen :tiled
       58.times do |n|
         image :"statue_#{n}", width: 32, height: 32, data: t.frame_art(1000 + n)
@@ -297,7 +303,8 @@ class TestSpriteOneFrameAtATime < Minitest::Test
   # Sixty-five different still pictures, one sprite each. None animates, so none has frames to
   # keep one at a time, and together they are more than sprite memory holds.
   def test_still_pictures_that_do_not_fit_are_a_friendly_error
-    prog = program do |t|
+    t = self
+    prog = program do
       screen :tiled
       65.times do |n|
         image :"statue_#{n}", width: 32, height: 32, data: t.frame_art(n)
@@ -337,7 +344,8 @@ class TestSpriteOneFrameAtATime < Minitest::Test
   # other side — and the rest fill their canvas. Every one of them is copied into the same room
   # in sprite memory, so the console's table says the same tile whichever is showing.
   private def banded_screen
-    program do |t|
+    t = self
+    program do
       screen :tiled
       poses = (0...70).map { |n| :"step_#{n}" }
       poses.each_with_index do |name, n|
@@ -354,7 +362,8 @@ class TestSpriteOneFrameAtATime < Minitest::Test
   # and kept to one frame besides. Its pieces are separate rows of the console's table, each
   # trimmed on its own, so this is the case where being keyed by the pose has to hold per piece.
   private def banded_giant_screen
-    program do |t|
+    t = self
+    program do
       screen :tiled
       poses = (0...40).map { |n| :"stride_#{n}" }
       poses.each_with_index do |name, n|

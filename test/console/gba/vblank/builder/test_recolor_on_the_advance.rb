@@ -2,6 +2,7 @@
 
 require "test_helper"
 require "differential"
+require "compiled_program"
 
 # The tests of vblank/builder/test_recolor.rb that only the Game Boy Advance can play, kept apart so that the
 # Game Boy Color's run never loads them (test/console/gba); the rest are in that file.
@@ -11,6 +12,7 @@ require "differential"
 # goblin in one room and a bat in the next: the list is a slot, and `recolor` says what
 # is in it.
 class TestRecolorOnTheAdvance < Minitest::Test
+  include CompiledProgram
   include Differential
 
   OWN = [:transparent, :red, :green].freeze
@@ -125,9 +127,14 @@ class TestRecolorOnTheAdvance < Minitest::Test
   # row of sets on the same frame. Four slots declared alike, so each has to have a group of
   # its own; room 0 wears sets 0 to 3 and room 1, from the third pass, sets 4 to 7.
   private def room_of_things
-    klass = self.class
-    built do
-      sets = (0...SETS).map { |n| colors :"set#{n}", klass.set(n) }
+    set_colors = (0...SETS).map { |n| self.class.set(n) }
+    compiled_program do
+      screen :tiled
+      image :ship, width: 8, height: 8, data: SHIP, colors: OWN
+      colors :slot, SLOT
+      colors :warm, WARM
+      colors :cold, COLD
+      sets = set_colors.each_with_index.map { |own, n| colors :"set#{n}", own }
       slots = (0...4).map { |n| colors :"slot#{n}", SLOT }
       things = pool :thing, x: 0, y: 0, slot: 0, capacity: 4, image: :ship
       4.times { |n| things.spawn x: 40 + (n * 20), y: 40, slot: n }
@@ -157,5 +164,4 @@ class TestRecolorOnTheAdvance < Minitest::Test
   # --- friendly errors ---
 
   private def refused(&body) = assert_raises(ArgumentError) { built(&body) }.message
-
 end

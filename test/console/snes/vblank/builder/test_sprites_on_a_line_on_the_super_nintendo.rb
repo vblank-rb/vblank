@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 
 # A crowded line on the Super Nintendo. As it draws a line of the screen the console takes the first
 # 32 entries of its sprite table that reach the line, front-most first, and leaves the rest out of
@@ -9,16 +10,16 @@ require "test_helper"
 # sprites the one furthest back goes, and past 34 slivers the one in front loses its right-hand
 # slivers first. A picture of 16×16 drawn all over is one entry of two slivers.
 class TestSpritesOnALineOnTheSuperNintendo < Minitest::Test
+  include CompiledProgram
+
   RED = Color.resolve(:red)
   GREEN = Color.resolve(:green)
   GREEN_DOT_ROWS = (["g" * 8] * 8).join("\n")
   RED_BAR_ROWS = (["r" * 16] * 8).join("\n")
 
+  # Built on the compiler: a pool's `each` is game code, which only the compiler reads.
   private def program(&block)
-    b = Builder.new(options: VBlank::Cartridge::Options.new(console: :snes))
-    b.instance_eval(&block)
-    b.finalize_program
-    b.program
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :snes), &block)
   end
 
   # A red 8×8 furthest back, four lines above a row of 32 green ones beside it: 33 sprites on lines
