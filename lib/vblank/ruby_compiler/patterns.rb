@@ -16,9 +16,13 @@ module VBlank
     #   for its items;
     # - `{ x: }`, `{ x: Integer => n }` or `Point(x:)`, which asks a Struct for the members it names.
     #
-    # An `in` may have a guard (`in n if n > 1`). Everything else is refused naming the line:
-    # `unless`, a find pattern (`[*, 3, *]`), a pinned value (`^n`) and `**rest`, since the console
-    # cannot know how many items a game's Array holds or the keys a Hash gets.
+    # - `[*, 3, *]`, a find pattern: each place the written items can start in the Array, in turn;
+    # - `[first, *rest]`, a name for the items the pattern leaves over, as an Array;
+    # - `^n` and `^(n + 1)`, a value the game holds or works out, tested as a `when` is;
+    # - `{ x:, **rest }`, the Struct members not named, and `**nil`, no member besides those named.
+    #
+    # An `in` may have a guard, `in n if n > 1` or `in n unless n > 1`. A pattern the walk cannot
+    # take apart is refused naming the line.
     #
     # ### What the walk knows
     #
@@ -75,25 +79,27 @@ module VBlank
       # names the pattern binds are added to +binds+ as [target, value]. A guard is asked only where
       # the pattern matched, with those names set.
       def clause_test(pattern, subject, binds)
-        refuse_not_built!(pattern, "A pattern with `unless`") if pattern.is_a?(Prism::UnlessNode)
-        return pattern_test(pattern, subject, binds) unless pattern.is_a?(Prism::IfNode)
+        return pattern_test(pattern, subject, binds) unless pattern.is_a?(Prism::IfNode) || pattern.is_a?(Prism::UnlessNode)
 
         matched = pattern_test(pattern.statements.body.fetch(0), subject, binds)
         return false if matched == false
-        return guard_test(pattern.predicate, binds) unless matched.is_a?(DSL::Condition)
+
+        unless_guard = pattern.is_a?(Prism::UnlessNode)
+        return guard_test(pattern.predicate, binds, unless_guard) unless matched.is_a?(DSL::Condition)
 
         asked = played_branch(pattern, matched, [pattern.predicate], wanted: true) do |yes|
           next false unless yes
 
-          guard_test(pattern.predicate, binds)
+          guard_test(pattern.predicate, binds, unless_guard)
         end
         truth(asked)
       end
 
-      # The test of a guard, with the names of its pattern set.
-      def guard_test(predicate, binds)
+      # The test of a guard, with the names of its pattern set: its opposite for an `unless`.
+      def guard_test(predicate, binds, unless_guard = false)
         write_bound_names(binds)
-        truth(value(predicate))
+        asked = truth(value(predicate))
+        unless_guard ? opposite_test(asked) : asked
       end
 
       # Does +pattern+ match +subject+: true, false, or the test of the game's that says. The names
@@ -106,8 +112,9 @@ module VBlank
         when Prism::ArrayPatternNode then array_pattern(pattern, subject, binds)
         when Prism::HashPatternNode then hash_pattern(pattern, subject, binds)
         when Prism::ParenthesesNode then pattern_test(pattern.body.body.fetch(0), subject, binds)
-        when Prism::FindPatternNode then refuse_not_built!(pattern, "A find pattern (`#{pattern.slice}`)")
-        when Prism::PinnedVariableNode, Prism::PinnedExpressionNode then refuse_not_built!(pattern, "A pinned value (`#{pattern.slice}`)")
+        when Prism::FindPatternNode then find_pattern(pattern, subject, binds)
+        when Prism::PinnedVariableNode then pinned_pattern(pattern, pattern.variable, subject)
+        when Prism::PinnedExpressionNode then pinned_pattern(pattern, pattern.expression, subject)
         else value_pattern(pattern, subject)
         end
       end
@@ -130,8 +137,12 @@ module VBlank
 
       # A value, a class, a range or nil written as a pattern: tested as a `when` is, `pattern ===
       # subject`.
-      def value_pattern(pattern, subject)
-        given = value(pattern)
+      def value_pattern(pattern, subject) = matches_given(pattern, subject, value(pattern))
+
+      # `^n` or `^(n + 1)`: the value it holds, tested as a value written there is.
+      def pinned_pattern(pattern, written, subject) = matches_given(pattern, subject, value(written))
+
+      def matches_given(pattern, subject, given)
         subject = settled(subject, pattern)
         refuse_not_built!(pattern, "A lambda in a pattern") if [Proc, Method].any? { |kind| given.is_a?(kind) }
         when_matches(pattern, subject, given)
@@ -163,8 +174,6 @@ module VBlank
 
       # `[a, *rest, b]` or `Point[a, b]` on +subject+.
       def array_pattern(pattern, subject, binds)
-        refuse_not_built!(pattern, "A pattern with a name for the rest of the items (`#{pattern.rest.slice}`)") if named_rest?(pattern.rest)
-
         test = pattern.constant ? class_pattern(pattern.constant, subject) : true
         return false if test == false
 
@@ -173,8 +182,68 @@ module VBlank
         return false unless pattern.rest ? items.size >= needed : items.size == needed
 
         elements = [*pattern.requireds.zip(items), *pattern.posts.zip(items.last(pattern.posts.size))]
+        bind_rest_items(pattern.rest, items[pattern.requireds.size, items.size - needed], binds) if named_rest?(pattern.rest)
         elements.reduce(test) { |so_far, (each, item)| so_far == false ? false : both_tests(so_far, pattern_test(each, item, binds)) }
       end
+
+      # The name of a `*rest` holds the items the pattern leaves over, an Array of known size.
+      def bind_rest_items(rest, left_over, binds)
+        return unless rest.expression.name != :_
+
+        held = left_over.any? { |item| played?(item) } ? Walk::PlayedArray.new(items: left_over.map { |item| taken(item) }.freeze) : left_over.freeze
+        binds << [rest.expression, held]
+      end
+
+      # `[*, 3, *]`: the items written, found anywhere in the Array. Each place they can start is
+      # tried in turn, and the first that matches is the one. A name inside binds only where the
+      # Array can hold the items in one place, since which place matched is a test the game makes.
+      def find_pattern(pattern, subject, binds)
+        test = pattern.constant ? class_pattern(pattern.constant, subject) : true
+        return false if test == false
+
+        items = deconstructed(pattern, subject) or return false
+        wanted = pattern.requireds.size
+        starts = (0..(items.size - wanted)).to_a
+        return false if starts.empty?
+
+        names_inside = !pattern_names(pattern).empty?
+        if names_inside && starts.size > 1
+          refuse_not_built!(pattern, "A find pattern with a name inside it (`#{pattern.slice}`), on an Array that holds more items than it asks for,")
+        end
+
+        found = starts.reduce(false) do |so_far, start|
+          here = pattern.requireds.each_with_index.reduce(true) do |holds, (each, at)|
+            holds == false ? false : both_tests(holds, pattern_test(each, items.fetch(start + at), binds))
+          end
+          either_test(so_far, here)
+        end
+        bind_find_splats(pattern, items, binds) if found != false
+        both_tests(test, found)
+      end
+
+      # The names a pattern binds, as Prism writes them.
+      def pattern_names(pattern)
+        names = []
+        queue = [pattern]
+        until queue.empty?
+          node = queue.shift
+          names << node if node.is_a?(Prism::LocalVariableTargetNode) && node.name != :_
+          queue.concat(node.compact_child_nodes)
+        end
+        names
+      end
+
+      # The names of the two `*` of a find pattern, when the Array holds the items in the one place
+      # they fit (a name for the items before and after).
+      def bind_find_splats(pattern, items, binds)
+        return unless items.size == pattern.requireds.size
+        return unless named_rest?(pattern.left) || named_rest?(pattern.right)
+
+        binds << [pattern.left.expression, []] if named_rest?(pattern.left)
+        binds << [pattern.right.expression, []] if named_rest?(pattern.right)
+      end
+
+      # Is +rest+, a pattern's `*`, one that names what it takes?
 
       # Is +rest+, a pattern's `*`, one that names what it takes?
       def named_rest?(rest) = rest.is_a?(Prism::SplatNode) && !rest.expression.nil?
@@ -182,14 +251,13 @@ module VBlank
       # `{ x: }`, `{ x: Integer => n }` or `Point(x:)` on +subject+: a Struct with each member
       # named, where its pattern matches what it holds.
       def hash_pattern(pattern, subject, binds)
-        refuse_not_built!(pattern, "A pattern with `**` (`#{pattern.rest.slice}`)") if pattern.rest
-
         test = pattern.constant ? class_pattern(pattern.constant, subject) : true
         return false if test == false
         return false if scalar_subject?(subject) || subject.instance_of?(Array) || subject.is_a?(Walk::PlayedArray)
         refuse_not_built!(pattern, "A pattern of `{...}` on #{Kinds::Variable.class_words(subject)}") unless struct_subject?(subject)
 
         members = made_kind(subject).members
+        test = both_tests(test, hash_rest_test(pattern, subject, members, binds)) if pattern.rest
         pattern.elements.reduce(test) do |so_far, element|
           refuse_not_built!(element, "A pattern with `#{element.slice}`") unless element.is_a?(Prism::AssocNode) && element.key.is_a?(Prism::SymbolNode)
           member = element.key.unescaped.to_sym
@@ -199,6 +267,23 @@ module VBlank
           each = element.value.is_a?(Prism::ImplicitNode) ? element.value.value : element.value
           so_far == false ? false : both_tests(so_far, pattern_test(each, held, binds))
         end
+      end
+
+      # `**rest` or `**nil` of a Struct pattern: the members not named. `**nil` matches only where
+      # the pattern names every member, and a name holds the Hash of the members left over.
+      def hash_rest_test(pattern, subject, members, binds)
+        named = pattern.elements.filter_map { |element| element.key.unescaped.to_sym if element.is_a?(Prism::AssocNode) }
+        left = members - named
+        return left.empty? if pattern.rest.is_a?(Prism::NoKeywordsParameterNode)
+        target = pattern.rest.value
+    return true if target.nil? || target.name == :_
+
+        items = left.to_h { |member| [member, settled_unless_live(taken(field(pattern.rest, subject, member)), pattern.rest, true)] }
+        if items.each_value.any? { |item| played?(item) }
+          refuse_not_built!(pattern.rest, "`#{pattern.rest.slice}`, a Hash holding values the game works out,")
+        end
+        binds << [target, items.freeze]
+        true
       end
 
       # The constant of `Point[...]` or `Point(...)`: a test of the class, as `Point === subject`.

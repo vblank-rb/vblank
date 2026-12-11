@@ -124,31 +124,88 @@ class TestPatternMatching < Minitest::Test
     end
   end
 
-  def test_unless_on_a_pattern_is_refused
-    refused("in Integer => n unless n > 1", /A pattern with `unless`/) do
-      n = m = 0
-      game_loop do
-        n += 1
-        case n
-        in Integer => big unless big > 1 then m += 1
-        else m += 2
-        end
+def test_an_unless_guard_is_asked_where_the_pattern_matched
+  agrees("in Integer => n unless n > 1", reads: %i[m], passes: 5) do
+    n = m = 0
+    game_loop do
+      n += 1
+      case n
+      in Integer => big unless big > 2 then m += 1
+      else m += 10
       end
     end
   end
+end
 
-  def test_a_find_pattern_is_refused
-    refused("in [*, 3, *]", /A find pattern/) do
-      m = 0
-      game_loop do
-        m += 1
-        case [1, 3, m]
-        in [*, 3, *] then m += 1
-        else m += 2
-        end
+def test_a_find_pattern_looks_for_the_items_anywhere_in_the_array
+  agrees("in [*, 3, *], in [*, 3, 4, *]", reads: %i[m k], passes: 6) do
+    m = k = 0
+    game_loop do
+      m += 1
+      case [1, 3, m]
+      in [*, 3, *] then m += 1
+      else m += 2
+      end
+      case [m, 3, 4]
+      in [*, 3, 4, *] then k += 1
+      else k += 10
       end
     end
   end
+end
+
+def test_a_name_for_the_items_the_pattern_leaves_over
+  agrees("in [first, *rest]", reads: %i[a b c], passes: 4) do
+    m = a = b = c = 0
+    game_loop do
+      m += 1
+      case [m, 2, 3, 4]
+      in [first, *rest] then a = first + rest.size + rest.sum
+      end
+      case [1, m, 5]
+      in [_, *middle, last] then b = middle.sum + last
+      end
+      case [m, 2]
+      in [x, y, *none] then c = 100
+      else c += 1
+      end
+    end
+  end
+end
+
+def test_a_pinned_value_is_tested_as_a_when_is
+  agrees("in ^n, in ^(n + 1)", reads: %i[a b], passes: 6) do
+    n = 3
+    m = a = b = 0
+    game_loop do
+      m += 1
+      case m
+      in ^n then a += 1
+      else a += 10
+      end
+      case m
+      in ^(n + 1) then b += 1
+      else b += 10
+      end
+    end
+  end
+end
+
+def test_the_members_a_struct_pattern_does_not_name
+  agrees("in { x:, **rest }, in { x:, y:, vy:, **nil }", reads: %i[a b], passes: 3) do
+    one = PatternPoint.new(1, 2, 3)
+    a = b = 0
+    game_loop do
+      case one
+      in { x:, **rest } then a += x + rest[:y] + rest[:vy]
+      end
+      case one
+      in { x:, y:, **nil } then b += 100
+      in { x:, y:, vy:, **nil } then b += 1
+      end
+    end
+  end
+end
 
   # `pattern => name` holds what the pattern matched, and only where it matched: a name is bound
   # only on the side where every test of its pattern holds.

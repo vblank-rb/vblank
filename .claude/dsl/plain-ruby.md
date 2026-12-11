@@ -684,10 +684,11 @@ end
   `true`/`false`. A `case` with no subject asks each `when` in turn. `case … in` takes the same
   values, with `a | b` between them, and on `plain_ruby: :compiled` also a name (`in Integer => n`), a
   Struct by members (`in { x: }`, `Point(x:)`) or in order (`in [first, *]`, `Point[a, b]`), an Array
-  written out (`in [1, n]`) and an `if` guard. The names are set as the walk reaches them, as Ruby
+  written out (`in [1, n]`), a find pattern (`[*, 3, *]`), a name for `*rest`, a pinned value (`^n`),
+  `**rest` and `**nil` of a Struct, and an `if` or `unless` guard. The names are set as the walk reaches them, as Ruby
   sets them. A case that matches nothing and has no `else` stops the game with NoMatchingPatternError.
-  A find pattern (`[*, 3, *]`), a pinned value (`^n`), `**rest`, a name for `*rest` and an `unless` guard
-  are refused. On `plain_ruby: :rewritten` any other pattern is Ruby's, on a plain value only.
+  A find pattern with a name inside it, on an Array that holds more items than it asks for, and a
+  `**rest` that holds a number the game works out are refused. On `plain_ruby: :rewritten` any other pattern is Ruby's, on a plain value only.
 - **A `case` that picks a scene**: `case state`, `when 0 then call :title`, `when 1 then call :playing`.
   On a game variable, with every `when` a whole number (or a constant holding one) and every arm one
   `call` of a scene, it is the game's scene dispatch, the one `call mode` makes (`scenes.md`). Any
