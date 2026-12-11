@@ -182,6 +182,25 @@ class TestArrayReorders < Minitest::Test
     end
   end
 
+  # The key is an Array of fields, as PLAIN_RUBY.md shows for ties: the first field decides, and the
+  # second where the first is level. Items level in both keep their order.
+  def test_sort_by_an_array_of_fields
+    agrees("foes.sort_by! { |f| [f.w, -f.id] }", reads: %i[a b n], passes: 6, on: COMPILER) do
+      foes = [ReorderWeight.new(1.5, 1), ReorderWeight.new(1.5, 2), ReorderWeight.new(-2.0, 3), ReorderWeight.new(1.5, 4)]
+      a = 0
+      b = 0
+      n = 0
+      game_loop do
+        n += 1
+        foes[n % 4].w = (n % 3) * 0.5 - 0.5
+        foes.sort_by! { |foe| [foe.w, -foe.id] }
+        a = (foes[0].id * 1000) + (foes[1].id * 100) + (foes[2].id * 10) + foes[3].id
+        foes.sort_by! { |foe| [foe.id % 2, foe.w] }
+        b = (foes[0].id * 1000) + (foes[1].id * 100) + (foes[2].id * 10) + foes[3].id
+      end
+    end
+  end
+
   # The Array grows on a line after the sort, so the keys list needs room for the items it will hold
   # by then.
   def test_sort_by_a_worked_out_key_of_an_array_added_to_after_it

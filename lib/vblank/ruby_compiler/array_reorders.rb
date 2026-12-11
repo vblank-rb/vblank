@@ -224,6 +224,7 @@ module VBlank
       # key list is not played.
       def sort_by_keys(node, room, block)
         return sort_by_field(node, room, block) if room.is_a?(ObjectArrayRoom) && field_key_block?(block, room.object_room.kind)
+        return sort_by_field(node, room, block) if array_key_block?(block)
 
         keys = nil
         asking(node, block, room) do |at, item|
@@ -251,6 +252,23 @@ module VBlank
           kind.method_defined?(call.name) && kind.instance_method(call.name).source_location.nil?
       end
 
+      # Is +block+ one Array of keys, `{ |s| [s.y, s.x] }`: the first decides, and the next
+      # where it is level?
+      def array_key_block?(block)
+        body = block.body&.body
+        parameter_names(block).one? && body&.one? && body.first.is_a?(Prism::ArrayNode)
+      end
+
+      # Is +key+ after +held+? A key of one number is compared as a number; an Array of them is
+      # compared a part at a time, as Ruby compares Arrays: the first parts that differ decide.
+      def key_after(key, held)
+        return key > held unless key.is_a?(Array)
+
+        key.zip(held).reverse.reduce(nil) do |later, (part, held_part)|
+          later ? (part > held_part) | ((part == held_part) & later) : part > held_part
+        end
+      end
+
       # `sort_by!` of +room+'s objects by one field: the field of the item at a place compared with
       # the held item's, which is read once for each round of the sort.
       def sort_by_field(node, room, block)
@@ -260,13 +278,14 @@ module VBlank
           answer = nil
           in_played_loop do
             answer = block_answer(node, block, [item])
-            refuse_key!(node, answer, :sort_by!)
+            answer = answer.items.map { |part| part.is_a?(Order::Taken) ? part.value : part } if answer.is_a?(Walk::PlayedArray)
+            Array(answer).each { |part| refuse_key!(node, part, :sort_by!) }
           end
           answer
         end
         begin
           insertion_sort(room, nil, held_key_of: ->(held) { key_of.call(held_item(room, held)) }) do |at, held_key|
-            key_of.call(room.read(at)) > held_key
+            key_after(key_of.call(room.read(at)), held_key)
           end
         ensure
           @walks_open.pop
@@ -319,6 +338,8 @@ module VBlank
 
       # A variable of its own holding +key+, a key worked out once for the round.
       def held_key_variable(key)
+        return key.map { |part| held_key_variable(part) } if key.is_a?(Array)
+
         @builder.hidden_variable(:copy, like: Kinds.of(key) == :fraction ? 0.0 : nil).tap { |variable| variable.store!(key) }
       end
 

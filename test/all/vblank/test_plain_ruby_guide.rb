@@ -51,6 +51,8 @@ module WrittenExamples
     path = File.join(folder, "guide_#{example.line}.rb")
     File.write(path, "proc do\n#{example.code}end\n")
     block = RubyVM::InstructionSequence.compile_file(path).eval
+    return build_and_play_compiled(block) if example.lead != "Refused:" && example.code.match?(/Struct\.new/)
+
     build_and_play_rewritten(block)
   rescue VBlank::BuildError => e
     raise unless e.message.include?("plain_ruby: :compiled")
