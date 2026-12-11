@@ -64,4 +64,24 @@ class TestLocalSetAgainAfterPlayedLine < Minitest::Test
 
     assert_match(/`speed`.*inside a block that setup runs/, error.message)
   end
+
+  # A local that played code only reads is not a variable of the game, but it still holds one
+  # number for a call made before the write and another for one made after it.
+  def test_a_step_only_read_by_a_routine_holds_each_number_for_the_calls_made_with_it
+    program = VBlank.game("SETREAD", consoles: %i[gba], plain_ruby: :compiled) do
+      screen :bitmap
+      total = 0
+      step = 2
+      func(:bump) { total += step }
+      call :bump
+      step = 5
+      game_loop { call :bump }
+    end.program(console: :gba)
+    run = game_player
+    seen = []
+    run.each_vblank { seen << run[:total] }
+    run.run(program, frames: 4)
+
+    assert_equal [2, 7, 12, 17], seen
+  end
 end

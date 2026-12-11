@@ -739,9 +739,13 @@ module VBlank
       def self.key(file, scope, name) = Key.new(file: file, scope_start: scope.location.start_offset, name: name)
 
       # The game variable a read of the local +key+ reads, through +binding+ (a binding of the block
-      # reading it), or nil where the local is not played, and reads as Ruby has it.
+      # reading it), or nil where the local is not played, and reads as Ruby has it. A local that
+      # played code only reads is played too where setup set it again after a statement that
+      # reads it (#numbers_set_between_played_lines): that statement saw the number before.
       def read(key, binding, place)
-        return nil unless @known.include?(key) || @variables.key?(key)
+        unless @known.include?(key) || @variables.key?(key)
+          return nil unless numbers_set_between_played_lines(key, binding.local_variable_get(key.name), place)
+        end
 
         variable(key, binding, place)
       end
