@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "zlib"
 require "ruby_answers"
 require "all/vblank/ruby_compiler/test_verbs_in_game_code"
 
@@ -10,36 +11,48 @@ require "all/vblank/ruby_compiler/test_verbs_in_game_code"
 class TestVerbsInGameCodeOnTheAdvance < Minitest::Test
   include VerbsInGameCodeGames
 
-  # The iris and the picture in blocks are library verbs, written as game code, which the old front
-  # end cannot play any more, so the compiler's answer is asked of the picture: what it shows
-  # before, while the effect holds, and after it is undone.
-  def test_iris_closes_and_opens
-    seen = pixels_seen(230, 10, &iris_game)
-    first = seen.first
-    shut = seen.index(0)
+  # What the old front end showed on each of the 40 passes of each game, a checksum of the picture,
+  # taken before the library verbs (the iris, the blocks) were written as game code, which it cannot
+  # play any more.
+  OLD_FRONT_END_PICTURES = {
+    iris: [
+      10994302, 10994302, 10994302, 10994302, 10994302,
+      10994302, 2776098051, 20361870, 4160899598, 3531381051,
+      2848347240, 2510239565, 1860035296, 995986329, 2384017472,
+      2384017472, 2384017472, 2384017472, 2384017472, 2384017472,
+      2384017472, 2384017472, 2384017472, 995986329, 1860035296,
+      2510239565, 2848347240, 3531381051, 4160899598, 20361870,
+      2776098051, 10994302, 10994302, 10994302, 10994302,
+      10994302, 10994302, 10994302, 10994302, 10994302
+    ],
+    pixelate: [
+      2719395646, 2719395646, 2719395646, 2719395646, 2719395646,
+      1607421507, 3263124293, 2736390870, 1997672107, 231784925,
+      183713613, 418380345, 2883201789, 2883201789, 2883201789,
+      2883201789, 2883201789, 2883201789, 2883201789, 2883201789,
+      2883201789, 2883201789, 183713613, 231784925, 1997672107,
+      2736390870, 3263124293, 1607421507, 2719395646, 2719395646,
+      2719395646, 2719395646, 2719395646, 2719395646, 2719395646,
+      2719395646, 2719395646, 2719395646, 2719395646, 2719395646
+    ]
+  }.freeze
 
-    refute_nil shut, "the circle closes until the corner is black"
-    assert_equal first, seen[shut - 1], "the corner shows the backdrop until the circle reaches it"
-    assert_equal [0], seen[shut..seen.rindex(0)].uniq, "it stays black while the iris is shut"
-    assert_equal first, seen.last, "the iris opens again and shows the backdrop"
+  def test_iris_closes_and_opens
+    assert_equal OLD_FRONT_END_PICTURES.fetch(:iris), pictures_seen(&iris_game)
   end
 
   def test_pixelate_breaks_up_the_picture_and_back
-    seen = passes_seen(:compiled, PASSES, {}, &pixelate_game).map(&:first)
-
-    assert_equal seen.first, seen.last, "the picture is back as it was"
-    assert_operator seen[8..18].uniq.size, :>, 1, "blocks form while the effect runs"
-    refute_includes seen[8..18], seen.first, "the blocks are not the picture"
+    assert_equal OLD_FRONT_END_PICTURES.fetch(:pixelate), pictures_seen(&pixelate_game)
   end
 
   def test_a_played_flag_handed_to_now_writes_the_cell
     plays_alike(keys: NOW_KEYS, &now_flag_game)
   end
 
-  private def pixels_seen(x, y, &game)
+  private def pictures_seen(&game)
     seen = []
     player = game_player
-    player.each_vblank { seen << player.screen.pixel(x, y) }
+    player.each_vblank { seen << Zlib.crc32(player.screen.shown.join(",")) }
     player.run(built_program(:compiled, &game), frames: PASSES)
     seen
   end
