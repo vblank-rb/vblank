@@ -186,6 +186,7 @@ module VBlank
       @plain_locals = {}       # [source, local's name] → its PlainLocal (see #plain_local_variable)
       @list_owners = {}        # list name → the ListOwner that declared it (see #claim_list_name!)
       @collections_from_arrays = {} # list or pool name → the local of the Array that made it
+      @arrays_made_each_pass = Set.new # names of the lists an Array made as the game plays is
       @name_dispatches = []    # [dispatch node, NameSet] — filled in at finalize, once every name is known
       @scene_name_sets = []    # the NameSet of each `call` that picks a scene, checked once every name is known
       @functions = {}          # name → deferred body block (evaluated at emit time)
@@ -461,6 +462,13 @@ module VBlank
     # Each list or pool a plain Ruby Array made, by name, with the local the game wrote, for the
     # checks that run once the program is made (IR::Guardrails::BuildFacts).
     def collections_from_arrays = @collections_from_arrays.dup.freeze # :nodoc:
+
+    # Records that the list +name+ is an Array the game makes again each time its line runs, so the
+    # build warns that it is empty again every pass (IR::Guardrails::Checks::ListInLoop).
+    def note_array_made_each_pass(name) = @arrays_made_each_pass << name # :nodoc:
+
+    # The names of the lists that are Arrays made as the game plays (#note_array_made_each_pass).
+    def arrays_made_each_pass = @arrays_made_each_pass.dup.freeze # :nodoc:
 
     # How a message names the list or pool +name+ to the author: the Array the game wrote
     # (the Array `trail`), or the line of +verb+ that declared it (`list :trail`). +opening+ is

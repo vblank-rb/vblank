@@ -81,7 +81,9 @@ module VBlank
       #   hidden_variable_notes      — the hidden variables, each with the line that made it
       #   collections_from_arrays    — each list or pool a plain Ruby Array made, by name, with
       #                                the local the game wrote, so a message names the Array
-      BuildFacts = Data.define(:variables_with_no_var_line, :hidden_variable_notes, :collections_from_arrays)
+      #   arrays_made_each_pass      — the lists an Array made as the game plays is, which a pass empties
+      BuildFacts = Data.define(:variables_with_no_var_line, :hidden_variable_notes, :collections_from_arrays,
+                               :arrays_made_each_pass)
 
       # The result of a validation pass: the program (possibly auto-fixed) plus
       # every finding, so a caller can print warnings, raise on errors, or lower

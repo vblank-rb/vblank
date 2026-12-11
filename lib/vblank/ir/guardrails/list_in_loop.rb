@@ -40,12 +40,15 @@ module VBlank
 
           # +arrays+ are the lists a plain Ruby Array made, by name, with the local the game wrote
           # (Guardrails::BuildFacts), so the warning names the Array and not a `list` line.
-          def initialize(arrays: {})
+          def initialize(arrays: {}, made_each_pass: Set.new)
             @arrays = arrays
+            @made_each_pass = made_each_pass
           end
 
           # The same check, knowing which lists are Arrays the game wrote.
-          def told_of(facts) = ListInLoop.new(arrays: facts.collections_from_arrays)
+          def told_of(facts)
+            ListInLoop.new(arrays: facts.collections_from_arrays, made_each_pass: facts.arrays_made_each_pass)
+          end
 
           def detect(program)
             per_frame = per_frame_func_names(program)
@@ -53,7 +56,7 @@ module VBlank
             program.each do |node|
               next unless node.kind == :list_new
 
-              next if node.empties
+              next if node.empties && !@made_each_pass.include?(node.name)
 
               container = node.parent
               next unless per_frame_container?(container, per_frame)

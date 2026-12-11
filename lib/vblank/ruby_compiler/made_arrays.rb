@@ -197,6 +197,7 @@ module VBlank
         items = items.map { |item| apart_from_items(item) }
         if @sized
           clear
+          @builder.note_array_made_each_pass(@list.name)
           @made_by = @builder.statement_mark.last
           push_all(items)
         else
@@ -210,6 +211,7 @@ module VBlank
         return if empty_for_good?
 
         clear
+        @builder.note_array_made_each_pass(@list.name)
         @made_by = @builder.statement_mark.last
       end
 
