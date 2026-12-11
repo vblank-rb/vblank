@@ -31,6 +31,8 @@ class TestHiddenReads < Minitest::Test
       "hand-built trees name the compiler's kept copies, which are what SharedSlots renames",
     "test/all/vblank/ir/test_shared_slots.rb" =>
       "hand-built trees name the compiler's kept copies, which are what IR::SharedSlots shares",
+    "test/all/vblank/effects/packs/test_redraw_on_change.rb" =>
+      "how many paints a screen asks for is the test, and it is kept in the pack's own variable",
     "test/all/vblank/test_hidden_reads.rb" => "this file names the pattern it looks for",
   }.freeze
 
