@@ -72,6 +72,14 @@ module VBlank
         end
       end
 
+      # +number+ moved one +step+ toward +target+ and never past it (DSL::Value#approach), all three
+      # known as the game builds.
+      def approach_known(number, target, step)
+        raise ArgumentError, "approach's step must be positive. You gave #{step}." unless step.positive?
+
+        number + (target - number).clamp(-step, step)
+      end
+
       # +side+, or the number it is where the line wrote it (DSL::Value#coerce).
       def known_side(side)
         return side unless side.is_a?(DSL::Value) && !side.fraction? && side.node.kind == :int

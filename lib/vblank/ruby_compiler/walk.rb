@@ -1389,6 +1389,8 @@ end
         return (0...receiver.size) if each_index_without_block?(node, receiver, name, arguments)
         # `times` with no block on a whole number the game wrote is the numbers below it, a Range.
         return (0...receiver) if times_without_block?(node, receiver, name, arguments)
+        # `approach` of a number the game wrote, toward a number it wrote: one step, worked out now.
+        return Arithmetic.approach_known(receiver, arguments.first, arguments.last) if approach_of_known?(receiver, name, arguments)
 
         known = [*arguments, *keywords.values].none? { |given| played?(given) || given.is_a?(PlayedRange) || given.is_a?(PlayedArray) }
         return core_call(node, receiver, name, arguments, keywords) if known && CoreEffects.pure?(receiver, name, arguments)
@@ -1448,6 +1450,11 @@ end
       # Is this `each_index` of an Array, given nothing: no block and no arguments?
       def each_index_without_block?(node, receiver, name, arguments)
         name == :each_index && receiver.instance_of?(Array) && arguments.empty? && node.is_a?(Prism::CallNode) && node.block.nil?
+      end
+
+      # Is this `approach(target, step)`, all three numbers the game wrote?
+      def approach_of_known?(receiver, name, arguments)
+        name == :approach && arguments.size == 2 && [receiver, *arguments].all?(Numeric)
       end
 
       # Is this `times` of a whole number the game wrote, given nothing: no block and no arguments?
