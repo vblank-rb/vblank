@@ -542,7 +542,8 @@ module VBlank
     # a file builds nodes from the values it is given and runs as Ruby. Paths under the library
     # folder, without `.rb`, each with the names of its methods written as game code.
     LIBRARY_GAME_METHODS = {
-      "builder/spotlights" => %i[work_out_half_width]
+      "builder/spotlights" => %i[work_out_half_width],
+      "builder/collision" => %i[record_wall_change record_walls_brought_up build_tile_collision]
     }.freeze
 
     # The lines of each method of LIBRARY_GAME_METHODS, by the path of its file.

@@ -38,7 +38,7 @@
       "data": 555
     },
     "cave": {
-      "code": 38940,
+      "code": 38876,
       "data": 0
     },
     "chip_band": {
@@ -170,19 +170,19 @@
       "data": 5636
     },
     "level": {
-      "code": 3796,
+      "code": 3696,
       "data": 0
     },
     "level@gbc": {
       "code": 8124,
-      "data": 7936
+      "data": 7696
     },
     "level@genesis": {
-      "code": 4494,
+      "code": 4386,
       "data": 2404
     },
     "level@snes": {
-      "code": 8258,
+      "code": 8030,
       "data": 3977
     },
     "lit_corridor": {
@@ -194,19 +194,19 @@
       "data": 6316
     },
     "maze": {
-      "code": 3132,
+      "code": 3068,
       "data": 0
     },
     "maze@gbc": {
       "code": 8058,
-      "data": 6432
+      "data": 6272
     },
     "maze@genesis": {
-      "code": 4066,
+      "code": 3994,
       "data": 2108
     },
     "maze@snes": {
-      "code": 6776,
+      "code": 6624,
       "data": 3322
     },
     "meadow": {
@@ -318,15 +318,15 @@
       "data": 8851
     },
     "sheet": {
-      "code": 3796,
+      "code": 3696,
       "data": 0
     },
     "sheet@gbc": {
       "code": 8124,
-      "data": 7936
+      "data": 7696
     },
     "sheet@snes": {
-      "code": 8258,
+      "code": 8030,
       "data": 3977
     },
     "shmup": {
@@ -390,19 +390,19 @@
       "data": 6855
     },
     "tower": {
-      "code": 16012,
+      "code": 15868,
       "data": 0
     },
     "tower@gbc": {
       "code": 8557,
-      "data": 16080
+      "data": 15664
     },
     "tower@genesis": {
-      "code": 6508,
+      "code": 6332,
       "data": 3740
     },
     "tower@snes": {
-      "code": 11798,
+      "code": 11372,
       "data": 8091
     },
     "two_rooms": {

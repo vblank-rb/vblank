@@ -32,7 +32,7 @@ require_relative "builder/variables"
 VBlank.require_game_file "builder/control_flow"
 require_relative "builder/scenes"
 require_relative "builder/scene_parts"         # A scene class's parts, made in its initialize
-VBlank.require_game_file "builder/collision"
+require_relative "builder/collision"
 require_relative "builder/tiled"
 require_relative "builder/tile_runs"
 require_relative "builder/canvases"
