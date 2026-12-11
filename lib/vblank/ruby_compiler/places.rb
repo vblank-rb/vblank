@@ -1942,8 +1942,25 @@ module VBlank
         played = sets&.each_cons(2)&.any? { |before, after| marks_differ?(before.mark, after.mark) }
         return nil unless played
 
-        refuse_set_by_code_setup_ran!(key, place) unless sets.last.number == start
-        sets
+        return sets if sets.last.number == start
+
+        # A block setup ran set it again after its last line, with nothing played since then, so the
+        # number the block left is that line's number: no played statement saw it between.
+        refuse_set_by_code_setup_ran!(key, place) if played_after?(sets.last.mark)
+        [*sets[0...-1], sets.last.with(number: start)]
+      end
+
+      # Was a statement played between +mark+ and the end of setup? The game loop that closes setup
+      # and the routines it declares are not. Where setup was not watched, one was.
+      def played_after?(mark)
+        ended = @builder.setup_end_mark
+        return true if ended.nil? || !mark.container.equal?(ended.container)
+
+        children = mark.container.children
+        at = mark.last ? children.rindex { |statement| statement.equal?(mark.last) } : -1
+        return true if at.nil?
+
+        children.drop(at + 1).any? { |statement| !%i[loop func].include?(statement.kind) }
       end
 
       # Refuses a local that setup set on two lines with a statement between them, and then set

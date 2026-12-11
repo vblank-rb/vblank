@@ -45,7 +45,32 @@ class TestLocalSetAgainAfterPlayedLine < Minitest::Test
     assert_equal expected, seen
   end
 
-  def test_a_speed_set_again_in_a_block_setup_runs_is_refused_naming_it
+  # `speed` is 2 for the repeat's calls, then 5, then the block makes it 7, with nothing played.
+  def test_a_speed_set_again_by_a_block_after_its_last_line_holds_the_number_the_block_left
+    seen = seen_by_pass do
+      screen :bitmap
+      pos = 100
+      speed = 2
+      func :move do
+        pos += speed
+        speed = -speed if pos > 230 || pos < 10
+      end
+      repeat(3) { call :move }
+      speed = 5
+      2.times { speed += 1 }
+      game_loop { call :move }
+    end
+
+    pos = 100
+    speed = 2
+    3.times { pos += speed }
+    speed = 7
+    expected = Array.new(PASSES) { [pos, speed].tap { pos += speed } }
+
+    assert_equal expected, seen
+  end
+
+  def test_a_speed_set_again_in_a_block_setup_runs_after_a_played_line_is_refused_naming_it
     error = assert_raises(VBlank::RubyCompiler::Refused) do
       VBlank.game("SETREFUSED", consoles: [game_console], plain_ruby: :compiled) do
         screen :bitmap
@@ -57,6 +82,7 @@ class TestLocalSetAgainAfterPlayedLine < Minitest::Test
         end
         repeat(3) { call :move }
         speed = 5
+        repeat(3) { call :move }
         2.times { speed += 1 }
         game_loop { call :move }
       end.program(console: game_console)

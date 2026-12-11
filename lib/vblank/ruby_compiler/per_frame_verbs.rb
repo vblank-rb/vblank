@@ -1419,6 +1419,9 @@ module VBlank
       # The numbers the game block's local +name+ was given on its lines (SetupParts#sets_of).
       def numbers_set_in_setup(name) = @ruby_compiler_setup_parts&.sets_of(name)
 
+      # Where in the recorded statements setup ended (SetupParts#end_mark), or nil.
+      def setup_end_mark = @ruby_compiler_setup_parts&.end_mark
+
       # Is +key+ a local of the game block itself?
       def numbers_set_in_setup_own?(key) = !@ruby_compiler_setup_parts.nil? && @ruby_compiler_setup_parts.own_local?(key)
 

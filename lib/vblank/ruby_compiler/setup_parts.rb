@@ -228,6 +228,7 @@ end
       # +binding+ the game block's (nil if it never ran).
       def finish_watches(binding)
         settle_rebinds
+        @end_mark = @marker.call if @marker
         @last_sets&.each { |name| note_set(name, binding) } if binding
         @marked.each_key { |name| finish_mark(name, binding) } if binding
         ObjectSpace.trace_object_allocations_stop if @tracing
@@ -238,6 +239,10 @@ end
       # Did the object the local +name+ holds exist before the line that set it ran? True or false; nil where that line was not
       # watched (setup is not on the main Ractor, or the line never ran as a line of the game block).
       def existed_before?(name) = @older[name]
+
+      # Where in the statements setup had recorded, when it ended (Builder#statement_mark), or nil
+      # where it was not watched.
+      attr_reader :end_mark
 
       # Is +key+ (Places::Key) a local of the game block itself?
       def own_local?(key) = key.file == @file && key.scope_start == block_start
