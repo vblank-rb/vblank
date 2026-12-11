@@ -1399,6 +1399,9 @@ end
         # `each_index` with no block is the places of an Array the game wrote: the Range of them,
         # which `map` and `each` walk as they walk any Range.
         return (0...receiver.size) if each_index_without_block?(node, receiver, name, arguments)
+        # `each_with_index` with no block on an Array the game wrote is its items paired with their
+        # places, which `to_h`, `map` and `each` then walk as they walk any Array of pairs.
+        return receiver.each_with_index.to_a if each_with_index_without_block?(node, receiver, name, arguments)
         # `times` with no block on a whole number the game wrote is the numbers below it, a Range.
         return (0...receiver) if times_without_block?(node, receiver, name, arguments)
         # `approach` of a number the game wrote, toward a number it wrote: one step, worked out now.
@@ -1480,6 +1483,12 @@ end
       # Is this `approach(target, step)`, all three numbers the game wrote?
       def approach_of_known?(receiver, name, arguments)
         name == :approach && arguments.size == 2 && [receiver, *arguments].all?(Numeric)
+      end
+
+      # Is this `each_with_index` of an Array the game wrote, given no block and no arguments?
+      def each_with_index_without_block?(node, receiver, name, arguments)
+        name == :each_with_index && receiver.instance_of?(Array) && arguments.empty? &&
+          node.is_a?(Prism::CallNode) && node.block.nil?
       end
 
       # Is this `times` of a whole number the game wrote, given nothing: no block and no arguments?
