@@ -1,0 +1,46 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+# A local of setup set again after a line that plays code reading it holds, for that code, the
+# number it had when Ruby ran the line: the later write is a store at its own place in setup,
+# not the start of the variable.
+class TestLocalSetAgainAfterPlayedLine < Minitest::Test
+  PASSES = 6
+
+  private def seen_by_pass(&game)
+    program = VBlank.game("SETAGAIN", consoles: %i[gba], plain_ruby: :compiled, &game).program(console: :gba)
+    run = game_player
+    seen = []
+    run.each_vblank { seen << [run[:pos], run[:speed]] }
+    run.run(program, frames: PASSES)
+    seen
+  end
+
+  def test_a_speed_set_after_a_repeat_that_called_the_routine_is_stored_there
+    seen = seen_by_pass do
+      screen :bitmap
+      pos = 100
+      speed = 2
+      func :move do
+        pos += speed
+        speed = -speed if pos > 230 || pos < 10
+      end
+      repeat(66) { call :move }
+      speed = 100
+      game_loop { call :move }
+    end
+
+    pos = 100
+    speed = 2
+    move = lambda do
+      pos += speed
+      speed = -speed if pos > 230 || pos < 10
+    end
+    66.times { move.call }
+    speed = 100
+    expected = Array.new(PASSES) { move.call; [pos, speed] }
+
+    assert_equal expected, seen
+  end
+end
