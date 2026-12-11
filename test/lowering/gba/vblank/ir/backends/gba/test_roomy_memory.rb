@@ -423,8 +423,7 @@ class TestRoomyMemory < Minitest::Test
   # things spawned, walked, removed when they reach the edge and drawn oldest in front, and a
   # list pushed and shifted whose length is a bar's width.
   private def roomy_counters_program
-    builder = Builder.new
-    builder.instance_eval do
+    VBlank.game("ROOMYCOUNTERS", consoles: %i[gba], plain_ruby: :compiled) do
       screen :tiled
       image(:dot, "#" => :white) { "########\n" * 8 }
       image(:bar, "#" => :green) { "########\n" * 8 }
@@ -443,9 +442,7 @@ class TestRoomyMemory < Minitest::Test
         queue.shift if queue.length > 5
         bar.move_to queue.length * 8, 140
       end
-    end
-    builder.finalize_program
-    builder.program
+    end.program(console: :gba)
   end
 
   def test_the_console_plays_a_pool_and_a_list_kept_in_the_roomy_memory_as_the_oracle_does

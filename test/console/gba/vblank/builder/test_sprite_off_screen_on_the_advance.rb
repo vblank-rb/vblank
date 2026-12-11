@@ -18,10 +18,8 @@ class TestSpriteOffScreenOnTheAdvance < Minitest::Test
   end
 
   private def program(&block)
-    b = Builder.new
-    b.instance_eval(&block)
-    b.finalize_program
-    b.program
+    VBlank.game("OFFSCREEN", consoles: [game_console], plain_ruby: :compiled, &block)
+          .program(console: game_console, variant: VBlank::Testing.variant)
   end
 
   # A game over a plain floor, with +cast+ declaring what stands on it.

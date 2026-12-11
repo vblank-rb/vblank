@@ -22,7 +22,7 @@ class TestMixerLeavesTheGap < Minitest::Test
   # Looping voices at a high rate: more mixing than the gap holds, and well inside the two
   # thirds of a frame the mix has once it waits for the first line.
   def self.heavy_game
-    VBlank.build("GAP", console: :gba, out: StringIO.new, err: StringIO.new, profile: false) do
+    VBlank.build("GAP", console: :gba, out: StringIO.new, err: StringIO.new, profile: false, plain_ruby: :compiled) do
       screen :tiled
       image(:top, "#" => :white) { "########\n" * 8 }
       image(:low, "#" => :white) { "########\n" * 8 }
@@ -82,9 +82,8 @@ class TestMixerLeavesTheGap < Minitest::Test
   # +waiting_beat+ adds a timer whose handler waits a frame, four times a second: it runs as the
   # game wakes, so its own gap comes inside the frame's, and the frame's gap writes go on after it.
   private def gap_past_the_blank(sound_starts:, late_line:, waiting_beat: false)
-    builder = Builder.new
-    builder.extend(VBlank::Builder::Debug) # read_scanline
-    builder.instance_eval do
+    program = VBlank.game("LATE", consoles: %i[gba], plain_ruby: :compiled) do
+      extend(VBlank::Builder::Debug) # read_scanline
       screen :tiled
       image(:dot, "#" => :yellow) { (["#" * 8] * 8).join("\n") }
       things = pool :thing, x: 0, y: 0, capacity: THINGS, facing: { still: :dot }
@@ -112,9 +111,8 @@ class TestMixerLeavesTheGap < Minitest::Test
         clips.each { |clip| clip.play(loop: true) } if passes == sound_starts
         things.each { |thing| thing.x = (thing.x + 1) % 230 }
       end
-    end
-    builder.finalize_program
-    assemble_rom(builder.program, name: "LATE")
+    end.program(console: :gba)
+    assemble_rom(program, name: "LATE")
   end
 
   def test_the_sprite_table_is_written_before_the_mix_cuts_in

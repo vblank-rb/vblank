@@ -391,15 +391,13 @@ class TestSpritePieces < Minitest::Test
   def test_a_big_sprite_that_turns_is_a_friendly_error
     art = ragged(96, 96)
     clear = CLEAR
-    b = Builder.new
-    b.instance_eval do
+    program = VBlank.game("BIGTURN", consoles: %i[gba], plain_ruby: :compiled) do
       screen :tiled
       image :big, width: 96, height: 96, data: art, transparent: clear
       boss = sprite :big, at: [40, 20]
       game_loop { boss.turn 3 }
-    end
-    b.finalize_program
-    err = assert_raises(GBA::LoweringError) { GBA.new.lower(b.program) }
+    end.program(console: :gba)
+    err = assert_raises(GBA::LoweringError) { GBA.new.lower(program) }
 
     assert_match(/:big is 96x96/, err.message)
     assert_match(/turn/, err.message)

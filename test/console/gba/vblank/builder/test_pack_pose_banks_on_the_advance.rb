@@ -76,7 +76,7 @@ class TestPackPoseBanksOnTheAdvance < Minitest::Test
   # as the Color keeps its tiles, four colours each; what its bytes draw so is the interpreter's.
   def test_a_turning_sprite_of_small_banks_is_drawn_as_the_interpreter_draws_it
     Dir.mktmpdir do |folder|
-      program = game_of(folder, tile_colors: 4, platform: :gbc) do |pack|
+      program = compiled_game_of(folder, tile_colors: 4, platform: :gbc) do |pack|
         image :mixed, tiles: pack[:video], frame: pack[:frames].frame(IN_TWO_BANKS, layout: FRAME), origin: ORIGIN,
                       colors: pack[:shifted], banks: [1, 3], size: [16, 16]
         spinner = sprite :mixed, at: [40, 40]

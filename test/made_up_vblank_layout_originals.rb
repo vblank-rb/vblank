@@ -3,6 +3,7 @@
 require "digest"
 require "tmpdir"
 require "pack_background_tests"
+require "compiled_game"
 
 # Made-up originals of platforms whose layout VBLANK does not read: a PlayStation original, a computer
 # original and one that names a platform VBlank does not list (an arcade board). A slot of such an
@@ -21,6 +22,7 @@ require "pack_background_tests"
 # colours, tiles, cells and numbers here, never read back through VBlank's readers.
 module MadeUpVBlankLayoutOriginals
   include PackBackgroundGames
+  include CompiledGame
 
   # One made-up original: the platform it names, and how many bits a channel of its colours has.
   MadeUpPlatform = Data.define(:platform, :depth)
@@ -80,8 +82,7 @@ module MadeUpVBlankLayoutOriginals
   # its numbers. Hands back the program and the pack file the build made (nil with the pack left out).
   private def vblank_layout_game_and_file(from, made_up, options: VBlank::Cartridge::Options.new)
     tile_count = PLACES.length
-    b = VBlank::Builder.new(options: options)
-    b.instance_eval do
+    evaluated = compiled_evaluated(options) do
       screen :tiled
       pack = data_pack from: from, version: "1" do |slots|
         slots.colors :palette, count: PALETTE.length
@@ -111,14 +112,12 @@ module MadeUpVBlankLayoutOriginals
       image :hero, width: 16, height: 8, colors: pack[:palette].bank(1), places: pack[:video].tiles(1, across: 2)
       MadeUpVBlankLayoutOriginals.emit_hero_loop(self, table(:acrosses, pack[:acrosses]), table(:downs, pack[:downs]))
     end
-    b.finalize_program
-    [b.program, b.made_data_pack_file]
+    [evaluated.program, evaluated.made_data_pack_file]
   end
 
   # The answer key: the same screen, its colours, tiles, cells and numbers written in the game.
   private def vblank_layout_drawn_by_hand
-    b = VBlank::Builder.new
-    b.instance_eval do
+    compiled_game("BYHAND") do
       screen :tiled
       BANKS.each_with_index { |bank, at| colors :"bank_#{at}", bank }
       pictures = {}
@@ -140,8 +139,6 @@ module MadeUpVBlankLayoutOriginals
       MadeUpVBlankLayoutOriginals.emit_hero_loop(self, table(:acrosses, ACROSSES, width: :half, signed: false),
                                                  table(:downs, DOWNS, width: :byte, signed: false))
     end
-    b.finalize_program
-    b.program
   end
 
   # The sprite, moved each frame to the next number of each table.

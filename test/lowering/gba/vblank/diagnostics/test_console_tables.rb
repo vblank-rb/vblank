@@ -13,7 +13,7 @@ class TestConsoleTables < Minitest::Test
 
   # +turned+ turns the box a little on every pass, so the console draws it in a box twice its size.
   private def boxed_game(turned: false)
-    VBlank.build("BOXED", console: :gba, out: StringIO.new, err: StringIO.new) do
+    VBlank.build("BOXED", console: :gba, out: StringIO.new, err: StringIO.new, plain_ruby: :compiled) do
       screen :tiled
       image(:box, "#" => :white) { "########\n" * 8 }
       image(:sea, "." => :blue) { "........\n" * 8 }

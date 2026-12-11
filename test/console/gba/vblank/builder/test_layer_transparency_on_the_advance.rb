@@ -46,6 +46,13 @@ class TestLayerTransparencyOnTheAdvance < Minitest::Test
     b.program
   end
 
+  # The same, as a compiled game: a fade, a flash or a tint written in a scene is game code, which a
+  # raw Builder cannot play.
+  private def compiled_program(&block)
+    VBlank.game("MISTY", consoles: [game_console], plain_ruby: :compiled, &block)
+          .program(console: game_console, variant: VBlank::Testing.variant)
+  end
+
   # A red floor with a white pane over it, the pane's layer see-through by +amount+.
   private def scenery_program(amount)
     tile = SOLID_TILE
@@ -424,7 +431,6 @@ class TestLayerTransparencyOnTheAdvance < Minitest::Test
     end
   end
 
-
   # A plain bitmap title and a misty room, in either order, with nothing faded until a block
   # says so. +first+ is the scene the game starts in and +swap_at+ the pass the other takes
   # over on; +title+ and +room+ are what each says on its passes, handed the count.
@@ -432,9 +438,12 @@ class TestLayerTransparencyOnTheAdvance < Minitest::Test
   # A fade or a flash in this game walks the colors, since the mist is seen through. The
   # title has no colors to walk — it holds a whole color in every pixel — so there the
   # display does it, and whichever screen comes next takes it up its own way.
+  #
+  # +title+ is what the title does on its third pass: `:tint` (a red tint from its first) or `:flash`.
+  # +room+ is what the room does on its third pass: `:fade_out`.
   private def title_and_misty_room(first:, swap_at:, title: nil, room: nil)
     tile = SOLID_TILE
-    program do
+    compiled_program do
       screen :tiled
       image(:dim_floor, "#" => rgb(20, 4, 30)) { tile }
       image(:dim_pane, "#" => rgb(16, 8, 2)) { tile }
@@ -446,12 +455,13 @@ class TestLayerTransparencyOnTheAdvance < Minitest::Test
       scene :title do
         screen :bitmap
         clear_screen :blue
-        instance_exec(pass, &title) if title
+        tint :red, 50 if title == :tint
+        flash_screen frames: 8 if title == :flash && pass == 3
       end
       scene :room do
         layer(:ground) { background :floor, tiles: :floors, map: Array.new(20) { "d" * 30 } }
         layer(:mist, transparency: 50) { background :pane, tiles: :panes, map: Array.new(20) { "d" * 30 } }
-        instance_exec(pass, &room) if room
+        fade_out frames: 4 if room == :fade_out && pass == 3
       end
       game_loop do
         pass += 1
@@ -687,7 +697,7 @@ class TestLayerTransparencyOnTheAdvance < Minitest::Test
   # A tint said on the title is still in force as the room takes over: both backends tint the
   # room, by walking its colors, from its first frame.
   def test_a_tint_left_on_from_the_title_tints_the_room
-    game = title_and_misty_room(first: :title, swap_at: 4, title: ->(_) { tint :red, 50 })
+    game = title_and_misty_room(first: :title, swap_at: 4, title: :tint)
     assert_backends_agree_through_the_fade(game, [3, 4, 5, 8])
     untinted = title_and_misty_room(first: :title, swap_at: 4)
 
@@ -697,20 +707,20 @@ class TestLayerTransparencyOnTheAdvance < Minitest::Test
 
   # A flash on the title shows there, done by the display.
   def test_a_flash_on_the_title_shows_on_the_title
-    game = title_and_misty_room(first: :title, swap_at: 12, title: ->(pass) { flash_screen frames: 8 if pass == 3 })
+    game = title_and_misty_room(first: :title, swap_at: 12, title: :flash)
     assert_backends_agree_through_the_fade(game, [3, 4, 5, 7, 9, 11])
   end
 
   # A flash said on the title's last pass reaches the room's first frame, and walks on in the
   # room's colors from there.
   def test_a_flash_from_the_title_goes_on_in_the_room
-    game = title_and_misty_room(first: :title, swap_at: 4, title: ->(pass) { flash_screen frames: 8 if pass == 3 })
+    game = title_and_misty_room(first: :title, swap_at: 4, title: :flash)
     assert_backends_agree_through_the_fade(game, [3, 4, 5, 6, 9])
   end
 
   # A fade out in the room leaves the title that follows it dark, until something lifts it.
   def test_a_fade_out_in_the_room_leaves_the_title_dark
-    game = title_and_misty_room(first: :room, swap_at: 8, room: ->(pass) { fade_out frames: 4 if pass == 3 })
+    game = title_and_misty_room(first: :room, swap_at: 8, room: :fade_out)
     assert_backends_agree_through_the_fade(game, [4, 6, 7, 8, 9, 12])
     assert_equal [0], game_player.run(game, frames: 10).screen.shown.uniq, "the title, faded all the way to black"
   end

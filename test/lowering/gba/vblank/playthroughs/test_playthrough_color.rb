@@ -13,7 +13,7 @@ class TestPlaythroughColor < Minitest::Test
 
   # The counting game of test_playthrough.rb, for both consoles: one more tick each frame, and
   # a block two pixels across each frame RIGHT is down.
-  COUNTING = VBlank.game("COUNTING", consoles: %i[gba gbc]) do
+  COUNTING = VBlank.game("COUNTING", consoles: %i[gba gbc], plain_ruby: :compiled) do
     screen :tiled
     image(:block, "#" => :white) { "########\n" * 8 }
     ticks = 0

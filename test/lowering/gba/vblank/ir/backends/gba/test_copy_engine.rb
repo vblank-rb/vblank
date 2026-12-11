@@ -216,7 +216,7 @@ class TestCopyEngine < Minitest::Test
   end
 
   def test_a_direct_colour_screen_builds_only_the_first
-    program = dsl_program do
+    program = VBlank.game("COPYENGINE", consoles: %i[gba], plain_ruby: :compiled) do
       screen :bitmap
       image :dot, width: 8, height: 8, data: Array.new(64, :red)
       x = var :x, 10
@@ -228,7 +228,7 @@ class TestCopyEngine < Minitest::Test
         blit :dot, x, 60
         hero.move :right
       end
-    end
+    end.program(console: :gba)
     assert_only_the_first_engine_address_is_built(program)
   end
 

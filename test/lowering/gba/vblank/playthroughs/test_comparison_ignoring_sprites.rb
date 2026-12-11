@@ -70,7 +70,7 @@ class TestComparisonIgnoringSprites < Minitest::Test
   # swings its corners through, and a sprite made bigger fills it. The whole of that box is left
   # out, not only a box of the picture's size at its corner.
   def test_a_turned_sprite_made_bigger_is_left_out_where_it_was_drawn
-    grown = VBlank.build("GROWN", console: :gba, out: StringIO.new, err: StringIO.new) do
+    grown = VBlank.build("GROWN", console: :gba, out: StringIO.new, err: StringIO.new, plain_ruby: :compiled) do
       screen :tiled
       image(:box, "#" => :white) { "################\n" * 16 }
       image(:sea, "." => :blue) { "........\n" * 8 }

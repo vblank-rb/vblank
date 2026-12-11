@@ -305,7 +305,7 @@ class TestCommandLineRun < Minitest::Test
   COLOR_WALKER = <<~RUBY
     require "vblank"
 
-    VBlank.game "COLOR WALKER", consoles: %i[gba gbc] do
+    VBlank.game "COLOR WALKER", consoles: %i[gba gbc], plain_ruby: :compiled do
       screen :tiled
       image(:box, "#" => :white) { "########\\n" * 8 }
       x = 20

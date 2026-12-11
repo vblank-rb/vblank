@@ -124,9 +124,35 @@ module PackPoseBankColorGames
   private def game_builder_of(folder, options: VBlank::Cartridge::Options.new, tiles: TILES, tile_colors: 16, platform: :genesis, &declares)
     from = original(folder, tiles: tiles, platform: platform)
     b = Builder.new(options: options)
+    test = self
     b.instance_eval do
       screen :tiled
-      pack = data_pack from: from, version: "1" do |slots|
+      pack = test.declare_made_up_pack(self, from, tile_colors)
+      instance_exec(pack, &declares)
+      game_loop { wait_vblank }
+    end
+    b.finalize_program
+    b
+  end
+
+  # The same game as a compiled game, for one whose declarations turn or resize a sprite, which a
+  # raw Builder cannot play. It answers the program alone.
+  private def compiled_game_of(folder, tiles: TILES, tile_colors: 16, platform: :genesis, &declares)
+    from = original(folder, tiles: tiles, platform: platform)
+    test = self
+    VBlank.game("POSEBANKS", consoles: [game_console], plain_ruby: :compiled) do
+      screen :tiled
+      pack = test.declare_made_up_pack(self, from, tile_colors)
+      instance_exec(pack, &declares)
+      game_loop { wait_vblank }
+    end.program(console: game_console, variant: VBlank::Testing.variant)
+  end
+
+  # The made-up copy's slots, declared in +game+ as a data pack, which is answered. Public, since a
+  # game's block calls back through it.
+  def declare_made_up_pack(game, from, tile_colors)
+    game.instance_eval do
+      data_pack from: from, version: "1" do |slots|
         slots.tiles :video, at: TILES_AT, count: TILES.length, colors: tile_colors
         slots.numbers :frames, at: FRAMES_AT, count: FRAMES.bytesize, width: :byte, signed: false
         slots.colors :palette, at: COLORS_AT, count: 64
@@ -137,11 +163,7 @@ module PackPoseBankColorGames
         # Two colours on, so banks of four colours are not the same colours every other bank.
         slots.colors :shifted, at: COLORS_AT + 4, count: 60
       end
-      instance_exec(pack, &declares)
-      game_loop { wait_vblank }
     end
-    b.finalize_program
-    b
   end
 
   # The poses :first (the frame of bank 1) and :second (the frame of bank 2), declared in +game+.

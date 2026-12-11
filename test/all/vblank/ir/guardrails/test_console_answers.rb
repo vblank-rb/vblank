@@ -18,7 +18,7 @@ class TestConsoleAnswers < Minitest::Test
   end
 
   # A sprite turned by a little more each pass: its angle is worked out as the game runs.
-  SPINNING = VBlank.game("SPINNING", consoles: %i[gba gbc]) do
+  SPINNING = VBlank.game("SPINNING", consoles: %i[gba gbc], plain_ruby: :compiled) do
     screen :tiled
     image(:ship, "#" => :white) { "########\n" * 8 }
     ship = sprite :ship, at: [40, 40]

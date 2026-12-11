@@ -63,8 +63,7 @@ class TestPulsePack < Minitest::Test
   # and the sprite sits perfectly still. Silent, and the call looks right where it is
   # written — so the build says so.
   def test_a_pulse_with_no_game_loop_is_a_friendly_warning
-    builder = Builder.new
-    builder.instance_eval do
+    program = VBlank.game("PULSELESS", consoles: [game_console], plain_ruby: :compiled) do
       screen :tiled
       image(:floor, "#" => :blue) { (["########"] * 8).join("\n") }
       image(:block, "#" => :red) { BLOCK }
@@ -72,10 +71,9 @@ class TestPulsePack < Minitest::Test
       background :field, tiles: :ground, map: Array.new(20, "#" * 30)
       pulse sprite(:block, at: [100, 60]), to: 1.5
       halt
-    end
-    builder.finalize_program
+    end.program(console: game_console, variant: VBlank::Testing.variant)
 
-    findings = VBlank::IR::Guardrails::Validator.new.run(builder.program, autofix: false).findings
+    findings = VBlank::IR::Guardrails::Validator.new.run(program, autofix: false).findings
     pulse_finding = findings.find { |finding| finding.check == :pulse_needs_game_loop }
     refute_nil pulse_finding, "expected the no-game-loop warning, got #{findings.map(&:check).inspect}"
     assert_match(/game_loop/, pulse_finding.message)
@@ -101,8 +99,7 @@ class TestPulsePack < Minitest::Test
   # Pulsing the same sprite twice replaces the rhythm rather than running two that fight
   # over the size. One routine, whatever the game does.
   def test_pulsing_a_sprite_twice_leaves_one_rhythm
-    builder = Builder.new
-    builder.instance_eval do
+    program = VBlank.game("PULSETWICE", consoles: [game_console], plain_ruby: :compiled) do
       screen :tiled
       image(:floor, "#" => :blue) { (["########"] * 8).join("\n") }
       image(:block, "#" => :red) { BLOCK }
@@ -112,10 +109,9 @@ class TestPulsePack < Minitest::Test
       pulse block, to: 1.5
       pulse block, to: 1.2, over: 0.5
       game_loop { wait_vblank }
-    end
-    builder.finalize_program
+    end.program(console: game_console, variant: VBlank::Testing.variant)
 
-    routines = builder.program.walk.select { |node| node.kind == :func }
+    routines = program.walk.select { |node| node.kind == :func }
                       .select { |node| node.name.to_s.start_with?("__pulse___obj1") }
     assert_equal 1, routines.length, "expected one pulse routine, got #{routines.map { |r| r.name }.inspect}"
   end

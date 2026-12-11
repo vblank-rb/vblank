@@ -9,7 +9,7 @@ require "stringio"
 # block at all.
 class TestPlaythroughSteering < Minitest::Test
   private def prize_game(console = :gba)
-    VBlank.build("PRIZE", console: console, out: StringIO.new, err: StringIO.new) do
+    VBlank.build("PRIZE", console: console, out: StringIO.new, err: StringIO.new, plain_ruby: :compiled) do
       screen :tiled
       image(:dot, "#" => :white) { (["#" * 8] * 8).join("\n") }
       hero = sprite :dot, at: [0, 8]

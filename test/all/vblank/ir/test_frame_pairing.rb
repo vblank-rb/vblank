@@ -113,9 +113,7 @@ class TestFramePairing < Minitest::Test
   end
 
   def tree_of(source)
-    builder = Builder.new
-    builder.instance_eval(&source)
-    builder.finalize_program
-    builder.program
+    VBlank.game("PAIRING", consoles: [game_console], plain_ruby: :compiled, &source)
+          .program(console: game_console, variant: VBlank::Testing.variant)
   end
 end

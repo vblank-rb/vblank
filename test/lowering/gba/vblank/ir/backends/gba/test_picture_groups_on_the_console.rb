@@ -37,6 +37,15 @@ class TestPictureGroupsOnTheConsole < Minitest::Test
     b.program
   end
 
+  # The same, as a compiled game: one whose loop moves a sprite is walked, and a raw Builder cannot
+  # play that.
+  private def compiled_program(&block)
+    test = self
+    VBlank.game("GROUPS", consoles: %i[gba], plain_ruby: :compiled) do
+      instance_exec(test, &block)
+    end.program(console: :gba)
+  end
+
   # Four rooms in a row, a picture each, walked through a room every four passes, with the next
   # one up beside it for the two passes before the screen gets there. One sprite shows the room
   # the game is in and the other the room beside, and the hero shows in every room.
@@ -207,7 +216,7 @@ class TestPictureGroupsOnTheConsole < Minitest::Test
   ROOM_PICTURES = 8 # 64x64 pictures a room: sixteen kilobytes, a good part of the gap to copy
 
   private def two_big_rooms
-    program do |t|
+    compiled_program do |t|
       screen :tiled
       pictures = (0...(ROOM_PICTURES * 2)).map { |n| :"wall_#{n}" }
       pictures.each_with_index { |name, n| image name, width: 64, height: 64, data: t.big_art(n) }

@@ -256,12 +256,50 @@ class TestLayerGuardrails < Minitest::Test
   # writes it. Asking instead what the body declared lets every one of them through,
   # because a per-frame body is behavior and puts nothing in the picture.
 
-  # Written as the source of the call rather than as a block that makes it. A block carries
-  # the scope it was written in, which cannot cross to another core, and these tests run in a
-  # pool of them — so the line goes straight into the test that is generated below.
+  # `pulse` resizes and `camera_follows` moves the sprite it is given, which a raw Builder cannot
+  # play, so these two are compiled games, written out.
+  def test_pulse_still_works_inside_a_layer
+    program = VBlank.game("LAYERPULSE", consoles: [game_console], plain_ruby: :compiled) do
+      screen :tiled
+      image(:red_guy, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      image(:tile, "#" => :green) { (["#" * 8] * 8).join("\n") }
+      tiles :set, "#" => :tile
+      layers :world, :actors
+      world = layer(:world) { background :bg, tiles: :set, map: (0...20).map { "#" * 30 } }
+      layer(:actors) do
+        hero = sprite :red_guy, at: [100, 60]
+        _ = [hero, world] # both are named by one effect or another
+        pulse hero, to: 1.5
+      end
+      game_loop { fade_in }
+    end.program(console: game_console, variant: VBlank::Testing.variant)
+
+    assert_equal [:actors], program.walk.filter_map { |node| node.layer if node.kind == :object }
+  end
+
+  def test_camera_follows_still_works_inside_a_layer
+    program = VBlank.game("LAYERFOLLOW", consoles: [game_console], plain_ruby: :compiled) do
+      screen :tiled
+      image(:red_guy, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      image(:tile, "#" => :green) { (["#" * 8] * 8).join("\n") }
+      tiles :set, "#" => :tile
+      layers :world, :actors
+      world = layer(:world) { background :bg, tiles: :set, map: (0...20).map { "#" * 30 } }
+      layer(:actors) do
+        hero = sprite :red_guy, at: [100, 60]
+        _ = [hero, world] # both are named by one effect or another
+        camera_follows hero, across: world
+      end
+      game_loop { fade_in }
+    end.program(console: game_console, variant: VBlank::Testing.variant)
+
+    assert_equal [:actors], program.walk.filter_map { |node| node.layer if node.kind == :object }
+  end
+
+  # The other two are written as the source of the call rather than as a block that makes it. A
+  # block carries the scope it was written in, which cannot cross to another core, and these tests
+  # run in a pool of them — so the line goes straight into the test that is generated below.
   EFFECTS_IN_A_LAYER = {
-    "pulse" => "pulse hero, to: 1.5",
-    "camera_follows" => "camera_follows hero, across: world",
     "fade_out" => "fade_out frames: 10",
     "shake_screen" => "shake_screen intensity: 3, frames: 8",
   }.freeze
