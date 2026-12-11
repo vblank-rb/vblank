@@ -370,7 +370,7 @@ class TestIRBackendReferenceHardware < Minitest::Test
   # A screen with a strip of scenery in front of a field, the field scrolling every frame unless
   # told not to, a background that turns and changes size every frame if asked for, and whatever
   # +each_frame+ adds to the game loop (handed the frame count).
-  private def a_screen(see_through: false, scrolls: true, turns: false, &each_frame)
+  private def a_screen(see_through: false, scrolls: true, &each_frame)
     tile = (["#." * 4, ".#" * 4] * 4).join("\n")
     builder = VBlank::Builder.new
     builder.instance_eval do
@@ -381,20 +381,37 @@ class TestIRBackendReferenceHardware < Minitest::Test
       grid = Array.new(20) { |r| (r.even? ? "# " : " #") * 15 }
       tick = var :tick, 0
       field = layer(:back) { background :field, tiles: :set, map: grid }
-      sword = layer(:back) { background :sword, tiles: :set, map: Array.new(16) { |r| (r < 8 ? "#" : " ") * 16 } } if turns
       layer(:front, **(see_through ? { transparency: 40 } : {})) { background :strip, tiles: :set, map: ["#" * 30] * 3 }
       game_loop do
         tick += 1
         field.scroll_by 3, 1 if scrolls
-        if turns
-          sword.rotate! tick * 7
-          sword.scale 1.0 + (tick % 8).to_f / 8
-        end
         instance_exec(tick, &each_frame) if each_frame
       end
     end
     builder.finalize_program
     builder.program
+  end
+
+  # The screen of #a_screen with a background that turns and changes size every frame, built as a
+  # compiled game: `rotate!` and `scale` are library code only the compiler reads.
+  private def a_turning_screen
+    VBlank.game("TURNING", consoles: %i[gba], plain_ruby: :compiled) do
+      screen :tiled
+      layers :back, :front
+      image(:brick, "#" => :red, "." => :blue) { (["#." * 4, ".#" * 4] * 4).join("\n") }
+      tiles :set, "#" => :brick
+      grid = Array.new(20) { |r| (r.even? ? "# " : " #") * 15 }
+      tick = var :tick, 0
+      field = layer(:back) { background :field, tiles: :set, map: grid }
+      sword = layer(:back) { background :sword, tiles: :set, map: Array.new(16) { |r| (r < 8 ? "#" : " ") * 16 } }
+      layer(:front) { background :strip, tiles: :set, map: ["#" * 30] * 3 }
+      game_loop do
+        tick += 1
+        field.scroll_by 3, 1
+        sword.rotate! tick * 7
+        sword.scale 1.0 + (tick % 8).to_f / 8
+      end
+    end.program(console: :gba)
   end
 
   # Nothing painted from the fourth frame on, while nobody read the picture, and each picture
@@ -440,7 +457,7 @@ class TestIRBackendReferenceHardware < Minitest::Test
   end
 
   def test_a_background_that_turns_paints_nothing_while_nobody_looks
-    assert_effect_paints_only_when_looked_at(a_screen(turns: true), frames: 20)
+    assert_effect_paints_only_when_looked_at(a_turning_screen, frames: 20)
   end
 
   # A placed fade is painted into the picture and a fade over the whole screen is not, so the
