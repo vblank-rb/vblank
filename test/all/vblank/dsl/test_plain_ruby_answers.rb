@@ -1387,9 +1387,15 @@ class TestPlainRubyAnswers < Minitest::Test
         m = g[:a]
       end
     end
-    agrees("h.merge(c: 3)", reads: %i[n]) do
+    # The case read a local `n` that it never made, so Ruby's side stopped at the read.
+    # The Hash's own item is the observable that `merge`'s answer changes.
+    agrees("h.merge(c: 3)", reads: %i[n], passes: 3) do
       h = { a: 1, b: 2 }
-      game_loop { h[:a] += h.merge(c: 3)[:b] }
+      n = 0
+      game_loop do
+        h[:a] += h.merge(c: 3)[:b]
+        n = h[:a]
+      end
     end
   end
 

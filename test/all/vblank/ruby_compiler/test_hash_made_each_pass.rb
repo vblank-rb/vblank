@@ -103,4 +103,62 @@ class TestHashMadeEachPass < Minitest::Test
       end
     end
   end
+  # A copy of a Hash the game changes holds the numbers the Hash held when the copy was made.
+  def test_a_dup_in_the_pass_keeps_what_the_hash_held
+    agrees("g = h.dup, then h[:a] += 1", reads: %i[m o], passes: 3) do
+      h = { a: 1, b: 2 }
+      m = o = 0
+      game_loop do
+        g = h.dup
+        h[:a] += 1
+        g[:b] += h[:a]
+        m = g[:a]
+        o = g[:b]
+      end
+    end
+  end
+
+  def test_select_and_reject_copy_the_pairs_they_keep
+    agrees("h.select and h.reject with a test of the key", reads: %i[m o p], passes: 3) do
+      h = { a: 1, b: 2, c: 3 }
+      m = o = p = 0
+      game_loop do
+        s = h.select { |key, _value| key != :b }
+        r = h.reject { |key, _value| key != :b }
+        h[:a] += 1
+        h[:c] += 10
+        m = s[:a] + s[:c]
+        o = s.size
+        p = r[:b] + r.size
+      end
+    end
+  end
+
+  def test_merge_gives_a_copy_with_the_other_items_over_it
+    agrees("h.merge(c: 3) and h.merge(g)", reads: %i[m o], passes: 3) do
+      h = { a: 1, b: 2 }
+      g = { b: 20, c: 30 }
+      m = o = 0
+      game_loop do
+        h[:a] += 1
+        e = h.merge(c: 3)
+        f = h.merge(g)
+        h[:b] += 5
+        m = e[:a] + e[:b] + e[:c]
+        o = f[:a] + f[:b] + f[:c] + f.size
+      end
+    end
+  end
+
+  def test_a_select_whose_test_the_game_works_out_is_refused
+    refused("h.select { value > n }", /A block given to `select` of a Hash that gives a test the game works out/) do
+      h = { a: 1, b: 2 }
+      m = n = 0
+      game_loop do
+        n += 1
+        h[:a] += n
+        m = h.select { |_key, value| value > n }.size
+      end
+    end
+  end
 end

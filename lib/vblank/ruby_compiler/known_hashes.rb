@@ -40,6 +40,13 @@ module VBlank
       # The walks of a Hash, and what a round hands its block.
       WALKS = Ractor.make_shareable({ each: :pair, each_pair: :pair, each_key: :key, each_value: :value })
 
+      # The calls given a block that make a Hash of the pairs they keep.
+      HASH_FILTERS = %i[select filter reject].freeze
+
+      # The calls given a block that walk the Hash's pairs once each as the build goes
+      # (#hash_block_walk).
+      HASH_BLOCK_WALKS = [:map, :sum, *HASH_FILTERS].freeze
+
       # The kinds of key the game works out that a Hash is read at.
       WORKED_OUT_KEYS = %i[number state flag].freeze
 
@@ -68,15 +75,40 @@ module VBlank
           refuse_not_built!(element, "`#{node.slice}`") if (played?(item) && !library_handle?(item)) || item.is_a?(Kinds::Made)
 
           made[key] = item
-        end.tap { |made| made_by_literal(node, made) }
+        end.tap { |made| made_by_line(node, made) }
       end
 
-      # +hash+, what the literal at +node+ made: noted as the walk's own, and where the game was found to write
-      # it (MadeHashKey), its items are variables set here.
-      def made_by_literal(node, hash)
+      # +hash+, what the line at +node+ made, a literal or a copy of another Hash: noted as the
+      # walk's own. Where the game was found to write it, or it holds numbers the game works out
+      # that change after it is made (a copy of a Hash the game changes), its items are variables
+      # set here (MadeHashKey).
+      def made_by_line(node, hash)
         site = @builder.variable_site([:made_hash, node.location.start_offset].freeze, place(node))
         @builder.note_hash_made_in_walk(hash, site)
-        start_made_hash_items(node, hash, site) if !@builder.outside_frame? && made_hash_kept?(site)
+        return hash if @builder.outside_frame?
+
+        @places.note_found(Places::MadeHashKey.new(site: site)) if hash.each_value.any? { |item| played?(item) }
+        start_made_hash_items(node, hash, site) if made_hash_kept?(site)
+        hash
+      end
+
+      # A copy of +hash+ made at +node+: `dup`, `merge` or `select`. +others+ are Hashes whose items
+      # it takes over the ones +hash+ holds, and +kept+ says which keys it holds, or nil for all.
+      def hash_copy(node, hash, others: [], kept: nil)
+        copy = hash.each_key.to_h { |key| [key, hash_item(node, hash, key)] }
+        others.each { |other| other.each_key { |key| copy[key] = hash_item(node, other, key) } }
+        copy.select! { |key, _item| kept.include?(key) } if kept
+        refuse_not_built!(node, "A copy of a Hash of more than #{Loops::MOST_ROUNDS_WRITTEN_OUT} items") if copy.size > Loops::MOST_ROUNDS_WRITTEN_OUT
+        made_by_line(node, copy)
+      end
+
+      # The Hash `merge` is given at +node+, from its arguments and keywords, or nil where one is
+      # not a Hash setup made or the call has a block.
+      def hashes_merged_in(node, arguments, keywords)
+        given = arguments.all? { |each| each.instance_of?(Hash) && known_hash?(each) } ? [*arguments] : nil
+        return nil unless given && node.block.nil?
+
+        keywords.empty? ? given : [*given, keywords.dup]
       end
 
       # Does the game write the Hash that the literal known by +site+ makes, so that its items are
@@ -88,7 +120,22 @@ module VBlank
       # The variables are the same ones each time, named by the line.
       def start_made_hash_items(node, hash, site)
         @places.note_made_hash(hash, [:"hash_made_on_line_#{node.location.start_line}_column_#{node.location.start_column}"])
-        hash.each { |key, item| write_hash_item(node, hash, key, item) }
+        items = hash.dup
+        hash.each_key { |key| hash[key] = made_item_start(node, items.fetch(key)) }
+        items.each { |key, item| write_hash_item(node, hash, key, item) }
+      end
+
+      # What the variable of an item of a Hash made at +node+ starts as: the item where setup knows
+      # it, or a number of its kind where the game works it out. A variable that started as the
+      # game's own would be that variable, not a copy of it.
+      def made_item_start(node, item)
+        return item unless played?(item)
+
+        case Kinds.of(item)
+        when :number then 0
+        when :fraction then 0.0
+        else refuse_not_built!(node, "A Hash made as the game plays, written, holding more than numbers and names")
+        end
       end
 
       # Does Ruby find +key+ by its value alone, as the keys of a Hash the walk made are found?
@@ -108,6 +155,8 @@ module VBlank
 
       # +name+ asked of +hash+, or NOT_ANSWERED.
       def known_hash_call(node, hash, name, arguments, keywords)
+        merged = name == :merge && known_hash?(hash) && hashes_merged_in(node, arguments, keywords)
+        return hash_copy(node, hash, others: merged) if merged
         return Walk::NOT_ANSWERED unless keywords.empty? && known_hash?(hash)
 
         case [name, *arguments]
@@ -120,6 +169,7 @@ module VBlank
         in [:fetch, key] if known_key?(key) then hash.key?(key) ? hash_item(node, hash, key) : @builder.stop_here!("#{place(node)}: key not found: #{key.inspect} (KeyError)")
         in [:fetch, key, otherwise] if known_key?(key) then hash.key?(key) ? hash_item(node, hash, key) : otherwise
         in [:key? | :has_key? | :include? | :member?, key] if known_key?(key) then hash.key?(key)
+        in [:dup] then hash_copy(node, hash)
         in [:keys] then hash_items(node, hash, :keys) { hash.keys }
         in [:values] then hash_items(node, hash, :values) { hash.values }
         in [:size | :length | :count] then hash.size
@@ -155,9 +205,21 @@ module VBlank
           given = [key, hash_item(node, hash, key)]
           taken(in_scope(block_locals(block, given)) { block.body && value(block.body) })
         end
+        return hash_kept_by(node, hash, answers) if HASH_FILTERS.include?(node.name)
         return make_array(node, answers) if node.name == :map
 
         answers.reduce(0) { |total, answer| apply(node, total, :+, [settled(answer, node)], {}) }
+      end
+
+      # +hash+ as `select`, `filter` or `reject` at +node+ keeps it, +answers+ being what the
+      # block gave for each pair: a copy holding those pairs. The game must not work the test
+      # out, since the keys of a Hash are known while building.
+      def hash_kept_by(node, hash, answers)
+        taken_answers = answers.map { |answer| settled(answer, node) }
+        refuse_not_built!(node, "A block given to `#{node.name}` of a Hash that gives a test the game works out") if taken_answers.any? { |answer| played?(answer) }
+
+        keys = hash.keys.zip(taken_answers).filter_map { |key, answer| key if (node.name == :reject) == !answer }
+        hash_copy(node, hash, kept: keys)
       end
 
       # The item of +hash+ at +key+, a key it holds or the default's: the variable of an item the game changes, or
@@ -196,7 +258,7 @@ module VBlank
       def note_made_hash_written(node, hash, key, given, site)
         refuse_not_built!(node, "A key added to a Hash") unless hash.key?(key)
         refuse_not_built!(node, "A Hash item at a key that is not a Symbol or a whole number, written") unless key.instance_of?(Symbol) || key.instance_of?(Integer)
-        unless hash.each_value.all? { |item| item.nil? || [Numeric, Symbol, TrueClass, FalseClass].any? { |kind| item.is_a?(kind) } }
+        unless hash.each_value.all? { |item| item.nil? || played?(item) || [Numeric, Symbol, TrueClass, FalseClass].any? { |kind| item.is_a?(kind) } }
           refuse_not_built!(node, "A Hash made as the game plays, written, holding more than numbers and names")
         end
         @places.note_found(Places::MadeHashKey.new(site: site))
@@ -222,7 +284,7 @@ module VBlank
       # Is +node+ `map` or `sum` given a block, on +receiver+, a Hash setup made whose keys are
       # known?
       def hash_block_walk?(node, receiver, arguments, keywords)
-        %i[map sum].include?(node.name) && node.block.is_a?(Prism::BlockNode) && arguments.empty? && keywords.empty? &&
+        HASH_BLOCK_WALKS.include?(node.name) && node.block.is_a?(Prism::BlockNode) && arguments.empty? && keywords.empty? &&
           receiver.instance_of?(Hash) && known_hash?(receiver)
       end
 
