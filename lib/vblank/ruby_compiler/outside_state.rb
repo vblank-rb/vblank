@@ -102,6 +102,16 @@ module VBlank
                          fix: "To fix this, make the object in setup and keep it in a local.")
       end
 
+      # Takes away the constants the game's block set since its first build started, as the build
+      # ends. Ruby runs setup once and keeps them, but a game that is built again sets them again,
+      # and a program that was built does not need the class a game's block made.
+      def take_back_constants!
+        # An object the game keeps may be a BasicObject, which answers no question of Kernel's.
+        @seen.each do |each|
+          put_back(each) if ConstantTable === each.object # rubocop:disable Style/CaseEquality
+        end
+      end
+
       private
 
       # How a person would name what changed in +seen+ (Seen): the name in a table, or the variable of a module, that

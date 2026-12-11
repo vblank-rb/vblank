@@ -59,6 +59,7 @@ module VBlank
             end
             seed&.write(@block, kept, outcome, unneeded: RubyCompiler::KnownSeed.unfound_in(@builder, @block.known))
           end
+          @block.take_back_constants! if @block.is_a?(RubyCompiler::GameBlock)
         end
         # Nothing changes the tree after this, so every pass that reads it can read an index
         # rather than walking it again (see IR::Node#mark_written!).

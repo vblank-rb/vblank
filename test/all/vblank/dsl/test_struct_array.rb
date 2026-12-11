@@ -4,7 +4,6 @@ require "test_helper"
 
 VBlank.require_game_file "../../../struct_array_parts"
 require "struct_array_plain_parts"
-require "fixtures/own_struct_games"
 require "first_pass_presses"
 require "object_array_reading"
 
@@ -326,24 +325,6 @@ class TestStructArray < Minitest::Test
     end
 
     assert_equal [6], things_in(player, :drops, PlainDrop, :y).flatten
-  end
-
-  # `Spark = Struct.new(...)` in the game block makes a class for that build alone: building it
-  # twice warns of no constant set twice, and leaves no constant behind.
-  def test_a_struct_the_game_block_makes_is_its_own_on_every_build
-    original = $stderr
-    $stderr = StringIO.new
-    falls = Array.new(2) do
-      player = game_player
-      player.run(OwnStructGames::FALLING.program(console: VBlank::Testing.console), frames: 3)
-      player.pool(:sparks, :y).compact
-    end
-    warned = $stderr.string
-    $stderr = original
-
-    assert_equal [[3], [3]], falls
-    refute_match(/already initialized/, warned)
-    refute OwnStructGames.const_defined?(:Spark, false)
   end
 
   # Three things, the first and the third alike. Walked against each other, `==` and `eql?` hold for

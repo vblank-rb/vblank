@@ -141,6 +141,10 @@ module VBlank
         end
       end
 
+      # Takes away the constants the game's block set, once the game is built
+      # (OutsideState#take_back_constants!).
+      def take_back_constants! = GameBlock.kept(@token).outside&.take_back_constants!
+
       # Where each Ractor keeps what the builds in it write, by the token of the block that is built (+token+, made with
       # the block). A game kept in a constant is made shareable (Cartridge::Game#initialize), so its block is frozen and
       # cannot hold what a build writes, and a block that refers to itself cannot be made shareable. The token is a frozen
