@@ -1260,16 +1260,22 @@ end
       end
 
       # Is this a write to a key of a Hash of VBlank's own that holds a variable of the game there
-      # (`shake[:left] = count`)? The write is to the variable, as the key names it.
+      # (`shake[:left] = count`), or that first gives a key a variable of the game
+      # (`@variables[what] ||= var(what, 0)`)? The first writes to the variable, as the key names
+      # it; the second is the library keeping its variables by name, as Ruby does.
       def library_slot_written?(receiver, name, arguments)
         return false unless library_walk? && name == :[]= && receiver.instance_of?(Hash) && arguments.size == 2
 
         held = receiver[arguments.first]
-        held.is_a?(DSL::Value) && held.handle?
+        return held.is_a?(DSL::Value) && held.handle? if receiver.key?(arguments.first)
+
+        arguments.last.is_a?(DSL::Value) && arguments.last.handle?
       end
 
       def library_slot_store(receiver, arguments)
         key, given = arguments
+        return receiver[key] = given unless receiver.key?(key)
+
         receiver.fetch(key).store!(given)
         given
       end
@@ -1280,8 +1286,29 @@ end
       def library_known_call?(receiver, name, arguments, keywords)
         return false unless library_walk? && !receiver.equal?(@builder) && !receiver.is_a?(OwnBlocks::OwnBlock)
         return true if library_object_made?(receiver, name) || library_record?(receiver) || library_identity_asked?(receiver, name, arguments)
+        return false if library_walked_method?(receiver, name)
+        return true if library_helper_given_values?(receiver, name, arguments, keywords)
 
         [receiver, *arguments, *keywords.values].none? { |given| unknown_to_ruby?(given) }
+      end
+
+      # Is +name+ a method of a class of VBlank's own that builds a node out of the numbers it is
+      # given (`Value.node_for`), asked with numbers the game works out? Ruby answers it: what it
+      # gives is the node of each, and it holds no game code to walk.
+      def library_helper_given_values?(receiver, name, arguments, keywords)
+        return false unless receiver.is_a?(Module) && receiver.name.to_s.start_with?("VBlank::") && receiver.respond_to?(name)
+
+        file = receiver.method(name).source_location&.first.to_s
+        return false unless file.start_with?(VBlank::LIBRARY_FOLDER) && !RubyCompiler.library_game_code?(file)
+
+        [*arguments, *keywords.values].none? { |given| unknown_to_ruby?(given) && !played?(given) }
+      end
+
+      # Is +name+ of +receiver+ a method written in a file of the library that is walked as game
+      # code (LIBRARY_GAME_FILES)? Run as Ruby it would write a field where the walk stores to a
+      # variable.
+      def library_walked_method?(receiver, name)
+        receiver.respond_to?(name, true) && Calls.walked_library_method?(receiver.method(name))
       end
 
       # Is +name+ a question of what +receiver+ is, `equal?`, or `is_a?` of a number or test the
