@@ -8,6 +8,9 @@ require "all/vblank/test_plain_ruby_guide"
 class TestDslPageExamples < Minitest::Test
   include WrittenExamples
 
+  # An example that makes a Struct sets a constant of Object, which only the main Ractor may.
+  runs_on_the_main_ractor!
+
   PAGES = %w[lists.md pools.md].freeze
 
   def test_every_worked_example_builds_and_plays

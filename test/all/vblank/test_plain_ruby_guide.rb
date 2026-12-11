@@ -51,11 +51,30 @@ module WrittenExamples
     path = File.join(folder, "guide_#{example.line}.rb")
     File.write(path, "proc do\n#{example.code}end\n")
     block = RubyVM::InstructionSequence.compile_file(path).eval
+    build_and_play_rewritten(block)
+  rescue VBlank::BuildError => e
+    raise unless e.message.include?("plain_ruby: :compiled")
+
+    # The Array of Structs of an example is a pool whose `each` is game code, which only the
+    # compiler reads: the example is built there, as a game is.
+    build_and_play_compiled(block)
+  end
+
+  private def build_and_play_rewritten(block)
     builder = VBlank::Builder.new
     builder.instance_eval(&VBlank::DSL::PlainRuby.rewrite(block))
     builder.finalize_program
     refuse_as_the_build_would!(builder)
     game_player.run(builder.program, frames: 2)
+  end
+
+  private def build_and_play_compiled(block)
+    game = VBlank::RubyCompiler.game_block(block, VBlank::RubyCompiler::Settings.new)
+    evaluated = VBlank::Cartridge::EvaluatedGame.new(game)
+    errors = VBlank::IR::ProgramChecks.findings_for!(evaluated.program, checks: evaluated.checks).errors
+    raise VBlank::BuildError, errors.map(&:message).join("\n") unless errors.empty?
+
+    game_player.run(evaluated.program, frames: 2)
   end
 
   # A build also stops on what its checks find wrong once the whole program is made (`hp + 1`
@@ -68,12 +87,24 @@ module WrittenExamples
 
   # What is wrong with +example+, or nil.
   private def example_problem(example, folder)
+    before = Object.constants
     build_and_play(example, folder)
     "builds, and the page says it is refused" if example.lead == "Refused:"
   rescue StandardError => e
     return "does not build: #{e.class}: #{e.message}" unless example.lead == "Refused:"
 
     "is refused saying #{e.message.inspect}, not #{example.quoted.inspect}" unless e.message.include?(example.quoted.to_s)
+  ensure
+    forget_constants_since(before)
+  end
+
+  # Takes away the constants an example set on Object, so the next that names the same Struct makes
+  # its own. Reaching around Object's privacy is the point: a Struct an example names is the
+  # example's, and no one else's to keep.
+  private def forget_constants_since(before)
+    (Object.constants - before).each do |name|
+      Object.send(:remove_const, name) # rubocop:disable VBlank/ReachAround -- see above
+    end
   end
 
   # Each problem of the examples in +text+, as "+page+:line what is wrong".
@@ -93,6 +124,9 @@ end
 # a failing test here.
 class TestPlainRubyGuide < Minitest::Test
   include WrittenExamples
+
+  # An example that makes a Struct sets a constant of Object, which only the main Ractor may.
+  runs_on_the_main_ractor!
 
   GUIDE = VBlank.root.join("PLAIN_RUBY.md").read
 
