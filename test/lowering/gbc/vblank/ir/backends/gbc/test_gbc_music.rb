@@ -246,8 +246,9 @@ class TestGBCMusic < Minitest::Test
   end
 
   # What the player's routines took of each frame, with +count+ effects in the banks, the first
-  # +grouped+ of them one group.
-  private def share_of_frame_in_effect_player(count, grouped: 4, &loop_body)
+  # +grouped+ of them one group. The game plays +effect+ on every pass whose number, masked by +mask+,
+  # is 1, or once at pass 100000 where +mask+ is 0.
+  private def share_of_frame_in_effect_player(count, effect:, mask: 0, grouped: 4)
     effects = many_effects(count, grouped: grouped)
     game = VBlank.game("EFFECTS #{count}", consoles: %i[gbc]) do
       enable_sound
@@ -255,7 +256,11 @@ class TestGBCMusic < Minitest::Test
       tick = var :tick, 0
       game_loop do
         tick.increase! 1
-        instance_exec(sfx, tick, &loop_body)
+        if mask.zero?
+          sfx.play effect if tick == 100_000
+        elsif (tick & mask) == 1
+          sfx.play effect
+        end
       end
     end
     result = game.build_rom(console: :gbc, out: StringIO.new, err: StringIO.new, profile: false)
@@ -265,7 +270,7 @@ class TestGBCMusic < Minitest::Test
 
   # Quiet effects cost a frame almost nothing, however many a game has.
   def test_quiet_sound_effects_cost_a_frame_almost_nothing
-    share = share_of_frame_in_effect_player(120) { |sfx, tick| sfx.play :zap9 if tick == 100_000 }
+    share = share_of_frame_in_effect_player(120, effect: :zap9)
 
     assert_operator share, :<, 0.002
   end
@@ -273,9 +278,8 @@ class TestGBCMusic < Minitest::Test
   # One effect sounding costs the same in a game of twice as many: the player visits only what is
   # awake.
   def test_one_sound_effect_sounding_costs_the_same_with_more_effects_asleep
-    sounding = proc { |sfx, tick| sfx.play :zap9 if (tick & 7) == 1 }
-    few = share_of_frame_in_effect_player(60, &sounding)
-    many = share_of_frame_in_effect_player(120, &sounding)
+    few = share_of_frame_in_effect_player(60, effect: :zap9, mask: 7)
+    many = share_of_frame_in_effect_player(120, effect: :zap9, mask: 7)
 
     assert_operator few, :>, 0
     assert_operator many, :<, few * 1.25
@@ -286,8 +290,8 @@ class TestGBCMusic < Minitest::Test
   # effect started is the group's last, every sixteen passes, so the one before has ended and none
   # of the group is sounding.
   def test_starting_a_grouped_sound_effect_costs_the_same_with_more_effects_in_its_group
-    few = share_of_frame_in_effect_player(60, grouped: 60) { |sfx, tick| sfx.play :zap59 if (tick & 15) == 1 }
-    many = share_of_frame_in_effect_player(120, grouped: 120) { |sfx, tick| sfx.play :zap119 if (tick & 15) == 1 }
+    few = share_of_frame_in_effect_player(60, grouped: 60, effect: :zap59, mask: 15)
+    many = share_of_frame_in_effect_player(120, grouped: 120, effect: :zap119, mask: 15)
 
     assert_operator few, :>, 0
     assert_operator many, :<, few * 1.25

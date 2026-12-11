@@ -53,30 +53,24 @@ class TestGBCPaletteChangesCost < Minitest::Test
   end
 
   def same_colors_game
-    four_palettes_game("SAME COLORS") { |_step, field| field.draw_with({ own0: :other0 }) }
+    four_palettes_game("SAME COLORS", :same)
   end
 
   # The first palette holds its own colours or the other set, in turn, every pass; +faded+ with the
   # screen held 40% of the way to white.
   def one_palette_game(faded:)
-    four_palettes_game("ONE #{faded ? 'FADED' : 'PLAIN'}") do |step, field|
-      fade :white, 40 if faded
-      field.draw_with({ own0: %i[own0 other0] }, showing: step & 1)
-    end
+    four_palettes_game("ONE #{faded ? 'FADED' : 'PLAIN'}", :one, faded: faded)
   end
 
   # The first palette changing every other pass, the third every fourth, and the fade toward black
   # every eighth, so some passes change one, some several, some none.
   def mixed_game
-    four_palettes_game("COLORS MIXED") do |step, field|
-      field.draw_with({ own0: %i[own0 other0], own2: %i[own2 other2] }, showing: (step >> 1) & 1)
-      fade :black, ((step >> 3) & 3) * 25
-    end
+    four_palettes_game("COLORS MIXED", :mixed)
   end
 
   # A background of four palettes, a tile drawn from each, and four sprites of their own colours.
-  # +each_pass+ is handed the pass's count and the background.
-  def four_palettes_game(name, &each_pass)
+  # What each pass does with the background is +kind+: :same, :one or :mixed.
+  def four_palettes_game(name, kind, faded: false)
     VBlank.game(name, consoles: %i[gbc]) do
       screen :tiled
       4.times do |t|
@@ -94,7 +88,16 @@ class TestGBCPaletteChangesCost < Minitest::Test
       step = var :step, 0
       game_loop do
         step += 1
-        instance_exec(step, field, &each_pass)
+        case kind
+        when :same
+          field.draw_with({ own0: :other0 })
+        when :one
+          fade :white, 40 if faded
+          field.draw_with({ own0: %i[own0 other0] }, showing: step & 1)
+        when :mixed
+          field.draw_with({ own0: %i[own0 other0], own2: %i[own2 other2] }, showing: (step >> 1) & 1)
+          fade :black, ((step >> 3) & 3) * 25
+        end
       end
     end
   end
