@@ -13,7 +13,7 @@ module PoolSpritesGames
   # each place in +spawns+ ([x, y] pairs). Its loop waits for the blank, and removes each
   # instance whose x is +removing_x+ when one is given.
   private def enemy_program(spawns:, removing_x: nil)
-    game = VBlank.game("ENEMIES", consoles: %i[gba], plain_ruby: :compiled) do
+    game = VBlank.game("ENEMIES", consoles: [game_console], plain_ruby: :compiled) do
       screen :tiled
       image(:ufo, "#" => :green) { "########\n" * 8 }
       enemies = pool :enemy, x: 0, y: 0, capacity: 8, image: :ufo
@@ -27,14 +27,14 @@ module PoolSpritesGames
         game_loop { wait_vblank }
       end
     end
-    game.program(console: :gba)
+    game.program(console: game_console)
   end
 
   # A pool takes its declared place among the sprites, the same rule two sprites follow:
   # declared later is in front. A red pool and a green sprite overlap at (44, 44); whichever
   # was declared second is the colour there, on the interpreter and on the console.
   private def overlap_program(pool_first:)
-    game = VBlank.game("OVERLAP", consoles: %i[gba], plain_ruby: :compiled) do
+    game = VBlank.game("OVERLAP", consoles: [game_console], plain_ruby: :compiled) do
       screen :tiled
       image(:red_square, "#" => :red) { "########\n" * 8 }
       image(:green_square, "#" => :green) { "########\n" * 8 }
@@ -51,7 +51,7 @@ module PoolSpritesGames
         end
       end
     end
-    game.program(console: :gba)
+    game.program(console: game_console)
   end
 end
 
@@ -84,7 +84,7 @@ class TestPoolSprites < Minitest::Test
   # overlaps? works on an instance (its box is its x/y plus the image's size): an
   # overlapping box registers a hit, a far one does not.
   def test_an_instance_collides_via_its_sprite_box
-    game = VBlank.game("INSTANCEBOX", consoles: %i[gba], plain_ruby: :compiled) do
+    game = VBlank.game("INSTANCEBOX", consoles: [game_console], plain_ruby: :compiled) do
       screen :tiled
       image(:ufo, "#" => :green) { "########\n" * 8 }
       near_hit = 0
@@ -101,7 +101,7 @@ class TestPoolSprites < Minitest::Test
         end
       end
     end
-    i = game_player.run(game.program(console: :gba))
+    i = game_player.run(game.program(console: game_console))
     assert_equal 1, i[:near_hit], "the instance overlapping the box registers a hit"
     assert_equal 0, i[:far_hit], "and doesn't false-positive on a far box"
   end
@@ -109,25 +109,26 @@ class TestPoolSprites < Minitest::Test
   # off_screen? works on an instance: one spawned past the edge removes itself, an
   # on-screen one stays.
   def test_off_screen_test_works_on_an_instance
-    game = VBlank.game("OFFSCREEN", consoles: %i[gba], plain_ruby: :compiled) do
+    past_the_right_edge = VBlank::Console.described(game_console).screen_width + 60
+    game = VBlank.game("OFFSCREEN", consoles: [game_console], plain_ruby: :compiled) do
       screen :tiled
       image(:ufo, "#" => :green) { "########\n" * 8 }
       enemies = pool :enemy, x: 0, y: 0, capacity: 8, image: :ufo
-      enemies.spawn x: 300, y: 60 # off the right edge
+      enemies.spawn x: past_the_right_edge, y: 60
       enemies.spawn x: 40, y: 60  # on screen
       game_loop do
         wait_vblank
         enemies.each { |e| e.remove if e.off_screen? }
       end
     end
-    i = game_player.run(game.program(console: :gba), frames: 3)
+    i = game_player.run(game.program(console: game_console), frames: 3)
     assert_equal 1, i[VBlank::DSL::Pool.count_var(:enemy)], "the off-screen instance was removed, the on-screen one kept"
   end
 
   # A pool declared inside a scene is scene-owned: its sprites show only while that scene
   # is the active state (the same gating scene-owned hardware sprites use).
   def test_a_scene_owned_pool_shows_only_while_its_scene_is_active
-    game = VBlank.game("POOLTEST", consoles: %i[gba], plain_ruby: :compiled) do
+    game = VBlank.game("POOLTEST", consoles: [game_console], plain_ruby: :compiled) do
       screen :tiled
       image(:ufo, "#" => :green) { "########\n" * 8 }
       var :state, 0
@@ -143,11 +144,11 @@ class TestPoolSprites < Minitest::Test
         call({ 0 => :menu, 1 => :play }, number: :state)
       end
     end
-    on_menu = game_player.run(game.program(console: :gba)) # state 0: the play pool is hidden
+    on_menu = game_player.run(game.program(console: game_console)) # state 0: the play pool is hidden
     assert_equal BLACK, on_menu.screen.pixel(52, 52), "the pool's sprites are hidden on the menu scene"
 
     # start on :play (state 1): the pool's sprite shows
-    game_on_play = VBlank.game("POOLTEST", consoles: %i[gba], plain_ruby: :compiled) do
+    game_on_play = VBlank.game("POOLTEST", consoles: [game_console], plain_ruby: :compiled) do
       screen :tiled
       image(:ufo, "#" => :green) { "########\n" * 8 }
       var :state, 1
@@ -158,7 +159,7 @@ class TestPoolSprites < Minitest::Test
       end
       game_loop { wait_vblank; call({ 0 => :menu, 1 => :play }, number: :state) }
     end
-    on_play = game_player.run(game_on_play.program(console: :gba))
+    on_play = game_player.run(game_on_play.program(console: game_console))
     assert_equal GREEN, on_play.screen.pixel(52, 52), "the pool's sprite shows while its scene is active"
   end
 

@@ -22,7 +22,7 @@ module TintedHandover
   def tinted_handover(from, to, amount: 50, ground: :green, toward: :red, after_tint: nil)
     tile = Minitest::Test::SOLID_TILE
     screens = [from, to]
-    VBlank.game("TINTED", consoles: %i[gba], plain_ruby: :compiled) do
+    VBlank.game("TINTED", consoles: [game_console], plain_ruby: :compiled) do
       TintedHandover.say_screen(self, from)
       image(:ground, "#" => ground) { tile }
       tiles :grass, "#" => :ground
@@ -52,7 +52,7 @@ module TintedHandover
         state = 1 if ticks == 4
         call({ 0 => :screen0, 1 => :screen1 }, number: :state)
       end
-    end.program(console: :gba)
+    end.program(console: game_console)
   end
 
   # The colour in the middle of the screen once the game is on its second screen.

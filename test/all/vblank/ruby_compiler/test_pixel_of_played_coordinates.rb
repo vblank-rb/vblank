@@ -6,7 +6,7 @@ require "test_helper"
 # draws a place the game works out as it plays, whatever that place is then.
 class TestPixelOfPlayedCoordinates < Minitest::Test
   private def picture(frames, &game)
-    program = VBlank.game("PIXELAT", consoles: %i[gba], plain_ruby: :compiled, &game).program(console: :gba)
+    program = VBlank.game("PIXELAT", consoles: [game_console], plain_ruby: :compiled, &game).program(console: game_console)
     game_player.run(program, frames: frames).screen
   end
 
@@ -14,20 +14,21 @@ class TestPixelOfPlayedCoordinates < Minitest::Test
     shown = picture(3) do
       screen :bitmap
       game_loop do
-        300.times { |n| pixel n * 3 % 240, n % 160, :red }
+        300.times { |n| pixel n * 3 % 150, n % 140, :red }
       end
     end
 
     red = VBlank::Graphics::Color.resolve(:red)
     assert_equal red, shown.pixel(3, 1), "n = 1"
-    assert_equal red, shown.pixel(177, 139), "n = 299"
+    assert_equal red, shown.pixel(147, 19), "n = 299"
   end
 
   def test_a_pixel_at_a_place_off_the_screen_is_refused
+    past_the_right_edge = VBlank::Console.described(game_console).screen_width
     error = assert_raises(ArgumentError) do
       picture(1) do
         screen :bitmap
-        game_loop { pixel 240, 10, :red }
+        game_loop { pixel past_the_right_edge, 10, :red }
       end
     end
 

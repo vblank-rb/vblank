@@ -14,7 +14,7 @@ require "test_helper"
 # test/lowering/gba/vblank/dsl/test_fraction_collections_cartridge.rb.
 class TestFractionCollections < Minitest::Test
   private def run_program(&block)
-    prog = VBlank.game("FRAC", consoles: %i[gba], code: "ZFRC", maker: "01") do
+    prog = VBlank.game("FRAC", consoles: [game_console]) do
       screen :bitmap
       instance_eval(&block)
     end.program

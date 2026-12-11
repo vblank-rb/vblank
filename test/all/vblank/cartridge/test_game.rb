@@ -55,7 +55,7 @@ class TestGame < Minitest::Test
   # block but the block parameter ties it to where it was written.
   module GameAroundBlock
     def self.declare(title, &subject)
-      VBlank.game(title, consoles: %i[gba]) do
+      VBlank.game(title, consoles: [VBlank::Testing.console]) do
         screen :bitmap
         var :made, subject ? subject.call : -1
         halt
@@ -64,7 +64,7 @@ class TestGame < Minitest::Test
 
     # The same, with the game's block reading the block parameter one block further in.
     def self.declare_nested(title, &subject)
-      VBlank.game(title, consoles: %i[gba]) do
+      VBlank.game(title, consoles: [VBlank::Testing.console]) do
         screen :bitmap
         made = 0
         func(:make) { made = subject ? subject.call : -1 }
@@ -76,7 +76,7 @@ class TestGame < Minitest::Test
     # The same, with the game declared one block inside the method that took the block.
     def self.declare_from_a_block(title, &subject)
       [title].map do |name|
-        VBlank.game(name, consoles: %i[gba]) do
+        VBlank.game(name, consoles: [VBlank::Testing.console]) do
           screen :bitmap
           var :made, subject ? subject.call : -1
           halt
@@ -128,7 +128,7 @@ class TestGame < Minitest::Test
 
   # A block made from a symbol was never written anywhere, so it has no surroundings to read.
   def test_a_block_made_from_a_symbol_is_still_a_game
-    g = VBlank.game("FROMSYMBOL", consoles: %i[gba], &:halt)
+    g = VBlank.game("FROMSYMBOL", consoles: [game_console], &:halt)
 
     refute game_player.run(g.program).stopped_at_budget?, "the game is its one verb, and it ran"
   end

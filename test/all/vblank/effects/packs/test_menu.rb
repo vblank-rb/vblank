@@ -59,7 +59,7 @@ class TestMenu < Minitest::Test
   HELD_REPEAT = VBlank::Effects::Packs::Menus::HELD_REPEAT_FRAMES
 
   private def build_program(&block)
-    VBlank.game("MENU", consoles: %i[gba], plain_ruby: :compiled, &block).checked_program(err: nil, console: :gba)
+    VBlank.game("MENU", consoles: [game_console], plain_ruby: :compiled, &block).checked_program(err: nil, console: game_console)
   end
 
   # Run a program, feeding it a fresh set of held buttons each frame.
@@ -659,30 +659,34 @@ class TestMenu < Minitest::Test
     program.walk.count { |node| node.kind == :object }
   end
 
-  # A row lights up by changing colour, not by being drawn twice — so it costs one
-  # sprite per character and not two. That is the difference between an eight-row menu
-  # fitting and not fitting, so it is worth pinning as a number.
-  def test_a_tiled_row_costs_one_sprite_per_character_not_two
-    program = long_menu(rows_of: 8)
-    characters = 8 * "LONGOPTION0".length
-    cursors = 8
+# The most sprites the run's console draws at once; a long menu is sized from it.
+private def sprite_limit = VBlank::Console.described(game_console).sprites
 
-    assert_equal characters + cursors, sprites_in(program),
-                 "one sprite for each character, plus a cursor for each row"
-  end
+# A row lights up by changing colour, not by being drawn twice, so it costs one
+# sprite per character and not two. That is the difference between a menu
+# fitting and not fitting, so it is worth pinning as a number.
+def test_a_tiled_row_costs_one_sprite_per_character_not_two
+  rows = sprite_limit / 14
+  program = long_menu(rows_of: rows)
+  characters = rows * "LONGOPTION0".length
+  cursors = rows
 
-  # The console draws 128 sprites at once, so a long enough menu runs out. That is the
-  # one place the two screens really differ, so it gets a friendly error naming the
-  # count rather than a bare failure from the lowering with anonymous sprites in it.
-  def test_a_tiled_menu_too_big_for_the_sprite_table_is_a_friendly_error
-    error = assert_raises(ArgumentError) { long_menu(rows_of: 12) }
+  assert_equal characters + cursors, sprites_in(program),
+               "one sprite for each character, plus a cursor for each row"
+end
 
-    assert_match(/at most 128 at once/, error.message)
-    assert_match(/screen :bitmap/, error.message)
-  end
+# A console draws only so many sprites at once, so a long enough menu runs out. That is the
+# one place the two screens really differ, so it gets a friendly error naming the
+# count rather than a bare failure from the lowering with anonymous sprites in it.
+def test_a_tiled_menu_too_big_for_the_sprite_table_is_a_friendly_error
+  error = assert_raises(ArgumentError) { long_menu(rows_of: (sprite_limit / 10) + 1) }
+
+  assert_match(/at most #{sprite_limit} at once/, error.message)
+  assert_match(/screen :bitmap/, error.message)
+end
 
   def test_the_same_menu_costs_no_sprites_at_all_on_a_bitmap_screen
-    assert_equal 0, sprites_in(long_menu(rows_of: 12, on: :bitmap)),
+    assert_equal 0, sprites_in(long_menu(rows_of: (sprite_limit / 10) + 1, on: :bitmap)),
                  "a bitmap screen paints the rows into the picture"
   end
 
@@ -847,25 +851,25 @@ class TestMenu < Minitest::Test
   end
 
   def test_a_number_changed_by_a_menu_row_is_a_variable
-    game = VBlank.game("MENUROW", consoles: %i[gba], plain_ruby: :compiled) do
+    game = VBlank.game("MENUROW", consoles: [game_console], plain_ruby: :compiled) do
       picked = 0
       game_loop { menu(:main, at: [40, 40], press: :a) { |rows| rows.item("GO") { picked = 7 } } }
     end
     player = game_player
     player.hold(:a)
-    player.run(game.program(console: :gba), frames: 3)
+    player.run(game.program(console: game_console), frames: 3)
 
     assert_equal 7, player[:picked]
   end
 
   def test_a_flag_on_a_menu_is_a_test
-    game = VBlank.game("MENUFLAG", consoles: %i[gba], plain_ruby: :compiled) do
+    game = VBlank.game("MENUFLAG", consoles: [game_console], plain_ruby: :compiled) do
       game_loop do
         rows = menu(:main, at: [40, 40]) { |row| row.item("GO") { wait_vblank } }
         wait_vblank if rows.moved
       end
     end
 
-    refute_empty game.program(console: :gba).children
+    refute_empty game.program(console: game_console).children
   end
 end

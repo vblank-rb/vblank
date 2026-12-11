@@ -14,8 +14,8 @@ class TestTintAcrossScreens < Minitest::Test
   include TintedHandover
 
   private def program(&body)
-    VBlank.game("FADES", consoles: %i[gba], plain_ruby: :compiled, &body)
-         .program(console: :gba)
+    VBlank.game("FADES", consoles: [game_console], plain_ruby: :compiled, &body)
+         .program(console: game_console)
   end
 
   GREEN = 0x03E0

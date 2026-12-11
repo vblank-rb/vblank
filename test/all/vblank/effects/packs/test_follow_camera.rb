@@ -6,8 +6,8 @@ require "test_helper"
 # on the Advance's cartridge (test/lowering/gba/vblank/effects/packs/test_follow_camera_cartridge.rb).
 module FollowCameraGames
   private def program(&block)
-    VBlank.game("FOLLOW", consoles: %i[gba], plain_ruby: :compiled, &block)
-         .program(console: :gba)
+    VBlank.game("FOLLOW", consoles: [game_console], plain_ruby: :compiled, &block)
+         .program(console: game_console)
   end
 
   # A green world with one blue tile as a landmark you can watch slide by, and a red
@@ -49,27 +49,28 @@ class TestFollowCamera < Minitest::Test
   BLUE = VBlank::Graphics::Color.resolve(:blue)
   GREEN = VBlank::Graphics::Color.resolve(:green)
 
+  private def screen_width = VBlank::Console.described(game_console).screen_width
+  private def screen_height = VBlank::Console.described(game_console).screen_height
+
   # The leftmost column of the character's own colour, on the row through its middle.
   private def hero_left(screen)
-    (0...240).find { |x| screen.pixel(x, 80) == RED }
+    (0...screen_width).find { |x| screen.pixel(x, screen_height / 2) == RED }
   end
 
   # The leftmost column of the landmark, or nil once it has slid off. Read on a row the
   # landmark covers wherever the world has been scrolled to, and which the character —
-  # pinned at x 116..123 — is never on the same column of.
+  # pinned in the middle — is never on the same column of.
   private def mark_left(screen)
-    (0...240).find { |x| screen.pixel(x, 81) == BLUE }
+    (0...screen_width).find { |x| screen.pixel(x, 81) == BLUE }
   end
-
-  # --- where the character starts in the world ---
 
   # The sprite's own position says where it sits on the screen, which under a follow
   # camera is a different question from where it stands in the world. `at:` answers the
   # second one, and this is the test that they really are different: two games whose
   # sprites sit in the same place show different parts of the world.
   def test_at_says_where_in_the_world_the_character_starts
-    here = game_player.run(walking_game(at: [120, 80]), frames: 2).screen
-    there = game_player.run(walking_game(at: [140, 80]), frames: 2).screen
+    here = game_player.run(walking_game(at: [screen_width / 2, screen_height / 2]), frames: 2).screen
+    there = game_player.run(walking_game(at: [(screen_width / 2) + 20, screen_height / 2]), frames: 2).screen
 
     assert_equal hero_left(here), hero_left(there), "the character sits in the same spot either way"
     assert_equal mark_left(here) - 20, mark_left(there),
@@ -103,8 +104,8 @@ class TestFollowCamera < Minitest::Test
     going_right = game_player.hold(:right).run(prog, frames: 4).screen
     going_left = game_player.hold(:left).run(prog, frames: 4).screen
 
-    assert_equal RED, going_right.pixel(120, 80), "moving right swapped to the right-facing pose"
-    assert_equal BLUE, going_left.pixel(120, 80), "and moving left to the left-facing one"
+    assert_equal RED, going_right.pixel(screen_width / 2, screen_height / 2), "moving right swapped to the right-facing pose"
+    assert_equal BLUE, going_left.pixel(screen_width / 2, screen_height / 2), "and moving left to the left-facing one"
   end
 
   # --- centring, which is what kills the coordinate literals ---
@@ -118,13 +119,11 @@ class TestFollowCamera < Minitest::Test
     end
     screen = game_player.run(prog, frames: 2).screen
 
-    left = (0...240).find { |x| screen.pixel(x, 80) == RED }
-    right = (0...240).reverse_each.find { |x| screen.pixel(x, 80) == RED }
-    assert_equal 240 - 1 - right, left, "a 16-wide sprite has equal margins either side"
-    assert_equal 112, left, "which for this one is x 112..127"
+    left = (0...screen_width).find { |x| screen.pixel(x, screen_height / 2) == RED }
+    right = (0...screen_width).reverse_each.find { |x| screen.pixel(x, screen_height / 2) == RED }
+    assert_equal screen_width - 1 - right, left, "a 16-wide sprite has equal margins either side"
+    assert_equal (screen_width - 16) / 2, left, "which for this one is the middle sixteen columns"
   end
-
-  # --- friendly errors ---
 
   def test_following_on_a_bitmap_screen_is_a_friendly_error
     error = assert_raises(ArgumentError) do

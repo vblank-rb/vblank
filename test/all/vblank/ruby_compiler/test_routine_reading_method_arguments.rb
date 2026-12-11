@@ -8,7 +8,7 @@ require "ruby_answers"
 # names the game block holds.
 module RoutineReadingMethodArguments
   def self.game_for(kind, turns)
-    VBlank.game("ARGS", consoles: [:gba], plain_ruby: :compiled) do
+    VBlank.game("ARGS", consoles: [VBlank::Testing.console], plain_ruby: :compiled) do
       total = 0
       func(:go_round) do
         case kind
@@ -25,13 +25,13 @@ class TestRoutineReadingMethodArguments < Minitest::Test
   include RubyAnswers
 
   def test_a_routine_reads_the_arguments_of_the_method_that_builds_the_game
-    program = RoutineReadingMethodArguments.game_for(:twice, 3).checked_program(err: nil, console: :gba)
+    program = RoutineReadingMethodArguments.game_for(:twice, 3).checked_program(err: nil, console: VBlank::Testing.console)
 
     assert_equal 6 * 4, game_player.run(program, frames: 4)[:total]
   end
 
   def test_a_routine_reads_a_name_given_to_the_method_that_builds_the_game
-    program = RoutineReadingMethodArguments.game_for(:once, 5).checked_program(err: nil, console: :gba)
+    program = RoutineReadingMethodArguments.game_for(:once, 5).checked_program(err: nil, console: VBlank::Testing.console)
 
     assert_equal 5 * 4, game_player.run(program, frames: 4)[:total]
   end
