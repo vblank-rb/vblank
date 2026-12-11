@@ -315,10 +315,10 @@ class TestOnce < Minitest::Test
     end
   end
 
-  # Ruby says 1: the method reads the field, so the once is made as the game plays, and a method of
-  # the builder's own is not built yet.
+  # Ruby says 1: the method reads the field, so the once is made as the game plays, and a method
+  # written in the game block is the game's own.
   def test_a_once_that_reads_a_field_through_a_method_of_its_own_is_made_as_the_game_plays
-    refused("def probe_find = @sw; once { probe_find.on }", /`probe_find`/, on: :compiled) do
+    agrees("def probe_find = @sw; once { probe_find.on }", reads: %i[m], passes: 3, on: COMPILER) do
       sw = CompiledSwitch.new(false)
       @sw = sw
       def probe_find = @sw

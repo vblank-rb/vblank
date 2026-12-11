@@ -582,8 +582,10 @@ module VBlank
           refuse_array_item!(node, item, distinct: true, making: "`#{node.name}`") if node.name == :map
           taken(item)
         end
-        # Rounds that record nothing cost the console nothing, however many there are.
-        refuse_not_built!(node, "`#{node.name}` of more than #{MOST_ROUNDS_WRITTEN_OUT} items that the game plays") if count > MOST_ROUNDS_WRITTEN_OUT && @builder.recorded_since?(mark)
+        # A table made by `to_h` or `flat_map` is read while building, so rounds that record nothing
+        # cost the console nothing however many there are. The Array `map` gives is read in play.
+        too_long = count > MOST_ROUNDS_WRITTEN_OUT && (node.name == :map || @builder.recorded_since?(mark))
+        refuse_not_built!(node, "`#{node.name}` of more than #{MOST_ROUNDS_WRITTEN_OUT} items") if too_long
         case node.name
         when :flat_map then make_array(node, joined_items(node, items))
         when :to_h then hash_of_pairs(node, items)
