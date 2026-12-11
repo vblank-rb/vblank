@@ -63,26 +63,21 @@ class TestHardwareSpriteRotationOnTheAdvance < Minitest::Test
   # turn(100) each of five frames: 100, 200, 300, 400->40, 140. The angle stays in
   # 0..359 the whole way (the wrap after each turn), landing on 140.
   def test_turning_accumulates_and_wraps_into_range
-    prog = begin
-      builder = Builder.new
-      builder.instance_eval do
-        screen :tiled
-        image(:floor, "#" => :blue) { (["########"] * 8).join("\n") }
-        image(:disc, "R" => :red, "G" => :green) { DISC_ART }
-        tiles :ground, "#" => :floor
-        background :field, tiles: :ground, map: Array.new(20, "#" * 30)
-        disc = sprite :disc, at: [40, 40]
-        f = var :f, 0
-        game_loop do
-          wait_vblank
-          disc.turn(100)
-          f += 1
-          halt if f >= 5
-        end
+    prog = VBlank.game("TURNWRAP", consoles: [game_console], plain_ruby: :compiled) do
+      screen :tiled
+      image(:floor, "#" => :blue) { (["########"] * 8).join("\n") }
+      image(:disc, "R" => :red, "G" => :green) { DISC_ART }
+      tiles :ground, "#" => :floor
+      background :field, tiles: :ground, map: Array.new(20, "#" * 30)
+      disc = sprite :disc, at: [40, 40]
+      f = var :f, 0
+      game_loop do
+        wait_vblank
+        disc.turn(100)
+        f += 1
+        halt if f >= 5
       end
-      builder.finalize_program
-      builder.program
-    end
+    end.program(console: game_console, variant: VBlank::Testing.variant)
     i = game_player.run(prog)
     assert_equal 140, i.sprite(:disc).angle, "the angle accumulated and wrapped to 140"
   end

@@ -10,15 +10,15 @@ class TestFollowCameraOnTheAdvance < Minitest::Test
   BLUE = VBlank::Graphics::Color.resolve(:blue)
 
   private def program(&block)
-    b = Builder.new
-    b.instance_eval(&block)
-    b.finalize_program
-    b.program
+    VBlank.game("FOLLOWCAM", consoles: [game_console], plain_ruby: :compiled, &block)
+          .program(console: game_console, variant: VBlank::Testing.variant)
   end
 
   # A green world with one blue tile as a landmark you can watch slide by, and a red
   # character in the middle of the screen with the camera locked onto it.
-  private def walking_game(&extra)
+  # +walk+ is the way the character steps while that button is held: :right, :left, or nil for no
+  # movement at all.
+  private def walking_game(walk = nil)
     program do
       screen :tiled
       image(:grass, "#" => :green) { (["#" * 8] * 8).join("\n") }
@@ -33,7 +33,13 @@ class TestFollowCameraOnTheAdvance < Minitest::Test
       hero.center_on_screen
       camera_follows hero, across: world
 
-      game_loop { instance_exec(hero, &extra) if extra }
+      game_loop do
+        if walk == :right
+          hero.move :right, by: 2 if held(:right)
+        elsif walk == :left
+          hero.move :left, by: 2 if held(:left)
+        end
+      end
     end
   end
 
@@ -52,7 +58,7 @@ class TestFollowCameraOnTheAdvance < Minitest::Test
   # --- the swap: the sprite moves, the world does ---
 
   def test_the_character_stays_put_while_the_world_slides_under_it
-    prog = walking_game { |hero| hero.move :right, by: 2 if held(:right) }
+    prog = walking_game(:right)
     seen = (1..8).map do |n|
       game_player.hold(:right).run(prog, frames: n).screen
     end
@@ -67,7 +73,7 @@ class TestFollowCameraOnTheAdvance < Minitest::Test
   end
 
   def test_walking_the_other_way_scrolls_the_other_way
-    prog = walking_game { |hero| hero.move :left, by: 2 if held(:left) }
+    prog = walking_game(:left)
     first = game_player.hold(:left).run(prog, frames: 2).screen
     later = game_player.hold(:left).run(prog, frames: 8).screen
 
@@ -77,7 +83,7 @@ class TestFollowCameraOnTheAdvance < Minitest::Test
   end
 
   def test_a_game_that_stands_still_does_not_drift
-    prog = walking_game { |hero| hero } # no input, no movement
+    prog = walking_game # no input, no movement
     early = game_player.run(prog, frames: 2).screen
     late = game_player.run(prog, frames: 30).screen
 

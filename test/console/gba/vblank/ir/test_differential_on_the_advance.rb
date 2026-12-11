@@ -3,6 +3,7 @@
 require "test_helper"
 
 require "differential"
+require "compiled_game"
 
 # The tests of vblank/ir/test_differential.rb that only the Game Boy Advance can play, kept apart so that the
 # Game Boy Color's run never loads them (test/console/gba); the rest are in that file.
@@ -27,6 +28,7 @@ class TestDifferentialOnTheAdvance < Minitest::Test
   runs_on_the_main_ractor!
 
   include Differential
+  include CompiledGame
 
   # An 8x8 solid tile — the size the sprite and tile hardware wants.
 
@@ -94,7 +96,7 @@ class TestDifferentialOnTheAdvance < Minitest::Test
   # steps through a new angle every frame, so a frame-by-frame comparison catches an
   # angle that only disagrees part of the way round.
   def test_a_sprite_turning_every_frame_matches_frame_for_frame
-    prog = build do
+    prog = compiled_game("TURNING") do
       screen :tiled
       image(:brick, "#" => :red) { SOLID_TILE }
       image(:floor, "#" => :blue) { SOLID_TILE }
@@ -108,5 +110,4 @@ class TestDifferentialOnTheAdvance < Minitest::Test
   end
 
   # --- the comparison itself has to be able to fail ---
-
 end

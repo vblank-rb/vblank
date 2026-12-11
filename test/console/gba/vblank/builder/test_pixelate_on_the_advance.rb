@@ -38,6 +38,13 @@ class TestPixelateOnTheAdvance < Minitest::Test
     b.program
   end
 
+  # The same game, built as a compiled game: a sprite turned or resized above the loop is walked,
+  # and a raw Builder cannot play that.
+  private def compiled_program(&block)
+    VBlank.game("PIXELATE", consoles: [game_console], plain_ruby: :compiled, &block)
+          .program(console: game_console, variant: VBlank::Testing.variant)
+  end
+
   # A room of those tiles, scrolled off the tile grid, with +said+ run before the loop.
   private def tiled_room(&said)
     program do
@@ -289,6 +296,18 @@ class TestPixelateOnTheAdvance < Minitest::Test
     end
   end
 
+  # #cast_on_floor, as a compiled game.
+  private def compiled_cast_on_floor(&cast)
+    compiled_program do
+      screen :tiled
+      image(:floor, "#" => :gray) { (["########"] * 8).join("\n") }
+      tiles :floor, "#" => :floor
+      background :floor, tiles: :floor, map: ["#" * 30] * 20
+      image(:patch, PATCH_COLORS) { PATCH }
+      instance_exec(&cast)
+    end
+  end
+
   # A picture of +width+ by +height+ that draws only inside the box given, in the patch's
   # colours, so a pose stored trimmed to what it draws has edges that are not its canvas's.
   def self.art_inside(width, height, left, top, right, bottom)
@@ -392,7 +411,7 @@ class TestPixelateOnTheAdvance < Minitest::Test
   # until it runs out of the box — the last of these.
   def test_sprites_that_turn_and_resize_are_in_blocks_of_the_turned_picture
     turning = lambda do |size, at, angle, scale|
-      cast_on_floor do
+      compiled_cast_on_floor do
         spun = sprite :spun, at: at, facing: { right: :patch }
         spun.face_angle angle
         spun.scale scale
@@ -413,7 +432,7 @@ class TestPixelateOnTheAdvance < Minitest::Test
   # in. In blocks, every row of such a sprite that shows is then the box's last row.
   def test_a_tall_turning_sprite_whose_box_runs_off_the_count_of_lines_matches_the_console
     tall = lambda do |at, size|
-      cast_on_floor do
+      compiled_cast_on_floor do
         image(:slab, PATCH_COLORS) { TestPixelateOnTheAdvance.art_inside(64, 64, 0, 0, 63, 63) }
         slab = sprite :slab, at: at
         slab.scale 2.0

@@ -20,15 +20,15 @@ class TestScreenPixelateOnTheAdvance < Minitest::Test
   LARGEST = 16
 
   private def program(&block)
-    b = Builder.new
-    b.instance_eval(&block)
-    b.finalize_program
-    b.program
+    VBlank.game("PIXELATE", consoles: [game_console], plain_ruby: :compiled, &block)
+          .program(console: game_console, variant: VBlank::Testing.variant)
   end
 
   # A painted screen with nothing on a grid, so every size of block is a different
-  # picture. +timeline+ is run each frame with the frame's number.
-  private def painted_game(&timeline)
+  # picture. On frame 2 the blocks grow, as +out+ says (the words `pixelate_out` is given: its
+  # `frames:` or `duration:`, or none), and on frame +back_at+ they shrink again. No +out+ is
+  # a screen that never pixelates.
+  private def painted_game(out: nil, back_at: nil)
     program do
       screen :bitmap
       frame = 0
@@ -37,7 +37,8 @@ class TestScreenPixelateOnTheAdvance < Minitest::Test
         9.times { |i| fill_rect 3 + (i * 25), 5 + (i * 13), 14, 9, %i[red green blue][i % 3] }
         12.times { |i| pixel 7 + (i * 19), 150 - (i * 11), :white }
         frame += 1
-        instance_exec(frame, &timeline)
+        pixelate_out(**out) if out && frame == 2
+        pixelate_in if frame == back_at
       end
     end
   end
@@ -52,7 +53,7 @@ class TestScreenPixelateOnTheAdvance < Minitest::Test
   # square of the frames. The first look comes at the boundary before the first pass, so the
   # run plays one frame more and that look is dropped.
   private def sizes_shown(program, frames)
-    drawn = picture_at(painted_game { |_frame| nil }, 2)
+    drawn = picture_at(painted_game, 2)
     by_size = (1..LARGEST).to_h do |size|
       [Array.new(HEIGHT) { |y| Array.new(WIDTH) { |x| drawn[y - (y % size)][x - (x % size)] } }, size]
     end
@@ -66,7 +67,7 @@ class TestScreenPixelateOnTheAdvance < Minitest::Test
   # --- out and back in ---
 
   def test_pixelating_out_grows_the_blocks_to_the_biggest_and_holds_there
-    seen = sizes_shown(painted_game { |frame| pixelate_out frames: 8 if frame == 2 }, 30)
+    seen = sizes_shown(painted_game(out: { frames: 8 }), 30)
 
     assert_equal 1, seen.first, "before it starts the picture is as drawn"
     assert_equal LARGEST, seen.last, "it arrives at the biggest block and stays"
@@ -75,10 +76,7 @@ class TestScreenPixelateOnTheAdvance < Minitest::Test
   end
 
   def test_a_bare_pixelate_in_comes_back_at_the_same_speed
-    there_and_back = painted_game do |frame|
-      pixelate_out frames: 6 if frame == 2
-      pixelate_in if frame == 20
-    end
+    there_and_back = painted_game(out: { frames: 6 }, back_at: 20)
     seen = sizes_shown(there_and_back, 40)
     out = seen.index(LARGEST) - seen.index { |size| size > 1 }
     back = seen.rindex { |size| size > 1 } - seen.rindex(LARGEST)
@@ -91,14 +89,14 @@ class TestScreenPixelateOnTheAdvance < Minitest::Test
   # `frames:` is how long the walk takes, asserted as a relationship rather than a frame
   # number, which would break on any change to where in a frame the effect runs.
   def test_a_longer_walk_takes_proportionally_longer
-    arrives = ->(frames) { sizes_shown(painted_game { |frame| pixelate_out frames: frames if frame == 2 }, 60).index(LARGEST) }
+    arrives = ->(frames) { sizes_shown(painted_game(out: { frames: frames }), 60).index(LARGEST) }
 
     assert_in_delta 2.0, arrives.call(16).to_f / arrives.call(8), 0.5
   end
 
   def test_a_duration_in_seconds_is_the_frames_it_works_out_to
     arrives = lambda do |**length|
-      sizes_shown(painted_game { |frame| pixelate_out(**length) if frame == 2 }, 50).index(LARGEST)
+      sizes_shown(painted_game(out: length), 50).index(LARGEST)
     end
 
     assert_equal arrives.call(frames: 30), arrives.call(duration: 0.5)
@@ -136,10 +134,18 @@ class TestScreenPixelateOnTheAdvance < Minitest::Test
   # will show on the next. That is what makes "swap when it reads 16" a swap nobody sees:
   # the frame the game acts on is already in the biggest blocks.
   def test_the_size_read_is_the_size_the_screen_is_showing
-    watching = painted_game do |frame|
+    watching = program do
+      screen :bitmap
+      frame = 0
       reached = var :reached, 0
-      pixelate_out frames: 8 if frame == 2
-      reached = frame if pixelate_size == 16 && reached == 0
+      game_loop do
+        clear_screen :black
+        9.times { |i| fill_rect 3 + (i * 25), 5 + (i * 13), 14, 9, %i[red green blue][i % 3] }
+        12.times { |i| pixel 7 + (i * 19), 150 - (i * 11), :white }
+        frame += 1
+        pixelate_out frames: 8 if frame == 2
+        reached = frame if pixelate_size == 16 && reached == 0
+      end
     end
     reached = game_player.run(watching, frames: 30)[:reached]
 
@@ -150,12 +156,20 @@ class TestScreenPixelateOnTheAdvance < Minitest::Test
   # A scene swapped on the frame the size reads 16 is hidden on both sides: that frame is
   # in the biggest blocks, and so is the next, the first of the walk back.
   def test_the_frame_after_the_walk_turns_round_is_still_in_the_biggest_blocks
-    turning = painted_game do |frame|
+    turning = program do
+      screen :bitmap
+      frame = 0
       turned = var :turned, 0
-      pixelate_out frames: 8 if frame == 2
-      if pixelate_size == 16 && turned == 0
-        turned = frame
-        pixelate_in
+      game_loop do
+        clear_screen :black
+        9.times { |i| fill_rect 3 + (i * 25), 5 + (i * 13), 14, 9, %i[red green blue][i % 3] }
+        12.times { |i| pixel 7 + (i * 19), 150 - (i * 11), :white }
+        frame += 1
+        pixelate_out frames: 8 if frame == 2
+        if pixelate_size == 16 && turned == 0
+          turned = frame
+          pixelate_in
+        end
       end
     end
     turned = game_player.run(turning, frames: 40)[:turned]
@@ -194,5 +208,4 @@ class TestScreenPixelateOnTheAdvance < Minitest::Test
   private def findings_for(program)
     VBlank::IR::Guardrails::Validator.new.run(program, autofix: false).warnings.map(&:check)
   end
-
 end

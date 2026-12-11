@@ -75,8 +75,7 @@ class TestSpriteUpsideDownStorage < Minitest::Test
   private def turning_program(poses, &turn)
     canvas = CANVAS
     clear = CLEAR
-    builder = Builder.new
-    builder.instance_eval do
+    VBlank.game("TURNING", consoles: [game_console], plain_ruby: :compiled) do
       screen :tiled
       names = poses.each_with_index.map do |data, k|
         image :"pose#{k}", width: canvas, height: canvas, data: data, transparent: clear
@@ -84,9 +83,7 @@ class TestSpriteUpsideDownStorage < Minitest::Test
       end
       hero = sprite :hero, at: [40, 30], frames: names + instance_exec(names, &turn), rate: 3
       game_loop { hero.turn 3 }
-    end
-    builder.finalize_program
-    builder.program
+    end.program(console: game_console, variant: VBlank::Testing.variant)
   end
 
   def test_art_drawn_upside_down_by_hand_is_stored_once
