@@ -468,7 +468,7 @@ module VBlank
 
       # Is the block of the safe call at +node+ a game block, or a name handed as one (`&:none?`)?
       def handed_safe_block?(node)
-        node.block.is_a?(Prism::BlockNode) || (node.block.is_a?(Prism::BlockArgumentNode) && handed_block?(node.block))
+        node.block.is_a?(Prism::BlockNode) || (node.block.is_a?(Prism::BlockArgumentNode) && node.block.expression.is_a?(Prism::SymbolNode))
       end
 
       # The call at +node+ made on +receiver+, Taken.
