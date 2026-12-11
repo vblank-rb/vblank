@@ -266,6 +266,7 @@ module VBlank
         in [:fetch, DSL::Value => at, *otherwise] if otherwise.size < 2 then fetch_known_array(node, array, at, *otherwise)
         in [:values_at, *places] if places.all?(Integer) then array.values_at(*places)
         in [:reverse] then array.reverse
+        in [:compact] if array.none? { |each| played?(each) } then array.compact
         in [:include? | :member?, DSL::Value | DSL::Condition | Kinds::State => value] then known_array_includes(node, array, name, value)
         in [:include? | :member?, value] if [*array, value].all? { |each| plain_value?(each) } then array.include?(value)
         in [:frozen?] then known_frozen(node, array)

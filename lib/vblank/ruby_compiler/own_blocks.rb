@@ -318,8 +318,11 @@ module VBlank
       def plain_local?(held)
         return %i[number fraction flag state].include?(held.kind) && held.instance_of?(Kinds::Variable) && !held.or_nil? if held.is_a?(Kinds::Variable)
 
-        plain_given?(held) && !played?(held)
+        plain_given?(held) && (!played?(held) || game_variable?(held))
       end
+
+      # Is +held+ a `var` of the game, which a block reads as it stands where the block runs?
+      def game_variable?(held) = held.is_a?(DSL::Value) && held.handle?
 
       def plain_given?(given)
         return !or_nil?(given) && %i[number fraction flag state].include?(Kinds.of(given)) if played?(given)

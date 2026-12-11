@@ -36,7 +36,6 @@ class TestPictureGroupsMemoryMap < Minitest::Test
   # pool of gulls can show any room's.
   private def harbor
     art = ->(number) { TestPictureGroupsMemoryMap.art(number) }
-    gull_faces = PICTURES[1..6].to_h { |name| [name, name] }
     VBlank.build("HARBOR", console: :gba, out: StringIO.new, err: StringIO.new) do
       screen :tiled
       PICTURES.each_with_index { |name, n| image name, width: 64, height: 64, data: art.call(n) }
@@ -46,7 +45,7 @@ class TestPictureGroupsMemoryMap < Minitest::Test
         room = var :room, 0
         rooms = picture_groups :rooms, { 0 => %i[art_1 art_2], 1 => %i[art_3], 2 => %i[art_4 art_5 art_6] },
                                up_together: [[0, 1], [1, 2]]
-        gulls = pool :gull, x: 0, y: 0, look: 0, capacity: 3, facing: gull_faces
+        gulls = pool :gull, x: 0, y: 0, look: 0, capacity: 3, facing: PICTURES[1..6].to_h { |name| [name, name] }
         sprite :buoy, facing: { still: :art_3 }, at: [100, 100]
         rooms.show room
         gulls.each { |gull| gull.face PICTURES[1..6], showing: gull.look }
@@ -179,12 +178,11 @@ class TestPictureGroupsMemoryMap < Minitest::Test
 
   # The groups are every screen's, and a scene's pool shows them: they are what fills the scene.
   def test_groups_of_every_screen_are_named_when_a_scene_does_not_fit
-    gull_faces = PICTURES[1..18].to_h { |name| [name, name] }
     message = full_scene_message do
       rooms = picture_groups :rooms, { 0 => PICTURES[1..9], 1 => PICTURES[10..18] }, up_together: [[0, 1]]
       rooms.show 0, 1
       scene(:gallery) do
-        gulls = pool :gull, x: 0, y: 0, look: 0, capacity: 2, facing: gull_faces
+        gulls = pool :gull, x: 0, y: 0, look: 0, capacity: 2, facing: PICTURES[1..18].to_h { |name| [name, name] }
         gulls.each { |gull| gull.face PICTURES[1..18], showing: gull.look }
       end
     end

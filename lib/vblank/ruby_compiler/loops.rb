@@ -555,30 +555,58 @@ module VBlank
 
         known_or_counted(node, block, walked, receiver)
       end
+      # The calls that walk their block once for each item of an Array or a Range written out, and
+      # give what the blocks gave: `map` an Array of them, `flat_map` an Array of what each block
+      # gave, and `to_h` a Hash of the `[key, item]` pairs.
+      MAP_WALKS = %i[map flat_map to_h].freeze
 
-      # Is +node+ `map` with a block, on an Array or a Range that setup made and the game does not
-      # change?
+      # Is +node+ `map`, `flat_map` or `to_h` with a block, on an Array or a Range that setup made
+      # and the game does not change?
       def map_walk?(node, receiver, arguments, keywords)
-        node.name == :map && node.block.is_a?(Prism::BlockNode) && arguments.empty? && keywords.empty? &&
+        MAP_WALKS.include?(node.name) && node.block.is_a?(Prism::BlockNode) && arguments.empty? && keywords.empty? &&
           (receiver.instance_of?(Array) || (receiver.instance_of?(Range) && receiver.begin.is_a?(Integer) && receiver.end.is_a?(Integer)))
       end
 
       # `items.map { |item| ... }` at +node+: the block walked once for each item, as
       # `each` walks it, and the Array of what it gave, made as `Array.new(count) { ... }` makes
-      # one. Each item is a new object, so text the block builds is allowed.
+      # one. Each item is a new object, so text the block builds is allowed. `flat_map` joins the
+      # Arrays the blocks gave and `to_h` makes a Hash of the pairs.
       def map_walk(node, receiver, block)
         jump = block.body && leaving_jump(block.body)
-        refuse_not_built!(jump, "`#{jump.slice.split.first}` out of the block of `map`") if jump
+        refuse_not_built!(jump, "`#{jump.slice.split.first}` out of the block of `#{node.name}`") if jump
         count = receiver.size
-        refuse_not_built!(node, "`map` of more than #{MOST_ROUNDS_WRITTEN_OUT} items") if count > MOST_ROUNDS_WRITTEN_OUT
-
+        mark = @builder.statement_mark
         items = Array.new(count) do |at|
           given = receiver.instance_of?(Range) ? receiver.begin + at : walked_item(node, receiver, at)
           item = in_scope(block_locals(block, [given])) { block.body && value(block.body) }
-          refuse_array_item!(node, item, distinct: true, making: "`map`")
+          refuse_array_item!(node, item, distinct: true, making: "`#{node.name}`") if node.name == :map
           taken(item)
         end
-        make_array(node, items)
+        # Rounds that record nothing cost the console nothing, however many there are.
+        refuse_not_built!(node, "`#{node.name}` of more than #{MOST_ROUNDS_WRITTEN_OUT} items that the game plays") if count > MOST_ROUNDS_WRITTEN_OUT && @builder.recorded_since?(mark)
+        case node.name
+        when :flat_map then make_array(node, joined_items(node, items))
+        when :to_h then hash_of_pairs(node, items)
+        else make_array(node, items)
+        end
+      end
+
+      # The items of the Arrays that the blocks of `flat_map` gave, joined.
+      def joined_items(node, arrays)
+        arrays.flat_map do |each|
+          refuse_not_built!(node, "`flat_map` given a block that gives something other than an Array") unless each.instance_of?(Array)
+          refuse_not_built!(node, "`flat_map` given a block that gives a value the game works out") if each.any? { |item| played?(item) }
+          each
+        end
+      end
+
+      # The Hash that the pairs the blocks of `to_h` gave make, each `[key, item]` written out.
+      def hash_of_pairs(node, pairs)
+        pairs.to_h do |pair|
+          refuse_not_built!(node, "`to_h` given a block that gives something other than a pair") unless pair.instance_of?(Array) && pair.size == 2
+          refuse_not_built!(node, "`to_h` given a block that gives a value the game works out") if pair.any? { |item| played?(item) }
+          pair
+        end
       end
 
       # `image` written where the game plays, given its art as a block. An image is made once, while

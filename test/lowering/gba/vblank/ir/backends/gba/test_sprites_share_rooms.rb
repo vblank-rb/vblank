@@ -121,11 +121,10 @@ class TestSpritesShareRooms < Minitest::Test
   private def pool_game(poses)
     art = ->(number) { big_art(number) }
     names = POSES.first(poses)
-    shard_faces = names.to_h { |name| [name, name] }
     VBlank.build("ROOMS", console: :gba, out: StringIO.new, err: StringIO.new) do
       screen :tiled
       names.each_with_index { |name, n| image name, width: 64, height: 64, data: art.call(n) }
-      shards = pool :shard, x: 0, y: 0, look: 0, capacity: 3, facing: shard_faces
+      shards = pool :shard, x: 0, y: 0, look: 0, capacity: 3, facing: names.to_h { |name| [name, name] }
       game_loop { shards.each { |shard| shard.face names, showing: shard.look } }
     end
   end
@@ -169,13 +168,12 @@ class TestSpritesShareRooms < Minitest::Test
     art = ->(number) { big_art(number) }
     names = POSES.first(8)
     statues = POSES.last(12)
-    shard_faces = names.to_h { |name| [name, name] }
     VBlank.build("ROOMS", console: :gba, out: StringIO.new, err: StringIO.new) do
       screen :tiled
       POSES.each_with_index { |name, n| image name, width: 64, height: 64, data: art.call(n) }
       var :state, 0
       scene(:playing) do
-        shards = pool :shard, x: 0, y: 0, look: 0, capacity: 3, facing: shard_faces
+        shards = pool :shard, x: 0, y: 0, look: 0, capacity: 3, facing: names.to_h { |name| [name, name] }
         shards.each { |shard| shard.face names, showing: shard.look }
       end
       scene(:menu) { statues.each_with_index { |name, n| sprite name, at: [n * 8, 40] } }
