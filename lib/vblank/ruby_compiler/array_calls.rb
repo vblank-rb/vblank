@@ -27,7 +27,7 @@ module VBlank
     module ArrayCalls
       # The methods that change how many items an Array holds, and all that change it.
       SIZING = %i[<< push append pop shift clear compact! delete_at delete delete_if reject!].freeze
-      CHANGING = [*SIZING, :[]=, :sort!, :sort_by!].freeze
+      CHANGING = [*SIZING, :[]=, :sort!, :sort_by!, :reverse!].freeze
 
       # The methods of an Array whose answer is known where the Array is, whatever its items are.
       KNOWN = %i[size length count empty? first last].freeze
@@ -858,6 +858,7 @@ module VBlank
         in [:compact!] then compact_array(node, room)
         in [:delete_at, given] then delete_array_item(node, room, given)
         in [:delete, wanted] then delete_equal_items(node, room, wanted)
+        in [:reverse!] then reverse_items(node, room)
         in [:sort!]
           refuse_reorder!(node, room, :sort!)
           refuse_not_built!(node, "`sort!` on an Array that may hold nil") if room.or_nil?

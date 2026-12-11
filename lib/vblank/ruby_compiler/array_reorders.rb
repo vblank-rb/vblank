@@ -104,6 +104,25 @@ module VBlank
         room.drop_last
       end
 
+      # `reverse!` at +node+ of +room+: the first item and the last swap places, then the
+      # second and the one before the last, to the middle. An object keeps its slot and its
+      # holders, so none is let go of.
+      def reverse_items(node, room)
+        refuse_reorder!(node, room, :reverse!)
+        return room if room.empty_for_good?
+
+        refuse_not_built!(node, "`reverse!` on an Array that may hold nil") if room.or_nil?
+        last = room.size - 1
+        @builder.repeat(room.size / 2) do |at|
+          mirror = last - at
+          held = @builder.hidden_variable(:copy, like: room.kind == :fraction ? 0.0 : nil)
+          held.store!(room.read_number(at))
+          room.put_number(at, room.read_number(mirror))
+          room.put_number(mirror, held)
+        end
+        room
+      end
+
       # +name+ (WITH_BLOCK) at +node+ of +receiver+, given +block+.
       def reorder_with_block(node, receiver, name, block)
         refuse_change_in_walk!(node) if @walks_open&.any?

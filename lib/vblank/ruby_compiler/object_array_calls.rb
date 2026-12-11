@@ -78,6 +78,7 @@ module VBlank
         in [:pop | :shift] then drop_object(node, room, name)
         in [:delete_at, given] then delete_array_item(node, room, given)
         in [:sort!] then sort_by_comparison(node, room, nil)
+        in [:reverse!] then reverse_items(node, room)
         in [:clear]
           room.clear
           room
