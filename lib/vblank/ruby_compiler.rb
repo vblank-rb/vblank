@@ -388,7 +388,7 @@ module VBlank
         builder.choices.refuse_writes_left_out!
         builder.array_pools.refuse_undecided!
         builder.refuse_starts_not_declared!
-        builder.refuse_names_left_out_that_are_not_state!
+        builder.refuse_except_of_non_state!
         builder.var_copies.refuse_lost_changes!(builder.program)
         builder.var_copies.refuse_two_names!(builder.compiled_places)
         return builder.refuse_changed_tables!

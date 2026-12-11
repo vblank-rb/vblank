@@ -406,7 +406,7 @@ module VBlank
       # A local of the pass is given a game variable that a call answers (`states.fetch(:left)`),
       # and later given a new number: the name moves on, and the variable stays as it was. The
       # first write is kept, the second warned of.
-      def note_local_taken_from_a_call(node, scope, name, given, slot)
+      def note_local_given_by_call(node, scope, name, given, slot)
         return if library_walk?
 
         taken = (@locals_taken_from_calls ||= {}.compare_by_identity)[scope] ||= {}
@@ -611,7 +611,7 @@ module VBlank
         scope = pass_scope(depth)
         note_array_kept(node, name, depth, given)
         slot = scope[name]
-        note_local_taken_from_a_call(node, scope, name, given, slot)
+        note_local_given_by_call(node, scope, name, given, slot)
         return write_handle_local(scope, slot, name, given) if writes_game_variable_local?(slot, given) || @var_slots.key?(slot)
         return keep_var_line_local(scope, name, given) if made_by_var_line?(node, given) && !library_walk?
         if slot && slot.value.is_a?(Kinds::Variable)
