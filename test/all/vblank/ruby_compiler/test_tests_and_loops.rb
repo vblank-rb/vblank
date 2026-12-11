@@ -133,7 +133,7 @@ class TestTestsAndLoops < Minitest::Test
         if m.odd?
           k = 7
           n += k
-          return if m > 2
+          next if m > 2
 
           n += k
         end
@@ -153,7 +153,7 @@ class TestTestsAndLoops < Minitest::Test
         n += k.nil? ? 1 : k
       end
     end
-    agrees("a number past 32 bits is a variable at once", reads: %i[m n], passes: 3, on: COMPILER) do
+    refused("a number past 32 bits is a variable at once", /A place that holds 1099511627776/) do
       m = 0
       n = 0
       game_loop do

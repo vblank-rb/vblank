@@ -314,6 +314,7 @@ module VBlank
 
           kind = Kinds.of(value) or refuse_unknown_kind!(value, place)
           Fractions.refuse_unkept_place!(value, place)
+          refuse_past_32_bits!(value, place)
           name = builder.compiled_places.name_beside_setup(name)
           handle =
             case value
@@ -325,6 +326,16 @@ module VBlank
           builder.note_variable_with_no_var_line(handle.name) unless value.is_a?(DSL::Value)
           builder.note_pass_local(handle.name)
           new(builder, handle, kind, site: site).tap { |made| made.become_or_nil!(place) if builder.or_nil?(site) }.tap(&:note_set_each_pass).write(value, place)
+        end
+
+        # Refuses a variable made holding a known whole number past what the console keeps: it would
+        # wrap, where Ruby's number does not.
+        def self.refuse_past_32_bits!(value, place)
+          return unless value.is_a?(Integer) && !value.between?(IR::Int32::MIN, IR::Int32::MAX)
+
+          raise Refused.at(place, "A place that holds #{value}, a number past the biggest the console keeps,",
+                           why: "The console keeps a whole number in 32 bits, so the number would wrap and Ruby's would not.",
+                           fix: "To fix this, use a smaller number.")
         end
 
         # The variable of a place the walk makes, a local of the pass or a parameter, is set again on every pass
