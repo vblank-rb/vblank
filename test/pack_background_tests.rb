@@ -3,7 +3,6 @@
 require "digest"
 require "tmpdir"
 require "compiled_game"
-require "compiled_program"
 require "made_up_original_layouts"
 require "pack_at_start_tests"
 
@@ -13,7 +12,6 @@ require "pack_at_start_tests"
 # console's hardware and not from VBlank's readers.
 module PackBackgroundGames
   include CompiledGame
-  include CompiledProgram
   # Four colours a tile, so the Game Boy Color can show every tile here too.
   PLACES = [
     Array.new(64, 0),                                                     # tile 0: draws nothing
@@ -202,7 +200,7 @@ module PackBackgroundGames
   # The answer key: the same screen with each cell decoded here, from the Color's hardware, and
   # written in the game as a picture of 8x8 in its bank's colours, turned as the cell says.
   private def color_cells_drawn_by_hand(walked: false, color_screen: COLOR_SCREEN)
-    compiled_program do
+    compiled_evaluated do
       screen :tiled
       color_screen.palette.each_slice(COLOR_BANK_SIZE).with_index { |bank, at| colors :"palette_#{at}", bank }
       pictures = {}
@@ -222,7 +220,7 @@ module PackBackgroundGames
       # A background of the game's own is walked only by the banks its tiles are drawn from.
       used = color_screen.cells.map { |_, attributes| attributes & 7 }.uniq
       PackBackgroundGames.emit_color_game_loop(self, world, walked, banks: used)
-    end
+    end.program
   end
 
   # The Color games' loop: one that only waits, or with +walked+ one that walks every bank of
