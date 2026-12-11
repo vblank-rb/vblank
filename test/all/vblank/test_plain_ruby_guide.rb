@@ -136,11 +136,6 @@ class TestPlainRubyGuide < Minitest::Test
   # example builds, and when the refusal is in other words, so its entry has to go.
   NOT_BUILT_YET = {
     /hp\.digits/ => "digits and the other methods of Integer the compiler has not built (bit_length, integer?, isqrt, ceil_div)",
-    /^\s*for m in marks/ => "for over an Array",
-    /0\.step\(10, by\)/ => "a step the game works out",
-    /\(0\.\.\.n\)\.map/ => "map of a range that ends at a game number",
-    /steps\.next/ => "next on an Enumerator in a loop the game runs",
-    /break 5/ => "break with a value out of a loop the game runs",
     /marks\.unshift/ => "unshift",
     /marks\.sort\[0\]/ => "sort of an Array the game changes",
     /\[a, b\]\.sort\.last/ => "sort of numbers the game works out",

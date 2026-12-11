@@ -1214,7 +1214,9 @@ end
 VBlank says:
 
 ```
-A `for` loop cannot go over a list or a pool. Ruby runs a `for` loop while it builds the game, and the game holds the items. To fix this, use `.each`: write `things.each do |thing|`.
+`for` over an Array cannot run on the console.
+A `for` loop cannot walk what the game keeps.
+To fix this, use `each`: write `things.each do |thing|`.
 ```
 
 Write instead:
@@ -1251,7 +1253,9 @@ end
 VBlank says:
 
 ```
-This `step` uses a number that the game keeps, so the game counts as it plays. Then the step must be a whole number in the code, and not 0, as in `0.step(n, 2)`. To fix this, write the step as a number.
+A step the game works out cannot run on the console.
+The game counts a `step` as it plays, and then the step must be a number written in the code.
+To fix this, write the step as a number, as in `0.step(n, 2)`.
 ```
 
 Write instead:
@@ -1286,7 +1290,9 @@ end
 VBlank says:
 
 ```
-This range goes to a number that the game keeps, and it is asked for `map`. The game counts through such a range as it plays, so the range can only go round with `each` or `step`, or in a `for` loop. To fix this, write `(0...n).each do |i|` and do the work in the loop.
+A block given to `map` of a Range that ends at a number the game works out cannot run on the console.
+The game counts through such a Range as it plays, so it can go round with `each` or `step` only.
+To fix this, write `(0...n).each do |i|` and do the work in the loop.
 ```
 
 Write instead:
@@ -1326,7 +1332,9 @@ end
 VBlank says:
 
 ```
-This `loop do` is a loop the game runs, since a `break` or `next` in it is under a test the game makes. But its body reads a plain Ruby value that changes on each round, such as `steps.next`. The game keeps one round's value only. To fix this, read the values from an Array the game keeps, at a number the game counts.
+`next` on Enumerator cannot run on the console.
+A plain Ruby value that changes on each round keeps one round's value only in the game.
+To fix this, read the values from an Array the game keeps, at a number the game counts.
 ```
 
 Write instead:
@@ -1371,7 +1379,9 @@ end
 VBlank says:
 
 ```
-`break` gives a value here, in a loop the game runs. The game cannot give a value from a loop. To fix this, set a variable before the `break`, and write `break` alone.
+`break` with a value out of a `while` the game runs cannot run on the console.
+The loop can also end by its test, and then Ruby gives nil, which a game does not keep here.
+To fix this, set a variable before the `break`, and write `break` alone.
 ```
 
 Write instead:

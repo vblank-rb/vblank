@@ -185,13 +185,21 @@ module VBlank
           throw frame, :break
         end
         break_out_of_walk(node, frame, given) if answer.walks
-        refuse_not_built!(node, answer.refusal) if answer.refusal
+        refuse_loop_value!(node, answer.refusal) if answer.refusal
         if answer.variable
           answer.variable.write(given, place(node))
         else
           answer.variable = Kinds::Variable.made(@builder, :answer, given, place(node))
         end
         leave_round!(node, frame, :break)
+      end
+
+      # A `break` that gives a value out of a loop the game runs: the loop can also end by its test,
+      # and then Ruby gives nil, so the value goes in a variable of the game's own.
+      def refuse_loop_value!(node, what)
+        raise Refused.at(place(node), what,
+                         why: "The loop can also end by its test, and then Ruby gives nil, which a game does not keep here.",
+                         fix: "To fix this, set a variable before the `break`, and write `break` alone.")
       end
 
       # `break` with +given+ out of +frame+, a walk the game runs: what the walk gives, where
@@ -202,7 +210,7 @@ module VBlank
           unused_until_asked(given.is_a?(Kinds::State) ? given.handle : given)
         else
           kind = Kinds.of(answer.otherwise.receiver)
-          refuse_not_built!(node, answer.refusal) unless kind && kind == Kinds.of(given)
+          refuse_loop_value!(node, answer.refusal) unless kind && kind == Kinds.of(given)
           keep_left(node, answer, given)
         end
         leave_round!(node, frame, :break)
@@ -571,10 +579,19 @@ module VBlank
         walked = counted_walk(node, name, receiver, arguments)
         return hash_block_walk(node, receiver, block) if walked.nil? && hash_block_walk?(node, receiver, arguments, keywords)
         refuse_block_on_hash!(node) if walked.nil? && receiver.instance_of?(Hash)
+        refuse_block_on_played_range!(node, receiver) if walked.nil? && receiver.is_a?(Walk::PlayedRange)
         refuse_not_built!(node, "A block given to `#{node.name}`") unless walked
 
         known_or_counted(node, block, walked, receiver)
       end
+      # A block given to a Range that ends at a number the game works out, other than
+      # `each` or `step`: the game counts through such a Range as it plays and makes no Array.
+      def refuse_block_on_played_range!(node, _range)
+        raise Refused.at(place(node), "A block given to `#{node.name}` of a Range that ends at a number the game works out",
+                         why: "The game counts through such a Range as it plays, so it can go round with `each` or `step` only.",
+                         fix: "To fix this, write `(0...n).each do |i|` and do the work in the loop.")
+      end
+
       # The calls that walk their block once for each item of an Array or a Range written out, and
       # give what the blocks gave: `map` an Array of them, `flat_map` an Array of what each block
       # gave, and `to_h` a Hash of the `[key, item]` pairs.
@@ -1108,7 +1125,11 @@ module VBlank
 
       # From +from+ to +to+ by +by+: the count Ruby's `step` goes round, and each round's value.
       def span(node, from, to, by)
-        refuse_not_built!(node, "A step the game works out") if played?(by)
+        if played?(by)
+          raise Refused.at(place(node), "A step the game works out",
+                           why: "The game counts a `step` as it plays, and then the step must be a number written in the code.",
+                           fix: "To fix this, write the step as a number, as in `0.step(n, 2)`.")
+        end
         refuse_not_built!(node, "A step of 0") if by.zero?
         refuse_not_built!(node, "A step of a fraction") unless by.is_a?(Integer) && !(from.is_a?(Float) || to.is_a?(Float))
         unless played?(from) || played?(to)
@@ -1251,7 +1272,11 @@ module VBlank
         refuse_not_built!(node, "`for` over more than one name") unless target.is_a?(Prism::LocalVariableTargetNode)
         collection = value(node.collection)
         rounds = counted_walk(node, :each, collection, [])
-        refuse_not_built!(node, "`for` over #{Kinds::Variable.class_words(collection)}") unless rounds
+        unless rounds
+          raise Refused.at(place(node), "`for` over #{Kinds::Variable.class_words(collection)}",
+                           why: "A `for` loop cannot walk what the game keeps.",
+                           fix: "To fix this, use `each`: write `things.each do |thing|`.")
+        end
 
         body = lambda do |at|
           write_local(node, target.name, target.depth, rounds.values_at(at).first)

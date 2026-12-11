@@ -1460,7 +1460,16 @@ end
         return answer unless answer.equal?(NOT_A_PART)
         return no_method_stop(node, name) if receiver.nil? && !nil.respond_to?(name)
 
+        refuse_enumerator_next!(node) if receiver.is_a?(Enumerator) && name == :next
         refuse_not_built!(node, "`#{name}` on #{Kinds::Variable.class_written(receiver)}")
+      end
+
+      # `next` on an Enumerator in a game's code: Ruby moves it on while it builds the game, and the
+      # game plays one round's value only.
+      def refuse_enumerator_next!(node)
+        raise Refused.at(place(node), "`next` on Enumerator",
+                         why: "A plain Ruby value that changes on each round keeps one round's value only in the game.",
+                         fix: "To fix this, read the values from an Array the game keeps, at a number the game counts.")
       end
 
       # Is this a write to a key of a Hash of VBlank's own that holds a variable of the game there
