@@ -72,9 +72,9 @@ class TestScreenFadeCartridge < Minitest::Test
 
   # An effect set before the game loop is in force on the first frame shown (see opening_on).
   def test_the_console_never_shows_the_picture_before_the_effect
-    OPENINGS.each do |name, effect|
+    OPENINGS.each do |effect|
       OPENING_SCREENS.each do |kind|
-        v = assert_emulator_loads_rom(assemble_rom(opening_on(kind, &effect), name: "OPEN#{kind.to_s[0]}"), frames: 1)
+        v = assert_emulator_loads_rom(assemble_rom(opening_on(kind, effect), name: "OPEN#{kind.to_s[0]}"), frames: 1)
         shown = Array.new(6) do
           pixel = v.pixel_gba(120, 80)
           v.step
@@ -82,8 +82,8 @@ class TestScreenFadeCartridge < Minitest::Test
         end
         frames = shown.map { |p| format("%04x", p) }.join(" ")
 
-        refute_includes shown, RED, "a #{kind} game opening on a #{name} showed the picture without it (#{frames})"
-        assert_includes shown, BLACK, "a #{kind} game opening on a #{name} never showed it at full (#{frames})"
+        refute_includes shown, RED, "a #{kind} game opening on a #{effect} showed the picture without it (#{frames})"
+        assert_includes shown, BLACK, "a #{kind} game opening on a #{effect} never showed it at full (#{frames})"
       end
     end
   end
