@@ -761,12 +761,23 @@ class TestCompiledArrays < Minitest::Test
     "a slice" => [/`\[\]` on an Array that the game changes, written this way/, proc { a = 0; q = [1]; game_loop { q[0] = 1; a = q[0, 1].size } }],
     "map" => [/`map` on an Array/, proc { q = [1]; game_loop { q[0] = 1; q.map { |x| x } } }],
     "insert" => [/`insert` on an Array/, proc { q = [1]; game_loop { q[0] = 1; q.insert(0, 1) } }],
-    "== of another kind of item" => [/`==` of Arrays whose items are of different kinds/, proc { a = 0; q = [1]; game_loop { q[0] = 1; a = 1 if q == [1.5] } }],
     "for" => [/`for` over an Array/, proc { a = 0; q = [1]; game_loop { q[0] = 1; for x in q do a += x end } }],
     "a verb given one" => [/An Array that the game changes, handed to `draw_number`/, proc { q = [1]; game_loop { q[0] = 1; draw_number q, 0, 0, :white } }],
     "a constant's Array" => [/that no local of setup holds/, proc { game_loop { REFUSED_HOLDER << 1 } }]
   }.freeze
   REFUSED_HOLDER = [] # rubocop:disable Style/MutableConstant -- an Array a game changes
+
+  def test_equal_to_another_kind_of_item_agrees
+    agrees("q == [1.5], q == [2.0]", reads: %i[a b], passes: 3, on: COMPILER) do
+      a = b = 0
+      q = [1]
+      game_loop do
+        q[0] += 1
+        a = q == [1.5] ? 1 : 2
+        b = q == [2.0] ? 1 : 2
+      end
+    end
+  end
 
   def test_what_is_not_built_is_refused_naming_it
     REFUSED.each do |name, (words, game)|

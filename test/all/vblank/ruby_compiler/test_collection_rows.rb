@@ -67,8 +67,19 @@ class TestCollectionRows < Minitest::Test
     end
   end
 
-  def test_rotate_unshift_and_map
-    refused("marks.rotate!; marks.unshift; marks.map", /`rotate!`/, on: :compiled) do
+  def test_rotate_of_a_kept_array_agrees
+    agrees("marks.rotate!", reads: %i[m], passes: 5, on: COMPILER) do
+      marks = [3, 1, 4]
+      m = 0
+      game_loop do
+        marks.rotate!
+        m = marks[0] * 100 + marks[2]
+      end
+    end
+  end
+
+  def test_unshift_and_map
+    refused("marks.rotate!; marks.unshift; marks.map", /`unshift`/, on: :compiled) do
       marks = [3, 1, 4]
       m = 0
       game_loop do
@@ -256,7 +267,7 @@ class TestCollectionRows < Minitest::Test
   end
 
   def test_values_of_a_hash
-    refused("v = h.values", /`values`\ of\ a\ Hash/, on: :compiled) do
+    agrees("v = h.values", reads: %i[m], passes: 3, on: COMPILER) do
       h = { a: 1, b: 2 }
       m = 0
       game_loop do

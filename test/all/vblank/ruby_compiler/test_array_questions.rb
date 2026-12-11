@@ -343,9 +343,11 @@ class TestArrayQuestions < Minitest::Test
 
   def test_tally_is_refused_in_words
     refused("tally", /`tally` makes a Hash/, on: :compiled) do
-      xs = [1, 2, 2]
       n = 0
-      game_loop { n = xs.tally[2] }
+      game_loop do
+        n += 1
+        n = [n, 2, 2].tally[2]
+      end
     end
   end
 

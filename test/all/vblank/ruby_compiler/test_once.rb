@@ -222,7 +222,7 @@ class TestOnce < Minitest::Test
   # Ruby says 7: each reads the flag the game works out, so the once is made as the game plays,
   # and its block asks what the walk does not build yet.
   def test_a_once_that_tests_a_flag_through_a_core_method_is_made_as_the_game_plays
-    refused("once { sw[:on] ? 5 : 7 }", /`\[\]` on CompiledSwitch/, on: :compiled) do
+    agrees("once { sw[:on] ? 5 : 7 }", reads: %i[m], passes: 3, on: COMPILER) do
       sw = CompiledSwitch.new(false)
       m = 0
       game_loop do

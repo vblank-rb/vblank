@@ -422,12 +422,18 @@ class TestFrameArrays < Minitest::Test
     "insert" => [/`insert` on Array/, proc { a = 0; game_loop { a += 1; q = [1]; q.insert(0, 2) } }],
     "a constant's among several" => [/The Array of the constant `FRAME_ITEMS`, that no local of setup holds, in a place that holds several/, proc { a = 0; q = [1]; game_loop { a += 1; q = FRAME_ITEMS if a > 2; a += q.size } }],
     "a verb with a block given one" => [/An Array, handed to `repeat`/, proc { a = 0; game_loop { a += 1; q = [a]; q << 1; repeat(q) { a += 1 } } }],
-    "== of one only read" => [/`==` on an Array of values the game works out, written this way/, proc { a = 0; game_loop { a += 1; a += 1 if [a] == [2] } }],
     "a once's" => [/A `once` made as the game plays whose answer is an Array/, proc { a = 0; game_loop { a += 1; y = once { [a, 1] }; y << 2 } }],
     "next in the block of Array.new" => [/`next` out of the block of `Array\.new`/, proc { a = 0; game_loop { a += 1; q = Array.new(3) { |i| next 2 if i == a; i }; q << 1 } }],
     "more than its capacity" => [/`Array.new` makes 3 items, and `capacity: 2` is less/, proc { a = 0; game_loop { a += 1; q = Array.new(3, 0, capacity: 2); q << 1 } }],
     "a frozen one among several changed" => [/A change to an Array where it may be a frozen one/, proc { a = 0; q = [1].freeze; r = [2]; game_loop { a += 1; r = q if a > 2; r[0] += 1 } }]
   }.freeze
+
+  def test_equal_of_one_only_read_agrees
+    agrees("[a] == [2]", reads: %i[a], passes: 4, on: COMPILER) do
+      a = 0
+      game_loop { a += 1; a += 1 if [a] == [2] }
+    end
+  end
 
   def test_what_is_not_built_is_refused_naming_it
     REFUSED.each do |name, (words, game)|
