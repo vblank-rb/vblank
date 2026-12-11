@@ -21,59 +21,48 @@ class TestGameDefinedIrisCartridge < Minitest::Test
 
   # The pack, as a game would write it.
   module CopiedIris
-    def close_iris(at:)
-      instance_eval do
-        light = copied_iris_light
-        light.move_to(*at)
-        light.dark = 100
-        light.radius = 150
-        each_pass(:copied_iris_closing).start
+    # The light, given its shape and its two walks. A game says this once, before its loop, since
+    # a block given to a verb is read while the game is built.
+    def set_up_copied_iris
+      light = spotlight
+      light.shape do |row|
+        half = light.circle((row - 1).clamp(0, 159))
+        [light.x - half, light.x + half]
       end
+      each_pass(:copied_iris_closing) do |job|
+        light.radius -= 4
+        if light.radius <= 0
+          light.radius = 0
+          job.stop
+        end
+      end
+      each_pass(:copied_iris_opening) do |job|
+        light.radius += 4
+        if light.radius > 150
+          light.dark = 0
+          job.stop
+        end
+      end
+    end
+
+    def close_iris(at:)
+      light = spotlight
+      light.move_to(*at)
+      light.dark = 100
+      light.radius = 150
+      each_pass(:copied_iris_closing).start
     end
 
     def open_iris(at:)
-      instance_eval do
-        light = copied_iris_light
-        light.move_to(*at)
-        light.dark = 100
-        light.radius = 0
-        each_pass(:copied_iris_opening).start
-        light.show_now # that game hands the console its first circle as it asks for it
-      end
+      light = spotlight
+      light.move_to(*at)
+      light.dark = 100
+      light.radius = 0
+      each_pass(:copied_iris_opening).start
+      light.show_now # that game hands the console its first circle as it asks for it
     end
 
-    def iris_closed? = instance_eval { spotlight.radius == 0 && spotlight.dark == 100 }
-
-    private
-
-    # The light, given its shape and its two walks the first time a verb asks for it.
-    def copied_iris_light
-      return spotlight if @copied_iris_ready
-
-      @copied_iris_ready = true
-      instance_eval do
-        light = spotlight
-        light.shape do |row|
-          half = light.circle((row - 1).clamp(0, 159))
-          [light.x - half, light.x + half]
-        end
-        each_pass(:copied_iris_closing) do |job|
-          light.radius -= 4
-          if light.radius <= 0
-            light.radius = 0
-            job.stop
-          end
-        end
-        each_pass(:copied_iris_opening) do |job|
-          light.radius += 4
-          if light.radius > 150
-            light.dark = 0
-            job.stop
-          end
-        end
-        light
-      end
-    end
+    def iris_closed? = spotlight.radius == 0 && spotlight.dark == 100
   end
 
   # The turns the walks start on: closing on turn 3, opening on turn 45.
@@ -81,10 +70,10 @@ class TestGameDefinedIrisCartridge < Minitest::Test
   OPENS = 45
 
   private def game
-    b = Builder.new
-    b.instance_eval do
+    VBlank.game("OWNIRIS", consoles: %i[gba], plain_ruby: :compiled) do
       uses CopiedIris
       screen :tiled
+      set_up_copied_iris
       image(:white_tile, "#" => :white) { (["#" * 8] * 8).join("\n") }
       tiles :set, "#" => :white_tile
       background :room, tiles: :set, map: ["#" * 32] * 32
@@ -100,9 +89,7 @@ class TestGameDefinedIrisCartridge < Minitest::Test
           closed = 0
         end
       end
-    end
-    b.finalize_program
-    b.program
+    end.checked_program(err: nil, console: :gba)
   end
 
   # Every picture of a run, as each row's lit span, and whether the iris said it was closed. The

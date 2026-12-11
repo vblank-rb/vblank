@@ -17,10 +17,7 @@ class TestMusicVolumeCartridge < Minitest::Test
   # console's first square voice is set to, one after another, are the volumes the interpreter
   # logs, one after another — every step of the way, not only where it ends up.
   def test_both_backends_step_through_the_same_volumes
-    program = held_note_game(named_once: true) do |pass|
-      fade_music_out frames: 9 if pass == 10
-      fade_music_in frames: 9 if pass == 30
-    end
+    program = fading_note_game(fade_outs: { 10 => 9 }, fade_ins: { 30 => 9 })
     interpreted = game_player.run(program, frames: 60).audio
                              .select { |entry| entry[0] == :loudness && entry[1] == 1 }.map(&:last)
     console = console_volumes(assemble_rom(program, name: "MUSSTEPS"), frames: 70)
@@ -46,10 +43,7 @@ class TestMusicVolumeCartridge < Minitest::Test
 
   # ...and on the console, where it can be heard: loud, then silent, then loud again.
   def test_the_console_fades_the_music_out_and_back_in
-    program = held_note_game(named_once: true) do |pass|
-      fade_music_out frames: 10 if pass == 10
-      fade_music_in if pass == 40
-    end
+    program = fading_note_game(fade_outs: { 10 => 10 }, fade_ins: { 40 => nil })
     energy = assert_emulator_loads_rom(assemble_rom(program, name: "MUSFADE"), frames: 70).audio_energy_by_frame
     loud = energy.max / 4
 

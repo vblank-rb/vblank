@@ -236,8 +236,7 @@ class TestSpritePieces < Minitest::Test
     art = ragged(96, 96)
     dot = Array.new(16 * 16, INKS[6])
     clear = CLEAR
-    b = Builder.new
-    b.instance_eval do
+    VBlank.game("BIGHITS", consoles: %i[gba], plain_ruby: :compiled) do
       screen :tiled
       image :big, width: 96, height: 96, data: art, transparent: clear
       image :dot, width: 16, height: 16, data: dot, transparent: clear
@@ -245,10 +244,10 @@ class TestSpritePieces < Minitest::Test
       hero = sprite :big, at: [40, 20]
       pip = sprite :dot, at: dot_at
       flag = sprite :flag, at: [8, 140], shown: false
-      game_loop { flag.show if hero.overlaps?(pip) }
-    end
-    b.finalize_program
-    b.program
+      game_loop do
+        flag.show if hero.overlaps?(pip)
+      end
+    end.checked_program(err: nil, console: :gba)
   end
 
   # Where the flag stands, so a test can read whether the collision fired.

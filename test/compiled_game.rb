@@ -16,4 +16,12 @@ module CompiledGame
     VBlank.game(name, consoles: [game_console], plain_ruby: :compiled, **options, &block)
           .program(console: game_console, variant: VBlank::Testing.variant)
   end
+
+  # The game +block+ built on the compiler for the Advance and lowered to a cartridge, ready to
+  # load in the emulator.
+  private def compiled_advance_rom(name, &block)
+    program = VBlank.game(name, consoles: %i[gba], plain_ruby: :compiled, &block)
+                    .checked_program(err: nil, console: :gba)
+    assemble_rom(program, name: name)
+  end
 end

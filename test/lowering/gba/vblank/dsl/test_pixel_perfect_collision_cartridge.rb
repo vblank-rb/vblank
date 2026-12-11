@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_game"
 require "all/vblank/dsl/test_pixel_perfect_collision"
 
 # Per-pixel sprite collision on the Advance's own cartridge: the console agrees the
@@ -9,12 +10,12 @@ require "all/vblank/dsl/test_pixel_perfect_collision"
 # files draw in PixelPerfectCollisionGames.
 class TestPixelPerfectCollisionCartridge < Minitest::Test
   include PixelPerfectCollisionGames
+  include CompiledGame
 
   # --- hardware: the console agrees the boxes-overlap-but-pixels-don't case is a miss ---
 
   private def rom_for(hitbox)
-    b = Builder.new
-    b.instance_eval do
+    compiled_advance_rom("PIXPERF") do
       screen :bitmap
       clear_screen :black
       image(:corners, "." => :transparent, "#" => :white) { CORNERS }
@@ -23,11 +24,8 @@ class TestPixelPerfectCollisionCartridge < Minitest::Test
       game_loop do
         wait_vblank
         fill_rect 4, 100, 4, 4, :red if a.overlaps?(bb) # a hit marker away from the shapes
-        halt
       end
     end
-    b.finalize_program
-    ROM.assemble(GBA.new.lower(b.program), title: "PIXPERF", code: "BPPC", maker: "01")
   end
 
   def test_the_console_sees_no_hit_by_default_but_a_hit_with_a_box
