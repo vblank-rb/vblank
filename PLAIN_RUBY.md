@@ -930,6 +930,64 @@ end
 </details>
 
 <details>
+<summary><code>marks.unshift(9)</code>, <code>marks.sort</code>, <code>marks.uniq</code> and <code>marks.min(2)</code></summary>
+
+`unshift` puts the item first and moves the others along. `sort`, `uniq` and `min` or `max` with a count make a new Array, in a room of its own that holds as many items as `marks` can. The Array of `sort` and `min(2)` is in order, the smallest first; `uniq` keeps the first of each. All four give Ruby's answer, for whole numbers and fractions. A count below 0 stops the game, as in Ruby. These are not built for an Array of your own objects, or for an Array that may hold `nil`.
+
+```ruby
+screen :bitmap
+marks = Array.new(capacity: 8)
+n = 0
+low = 0
+game_loop do
+  n += 1
+  marks.clear if marks.size >= 6
+  marks.unshift(n % 4)
+  low = marks.sort.first + marks.uniq.size + marks.min(2).sum
+end
+```
+
+</details>
+
+<details>
+<summary><code>[a, b].sort</code> and <code>[a, b].uniq</code> of game numbers</summary>
+
+An Array of numbers the game works out is sorted, or made unique, as the game plays.
+
+```ruby
+screen :bitmap
+a = 1
+b = 2
+best = 0
+n = 0
+game_loop do
+  a += 1
+  best = [a, b].sort.last
+  n = [a, b, a].uniq.size
+end
+```
+
+</details>
+
+<details>
+<summary><code>marks.fill(0)</code></summary>
+
+`fill` sets every item the Array holds to the value. VBlank's own `fill 0, from: at, count: 8` sets a run of them, and `copy_from` copies a run of a `table` in (see "Arrays"). A value that is nil, or an Array of other than whole numbers, is not built.
+
+```ruby
+screen :bitmap
+marks = Array.new(capacity: 4)
+total = 0
+game_loop do
+  marks << 1 if marks.size < 4
+  marks.fill(2)
+  total += marks.sum
+end
+```
+
+</details>
+
+<details>
 <summary><code>hp.gcd(4)</code> and <code>hp.lcm(4)</code></summary>
 
 `gcd` gives the greatest whole number that divides both numbers. `lcm` gives the smallest number that both divide, or 0 where one is 0. Both are as in Ruby, for numbers up to 32 bits.
@@ -1247,81 +1305,6 @@ end
 ### Arrays
 
 <details>
-<summary>Don't: <code>unshift</code>, <code>map</code> and the like. Do: the methods above</summary>
-
-A list the game keeps has only the methods in the table under "Arrays". This includes `map`, `select`, `reject`, `unshift`, `insert` and `concat`.
-
-Refused:
-
-```ruby
-screen :bitmap
-marks = [3, 1, 4]
-game_loop do
-  marks.unshift(9)
-end
-```
-
-VBlank says:
-
-```
-`unshift` cannot run on the console.
-It moves every item along, and the console keeps an Array as a row of places.
-To fix this, add to the end with `<<` and read the items from the other end.
-```
-
-Write instead, to put an item first: move the others along, then set the first.
-
-```ruby
-screen :bitmap
-marks = [3, 1, 4]
-game_loop do
-  marks[2] = marks[1]
-  marks[1] = marks[0]
-  marks[0] = 9
-end
-```
-
-</details>
-
-<details>
-<summary>Don't: <code>marks.sort</code> or <code>sort_by</code>. Do: <code>marks.sort!</code> or <code>sort_by!</code></summary>
-
-`sort` makes a new Array, and a console keeps no room for one.
-
-Refused:
-
-```ruby
-screen :bitmap
-marks = [3, 1, 4]
-game_loop do
-  marks[0] += 1
-  draw_rect_at marks.sort[0], 10, 2, 2, :white
-end
-```
-
-VBlank says:
-
-```
-`sort` cannot run on the console.
-It makes a new Array in an order the game works out, which the console does not make.
-To fix this, sort the Array the game keeps with `sort!`, or ask for one item with `min` or `max`.
-```
-
-Write instead:
-
-```ruby
-screen :bitmap
-marks = [3, 1, 4]
-game_loop do
-  marks[0] += 1
-  marks.sort!
-  draw_rect_at marks[0], 10, 2, 2, :white
-end
-```
-
-</details>
-
-<details>
 <summary>Don't: <code>answers[0] = hp == 1</code>. Do: <code>answers[0] = hp == 1 ? 1 : 0</code></summary>
 
 A list item holds a number, never `true` or `false`, on the default front end (`plain_ruby: :rewritten`). On the compiled
@@ -1430,88 +1413,6 @@ screen :bitmap
 speeds = Array.new(capacity: 4)
 game_loop do
   speeds << 1.0 if speeds.size < 4
-end
-```
-
-</details>
-
-<details>
-<summary>Don't: <code>sort</code> on game numbers. Do: <code>max</code> or <code>min</code></summary>
-
-`sort` asks `<=>` while VBlank builds the game, and the game works out the numbers as it plays. Code of your own outside the game that asks `<=>` is refused too.
-
-Refused:
-
-```ruby
-screen :bitmap
-a = 1
-b = 2
-best = 0
-game_loop do
-  a += 1
-  best = [a, b].sort.last
-end
-```
-
-VBlank says:
-
-```
-`sort` cannot run on the console.
-It makes a new Array in an order the game works out, which the console does not make.
-To fix this, sort the Array the game keeps with `sort!`, or ask for one item with `min` or `max`.
-```
-
-Write instead:
-
-```ruby
-screen :bitmap
-a = 1
-b = 2
-best = 0
-game_loop do
-  a += 1
-  best = [a, b].max
-end
-```
-
-</details>
-
-<details>
-<summary>Don't: <code>uniq</code>, <code>tally</code>, <code>-</code> and the like on game numbers. Do: <code>==</code></summary>
-
-Ruby compares the items while it builds the game, and it cannot compare a number that the game works out. This is true for `uniq`, `tally`, `group_by`, `index(7)`, `find_index(7)`, `rindex(7)`, `-`, `&`, `|`, `difference`, `intersection`, `union`, `intersect?` and `delete(7)`. It is true also where an item holds such a number, as a Struct holds it in a field.
-
-Refused:
-
-```ruby
-screen :bitmap
-a = 1
-b = 2
-n = 0
-game_loop do
-  a += 1
-  n = [a, b].uniq.size
-end
-```
-
-VBlank says:
-
-```
-`uniq` cannot run on the console.
-It makes a new Array whose size the game works out, which the console does not make.
-To fix this, ask `include?` before you add an item.
-```
-
-Write instead:
-
-```ruby
-screen :bitmap
-a = 1
-b = 2
-n = 0
-game_loop do
-  a += 1
-  n = a == b ? 1 : 2
 end
 ```
 

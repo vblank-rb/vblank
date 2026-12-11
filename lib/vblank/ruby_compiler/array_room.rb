@@ -316,6 +316,9 @@ end
         @list[to] = @list[from]
       end
 
+      # The number that says the item at +at+ is nil, put at +at+ where the Array may hold nil.
+      def put_absent(at, number) = @absent[at] = number
+
       # +number+, the number of an item, put at +at+.
       def put_number(at, number) = @list[at] = number
 

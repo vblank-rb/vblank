@@ -106,56 +106,154 @@ module VBlank
 
       # `reverse!` at +node+ of +room+: the first item and the last swap places, then the
       # second and the one before the last, to the middle. An object keeps its slot and its
-      # holders, so none is let go of.
+      # holders, so none is let go of. An item that is nil goes with its place's number.
       def reverse_items(node, room)
         refuse_reorder!(node, room, :reverse!)
         return room if room.empty_for_good?
 
-        refuse_not_built!(node, "`reverse!` on an Array that may hold nil") if room.or_nil?
         last = room.size - 1
         @builder.repeat(room.size / 2) do |at|
           mirror = last - at
-          held = @builder.hidden_variable(:copy, like: room.kind == :fraction ? 0.0 : nil)
-          held.store!(room.read_number(at))
-          room.put_number(at, room.read_number(mirror))
-          room.put_number(mirror, held)
+          held = hold_item(room, at)
+          room.move_item(at, mirror)
+          put_held_item(room, mirror, held)
         end
         room
       end
 
-      # `rotate!` at +node+ of +room+ by +steps+, 1 or -1: every item moves one place toward the
-      # front and the first goes to the end, or the other way round. An Array of fewer than two
-      # items stays as it is. A bigger count wraps by the Array's size, which the game works out, so
-      # only these two are built.
-      def rotate_items(node, room, steps)
-        refuse_reorder!(node, room, :rotate!)
-        refuse_not_built!(node, "`rotate!` by #{steps}") unless [1, -1].include?(steps)
+      # The item at +at+ copied out of the Array: its number, and the number that says it is nil
+      # where the Array may hold nil.
+      def hold_item(room, at)
+        number = @builder.hidden_variable(:copy, like: room.kind == :fraction ? 0.0 : nil)
+        number.store!(room.read_number(at))
+        absent = nil
+        if room.or_nil?
+          absent = @builder.hidden_variable(:copy)
+          absent.store!(room.absent_at(at))
+        end
+        [number, absent]
+      end
+
+      # The item +held+ (#hold_item) put at +at+.
+      def put_held_item(room, at, held)
+        room.put_number(at, held.first)
+        room.put_absent(at, held.last) if held.last
+      end
+
+      # A new Array made where +node+ is, holding the items of +room+ (a number the game works out
+      # at a time, from the first), or none where +empty+. It has the room's capacity, so it holds
+      # whatever the room does. Gives +room+ itself where the room holds nothing on any pass.
+      def copy_of_room(node, room, empty: false)
         return room if room.empty_for_good?
 
-        refuse_not_built!(node, "`rotate!` on an Array that may hold nil") if room.or_nil?
+        refuse_not_built!(node, "`#{node.name}` on an Array of objects, or of a kind other than whole numbers or fractions,") unless room.is_a?(ArrayRoom) && !room.is_a?(ObjectArrayRoom)
+        settings = ArraySettings::Given.new(capacity: room.capacity, width: :word, fast: nil)
+        copy = room_as_played(array_record(node, nil, settings), [room.kind])
+        copy.note_or_nil! if room.or_nil?
+        return copy if empty
+
+        count = @builder.hidden_variable(:copy)
+        count.store!(room.size)
+        @builder.repeat(count) { |at| copy.push(room.read(at), place(node), making: true) }
+        copy
+      end
+
+      # `sort` of +room+, with no block: a new Array of its items, the smallest first.
+      def sorted_copy(node, room)
+        refuse_not_built!(node, "`sort` on an Array that may hold nil") if room.or_nil?
+        copy = copy_of_room(node, room)
+        sort_by_comparison(node, copy, nil) unless copy.equal?(room)
+        taken(copy)
+      end
+
+      # `uniq` of +room+: a new Array of its items, each the first time it is met.
+      def unique_copy(node, room)
+        refuse_not_built!(node, "`uniq` on an Array that may hold nil") if room.or_nil?
+        copy = copy_of_room(node, room, empty: true)
+        return taken(copy) if copy.equal?(room)
+
+        count = @builder.hidden_variable(:copy)
+        count.store!(room.size)
+        @builder.repeat(count) do |at|
+          item = room.read(at)
+          (!array_includes(node, copy, :include?, item)).open_branch
+          copy.push(item, place(node), making: true)
+          @builder.close_branch
+        end
+        taken(copy)
+      end
+
+      # `min(count)` or `max(count)` of +room+: a new Array of its +count+ smallest or biggest
+      # items, in order, or all of them where it holds fewer. A negative count is Ruby's
+      # ArgumentError.
+      def extremes_copy(node, room, name, count)
+        refuse_not_built!(node, "`#{name}(count)` on an Array that may hold nil") if room.or_nil?
+        return @builder.stop_here!("#{place(node)}: negative size (#{count}) (ArgumentError)") if count.is_a?(Integer) && count.negative?
+
+        stop_where(count < 0) { "#{place(node)}: negative size (ArgumentError)" } if count.is_a?(DSL::Value) # rubocop:disable Style/NumericPredicate -- the game's test
+        copy = copy_of_room(node, room)
+        return taken(copy) if copy.equal?(room)
+
+        copy.sort_numbers!(biggest_first: name == :max)
+        keep = @builder.hidden_variable(:copy)
+        keep.store!(count)
+        (copy.size < count).open_branch
+        keep.store!(copy.size)
+        @builder.close_branch
+        copy.truncate(keep)
+        taken(copy)
+      end
+
+      # `unshift` at +node+ of +room+: +value+ goes in as `<<` puts it, at the end, and the last
+      # item then turns to the front, which moves every other item one place along.
+      def unshift_array_item(node, room, value)
+        refuse_reorder!(node, room, :unshift)
+        push_array_item(node, room, value)
+        size = @builder.hidden_variable(:copy)
+        size.store!(room.size)
+        rotate_to_back(room, size)
+        room
+      end
+
+      # `rotate!` at +node+ of +room+ by +steps+: every item moves toward the front and the first
+      # goes to the end, or the other way for a negative count. A count of the Array's size or more
+      # wraps as Ruby wraps it: it is taken modulo the size, which the game works out as it plays.
+      # An Array of fewer than two items stays as it is. An item that is nil goes with its place's
+      # number.
+      def rotate_items(node, room, steps)
+        refuse_reorder!(node, room, :rotate!)
+        refuse_not_built!(node, "`rotate!` by #{Kinds::Variable.class_words(steps)}") unless Arithmetic.whole_number?(steps)
+        return room if room.empty_for_good?
+
         size = @builder.hidden_variable(:copy)
         size.store!(room.size)
         (size > 1).open_branch
-        steps == 1 ? rotate_to_front(room, size) : rotate_to_back(room, size)
+        if steps.is_a?(Integer) && steps == 1
+          rotate_to_front(room, size)
+        elsif steps.is_a?(Integer) && steps == -1
+          rotate_to_back(room, size)
+        else
+          turns = @builder.hidden_variable(:copy)
+          turns.store!(Arithmetic.modulo(@builder, steps, size, place(node)))
+          @builder.repeat(turns) { rotate_to_front(room, size) }
+        end
         @builder.close_branch
         room
       end
 
       def rotate_to_front(room, size)
-        held = @builder.hidden_variable(:copy, like: room.kind == :fraction ? 0.0 : nil)
-        held.store!(room.read_number(0))
-        @builder.repeat(size - 1) { |at| room.put_number(at, room.read_number(at + 1)) }
-        room.put_number(size - 1, held)
+        held = hold_item(room, 0)
+        @builder.repeat(size - 1) { |at| room.move_item(at, at + 1) }
+        put_held_item(room, size - 1, held)
       end
 
       def rotate_to_back(room, size)
-        held = @builder.hidden_variable(:copy, like: room.kind == :fraction ? 0.0 : nil)
-        held.store!(room.read_number(size - 1))
+        held = hold_item(room, size - 1)
         @builder.repeat(size - 1) do |turn|
           at = size - 1 - turn
-          room.put_number(at, room.read_number(at - 1))
+          room.move_item(at, at - 1)
         end
-        room.put_number(0, held)
+        put_held_item(room, 0, held)
       end
 
       # +name+ (WITH_BLOCK) at +node+ of +receiver+, given +block+.

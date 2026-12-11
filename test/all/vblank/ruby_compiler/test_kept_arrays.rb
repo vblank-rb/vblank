@@ -376,9 +376,9 @@ class TestKeptArrays < Minitest::Test
     end
   end
 
-  # `for` over an Array is not built, so no walk of that kind holds the old one.
-  def test_a_for_loop_over_an_array_is_refused
-    refused("for x in xs", /`for` over an Array/, on: :compiled) do
+  # `for` over an Array holds the old one as `each` does.
+  def test_a_for_loop_holds_the_started_over_array
+    agrees("for x in xs", reads: %i[b], passes: 3) do
       xs = [1, 2, 3]
       b = 0
       game_loop do

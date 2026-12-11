@@ -591,8 +591,9 @@ end
   building. `min(2)` is refused. The thing `min` or `max` hands back is, as a test, whether the
   Array held any thing (`Thing#found`, read by `Steps.game_test?`), as Ruby's nil is falsy;
   `min`/`max` in a routine a walk may call is refused, as a sort there is.
-- Ruby's other Array methods (`unshift`, `insert`, `concat`, `rotate!`, `map`, `uniq`) are refused by
-  name, listing those that work. They put nothing in as far as the fraction rule goes.
+- Ruby's other Array methods (`insert`, `map`) are refused by
+  name, listing those that work. `unshift`, `sort`, `uniq`, `min` and `max` with a count, `fill` and `copy_from`
+  of an Array of numbers the game changes are built, and `rotate!` by any count (`test_array_verbs.rb`). They put nothing in as far as the fraction rule goes.
 - **A named instance variable's Array** (`game_variables :counts`) is a game variable for each index
   where every index is known while building, and a list where the game may work one out
   ("Instance variables" above).
@@ -796,8 +797,7 @@ holds the words. A Symbol made with a game number (`call :"level#{n}"`) is a pic
 (`test_call_by_made_name.rb`). So are `for` over an Array the game keeps, a `step` the game works out, `map` on a Range
 that ends at a game number, `next` on an Enumerator made in setup (StopIteration leaves the `loop do` it is in) and `break` with a
 value out of a `while` the game runs (nil where its test ends it); `test_loop_forms.rb` holds those.
-Arrays are the same for `unshift`, `sort` and `uniq` of an Array, `min` with a count, `fill` and `copy_from` on an Array
-the game keeps (`test_array_verbs_refused.rb`), while `sort!` of things with no `<=>` stops the game as Ruby does once
+`min` with a count of an Array of objects is refused saying to sort (`test_array_verbs.rb`), while `sort!` of things with no `<=>` stops the game as Ruby does once
 two are held (`test_sort_with_no_order.rb`).
 A Hash the game keeps refuses a new key, `delete`, `dup` and a key the game works out, saying what to write
 (`test_hash_calls_refused.rb`).
@@ -838,7 +838,7 @@ A Hash the game keeps refuses a new key, `delete`, `dup` and a key the game work
 | `Array.new(8)` with no start, on an Array the game changes | `Array.new(8, 0)`, or `Array.new(capacity: 8)` for an empty one |
 | an Array the game changes holding Arrays or Hashes (`[[0, 0], [0, 0]]`) | an Array for each row, or an Array of Structs |
 | `Array.new` given a word other than `capacity:`, `width:` or `fast:` (`holds:` too: what goes in decides) | one of those |
-| an Array method a list has no meaning for (`rotate!`, `map`, `uniq`) on an Array the game changes | the verbs in "Arrays" above |
+| an Array method a list has no meaning for (`map`, `insert`) on an Array the game changes | the verbs in "Arrays" above |
 | a part's Array its class does not change, added to or turned as a whole through a reader in game code (`flock.dots << dot`, `part.counts.rotate!`; `InstanceVariables.refuse_changed_from_outside!`, the rewrite's `whole_array_change?`) | `Array.new(capacity: 8)` and a method of its class body adding to it, `def add(number) = @dots << number`, or `@dots << Dot.new(x, y)` for a Struct (`InstanceVariables.kept_array_fix`) |
 | a part made outside the game's block whose Array or Hash game code changes, or reads at an index the game works out (`InstanceVariables.refuse_part_made_outside!`) | the part made inside the `VBlank.game` block |
 | a part's Array nothing was put into before the game began, changed in game code by a method its class body does not hold, such as the class reopened (`InstanceVariables.refuse_unkept_change!`, the rewrite's `own_array_change?`) | `Array.new(capacity: 8)`, added to by a method of the class body that makes it (`InstanceVariables.kept_array_fix`) |

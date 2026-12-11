@@ -298,7 +298,7 @@ module VBlank
         when Prism::CaseMatchNode then case_match_of(node, wanted: true)
         when Prism::WhileNode then while_loop(node, stops_when: false)
         when Prism::UntilNode then while_loop(node, stops_when: true)
-        when Prism::ForNode then for_loop(node)
+        when Prism::ForNode then @builder.array_pools.while_walking { for_loop(node) }
         when Prism::BreakNode then jump(node, :break)
         when Prism::NextNode then jump(node, :next)
         else refuse_not_built!(node, "`#{node.slice.lines.first.strip}`")

@@ -69,4 +69,42 @@ class TestRotateOfAnArray < Minitest::Test
       end
     end
   end
+
+  def test_numbers_turned_by_any_count
+    agrees("numbers.rotate!(n)", reads: %i[numbers first last], passes: 9) do
+      numbers = Array.new(capacity: 6)
+      first = last = 0
+      n = 0
+      game_loop do
+        n += 1
+        numbers.clear if numbers.size == 5
+        numbers << n
+        numbers.rotate!(7)
+        numbers.rotate!(-9)
+        numbers.rotate!(n)
+        numbers.rotate!(0 - n * 2)
+        first = numbers.first
+        last = numbers.last
+      end
+    end
+  end
+
+  def test_items_that_may_be_nil_turned_and_reversed
+    agrees("marks.rotate!, marks.reverse! with nil", reads: %i[a b c d], passes: 8) do
+      marks = Array.new(capacity: 5)
+      a = b = c = d = 0
+      n = 0
+      game_loop do
+        n += 1
+        marks.clear if marks.size == 5
+        marks << (n.odd? ? nil : n)
+        marks.rotate!(2) if n > 3
+        marks.reverse! if n.even?
+        a = marks.first.nil? ? -1 : marks.first
+        b = marks.last.nil? ? -1 : marks.last
+        c = marks.count(nil)
+        d = marks.size > 2 && marks[1].nil? ? 1 : 0
+      end
+    end
+  end
 end

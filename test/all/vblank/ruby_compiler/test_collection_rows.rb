@@ -79,7 +79,7 @@ class TestCollectionRows < Minitest::Test
   end
 
   def test_unshift_and_map
-    refused("marks.rotate!; marks.unshift; marks.map", /`unshift`/, on: :compiled) do
+    refused("marks.rotate!; marks.unshift; marks.map", /`map`/, on: :compiled) do
       marks = [3, 1, 4]
       m = 0
       game_loop do
@@ -91,7 +91,7 @@ class TestCollectionRows < Minitest::Test
   end
 
   def test_sort_and_sort_by_make_copies
-    refused("marks.sort[0]; marks.sort_by", /`sort`/, on: :compiled) do
+    refused("marks.sort[0]; marks.sort_by", /`sort_by`/, on: :compiled) do
       marks = [3, 1, 4]
       m = 0
       game_loop do
@@ -177,7 +177,7 @@ class TestCollectionRows < Minitest::Test
   end
 
   def test_uniq_in_a_written_out_array_of_game_numbers
-    refused("[a, b].uniq.size", /`uniq`/, on: :compiled) do
+    agrees("[a, b].uniq.size", reads: %i[n], passes: 4) do
       a = 1
       b = 2
       n = 0
@@ -291,7 +291,7 @@ class TestCollectionRows < Minitest::Test
   end
 
   def test_min_of_two_gives_a_copy
-    refused("sparks.min(2)", /`min`/, on: :compiled) do
+    agrees("sparks.min(2)", reads: %i[m], passes: 3) do
       sparks = [5, 3, 9, 1]
       m = 0
       game_loop do

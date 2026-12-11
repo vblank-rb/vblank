@@ -26,8 +26,11 @@ module VBlank
     # goes round at most as often as the Array has items, a mask, a remainder.
     module ArrayCalls
       # The methods that change how many items an Array holds, and all that change it.
-      SIZING = %i[<< push append concat pop shift clear compact! delete_at delete delete_if reject!].freeze
-      CHANGING = [*SIZING, :[]=, :sort!, :sort_by!, :reverse!, :rotate!].freeze
+      SIZING = %i[<< push append unshift prepend concat pop shift clear compact! delete_at delete delete_if reject!].freeze
+      CHANGING = [*SIZING, :[]=, :sort!, :sort_by!, :reverse!, :rotate!, :fill, :copy_from].freeze
+
+      # The calls on an Array that are verbs of its list, which take VBlank's own keywords.
+      LIST_VERBS = %i[fill copy_from].freeze
 
       # The methods of an Array whose answer is known where the Array is, whatever its items are.
       KNOWN = %i[size length count empty? first last].freeze
@@ -111,8 +114,8 @@ module VBlank
         refuse_missing_block!(node, name) if ArrayWalks::BLOCK_ONLY.include?(name) && arguments.empty? && keywords.empty?
         if CHANGING.include?(name)
           refuse_change_in_walk!(node) if @walks_open&.any?
-          refuse_array_call!(node, name, receiver) unless keywords.empty?
-          return changing_array_call(node, changed_array(node, receiver, name), name, arguments)
+          refuse_array_call!(node, name, receiver) unless keywords.empty? || LIST_VERBS.include?(name)
+          return changing_array_call(node, changed_array(node, receiver, name), name, arguments, keywords)
         end
         return walk_written_out(node, receiver, arguments) if written_out_walk?(receiver, name, arguments, keywords, block: false)
         return extremes_of_objects(node, receiver) if name == :minmax && ordered_objects?(receiver, arguments, keywords)
@@ -133,6 +136,9 @@ module VBlank
         in [:sum] then array_sum(node, receiver)
         in [:count | :index, nil] then nil_count_or_index(receiver, name)
         in [:max | :min] then array_extreme(node, receiver, name)
+        in [:sort] then sorted_copy(node, receiver)
+        in [:uniq] then unique_copy(node, receiver)
+        in [:min | :max, Integer | DSL::Value => count] then extremes_copy(node, receiver, name, count)
         in [:include? | :member?, value] then array_includes(node, receiver, name, value)
         in [:nil? | :!] | [:== | :eql? | :===, nil] then false
         in [:!=, nil] then true
@@ -929,7 +935,7 @@ module VBlank
         array
       end
 
-      def changing_array_call(node, room, name, arguments)
+      def changing_array_call(node, room, name, arguments, keywords = {})
         return drawn_array_call(node, room, name, arguments, {}) if room.is_a?(DrawnArray)
         return change_object_array(node, room, name, arguments) if room.is_a?(ObjectArrayRoom)
         if (value = arguments.last) && %i[<< push append []=].include?(name) && arguments.size == (name == :[]= ? 2 : 1) && Kinds::Variable.object?(value)
@@ -939,6 +945,8 @@ module VBlank
         case [name, *arguments]
         in [:<< | :push | :append, value] then push_array_item(node, room, value)
         in [:concat, *given] then concat_array_items(node, room, given)
+        in [:unshift | :prepend, value] then unshift_array_item(node, room, value)
+        in [:fill | :copy_from, *] then list_verb_on_items(node, room, name, arguments, keywords)
         in [:pop | :shift] then drop_array_item(node, room, name)
         in [:clear]
           room.clear unless room.empty_for_good?
@@ -948,7 +956,7 @@ module VBlank
         in [:delete_at, given] then delete_array_item(node, room, given)
         in [:delete, wanted] then delete_equal_items(node, room, wanted)
         in [:reverse!] then reverse_items(node, room)
-        in [:rotate!] | [:rotate!, Integer] then rotate_items(node, room, arguments.first || 1)
+        in [:rotate!] | [:rotate!, Integer | DSL::Value] then rotate_items(node, room, arguments.first || 1)
         in [:sort!]
           refuse_reorder!(node, room, :sort!)
           refuse_not_built!(node, "`sort!` on an Array that may hold nil") if room.or_nil?
@@ -962,12 +970,48 @@ module VBlank
       # changes: their items go on the end one after another, as `<<` does. An Array the game
       # changes would need its size as the game plays, and may be +room+ itself.
       def concat_array_items(node, room, given)
-        items = given.flat_map do |each|
-          refuse_not_built!(node, "`concat` given an Array that the game changes,") if each.is_a?(ArrayRoom) || changing_array_room(each, node)
+        given.each do |each|
+          other = changing_array_room(each, node) || (each if each.is_a?(ArrayRoom))
+          if other
+            concat_kept_array(node, room, other)
+            next
+          end
           refuse_not_built!(node, "`concat` given #{Kinds::Variable.class_words(each)}") unless each.instance_of?(Array) || each.is_a?(Walk::PlayedArray)
-          each.is_a?(Walk::PlayedArray) ? each.items.map { |item| settled(item, node) } : each
+          items = each.is_a?(Walk::PlayedArray) ? each.items.map { |item| settled(item, node) } : each
+          items.each { |item| push_array_item(node, room, item) }
         end
-        items.each { |item| push_array_item(node, room, item) }
+        room
+      end
+
+      # The items +other+, an Array the game changes, holds now, put on the end of +room+ one after
+      # another as `<<` does. Its size is read first, so `room.concat(room)` doubles the items and
+      # stops there.
+      def concat_kept_array(node, room, other)
+        refuse_not_built!(node, "`concat` of an Array of objects,") if room.is_a?(ObjectArrayRoom) || other.is_a?(ObjectArrayRoom)
+        return if other.empty_for_good?
+
+        count = @builder.hidden_variable(:copy)
+        count.store!(other.size)
+        @builder.repeat(count) do |at|
+          item = other.read(at)
+          push_array_item(node, room, item)
+        end
+      end
+
+      # `fill` or `copy_from` at +node+ of +room+: the verb of the list that keeps its items, which
+      # sets the items it holds now (`fill`) or takes a run of a table (`copy_from`). An Array that
+      # may hold nil, or that holds no whole numbers, has no such list.
+      def list_verb_on_items(node, room, name, arguments, keywords)
+        return room if room.empty_for_good?
+
+        list = room.list_for_verb if room.instance_of?(ArrayRoom)
+        refuse_not_built!(node, "`#{name}` on an Array that may hold nil, or that holds other than whole numbers,") unless list
+        @builder.nil_answers.note_number_use(arguments.first) if arguments.first.is_a?(DSL::Value)
+        if name == :fill
+          list.fill(*arguments, **keywords)
+        else
+          list.copy_from(*arguments, **keywords)
+        end
         room
       end
 

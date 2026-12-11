@@ -16,8 +16,6 @@ class TestDslPageExamples < Minitest::Test
   # Worked examples the compiler still refuses as "not built yet", by a pattern of their code. The
   # test fails when one builds, so its entry has to go.
   NOT_BUILT_YET = {
-    /\.fill\b/ => "fill on an Array the game changes",
-    /copy_from/ => "copy_from on an Array",
   }.freeze
 
   # These two are VBlank's own verbs of an Array the game keeps. The compiler refuses them

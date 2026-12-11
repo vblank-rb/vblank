@@ -761,7 +761,6 @@ class TestCompiledArrays < Minitest::Test
     "a slice" => [/`\[\]` on an Array that the game changes, written this way/, proc { a = 0; q = [1]; game_loop { q[0] = 1; a = q[0, 1].size } }],
     "map" => [/`map` on an Array/, proc { q = [1]; game_loop { q[0] = 1; q.map { |x| x } } }],
     "insert" => [/`insert` on an Array/, proc { q = [1]; game_loop { q[0] = 1; q.insert(0, 1) } }],
-    "for" => [/`for` over an Array/, proc { a = 0; q = [1]; game_loop { q[0] = 1; for x in q do a += x end } }],
     "a verb given one" => [/An Array that the game changes, handed to `draw_number`/, proc { q = [1]; game_loop { q[0] = 1; draw_number q, 0, 0, :white } }],
     "a constant's Array" => [/that no local of setup holds/, proc { game_loop { REFUSED_HOLDER << 1 } }]
   }.freeze
