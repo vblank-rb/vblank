@@ -7,6 +7,12 @@ require "test_helper"
 class TestRequireGameFileRewritten < Minitest::Test
   runs_on_the_main_ractor! # the compiler's record of the files it reads is the main Ractor's
 
+  # The rewritten test below notes this file as one that names the rewrite, which a Ractor keeps
+  # for the rest of its run; the test of the compiler's default must not meet it.
+  def teardown
+    Ractor.current[VBlank.singleton_class::FILES_NAMING_REWRITTEN] = nil
+  end
+
   def test_a_file_brought_in_naming_no_front_end_is_the_compiler_s
     path = File.expand_path("../../../fixtures/rewritten_marker_unnamed.rb", __dir__)
 
