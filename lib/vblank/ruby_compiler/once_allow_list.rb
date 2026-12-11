@@ -591,7 +591,7 @@ module VBlank
       def new_type(kind, positional, keywords, block, frame)
         made = of(kind, :made)
         # Ruby's own `new`, or the compiler's stand-in for it that takes an Array's settings off (ArraySettings).
-        rubys = [Class, ArraySettings::TakenOff].include?(new_of(kind).owner)
+        rubys = ruby_new?(kind)
         init = kind.instance_method(:initialize)
         simple = keywords.empty? && block.nil?
         if rubys && game_method?(init) || [Struct, Data].any? { |base| kind < base } && ruby_own?(new_of(kind))
@@ -605,6 +605,16 @@ module VBlank
           disallow!("makes #{kind}, which this reading cannot follow")
         end
         made
+      end
+
+      # Is the `new` of +kind+ Ruby's own, or the compiler's stand-in for it that takes an Array's
+      # settings off? From Ruby 4.1 Array and Hash have a `new` of their own in C, which is
+      # Ruby's too.
+      def ruby_new?(kind)
+        found = new_of(kind)
+        return true if [Class, ArraySettings::TakenOff].include?(found.owner)
+
+        found.owner.equal?(kind.singleton_class) && [Array, Hash].include?(kind) && ruby_own?(found)
       end
 
       # The `new` a call on +kind+ reaches, found without calling it: which method that is, is what this reads.
