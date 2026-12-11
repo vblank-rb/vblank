@@ -1010,6 +1010,21 @@ module VBlank
         items.reduce { |one, other| Arithmetic.extreme(one, other, name) }
       end
 
+      # Is this `number.divmod(divisor)` of two whole numbers, one at least that the game works out?
+      def divmod_of_whole_numbers?(receiver, name, arguments)
+        name == :divmod && arguments.one? && [receiver, *arguments].all? { |side| Kinds.of(side) == :number && !or_nil?(side) }
+      end
+
+      # `number.divmod(divisor)`: the quotient `div` gives (rounded down, as Ruby's own) and the
+      # remainder
+      # `modulo` gives, as a written-out Array. A divisor that is 0 stops the game at the `div`, as
+      # Ruby's ZeroDivisionError does.
+      def divmod_pair(node, number, divisor)
+        quotient = apply(node, number, :div, [divisor], {})
+        remainder = apply(node, number, :modulo, [divisor], {})
+        make_array(node, [taken(quotient), taken(remainder)])
+      end
+
       # The classes whose `to_s` is Ruby's own and known while building.
       TEXT_PART_CLASSES = [Integer, Float, Symbol, String, NilClass, TrueClass, FalseClass].freeze
 
@@ -1381,6 +1396,8 @@ end
         # A part's own operators are its class's.
         if (!made_or_setup?(receiver) && [receiver, *arguments].any? { |given| played?(given) }) || Arithmetic.rounds_toward_zero?(@settings, name)
           opened = arguments.map { |given| given.is_a?(PlayedRange) ? settled_range(given, node) : given }
+          return divmod_pair(node, receiver, opened.first) if divmod_of_whole_numbers?(receiver, name, opened)
+
           answer = Arithmetic.answer(@builder, @settings, receiver, name, opened, place(node), in_library: library_walk?)
           # An answer known whatever the numbers are: nothing works them out.
           [receiver, *opened].each { |given| unused_until_asked(given) } if known_answer?(answer)
