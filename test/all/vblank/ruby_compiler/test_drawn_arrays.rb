@@ -160,10 +160,70 @@ class TestDrawnArrays < Minitest::Test
     1196220933, 1448694567, 1990044389, 3960458142
   ].freeze
 
+  # What the old front end showed on each frame of a game, a checksum of the picture, by test.
+  OLD_FRONT_END_PICTURES = {
+    test_a_draw_order_whose_block_looks_sprites_up_in_a_hash: [
+      2384017472, 3571932163, 527380429, 3566822772, 1517856186,
+      3974618737, 98237762, 3703796555, 3563661742, 1568346678,
+      2968327133, 3057876332
+    ],
+    test_a_field_narrowed_to_an_unsigned_half: [
+      2384017472, 3571932163, 2087424394, 4250285857, 1462118380,
+      3135766876, 2137405142, 2469364537
+    ],
+    test_a_field_that_holds_a_fraction: [
+      2384017472, 3571932163, 3175365473, 3077095829, 616874093,
+      465350588, 2636126722, 128049652, 1617646133, 1804661495
+    ],
+    test_a_walk_from_the_newest: [
+      2384017472, 3571932163, 2319269576, 3679057849, 3996266755,
+      2606730040, 649493661, 4199010581, 861770881, 4008654453
+    ],
+    test_an_array_in_a_draw_order_that_nothing_is_added_to_draws_nothing: [
+      2384017472, 3571932163, 1084417723, 3652443341, 87599130,
+      339444960, 1577997603, 4291496103
+    ],
+    test_questions_and_known_answers: [
+      2384017472, 3571932163, 45582019, 1599401276, 3592563153,
+      143159252
+    ],
+    test_routines_that_add_after_the_walk: [
+      2384017472, 3571932163, 4191670953, 3563889600, 2331158477,
+      2829227242, 2136509868, 2595113559, 2871324762, 2932954894
+    ],
+    test_things_added_moved_and_taken_out: [
+      2384017472, 3571932163, 55460172, 2226494975, 2786076922,
+      3455744028, 2079975966, 4100463963, 4033619988, 1058272286,
+      2536620035, 603620333
+    ],
+    test_things_drawn_where_setup_made_the_array: [
+      2384017472, 1426837283, 3854896143, 34605604, 4107857713,
+      2249438069
+    ],
+    test_things_put_in_a_draw_order_and_added_by_a_routine: [
+      2384017472, 3571932163, 527380429, 3566822772, 1517856186,
+      3974618737, 98237762, 3703796555, 2212229452, 3720532007,
+      3546334313, 3057876332
+    ],
+    test_things_put_in_a_draw_order_with_a_sprite: [
+      2384017472, 3571932163, 527380429, 3566822772, 1517856186,
+      3974618737, 98237762, 3703796555, 2212229452, 3720532007,
+      3546334313, 3057876332
+    ],
+    test_things_that_animate: [
+      2384017472, 3571932163, 1917192770, 3685141286, 3571932163,
+      1973207081, 1973207081, 3571932163
+    ],
+    test_walks_with_a_place_and_that_answer_one_value: [
+      2384017472, 3571932163, 458952594, 819546496, 4064250437,
+      3800055842, 1005777588, 2682410535, 3564896286, 3016438977
+    ],
+  }.freeze
+
   include RubyAnswers
 
   def test_things_added_moved_and_taken_out
-    same_on_both_front_ends(12) do
+    same_as_old_front_end(12) do
       drops = Array.new(capacity: 4)
       n = 0
       game_loop do
@@ -177,7 +237,7 @@ class TestDrawnArrays < Minitest::Test
   end
 
   def test_walks_with_a_place_and_that_answer_one_value
-    same_on_both_front_ends(10) do
+    same_as_old_front_end(10) do
       drops = Array.new(capacity: 6)
       n = 0
       game_loop do
@@ -192,7 +252,7 @@ class TestDrawnArrays < Minitest::Test
   end
 
   def test_things_that_animate
-    same_on_both_front_ends(8) do
+    same_as_old_front_end(8) do
       sparks = Array.new(capacity: 3)
       n = 0
       game_loop do
@@ -247,7 +307,7 @@ class TestDrawnArrays < Minitest::Test
 
   # Setup puts the Array in a draw order with a sprite before the game adds any thing to it.
   def test_things_put_in_a_draw_order_with_a_sprite
-    same_on_both_front_ends(12) do |post|
+    same_as_old_front_end(12) do |post|
       walkers = Array.new(capacity: 4)
       draw_in_order(post, walkers) { |thing| thing.y }
       n = 0
@@ -263,7 +323,7 @@ class TestDrawnArrays < Minitest::Test
   # An Array in a draw order that the game never adds to has nothing to draw, as in Ruby: the order is the sprite's
   # alone, and a second Array that is added to still takes its place in it.
   def test_an_array_in_a_draw_order_that_nothing_is_added_to_draws_nothing
-    same_on_both_front_ends(8) do |post|
+    same_as_old_front_end(8) do |post|
       never = Array.new(capacity: 4)
       walkers = Array.new(capacity: 4)
       draw_in_order(post, never, walkers) { |thing| thing.y }
@@ -289,7 +349,7 @@ class TestDrawnArrays < Minitest::Test
   # Sprites declared later are drawn in front, and the Array's things stand where setup made the Array: behind the
   # cover made after it.
   def test_things_drawn_where_setup_made_the_array
-    same_on_both_front_ends(6) do
+    same_as_old_front_end(6) do
       drops = Array.new(capacity: 2)
       cover = sprite(:spark_b, at: [64, 100])
       n = 0
@@ -416,7 +476,7 @@ class TestDrawnArrays < Minitest::Test
 
   # A walk from the newest thing to the oldest: the first that finds a place free takes it, so the order shows.
   def test_a_walk_from_the_newest
-    same_on_both_front_ends(10) do
+    same_as_old_front_end(10) do
       drops = Array.new(capacity: 4)
       n = 0
       game_loop do
@@ -435,7 +495,7 @@ class TestDrawnArrays < Minitest::Test
 
   # Setup puts the Array in a draw order, and only a routine adds to it: a routine is built after the game loop.
   def test_things_put_in_a_draw_order_and_added_by_a_routine
-    same_on_both_front_ends(12) do |post|
+    same_as_old_front_end(12) do |post|
       walkers = Array.new(capacity: 4)
       draw_in_order(post, walkers) { |thing| thing.y }
       n = 0
@@ -509,7 +569,7 @@ class TestDrawnArrays < Minitest::Test
 
   # The questions every Array answers, and a block whose answer the build knows.
   def test_questions_and_known_answers
-    same_on_both_front_ends(6) do
+    same_as_old_front_end(6) do
       drops = Array.new(capacity: 3)
       n = 0
       game_loop do
@@ -525,7 +585,7 @@ class TestDrawnArrays < Minitest::Test
   # A routine that adds to the Array, called after its walk, as Super Bomberman makes its enemies; and one that does
   # not touch the Array, called inside the walk.
   def test_routines_that_add_after_the_walk
-    same_on_both_front_ends(10) do
+    same_as_old_front_end(10) do
       drops = Array.new(capacity: 4)
       n = 0
       func(:make) { drops << DrawnDrop.new(n * 20, 0, 2) if drops.size < 4 }
@@ -543,7 +603,7 @@ class TestDrawnArrays < Minitest::Test
 
   # A field kept in two bytes with no sign holds up to 65535: 50000 is no negative number there.
   def test_a_field_narrowed_to_an_unsigned_half
-    same_on_both_front_ends(8) do
+    same_as_old_front_end(8) do
       riders = Array.new(capacity: 2)
       game_loop do
         riders << DrawnRider.new(0, 60, 50_000) if riders.empty?
@@ -556,7 +616,7 @@ class TestDrawnArrays < Minitest::Test
   end
 
   def test_a_field_that_holds_a_fraction
-    same_on_both_front_ends(10) do
+    same_as_old_front_end(10) do
       floaters = Array.new(capacity: 3)
       n = 0
       game_loop do
@@ -567,47 +627,43 @@ class TestDrawnArrays < Minitest::Test
     end
   end
 
-  # A place kept with a fraction is drawn at its whole number of pixels, on both front ends.
+  # A place kept with a fraction is drawn at its whole number of pixels.
   def test_a_thing_whose_place_holds_a_fraction_is_drawn_at_its_whole_part
-    %i[rewritten compiled].each do |front_end|
-      program = built_program(front_end) do
-        TestDrawnArrays.drawn_screen(self)
-        floaters = Array.new(capacity: 1)
-        game_loop do
-          floaters << DrawnFloater.new(40, 10.0, 1.5) if floaters.empty?
-          floaters.each { |floater| floater.y += floater.sink }
-        end
+    program = built_program(:compiled) do
+      TestDrawnArrays.drawn_screen(self)
+      floaters = Array.new(capacity: 1)
+      game_loop do
+        floaters << DrawnFloater.new(40, 10.0, 1.5) if floaters.empty?
+        floaters.each { |floater| floater.y += floater.sink }
       end
-      screen = game_player.run(program, frames: 6).screen
-      white = VBlank::Graphics::Color.resolve(:white)
-      rows = (0...160).select { |y| screen.pixel(44, y) == white }
-      refute_empty rows, "#{front_end}: the floater is not on the screen"
-      assert_includes 10..20, rows.first, "#{front_end}: the floater's top"
     end
+    screen = game_player.run(program, frames: 6).screen
+    white = VBlank::Graphics::Color.resolve(:white)
+    rows = (0...160).select { |y| screen.pixel(44, y) == white }
+    refute_empty rows, "the floater is not on the screen"
+    assert_includes 10..20, rows.first, "the floater's top"
   end
 
   # A place below nought with a fraction is drawn in the pixel it falls in: -0.5 is in the pixel at -1, so an 8-row
   # picture shows its rows down to 6, not 7.
   def test_a_thing_at_a_fraction_below_nought_is_drawn_in_the_pixel_it_falls_in
-    %i[rewritten compiled].each do |front_end|
-      program = built_program(front_end) do
-        TestDrawnArrays.drawn_screen(self)
-        floaters = Array.new(capacity: 1)
-        game_loop do
-          floaters << DrawnFloater.new(40, -0.5, 0.0) if floaters.empty?
-          floaters.each { |floater| floater.y += floater.sink }
-        end
+    program = built_program(:compiled) do
+      TestDrawnArrays.drawn_screen(self)
+      floaters = Array.new(capacity: 1)
+      game_loop do
+        floaters << DrawnFloater.new(40, -0.5, 0.0) if floaters.empty?
+        floaters.each { |floater| floater.y += floater.sink }
       end
-      screen = game_player.run(program, frames: 4).screen
-      white = VBlank::Graphics::Color.resolve(:white)
-      rows = (0...160).select { |y| screen.pixel(44, y) == white }
-      assert_equal (0..6).to_a, rows, "#{front_end}: the rows the floater shows"
     end
+    screen = game_player.run(program, frames: 4).screen
+    white = VBlank::Graphics::Color.resolve(:white)
+    rows = (0...160).select { |y| screen.pixel(44, y) == white }
+    assert_equal (0..6).to_a, rows, "the rows the floater shows"
   end
 
   # Super Bomberman's order: sprites set apart by a Hash keyed by the sprite, every other thing by a field.
   def test_a_draw_order_whose_block_looks_sprites_up_in_a_hash
-    same_on_both_front_ends(12) do |post|
+    same_as_old_front_end(12) do |post|
       walkers = Array.new(capacity: 4)
       tops = { post => 3 }.compare_by_identity
       draw_in_order(post, walkers) do |thing|
@@ -932,23 +988,21 @@ class TestDrawnArrays < Minitest::Test
     assert_equal pictures, screens
   end
 
-  # +game+ built on both front ends shows the same picture on each of +frames+ frames.
-  def same_on_both_front_ends(frames, &game)
-    seen = %i[rewritten compiled].map do |front_end|
-      program = built_program(front_end) do
-        post = TestDrawnArrays.drawn_screen(self)
-        instance_exec(post, &game)
-      end
-      screens = []
-      player = game_player
-      player.each_vblank { screens << player.screen.shown.hash }
-      player.run(program, frames: frames)
-      screens
-    end
-    # The things move, so a picture that stays the same on every frame shows none of them.
-    assert_operator seen.first.uniq.size, :>, 1, "the picture never changes"
-    assert_equal seen.first, seen.last, "the compiler's picture differs from the old front end's"
+# +game+ built on the compiler shows, on each of +frames+ frames, the picture the old front end showed
+# (OLD_FRONT_END_PICTURES, by the test's name).
+def same_as_old_front_end(frames, &game)
+  program = built_program(:compiled) do
+    post = TestDrawnArrays.drawn_screen(self)
+    instance_exec(post, &game)
   end
+  screens = []
+  player = game_player
+  player.each_vblank { screens << Zlib.crc32(player.screen.shown.join(",")) }
+  player.run(program, frames: frames)
+  # The things move, so a picture that stays the same on every frame shows none of them.
+  assert_operator screens.uniq.size, :>, 1, "the picture never changes"
+  assert_equal OLD_FRONT_END_PICTURES.fetch(name.to_sym), screens, "the compiler's picture differs from the old front end's"
+end
 
   # The picture on each of 8 frames of +game+ built on the compiler, on a tiled screen with a post and a drop to draw.
   private def scene_screens(&game)
