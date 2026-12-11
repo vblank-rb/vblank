@@ -716,8 +716,11 @@ module VBlank
       # declares is setup and is refused there, and a line the game plays in it is walked where it
       # is written. `menu` runs its block once, at once, handed the rows to add to; a row's own
       # block is walked as game code too (HANDLE_BLOCK_METHODS). `drawing_for_local_player` runs its
-      # block once, at once, handed the player number.
-      BLOCK_VERBS = %i[every after repeat inside layer menu drawing_for_local_player func].freeze
+      # block once, at once, handed the player number. `func`, `once_a_frame` and `each_pass`
+      # written in per-frame code (a scene's block) declare a routine of the game, built after the
+      # block that wrote it: its block is walked as game code, in the scene's own screen size.
+      BLOCK_VERBS = %i[every after repeat inside layer menu drawing_for_local_player func once_a_frame
+                       each_pass].freeze
 
       # Does +name+ on +receiver+ declare a routine, walked after the block that wrote it?
       def routine_verb?(receiver, name) = receiver.equal?(@builder) && ROUTINE_VERBS.include?(name)
