@@ -405,6 +405,7 @@ module VBlank
             end
 
             @emitter.write_reg16(@primitives.palette_written_at(PALETTE_START), Graphics::Color.resolve(node.color)) # the backdrop IS the tint
+            emit_backdrop_shown_now(Graphics::Color.resolve(node.color))
             emit_whole_screen_window
             @emitter.write_reg16(REG_BLDCNT, TINT_BLEND)
             if (steps = constant_fade_steps(node))
@@ -413,6 +414,20 @@ module VBlank
               @lowering.value(display_steps_value(node))
               emit_blend_weights_from_acc
             end
+          end
+
+          # The backdrop, written into the console's colour memory itself as well as into its copy
+          # (PaletteShadow), where a build keeps one. The blend registers a tint on the plain bitmap
+          # screen sets take hold at once; a colour sent through the copy would show only from the
+          # next gap, so the picture between would be mixed with the backdrop of the screen before.
+          # With no copy the write already went to the console's memory. +color+ is nil where the
+          # colour is in the accumulator.
+          def emit_backdrop_shown_now(color = nil)
+            return unless @primitives.palette_shadow&.active?
+
+            @emitter.emit_number(ACC, color) if color
+            @emitter.emit_number(TMP, PALETTE_START)
+            @emitter.emit(ASM.store_halfword(ACC, TMP))
           end
 
           # The picture's layer blended with the backdrop, which is how the plain bitmap screen
@@ -495,6 +510,7 @@ module VBlank
           def emit_tint_from_kept
             @emitter.emit(ASM.lsr_imm(ACC, KEPT, @palette_tint.state_shift))
             @primitives.store_halfword_acc(PALETTE_START) # the backdrop IS the tint
+            emit_backdrop_shown_now
             emit_whole_screen_window # a tint set on another screen did not set where it reaches
             @emitter.write_reg16(REG_BLDCNT, TINT_BLEND)
             @palette_tint.emit_state_steps_in_sixteenths(KEPT) # a walk's steps, in the display's sixteenths
