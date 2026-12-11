@@ -34,8 +34,8 @@ class TestRoutineStatementsOfMethods < Minitest::Test
 
   def test_the_loop_names_each_line_of_the_method_it_calls
     sources = loop_sources
-    %w[@x\ +=\ 1 @x\ +=\ 2 @x\ +=\ 3].each do |text|
-      assert_includes sources, "test_routine_statements_of_methods.rb:#{line_of(text.delete('\\'))}",
+    ["@x += 1", "@x += 2", "@x += 3"].each do |text|
+      assert_includes sources, "#{File.expand_path(__FILE__)}:#{line_of(text)}",
                       "the line `#{text}` of the method has code of its own in the loop"
     end
   end
