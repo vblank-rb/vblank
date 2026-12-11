@@ -132,7 +132,8 @@ module VBlank
       def write_hash_item(node, hash, key, given)
         # A Hash the walk made itself, from a literal or `to_h`, lives only while its pass is
         # built: a key added to it is Ruby's own work, and costs the console nothing.
-        return hash[key] = given if hash_made_in_walk?(hash) && !hash.frozen? && !played?(given) && key_found_by_value?(key)
+        return hash[key] = given if hash_made_in_walk?(hash) && !hash.frozen? && !played?(given) && key_found_by_value?(key) &&
+                                    @played_depth.zero?
 
         refuse_not_built!(node, "A key added to a Hash") unless hash.key?(key)
         refuse_not_built!(node, "A Hash item at a key that is not a Symbol or a whole number, written") unless key.instance_of?(Symbol) || key.instance_of?(Integer)
