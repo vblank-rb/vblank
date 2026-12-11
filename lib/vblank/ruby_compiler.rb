@@ -509,6 +509,7 @@ module VBlank
       dsl/pass_job
       dsl/status_bar
       dsl/list_text
+      dsl/canvas
       effects/packs/screen_shake
       effects/packs/pulse
       effects/packs/follow_camera
@@ -527,6 +528,7 @@ module VBlank
 
     SetupHandles.walk_in_setup(DSL::PassJob)
     SetupHandles.walk_in_setup(DSL::StatusBar)
+    SetupHandles.walk_in_setup(DSL::Canvas)
     SetupHandles.walk_under_verbs(DSL::ListText)
 
     # Refuses +block+, handed to +name+ in +builder+'s game, where it is the game's own and the game is on the compiler
