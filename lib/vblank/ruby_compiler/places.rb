@@ -752,6 +752,9 @@ module VBlank
 
       # The game variable of the place +target+ (KeptPlaces::Target) that a save record keeps: written by a load, so
       # noted as one the game writes, which the next build reads as the game's from its first line.
+      # Has a statement walked in this build written a local of setup named +name+?
+      def written_local?(name) = @written.any? { |key| key.is_a?(Key) && key.name == name }
+
       def kept_variable(target)
         return write_field(target.object, target.name, target.place) if target.object
 

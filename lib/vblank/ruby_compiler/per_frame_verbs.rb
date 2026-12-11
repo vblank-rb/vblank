@@ -339,6 +339,20 @@ module VBlank
         RUBY
       end
 
+      # The drawing verbs whose arguments read the game's number where an earlier played statement
+      # of setup has changed it (ReadingVerbs::AFTER_PLAYED_ARGUMENTS).
+      ReadingVerbs::AFTER_PLAYED_ARGUMENTS.each_key do |name|
+        class_eval(<<~RUBY, __FILE__, __LINE__ + 1)
+          def #{name}(*given, **settings, &block)
+            where = caller_locations(1, 1).first
+            walked = arguments_read_again(:#{name}, given, settings, where, after_played: true)
+            return verb_given_game_numbers { super(*walked.first, **walked.last, &block) } if walked
+
+            super
+          end
+        RUBY
+      end
+
       include ReadingVerbs::Setup
       include LoopPlaces
       include KeptPlaces::Setup

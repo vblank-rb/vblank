@@ -30,6 +30,15 @@ module VBlank
       # asked as it stood before the loop ran.
       STATEMENT_ARGUMENTS = { repeat: %i[stop_when].freeze }.freeze
 
+      # The verbs that draw where they are written, as the game starts, and the arguments each is
+      # given: a place and a size. Ruby hands such a verb the number setup holds, the number the
+      # game starts from, unless an earlier statement of setup that plays (a `repeat`) has
+      # already changed it. Then the statement reads the game's number where it stands
+      # (Setup#arguments_read_again, `after_played:`).
+      AFTER_PLAYED_ARGUMENTS = {
+        pixel: [0, 1].freeze, fill_rect: [0, 1, 2, 3].freeze, draw_rect_at: [0, 1, 2, 3].freeze
+      }.freeze
+
       # The declarations of the IR that hold a value the console reads every frame (a value operand).
       KEPT_KINDS = %i[object see_through_layer].freeze
 
@@ -198,7 +207,7 @@ module VBlank
         end
 
         positional = keywords.empty? ? written : written[0...-1]
-        ARGUMENTS.fetch(name) { STATEMENT_ARGUMENTS.fetch(name) }.filter_map do |what|
+        (ARGUMENTS[name] || STATEMENT_ARGUMENTS[name] || AFTER_PLAYED_ARGUMENTS.fetch(name)).filter_map do |what|
           node = what.is_a?(Integer) ? positional[what] : keywords.find { |pair| pair.key.unescaped.to_sym == what }&.value
           [what, node] if node
         end
@@ -276,7 +285,9 @@ module VBlank
         # +given+ and +settings+, the arguments setup handed the verb +name+ from +location+, with each one the verb
         # goes on reading walked as game code, as [given, settings], or nil where the call is anything else's and left
         # as it is: a walk's, VBlank's own, or a method's, which #check_method_frame asks about once the verb is done.
-        def arguments_read_again(name, given, settings, location)
+        # With +after_played+, only an argument that reads a local an earlier played statement wrote
+        # is walked, and a call that is no line of setup's own is left as it is.
+        def arguments_read_again(name, given, settings, location, after_played: false)
           return nil unless @ruby_compiler_in_setup && read_again?(name)
           return nil if location.path.start_with?(VBlank::LIBRARY_FOLDER)
 
@@ -286,22 +297,28 @@ module VBlank
           setup = Source.tree_of(@ruby_compiler_setup)
           site = ReadingVerbs.site(location, name, setup.node)
           unless site
-            @ruby_compiler_method_frame = [name, location] unless ReadingVerbs.written_out?(location, name)
+            written = after_played || ReadingVerbs.written_out?(location, name)
+            @ruby_compiler_method_frame = [name, location] unless written
             return nil
           end
 
           # Setup's locals are where the paths to its parts start, as a game block's are (Places#note_root).
           @ruby_compiler_places.note_root(@ruby_compiler_setup_binding)
-          setup_arguments(name, site, location, given.dup, settings.dup, setup.node)
+          setup_arguments(name, site, location, given.dup, settings.dup, setup.node,
+                          after_played: after_played)
         end
 
         # +given+ and +settings+, with each argument of +name+ at +site+ that the verb goes on reading walked as game code,
         # +setup+ being the game block's node.
-        def setup_arguments(name, site, location, given, settings, setup)
+        def setup_arguments(name, site, location, given, settings, setup, after_played: false)
           place = ReadingVerbs.place_of(location)
           setup_depth = site.scopes.index { |scope| ReadingVerbs.same_node?(scope, setup) }
           walk = setup_walk(site, location.path, @ruby_compiler_setup_binding)
+          walked_any = false
           ReadingVerbs.read_arguments(name, site.call, place).each do |what, node|
+            next if after_played && !reads_local_played_before?(node)
+
+            walked_any = true
             if ReadingVerbs.locals_read(node).any? { |depth, _local| depth < setup_depth } || SetupWatch.asks_its_frame?(node)
               refuse_played_block_local!(name, node, site, location.path, setup_depth, place)
               next
@@ -312,8 +329,13 @@ module VBlank
             note_shown_reads(node, name, place)
             what.is_a?(Integer) ? given[what] = walked : settings[what] = walked
           end
-          drop_conditions_ruby_made_for(site.call, location.path)
+          drop_conditions_ruby_made_for(site.call, location.path) if walked_any
           [given, settings]
+        end
+
+        # Does +node+ read a local of setup that a statement of setup walked before this line wrote?
+        def reads_local_played_before?(node)
+          ReadingVerbs.locals_read(node).any? { |_depth, local| @ruby_compiler_places.written_local?(local) }
         end
 
         # Ruby worked out each argument of the call +call+ in +file+ before the verb was asked. A
