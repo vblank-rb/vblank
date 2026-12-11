@@ -1075,6 +1075,7 @@ module VBlank
 
         return format_call(node) if %i[format sprintf].include?(node.name) && node.receiver.nil? && !node.block && core_method?(@self, node.name, Kernel)
         return array_made_of(node) if node.name == :Array && node.receiver.nil? && !node.block && core_method?(@self, :Array, Kernel)
+        return value(node.arguments.arguments.first) if shareable_made?(node)
 
         refuse_call!(node) if node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode)
         return safe_call(node) if node.safe_navigation?
@@ -1245,6 +1246,15 @@ end
       # the compiler stands on pieces of its own (TestNoOldFrontEndPieces), and the file that asks
       # (dsl/status_bar.rb) is written against the old front end's.
       GAME_TEST_ASKED_OF = "VBlank::DSL::PlainRuby::Steps"
+
+      # Is the call at +node+ `Ractor.make_shareable(thing)` in a file of the library written as
+      # game code? Such a file seals what it keeps at build time (a walk's shape, on its loop) so
+      # a build can run in a Ractor. The thing is its own answer here: the game runs one thing at
+      # a time, and the console has no Ractor.
+      def shareable_made?(node)
+        library_walk? && node.name == :make_shareable && node.receiver.is_a?(Prism::ConstantReadNode) &&
+          node.receiver.name == :Ractor && !node.block && node.arguments&.arguments&.size == 1
+      end
 
       def game_test_asked?(receiver, name, arguments)
         library_walk? && name == :game_test? && arguments.size == 1 && receiver.is_a?(Module) &&
@@ -1648,9 +1658,11 @@ end
 
       # The builder's hooks a handle of the library takes the node from: the one its own statement
       # is recorded through (`record_inline_bar_node(record_statement(...))` in DSL::StatusBar),
-      # and the one that marks a background or a sprite as recolourable, which the handle then
-      # writes into (`@colors_node = make_background_recolorable(name)`).
-      NODE_HANDING_VERBS = %i[record_statement make_background_recolorable make_object_recolorable].freeze
+      # the one that marks a background or a sprite as recolourable, which the handle then
+      # writes into (`@colors_node = make_background_recolorable(name)`), and the one a pool marks
+      # as the loop of its walk (`mark_walk(@builder.last_recorded_statement, ...)`).
+      NODE_HANDING_VERBS = %i[record_statement make_background_recolorable make_object_recolorable
+                              last_recorded_statement].freeze
 
       # Is this `value.node`, the expression a number is made of? Library code hands it on, as in
       # `Build.pixels_overlap(a_x: x.node)`, and it is no statement the verb recorded.
