@@ -635,7 +635,7 @@ module VBlank
         @ruby_compiler_shown_arguments = []
         begin
           TracePoint.new(:b_call) { |point| @ruby_compiler_setup_binding ||= point.binding }.enable(target: setup) do
-            @ruby_compiler_setup_parts.watching_lines(setup) { recording_initialized(setup_initialized) { yield } }
+            @ruby_compiler_setup_parts.watching_lines(setup, -> { statement_mark }) { recording_initialized(setup_initialized) { yield } }
           end
         rescue BelowLoop::Reached => e
           raise BelowLoop.refusal(e)
@@ -1326,6 +1326,12 @@ module VBlank
       def game_block_key(name) = @ruby_compiler_setup_parts.key(name)
 
       # Is +name+ a local of the game block itself, and no local of the code around it?
+      # The numbers the game block's local +name+ was given on its lines (SetupParts#sets_of).
+      def numbers_set_in_setup(name) = @ruby_compiler_setup_parts&.sets_of(name)
+
+      # Is +key+ a local of the game block itself?
+      def numbers_set_in_setup_own?(key) = !@ruby_compiler_setup_parts.nil? && @ruby_compiler_setup_parts.own_local?(key)
+
       def game_block_own_local?(name) = !@ruby_compiler_setup_parts.nil? && @ruby_compiler_setup_parts.declares?(name)
 
       # The parts the object the game block's local +name+ holds belongs to

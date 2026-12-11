@@ -1866,10 +1866,44 @@ module VBlank
         start = binding.local_variable_get(key.name)
         return @variables[key] if @variables.key?(key)
 
+        sets = numbers_set_between_played_lines(key, start)
+        start = sets.first.number if sets
+
         # A `var` line's handle is declared already, in the part its line is in.
         owners = start.is_a?(DSL::Value) && start.handle? ? [] : @builder.setup_part_owners(key, place)
         @variables[key] = @builder.with_part_owners(owners) do
           kept_start(Kinds::Variable.started(@builder, key.name, start, place, site: [key].freeze), start, place, [key].freeze)
+        end
+        store_numbers_set_again(@variables[key], sets) if sets
+        @variables[key]
+      end
+
+      # The numbers the game block's local +key+ was given on its lines, where setup recorded a
+      # statement between two of them (a `repeat` that calls a routine reading it): Ruby played that
+      # statement with the earlier number, so the variable starts at the first and takes each later
+      # one where its line is. Nil where nothing was recorded between them.
+      def numbers_set_between_played_lines(key, start)
+        return nil unless start.is_a?(Integer) && @builder.numbers_set_in_setup_own?(key)
+
+        sets = @builder.numbers_set_in_setup(key.name)
+        # A write setup made some other way (inside a block it ran) leaves the local another number
+        # than the last line's.
+        return nil unless sets && sets.last.number == start
+
+        sets if sets.each_cons(2).any? { |before, after| marks_differ?(before.mark, after.mark) }
+      end
+
+      private def marks_differ?(one, other)
+        !one.container.equal?(other.container) || !one.last.equal?(other.last)
+      end
+
+      # Stores each number of +sets+ after the first in +variable+ where its line was, unless
+      # nothing was recorded since the line before.
+      def store_numbers_set_again(variable, sets)
+        sets.each_cons(2) do |before, after|
+          next unless marks_differ?(before.mark, after.mark)
+
+          @builder.record_at(after.mark) { variable.handle.store!(after.number) }
         end
       end
 

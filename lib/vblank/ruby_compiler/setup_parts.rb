@@ -36,6 +36,23 @@ module VBlank
         @call_lines = game_block_call_lines
         @older = {}
         @marked = {}
+        @sets = {}
+        @written_lines = lines_writing_again
+      end
+
+      # A number a local of the game block was given on a line, and where in the statements setup
+      # had recorded when the line ended (Builder#statement_mark).
+      Assigned = Data.define(:number, :mark)
+
+      # The sets of the game block's local +name+, one for each line of the game block that writes
+      # it, or nil where it is not written on two lines or more of the block itself, or was ever
+      # given anything but a whole number. The number a local holds when setup ends is wrong for
+      # code setup played between two of the writes (Places#variable).
+      def sets_of(name)
+        found = @sets[name]
+        return nil unless found && found.size == @written_lines.fetch(name, []).size
+
+        found if found.all? { |each| each.number.is_a?(Integer) }
       end
 
       # Line watches for the game block +setup+: for each line `name = call { ... }`, one on that line and one on the next line of
@@ -43,10 +60,11 @@ module VBlank
       # an object was allocated and never who reaches it: an object only a constant or a method's local holds is older too.
       # Ruby can tell only on the main Ractor (ObjectSpace's allocation tracing is not for the others); elsewhere nothing is
       # watched and #existed_before? says nil.
-      def watching_lines(setup)
-        watches = Ractor.current == Ractor.main ? watches_by_line : {}
-        traces = watches.map do |lineno, (finishing, starting)|
-          TracePoint.new(:line) { |point| finish_and_start(finishing, starting, point.binding) }.tap { |trace| trace.enable(target: setup, target_line: lineno) }
+      def watching_lines(setup, marker)
+        @marker = marker
+        watches = watches_by_line
+        traces = watches.map do |lineno, (finishing, starting, setting)|
+          TracePoint.new(:line) { |point| finish_and_start(finishing, starting, setting, point.binding) }.tap { |trace| trace.enable(target: setup, target_line: lineno) }
         end
         yield
       ensure
@@ -56,6 +74,7 @@ module VBlank
       # Setup is over. A statement that is the last of the game block has no next line to end its watch, so it ends here, with
       # +binding+ the game block's (nil if it never ran).
       def finish_watches(binding)
+        @last_sets&.each { |name| note_set(name, binding) } if binding
         @marked.each_key { |name| finish_mark(name, binding) } if binding
         ObjectSpace.trace_object_allocations_stop if @tracing
         @tracing = false
@@ -115,9 +134,18 @@ module VBlank
       # its name's watch, and the next statement of the game block ends it. One line can do both, and ends first, so the table
       # a new watch clears is never one a watch before it still has to read.
       def watches_by_line
-        by_line = Hash.new { |hash, lineno| hash[lineno] = [[], []] }
-        @call_lines.each do |lineno, name|
-          by_line[lineno].last << name
+        by_line = Hash.new { |hash, lineno| hash[lineno] = [[], [], []] }
+        @last_sets = []
+        @written_lines.each do |name, linenos|
+          linenos.each do |lineno|
+            at = @lines.index { |line| line.location.start_line == lineno }
+            following = @lines[at + 1]&.location&.start_line
+            following ? by_line[following][2] << name : @last_sets << name
+          end
+        end
+        # Ruby can tell where an object was allocated only on the main Ractor (see #watching_lines).
+        (Ractor.current == Ractor.main ? @call_lines : {}).each do |lineno, name|
+          by_line[lineno][1] << name
           at = @lines.index { |line| line.location.start_line == lineno }
           following = @lines[at + 1]&.location&.start_line
           by_line[following].first << name if following
@@ -125,7 +153,24 @@ module VBlank
         by_line
       end
 
-      def finish_and_start(finishing, starting, binding)
+      # Notes the number the local +name+ holds, which the line before just set.
+      def note_set(name, binding)
+        (@sets[name] ||= []) << Assigned.new(number: binding.local_variable_get(name), mark: @marker.call)
+      end
+
+      # The lines of the game block that write each local that two or more lines of the block itself
+      # write, by name: a plain `name = ...` or `name += ...` on a line of its own.
+      def lines_writing_again
+        writes = Hash.new { |hash, name| hash[name] = [] }
+        @lines.each do |line|
+          kinds = [Prism::LocalVariableWriteNode, Prism::LocalVariableOperatorWriteNode, Prism::LocalVariableOrWriteNode, Prism::LocalVariableAndWriteNode]
+          writes[line.name] << line.location.start_line if kinds.any? { |kind| line.is_a?(kind) }
+        end
+        writes.select { |_name, linenos| linenos.size > 1 }
+      end
+
+      def finish_and_start(finishing, starting, setting, binding)
+        setting.each { |name| note_set(name, binding) }
         finishing.each { |name| finish_mark(name, binding) }
         starting.each { |name| start_mark(name) }
       end

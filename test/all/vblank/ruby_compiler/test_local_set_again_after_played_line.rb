@@ -39,7 +39,8 @@ class TestLocalSetAgainAfterPlayedLine < Minitest::Test
     end
     66.times { move.call }
     speed = 100
-    expected = Array.new(PASSES) { move.call; [pos, speed] }
+    # Each frame's blank is read before the pass that follows it, so the first is setup's end.
+    expected = Array.new(PASSES) { [pos, speed].tap { move.call } }
 
     assert_equal expected, seen
   end
