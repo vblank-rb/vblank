@@ -90,7 +90,7 @@ class TestScenesCartridge < Minitest::Test
 
   def test_scene_dispatch_with_input_transition
     rom = build do
-      state = 0
+      state = var :state, 0
       screen :bitmap
 
       scene :title do
@@ -103,7 +103,6 @@ class TestScenesCartridge < Minitest::Test
         clear_screen :blue
       end
 
-      state = 0
       game_loop do
         call({ 0 => :title, 1 => :playing }, number: :state)
       end
