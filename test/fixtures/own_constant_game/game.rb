@@ -6,7 +6,7 @@
 
 require_relative "../../../lib/vblank"
 
-GAME = VBlank.game("OWN DIR", consoles: %i[gba]) do
+GAME = VBlank.game("OWN DIR", consoles: %i[gba], plain_ruby: :rewritten) do
   Dir = Dir
   here = Dir.pwd.size
   game_loop { here += 1 }
