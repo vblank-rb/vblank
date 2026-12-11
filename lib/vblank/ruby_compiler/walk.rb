@@ -384,8 +384,49 @@ module VBlank
         given = given.first.items.map { |item| settled_unless_live(item, node, true) } if names.size > 1 && given.size == 1 && given.first.is_a?(PlayedArray)
         changed = node.body ? local_writes(node.body).filter_map { |depth, name| name if depth.zero? } : []
         names.each_with_index.each_with_object({}) do |(name, at), locals|
-          taken_apart(node, name, given[at]).each { |each_name, held| locals[each_name] = as_local(held, node, changed: changed.include?(each_name), read_where_used: read_where_used) }
+          taken_apart(node, name, given[at]).each do |each_name, held|
+            note_handed_name_written(node, each_name, held) if changed.include?(each_name)
+            locals[each_name] = as_local(held, node, changed: changed.include?(each_name), read_where_used: read_where_used)
+          end
         end
+      end
+
+      # A block's parameter +name+ is handed the game variable +held+ and the block gives the name a
+      # new number: the name moves on and the variable stays as it was, which the build warns of
+      # (IR::Guardrails::Checks::HandedNameWritten). +node+ is the block, where the first write is.
+      def note_handed_name_written(node, name, held)
+        return if library_walk? || !held.is_a?(DSL::Value) || !held.handle?
+
+        write = first_local_write(node.body, name)
+        @builder.record_handed_name_write(name, held.name, source: place(write || node))
+      end
+
+      # A local of the pass is given a game variable that a call answers (`states.fetch(:left)`),
+      # and later given a new number: the name moves on, and the variable stays as it was. The
+      # first write is kept, the second warned of.
+      def note_local_taken_from_a_call(node, scope, name, given, slot)
+        return if library_walk?
+
+        taken = (@locals_taken_from_calls ||= {}.compare_by_identity)[scope] ||= {}
+        if slot.nil? && given.is_a?(DSL::Value) && given.handle? && node.is_a?(Prism::LocalVariableWriteNode) &&
+           node.value.is_a?(Prism::CallNode) && node.value.receiver
+          taken[name] = given.name
+        elsif slot && taken.key?(name)
+          @builder.record_handed_name_write(name, taken.delete(name), source: place(node))
+        end
+      end
+
+      # The first node of +node+ that writes the local +name+ of the block's own scope.
+      def first_local_write(node, name, offset = 0)
+        return nil if node.nil?
+        return node if Branches::LOCAL_WRITES.any? { |kind| node.is_a?(kind) } && node.name == name && node.depth == offset
+
+        inner = node.is_a?(Prism::BlockNode) || node.is_a?(Prism::LambdaNode) ? offset + 1 : offset
+        node.compact_child_nodes.each do |child|
+          found = first_local_write(child, name, inner)
+          return found if found
+        end
+        nil
       end
 
       # Each name +target+ takes, with the value it holds, where a block is handed +given+ there:
@@ -556,6 +597,7 @@ module VBlank
         scope = pass_scope(depth)
         note_array_kept(node, name, depth, given)
         slot = scope[name]
+        note_local_taken_from_a_call(node, scope, name, given, slot)
         return write_handle_local(scope, slot, name, given) if writes_game_variable_local?(slot, given)
         if slot && slot.value.is_a?(Kinds::Variable)
           return assigned(slot.value.write(given, place(node)), given)

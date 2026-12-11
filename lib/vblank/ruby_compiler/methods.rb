@@ -420,6 +420,7 @@ module VBlank
         refuse_arity!(node, arguments) unless arguments.size.between?(parameters.requireds.size, most)
         stop_on_keyword_mismatch!(node, parameters, keywords)
 
+        parameters.requireds.each_with_index { |each, at| note_handed_parameter_written(each.name, arguments[at]) }
         locals = parameters.requireds.each_with_index.to_h { |each, at| [each.name, parameter(each.name, arguments[at], node)] }
         parameters.optionals.each_with_index do |optional, at|
           given = arguments[parameters.requireds.size + at]
@@ -434,6 +435,16 @@ module VBlank
         locals[parameters.keyword_rest.name] = keyword_rest_arguments(parameters, keywords, node) if parameters.keyword_rest
         locals[parameters.block.name] = @own_block if parameters.block&.name
         locals
+      end
+
+      # A method is handed the game variable +given+ in its parameter +name+ and gives the name a
+      # new number: the name moves on and the variable stays as it was, which the build warns of
+      # (IR::Guardrails::Checks::HandedNameWritten).
+      def note_handed_parameter_written(name, given)
+        return if library_walk? || !given.is_a?(DSL::Value) || !given.handle?
+
+        write = first_local_write(@found.node.body, name)
+        @builder.record_handed_name_write(name, given.name, source: place(write)) if write
       end
 
       # Is +rest+, a method's `*names` or none, one the walk gives? A `*` with no name is,

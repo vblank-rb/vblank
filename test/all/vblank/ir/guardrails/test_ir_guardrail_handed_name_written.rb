@@ -8,6 +8,11 @@ require "stringio"
 # almost never what a line like `flag = 0` in a game meant, and the game builds and plays wrong
 # with nothing said. So the build says.
 class TestIRGuardrailHandedNameWritten < Minitest::Test
+  # A method of the game's own, handed a game variable and writing to its parameter.
+  module Hurting
+    def self.hurt(hp) = hp = hp - 1
+  end
+
   private def build_warnings(&game)
     err = StringIO.new
     VBlank.build("HANDED", console: :gba, out: StringIO.new, err: err, &game)
@@ -28,11 +33,9 @@ class TestIRGuardrailHandedNameWritten < Minitest::Test
 
   def test_a_method_argument_written_is_said
     said = build_warnings do
-      def hurt(hp) = hp = hp - 1
-
       lives = var :lives, 3
       shown = var :shown, 0
-      game_loop { shown = hurt(lives) }
+      game_loop { shown = Hurting.hurt(lives) }
     end
 
     assert_match(/`hp`/, said)

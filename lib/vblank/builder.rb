@@ -1588,8 +1588,7 @@ module VBlank
     # Game code gave a new number to +name+, which held the game +variable+ it was handed, so the
     # variable stayed as it was (PlainRuby::Writes.note_handed_name_written). One warning for each
     # line, however many items a `each` around it recorded it for.
-    def record_handed_name_write(name, variable)
-      source = Messages::AuthorSource.author_source
+    def record_handed_name_write(name, variable, source: Messages::AuthorSource.author_source)
       return if @handed_name_writes.any? { |write| write.name == name && write.source == source }
 
       @handed_name_writes << HandedNameWrite.new(name:, variable:, source:)
