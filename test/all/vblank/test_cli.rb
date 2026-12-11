@@ -1354,7 +1354,7 @@ class TestCLI < Minitest::Test
           %i[a b c].each do |name|
             t = timer name, per_second: 60
             snap = var :"snap_\#{name}", 0
-            snap.store! t.ticks
+            snap = t.ticks
           end
           halt
         end

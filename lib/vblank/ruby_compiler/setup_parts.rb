@@ -62,6 +62,7 @@ module VBlank
       # watched and #existed_before? says nil.
       def watching_lines(setup, marker)
         @marker = marker
+        @rebinds = []
         watches = watches_by_line
         traces = watches.map do |lineno, (finishing, starting, setting)|
           # A line with a block on it is seen again for each round of the block: its first sight
@@ -72,14 +73,67 @@ module VBlank
           end
           trace.tap { |each| each.enable(target: setup, target_line: lineno) }
         end
+        traces << watch_rebinds(setup)
         yield
       ensure
         traces&.each(&:disable)
       end
 
+      # A `var` that setup gives a number again, as `count = count + 2` or `x = 5`, changes the
+      # variable: the name keeps the variable, which is what plain Ruby assignment means in game
+      # code. Ruby alone would make the name hold the new number, and the variable would never
+      # change. A line that writes a local is seen as it starts, when the local still holds its
+      # variable; the next line to start, or the end of setup, finds what the line gave
+      # (#settle_rebinds).
+      def watch_rebinds(setup)
+        lines = local_write_lines
+        TracePoint.new(:line) do |point|
+          settle_rebinds
+          lines.fetch(point.lineno, []).each { |name| note_variable_held(name, point.binding) }
+        end.tap { |trace| trace.enable(target: setup) }
+      end
+
+      # Remembers the variable the local +name+ holds before its line runs, if it holds one.
+      private def note_variable_held(name, binding)
+        return unless binding.local_variable_defined?(name)
+
+        held = binding.local_variable_get(name)
+        @rebinds << [binding, name, held] if held.is_a?(DSL::Value) && held.handle?
+      end
+
+      # Stores what each line noted by #note_variable_held gave into the variable, and puts the
+      # variable back under the name. A name given another variable is left as Ruby has it.
+      private def settle_rebinds
+        @rebinds.shift(@rebinds.size).each do |binding, name, held|
+          given = binding.local_variable_get(name)
+          next if given.equal?(held)
+          next unless given.is_a?(Numeric) || (given.is_a?(DSL::Value) && !given.handle?)
+
+          held.store!(given)
+          binding.local_variable_set(name, held)
+        end
+      end
+
+      # Line number → names of the locals a line of the game block writes with `=` or an operator
+      # such as `+=`, at any depth (a block that setup runs is written in the same tree).
+      private def local_write_lines
+        found = Hash.new { |hash, lineno| hash[lineno] = [] }
+        queue = [@block.body]
+        until queue.empty?
+          node = queue.shift
+          next unless node.is_a?(Prism::Node)
+
+          found[node.location.start_line] << node.name if node.is_a?(Prism::LocalVariableWriteNode) ||
+                                                           node.is_a?(Prism::LocalVariableOperatorWriteNode)
+          queue.concat(node.compact_child_nodes)
+        end
+        found
+      end
+
       # Setup is over. A statement that is the last of the game block has no next line to end its watch, so it ends here, with
       # +binding+ the game block's (nil if it never ran).
       def finish_watches(binding)
+        settle_rebinds
         @last_sets&.each { |name| note_set(name, binding) } if binding
         @marked.each_key { |name| finish_mark(name, binding) } if binding
         ObjectSpace.trace_object_allocations_stop if @tracing
