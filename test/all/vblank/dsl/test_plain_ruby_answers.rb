@@ -3662,6 +3662,37 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+def test_clamp_a_thing_by_a_range_of_things
+  agrees("clamp by a Range of things", reads: %i[started a b], passes: 3) do
+    s = Array.new(capacity: 3)
+    started = a = b = 0
+    game_loop do
+      if started == 0
+        s << AnswerLow.new(1, 2)
+        s << AnswerLow.new(7, 9)
+        started = 1
+      end
+      a = s.first.clamp(s.last..s.last).x
+      b = s.last.clamp(s.first..s.last).x
+    end
+  end
+end
+
+def test_clamp_a_thing_by_an_exclusive_range_stops
+  stops("clamp by an exclusive Range of things", /cannot clamp with an exclusive range \(ArgumentError\)/, passes: 1) do
+    s = Array.new(capacity: 3)
+    started = a = 0
+    game_loop do
+      if started == 0
+        s << AnswerLow.new(1, 2)
+        s << AnswerLow.new(7, 9)
+        started = 1
+      end
+      a = s.first.clamp(s.first...s.last).x
+    end
+  end
+end
+
   def test_a_full_array_of_structs_stops
     stops("a push onto a full Array of Structs", /`pts` is full/, passes: 1) do
       pts = Array.new(capacity: 2)

@@ -981,7 +981,7 @@ module VBlank
           refuse_not_built!(node, "A Range with an end that may be nil")
         end
         [low, high].each { |each_end| @builder.nil_answers.note_number_use(each_end.value) if each_end.is_a?(Taken) && each_end.value.is_a?(DSL::Value) }
-        return PlayedRange.new(low, high, node.exclude_end?) if [low, high].any?(Taken)
+        return PlayedRange.new(low, high, node.exclude_end?) if [low, high].any?(Taken) || [low, high].any? { |each_end| made?(each_end) }
 
         Range.new(low, high, node.exclude_end?)
       end

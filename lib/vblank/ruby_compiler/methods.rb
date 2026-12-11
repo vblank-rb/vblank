@@ -319,7 +319,7 @@ module VBlank
       # things as their locals. The locals start new at every call, as a walk's do
       # (ArrayCalls#forget_walk_locals).
       def clamped_thing(node, receiver, arguments)
-        refuse_not_built!(node, "`clamp` given a Range") if arguments.size == 1
+        arguments = clamp_ends_of_range(node, arguments) if arguments.size == 1 && [Range, Walk::PlayedRange].any? { |kind| arguments.first.is_a?(kind) }
         refuse_argument_count!(node, :clamp, arguments, 2)
         written = Clamps.written(node)
         scope = pass_scope(0)
@@ -329,6 +329,23 @@ module VBlank
         names.zip([receiver, *arguments]).each { |name, given| write_local(node, name, 0, given) }
         written.starts.each { |line| statement(line) }
         value(written.answer)
+      end
+
+      # The two ends of the Range `clamp` was given, as two arguments. A Range that leaves out an
+      # end clamps one side only, which is not built, and one that leaves out its last item is
+      # Ruby's own ArgumentError.
+      def clamp_ends_of_range(node, arguments)
+        range = arguments.first
+        low, high, exclusive = if range.is_a?(Walk::PlayedRange)
+                                 [range.low, range.high, range.exclusive]
+                               else
+                                 [range.begin, range.end, range.exclude_end?]
+                               end
+        return @builder.stop_here!("#{place(node)}: cannot clamp with an exclusive range (ArgumentError)") if exclusive
+
+        refuse_not_built!(node, "`clamp` given a Range with an end left out") if low.nil? || high.nil?
+
+        [low, high]
       end
 
       # `<=>`'s answer +found+ tested against 0 by +test+. Where `<=>` gives nil, `==` is false and
