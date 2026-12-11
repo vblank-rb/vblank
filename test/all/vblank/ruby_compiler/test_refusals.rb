@@ -365,7 +365,7 @@ class TestRefusals < Minitest::Test
     refused("f.foo(xs)", /An Array that the game changes, handed to `clamp`,/, on: :compiled) { m = 0; xs = [1]; game_loop { m += 1; xs[0] = m; m += m.clamp(xs) } }
     refused("xs.push k:", /`push` on an Array that the game changes, written this way,/, on: :compiled) { m = 0; xs = [1]; game_loop { m += 1; xs.push(a: 1) } }
     refused("xs.first k:", /`first` on an Array that the game changes, written this way,/, on: :compiled) { m = 0; xs = [1]; game_loop { m += 1; xs[0] = m; xs.first(a: 1) } }
-    refused("xs.class", /`==` on Class/, on: :compiled) { m = 0; xs = [1]; game_loop { m += 1; xs[0] = m; m += 1 if xs.class == Array } }
+    agrees("xs.class", reads: %i[m], passes: 3) { m = 0; xs = [1]; game_loop { m += 1; xs[0] = m; m += 1 if xs.class == Array } }
     refused("pool frozen2?", /`frozen\?` of one of several Arrays/, on: :compiled) { m = 0; @a = [1].freeze; game_loop { m += 1; @a = [m]; m += 1 if @a.frozen? } }
     refused("written frozen?", /`frozen\?` of an Array that no local of setup holds/, on: :compiled) { m = 0; game_loop { m += 1; m += 1 if [1, 2].frozen? } }
     stops("fetch empty stop m", /index outside of array bounds: -0\.\.\.0 \(IndexError\)/, passes: 4, on: COMPILER) { m = 0; xs = []; game_loop { m += 1; m += xs.fetch(m) if m > 2 } }
@@ -433,7 +433,7 @@ class TestRefusals < Minitest::Test
     refused("with 1", /`with` given `3`/, on: :compiled) { m = 0; game_loop { m += 1; d = RefusedMadeDt.new(m, 2); e = d.with(3); m += e.x } }
     refused("with own init", /`with` on RefusedMadeInitDt, which has an `initialize` of its own,/, on: :compiled) { m = 0; k = RefusedMadeInitDt.new(x: 1); game_loop { m += 1; e = k.with(x: m); m += e.x } }
     refused("5.with", /`with` on Integer/, on: :compiled) { m = 0; game_loop { m += 1; e = 5.with(x: 1); m += 1 } }
-    refused("made class", /`==` on Class/, on: :compiled) { m = 0; game_loop { m += 1; d = RefusedMadeP.new(m); m += 1 if d.class == RefusedMadeP } }
+    agrees("made class", reads: %i[m], passes: 3) { m = 0; game_loop { m += 1; d = RefusedMadeP.new(m); m += 1 if d.class == RefusedMadeP } }
     refused("made frozen", /`frozen\?` on a RefusedMadeP made as the game plays/, on: :compiled) { m = 0; game_loop { m += 1; d = RefusedMadeP.new(m); m += 1 if d.frozen? } }
     refused("made is_a 3", /`is_a\?` given 3/, on: :compiled) { m = 0; game_loop { m += 1; d = RefusedMadeP.new(m); m += 1 if d.is_a?(3) } }
     refused("made hash", /`hash` on a RefusedMadeP made as the game plays, which can be one of several equal copies,/, on: :compiled) { m = 0; game_loop { m += 1; d = RefusedMadeP.new(m); m += d.hash } }
