@@ -783,6 +783,61 @@ end
 
 </details>
 
+### Numbers that work
+
+<details>
+<summary><code>lives.nonzero? || 1</code></summary>
+
+`nonzero?` gives the number, or nil when the number is 0, as in Ruby. So `||` gives the number, or 1 when the number is 0.
+
+```ruby
+screen :bitmap
+lives = 3
+shown = 0
+game_loop do
+  lives -= 1 if pressed(:b)
+  shown = lives.nonzero? || 1
+end
+```
+
+</details>
+
+<details>
+<summary><code>hp.fdiv(2)</code></summary>
+
+`fdiv` divides two whole numbers and gives a fraction, as in Ruby. A fraction on the console keeps 16 bits after the point, so `fdiv(3)` is close to the answer, not exact. A divisor of 0 stops the game, because a fraction cannot hold Ruby's Infinity.
+
+```ruby
+screen :bitmap
+hp = 3
+ratio = 0.0
+game_loop do
+  hp -= 1 if pressed(:a)
+  ratio = hp.fdiv(2)
+end
+```
+
+</details>
+
+<details>
+<summary><code>hp.gcd(4)</code> and <code>hp.lcm(4)</code></summary>
+
+`gcd` gives the greatest whole number that divides both numbers. `lcm` gives the smallest number that both divide, or 0 where one is 0. Both are as in Ruby, for numbers up to 32 bits.
+
+```ruby
+screen :bitmap
+hp = 3
+g = 0
+m = 0
+game_loop do
+  hp += 1
+  g = hp.gcd(4)
+  m = hp.lcm(4)
+end
+```
+
+</details>
+
 ## Refused
 
 VBlank stops the build at each of these lines, before it builds anything. Each message names the file and the line, which this page leaves out. Open a row to see why, the refused code, the message, and the fix.
@@ -897,43 +952,6 @@ end
 </details>
 
 <details>
-<summary>Don't: <code>lives.nonzero? || 1</code>. Do: <code>lives != 0 ? lives : 1</code></summary>
-
-Ruby's `nonzero?` gives the number or nil, and a number the game keeps is never nil. So VBlank lets `nonzero?` be a test only.
-
-Refused:
-
-```ruby
-screen :bitmap
-lives = 3
-shown = 0
-game_loop do
-  lives -= 1 if pressed(:b)
-  shown = lives.nonzero? || 1
-end
-```
-
-VBlank says:
-
-```
-This line uses `nonzero?` as a number. In Ruby, `nonzero?` gives the number or nil. A number the game keeps is never nil, so here `nonzero?` is only a test. To fix this, write the test in full: `lives != 0 ? lives : 1`.
-```
-
-Write instead:
-
-```ruby
-screen :bitmap
-lives = 3
-shown = 0
-game_loop do
-  lives -= 1 if pressed(:b)
-  shown = lives != 0 ? lives : 1
-end
-```
-
-</details>
-
-<details>
 <summary>Don't: <code>alive = hp</code> when <code>alive</code> started as <code>true</code>. Do: <code>alive = hp &gt; 0</code></summary>
 
 A number the game keeps holds one kind of value. A name that starts as `true` or `false` stays a yes or no.
@@ -965,43 +983,6 @@ hp = 3
 game_loop do
   hp -= 1 if pressed(:a)
   alive = hp > 0
-end
-```
-
-</details>
-
-<details>
-<summary>Don't: <code>hp.fdiv(2)</code>. Do: <code>hp.to_f / 2</code></summary>
-
-A number the game keeps does not have `fdiv`.
-
-Refused:
-
-```ruby
-screen :bitmap
-hp = 3
-ratio = 0.0
-game_loop do
-  hp -= 1 if pressed(:a)
-  ratio = hp.fdiv(2)
-end
-```
-
-VBlank says:
-
-```
-A game's number does not answer `fdiv` yet. To keep the whole part of a fraction, use `to_i`. It rounds down.
-```
-
-Write instead:
-
-```ruby
-screen :bitmap
-hp = 3
-ratio = 0.0
-game_loop do
-  hp -= 1 if pressed(:a)
-  ratio = hp.to_f / 2
 end
 ```
 
@@ -1083,7 +1064,7 @@ end
 </details>
 
 <details>
-<summary>Don't: other Integer methods, such as <code>hp.gcd(4)</code>. Do: write the sum out</summary>
+<summary>Don't: other Integer methods, such as <code>hp.digits</code>. Do: write the sum out</summary>
 
 A number the game keeps has only the methods that the message names.
 
@@ -1092,17 +1073,17 @@ Refused:
 ```ruby
 screen :bitmap
 hp = 3
-g = 0
+n = 0
 game_loop do
   hp += 1
-  g = hp.gcd(4)
+  n = hp.digits.size
 end
 ```
 
 VBlank says:
 
 ```
-A game's number does not answer `gcd`. It answers `+`, `-`, `*`, `/`, `%`, `**`, `abs`, `clamp`, `floor`, `ceil`, `round`, `truncate`, `to_i`, `to_f`, `succ`, `pred`, `divmod`, the bit operations and the comparisons.
+A game's number does not answer `digits`. It answers `+`, `-`, `*`, `/`, `%`, `**`, `abs`, `clamp`, `floor`, `ceil`, `round`, `truncate`, `to_i`, `to_f`, `succ`, `pred`, `divmod`, `fdiv`, `gcd`, `lcm`, `nonzero?`, the bit operations and the comparisons.
 ```
 
 Write instead:
@@ -1110,15 +1091,11 @@ Write instead:
 ```ruby
 screen :bitmap
 hp = 3
-g = 0
+n = 0
 game_loop do
   hp += 1
-  a = hp
-  b = 4
-  while b != 0
-    a, b = b, a % b
-  end
-  g = a
+  n = 1
+  n += 1 if hp > 9
 end
 ```
 

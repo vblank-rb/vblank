@@ -782,6 +782,8 @@ PLAIN_RUBY.md shows each working under "Looks refused, but works":
 - `rotate!`, and `==`, `eql?` and `!=` of two Arrays the game keeps;
 - `x = if ...` with no `else` (nil where the test fails), and `case hp in Integer => n if n > 2`;
 - `[a, b].find { ... }`, `max_by` and `min_by` of game numbers;
+- `fdiv` (a fraction, 16 bits after the point; a divisor of 0 stops the game), `gcd`, `lcm` and `nonzero?` (the
+  number, or nil where it is 0) of whole numbers the game works out, held to Ruby in `test_fdiv_gcd_nonzero.rb`;
 - `"HP #{hp}".center(12)` of text that holds a game number;
 - on an Array of Structs, `min_by`, `sort_by!` inside a walk of it, `clamp` of a thing, and a `<=>` that
   adds fields, given to `sort!`;

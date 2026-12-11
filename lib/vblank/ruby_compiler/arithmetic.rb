@@ -36,6 +36,7 @@ module VBlank
         return past unless past.equal?(NONE)
 
         if whole_with_fraction?(receiver, arguments)
+          return fdiv(builder, receiver, arguments.first, place) if name == :fdiv
           return compared_with_fraction(receiver, name, arguments.first, place) if COMPARISONS.key?(name)
           return Fractions.answer(builder, known_side(receiver), name, known_side(arguments.first), place) if Fractions.mixed?(receiver, name, arguments)
 
@@ -63,7 +64,11 @@ module VBlank
           settings.division == :toward_zero ? remainder(builder, receiver, arguments.first, place) : modulo(builder, receiver, arguments.first, place)
         when :modulo then whole?(receiver, arguments) ? modulo(builder, receiver, arguments.first, place) : NONE
         when :remainder then whole?(receiver, arguments) ? remainder(builder, receiver, arguments.first, place) : NONE
-        when :fdiv, :divmod then raise Refused.not_built_yet(place, "`#{name}` on a number the game works out")
+        when :nonzero? then arguments.empty? && number?(receiver) ? nonzero(builder, receiver) : NONE
+        when :gcd then whole?(receiver, arguments) ? gcd(builder, receiver, arguments.first) : NONE
+        when :lcm then whole?(receiver, arguments) ? lcm(builder, receiver, arguments.first) : NONE
+        when :fdiv then whole?(receiver, arguments) ? fdiv(builder, receiver, arguments.first, place) : NONE
+        when :divmod then raise Refused.not_built_yet(place, "`#{name}` on a number the game works out")
         when :<=> then arguments.size == 1 ? order(receiver, arguments.first) : NONE
         when :clamp then receiver.is_a?(DSL::Value) ? clamp(builder, receiver, arguments, place, in_library) : NONE
         when :anybits?, :allbits?, :nobits?
@@ -261,6 +266,62 @@ module VBlank
         arguments.size == 1 && [receiver, arguments.first].all? do |given|
           given.is_a?(Integer) || (given.is_a?(DSL::Value) && !given.fraction? && !given.boolean?)
         end
+      end
+
+      # `number.nonzero?`: the number, or nil where it is 0, kept as the number and
+      # whether it is nil (Kinds::OrNil).
+      def nonzero(builder, number)
+        kept = builder.hidden_variable(:copy, like: number)
+        kept.store!(number)
+        absent = builder.hidden_variable(:copy)
+        absent.store!(0)
+        (number == 0).open_branch # rubocop:disable Style/NumericPredicate -- the game's test
+        absent.store!(1)
+        builder.close_branch
+        Kinds::OrNil.new(number.fraction? ? :fraction : :number, kept, absent: absent)
+      end
+
+      # The most rounds Euclid's steps take on two 32-bit numbers: the numbers shrink at least as
+      # fast as Fibonacci's grow, and the 47th of those passes 2 ** 31.
+      MOST_GCD_ROUNDS = 46
+
+      # `number.gcd(other)` of whole numbers, one at least that the game works out: Euclid's
+      # steps on their sizes, which leave the greatest common divisor, and 0 where both are 0.
+      def gcd(builder, number, other)
+        larger = builder.hidden_variable(:copy)
+        smaller = builder.hidden_variable(:copy)
+        rest = builder.hidden_variable(:copy)
+        larger.store!(number.abs)
+        smaller.store!(other.abs)
+        builder.repeat(MOST_GCD_ROUNDS, stop_when: smaller == 0) do
+          rest.store!(larger % smaller)
+          larger.store!(smaller)
+          smaller.store!(rest)
+        end
+        larger
+      end
+
+      # `number.lcm(other)` of whole numbers, one at least that the game works out: the sizes
+      # multiplied, divided by their greatest common divisor, and 0 where either is 0.
+      def lcm(builder, number, other)
+        divisor = gcd(builder, number, other)
+        least = builder.hidden_variable(:copy)
+        least.store!(0)
+        (divisor != 0).open_branch # rubocop:disable Style/NumericPredicate -- the game's test
+        least.store!((number.abs / divisor) * other.abs)
+        builder.close_branch
+        least
+      end
+
+      # `number.fdiv(divisor)` of whole numbers, one at least that the game works out: both as
+      # fractions, divided, which Ruby's answer is (a Float).
+      def fdiv(builder, number, divisor, place)
+        as_fraction = lambda do |side|
+          next side.to_f if side.is_a?(Integer)
+
+          Fractions.fraction?(side) ? side : Fractions.to_f(builder, side, place)
+        end
+        Fractions.answer(builder, as_fraction.call(number), :/, as_fraction.call(divisor), place)
       end
 
       # +number+ / +divisor+, rounded as +division+ (Settings#division) says.
