@@ -207,7 +207,11 @@ module VBlank
         # Each value `keep` was handed in setup put in its record as the variable of its place, now that setup has run.
         def claim_kept_places!
           (@ruby_compiler_kept_places || []).each do |kept, target|
-            next saves.replace_kept_place(kept, kept_array_list(kept.value, target)) if kept.value.is_a?(Array)
+            if kept.value.is_a?(Array)
+              next saves.claim_kept_array_later do
+                saves.replace_kept_place(kept, kept_array_lists(kept.value, target))
+              end
+            end
 
             variable = target && @ruby_compiler_places.kept_variable(target)
             saves.replace_kept_place(kept, kept_handle(variable))
@@ -217,15 +221,18 @@ module VBlank
 
         # The list +array+, handed to `keep`, is on the console: the room it has there is made now, as it is when per-frame
         # code first reads it, so a record can keep its list. A load writes the Array, so the next build reads it as the
-        # game's from its first line. An Array of objects, one whose size the game changes or that may hold nil keeps
-        # more than one list, which a record does not keep yet, so it is refused in plain words.
-        def kept_array_list(array, target)
+        # game's from its first line. An Array of objects is kept with its room's lists. One of
+        # numbers whose size the game changes, or that may hold nil, keeps more than one list, which
+        # a record does not keep yet, so it is refused in plain words.
+        def kept_array_lists(array, target)
           place = target&.place || "A `keep` line"
           room = @ruby_compiler_places.changed_array_room(array, place, sized: false)
-          list = room.kept_list if room.instance_of?(ArrayRoom)
-          raise Refused.not_built_yet(place, "An Array kept in a save record that holds objects, may hold nil, or changes its size,") unless list
+          lists = room.instance_of?(ObjectArrayRoom) ? room.kept_lists : room.kept_list&.then { |list| [list] }
+          unless lists
+            raise Refused.not_built_yet(place, "An Array kept in a save record that may hold nil, or changes its size,")
+          end
 
-          list
+          lists
         end
 
         # The handle of +variable+'s number, for a record to keep; nil where the place holds an object, or may hold nil.

@@ -147,6 +147,16 @@ SEARCH_FROM_CURSOR_AT = 16
         @capacity * (widths + @absent_lists.size + 8)
       end
 
+      # The lists a save record keeps for the room: each field's, the lists that say which fields
+      # are nil, and the holders and made-on lists. Nil where a field holds an object, which a list
+      # of numbers does not keep. A cursor a search starts from is not kept: wherever it stands, the
+      # search goes round to every slot.
+      def saved_lists
+        return nil if holds_objects?
+
+        [*@lists.values, *@absent_lists.values, @holders, @made_on]
+      end
+
       # Each field, with its kind, or the name of the class of what it holds (FieldOfKind).
       def learnt_fields
         @field_kinds.map do |name, kind|

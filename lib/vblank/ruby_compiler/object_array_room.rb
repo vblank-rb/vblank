@@ -84,6 +84,17 @@ module VBlank
         super
       end
 
+      # The lists a save record keeps for the Array: its slot numbers, with the length the list
+      # holds, and the room's lists. Nil where the Array may hold nil or the room keeps more than
+      # lists.
+      def kept_lists
+        room_lists = object_room.saved_lists
+        return nil if or_nil? || room_lists.nil?
+
+        declare if @list.nil?
+        [@list, *room_lists]
+      end
+
       # The object in slot +number+, which the Array held, let go of by it.
       def let_go_slot(number) = object_room.let_go!(object_room.stepped(:slot, number))
 

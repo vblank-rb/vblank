@@ -103,15 +103,22 @@ module VBlank
       # Is +thing+ none of what a record keeps: a variable's handle, a list or the random numbers?
       private def plain_value?(thing) = [DSL::RandomNumbers, DSL::List, DSL::Value].none? { |kind| thing.is_a?(kind) }
 
-      # +kept+, a KeptPlace standing in its record, replaced by +handle+, the variable of the place
-      # the builder read it from, or refused where +handle+ is nil: the value was read from no place.
+      # +kept+, a KeptPlace standing in its record, replaced by +handle+ (or by each of an Array of
+      # handles), the variable of the place the builder read it from, or refused where +handle+ is
+      # nil: the value was read from no place.
       def replace_kept_place(kept, handle)
         keeping = @save_data_keeping.fetch(kept.record)
         at = keeping.index { |each| each.equal?(kept) }
         refuse_non_state_keep!(kept.record, kept.value.inspect) unless handle
 
-        keeping[at] = claim_kept_item!(kept.record, handle)
+        handles = handle.instance_of?(Array) ? handle : [handle]
+        keeping[at, 1] = handles.map { |each| claim_kept_item!(kept.record, each) }
       end
+
+      # +claim+ is called once every routine is built, before the records are laid out, for a kept
+      # Array whose items per-frame code gives a kind: until then an Array setup left empty is of no
+      # kind.
+      def claim_kept_array_later(&claim) = (@kept_array_claims ||= []) << claim
 
       # Must run before the records are laid out: a plain value the builder never replaced.
       private def refuse_unreplaced_kept_places!
@@ -141,6 +148,9 @@ module VBlank
       #     (#save_shape_name): a timer added elsewhere in the game renumbers them, and must not make
       #     every save read as empty. What they are, in what order, still is the shape.
       def expand_kept_parts!
+        claims = @kept_array_claims || []
+        @kept_array_claims = nil
+        claims.each(&:call)
         refuse_unreplaced_kept_places!
         @save_data_keeping.each do |record, keeping|
           next unless keeping.any?(KeptPart)
