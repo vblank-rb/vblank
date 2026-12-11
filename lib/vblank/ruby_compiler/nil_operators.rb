@@ -159,8 +159,9 @@ module VBlank
 
       # What the block gives, walked on every path knowing what +test+ being true (or false, for
       # +either+) says: the right side of `&&` or `||`. NOT_JOINED, with everything it did taken
-      # back, where it records something, or has no answer there, or reads a list by what the left
-      # side says is not nil: where it is, that is the place of nothing.
+      # back, where it records something, or has no answer there, or reads a list's item. An item
+      # read past the end of a list stops the game, so the right side is worked out only where the
+      # left has not decided: a branch inside a branch, as Ruby runs it, which also skips the read.
       def asked_open(test, either:)
         mark = @builder.undo_mark
         outside = @asked_open
@@ -172,7 +173,7 @@ module VBlank
           # Whole: a refusal of a line inside must reach the rescue below, which walks it again on
           # its own path.
           given = @builder.walking_whole { @builder.asking_open { yield } }
-          lists = present.any? && reads_list?(given.is_a?(FalseSide) ? given.test : given)
+          lists = reads_list?(given.is_a?(FalseSide) ? given.test : given)
           unless given.equal?(NOT_JOINED) || lists || recorded_more_than_copies_since?(mark.statements)
             @builder.forget_present_since(mark)
             return given
