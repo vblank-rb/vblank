@@ -998,7 +998,28 @@ module VBlank
           return settled(sum, node)
         end
 
+        handle = handle_at(receiver, given)
+        return write_handle_item(node, handle) if handle
+
         change_room_item(node, changed_array(node, receiver, :[]=), given)
+      end
+
+      # The `var` that setup put at place +at+ of a plain Array, `vars[-1]` of
+      # `Array.new(n) { var ... }`: a place written in the game, so known while the game
+      # is built. Nil where the item is anything else.
+      def handle_at(array, at)
+        return unless array.instance_of?(Array) && at.is_a?(Integer)
+
+        item = array[at]
+        item if item.is_a?(DSL::Value) && item.handle?
+      end
+
+      # `vars[at] += 1` on a `var` in an Array changes the variable, as `count += 1` does on
+      # a `var` kept in a local.
+      def write_handle_item(node, handle)
+        sum = taken(change_of_item(node, handle))
+        handle.store!(settled(sum, node))
+        sum
       end
 
       def change_room_item(node, room, given)
