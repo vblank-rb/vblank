@@ -2,6 +2,7 @@
 
 require "test_helper"
 
+# The old front end's hidden copies (`plain_ruby: :rewritten`, the front end this feature checks).
 # A plain local set from a game value keeps the number of its line, as Ruby's does, in a hidden
 # copy. A game written while a local followed its variable can lean on the old live read without
 # knowing it. Game#copies_that_differed plays the game on the interpreter and names each copy whose
@@ -10,7 +11,7 @@ require "test_helper"
 class TestGameCopiesThatDiffered < Minitest::Test
   # `kept` keeps @x's 5, and `bump` moves @x on to 6 before `kept` is read.
   private def changed_between
-    VBlank.game "CHANGED", consoles: %i[gba] do
+    VBlank.game "CHANGED", consoles: %i[gba], plain_ruby: :rewritten do
       game_variables :x
       @x = 5
       def bump = @x += 1
@@ -27,7 +28,7 @@ class TestGameCopiesThatDiffered < Minitest::Test
   # `kept` is made a copy, since `bump` could be called before it is read, but `seen` is never
   # above 100, so nothing changes @x in between.
   private def unchanged_between
-    VBlank.game "UNCHANGED", consoles: %i[gba] do
+    VBlank.game "UNCHANGED", consoles: %i[gba], plain_ruby: :rewritten do
       game_variables :x
       @x = 5
       def bump = @x += 1
@@ -43,7 +44,7 @@ class TestGameCopiesThatDiffered < Minitest::Test
   # `over` keeps the answer of a test over two game variables; `go_inside` changes one of them
   # before `over` is read again. Ruby's `over` stays true.
   private def joined_test_across_a_call
-    VBlank.game "JOINED", consoles: %i[gba] do
+    VBlank.game "JOINED", consoles: %i[gba], plain_ruby: :rewritten do
       game_variables :now, :moved_on
       @now = 1
       @moved_on = 1
@@ -66,7 +67,7 @@ class TestGameCopiesThatDiffered < Minitest::Test
   # `advance` is set from the buttons while setting up, outside the routine that reads it, so it
   # keeps the press of the moment the game started: none.
   private def press_kept_from_setting_up
-    VBlank.game "PRESSED", consoles: %i[gba], allow: %w[TestGameCopiesThatDiffered::Button] do
+    VBlank.game "PRESSED", consoles: %i[gba], plain_ruby: :rewritten, allow: %w[TestGameCopiesThatDiffered::Button] do
       buttons = [Button.new(:a), Button.new(:b)]
       advance = buttons.map { |button| button.pressed_in(self) }.reduce(:|) # press_kept_from_setting_up's copy
       seen = var :seen, 0
