@@ -179,4 +179,11 @@ module LibraryWalkPacks
       n
     end
   end
+
+  # A method that takes anything and refuses it, its parameters named by nothing.
+  module RefusesWhateverItIsGiven
+    def refuse_anything(*, **)
+      raise ArgumentError, "this takes nothing"
+    end
+  end
 end

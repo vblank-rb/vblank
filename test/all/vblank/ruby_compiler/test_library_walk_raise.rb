@@ -54,4 +54,17 @@ class TestLibraryWalkRaise < Minitest::Test
 
     assert_match(/always wrong/, error.message)
   end
+
+  # A method written `def name(*, **)` takes its arguments away, as Ruby does, and runs.
+  def test_a_method_with_unnamed_splats_runs_and_raises_its_own_error
+    error = assert_raises(ArgumentError) do
+      VBlank.game("SPLATS", consoles: %i[gba], plain_ruby: :compiled) do
+        uses LibraryWalkPacks::RefusesWhateverItIsGiven
+        screen :bitmap
+        game_loop { refuse_anything :ship, 3, at: 5 }
+      end.checked_program(err: nil, console: :gba)
+    end
+
+    assert_match(/takes nothing/, error.message)
+  end
 end

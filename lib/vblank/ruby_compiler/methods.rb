@@ -441,7 +441,7 @@ module VBlank
           given = keywords.fetch(keyword.name) { in_scope(locals) { value(keyword.value) } }
           locals[keyword.name] = parameter(keyword.name, given, node)
         end
-        locals[parameters.keyword_rest.name] = keyword_rest_arguments(parameters, keywords, node) if parameters.keyword_rest
+        locals[parameters.keyword_rest.name] = keyword_rest_arguments(parameters, keywords, node) if parameters.keyword_rest&.name
         locals[parameters.block.name] = @own_block if parameters.block&.name
         locals
       end
@@ -460,12 +460,13 @@ module VBlank
       # and takes its arguments away.
       def rest_parameter_is_built?(rest) = rest.nil? || rest.is_a?(Prism::RestParameterNode)
 
-      # Is +rest+, a method's `**names` or none, one the walk gives? Only a named `**names` of a
-      # method is: it holds the keywords the method does not name, as a Hash. A lambda's is not.
+      # Is +rest+, a method's `**names` or none, one the walk gives? Only a `**` of a method is: a
+      # named one holds the keywords the method does not name, as a Hash, and one with no name takes
+      # them away. A lambda's is not.
       def keyword_rest_is_built?(rest)
         return true if rest.nil?
 
-        rest.is_a?(Prism::KeywordRestParameterNode) && !rest.name.nil? && @found.node.is_a?(Prism::DefNode)
+        rest.is_a?(Prism::KeywordRestParameterNode) && @found.node.is_a?(Prism::DefNode)
       end
 
       # The keywords given that +parameters+ does not name, which `**names` holds. A Hash of items
