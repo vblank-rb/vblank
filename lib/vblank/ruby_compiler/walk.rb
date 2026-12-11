@@ -1366,6 +1366,7 @@ end
         return joined_flag(receiver, name, arguments.first) if joined_flag?(receiver, name, arguments)
         return flag_and_other(receiver, name, arguments.first) if flag_and_other?(receiver, name, arguments)
         return value_compared_with_object(node, receiver, name, arguments.first) if value_compared_with_object?(receiver, name, arguments, keywords)
+        return struct_read(node, receiver, name, arguments) if struct_read?(receiver, name, arguments, keywords)
         return made_call(node, receiver, name, arguments, keywords) if made?(receiver)
 
         return setup_object_identity(node, receiver, arguments.first) if setup_object_identity?(receiver, name, arguments, keywords)

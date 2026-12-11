@@ -124,6 +124,88 @@ module VBlank
         end
       end
 
+      # --- a Struct read whole ---
+
+      # The questions of a Struct's members that Ruby's own Struct answers.
+      STRUCT_READS = %i[[] dig to_a values deconstruct values_at size length sum].freeze
+
+      # The walks of a Struct's members that take a block, as Struct and Enumerable give them.
+      STRUCT_WALKS = %i[each each_pair].freeze
+
+      # Is +name+ asked of +receiver+, a Struct, one of STRUCT_READS that Struct itself answers,
+      # with arguments of a kind it can read from the build (a name or a place that is known)?
+      def struct_read?(receiver, name, arguments, keywords)
+        return false unless STRUCT_READS.include?(name) && keywords.empty?
+
+        kind = made_kind(receiver)
+        return false unless kind.is_a?(Class) && kind < Struct && !kind.name.to_s.start_with?("VBlank::")
+        return false unless [Struct, Enumerable].include?(kind.instance_method(name).owner)
+
+        arguments.all? { |given| given.is_a?(Integer) || given.is_a?(Symbol) || given.is_a?(String) }
+      end
+
+      # Is +name+ asked of +receiver+, a Struct, with a block, a walk of its members that Struct
+      # itself gives?
+      def struct_walk?(receiver, name, arguments, keywords)
+        return false unless STRUCT_WALKS.include?(name) && arguments.empty? && keywords.empty?
+
+        kind = made_kind(receiver)
+        kind.is_a?(Class) && kind < Struct && !kind.name.to_s.start_with?("VBlank::") && kind.instance_method(name).owner.equal?(Struct)
+      end
+
+      # `object.each_pair { |member, value| ... }` at +node+: the block walked once for each member,
+      # handed its name and what it holds when the walk gets there, as Ruby reads each as it yields
+      # it. It gives the Struct.
+      def struct_each_pair(node, object, block)
+        jump = block.body && leaving_jump(block.body)
+        refuse_not_built!(jump, "`#{jump.slice.split.first}` out of the block of `each_pair`") if jump
+        made_kind(object).members.each do |member|
+          given = [member, field(node, object, member)]
+          in_scope(block_locals(block, given)) { block.body && value(block.body) }
+        end
+        object
+      end
+
+      # What a Struct's members hold, given by Ruby's `[]`, `dig`, `to_a`, `values`,
+      # `deconstruct` or `values_at`: each member read as `object.member` is, in order. A name or
+      # place the Struct has no member for stops the game with Ruby's own error.
+      def struct_read(node, object, name, arguments)
+        members = made_kind(object).members
+        case [name, *arguments]
+        in [:to_a | :values | :deconstruct] then struct_members_as_array(node, object)
+        in [:size | :length] then members.size
+        in [:sum] then apply(node, struct_members_as_array(node, object), :sum, [], {})
+        in [:values_at, *places]
+          make_array(node, places.map { |given| taken(struct_member_read(node, object, members, given)) })
+        in [:[] | :dig, given] then struct_member_read(node, object, members, given)
+        else refuse_not_built!(node, "`#{name}` on #{Kinds::Variable.class_words(object)} given more than one name or place")
+        end
+      end
+
+      def struct_members_as_array(node, object)
+        items = made_kind(object).members.map { |member| taken(field(node, object, member)) }
+        refuse_made_in_written_array!(node, items)
+        make_array(node, items)
+      end
+
+      def refuse_made_in_written_array!(node, items)
+        return unless items.any? { |item| made?(item) || (item.is_a?(Order::Taken) && choice_of(item.value)) }
+
+        refuse_not_built!(node, "A Struct that holds objects made as the game plays or one of several, read whole with `to_a`,")
+      end
+
+      # The member of +object+ that +given+, a name or a place, says, or a stop of the game where it
+      # says none.
+      def struct_member_read(node, object, members, given)
+        member = given.is_a?(Integer) ? members[given] : members.find { |each| each.to_s == given.to_s }
+        return field(node, object, member) if member && (!given.is_a?(Integer) || given >= -members.size)
+        return @builder.stop_here!("#{place(node)}: no member '#{given}' in struct (NameError)") unless given.is_a?(Integer)
+
+        size = members.size
+        message = given.negative? ? "offset #{given} too small for struct(size:#{size})" : "offset #{given} too large for struct(size:#{size})"
+        @builder.stop_here!("#{place(node)}: #{message} (IndexError)")
+      end
+
       # +name+ on +receiver+ where it makes an object: `new` of a game's class, a copy, or a Data's
       # `with`. NOT_MADE where it does not.
       def making_call(node, receiver, name, arguments, keywords)
