@@ -4,7 +4,7 @@ require "test_helper"
 
 require "ruby_answers"
 
-VBlank.require_game_file "../../../fixtures/game_with_working_variables/screen_flash", plain_ruby: :rewritten
+VBlank.require_game_file "../../../fixtures/game_with_working_variables/screen_flash"
 
 # ScreenFlash for a game on the plain Ruby compiler, which reads a class's `game_variables` marks
 # however its file came in.
@@ -162,23 +162,20 @@ class TestSavesKeepEverything < Minitest::Test
   # Working room a part marks. `game_variables ..., saved: false` says a save never keeps those
   # instance variables, so the check passes them over, with no name of their own starting _.
   private def flash_game(part, tick, except: [])
-    builder = Builder.new
-    builder.instance_eval do
-      hearts = var :hearts, 3
+    built_program(:compiled) do
+      hearts = 3
       part.new(self)
       save_data(:file) { keep hearts }
       saves_keep_everything(except:)
       game_loop { call tick }
     end
-    builder.finalize_program
-    builder.program
   end
 
   def test_working_variables_a_part_marks_unsaved_build_and_are_read_by_their_usual_names
     player = game_player
     player.run(flash_game(ScreenFlash, :screen_flash_tick), frames: 3)
 
-    assert_equal [3, 4], [player[:screen_flash_damage], player[:flash_bonus]]
+    assert_equal [3, 4], [player[:ScreenFlash_1_damage], player[:flash_bonus]]
   end
 
   # The game block names its own instance variables the same way, and marks them the same way.
@@ -204,13 +201,13 @@ class TestSavesKeepEverything < Minitest::Test
     message = assert_raises(ArgumentError) { flash_game(UnmarkedScreenFlash, :unmarked_screen_flash_tick) }.message
 
     assert_match(/no save_data record keeps/, message)
-    assert_match(/:unmarked_screen_flash_damage/, message)
+    assert_match(/:UnmarkedScreenFlash_1_damage/, message)
   end
 
   def test_a_record_keeping_a_variable_marked_unsaved_is_a_friendly_error
     message = assert_raises(ArgumentError) { flash_game(KeptScreenFlash, :kept_screen_flash_tick) }.message
 
-    assert_match(/save_data :flash keeps :kept_screen_flash_damage/, message)
+    assert_match(/save_data :flash keeps :KeptScreenFlash_1_damage/, message)
     assert_match(/saved: false/, message)
   end
 
