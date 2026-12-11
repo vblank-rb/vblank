@@ -549,26 +549,12 @@ class TestDesignAppendix < Minitest::Test
   end
 
   def test_step_with_a_game_number_as_the_step
-    refused("0.step(10, by)", /step/, on: :compiled) do
+    agrees("0.step(10, by)", reads: %i[total], passes: 4) do
       by = 1
       total = 0
       game_loop do
         by += 1
         0.step(10, by) { |i| total += i }
-      end
-    end
-  end
-
-  def test_break_with_a_value_in_a_loop
-    refused("found = while ... break 5", /`break` with a value/, on: :compiled) do
-      at = 0
-      found = 0
-      game_loop do
-        at = 0
-        found = while at < 10
-          at += 1
-          break 5 if at > 3
-        end
       end
     end
   end

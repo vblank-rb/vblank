@@ -76,6 +76,13 @@ module VBlank
 
         attr_reader :refusal
 
+        # Where a `while` the game runs begins, when a `break` with a value may give its answer: the
+        # place that holds the value, or nil where the loop ends by its test, is set to nil there.
+        attr_accessor :nil_mark
+
+        # Is the loop a `loop do`, which StopIteration leaves?
+        attr_accessor :forever
+
         def initialize(refusal: nil)
           @refusal = refusal
           @given = @variable = @set_at_jump = nil
@@ -185,8 +192,13 @@ module VBlank
           throw frame, :break
         end
         break_out_of_walk(node, frame, given) if answer.walks
-        refuse_loop_value!(node, answer.refusal) if answer.refusal
-        if answer.variable
+        refuse_loop_value!(node, answer.refusal) if answer.refusal && !answer.nil_mark
+        if answer.nil_mark
+          answer.variable ||= @builder.record_at(answer.nil_mark) do
+            Kinds::NilVariable.made(@builder, :answer, @builder.variable_site(:answer, place(node)), place(node))
+          end
+          answer.variable.write(given, place(node))
+        elsif answer.variable
           answer.variable.write(given, place(node))
         else
           answer.variable = Kinds::Variable.made(@builder, :answer, given, place(node))
@@ -281,6 +293,39 @@ module VBlank
         answer.variable.read
       end
 
+      # `enumerator.next` at +node+, where +enumerator+ is one setup made over an Array it wrote:
+      # the items in turn, one for each call, the place it has reached kept in a variable of the
+      # game's. Past the last item Ruby raises StopIteration: that leaves the `loop do` it is in,
+      # and stops the game where it is in none.
+      def enumerator_next(node, enumerator)
+        items = enumerator.size.nil? ? refuse_not_built!(node, "`next` on an Enumerator of unknown size") : enumerator.dup.to_a.freeze
+        position = @builder.enumerator_position(enumerator) do
+          @builder.var(@builder.reserve_free_variable_name(:enumerator_at), 0).tap do |made|
+            @builder.note_variable_with_no_var_line(made.name)
+          end
+        end
+        forever = @loops.reverse.find { |frame| frame.answer.forever }
+        done = position >= items.size
+        if forever
+          done.open_branch
+          @played_depth += 1
+          begin
+            jump(node, :break)
+          rescue Stopped
+            nil
+          ensure
+            @played_depth -= 1
+            @builder.close_branch
+          end
+        else
+          stop_where(done) { "#{place(node)}: iteration reached an end (StopIteration)" }
+        end
+        at = @builder.hidden_variable(:copy)
+        at.store!(position)
+        position.store!(position + 1)
+        apply(node, items, :[], [at], {})
+      end
+
       # Takes +frame+ off the loops open. By identity: two loops open at once can be equal Frames,
       # and the outer one stays open.
       def leave_loop(frame)
@@ -295,8 +340,9 @@ module VBlank
       # round and stops when that answers :break. Gives what +finished+ makes of the loop's Answer:
       # the value a `break` gave, or nil. Where a jump under a played test is met, the rounds are
       # taken back and +played+ is called instead, and its answer given.
-      def known_loop(played, finished: ->(answer) { answer.given })
+      def known_loop(played, finished: ->(answer) { answer.given }, forever: false)
         frame = Frame.new(played: false, depth: @played_depth)
+        frame.answer.forever = forever
         mark = @builder.undo_mark
         saved = @scopes.map(&:dup)
         @loops.push(frame)
@@ -389,6 +435,7 @@ module VBlank
         scope = @scopes.last
         before = scope.keys
         answer = Answer.new(refusal: "`break` with a value out of a `#{stops_when ? 'until' : 'while'}` the game runs")
+        answer.nil_mark = @builder.statement_mark
         in_played_loop_frame(answer) do
           mark = @builder.statement_mark
           answer.in_test = true
@@ -410,7 +457,7 @@ module VBlank
           end
         end
         unset_made_since(scope, before)
-        nil
+        played_loop_answer(node, answer)
       end
 
       # The test a loop the game runs stops on: +test+ itself for `until`, its opposite for `while`.
@@ -430,7 +477,7 @@ module VBlank
       # `loop do ... end`: round after round until a `break`.
       def loop_forever(node, block)
         played = -> { played_forever(node, block) }
-        known_loop(played) do |round|
+        known_loop(played, forever: true) do |round|
           rounds = 0
           loop do
             make_played_where_nil_ends_it!
@@ -444,6 +491,7 @@ module VBlank
         promote_written!(node, block)
         DSL::Condition.new(@builder, IR::Build.int(0)).open_repeat(MOST_PASSES)
         answer = Answer.new
+        answer.forever = true
         taken = @exit&.taken
         begin
           in_played_loop(answer, runs_once: true) { in_scope(block_locals(block, [])) { block.body && statement(block.body) } }
@@ -579,11 +627,24 @@ module VBlank
         walked = counted_walk(node, name, receiver, arguments)
         return hash_block_walk(node, receiver, block) if walked.nil? && hash_block_walk?(node, receiver, arguments, keywords)
         refuse_block_on_hash!(node) if walked.nil? && receiver.instance_of?(Hash)
+        return played_range_map(node, receiver, block) if walked.nil? && receiver.is_a?(Walk::PlayedRange) && node.name == :map
         refuse_block_on_played_range!(node, receiver) if walked.nil? && receiver.is_a?(Walk::PlayedRange)
         refuse_not_built!(node, "A block given to `#{node.name}`") unless walked
 
         known_or_counted(node, block, walked, receiver)
       end
+      # `(0...n).map { |i| ... }` of a Range that ends at a number the game works out: the Array of
+      # what the block gave, made by a loop the game runs as `Array.new(n) { ... }` is, so its room
+      # is what that Array's would be.
+      def played_range_map(node, range, block)
+        jump = block.body && leaving_jump(block.body)
+        refuse_not_built!(jump, "`#{jump.slice.split.first}` out of the block of `map`") if jump
+        rounds = played_range_walk(node, range)
+        room = room_as_played(array_record(node, nil, ArraySettings::NONE), [])
+        fill_by_rounds(node, block, rounds, room)
+        taken(room)
+      end
+
       # A block given to a Range that ends at a number the game works out, other than
       # `each` or `step`: the game counts through such a Range as it plays and makes no Array.
       def refuse_block_on_played_range!(node, _range)
@@ -1125,11 +1186,7 @@ module VBlank
 
       # From +from+ to +to+ by +by+: the count Ruby's `step` goes round, and each round's value.
       def span(node, from, to, by)
-        if played?(by)
-          raise Refused.at(place(node), "A step the game works out",
-                           why: "The game counts a `step` as it plays, and then the step must be a number written in the code.",
-                           fix: "To fix this, write the step as a number, as in `0.step(n, 2)`.")
-        end
+        return span_by_played(node, from, to, by) if played?(by)
         refuse_not_built!(node, "A step of 0") if by.zero?
         refuse_not_built!(node, "A step of a fraction") unless by.is_a?(Integer) && !(from.is_a?(Float) || to.is_a?(Float))
         unless played?(from) || played?(to)
@@ -1141,6 +1198,20 @@ module VBlank
         end
 
         span_played(node, from, to, by)
+      end
+
+      # From +from+ to +to+ by +by+, a whole number the game works out: Ruby goes round
+      # (to - from).div(by) + 1 times, or none where that is below 1, and a step of 0 stops the
+      # game with Ruby's words.
+      def span_by_played(node, from, to, by)
+        refuse_not_built!(node, "A step of a fraction") if [from, to, by].any? { |given| Fractions.fraction?(given) || given.is_a?(Float) }
+        message = "#{place(node)}: step can't be 0 (ArgumentError)"
+        (by == 0).record_branch { @builder.record_stop(message) } # rubocop:disable Style/NumericPredicate -- the game's test
+        start = played?(from) ? Kinds::Variable.made(@builder, :from, from, place(node)).read : from
+        reach = apply(node, to, :-, [start], {})
+        goes = apply(node, apply(node, reach, :div, [by], {}), :+, [1], {})
+        count = apply(node, goes, :clamp, [0, IR::Int32::MAX], {})
+        Rounds.new(count: count, values: ->(at) { [apply(node, start, :+, [apply(node, at, :*, [by], {})], {})] })
       end
 
       # A span with a played end: its start kept, as Ruby works it out once, and its count.
@@ -1262,6 +1333,14 @@ module VBlank
       # the count where the build knows the count.
       def below_rounds(rounds, at, &) = played?(rounds.count) ? yield : @builder.counting_below(at.name, rounds.count, &)
 
+      # The rounds of a walk of +room+, an Array the game keeps: one for each item it holds as the
+      # game plays, each handed the item.
+      def room_rounds(room)
+        return Rounds.new(count: 0, values: ->(_at) { [] }) if room.empty_for_good?
+
+        Rounds.new(count: room.size, values: ->(at) { [room.read(at)] })
+      end
+
       # `for i in collection`: a counted walk whose value goes into a local of the scope it is in.
       # Where the game's loop goes round no times, a local it made, its index too, is Ruby's nil
       # after it. Where it goes round, a local made after a `break` or `next` is nil after it too,
@@ -1271,10 +1350,10 @@ module VBlank
         target = node.index
         refuse_not_built!(node, "`for` over more than one name") unless target.is_a?(Prism::LocalVariableTargetNode)
         collection = value(node.collection)
-        rounds = counted_walk(node, :each, collection, [])
+        rounds = collection.is_a?(ArrayRoom) ? room_rounds(collection) : counted_walk(node, :each, collection, [])
         unless rounds
           raise Refused.at(place(node), "`for` over #{Kinds::Variable.class_words(collection)}",
-                           why: "A `for` loop cannot walk what the game keeps.",
+                           why: "A `for` loop walks an Array or a Range, a count, a String's letters or a Hash.",
                            fix: "To fix this, use `each`: write `things.each do |thing|`.")
         end
 

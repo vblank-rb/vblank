@@ -738,8 +738,7 @@ end
   not, so the build never folds rounds into one loop to save room. Where a large count fills the cartridge,
   write `repeat(n) { |i| ... }` instead: one loop that costs the room of one round. A loop with a
   `break` or `next` is written out. A step
-  the game works out is refused (write it as a number), and so is any method but `each` and `step` on
-  a range that ends at a game number (`(0...n).map`).
+  the game works out and `map` of a range that ends at a game number are built (`test_loop_forms.rb`).
 - `.each`, `.map` and the rest on something written in the source (a literal, a constant, a range of
   plain numbers) run while building, written out once for each item.
 - `.each` on a name is taken as game code, since it may be a pool's.
@@ -794,9 +793,9 @@ PLAIN_RUBY.md shows each working under "Looks refused, but works":
 `plain_ruby: :compiled` refuses on purpose, saying what to write, and the rows below hold for it: a place the game
 changes given a value of another kind (`alive = hp` where `alive` was `true`), an Array of numbers given a test's answer, and a String the game changes. `test_kind_changes_refused.rb`
 holds the words. A Symbol made with a game number (`call :"level#{n}"`) is a pick among the routines it can name
-(`test_call_by_made_name.rb`). So are `for` over an Array the game keeps, a `step` the game works out, a block (but `each` or
-`step`) on a Range that ends at a game number, `next` on an Enumerator, and `break` with a value out of a `while` or
-`until` the game runs; `test_loop_forms_refused.rb` holds those.
+(`test_call_by_made_name.rb`). So are `for` over an Array the game keeps, a `step` the game works out, `map` on a Range
+that ends at a game number, `next` on an Enumerator made in setup (StopIteration leaves the `loop do` it is in) and `break` with a
+value out of a `while` the game runs (nil where its test ends it); `test_loop_forms.rb` holds those.
 Arrays are the same for `unshift`, `sort` and `uniq` of an Array, `min` with a count, `fill` and `copy_from` on an Array
 the game keeps (`test_array_verbs_refused.rb`), while `sort!` of things with no `<=>` stops the game as Ruby does once
 two are held (`test_sort_with_no_order.rb`).
@@ -807,9 +806,7 @@ A Hash the game keeps refuses a new key, `delete`, `dup` and a key the game work
 |---|---|
 | `return`, `break` or `next` leaving a game block (not a loop in it), or `return` under a game test | put the test in an `if` or `while` around the code |
 | `break` or `next` under a game test in a loop Ruby runs while building (`3.times { break if hp > 2 }`) | a loop the game runs: `while`, or a count the game keeps |
-| `break 5` (a value) in a loop the game runs | set a variable before the `break` |
 | `break` or `next` under a game test in a `begin … end while` body | `loop do … break unless i < n end` |
-| a `loop do` made the game's whose body reads a plain value that changes each round (`steps.next`) | an Array the game keeps, read at a number the game counts |
 | a local set outside the game block and changed inside it | move the line that sets it into the block |
 | an object (a String, an Array) changed under a game test | keep a number, symbol or `true`/`false`, and pick with it |
 | a plain number the build could not follow to a game test (a slot at a key worked out on the line, `counts[i + 1] += 1`) changed under that test | a game variable where it is first set: `var :counts, 0` |
@@ -854,8 +851,6 @@ A Hash the game keeps refuses a new key, `delete`, `dup` and a key the game work
 | `x = if …` with no `else`; a pick of something other than a number or `true`/`false` (a symbol picks only into a variable that already holds names) | an `else`; a number to pick with |
 | `case` asking about a game test, or `when String` of a number | `if` |
 | `case … in` on a game number with a pattern other than values and ranges, on `plain_ruby: :rewritten` | values, ranges and `\|`; or `case` with no subject and `when hp > 3`; or `plain_ruby: :compiled` |
-| `step` by a game number (`0.step(10, by)`) | a step written as a number: `0.step(n, 2)` |
-| a method but `each` or `step` on a range that ends at a game number (`(0...n).map`) | `(0...n).each do \|i\|`, the work done in the loop |
 | `for` over a list or a pool | `things.each do \|thing\|` |
 | a game number put into a Symbol (`:"slot#{n}"`) or a heredoc, or words holding one used as a String (`"HP #{hp}".center(9)`) | draw it: `draw_text "HP #{hp}", x, y, :white` (`text.md`) |
 | `nonzero?` used as a number (`lives.nonzero? \|\| 1`, `shown = lives.nonzero?`); `finite?`, `infinite?`, `integer?` on a game number | the test in full: `lives != 0 ? lives : 1` |

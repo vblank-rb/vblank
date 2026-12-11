@@ -1579,6 +1579,11 @@ module VBlank
     # What the build added for the author that the author never wrote, for `rom.profile`.
     def hidden_variable_notes = @hidden_variable_notes
 
+    # The variable that counts the items an Enumerator of setup has given a game's `next` so far,
+    # one for each Enumerator (by identity), made by +make+ the first time one is asked for.
+    # Plain Ruby game code only (RubyCompiler::Loops#enumerator_next).
+    def enumerator_position(enumerator, &make) = (@enumerator_positions ||= {}.compare_by_identity)[enumerator] ||= make.call
+
     # Lists the variable +name+, made beside a place for the game, as a hidden variable of kind
     # +why+ (Diagnostics::HiddenVariables::WORDS) at the line being built. An internal hook.
     def note_hidden_variable(name, why, source: nil)

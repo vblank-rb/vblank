@@ -57,7 +57,7 @@ class TestCollectionRows < Minitest::Test
   end
 
   def test_a_range_mapped_with_a_count_the_game_works_out
-    refused("(0...n).map with n a game number", /`map`/, on: :compiled) do
+    agrees("(0...n).map with n a game number", reads: %i[m], passes: 4) do
       n = 2
       m = 0
       game_loop do
@@ -201,7 +201,7 @@ class TestCollectionRows < Minitest::Test
   end
 
   def test_for_over_an_array
-    refused("for m in marks", /`for`/, on: :compiled) do
+    agrees("for m in marks", reads: %i[m], passes: 3) do
       marks = [3, 1, 4]
       m = 0
       game_loop do
@@ -214,7 +214,7 @@ class TestCollectionRows < Minitest::Test
   end
 
   def test_next_of_an_enumerator_in_a_loop
-    refused("steps.next in a loop do", /`next`\ on\ Enumerator/, on: :compiled) do
+    agrees("steps.next in a loop do", reads: %i[m], passes: 3) do
       steps = [3, 1, 4].each
       m = 0
       game_loop do

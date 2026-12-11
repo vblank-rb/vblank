@@ -838,6 +838,98 @@ end
 </details>
 
 <details>
+<summary><code>for m in marks</code> over an Array the game keeps</summary>
+
+A `for` loop goes round the items the Array holds as the game plays, as `each` does.
+
+```ruby
+screen :bitmap
+marks = Array.new(capacity: 4)
+total = 0
+game_loop do
+  marks << 1 if marks.size < 4
+  for m in marks do total += m end
+end
+```
+
+</details>
+
+<details>
+<summary><code>0.step(10, by)</code> with a game number as the step</summary>
+
+The game goes round (10 - 0).div(by) + 1 times, or not at all where that is below 1. A step of 0 stops the game with Ruby's words.
+
+```ruby
+screen :bitmap
+by = 1
+total = 0
+game_loop do
+  by += 1 if pressed(:a)
+  0.step(10, by) { |i| total += i }
+end
+```
+
+</details>
+
+<details>
+<summary><code>(0...n).map</code> with a game number <code>n</code></summary>
+
+The Array of what the block gave is made as the game plays, in a room that holds as many items as the game can make.
+
+```ruby
+screen :bitmap
+n = 1
+total = 0
+game_loop do
+  n += 1 if pressed(:a)
+  doubled = (0...n).map { |i| i * 2 }
+  total += doubled.sum
+end
+```
+
+</details>
+
+<details>
+<summary><code>steps.next</code> on an Enumerator made above the game</summary>
+
+Each call gives the next item, and the game keeps how far it has gone. Past the last item Ruby raises StopIteration: that ends the `loop do` it is in, and stops the game where it is in none.
+
+```ruby
+screen :bitmap
+steps = [1, 2, 3].each
+total = 0
+game_loop do
+  loop do
+    break if pressed(:b)
+    total += steps.next
+  end
+end
+```
+
+</details>
+
+<details>
+<summary><code>break 5</code> in a loop the game runs</summary>
+
+The loop gives the value of its `break`, or nil where it ends by its test, as in Ruby.
+
+```ruby
+screen :bitmap
+at = 0
+found = 0
+game_loop do
+  at = 0
+  found = while at < 10
+    at += 1
+    break 5 if at > 3
+  end
+  found = 0 if found.nil?
+end
+```
+
+</details>
+
+<details>
 <summary><code>hp.gcd(4)</code> and <code>hp.lcm(4)</code></summary>
 
 `gcd` gives the greatest whole number that divides both numbers. `lcm` gives the smallest number that both divide, or 0 where one is 0. Both are as in Ruby, for numbers up to 32 bits.
@@ -1151,217 +1243,6 @@ end
 </details>
 
 ### Loops and leaving a block
-
-<details>
-<summary>Don't: <code>for m in marks</code> on an Array the game keeps. Do: <code>marks.each</code></summary>
-
-Ruby runs a `for` loop while it builds the game, and only the game holds the items.
-
-Refused:
-
-```ruby
-screen :bitmap
-marks = Array.new(capacity: 4)
-game_loop do
-  marks << 1 if marks.size < 4
-  for m in marks
-    draw_rect_at m, 0, 2, 2, :red
-  end
-end
-```
-
-VBlank says:
-
-```
-`for` over an Array cannot run on the console.
-A `for` loop cannot walk what the game keeps.
-To fix this, use `each`: write `things.each do |thing|`.
-```
-
-Write instead:
-
-```ruby
-screen :bitmap
-marks = Array.new(capacity: 4)
-game_loop do
-  marks << 1 if marks.size < 4
-  marks.each do |m|
-    draw_rect_at m, 0, 2, 2, :red
-  end
-end
-```
-
-</details>
-
-<details>
-<summary>Don't: <code>0.step(10, by)</code> with a game number as the step. Do: a step in the code</summary>
-
-When the game counts a `step` as it plays, the step must be a whole number written in the code, and not 0.
-
-Refused:
-
-```ruby
-screen :bitmap
-by = 1
-game_loop do
-  by += 1 if pressed(:a)
-  0.step(10, by) { |i| draw_rect_at i, 0, 1, 1, :red }
-end
-```
-
-VBlank says:
-
-```
-A step the game works out cannot run on the console.
-The game counts a `step` as it plays, and then the step must be a number written in the code.
-To fix this, write the step as a number, as in `0.step(n, 2)`.
-```
-
-Write instead:
-
-```ruby
-screen :bitmap
-by = 1
-game_loop do
-  by += 1 if pressed(:a)
-  0.step(10, 2) { |i| draw_rect_at i, 0, 1, 1, :red }
-end
-```
-
-</details>
-
-<details>
-<summary>Don't: <code>(0...n).map</code> with a game number <code>n</code>. Do: <code>(0...n).each</code></summary>
-
-The game counts through such a range as it plays. The range can go round with `each` or `step`, or in a `for` loop, and nothing else.
-
-Refused:
-
-```ruby
-screen :bitmap
-n = 3
-game_loop do
-  n += 1 if pressed(:a)
-  (0...n).map { |i| draw_rect_at i, 0, 1, 1, :red }
-end
-```
-
-VBlank says:
-
-```
-A block given to `map` of a Range that ends at a number the game works out cannot run on the console.
-The game counts through such a Range as it plays, so it can go round with `each` or `step` only.
-To fix this, write `(0...n).each do |i|` and do the work in the loop.
-```
-
-Write instead:
-
-```ruby
-screen :bitmap
-n = 3
-game_loop do
-  n += 1 if pressed(:a)
-  (0...n).each { |i| draw_rect_at i, 0, 1, 1, :red }
-end
-```
-
-</details>
-
-<details>
-<summary>Don't: <code>steps.next</code> in a <code>loop do</code> the game runs. Do: count a game number</summary>
-
-A `loop do` with a `break` under a game test is a loop the game runs. The game keeps the value of one round only, so a plain value that changes on each round cannot be read there.
-
-Refused:
-
-```ruby
-screen :bitmap
-hp = 3
-total = 0
-steps = [1, 2, 3].each
-game_loop do
-  hp -= 1 if pressed(:a)
-  loop do
-    break if hp > 1
-    total += steps.next
-  end
-end
-```
-
-VBlank says:
-
-```
-`next` on Enumerator cannot run on the console.
-A plain Ruby value that changes on each round keeps one round's value only in the game.
-To fix this, read the values from an Array the game keeps, at a number the game counts.
-```
-
-Write instead:
-
-```ruby
-screen :bitmap
-hp = 3
-total = 0
-game_loop do
-  hp -= 1 if pressed(:a)
-  at = 0
-  loop do
-    break if hp > 1 || at > 2
-    at += 1
-    total += at
-  end
-end
-```
-
-</details>
-
-<details>
-<summary>Don't: <code>break 5</code> in a loop the game runs. Do: set a variable, then <code>break</code></summary>
-
-The game cannot give a value from a loop.
-
-Refused:
-
-```ruby
-screen :bitmap
-at = 0
-found = 0
-game_loop do
-  at = 0
-  found = while at < 10
-    at += 1
-    break 5 if at > 3
-  end
-end
-```
-
-VBlank says:
-
-```
-`break` with a value out of a `while` the game runs cannot run on the console.
-The loop can also end by its test, and then Ruby gives nil, which a game does not keep here.
-To fix this, set a variable before the `break`, and write `break` alone.
-```
-
-Write instead:
-
-```ruby
-screen :bitmap
-at = 0
-found = 0
-game_loop do
-  at = 0
-  while at < 10
-    at += 1
-    if at > 3
-      found = 5
-      break
-    end
-  end
-end
-```
-
-</details>
 
 ### Arrays
 
