@@ -25,4 +25,21 @@ class TestCheckedPlayer < Minitest::Test
     assert_match(/test_checked_player\.rb:\d+/, error.message, "it names the line the author wrote")
     assert_match(/works out as it runs/, error.message)
   end
+
+  # A program built for one console and played on the run of another plays that console's loop order
+  # against the other's cartridge, so hidden numbers and sprites are a pass apart and the test fails
+  # far from its cause. The Advance's run is the answer key and plays any.
+  def test_a_game_built_for_another_console_is_refused_naming_the_test
+    other = game_console == :gba ? :gbc : :gba
+    program = VBlank.game("OTHER", consoles: [other], plain_ruby: :compiled) do
+      screen :bitmap
+      game_loop { wait_vblank }
+    end.program(console: other)
+    return game_player.run(program, frames: 2) if game_console == :gba
+
+    error = assert_raises(VBlank::Testing::BuildChecks::BuiltForAnotherConsole) { game_player.run(program, frames: 2) }
+
+    assert_match(/test_checked_player\.rb:\d+/, error.message, "it names the test")
+    assert_match(/game_console/, error.message, "it says what to build for")
+  end
 end

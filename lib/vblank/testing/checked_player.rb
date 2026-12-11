@@ -43,10 +43,28 @@ module VBlank
     module BuildChecks
       LEFT_OUT = :vblank_build_checks_left_out
 
+      # Raised when a test plays a program built for one console on the run of another.
+      class BuiltForAnotherConsole < StandardError; end
+
       def self.refuse_unbuildable!(program)
         return unless checked?(program)
 
         IR::ProgramChecks.findings_for!(program).raise_on_error!
+      end
+
+      # Refuses +program+ when it was built for a console other than +console+, the one the run
+      # plays games as. Such a program is played in the other console's loop order against this
+      # console's cartridge, so what the framework draws is a pass apart and the test fails far
+      # from the cause. A program that names no console is played as the run's.
+      def self.refuse_other_console!(program, console)
+        return unless checked?(program) && program.console && program.console != console
+
+        test = caller_locations.find { |line| line.path.match?(%r{/test/}) }
+        place = "#{test&.path&.sub(%r{.*/test/}, 'test/')}:#{test&.lineno}"
+        raise BuiltForAnotherConsole,
+              "The test at #{place} plays a game built for the #{Console.described(program.console).title} " \
+              "on the run of the #{Console.described(console).title}. To fix this, build the game for " \
+              "`game_console`: write `consoles: [game_console]` and `program(console: game_console)`."
       end
 
       # The proof alone, that +program+ is a tree any build can be made from.
@@ -94,6 +112,7 @@ module VBlank
       end
 
       def run(program, max_steps: nil, frames: nil)
+        BuildChecks.refuse_other_console!(program, Testing.console)
         played = self.class.program_played(program)
         BuildChecks.refuse_unbuildable!(played)
         refuse_recordings_without_clock!(played)
@@ -258,6 +277,7 @@ module VBlank
       end
 
       def run(program, max_steps: nil, frames: nil)
+        BuildChecks.refuse_other_console!(program, self.class.console)
         program = self.class.program_played(program)
         BuildChecks.refuse_unbuildable!(program)
         super
