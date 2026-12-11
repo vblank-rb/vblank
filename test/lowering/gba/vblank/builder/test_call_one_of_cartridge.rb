@@ -203,11 +203,17 @@ class TestCallOneOfCartridge < Minitest::Test
       op = 0
       steps = table :steps, (0...DISPATCHES).map { |i| (i * 37) % count }
       names.each { |name| func(name) { n += 1 } }
-      b = self
+      # Asked a third of the routines at a time, so each loop is one the build writes out.
+      third = (count / 3.0).ceil
+      first = names[0, third]
+      second = names[third, third]
+      last = names[(third * 2)..]
       game_loop do
-        b.repeat(DISPATCHES) do |i|
+        repeat(DISPATCHES) do |i|
           op = steps[i]
-          names.each_with_index { |name, k| b.call name if op == k }
+          first.each_with_index { |name, k| call name if op == k }
+          second.each_with_index { |name, k| call name if op == k + third }
+          last.each_with_index { |name, k| call name if op == k + (third * 2) }
         end
       end
     end
