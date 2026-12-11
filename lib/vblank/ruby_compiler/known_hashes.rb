@@ -82,12 +82,12 @@ module VBlank
       # walk's own. Where the game was found to write it, or it holds numbers the game works out
       # that change after it is made (a copy of a Hash the game changes), its items are variables
       # set here (MadeHashKey).
-      def made_by_line(node, hash)
+      def made_by_line(node, hash, copied: false)
         site = @builder.variable_site([:made_hash, node.location.start_offset].freeze, place(node))
         @builder.note_hash_made_in_walk(hash, site)
         return hash if @builder.outside_frame?
 
-        @places.note_found(Places::MadeHashKey.new(site: site)) if hash.each_value.any? { |item| played?(item) }
+        @places.note_found(Places::MadeHashKey.new(site: site)) if copied && hash.each_value.any? { |item| played?(item) }
         start_made_hash_items(node, hash, site) if made_hash_kept?(site)
         hash
       end
@@ -99,7 +99,7 @@ module VBlank
         others.each { |other| other.each_key { |key| copy[key] = hash_item(node, other, key) } }
         copy.select! { |key, _item| kept.include?(key) } if kept
         refuse_not_built!(node, "A copy of a Hash of more than #{Loops::MOST_ROUNDS_WRITTEN_OUT} items") if copy.size > Loops::MOST_ROUNDS_WRITTEN_OUT
-        made_by_line(node, copy)
+        made_by_line(node, copy, copied: true)
       end
 
       # The Hash `merge` is given at +node+, from its arguments and keywords, or nil where one is
