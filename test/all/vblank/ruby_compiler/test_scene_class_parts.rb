@@ -706,7 +706,7 @@ class TestSceneClassParts < Minitest::Test
   # Gives what the key shows.
   private def assert_alike(key, passes, spots, later: [], from: 0, fronts: %i[compiled], &classes)
     expected = pictures(passes, spots, front_end: :rewritten, &key)
-    delayed = expected.each_index.map { |frame| expected[frame].each_index.map { |at| expected[later.include?(at) && frame.positive? ? frame - 1 : frame][at] } }
+    delayed = expected.each_index.map { |frame| expected[frame].each_index.map { |at| expected[later.include?(at) && frame.positive? && framework_drawing_lag.positive? ? frame - 1 : frame][at] } }
     fronts.each { |front_end| assert_equal delayed.drop(from), pictures(passes, spots, front_end: front_end, &classes).drop(from), front_end }
     expected
   end
