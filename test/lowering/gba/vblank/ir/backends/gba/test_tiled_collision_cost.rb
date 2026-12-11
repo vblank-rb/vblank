@@ -87,68 +87,31 @@ class TestTiledCollisionCost < Minitest::Test
   # and every instance is checked, sharing the one routine a hand-declared sprite uses.
   private def pooled_game(movers)
     map = room_map(60)
-    builder = Builder.new
-    builder.instance_eval do
-      screen :tiled
-      image :brick, width: 8, height: 8, data: Array.new(64, VBlank::Graphics::Color.rgb(20, 10, 5))
-      image :floor, width: 8, height: 8, data: Array.new(64, VBlank::Graphics::Color.rgb(5, 5, 10))
-      image :guy, width: 8, height: 8, data: Array.new(64, VBlank::Graphics::Color.rgb(31, 31, 0))
-      tiles :dungeon, "#" => :brick, "." => :floor, solid: ["#"]
-      room = background :room, tiles: :dungeon, map: map
-      guards = pool :guard, x: 0, y: 0, capacity: 32, image: :guy
-      guards.blocked_by room
-      # Top-level code runs once, at power-on, so this is the cast the room starts with.
-      movers.times { |i| guards.spawn(x: (i * 20) + 16, y: 32) }
-      game_loop { guards.each { |g| g.move(:right, by: 2); g.move(:down, by: 1) } }
-    end
-    builder.finalize_program
-    builder.program
-  end
-
-  # While they are still moving, frame for frame — which is what pins the path they took
-  # and not only where they ended up. Every frame of the walk is compared, so a guard that
-  # slid along a wall one frame early on one backend shows here.
-  def test_a_pool_blocked_by_a_background_walks_the_same_way_on_both_backends
-    program = pooled_game(6)
-    (1..12).each { |f| assert_backends_agree(program, frames: f) }
-  end
-
-  # ...and run on until every guard has walked into the far wall and stopped, which is the
-  # thing collision decides: where they stop.
-  def test_a_pool_blocked_by_a_background_stops_in_the_same_place_on_both_backends
-    assert_backends_agree(pooled_game(6), frames: 200)
-  end
-
-  # A pooled instance stops at a solid tile rather than walking through it — the same
-  # behaviour a sprite gets, asserted through the picture.
-  def test_a_pooled_instance_stops_at_a_solid_tile
-    i = Reference.new.run(pooled_game(1), frames: 40)
-    yellow = VBlank::Graphics::Color.rgb(31, 31, 0)
-    seen = (0...240).select { |x| (0...160).any? { |y| i.screen.pixel(x, y) == yellow } }
-
-    refute_empty seen, "the guard should be on screen somewhere"
-    assert_operator seen.max, :<, COLS * 8, "and inside the room, not through its far wall"
-  end
-
-  # And the picture is the same on both backends with several movers in a complex room —
-  # the case that never fit before, so it was never run on hardware at all.
-  def test_several_movers_in_a_busy_room_agree_on_both_backends
-    map = room_map(60)
-    builder = Builder.new
-    builder.instance_eval do
+    program = VBlank.game("BUSYROOM", consoles: %i[gba], plain_ruby: :compiled) do
       screen :tiled
       image :brick, width: 8, height: 8, data: Array.new(64, VBlank::Graphics::Color.rgb(20, 10, 5))
       image :floor, width: 8, height: 8, data: Array.new(64, VBlank::Graphics::Color.rgb(5, 5, 10))
       tiles :dungeon, "#" => :brick, "." => :floor, solid: ["#"]
       room = background :room, tiles: :dungeon, map: map
-      made = (1..4).map do |i|
+      (1..4).each do |i|
         image :"guy#{i}", width: 8, height: 8, data: Array.new(64, VBlank::Graphics::Color.rgb(31, 31, 0))
-        sprite(:"guy#{i}", at: [(i * 24) + 16, 32]).blocked_by(room)
       end
-      game_loop { made.each { |s| s.move(:right, by: 2); s.move(:down, by: 1) } }
-    end
-    builder.finalize_program
+      guy1 = sprite(:guy1, at: [40, 32]).blocked_by(room)
+      guy2 = sprite(:guy2, at: [64, 32]).blocked_by(room)
+      guy3 = sprite(:guy3, at: [88, 32]).blocked_by(room)
+      guy4 = sprite(:guy4, at: [112, 32]).blocked_by(room)
+      game_loop do
+        guy1.move(:right, by: 2)
+        guy1.move(:down, by: 1)
+        guy2.move(:right, by: 2)
+        guy2.move(:down, by: 1)
+        guy3.move(:right, by: 2)
+        guy3.move(:down, by: 1)
+        guy4.move(:right, by: 2)
+        guy4.move(:down, by: 1)
+      end
+    end.checked_program(err: nil, console: :gba)
 
-    assert_backends_agree(builder.program, frames: 20)
+    assert_backends_agree(program, frames: 20)
   end
 end

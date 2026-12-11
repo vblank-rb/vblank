@@ -3,7 +3,10 @@
 require "test_helper"
 require "tmpdir"
 require "sprite_picture_tests"
-VBlank.require_game_file "../../../../twin_pictures_parts"
+# A thing that faces :near or :far, two pictures of one block a tile apart on their canvas.
+TwinThing = Struct.new(:x, :y) do
+  drawn_as facing: { near: :near, far: :far }
+end
 
 class TestSpritePictures < Minitest::Test
   include SpritePictureTests
@@ -46,6 +49,7 @@ class TestSpritePictures < Minitest::Test
       end
       [:"pose#{pose}", data]
     end
+    faces = art.keys.to_h { |name| [name, name] }
     VBlank.build("ROOMPOSE", console: console, out: nil, err: nil) do
       screen :tiled
       art.each { |name, data| image name, width: canvas, height: canvas, data: data, transparent: clear }
@@ -53,7 +57,7 @@ class TestSpritePictures < Minitest::Test
       pass = 0
       scene(:title) { state = 1 }
       scene(:play) do
-        hero = sprite :hero, at: [40, 40], facing: art.keys.to_h { |name| [name, name] }
+        hero = sprite :hero, at: [40, 40], facing: faces
         hero.face :pose1 if pass >= 3
       end
       game_loop do
