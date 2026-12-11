@@ -2,12 +2,14 @@
 
 require "test_helper"
 require "differential"
+require "compiled_program"
 
 # Which lists of sprite colours a room uses. A game whose things between them wear more
 # lists than the console has groups for sprites still fits, so long as no one room uses
 # more at once: the game says which lists are in use as it enters a room, and the build
 # works out the rest.
 class TestColorsInUse < Minitest::Test
+  include CompiledProgram
   include Differential
 
   OWN = [:transparent, :red, :green].freeze
@@ -37,6 +39,18 @@ class TestColorsInUse < Minitest::Test
     builder.program
   end
 
+  # The thing's picture and the twenty lists, declared by a game that walks a pool: its block is
+  # built on the compiler (CompiledProgram) and calls this back as
+  # `test.declare_ship_and_lists(self)`.
+  def declare_ship_and_lists(game)
+    klass = self.class
+    game.instance_eval do
+      screen :tiled
+      image :ship, width: 8, height: 8, data: SHIP, colors: OWN
+      (0...LISTS).each { |n| colors :"set#{n}", klass.colors_of_list(n) }
+    end
+  end
+
   private def list_names = (0...LISTS).map { |n| :"set#{n}" }
 
   # The lists room +r+ uses: the next four.
@@ -48,7 +62,9 @@ class TestColorsInUse < Minitest::Test
   private def entering_next_room(say_which: true)
     names = list_names
     room_lists = rooms
-    built do
+    test = self
+    compiled_program do
+      test.declare_ship_and_lists(self)
       things = pool :thing, x: 0, y: 0, kind: 0, capacity: PER_ROOM, image: :ship
       PER_ROOM.times { |n| things.spawn x: 40 + (n * 20), y: 40, kind: n }
       room = var :room, 0
@@ -93,7 +109,9 @@ class TestColorsInUse < Minitest::Test
   def test_the_first_set_is_in_use_until_the_game_says
     names = list_names
     room_lists = rooms
-    late = built do
+    test = self
+    late = compiled_program do
+      test.declare_ship_and_lists(self)
       things = pool :thing, x: 0, y: 0, kind: 0, capacity: PER_ROOM, image: :ship
       PER_ROOM.times { |n| things.spawn x: 40 + (n * 20), y: 40, kind: n }
       pass = var :pass, 0
@@ -112,7 +130,9 @@ class TestColorsInUse < Minitest::Test
   # Sets that overlap in a ring — each list in use with both the others, but never all three
   # at once — still fit, in three groups rather than two.
   def test_sets_that_overlap_in_a_ring_fit
-    ring = built do
+    test = self
+    ring = compiled_program do
+      test.declare_ship_and_lists(self)
       things = pool :thing, x: 0, y: 0, kind: 0, capacity: 2, image: :ship
       things.spawn x: 40, y: 40, kind: 0
       things.spawn x: 60, y: 40, kind: 1
@@ -197,7 +217,9 @@ class TestColorsInUse < Minitest::Test
   # Seventeen kinds in one room, each with a list of its own, plus the thing's own colours.
   private def one_room_too_many
     names = list_names.first(17)
-    built do
+    test = self
+    compiled_program do
+      test.declare_ship_and_lists(self)
       things = pool :thing, x: 0, y: 0, kind: 0, capacity: 2, image: :ship
       things.spawn x: 40, y: 40, kind: 0
       game_loop do

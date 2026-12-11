@@ -59,7 +59,10 @@ module VBlank
         # The set in the author's words, for an error about it.
         def described
           names_said = names.map { |name| ":#{name}" }.join(", ")
-          where = place ? "set #{place} of the sets at #{source}, counting from 0 as showing: does" : "the set at #{source}"
+          # The file and line, as the other messages of a build give them, whether the game's source
+          # came as a path or as a name.
+          line = source.to_s[%r{[^/]+\.rb:\d+}] || source
+          where = place ? "set #{place} of the sets at #{line}, counting from 0 as showing: does" : "the set at #{line}"
           "#{where}. It names #{names_said}"
         end
       end
@@ -397,7 +400,6 @@ module VBlank
         @changing_color_lists.each do |name, list|
           followers.fetch(name).each do |background|
             next if followed.fetch(background).length > 1
-
 
             background.follow_changing_list!(name, list.recolors.names_by_number, list.shown)
             next unless @frame_boundaries.empty?

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 require "first_pass_presses"
 
 # What the game's saves keep, read in one piece. A game that saves in the middle of play wants a
@@ -9,6 +10,7 @@ require "first_pass_presses"
 # `game_variables ..., saved: false`), so the test reads `saved_state` instead: the same shape,
 # holding only what some save_data record keeps.
 class TestSavedState < Minitest::Test
+  include CompiledProgram
   include FirstPassPresses
 
   # The presses, counted from the game's first pass: save; and save, change, load.
@@ -20,8 +22,7 @@ class TestSavedState < Minitest::Test
   # them; START loads. +whole+ adds saves_keep_everything, leaving the mode out. +load_drops+
   # sets the hearts again straight after the load, as a load that left them out would leave them.
   private def kept_game(whole: false, load_drops: false)
-    builder = Builder.new
-    builder.instance_eval(&VBlank::DSL::PlainRuby.rewrite(proc do
+    compiled_program do
       game_variables :hearts, :mode
       game_variables :flash, saved: false
       @hearts = 3
@@ -52,9 +53,7 @@ class TestSavedState < Minitest::Test
           @hearts = 9 if load_drops
         end
       end
-    end))
-    builder.finalize_program
-    builder.program
+    end
   end
 
   private def played(program, pressing)

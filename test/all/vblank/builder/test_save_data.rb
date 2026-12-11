@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 require "first_pass_presses"
 
 # Save data: a record is a group of the game's own state — variables and lists — kept in the
@@ -18,6 +19,7 @@ require "first_pass_presses"
 
 # The games all three files play, and how they play them.
 module SaveDataGames
+  include CompiledProgram
   include VBlank::Console::Hardware
   include FirstPassPresses
 
@@ -176,7 +178,7 @@ module SaveDataGames
   # guard is in the same slot with the same numbers.
   private def guards_saved(keeping: :pool)
     new_game = new_game_button
-    built do
+    compiled_program do
       screen :tiled, backdrop: :black
       guards = pool :guard, x: 0, hp: 0, capacity: 4
       signature = var :signature, 0
@@ -211,7 +213,7 @@ module SaveDataGames
   # picture as a game that never pressed B. The flap is slow enough not to step in the run,
   # since a load rightly puts the flap back where the save found it too.
   private def facing_guards
-    built do
+    compiled_program do
       screen :tiled
       %i[l1 l2 r1 r2].each { |pose| image(pose, "#" => :white) { "########\n" * 8 } }
       guards = pool :guard, x: 0, y: 0, capacity: 2, rate: 60, facing: { left: %i[l1 l2], right: %i[r1 r2] }
