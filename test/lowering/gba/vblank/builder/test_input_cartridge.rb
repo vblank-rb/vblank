@@ -44,8 +44,9 @@ class TestInputCartridge < Minitest::Test
     %i[a b select start right left up down r l].each do |btn|
       rom = build do
         x = var :x, 0
-        x = 1 if held(btn)
-        halt
+        game_loop do
+          x = 1 if held(btn)
+        end
       end
       assert_operator rom.size, :>, 0, "button #{btn} should work"
     end
@@ -54,8 +55,9 @@ class TestInputCartridge < Minitest::Test
   def test_held_emits_conditional_branch
     rom = build do
       y = var :y, 0
-      y = 1 if held(:up)
-      halt
+      game_loop do
+        y = 1 if held(:up)
+      end
     end
 
     insts = instructions(rom)
@@ -64,26 +66,28 @@ class TestInputCartridge < Minitest::Test
     assert has_bne, "expected BNE (skip block if button not pressed)"
   end
 
+  # The branch of `x = 42 if held(:a)` skips the block and no more: the same test over a block of
+  # two statements skips farther, by what the extra statement takes.
   def test_held_branch_skips_correct_distance
-    rom = build do
+    one = build do
       x = var :x, 0
-      x = 42 if held(:a)
-      halt
+      game_loop do
+        x = 42 if held(:a)
+      end
+    end
+    two = build do
+      x = var :x, 0
+      game_loop do
+        if held(:a)
+          x = 42
+          x += 1
+        end
+      end
     end
 
-    insts = instructions(rom)
-    # Find the BNE instruction
-    bne_idx = insts.index { |i| branch?(i) && cond(i) == 0x1 }
-    refute_nil bne_idx, "should have a BNE"
-
-    # Decode the branch target
-    offset = signed_branch_offset(insts[bne_idx])
-    target_idx = bne_idx + 2 + offset  # PC is 2 ahead
-
-    # The halt (loop_forever) should be at or after target_idx
-    halt_idx = insts.index(0xEAFFFFFE)
-    assert_operator target_idx, :<=, halt_idx + 1,
-      "BNE should skip to the instruction after the set block"
+    assert_operator skip_of_held_branch(one), :>, 0, "BNE should jump forward over the set block"
+    assert_operator skip_of_held_branch(two), :>, skip_of_held_branch(one),
+                    "BNE should skip a bigger block farther"
   end
 
   # ========================================================================
@@ -105,8 +109,9 @@ class TestInputCartridge < Minitest::Test
   def test_pressed_emits_beq
     rom = build do
       state = var :state, 0
-      state = 1 if pressed(:start)
-      halt
+      game_loop do
+        state = 1 if pressed(:start)
+      end
     end
 
     insts = instructions(rom)
@@ -200,6 +205,17 @@ class TestInputCartridge < Minitest::Test
 
   def cond(inst)
     (inst >> 28) & 0xF
+  end
+
+  # How many instructions the branch after the button read jumps over: the BNE reads the button
+  # into a flag, and the branch right after it skips the block when the flag is not set.
+  def skip_of_held_branch(rom)
+    insts = instructions(rom)
+    read_idx = insts.index { |i| branch?(i) && cond(i) == 0x1 }
+    refute_nil read_idx, "should have a BNE"
+    skip_idx = ((read_idx + 1)...insts.size).find { |at| branch?(insts[at]) }
+    refute_nil skip_idx, "should have a branch that skips the block"
+    signed_branch_offset(insts[skip_idx]) + 1 # the offset counts from two ahead, so 0 skips one
   end
 
   def signed_branch_offset(inst)

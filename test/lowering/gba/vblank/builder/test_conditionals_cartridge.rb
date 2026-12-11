@@ -34,8 +34,9 @@ class TestConditionalsCartridge < Minitest::Test
     rom = build do
       x = var :x, 0
       state = var :state, 0
-      x = 1 if state == 0
-      halt
+      game_loop do
+        x = 1 if state == 0
+      end
     end
     assert_operator rom.size, :>, 0
   end
@@ -44,8 +45,9 @@ class TestConditionalsCartridge < Minitest::Test
     rom = build do
       x = var :x, 0
       state = var :state, 1
-      x = 1 if state != 0
-      halt
+      game_loop do
+        x = 1 if state != 0
+      end
     end
     assert_operator rom.size, :>, 0
   end
@@ -58,8 +60,9 @@ class TestConditionalsCartridge < Minitest::Test
     rom = build do
       winner = var :winner, 0
       score = var :score, 5
-      winner = 1 if score > 3
-      halt
+      game_loop do
+        winner = 1 if score > 3
+      end
     end
     assert_operator rom.size, :>, 0
   end
@@ -67,8 +70,9 @@ class TestConditionalsCartridge < Minitest::Test
   def test_less_builds
     rom = build do
       y = var :y, 0
-      y = 10 if y < 10
-      halt
+      game_loop do
+        y = 10 if y < 10
+      end
     end
     assert_operator rom.size, :>, 0
   end
@@ -77,8 +81,9 @@ class TestConditionalsCartridge < Minitest::Test
     rom = build do
       state = var :state, 0
       score = var :score, 5
-      state = 2 if score >= 5
-      halt
+      game_loop do
+        state = 2 if score >= 5
+      end
     end
     assert_operator rom.size, :>, 0
   end
@@ -87,8 +92,9 @@ class TestConditionalsCartridge < Minitest::Test
     rom = build do
       dy = var :dy, 0
       y = var :y, 0
-      dy = 1 if y <= 0
-      halt
+      game_loop do
+        dy = 1 if y <= 0
+      end
     end
     assert_operator rom.size, :>, 0
   end
@@ -102,8 +108,9 @@ class TestConditionalsCartridge < Minitest::Test
       cpu_y = var :cpu_y, 0
       ball_y = var :ball_y, 100
       cpu_center = var :cpu_center, 80
-      cpu_y += 1 if ball_y > cpu_center
-      halt
+      game_loop do
+        cpu_y += 1 if ball_y > cpu_center
+      end
     end
     assert_operator rom.size, :>, 0
   end
@@ -113,8 +120,9 @@ class TestConditionalsCartridge < Minitest::Test
       cpu_y = var :cpu_y, 0
       ball_y = var :ball_y, 50
       cpu_center = var :cpu_center, 80
-      cpu_y -= 1 if ball_y < cpu_center
-      halt
+      game_loop do
+        cpu_y -= 1 if ball_y < cpu_center
+      end
     end
     assert_operator rom.size, :>, 0
   end
@@ -127,8 +135,9 @@ class TestConditionalsCartridge < Minitest::Test
     rom = build do
       x = var :x, 0
       state = var :state, 0
-      x = 1 if state == 0
-      halt
+      game_loop do
+        x = 1 if state == 0
+      end
     end
 
     insts = instructions(rom)
@@ -140,8 +149,9 @@ class TestConditionalsCartridge < Minitest::Test
     rom = build do
       winner = var :winner, 0
       score = var :score, 5
-      winner = 1 if score > 3
-      halt
+      game_loop do
+        winner = 1 if score > 3
+      end
     end
 
     insts = instructions(rom)
@@ -152,8 +162,9 @@ class TestConditionalsCartridge < Minitest::Test
   def test_less_emits_bge_to_skip
     rom = build do
       y = var :y, 0
-      y = 10 if y < 10
-      halt
+      game_loop do
+        y = 10 if y < 10
+      end
     end
 
     insts = instructions(rom)
@@ -169,8 +180,9 @@ class TestConditionalsCartridge < Minitest::Test
     rom = build do
       ball_dy = var :ball_dy, 0
       ball_y = var :ball_y, 156
-      ball_dy = 0 if ball_y >= 156
-      halt
+      game_loop do
+        ball_dy = 0 if ball_y >= 156
+      end
     end
     assert_operator rom.size, :>, 0
   end
@@ -183,10 +195,11 @@ class TestConditionalsCartridge < Minitest::Test
     rom = build do
       score = var :score, 5
       state = var :state, 1
-      if score >= 5
-        state = 2 if state == 1
+      game_loop do
+        if score >= 5
+          state = 2 if state == 1
+        end
       end
-      halt
     end
     assert_operator rom.size, :>, 0
   end

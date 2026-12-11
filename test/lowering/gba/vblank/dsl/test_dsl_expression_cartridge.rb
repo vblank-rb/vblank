@@ -13,11 +13,12 @@ class TestDSLExpressionCartridge < Minitest::Test
   def test_then_gates_a_draw_on_hardware
     rom = build do
       screen :bitmap
-      clear_screen :black
       x = var :x, 5
-      pixel 10, 10, :red if x > 3
-      pixel 20, 20, :blue if x < 3
-      halt
+      game_loop do
+        clear_screen :black
+        pixel 10, 10, :red if x > 3
+        pixel 20, 20, :blue if x < 3
+      end
     end
     v = assert_emulator_loads_rom(rom)
     assert v.red?(10, 10)
@@ -27,14 +28,15 @@ class TestDSLExpressionCartridge < Minitest::Test
   def test_and_else_on_hardware
     rom = build do
       screen :bitmap
-      clear_screen :black
       x = var :x, 5
-      if x > 1 && x < 9
-        pixel 10, 10, :red
-      else
-        pixel 20, 20, :blue
+      game_loop do
+        clear_screen :black
+        if x > 1 && x < 9
+          pixel 10, 10, :red
+        else
+          pixel 20, 20, :blue
+        end
       end
-      halt
     end
     v = assert_emulator_loads_rom(rom)
     assert v.red?(10, 10), "5 is in (1, 9), so the then-branch draws"
