@@ -114,6 +114,20 @@ module VBlank
     # only for the class), and the second test's core then failed to open.
     Diagnostics::Emulator.load_snes! if Console::KITS[RUN.console].is_a?(Console::SNESKit)
 
+    # DOS's emulator as well, on the run that plays its programs and on the Advance's run, whose
+    # tests of the reader (test_verifier_on_each_console.rb) open every console's emulator. When
+    # the gem's built extension is not where bundler finds it, loading falls back to adding the
+    # checkout's lib to $LOAD_PATH, which Ruby 4.1 refuses a worker Ractor to touch. Loaded here, on
+    # the main Ractor, a test only finds it loaded. A DOS emulator that cannot be built or loaded
+    # is left for the tests that want it to report, so the rest of the suite still plays.
+    if Console::KITS[RUN.console].is_a?(Console::DOSKit) || Console::KITS[RUN.console].is_a?(Console::AdvanceKit)
+      begin
+        Diagnostics::Emulator.load_dos!
+      rescue LoadError
+        nil
+      end
+    end
+
     # Standard output unbuffered, so a test in a Ractor can start a program. In Ruby 4.0, before
     # it starts one it flushes the process's standard output, and if words are waiting it takes the
     # lock of an object the main Ractor owns. When the main Ractor is writing the run's progress
