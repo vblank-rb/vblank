@@ -25,6 +25,13 @@ class TestBackgroundTileSets < Minitest::Test
     b.program
   end
 
+  # The same, built as a compiled game: a sprite moved in the loop is walked, and a raw Builder
+  # cannot play that.
+  private def compiled_program(&block)
+    VBlank.game("TILESETS", consoles: [game_console], plain_ruby: :compiled, &block)
+          .program(console: game_console, variant: VBlank::Testing.variant)
+  end
+
   # Two areas of one room each, drawn from two sets whose first tiles differ only in
   # colour: the shrine's is red and the clearing's green. They land in the same place in
   # tile memory, so the clearing showing green is the clearing's set having been brought in.
@@ -165,7 +172,7 @@ class TestBackgroundTileSets < Minitest::Test
   # The clearing has a row of trees across the hero's path and the shrine has none. The hero
   # walks right for a while in whichever area it is in, and stops at the trees only there.
   private def walk_right_in(room)
-    program do
+    compiled_program do
       screen :tiled
       image(:floor, "#" => :red) { (["#" * 8] * 8).join("\n") }
       image(:grass, "#" => :green) { (["#" * 8] * 8).join("\n") }

@@ -9,15 +9,14 @@ class TestFixedSprite < Minitest::Test
   WHITE = VBlank::Graphics::Color.resolve(:white)
 
   private def program(&block)
-    builder = Builder.new
-    builder.instance_eval(&block)
-    builder.finalize_program
-    builder.program
+    VBlank.game("FIXEDSPRITE", consoles: [game_console], plain_ruby: :compiled, &block)
+          .program(console: game_console, variant: VBlank::Testing.variant)
   end
 
   # A green sprite at (100, 60) and a white one at (100, 100), the white one fixed when
-  # +fixed+; +move+ runs every frame inside the game loop.
-  private def two_sprites(fixed:, &move)
+  # +fixed+; every frame the game loop moves the view (+movement+ is :camera) or shakes it once
+  # (:shake).
+  private def two_sprites(fixed:, movement: nil)
     program do
       screen :tiled
       image(:stripe, "#" => :red, "." => :blue) { (["####...."] * 8).join("\n") }
@@ -30,7 +29,8 @@ class TestFixedSprite < Minitest::Test
       frame = var :frame, 0
       game_loop do
         frame += 1
-        instance_exec(frame, &move)
+        camera 3, 0 if movement == :camera
+        shake_screen intensity: 4, frames: 6 if movement == :shake && frame == 1
       end
     end
   end
@@ -46,17 +46,13 @@ class TestFixedSprite < Minitest::Test
   end
 
   def test_the_camera_moves_every_sprite_but_a_fixed_one
-    moved = ->(_frame) { camera 3, 0 }
-
-    assert_equal [97, 97], corners(two_sprites(fixed: false, &moved), frames: 4)
-    assert_equal [97, 100], corners(two_sprites(fixed: true, &moved), frames: 4)
+    assert_equal [97, 97], corners(two_sprites(fixed: false, movement: :camera), frames: 4)
+    assert_equal [97, 100], corners(two_sprites(fixed: true, movement: :camera), frames: 4)
   end
 
   def test_a_shake_moves_every_sprite_but_a_fixed_one
-    shaking = ->(frame) { shake_screen intensity: 4, frames: 6 if frame == 1 }
-
-    plain = corners(two_sprites(fixed: false, &shaking), frames: 3)
-    fixed = corners(two_sprites(fixed: true, &shaking), frames: 3)
+    plain = corners(two_sprites(fixed: false, movement: :shake), frames: 3)
+    fixed = corners(two_sprites(fixed: true, movement: :shake), frames: 3)
 
     refute_equal 100, plain.first, "the shake moves the sprite"
     assert_equal plain.first, fixed.first, "a fixed sprite beside it does not change the other"
@@ -65,7 +61,7 @@ class TestFixedSprite < Minitest::Test
   end
 
   def test_fixed_must_be_true_or_false
-    error = assert_raises(ArgumentError) { two_sprites(fixed: :yes) { nil } }
+    error = assert_raises(ArgumentError) { two_sprites(fixed: :yes) }
 
     assert_match "fixed:", error.message
   end

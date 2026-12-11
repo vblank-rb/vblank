@@ -23,6 +23,13 @@ module LayersGames
     b.program
   end
 
+  # The same, built as a compiled game: a sprite moved or resized in the game is walked, and a
+  # raw Builder cannot play that.
+  private def compiled_program(&block)
+    VBlank.game("LAYERS", consoles: [game_console], plain_ruby: :compiled, &block)
+          .program(console: game_console, variant: VBlank::Testing.variant)
+  end
+
   # Two sprites overlapping in layers that reverse the order they were declared in.
   private def two_reversed_sprites(kind)
     program do
@@ -215,8 +222,18 @@ class TestLayers < Minitest::Test
   # behavior, not a thing in the picture, so it must not trip the rule that refuses an
   # authored `func` — a game says `pulse coin` on the line after it declares the coin.
   def test_an_effect_verb_works_inside_a_layer
-    prog = stacked_game do
+    prog = compiled_program do
+      screen :tiled
+      layers :scenery, :actors, :ui
+      image(:grass, "#" => :green) { (["#" * 8] * 8).join("\n") }
+      image(:guy, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      tiles :terrain, "." => :grass
+
+      layer :scenery do
+        background :world, tiles: :terrain, map: (0...20).map { "." * 30 }
+      end
       layer :actors do
+        sprite :guy, at: [100, 60]
         coin = sprite :guy, at: [50, 50]
         pulse coin, to: 1.5
       end
@@ -254,7 +271,7 @@ class TestLayers < Minitest::Test
   # builds. Nobody wrote them inside the layer block, so they must not be refused as
   # if somebody had.
   def test_a_frame_can_be_paced_from_inside_a_layer_on_a_bitmap_screen
-    prog = program do
+    prog = compiled_program do
       screen :bitmap
       image(:guy, "#" => :red) { (["#" * 8] * 8).join("\n") }
       layers :actors

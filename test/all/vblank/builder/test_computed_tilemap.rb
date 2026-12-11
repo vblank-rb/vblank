@@ -23,9 +23,8 @@ module ComputedTilemapGames
   # A room worked out by the build, with one solid wall tile in the hero's way, and the hero
   # walking right into it while RIGHT is held.
   private def walled_room
-    b = VBlank::Builder.new
     solid8 = (["########"] * 8).join("\n")
-    b.instance_eval do
+    VBlank.game("WALLEDROOM", consoles: [game_console], plain_ruby: :compiled) do
       screen :tiled
       image(:t_wall,  "#" => :blue) { solid8 }
       image(:t_floor, "#" => rgb(8, 8, 8)) { solid8 }
@@ -40,9 +39,7 @@ module ComputedTilemapGames
         wait_vblank
         hero.move :right, by: 2 if held(:right)
       end
-    end
-    b.finalize_program
-    b.program
+    end.program(console: game_console, variant: VBlank::Testing.variant)
   end
 end
 

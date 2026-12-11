@@ -24,6 +24,13 @@ module BigMapsGames
     b.program
   end
 
+  # The same, built as a compiled game: a sprite moved in the loop is walked, and a raw Builder
+  # cannot play that.
+  private def compiled_program(&block)
+    VBlank.game("BIGMAPS", consoles: [game_console], plain_ruby: :compiled, &block)
+          .program(console: game_console, variant: VBlank::Testing.variant)
+  end
+
   # A map with no pattern that repeats every 32 or 64 cells, so a column or row left over
   # from another part of the map, or copied to the wrong place, shows as the wrong colour.
   # With +holes+ two cells in three are empty, for a layer the one behind shows through.
@@ -326,7 +333,7 @@ class TestBigMaps < Minitest::Test
   private def wall_deep_in_a_bigger_room
     field = Array.new(100) { "." * 100 }
     field[80] = ("." * 70) + "#" + ("." * 29)
-    program do
+    compiled_program do
       screen :tiled
       image(:floor, "#" => :green) { (["#" * 8] * 8).join("\n") }
       image(:rock, "#" => :white) { (["#" * 8] * 8).join("\n") }

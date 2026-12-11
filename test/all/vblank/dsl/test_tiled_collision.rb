@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_game"
 
 # Tiled collision: a tileset marks tiles `solid:`, and a sprite told it's `blocked_by`
 # that background stops at those tiles instead of walking through them. The check is
@@ -14,12 +15,12 @@ require "test_helper"
 # The room both files walk the hero through.
 module TiledCollisionGames
   include SharedConstants
+  include CompiledGame
 
   # A 10x5-tile room, floor everywhere but one wall tile at cell (4, 2) -> px (32, 16).
   # A red 8x8 hero starts at +hero_at+; +body+ is the per-frame game-loop code.
   private def scene(hero_at:, &body)
-    builder = Builder.new
-    builder.instance_eval do
+    compiled_game("TILEDWALL") do
       screen :tiled
       image(:wall_t,  "#" => :blue) { SOLID_TILE }
       image(:floor_t, "#" => rgb(8, 8, 8)) { SOLID_TILE }
@@ -31,8 +32,6 @@ module TiledCollisionGames
       hero.blocked_by room
       instance_exec(hero, &body)
     end
-    builder.finalize_program
-    builder.program
   end
 
   # The hero starts at px (16,16) with a wall at px (32,16); holding right, it walks up
@@ -96,8 +95,7 @@ class TestTiledCollision < Minitest::Test
   # tenth pass, and the hero walking right goes through where it stopped before; a wall put
   # down at (8, 2) on the same pass stops it there instead.
   private def with_dungeon_tiles(&body)
-    builder = Builder.new
-    builder.instance_eval do
+    compiled_game("TILEDDOOR") do
       screen :tiled
       image(:wall_t, "#" => :blue) { SOLID_TILE }
       image(:floor_t, "#" => rgb(8, 8, 8)) { SOLID_TILE }
@@ -105,8 +103,6 @@ class TestTiledCollision < Minitest::Test
       tiles :dungeon, "#" => :wall_t, "." => :floor_t, solid: ["#"]
       instance_exec(sprite(:hero_t, at: [16, 16]), &body)
     end
-    builder.finalize_program
-    builder.program
   end
 
   HALL = Ractor.make_shareable(Array.new(5) { |r| (0...10).map { |c| r == 2 && c == 4 ? "#" : "." }.join })
@@ -204,8 +200,7 @@ class TestTiledCollision < Minitest::Test
   # wall in a different column, and the hero walking right in each level is stopped by that
   # level's own wall.
   private def two_levels_with_walls_apart
-    builder = Builder.new
-    builder.instance_eval do
+    compiled_game("TILEDLEVELS") do
       screen :tiled
       image(:wall_t, "#" => :blue) { SOLID_TILE }
       image(:floor_t, "#" => rgb(8, 8, 8)) { SOLID_TILE }
@@ -230,8 +225,6 @@ class TestTiledCollision < Minitest::Test
         call({ 0 => :one, 1 => :two }, number: :state)
       end
     end
-    builder.finalize_program
-    builder.program
   end
 
   def test_a_name_declared_in_two_scenes_stops_the_sprite_at_each_scenes_own_walls

@@ -16,8 +16,7 @@ class TestHardwareSpriteScale < Minitest::Test
   AT = [100, 60].freeze
 
   private def sized_program(size = nil, angle: nil, frames: 2)
-    builder = Builder.new
-    builder.instance_eval do
+    VBlank.game("SIZED", consoles: [game_console], plain_ruby: :compiled) do
       screen :tiled
       image(:floor, "#" => :blue) { (["########"] * 8).join("\n") }
       image(:block, "#" => :red) { BLOCK }
@@ -32,9 +31,7 @@ class TestHardwareSpriteScale < Minitest::Test
         f += 1
         halt if f >= frames
       end
-    end
-    builder.finalize_program
-    builder.program
+    end.program(console: game_console, variant: VBlank::Testing.variant)
   end
 
   # --- friendly guardrails ---

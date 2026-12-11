@@ -27,8 +27,7 @@ module RoomWallsGames
   CAVE = [".....", ".....", "....."].freeze
 
   private def rooms(maps:, walls: nil, solid: ["#"], start: [8, 8])
-    builder = Builder.new
-    builder.instance_eval do
+    VBlank.game("ROOMWALLS", consoles: [game_console], plain_ruby: :compiled) do
       screen :tiled
       image(:wall_t, "#" => :blue) { SOLID_TILE }
       image(:floor_t, "#" => rgb(8, 8, 8)) { SOLID_TILE }
@@ -44,9 +43,7 @@ module RoomWallsGames
         hero.move :right, by: 1
         moved = hero.x
       end
-    end
-    builder.finalize_program
-    builder.program
+    end.program(console: game_console, variant: VBlank::Testing.variant)
   end
 end
 
