@@ -1384,6 +1384,11 @@ end
 
         return range_includes(node, receiver, arguments.first) if range_includes?(receiver, name, arguments, keywords)
 
+        # `each_index` with no block is the places of an Array the game wrote: the Range of them,
+        # which `map` and `each` walk as they walk any Range.
+        block_less = arguments.empty? && node.block.nil?
+        return (0...receiver.size) if name == :each_index && receiver.instance_of?(Array) && block_less
+
         known = [*arguments, *keywords.values].none? { |given| played?(given) || given.is_a?(PlayedRange) || given.is_a?(PlayedArray) }
         return core_call(node, receiver, name, arguments, keywords) if known && CoreEffects.pure?(receiver, name, arguments)
 
