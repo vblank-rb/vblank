@@ -139,9 +139,10 @@ class TestIRDump < Minitest::Test
 
     keywords = call.arguments.arguments.last
     assert_instance_of Prism::KeywordHashNode, keywords
-    # Func's own declared operands (name, fast, loads_first, on_chip, then measure_holding — see
-    # Nodes::Func) come first, in that order; children (this func's two statements) come last, always.
-    assert_equal %i[name fast loads_first on_chip measure_holding children],
+    # Func's own declared operands (name, fast, loads_first, on_chip, measure_holding, then
+    # glyph_rows — see Nodes::Func) come first, in that order; children (this func's two
+    # statements) come last, always.
+    assert_equal %i[name fast loads_first on_chip measure_holding glyph_rows children],
                  keywords.elements.map { |assoc| assoc.key.unescaped.to_sym }
   end
 
