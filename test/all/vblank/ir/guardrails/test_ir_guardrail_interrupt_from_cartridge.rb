@@ -10,11 +10,12 @@ require "stringio"
 # for a moment's sake can leave it in the cartridge — and nothing showed that until a test played
 # the frames that then ran late. The build says so, naming what was insisted on.
 class TestIRGuardrailInterruptFromCartridge < Minitest::Test
-  # How many additions the insisted routine holds: enough to leave the interrupt's routine a
-  # little short of room, but not so many that the insisted routine does not fit itself. Each
-  # round adds `n ^ 1`, a number that does not step evenly from round to round, so the build
-  # writes every round out rather than folding them into one small loop.
-  CROWDING = 1640
+  # The insisted routine holds 40 times 40 additions and 6 times 8 more: enough to leave the
+  # interrupt's routine a little short of room, but not so many that the insisted routine does
+  # not fit itself. Each round adds `((a * 40) + b) ^ 1`, a number that does not step
+  # evenly from round to round. Each loop is short enough to be written out, so the build
+  # writes every round out (one loop of that many rounds is a small played loop on the
+  # compiler).
 
   private def build_warnings(insisted:)
     err = StringIO.new
@@ -26,7 +27,10 @@ class TestIRGuardrailInterruptFromCartridge < Minitest::Test
       ticks = var :ticks, 0
       # A timer twice a frame keeps the interrupt's routine wanted in the quick memory.
       timer(:beat, per_second: 120).on_tick { ticks += 1 }
-      func(:heavy, fast: insisted) { CROWDING.times { |n| total += n ^ 1 } }
+      func(:heavy, fast: insisted) do
+        40.times { |a| 40.times { |b| total += ((a * 40) + b) ^ 1 } }
+        6.times { |a| 8.times { |b| total += total ^ (a + b) } }
+      end
       play_song :tune
       game_loop { call :heavy }
     end
@@ -63,7 +67,8 @@ class TestIRGuardrailInterruptFromCartridge < Minitest::Test
       play_song :tune
       game_loop do
         call :tiny
-        CROWDING.times { |n| total += n ^ 1 }
+        40.times { |a| 40.times { |b| total += ((a * 40) + b) ^ 1 } }
+        6.times { |a| 8.times { |b| total += total ^ (a + b) } }
       end
     end
 
