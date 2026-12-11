@@ -66,6 +66,23 @@ class TestPlayedText < Minitest::Test
     shows_alike(TEXT_AREA, answer, game)
   end
 
+  # Words placed against the screen (`:center`, `:right`,
+  # `within:`) are drawn as words with a room for each number, as a line with `digits:` is: the page
+  # of plain Ruby shows `draw_text "HP #{hp}", :center, 10, :white`.
+  def test_words_with_a_number_are_placed_by_the_screen
+    game = proc do
+      screen :bitmap
+      hp = 3
+      game_loop do
+        hp += 1
+        draw_text "HP #{hp}", :center, 10, :white
+        draw_text "HP #{hp}", :right, 30, :white
+        draw_text "HP #{hp}", :center, 50, :white, within: 10..99
+      end
+    end
+    shows_alike([0, 10, 240, 60], game, game)
+  end
+
   def test_words_kept_in_a_local_and_joined_are_drawn
     game = proc do
       screen :bitmap

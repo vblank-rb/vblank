@@ -464,14 +464,18 @@ module VBlank
 
       # --- where it is handed on ---
 
-      # Is +node+ a `draw_text` given `digits:`, the room each number of its words takes?
-      def drawn_with_room?(node)
+      # Is +node+ a `draw_text` whose words are drawn as pieces, each number in a room of its own?
+      # That is a line given `digits:`, the room each number takes, and a line placed against
+      # the screen
+      # (`:center`, `:left`, `:right` or `within:`), which needs the width of the words, known only
+      # where each number has a room.
+      def drawn_as_pieces?(node)
         return false unless node.name == :draw_text
 
-        written = node.arguments&.arguments&.last
-        written.is_a?(Prism::KeywordHashNode) && written.elements.any? do |element|
-          element.is_a?(Prism::AssocNode) && element.key.is_a?(Prism::SymbolNode) && element.key.unescaped == "digits"
-        end
+        written = node.arguments&.arguments || []
+        written.last.is_a?(Prism::KeywordHashNode) && written.last.elements.any? do |element|
+          element.is_a?(Prism::AssocNode) && element.key.is_a?(Prism::SymbolNode) && %w[digits within].include?(element.key.unescaped)
+        end || written[1].is_a?(Prism::SymbolNode)
       end
 
       # Runs the block with words read as pieces, each number with a room of its own (DSL::TextWithNumbers).

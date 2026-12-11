@@ -51,16 +51,18 @@ module WrittenExamples
     path = File.join(folder, "guide_#{example.line}.rb")
     File.write(path, "proc do\n#{example.code}end\n")
     block = RubyVM::InstructionSequence.compile_file(path).eval
-    return build_and_play_compiled(block) if example.lead != "Refused:" && example.code.match?(/Struct\.new/)
+    return build_and_play_compiled(block) if build_on_compiler?(example)
 
     build_and_play_rewritten(block)
   rescue VBlank::BuildError => e
     raise unless e.message.include?("plain_ruby: :compiled")
 
-    # The Array of Structs of an example is a pool whose `each` is game code, which only the
-    # compiler reads: the example is built there, as a game is.
     build_and_play_compiled(block)
   end
+
+  # Is +example+ built by the compiler, as a game is? A page can say all it shows working is; the rest
+  # (and a refusal) is built by the rewrite.
+  private def build_on_compiler?(example) = example.lead != "Refused:" && example.code.match?(/Struct\.new/)
 
   private def build_and_play_rewritten(block)
     builder = VBlank::Builder.new
@@ -131,6 +133,10 @@ class TestPlainRubyGuide < Minitest::Test
   runs_on_the_main_ractor!
 
   GUIDE = VBlank.root.join("PLAIN_RUBY.md").read
+
+  # The guide's examples shown working are built by the compiler, as a game is. One it shows refused
+  # is still built by the rewrite until the compiler's refusals are the words the page quotes.
+  private def build_on_compiler?(example) = example.lead != "Refused:"
 
   def test_every_example_builds_and_every_refusal_says_what_the_guide_quotes
     problems = example_problems(GUIDE, "PLAIN_RUBY.md")

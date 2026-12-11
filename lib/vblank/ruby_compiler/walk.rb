@@ -1123,7 +1123,7 @@ module VBlank
         # A changing word changes the variable, whatever its arguments did to the number.
         receiver = taken(receiver) unless changed_by_word?(receiver, node.name)
         note_bounce_speed_played(node)
-        if drawn_with_room?(node)
+        if drawn_as_pieces?(node)
           arguments, keywords = words_as_pieces { arguments(node) }
           return apply(node, settled(receiver, node), node.name, arguments, keywords)
         end
