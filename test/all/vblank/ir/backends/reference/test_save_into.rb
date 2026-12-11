@@ -34,12 +34,16 @@ module SaveIntoGames
       second_hearts = var :second_hearts, 0
       file = save_data(:file, copies: 2) { keep hearts, name }
       options = save_data(:options) { keep volume }
-      first_good = 1 if file[0].good?
-      second_good = 1 if file[1].good?
-      second_hearts = file[1].peek(hearts)
-      file[0].load
-      options[0].load
+      passes = 0
       game_loop do
+        if passes == 0
+          first_good = 1 if file[0].good?
+          second_good = 1 if file[1].good?
+          second_hearts = file[1].peek(hearts)
+          file[0].load
+          options[0].load
+        end
+        passes += 1
         if pressed(:a)
           hearts = 7
           file[0].save
