@@ -392,7 +392,7 @@ module VBlank
         # An Array holding values the game works out is taken apart the same way, each item as it
         # was when the Array was made.
         given = given.first.items.map { |item| settled_unless_live(item, node, true) } if names.size > 1 && given.size == 1 && given.first.is_a?(PlayedArray)
-        changed = node.body ? local_writes(node.body).filter_map { |depth, name| name if depth.zero? } : []
+        changed = node.body ? local_writes(node.body).filter_map { |depth, name, approached| name if depth.zero? && !approached } : []
         names.each_with_index.each_with_object({}) do |(name, at), locals|
           taken_apart(node, name, given[at]).each do |each_name, held|
             note_handed_name_written(node, each_name, held) if changed.include?(each_name)

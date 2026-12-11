@@ -342,13 +342,14 @@ module VBlank
         end
       end
 
-      # The locals +node+ writes, each as [depth from the scope being walked, name]. A block inside
+      # The locals +node+ writes, each as [depth from the scope being walked, name], with a third
+      # item :approached for one only `approach!` changes. A block inside
       # counts its own scope, so a write it makes of a local outside it is a scope further out.
       def local_writes(node, offset = 0, found = [])
         if LOCAL_WRITES.any? { |kind| node.is_a?(kind) } && node.depth >= offset
           found << [node.depth - offset, node.name]
         end
-        found << [node.receiver.depth - offset, node.receiver.name] if approach_bang_of_local?(node, offset)
+        found << [node.receiver.depth - offset, node.receiver.name, :approached] if approach_bang_of_local?(node, offset)
         inner = node.is_a?(Prism::BlockNode) || node.is_a?(Prism::LambdaNode) ? offset + 1 : offset
         node.compact_child_nodes.each { |child| local_writes(child, inner, found) }
         found
