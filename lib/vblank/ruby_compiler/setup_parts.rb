@@ -73,7 +73,7 @@ module VBlank
           end
           trace.tap { |each| each.enable(target: setup, target_line: lineno) }
         end
-        traces << watch_rebinds(setup)
+        traces.push(*watch_rebinds(setup))
         yield
       ensure
         traces&.each(&:disable)
@@ -87,6 +87,8 @@ module VBlank
       # (#settle_rebinds).
       def watch_rebinds(setup)
         lines = local_write_lines
+        return if lines.empty?
+
         TracePoint.new(:line) do |point|
           settle_rebinds
           lines.fetch(point.lineno, []).each { |name| note_variable_held(name, point.binding) }
