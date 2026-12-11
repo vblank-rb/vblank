@@ -438,6 +438,8 @@ class TestIRGuardrailIwramBudget < Minitest::Test
     err = StringIO.new
     assert_raises(VBlank::ROMError) do
       VBlank.build("COPIES", console: :gbc, out: StringIO.new, err: err) do
+        def bump(number) = number + 1
+
         packed = table :packed, [10, 20, 30], width: :byte
         at = var :at, 0
         total = var :total, 0
@@ -452,7 +454,7 @@ class TestIRGuardrailIwramBudget < Minitest::Test
           six = packed[at + 5]
           seven = packed[at + 6]
           eight = packed[at + 7]
-          at.increase!(1)
+          at = bump(at)
           total += one + two + three + four + five + six + seven + eight
         end
       end
@@ -465,6 +467,8 @@ class TestIRGuardrailIwramBudget < Minitest::Test
     refute_includes err.string, "`var`."
 
     VBlank.build("NO COPIES", console: :gbc, out: StringIO.new, err: StringIO.new) do
+      def bump(number) = number + 1
+
       packed = table :packed, [10, 20, 30], width: :byte
       at = var :at, 0
       total = var :total, 0
@@ -473,7 +477,7 @@ class TestIRGuardrailIwramBudget < Minitest::Test
         counters.each { |filler| filler.increase!(1) }
         total += packed[at] + packed[at + 1] + packed[at + 2] + packed[at + 3] +
                  packed[at + 4] + packed[at + 5] + packed[at + 6] + packed[at + 7]
-        at.increase!(1)
+        at = bump(at)
       end
     end
   end
