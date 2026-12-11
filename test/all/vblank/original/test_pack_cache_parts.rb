@@ -213,46 +213,68 @@ class TestPackCacheParts < Minitest::Test
     Dir.mktmpdir { |folder| assert_equal %i[first], parts_with_locals(folder).inputs_of(:third) }
   end
 
-  # One object reached from two parts hands a number from one to the other through its instance
-  # variable's game variable (LampPart, test/plain_ruby_game_parts.rb), which no slot shows. Built
-  # alone, the part reading it reaches the variable the other part's build made, and a change to
-  # the writing part would leave the reader's cached slots stale: the build refuses, naming both.
+  # A number the unpacking keeps in an object.
+  class Lamp
+    attr_accessor :lit
+
+    def initialize = @lit = 0
+  end
+
+  # One object made in one part and reached from another hands a number from one to the other
+  # through its instance variable, which no slot shows. Built alone, the part reading it would not
+  # have the number the other part made, and a change to the writing part would leave the reader's
+  # cached slots stale. The compiler refuses the object kept from one part to the next.
   def test_a_part_reading_an_object_another_part_made_is_refused
     Dir.mktmpdir do |folder|
-      error = assert_raises(VBlank::Original::OutsideVariableError) do
-        VBlank::Builder.new.data_pack(from: original(folder), version: "1") do |slots|
-          slots.numbers :switch, count: 1, width: :byte, signed: false
-          slots.numbers :shown, count: 1, width: :byte, signed: false
-          lamp = nil
-          slots.fill_from_copy(:switch) do |copy, into|
-            into[:switch][0] = copy.byte(0)
-            lamp = LampPart.new
-            repeat(1) { lamp.lit = copy.byte(1) }
+      from = original(folder)
+      error = assert_raises(VBlank::RubyCompiler::Refused) do
+        VBlank.game("PARTS", consoles: %i[gba]) do
+          screen :bitmap
+          pack = data_pack(from: from, version: "1") do |slots|
+            slots.numbers :switch, count: 1, width: :byte, signed: false
+            slots.numbers :shown, count: 1, width: :byte, signed: false
+            lamp = nil
+            slots.fill_from_copy(:switch) do |copy, into|
+              into[:switch][0] = copy.byte(0)
+              lamp = Lamp.new
+              repeat(1) { lamp.lit = copy.byte(1) }
+            end
+            slots.fill_from_copy(:shown) { |_copy, into| into[:shown][0] = lamp.lit }
           end
-          slots.fill_from_copy(:shown) { |_copy, into| into[:shown][0] = lamp.lit }
-        end.unpacking_parts
+          pack.unpacking_parts
+          game_loop { clear_screen :black }
+        end.program(console: :gba)
       end
 
-      assert_match(/Part :shown .* part :switch made it.*write it into a slot/m, error.message)
+      assert_match(/kept past the pass/, error.message)
     end
   end
 
-  # An object the game made before its data pack keeps a variable of the game's own build, which
-  # the unpacking, a program of its own, never declares: it would read nothing there.
-  def test_an_unpacking_reading_an_object_made_outside_it_is_refused
+  # An object the game made before its data pack, which the game changes as it plays, is the
+  # unpacking's number as it was made: the unpacking runs as setup does, before the game plays.
+  def test_an_unpacking_reading_an_object_made_outside_it_reads_the_number_it_had
     Dir.mktmpdir do |folder|
-      builder = VBlank::Builder.new
-      lamp = LampPart.new
-      error = assert_raises(VBlank::Original::OutsideVariableError) do
-        builder.data_pack(from: original(folder), version: "1") do |slots|
+      test = self
+      from = original(folder)
+      VBlank.game("PARTS", consoles: %i[gba]) do
+        screen :bitmap
+        lamp = Lamp.new
+        lamp.lit = 7
+        pack = data_pack(from: from, version: "1") do |slots|
           slots.numbers :shown, count: 1, width: :byte, signed: false
           slots.fill_from_copy { |_copy, into| into[:shown][0] = lamp.lit }
         end
-      end
+        test.keep_pack(pack)
+        game_loop { lamp.lit += 1 }
+      end.program(console: :gba)
+      unpacking = @kept_pack.unpacking
 
-      assert_match(/:lamp_part_lit.*outside the unpacking.*inside the `slots.fill_from_copy` block/m, error.message)
+      assert_equal [7], unpacking.slot_bytes_in(unpacking.run_fastest)[:shown].bytes
     end
   end
+
+  # Called by the game block of the test above, to hand back the data pack it declared.
+  def keep_pack(pack) = (@kept_pack = pack)
 
   # Two parts, each asking for steps from a Ruby loop, each made into a table loop
   # (Original::StepTables). Built alone, a part makes the same tables as after the part before it,
