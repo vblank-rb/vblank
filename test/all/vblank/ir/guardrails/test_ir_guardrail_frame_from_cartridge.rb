@@ -17,7 +17,9 @@ class TestFrameFromCartridgeGuardrail < Minitest::Test
     rom = VBlank.build("COLD", console: :gba, code: "ZCLD", maker: "01", out: StringIO.new, err: err) do
       screen :bitmap
       spin = var :spin, 0
-      cold = lambda { 4000.times { |n| spin += 1 + (n.even? ? 5 : -5) } }
+      # Rounds the build knows and writes out, 63 inside 63, make the code a loop of 4000 rounds
+      # made when it was written out; the compiler builds one loop of that many rounds small.
+      cold = lambda { 63.times { |a| 63.times { |b| spin += 1 + ((a + b).even? ? 5 : -5) } } }
       func(:thinking, fast: false) { cold.call } if cold_in_a_func
       game_loop do
         fill_rect 0, 0, 40, 8, :green
@@ -77,7 +79,7 @@ class TestFrameFromCartridgeGuardrail < Minitest::Test
         fill_rect 0, 0, 40, 8, :green
         inline ? summing.call : call(:sums)
         if spin == 1
-          4000.times { |n| spin += 1 + (n.even? ? 5 : -5) }
+          63.times { |a| 63.times { |b| spin += 1 + ((a + b).even? ? 5 : -5) } }
         end
         next unless scenes
 
