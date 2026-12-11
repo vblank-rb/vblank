@@ -68,7 +68,27 @@ module VBlank
           refuse_not_built!(element, "`#{node.slice}`") if (played?(item) && !library_handle?(item)) || item.is_a?(Kinds::Made)
 
           made[key] = item
-        end.tap { |made| @builder.note_hash_made_in_walk(made) }
+        end.tap { |made| made_by_literal(node, made) }
+      end
+
+      # +hash+, what the literal at +node+ made: noted as the walk's own, and where the game was found to write
+      # it (MadeHashKey), its items are variables set here.
+      def made_by_literal(node, hash)
+        site = @builder.variable_site([:made_hash, node.location.start_offset].freeze, place(node))
+        @builder.note_hash_made_in_walk(hash, site)
+        start_made_hash_items(node, hash, site) if !@builder.outside_frame? && made_hash_kept?(site)
+      end
+
+      # Does the game write the Hash that the literal known by +site+ makes, so that its items are
+      # variables?
+      def made_hash_kept?(site) = @places.known?(Places::MadeHashKey.new(site: site))
+
+      # The items of +hash+, which the literal at +node+ made, set into their variables: Ruby makes
+      # the Hash again each time the line runs, so each item starts again as the literal gives it.
+      # The variables are the same ones each time, named by the line.
+      def start_made_hash_items(node, hash, site)
+        @places.note_made_hash(hash, [:"hash_made_on_line_#{node.location.start_line}_column_#{node.location.start_column}"])
+        hash.each { |key, item| write_hash_item(node, hash, key, item) }
       end
 
       # Does Ruby find +key+ by its value alone, as the keys of a Hash the walk made are found?
@@ -154,16 +174,33 @@ module VBlank
       # `hash[key] = given`: the variable of the item at +key+ is given it. A key the Hash lacks would make it
       # longer, which a Hash the console keeps cannot.
       def write_hash_item(node, hash, key, given)
-        # A Hash the walk made itself, from a literal or `to_h`, lives only while its pass is
-        # built: a key added to it is Ruby's own work, and costs the console nothing.
-        return hash[key] = given if hash_made_in_walk?(hash) && !hash.frozen? && !played?(given) && key_found_by_value?(key) &&
-                                    @played_depth.zero?
+        site = @builder.hash_made_site(hash)
+        unless site && made_hash_kept?(site)
+          # A Hash the walk made itself, from a literal or `to_h`, lives only while its pass is
+          # built: a key added to it is Ruby's own work, and costs the console nothing.
+          return hash[key] = given if hash_made_in_walk?(hash) && !hash.frozen? && !played?(given) && key_found_by_value?(key) &&
+                                      @played_depth.zero?
+          return note_made_hash_written(node, hash, key, given, site) if site
+        end
 
         refuse_not_built!(node, "A key added to a Hash") unless hash.key?(key)
         refuse_not_built!(node, "A Hash item at a key that is not a Symbol or a whole number, written") unless key.instance_of?(Symbol) || key.instance_of?(Integer)
         refuse_not_built!(node, "A Hash that no local of setup holds, written") if @places.path_of(hash).nil?
         refuse_frozen!(node, hash)
         assigned(@places.write_field(hash, key, place(node)).write(given, place(node)), given)
+      end
+
+      # `hash[key] = given` where +hash+, made by the literal known by +site+, is written in a way
+      # the build cannot do while building: the game is built again knowing the line (MadeHashKey),
+      # and its items are variables then. This build goes on, and is thrown away.
+      def note_made_hash_written(node, hash, key, given, site)
+        refuse_not_built!(node, "A key added to a Hash") unless hash.key?(key)
+        refuse_not_built!(node, "A Hash item at a key that is not a Symbol or a whole number, written") unless key.instance_of?(Symbol) || key.instance_of?(Integer)
+        unless hash.each_value.all? { |item| item.nil? || [Numeric, Symbol, TrueClass, FalseClass].any? { |kind| item.is_a?(kind) } }
+          refuse_not_built!(node, "A Hash made as the game plays, written, holding more than numbers and names")
+        end
+        @places.note_found(Places::MadeHashKey.new(site: site))
+        given
       end
 
       # What a walk of +hash+ by +name+ goes round (Loops::Rounds), or nil where it is none.

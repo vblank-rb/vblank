@@ -583,10 +583,15 @@ module VBlank
 
       # Notes +hash+ as made by the walk of the game's code (a literal or `to_h` in code that runs
       # as the game plays), which no place of setup holds. It is kept by identity.
-      def note_hash_made_in_walk(hash)
-        (@ruby_compiler_hashes_made ||= {}.compare_by_identity)[hash] = true
+      # +site+ is where a literal made it (#variable_site), which names it from one build to the next.
+      def note_hash_made_in_walk(hash, site = nil)
+        (@ruby_compiler_hashes_made ||= {}.compare_by_identity)[hash] = site || true
         hash
       end
+
+      # The site of the literal that made +hash+ in the walk (#note_hash_made_in_walk), or nil where
+      # it has none.
+      def hash_made_site(hash) = (site = @ruby_compiler_hashes_made&.fetch(hash, nil)) == true ? nil : site
 
       # The walk (Walk) that is writing or reading a local of setup now, or nil.
       attr_reader :walking_body

@@ -75,6 +75,11 @@ module VBlank
       # its kind are known by the site as a path.
       MadeArrayKey = Data.define(:site)
 
+      # A Hash that per-frame code makes with a literal at the line known by +site+ and then writes:
+      # its items are variables of the console, set where the literal runs
+      # (KnownHashes#start_made_hash_items).
+      MadeHashKey = Data.define(:site)
+
       # A place that holds one of several Arrays, +counted+ where it lasts past the pass, and an Array it may hold
       # (ArrayPools). An Array made in per-frame code that takes a row of its pool each time it is made, the size an Array of a
       # pool starts with, and the sizes of the pool of +members+, the newest of +generation+s.
@@ -597,6 +602,15 @@ module VBlank
       def note_made(object, path)
         @made << [object, path]
         forget_unreached
+      end
+
+      # A Hash a literal in per-frame code made, whose items the game changes: reached by +path+,
+      # the line's own, the same from one build to the next. Each time the walk meets the line is a
+      # new Hash at the same path, so the one before is no longer what the path reaches: the
+      # variables of its items are the same ones, set again where the literal runs.
+      def note_made_hash(hash, path)
+        @made.reject! { |_object, made_path| made_path == path }
+        note_made(hash, path)
       end
 
       # Is the local or field +key+ played in this build, as far as the build has seen?
