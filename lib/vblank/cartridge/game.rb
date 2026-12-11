@@ -611,8 +611,16 @@ module VBlank
     #
     # Where a game is read by the compiler (#game_file_compiled?), its file is Ruby's own `require`,
     # since the compiler reads the file as it was written.
-    def require_game_file(name)
+    #
+    # +plain_ruby+ names the front end for the files the calling file brings in, where no `VBlank.game`
+    # of theirs names one: `:rewritten`, for a test of the old source rewrite, since a game that
+    # names no front end is the compiler's.
+    def require_game_file(name, plain_ruby: nil)
       from = caller_locations(1, 1).first.path
+      unless [nil, :compiled, :rewritten].include?(plain_ruby)
+        raise ArgumentError, "plain_ruby: is #{plain_ruby.inspect}. It must be :compiled or :rewritten."
+      end
+      (Ractor.current[FILES_NAMING_REWRITTEN] ||= []) << from if plain_ruby == :rewritten
       path = File.expand_path("#{name}.rb", File.dirname(from))
       if !DSL::PlainRuby.library_file?(path) && game_file_compiled?(from)
         RubyCompiler.record_compiled_game_file(path)
@@ -644,13 +652,17 @@ module VBlank
       loaders = [from, *caller_locations.filter_map(&:absolute_path)].uniq.select { |file| game_file?(file) }
       named = loaders.flat_map { |file| game_file_reading(file).front_ends }
       named = (files_brought_in(loaders) - loaders).flat_map { |file| game_file_reading(file).front_ends } if named.empty?
-      return false if named.include?(:rewritten)
+      return false if named.include?(:rewritten) || loaders.intersect?(Ractor.current[FILES_NAMING_REWRITTEN] || [])
       return true if named.include?(:compiled)
 
       plain_ruby_front_end == :compiled
     end
 
     private
+
+    # Where a Ractor keeps the files that brought in game files with `plain_ruby: :rewritten`
+    # (#require_game_file).
+    FILES_NAMING_REWRITTEN = :vblank_files_naming_rewritten
 
     # What #game_file_compiled? reads of a game's file: the front ends its `game` calls name, and the files it brings
     # in with `require_relative` of a String written out, as full paths.

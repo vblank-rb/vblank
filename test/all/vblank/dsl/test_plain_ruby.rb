@@ -2,7 +2,7 @@
 
 require "test_helper"
 
-VBlank.require_game_file "../../../plain_ruby_helper_part"
+VBlank.require_game_file "../../../plain_ruby_helper_part", plain_ruby: :rewritten
 
 # A game block written in normal Ruby, the way an author sees it: each test plays a tiny game
 # and reads the variables it leaves, on every lowering. What a line is rewritten into is

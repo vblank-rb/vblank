@@ -2,16 +2,16 @@
 
 require "test_helper"
 
-VBlank.require_game_file "../../../fixtures/game_with_two_parts/first"
-VBlank.require_game_file "../../../plain_ruby_game_parts"
-VBlank.require_game_file "../../../plain_ruby_loop_parts"
-VBlank.require_game_file "../../../plain_ruby_named_parts"
-VBlank.require_game_file "../../../plain_ruby_split_counts_named"
-VBlank.require_game_file "../../../plain_ruby_split_counts_changed"
-VBlank.require_game_file "../../../plain_ruby_flagged_bytes_part"
-VBlank.require_game_file "../../../plain_ruby_secret_lift_parts"
-VBlank.require_game_file "../../../plain_ruby_kept_part_hooks"
-VBlank.require_game_file "../../../plain_ruby_name_list_parts"
+VBlank.require_game_file "../../../fixtures/game_with_two_parts/first", plain_ruby: :rewritten
+VBlank.require_game_file "../../../plain_ruby_game_parts", plain_ruby: :rewritten
+VBlank.require_game_file "../../../plain_ruby_loop_parts", plain_ruby: :rewritten
+VBlank.require_game_file "../../../plain_ruby_named_parts", plain_ruby: :rewritten
+VBlank.require_game_file "../../../plain_ruby_split_counts_named", plain_ruby: :rewritten
+VBlank.require_game_file "../../../plain_ruby_split_counts_changed", plain_ruby: :rewritten
+VBlank.require_game_file "../../../plain_ruby_flagged_bytes_part", plain_ruby: :rewritten
+VBlank.require_game_file "../../../plain_ruby_secret_lift_parts", plain_ruby: :rewritten
+VBlank.require_game_file "../../../plain_ruby_kept_part_hooks", plain_ruby: :rewritten
+VBlank.require_game_file "../../../plain_ruby_name_list_parts", plain_ruby: :rewritten
 
 # What files of one game share when each is brought in by `VBlank.require_game_file`.
 class TestPlainRubyParts < Minitest::Test

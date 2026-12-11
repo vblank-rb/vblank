@@ -3,7 +3,7 @@
 require "test_helper"
 require "ruby_answers"
 
-VBlank.require_game_file "../../../ruby_answers_parts"
+VBlank.require_game_file "../../../ruby_answers_parts", plain_ruby: :rewritten
 
 # Plain Ruby game code held to Ruby's own answers (RubyAnswers, test/ruby_answers.rb): each case
 # runs as plain Ruby and as the game, on every lowering, and the names it reads must agree. A

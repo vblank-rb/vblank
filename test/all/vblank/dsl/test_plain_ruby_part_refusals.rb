@@ -15,7 +15,7 @@ class TestPlainRubyPartRefusals < Minitest::Test
 
   Refused = VBlank::DSL::PlainRuby::Refused
 
-  private def bring_in(name) = VBlank.require_game_file("../../../fixtures/game_parts_refused/#{name}")
+  private def bring_in(name) = VBlank.require_game_file("../../../fixtures/game_parts_refused/#{name}", plain_ruby: :rewritten)
 
   def test_a_part_calling_outside_the_game_is_refused
     error = assert_raises(Refused) { bring_in("calls_system") }

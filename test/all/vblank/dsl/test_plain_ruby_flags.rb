@@ -2,7 +2,7 @@
 
 require "test_helper"
 
-VBlank.require_game_file "../../../plain_ruby_game_parts"
+VBlank.require_game_file "../../../plain_ruby_game_parts", plain_ruby: :rewritten
 
 # A plain `true` or `false` instance variable in game code: a flag the build keeps for itself is
 # left alone; one the source shows game code changes is the game's; and one whose test decides
