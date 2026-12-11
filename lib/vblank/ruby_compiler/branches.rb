@@ -348,9 +348,16 @@ module VBlank
         if LOCAL_WRITES.any? { |kind| node.is_a?(kind) } && node.depth >= offset
           found << [node.depth - offset, node.name]
         end
+        found << [node.receiver.depth - offset, node.receiver.name] if approach_bang_of_local?(node, offset)
         inner = node.is_a?(Prism::BlockNode) || node.is_a?(Prism::LambdaNode) ? offset + 1 : offset
         node.compact_child_nodes.each { |child| local_writes(child, inner, found) }
         found
+      end
+
+      # Is +node+ `local.approach!(...)`, which changes the local it is asked of?
+      def approach_bang_of_local?(node, offset)
+        node.is_a?(Prism::CallNode) && node.name == :approach! && node.receiver.is_a?(Prism::LocalVariableReadNode) &&
+          node.receiver.depth >= offset
       end
 
       # --- case ---

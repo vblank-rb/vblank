@@ -23,36 +23,36 @@ class TestApproachBangOnANumber < Minitest::Test
     end
   end
 
-  # Whether the number changes is known only as the game plays, which a number built in is not.
-  def test_a_number_approached_on_one_side_of_a_test_the_game_works_out_is_refused_naming_the_line
-    error = assert_raises(VBlank::RubyCompiler::Refused) do
-      compiled_program do
+  # Whether the number changes is known only as the game plays, so it is kept in a variable.
+  def test_a_number_approached_on_one_side_of_a_test_the_game_works_out_changes_on_that_side_only
+    [[3, 70], [4, 100]].each do |n, x|
+      program = compiled_program do
         screen :bitmap
-        n = var :n, 3
+        count = var :count, n
         game_loop do
-          x = 100
-          x.approach!(0, 30) if n == 3
-          fill_rect x, 0, 4, 4, :white
+          at = 100
+          at.approach!(0, 30) if count == 3
+          fill_rect at, 0, 4, 4, :white
         end
+      end
+
+      assert_equal white, game_player.run(program, frames: 2).screen.pixel(x, 0), "n = #{n}"
+    end
+  end
+
+  def test_a_number_approached_in_a_round_the_game_works_out_changes_once_a_round
+    program = compiled_program do
+      screen :bitmap
+      count = var :count, 3
+      game_loop do
+        at = 100
+        count.times { at.approach!(0, 30) }
+        fill_rect at, 0, 4, 4, :white
       end
     end
 
-    assert_match(/test_approach_bang_on_a_number.rb:\d+/, error.message)
+    assert_equal white, game_player.run(program, frames: 2).screen.pixel(10, 0)
   end
 
-  def test_a_number_approached_in_a_round_the_game_works_out_is_refused_naming_the_line
-    error = assert_raises(VBlank::RubyCompiler::Refused) do
-      compiled_program do
-        screen :bitmap
-        n = var :n, 3
-        game_loop do
-          x = 100
-          n.times { x.approach!(0, 30) }
-          fill_rect x, 0, 4, 4, :white
-        end
-      end
-    end
-
-    assert_match(/test_approach_bang_on_a_number.rb:\d+/, error.message)
-  end
+  private def white = VBlank::Testing.shown(VBlank::Graphics::Color.resolve(:white))
 end

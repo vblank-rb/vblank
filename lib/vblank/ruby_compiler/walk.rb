@@ -1551,9 +1551,6 @@ end
 
       # `local.approach!(target, step)`: the local is set to one step nearer the target.
       def approach_local!(node, receiver, arguments)
-        # The branches look for the lines that write a local before walking a side; this is not one.
-        refuse_not_built!(node, "`approach!` on a number set on one side of a test or round") if @played_depth.positive?
-
         local = node.receiver
         write_local(local, local.name, local.depth, Arithmetic.approach_known(receiver, arguments.first, arguments.last))
       end
