@@ -368,6 +368,22 @@ class TestArrayWalks < Minitest::Test
     end
   end
 
+  def test_an_array_of_structs_walked_with_each_before_the_game_loop
+    agrees("each of Structs in setup", reads: %i[count total n], passes: 4, on: COMPILER) do
+      sparks = [WalkBall.new(1, 5), WalkBall.new(2, 7)]
+      count = 0
+      total = 0
+      sparks.each do |spark|
+        count += 1
+        total += spark.speed
+      end
+      n = 0
+      game_loop do
+        n += count + total
+      end
+    end
+  end
+
   def test_a_block_that_changes_the_game_is_refused
     refused("count that adds", /test_array_walks.rb:\d+: A block given to `count` that changes the game cannot run on the console\./, on: :compiled) do
       xs = [1, 2]
