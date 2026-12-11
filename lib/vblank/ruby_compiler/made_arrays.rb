@@ -11,8 +11,11 @@ module VBlank
     # loops the game runs are open around the line (Walk#repeating_depth), and +node+ is the line's
     # own.
     MadeArray = Data.define(:site, :place, :written, :items, :depth, :node, :settings) do
-      # How a message names it, between backticks.
-      def words = "#{written}` made at `#{place}"
+      # How a message names it, between backticks: the local or field the line gives it to
+      # (`trail = []`), or else the line's own words.
+      def words = "#{given_to || written}` made at `#{place}"
+
+      private def given_to = node.location.start_line_slice[/(@{0,2}\w+)\s*=\s*\z/, 1]
     end
 
     # The Arrays that per-frame code makes, in one build.

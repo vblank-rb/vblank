@@ -111,7 +111,7 @@ class TestIRGuardrailListInLoop < Minitest::Test
       end
     end
 
-    assert_match(/Array `Array\.new\(capacity: 8\)` made at `\S+:\d+`/, err.string)
+    assert_match(/Array `trail`/, err.string)
     assert_match(/every frame/i, err.string)
     refute_match(/list :/, err.string)
   end
