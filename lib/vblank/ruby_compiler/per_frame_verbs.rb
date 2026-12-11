@@ -266,7 +266,7 @@ module VBlank
         # A `stop_when:` written in setup is asked on every turn, so it reads the game's numbers as
         # the loop changes them (ReadingVerbs::STATEMENT_ARGUMENTS).
         where = caller_locations(1, 1).first
-        read_again = settings.key?(:stop_when) && arguments_read_again(:repeat, [count], settings, where)
+        read_again = settings.key?(:stop_when) && arguments_read_again(:repeat, [count], settings, where, only: :played)
         count, settings = read_again.first.first, read_again.last if read_again
         walked = per_frame_block(&block)
         return super(count, **settings, &walked) unless walked && (block.is_a?(WalkedBlock) || !RubyCompiler.records_itself?(block))
@@ -345,7 +345,7 @@ module VBlank
         class_eval(<<~RUBY, __FILE__, __LINE__ + 1)
           def #{name}(*given, **settings, &block)
             where = caller_locations(1, 1).first
-            walked = arguments_read_again(:#{name}, given, settings, where, after_played: true)
+            walked = arguments_read_again(:#{name}, given, settings, where, only: :written)
             return verb_given_game_numbers { super(*walked.first, **walked.last, &block) } if walked
 
             super
