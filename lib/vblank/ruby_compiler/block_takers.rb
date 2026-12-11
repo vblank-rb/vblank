@@ -51,7 +51,7 @@ module VBlank
       # are of a class only today's front end makes.
       HANDLES_TAKING_NONE = {
         "Value" => %i[method_missing], "List" => %i[method_missing], "TextWithNumbers" => %i[method_missing], "Condition" => %i[record_branch then], "Branch" => %i[else],
-        "Background" => %i[with_map_showing_in], "PassJob" => %i[with_step_being_built], "Pool" => %i[explain_kinds_with],
+        "Background" => %i[with_map_showing_in], "PassJob" => %i[with_step_being_built], "Pool" => %i[explain_kinds_with build_routine_body],
         "StructArray" => %i[max min method_missing each sort! sort_by! delete_if reject! count any? minmax each_with_index reverse_each]
       }.transform_values(&:freeze).freeze
 

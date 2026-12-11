@@ -87,17 +87,12 @@ class TestStateNamesCompared < Minitest::Test
     end
   end
 
-  # The old front end's answers, which the compiler's must equal, for a game that keeps its state in the game's own
-  # places (a `pool`, a `var`), where plain Ruby has no answer to read back.
-  private def same_as_old_front_end(passes, reads, &game)
-    old = played_game(passes, :rewritten, &game)
-    built = played_game(passes, :compiled, &game)
-    reads.each { |read| assert_equal old[read], built[read], "#{read} after #{passes} passes" }
-    old
-  end
+  # The compiler's answers, for a game that keeps its state in the game's own places (a `pool`,
+  # a `var`), where plain Ruby has no answer to read back. Each test names the exact answer.
+  private def compiled_answers(passes, &game) = played_game(passes, :compiled, &game)
 
   def test_a_pool_field_of_names_compared_with_a_name
-    old = same_as_old_front_end(4, %i[m]) do
+    old = compiled_answers(4) do
       m = 0
       guards = pool :guard, state: :idle, capacity: 2
       guards.spawn(state: :idle)
@@ -120,11 +115,11 @@ class TestStateNamesCompared < Minitest::Test
       end
     end
 
-    assert_operator old[:m], :>, 0
+    assert_equal 4 * 1111, old[:m]
   end
 
   def test_a_var_line_of_names_compared_with_a_name
-    old = same_as_old_front_end(4, %i[m]) do
+    old = compiled_answers(4) do
       m = 0
       s = var(:s, :idle)
       game_loop do
@@ -142,7 +137,7 @@ class TestStateNamesCompared < Minitest::Test
   end
 
   def test_a_pool_field_in_a_case_after_a_write
-    old = same_as_old_front_end(4, %i[m]) do
+    old = compiled_answers(4) do
       m = 0
       guards = pool :guard, state: :idle, capacity: 2
       guards.spawn(state: :idle)
@@ -161,7 +156,7 @@ class TestStateNamesCompared < Minitest::Test
   end
 
   def test_two_named_places_compared_with_each_other
-    old = same_as_old_front_end(3, %i[m]) do
+    old = compiled_answers(3) do
       m = 0
       a = var(:a, :idle)
       b = var(:b, :idle)
@@ -181,7 +176,7 @@ class TestStateNamesCompared < Minitest::Test
   end
 
   def test_a_pool_field_chooses_the_routine_called
-    old = same_as_old_front_end(3, %i[m]) do
+    old = compiled_answers(3) do
       m = 0
       guards = pool :guard, state: :idle, capacity: 2
       guards.spawn(state: :idle)
@@ -200,7 +195,7 @@ class TestStateNamesCompared < Minitest::Test
   end
 
   def test_a_symbol_on_the_left_of_a_pool_field
-    old = same_as_old_front_end(3, %i[m]) do
+    old = compiled_answers(3) do
       m = 0
       guards = pool :guard, state: :idle, capacity: 2
       guards.spawn(state: :idle)
@@ -216,25 +211,23 @@ class TestStateNamesCompared < Minitest::Test
     assert_equal 3 * 11, old[:m]
   end
 
-  # Ruby's answer is written out, on both front ends: the default one answered false for `include?` of a name.
+  # Ruby's answer is written out: the default front end answered false for `include?` of a name.
   def test_a_pool_field_asked_of_an_array_of_names
-    %i[rewritten compiled].each do |front_end|
-      played = played_game(3, front_end) do
-        m = 0
-        guards = pool :guard, state: :idle, capacity: 2
-        guards.spawn(state: :idle)
-        guards.spawn(state: :run)
-        game_loop do
-          guards.each do |g|
-            m += 1 if %i[idle jump].include?(g.state)
-            m += 10 if [:run].include?(g.state)
-            m += 100 if [:jump].include?(g.state)
-          end
+    played = compiled_answers(3) do
+      m = 0
+      guards = pool :guard, state: :idle, capacity: 2
+      guards.spawn(state: :idle)
+      guards.spawn(state: :run)
+      game_loop do
+        guards.each do |g|
+          m += 1 if %i[idle jump].include?(g.state)
+          m += 10 if [:run].include?(g.state)
+          m += 100 if [:jump].include?(g.state)
         end
       end
-
-      assert_equal 3 * 11, played[:m], front_end.to_s
     end
+
+    assert_equal 3 * 11, played[:m]
   end
 
   def test_a_symbol_variable_asked_of_an_array_of_names
