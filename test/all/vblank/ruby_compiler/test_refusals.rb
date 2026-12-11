@@ -486,7 +486,7 @@ class TestRefusals < Minitest::Test
     refused("once room", /A `once` made as the game plays that gives a RefusedOnceC the game keeps in a room,/, on: :compiled) { m = 0; @a = nil; game_loop { m += 1; @a = RefusedOnceC.new(m) if m == 2; @a.up if @a; x = once { @a }; m += x ? 1 : 2 } }
     refused("no loop room", /An object made as the game plays and kept past the pass, in a game whose per-frame code is/, on: :compiled) { m = 0; @a = RefusedOnceC.new(1); scene(:a) { @a = RefusedOnceC.new(m); @a.up }; call :a }
     refused("call table rec", /A `call` that can come back to the routine it is in, while a local of that routine holds a/, on: :compiled) { m = 0; func(:a) { m += 1; x = m; call [:a, :b], number: m; m += x }; func(:b) { m += 2 }; game_loop { call :a } }
-    refused("var in part", /A field that holds a `var` line's number, and that the game changes,/, on: :compiled) { m = 0; v = var(:v, 3); a = RefusedOnceA.new(v); game_loop { m += 1; a.n += 1; m += a.n } }
+    agrees("var in part", reads: %i[m], passes: 2, on: COMPILER) { m = 0; v = var(:v, 3); a = RefusedOnceA.new(v); game_loop { m += 1; a.n += 1; m += a.n } }
   end
 
   def test_objects_kept_in_places
