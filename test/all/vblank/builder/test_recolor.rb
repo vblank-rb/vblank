@@ -2,6 +2,7 @@
 
 require "test_helper"
 require "differential"
+require "compiled_program"
 
 # The games these tests play, shared with the Advance cartridge's own test of the same colours
 # (test/lowering/gba/vblank/builder/test_recolor_cartridge.rb).
@@ -128,6 +129,7 @@ end
 # is in it. The Advance cartridge's own pixels are read in
 # test/lowering/gba/vblank/builder/test_recolor_cartridge.rb.
 class TestRecolor < Minitest::Test
+  include CompiledProgram
   include Differential
   include RecolorGames
 
@@ -317,7 +319,12 @@ class TestRecolor < Minitest::Test
   # --- pools ---
 
   private def guards_drawn_with_the_list
-    built do
+    compiled_program do
+      screen :tiled
+      image :ship, width: 8, height: 8, data: SHIP, colors: OWN
+      colors :slot, SLOT
+      colors :warm, WARM
+      colors :cold, COLD
       guards = pool :guard, x: 0, y: 0, capacity: 4, image: :ship
       guards.spawn x: 40, y: 40
       guards.spawn x: 80, y: 40

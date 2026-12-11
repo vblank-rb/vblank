@@ -2,6 +2,7 @@
 
 require "test_helper"
 require "differential"
+require "compiled_program"
 require "stringio"
 
 # A variable that holds a name: `var :mode, :title`, `mode = :playing`, `call mode`.
@@ -16,6 +17,7 @@ require "stringio"
 # that each instance of a pool keeps its own, and that the set of names is complete even when
 # one of them is first used deep inside another routine.
 class TestNameVariables < Minitest::Test
+  include CompiledProgram
   include Differential
 
   private def program_with(&block)
@@ -101,20 +103,19 @@ class TestNameVariables < Minitest::Test
   # The case a pool wants: thirty guards, each in its own state, and one line inside `each`
   # running a different routine for every one of them.
   def test_each_pooled_instance_keeps_its_own_state
-    program = program_with do
+    program = compiled_program do
       screen :bitmap
       idled = var :idled, 0
       chased = var :chased, 0
       guards = pool :guard, x: 0, state: :idle, capacity: 8
-      b = self
-      b.func(:idle) { idled += 1 }
-      b.func(:chase) { chased += 1 }
+      func(:idle) { idled += 1 }
+      func(:chase) { chased += 1 }
       guards.spawn(x: 0)                  # takes the state it was declared with
       guards.spawn(x: 1, state: :chase)   # ...and this one is given another
       guards.spawn(x: 2, state: :chase)
       game_loop do
-        guards.each { |g| b.call g.state }
-        b.halt
+        guards.each { |g| call g.state }
+        halt
       end
     end
     interpreted = game_player.run(program)
@@ -124,18 +125,17 @@ class TestNameVariables < Minitest::Test
   end
 
   def test_an_instance_can_change_its_own_state
-    program = program_with do
+    program = compiled_program do
       screen :bitmap
       chased = var :chased, 0
       guards = pool :guard, x: 0, state: :idle, capacity: 8
-      b = self
-      b.func(:idle) { nil }
-      b.func(:chase) { chased += 1 }
+      func(:idle) { nil }
+      func(:chase) { chased += 1 }
       guards.spawn(x: 0)
       game_loop do
         guards.each do |g|
           g.state = :chase if g.state == :idle
-          b.call g.state
+          call g.state
         end
       end
     end

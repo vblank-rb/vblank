@@ -1,17 +1,23 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 
 # Reading a game's collections after a run. A test reads a variable with `run[:score]`; a
 # list, and every field of a pool, is read the same way — by the name the game declared it
 # with — rather than by reaching into how the interpreter happens to keep them.
 class TestReadingCollections < Minitest::Test
+  include CompiledProgram
+
   private def ran(frames: 3, &block)
     builder = Builder.new
     builder.instance_eval(&block)
     builder.finalize_program
     game_player.run(builder.program, frames: frames)
   end
+
+  # A pool's `each` is game code, so a game that walks one is built on the compiler.
+  private def ran_compiled(frames: 3, &game) = game_player.run(compiled_program(&game), frames: frames)
 
   def test_a_list_reads_back_what_the_game_put_in_it
     run = ran do
@@ -56,7 +62,7 @@ class TestReadingCollections < Minitest::Test
   # where the slot is free. Slots are handed out from the last one down, so the first spawn
   # is in the last slot — the same slot the console gives it.
   def test_a_pool_field_reads_per_slot
-    run = ran(frames: 2) do
+    run = ran_compiled(frames: 2) do
       guards = pool :guard, x: 0, hp: 3, capacity: 4
       guards.spawn(x: 10)
       guards.spawn(x: 20, hp: 1)

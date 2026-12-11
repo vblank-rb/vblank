@@ -2,12 +2,14 @@
 
 require "test_helper"
 require "differential"
+require "compiled_program"
 
 # A pose picked by a number the game works out: `hero.face [:a, :b, :c], showing: step`.
 # An animation step, a state, a variant of an effect — the pose a game wants is usually a
 # number, and written as a test per pose it is code that grows with the poses. This reads the
 # pose out of a table instead, so a hundred poses cost what three do.
 class TestFaceShowing < Minitest::Test
+  include CompiledProgram
   include Differential
 
   # A 16x8 picture with a mark at column +n+, so which pose shows can be told from a pixel.
@@ -94,7 +96,7 @@ class TestFaceShowing < Minitest::Test
   end
 
   def test_each_instance_of_a_pool_picks_its_own
-    game = built do
+    game = compiled_program do
       screen :tiled
       names = (0...3).map do |n|
         image(:"pose#{n}", "." => :transparent, "#" => :red) { TestFaceShowing.marked(n * 4) }

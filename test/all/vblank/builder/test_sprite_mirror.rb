@@ -2,6 +2,7 @@
 
 require "test_helper"
 require "differential"
+require "compiled_program"
 
 # A pose may be another pose mirrored, storing no pixels of its own.
 #
@@ -15,6 +16,7 @@ require "differential"
 # right of centre facing the other way, not jump. That is why almost every test here
 # compares the two backends over a played cycle rather than counting bytes.
 class TestSpriteMirror < Minitest::Test
+  include CompiledProgram
   include Differential
 
   CANVAS = 32
@@ -159,8 +161,7 @@ class TestSpriteMirror < Minitest::Test
     canvas = CANVAS
     clear = CLEAR
     right = lopsided(6, 4)
-    builder = Builder.new
-    builder.instance_eval do
+    program = compiled_program do
       screen :tiled
       image :guard_r, width: canvas, height: canvas, data: right, transparent: clear
       guards = pool :guard, x: 0, y: 0, capacity: 4,
@@ -169,9 +170,8 @@ class TestSpriteMirror < Minitest::Test
       guards.spawn x: 120, y: 40
       game_loop { guards.each { |g| g.face :left } }
     end
-    builder.finalize_program
 
-    assert_backends_agree(builder.program, frames: 8)
+    assert_backends_agree(program, frames: 8)
   end
 
   def test_mirroring_a_picture_that_is_not_defined_says_so

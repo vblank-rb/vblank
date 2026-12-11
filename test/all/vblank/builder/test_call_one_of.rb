@@ -2,6 +2,7 @@
 
 require "test_helper"
 require "differential"
+require "compiled_program"
 
 # A call picked by number: `call [:op_end, :op_wait, ...], number: opcode`.
 #
@@ -25,6 +26,7 @@ end
 # test/lowering/gba/vblank/builder/test_call_one_of_cartridge.rb, which builds its games the same
 # way (CallOneOfGames).
 class TestCallOneOf < Minitest::Test
+  include CompiledProgram
   include Differential
   include CallOneOfGames
 
@@ -70,20 +72,19 @@ class TestCallOneOf < Minitest::Test
   # The case the feature is for: each instance of a pool carries its own number, so one line
   # inside `each` runs a different routine for every one of them.
   def test_each_pooled_instance_picks_its_own_routine
-    program = program_with do
+    program = compiled_program do
       screen :bitmap
       walked = var :walked, 0
       waited = var :waited, 0
       scripts = pool :script, step: 0, capacity: 4
-      b = self
-      b.func(:op_walk) { walked += 1 }
-      b.func(:op_wait) { waited += 1 }
+      func(:op_walk) { walked += 1 }
+      func(:op_wait) { waited += 1 }
       scripts.spawn(step: 0)
       scripts.spawn(step: 1)
       scripts.spawn(step: 1)
       game_loop do
-        scripts.each { |s| b.call %i[op_walk op_wait], number: s.step }
-        b.halt
+        scripts.each { |s| call %i[op_walk op_wait], number: s.step }
+        halt
       end
     end
     interpreted = game_player.run(program)

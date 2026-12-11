@@ -1,11 +1,14 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 
 # The bounce verb: a number that has reached either end of a range turns its speed round, so a
 # ball that walks into a wall comes back off it. It only changes the speed; the number itself
 # stays where it is. These tests play small games and read what they leave behind.
 class TestBounce < Minitest::Test
+  include CompiledProgram
+
   # Build through the DSL and play it, returning the player (read a variable with i[:name]).
   private def interpret(&block)
     builder = Builder.new
@@ -116,13 +119,15 @@ class TestBounce < Minitest::Test
   end
 
   def test_the_speed_may_be_a_pool_field
-    i = interpret do
+    i = game_player.run(compiled_program do
       turned = var :turned, 0
       balls = pool :ball, x: 0, dx: 0, capacity: 2
       balls.spawn x: 100, dx: 3
-      balls.each { |ball| ball.x.bounce! ball.dx, 0..100 }
-      balls.each { |ball| turned = ball.dx }
-    end
+      game_loop do
+        balls.each { |ball| ball.x.bounce! ball.dx, 0..100 }
+        balls.each { |ball| turned = ball.dx }
+      end
+    end)
 
     assert_equal(-3, i[:turned])
   end

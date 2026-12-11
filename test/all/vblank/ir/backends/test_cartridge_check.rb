@@ -1,10 +1,13 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 
 # What a checked run says when two sides disagree, with no emulator: a stand-in for a console's run that
 # plays the program on the interpreter too, and changes what the test tells it to.
 class TestCartridgeCheck < Minitest::Test
+  include CompiledProgram
+
   Comparison = VBlank::IR::Backends::RunComparison
 
   # Everything CartridgeCheck asks of a console's run.
@@ -118,8 +121,7 @@ class TestCartridgeCheck < Minitest::Test
 
   # A plain repeat beside the pool's walk: only the walk's own count is left out of the comparison.
   private def walking_and_repeating
-    b = Builder.new
-    b.instance_eval do
+    compiled_program do
       total = var :total, 0
       guards = pool :guard, x: 0, capacity: 4
       guards.spawn(x: 3)
@@ -128,8 +130,6 @@ class TestCartridgeCheck < Minitest::Test
         guards.each { |guard| guard.x += 1 }
       end
     end
-    b.finalize_program
-    b.program
   end
 
   def test_the_count_of_a_plain_repeat_is_still_compared
@@ -150,8 +150,7 @@ class TestCartridgeCheck < Minitest::Test
 
   # Two things of a pool walked every pass, each adding its place to a variable of the game's.
   private def walking
-    b = Builder.new
-    b.instance_eval do
+    compiled_program do
       total = var :total, 0
       guards = pool :guard, x: 0, capacity: 4
       guards.spawn(x: 3)
@@ -163,8 +162,6 @@ class TestCartridgeCheck < Minitest::Test
         end
       end
     end
-    b.finalize_program
-    b.program
   end
 
   # A pool walk's own numbers are the build's, made for the walk: no game names them, and every walk

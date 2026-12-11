@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 
 # A routine the game declares and nothing ever calls. It is still put in the cartridge, and it
 # never runs, so a game that forgot the `call` looks right in the code and does nothing on
@@ -8,6 +9,8 @@ require "test_helper"
 # count as a call, because a warning about a routine that does run sends the author to delete
 # working code.
 class TestIRGuardrailRoutineNeverCalled < Minitest::Test
+  include CompiledProgram
+
   Guardrails = VBlank::IR::Guardrails
 
   private def findings(&block)
@@ -16,6 +19,12 @@ class TestIRGuardrailRoutineNeverCalled < Minitest::Test
     builder.finalize_program
     Guardrails::Validator.new(checks: [Guardrails::Checks::RoutineNeverCalled.new])
                          .run(builder.program, autofix: false).findings
+  end
+
+  # A pool's `each` is game code, so a game that walks one is built on the compiler.
+  private def compiled_findings(&game)
+    Guardrails::Validator.new(checks: [Guardrails::Checks::RoutineNeverCalled.new])
+                         .run(compiled_program(&game), autofix: false).findings
   end
 
   def test_a_routine_nothing_calls_is_named
@@ -130,7 +139,7 @@ class TestIRGuardrailRoutineNeverCalled < Minitest::Test
   end
 
   def test_a_routine_of_a_pool_called_inside_its_walk_is_quiet
-    assert_empty(findings do
+    assert_empty(compiled_findings do
       screen :bitmap
       guards = pool :guard, x: 0, capacity: 4
       guards.func(:chase) { |g| g.x += 1 }
