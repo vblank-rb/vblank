@@ -5,7 +5,7 @@ module VBlank
     module Guardrails
       module Checks
         # An error about a song with a note that falls by a set number of steps every tick (`fall:` on its
-        # Score::Note) on a console whose build does not make that yet:
+        # `Score::Note`) on a console whose build does not make that yet:
         #
         # > This game is built for the <console>. The song <name> has a note with `fall:`, and the
         # > <console>'s build does not make that yet. To fix this, remove `fall:` from its notes, or
