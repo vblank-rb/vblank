@@ -17,7 +17,11 @@
 # is the compiler's bug or the rewrite's, and Ruby says which.
 #
 # Included by test/all/vblank/dsl/test_plain_ruby_answers.rb, which holds the cases.
+require "object_array_reading"
+
 module RubyAnswers
+  include ObjectArrayReading
+
   # A count of the times a game is built, which the game's setup adds to (`builds << :built`). A build puts back what a
   # game keeps outside it before it runs setup again (RubyCompiler::OutsideState): a local around the game's block, an
   # Array it holds, and an object's own variables among them, so a count kept in any of those would read one build. The
@@ -370,7 +374,10 @@ module RubyAnswers
     when Array
       return player.list(read) unless ruby.first.is_a?(Struct)
 
-      fields = ruby.first.members.map { |field| player.pool(read, field) }
+      kind = ruby.first.class
+      return things_in(player, read, kind).sort if VBlank::DSL::StructSettings.drawing_of(kind).empty?
+
+      fields = kind.members.map { |field| player.pool(read, field) }
       fields.transpose.reject { |thing| thing.first.nil? }.sort
     else
       return yield if block_given? && player.respond_to?(:var?) && !player.var?(read)

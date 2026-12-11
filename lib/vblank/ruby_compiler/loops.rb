@@ -507,11 +507,26 @@ module VBlank
         iterate(node, node.receiver ? taken(receiver_value(node, node.name)) : @self)
       end
 
+      # Is +node+ `tap` given a block, on an object the game made?
+      def tap_of_object?(node, receiver)
+        node.name == :tap && receiver.is_a?(Kinds::Made) && core_method?(receiver, :tap, Kernel)
+      end
+
+      # `object.tap { |it| ... }` at +node+, on an object the game made: the block walked
+      # once, handed the object, which is the answer, so what it changes shows through every name.
+      def tapped(node, object, block)
+        refuse_not_built!(node, "`tap` given arguments") if node.arguments
+        given = own_block_at(block, :tap)
+        given.walk.walk_own_block(given, self, [object], node, wanted: false)
+        object
+      end
+
       # The call at +node+, given a block, made on +receiver+, Taken.
       def iterate(node, receiver)
         block = node.block
         receiver = scene_or_game(node, receiver, node.name) if receiver.is_a?(DSL::Scene)
         return once(node) if node.receiver && once_on_builder?(node, receiver)
+        return tapped(node, receiver, block) if tap_of_object?(node, receiver)
         return verb_with_block(node, receiver, block) if block_verb?(receiver, node.name)
         return both_now_sides(node, receiver, block) if library_walk? && both_now_sides_asked?(node, receiver)
         return known_with_block(node, receiver, block) if library_walk? && !receiver.equal?(@builder) && known_walk_receiver?(node, receiver)
