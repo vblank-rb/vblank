@@ -102,11 +102,10 @@ class TestOrphanedExpression < Minitest::Test
   end
 
   def test_a_pool_fields_old_word_names_the_field
-    findings = findings_for do
+    findings = compiled_findings_for do
       screen :bitmap
       guards = pool :guard, x: 0, capacity: 4
-      guards.each { |g| g.x.clamp 0, 239 }
-      halt
+      game_loop { guards.each { |g| g.x.clamp 0, 239 } }
     end
 
     assert_match(/write `x\.clamp!`/, findings.first.message)
@@ -161,25 +160,25 @@ class TestOrphanedExpression < Minitest::Test
   # Mutating a pool field goes through a handle whose node is never read, so it looked
   # unparented; and spawning checks each field the same way a list checks an item.
   def test_working_a_pool_is_not_reported
-    assert_nothing_reported {
+    assert_nothing_reported(compiled: true) {
       screen :bitmap
       sparks = pool :spark, x: 0, y: 0, vy: 0, capacity: 8
       sparks.spawn(x: 10, y: 0, vy: 2)
-      sparks.each do |s|
-        s.y += s.vy
-        s.remove if s.y > 160
+      game_loop do
+        sparks.each do |s|
+          s.y += s.vy
+          s.remove if s.y > 160
+        end
       end
-      halt
     }
   end
 
   def test_a_pool_field_holding_a_fraction_is_not_reported
-    assert_nothing_reported {
+    assert_nothing_reported(compiled: true) {
       screen :bitmap
       drops = pool :drop, y: 0.0, vy: 0.0, capacity: 8
       drops.spawn(y: 0.0, vy: 1.5)
-      drops.each { |d| d.y += d.vy }
-      halt
+      game_loop { drops.each { |d| d.y += d.vy } }
     }
   end
 
@@ -190,7 +189,7 @@ class TestOrphanedExpression < Minitest::Test
   # a kind of thing with no picture, in a cast that each run a routine to draw — left that
   # unused, and the game was told it had worked out a number and thrown it away.
   def test_a_pool_routine_that_does_nothing_with_its_instance_is_not_reported
-    assert_nothing_reported {
+    assert_nothing_reported(compiled: true) {
       screen :bitmap
       things = pool :things, x: 0, y: 0, capacity: 2
       things.func(:thing_waits) { |_thing| }
@@ -228,7 +227,7 @@ class TestOrphanedExpression < Minitest::Test
   # instance is in can be read and worked from, and not written over.
   def test_the_slot_a_pool_routine_is_handed_cannot_be_written_over
     error = assert_raises(ArgumentError) do
-      findings_for do
+      compiled_findings_for do
         screen :bitmap
         things = pool :things, x: 0, y: 0, capacity: 2
         things.func(:thing_jumps) { |thing| thing.index.store! 1 }
@@ -242,12 +241,11 @@ class TestOrphanedExpression < Minitest::Test
   # ...and a number that really is worked out and dropped inside such a routine still is
   # reported, at the routine's own line.
   def test_a_number_thrown_away_inside_a_pool_routine_is_reported_at_its_line
-    line = nil
-    findings = findings_for do
+    line = __LINE__ + 5
+    findings = compiled_findings_for do
       screen :bitmap
       things = pool :things, x: 0, y: 0, capacity: 2
       things.func(:thing_drifts) do |thing|
-        line = __LINE__ + 1
         thing.x + 1
       end
       game_loop { things.each { call :thing_drifts } }
@@ -341,10 +339,19 @@ class TestOrphanedExpression < Minitest::Test
     Checks::OrphanedExpression.new(builder.expressions).detect(program)
   end
 
+  # The block is built on the compiler, as a game is (Cartridge::EvaluatedGame): a pool's `each` is
+  # game code, which only the compiler reads.
+  def compiled_findings_for(&block)
+    game = VBlank::RubyCompiler.game_block(block, VBlank::RubyCompiler::Settings.new)
+    evaluated = VBlank::Cartridge::EvaluatedGame.new(game)
+    Checks::OrphanedExpression.new(evaluated.expressions).detect(evaluated.program)
+  end
+
   # Assert nothing was reported, saying where rather than dumping the whole finding —
   # a finding holds a Value, which holds the builder, which inspects to several pages.
-  def assert_nothing_reported(&block)
-    reported = findings_for(&block).map(&:source)
+  def assert_nothing_reported(compiled: false, &block)
+    found = compiled ? compiled_findings_for(&block) : findings_for(&block)
+    reported = found.map(&:source)
 
     assert_empty reported, "ordinary code was reported as an expression nobody kept"
   end

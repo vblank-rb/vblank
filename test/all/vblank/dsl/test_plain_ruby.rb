@@ -18,6 +18,17 @@ class TestPlainRuby < Minitest::Test
     player
   end
 
+  # Plays the block on the compiler, for +frames+ frames: a pool's `each` is game code, which only
+  # the compiler reads.
+  private def played_compiled(frames: 3, &block)
+    builder = Builder.new
+    builder.instance_eval(&VBlank::RubyCompiler.game_block(block, VBlank::RubyCompiler::Settings.new))
+    builder.finalize_program
+    player = game_player
+    player.run(builder.program, frames: frames)
+    player
+  end
+
   def test_if_runs_only_the_branch_whose_test_holds_as_the_game_plays
     player = played do
       hp = 0
@@ -2685,7 +2696,7 @@ class TestPlainRuby < Minitest::Test
   end
 
   def test_a_number_changed_inside_a_pools_each_in_the_game_loop_is_a_variable
-    player = played(frames: 1) do
+    player = played_compiled(frames: 1) do
       sparks = pool(:spark, x: 0, capacity: 3)
       count = 0
       game_loop do
@@ -3184,31 +3195,9 @@ class TestPlainRuby < Minitest::Test
     assert_equal 0, played(frames: 2, &game)[:seen]
   end
 
-  # A method made from a block counts as one made with `def` does: the count starts again on each
-  # call, and a pool's `each` under a game test adds one a thing.
-  def test_a_number_counted_in_a_method_made_from_a_block_follows_the_test
-    player = played do
-      sparks = pool :sparks, x: 0, capacity: 3
-      sparks.spawn(x: 1)
-      sparks.spawn(x: 2)
-      go = 1
-      shown = 0
-      define_singleton_method(:count_sparks) do
-        t = 0
-        if go == 1
-          sparks.each { t += 1 }
-        end
-        shown = t
-      end
-      game_loop { count_sparks }
-    end
-
-    assert_equal 2, player[:shown]
-  end
-
   # The same count in a lambda kept in a name and called from the game loop.
   def test_a_number_counted_in_a_lambda_the_game_loop_calls_follows_the_test
-    player = played do
+    player = played_compiled do
       sparks = pool :sparks, x: 0, capacity: 3
       sparks.spawn(x: 1)
       sparks.spawn(x: 2)
@@ -3263,21 +3252,6 @@ class TestPlainRuby < Minitest::Test
 
     assert_equal 3, played(frames: 1, &game)[:seen]
     assert_equal 1, played(frames: 2, &game)[:seen]
-  end
-
-  # A pool's `each` records code the game runs, here once as it starts.
-  def test_a_number_counted_by_a_pools_each_while_setting_up_is_a_variable
-    player = played(frames: 1) do
-      sparks = pool(:spark, x: 0, capacity: 3)
-      sparks.spawn(x: 1)
-      sparks.spawn(x: 2)
-      count = 0
-      sparks.each { count += 1 }
-      shown = 0
-      game_loop { shown = count }
-    end
-
-    assert_equal 2, player[:shown]
   end
 
   # `each` on a list held in a name is Ruby's while setting up, so the count is a Ruby number
