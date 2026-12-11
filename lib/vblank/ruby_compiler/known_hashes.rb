@@ -60,7 +60,7 @@ module VBlank
           refuse_not_built!(element, "`#{element.slice}` in a Hash") unless element.is_a?(Prism::AssocNode)
 
           key = value(element.key)
-          unless VALUE_KEYS.any? { |kind| key.instance_of?(kind) }
+          unless VALUE_KEYS.any? { |kind| key.instance_of?(kind) } || library_value_key?(key)
             refuse_not_built!(element.key, "A Hash key worked out by the game")
           end
 
@@ -70,6 +70,11 @@ module VBlank
           made[key] = item
         end
       end
+
+      # Is +key+ a value object of VBlank's own, a `Data` the library made known while building,
+      # such as a tile of a data pack's slot (`pack[:video].tile(2)`)? Ruby finds it by what it
+      # holds, and it holds nothing the game works out.
+      def library_value_key?(key) = key.is_a?(Data) && key.class.name.to_s.start_with?("VBlank::")
 
       # Is +item+ a variable of the game that VBlank's own code names, as a Hash of them does (`{
       # left: left }`)?

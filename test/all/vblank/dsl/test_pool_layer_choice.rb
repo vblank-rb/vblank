@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 
 # A pool whose things change which layer they are in while the game runs (Pool#put_in_layer), in a
 # room of one background every console shows: a blue arch over the left half of the screen. Two
@@ -8,18 +9,15 @@ require "test_helper"
 # Rooms of two backgrounds, and the cartridge read back, are in
 # test/console/gba/vblank/dsl/test_pool_layer_choice_on_the_advance.rb.
 class TestPoolLayerChoice < Minitest::Test
+  include CompiledProgram
+
   RED = VBlank::Graphics::Color.resolve(:red)
   BLUE = VBlank::Graphics::Color.resolve(:blue)
 
   # Each guard's two pixels: under the arch, then clear of it.
   GUARDS = [[[100, 66], [108, 66]], [[100, 98], [108, 98]]].freeze
 
-  private def program(&block)
-    b = Builder.new
-    b.instance_eval(&block)
-    b.finalize_program
-    b.program
-  end
+  private def program(&) = compiled_program(&)
 
   private def arch(depth)
     program do

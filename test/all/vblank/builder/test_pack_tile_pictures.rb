@@ -84,8 +84,7 @@ module PackTilePictureGames
   # LAIR_BELT_TURNS-th pass on.
   private def lair_game_and_file(folder, options: VBlank::Cartridge::Options.new, group_in_lair: false)
     from = lair_original(folder)
-    b = VBlank::Builder.new(options: options)
-    b.instance_eval do
+    game = compiled_evaluated(options) do
       screen :tiled
       pack = data_pack from: from, version: "1" do |slots|
         slots.tiles :video, at: TILES_AT, count: PLACES.length
@@ -105,15 +104,14 @@ module PackTilePictureGames
       state = var :state, 0
       pass = var :pass, 0
       tick = var :tick, 0
-      belt_of = -> { tile_pictures :conveyor, tiles: { pack[:video].tile(2) => pack[:belt].tiles(0, across: BELT.length) } }
       # Before both scenes: the title draws from the slot :video too, and is declared first. With
       # +group_in_lair+ it is declared at the top of the lair instead, before the lair's background.
-      conveyor = belt_of.call unless group_in_lair
+      conveyor = tile_pictures :conveyor, tiles: { pack[:video].tile(2) => pack[:belt].tiles(0, across: BELT.length) } unless group_in_lair
       scene(:title) do
         background :sign, tiles: pack[:video], map: pack[:title_map], colors: pack[:title_colors], across: TITLE_WORDS.length
       end
       scene(:lair) do
-        conveyor = belt_of.call if group_in_lair
+        conveyor = tile_pictures :conveyor, tiles: { pack[:video].tile(2) => pack[:belt].tiles(0, across: BELT.length) } if group_in_lair
         background :machine, tiles: pack[:video], map: pack[:lair_map], colors: pack[:lair_colors], across: LAIR_WORDS.length
         tick += 1
         conveyor.show 1 if tick == LAIR_BELT_TURNS
@@ -125,8 +123,7 @@ module PackTilePictureGames
         call({ 0 => :title, 1 => :lair }, number: :state)
       end
     end
-    b.finalize_program
-    [b.program, b.made_data_pack_file]
+    [game.program, game.made_data_pack_file]
   end
 
   # A map of +cells+ cells for #title_belt_game_and_file: still tiles in both banks and each way
@@ -159,8 +156,7 @@ module PackTilePictureGames
                                       settings_file: File.join(folder, "made_up.yml"),
                                       releases: { "Test" => { "sha1" => Digest::SHA1.hexdigest(copy), "size" => copy.bytesize } })
     lists = { other: OTHER, later: LATER }.transform_values { |colors| colors.each_with_index.map { |color, at| at.zero? ? :transparent : color } }
-    b = VBlank::Builder.new(options: options)
-    b.instance_eval do
+    game = compiled_evaluated(options) do
       screen :tiled
       pack = data_pack from: from, version: "1" do |slots|
         slots.tiles :video, at: TILES_AT, count: PLACES.length
@@ -179,8 +175,7 @@ module PackTilePictureGames
         wait_vblank
       end
     end
-    b.finalize_program
-    [b.program, b.made_data_pack_file]
+    [game.program, game.made_data_pack_file]
   end
 
   # A Super Nintendo original whose moving cell is written by the game, as a retail game writes
@@ -206,8 +201,7 @@ module PackTilePictureGames
   private def written_cell_game_and_file(folder, options: VBlank::Cartridge::Options.new)
     tiles = [*WRITTEN_VIDEO, *BELT].map(&MadeUpOriginalLayouts::FOUR_PLANES).join
     from = original(folder, :snes, tiles, WRITTEN_MAP)
-    b = VBlank::Builder.new(options: options)
-    b.instance_eval do
+    game = compiled_evaluated(options) do
       screen :tiled
       pack = data_pack from: from, version: "1" do |slots|
         slots.tiles :video, at: TILES_AT, count: WRITTEN_VIDEO.length, colors: 16
@@ -233,8 +227,7 @@ module PackTilePictureGames
       end
       game_loop { call({ 0 => :stage }, number: :where) }
     end
-    b.finalize_program
-    [b.program, b.made_data_pack_file]
+    [game.program, game.made_data_pack_file]
   end
 
   # A world of many rooms whose tiles take turns, over a slot of colours in sixteen banks, as a
@@ -278,8 +271,7 @@ module PackTilePictureGames
                                       settings_file: File.join(folder, "made_up.yml"),
                                       releases: { "Test" => { "sha1" => Digest::SHA1.hexdigest(copy), "size" => copy.bytesize } })
     rooms = Array.new(ROOM_COUNT) { |room| :"room_#{room}" }
-    b = VBlank::Builder.new(options: options)
-    b.instance_eval do
+    game = compiled_evaluated(options) do
       screen :tiled
       pack = data_pack from: from, version: "1" do |slots|
         slots.tiles :video, at: ROOM_TILES_AT, count: ROOM_KEYS + 1
@@ -302,8 +294,7 @@ module PackTilePictureGames
         rooms.drop(1).each_with_index { |room, at| world.show_map room if tick == at + 2 }
       end
     end
-    b.finalize_program
-    [b.program, b.made_data_pack_file]
+    [game.program, game.made_data_pack_file]
   end
 
   # A game of the made-up original for +platform+ whose map is +words+, its tile 2 taking turns
@@ -314,8 +305,7 @@ module PackTilePictureGames
                                  second_key: false, &step)
     layout = platform == :genesis ? MadeUpOriginalLayouts::HIGH_HALF_FIRST : LOW_HALF_FIRST
     from = original(folder, platform, [*PLACES, *BELT].map(&layout).join, words)
-    b = VBlank::Builder.new(options: options)
-    b.instance_eval do
+    game = compiled_evaluated(options) do
       pack = data_pack from: from, version: "1" do |slots|
         slots.tiles :video, at: TILES_AT, count: PLACES.length
         slots.tiles :belt, at: BELT_AT, count: BELT.length
@@ -326,28 +316,25 @@ module PackTilePictureGames
       keys[pack[:video].tile(3)] = Array.new(BELT.length) { |at| pack[:belt].tile((at + 1) % BELT.length) } if second_key
       belt = tile_pictures :belt, tiles: keys
       tick = var :tick, 0
-      show = lambda do
-        screen :tiled
-        background :world, tiles: pack[:video], map: pack[:map], colors: pack[:palette], across: words.length
-      end
       if inside_scene
         var :where, 0
         scene :play do
-          instance_exec(&show)
+          screen :tiled
+          background :world, tiles: pack[:video], map: pack[:map], colors: pack[:palette], across: words.length
           tick += 1
-          instance_exec(belt, tick, &step)
+          step.call(belt, tick)
         end
         game_loop { call({ 0 => :play }, number: :where) }
       else
-        instance_exec(&show)
+        screen :tiled
+        background :world, tiles: pack[:video], map: pack[:map], colors: pack[:palette], across: words.length
         game_loop do
           tick += 1
-          instance_exec(belt, tick, &step)
+          step.call(belt, tick)
         end
       end
     end
-    b.finalize_program
-    [b.program, b.made_data_pack_file]
+    [game.program, game.made_data_pack_file]
   end
 end
 

@@ -157,7 +157,9 @@ class TestColorsInUse < Minitest::Test
   # A thing left standing from another room is drawn in whatever its group holds now, on every
   # build — including the places past the end of a shorter list it takes turns with.
   def test_a_thing_left_from_another_room_looks_the_same_on_every_build
-    stale = built do
+    test = self
+    stale = compiled_program do
+      test.declare_ship_and_lists(self)
       image :dot, width: 8, height: 8, data: Array.new(64, :blue), colors: %i[transparent blue]
       colors :short, %i[transparent white]
       ship = sprite :ship, at: [40, 40]

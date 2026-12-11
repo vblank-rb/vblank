@@ -30,7 +30,7 @@ module VBlank
       # Is +value+ a handle of the game's own that setup made and the game never makes again, such as a table in the
       # cartridge or a sprite? A place that holds one of several is a choice (Choices), each a part setup made, and a call
       # on it a branch on which, each side calling the one it is.
-      def self.read_only_handle?(value) = value.is_a?(DSL::Table) || value.is_a?(DSL::HardwareSprite) || value.is_a?(DSL::StatusBar) || value.is_a?(DSL::Mark)
+      def self.read_only_handle?(value) = value.is_a?(DSL::Table) || value.is_a?(DSL::HardwareSprite) || value.is_a?(DSL::PackTilePictureGroup) || value.is_a?(DSL::StatusBar) || value.is_a?(DSL::Mark)
 
       # The kind of +value+ (:number, :fraction, :flag, :state or :choice), or nil for a value no place
       # holds yet. A fraction is a kind of its own: a place holding whole numbers cannot hold one.

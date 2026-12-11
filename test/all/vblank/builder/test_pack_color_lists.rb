@@ -1,12 +1,14 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_game"
 require "made_up_original_layouts"
 
 # The games these tests play, shared with the Advance cartridge's own test of the same lists
 # (test/lowering/gba/vblank/builder/test_pack_color_lists_cartridge.rb).
 module PackColorListGames
   include SharedConstants
+  include CompiledGame
   include MadeUpOriginalLayouts
 
   GENESIS = LAYOUTS.find { |layout| layout.platform == :genesis }
@@ -49,8 +51,7 @@ module PackColorListGames
   # The game built as +options+ say, and the pack file its build made (nil for a game with no
   # pack, or a build that leaves its pack out).
   private def recoloring_game_and_file(banks, options: VBlank::Cartridge::Options.new)
-    builder = Builder.new(options: options)
-    builder.instance_eval do
+    game = compiled_evaluated(options) do
       NAMES.zip(banks.call(self)) { |name, bank| colors name, bank }
       screen :tiled, backdrop: :bank_3
       image :ship, width: 8, height: 8, colors: :bank_0, places: SHIP
@@ -61,16 +62,14 @@ module PackColorListGames
         recolor :bank_0, NAMES.drop(1), showing: ship.x - (SHIP_AT.first + 1)
       end
     end
-    builder.finalize_program
-    [builder.program, builder.made_data_pack_file]
+    [game.program, game.made_data_pack_file]
   end
 
   # A game whose sprite draws with a whole slot: a ship drawn in a list of the game's own and
   # with the list that is the slot's first +count+ colours. The program and the pack file.
   private def whole_slot_game_and_file(from, options: VBlank::Cartridge::Options.new)
     test = self
-    builder = Builder.new(options: options)
-    builder.instance_eval do
+    game = compiled_evaluated(options) do
       screen :tiled
       pack = test.palette_pack_of(self, from)
       colors :drawn, [:transparent, :red, :green, :blue]
@@ -80,8 +79,7 @@ module PackColorListGames
       ship.draw_with :whole
       game_loop { wait_vblank }
     end
-    builder.finalize_program
-    [builder.program, builder.made_data_pack_file]
+    [game.program, game.made_data_pack_file]
   end
 
   # A game that walks a list from the pack up from white: a ship drawn in a list of the game's own
@@ -100,8 +98,7 @@ module PackColorListGames
   # +counted+ walks by COUNTED_WALK, or by the settings it is, in place of WALK_STEPS steps from white.
   private def walking_game_and_file(from, options: VBlank::Cartridge::Options.new, counted: false)
     test = self
-    builder = Builder.new(options: options)
-    builder.instance_eval do
+    game = compiled_evaluated(options) do
       screen :tiled
       pack = test.palette_pack_of(self, from)
       colors :shown, [:transparent, :red, :green, :blue]
@@ -116,15 +113,13 @@ module PackColorListGames
         step.store!(step + 1)
       end
     end
-    builder.finalize_program
-    [builder.program, builder.made_data_pack_file]
+    [game.program, game.made_data_pack_file]
   end
 
   # A picture drawn in a list from the pack and blitted, where no sprite or `recolor` is.
   private def blitting_game_and_file(from, options: VBlank::Cartridge::Options.new)
     test = self
-    builder = Builder.new(options: options)
-    builder.instance_eval do
+    game = compiled_evaluated(options) do
       screen :bitmap
       pack = test.palette_pack_of(self, from)
       colors :bank_1, pack[:palette].bank(1, size: BANK_SIZE)
@@ -136,8 +131,7 @@ module PackColorListGames
         wait_vblank
       end
     end
-    builder.finalize_program
-    [builder.program, builder.made_data_pack_file]
+    [game.program, game.made_data_pack_file]
   end
 
   # Called back from a game block, where `self` is the builder.
