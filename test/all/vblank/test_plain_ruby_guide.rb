@@ -140,10 +140,6 @@ class TestPlainRubyGuide < Minitest::Test
   # example builds, and when the refusal is in other words, so its entry has to go.
   NOT_BUILT_YET = {
     /hp\.digits/ => "digits and the other methods of Integer the compiler has not built (bit_length, integer?, isqrt, ceil_div)",
-    /h\[:b\] = 2/ => "a key added to a Hash of game variables",
-    /h\.delete\(:b\)/ => "delete on a Hash of game variables",
-    /h\.dup/ => "dup of a Hash of game variables",
-    /h\[at\] \+= 1/ => "a Hash of game variables at a key the game works out",
   }.freeze
 
   private def not_built_yet(example)

@@ -582,6 +582,12 @@ module VBlank
                              fix: "To fix this, keep a number and pick the words with it.")
           end
 
+          if value.instance_of?(Hash)
+            raise Refused.at(place, "A place that holds a Hash and that the game changes",
+                             why: "A Hash on the console is one the game wrote, and `dup` or a new Hash makes another while it plays.",
+                             fix: "To fix this, keep the numbers in variables, or write the second Hash in setup.")
+          end
+
           raise Refused.not_built_yet(place, "A place that holds #{class_words(value)} and that the game changes")
         end
 

@@ -1808,7 +1808,9 @@ end
 VBlank says:
 
 ```
-This Hash holds game variables and has no key :b, so the game would never see this number. The keys are :a. To fix this, use one of those keys.
+A key added to a Hash (`:b`) cannot run on the console.
+A Hash the game keeps has the keys it was written with, and cannot grow while the game plays.
+To fix this, write the key in the Hash in setup, with a value such as 0 or nil.
 ```
 
 Write instead:
@@ -1843,7 +1845,9 @@ end
 VBlank says:
 
 ```
-This Hash holds game variables, and this line changes it with `delete`. The game keeps one number for each key, and cannot add a key, remove a key or change many keys in one step. To fix this, change one key at a time, like `hash[:key] = 5` or `hash[:key] += 1`.
+`delete` on a Hash the game keeps cannot run on the console.
+A Hash the game keeps cannot lose a key while the game plays.
+To fix this, give the key a value that means none, such as 0 or nil.
 ```
 
 Write instead:
@@ -1879,7 +1883,9 @@ end
 VBlank says:
 
 ```
-This Hash holds game variables, and this line takes a copy of it, like `hash.dup` or `hash.merge(other)`. In Ruby the copy is its own. Here the copy would hold the same variables, so it would change when the Hash changes. To fix this, read the values one at a time, like `left = hash[:left]`, or add them up in place, like `hash.sum { |_key, value| value }`.
+A place that holds a Hash and that the game changes cannot run on the console.
+A Hash on the console is one the game wrote, and `dup` or a new Hash makes another while it plays.
+To fix this, keep the numbers in variables, or write the second Hash in setup.
 ```
 
 Write instead:
@@ -1916,7 +1922,9 @@ end
 VBlank says:
 
 ```
-This Hash holds game variables, and this line takes one at a key that is worked out as the game plays. Ruby finds a slot while it builds the game, so it cannot find this one. To fix this, use a key known while building, like a symbol from a Ruby loop (`SIDES.each do |side|`), or keep the numbers in an Array: the game can read an Array at an index it works out.
+`[]=` at a key the game works out cannot run on the console.
+A Hash the game keeps is a set of named places, and a key the game works out names none.
+To fix this, write each key as a Symbol or a number in the code, or keep the values in an Array and use a place.
 ```
 
 Write instead:

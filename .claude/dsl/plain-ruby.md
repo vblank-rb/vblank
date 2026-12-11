@@ -797,6 +797,8 @@ holds the words. So are `for` over an Array the game keeps, a `step` the game wo
 Arrays are the same for `unshift`, `sort` and `uniq` of an Array, `min` with a count, `fill` and `copy_from` on an Array
 the game keeps (`test_array_verbs_refused.rb`), while `sort!` of things with no `<=>` stops the game as Ruby does once
 two are held (`test_sort_with_no_order.rb`).
+A Hash the game keeps refuses a new key, `delete`, `dup` and a key the game works out, saying what to write
+(`test_hash_calls_refused.rb`).
 
 | written | write instead |
 |---|---|

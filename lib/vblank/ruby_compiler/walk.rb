@@ -1462,6 +1462,7 @@ end
 
         refuse_enumerator_next!(node) if receiver.is_a?(Enumerator) && name == :next
         refuse_array_verb!(node, name) if receiver.is_a?(Array) || receiver.is_a?(ArrayRoom)
+        refuse_hash_call!(node, name) if receiver.instance_of?(Hash)
         refuse_not_built!(node, "`#{name}` on #{Kinds::Variable.class_written(receiver)}")
       end
 

@@ -233,8 +233,31 @@ module VBlank
         @places.read_field(hash, key, place(node)).read
       end
 
+      # Calls on a Hash the game keeps that the console does not run, and what to write instead.
+      HASH_CALLS_REFUSED = Ractor.make_shareable({
+        delete: ["`delete` on a Hash the game keeps", "A Hash the game keeps cannot lose a key while the game plays.",
+                 "To fix this, give the key a value that means none, such as 0 or nil."],
+        :[]= => ["`[]=` at a key the game works out", "A Hash the game keeps is a set of named places, and a key the game works out names none.",
+                 "To fix this, write each key as a Symbol or a number in the code, or keep the values in an Array and use a place."]
+      })
+
       # Does a line of the game write an item of +hash+?
       def hash_changed?(hash) = hash.each_key.any? { |key| @places.played_field?(hash, key) }
+
+      # A key the Hash lacks, written: it would make the Hash longer, which a Hash the console
+      # keeps cannot.
+      def refuse_hash_key_added!(node, key)
+        raise Refused.at(place(node), "A key added to a Hash (`#{key.inspect}`)",
+                         why: "A Hash the game keeps has the keys it was written with, and cannot grow while the game plays.",
+                         fix: "To fix this, write the key in the Hash in setup, with a value such as 0 or nil.")
+      end
+
+      # `delete` of a key, or `[]=` at a key the game works out: a Hash the game keeps does not
+      # take them.
+      def refuse_hash_call!(node, name)
+        what, why, fix = HASH_CALLS_REFUSED[name]
+        raise Refused.at(place(node), what, why: why, fix: fix) if what
+      end
 
       # `hash[key] = given`: the variable of the item at +key+ is given it. A key the Hash lacks would make it
       # longer, which a Hash the console keeps cannot.
@@ -248,7 +271,7 @@ module VBlank
           return note_made_hash_written(node, hash, key, given, site) if site
         end
 
-        refuse_not_built!(node, "A key added to a Hash") unless hash.key?(key)
+        refuse_hash_key_added!(node, key) unless hash.key?(key)
         refuse_not_built!(node, "A Hash item at a key that is not a Symbol or a whole number, written") unless key.instance_of?(Symbol) || key.instance_of?(Integer)
         refuse_not_built!(node, "A Hash that no local of setup holds, written") if @places.path_of(hash).nil?
         refuse_frozen!(node, hash)
@@ -259,7 +282,7 @@ module VBlank
       # the build cannot do while building: the game is built again knowing the line (MadeHashKey),
       # and its items are variables then. This build goes on, and is thrown away.
       def note_made_hash_written(node, hash, key, given, site)
-        refuse_not_built!(node, "A key added to a Hash") unless hash.key?(key)
+        refuse_hash_key_added!(node, key) unless hash.key?(key)
         refuse_not_built!(node, "A Hash item at a key that is not a Symbol or a whole number, written") unless key.instance_of?(Symbol) || key.instance_of?(Integer)
         unless hash.each_value.all? { |item| item.nil? || played?(item) || [Numeric, Symbol, TrueClass, FalseClass].any? { |kind| item.is_a?(kind) } }
           refuse_not_built!(node, "A Hash made as the game plays, written, holding more than numbers and names")
