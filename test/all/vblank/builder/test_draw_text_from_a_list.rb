@@ -30,7 +30,6 @@ class TestDrawTextFromAList < Minitest::Test
       [73, 87, 73].each { |code| name << code }
       game_loop do
         clear_screen :black
-        name[0] = name[0] # a list is an Array the game changes
         draw_text name, 10, 20, :white, font: :thin, from: from, length: length
       end
     end
@@ -73,7 +72,6 @@ class TestDrawTextFromAList < Minitest::Test
       game_loop do
         clear_screen :black
         across += 1
-        name[0] = name[0] # a list is an Array the game changes
         draw_text name, across, 20, :white
       end
     end

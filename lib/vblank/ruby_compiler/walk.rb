@@ -1532,6 +1532,7 @@ end
       # the Array was made (PlayedArray).
       def verb_argument(node, name, given)
         return list_given_to_verb(node, name, given) if given.is_a?(ArrayRoom) && LIST_VERBS.include?(name)
+        return unchanged_list_for_verb(node, name, given) if unchanged_list_given?(name, given)
         return given unless given.is_a?(PlayedArray)
 
         items = given.items.map { |item| settled(item, node) }
@@ -1543,6 +1544,21 @@ end
 
       # The verbs that take an Array the game changes as the list of its items.
       LIST_VERBS = %i[draw_text].freeze
+
+      # Is +given+ an Array of whole numbers that setup holds in a place and nothing changes, handed
+      # to a verb that takes a list? It is kept as a list the game does not change, as one a line
+      # changes is.
+      def unchanged_list_given?(name, given)
+        return false unless LIST_VERBS.include?(name) && given.instance_of?(Array)
+
+        given.any? && given.all?(Integer) && !@places.path_of(given).nil?
+      end
+
+      # The list of +array+, an Array nothing changes, handed to +name+.
+      def unchanged_list_for_verb(node, name, array)
+        room = @places.changed_array_room(array, place(node), sized: false)
+        list_given_to_verb(node, name, room)
+      end
 
       # The list behind +room+, an Array the game changes, handed to +name+.
       def list_given_to_verb(node, name, room)

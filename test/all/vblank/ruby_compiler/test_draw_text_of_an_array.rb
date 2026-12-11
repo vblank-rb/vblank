@@ -19,7 +19,6 @@ class TestDrawTextOfAnArray < Minitest::Test
       codes.each { |code| name << code }
       game_loop do
         clear_screen :black
-        name[0] = name[0]
         draw_text name, 20, 30, :white
       end
     end.program(console: game_console, variant: VBlank::Testing.variant)
