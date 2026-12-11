@@ -14,16 +14,21 @@ module LongListGames
 
   def self.game(width) = proc do
     big = list :big, capacity: SLOTS, width: width
-    readings = READINGS.to_h { |name| [name, var(name, 0)] }
+    filled = var :filled, 0
+    first_filled = var :first_filled, 0
+    last_filled = var :last_filled, 0
+    length = var :length, 0
+    first = var :first, 0
+    last = var :last, 0
     repeat(SLOTS) { |i| big.push i }
-    readings[:filled] = big.length
-    readings[:first_filled] = big[0]
-    readings[:last_filled] = big[SLOTS - 1]
+    filled = big.length
+    first_filled = big[0]
+    last_filled = big[SLOTS - 1]
     repeat(TAKEN) { big.shift }
     repeat(TAKEN) { |i| big.push i + SLOTS }
-    readings[:length] = big.length
-    readings[:first] = big[0]
-    readings[:last] = big[SLOTS - 1]
+    length = big.length
+    first = big[0]
+    last = big[SLOTS - 1]
     game_loop { wait_vblank }
   end
 

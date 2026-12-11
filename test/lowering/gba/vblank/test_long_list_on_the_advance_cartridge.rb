@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
-require "long_list_tests"
+VBlank.require_game_file "../../../long_list_tests"
 
 # A list of more than 65,535 slots of a byte on the Advance's own cartridge, read off the running
 # console's variables in the emulator, holding the readings the interpreter holds (LongListGames in
