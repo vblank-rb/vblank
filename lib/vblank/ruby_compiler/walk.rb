@@ -552,7 +552,7 @@ module VBlank
         scope = pass_scope(depth)
         note_array_kept(node, name, depth, given)
         slot = scope[name]
-        return write_handle_local(scope, slot, name, given) if handle_local_write?(slot, given)
+        return write_handle_local(scope, slot, name, given) if writes_game_variable_local?(slot, given)
         if slot && slot.value.is_a?(Kinds::Variable)
           return assigned(slot.value.write(given, place(node)), given)
         elsif slot && slot.value.is_a?(Branches::Unset)
@@ -586,7 +586,7 @@ module VBlank
       # Is the write of +given+ to a local (holding +slot+) in VBlank's own code one that names a
       # variable of the game? `pick = var :pick, 0` names it, and a later `pick = 1` changes the
       # variable.
-      def handle_local_write?(slot, given)
+      def writes_game_variable_local?(slot, given)
         return false unless library_walk?
 
         held = slot&.value

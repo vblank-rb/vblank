@@ -489,7 +489,7 @@ module VBlank
     # Stops a game that tested a value the game works out in the code above its loop, which runs as
     # Ruby. Ruby takes any object as true, so `if over == 1` there takes its first side whatever
     # `over` holds, and the test it made is left over. The game's walked code never leaves one.
-    def refuse_tests_on_game_values_in_setup!(builder)
+    def refuse_game_value_tests_in_setup!(builder)
       return unless compiling?(builder) && !builder.pending_conditions.empty?
 
       where = builder.pending_conditions.filter_map(&:source).first

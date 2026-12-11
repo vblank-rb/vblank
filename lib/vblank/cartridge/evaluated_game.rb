@@ -104,7 +104,7 @@ module VBlank
           # in the tree, everything below it never happened, and the tree that comes back is a
           # real (short) program rather than an exception.
           catch(:debug_halt) { @builder.instance_eval(&block) }
-          RubyCompiler.refuse_tests_on_game_values_in_setup!(@builder)
+          RubyCompiler.refuse_game_value_tests_in_setup!(@builder)
           # ...and a setting the block never reached may simply be below the halt.
           @builder.check_settings_were_asked! unless @builder.debug_halted?
           # Finalizing the tree is also what paces it: `game_loop` runs once per frame and the
