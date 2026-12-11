@@ -135,11 +135,7 @@ class TestPlainRubyGuide < Minitest::Test
   # to be built. Each is one piece of open work and nothing here hides it: the test fails when the
   # example builds, and when the refusal is in other words, so its entry has to go.
   NOT_BUILT_YET = {
-    /alive = hp$/ => "a place that holds true or false, then a number",
-    /answers\[0\] = hp == 1/ => "an Array of numbers given true or false",
-    /label = "LOW"/ => "a String that the game changes",
     /hp\.digits/ => "digits and the other methods of Integer the compiler has not built (bit_length, integer?, isqrt, ceil_div)",
-    /call :"level/ => "a Symbol made with a game number in it",
     /^\s*for m in marks/ => "for over an Array",
     /0\.step\(10, by\)/ => "a step the game works out",
     /\(0\.\.\.n\)\.map/ => "map of a range that ends at a game number",

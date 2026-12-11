@@ -159,7 +159,7 @@ class TestCompilerPlaces < Minitest::Test
     end
 
     error = assert_raises(Refused) { game.program }
-    assert_match(/A place that holds a String and that the game changes cannot run on the console yet/, error.message)
+    assert_match(/A place that holds a String and that the game changes cannot run on the console\./, error.message)
   end
 
   # The refusal names the class the game wrote, never one of the compiler's own.

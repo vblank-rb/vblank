@@ -259,7 +259,7 @@ module VBlank
         when Prism::SymbolNode then node.unescaped.to_sym
         when Prism::StringNode then node.unescaped.freeze
         when Prism::InterpolatedStringNode then text_of(node).freeze
-        when Prism::InterpolatedSymbolNode then known_text(node).to_sym
+        when Prism::InterpolatedSymbolNode then symbol_of_known_parts(node)
         when Prism::TrueNode then true
         when Prism::FalseNode then false
         when Prism::NilNode then nil
@@ -1083,12 +1083,28 @@ module VBlank
         known_part_given(part, written && value(written))
       end
 
+      # `:"name#{...}"`: a Symbol made while building, from parts known then.
+      def symbol_of_known_parts(node)
+        @symbol_being_made = true
+        known_text(node).to_sym
+      ensure
+        @symbol_being_made = false
+      end
+
       def known_part_given(part, given)
         unless TEXT_PART_CLASSES.any? { |kind| given.instance_of?(kind) }
           what = played?(given) ? "#{Kinds::Variable.class_words(given)} the game works out" : Kinds::Variable.class_words(given)
+          refuse_symbol_of_played!(part, what) if @symbol_being_made
           refuse_not_built!(part, "A String with #{what} in it")
         end
         given.to_s
+      end
+
+      # A Symbol is made once, while the game is built, so it cannot hold a number the game plays.
+      def refuse_symbol_of_played!(part, what)
+        raise Refused.at(place(part), "A Symbol with #{what} in it",
+                         why: "Ruby makes the Symbol while it builds the game, and the game works out this number as it plays.",
+                         fix: "To fix this, write a `case` on the number that calls each name.")
       end
 
       # A range with an end the game works out: what a counted loop runs over. A played end is

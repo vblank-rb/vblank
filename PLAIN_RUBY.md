@@ -971,7 +971,9 @@ end
 VBlank says:
 
 ```
-`alive` started as `true` or `false`, and this line gives it a number. A game variable keeps one kind unless the line says so. To fix this, compare the number, like `alive = count > 0`, or start it with a number.
+A place that holds true or false, then is given whole numbers (another kind), cannot run on the console.
+A place the game changes keeps one kind of value, so the console knows how to read it.
+To fix this, give it the same kind each time. To keep the answer of a test, write the comparison, like `alive = hp > 0`, or pick a number, like `answer = test ? 1 : 0`.
 ```
 
 Write instead:
@@ -1124,7 +1126,9 @@ end
 VBlank says:
 
 ```
-This text puts a game number into a String with `#{...}`. Ruby makes the String once, while it builds the game. The number changes as the game plays, so the String cannot show it. To fix this, draw the words and the number apart: `draw_text "HP", 8, 8, :white`, then `draw_number hp, 32, 8, :white`. If the text is a name made in a loop, count with Ruby's `3.times { |i| ... }`, not `repeat`.
+A Symbol with an Integer the game works out in it cannot run on the console.
+Ruby makes the Symbol while it builds the game, and the game works out this number as it plays.
+To fix this, write a `case` on the number that calls each name.
 ```
 
 Write instead:
@@ -1165,7 +1169,9 @@ end
 VBlank says:
 
 ```
-`label` holds "OK", and this line changes it under a test the game makes as it plays. A game can keep only numbers, symbols, `true` and `false`. To fix this, keep a number and pick with it.
+A place that holds a String and that the game changes cannot run on the console.
+A place the game changes keeps a number, a Symbol, `true` or `false`, and not words.
+To fix this, keep a number and pick the words with it.
 ```
 
 Write instead:
@@ -1484,7 +1490,9 @@ end
 VBlank says:
 
 ```
-The Array `answers` keeps numbers. This item is the answer to a test, true or false, and a list item cannot be true or false. To keep the answer, write `test ? 1 : 0`. When you read the item, compare it with 1.
+An Array that holds whole numbers, then is given true or false, cannot run on the console.
+The items of an Array the game changes are all of one kind.
+To fix this, keep numbers: write `test ? 1 : 0` for the answer of a test, and compare it with 1 where you read it.
 ```
 
 Write instead:

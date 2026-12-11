@@ -789,6 +789,10 @@ PLAIN_RUBY.md shows each working under "Looks refused, but works":
   adds fields, given to `sort!`;
 - an instance variable that only a `func` gives a value, read in the game loop.
 
+`plain_ruby: :compiled` refuses on purpose, saying what to write, and the rows below hold for it: a place the game
+changes given a value of another kind (`alive = hp` where `alive` was `true`), an Array of numbers given a test's answer, a String the game changes, and a Symbol made from a game number (`:"level#{n}"`). `test_kind_changes_refused.rb`
+holds the words.
+
 | written | write instead |
 |---|---|
 | `return`, `break` or `next` leaving a game block (not a loop in it), or `return` under a game test | put the test in an `if` or `while` around the code |

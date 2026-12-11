@@ -988,7 +988,10 @@ module VBlank
 
         given = Kinds::Variable::KIND_WORDS.fetch(kind) { Kinds::Variable.class_words(value) }
         holds = room.kind ? "holds #{ArrayRoom::KINDS.fetch(room.kind)}" : "is empty to start with"
-        refuse_not_built!(node, "An Array that #{holds}, then is given #{given},")
+        raise Refused.at(place(node), "An Array that #{holds}, then is given #{given},",
+                         why: "The items of an Array the game changes are all of one kind.",
+                         fix: "To fix this, keep numbers: write `test ? 1 : 0` for the answer of a test, and compare it with 1 " \
+                              "where you read it.")
       end
 
       # `pop` or `shift` at +node+: the item it gives, where the line uses it.

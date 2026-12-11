@@ -576,6 +576,12 @@ module VBlank
         end
 
         def self.refuse_unknown_kind!(value, place)
+          if value.is_a?(String)
+            raise Refused.at(place, "A place that holds #{class_words(value)} and that the game changes",
+                             why: "A place the game changes keeps a number, a Symbol, `true` or `false`, and not words.",
+                             fix: "To fix this, keep a number and pick the words with it.")
+          end
+
           raise Refused.not_built_yet(place, "A place that holds #{class_words(value)} and that the game changes")
         end
 
@@ -623,7 +629,10 @@ module VBlank
 
         def refuse_other_kind!(value, place)
           given = KIND_WORDS.fetch(value.is_a?(OrNil) ? value.kind : Kinds.of(value)) { Variable.class_words(value) }
-          raise Refused.not_built_yet(place, "A place that holds #{KIND_WORDS.fetch(@kind)}, then is given #{given} (another kind),")
+          raise Refused.at(place, "A place that holds #{KIND_WORDS.fetch(@kind)}, then is given #{given} (another kind),",
+                           why: "A place the game changes keeps one kind of value, so the console knows how to read it.",
+                           fix: "To fix this, give it the same kind each time. To keep the answer of a test, write the " \
+                                "comparison, like `alive = hp > 0`, or pick a number, like `answer = test ? 1 : 0`.")
         end
       end
 
