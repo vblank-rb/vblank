@@ -16,6 +16,7 @@ class TestMapInGameCode < Minitest::Test
     "the widest of two texts" => proc { m = 0; game_loop { m += %w[ab abcd].map { |row| row.size }.max } },
     "Symbols" => proc { a = m = 0; game_loop { a += 1; names = [:a, :b].map { |s| s }; m += names[a % 2] == :b ? 1 : 10 } },
     "a Symbol handed on" => proc { m = 0; game_loop { m += [1, 2].map(&:succ).sum } },
+    "items that are Arrays of what the game wrote" => proc { m = 0; game_loop { m += [1, 2].map { |x| [x, 1] }.map { |pair| pair[0] + pair[1] }.sum } },
     "a map of a map" => proc { m = 0; game_loop { m += [1, 2].map { |x| [x, x * 2].map { |y| y + 1 }.sum }.sum } },
     "Array.new given a block that gives text" => proc { m = 0; game_loop { rows = Array.new(3) { |at| "#" * (at + 1) }; m += rows[2].size + rows.size } },
     "Array.new of text with no name for the round" => proc { m = 0; game_loop { rows = Array.new(2) { "ab" }; m += rows[0].size + rows[1].size } }
@@ -28,7 +29,7 @@ class TestMapInGameCode < Minitest::Test
   REFUSED = {
     "a leave from the block" => [/`next` out of the block of `map`/, proc { m = 0; game_loop { m += [1, 2].map { |x| next 3 if x == m; x }.sum } }],
     "a long range" => [/`map` of more than 64 items/, proc { m = 0; game_loop { m += (1..70).map { |i| i }.sum } }],
-    "items that are Arrays" => [/`map` of an Array/, proc { m = 0; game_loop { m += [1, 2].map { |x| [x, 1] }.size } }]
+    "items that are Arrays holding a number the game changes" => [/`map` of an Array/, proc { m = 0; game_loop { m += [1, 2].map { |x| [x, m] }.size } }]
   }.freeze
 
   REFUSED.each do |name, (words, game)|
