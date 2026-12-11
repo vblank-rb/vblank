@@ -23,6 +23,17 @@ class TestArrayOfVars < Minitest::Test
     assert_equal 10, run[:v1], "the one beside it stays"
   end
 
+  def test_a_walk_of_more_vars_than_a_loop_can_name_changes_each_one
+    run = played(3) do
+      screen :bitmap
+      vars = Array.new(200) { |n| var :"x#{n}", n }
+      game_loop { vars.each { |each| each.increase!(2) } }
+    end
+
+    assert_equal 6, run[:x0], "two a pass for three passes"
+    assert_equal 205, run[:x199]
+  end
+
   def test_a_place_in_a_counted_loop_is_changed_each_round
     run = played(3) do
       screen :bitmap

@@ -1108,7 +1108,7 @@ module VBlank
           counted_loop(node, block, rounds, answer)
           answer.variable ? answer.variable.read : settled(kept, node)
         end
-        return played.call if played?(count) || count > MOST_ROUNDS_WRITTEN_OUT
+        return played.call if played?(count) || (count > MOST_ROUNDS_WRITTEN_OUT && !array_of_vars?(receiver))
 
         known_loop(played, finished: ->(answer) { answer.broke ? answer.given : receiver }) do |round|
           count.times do |at|
@@ -1116,6 +1116,15 @@ module VBlank
             break if round.call { in_scope(block_locals(block, given)) { block.body && statement(block.body) } } == :break
           end
         end
+      end
+
+      # Is +receiver+ an Array that setup filled with `var`s? Each round of its walk names a
+      # variable of its own, which a loop the game runs cannot, so the walk is written out
+      # however long the Array is.
+      def array_of_vars?(receiver)
+        return false unless receiver.instance_of?(Array) && !receiver.empty?
+
+        receiver.all? { |item| item.is_a?(DSL::Value) && item.handle? }
       end
 
       # Does a counted walk the game runs over +rounds+ go round at least once: is its count known
