@@ -165,7 +165,7 @@ class TestImagePieces < Minitest::Test
   # A block standing on the large pose's third piece, and nowhere the small pose reaches: the two
   # touch while the sprite is large, and not once it has shrunk.
   def test_a_sprite_touches_only_with_the_pose_it_shows
-    game = VBlank.game("POSETOUCH", consoles: %i[gba], plain_ruby: :compiled) do
+    game = VBlank.game("POSETOUCH", consoles: [game_console], plain_ruby: :compiled) do
       screen :tiled
       image :large, colors: %i[transparent red blue],
                     pieces: [[0, 0, TestImagePieces.solid(2)], [8, 0, TestImagePieces.solid(2)], [16, 8, TestImagePieces.solid(2)]]
@@ -187,7 +187,7 @@ class TestImagePieces < Minitest::Test
         end
       end
     end
-    run = game_player.run(game.program(console: :gba), frames: 8)
+    run = game_player.run(game.program(console: game_console), frames: 8)
 
     assert_equal 1, run[:touched_large], "the large pose's third piece is under the block"
     assert_equal 0, run[:touched_small], "the small pose reaches nowhere near it"

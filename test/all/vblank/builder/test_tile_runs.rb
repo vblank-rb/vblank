@@ -99,7 +99,6 @@ class TestTileRuns < Minitest::Test
     assert_backends_agree(prog, frames: 5)
   end
 
-
   # A scene that does not show the box can still say it changed — the dialogue was updated
   # while the player is on a road — and the box is not on that screen, so nothing is drawn.
   # The road's own floor sits where the box sits in the house, so a copy that went there
@@ -311,7 +310,7 @@ class TestTileRuns < Minitest::Test
 
   # A scene class's parts: the list a sprite's picture is painted from, declared in its `initialize` too.
   def test_a_painted_sprite_whose_list_a_scene_class_declares
-    program = VBlank.game("TAGS", consoles: %i[gba], plain_ruby: :compiled) do
+    program = VBlank.game("TAGS", consoles: [game_console], plain_ruby: :compiled) do
       screen :tiled
       colors :ink, [:transparent, :white]
       shown = scene TagScene
