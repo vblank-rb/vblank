@@ -45,7 +45,8 @@ Gem::Specification.new do |spec|
   spec.executables   = ["vblank"]
   spec.require_paths = ["lib"]
   spec.extensions    = ["ext/vblank/Rakefile"]
-  spec.required_ruby_version = ">= 4.0.10"
+  # ".a" lets a 4.1 preview in: RubyGems orders 4.1.0.preview2 before 4.1.0.
+  spec.required_ruby_version = ">= 4.1.0.a"
 
   # `vblank run` reaches SDL3 through Fiddle. It comes with Ruby, but a game's bundle can load only
   # what a gem names.

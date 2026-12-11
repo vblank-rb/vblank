@@ -2,6 +2,10 @@
 
 source "https://rubygems.org"
 
+# Must stay: bundler checks this on every run, so a checkout whose version manager picks an older
+# Ruby (a new worktree gets no mise.toml, which is ignored) stops at once instead of testing on it.
+ruby ">= 4.1.0.a"
+
 gemspec
 
 # THE EMULATOR, FOR DEVELOPING THIS LIBRARY — not for using it.
