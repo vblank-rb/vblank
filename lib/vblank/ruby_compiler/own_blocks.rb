@@ -280,6 +280,7 @@ module VBlank
         return false if or_nil?(receiver) || choice?(receiver)
         return name == :times if receiver.is_a?(Integer) || (receiver.is_a?(DSL::Value) && Kinds.of(receiver) == :number)
         return HASH_ONE_VALUE_WALKS.include?(name) if receiver.instance_of?(Hash)
+        return name == :each if receiver.is_a?(DSL::Pool)
 
         [Array, Range].any? { |kind| receiver.instance_of?(kind) } || [ArrayRoom, DrawnArray, Walk::PlayedArray, Walk::PlayedRange].any? { |kind| receiver.is_a?(kind) } ? ONE_VALUE_WALKS.include?(name) : false
       end
