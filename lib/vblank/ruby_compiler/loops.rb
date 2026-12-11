@@ -513,6 +513,7 @@ module VBlank
         receiver = scene_or_game(node, receiver, node.name) if receiver.is_a?(DSL::Scene)
         return once(node) if node.receiver && once_on_builder?(node, receiver)
         return verb_with_block(node, receiver, block) if block_verb?(receiver, node.name)
+        return both_now_sides(node, receiver, block) if library_walk? && both_now_sides_asked?(node, receiver)
         return known_with_block(node, receiver, block) if library_walk? && !receiver.equal?(@builder) && known_walk_receiver?(node, receiver)
         return image_with_block(node, receiver, block) if receiver.equal?(@builder) && node.name == :image && Calls.verb?(receiver, :image)
         return apply_verb_that_takes_no_block(node, receiver) if receiver.equal?(@builder) && BlockTakers::TAKING_NONE.include?(node.name)
@@ -742,6 +743,26 @@ module VBlank
         receiver = settled(receiver, node)
         arguments, keywords = arguments(node)
         [receiver, *arguments, *keywords.values].none? { |given| unknown_to_ruby?(given) }
+      end
+
+      # Is +node+ DSL::Background's `emit_both_now_sides`, given a `now:` flag the game keeps as it
+      # plays? It writes a cell once on each side of a test of the flag.
+      def both_now_sides_asked?(node, receiver)
+        return false unless node.name == :emit_both_now_sides && receiver.is_a?(DSL::Background)
+
+        flag, = arguments(node).first
+        played?(flag) && Kinds.of(flag) == :flag
+      end
+
+      # `emit_both_now_sides(flag) { |now| ... }` of a played flag: the block walked on the side
+      # where the flag holds, handed true, and on the other, handed false, as a game's own `if`
+      # around the two writes is.
+      def both_now_sides(node, receiver, block)
+        flag, = arguments(node).first
+        played_branch(node, truth(flag), [block], wanted: false) do |holds|
+          in_scope(block_locals(block, [holds])) { block.body && statement(block.body) }
+        end
+        receiver
       end
 
       # +receiver+'s method at +node+ given the block of VBlank's own code written there: Ruby's own method runs, and

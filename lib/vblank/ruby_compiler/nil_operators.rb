@@ -66,7 +66,27 @@ module VBlank
       end
 
       # `a && b` or `a || b` at +node+, for what is +asked+ of it (the module's comment).
-      def joined_value(node, asked = :value) = joined_chain(node, chain_sides(node, node.class), asked)
+      def joined_value(node, asked = :value)
+        return flag_given_as_nil_or_flag(node) if library_flag_or_nil?(node)
+
+        joined_chain(node, chain_sides(node, node.class), asked)
+      end
+
+      # Is +node+ `flag || nil` in VBlank's own code, which writes it to give a flag as one value:
+      # true, or nil in place of false? Both are false to what reads it, so the flag stands for it.
+      def library_flag_or_nil?(node)
+        library_walk? && node.is_a?(Prism::OrNode) && node.right.is_a?(Prism::NilNode) &&
+          node.left.is_a?(Prism::LocalVariableReadNode)
+      end
+
+      # The flag of `flag || nil` where the game keeps it as it plays (#library_flag_or_nil?), or
+      # what the chain gives where it is not one.
+      def flag_given_as_nil_or_flag(node)
+        given = value(node.left)
+        return given if played?(given) && Kinds.of(given) == :flag
+
+        joined_chain(node, chain_sides(node, node.class), :value)
+      end
 
       # The sides the chain at +node+ joins by +operator+ (a class of node), in order:
       # `(a || b) || c` gives what `a || (b || c)` does.
@@ -424,6 +444,7 @@ module VBlank
       # its block not run, as Ruby skips them; the call otherwise. As a +test+, whether that is
       # true.
       def safe_call(node, test: false)
+        refuse_not_built!(node, "A block given to `#{node.name}`") if node.block && !handed_safe_block?(node)
         receiver = value(node.receiver)
         return nil if receiver.nil?
 
@@ -443,6 +464,11 @@ module VBlank
           call.call.tap { |given| discard_answer(node, given) } if holds
         end
         test ? truth(answer) : answer
+      end
+
+      # Is the block of the safe call at +node+ a game block, or a name handed as one (`&:none?`)?
+      def handed_safe_block?(node)
+        node.block.is_a?(Prism::BlockNode) || (node.block.is_a?(Prism::BlockArgumentNode) && handed_block?(node.block))
       end
 
       # The call at +node+ made on +receiver+, Taken.
