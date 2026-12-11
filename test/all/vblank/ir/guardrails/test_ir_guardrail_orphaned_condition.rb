@@ -125,19 +125,19 @@ class TestIRGuardrailOrphanedCondition < Minitest::Test
     end
   end
 
-  def test_build_halts_on_a_native_if_slip
-    err = StringIO.new
+  # The compiler reads the `if` and refuses it above the game loop, in its own words, before the
+  # build could find a comparison nothing branched on.
+  def test_a_native_if_slip_above_the_game_loop_is_refused_by_the_compiler
     test = self
-    assert_raises(VBlank::ROMError) do
-      VBlank.build("GUARD", console: :gba, code: "BGRD", maker: "01", out: StringIO.new, err: err) do
+    error = assert_raises(VBlank::RubyCompiler::Refused) do
+      VBlank.build("GUARD", console: :gba, code: "BGRD", maker: "01", out: StringIO.new, err: StringIO.new) do
         screen :bitmap
         test.native_if_outside_the_block(self, var(:x, 5))
         halt
       end
     end
 
-    assert_match(/does not use it/, err.string)
-    assert_match(/require_game_file/, err.string)
+    assert_match(/cannot run above the game loop/, error.message)
   end
 
   def test_build_is_quiet_when_you_branch_with_then
@@ -145,8 +145,7 @@ class TestIRGuardrailOrphanedCondition < Minitest::Test
     VBlank.build("GUARD", console: :gba, code: "BGRD", maker: "01", out: StringIO.new, err: err) do
       screen :bitmap
       x = var :x, 5
-      store! :y, 1 if x > 3
-      halt
+      game_loop { store! :y, 1 if x > 3 }
     end
 
     refute_match(/never used to branch/, err.string)
