@@ -171,11 +171,13 @@ class TestConditionBranches < Minitest::Test
       total = 0
       limit = var :limit, 3
       other = var :other, 100
-      repeat(9, stop_when: total > limit) { total += 1 }
-      repeat(9, stop_when: (total > 7) | (other < 0)) { total += 1 }
-      repeat(9, stop_when: (total > 2) & (other > 0)) { total += 10 }
-      total += 1 while total < 40
-      game_loop { halt }
+      game_loop do
+        repeat(9, stop_when: total > limit) { total += 1 }
+        repeat(9, stop_when: (total > 7) | (other < 0)) { total += 1 }
+        repeat(9, stop_when: (total > 2) & (other > 0)) { total += 10 }
+        total += 1 while total < 40
+        halt
+      end
     end
   end
 
