@@ -319,8 +319,12 @@ end
       # +number+, the number of an item, put at +at+.
       def put_number(at, number) = @list[at] = number
 
-      # The items put in order, the smallest first: the list's own insertion sort (DSL::List#sort!).
-      def sort_numbers! = @list.sort!
+      # The items put in order, the smallest first, or the biggest first with +biggest_first+: the
+      # list's own insertion sort (DSL::List#sort!, DSL::List#sort_biggest_first!).
+      def sort_numbers!(biggest_first: false) = biggest_first ? @list.sort_biggest_first! : @list.sort!
+
+      # The list of the items' numbers, as the build keeps it; the list sort works on it.
+      def items_list_name = @list.name
 
       # The last item dropped.
       def drop_last = [@list, @absent].compact.each(&:pop)

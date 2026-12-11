@@ -405,6 +405,12 @@ SEARCH_FROM_CURSOR_AT = 16
       end
       private :set_starting_holders
 
+      # The list field +name+ is kept in, indexed by slot, when it holds plain numbers (not nil, a
+      # fraction or another object); nil otherwise. A sort by that field can be the list sort.
+      def number_field_list(name)
+        @lists[name] if @field_kinds[name] == :number && !or_nil?(name)
+      end
+
       # What field +name+ of the object in slot +slot+ holds, read now: nil for one that no line met so far
       # gives anything else.
       def read(name, slot)

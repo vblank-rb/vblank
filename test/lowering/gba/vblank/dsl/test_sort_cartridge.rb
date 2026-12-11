@@ -1,16 +1,17 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 require "struct_array_parts"
 
 # What `sort!` and `sort_by!` cost on the Advance's cartridge, read by `rom.profile`: each line
 # that sorts is a routine of its own, named for the Array and the line, with what it costs.
 class TestSortCartridge < Minitest::Test
+  include CompiledProgram
   # Sixteen scores, one replaced each pass by a number that moves round, sorted biggest first;
   # and eight sparks falling at their own speeds, sorted by height.
   private def sorting_game
-    builder = Builder.new
-    builder.instance_eval do
+    compiled_program do
       scores = Array.new(16, 0)
       sparks = Array.new(capacity: 8)
       t = 0
@@ -23,8 +24,6 @@ class TestSortCartridge < Minitest::Test
         sparks.sort_by! { |s| s.y }
       end
     end
-    builder.finalize_program
-    builder.program
   end
 
   private def profile_lines
@@ -38,7 +37,7 @@ class TestSortCartridge < Minitest::Test
     lines = profile_lines
     sorts = lines.select { |line| line.label.to_s.start_with?("sorting") }
 
-    assert_equal ["sorting `scores` at line 21", "sorting `sparks` at line 23"],
+    assert_equal ["sorting `scores` at line 22", "sorting `sparks` at line 24"],
                  sorts.map { |line| line.label[/\Asorting `\w+` at line \d+/] }.sort
     sorts.each { |line| assert_operator line.samples, :>, 0 }
   end

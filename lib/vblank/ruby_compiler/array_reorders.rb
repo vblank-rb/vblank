@@ -272,6 +272,8 @@ module VBlank
       # `sort_by!` of +room+'s objects by one field: the field of the item at a place compared with
       # the held item's, which is read once for each round of the sort.
       def sort_by_field(node, room, block)
+        return if sort_by_number_field_routine(node, room, block)
+
         promote_written!(node, block)
         (@walks_open ||= []).push(node.name)
         key_of = lambda do |item|
@@ -290,6 +292,26 @@ module VBlank
         ensure
           @walks_open.pop
         end
+      end
+
+      # `sort_by! { |s| s.y }` of objects by one field of plain numbers: the line's own routine,
+      # named for the Array and the line (Messages::MadeNames `array_sort`) so a profile lists what
+      # it costs, that puts the items' numbers in order by that field's list (IR list_sort, which
+      # keeps level items in the order they were in). True where it was written so; false where
+      # the sort is not that shape.
+      def sort_by_number_field_routine(node, room, block)
+        return false unless room.is_a?(ObjectArrayRoom) && field_key_block?(block, room.object_room.kind)
+
+        field = block.body.body.first.name
+        keys = room.object_room.number_field_list(field)
+        return false unless keys && room.written.to_s.match?(Messages::MadeNames::POOL_NAME)
+
+        key = DSL::SortOrder::Key.new(fields: [DSL::SortOrder::Field.new(name: field, descending: false)])
+        name = DSL::SortOrder.routine_name(room.written, DSL::SortOrder.author_line, key)
+        items = room.items_list_name
+        @builder.declare_routine_once(name) { [IR::Build.list_sort(items, by: keys.name)] }
+        @builder.call(name)
+        true
       end
 
       # The list the keys of a `sort_by!` of +room+ are kept in while it sorts, as many as its room, of +key+'s kind.
@@ -316,6 +338,9 @@ module VBlank
           return room.sort_numbers!
         end
 
+        way = comparison_of_items(block)
+        return room.sort_numbers!(biggest_first: way == :biggest_first) if way && room.instance_of?(ArrayRoom)
+
         promote_written!(node, block)
         (@walks_open ||= []).push(node.name)
         begin
@@ -330,6 +355,25 @@ module VBlank
           end
         ensure
           @walks_open.pop
+        end
+      end
+
+      # The way +block+ orders two items when it is only `{ |a, b| a <=> b }` (:smallest_first) or
+      # `{ |a, b| b <=> a }` (:biggest_first), and nil for any other block. Either is what the Array
+      # of numbers has a sort routine for, so the build need not write the sort out as statements.
+      def comparison_of_items(block)
+        names = parameter_names(block)
+        body = block.body&.body
+        return unless names.size == 2 && names.uniq.size == 2 && body&.one?
+
+        call = body.first
+        given = call.arguments&.arguments
+        return unless call.is_a?(Prism::CallNode) && call.name == :<=> && call.block.nil? && !call.safe_navigation? && given&.one?
+        return unless call.receiver.is_a?(Prism::LocalVariableReadNode) && given.first.is_a?(Prism::LocalVariableReadNode)
+
+        case [call.receiver.name, given.first.name]
+        when names then :smallest_first
+        when names.reverse then :biggest_first
         end
       end
 

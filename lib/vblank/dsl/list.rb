@@ -320,6 +320,13 @@ module VBlank
         self
       end
 
+      # Puts the items in order, the biggest first: `sort! { |a, b| b <=> a }`, for a game on
+      # the plain Ruby compiler, which reads that block from its source and calls this.
+      def sort_biggest_first!
+        sort_routines.call(SortOrder.item_key(true), SortOrder.author_line)
+        self
+      end
+
       # Puts the items in order by what the block gives for each: the item itself, `{ |n| n }`, is
       # the smallest first, and minus the item, `{ |n| -n }`, the biggest first.
       def sort_by!(&block)
