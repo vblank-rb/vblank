@@ -659,15 +659,15 @@ module VBlank
       # told on the builder as Ruby does, whichever side of a test the game works out the line is
       # on, since both sides are built.
       #
-      # A handle of the library (a sprite) keeps Symbols and objects of VBlank's own the same way
-      # (`@solid_cells = background.solid_lookup`). A number or a flag it keeps is the game's, and
-      # is tracked as any written number is.
+      # A handle of the library (a sprite) keeps Symbols, nil and objects of VBlank's own the
+      # same way (`@solid_cells = background.solid_lookup`). A number or a flag it keeps is the
+      # game's, and is tracked as any written number is.
       def builder_note?(given)
         return false unless library_walk?
         return builder_keeps?(given) if @self.equal?(@builder)
 
         library_handle_object?(@self) &&
-          (given.instance_of?(Symbol) || library_object_note?(given))
+          (given.nil? || given.instance_of?(Symbol) || library_object_note?(given))
       end
 
       def builder_keeps?(given)

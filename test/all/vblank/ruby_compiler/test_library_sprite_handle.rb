@@ -93,4 +93,31 @@ class TestLibrarySpriteHandle < Minitest::Test
 
     assert_equal 8, game_player.run(program, frames: 30)[:reached]
   end
+
+  # A sprite first told `draw_with` from the loop makes its recolouring there, and keeps what the
+  # build answers (`@colors_boot`, nil where the sprite is already drawn with a list) in a field,
+  # in a game that also starts a scene over.
+  class Hurtable < VBlank::Scene
+    def initialize
+      @hero = sprite :hero, at: [8, 8]
+    end
+
+    def update = @hero.draw_with(:hurt)
+  end
+
+  def test_a_sprite_told_draw_with_in_the_loop_of_a_game_that_starts_over_builds
+    program = compiled_game("RECOLORED") do
+      screen :tiled
+      colors :ink, %i[transparent red]
+      colors :hurt, %i[transparent white]
+      image(:hero, colors: :ink, "#" => :red) { "########\n" * 8 }
+      play = scene(Hurtable)
+      game_loop do
+        play.update
+        start_over play if pressed(:b)
+      end
+    end
+
+    assert_includes program.walk.map(&:kind), :object
+  end
 end
