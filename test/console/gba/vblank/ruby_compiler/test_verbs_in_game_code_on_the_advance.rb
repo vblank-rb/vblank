@@ -11,8 +11,8 @@ class TestVerbsInGameCodeOnTheAdvance < Minitest::Test
   include VerbsInGameCodeGames
 
   # The iris and the picture in blocks are library verbs, written as game code, which the old front
-  # end cannot play any more, so the compiler's answer is asked of the picture: what it shows before,
-  # while the effect holds, and after it is undone.
+  # end cannot play any more, so the compiler's answer is asked of the picture: what it shows
+  # before, while the effect holds, and after it is undone.
   def test_iris_closes_and_opens
     seen = pixels_seen(230, 10, &iris_game)
     first = seen.first
