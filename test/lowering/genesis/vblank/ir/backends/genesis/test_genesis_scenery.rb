@@ -2,12 +2,15 @@
 
 require "test_helper"
 require "many_tiles"
+require "compiled_program"
 require "console/genesis/vblank/builder/test_scene_tiles_on_the_genesis"
 
 # A scene's own backgrounds on a Genesis: they go up on the two planes as the scene takes over, in front of the
 # ones every screen shows, and come down as the next scene takes over (IR::SceneHandover). Each test plays the
 # game on the cartridge and the interpreter together (Genesis::CheckedRun), pass for pass.
 class TestGenesisScenery < Minitest::Test
+  include CompiledProgram
+
   Genesis = VBlank::IR::Backends::Genesis
 
   SOLID = ("########\n" * 8).freeze
@@ -101,7 +104,7 @@ class TestGenesisScenery < Minitest::Test
 
   def test_a_sprite_put_in_a_layer_behind_a_background_names_put_in_layer
     error = assert_raises(Genesis::Lowering::NotMadeYet) do
-      Genesis.new.build(program_of do
+      Genesis.new.build(compiled_program(options: VBlank::Cartridge::Options.new(console: :genesis)) do
         screen :tiled
         image(:red, "#" => :red) { (["#" * 8] * 8).join("\n") }
         tiles :set, "#" => :red

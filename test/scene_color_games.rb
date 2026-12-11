@@ -109,12 +109,18 @@ module SceneColorGames
                                releases: { "Test" => { "sha1" => Digest::SHA1.hexdigest(copy), "size" => copy.bytesize } })
   end
 
-  # The game, its original made in +folder+. +more_in_two+ is called inside the second scene, for a
-  # test that gives it more pictures than the palettes left hold.
-  private def scene_colors_game(folder, more_in_two: nil)
+  # The program of +game+ built on the compiler, with no console named.
+  private def compiled_scene_program(&game)
+    block = VBlank::RubyCompiler.game_block(game, VBlank::RubyCompiler::Settings.new)
+    VBlank::Cartridge::EvaluatedGame.new(block).program
+  end
+
+  # The game, its original made in +folder+. +crowd+ gives the second scene one more
+  # picture than the palettes left hold.
+  private def scene_colors_game(folder, crowd: false)
     original = scene_colors_original(folder)
-    b = VBlank::Builder.new
-    b.instance_eval do
+    crowd_picture = Array.new(64) { |i| SceneColorGames.widened([i % 5, (i / 8) % 3, 7]) }
+    compiled_scene_program do
       colors :screen_colors, SCREEN
       colors :dusk, DUSK
       screen :tiled, backdrop: :screen_colors
@@ -143,7 +149,10 @@ module SceneColorGames
       scene(:two) do
         background :two_world, tiles: pack[:video], map: pack[:two_map], colors: pack[:two_colors], across: 4, cell: 8
         SPRITES_AT.each_with_index { |at, which| sprite :"two_sprite_#{which}", at: at }
-        instance_eval(&more_in_two) if more_in_two
+        if crowd
+          image :crowd, width: 8, height: 8, data: crowd_picture
+          sprite :crowd, at: [80, 80]
+        end
       end
       game_loop do
         pass += 1
@@ -157,8 +166,6 @@ module SceneColorGames
         call({ 0 => :one, 1 => :two }, number: :state)
       end
     end
-    b.finalize_program
-    b.program
   end
 
   # A title and a screen after it that needs all four palettes, as a Genesis game's story screen does
@@ -200,8 +207,7 @@ module SceneColorGames
   end
 
   private def lair_game
-    b = VBlank::Builder.new
-    b.instance_eval do
+    compiled_scene_program do
       TITLE_LISTS.each { |name, list| colors :"#{name}_colors", list }
       screen :tiled, backdrop: :screen_colors, backdrop_place: 1
       halves = ->(left, right) { Array.new(64) { |i| (i % 8) < 4 ? left : right } }
@@ -229,8 +235,6 @@ module SceneColorGames
         call({ 0 => :title, 1 => :lair }, number: :state)
       end
     end
-    b.finalize_program
-    b.program
   end
 
   # A title whose lamp sprite is drawn with a list the game changes on every pass and shows two poses, one
@@ -245,8 +249,7 @@ module SceneColorGames
   SHARED_POSE_PASSES_PLAYED = 10
 
   private def shared_pose_game
-    b = VBlank::Builder.new
-    b.instance_eval do
+    compiled_scene_program do
       SHARED_LISTS.each { |name, list| colors :"#{name}_colors", list }
       screen :tiled
       halves = ->(left, right) { Array.new(64) { |i| (i % 8) < 4 ? left : right } }
@@ -269,8 +272,6 @@ module SceneColorGames
         call({ 0 => :title, 1 => :shop, 2 => :lair }, number: :state)
       end
     end
-    b.finalize_program
-    b.program
   end
 
   # A scene whose pictures are drawn from three lists of fifteen colours, as a Genesis game's pieces each
@@ -301,8 +302,7 @@ module SceneColorGames
   # +extra_lists+ more lists of fifteen, each drawn by one picture of all its colours, for a test of a
   # scene that does not fit even in its lists' order.
   private def list_pictures_game(extra_lists: 0)
-    b = VBlank::Builder.new
-    b.instance_eval do
+    compiled_scene_program do
       lists = 3 + extra_lists
       lists.times { |list| colors :"line_#{list}", [:black, *(1..15).map { |place| SceneColorGames.list_color(list, place) }] }
       screen :tiled
@@ -328,7 +328,5 @@ module SceneColorGames
         call({ 0 => :title, 1 => :pieces }, number: :state)
       end
     end
-    b.finalize_program
-    b.program
   end
 end

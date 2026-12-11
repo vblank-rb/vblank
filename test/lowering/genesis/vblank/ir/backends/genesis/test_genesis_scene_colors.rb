@@ -28,10 +28,7 @@ class TestGenesisSceneColors < Minitest::Test
 
   def test_a_scene_whose_own_pictures_need_more_than_the_palettes_left_is_refused_naming_it
     Dir.mktmpdir do |folder|
-      program = scene_colors_game(folder, more_in_two: proc {
-        image :crowd, width: 8, height: 8, data: Array.new(64) { |i| SceneColorGames.widened([i % 5, (i / 8) % 3, 7]) }
-        sprite :crowd, at: [80, 80]
-      })
+      program = scene_colors_game(folder, crowd: true)
       error = assert_raises(Genesis::Art::TooMuch) { Genesis.new.build(genesis_program(program)) }
 
       assert_includes error.message, "The pictures of the scene :two use more colours"
@@ -43,10 +40,7 @@ class TestGenesisSceneColors < Minitest::Test
   # every scene, and the refusal names it as what that set holds.
   def test_a_refusal_names_what_each_kept_set_holds
     Dir.mktmpdir do |folder|
-      program = scene_colors_game(folder, more_in_two: proc {
-        image :crowd, width: 8, height: 8, data: Array.new(64) { |i| SceneColorGames.widened([i % 5, (i / 8) % 3, 7]) }
-        sprite :crowd, at: [80, 80]
-      })
+      program = scene_colors_game(folder, crowd: true)
       error = assert_raises(Genesis::Art::TooMuch) { Genesis.new.build(genesis_program(program)) }
 
       assert_includes error.message, "holds the list of colours :screen_colors"
