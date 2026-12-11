@@ -139,18 +139,6 @@ class TestCompilerPlaces < Minitest::Test
     assert_equal 2, player[:score_2]
   end
 
-  def test_a_test_given_to_a_number_local_is_refused_for_now
-    game = VBlank.game("TESTKEPT", consoles: %i[gba], plain_ruby: :compiled) do
-      screen :bitmap
-      x = 0
-      game_loop { x = held(:a) }
-    end
-
-    error = assert_raises(Refused) { game.program }
-    assert_match(/another kind/, error.message)
-    assert_operator error.message.size, :<, 400
-  end
-
   def test_a_local_holding_a_string_the_game_changes_is_refused_for_now
     game = VBlank.game("LABEL", consoles: %i[gba], plain_ruby: :compiled) do
       screen :bitmap

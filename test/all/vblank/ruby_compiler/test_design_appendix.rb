@@ -163,14 +163,17 @@ class TestDesignAppendix < Minitest::Test
 
   # --- Numbers and tests ---
 
-  # A name that started as true holds one kind of value; the tagged value that would hold two is not built yet.
+  # A name that started as true is a tagged value once it is given a number: the number and a byte
+  # for its kind.
   def test_a_flag_given_a_number
-    refused("alive = hp when alive started true", /true or false/i, on: :compiled) do
+    agrees("alive = hp when alive started true", reads: %i[hp lives], passes: 4, on: COMPILER) do
       alive = true
       hp = 3
+      lives = 0
       game_loop do
         hp -= 1
         alive = hp
+        lives += 1 if alive
       end
     end
   end
