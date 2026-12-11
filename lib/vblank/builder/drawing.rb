@@ -581,7 +581,9 @@ module VBlank
       # * `c` - the colour: a name, a hex string such as `"#00FF00"`, or a colour from `rgb`.
       def pixel(x, y, c)
         validate_coords!(x, y)
-        record(Build.pixel(x, y, c))
+        record(Build.pixel(DSL::Value.node_for(x), DSL::Value.node_for(y), c))
+        ensure_var(x)
+        ensure_var(y)
       end
 
       # Fills a rectangle with one colour on a bitmap screen.
@@ -1040,7 +1042,6 @@ module VBlank
         @spotlight_unsaid = !said && outside.nil?
         @spotlight = light
       end
-
 
       # The hook behind Spotlight#shape: the block's statements become the ones the light runs
       # once a row, and what it gives back the row's two edges, held to the screen. The circle
@@ -1542,9 +1543,17 @@ module VBlank
       end
 
       def validate_coords!(x, y)
+        # Only a place written in the game is known while it is built; one the game works out
+        # is drawn (and clipped) as the game plays.
+        return unless x.is_a?(Integer) || y.is_a?(Integer)
+
         width, height = read_screen_size(:pixel)
-        raise ArgumentError, "x=#{x} is outside the screen. Use an x from 0 to #{width - 1}." unless (0...width).cover?(x)
-        raise ArgumentError, "y=#{y} is outside the screen. Use a y from 0 to #{height - 1}." unless (0...height).cover?(y)
+        if x.is_a?(Integer) && !(0...width).cover?(x)
+          raise ArgumentError, "x=#{x} is outside the screen. Use an x from 0 to #{width - 1}."
+        end
+        return unless y.is_a?(Integer) && !(0...height).cover?(y)
+
+        raise ArgumentError, "y=#{y} is outside the screen. Use a y from 0 to #{height - 1}."
       end
     end
   end
