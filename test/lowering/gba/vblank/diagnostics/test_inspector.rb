@@ -404,7 +404,7 @@ class TestInspector < Minitest::Test
         draw_rect_at 8, :player_y, 4, 24, :white
       end
       game_loop do
-        call({ 0 => :title, 1 => :playing }, number: :state)
+        call({ 0 => :title, 1 => :playing }, number: state)
       end
     end
 
