@@ -679,8 +679,12 @@ end
   so does the same written into a list's slot (`answers[i] = test ? 1 : 0`) or a field (`box.count = …`).
 - `case` on a game number takes `when` with a number, a symbol, a range (`4..` and `..2` too), a comma list, a variable, or
   `true`/`false`. A `case` with no subject asks each `when` in turn. `case … in` takes the same
-  values, with `a | b` between them; any other pattern (a binding, an array, a guard) is Ruby's, on
-  a plain value only.
+  values, with `a | b` between them, and on `plain_ruby: :compiled` also a name (`in Integer => n`), a
+  Struct by members (`in { x: }`, `Point(x:)`) or in order (`in [first, *]`, `Point[a, b]`), an Array
+  written out (`in [1, n]`) and an `if` guard. The names are set as the walk reaches them, as Ruby
+  sets them. A case that matches nothing and has no `else` stops the game with NoMatchingPatternError.
+  A find pattern (`[*, 3, *]`), a pinned value (`^n`), `**rest`, a name for `*rest` and an `unless` guard
+  are refused. On `plain_ruby: :rewritten` any other pattern is Ruby's, on a plain value only.
 - **A `case` that picks a scene**: `case state`, `when 0 then call :title`, `when 1 then call :playing`.
   On a game variable, with every `when` a whole number (or a constant holding one) and every arm one
   `call` of a scene, it is the game's scene dispatch, the one `call mode` makes (`scenes.md`). Any
@@ -813,7 +817,7 @@ Each is a friendly error naming the line.
 | a loop Ruby runs while building that goes round a million times | a test that can fail: `n != 0` |
 | `x = if …` with no `else`; a pick of something other than a number or `true`/`false` (a symbol picks only into a variable that already holds names) | an `else`; a number to pick with |
 | `case` asking about a game test, or `when String` of a number | `if` |
-| `case … in` on a game number with a pattern other than values and ranges | values, ranges and `\|`; or `case` with no subject and `when hp > 3` |
+| `case … in` on a game number with a pattern other than values and ranges, on `plain_ruby: :rewritten` | values, ranges and `\|`; or `case` with no subject and `when hp > 3`; or `plain_ruby: :compiled` |
 | `step` by a game number (`0.step(10, by)`) | a step written as a number: `0.step(n, 2)` |
 | a method but `each` or `step` on a range that ends at a game number (`(0...n).map`) | `(0...n).each do \|i\|`, the work done in the loop |
 | `for` over a list or a pool | `things.each do \|thing\|` |

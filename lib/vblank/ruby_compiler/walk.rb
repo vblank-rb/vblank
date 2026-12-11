@@ -42,6 +42,7 @@ module VBlank
       include ArrayMaking
       include PlayedTexts
       include KnownHashes
+      include Patterns
       include NilCalls
       include NilOperators
       include ChoiceCalls
@@ -203,6 +204,7 @@ module VBlank
         when Prism::IfNode then branch(node, node.predicate, node.statements, node.subsequent, wanted: false)
         when Prism::UnlessNode then branch(node, node.predicate, node.else_clause, node.statements, wanted: false)
         when Prism::CaseNode then case_of(node, wanted: false)
+        when Prism::CaseMatchNode then case_match_of(node, wanted: false)
         when Prism::ElseNode then node.statements && statement(node.statements)
         when Prism::ParenthesesNode then node.body && statement(node.body)
         when Prism::AndNode then joined_statement(node, either: false)
@@ -292,6 +294,7 @@ module VBlank
         when Prism::UnlessNode then branch(node, node.predicate, node.else_clause, node.statements, wanted: true)
         when Prism::ElseNode then node.statements && value(node.statements)
         when Prism::CaseNode then case_of(node, wanted: true)
+        when Prism::CaseMatchNode then case_match_of(node, wanted: true)
         when Prism::WhileNode then while_loop(node, stops_when: false)
         when Prism::UntilNode then while_loop(node, stops_when: true)
         when Prism::ForNode then for_loop(node)
@@ -592,7 +595,7 @@ module VBlank
 
         @builder.note_walking_body(self)
         variable = @places.read(place_key(node.depth, node.name), @binding, place(node))
-        refuse_handle_read_before_set!(node) if variable && Kinds.handle_unset_for?(variable, self, place(node))
+        refuse_handle_read_before_set!(node) if variable && Kinds.unset_handle_for?(variable, self, place(node))
         return variable.read if variable
 
         @binding.local_variable_get(node.name).tap { |held| note_kept_button(held, node.name) }

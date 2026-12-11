@@ -27,14 +27,14 @@ module VBlank
       # DSL::Condition, State), one that may be nil (OrNil), or one of several objects (Choice).
       def self.played?(value) = [DSL::Value, DSL::Condition, State, OrNil, Choice].any? { |kind| value.is_a?(kind) }
 
-      # Is +value+ a handle of the game's own that setup made and the game never makes again, such as a table in the
-      # cartridge or a sprite? A place that holds one of several is a choice (Choices), each a part setup made, and a call
-      # on it a branch on which, each side calling the one it is.
-      # Is +variable+ a place that several scene bodies set to handles, which +body+ (a Walk) reads
-      # without having set it (FixedField#handle_unset_for?)?
-      def self.handle_unset_for?(variable, body, place)
+      # Is +value+ a handle of the game's own that setup made and the game never makes again, such
+      # as a table in the cartridge or a sprite? A place that holds one of several is a choice
+      # (Choices), each a part setup made, and a call on it a branch on which, each side calling the
+      # one it is. Is +variable+ a place that several scene bodies set to handles, which +body+ (a
+      # Walk) reads without having set it (FixedField#unset_handle_for?)?
+      def self.unset_handle_for?(variable, body, place)
         held = variable.is_a?(NilVariable) ? variable.fixed_field : variable
-        held.is_a?(FixedField) && held.handle_unset_for?(body, place)
+        held.is_a?(FixedField) && held.unset_handle_for?(body, place)
       end
 
       def self.read_only_handle?(value) = value.is_a?(DSL::Table) || value.is_a?(DSL::HardwareSprite) || value.is_a?(DSL::PackTilePictureGroup) || value.is_a?(DSL::StatusBar) || value.is_a?(DSL::Mark) || value.is_a?(DSL::Background)
@@ -76,7 +76,7 @@ module VBlank
         end
 
         # +builder+ says which walk is writing or reading now, where the field may be set by
-        # several scene bodies (#handle_unset_for?).
+        # several scene bodies (#unset_handle_for?).
         def initialize(held, builder = nil)
           @held = held
           @builder = builder
@@ -90,7 +90,7 @@ module VBlank
         # the last body built. A field set by one body alone is no such case. A read made before a
         # second body sets the field is kept (+place+ names its line) and refused when that
         # happens (#write).
-        def handle_unset_for?(body, place)
+        def unset_handle_for?(body, place)
           return false if @writers.empty? || @writers.key?(body)
 
           @unwritten_reads << place unless @shared

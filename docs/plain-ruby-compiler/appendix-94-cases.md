@@ -42,7 +42,7 @@ choices and tagged values: 17 rows rest on one of them. If every one of those 17
 | `lives.nonzero? \|\| 1` | Ruby | 3 | T | A tagged answer used at once |
 | `alive = hp` when `alive` started as `true` | Warns | 3 | T | A tagged value kept |
 | `x = if ... end` with no `else` | Warns | 3 | T | nil in a tagged value kept |
-| `case hp in Integer => n` | Ruby | 3 | | A played value's kind is known, so a class pattern is decided |
+| `case hp in Integer => n` | Ruby | 3 | | A played value's kind is known, so a class pattern is decided; a guard (`if`) is asked where the pattern matched, and a Struct matches by members or in order |
 | `hp.fdiv(2)` | Ruby | 3 | P | |
 | `2**level` with a game number as the power | Ruby | 3 | P, K | Within 32 bits; a negative power is a `Rational` in Ruby, a stop on the console |
 | `speed.round(1)` | Ruby | 3 | P | At the fraction's precision |

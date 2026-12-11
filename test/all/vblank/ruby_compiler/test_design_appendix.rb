@@ -525,7 +525,7 @@ class TestDesignAppendix < Minitest::Test
   end
 
   def test_a_class_pattern_on_a_number
-    refused("case hp in Integer => n", /`case hp`/, on: :compiled) do
+    agrees("case hp in Integer => n", reads: %i[shown], passes: 4, on: COMPILER) do
       hp = 4
       shown = 0
       game_loop do
