@@ -794,8 +794,9 @@ PLAIN_RUBY.md shows each working under "Looks refused, but works":
 
 `plain_ruby: :compiled` refuses on purpose, saying what to write, and the rows below hold for it: a place the game
 changes given a value of another kind (`alive = hp` where `alive` was `true`), an Array of numbers given a test's answer, and a String the game changes. `test_kind_changes_refused.rb`
-holds the words. A Symbol made with a game number (`call :"level#{n}"`) is a pick among the routines it can name
-(`test_call_by_made_name.rb`). So are `for` over an Array the game keeps, a `step` the game works out, `map` on a Range
+holds the words. A Symbol made with a game number (`call :"level#{n}"`) is a state (one number per name) looked up from the game's number, so every place that holds a Symbol holds it and
+`call`, `==` and `case` read it; a number that names no routine is the state of no written Symbol, and a `call` of it stops the game
+(`test_call_by_made_name.rb`, `test_made_names_held.rb`). So are `for` over an Array the game keeps, a `step` the game works out, `map` on a Range
 that ends at a game number, `next` on an Enumerator made in setup (StopIteration leaves the `loop do` it is in) and `break` with a
 value out of a `while` the game runs (nil where its test ends it); `test_loop_forms.rb` holds those.
 `min` with a count of an Array of objects is refused saying to sort (`test_array_verbs.rb`), while `sort!` of things with no `<=>` stops the game as Ruby does once

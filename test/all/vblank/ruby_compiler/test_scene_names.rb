@@ -62,7 +62,7 @@ class TestSceneNames < Minitest::Test
   end
 
   def test_a_symbol_that_names_no_scene_stops_the_game
-    stops("call mode, mode :none", /`call` is given a name that is no scene/, passes: 6, on: COMPILER) do
+    stops("call mode, mode :none", /`call` names no routine of the game/, passes: 6, on: COMPILER) do
       mode = :title
       k = m = 0
       scene(:title) { m += 1 }
@@ -102,7 +102,7 @@ class TestSceneNames < Minitest::Test
   end
 
   def test_what_call_of_a_symbol_is_refused_for
-    refused("a func's name", /can be :jump, and :jump is a `func`.*write a `case`/, on: :compiled) do
+    agrees("a func's name", reads: %i[m], passes: 6, on: COMPILER) do
       mode = :title
       k = m = 0
       func(:jump) { m += 1 }
@@ -176,7 +176,7 @@ class TestSceneNames < Minitest::Test
         call :jump if move == :jump
       end
     end
-    refused("order holds :jump", /can be :jump, and :jump is a `func`/, on: :compiled) do
+    agrees("order holds :jump", reads: %i[m], passes: 6, on: COMPILER) do
       order = %i[title jump]
       mode = :title
       k = m = 0
@@ -190,11 +190,12 @@ class TestSceneNames < Minitest::Test
     end
   end
 
-  def test_a_symbol_called_in_a_game_with_no_scene_is_refused
-    refused("call mode", /in a game with no scene/, on: :compiled) do
+  def test_a_symbol_called_in_a_game_with_no_scene_runs_the_func
+    agrees("call mode", reads: %i[k], passes: 8, on: COMPILER) do
       mode = :one
       k = 0
       func(:one) { k += 1 }
+      func(:two) { k += 2 }
       game_loop do
         mode = :two if k == 5
         call mode

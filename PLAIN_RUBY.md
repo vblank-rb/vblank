@@ -460,7 +460,7 @@ end
 <details>
 <summary><code>call :"level#{level}"</code></summary>
 
-The game can name a routine with a number that it changes. The routines that the name can be are the ones written with a whole number in their name, here `level1` and `level2`. The game picks one of them as a `case` on the number would. If the number names none, the game stops.
+The game can name a routine with a number that it changes. The routines that the name can be are the ones written with a whole number in their name, here `level1` and `level2`. The game picks one of them as a `case` on the number would. If the number names none, the game stops. The name can be kept first, in a local, a field or an Array, and called from there: `name = :"level#{level}"`, then `call name`.
 
 ```ruby
 screen :bitmap

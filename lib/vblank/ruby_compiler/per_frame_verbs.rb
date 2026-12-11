@@ -969,8 +969,8 @@ module VBlank
       # completed then.
       def record_scene_by_name(handle, routine, live, place)
         stop = DSL::Condition.new(self, IR::Build.int(0)).open_branch
-        record_stop("#{place}: `call` is given a name that is no scene of the game. To fix this, give the game a `scene` of that " \
-                    "name, or give the Symbol the name of a scene it has.")
+        record_stop("#{place}: `call` names no routine of the game. To fix this, give the game a `scene` or a `func` of that " \
+                    "name, or give the Symbol the name of one it has.")
         close_branch
         dispatch = record(IR::Build.case_(handle.node.name, []))
         call = RoutineCall.new(from: routine, to: nil, live: live, place: place)
@@ -979,17 +979,26 @@ module VBlank
         complete_scene_by_name(by_name) if @ruby_compiler_scenes_known
       end
 
-      # Refuses a `call` of a Symbol that may name a `func`: the dispatch runs scenes, and Ruby
-      # would run the func. Asked once the build is settled, when every Symbol a place may hold is
-      # known.
+      # Refuses a `call` of a Symbol that can be the name of a scene and of a `func` too: Ruby runs
+      # the func, which is declared after the scene, and the dispatch would run the scene. A Symbol
+      # that names only funcs is a dispatch over them (#complete_scene_by_name).
       def refuse_funcs_called_as_scenes!
         @ruby_compiler_scenes_by_name.each do |by_name|
-          held = @state_names.held_by(by_name.handle.name) || @ruby_compiler_states.keys.compact
-          func = held.find { |name| @functions.key?(name) } or next
+          held = names_held_by_name_call(by_name)
+          func = held.find { |name| @functions.key?(name) && declared_scene?(name) } or next
 
-          raise Refused, "#{by_name.call.place}: This `call` is given a Symbol that can be :#{func}, and :#{func} is a `func`. A `call` of a " \
-                         "Symbol the game keeps runs scenes only. To fix this, write a `case` that calls each one by its name."
+          raise Refused, "#{by_name.call.place}: This `call` is given a Symbol that can be :#{func}, and :#{func} is both a `func` and a " \
+                         "`scene`. To fix this, give them different names."
         end
+      end
+
+      # The Symbols the variable of +by_name+ may hold, or every one the game names where that is
+      # not known.
+      def names_held_by_name_call(by_name) = @state_names.held_by(by_name.handle.name)&.to_a || @ruby_compiler_states.keys.compact
+
+      # The funcs, and no scene, that +by_name+ may call.
+      def funcs_named_by(by_name)
+        names_held_by_name_call(by_name).select { |name| @functions.key?(name) && !declared_scene?(name) && !name.to_s.start_with?("_") }
       end
 
       # Runs the block, the walk of a block of per-frame code, and forgets the tests it made that
@@ -1828,19 +1837,33 @@ module VBlank
         @ruby_compiler_scenes_by_name.each { |by_name| complete_scene_by_name(by_name) }
       end
 
+      # Makes the dispatch of a `call` of a Symbol the game keeps: a case over the number of each
+      # scene the game declares and of each func the Symbol may be. The game stops on a number that
+      # is none of them.
       def complete_scene_by_name(by_name)
         call = by_name.call
         scenes = @functions.keys.filter_map { |name| name.to_s[/\A_scene_(.+)/, 1]&.to_sym }.select { |name| declared_scene?(name) }
-        raise Refused.not_built_yet(call.place, "`call` of a Symbol the game works out, in a game with no scene") if scenes.empty?
+        funcs = funcs_named_by(by_name)
+        raise Refused.not_built_yet(call.place, "`call` of a Symbol the game works out, in a game with no scene or func it can name") if scenes.empty? && funcs.empty?
 
-        arms = scenes.map { |scene| [state_number(scene, call.place), scene] }
+        arms = [*scenes, *funcs].map { |name| [state_number(name, call.place), name] }
         none = arms.map { |number, _| IR::Build.binop(:!=, by_name.handle.node, IR::Build.int(number)) }.reduce { |one, other| IR::Build.binop(:and, one, other) }
         # One that was taken back with the lines it is in (#undo_to) is in none.
         return unless by_name.dispatch.parent&.children&.any? { |child| child.equal?(by_name.dispatch) }
 
         by_name.stop.set_operand(:cond, none)
-        swap_node(by_name.dispatch, scene_case_node(by_name.handle.node.name, arms, Builder::Scenes::ScenePicker::NAME, Messages::AuthorSource.author_source))
-        note_routine_call(call.from, scenes, call.live, call.place)
+        swap_node(by_name.dispatch, name_dispatch_node(by_name, arms, scenes))
+        note_routine_call(call.from, [*scenes, *funcs], call.live, call.place)
+      end
+
+      # A scene dispatch where only scenes can be named. Where a func can be, the case calls it by
+      # its own name.
+      def name_dispatch_node(by_name, arms, scenes)
+        variable = by_name.handle.node.name
+        return scene_case_node(variable, arms, Builder::Scenes::ScenePicker::NAME, Messages::AuthorSource.author_source) if arms.all? { |_, name| scenes.include?(name) }
+
+        ensure_var(variable)
+        IR::Build.case_(variable, arms.map { |number, name| [number, scenes.include?(name) ? :"_scene_#{name}" : name] })
       end
 
       # The first step of the builder's end: the game block has run, so setup's objects change only

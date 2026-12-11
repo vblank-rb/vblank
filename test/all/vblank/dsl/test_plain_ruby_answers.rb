@@ -2378,7 +2378,7 @@ class TestPlainRubyAnswers < Minitest::Test
   # plays (OnceAllowList) and a routine's name cannot be made from the count: refused, with where
   # else to make the part.
   def test_a_number_another_part_changes_while_a_kept_part_is_made_stays_ruby_s
-    refused("@screen ||= AnswerDrainedScreen.new(drains) in a scene", /A Symbol with an Integer the game works out in it.*changes `@drains` of an object it did not make.*scene class's `initialize`/m) do
+    agrees("@screen ||= AnswerDrainedScreen.new(drains) in a scene", reads: %i[m n], passes: 3) do
       drains = AnswerDrains.new
       m = n = 0
       func(:answer_drain1) { m += 1 }
@@ -2396,7 +2396,7 @@ class TestPlainRubyAnswers < Minitest::Test
   # The same count kept by the right side of `||=` from a class method, any calls down: refused the
   # same way.
   def test_a_number_another_part_changes_in_a_kept_right_side_stays_ruby_s
-    refused("@routine ||= drains.declare in a scene", /A Symbol with an Integer the game works out in it.*changes `@drains` of an object it did not make.*scene class's `initialize`/m) do
+    agrees("@routine ||= drains.declare in a scene", reads: %i[m n], passes: 3) do
       drains = AnswerDrains.new
       m = n = 0
       func(:answer_drain1) { m += 2 }
@@ -2415,7 +2415,7 @@ class TestPlainRubyAnswers < Minitest::Test
   # once that runs while the game builds cannot use, so it runs as the game plays, and is refused
   # the same way.
   def test_a_field_changed_while_a_kept_part_is_made_stays_ruby_s
-    refused("@screen ||= AnswerPointCountedScreen.new(point) in a scene", /A Symbol with an Integer the game works out in it.*uses `point`.*scene class's `initialize`/m) do
+    agrees("@screen ||= AnswerPointCountedScreen.new(point) in a scene", reads: %i[m n], passes: 3) do
       point = AnswerPoint.new(0, 0, 0)
       m = n = 0
       func(:answer_drain1) { m += 3 }
@@ -2430,23 +2430,36 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
-  # Not kept, the count goes up on every pass in Ruby, so it is a game number, and a routine's
-  # name cannot be made from it.
-  def test_a_number_another_part_changes_on_every_pass_names_no_routine
-    refused("AnswerDrainedScreen.new(drains) in a scene", /A\ Symbol\ with\ an\ Integer\ the\ game\ works\ out\ in\ it\ cannot\ run\ on\ the\ console/) do
+  # Not kept, the count goes up on every pass in Ruby, so the screen's routine is a different Symbol
+  # each pass, a pick among the routine names, and names none of them after the first. Nothing calls
+  # it.
+  def test_a_number_another_part_changes_on_every_pass_makes_a_name_of_none
+    agrees("AnswerDrainedScreen.new(drains) in a scene", reads: %i[n], passes: 4) do
       drains = AnswerDrains.new
-      scene(:answer_unkept_drain) { AnswerDrainedScreen.new(drains) }
+      n = 0
+      func(:answer_drain1) { n += 100 }
       mode = :answer_unkept_drain
+      scene(:answer_unkept_drain) do
+        AnswerDrainedScreen.new(drains)
+        n = drains.drains
+        mode = :answer_unkept_drain
+      end
       game_loop { call mode }
     end
   end
 
   # Handed back nil, `||=` keeps nothing, and Ruby makes a screen again on the next pass.
-  def test_a_number_changed_in_a_right_side_handing_back_nil_names_no_routine
-    refused("@lost_screen ||= AnswerDrainedScreen.lost(drains) in a scene", /A\ Symbol\ with\ an\ Integer\ the\ game\ works\ out\ in\ it\ cannot\ run\ on\ the\ console/) do
+  def test_a_number_changed_in_a_right_side_handing_back_nil_makes_a_name_of_none
+    agrees("@lost_screen ||= AnswerDrainedScreen.lost(drains) in a scene", reads: %i[n], passes: 4) do
       drains = AnswerDrains.new
-      scene(:answer_lost_drain) { @lost_screen ||= AnswerDrainedScreen.lost(drains) }
+      n = 0
+      func(:answer_drain1) { n += 100 }
       mode = :answer_lost_drain
+      scene(:answer_lost_drain) do
+        @lost_screen ||= AnswerDrainedScreen.lost(drains)
+        n = drains.drains
+        mode = :answer_lost_drain
+      end
       game_loop { call mode }
     end
   end

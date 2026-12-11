@@ -19,7 +19,7 @@ The table gives the kind of every value the compiler knows, and what each is on 
 | Float | a fraction, fixed point | Precision is the fraction's, not a double's: the one other named difference from Ruby |
 | true, false | a flag | |
 | nil | a flag or a choice member | |
-| Symbol | a state: a number per name | Compared with `==`, called with `call`; `:"level#{n}"` is a state worked out from a number, matched against the routines declared |
+| Symbol | a state: a number per name | Compared with `==`, called with `call` (a scene or a `func`); `:"level#{n}"` is a state looked up from a number, among the routines declared, and any holder of a state holds it (MadeNameCalls) |
 | Mixed (a place given values of two kinds) | a **tagged value**: a number and a byte saying its kind | `alive = hp` after `alive = true`; `[0, 1.5]`; `Array.new(8)` of nils. Every operation checks the tag, as Ruby does. Kept in a place, it warns as a cost; a tagged answer used at once (`lives.nonzero? \|\| 1`) is a test and costs nothing more |
 | Part, Struct, Data | a setup object, or a making site's object; its played fields are console variables | Methods walked; `<=>` and `Comparable` compiled |
 | Choice | a number over known objects, or an index into one Array | See [making sites and rooms](making-sites-and-rooms.md), "Several known objects in one place" |

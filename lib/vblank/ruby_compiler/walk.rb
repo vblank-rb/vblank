@@ -260,7 +260,7 @@ module VBlank
         when Prism::SymbolNode then node.unescaped.to_sym
         when Prism::StringNode then node.unescaped.freeze
         when Prism::InterpolatedStringNode then text_of(node).freeze
-        when Prism::InterpolatedSymbolNode then symbol_of_known_parts(node)
+        when Prism::InterpolatedSymbolNode then symbol_made_from_number(node) || symbol_of_known_parts(node)
         when Prism::TrueNode then true
         when Prism::FalseNode then false
         when Prism::NilNode then nil
@@ -1146,11 +1146,6 @@ module VBlank
           return library_walk? && @played_depth.zero? ? raise_while_building(node) : raise_as_stop(node)
         end
         return name_error_stop(node) if node.variable_call? && @self.equal?(@builder) && !@builder.respond_to?(node.name, true)
-
-        if node.name == :call && node.receiver.nil? && @self.equal?(@builder)
-          made, given = call_by_made_name(node)
-          return given if made
-        end
 
         return format_call(node) if %i[format sprintf].include?(node.name) && node.receiver.nil? && !node.block && core_method?(@self, node.name, Kernel)
         return array_made_of(node) if node.name == :Array && node.receiver.nil? && !node.block && core_method?(@self, :Array, Kernel)
