@@ -2,6 +2,7 @@
 
 require "test_helper"
 require "differential"
+require "compiled_game"
 
 # A `sprite` on a bitmap screen declared inside a scene: it is painted while its scene is the
 # one running, leaves no trail as it moves, and comes off the picture when another scene
@@ -16,6 +17,29 @@ require "differential"
 # which plays the game kept here in SceneSpriteGames.
 module SceneSpriteGames
   include SharedConstants # Builder, which the game below names from inside the module
+
+  # The two blocks on a blue field, which a compiled game draws with before its scenes. Public, so
+  # a game block can ask the test for them (`test.field_and_blocks(self)`).
+  def field_and_blocks(game)
+    game.instance_eval do
+      screen :bitmap
+      image(:block, "#" => :red) { BLOCK }
+      image(:other, "#" => :green) { BLOCK }
+      clear_screen :blue
+    end
+  end
+
+  # The same with the tiled scene's pictures: bricks and slabs for its floor.
+  def field_blocks_and_floor(game)
+    game.instance_eval do
+      screen :bitmap
+      image(:block, "#" => :red) { BLOCK }
+      image(:brick, "#" => :green, "." => :white) { "#.#.#.#.\n.#.#.#.#\n" * 4 }
+      image(:slab, "#" => :white) { BLOCK }
+      tiles :set, "#" => :brick, "." => :slab
+      clear_screen :blue
+    end
+  end
 
   SIDE = 8
   BLOCK = ("########\n" * SIDE).freeze
@@ -69,6 +93,7 @@ end
 
 class TestSceneSprite < Minitest::Test
   include Differential
+  include CompiledGame
   include SceneSpriteGames
 
   START = [40, 40].freeze
@@ -110,9 +135,13 @@ class TestSceneSprite < Minitest::Test
   private def field = described_game_console.screen_size.reduce(:*)
 
   def test_a_sprite_declared_inside_a_scene_leaves_no_trail
-    prog = scenes_program do |_state, _step|
+    test = self
+    prog = compiled_game("SCNSPR") do
+      test.field_and_blocks(self)
+      var :state, PLAY
       scene(:play) { sprite(:block, at: START).move :right, by: 4 }
       scene(:rest) {}
+      game_loop { call({ PLAY => :play, REST => :rest }, number: :state) }
     end
 
     seen = colors_after(prog, 8)
@@ -122,12 +151,20 @@ class TestSceneSprite < Minitest::Test
   end
 
   def test_it_comes_off_the_picture_when_another_scene_takes_over
-    prog = scenes_program do |state, step|
+    test = self
+    prog = compiled_game("SCNSPR") do
+      test.field_and_blocks(self)
+      state = var :state, PLAY
+      step = 0
       scene(:play) do
         sprite(:block, at: START).move :right, by: 4
-        state.store! REST if step == 3
+        state = REST if step == 3
       end
       scene(:rest) {}
+      game_loop do
+        call({ PLAY => :play, REST => :rest }, number: :state)
+        step += 1
+      end
     end
 
     seen = colors_after(prog, 8)
@@ -139,10 +176,18 @@ class TestSceneSprite < Minitest::Test
   # The state changed at the top of the pass, after the sprite was drawn for that frame and
   # before the next scene's first pass.
   def test_it_comes_off_when_the_state_changes_before_the_scene_is_picked
-    leave = proc { |state, step| state.store! REST if step == 3 }
-    prog = scenes_program(first: leave) do |_state, _step|
+    test = self
+    prog = compiled_game("SCNSPR") do
+      test.field_and_blocks(self)
+      state = var :state, PLAY
+      step = 0
       scene(:play) { sprite(:block, at: START).move :right, by: 4 }
       scene(:rest) {}
+      game_loop do
+        state = REST if step == 3
+        call({ PLAY => :play, REST => :rest }, number: :state)
+        step += 1
+      end
     end
 
     seen = colors_after(prog, 8)
@@ -152,12 +197,20 @@ class TestSceneSprite < Minitest::Test
   end
 
   def test_it_is_painted_again_when_its_scene_comes_back
-    prog = scenes_program do |state, step|
+    test = self
+    prog = compiled_game("SCNSPR") do
+      test.field_and_blocks(self)
+      state = var :state, PLAY
+      step = 0
       scene(:play) do
         sprite(:block, at: START).move :right, by: 4
-        state.store! REST if step == 3
+        state = REST if step == 3
       end
-      scene(:rest) { state.store! PLAY if step == 6 }
+      scene(:rest) { state = PLAY if step == 6 }
+      game_loop do
+        call({ PLAY => :play, REST => :rest }, number: :state)
+        step += 1
+      end
     end
 
     seen = colors_after(prog, 12)
@@ -169,14 +222,22 @@ class TestSceneSprite < Minitest::Test
   # Each scene's sprite stands where the other's does, so a sprite painted a frame early or
   # taken off a frame late would be remembered under the other one and put back later.
   def test_two_scenes_take_turns_with_the_same_spot
-    prog = scenes_program do |state, step|
+    test = self
+    prog = compiled_game("SCNSPR") do
+      test.field_and_blocks(self)
+      state = var :state, PLAY
+      step = 0
       scene(:play) do
         sprite :block, at: START
-        state.store! REST if step == 3
+        state = REST if step == 3
       end
       scene(:rest) do
         sprite(:other, at: START).move :down, by: 2
-        state.store! PLAY if step == 7
+        state = PLAY if step == 7
+      end
+      game_loop do
+        call({ PLAY => :play, REST => :rest }, number: :state)
+        step += 1
       end
     end
 
@@ -190,12 +251,16 @@ class TestSceneSprite < Minitest::Test
   # Two sprites that overlap and then part: where they lay over each other, each remembers
   # the other's pixels, and putting them back in the wrong order leaves some behind.
   def test_two_sprites_of_one_scene_overlap_and_part_cleanly
-    prog = scenes_program do |_state, _step|
+    test = self
+    prog = compiled_game("SCNSPR") do
+      test.field_and_blocks(self)
+      var :state, PLAY
       scene(:play) do
         sprite(:block, at: START).move :right, by: 3
         sprite(:other, at: [START[0] + 4, START[1] + 4]).move :down, by: 3
       end
       scene(:rest) {}
+      game_loop { call({ PLAY => :play, REST => :rest }, number: :state) }
     end
 
     seen = colors_after(prog, 8)
@@ -207,12 +272,9 @@ class TestSceneSprite < Minitest::Test
 
   # A sprite every scene shows, declared above the loop, crossing a scene's sprite.
   def test_a_scenes_sprite_and_one_declared_above_the_loop_part_cleanly
-    b = Builder.new
-    b.instance_eval do
-      screen :bitmap
-      image(:block, "#" => :red) { BLOCK }
-      image(:other, "#" => :green) { BLOCK }
-      clear_screen :blue
+    test = self
+    prog = compiled_game("SCNSPR") do
+      test.field_and_blocks(self)
       var :state, PLAY
       shared = sprite :other, at: [START[0] + 4, START[1] + 4]
       scene(:play) { sprite(:block, at: START).move :right, by: 3 }
@@ -221,9 +283,8 @@ class TestSceneSprite < Minitest::Test
         call({ PLAY => :play }, number: :state)
       end
     end
-    b.finalize_program
 
-    seen = colors_after(b.program, 8)
+    seen = colors_after(prog, 8)
 
     assert_equal ONE, seen[:red]
     assert_equal ONE, seen[:green]
@@ -261,11 +322,19 @@ class TestSceneSprite < Minitest::Test
   # A scene that paints its own field on its first pass. Its sprite must not be on the
   # picture before that, or it remembers the last scene's field and puts a square of it back.
   def test_a_scene_paints_its_field_before_its_sprite_is_drawn
-    prog = scenes_program do |state, step|
-      scene(:play) { state.store! REST if step == 3 }
+    test = self
+    prog = compiled_game("SCNSPR") do
+      test.field_and_blocks(self)
+      state = var :state, PLAY
+      step = 0
+      scene(:play) { state = REST if step == 3 }
       scene(:rest) do
         clear_screen :green if step == 4
         sprite(:block, at: START).move :right, by: 4
+      end
+      game_loop do
+        call({ PLAY => :play, REST => :rest }, number: :state)
+        step += 1
       end
     end
 
@@ -341,7 +410,34 @@ class TestSceneSprite < Minitest::Test
   # The sprite steps aside once it is back, so anything it remembered from the frame its
   # scene took over would be left showing where it stood.
   def test_coming_back_from_a_tiled_scene_paints_the_sprite_on_the_new_field
-    prog = mixed_program { |hero, step| hero.move :right, by: 16 if step == 10 }
+    test = self
+    prog = compiled_game("SCNMIX") do
+      test.field_blocks_and_floor(self)
+      state = var :state, PLAY
+      step = 0
+      fresh = 0
+      scene(:play) do
+        if fresh == 1
+          clear_screen :blue
+          fresh = 0
+        end
+        hero = sprite :block, at: [0, 0]
+        hero.move :right, by: 16 if step == 10
+      end
+      scene(:rest) do
+        screen :tiled
+        background :floor, tiles: :set, map: FLOOR
+        if step == 7
+          state = PLAY
+          fresh = 1
+        end
+      end
+      game_loop do
+        state = REST if step == 3
+        call({ PLAY => :play, REST => :rest }, number: :state)
+        step += 1
+      end
+    end
     oracle, console, = backend_pictures(prog, frames: 14, console_frames: 17, name: "SCNMIX")
 
     assert_empty mismatched_pixels(oracle, console).first(5)
@@ -358,7 +454,34 @@ class TestSceneSprite < Minitest::Test
   end
 
   def test_a_sprite_declared_above_the_loop_comes_back_with_the_painted_scene
-    prog = shared_sprite_program { |shared, step| shared.move :right, by: 16 if step == 10 }
+    test = self
+    prog = compiled_game("SCNMIX") do
+      test.field_blocks_and_floor(self)
+      shared = sprite :block, at: [0, 0]
+      state = var :state, PLAY
+      step = 0
+      fresh = 0
+      scene(:play) do
+        if fresh == 1
+          clear_screen :blue
+          fresh = 0
+        end
+      end
+      scene(:rest) do
+        screen :tiled
+        background :floor, tiles: :set, map: FLOOR
+        if step == 7
+          state = PLAY
+          fresh = 1
+        end
+      end
+      game_loop do
+        state = REST if step == 3
+        call({ PLAY => :play, REST => :rest }, number: :state)
+        shared.move :right, by: 16 if step == 10
+        step += 1
+      end
+    end
     oracle, console, = backend_pictures(prog, frames: 14, console_frames: 17, name: "SCNMIX")
 
     assert_empty mismatched_pixels(oracle, console).first(5)
@@ -377,17 +500,15 @@ class TestSceneSprite < Minitest::Test
 
   # Any routine's body is built after the game loop, not only a scene's.
   def test_a_sprite_declared_inside_a_func_leaves_no_trail
-    b = Builder.new
-    b.instance_eval do
+    prog = compiled_game("SCNFUNC") do
       screen :bitmap
       image(:block, "#" => :red) { BLOCK }
       clear_screen :blue
       func(:walk) { sprite(:block, at: START).move :right, by: 4 }
       game_loop { call :walk }
     end
-    b.finalize_program
 
-    seen = colors_after(b.program, 8)
+    seen = colors_after(prog, 8)
 
     assert_equal ONE, seen[:red]
     assert_equal field - ONE, seen[:blue]

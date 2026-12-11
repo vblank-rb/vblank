@@ -163,10 +163,18 @@ class TestSprite < Minitest::Test
 
   def test_move_by_direction_steps_the_right_way
     # Press left then up-right; the sprite should end up moved accordingly, in pixels.
-    prog = sprite_program(frames: 4) do |hero|
-      after(1) { hero.move :left, by: 3 }      # x: 100 -> 97
-      after(2) { hero.move :up_right, by: 2 }  # x: 97 -> 99, y: 60 -> 58
-    end
+    prog = VBlank.game("DIRMOVE", consoles: [game_console], plain_ruby: :compiled) do
+      screen :bitmap
+      image(:block, "#" => :red) { "####\n####\n####\n####" }
+      clear_screen FIELD
+      hero = sprite :block, at: START
+      game_loop do
+        wait_vblank
+        after(4) { halt }
+        after(1) { hero.move :left, by: 3 }      # x: 100 -> 97
+        after(2) { hero.move :up_right, by: 2 }  # x: 97 -> 99, y: 60 -> 58
+      end
+    end.program(console: game_console, variant: VBlank::Testing.variant)
     i = game_player.run(prog)
     assert_equal 99, i.sprite(:block).x, "left then up_right didn't land x where expected"
     assert_equal 58, i.sprite(:block).y, "up_right didn't move y up"

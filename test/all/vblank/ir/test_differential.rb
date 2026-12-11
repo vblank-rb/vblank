@@ -3,6 +3,7 @@
 require "test_helper"
 
 require "differential"
+require "compiled_game"
 
 # The differential test: the same program on both backends, compared over the
 # WHOLE screen rather than at a few chosen pixels.
@@ -24,6 +25,7 @@ class TestDifferential < Minitest::Test
   runs_on_the_main_ractor!
 
   include Differential
+  include CompiledGame
 
   # An 8x8 solid tile — the size the sprite and tile hardware wants.
 
@@ -138,7 +140,7 @@ class TestDifferential < Minitest::Test
   # it covered last frame and redraw at the new spot. Compare several frames, so a
   # trail left behind or an off-by-one in the restore shows up.
   def test_a_moving_software_sprite_matches_frame_for_frame
-    prog = build do
+    prog = compiled_game("MOVER") do
       screen :bitmap
       clear_screen :black
       image(:dot, "#" => :green) { "####\n####\n####\n####" }

@@ -2,6 +2,7 @@
 
 require "test_helper"
 require "differential"
+require "compiled_game"
 
 # A bitmap sprite remembers the pixels it covers and puts them back as it moves. Clearing the
 # screen under it — a new round, a change of scene — replaces those pixels, so what the sprite
@@ -12,6 +13,7 @@ require "differential"
 # the old field that came back.
 class TestSpriteClearedField < Minitest::Test
   include Differential
+  include CompiledGame
 
   SIDE = 8
   BLOCK = ("########\n" * SIDE).freeze
@@ -20,23 +22,10 @@ class TestSpriteClearedField < Minitest::Test
   # The whole screen, in pixels, of the console this run plays the game on.
   private def field = described_game_console.screen_size.reduce(:*)
 
-  # A white field with a red block sprite declared above the loop. The block is the game
-  # loop's body, handed the sprite and a counter of the passes so far.
-  private def field_program(&body)
-    b = Builder.new
-    b.instance_eval do
-      screen :bitmap
-      image(:block, "#" => :red) { BLOCK }
-      clear_screen :white
-      hero = sprite :block, at: START
-      step = 0
-      game_loop do
-        instance_exec(hero, step, &body)
-        step += 1
-      end
-    end
-    b.finalize_program
-    b.program
+  # Each test below writes its own game: a white field, a red block sprite declared above the loop
+  # and a counter of the passes so far, with its own game loop.
+  private def field_game(&)
+    compiled_game("SPRCLR", &)
   end
 
   # How many pixels of each colour the picture holds after +frames+ passes, once both
@@ -49,9 +38,17 @@ class TestSpriteClearedField < Minitest::Test
   end
 
   def test_a_sprite_moved_after_a_clear_leaves_none_of_the_old_field
-    prog = field_program do |hero, step|
-      clear_screen :blue if step == 3
-      hero.move :right, by: 8 if step > 3
+    prog = field_game do
+      screen :bitmap
+      image(:block, "#" => :red) { BLOCK }
+      clear_screen :white
+      hero = sprite :block, at: START
+      step = 0
+      game_loop do
+        clear_screen :blue if step == 3
+        hero.move :right, by: 8 if step > 3
+        step += 1
+      end
     end
 
     seen = colors_after(prog, 8)
@@ -62,9 +59,17 @@ class TestSpriteClearedField < Minitest::Test
   end
 
   def test_a_sprite_hidden_after_a_clear_leaves_none_of_the_old_field
-    prog = field_program do |hero, step|
-      clear_screen :blue if step == 3
-      hero.hide if step == 5
+    prog = field_game do
+      screen :bitmap
+      image(:block, "#" => :red) { BLOCK }
+      clear_screen :white
+      hero = sprite :block, at: START
+      step = 0
+      game_loop do
+        clear_screen :blue if step == 3
+        hero.hide if step == 5
+        step += 1
+      end
     end
 
     seen = colors_after(prog, 8)
@@ -76,9 +81,17 @@ class TestSpriteClearedField < Minitest::Test
   # outside it is still on the picture and still has to be rubbed out as it moves.
   def test_a_clear_inside_an_area_leaves_a_sprite_outside_it_alone
     width, height = described_game_console.screen_size
-    prog = field_program do |hero, step|
-      inside(120, 0, width - 120, height) { clear_screen :blue } if step == 3
-      hero.move :down, by: 8 if step > 3
+    prog = field_game do
+      screen :bitmap
+      image(:block, "#" => :red) { BLOCK }
+      clear_screen :white
+      hero = sprite :block, at: START
+      step = 0
+      game_loop do
+        inside(120, 0, width - 120, height) { clear_screen :blue } if step == 3
+        hero.move :down, by: 8 if step > 3
+        step += 1
+      end
     end
 
     seen = colors_after(prog, 8)
@@ -105,9 +118,17 @@ class TestSpriteClearedField < Minitest::Test
 
   def test_a_sprite_moved_after_a_whole_screen_fill_leaves_none_of_the_old_field
     width, height = whole_screen_fill_size
-    prog = field_program do |hero, step|
-      fill_rect 0, 0, width, height, :blue if step == 3
-      hero.move :right, by: 8 if step > 3
+    prog = field_game do
+      screen :bitmap
+      image(:block, "#" => :red) { BLOCK }
+      clear_screen :white
+      hero = sprite :block, at: START
+      step = 0
+      game_loop do
+        fill_rect 0, 0, width, height, :blue if step == 3
+        hero.move :right, by: 8 if step > 3
+        step += 1
+      end
     end
 
     seen = colors_after(prog, 8)
@@ -119,9 +140,17 @@ class TestSpriteClearedField < Minitest::Test
 
   def test_a_sprite_hidden_after_a_whole_screen_fill_leaves_none_of_the_old_field
     width, height = whole_screen_fill_size
-    prog = field_program do |hero, step|
-      fill_rect 0, 0, width, height, :blue if step == 3
-      hero.hide if step == 5
+    prog = field_game do
+      screen :bitmap
+      image(:block, "#" => :red) { BLOCK }
+      clear_screen :white
+      hero = sprite :block, at: START
+      step = 0
+      game_loop do
+        fill_rect 0, 0, width, height, :blue if step == 3
+        hero.hide if step == 5
+        step += 1
+      end
     end
 
     seen = colors_after(prog, 8)
@@ -133,9 +162,17 @@ class TestSpriteClearedField < Minitest::Test
   # the picture, and has to rub itself out as it moves.
   def test_a_fill_short_of_the_whole_screen_leaves_a_sprite_outside_it_alone
     width, height = VBlank::Console.described(game_console).screen_size
-    prog = field_program do |hero, step|
-      fill_rect 120, 0, width - 120, height, :blue if step == 3
-      hero.move :down, by: 8 if step > 3
+    prog = field_game do
+      screen :bitmap
+      image(:block, "#" => :red) { BLOCK }
+      clear_screen :white
+      hero = sprite :block, at: START
+      step = 0
+      game_loop do
+        fill_rect 120, 0, width - 120, height, :blue if step == 3
+        hero.move :down, by: 8 if step > 3
+        step += 1
+      end
     end
 
     seen = colors_after(prog, 8)
@@ -147,17 +184,15 @@ class TestSpriteClearedField < Minitest::Test
   # A sprite declared before its field was painted: it was drawn on the black screen the
   # console starts with, and the clear that follows is its real field.
   def test_a_sprite_declared_before_its_field_leaves_none_of_the_screen_before
-    b = Builder.new
-    b.instance_eval do
+    prog = compiled_game("SPRCLR") do
       screen :bitmap
       image(:block, "#" => :red) { BLOCK }
       hero = sprite :block, at: START
       clear_screen :blue
       game_loop { hero.move :right, by: 8 }
     end
-    b.finalize_program
 
-    seen = colors_after(b.program, 6)
+    seen = colors_after(prog, 6)
 
     assert_equal ONE, seen[:red]
     assert_equal field - ONE, seen[:blue]
@@ -166,34 +201,26 @@ class TestSpriteClearedField < Minitest::Test
   PLAY = 0
   REST = 1
 
-  # A game of two scenes, the first with the sprite. The block is the first scene's body,
-  # handed the sprite, the state and the pass counter.
-  private def scenes_program(&play)
-    b = Builder.new
-    b.instance_eval do
+  # The natural way to change scene on a painted screen: clear it for the next scene, then
+  # hand over, with the leaving scene's sprite still on the picture.
+  def test_a_scene_that_clears_as_it_hands_over_leaves_a_whole_field
+    prog = compiled_game("SPRCLR") do
       screen :bitmap
       image(:block, "#" => :red) { BLOCK }
       clear_screen :white
       state = var :state, PLAY
       step = 0
-      scene(:play) { instance_exec(sprite(:block, at: START), state, step, &play) }
+      scene(:play) do
+        sprite(:block, at: START)
+        if step == 3
+          clear_screen :blue
+          state = REST
+        end
+      end
       scene(:rest) {}
       game_loop do
         call({ PLAY => :play, REST => :rest }, number: :state)
         step += 1
-      end
-    end
-    b.finalize_program
-    b.program
-  end
-
-  # The natural way to change scene on a painted screen: clear it for the next scene, then
-  # hand over, with the leaving scene's sprite still on the picture.
-  def test_a_scene_that_clears_as_it_hands_over_leaves_a_whole_field
-    prog = scenes_program do |_hero, state, step|
-      if step == 3
-        clear_screen :blue
-        state.store! REST
       end
     end
 
@@ -203,9 +230,22 @@ class TestSpriteClearedField < Minitest::Test
   end
 
   def test_a_scenes_sprite_moved_after_its_scene_clears_leaves_none_of_the_old_field
-    prog = scenes_program do |hero, _state, step|
-      clear_screen :blue if step == 3
-      hero.move :right, by: 8 if step > 3
+    prog = compiled_game("SPRCLR") do
+      screen :bitmap
+      image(:block, "#" => :red) { BLOCK }
+      clear_screen :white
+      var :state, PLAY
+      step = 0
+      scene(:play) do
+        hero = sprite(:block, at: START)
+        clear_screen :blue if step == 3
+        hero.move :right, by: 8 if step > 3
+      end
+      scene(:rest) {}
+      game_loop do
+        call({ PLAY => :play, REST => :rest }, number: :state)
+        step += 1
+      end
     end
 
     seen = colors_after(prog, 8)

@@ -62,7 +62,18 @@ class TestSpriteFacing < Minitest::Test
   end
 
   def test_move_turns_the_sprite_to_face_its_direction
-    prog = faceted_program(frames: 8) { |guy| guy.move :left, by: 1 }
+    prog = VBlank.game("FACEMOVE", consoles: [game_console], plain_ruby: :compiled) do
+      screen :bitmap
+      image(:face_r, "#" => :green) { "##\n##" } # first pose -> starts facing right
+      image(:face_l, "#" => :red)   { "##\n##" }
+      clear_screen :blue
+      guy = sprite :guy, at: [50, 50], facing: { right: :face_r, left: :face_l }
+      game_loop do
+        wait_vblank
+        after(8) { halt }
+        guy.move :left, by: 1
+      end
+    end.program(console: game_console, variant: VBlank::Testing.variant)
     i = game_player.run(prog)
     assert_operator i.sprite(:guy).x, :<, 50, "move :left should move it left"
     assert_equal POSE * POSE, count_color(i.screen, :red), "moving left should also face left (red)"
