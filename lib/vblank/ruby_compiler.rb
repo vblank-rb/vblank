@@ -545,8 +545,12 @@ module VBlank
       raise Refused.at(place, "A block given to `#{name}`", why: "A `list` reads this block one time, while the game builds, to find which way to sort. It does not run the block as the game plays.", fix: fix)
     end
 
-    # Is +block+ VBlank's own? The library records its game code by hand.
-    def library_block?(block) = block.source_location&.first.to_s.start_with?(VBlank::LIBRARY_FOLDER)
+    # Is +block+ VBlank's own? The library records its game code by hand, except in the files it
+    # writes as game code (LIBRARY_GAME_FILES), whose blocks are walked as a game's are.
+    def library_block?(block)
+      file = block.source_location&.first.to_s
+      file.start_with?(VBlank::LIBRARY_FOLDER) && !library_game_code?(file)
+    end
 
     # Is the file at +path+ one today's front end read (`VBlank.require_game_file`)? Its code is rewritten already, so
     # it records its game code when it runs, as VBlank's own does, and its trees on disk are not the code Ruby holds.

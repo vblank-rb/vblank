@@ -37,6 +37,32 @@ module VBlank
         handle_class.prepend(walked)
       end
 
+      # The same for a helper of the library a builder's verb makes and calls while the game is
+      # read (`draw_text` of a list makes a DSL::ListText and calls its `draw`), wherever in the
+      # game that is. The verb runs as Ruby; what it calls here is game code and is walked,
+      # unless a library method is being walked already.
+      def walk_under_verbs(helper_class)
+        walked = PerFrameVerbs::SetupVerbs.new
+        helper_class.public_instance_methods(false).each do |name|
+          next unless Calls.walked_library_method?(helper_class.instance_method(name))
+
+          walked.module_eval(<<~RUBY, __FILE__, __LINE__ + 1)
+            def #{name}(*arguments, **keywords)
+              return super if block_given? || !RubyCompiler::SetupHandles.walks_under_verbs?
+              RubyCompiler::SetupHandles.walk(self, :#{name}, arguments, keywords)
+              self
+            end
+          RUBY
+        end
+        helper_class.prepend(walked)
+      end
+
+      # Is a game on the compiler being read, with no library method walked already?
+      def walks_under_verbs?
+        builder = Builder::Session.builder
+        RubyCompiler.compiling?(builder) && !builder.walking_library_method?
+      end
+
       # Is a game on the compiler being read above its loop, with no library method walked there
       # already?
       def walks_in_setup?

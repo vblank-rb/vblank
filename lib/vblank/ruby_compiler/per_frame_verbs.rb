@@ -524,6 +524,9 @@ module VBlank
       # already? A handle's method called then is walked (SetupHandles).
       def walks_handle_methods_in_setup? = outside_frame? && !@ruby_compiler_walking_setup_verb
 
+      # Is a method of the library being walked now, as the game's code?
+      def walking_library_method? = @ruby_compiler_walking_setup_verb == true
+
       # The folder of the game's own file, whose constants are the game's in each file it is split
       # into.
       def note_game_folder(folder) = @ruby_compiler_game_folder = folder
