@@ -317,6 +317,9 @@ module VBlank
         in [:include? | :member?, DSL::Value | DSL::Condition | Kinds::State => value] then known_array_includes(node, array, name, value)
         in [:include? | :member?, value] if [*array, value].all? { |each| plain_value?(each) } then array.include?(value)
         in [:frozen?] then known_frozen(node, array)
+        in [:is_a? | :kind_of?, Module => kind] then Array <= kind || false
+        in [:instance_of?, Module => kind] then kind.equal?(Array)
+        in [:class] then Array
         in [:equal?, other] then same_known_array(array, other)
         in [:nil? | :!] | [:== | :eql? | :===, nil] then false
         in [:!=, nil] then true

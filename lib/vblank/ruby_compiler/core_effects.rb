@@ -94,9 +94,18 @@ module VBlank
         return true if name == :nil? && library_value?(receiver)
         return FACTS_READS.include?(name) if receiver.instance_of?(Original::Facts)
 
+        return class_sameness?(receiver, name, arguments) if receiver.instance_of?(Class) || receiver.instance_of?(Module)
+
         kept = PURE[receiver.class] || LIBRARY_READERS[receiver.class] or return false
 
         name == :! || kept.include?(name)
+      end
+
+      # Is `==`, `!=` or `equal?` asked of +receiver+, a class or a module, given another, and left
+      # as Ruby has it: the same one? A class that answers it in its own way is walked.
+      def class_sameness?(receiver, name, arguments)
+        %i[== != equal?].include?(name) && arguments.one? && arguments.first.is_a?(Module) &&
+          [BasicObject, Kernel, Module].include?(receiver.singleton_class.instance_method(name).owner)
       end
 
       # Is +given+ a number or a name, one that is the same on every pass?
