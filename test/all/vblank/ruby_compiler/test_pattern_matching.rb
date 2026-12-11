@@ -149,4 +149,31 @@ class TestPatternMatching < Minitest::Test
       end
     end
   end
+
+  # `pattern => name` holds what the pattern matched, and only where it matched: a name is bound
+  # only on the side where every test of its pattern holds.
+  def test_a_name_is_not_bound_where_the_pattern_failed
+    agrees("in 0..3 => n, in { x: 0..2 => n }, in [1, n]", reads: %i[n m k a], passes: 6) do
+      score = 0
+      n = m = k = 100
+      a = 0
+      point = PatternPoint.new(0, 0, 0)
+      game_loop do
+        score += 1
+        point.x = score
+        case score
+        in 0..3 => n then a += 1
+        else a += 2
+        end
+        case point
+        in { x: 0..2 => m } then a += 10
+        else a += 20
+        end
+        case [score, score + 10]
+        in [1, k] then a += 100
+        else a += 200
+        end
+      end
+    end
+  end
 end

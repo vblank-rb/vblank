@@ -49,59 +49,83 @@ module VBlank
         end
 
         clause, *rest = clauses
-        test = clause_test(clause.pattern, subject)
+        binds = []
+        test = clause_test(clause.pattern, subject, binds)
         unless test.is_a?(DSL::Condition)
-          return test ? side(clause.statements, wanted) : in_clauses(node, rest, subject, otherwise, wanted)
+          return test ? side_binding(clause, binds, wanted) : in_clauses(node, rest, subject, otherwise, wanted)
         end
 
-        played_branch(node, test, [clause.statements, *rest, otherwise], wanted: wanted) do |yes|
-          yes ? side(clause.statements, wanted) : in_clauses(node, rest, subject, otherwise, wanted)
+        played_branch(node, test, [clause, *rest, otherwise], wanted: wanted) do |yes|
+          yes ? side_binding(clause, binds, wanted) : in_clauses(node, rest, subject, otherwise, wanted)
         end
       end
 
-      # Does the pattern of an `in` match +subject+, and its guard (`in pattern if test`) hold? A
-      # guard is asked only where the pattern matched, with the names it bound set.
-      def clause_test(pattern, subject)
+      # The statements of +clause+, with the names its pattern bound set first. They are set only on
+      # the side where every test of the pattern holds, as Ruby leaves a name alone where it fails.
+      def side_binding(clause, binds, wanted)
+        write_bound_names(binds)
+        side(clause.statements, wanted)
+      end
+
+      def write_bound_names(binds)
+        binds.each { |target, given| write_target(target, given, nil) }
+      end
+
+      # Does the pattern of an `in` match +subject+, and its guard (`in pattern if test`) hold? The
+      # names the pattern binds are added to +binds+ as [target, value]. A guard is asked only where
+      # the pattern matched, with those names set.
+      def clause_test(pattern, subject, binds)
         refuse_not_built!(pattern, "A pattern with `unless`") if pattern.is_a?(Prism::UnlessNode)
-        return pattern_test(pattern, subject) unless pattern.is_a?(Prism::IfNode)
+        return pattern_test(pattern, subject, binds) unless pattern.is_a?(Prism::IfNode)
 
-        matched = pattern_test(pattern.statements.body.fetch(0), subject)
+        matched = pattern_test(pattern.statements.body.fetch(0), subject, binds)
         return false if matched == false
+        return guard_test(pattern.predicate, binds) unless matched.is_a?(DSL::Condition)
 
-        joined_test(pattern, matched, pattern.predicate, either: false) { value(pattern.predicate) }
+        asked = played_branch(pattern, matched, [pattern.predicate], wanted: true) do |yes|
+          next false unless yes
+
+          guard_test(pattern.predicate, binds)
+        end
+        truth(asked)
       end
 
-      # Does +pattern+ match +subject+: true, false, or the test of the game's that says. A name it
-      # binds is set as the walk reaches it, as Ruby sets it, and left set where a later part of the
-      # pattern fails.
-      def pattern_test(pattern, subject)
+      # The test of a guard, with the names of its pattern set.
+      def guard_test(predicate, binds)
+        write_bound_names(binds)
+        truth(value(predicate))
+      end
+
+      # Does +pattern+ match +subject+: true, false, or the test of the game's that says. The names
+      # it binds are added to +binds+ as [target, value], and set where the whole pattern holds.
+      def pattern_test(pattern, subject, binds)
         case pattern
-        when Prism::LocalVariableTargetNode then bind_pattern(pattern, subject)
-        when Prism::CapturePatternNode then capture_pattern(pattern, subject)
+        when Prism::LocalVariableTargetNode then bind_pattern(pattern, subject, binds)
+        when Prism::CapturePatternNode then capture_pattern(pattern, subject, binds)
         when Prism::AlternationPatternNode then alternation_pattern(pattern, subject)
-        when Prism::ArrayPatternNode then array_pattern(pattern, subject)
-        when Prism::HashPatternNode then hash_pattern(pattern, subject)
-        when Prism::ParenthesesNode then pattern_test(pattern.body.body.fetch(0), subject)
+        when Prism::ArrayPatternNode then array_pattern(pattern, subject, binds)
+        when Prism::HashPatternNode then hash_pattern(pattern, subject, binds)
+        when Prism::ParenthesesNode then pattern_test(pattern.body.body.fetch(0), subject, binds)
         when Prism::FindPatternNode then refuse_not_built!(pattern, "A find pattern (`#{pattern.slice}`)")
         when Prism::PinnedVariableNode, Prism::PinnedExpressionNode then refuse_not_built!(pattern, "A pinned value (`#{pattern.slice}`)")
         else value_pattern(pattern, subject)
         end
       end
 
-      def bind_pattern(pattern, subject)
-        write_target(pattern, subject, nil) unless pattern.name == :_
+      def bind_pattern(pattern, subject, binds)
+        binds << [pattern, subject] unless pattern.name == :_
         true
       end
 
-      def capture_pattern(pattern, subject)
-        test = pattern_test(pattern.value, subject)
-        write_target(pattern.target, subject, nil) unless pattern.target.name == :_
+      def capture_pattern(pattern, subject, binds)
+        test = pattern_test(pattern.value, subject, binds)
+        binds << [pattern.target, subject] unless pattern.target.name == :_
         test
       end
 
       # `a | b`: Ruby allows no name in either side, other than `_`.
       def alternation_pattern(pattern, subject)
-        either_test(pattern_test(pattern.left, subject), pattern_test(pattern.right, subject))
+        either_test(pattern_test(pattern.left, subject, []), pattern_test(pattern.right, subject, []))
       end
 
       # A value, a class, a range or nil written as a pattern: tested as a `when` is, `pattern ===
@@ -138,7 +162,7 @@ module VBlank
       end
 
       # `[a, *rest, b]` or `Point[a, b]` on +subject+.
-      def array_pattern(pattern, subject)
+      def array_pattern(pattern, subject, binds)
         refuse_not_built!(pattern, "A pattern with a name for the rest of the items (`#{pattern.rest.slice}`)") if named_rest?(pattern.rest)
 
         test = pattern.constant ? class_pattern(pattern.constant, subject) : true
@@ -149,7 +173,7 @@ module VBlank
         return false unless pattern.rest ? items.size >= needed : items.size == needed
 
         elements = [*pattern.requireds.zip(items), *pattern.posts.zip(items.last(pattern.posts.size))]
-        elements.reduce(test) { |so_far, (each, item)| so_far == false ? false : both_tests(so_far, pattern_test(each, item)) }
+        elements.reduce(test) { |so_far, (each, item)| so_far == false ? false : both_tests(so_far, pattern_test(each, item, binds)) }
       end
 
       # Is +rest+, a pattern's `*`, one that names what it takes?
@@ -157,7 +181,7 @@ module VBlank
 
       # `{ x: }`, `{ x: Integer => n }` or `Point(x:)` on +subject+: a Struct with each member
       # named, where its pattern matches what it holds.
-      def hash_pattern(pattern, subject)
+      def hash_pattern(pattern, subject, binds)
         refuse_not_built!(pattern, "A pattern with `**` (`#{pattern.rest.slice}`)") if pattern.rest
 
         test = pattern.constant ? class_pattern(pattern.constant, subject) : true
@@ -173,7 +197,7 @@ module VBlank
 
           held = settled_unless_live(taken(field(element, subject, member)), element, true)
           each = element.value.is_a?(Prism::ImplicitNode) ? element.value.value : element.value
-          so_far == false ? false : both_tests(so_far, pattern_test(each, held))
+          so_far == false ? false : both_tests(so_far, pattern_test(each, held, binds))
         end
       end
 
