@@ -44,11 +44,11 @@ VBlank.require_game_file "dsl/pool"
 VBlank.require_game_file "dsl/struct_array"  # An Array of Structs game code changes, kept as a pool
 require_relative "dsl/direction"
 require_relative "dsl/grid"
-VBlank.require_game_file "dsl/sprite"
+require_relative "dsl/sprite"
 require_relative "dsl/recolors"          # The other colours a sprite or pool can be drawn with
 require_relative "dsl/picture_groups"      # A scene's sprite pictures in groups, some up at a time
 require_relative "dsl/table_groups"        # Tables in groups, one loaded at a time
-VBlank.require_game_file "dsl/hardware_sprite"
+require_relative "dsl/hardware_sprite"
 require_relative "dsl/mark"                # A picture over a sprite, with no place of its own
 require_relative "dsl/place"               # A place made of flat faces, seen from a viewer
 require_relative "dsl/viewer"              # The spot a place is seen from, and which way it faces

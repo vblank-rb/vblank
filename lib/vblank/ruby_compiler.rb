@@ -511,6 +511,8 @@ module VBlank
       dsl/list_text
       dsl/canvas
       dsl/recolors
+      dsl/sprite
+      dsl/hardware_sprite
       effects/packs/screen_shake
       effects/packs/pulse
       effects/packs/follow_camera
@@ -530,6 +532,8 @@ module VBlank
     SetupHandles.walk_in_setup(DSL::PassJob)
     SetupHandles.walk_in_setup(DSL::StatusBar)
     SetupHandles.walk_in_setup(DSL::Canvas)
+    SetupHandles.walk_in_setup(DSL::Sprite)
+    SetupHandles.walk_in_setup(DSL::HardwareSprite)
     SetupHandles.walk_under_verbs(DSL::ListText)
 
     # Refuses +block+, handed to +name+ in +builder+'s game, where it is the game's own and the game is on the compiler
