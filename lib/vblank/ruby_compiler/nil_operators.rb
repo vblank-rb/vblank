@@ -424,7 +424,6 @@ module VBlank
       # its block not run, as Ruby skips them; the call otherwise. As a +test+, whether that is
       # true.
       def safe_call(node, test: false)
-        refuse_not_built!(node, "A block given to `#{node.name}`") if node.block && !node.block.is_a?(Prism::BlockNode)
         receiver = value(node.receiver)
         return nil if receiver.nil?
 
@@ -448,6 +447,7 @@ module VBlank
 
       # The call at +node+ made on +receiver+, Taken.
       def call_on(node, receiver)
+        return handed_block_call(node, receiver) if node.block.is_a?(Prism::BlockArgumentNode)
         return iterate(node, receiver) if node.block
 
         arguments, keywords = arguments(node)
