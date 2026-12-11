@@ -1445,6 +1445,7 @@ end
         if (!made_or_setup?(receiver) && [receiver, *arguments].any? { |given| played?(given) }) || Arithmetic.rounds_toward_zero?(@settings, name)
           opened = arguments.map { |given| given.is_a?(PlayedRange) ? settled_range(given, node) : given }
           return divmod_pair(node, receiver, opened.first) if divmod_of_whole_numbers?(receiver, name, opened)
+          return digits_of(node, receiver) if name == :digits && opened.empty? && Arithmetic.whole_number?(receiver)
 
           answer = Arithmetic.answer(@builder, @settings, receiver, name, opened, place(node), in_library: library_walk?)
           # An answer known whatever the numbers are: nothing works them out.

@@ -548,17 +548,6 @@ class TestDesignAppendix < Minitest::Test
     end
   end
 
-  def test_other_integer_methods
-    refused("hp.digits", /`digits`/, on: :compiled) do
-      hp = 3
-      g = 0
-      game_loop do
-        hp += 1
-        g = hp.digits.size
-      end
-    end
-  end
-
   def test_step_with_a_game_number_as_the_step
     refused("0.step(10, by)", /step/, on: :compiled) do
       by = 1

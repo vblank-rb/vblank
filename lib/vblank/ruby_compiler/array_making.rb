@@ -24,6 +24,33 @@ module VBlank
         array
       end
 
+      # The most digits a whole number of 32 bits has.
+      MOST_DIGITS = 10
+
+      # `number.digits`: the digits of +number+, the last first, in an Array made again where the
+      # line runs. A number below 0 stops the game, as Ruby raises Math::DomainError. 0 has the
+      # one digit 0.
+      def digits_of(node, number)
+        message = "#{place(node)}: out of domain (Math::DomainError)"
+        (number < 0).record_branch { @builder.record_stop(message) } # rubocop:disable Style/NumericPredicate -- the game's test
+        settings = ArraySettings::Given.new(capacity: MOST_DIGITS, width: :byte, fast: nil)
+        site = @builder.variable_site([:digits, node.location.end_offset].freeze, place(node))
+        record = MadeArray.new(site: site, place: place(node), written: node.slice.lines.first.strip, items: nil,
+                               depth: repeating_depth, node: node, settings: settings)
+        room = @builder.made_arrays.make_room(record, [:number])
+        room.empty
+        rest = @builder.hidden_variable(:copy)
+        rest.store!(number)
+        accept_item(node, room, rest)
+        room.push(rest % 10, place(node), making: true)
+        rest.store!(rest / 10)
+        @builder.repeat(MOST_DIGITS - 1, stop_when: rest == 0) do
+          room.push(rest % 10, place(node), making: true)
+          rest.store!(rest / 10)
+        end
+        room
+      end
+
       # `[0] * 3` starts where `[0]` does, so the site names where the line ends too.
       def array_record(node, items, settings)
         site = @builder.variable_site([:made_array, node.location.end_offset].freeze, place(node))
@@ -227,7 +254,7 @@ module VBlank
         made = @builder.made_arrays
         room = made.make_room(record, kinds)
         made.note_room([], room) unless made.in_room?(record.site)
-        room.empty
+        room.empty; warn "DIGITS kind=#{room.kind.inspect} #{room.class} made=#{made.class}"
         room
       end
 

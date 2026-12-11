@@ -856,6 +856,29 @@ end
 
 </details>
 
+<details>
+<summary><code>hp.digits</code>, <code>hp.bit_length</code>, <code>hp.ceildiv(3)</code>, <code>Integer.sqrt(hp)</code> and <code>hp.integer?</code></summary>
+
+These answer as in Ruby for whole numbers up to 32 bits. `digits` gives the digits of a number that is 0 or more, the last digit first, in an Array of at most 10 items. `Integer.sqrt` gives the biggest whole number whose square is no more than the number. `digits` and `Integer.sqrt` of a number below 0 stop the game, as Ruby raises an error there.
+
+```ruby
+screen :bitmap
+hp = 3
+n = 0
+bits = 0
+up = 0
+root = 0
+game_loop do
+  hp += 1
+  n = hp.digits.size
+  bits = hp.bit_length
+  up = hp.ceildiv(3)
+  root = Integer.sqrt(hp)
+end
+```
+
+</details>
+
 ## Refused
 
 VBlank stops the build at each of these lines, before it builds anything. Each message names the file and the line, which this page leaves out. Open a row to see why, the refused code, the message, and the fix.
@@ -1078,44 +1101,6 @@ shown = 0
 game_loop do
   speed += 0.25
   shown = speed.round
-end
-```
-
-</details>
-
-<details>
-<summary>Don't: other Integer methods, such as <code>hp.digits</code>. Do: write the sum out</summary>
-
-A number the game keeps has only the methods that the message names.
-
-Refused:
-
-```ruby
-screen :bitmap
-hp = 3
-n = 0
-game_loop do
-  hp += 1
-  n = hp.digits.size
-end
-```
-
-VBlank says:
-
-```
-A game's number does not answer `digits`. It answers `+`, `-`, `*`, `/`, `%`, `**`, `abs`, `clamp`, `floor`, `ceil`, `round`, `truncate`, `to_i`, `to_f`, `succ`, `pred`, `divmod`, `fdiv`, `gcd`, `lcm`, `nonzero?`, the bit operations and the comparisons.
-```
-
-Write instead:
-
-```ruby
-screen :bitmap
-hp = 3
-n = 0
-game_loop do
-  hp += 1
-  n = 1
-  n += 1 if hp > 9
 end
 ```
 

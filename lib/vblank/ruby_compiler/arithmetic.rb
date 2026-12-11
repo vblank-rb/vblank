@@ -68,6 +68,10 @@ module VBlank
         when :gcd then whole?(receiver, arguments) ? gcd(builder, receiver, arguments.first) : NONE
         when :lcm then whole?(receiver, arguments) ? lcm(builder, receiver, arguments.first) : NONE
         when :fdiv then whole?(receiver, arguments) ? fdiv(builder, receiver, arguments.first, place) : NONE
+        when :bit_length then arguments.empty? && number?(receiver) && !receiver.fraction? ? bit_length(builder, receiver) : NONE
+        when :integer? then arguments.empty? && number?(receiver) ? !receiver.fraction? : NONE
+        when :ceildiv then whole?(receiver, arguments) ? ceildiv(builder, receiver, arguments.first, place) : NONE
+        when :sqrt then receiver.equal?(Integer) && whole_argument?(arguments) ? integer_sqrt(builder, arguments.first, place) : NONE
         when :divmod then raise Refused.not_built_yet(place, "`#{name}` on a number the game works out")
         when :<=> then arguments.size == 1 ? order(receiver, arguments.first) : NONE
         when :clamp then receiver.is_a?(DSL::Value) ? clamp(builder, receiver, arguments, place, in_library) : NONE
@@ -279,6 +283,60 @@ module VBlank
         absent.store!(1)
         builder.close_branch
         Kinds::OrNil.new(number.fraction? ? :fraction : :number, kept, absent: absent)
+      end
+
+      # How many bits `number.bit_length` counts: the number's own bits where it is 0 or more, and
+      # those of its complement (`~number`) below 0, as Ruby does. Shifting right 32 times
+      # reaches 0.
+      def bit_length(builder, number)
+        left = builder.hidden_variable(:copy)
+        count = builder.hidden_variable(:copy)
+        left.store!(number)
+        (number < 0).open_branch # rubocop:disable Style/NumericPredicate -- the game's test
+        left.store!(~number)
+        builder.close_branch
+        count.store!(0)
+        builder.repeat(32, stop_when: left == 0) do
+          count.store!(count + 1)
+          left.store!(left >> 1)
+        end
+        count
+      end
+
+      # `number.ceildiv(divisor)`: the floor division of the negated number, negated.
+      def ceildiv(builder, number, divisor, place)
+        negated = -handle(number, divisor)
+        -divide(builder, :floor, negated, divisor, place)
+      end
+
+      # Is +given+ a whole number, known or the game's?
+      def whole_number?(given) = given.is_a?(Integer) || (given.is_a?(DSL::Value) && !given.fraction? && !given.boolean?)
+
+      def whole_argument?(arguments)
+        arguments.one? && (arguments.first.is_a?(Integer) || (arguments.first.is_a?(DSL::Value) && !arguments.first.fraction? && !arguments.first.boolean?))
+      end
+
+      # `Integer.sqrt(number)`: the biggest whole number whose square is no more than +number+. The
+      # answer is built bit by bit from 2 ** 15 down, and a bit is kept where its square still fits,
+      # tested as `bit <= number / bit` so no square passes 32 bits. Below 0 the game stops, as Ruby
+      # raises Math::DomainError.
+      def integer_sqrt(builder, number, place)
+        message = "#{place}: Numerical argument is out of domain - \"isqrt\" (Math::DomainError)"
+        builder.stop_here!(message) if number.is_a?(Integer) && number.negative?
+        (number < 0).record_branch { builder.record_stop(message) } if number.is_a?(DSL::Value) # rubocop:disable Style/NumericPredicate -- the game's test
+        root = builder.hidden_variable(:copy)
+        bit = builder.hidden_variable(:copy)
+        trial = builder.hidden_variable(:copy)
+        root.store!(0)
+        bit.store!(1 << 15)
+        builder.repeat(16) do
+          trial.store!(root + bit)
+          (trial <= (number / trial)).open_branch
+          root.store!(trial)
+          builder.close_branch
+          bit.store!(bit >> 1)
+        end
+        root
       end
 
       # The most rounds Euclid's steps take on two 32-bit numbers: the numbers shrink at least as

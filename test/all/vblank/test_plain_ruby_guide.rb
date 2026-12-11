@@ -139,7 +139,6 @@ class TestPlainRubyGuide < Minitest::Test
   # to be built. Each is one piece of open work and nothing here hides it: the test fails when the
   # example builds, and when the refusal is in other words, so its entry has to go.
   NOT_BUILT_YET = {
-    /hp\.digits/ => "digits and the other methods of Integer the compiler has not built (bit_length, integer?, isqrt, ceil_div)",
   }.freeze
 
   private def not_built_yet(example)
