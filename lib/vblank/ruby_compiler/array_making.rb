@@ -254,7 +254,7 @@ module VBlank
         made = @builder.made_arrays
         room = made.make_room(record, kinds)
         made.note_room([], room) unless made.in_room?(record.site)
-        room.empty; warn "DIGITS kind=#{room.kind.inspect} #{room.class} made=#{made.class}"
+        room.empty
         room
       end
 
