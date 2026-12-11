@@ -1386,8 +1386,7 @@ end
 
         # `each_index` with no block is the places of an Array the game wrote: the Range of them,
         # which `map` and `each` walk as they walk any Range.
-        block_less = arguments.empty? && node.block.nil?
-        return (0...receiver.size) if name == :each_index && receiver.instance_of?(Array) && block_less
+        return (0...receiver.size) if each_index_without_block?(node, receiver, name, arguments)
 
         known = [*arguments, *keywords.values].none? { |given| played?(given) || given.is_a?(PlayedRange) || given.is_a?(PlayedArray) }
         return core_call(node, receiver, name, arguments, keywords) if known && CoreEffects.pure?(receiver, name, arguments)
@@ -1442,6 +1441,11 @@ end
         return false unless found.source_location&.first.to_s.start_with?(VBlank::LIBRARY_FOLDER) && !RubyCompiler.library_game_method?(found)
 
         [*arguments, *keywords.values].none? { |given| unknown_to_ruby?(given) && !played?(given) }
+      end
+
+      # Is this `each_index` of an Array, given nothing: no block and no arguments?
+      def each_index_without_block?(node, receiver, name, arguments)
+        name == :each_index && receiver.instance_of?(Array) && arguments.empty? && node.is_a?(Prism::CallNode) && node.block.nil?
       end
 
       # Is +name+ of +receiver+ a method written in a file of the library that is walked as game
