@@ -77,7 +77,10 @@ module VBlank
       def approach_known(number, target, step)
         raise ArgumentError, "approach's step must be positive. You gave #{step}." unless step.positive?
 
-        number + (target - number).clamp(-step, step)
+        return number + (target - number).clamp(-step, step) unless [number, target, step].all?(Integer)
+
+        # The console works in signed 32 bits (DSL::Value#approach), so the fold wraps as it does.
+        IR::Int32.add(number, IR::Int32.sub(target, number).clamp(-step, step))
       end
 
       # +side+, or the number it is where the line wrote it (DSL::Value#coerce).

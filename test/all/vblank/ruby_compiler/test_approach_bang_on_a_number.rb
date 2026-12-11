@@ -22,4 +22,37 @@ class TestApproachBangOnANumber < Minitest::Test
       assert_equal white, screen.pixel(x, 0), "after #{frames} passes the box is at #{x}"
     end
   end
+
+  # Whether the number changes is known only as the game plays, which a number built in is not.
+  def test_a_number_approached_on_one_side_of_a_test_the_game_works_out_is_refused_naming_the_line
+    error = assert_raises(VBlank::RubyCompiler::Refused) do
+      compiled_program do
+        screen :bitmap
+        n = var :n, 3
+        game_loop do
+          x = 100
+          x.approach!(0, 30) if n == 3
+          fill_rect x, 0, 4, 4, :white
+        end
+      end
+    end
+
+    assert_match(/test_approach_bang_on_a_number.rb:\d+/, error.message)
+  end
+
+  def test_a_number_approached_in_a_round_the_game_works_out_is_refused_naming_the_line
+    error = assert_raises(VBlank::RubyCompiler::Refused) do
+      compiled_program do
+        screen :bitmap
+        n = var :n, 3
+        game_loop do
+          x = 100
+          n.times { x.approach!(0, 30) }
+          fill_rect x, 0, 4, 4, :white
+        end
+      end
+    end
+
+    assert_match(/test_approach_bang_on_a_number.rb:\d+/, error.message)
+  end
 end

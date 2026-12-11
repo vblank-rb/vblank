@@ -24,4 +24,23 @@ class TestApproachOnANumber < Minitest::Test
       assert_equal white, screen.pixel(x, 0), "after #{frames} passes the box is at #{x}"
     end
   end
+
+  # The console works in signed 32 bits: the gap here, -4000000000, wraps to 294967296, so the
+  # number goes past the end of the range and wraps round, as the same line does on a number the
+  # game keeps in a variable.
+  def test_a_number_worked_out_while_building_wraps_in_32_bits_as_a_kept_number_does
+    program = compiled_program do
+      screen :bitmap
+      kept = var :kept, 2_000_000_000
+      kept = kept.approach(-2_000_000_000, 2_000_000_000)
+      game_loop do
+        known = 2_000_000_000
+        known = known.approach(-2_000_000_000, 2_000_000_000)
+        fill_rect 0, 0, 4, 4, :white if known == kept
+      end
+    end
+    white = VBlank::Testing.shown(VBlank::Graphics::Color.resolve(:white))
+
+    assert_equal white, game_player.run(program, frames: 2).screen.pixel(0, 0)
+  end
 end
