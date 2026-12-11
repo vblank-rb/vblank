@@ -444,7 +444,7 @@ class TestRefusals < Minitest::Test
     refused("no name equal", /`equal\?` on an object of a class with no name made as the game plays, which can be one of /, on: :compiled) { m = 0; k = Class.new { def initialize(n) = @n = n; attr_reader :n }; game_loop { m += 1; a = k.new(m); b = a; m += 1 if a.equal?(b) ; c = k.new(m); m += 1 if a == c} }
     refused("eql? or nil member", /`eql\?` of a member that may be nil/, on: :compiled) { m = 0; n = nil; game_loop { m += 1; n = m if m == 2; n = nil if m == 3; a = RefusedMadePt.new(n, 1); b = RefusedMadePt.new(m, 1); m += 1 if a.eql?(b) } }
     stops("protected", /protected method 'guarded' called for an instance of RefusedMadeP \(NoMethodError\)/, passes: 4, on: COMPILER) { m = 0; pr = RefusedMadeP.new(1); o = RefusedMadeOuter.new; game_loop { m += 1; m += o.ask(pr) if m > 2 } }
-    refused("comparable clamp", /`clamp` from Comparable/, on: :compiled) { m = 0; a = RefusedMadeRank.new(1); game_loop { m += 1; a.n = m; b = a.clamp(a, a); m += 1 } }
+    agrees("comparable clamp", reads: %i[m], passes: 3) { m = 0; a = RefusedMadeRank.new(1); game_loop { m += 1; a.n = m; b = a.clamp(a, a); m += 1 } }
     stops("comparable nil", /comparison of RefusedMadeCNil with RefusedMadeRank failed \(ArgumentError\)/, passes: 4, on: COMPILER) { m = 0; a = RefusedMadeCNil.new(1); b = RefusedMadeRank.new(3); game_loop { m += 1; a.n = m; m += 2 if a == b;  m += 1 if m > 2 && a < b;} }
     refused("frozen struct member", /A change to a field of a frozen RefusedMadePt/, on: :compiled) { m = 0; a = RefusedMadePt.new(1, 2).freeze; game_loop { m += 1; a.x = m } }
     refused("rest", /`\*a` given a value the game works out, in `rest`/, on: :compiled) { m = 0; a = RefusedMadeP.new(1); game_loop { m += 1; m += a.rest(1, m) } }

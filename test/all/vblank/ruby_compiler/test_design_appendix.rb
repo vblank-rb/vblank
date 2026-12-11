@@ -817,7 +817,7 @@ class TestDesignAppendix < Minitest::Test
   end
 
   def test_a_less_than_order_that_adds_fields
-    refused("sparks.sort! with a <=> that adds fields", /`sort!`/, on: :compiled) do
+    agrees("sparks.sort! with a <=> that adds fields", reads: %i[sparks], passes: 3) do
       sparks = [RowSummed.new(5, 1), RowSummed.new(1, 2), RowSummed.new(2, 6)]
       k = 0
       game_loop do
@@ -870,7 +870,7 @@ class TestDesignAppendix < Minitest::Test
   end
 
   def test_clamp_between_two_things
-    refused("s.clamp(low, high) on Comparable Structs", /`clamp`/, on: :compiled) do
+    agrees("s.clamp(low, high) on Comparable Structs", reads: %i[m], passes: 3) do
       low = RowOrdered.new(0, 2)
       high = RowOrdered.new(0, 5)
       spark = RowOrdered.new(1, 0)

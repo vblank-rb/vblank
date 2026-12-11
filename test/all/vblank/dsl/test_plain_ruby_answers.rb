@@ -1674,13 +1674,16 @@ class TestPlainRubyAnswers < Minitest::Test
   # Ruby makes a new one on every pass, after the read: each pass after the first reads the one the
   # pass before made, which the game cannot follow.
   def test_a_struct_replaced_on_every_pass_after_it_is_read
-    agrees("n = point.x; point = AnswerPoint.new(100, 0, 0); point.x += 1", reads: %i[n], passes: 3) do
+    agrees("n = point.x; point = AnswerPoint.new(100, 0, 0); point.x += 1; m = point.x",
+           reads: %i[n m], passes: 3) do
       point = AnswerPoint.new(1, 0, 0)
       n = 0
+      m = 0
       game_loop do
         n = point.x
         point = AnswerPoint.new(100, 0, 0)
         point.x += 1
+        m = point.x
       end
     end
   end
