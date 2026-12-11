@@ -63,6 +63,7 @@ module VBlank
       def watching_lines(setup, marker)
         @marker = marker
         @rebinds = []
+        @item_rebinds = []
         watches = watches_by_line
         traces = watches.map do |lineno, (finishing, starting, setting)|
           # A line with a block on it is seen again for each round of the block: its first sight
@@ -87,11 +88,13 @@ module VBlank
       # (#settle_rebinds).
       def watch_rebinds(setup)
         lines = local_write_lines
-        return if lines.empty?
+        item_lines = item_write_lines
+        return if lines.empty? && item_lines.empty?
 
         TracePoint.new(:line) do |point|
           settle_rebinds
           lines.fetch(point.lineno, []).each { |name| note_variable_held(name, point.binding) }
+          item_lines.fetch(point.lineno, []).each { |name| note_items_held(name, point.binding) }
         end.tap { |trace| trace.enable(target: setup) }
       end
 
@@ -101,6 +104,17 @@ module VBlank
 
         held = binding.local_variable_get(name)
         @rebinds << [binding, name, held] if held.is_a?(DSL::Value) && held.handle?
+      end
+
+      # Remembers the variables the Hash in the local +name+ holds before its line runs, as
+      # `readings[:filled] = list.length` gives one of them a number: the key keeps the variable.
+      private def note_items_held(name, binding)
+        return unless binding.local_variable_defined?(name)
+
+        hash = binding.local_variable_get(name)
+        return unless hash.instance_of?(Hash)
+
+        hash.each { |key, held| @item_rebinds << [hash, key, held] if held.is_a?(DSL::Value) && held.handle? }
       end
 
       # Stores what each line noted by #note_variable_held gave into the variable, and puts the
@@ -113,6 +127,14 @@ module VBlank
 
           held.store!(given)
           binding.local_variable_set(name, held)
+        end
+        @item_rebinds.shift(@item_rebinds.size).each do |hash, key, held|
+          given = hash.fetch(key, held)
+          next if given.equal?(held)
+          next unless given.is_a?(Numeric) || (given.is_a?(DSL::Value) && !given.handle?)
+
+          held.store!(given)
+          hash[key] = held
         end
       end
 
@@ -127,6 +149,23 @@ module VBlank
 
           found[node.location.start_line] << node.name if node.is_a?(Prism::LocalVariableWriteNode) ||
                                                            node.is_a?(Prism::LocalVariableOperatorWriteNode)
+          queue.concat(node.compact_child_nodes)
+        end
+        found
+      end
+
+      # Line number → names of the locals whose item a line of the game block writes:
+      # `readings[key] = x`, `readings[key] += x`, `||=` or `&&=`.
+      private def item_write_lines
+        found = Hash.new { |hash, lineno| hash[lineno] = [] }
+        queue = [@block.body]
+        until queue.empty?
+          node = queue.shift
+          next unless node.is_a?(Prism::Node)
+
+          writes_item = node.is_a?(Prism::IndexOperatorWriteNode) || node.is_a?(Prism::IndexOrWriteNode) ||
+                        node.is_a?(Prism::IndexAndWriteNode) || (node.is_a?(Prism::CallNode) && node.name == :[]=)
+          found[node.location.start_line] << node.receiver.name if writes_item && node.receiver.is_a?(Prism::LocalVariableReadNode)
           queue.concat(node.compact_child_nodes)
         end
         found
