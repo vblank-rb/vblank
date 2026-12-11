@@ -20,6 +20,10 @@ class TestDslPageExamples < Minitest::Test
     /copy_from/ => "copy_from on an Array",
   }.freeze
 
+  # These two are VBlank's own verbs of an Array the game keeps. The compiler refuses them
+  # saying what to write.
+  private def words_of_work_not_built = "cannot run on the console."
+
   private def not_built_yet(example) = NOT_BUILT_YET.find { |pattern, _| example.code.match?(pattern) }&.last
 
   def test_every_worked_example_builds_and_plays

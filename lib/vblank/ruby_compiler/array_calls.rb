@@ -307,8 +307,31 @@ module VBlank
                          fix: "To fix this, give `#{name}` a block that asks the question of each item.")
       end
 
+      # Calls on an Array that the console does not run, and what to write in their place.
+      ARRAY_VERBS_REFUSED = Ractor.make_shareable({
+        unshift: ["`unshift`", "It moves every item along, and the console keeps an Array as a row of places.",
+                  "To fix this, add to the end with `<<` and read the items from the other end."],
+        sort: ["`sort`", "It makes a new Array in an order the game works out, which the console does not make.",
+               "To fix this, sort the Array the game keeps with `sort!`, or ask for one item with `min` or `max`."],
+        uniq: ["`uniq`", "It makes a new Array whose size the game works out, which the console does not make.",
+               "To fix this, ask `include?` before you add an item."],
+        min: ["`min` with a count", "It makes a new Array of the smallest items, which the console does not make.",
+              "To fix this, sort the Array with `sort!` and read the first items."],
+        fill: ["`fill`", "The console fills only an Array the game keeps with a plain `fill` of one value.",
+               "To fix this, write a loop: `items.size.times { |at| items[at] = 0 }`."],
+        copy_from: ["`copy_from`", "It is a verb of VBlank for an Array the game keeps beside a table.",
+                    "To fix this, write a loop that sets each item: `items[at] = table[start + at]`."]
+      })
+
+      # Raises the friendly refusal of +name+ where there is a way to say what to write instead.
+      def refuse_array_verb!(node, name)
+        what, why, fix = ARRAY_VERBS_REFUSED[name]
+        raise Refused.at(place(node), what, why: why, fix: fix) if what
+      end
+
       # An Array that per-frame code makes and nothing changes needs its room for what it is asked alone.
       def refuse_array_call!(node, name, array = nil)
+        refuse_array_verb!(node, name)
         unchanged = array.is_a?(MadeArrayRoom) && !array.changed?
         refuse_not_built!(node, "`#{name}` on an Array #{unchanged ? 'of values the game works out' : 'that the game changes'}, written this way,")
       end

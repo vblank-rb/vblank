@@ -66,6 +66,10 @@ module WrittenExamples
   # The Ruby the compiler builds only part of says so in these words.
   NOT_BUILT_WORDS = "cannot run on the console yet"
 
+  # The words a refusal of work still to build says. A page whose examples are refused with a
+  # fix to write instead names its own.
+  private def words_of_work_not_built = NOT_BUILT_WORDS
+
   # What the compiler still has to build for +example+, as the page's list names it, or nil. A page
   # that has such work lists it by a pattern of the example's code (NOT_BUILT_YET).
   private def not_built_yet(_example) = nil
@@ -91,7 +95,7 @@ module WrittenExamples
   # words the page quotes.
   private def problem_with_refusal(example, error, work)
     if work
-      return if error.message.include?(NOT_BUILT_WORDS)
+      return if error.message.include?(words_of_work_not_built)
 
       return "is refused saying #{error.message.inspect}: it is built now, or the page quotes that"
     end
@@ -136,16 +140,10 @@ class TestPlainRubyGuide < Minitest::Test
   # example builds, and when the refusal is in other words, so its entry has to go.
   NOT_BUILT_YET = {
     /hp\.digits/ => "digits and the other methods of Integer the compiler has not built (bit_length, integer?, isqrt, ceil_div)",
-    /marks\.unshift/ => "unshift",
-    /marks\.sort\[0\]/ => "sort of an Array the game changes",
-    /\[a, b\]\.sort\.last/ => "sort of numbers the game works out",
-    /\.uniq/ => "uniq of numbers the game works out",
     /h\[:b\] = 2/ => "a key added to a Hash of game variables",
     /h\.delete\(:b\)/ => "delete on a Hash of game variables",
     /h\.dup/ => "dup of a Hash of game variables",
     /h\[at\] \+= 1/ => "a Hash of game variables at a key the game works out",
-    /sparks\.min\(2\)/ => "min(2) of an Array of Structs",
-    /sparks\.sort!\n/ => "sort! of Structs with no order of their own",
   }.freeze
 
   private def not_built_yet(example)

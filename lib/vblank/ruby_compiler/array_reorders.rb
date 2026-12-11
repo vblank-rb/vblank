@@ -385,10 +385,19 @@ module VBlank
       # refused, since Ruby asks it in an order of its own.
       def sort_by_own_order(node, room)
         kind = room.object_room.kind
-        refuse_not_built!(node, "`sort!` with no block, on an Array of #{room.object_room.kind_words}") unless written_order?(kind)
+        return stop_sorting_with_no_order(node, room) unless written_order?(kind)
         refuse_not_built!(node, "`sort!` of #{Kinds::Variable.kind_words(kind).sub(/\Aa/, 'A')} whose `<=>` changes the game, which Ruby asks in an order of its own,") if order_changes_game?(kind)
 
         sort_asking(node, room) { |item, held| apply(node, item, :<=>, [held], {}) }
+      end
+
+      # `sort!` of objects whose class has no `<=>`: Ruby asks two items which comes first and fails
+      # with an ArgumentError, so the game stops on a pass that holds two or more.
+      def stop_sorting_with_no_order(node, room)
+        kind = room.object_room.kind
+        more_than_one = apply(node, room.size, :>, [1], {})
+        stop_where(more_than_one) { "#{place(node)}: comparison of #{kind.name} with #{kind.name} failed (ArgumentError)" }
+        room
       end
 
       # Does +kind+ order its things by a `<=>` of its own, written in a file of the game's?

@@ -1424,7 +1424,9 @@ end
 VBlank says:
 
 ```
-`unshift` is a method of a Ruby Array, and a list the game keeps does not have it. A list has `<<`, `push`, `append`, `shift`, `pop`, `[]`, `[]=`, `size`, `length`, `empty?`, `first`, `last`, `each`, `each_with_index`, `sum`, `min`, `max`, `include?`, `==` with an Array, `sort!`, `sort_by!`, `fill` and `copy_from`.
+`unshift` cannot run on the console.
+It moves every item along, and the console keeps an Array as a row of places.
+To fix this, add to the end with `<<` and read the items from the other end.
 ```
 
 Write instead, to put an item first: move the others along, then set the first.
@@ -1460,7 +1462,9 @@ end
 VBlank says:
 
 ```
-`sort` makes a new Array, and a console keeps no room for one. To fix this, sort `marks` in place with `sort!`.
+`sort` cannot run on the console.
+It makes a new Array in an order the game works out, which the console does not make.
+To fix this, sort the Array the game keeps with `sort!`, or ask for one item with `min` or `max`.
 ```
 
 Write instead:
@@ -1612,7 +1616,9 @@ end
 VBlank says:
 
 ```
-`<=>` compares two numbers while the game is built, and this number is worked out as the game plays. To fix this, compare with `<`, `>` or `==`, or use `max` or `min`.
+`sort` cannot run on the console.
+It makes a new Array in an order the game works out, which the console does not make.
+To fix this, sort the Array the game keeps with `sort!`, or ask for one item with `min` or `max`.
 ```
 
 Write instead:
@@ -1651,7 +1657,9 @@ end
 VBlank says:
 
 ```
-`uniq` compares the items, and one of them is a number the game works out as it plays. Ruby must compare them while the game is built, and it cannot compare that number then. To fix this, compare the numbers one at a time with `==`, or walk the items with `each` and keep the answer in a game number.
+`uniq` cannot run on the console.
+It makes a new Array whose size the game works out, which the console does not make.
+To fix this, ask `include?` before you add an item.
 ```
 
 Write instead:
@@ -2026,7 +2034,9 @@ end
 VBlank says:
 
 ```
-`min(2)` gives an Array of things, and the game keeps no room for a new Array. To fix this, sort `sparks` with `sort!` and walk the first 2 with `each_with_index`.
+`min` with a count cannot run on the console.
+It makes a new Array of the smallest items, which the console does not make.
+To fix this, sort the Array with `sort!` and read the first items.
 ```
 
 Write instead:
@@ -2064,7 +2074,7 @@ end
 VBlank says:
 
 ```
-`sparks` holds Spark things, which have no order of their own. To fix this, sort by one of their fields with `sort_by!`: `sparks.sort_by! { |s| s.y }`, or give Spark a `<=>` that compares its fields.
+comparison of Spark with Spark failed (ArgumentError)
 ```
 
 Write instead:

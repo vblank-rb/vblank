@@ -794,6 +794,9 @@ changes given a value of another kind (`alive = hp` where `alive` was `true`), a
 holds the words. So are `for` over an Array the game keeps, a `step` the game works out, a block (but `each` or
 `step`) on a Range that ends at a game number, `next` on an Enumerator, and `break` with a value out of a `while` or
 `until` the game runs; `test_loop_forms_refused.rb` holds those.
+Arrays are the same for `unshift`, `sort` and `uniq` of an Array, `min` with a count, `fill` and `copy_from` on an Array
+the game keeps (`test_array_verbs_refused.rb`), while `sort!` of things with no `<=>` stops the game as Ruby does once
+two are held (`test_sort_with_no_order.rb`).
 
 | written | write instead |
 |---|---|

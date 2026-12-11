@@ -1461,6 +1461,7 @@ end
         return no_method_stop(node, name) if receiver.nil? && !nil.respond_to?(name)
 
         refuse_enumerator_next!(node) if receiver.is_a?(Enumerator) && name == :next
+        refuse_array_verb!(node, name) if receiver.is_a?(Array) || receiver.is_a?(ArrayRoom)
         refuse_not_built!(node, "`#{name}` on #{Kinds::Variable.class_written(receiver)}")
       end
 
