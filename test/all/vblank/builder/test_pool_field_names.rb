@@ -17,7 +17,7 @@ module PoolFieldNamesGames
 
   # A pool that animates, with a field called `frame` that :seen reads back.
   private def frame_field_game
-    game = VBlank.game("FRAMEFIELD", consoles: %i[gba], plain_ruby: :compiled) do
+    game = VBlank.game("FRAMEFIELD", consoles: [game_console], plain_ruby: :compiled) do
       screen :tiled, backdrop: :black
       image :one, width: 8, height: 8, data: Array.new(64, :red), colors: OWN
       image :two, width: 8, height: 8, data: Array.new(64, :green), colors: OWN
@@ -27,12 +27,12 @@ module PoolFieldNamesGames
       things.spawn x: 20, y: 20
       game_loop { things.each { |t| seen = t.frame } }
     end
-    game.program(console: :gba)
+    game.program(console: game_console)
   end
 
   # A pool told to draw with other colours, with a field called `colors` that :seen reads back.
   private def colors_field_game
-    game = VBlank.game("COLORSFIELD", consoles: %i[gba], plain_ruby: :compiled) do
+    game = VBlank.game("COLORSFIELD", consoles: [game_console], plain_ruby: :compiled) do
       screen :tiled, backdrop: :black
       image :one, width: 8, height: 8, data: Array.new(64, :red), colors: OWN
       image :two, width: 8, height: 8, data: Array.new(64, :green), colors: OWN
@@ -47,7 +47,7 @@ module PoolFieldNamesGames
         end
       end
     end
-    game.program(console: :gba)
+    game.program(console: game_console)
   end
 
   # A pool with a field for every word in OWN_WORDS. Three are spawned, the second is removed,
@@ -65,7 +65,7 @@ module PoolFieldNamesGames
       full: ->(t) { t.full }, func: ->(t) { t.func }, name: ->(t) { t.name }, field: ->(t) { t.field },
       step: ->(t) { t.step }
     }
-    game = VBlank.game("OWNWORDS", consoles: %i[gba], plain_ruby: :compiled) do
+    game = VBlank.game("OWNWORDS", consoles: [game_console], plain_ruby: :compiled) do
       screen :tiled, backdrop: :black
       image :one, width: 8, height: 8, data: Array.new(64, :red), colors: OWN
       image :two, width: 8, height: 8, data: Array.new(64, :green), colors: OWN
@@ -81,7 +81,7 @@ module PoolFieldNamesGames
         live = things.count
       end
     end
-    game.program(console: :gba)
+    game.program(console: game_console)
   end
 
   # What :sum comes to in own_words_game: the first and third instance's numbers.
@@ -93,7 +93,7 @@ module PoolFieldNamesGames
   # Two pools whose names and fields spell the same words. :seen reads the first, :long_seen
   # the second.
   private def two_pools_game
-    game = VBlank.game("TWOPOOLS", consoles: %i[gba], plain_ruby: :compiled) do
+    game = VBlank.game("TWOPOOLS", consoles: [game_console], plain_ruby: :compiled) do
       screen :tiled, backdrop: :black
       image :one, width: 8, height: 8, data: Array.new(64, :red), colors: OWN
       image :two, width: 8, height: 8, data: Array.new(64, :green), colors: OWN
@@ -109,7 +109,7 @@ module PoolFieldNamesGames
         long.each { |g| long_seen = g.x }
       end
     end
-    game.program(console: :gba)
+    game.program(console: game_console)
   end
 end
 
@@ -169,7 +169,7 @@ class TestPoolFieldNames < Minitest::Test
   end
 
   def test_the_interpreter_offers_each_pools_own_fields
-    game = VBlank.game("OFFERFIELDS", consoles: %i[gba], plain_ruby: :compiled) do
+    game = VBlank.game("OFFERFIELDS", consoles: [game_console], plain_ruby: :compiled) do
       screen :tiled, backdrop: :black
       short = pool :guard, walk_x: 0, active: 0, capacity: 2
       long = pool :guard_walk, x: 0, capacity: 2
@@ -177,7 +177,7 @@ class TestPoolFieldNames < Minitest::Test
       long.spawn x: 40
       game_loop {}
     end
-    run = game_player.run(game.program(console: :gba))
+    run = game_player.run(game.program(console: game_console))
 
     assert_equal({ guard: { walk_x: [3], active: [9] }, guard_walk: { x: [40] } },
                  run.game_state[:pools].transform_values { |fields| fields.transform_values(&:compact) })
