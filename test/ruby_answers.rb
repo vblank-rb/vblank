@@ -354,7 +354,7 @@ module RubyAnswers
 
   # The parts the cases use (test/ruby_answers_parts.rb), which sit outside the folder of the file
   # that holds the cases, and so are named to the compiler's constant rule.
-  private def answer_parts = Object.constants.grep(/\AAnswer/).map(&:to_s)
+  private def answer_parts = Object.constants.grep(/\A(Answer|PlainFile)/).map(&:to_s)
 
   # The block +front_end+ builds +game+ from: the rewrite's, unchecked, or the compiler's, given
   # +rooms+ (RubyCompiler::Settings).
