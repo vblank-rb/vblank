@@ -428,49 +428,52 @@ class TestIRGuardrailIwramBudget < Minitest::Test
     refute_includes err.string, "`filler0`"
   end
 
-  # A game a few words short of the Color's memory, whose loop reads 64 items that a method moves
-  # past before they are used: each keeps the number of its line in a copy, as Ruby's does, and
-  # those copies run the game out. The error names the line, what its copies cost, and how to
-  # write the Ruby so it needs none. The same game reading each item after the move fits.
+  # A game a few words short of the Color's memory, whose loop reads 8 items before its own step
+  # moves past them: each keeps the number of its line in a copy, as Ruby's does, and those copies
+  # run the game out. The error names the line, what its copies cost, and how to write the Ruby so
+  # it needs none. The same game reading each item before the move fits. (A name read before the
+  # next one is made shares a copy, so the game keeps all 8 names until the move.)
   def test_running_out_of_memory_through_copies_names_their_line_and_the_change_that_needs_none
-    fillers = (VBlank::Console::COLOR.free_work_memory_bytes / Budget::WORD) - 8
+    fillers = (VBlank::Console::COLOR.free_work_memory_bytes / Budget::WORD) - 2
     err = StringIO.new
     assert_raises(VBlank::ROMError) do
       VBlank.build("COPIES", console: :gbc, out: StringIO.new, err: err) do
-        def bump(place) = place.increase!(1)
         packed = table :packed, [10, 20, 30], width: :byte
         at = var :at, 0
         total = var :total, 0
         counters = Array.new(fillers) { |i| var :"filler#{i}", 0 }
         game_loop do
           counters.each { |filler| filler.increase!(1) }
-          64.times do
-            flags = packed[at]
-            bump(at)
-            total += flags
-          end
+          one = packed[at]
+          two = packed[at + 1]
+          three = packed[at + 2]
+          four = packed[at + 3]
+          five = packed[at + 4]
+          six = packed[at + 5]
+          seven = packed[at + 6]
+          eight = packed[at + 7]
+          at.increase!(1)
+          total += one + two + three + four + five + six + seven + eight
         end
       end
     end
 
-    copy_line = "test_ir_guardrail_iwram_budget.rb:#{__LINE__ - 8}"
-    assert_includes err.string, "64 are copies (64B)"
-    assert_includes err.string, "#{copy_line} (64B)"
+    copy_line = "test_ir_guardrail_iwram_budget.rb:#{__LINE__ - 14}"
+    assert_includes err.string, "8 are copies (8B)"
+    assert_includes err.string, "#{copy_line} (1B)"
     assert_includes err.string, "read the name before"
     refute_includes err.string, "`var`."
 
     VBlank.build("NO COPIES", console: :gbc, out: StringIO.new, err: StringIO.new) do
-      def bump(place) = place.increase!(1)
       packed = table :packed, [10, 20, 30], width: :byte
       at = var :at, 0
       total = var :total, 0
       counters = Array.new(fillers) { |i| var :"filler#{i}", 0 }
       game_loop do
         counters.each { |filler| filler.increase!(1) }
-        64.times do
-          bump(at)
-          total += packed[at]
-        end
+        total += packed[at] + packed[at + 1] + packed[at + 2] + packed[at + 3] +
+                 packed[at + 4] + packed[at + 5] + packed[at + 6] + packed[at + 7]
+        at.increase!(1)
       end
     end
   end
