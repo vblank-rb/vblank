@@ -631,7 +631,10 @@ module VBlank
       # left. Its answer is the right side's Array, as Ruby's is. The right side is a written-out
       # list of values, or an Array the game does not change, with nil for an item it has not.
       def multiple_write(node)
-        refuse_not_built!(node, "`#{node.slice}`") unless node.rest.nil? && node.rights.empty?
+        # A trailing comma (`first, = pair`) is a rest that takes nothing: the targets before it
+        # take the first items.
+        rest_taken = !(node.rest.nil? || node.rest.is_a?(Prism::ImplicitRestNode))
+        refuse_not_built!(node, "`#{node.slice}`") if rest_taken || !node.rights.empty?
 
         receivers = node.lefts.map { |target| target.is_a?(Prism::CallTargetNode) ? taken(value(target.receiver)) : nil }
         array = node.value.is_a?(Prism::ArrayNode) ? written_out_array(node) : value(node.value)
@@ -640,9 +643,9 @@ module VBlank
       end
 
       def written_out_array(node)
-        unless node.value.elements.size == node.lefts.size && node.value.elements.none?(Prism::SplatNode)
-          refuse_not_built!(node, "`#{node.slice}`")
-        end
+        size = node.value.elements.size
+        fits = node.rest.nil? ? size == node.lefts.size : size >= node.lefts.size
+        refuse_not_built!(node, "`#{node.slice}`") unless fits && node.value.elements.none?(Prism::SplatNode)
 
         values = node.value.elements.map { |element| taken(value(element)) }.freeze
         values.any?(Taken) ? PlayedArray.new(items: values) : values
