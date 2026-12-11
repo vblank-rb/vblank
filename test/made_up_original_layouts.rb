@@ -123,8 +123,7 @@ module MadeUpOriginalLayouts
   # the low byte of a number read from the table each frame. +data+ hands over the colours, each
   # tile's places and the table, from the pack or held directly.
   private def layout_game(data, options: VBlank::Cartridge::Options.new)
-    b = VBlank::Builder.new(options: options)
-    b.instance_eval do
+    game = proc do
       screen :tiled
       colors, first, second, speeds, offsets, words = data.call(self)
       image :wall_a, width: 8, height: 8, colors: colors, places: first
@@ -140,8 +139,8 @@ module MadeUpOriginalLayouts
         step = (step + 1) & 7
       end
     end
-    b.finalize_program
-    [b.program, b.made_data_pack_file]
+    evaluated = VBlank::Cartridge::EvaluatedGame.new(VBlank.game_block(game, plain_ruby: :compiled), options: options)
+    [evaluated.program, evaluated.made_data_pack_file]
   end
 
   # The game reading +layout+'s made-up original, +from+, through its pack.
