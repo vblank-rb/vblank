@@ -64,16 +64,16 @@ class TestSceneScreenSize < Minitest::Test
   # A routine written inside a sized scene's block (`once_a_frame`, `each_pass`, a `func`) is built
   # as a routine of its own, after the scene's: it is laid out on the scene's size all the same.
   def test_routines_written_inside_a_scene_take_its_size
-    read = {}
-    game(plain_ruby: :rewritten) do
+    made = game([game_console]) do
       screen :bitmap, size: [320, 200]
       mode = :play
+      in_scene = in_once_a_frame = in_each_pass = in_func = 0
       scene(:play) do
         screen :bitmap, size: [240, 160]
-        read[:scene] = screen_width
-        once_a_frame { read[:once_a_frame] = screen_width }
-        each_pass { read[:each_pass] = screen_width }
-        func(:inner) { read[:func] = screen_width }
+        in_scene = screen_width
+        once_a_frame { in_once_a_frame = screen_width }
+        each_pass(:stepping) { in_each_pass = screen_width }.start
+        func(:inner) { in_func = screen_width }
         call :inner
       end
       scene(:still) { screen :bitmap }
@@ -81,14 +81,16 @@ class TestSceneScreenSize < Minitest::Test
         mode = :still if pressed(:a)
         call mode
       end
-    end.program(for_computer: true)
+    end
+    played = game_player.run(made.program(console: game_console, for_computer: plays_computer_builds?), frames: 3)
+    width = plays_computer_builds? ? 240 : VBlank::Console.described(game_console).screen_width
 
-    assert_equal({ scene: 240, once_a_frame: 240, each_pass: 240, func: 240 }, read)
+    assert_equal [width] * 4, %i[in_scene in_once_a_frame in_each_pass in_func].map { |name| played[name] }
   end
 
   # Centred text in a sized scene's `once_a_frame` is centred on the scene's screen.
   def test_centred_text_in_a_sized_scenes_routine_is_centred_on_its_screen
-    made = game([game_console], plain_ruby: :rewritten) do
+    made = game([game_console]) do
       screen :bitmap, size: [320, 200]
       mode = :play
       scene(:play) do
