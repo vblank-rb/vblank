@@ -351,6 +351,9 @@ module VBlank
       return block if block.is_a?(GameBlock)
 
       refuse_block_with_no_file!(block)
+      # A block made from a Symbol is one verb call: no code of its own to read, so it runs as is.
+      return block if block.source_location.nil?
+
       GameBlock.made(block, settings, Set.new.freeze)
     end
 
@@ -611,10 +614,10 @@ module VBlank
     def no_file?(path) = ["-", "-e"].include?(path) || path.start_with?("(eval")
 
     # A game read from standard input, given with `ruby -e` or made by `eval` has no file whose tree
-    # the compiler can read, and nor has a block made from a method or a Symbol.
+    # the compiler can read.
     def refuse_block_with_no_file!(block)
       path = block.source_location&.first
-      return unless path.nil? || no_file?(path)
+      return unless path && no_file?(path)
 
       raise Refused, NO_FILE_MESSAGE
     end
