@@ -9,27 +9,32 @@ module PoolSpritesGames
 
   GREEN = Color.resolve(:green)
 
-  # A tiled program with an :ufo image (8x8 green) and an enemy pool; the block spawns
-  # instances and adds per-frame behavior via the pool handle.
-  private def enemy_program(&game)
-    b = Builder.new
-    handle = nil
-    b.instance_eval do
+  # A tiled program with an :ufo image (8x8 green) and an enemy pool that gets one instance at
+  # each place in +spawns+ ([x, y] pairs). Its loop waits for the blank, and removes each
+  # instance whose x is +removing_x+ when one is given.
+  private def enemy_program(spawns:, removing_x: nil)
+    game = VBlank.game("ENEMIES", consoles: %i[gba], plain_ruby: :compiled) do
       screen :tiled
       image(:ufo, "#" => :green) { "########\n" * 8 }
-      handle = pool :enemy, x: 0, y: 0, capacity: 8, image: :ufo
-      instance_exec(self, handle, &game)
+      enemies = pool :enemy, x: 0, y: 0, capacity: 8, image: :ufo
+      spawns.each { |x, y| enemies.spawn x: x, y: y }
+      if removing_x
+        game_loop do
+          wait_vblank
+          enemies.each { |e| e.remove if e.x == removing_x }
+        end
+      else
+        game_loop { wait_vblank }
+      end
     end
-    b.finalize_program
-    b.program
+    game.program(console: :gba)
   end
 
   # A pool takes its declared place among the sprites, the same rule two sprites follow:
   # declared later is in front. A red pool and a green sprite overlap at (44, 44); whichever
   # was declared second is the colour there, on the interpreter and on the console.
   private def overlap_program(pool_first:)
-    b = Builder.new
-    b.instance_eval do
+    game = VBlank.game("OVERLAP", consoles: %i[gba], plain_ruby: :compiled) do
       screen :tiled
       image(:red_square, "#" => :red) { "########\n" * 8 }
       image(:green_square, "#" => :green) { "########\n" * 8 }
@@ -46,8 +51,7 @@ module PoolSpritesGames
         end
       end
     end
-    b.finalize_program
-    b.program
+    game.program(console: :gba)
   end
 end
 
@@ -63,11 +67,7 @@ class TestPoolSprites < Minitest::Test
   BLACK = 0
 
   def test_spawn_shows_a_sprite_per_live_instance
-    prog = enemy_program do |b, enemies|
-      enemies.spawn x: 20, y: 20
-      enemies.spawn x: 60, y: 40
-      b.game_loop { b.wait_vblank }
-    end
+    prog = enemy_program(spawns: [[20, 20], [60, 40]])
     i = game_player.run(prog)
     assert_equal GREEN, i.screen.pixel(22, 22), "first instance's sprite drew at its x/y"
     assert_equal GREEN, i.screen.pixel(62, 42), "second instance's sprite drew at its x/y"
@@ -75,14 +75,7 @@ class TestPoolSprites < Minitest::Test
   end
 
   def test_remove_hides_an_instances_sprite
-    prog = enemy_program do |b, enemies|
-      enemies.spawn x: 20, y: 20
-      enemies.spawn x: 60, y: 40
-      b.game_loop do
-        b.wait_vblank
-        enemies.each { |e| e.remove if e.x == 60 }
-      end
-    end
+    prog = enemy_program(spawns: [[20, 20], [60, 40]], removing_x: 60)
     i = game_player.run(prog)
     assert_equal GREEN, i.screen.pixel(22, 22), "the kept instance still draws"
     assert_equal BLACK, i.screen.pixel(62, 42), "the removed instance's sprite is gone"
@@ -134,8 +127,7 @@ class TestPoolSprites < Minitest::Test
   # A pool declared inside a scene is scene-owned: its sprites show only while that scene
   # is the active state (the same gating scene-owned hardware sprites use).
   def test_a_scene_owned_pool_shows_only_while_its_scene_is_active
-    b = Builder.new
-    b.instance_eval do
+    game = VBlank.game("POOLTEST", consoles: %i[gba], plain_ruby: :compiled) do
       screen :tiled
       image(:ufo, "#" => :green) { "########\n" * 8 }
       var :state, 0
@@ -151,15 +143,11 @@ class TestPoolSprites < Minitest::Test
         call({ 0 => :menu, 1 => :play }, number: :state)
       end
     end
-    b.finalize_program
-    prog = b.program
-
-    on_menu = game_player.run(prog) # state 0: the play pool is hidden
+    on_menu = game_player.run(game.program(console: :gba)) # state 0: the play pool is hidden
     assert_equal BLACK, on_menu.screen.pixel(52, 52), "the pool's sprites are hidden on the menu scene"
 
     # start on :play (state 1): the pool's sprite shows
-    b2 = Builder.new
-    b2.instance_eval do
+    game_on_play = VBlank.game("POOLTEST", consoles: %i[gba], plain_ruby: :compiled) do
       screen :tiled
       image(:ufo, "#" => :green) { "########\n" * 8 }
       var :state, 1
@@ -170,8 +158,7 @@ class TestPoolSprites < Minitest::Test
       end
       game_loop { wait_vblank; call({ 0 => :menu, 1 => :play }, number: :state) }
     end
-    b2.finalize_program
-    on_play = game_player.run(b2.program)
+    on_play = game_player.run(game_on_play.program(console: :gba))
     assert_equal GREEN, on_play.screen.pixel(52, 52), "the pool's sprite shows while its scene is active"
   end
 

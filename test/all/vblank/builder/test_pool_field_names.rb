@@ -15,34 +15,30 @@ module PoolFieldNamesGames
                  unlink before after release fill refill anim stacked stackedx append
                  spawn each full func name field step].freeze
 
-  private def tiled_program(&game)
-    builder = VBlank::Builder.new
-    builder.instance_eval do
+  # A pool that animates, with a field called `frame` that :seen reads back.
+  private def frame_field_game
+    game = VBlank.game("FRAMEFIELD", consoles: %i[gba], plain_ruby: :compiled) do
       screen :tiled, backdrop: :black
       image :one, width: 8, height: 8, data: Array.new(64, :red), colors: OWN
       image :two, width: 8, height: 8, data: Array.new(64, :green), colors: OWN
       colors :hurt, HURT
-      instance_eval(&game)
-    end
-    builder.finalize_program
-    builder.program
-  end
-
-  # A pool that animates, with a field called `frame` that :seen reads back.
-  private def frame_field_game
-    tiled_program do
       things = pool :thing, x: 0, y: 0, frame: 7, capacity: 2, frames: %i[one two], rate: 2
-      seen = var :seen, 0
+      seen = 0
       things.spawn x: 20, y: 20
       game_loop { things.each { |t| seen = t.frame } }
     end
+    game.program(console: :gba)
   end
 
   # A pool told to draw with other colours, with a field called `colors` that :seen reads back.
   private def colors_field_game
-    tiled_program do
+    game = VBlank.game("COLORSFIELD", consoles: %i[gba], plain_ruby: :compiled) do
+      screen :tiled, backdrop: :black
+      image :one, width: 8, height: 8, data: Array.new(64, :red), colors: OWN
+      image :two, width: 8, height: 8, data: Array.new(64, :green), colors: OWN
+      colors :hurt, HURT
       things = pool :thing, x: 0, y: 0, colors: 5, capacity: 2, image: :one
-      seen = var :seen, 0
+      seen = 0
       things.spawn x: 20, y: 20
       game_loop do
         things.each do |t|
@@ -51,6 +47,7 @@ module PoolFieldNamesGames
         end
       end
     end
+    game.program(console: :gba)
   end
 
   # A pool with a field for every word in OWN_WORDS. Three are spawned, the second is removed,
@@ -68,10 +65,14 @@ module PoolFieldNamesGames
       full: ->(t) { t.full }, func: ->(t) { t.func }, name: ->(t) { t.name }, field: ->(t) { t.field },
       step: ->(t) { t.step }
     }
-    tiled_program do
+    game = VBlank.game("OWNWORDS", consoles: %i[gba], plain_ruby: :compiled) do
+      screen :tiled, backdrop: :black
+      image :one, width: 8, height: 8, data: Array.new(64, :red), colors: OWN
+      image :two, width: 8, height: 8, data: Array.new(64, :green), colors: OWN
+      colors :hurt, HURT
       things = pool :thing, x: 0, y: 0, capacity: 4, frames: %i[one two], rate: 2, **words.to_h { |word| [word, 0] }
-      sum = var :sum, 0
-      live = var :live, 0
+      sum = 0
+      live = 0
       3.times { |n| things.spawn x: 20 * n, y: 20, **words.each_with_index.to_h { |word, at| [word, at + n] } }
       game_loop do
         things.each { |t| t.remove if t.x == 20 }
@@ -80,6 +81,7 @@ module PoolFieldNamesGames
         live = things.count
       end
     end
+    game.program(console: :gba)
   end
 
   # What :sum comes to in own_words_game: the first and third instance's numbers.
@@ -91,11 +93,15 @@ module PoolFieldNamesGames
   # Two pools whose names and fields spell the same words. :seen reads the first, :long_seen
   # the second.
   private def two_pools_game
-    tiled_program do
+    game = VBlank.game("TWOPOOLS", consoles: %i[gba], plain_ruby: :compiled) do
+      screen :tiled, backdrop: :black
+      image :one, width: 8, height: 8, data: Array.new(64, :red), colors: OWN
+      image :two, width: 8, height: 8, data: Array.new(64, :green), colors: OWN
+      colors :hurt, HURT
       short = pool :guard, walk_x: 0, walk_active: 0, capacity: 2
       long = pool :guard_walk, x: 0, capacity: 2
-      seen = var :seen, 0
-      long_seen = var :long_seen, 0
+      seen = 0
+      long_seen = 0
       short.spawn walk_x: 3, walk_active: 9
       long.spawn x: 40
       game_loop do
@@ -103,6 +109,7 @@ module PoolFieldNamesGames
         long.each { |g| long_seen = g.x }
       end
     end
+    game.program(console: :gba)
   end
 end
 
@@ -162,14 +169,15 @@ class TestPoolFieldNames < Minitest::Test
   end
 
   def test_the_interpreter_offers_each_pools_own_fields
-    prog = tiled_program do
+    game = VBlank.game("OFFERFIELDS", consoles: %i[gba], plain_ruby: :compiled) do
+      screen :tiled, backdrop: :black
       short = pool :guard, walk_x: 0, active: 0, capacity: 2
       long = pool :guard_walk, x: 0, capacity: 2
       short.spawn walk_x: 3, active: 9
       long.spawn x: 40
       game_loop {}
     end
-    run = game_player.run(prog)
+    run = game_player.run(game.program(console: :gba))
 
     assert_equal({ guard: { walk_x: [3], active: [9] }, guard_walk: { x: [40] } },
                  run.game_state[:pools].transform_values { |fields| fields.transform_values(&:compact) })

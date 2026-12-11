@@ -15,41 +15,39 @@ module PoolDrawingOrderGames
   GREEN = 1
   BLUE = 2
 
-  # A tiled game with a pool of coloured squares. The block is the game loop's body, handed
+  # A tiled game with a pool of coloured squares. The script is the game loop's body, handed
   # the pool and a counter of the passes so far; after it, every live thing takes the colour
   # its tag names.
-  private def crowd_program(capacity: 3, on_full: :drop, &script)
-    b = Builder.new
-    b.instance_eval do
+  private def crowd_program(script:, capacity: 3, on_full: :drop)
+    game = VBlank.game("CROWD", consoles: %i[gba], plain_ruby: :compiled) do
       screen :tiled
       COLORS.each { |color| image(:"#{color}_square", "#" => color) { SQUARE } }
       crowd = pool :crowd, x: 0, y: 0, tag: 0, capacity: capacity, on_full: on_full,
                            facing: COLORS.to_h { |color| [color, :"#{color}_square"] }
       step = 0
       game_loop do
-        instance_exec(crowd, step, &script)
+        script.call(crowd, step)
         crowd.each { |thing| thing.face COLORS, showing: thing.tag }
         step += 1
       end
     end
-    b.finalize_program
-    b.program
+    game.program(console: :gba)
   end
 
   # Two squares spawned together, red first.
   private def first_spawned_crowd
-    crowd_program do |crowd, step|
+    crowd_program(script: lambda { |crowd, step|
       if step == 0
         crowd.spawn x: 40, y: 40, tag: RED
         crowd.spawn x: 44, y: 44, tag: GREEN
       end
-    end
+    })
   end
 
   # The slot a removed thing gave back is the next one handed out, so the thing spawned last
   # lands in the slot the very first thing had.
   private def freed_slot_crowd
-    crowd_program do |crowd, step|
+    crowd_program(script: lambda { |crowd, step|
       if step == 0
         crowd.spawn x: 200, y: 100, tag: BLUE
         crowd.spawn x: 40, y: 40, tag: RED
@@ -58,13 +56,13 @@ module PoolDrawingOrderGames
         crowd.each { |thing| thing.remove if thing.tag == BLUE }
       end
       crowd.spawn x: 44, y: 44, tag: GREEN if step == 2
-    end
+    })
   end
 
   # Three deep, after the slots have been shuffled: each is in front of every one spawned
   # after it.
   private def three_deep_crowd
-    crowd_program(capacity: 4) do |crowd, step|
+    crowd_program(capacity: 4, script: lambda { |crowd, step|
       if step == 0
         crowd.spawn x: 200, y: 100, tag: BLUE
         crowd.spawn x: 200, y: 120, tag: BLUE
@@ -77,23 +75,23 @@ module PoolDrawingOrderGames
         crowd.spawn x: 42, y: 42, tag: RED
         crowd.spawn x: 44, y: 44, tag: BLUE
       end
-    end
+    })
   end
 
   # A full pool that reuses its oldest thing makes it the newest, so it goes behind.
   private def recycled_crowd
-    crowd_program(capacity: 2, on_full: :recycle_oldest) do |crowd, step|
+    crowd_program(capacity: 2, on_full: :recycle_oldest, script: lambda { |crowd, step|
       if step == 0
         crowd.spawn x: 200, y: 100, tag: BLUE
         crowd.spawn x: 40, y: 40, tag: RED
       end
       crowd.spawn x: 44, y: 44, tag: GREEN if step == 2
-    end
+    })
   end
 
   # Removing the thing in front shows the one behind it, where it was.
   private def front_removed_crowd
-    crowd_program do |crowd, step|
+    crowd_program(script: lambda { |crowd, step|
       if step == 0
         crowd.spawn x: 40, y: 40, tag: RED
         crowd.spawn x: 44, y: 44, tag: GREEN
@@ -101,7 +99,7 @@ module PoolDrawingOrderGames
       if step == 2
         crowd.each { |thing| thing.remove if thing.tag == RED }
       end
-    end
+    })
   end
 end
 
@@ -168,8 +166,7 @@ class TestPoolDrawingOrder < Minitest::Test
   # Two ships; the newer is told to draw with other colours, and then the older one leaves,
   # so the newer moves up to the front place.
   private def recolored_program
-    b = Builder.new
-    b.instance_eval do
+    game = VBlank.game("POOLTEST", consoles: %i[gba], plain_ruby: :compiled) do
       screen :tiled
       image :ship, width: 8, height: 8, data: Array.new(64, :red), colors: OWN
       colors :hurt, HURT
@@ -187,8 +184,7 @@ class TestPoolDrawingOrder < Minitest::Test
         step += 1
       end
     end
-    b.finalize_program
-    b.program
+    game.program(console: :gba)
   end
 
   def test_a_thing_keeps_its_colors_when_an_older_one_leaves
@@ -203,8 +199,7 @@ class TestPoolDrawingOrder < Minitest::Test
   # A thing moved by a `once_a_frame` body is moved in the gap before the frame is drawn, so
   # the picture shows where it is now and not where it was a frame ago.
   def test_a_thing_moved_between_frames_is_drawn_where_it_now_is
-    b = Builder.new
-    b.instance_eval do
+    game = VBlank.game("POOLTEST", consoles: %i[gba], plain_ruby: :compiled) do
       screen :tiled
       image(:red_square, "#" => :red) { SQUARE }
       crowd = pool :crowd, x: 0, y: 0, capacity: 2, image: :red_square
@@ -212,10 +207,9 @@ class TestPoolDrawingOrder < Minitest::Test
       once_a_frame { crowd.each { |thing| thing.x += 3 } }
       game_loop {}
     end
-    b.finalize_program
-    i = game_player.run(b.program, frames: 5)
+    i = game_player.run(game.program(console: :gba), frames: 5)
 
     assert_equal i.pool(:crowd, :x).compact, i.sprites(:crowd).map(&:x)
-    assert_backends_agree(b.program, frames: 5)
+    assert_backends_agree(game.program(console: :gba), frames: 5)
   end
 end

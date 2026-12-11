@@ -9,32 +9,20 @@ require "test_helper"
 class TestPoolSpritesOnTheAdvance < Minitest::Test
   GREEN = Color.resolve(:green)
 
-  # A tiled program with an :ufo image (8x8 green) and an enemy pool; the block spawns
-  # instances and adds per-frame behavior via the pool handle.
-  private def enemy_program
-    b = Builder.new
-    handle = nil
-    b.instance_eval do
-      screen :tiled
-      image(:ufo, "#" => :green) { "########\n" * 8 }
-      handle = pool :enemy, x: 0, y: 0, capacity: 8, image: :ufo
-      yield(self, handle)
-    end
-    b.finalize_program
-    b.program
-  end
-
   # clamp_to_screen pins an instance on screen using its sprite size — one spawned off
   # the bottom-right corner is pulled back and drawn at the edge.
   def test_clamp_to_screen_works_on_an_instance
-    prog = enemy_program do |b, enemies|
+    game = VBlank.game("CLAMPING", consoles: %i[gba], plain_ruby: :compiled) do
+      screen :tiled
+      image(:ufo, "#" => :green) { "########\n" * 8 }
+      enemies = pool :enemy, x: 0, y: 0, capacity: 8, image: :ufo
       enemies.spawn x: 300, y: 300 # off the bottom-right
-      b.game_loop do
-        b.wait_vblank
+      game_loop do
+        wait_vblank
         enemies.each(&:clamp_to_screen)
       end
     end
-    i = game_player.run(prog)
+    i = game_player.run(game.program(console: :gba))
     # 8x8 sprite clamps its top-left to (240-8, 160-8) = (232, 152)
     assert_equal GREEN, i.screen.pixel(234, 154), "the instance was pinned to the bottom-right edge"
   end

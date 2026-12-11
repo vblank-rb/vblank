@@ -11,11 +11,7 @@ class TestPoolSpritesCartridge < Minitest::Test
   # --- hardware ---
 
   def test_a_spriteful_pool_draws_on_the_console
-    prog = enemy_program do |b, enemies|
-      enemies.spawn x: 30, y: 30
-      enemies.spawn x: 80, y: 80
-      b.game_loop { b.wait_vblank }
-    end
+    prog = enemy_program(spawns: [[30, 30], [80, 80]])
     rom = ROM.assemble(GBA.new.lower(prog), title: "PSPR", code: "BPSP", maker: "01")
     v = assert_emulator_loads_rom(rom, frames: 6)
     assert v.green?(33, 33), "a pooled sprite drew on the console, got 0x#{format('%04X', v.pixel_gba(33, 33))}"

@@ -42,27 +42,25 @@ class TestPoolEmptySlotCost < Minitest::Test
   # four left where the interpreter does, and nothing at the places with nothing in them.
   def test_the_places_with_nothing_in_them_show_nothing
     require_emulator!
-    program = VBlank::Builder.new.tap do |b|
-      b.instance_eval do
-        screen :tiled
-        image(:rock, "#" => :white) { Array.new(8) { "#" * 8 }.join("\n") }
-        rocks = pool :rocks, x: 0, y: 0, capacity: 12, image: :rock
-        pass = 0
-        game_loop do
-          pass += 1
-          if pass == 2
-            3.times { |n| rocks.spawn(x: 10 + (20 * n), y: 10) }
-          end
-          if pass == 4
-            rocks.each { |r| r.remove if r.x == 30 }
-          end
-          if pass == 6
-            2.times { |n| rocks.spawn(x: 100 + (20 * n), y: 40) }
-          end
+    game = VBlank.game("ROWSHIDDEN", consoles: %i[gba], plain_ruby: :compiled) do
+      screen :tiled
+      image(:rock, "#" => :white) { Array.new(8) { "#" * 8 }.join("\n") }
+      rocks = pool :rocks, x: 0, y: 0, capacity: 12, image: :rock
+      pass = 0
+      game_loop do
+        pass += 1
+        if pass == 2
+          3.times { |n| rocks.spawn(x: 10 + (20 * n), y: 10) }
+        end
+        if pass == 4
+          rocks.each { |r| r.remove if r.x == 30 }
+        end
+        if pass == 6
+          2.times { |n| rocks.spawn(x: 100 + (20 * n), y: 40) }
         end
       end
-      b.finalize_program
-    end.program
+    end
+    program = game.program(console: :gba)
     interpreted = Reference.new.run(program, frames: 10).sprites(:rocks).map { |row| [row.x, row.y] }.sort
     drawn = assert_emulator_loads_rom(assemble_rom(program), frames: 12).sprites(:rocks).map { |row| [row.x, row.y] }.sort
 

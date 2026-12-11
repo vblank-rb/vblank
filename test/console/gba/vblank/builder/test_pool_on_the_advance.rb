@@ -17,18 +17,18 @@ require "test_helper"
 module PoolOnTheAdvanceGames
   # A pool of a thousand, too big for the quick memory, that draws the first and the last spawned.
   private def crowd_of_a_thousand
-    b = VBlank::Builder.new
-    b.instance_eval do
+    game = VBlank.game("THOUSAND", consoles: %i[gba], plain_ruby: :compiled) do
       screen :bitmap
       crowd = pool :crowd, x: 0, y: 0, vx: 0, vy: 0, capacity: 1000
-      # Each one tagged with the order it was spawned in, so the first and the last can be
-      # picked out whatever slots they landed in.
-      repeat(1000) { |i| crowd.spawn x: i % 200, y: 20, vx: i }
-      crowd.each { |one| draw_rect_at one.x, one.y, 4, 4, :green if one.vx == 0 || one.vx == 999 }
-      game_loop {}
+      game_loop do
+        # Each one tagged with the order it was spawned in, so the first and the last can be
+        # picked out whatever slots they landed in.
+        repeat(1000) { |i| crowd.spawn x: i % 200, y: 20, vx: i }
+        crowd.each { |one| draw_rect_at one.x, one.y, 4, 4, :green if one.vx == 0 || one.vx == 999 }
+        halt
+      end
     end
-    b.finalize_program
-    b.program
+    game.program(console: :gba)
   end
 end
 

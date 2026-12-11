@@ -18,11 +18,8 @@ require "stringio"
 class TestPoolRoutines < Minitest::Test
   include Differential
 
-  private def program_with(&block)
-    b = VBlank::Builder.new
-    b.instance_eval(&block)
-    b.finalize_program
-    b.program
+  private def program_with(&)
+    VBlank.game("POOLFUNC", consoles: %i[gba], plain_ruby: :compiled, &).program(console: :gba)
   end
 
   # --- the routine reaches its instance ---
@@ -30,17 +27,16 @@ class TestPoolRoutines < Minitest::Test
   def test_a_routine_reads_and_writes_the_instance_it_ran_for
     program = program_with do
       screen :bitmap
-      idler = var :idler, 0
-      chaser = var :chaser, 0
+      idler = 0
+      chaser = 0
       guards = pool :guard, x: 0, state: :idle, capacity: 4
       guards.func(:idle) { |g| g.x += 1; idler = g.x }
       guards.func(:chase) { |g| g.x += 10; chaser = g.x }
       guards.spawn(x: 0)
       guards.spawn(x: 100, state: :chase)
-      b = self
       game_loop do
-        guards.each { |g| b.call g.state }
-        b.halt
+        guards.each { |g| call g.state }
+        halt
       end
     end
     interpreted = game_player.run(program)
@@ -57,12 +53,11 @@ class TestPoolRoutines < Minitest::Test
       guards = pool :guard, x: 0, state: :idle, capacity: 4
       guards.func(:idle) { |g| g.remove }
       3.times { |i| guards.spawn(x: i) }
-      left = var :left, 99
-      b = self
+      left = 99
       game_loop do
-        guards.each { |g| b.call g.state }
+        guards.each { |g| call g.state }
         left = guards.count
-        b.halt
+        halt
       end
     end
 
@@ -76,18 +71,17 @@ class TestPoolRoutines < Minitest::Test
   def test_a_walk_inside_a_walk_leaves_the_outer_one_where_it_was
     program = program_with do
       screen :bitmap
-      seen = var :seen, 0
+      seen = 0
       guards = pool :guard, x: 0, state: :idle, capacity: 4
       guards.func(:idle) { |g| seen += g.x }
       guards.spawn(x: 1)
       guards.spawn(x: 10)
-      b = self
       game_loop do
         guards.each do |outer|
           guards.each { |inner| inner.x += 0 } # a walk that changes nothing but the place
-          b.call :idle
+          call :idle
         end
-        b.halt
+        halt
       end
     end
 
@@ -107,11 +101,11 @@ class TestPoolRoutines < Minitest::Test
   def test_a_routine_walking_its_own_pool_reads_its_own_instance_inside_the_walk
     program = program_with do
       screen :bitmap
-      pass = var :pass, 0
-      met_on = var :met_on, 0
-      stepper_x = var :stepper_x, 0
-      other_x = var :other_x, 0
-      gap = var :gap, 0
+      pass = 0
+      met_on = 0
+      stepper_x = 0
+      other_x = 0
+      gap = 0
       things = pool :thing, x: 0, dx: 0, capacity: 4
       things.func(:step) do |e|
         e.x += e.dx
@@ -128,10 +122,9 @@ class TestPoolRoutines < Minitest::Test
       end
       things.spawn(x: 40, dx: 2)
       things.spawn(x: 100, dx: -2)
-      b = self
       game_loop do
         pass += 1
-        things.each { |_thing| b.call :step }
+        things.each { |_thing| call :step }
       end
     end
     played = game_player.run(program, frames: 20)
@@ -145,8 +138,8 @@ class TestPoolRoutines < Minitest::Test
   def test_a_routine_moving_its_own_instance_inside_its_walk_reads_each_new_place
     program = program_with do
       screen :bitmap
-      near = var :near, 0
-      pass = var :pass, 0
+      near = 0
+      pass = 0
       things = pool :thing, x: 0, capacity: 4
       things.func(:step) do |e|
         things.each do |other|
@@ -157,10 +150,9 @@ class TestPoolRoutines < Minitest::Test
       things.spawn(x: 0)
       things.spawn(x: 21)
       things.spawn(x: 100)
-      b = self
       game_loop do
         pass += 1
-        things.each { |thing| b.call :step if thing.x < 10 } if pass == 1
+        things.each { |thing| call :step if thing.x < 10 } if pass == 1
       end
     end
     played = game_player.run(program, frames: 3)
@@ -174,9 +166,9 @@ class TestPoolRoutines < Minitest::Test
   def test_names_set_from_a_routine_s_instance_before_its_walk_keep_that_instance
     program = program_with do
       screen :bitmap
-      pass = var :pass, 0
-      met_on = var :met_on, 0
-      stepper_x = var :stepper_x, 0
+      pass = 0
+      met_on = 0
+      stepper_x = 0
       things = pool :thing, x: 0, dx: 0, capacity: 4
       things.func(:step) do |e|
         e.x += e.dx
@@ -191,10 +183,9 @@ class TestPoolRoutines < Minitest::Test
       end
       things.spawn(x: 40, dx: 2)
       things.spawn(x: 100, dx: -2)
-      b = self
       game_loop do
         pass += 1
-        things.each { |_thing| b.call :step }
+        things.each { |_thing| call :step }
       end
     end
     played = game_player.run(program, frames: 20)
@@ -208,7 +199,7 @@ class TestPoolRoutines < Minitest::Test
   def test_a_name_read_both_before_and_inside_the_walk_reads_the_routine_s_instance_in_both
     program = program_with do
       screen :bitmap
-      sum = var :sum, 0
+      sum = 0
       things = pool :thing, x: 0, capacity: 4
       things.func(:add_up) do |e|
         here = e.x
@@ -216,10 +207,9 @@ class TestPoolRoutines < Minitest::Test
         things.each { |_other| sum += here }
       end
       [1, 10, 100].each { |x| things.spawn(x: x) }
-      b = self
       game_loop do
         sum = 0
-        things.each { |_thing| b.call :add_up }
+        things.each { |_thing| call :add_up }
       end
     end
     played = game_player.run(program, frames: 2)
@@ -234,8 +224,8 @@ class TestPoolRoutines < Minitest::Test
   def test_a_routine_called_after_a_walk_inside_the_routine_s_walk_runs_for_the_outer_thing
     program = program_with do
       screen :bitmap
-      pairs = var :pairs, 0
-      sum = var :sum, 0
+      pairs = 0
+      sum = 0
       things = pool :thing, x: 0, capacity: 4
       things.func(:mark) { |m| sum += m.x }
       things.func(:count) do |_e|
@@ -245,11 +235,10 @@ class TestPoolRoutines < Minitest::Test
         end
       end
       [1, 10, 100].each { |x| things.spawn(x: x) }
-      b = self
       game_loop do
         pairs = 0
         sum = 0
-        things.each { |thing| b.call :count if thing.x == 1 }
+        things.each { |thing| call :count if thing.x == 1 }
       end
     end
     played = game_player.run(program, frames: 2)
@@ -270,8 +259,7 @@ class TestPoolRoutines < Minitest::Test
       guards.spawn(x: 10)
       guards.spawn(x: 90)
       guards.spawn(x: 170)
-      b = self
-      game_loop { guards.each { |g| b.call :idle } }
+      game_loop { guards.each { |g| call :idle } }
     end
 
     assert_backends_agree(program, frames: 3)
@@ -289,11 +277,10 @@ class TestPoolRoutines < Minitest::Test
       things.func(:draws) { |thing| draw_rect_at thing.x, thing.y, 4, 4, :green }
       things.spawn(x: 20, y: 30)
       things.spawn(x: 60, y: 30)
-      b = self
       game_loop do
         things.each do
-          b.call :waits
-          b.call :draws
+          call :waits
+          call :draws
         end
       end
     end
@@ -328,8 +315,7 @@ class TestPoolRoutines < Minitest::Test
         screen :bitmap
         guards = pool :guard, x: 0, capacity: 4
         guards.func(:chase) { |g| g.x += 1 }
-        b = self
-        game_loop { b.call :chase } # no walk anywhere: which guard is chasing?
+        game_loop { call :chase } # no walk anywhere: which guard is chasing?
       end
     end
 
@@ -345,9 +331,8 @@ class TestPoolRoutines < Minitest::Test
         screen :bitmap
         guards = pool :guard, x: 0, capacity: 4
         guards.func(:chase) { |g| g.x += 1 }
-        b = self
-        b.func(:update) { b.call :chase }
-        game_loop { guards.each { |g| b.call :update } }
+        func(:update) { call :chase }
+        game_loop { guards.each { |g| call :update } }
       end
     end
 
@@ -359,15 +344,14 @@ class TestPoolRoutines < Minitest::Test
   def test_one_routine_of_the_pool_can_call_another
     program = program_with do
       screen :bitmap
-      chased = var :chased, 0
+      chased = 0
       guards = pool :guard, x: 0, state: :idle, capacity: 4
       guards.func(:idle) { |_g| call :chase }
       guards.func(:chase) { |g| g.x += 5; chased = g.x }
       guards.spawn(x: 20)
-      b = self
       game_loop do
-        guards.each { |g| b.call g.state }
-        b.halt
+        guards.each { |g| call g.state }
+        halt
       end
     end
 

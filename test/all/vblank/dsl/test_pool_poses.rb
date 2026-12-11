@@ -7,36 +7,43 @@ require "test_helper"
 module PoolPosesGames
   include SharedConstants
 
-  # A tiled program with four 8x8 pictures and a pool the block sets up.
-  private def pool_program(**pool_opts, &game)
-    b = Builder.new
-    handle = nil
-    b.instance_eval do
+  # A tiled game with four 8x8 pictures and a pool of guards, one at (20, 20) and one at
+  # (60, 20) where +two+ is true. A guard at 20 faces left and one at 60 faces right every
+  # frame where +turning+ is true. The pool takes +pool_opts+.
+  private def guards_program(two: false, turning: false, **pool_opts)
+    game = VBlank.game("GUARDS", consoles: %i[gba], plain_ruby: :compiled) do
       screen :tiled
       image(:left1, "#" => :red) { "########\n" * 8 }
       image(:left2, "#" => :blue) { "########\n" * 8 }
       image(:right1, "#" => :green) { "########\n" * 8 }
       image(:right2, "#" => :yellow) { "########\n" * 8 }
-      handle = pool :guard, x: 0, y: 0, capacity: 8, **pool_opts
-      instance_exec(self, handle, &game)
+      guards = pool :guard, x: 0, y: 0, capacity: 8, **pool_opts
+      guards.spawn x: 20, y: 20
+      guards.spawn x: 60, y: 20 if two
+      if turning
+        game_loop do
+          wait_vblank
+          guards.each { |g| if g.x == 20 then g.face :left else g.face :right end }
+        end
+      else
+        game_loop { wait_vblank }
+      end
     end
-    b.finalize_program
-    b.program
+    game.program(console: :gba)
   end
 
   # A pool declared inside a scene, which is where a game with screens declares its cast. A
   # scene's body is built after the game loop that runs it, and the pool steps its frames
   # all the same.
   private def scene_pool_program
-    b = Builder.new
-    b.instance_eval do
+    game = VBlank.game("POOLSCENE", consoles: %i[gba], plain_ruby: :compiled) do
       screen :tiled
       image(:left1, "#" => :red) { "########\n" * 8 }
       image(:left2, "#" => :blue) { "########\n" * 8 }
       var :state, 0
+      placed = 0
       scene :play do
         guards = pool :guard, x: 0, y: 0, capacity: 8, frames: %i[left1 left2], rate: 2
-        placed = var :placed, 0
         if placed == 0
           guards.spawn x: 20, y: 20
           placed = 1
@@ -44,8 +51,7 @@ module PoolPosesGames
       end
       game_loop { call({ 0 => :play }, number: :state) }
     end
-    b.finalize_program
-    b.program
+    game.program(console: :gba)
   end
 end
 
@@ -74,14 +80,7 @@ class TestPoolPoses < Minitest::Test
   # --- facing, per instance ---
 
   def test_two_instances_face_two_ways
-    prog = pool_program(facing: { left: :left1, right: :right1 }) do |b, guards|
-      guards.spawn x: 20, y: 20
-      guards.spawn x: 60, y: 20
-      b.game_loop do
-        b.wait_vblank
-        guards.each { |g| if g.x == 20 then g.face :left else g.face :right end }
-      end
-    end
+    prog = guards_program(two: true, turning: true, facing: { left: :left1, right: :right1 })
 
     screen = game_player.run(prog).screen
     assert_equal RED, screen.pixel(22, 22), "the one at 20 faces left"
@@ -89,10 +88,7 @@ class TestPoolPoses < Minitest::Test
   end
 
   def test_an_instance_starts_facing_the_first_direction
-    prog = pool_program(facing: { left: :left1, right: :right1 }) do |b, guards|
-      guards.spawn x: 20, y: 20
-      b.game_loop { b.wait_vblank }
-    end
+    prog = guards_program(facing: { left: :left1, right: :right1 })
 
     assert_equal RED, game_player.run(prog).screen.pixel(22, 22),
                  "an instance nobody has turned faces the first direction given"
@@ -101,11 +97,15 @@ class TestPoolPoses < Minitest::Test
   # A slot reused by a later spawn must not still be facing whatever the last instance in it
   # was facing — which is the bug a per-slot field invites and the reason spawn resets it.
   def test_a_reused_slot_starts_facing_the_first_direction_again
-    prog = pool_program(facing: { left: :left1, right: :right1 }) do |b, guards|
+    game = VBlank.game("REUSEDSLOT", consoles: %i[gba], plain_ruby: :compiled) do
+      screen :tiled
+      image(:left1, "#" => :red) { "########\n" * 8 }
+      image(:right1, "#" => :green) { "########\n" * 8 }
+      guards = pool :guard, x: 0, y: 0, capacity: 8, facing: { left: :left1, right: :right1 }
       guards.spawn x: 20, y: 20
-      turned = b.var :turned, 0
-      b.game_loop do
-        b.wait_vblank
+      turned = 0
+      game_loop do
+        wait_vblank
         if turned == 0
           guards.each { |g| g.face :right; g.remove }
           guards.spawn x: 20, y: 20
@@ -113,6 +113,7 @@ class TestPoolPoses < Minitest::Test
         end
       end
     end
+    prog = game.program(console: :gba)
 
     assert_equal RED, game_player.run(prog).screen.pixel(22, 22),
                  "the new instance faces left, not the right the old one was turned to"
@@ -121,10 +122,7 @@ class TestPoolPoses < Minitest::Test
   # --- animating ---
 
   def test_a_pooled_instance_cycles_its_frames
-    prog = pool_program(frames: %i[left1 left2], rate: 2) do |b, guards|
-      guards.spawn x: 20, y: 20
-      b.game_loop { b.wait_vblank }
-    end
+    prog = guards_program(frames: %i[left1 left2], rate: 2)
 
     # Two pictures at a rate of two: each is shown for two frames, then the cycle wraps.
     # Its poses are placed as far behind as the framework draws (Testing#framework_drawing_lag).
@@ -144,15 +142,7 @@ class TestPoolPoses < Minitest::Test
   # The one that decides whether the composition layer is usable for a cast: a walk cycle
   # per direction, chosen per instance.
   def test_two_instances_walk_in_two_directions_at_once
-    prog = pool_program(facing: { left: %i[left1 left2], right: %i[right1 right2] },
-                        rate: 2) do |b, guards|
-      guards.spawn x: 20, y: 20
-      guards.spawn x: 60, y: 20
-      b.game_loop do
-        b.wait_vblank
-        guards.each { |g| if g.x == 20 then g.face :left else g.face :right end }
-      end
-    end
+    prog = guards_program(two: true, turning: true, facing: { left: %i[left1 left2], right: %i[right1 right2] }, rate: 2)
 
     # As far behind as the framework draws (Testing#framework_drawing_lag).
     early = game_player.run(prog, frames: 1 + framework_drawing_lag).screen
@@ -167,15 +157,22 @@ class TestPoolPoses < Minitest::Test
   # Instances spawned at different moments sit at different points in the same cycle, which
   # is what stops a pool of them pulsing as one.
   def test_instances_spawned_at_different_moments_are_out_of_step
-    prog = pool_program(frames: %i[left1 left2 right1 right2], rate: 1) do |b, guards|
+    game = VBlank.game("OUTOFSTEP", consoles: %i[gba], plain_ruby: :compiled) do
+      screen :tiled
+      image(:left1, "#" => :red) { "########\n" * 8 }
+      image(:left2, "#" => :blue) { "########\n" * 8 }
+      image(:right1, "#" => :green) { "########\n" * 8 }
+      image(:right2, "#" => :yellow) { "########\n" * 8 }
+      guards = pool :guard, x: 0, y: 0, capacity: 8, frames: %i[left1 left2 right1 right2], rate: 1
       guards.spawn x: 20, y: 20
-      later = b.var :later, 0
-      b.game_loop do
-        b.wait_vblank
+      later = 0
+      game_loop do
+        wait_vblank
         later += 1
         guards.spawn x: 60, y: 20 if later == 2
       end
     end
+    prog = game.program(console: :gba)
 
     screen = game_player.run(prog, frames: 5).screen
     refute_equal screen.pixel(22, 22), screen.pixel(62, 22),
@@ -186,7 +183,7 @@ class TestPoolPoses < Minitest::Test
 
   def test_two_sources_of_pictures_is_a_friendly_error
     error = assert_raises(ArgumentError) do
-      pool_program(image: :left1, facing: { left: :left1 }) { |b, _| b.game_loop { b.wait_vblank } }
+      guards_program(image: :left1, facing: { left: :left1 })
     end
     assert_match(/:guard/, error.message)
     assert_match(/image:/, error.message)
@@ -195,9 +192,14 @@ class TestPoolPoses < Minitest::Test
 
   def test_facing_a_direction_the_pool_does_not_have_is_a_friendly_error
     error = assert_raises(ArgumentError) do
-      pool_program(facing: { left: :left1, right: :right1 }) do |b, guards|
-        b.game_loop { b.wait_vblank; guards.each { |g| g.face :up } }
+      game = VBlank.game("FACEUP", consoles: %i[gba], plain_ruby: :compiled) do
+        screen :tiled
+        image(:left1, "#" => :red) { "########\n" * 8 }
+        image(:right1, "#" => :green) { "########\n" * 8 }
+        guards = pool :guard, x: 0, y: 0, capacity: 8, facing: { left: :left1, right: :right1 }
+        game_loop { wait_vblank; guards.each { |g| g.face :up } }
       end
+      game.program(console: :gba)
     end
     assert_match(/:guard/, error.message)
     assert_match(/:up/, error.message)
@@ -219,7 +221,7 @@ class TestPoolPoses < Minitest::Test
 
   def test_an_animation_with_no_rate_is_a_friendly_error
     error = assert_raises(ArgumentError) do
-      pool_program(frames: %i[left1 left2]) { |b, _| b.game_loop { b.wait_vblank } }
+      guards_program(frames: %i[left1 left2])
     end
     assert_match(/pool :guard/, error.message, "it says pool, not sprite")
     assert_match(/rate:/, error.message)

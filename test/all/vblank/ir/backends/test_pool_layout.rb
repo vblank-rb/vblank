@@ -9,15 +9,15 @@ class TestPoolLayout < Minitest::Test
   PoolLayout = VBlank::IR::Backends::PoolLayout
 
   private def program_with_pool(layout: nil)
-    b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gba))
-    b.instance_eval do
+    game = VBlank.game("POOLLAYOUT", consoles: %i[gba], plain_ruby: :compiled) do
       screen :bitmap
       guards = pool :guard, x: 0, hp: 0, capacity: 6, widths: { hp: :byte }, layout: layout
-      guards.each { |g| g.x += 1 }
-      halt
+      game_loop do
+        guards.each { |g| g.x += 1 }
+        halt
+      end
     end
-    b.finalize_program
-    b.program
+    game.program(console: :gba)
   end
 
   private def guard_shape(program) = program.pools.find { |shape| shape.name == :guard }

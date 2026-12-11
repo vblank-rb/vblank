@@ -20,8 +20,7 @@ class TestPool < Minitest::Test
   # (x, y). Proves spawn, each, per-instance field reads, and that fields stay paired
   # (each instance draws at its own x AND y, never a crossed pair).
   def test_spawn_and_each_draw_each_live_instance_at_its_own_fields
-    b = Builder.new
-    b.instance_eval do
+    game = VBlank.game("POOLTEST", consoles: %i[gba], plain_ruby: :compiled) do
       screen :bitmap
       bullets = pool :bullet, x: 0, y: 0, capacity: 8
       bullets.spawn x: 10, y: 12
@@ -33,8 +32,7 @@ class TestPool < Minitest::Test
         bullets.each { |bl| draw_rect_at bl.x, bl.y, 2, 2, :green }
       end
     end
-    b.finalize_program
-    i = game_player.run(b.program)
+    i = game_player.run(game.program(console: :gba))
 
     assert_equal GREEN, i.screen.pixel(10, 12), "first instance drawn at its own (x, y)"
     assert_equal GREEN, i.screen.pixel(40, 30)
@@ -46,8 +44,7 @@ class TestPool < Minitest::Test
   # A row handle's field is a mutable Value: b.y += 1 moves it, b.y.clamp! pins it (the
   # read-modify-write path through a scratch var). The instance settles at the clamp.
   def test_a_field_is_mutable_per_instance
-    b = Builder.new
-    b.instance_eval do
+    game = VBlank.game("POOLTEST", consoles: %i[gba], plain_ruby: :compiled) do
       screen :bitmap
       movers = pool :mover, x: 0, y: 0, capacity: 4
       movers.spawn x: 50, y: 10
@@ -61,8 +58,7 @@ class TestPool < Minitest::Test
         end
       end
     end
-    b.finalize_program
-    i = game_player.run(b.program, frames: 45) # the mover needs ~35 frames to reach its clamp
+    i = game_player.run(game.program(console: :gba), frames: 45) # the mover needs ~35 frames to reach its clamp
 
     assert_equal GREEN, i.screen.pixel(50, 80), "it moved down and settled at the clamp"
     assert_equal BLACK, i.screen.pixel(50, 10), "it left its start"
@@ -71,8 +67,7 @@ class TestPool < Minitest::Test
   # remove retires the current instance during each: it stops drawing next frame and
   # the live count drops. Other instances are untouched.
   def test_remove_retires_one_instance
-    b = Builder.new
-    b.instance_eval do
+    game = VBlank.game("POOLTEST", consoles: %i[gba], plain_ruby: :compiled) do
       screen :bitmap
       things = pool :thing, x: 0, y: 0, capacity: 8
       things.spawn x: 10, y: 40
@@ -87,8 +82,7 @@ class TestPool < Minitest::Test
         end
       end
     end
-    b.finalize_program
-    i = game_player.run(b.program)
+    i = game_player.run(game.program(console: :gba))
 
     assert_equal GREEN, i.screen.pixel(10, 40), "the others remain"
     assert_equal GREEN, i.screen.pixel(30, 40)
@@ -99,15 +93,13 @@ class TestPool < Minitest::Test
   # spawn on a full pool is a safe no-op: the count never exceeds capacity and nothing
   # is corrupted.
   def test_spawn_on_a_full_pool_is_a_safe_no_op
-    b = Builder.new
-    b.instance_eval do
+    game = VBlank.game("POOLTEST", consoles: %i[gba], plain_ruby: :compiled) do
       screen :bitmap
       p = pool :p, x: 0, capacity: 3
       5.times { p.spawn x: 1 } # two more than it can hold
       halt
     end
-    b.finalize_program
-    i = game_player.run(b.program)
+    i = game_player.run(game.program(console: :gba))
 
     assert_equal 3, i[live_count_of(:p)], "the pool filled to capacity and the extra spawns were dropped"
   end
@@ -117,8 +109,7 @@ class TestPool < Minitest::Test
   # after the loop with field_ref — proving the slot round-trips to the right instance,
   # not just any one of them.
   def test_index_remembers_which_instance_won_a_comparison
-    b = Builder.new
-    b.instance_eval do
+    game = VBlank.game("POOLTEST", consoles: %i[gba], plain_ruby: :compiled) do
       screen :bitmap
       found = -1
       things = pool :thing, x: 0, y: 0, tag: 0, capacity: 8
@@ -132,8 +123,7 @@ class TestPool < Minitest::Test
         draw_rect_at things.field_ref(:x, found), 100, 2, 2, :green
       end
     end
-    b.finalize_program
-    i = game_player.run(b.program)
+    i = game_player.run(game.program(console: :gba))
 
     assert_equal GREEN, i.screen.pixel(20, 100), "index led back to the instance tagged 2 (x=20)"
     assert_equal BLACK, i.screen.pixel(10, 100), "not the instance tagged 1"
@@ -144,8 +134,7 @@ class TestPool < Minitest::Test
   # outside on each side, and the two ends of a half word, 65535 apart either way, whose 16-bit
   # difference alone would look near. Each pair's test sets its own bit.
   def test_half_word_fields_tested_for_how_far_apart
-    b = Builder.new
-    b.instance_eval do
+    game = VBlank.game("POOLTEST", consoles: %i[gba], plain_ruby: :compiled) do
       near = 0
       pairs = pool :pair, a: 0, b: 0, bit: 0, capacity: 8, widths: { a: :half, b: :half }
       [[20, 5, 1], [21, 5, 2], [5, 20, 4], [5, 21, 8], [32_767, -32_768, 16], [-32_768, 32_767, 32],
@@ -158,8 +147,7 @@ class TestPool < Minitest::Test
         end
       end
     end
-    b.finalize_program
-    i = game_player.run(b.program, frames: 2)
+    i = game_player.run(game.program(console: :gba), frames: 2)
 
     assert_equal 1 + 4 + 64 + 128 + (32 * 256) + (16 * 256), i[:near]
   end
@@ -192,13 +180,16 @@ class TestPool < Minitest::Test
   # Each walk's loop says it is one: the thing it is on, the next, the last, and the links it
   # follows, the other way round for a walk newest first.
   def test_each_walk_is_marked_on_its_loop
-    program = pool_program do
+    game = VBlank.game("POOLWALKS", consoles: %i[gba], plain_ruby: :compiled) do
       screen :bitmap
       things = pool :thing, x: 0, capacity: 4
-      things.each { |t| t.x += 1 }
-      things.each(newest_first: true) { |t| t.x -= 1 }
-      halt
+      game_loop do
+        things.each { |t| t.x += 1 }
+        things.each(newest_first: true) { |t| t.x -= 1 }
+        halt
+      end
     end
+    program = game.program(console: :gba)
     walks = program.walk.filter_map { |node| node.pool_walk if node.kind == :repeat }
 
     assert_equal [VBlank::DSL::Pool.next_list(:thing), VBlank::DSL::Pool.prev_list(:thing)], walks.map(&:links)

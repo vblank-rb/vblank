@@ -23,16 +23,7 @@ class TestPoolPosesCartridge < Minitest::Test
   # --- the console draws the same thing ---
 
   def test_the_console_draws_each_instance_facing_its_own_way
-    prog = pool_program(facing: { left: :left1, right: :right1 }) do |b, guards|
-      guards.spawn x: 20, y: 20
-      guards.spawn x: 60, y: 20
-      b.instance_eval do
-        game_loop do
-          wait_vblank
-          guards.each { |g| if g.x == 20 then g.face :left else g.face :right end }
-        end
-      end
-    end
+    prog = guards_program(two: true, turning: true, facing: { left: :left1, right: :right1 })
 
     rom = ROM.assemble(GBA.new.lower(prog), title: "POOLFACE", code: "BPLF", maker: "01")
     v = assert_emulator_loads_rom(rom, frames: 4)

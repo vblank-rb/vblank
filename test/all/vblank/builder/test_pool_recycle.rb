@@ -11,8 +11,7 @@ module PoolRecycleGames
   # the single instance moves to the new spot and the old one is vacated. A clean pixel
   # proof of recycle that both backends must agree on.
   private def recycle_sprite_program
-    b = Builder.new
-    b.instance_eval do
+    game = VBlank.game("POOLTEST", consoles: %i[gba], plain_ruby: :compiled) do
       screen :tiled
       image(:dot, "#" => :green) { "########\n" * 8 }
       dots = pool :dot, x: 0, y: 0, capacity: 1, image: :dot, on_full: :recycle_oldest
@@ -20,8 +19,7 @@ module PoolRecycleGames
       dots.spawn x: 60, y: 60 # full (capacity 1) -> recycles the only instance to here
       game_loop { wait_vblank }
     end
-    b.finalize_program
-    b.program
+    game.program(console: :gba)
   end
 end
 
@@ -42,26 +40,34 @@ class TestPoolRecycle < Minitest::Test
   # given tags in order, then record which tags are live and how many. Returns the
   # interpreter so a test can read :saw<tag> flags, :total, and the pool count.
   private def run_tags(policy, capacity, spawn_tags, remove_tag: nil)
-    b = Builder.new
-    b.instance_eval do
+    game = VBlank.game("POOLTEST", consoles: %i[gba], plain_ruby: :compiled) do
       screen :bitmap
-      saws = (1..5).to_h { |n| [n, var(:"saw#{n}", 0)] }
-      total = var :total, 0
+      saw1 = 0
+      saw2 = 0
+      saw3 = 0
+      saw4 = 0
+      saw5 = 0
+      total = 0
       things = pool :thing, tag: 0, capacity: capacity, on_full: policy
-      spawn_tags.each_with_index do |tag, i|
-        things.spawn tag: tag
-        # Optionally remove one instance partway through, to free a slot before a later
-        # spawn — so "oldest" is tested by age, not by which slot happens to be free.
-        things.each { |t| t.remove if t.tag == remove_tag } if remove_tag && i == 1
+      game_loop do
+        spawn_tags.each_with_index do |tag, i|
+          things.spawn tag: tag
+          # Optionally remove one instance partway through, to free a slot before a later
+          # spawn — so "oldest" is tested by age, not by which slot happens to be free.
+          things.each { |t| t.remove if t.tag == remove_tag } if remove_tag && i == 1
+        end
+        things.each do |t|
+          saw1 = 1 if t.tag == 1
+          saw2 = 1 if t.tag == 2
+          saw3 = 1 if t.tag == 3
+          saw4 = 1 if t.tag == 4
+          saw5 = 1 if t.tag == 5
+          total += 1
+        end
+        halt
       end
-      things.each do |t|
-        (1..5).each { |n| saws[n] = 1 if t.tag == n }
-        total += 1
-      end
-      halt
     end
-    b.finalize_program
-    game_player.run(b.program)
+    game_player.run(game.program(console: :gba))
   end
 
   # The default: a full pool drops the extra spawn — the two originals stay, the third
