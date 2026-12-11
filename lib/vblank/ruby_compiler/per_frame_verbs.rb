@@ -482,22 +482,25 @@ module VBlank
         return if names.empty?
 
         walked = SetupVerbs.new
+        # Made of text, since a method made from a block cannot run in another Ractor.
         names.each do |name|
-          walked.define_method(name) do |*arguments, **keywords, &block|
-            # A verb handed a block, and a helper the verb calls while it runs, run as Ruby.
-            return super(*arguments, **keywords, &block) if !outside_frame? || @ruby_compiler_walking_setup_verb
+          walked.class_eval(<<~METHOD, __FILE__, __LINE__ + 1)
+            def #{name}(*arguments, **keywords, &block)
+              # A verb handed a block, and a helper the verb calls while it runs, run as Ruby.
+              return super(*arguments, **keywords, &block) if !outside_frame? || @ruby_compiler_walking_setup_verb
 
-            if block
-              @ruby_compiler_walking_setup_verb = true
-              begin
-                return super(*arguments, **keywords, &block)
-              ensure
-                @ruby_compiler_walking_setup_verb = false
+              if block
+                @ruby_compiler_walking_setup_verb = true
+                begin
+                  return super(*arguments, **keywords, &block)
+                ensure
+                  @ruby_compiler_walking_setup_verb = false
+                end
               end
-            end
 
-            walk_library_verb_in_setup(method(name).super_method, arguments, keywords)
-          end
+              walk_library_verb_in_setup(method(:#{name}).super_method, arguments, keywords)
+            end
+          METHOD
         end
         singleton_class.prepend(walked)
       end
