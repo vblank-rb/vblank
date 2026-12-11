@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 require "differential"
 
 # A background tile drawn by place from a named list of four colours — the way a cartridge made
@@ -9,6 +10,7 @@ require "differential"
 # every tile naming the same list is drawn from one palette, so a screen of eight such lists fits
 # the Color's eight. Played on every lowering, the picture checked against the console's.
 class TestTiledColorLists < Minitest::Test
+  include CompiledProgram
   include Differential
 
   # An 8×8 tile drawn in all four places of its list: a quarter of the tile each.
@@ -114,8 +116,7 @@ class TestTiledColorLists < Minitest::Test
   # +scenes+, each with eight lists of its own, taking turns every +switch+ frames; none for one screen.
   # +bare_at+ is a frame a scene with no background of its own takes over at, nil for never.
   private def faded_in_eight(steps: 4, scenes: 0, switch: 6, bare_at: nil)
-    b = Builder.new
-    b.instance_eval do
+    compiled_program do
       screen :tiled
       [*(0...[scenes, 1].max)].each do |k|
         8.times do |n|
@@ -134,9 +135,9 @@ class TestTiledColorLists < Minitest::Test
       step = 0
       lists = ->(k) { (0...8).to_h { |n| [:"own#{k}_#{n}", (0...steps).map { |s| :"step#{k}_#{n}_#{s}" }] } }
       if scenes.zero?
-        board = background :board, tiles: :set0, map: map
+        lone_board = background :board, tiles: :set0, map: map
         game_loop do
-          board.draw_with(lists.call(0), showing: step)
+          lone_board.draw_with(lists.call(0), showing: step)
           step += 1 if step < steps - 1
         end
       else
@@ -163,8 +164,6 @@ class TestTiledColorLists < Minitest::Test
         end
       end
     end
-    b.finalize_program
-    b.program
   end
 
   def test_eight_lists_on_a_screen_with_no_empty_cell_can_all_be_drawn_with_others

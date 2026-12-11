@@ -581,6 +581,16 @@ module VBlank
       # already? A handle's method called then is walked (SetupHandles).
       def walks_handle_methods_in_setup? = outside_frame? && !@ruby_compiler_walking_setup_verb
 
+      # Notes +hash+ as made by the walk of the game's code (a literal or `to_h` in code that runs
+      # as the game plays), which no place of setup holds. It is kept by identity.
+      def note_hash_made_in_walk(hash)
+        (@ruby_compiler_hashes_made ||= {}.compare_by_identity)[hash] = true
+        hash
+      end
+
+      # Was +hash+ made by the walk (#note_hash_made_in_walk)?
+      def hash_made_in_walk?(hash) = !!@ruby_compiler_hashes_made&.key?(hash)
+
       # Is a method of the library being walked now, as the game's code?
       def walking_library_method? = @ruby_compiler_walking_setup_verb == true
 

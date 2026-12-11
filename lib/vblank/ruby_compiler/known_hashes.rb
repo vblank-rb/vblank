@@ -68,8 +68,14 @@ module VBlank
           refuse_not_built!(element, "`#{node.slice}`") if (played?(item) && !library_handle?(item)) || item.is_a?(Kinds::Made)
 
           made[key] = item
-        end
+        end.tap { |made| @builder.note_hash_made_in_walk(made) }
       end
+
+      # Does Ruby find +key+ by its value alone, as the keys of a Hash the walk made are found?
+      def key_found_by_value?(key) = VALUE_KEYS.any? { |kind| key.instance_of?(kind) } || library_value_key?(key)
+
+      # Did the walk make +hash+ itself, so that no place of setup holds it?
+      def hash_made_in_walk?(hash) = @builder.hash_made_in_walk?(hash)
 
       # Is +key+ a value object of VBlank's own, a `Data` the library made known while building,
       # such as a tile of a data pack's slot (`pack[:video].tile(2)`)? Ruby finds it by what it
@@ -124,6 +130,10 @@ module VBlank
       # `hash[key] = given`: the variable of the item at +key+ is given it. A key the Hash lacks would make it
       # longer, which a Hash the console keeps cannot.
       def write_hash_item(node, hash, key, given)
+        # A Hash the walk made itself, from a literal or `to_h`, lives only while its pass is
+        # built: a key added to it is Ruby's own work, and costs the console nothing.
+        return hash[key] = given if hash_made_in_walk?(hash) && !hash.frozen? && !played?(given) && key_found_by_value?(key)
+
         refuse_not_built!(node, "A key added to a Hash") unless hash.key?(key)
         refuse_not_built!(node, "A Hash item at a key that is not a Symbol or a whole number, written") unless key.instance_of?(Symbol) || key.instance_of?(Integer)
         refuse_not_built!(node, "A Hash that no local of setup holds, written") if @places.path_of(hash).nil?

@@ -625,7 +625,7 @@ module VBlank
           refuse_not_built!(node, "`to_h` given a block that gives something other than a pair") unless pair.instance_of?(Array) && pair.size == 2
           refuse_not_built!(node, "`to_h` given a block that gives a value the game works out") if pair.any? { |item| played?(item) }
           pair
-        end
+        end.tap { |made| @builder.note_hash_made_in_walk(made) }
       end
 
       # `image` written where the game plays, given its art as a block. An image is made once, while
