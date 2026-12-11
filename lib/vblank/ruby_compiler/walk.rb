@@ -1177,7 +1177,7 @@ end
         # Whether a value is a test the game plays (a library file asks, to branch on both sides of
         # a `now:` flag), answered as the value is, with nothing recorded.
         if game_test_asked?(receiver, name, arguments)
-          return Kinds.of(arguments.first) == :flag
+          return played?(arguments.first) && Kinds.of(arguments.first) == :flag
         end
         return library_slot_store(receiver, arguments) if library_slot_written?(receiver, name, arguments)
         return library_call(node, receiver, name, arguments, keywords) if library_known_call?(receiver, name, arguments, keywords)
@@ -1575,6 +1575,7 @@ end
       # until it is listed. A number's operators and questions only build a new value.
       def verb_keeps_known_fields?(receiver, name)
         return false if name.end_with?("!", "=")
+        return true if receiver.is_a?(Builder) && name == :record_statement # Puts a node in the program and writes no variable
         return KEEPING_VERB_MODULES.include?(receiver.method(name).owner) if receiver.is_a?(Builder)
         return true if KEEPING_HANDLES.any? { |kind| receiver.is_a?(kind) }
 
