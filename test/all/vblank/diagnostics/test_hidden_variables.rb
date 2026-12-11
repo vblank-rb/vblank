@@ -3,12 +3,24 @@
 require "test_helper"
 require "stringio"
 
-VBlank.require_game_file "../../../ruby_answers_parts"
-
 # The hidden-variables report (Diagnostics::HiddenVariables) has a plain line for every reason the
 # framework makes a variable the author never declared, so a game using any verb that makes one
 # can be profiled.
 class TestHiddenVariables < Minitest::Test
+  # A local a `var` line makes, handed to two instance variables as it is made; game code gives one
+  # a number of its own, and the other still holds the local's number.
+  class LocalHolder
+    def initialize(build)
+      kept = build.var(:hidden_kept, 3)
+      @held = kept
+      @shown = kept
+    end
+
+    def keep = @held = 7
+
+    attr_reader :held, :shown
+  end
+
   REPORT = VBlank::Diagnostics::HiddenVariables
   # The methods a reason for a hidden variable is handed to, and the one a bare `hidden_copy` gives.
   MAKERS = /\b(?:hidden_variable|hidden_copy|hidden_copy_with_truth|step_copy|step_variable)\(:(\w+)/
@@ -43,12 +55,12 @@ class TestHiddenVariables < Minitest::Test
     REPORT.as_json(rom).dig(:hidden_variables, :lines).each { |line| refute_empty line[:says] }
   end
 
-  # AnswerLocalHolder hands a local's variable to @held and @shown, and game code gives @held a
+  # LocalHolder hands a local's variable to @held and @shown, and game code gives @held a
   # number: @held keeps a copy, told with the cheaper way to write it, and @shown, which game code
   # only reads, keeps none.
   def test_a_value_handed_a_number_then_given_another_has_its_copy_told
     rom = VBlank.build("HANDED", console: :gba, out: StringIO.new, err: StringIO.new) do
-      holder = AnswerLocalHolder.new(self)
+      holder = LocalHolder.new(self)
       n = var :n, 0
       game_loop do
         holder.keep
