@@ -159,6 +159,8 @@ module VBlank
         # A list or table the game made is a handle: one object, never a value the console keeps in
         # the Array.
         return if distinct && (item.is_a?(DSL::List) || item.is_a?(DSL::Table))
+        # A pair or other Array the block makes from what the game wrote, new for each place.
+        return if distinct && item.instance_of?(Array) && item.none? { |part| played?(part) }
         # A sprite, background or other handle made once for each place is likewise one object each.
         return if distinct && Kinds.read_only_handle?(item)
         return if item.nil? || (Kinds.of(item) && !choice_of(item)) || (or_nil?(item) && Kinds::Variable::KIND_WORDS.key?(item.kind) && !choice_of(item))

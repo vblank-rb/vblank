@@ -1,0 +1,26 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "compiled_program"
+
+# `Array.new(count) { [name, handle] }.to_h` makes a Hash of what the game wrote, as Ruby does.
+class TestArrayNewOfPairs < Minitest::Test
+  include CompiledProgram
+
+  def test_a_hash_made_of_pairs_from_array_new_picks_the_scene
+    program = compiled_program do
+      screen :bitmap
+      scene(:first) { fill_rect 0, 0, 4, 4, :white }
+      scene(:second) { fill_rect 8, 0, 4, 4, :white }
+      which = var :which, 1
+      names = %i[first second]
+      scenes = Array.new(2) { |at| [at, names[at]] }.to_h
+      game_loop { call scenes, number: :which }
+    end
+    screen = game_player.run(program, frames: 2).screen
+    white = VBlank::Testing.shown(VBlank::Graphics::Color.resolve(:white))
+
+    assert_equal white, screen.pixel(8, 0)
+    refute_equal white, screen.pixel(0, 0)
+  end
+end
