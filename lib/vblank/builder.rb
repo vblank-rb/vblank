@@ -1604,8 +1604,7 @@ module VBlank
 
     # A line outside game code kept a button's answer in +local+ for game code to read
     # (DSL::Value#record_kept_button). One warning for each line.
-    def record_kept_button(local)
-      source = Messages::AuthorSource.author_source
+    def record_kept_button(local, source: Messages::AuthorSource.author_source)
       return if @kept_buttons.any? { |kept| kept.source == source && kept.local == local }
 
       @kept_buttons << KeptButton.new(local:, source:)

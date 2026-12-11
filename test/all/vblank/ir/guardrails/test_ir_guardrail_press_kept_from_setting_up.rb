@@ -16,19 +16,22 @@ class TestIRGuardrailPressKeptFromSettingUp < Minitest::Test
 
   private def line_of(marker) = File.readlines(__FILE__).index { |line| line.include?(marker) } + 1
 
-  def test_a_press_set_while_setting_up_and_read_in_a_routine_is_said
-    said = build_warnings do
-      advance = pressed(:a) | pressed(:b) # read in a routine
-      seen = var :seen, 0
-      func :read_press do
-        seen = 1 if advance
+  # The compiler stops a test of a kept press in a routine above the loop (Ruby takes the press
+  # as true there), so the build says that instead of warning of the press.
+  def test_a_press_set_while_setting_up_and_tested_in_a_routine_is_refused
+    error = assert_raises(VBlank::RubyCompiler::Refused) do
+      build_warnings do
+        advance = pressed(:a) | pressed(:b) # read in a routine
+        seen = var :seen, 0
+        func :read_press do
+          seen = 1 if advance
+        end
+        game_loop { call :read_press }
       end
-      game_loop { call :read_press }
     end
 
-    assert_match(/`advance`/, said)
-    assert_match(/test_ir_guardrail_press_kept_from_setting_up\.rb:#{line_of('# read in a routine')}/, said)
-    assert_match(/where it is used/, said)
+    assert_match(/cannot run above the game loop/, error.message)
+    assert_match(/test_ir_guardrail_press_kept_from_setting_up\.rb:#{line_of('# read in a routine')}/, error.message)
   end
 
   def test_a_held_button_set_while_setting_up_and_read_in_the_loop_is_said
@@ -47,8 +50,7 @@ class TestIRGuardrailPressKeptFromSettingUp < Minitest::Test
     def pressed(game) = game.pressed(name)
   end
 
-  def test_a_press_asked_of_the_games_own_button_objects_is_said
-    err = StringIO.new
+  def test_a_press_asked_of_the_games_own_button_objects_and_tested_in_a_routine_is_refused
     game = VBlank.game("PRESSES", consoles: %i[gba], allow: %w[TestIRGuardrailPressKeptFromSettingUp::Button]) do
       buttons = [Button.new(:a), Button.new(:b)]
       advance = buttons.map { |button| button.pressed(self) }.reduce(:|)
@@ -56,9 +58,9 @@ class TestIRGuardrailPressKeptFromSettingUp < Minitest::Test
       func(:read_press) { seen = 1 if advance }
       game_loop { call :read_press }
     end
-    game.build_rom(out: StringIO.new, err: err, profile: false)
+    error = assert_raises(VBlank::RubyCompiler::Refused) { game.build_rom(out: StringIO.new, err: StringIO.new, profile: false) }
 
-    assert_match(/`advance`.*where it is used/m, err.string)
+    assert_match(/cannot run above the game loop/, error.message)
   end
 
   def test_a_press_read_inside_the_routine_is_not_said

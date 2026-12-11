@@ -578,7 +578,19 @@ module VBlank
         return pass_local(node.depth, node.name, node) if pass_local?(node.depth)
 
         variable = @places.read(place_key(node.depth, node.name), @binding, place(node))
-        variable ? variable.read : @binding.local_variable_get(node.name)
+        return variable.read if variable
+
+        @binding.local_variable_get(node.name).tap { |held| note_kept_button(held, node.name) }
+      end
+
+      # A local of setup that holds a test of a button (`down = held(:left)`) and is read as the
+      # game plays: Ruby keeps the answer of the line it was made on, so the game warns where
+      # the button was asked.
+      def note_kept_button(held, name)
+        return unless held.is_a?(DSL::Condition) && held.source && !library_walk?
+        return unless held.node.walk.any? { |each| %i[held pressed].include?(each.kind) }
+
+        @builder.record_kept_button(name, source: held.source)
       end
 
       # The Key of setup's local +name+, +depth+ scopes out: the scope Prism's depth names, counted
