@@ -1,19 +1,21 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 
 # A game with nothing to see or hear plays by its rules all the same, for a bot that plays one long
 # run many times. Every pass ends with the same numbers as the whole game, and only the steps that
 # touch the screen or the speakers are gone.
 class TestRulesOnly < Minitest::Test
+  include CompiledProgram
+
   RulesOnly = VBlank::IR::RulesOnly
 
   # A little of everything a game does as it draws: a routine that draws AND works something out, a
   # sprite that moves and asks whether it touches another, a sound on a press, and random numbers.
   # The list the walk fills is read to decide a score, as a ray walk's depths decide a shot.
   private def game
-    b = Builder.new
-    b.instance_eval do
+    compiled_program do
       screen :tiled
       colors :ink, %i[transparent red green]
       image :dot, width: 8, height: 8, colors: :ink, places: Array.new(64, 1)
@@ -44,8 +46,6 @@ class TestRulesOnly < Minitest::Test
         luck += rand(1..6)
       end
     end
-    b.finalize_program
-    b.program
   end
 
   private def numbers_of_each_pass(program, frames)

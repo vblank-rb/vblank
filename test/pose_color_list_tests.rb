@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "compiled_program"
+
 # One sprite whose poses are drawn from different lists of colours, played by each console whose
 # build makes it (Console::Description#pose_lists): a pose is shown in its own list's colours as the
 # pose changes (PoseColorListTests), and, where the build goes that far, a pose drawn from a list
@@ -374,6 +376,7 @@ end
 # different lists, naming itself and the way round it.
 module PoseColorListRefusedTests
   include PoseColorListGames
+  include CompiledProgram
 
   def test_a_sprite_whose_poses_are_drawn_from_different_lists_is_refused_naming_the_console
     error = assert_raises(Reference::ProgramError, VBlank::IR::Guardrails::ValidationError) { game_player.run(turning_sprite_game, frames: 2) }
@@ -387,10 +390,37 @@ module PoseColorListRefusedTests
   # for its lists, as any such pool is, before the hash is looked at.
   def test_a_pool_of_several_lists_drawn_with_one_list_is_refused_naming_the_console
     error = assert_raises(Reference::ProgramError, VBlank::IR::Guardrails::ValidationError) do
-      game_player.run(flashing_pool_game(flashed: 1), frames: 2)
+      game_player.run(compiled_flashing_pool_game, frames: 2)
     end
 
     assert_includes error.message, "pool :guard"
     assert_includes error.message, "#{VBlank::Console.described(game_console).title} build draws all the pictures of one sprite from one list"
+  end
+
+  # The pool of the test above, written as a game on the plain Ruby compiler, which is what reads
+  # the `each` over a pool.
+  private def compiled_flashing_pool_game
+    halves = ->(first, second) { Array.new(64) { |at| (at % 8) < 4 ? first : second } }
+    compiled_program do
+      screen :tiled
+      colors :warm, PoseColorListGames::WARM
+      colors :cold, PoseColorListGames::COLD
+      colors :glow, PoseColorListGames::GLOW
+      image :left, width: 8, height: 8, data: halves.(PoseColorListGames::WARM[1], PoseColorListGames::WARM[2]),
+                   colors: :warm
+      image :right, width: 8, height: 8, data: halves.(PoseColorListGames::COLD[1], PoseColorListGames::COLD[2]),
+                    colors: :cold
+      guards = pool :guard, x: 0, y: 0, way: 0, capacity: 2, facing: { left: :left, right: :right }
+      guards.spawn x: 40, y: 40, way: 0
+      guards.spawn x: 80, y: 40, way: 1
+      pass = 0
+      game_loop do
+        pass += 1
+        guards.each do |guard|
+          guard.face %i[left right], showing: guard.way
+          guard.draw_with({ warm: :glow, cold: :glow }) if pass == 3 && guard.way == 1
+        end
+      end
+    end
   end
 end
