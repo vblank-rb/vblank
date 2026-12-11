@@ -51,7 +51,8 @@ class TestProgress < Minitest::Test
   private def many_statements
     proc do
       screen :bitmap
-      func(:paint) { 5.times { |row| 60.times { |n| pixel n * 4 % 240, row * 8 + n % 8, :red } } }
+      300.times { |n| pixel n % 240, n % 160, :red }
+      func(:paint) { fill_rect 0, 0, 8, 8, :blue }
       game_loop { call :paint }
     end
   end
@@ -477,7 +478,7 @@ class TestProgress < Minitest::Test
     game = VBlank.game("FARMEAS", consoles: %i[gba]) do
       screen :bitmap
       vars = Array.new(1200) { |n| var :"v#{n}", 0 }
-      func(:count) { 200.times { vars[-1].store!(vars[-1] + 1) } }
+      func(:count) { 200.times { vars[-1] += 1 } }
       game_loop { call :count }
     end
     game.build_rom(out: StringIO.new, err: StringIO.new, progress: Progress.to(out))
@@ -497,7 +498,7 @@ class TestProgress < Minitest::Test
     VBlank.build("FAR", console: :gba, out: StringIO.new, err: StringIO.new, progress: Progress.to(out)) do
       screen :bitmap
       vars = Array.new(1200) { |n| var :"v#{n}", 0 }
-      func(:count) { 200.times { vars[-1].store!(vars[-1] + 1) } }
+      func(:count) { 200.times { vars[-1] += 1 } }
       game_loop { call :count }
     end
     names = phases_in(out).map(&:name)
