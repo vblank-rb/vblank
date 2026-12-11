@@ -46,6 +46,7 @@ module VBlank
       include NilCalls
       include NilOperators
       include ChoiceCalls
+      include MixedCalls
       include MadeNameCalls
       include StandIns::Walking
       include KeptPlaces
@@ -1375,6 +1376,7 @@ end
 
         receiver = scene_or_game(node, receiver, name) if receiver.is_a?(DSL::Scene)
         return or_nil_call(node, receiver, name, arguments, keywords) if or_nil?(receiver)
+        return mixed_call(node, receiver, name, arguments, keywords) if mixed?(receiver)
         return choice_call(node, receiver, name, arguments, keywords) if choice?(receiver)
         if [*arguments, *keywords.values].any? { |given| or_nil?(given) }
           answer = or_nil_argument_call(node, receiver, name, arguments, keywords)

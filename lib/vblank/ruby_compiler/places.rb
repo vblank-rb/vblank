@@ -95,6 +95,11 @@ module VBlank
       # object kept by value there, or a variable the walk makes (#variable_site).
       OrNilPlace = Data.define(:site)
 
+      # A place the game gives true or false and then a whole number, or the other way round
+      # (Kinds::Mixed). Known the same way as OrNilPlace, by its site, so the next build keeps a
+      # byte beside the number that says which it holds.
+      MixedPlace = Data.define(:site)
+
       # A place that holds nil first, and the kind of value the game was found to give it: a kind
       # (Kinds.of), or the name of an object's class.
       HeldKind = Data.define(:site, :kind)
@@ -462,6 +467,12 @@ module VBlank
       def or_nil?(site) = (key = OrNilPlace.new(site: site)) && (@known.include?(key) || @written.include?(key))
 
       def note_or_nil(site) = @written << OrNilPlace.new(site: site)
+
+      # May the place at +site+ hold true or false at one time and a whole number at another, as far
+      # as the build has seen?
+      def mixed?(site) = (key = MixedPlace.new(site: site)) && (@known.include?(key) || @written.include?(key))
+
+      def note_mixed(site) = @written << MixedPlace.new(site: site)
 
       # Does the read known by +site+ give nil in this build?
       def nil_answer_site?(site) = @known.include?(NilAnswerSite.new(site: site))

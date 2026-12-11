@@ -6,10 +6,12 @@ module VBlank
     #
     # A place takes its kind from the first value it is given: a whole number is a number, a
     # fraction a fraction, true, false or a test is a flag (1 or 0), and a Symbol is a state, kept
-    # as the number the game gave its name while building (State). A place may hold nil beside values
-    # of its kind (OrNil), and one that holds nil first takes its kind from the first other value it
-    # is given (NilVariable). A place given a value of another kind later is a tagged value, which the
-    # compiler does not build yet, so it is refused rather than answered otherwise than Ruby.
+    # as the number the game gave its name while building (State). A place may hold nil beside
+    # values of its kind (OrNil), and one that holds nil first takes its kind from the first other
+    # value it is given (NilVariable). A place given true or false and then a whole number, or the
+    # other way round, is a Mixed: a number and a byte beside it saying which kind it holds
+    # (Variable#become_mixed!). A place given any other second kind is refused rather than answered
+    # otherwise than Ruby.
     module Kinds
       # The most Symbols one game's states may name: a state is kept in a byte.
       MOST_STATE_NAMES = IR::KeptWidths.highest(:byte) + 1
@@ -25,7 +27,7 @@ module VBlank
 
       # A value the game works out as it plays: a number, a test or a state (DSL::Value,
       # DSL::Condition, State), one that may be nil (OrNil), or one of several objects (Choice).
-      def self.played?(value) = [DSL::Value, DSL::Condition, State, OrNil, Choice].any? { |kind| value.is_a?(kind) }
+      def self.played?(value) = [DSL::Value, DSL::Condition, State, OrNil, Choice, Mixed].any? { |kind| value.is_a?(kind) }
 
       # Is +value+ a handle of the game's own that setup made and the game never makes again, such
       # as a table in the cartridge or a sprite? A place that holds one of several is a choice
@@ -324,6 +326,60 @@ module VBlank
         # May the place hold nil?
         def or_nil? = @or_nil
 
+        # Does the place hold true or false at one time and a whole number at another (Mixed)?
+        def mixed? = !@tag.nil?
+
+        # The place was given true or false and then a whole number, or the other way round: from
+        # here it keeps a byte beside the number that says which it holds. Where it was not known to
+        # from the start, the game is built again from the start knowing it, since code walked
+        # before this took it as one kind.
+        def become_mixed!(place)
+          return if mixed?
+
+          raise Refused.not_built_yet(place, "A `var` line's number, then given true or false,") unless @site
+          @builder.note_mixed(@site)
+          @tag = Variable.kind_variable(@builder, @handle.name, @kind == :flag ? Mixed::FLAG : Mixed::NUMBER)
+          @builder.note_set_each_pass(@tag.name) if @set_each_pass
+        end
+
+        # The byte beside the number +name+ that says whether its place holds a flag or a number
+        # now.
+        def self.kind_variable(builder, name, start)
+          builder.var(builder.reserve_free_variable_name(:"#{name}_kind"), start, width: :byte).tap do |made|
+            builder.note_hidden_variable(made.name, :truth)
+          end
+        end
+
+        # Can the place hold +value+ beside what it holds, as true or false and a whole number are
+        # held together?
+        private def mixes_with?(value)
+          kinds = %i[flag number]
+          @site && !or_nil? && !value.is_a?(OrNil) && kinds.include?(@kind) && (value.is_a?(Mixed) || kinds.include?(Kinds.of(value)))
+        end
+
+        # A place that holds both kinds, +value+, is read and written into this one: the number and
+        # the byte.
+        private def copy_mixed(value, place)
+          become_mixed!(place)
+          @handle.store!(value.handle)
+          @tag.store!(value.tag)
+          self
+        end
+
+        # +value+, of the other of the two kinds, written into the place.
+        private def write_mixed(value, place)
+          become_mixed!(place)
+          case value
+          when DSL::Condition
+            @builder.consume_condition(value)
+            @builder.store!(@handle.name, value.node)
+          when true, false then @handle.store!(value ? 1 : 0)
+          else @handle.store!(value)
+          end
+          @tag.store!(Kinds.of(value) == :flag ? Mixed::FLAG : Mixed::NUMBER)
+          self
+        end
+
         # The place may be given nil: where it was not known to from the start, the game is built
         # again from the start knowing it, since code walked before this took it as never nil.
         def become_or_nil!(place)
@@ -375,7 +431,7 @@ module VBlank
             end
           builder.note_variable_with_no_var_line(handle.name) unless value.is_a?(DSL::Value)
           builder.note_pass_local(handle.name)
-          new(builder, handle, kind, site: site).tap { |made| made.become_or_nil!(place) if builder.or_nil?(site) }.tap(&:note_set_each_pass).write(value, place)
+          new(builder, handle, kind, site: site).tap { |made| made.become_or_nil!(place) if builder.or_nil?(site) }.tap { |made| made.become_mixed!(place) if builder.mixed?(site) }.tap(&:note_set_each_pass).write(value, place)
         end
 
         # Refuses a variable made holding a known whole number past what the console keeps: it would
@@ -395,6 +451,7 @@ module VBlank
           @set_each_pass = true
           @builder.note_set_each_pass(@handle.name)
           @builder.note_set_each_pass(@absent.name) if @absent
+          @builder.note_set_each_pass(@tag.name) if @tag
         end
 
         # Is a new variable at +site+ given +value+ one that holds one of several Arrays (ArrayPools)?
@@ -459,7 +516,7 @@ module VBlank
             else builder.var(builder.reserve_free_variable_name(name), start)
             end
           builder.note_variable_with_no_var_line(handle.name)
-          new(builder, handle, kind, site: site).tap { |made| made.become_or_nil!(place) if site && builder.or_nil?(site) }
+          new(builder, handle, kind, site: site).tap { |made| made.become_or_nil!(place) if site && builder.or_nil?(site) }.tap { |made| made.become_mixed!(place) if site && builder.mixed?(site) }
         end
 
         # Is the place at +site+ that setup left holding +start+ a choice: known to be one, or one that starts holding a
@@ -481,6 +538,7 @@ module VBlank
         # OrNil where it may hold nil.
         def read
           return OrNil.new(@kind, @handle, absent: @absent) if or_nil?
+          return Mixed.new(@builder, @handle, @tag) if mixed?
 
           case @kind
           when :flag then DSL::Condition.new(@builder, IR::Build.binop(:!=, @handle.node, IR::Build.int(0)))
@@ -498,6 +556,9 @@ module VBlank
           return write_or_nil(value, place) if value.is_a?(OrNil)
 
           MadeVariable.refuse_placed!(value, place) if value.is_a?(Made) && value.placed? && !value.in_room?
+          return copy_mixed(value, place) if value.is_a?(Mixed) && mixes_with?(value)
+          return write_mixed(value, place) if mixed? ? mixes_with?(value) : (Kinds.of(value) != @kind && mixes_with?(value))
+
           refuse_other_kind!(value, place) unless Kinds.of(value) == @kind
           Fractions.refuse_unkept_place!(value, place)
           note_given(value)

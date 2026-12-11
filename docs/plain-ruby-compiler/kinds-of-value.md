@@ -47,6 +47,12 @@ method to `Array.new` that, on a thread that is building, takes the three keywor
 Array, and keeps the settings in a table keyed by that Array. A call without them is Ruby's own, so
 a gem sees no change; a call with them would have raised in Ruby, so nothing that worked changes.
 
+**Built: true or false, then a number** (Kinds::Mixed, MixedCalls). A place the game gives true or false and later a whole
+number keeps the number and a byte beside it (0 flag, 1 number), and the build is made again knowing the place is mixed
+(Places::MixedPlace, as OrNilPlace). A read walks the call once for each kind, each side of a branch on the byte; the
+flag side of `+` stops the game in Ruby's NoMethodError words. A flag and a number are never `==`. A mixed place beside
+nil, a fraction or a Symbol, and one in a field or an Array item, are not built yet and stay refused.
+
 **Built so far: Arrays of numbers that setup made** (RubyCompiler::ArrayRoom, ArrayCalls,
 ArraySettings). An Array of whole numbers or of fractions that setup made and per-frame code changes,
 reached by a local of setup, a part's or the game block's instance variable, or a known place in

@@ -1029,6 +1029,28 @@ end
 
 </details>
 
+<details>
+<summary><code>alive = hp</code> when <code>alive</code> started as <code>true</code></summary>
+
+A name can hold true or false at one time and a whole number at another, as in Ruby. A number is true whatever it
+is, so `if alive` is false only where `alive` is `false`. `alive == 3` is false while it holds `true`, and
+`alive + 1` stops the game while it holds `true` or `false`, as Ruby's NoMethodError does.
+
+```ruby
+screen :bitmap
+alive = true
+hp = 3
+ups = 0
+game_loop do
+  hp = (hp + 1) % 4
+  alive = hp if hp.odd?
+  alive = false if hp == 0
+  ups += 1 if alive
+end
+```
+
+</details>
+
 ## Refused
 
 VBlank stops the build at each of these lines, before it builds anything. Each message names the file and the line, which this page leaves out. Open a row to see why, the refused code, the message, and the fix.
@@ -1137,45 +1159,6 @@ hp = 3
 game_loop do
   hp -= 1 if pressed(:b)
   hp += 1
-end
-```
-
-</details>
-
-<details>
-<summary>Don't: <code>alive = hp</code> when <code>alive</code> started as <code>true</code>. Do: <code>alive = hp &gt; 0</code></summary>
-
-A number the game keeps holds one kind of value. A name that starts as `true` or `false` stays a yes or no.
-
-Refused:
-
-```ruby
-screen :bitmap
-alive = true
-hp = 3
-game_loop do
-  hp -= 1 if pressed(:a)
-  alive = hp
-end
-```
-
-VBlank says:
-
-```
-A place that holds true or false, then is given whole numbers (another kind), cannot run on the console.
-A place the game changes keeps one kind of value, so the console knows how to read it.
-To fix this, give it the same kind each time. To keep the answer of a test, write the comparison, like `alive = hp > 0`, or pick a number, like `answer = test ? 1 : 0`.
-```
-
-Write instead:
-
-```ruby
-screen :bitmap
-alive = true
-hp = 3
-game_loop do
-  hp -= 1 if pressed(:a)
-  alive = hp > 0
 end
 ```
 

@@ -3,22 +3,11 @@
 require "test_helper"
 require "ruby_answers"
 
-# A place the game changes keeps one kind of value. Another kind is refused saying what to write,
-# and a Symbol made from a number the game works out is refused the same way.
+# A place the game changes keeps one kind of value where it is a number, an Array or a String.
+# Another kind is refused saying what to write. (True or false, then a number, is built:
+# test_flag_then_number.rb.)
 class TestKindChangesRefused < Minitest::Test
   include RubyAnswers
-
-  def test_a_flag_given_a_number_says_to_compare_it
-    refused("alive = hp", /A place that holds true or false, then is given whole numbers \(another kind\), cannot run.*alive = hp > 0/m) do
-      screen :bitmap
-      alive = true
-      hp = 3
-      game_loop do
-        hp -= 1
-        alive = hp
-      end
-    end
-  end
 
   def test_an_array_of_numbers_given_a_test_says_to_write_a_number
     refused("answers[0] = hp == 1", /An Array that holds whole numbers, then is given true or false, cannot run.*test \? 1 : 0/m) do

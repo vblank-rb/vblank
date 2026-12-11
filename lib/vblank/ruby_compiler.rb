@@ -12,6 +12,7 @@ require_relative "ruby_compiler/constants"        # The rule for a constant name
 require_relative "ruby_compiler/core_effects"     # Which core methods are pure
 require_relative "ruby_compiler/kinds"            # The kinds of value a played place holds
 require_relative "ruby_compiler/nil_places"       # What a place that may hold nil is on the console
+require_relative "ruby_compiler/mixed_kinds"      # A place that holds true or false, then a number
 require_relative "ruby_compiler/thing_reference"   # A local that holds a thing of a pool
 require_relative "ruby_compiler/choices"          # The places that hold one of several objects
 require_relative "ruby_compiler/nil_answers"      # The reads of an Array whose nil the game can tell
@@ -76,6 +77,7 @@ require_relative "ruby_compiler/played_texts"      # The lines of per-frame code
 require_relative "ruby_compiler/nil_calls"        # What per-frame code asks of a value that may be nil
 require_relative "ruby_compiler/nil_operators"    # The operators that choose by nil and false: || && ||= &&= &.
 require_relative "ruby_compiler/choice_calls"     # What per-frame code asks of one of several objects
+require_relative "ruby_compiler/mixed_calls"       # What per-frame code asks of a place that holds true or false, then a number
 require_relative "ruby_compiler/made_name_calls"   # `call :"level#{n}"`, a pick among the routines it can name
 require_relative "ruby_compiler/stand_ins"        # Random, Time and Date in per-frame code
 # Must load after branches, loops, methods, procs, once, order, exits, making, array_calls,
