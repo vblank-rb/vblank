@@ -6,8 +6,8 @@ require "test_helper"
 # written-out block `things.each { |thing| thing.name }` does.
 class TestPoolEachSymbolBlock < Minitest::Test
   private def played(passes, &game)
-    built = VBlank.game("EACHSYMBOL", consoles: %i[gba], plain_ruby: :compiled, &game)
-    game_player.run(built.program(console: :gba), frames: passes)
+    built = VBlank.game("EACHSYMBOL", consoles: [game_console], plain_ruby: :compiled, &game)
+    game_player.run(built.program(console: game_console), frames: passes)
   end
 
   def test_each_with_a_symbol_removes_every_thing

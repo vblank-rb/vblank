@@ -164,7 +164,7 @@ class TestSongNoteFades < Minitest::Test
   # A pad swelling in from nothing, a step every 64th of a second, under the music volume the
   # block sets.
   private def swelling_pad_game(volumes: {}, fade_out_at: nil)
-    VBlank.game("SWELL", consoles: %i[gba], plain_ruby: :compiled) do
+    VBlank.game("SWELL", consoles: [game_console], plain_ruby: :compiled) do
       screen :bitmap
       clear_screen :black
       enable_sound
@@ -179,7 +179,7 @@ class TestSongNoteFades < Minitest::Test
         fade_music_out frames: 20 if fade_out_at && count == fade_out_at
         wait_vblank
       end
-    end.program(console: :gba)
+    end.program(console: game_console)
   end
 
   private def loudness_of_pad(program, frames:)
@@ -216,7 +216,7 @@ class TestSongNoteFades < Minitest::Test
 
   # A drum hit swelling in from nothing on the noise voice, under the music volume the block sets.
   private def swelling_drum_game(volumes: {}, fade_out_at: nil)
-    VBlank.game("SWELL", consoles: %i[gba], plain_ruby: :compiled) do
+    VBlank.game("SWELL", consoles: [game_console], plain_ruby: :compiled) do
       screen :bitmap
       clear_screen :black
       enable_sound
@@ -231,7 +231,7 @@ class TestSongNoteFades < Minitest::Test
         fade_music_out frames: 20 if fade_out_at && count == fade_out_at
         wait_vblank
       end
-    end.program(console: :gba)
+    end.program(console: game_console)
   end
 
   private def loudness_of_drum(program, frames:)

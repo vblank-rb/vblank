@@ -12,13 +12,13 @@ class TestHashWrittenAsTheGamePlays < Minitest::Test
   end
 
   def test_a_list_kept_in_a_hash_field_is_changed_through_it
-    game = VBlank.game("HASHES", consoles: %i[gba], plain_ruby: :compiled) do
+    game = VBlank.game("HASHES", consoles: [game_console], plain_ruby: :compiled) do
       screen :bitmap
       places = Array.new(2, 0)
       game_loop { Reader.new(places).advance(1) }
     end
     player = game_player
-    player.run(game.checked_program(err: nil, console: :gba), frames: 3)
+    player.run(game.checked_program(err: nil, console: game_console), frames: 3)
 
     assert_equal [0, 6], player.list(:places)
   end

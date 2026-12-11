@@ -25,8 +25,8 @@ module ScreenFadeGames
   BLACK = 0
 
   private def program(&block)
-    VBlank.game("FADES", consoles: %i[gba], plain_ruby: :compiled, &block)
-         .program(console: :gba)
+    VBlank.game("FADES", consoles: [game_console], plain_ruby: :compiled, &block)
+         .program(console: game_console)
   end
 
   # A slow fade out and back sets a slow speed. A bare flash after it is still a hit, so it

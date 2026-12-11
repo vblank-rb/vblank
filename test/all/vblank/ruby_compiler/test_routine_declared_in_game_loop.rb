@@ -6,7 +6,7 @@ require "test_helper"
 # wrote it, and the local of setup it changes is the same one the loop changes.
 class TestRoutineDeclaredInGameLoop < Minitest::Test
   private def played(frames, &game)
-    program = VBlank.game("INLOOP", consoles: %i[gba], plain_ruby: :compiled, &game).program(console: :gba)
+    program = VBlank.game("INLOOP", consoles: [game_console], plain_ruby: :compiled, &game).program(console: game_console)
     run = game_player
     run.run(program, frames: frames)
     run

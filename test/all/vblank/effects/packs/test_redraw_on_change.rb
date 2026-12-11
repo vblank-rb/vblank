@@ -17,7 +17,7 @@ class TestRedrawOnChange < Minitest::Test
   # The bar is drawn over a field that is not repainted, which is what makes a
   # missed page visible: the old bar stays there.
   private def counter_program(tear_free:, bump_on_frame: 2)
-    VBlank.game("COUNTER", consoles: %i[gba], plain_ruby: :compiled) do
+    VBlank.game("COUNTER", consoles: [game_console], plain_ruby: :compiled) do
       if tear_free
         screen :bitmap, tear_free: true
       else
@@ -40,7 +40,7 @@ class TestRedrawOnChange < Minitest::Test
         end
         bar.draw
       end
-    end.program(console: :gba)
+    end.program(console: game_console)
   end
 
   # The one that matters. On a tear-free screen a change has to reach both pages,
@@ -92,7 +92,7 @@ class TestRedrawOnChange < Minitest::Test
   # picture rather than the tree: the field the routine paints over is left alone,
   # so something drawn on top of it after the last change survives.
   def test_a_frame_with_no_change_does_not_repaint
-    prog = VBlank.game("NOREPAINT", consoles: %i[gba], plain_ruby: :compiled) do
+    prog = VBlank.game("NOREPAINT", consoles: [game_console], plain_ruby: :compiled) do
       screen :bitmap
       clear_screen :black
       n = var :n, 0
@@ -103,7 +103,7 @@ class TestRedrawOnChange < Minitest::Test
         bar.draw
         draw_rect_at 100, 10, 20, 20, :green if n == 3
       end
-    end.program(console: :gba)
+    end.program(console: game_console)
 
     i = game_player.run(prog, frames: 8)
     assert_equal Color.resolve(:green), i.screen.pixel(105, 15),
@@ -115,31 +115,31 @@ class TestRedrawOnChange < Minitest::Test
 
   def test_declaring_the_same_picture_twice_is_a_friendly_error
     error = assert_raises(ArgumentError) do
-      VBlank.game("ERRORS", consoles: %i[gba], plain_ruby: :compiled) do
+      VBlank.game("ERRORS", consoles: [game_console], plain_ruby: :compiled) do
         screen :bitmap
         redraw_on_change(:bar) { fill_rect 0, 0, 10, 10, :red }
         redraw_on_change(:bar) { fill_rect 0, 0, 10, 10, :blue }
-      end.program(console: :gba)
+      end.program(console: game_console)
     end
     assert_match(/declared twice/, error.message)
   end
 
   def test_a_picture_with_no_block_is_a_friendly_error
     error = assert_raises(ArgumentError) do
-      VBlank.game("ERRORS", consoles: %i[gba], plain_ruby: :compiled) do
+      VBlank.game("ERRORS", consoles: [game_console], plain_ruby: :compiled) do
         screen :bitmap
         redraw_on_change(:bar)
-      end.program(console: :gba)
+      end.program(console: game_console)
     end
     assert_match(/needs a block/, error.message)
   end
 
   def test_a_picture_with_no_name_is_a_friendly_error
     error = assert_raises(ArgumentError) do
-      VBlank.game("ERRORS", consoles: %i[gba], plain_ruby: :compiled) do
+      VBlank.game("ERRORS", consoles: [game_console], plain_ruby: :compiled) do
         screen :bitmap
         redraw_on_change("bar") { fill_rect 0, 0, 10, 10, :red }
-      end.program(console: :gba)
+      end.program(console: game_console)
     end
     assert_match(/needs a name/, error.message)
   end
@@ -147,10 +147,10 @@ class TestRedrawOnChange < Minitest::Test
   # The verb's old name is gone, and a game that still calls it is told the new one.
   def test_a_game_that_calls_the_old_name_is_told_the_new_one
     error = assert_raises(ArgumentError) do
-      VBlank.game("ERRORS", consoles: %i[gba], plain_ruby: :compiled) do
+      VBlank.game("ERRORS", consoles: [game_console], plain_ruby: :compiled) do
         screen :bitmap
         keep_showing(:bar) { fill_rect 0, 0, 10, 10, :red }
-      end.program(console: :gba)
+      end.program(console: game_console)
     end
     assert_match(/redraw_on_change/, error.message)
   end
@@ -158,12 +158,12 @@ class TestRedrawOnChange < Minitest::Test
   # Declared and told when it changes, but never drawn — the half-written shape,
   # where the picture simply never appears.
   def test_a_picture_that_is_never_drawn_is_a_friendly_warning
-    prog = VBlank.game("NEVER", consoles: %i[gba], plain_ruby: :compiled) do
+    prog = VBlank.game("NEVER", consoles: [game_console], plain_ruby: :compiled) do
       screen :bitmap
       clear_screen :black
       bar = redraw_on_change(:bar) { fill_rect 0, 0, 240, 40, :red }
       game_loop { bar.changed }
-    end.program(console: :gba)
+    end.program(console: game_console)
 
     findings = VBlank::Effects::Packs::RedrawOnChange::NeverDrawn.new.detect(prog)
     assert_equal 1, findings.length

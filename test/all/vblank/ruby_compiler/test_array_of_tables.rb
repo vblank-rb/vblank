@@ -6,7 +6,7 @@ require "test_helper"
 # round names a table of its own, which a loop the game runs cannot.
 class TestArrayOfTables < Minitest::Test
   def test_each_over_more_tables_than_a_walk_is_written_out_for_reads_each_one
-    program = VBlank.game("TABLES", consoles: %i[gba], plain_ruby: :compiled) do
+    program = VBlank.game("TABLES", consoles: [game_console], plain_ruby: :compiled) do
       screen :bitmap
       at = var :at, 0
       total = var :total, 0
@@ -15,7 +15,7 @@ class TestArrayOfTables < Minitest::Test
         tables.each { |each_table| total += each_table[at] }
         at = (at + 1) % 3
       end
-    end.program(console: :gba)
+    end.program(console: game_console)
     run = game_player
     run.run(program, frames: 3)
 

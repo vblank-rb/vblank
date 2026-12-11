@@ -27,7 +27,7 @@ module FadeWatch
   # 31, which is 32 levels: a new picture on every frame of the fade but its first.
   def long_fade(screen_kind, frames: 33, toward: :white, color: :red)
     tile = (["#" * 8] * 8).join("\n")
-    VBlank.game("LONGFADE", consoles: %i[gba], plain_ruby: :compiled) do
+    VBlank.game("LONGFADE", consoles: [game_console], plain_ruby: :compiled) do
       screen screen_kind
       if screen_kind == :tiled
         image(:red_art, "#" => color) { tile }
@@ -43,6 +43,6 @@ module FadeWatch
         fade_out toward, frames: frames if frame == 2
         fade_in if frame == 50
       end
-    end.program(console: :gba)
+    end.program(console: game_console)
   end
 end

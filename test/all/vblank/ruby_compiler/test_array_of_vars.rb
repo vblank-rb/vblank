@@ -6,7 +6,7 @@ require "test_helper"
 # so `vars[at] += 1` changes the variable as `count += 1` does on one kept in a local.
 class TestArrayOfVars < Minitest::Test
   private def played(frames, &game)
-    program = VBlank.game("VARSARR", consoles: %i[gba], plain_ruby: :compiled, &game).program(console: :gba)
+    program = VBlank.game("VARSARR", consoles: [game_console], plain_ruby: :compiled, &game).program(console: game_console)
     run = game_player
     run.run(program, frames: frames)
     run

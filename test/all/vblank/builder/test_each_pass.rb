@@ -21,7 +21,7 @@ class TestEachPass < Minitest::Test
   end
 
   private def game(&block)
-    VBlank.game("PASSES", consoles: %i[gba], plain_ruby: :compiled, &block).program(console: :gba)
+    VBlank.game("PASSES", consoles: [game_console], plain_ruby: :compiled, &block).program(console: game_console)
   end
 
   # A step that counts itself and stops after four, started on turn 3.

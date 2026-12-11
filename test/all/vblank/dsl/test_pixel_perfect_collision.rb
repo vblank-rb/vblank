@@ -31,7 +31,7 @@ class TestPixelPerfectCollision < Minitest::Test
 
   # Do two corner-shapes at these spots register a hit? Returns the :hit flag.
   private def collided?(a_at, b_at, hitbox: nil)
-    game = VBlank.game("CORNERHIT", consoles: %i[gba], plain_ruby: :compiled) do
+    game = VBlank.game("CORNERHIT", consoles: [game_console], plain_ruby: :compiled) do
       screen :bitmap
       clear_screen :black
       image(:corners, "." => :transparent, "#" => :white) { CORNERS }
@@ -44,7 +44,7 @@ class TestPixelPerfectCollision < Minitest::Test
         halt
       end
     end
-    game_player.run(game.program(console: :gba), max_steps: 2_000)[:hit] == 1
+    game_player.run(game.program(console: game_console), max_steps: 2_000)[:hit] == 1
   end
 
   # Boxes overlap (A 100..107, B 103..110), but A's only pixels in that overlap are its
@@ -68,7 +68,7 @@ class TestPixelPerfectCollision < Minitest::Test
   # A Box has no pixels, so a sprite-vs-box test stays a plain box overlap — the sprite's
   # whole footprint counts, even the see-through middle.
   def test_sprite_versus_box_is_a_plain_box_test
-    game = VBlank.game("BOXHIT", consoles: %i[gba], plain_ruby: :compiled) do
+    game = VBlank.game("BOXHIT", consoles: [game_console], plain_ruby: :compiled) do
       screen :bitmap
       clear_screen :black
       image(:corners, "." => :transparent, "#" => :white) { CORNERS }
@@ -81,7 +81,7 @@ class TestPixelPerfectCollision < Minitest::Test
         halt
       end
     end
-    assert_equal 1, game_player.run(game.program(console: :gba), max_steps: 2_000)[:hit],
+    assert_equal 1, game_player.run(game.program(console: game_console), max_steps: 2_000)[:hit],
                  "a box collides on the sprite's whole rectangle, transparent middle included"
   end
 
@@ -89,7 +89,7 @@ class TestPixelPerfectCollision < Minitest::Test
   # wide pose reaches a bar its narrow pose can't.
   def test_collision_follows_the_current_animation_frame
     hit_when = lambda do |dir|
-      game = VBlank.game("POSEHIT", consoles: %i[gba], plain_ruby: :compiled) do
+      game = VBlank.game("POSEHIT", consoles: [game_console], plain_ruby: :compiled) do
         screen :bitmap
         clear_screen :black
         image(:wide,   "." => :transparent, "#" => :white) { "########\n########" } # solid to x7
@@ -105,7 +105,7 @@ class TestPixelPerfectCollision < Minitest::Test
           halt
         end
       end
-      game_player.run(game.program(console: :gba), max_steps: 2_000)[:hit]
+      game_player.run(game.program(console: game_console), max_steps: 2_000)[:hit]
     end
     assert_equal 1, hit_when.call(:right), "facing wide, the sprite reaches the bar"
     assert_equal 0, hit_when.call(:left),  "facing narrow, the same sprite doesn't"

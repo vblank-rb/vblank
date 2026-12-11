@@ -6,7 +6,7 @@ require "test_helper"
 # is a handle setup made, as a sprite is, and a game that only keeps it builds.
 class TestMarkKeptInALocal < Minitest::Test
   def test_a_local_holding_a_mark_builds_and_the_game_plays
-    program = VBlank.game("MARKKEPT", consoles: %i[gba], plain_ruby: :compiled) do
+    program = VBlank.game("MARKKEPT", consoles: [game_console], plain_ruby: :compiled) do
       screen :tiled
       image(:square, "#" => :red) { "########\n" * 8 }
       square = sprite :square, at: [40, 40]
@@ -16,7 +16,7 @@ class TestMarkKeptInALocal < Minitest::Test
       game_loop do
         ticks += 1 unless marker.nil?
       end
-    end.program(console: :gba)
+    end.program(console: game_console)
     run = game_player
     run.run(program, frames: 3)
 

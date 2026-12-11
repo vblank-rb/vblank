@@ -6,7 +6,7 @@ require "test_helper"
 # the name it is given is that variable: `steps += 1` changes it on every pass.
 class TestVarLineInARoutine < Minitest::Test
   private def played(frames, &game)
-    program = VBlank.game("VARINFUNC", consoles: %i[gba], plain_ruby: :compiled, &game).program(console: :gba)
+    program = VBlank.game("VARINFUNC", consoles: [game_console], plain_ruby: :compiled, &game).program(console: game_console)
     run = game_player
     run.run(program, frames: frames)
     run

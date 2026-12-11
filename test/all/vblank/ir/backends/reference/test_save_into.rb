@@ -14,7 +14,7 @@ require "first_pass_presses"
 # The game both files write saves for.
 module SaveIntoGames
   private def built(save_memory: nil, &block)
-    save_memory ? VBlank.game("PUTSAVE", consoles: %i[gba], save_memory: save_memory, &block) : VBlank.game("PUTSAVE", consoles: %i[gba], &block)
+    save_memory ? VBlank.game("PUTSAVE", consoles: [game_console], save_memory: save_memory, &block) : VBlank.game("PUTSAVE", consoles: [game_console], &block)
   end
 
   private def files(save_memory: nil) = files_game(save_memory: save_memory).program

@@ -12,7 +12,7 @@ class TestIRGuardrailSpriteOverPictureBesideTiles < Minitest::Test
   # A painted game with a gun over its picture, in a scene of its own, and a second scene on a
   # screen of +map_screen+.
   private def gun_program(map_screen:)
-    b = Builder.new(options: VBlank::Cartridge::Options.new(console: :gba))
+    b = Builder.new(options: VBlank::Cartridge::Options.new(console: game_console))
     b.instance_eval do
       screen :bitmap
       image(:gun, "#" => :white) { "########\n" * 8 }

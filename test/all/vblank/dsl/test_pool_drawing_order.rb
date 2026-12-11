@@ -19,7 +19,7 @@ module PoolDrawingOrderGames
   # the pool and a counter of the passes so far; after it, every live thing takes the colour
   # its tag names.
   private def crowd_program(script:, capacity: 3, on_full: :drop)
-    game = VBlank.game("CROWD", consoles: %i[gba], plain_ruby: :compiled) do
+    game = VBlank.game("CROWD", consoles: [game_console], plain_ruby: :compiled) do
       screen :tiled
       COLORS.each { |color| image(:"#{color}_square", "#" => color) { SQUARE } }
       crowd = pool :crowd, x: 0, y: 0, tag: 0, capacity: capacity, on_full: on_full,
@@ -31,7 +31,7 @@ module PoolDrawingOrderGames
         step += 1
       end
     end
-    game.program(console: :gba)
+    game.program(console: game_console)
   end
 
   # Two squares spawned together, red first.
@@ -166,7 +166,7 @@ class TestPoolDrawingOrder < Minitest::Test
   # Two ships; the newer is told to draw with other colours, and then the older one leaves,
   # so the newer moves up to the front place.
   private def recolored_program
-    game = VBlank.game("POOLTEST", consoles: %i[gba], plain_ruby: :compiled) do
+    game = VBlank.game("POOLTEST", consoles: [game_console], plain_ruby: :compiled) do
       screen :tiled
       image :ship, width: 8, height: 8, data: Array.new(64, :red), colors: OWN
       colors :hurt, HURT
@@ -184,7 +184,7 @@ class TestPoolDrawingOrder < Minitest::Test
         step += 1
       end
     end
-    game.program(console: :gba)
+    game.program(console: game_console)
   end
 
   def test_a_thing_keeps_its_colors_when_an_older_one_leaves
@@ -199,7 +199,7 @@ class TestPoolDrawingOrder < Minitest::Test
   # A thing moved by a `once_a_frame` body is moved in the gap before the frame is drawn, so
   # the picture shows where it is now and not where it was a frame ago.
   def test_a_thing_moved_between_frames_is_drawn_where_it_now_is
-    game = VBlank.game("POOLTEST", consoles: %i[gba], plain_ruby: :compiled) do
+    game = VBlank.game("POOLTEST", consoles: [game_console], plain_ruby: :compiled) do
       screen :tiled
       image(:red_square, "#" => :red) { SQUARE }
       crowd = pool :crowd, x: 0, y: 0, capacity: 2, image: :red_square
@@ -207,9 +207,9 @@ class TestPoolDrawingOrder < Minitest::Test
       once_a_frame { crowd.each { |thing| thing.x += 3 } }
       game_loop {}
     end
-    i = game_player.run(game.program(console: :gba), frames: 5)
+    i = game_player.run(game.program(console: game_console), frames: 5)
 
     assert_equal i.pool(:crowd, :x).compact, i.sprites(:crowd).map(&:x)
-    assert_backends_agree(game.program(console: :gba), frames: 5)
+    assert_backends_agree(game.program(console: game_console), frames: 5)
   end
 end

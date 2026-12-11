@@ -7,7 +7,7 @@ require "test_helper"
 # keeps holding the variable, and the variable keeps the new number.
 class TestSetupLocalSetAgainHoldsAVar < Minitest::Test
   private def reading(*names, &game)
-    program = VBlank.game("REVAR", consoles: %i[gba], plain_ruby: :compiled, &game).program(console: :gba)
+    program = VBlank.game("REVAR", consoles: [game_console], plain_ruby: :compiled, &game).program(console: game_console)
     run = game_player
     run.run(program, frames: 2)
     names.map { |name| run[name] }

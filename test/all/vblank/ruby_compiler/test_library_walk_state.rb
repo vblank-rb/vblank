@@ -8,12 +8,12 @@ require "library_walk_packs"
 # a Hash of variables, a local that names one, and a verb called above the game's loop.
 class TestLibraryWalkState < Minitest::Test
   private def played(pack, frames: 3, &game_body)
-    game = VBlank.game("STATE", consoles: %i[gba], plain_ruby: :compiled) do
+    game = VBlank.game("STATE", consoles: [game_console], plain_ruby: :compiled) do
       uses pack
       screen :bitmap
       instance_exec(&game_body)
     end
-    game_player.run(game.checked_program(err: nil, console: :gba), frames: frames)
+    game_player.run(game.checked_program(err: nil, console: game_console), frames: frames)
   end
 
   def test_a_begin_without_a_rescue_gives_its_last_line
@@ -109,7 +109,7 @@ class TestLibraryWalkState < Minitest::Test
   end
 
   def test_a_verb_may_keep_an_array_on_the_builder_and_add_to_it
-    game = VBlank.game("KEEPS", consoles: %i[gba], plain_ruby: :compiled) do
+    game = VBlank.game("KEEPS", consoles: [game_console], plain_ruby: :compiled) do
       uses LibraryWalkPacks::KeepsAListOnTheBuilder
       screen :bitmap
       meet_color :red
@@ -117,14 +117,14 @@ class TestLibraryWalkState < Minitest::Test
       game_loop { meet_color :red }
     end
 
-    game.checked_program(err: nil, console: :gba)
+    game.checked_program(err: nil, console: game_console)
   end
 
   # A picture of redraw_on_change is an object of the library whose methods are written as game
   # code, and whose `@todo` holds a variable of the game: `changed` and `draw` change it, they do
   # not replace it.
   def test_the_methods_of_a_redraw_on_change_picture_change_the_variable_it_holds
-    game = VBlank.game("PICTURE", consoles: %i[gba], plain_ruby: :compiled) do
+    game = VBlank.game("PICTURE", consoles: [game_console], plain_ruby: :compiled) do
       screen :bitmap
       clear_screen :black
       pass = 0
@@ -136,7 +136,7 @@ class TestLibraryWalkState < Minitest::Test
         fill_rect 100, 10, 20, 20, :green if pass == 3
       end
     end
-    mark = ->(frames) { game_player.run(game.program(console: :gba), frames: frames).screen.pixel(105, 15) }
+    mark = ->(frames) { game_player.run(game.program(console: game_console), frames: frames).screen.pixel(105, 15) }
 
     assert_equal VBlank::Testing.shown(:black), mark.call(1), "nothing is painted before a change"
     assert_equal VBlank::Testing.shown(:red), mark.call(2), "the change paints the picture"
@@ -144,7 +144,7 @@ class TestLibraryWalkState < Minitest::Test
   end
 
   def test_a_verb_may_hand_on_the_expression_a_number_is_made_of
-    game = VBlank.game("NODE", consoles: %i[gba], plain_ruby: :compiled) do
+    game = VBlank.game("NODE", consoles: [game_console], plain_ruby: :compiled) do
       uses LibraryWalkPacks::HandsOnNumberNode
       screen :bitmap
       x = var :x, 0
@@ -152,6 +152,6 @@ class TestLibraryWalkState < Minitest::Test
       game_loop { check_node_of(x) }
     end
 
-    game.checked_program(err: nil, console: :gba)
+    game.checked_program(err: nil, console: game_console)
   end
 end

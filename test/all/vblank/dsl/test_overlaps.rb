@@ -15,7 +15,7 @@ class TestOverlaps < Minitest::Test
   # pixel from the interpreter. Coordinates are plain integers here so the test
   # pins the geometry, not the machinery.
   private def marker_when(a_dims, b_dims)
-    b = VBlank.game("CONVERTED", consoles: %i[gba], plain_ruby: :compiled) do
+    b = VBlank.game("CONVERTED", consoles: [game_console], plain_ruby: :compiled) do
       screen :bitmap
       clear_screen :black
       game_loop do
@@ -23,7 +23,7 @@ class TestOverlaps < Minitest::Test
         halt
       end
     end
-    game_player.run(b.program(console: :gba), frames: 3).screen.pixel(0, 0)
+    game_player.run(b.program(console: game_console), frames: 3).screen.pixel(0, 0)
   end
 
   A = [10, 10, 8, 8].freeze # spans x 10..18, y 10..18
@@ -56,7 +56,7 @@ class TestOverlaps < Minitest::Test
   # A box can be pinned to a variable, so it tracks a moving thing. Slide a ball
   # rightward through a fixed wall and count the frames the two overlap.
   def test_a_box_follows_a_moving_variable
-    b = VBlank.game("CONVERTED", consoles: %i[gba], plain_ruby: :compiled) do
+    b = VBlank.game("CONVERTED", consoles: [game_console], plain_ruby: :compiled) do
       screen :bitmap
       ball_x = 0
       hits   = 0
@@ -69,7 +69,7 @@ class TestOverlaps < Minitest::Test
     end
     # The loop is frame-paced (one pass per frame), so give it enough frames for the
     # ball to travel all the way through the wall and reach its halt at x 40.
-    i = game_player.run(b.program(console: :gba), frames: 50)
+    i = game_player.run(b.program(console: game_console), frames: 50)
     # The 4-wide ball overlaps the wall (x 20..24) while its left edge is in 16..24,
     # i.e. ball_x from 16 through 24 — nine frames.
     assert_equal 9, i[:hits], "overlaps? fires exactly on the overlapping frames"
@@ -79,7 +79,7 @@ class TestOverlaps < Minitest::Test
   # sprites collide with no box at all — `hero.overlaps?(item)`. Draw a green marker
   # when they touch, and report it, for a pair placed overlapping vs far apart.
   private def sprites_touch?(hero_at, item_at)
-    b = VBlank.game("CONVERTED", consoles: %i[gba], plain_ruby: :compiled) do
+    b = VBlank.game("CONVERTED", consoles: [game_console], plain_ruby: :compiled) do
       screen :bitmap
       image(:hero, "#" => :white) { "####\n####\n####\n####" } # 4x4
       image(:item, "#" => :cyan)  { "####\n####\n####\n####" } # 4x4
@@ -94,7 +94,7 @@ class TestOverlaps < Minitest::Test
         halt if frame >= 2
       end
     end
-    game_player.run(b.program(console: :gba)).screen.pixel(0, 0)
+    game_player.run(b.program(console: game_console)).screen.pixel(0, 0)
   end
 
   def test_two_sprites_collide_by_their_own_bounds
@@ -112,7 +112,7 @@ class TestOverlaps < Minitest::Test
   # left on screen is a fragment.
   def test_a_sprite_passing_over_a_vanishing_one_leaves_no_fragment
     magenta = Color.resolve(:magenta)
-    b = VBlank.game("CONVERTED", consoles: %i[gba], plain_ruby: :compiled) do
+    b = VBlank.game("CONVERTED", consoles: [game_console], plain_ruby: :compiled) do
       screen :bitmap
       image(:hero, "#" => :red)     { "####\n####\n####\n####" }
       image(:coin, "#" => :magenta) { "####\n####\n####\n####" }
@@ -128,7 +128,7 @@ class TestOverlaps < Minitest::Test
         halt if frame >= 24
       end
     end
-    screen = game_player.run(b.program(console: :gba)).screen
+    screen = game_player.run(b.program(console: game_console)).screen
 
     fragments = (0...VBlank::Console::ADVANCE.screen_height).sum do |y|
       (0...VBlank::Console::ADVANCE.screen_width).count { |x| screen.pixel(x, y) == magenta }

@@ -56,7 +56,7 @@ module ScoresGames
   # written as game code.
   private def faded_game(score)
     scores = [score]
-    VBlank.game("SCOREFADE", consoles: %i[gba], plain_ruby: :compiled) do
+    VBlank.game("SCOREFADE", consoles: [game_console], plain_ruby: :compiled) do
       screen :bitmap
       enable_sound
       music = songs :music, scores
@@ -67,7 +67,7 @@ module ScoresGames
         fade_music_out frames: 4 if pass == 4
         fade_music_in frames: 4 if pass == 12
       end
-    end.program(console: :gba)
+    end.program(console: game_console)
   end
 
   # One note held for the whole of a song twenty frames long.

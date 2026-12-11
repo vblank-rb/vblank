@@ -30,7 +30,7 @@ end
 class TestMenuInAPart < Minitest::Test
   # The steps a job has taken after four passes, started in the game's own code or in a part's.
   private def steps_after_passes(bare:)
-    program = VBlank.game("STEPS", consoles: %i[gba], plain_ruby: :compiled) do
+    program = VBlank.game("STEPS", consoles: [game_console], plain_ruby: :compiled) do
       screen :bitmap
       part = MenuPickPart.new(self)
       steps = 0
@@ -41,7 +41,7 @@ class TestMenuInAPart < Minitest::Test
       end
       taken = 0
       game_loop { taken = bare ? steps : part.steps }
-    end.program(console: :gba)
+    end.program(console: game_console)
     player = game_player
     player.run(program, frames: 4)
     player[:taken]
@@ -56,7 +56,7 @@ class TestMenuInAPart < Minitest::Test
 
   # The picks each pass of a compiled game reports, with A held from the start.
   private def picks_each_pass(bare:)
-    program = VBlank.game("PICKS", consoles: %i[gba], plain_ruby: :compiled) do
+    program = VBlank.game("PICKS", consoles: [game_console], plain_ruby: :compiled) do
       screen :bitmap
       part = MenuPickPart.new(self)
       last = 0
@@ -69,7 +69,7 @@ class TestMenuInAPart < Minitest::Test
           last = part.picks_by_menu(:part_menu)
         end
       end
-    end.program(console: :gba)
+    end.program(console: game_console)
     seen = []
     player = game_player
     player.hold(:a)

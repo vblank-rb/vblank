@@ -10,7 +10,7 @@ require "library_walk_packs"
 class TestLibraryWalkJumps < Minitest::Test
   def test_next_under_a_test_the_game_works_out_is_refused
     error = assert_raises(VBlank::RubyCompiler::Refused) do
-      VBlank.game("NEXTS", consoles: %i[gba], plain_ruby: :compiled) do
+      VBlank.game("NEXTS", consoles: [game_console], plain_ruby: :compiled) do
         uses LibraryWalkPacks::NextUnderPlayedTest
         screen :bitmap
         count = 0
@@ -19,7 +19,7 @@ class TestLibraryWalkJumps < Minitest::Test
           pick = 1 if held(:a)
           count = marks(pick)
         end
-      end.checked_program(err: nil, console: :gba)
+      end.checked_program(err: nil, console: game_console)
     end
 
     assert_match(/`next`/, error.message)
@@ -27,7 +27,7 @@ class TestLibraryWalkJumps < Minitest::Test
 
   def test_break_under_a_test_the_game_works_out_is_refused
     error = assert_raises(VBlank::RubyCompiler::Refused) do
-      VBlank.game("BREAKS", consoles: %i[gba], plain_ruby: :compiled) do
+      VBlank.game("BREAKS", consoles: [game_console], plain_ruby: :compiled) do
         uses LibraryWalkPacks::BreakUnderPlayedTest
         screen :bitmap
         count = 0
@@ -36,21 +36,21 @@ class TestLibraryWalkJumps < Minitest::Test
           pick = 1 if held(:a)
           count = marks_until(pick)
         end
-      end.checked_program(err: nil, console: :gba)
+      end.checked_program(err: nil, console: game_console)
     end
 
     assert_match(/`break`/, error.message)
   end
 
   def test_next_under_a_test_setup_settled_leaves_the_round
-    game = VBlank.game("KNOWN", consoles: %i[gba], plain_ruby: :compiled) do
+    game = VBlank.game("KNOWN", consoles: [game_console], plain_ruby: :compiled) do
       uses LibraryWalkPacks::NextUnderKnownTest
       screen :bitmap
       count = 0
       game_loop { count = marks_known }
     end
     player = game_player
-    player.run(game.checked_program(err: nil, console: :gba), frames: 2)
+    player.run(game.checked_program(err: nil, console: game_console), frames: 2)
 
     assert_equal 2, player[:count]
   end

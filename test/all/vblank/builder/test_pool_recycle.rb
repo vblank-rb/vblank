@@ -11,7 +11,7 @@ module PoolRecycleGames
   # the single instance moves to the new spot and the old one is vacated. A clean pixel
   # proof of recycle that both backends must agree on.
   private def recycle_sprite_program
-    game = VBlank.game("POOLTEST", consoles: %i[gba], plain_ruby: :compiled) do
+    game = VBlank.game("POOLTEST", consoles: [game_console], plain_ruby: :compiled) do
       screen :tiled
       image(:dot, "#" => :green) { "########\n" * 8 }
       dots = pool :dot, x: 0, y: 0, capacity: 1, image: :dot, on_full: :recycle_oldest
@@ -19,7 +19,7 @@ module PoolRecycleGames
       dots.spawn x: 60, y: 60 # full (capacity 1) -> recycles the only instance to here
       game_loop { wait_vblank }
     end
-    game.program(console: :gba)
+    game.program(console: game_console)
   end
 end
 
@@ -40,7 +40,7 @@ class TestPoolRecycle < Minitest::Test
   # given tags in order, then record which tags are live and how many. Returns the
   # interpreter so a test can read :saw<tag> flags, :total, and the pool count.
   private def run_tags(policy, capacity, spawn_tags, remove_tag: nil)
-    game = VBlank.game("POOLTEST", consoles: %i[gba], plain_ruby: :compiled) do
+    game = VBlank.game("POOLTEST", consoles: [game_console], plain_ruby: :compiled) do
       screen :bitmap
       saw1 = 0
       saw2 = 0
@@ -67,7 +67,7 @@ class TestPoolRecycle < Minitest::Test
         halt
       end
     end
-    game_player.run(game.program(console: :gba))
+    game_player.run(game.program(console: game_console))
   end
 
   # The default: a full pool drops the extra spawn — the two originals stay, the third

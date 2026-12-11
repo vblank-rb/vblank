@@ -133,7 +133,7 @@ class TestTilePictures < Minitest::Test
 
   # The pictures and the group declared in a scene class's `initialize`, as a game whose scene's parts are made once does.
   private def scene_class_water_game
-    VBlank.game("WATER", consoles: %i[gba], plain_ruby: :compiled) do
+    VBlank.game("WATER", consoles: [game_console], plain_ruby: :compiled) do
       screen :tiled
       colors :pond, %i[transparent red blue green]
       pond = scene WaterScene

@@ -56,7 +56,7 @@ module MusicVolumeGames
   # a fade out begun on each pass +fade_outs+ names, for as many frames as it says, and a fade in
   # begun on each pass +fade_ins+ names (no frames: as long as the fade out was).
   private def fading_note_game(fade_outs: {}, fade_ins: {})
-    VBlank.game("FADING", consoles: %i[gba], plain_ruby: :compiled) do
+    VBlank.game("FADING", consoles: [game_console], plain_ruby: :compiled) do
       screen :bitmap
       enable_sound
       song :hold do
@@ -71,7 +71,7 @@ module MusicVolumeGames
         fade_outs.each { |at, frames| fade_music_out frames: frames if pass == at }
         fade_ins.each { |at, frames| fade_music_in frames: frames if pass == at }
       end
-    end.program(console: :gba)
+    end.program(console: game_console)
   end
 
   # A drum part: a hit every second, at volume 12.
@@ -198,7 +198,7 @@ class TestMusicVolume < Minitest::Test
   # --- guardrails ---
 
   private def warnings(&block)
-    program = VBlank.game("WARNED", consoles: %i[gba], plain_ruby: :compiled, &block).program(console: :gba)
+    program = VBlank.game("WARNED", consoles: [game_console], plain_ruby: :compiled, &block).program(console: game_console)
     VBlank::IR::Guardrails::Validator.new.run(program, autofix: false).warnings.map(&:check)
   end
 
@@ -306,7 +306,7 @@ class TestMusicVolume < Minitest::Test
   # What lets a game wait for a fade: `music_volume` with no number reads how loud the music is
   # now, 0 to 100. A song switched while nobody can hear it is a song switched without a jump.
   def test_the_music_volume_reads_back_how_loud_the_music_is_now
-    program = VBlank.game("LOUD", consoles: %i[gba], plain_ruby: :compiled) do
+    program = VBlank.game("LOUD", consoles: [game_console], plain_ruby: :compiled) do
       screen :bitmap
       enable_sound
       pass = 0
@@ -318,7 +318,7 @@ class TestMusicVolume < Minitest::Test
         fade_music_out frames: 4 if pass == 2
         silent_at = pass if music_volume == 0 && silent_at == 0
       end
-    end.program(console: :gba)
+    end.program(console: game_console)
     run = game_player.run(program, frames: 20)
 
     assert_equal 100, run[:loud_at_start]

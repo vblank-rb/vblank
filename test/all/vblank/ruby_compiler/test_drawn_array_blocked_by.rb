@@ -11,7 +11,7 @@ end
 # `can_move?` against the background's solid tiles, as a pool's thing does.
 class TestDrawnArrayBlockedBy < Minitest::Test
   private def game_with_a_wall(&)
-    VBlank.game("BLOCKED", consoles: %i[gba], plain_ruby: :compiled, &)
+    VBlank.game("BLOCKED", consoles: [game_console], plain_ruby: :compiled, &)
   end
 
   def test_things_stop_against_a_wall_of_the_background
@@ -33,7 +33,7 @@ class TestDrawnArrayBlockedBy < Minitest::Test
       end
     end
     player = game_player
-    player.run(game.program(console: :gba), frames: 20)
+    player.run(game.program(console: game_console), frames: 20)
 
     assert_equal [8], player.pool(:drops, :x).compact
   end
@@ -48,7 +48,7 @@ class TestDrawnArrayBlockedBy < Minitest::Test
         counts = Array.new(capacity: 2)
         counts.blocked_by(room)
         game_loop { counts << 1 }
-      end.program(console: :gba)
+      end.program(console: game_console)
     end
 
     assert_match(/`blocked_by` on an Array/, error.message)

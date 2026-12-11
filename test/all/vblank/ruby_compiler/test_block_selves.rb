@@ -264,7 +264,7 @@ class TestBlockSelves < Minitest::Test
 
   # The total after four passes: the loop adds 1, 3, 6 and 10, and the routine 275 on each.
   private def played(&loop)
-    game = VBlank.game("SELVES", consoles: %i[gba], plain_ruby: :compiled) do
+    game = VBlank.game("SELVES", consoles: [game_console], plain_ruby: :compiled) do
       screen :bitmap
       total = BlockSelfTotal.new
       shown = var(:shown, 0)

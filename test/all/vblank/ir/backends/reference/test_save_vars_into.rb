@@ -19,7 +19,7 @@ module SaveVarsIntoGames
       save_var :played, 0
       game_loop { best = 50 if pressed(:a) }
     end
-    save_memory ? VBlank.game("SAVEVARS", consoles: %i[gba], save_memory: save_memory, &block) : VBlank.game("SAVEVARS", consoles: %i[gba], &block)
+    save_memory ? VBlank.game("SAVEVARS", consoles: [game_console], save_memory: save_memory, &block) : VBlank.game("SAVEVARS", consoles: [game_console], &block)
   end
 end
 
@@ -51,7 +51,7 @@ class TestSaveVarsInto < Minitest::Test
   end
 
   def test_a_program_with_no_save_var
-    program = VBlank.game("NOSAVES", consoles: %i[gba]) { screen :bitmap; var :best, 0; game_loop { wait_vblank } }.program
+    program = VBlank.game("NOSAVES", consoles: [game_console]) { screen :bitmap; var :best, 0; game_loop { wait_vblank } }.program
     err = assert_raises(ArgumentError) { Reference.save_vars_into(SaveImage.new, program, best: 5) }
     assert_match(/no save_var/, err.message)
   end

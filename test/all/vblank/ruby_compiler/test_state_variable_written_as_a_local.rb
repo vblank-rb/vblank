@@ -6,7 +6,7 @@ require "test_helper"
 # `var`: `state = :over`, and reads it as `state == :over`.
 class TestStateVariableWrittenAsALocal < Minitest::Test
   def test_a_var_holding_a_state_name_is_written_and_read_as_a_local
-    game = VBlank.game("STATEVAR", consoles: %i[gba], plain_ruby: :compiled) do
+    game = VBlank.game("STATEVAR", consoles: [game_console], plain_ruby: :compiled) do
       screen :tiled, backdrop: :black
       state = var :state, :playing
       over_seen = var :over_seen, 0
@@ -17,7 +17,7 @@ class TestStateVariableWrittenAsALocal < Minitest::Test
     end
     player = game_player
     player.hold(:a)
-    player.run(game.program(console: :gba), frames: 4)
+    player.run(game.program(console: game_console), frames: 4)
 
     assert_operator player[:over_seen], :>=, 2
   end

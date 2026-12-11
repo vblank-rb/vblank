@@ -9,7 +9,7 @@ class TestLocalSetAgainAfterPlayedLine < Minitest::Test
   PASSES = 6
 
   private def seen_by_pass(&game)
-    program = VBlank.game("SETAGAIN", consoles: %i[gba], plain_ruby: :compiled, &game).program(console: :gba)
+    program = VBlank.game("SETAGAIN", consoles: [game_console], plain_ruby: :compiled, &game).program(console: game_console)
     run = game_player
     seen = []
     run.each_vblank { seen << [run[:pos], run[:speed]] }
@@ -47,7 +47,7 @@ class TestLocalSetAgainAfterPlayedLine < Minitest::Test
 
   def test_a_speed_set_again_in_a_block_setup_runs_is_refused_naming_it
     error = assert_raises(VBlank::RubyCompiler::Refused) do
-      VBlank.game("SETREFUSED", consoles: %i[gba], plain_ruby: :compiled) do
+      VBlank.game("SETREFUSED", consoles: [game_console], plain_ruby: :compiled) do
         screen :bitmap
         pos = 100
         speed = 2
@@ -59,7 +59,7 @@ class TestLocalSetAgainAfterPlayedLine < Minitest::Test
         speed = 5
         2.times { speed += 1 }
         game_loop { call :move }
-      end.program(console: :gba)
+      end.program(console: game_console)
     end
 
     assert_match(/`speed`.*inside a block that setup runs/, error.message)
@@ -68,7 +68,7 @@ class TestLocalSetAgainAfterPlayedLine < Minitest::Test
   # A local that played code only reads is not a variable of the game, but it still holds one
   # number for a call made before the write and another for one made after it.
   def test_a_step_only_read_by_a_routine_holds_each_number_for_the_calls_made_with_it
-    program = VBlank.game("SETREAD", consoles: %i[gba], plain_ruby: :compiled) do
+    program = VBlank.game("SETREAD", consoles: [game_console], plain_ruby: :compiled) do
       screen :bitmap
       total = 0
       step = 2
@@ -76,7 +76,7 @@ class TestLocalSetAgainAfterPlayedLine < Minitest::Test
       call :bump
       step = 5
       game_loop { call :bump }
-    end.program(console: :gba)
+    end.program(console: game_console)
     run = game_player
     seen = []
     run.each_vblank { seen << run[:total] }

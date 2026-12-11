@@ -8,8 +8,8 @@ module CameraShakeGames
   include SharedConstants
 
   private def program(&block)
-    VBlank.game("EFFECT", consoles: %i[gba], plain_ruby: :compiled, &block)
-         .program(console: :gba)
+    VBlank.game("EFFECT", consoles: [game_console], plain_ruby: :compiled, &block)
+         .program(console: game_console)
   end
 
   # A blue screen with a red block at (100, 70), and a shake fired on frame 3.

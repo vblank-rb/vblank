@@ -12,7 +12,7 @@ module PoolWalkOrderGames
   # loop; +pass+ runs in the loop before the walk, given the pool and the pass number;
   # +visit+ runs on each thing in the walk, given the pool, it and the pass number.
   private def walking_game(capacity: 4, on_full: :drop, setup: nil, pass: nil, visit: nil, newest_first: false)
-    VBlank.game("WALKORDER", consoles: %i[gba], plain_ruby: :compiled) do
+    VBlank.game("WALKORDER", consoles: [game_console], plain_ruby: :compiled) do
       screen :bitmap
       order = 0
       first = 0
@@ -142,7 +142,7 @@ module PoolWalkOrderGames
   # A routine of the pool's, called from a newest-first walk, is handed each thing in that
   # order, and the slot it is handed is the thing's own: :first_slot is where C sits.
   private def pool_routine_game
-    VBlank.game("WALKROUTINE", consoles: %i[gba], plain_ruby: :compiled) do
+    VBlank.game("WALKROUTINE", consoles: [game_console], plain_ruby: :compiled) do
       screen :bitmap
       order = 0
       first_slot = -1
@@ -165,7 +165,7 @@ module PoolWalkOrderGames
   # removes 7 and then 9 on passes of their own, which hands 1 a lower slot than 2 — so walked
   # by slot, the two games would roll in opposite orders.
   private def rolling_game(shuffled:)
-    VBlank.game("WALKROLL", consoles: %i[gba], plain_ruby: :compiled) do
+    VBlank.game("WALKROLL", consoles: [game_console], plain_ruby: :compiled) do
       screen :bitmap
       seed 42
       first_roll = 0
@@ -198,7 +198,7 @@ module PoolWalkOrderGames
   # A kept pool comes back in its order. The first run removes 1 and spawns 4 into its slot,
   # then saves; the second run loads that save at power-on and its first walk goes 2, 3, 4.
   private def saved_pool_game
-    VBlank.game("WALKSAVE", consoles: %i[gba], plain_ruby: :compiled) do
+    VBlank.game("WALKSAVE", consoles: [game_console], plain_ruby: :compiled) do
       screen :bitmap
       order = 0
       first = 0
@@ -230,7 +230,7 @@ module PoolWalkOrderGames
   # Loaded at power-on, the next spawn into the full pool still appears: 1 was removed, so
   # there is room for 4 without recycling 2.
   private def save_during_walk_game
-    VBlank.game("WALKSAVE2", consoles: %i[gba], plain_ruby: :compiled) do
+    VBlank.game("WALKSAVE2", consoles: [game_console], plain_ruby: :compiled) do
       screen :bitmap
       first = 0
       order = 0
@@ -270,7 +270,7 @@ module PoolWalkOrderGames
   # `full?` says what a spawn will find: during a walk a removed thing's slot is not free
   # yet, so a pool that had no room still has none, and after the walk it has one.
   private def full_during_walk_game
-    VBlank.game("WALKFULL", consoles: %i[gba], plain_ruby: :compiled) do
+    VBlank.game("WALKFULL", consoles: [game_console], plain_ruby: :compiled) do
       screen :bitmap
       said_full_during = 0
       said_full_after = 0
@@ -293,7 +293,7 @@ module PoolWalkOrderGames
   # A pool bigger than a byte's half holds slot numbers past 127, and still walks in order.
   # Each thing is visited where its id says: :in_place counts the ones that were.
   private def large_pool_game
-    VBlank.game("WALKBIG", consoles: %i[gba], plain_ruby: :compiled) do
+    VBlank.game("WALKBIG", consoles: [game_console], plain_ruby: :compiled) do
       screen :bitmap
       in_place = 0
       expected = 0
@@ -446,7 +446,7 @@ class TestPoolWalkOrder < Minitest::Test
   # after the walk is over. Each thing's place moves every pass, so a handle left on another thing
   # or on none reads another number.
   private def kept_handle_game
-    VBlank.game("WALKKEPT", consoles: %i[gba], plain_ruby: :compiled) do
+    VBlank.game("WALKKEPT", consoles: [game_console], plain_ruby: :compiled) do
       screen :tiled
       image(:floor, "#" => :blue) { (["#" * 8] * 8).join("\n") }
       tiles :set, "#" => :floor
