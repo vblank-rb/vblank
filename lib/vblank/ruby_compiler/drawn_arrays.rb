@@ -284,7 +284,7 @@ module VBlank
       # walk, where its `yield` can reach the block.
       def walk_pool_each(node, pool, **settings)
         method = method_of(pool, :each)
-        walk_method(node, pool, method, [], settings, block: WalkedBlock.new { |*given| yield(*given) })
+        walk_method(node, pool, method, [], settings, block: WalkedBlock.new { |*given| yield(*given) }, inline: true)
       end
 
       # +name+ (WALKS) of +array+ given +block+, at +node+. `reverse_each` walks from the newest thing to the oldest.
