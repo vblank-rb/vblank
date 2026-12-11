@@ -30,62 +30,48 @@ module LoopCostGames
       i = 0
       s = 0
       c = 0
-      rounds = turns
-      # Each loop is its own routine, chosen while the game is built.
-      case loop
-      when :repeat_set
-        func(:go_round) { repeat(rounds) { c = 1 } }
-      when :repeat_read
-        func(:go_round) { repeat(rounds) { |k| s = words[k] } }
-      when :while_set
-        func(:go_round) do
+      func(:go_round) do
+        case loop
+        when :repeat_set then repeat(turns) { c = 1 }
+        when :repeat_read then repeat(turns) { |k| s = words[k] }
+        when :while_set
           i = 0
-          while i < rounds
+          while i < turns
             c = 1
             i += 1
           end
-        end
-      when :while_read
-        func(:go_round) do
+        when :while_read
           i = 0
-          while i < rounds
+          while i < turns
             s = words[i]
             i += 1
           end
-        end
-      when :while_break
-        func(:go_round) do
+        when :while_break
           i = 0
-          while i < rounds
+          while i < turns
             break if words[i] == 2
 
             c = 1
             i += 1
           end
-        end
-      when :while_next
-        func(:go_round) do
+        when :while_next
           i = 0
-          while i < rounds
+          while i < turns
             s = words[i]
             i += 1
             next if s == 2
 
             c = 1
           end
-        end
-      when :repeat_steps
-        func(:go_round) do
-          repeat(rounds) do |k|
+        when :repeat_steps
+          repeat(turns) do |k|
             s += (k * 3) + 1
             c += (k * 5) + 2
             i ^= k + 7
             s += 100 - k
           end
-        end
-      when :steps
-        func(:go_round) do
-          rounds.times do |k|
+        when :steps
+          turns.times do |k|
             s += (k * 3) + 1
             c += (k * 5) + 2
             i ^= k + 7

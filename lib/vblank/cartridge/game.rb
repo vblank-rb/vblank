@@ -91,6 +91,8 @@ module VBlank
       # A game built on the compiler is a block of its own (RubyCompiler::GameBlock) holding the author's block, which
       # is cut loose first. It then has no Binding to ask for the locals around it, so the compiler reads none there.
       private def shareable_if_possible(block)
+        return block if reads_outer_local?(block)
+
         if block.is_a?(RubyCompiler::GameBlock)
           materialize_block_parameters(block.setup)
           Ractor.make_shareable(block.setup)
@@ -99,6 +101,17 @@ module VBlank
         Ractor.make_shareable(block)
       rescue Ractor::IsolationError
         block
+      end
+
+      # Does +block+, or the author's block it holds, name a local of the method around it? Cut
+      # loose it would still run, with the local's value copied, but the compiler could no longer
+      # find the local in the block's Binding. Such a game is built on the Ractor that declared it,
+      # as one whose block cannot be cut loose is.
+      private def reads_outer_local?(block)
+        written = block.is_a?(RubyCompiler::GameBlock) ? block.setup : block
+        RubyCompiler::Source.reads_outer_local?(written)
+      rescue StandardError
+        false
       end
 
       # A block parameter is the one local Ruby does not check, so it is read here first.

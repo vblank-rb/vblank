@@ -40,6 +40,31 @@ module VBlank
                   scopes: found.scopes)
       end
 
+      # The nodes that read or write a local, with how many scopes out it was declared (`depth`).
+      LOCAL_NODES = [Prism::LocalVariableReadNode, Prism::LocalVariableWriteNode, Prism::LocalVariableTargetNode,
+                     Prism::LocalVariableOperatorWriteNode, Prism::LocalVariableOrWriteNode,
+                     Prism::LocalVariableAndWriteNode].freeze
+
+      # The nodes whose body is a scope of locals that reaches none outside it.
+      CLOSED_SCOPES = [Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode].freeze
+
+      # Does the block +block+ read or write a local declared outside it, a parameter of the method
+      # it is written in, say? Ruby cuts such a block loose from that method for a Ractor
+      # (`Ractor.make_shareable`) and its Binding then no longer holds the local, which the compiler
+      # reads setup's locals from.
+      def reads_outer_local?(block) = reaches_outside?(tree_of(block).node, 0)
+
+      # Does +node+, +levels+ blocks inside the block asked about, name a local declared further out
+      # than that block?
+      def reaches_outside?(node, levels)
+        return false if CLOSED_SCOPES.any? { |closed| node.is_a?(closed) }
+
+        levels += 1 if node.is_a?(Prism::BlockNode) || node.is_a?(Prism::LambdaNode)
+        return true if LOCAL_NODES.any? { |kind| node.is_a?(kind) } && node.depth >= levels
+
+        node.compact_child_nodes.any? { |child| reaches_outside?(child, levels) }
+      end
+
       # Is +method+, an UnboundMethod, written with `def`? An `attr_reader` has a line in a file and
       # no body to walk.
       def written_with_def?(method)
