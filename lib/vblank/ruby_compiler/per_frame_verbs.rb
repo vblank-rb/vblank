@@ -535,7 +535,13 @@ module VBlank
           walked.class_eval(<<~METHOD, __FILE__, __LINE__ + 1)
             def #{name}(*arguments, **keywords, &block)
               # A verb handed a block, and a helper the verb calls while it runs, run as Ruby.
-              return super(*arguments, **keywords, &block) if !outside_frame? || @ruby_compiler_walking_setup_verb
+              return super(*arguments, **keywords, &block) if !outside_frame?
+              if @ruby_compiler_walking_setup_verb
+                # Called from a line of the library written as game code (a handle's method that Ruby
+                # runs while one is walked), the verb is walked too; from any other line it runs as Ruby.
+                called_from = caller_locations(1, 1).first
+                return super(*arguments, **keywords, &block) unless RubyCompiler.library_game_line?(called_from.absolute_path.to_s, called_from.lineno)
+              end
 
               if block
                 @ruby_compiler_walking_setup_verb = true
