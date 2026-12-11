@@ -193,6 +193,10 @@ namespace :test do
   # The plain Ruby compiler's tests, on the interpreter: every test in the folders that mirror
   # lib/vblank/ruby_compiler. They are in the suite as well; this is for working on the compiler.
   #
+  # Played in processes, one per core, not in Ractors: many of these files watch setup with TracePoint or
+  # set constants in Object, which a worker Ractor refuses, so in Ractors they would run on one core.
+  # The GBA run still plays them in Ractors, which is what finds the state they share.
+  #
   # PLAIN=1 builds every game with the compiler's shortcuts off (RubyCompiler::Shortcuts), and PLAIN=place_checks,row_reuse turns
   # off those two. It is run by hand and is in no suite: a game then builds the plain way, which is slower, and the tests of what
   # a shortcut builds (the costs in test/lowering/gba) are left out, since they hold the shortcuts to their cost.
@@ -200,6 +204,7 @@ namespace :test do
   ENV["VBLANK_PLAIN"] = plain if plain
   VBlank::Testing::TestTask.new(compiler: %i[compile_emulator clear_coverage]) do |t|
     t.libs = %w[lib test]
+    t.spread_over_processes = true
     folders = plain ? "{all,interpreter}" : "{all,interpreter,lowering/gba}"
     t.test_files = FileList["test/#{folders}/vblank/ruby_compiler/test_*.rb"]
     t.heading = "the plain Ruby compiler, on the interpreter#{plain ? ", shortcuts off (#{plain})" : ''}"

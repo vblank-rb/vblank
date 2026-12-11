@@ -77,6 +77,17 @@ class TestTestTask < Minitest::Test
     assert_equal "nil", played
   end
 
+  # A task told to spread over processes is played in them even when it is given --ractor, and
+  # its tests are not handed the flag.
+  def test_a_task_told_to_spread_over_processes_is_played_in_processes_without_ractor
+    played = record_from_run(:gba, test_options: "--ractor", spread_over_processes: true) do |record|
+      "File.write(#{record.inspect}, [defined?(VBlank::Testing::Processes).inspect, " \
+        "ENV['TESTOPTS'].to_s.include?('ractor')].inspect)\n"
+    end
+
+    assert_equal '["\"constant\"", false]', played
+  end
+
   # The GBA run plays the interpreter alone, and outside Ractors it is plain minitest in one
   # process, as it was before any run could choose: --no-ractor is how one failure is chased.
   def test_a_gba_run_started_without_ractor_is_played_in_one_process
@@ -217,7 +228,7 @@ class TestTestTask < Minitest::Test
   # Plays a run of +lowering+ over one file, the source the block gives for the path it is handed,
   # which writes down something about the Ruby playing it at that path, and returns what it wrote.
   # +ruby_options+ stands for whatever YJIT switch the caller's RUBYOPT has.
-  private def record_from_run(lowering, test_options:, ruby_options: nil)
+  private def record_from_run(lowering, test_options:, ruby_options: nil, spread_over_processes: false)
     Dir.mktmpdir do |dir|
       record = File.join(dir, "written")
       probe = File.join(dir, "probe.rb")
@@ -231,6 +242,7 @@ class TestTestTask < Minitest::Test
           TestTask.new(:walking) do |t|
             t.lowering = lowering
             t.test_files = [probe]
+            t.spread_over_processes = spread_over_processes
           end
           Rake::Task[:walking].invoke
         end

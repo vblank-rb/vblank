@@ -67,7 +67,17 @@ module VBlank
       #   t.heading = "the game built as a Sega Genesis cartridge, checked against the original"
       attr_writer :heading
 
+      # Play the run's tests spread over processes (Processes), one per core, and never in Ractors,
+      # whatever TESTOPTS says. For a run whose tests set constants in Object or watch setup with
+      # TracePoint, which a worker Ractor refuses: in Ractors those files would sit on the main
+      # Ractor, on one core. It is the Ractor run of the same tests that finds the state they share,
+      # so a suite that has one keeps it beside this.
+      #
+      #   t.spread_over_processes = true
+      attr_writer :spread_over_processes
+
       def initialize(name)
+        @spread_over_processes = false
         @lowering = :gba
         @console = nil
         @heading = nil
@@ -168,14 +178,22 @@ module VBlank
       # A run whose tests are played in Ractors: one whose record allows it (Lowering::Run#ractors),
       # given --ractor. Asked of the options as given, since #option_list takes the flag out of a
       # run in processes.
-      def in_ractors? = Lowering.run_named(lowering).ractors? && given_options.split.include?("--ractor")
+      # A task told #spread_over_processes= is never in Ractors.
+      def in_ractors?
+        return false if @spread_over_processes
 
-      # A run whose tests are spread over processes (Processes): a checked run not played in
-      # Ractors, one whose record allows them included when it is not given --ractor. A game's
-      # suite that never applies RactorSettings, or TESTOPTS=--no-ractor, would otherwise play a
-      # whole checked run in one process. The GBA run, which plays the interpreter alone, is plain
-      # minitest in one process outside Ractors, as it always was.
-      def in_processes? = (Lowering.run_named(lowering).checked? || coverage_run?) && !in_ractors?
+        Lowering.run_named(lowering).ractors? && given_options.split.include?("--ractor")
+      end
+
+      # A run whose tests are spread over processes (Processes): a task told
+      # #spread_over_processes=, or a checked run not played in Ractors, one whose record allows
+      # them included when it is not given --ractor. A game's suite that never applies
+      # RactorSettings, or TESTOPTS=--no-ractor, would otherwise play a whole checked run in one
+      # process. The GBA run, which plays the interpreter alone, is plain minitest in one process
+      # outside Ractors, as it always was.
+      def in_processes?
+        (@spread_over_processes || Lowering.run_named(lowering).checked? || coverage_run?) && !in_ractors?
+      end
 
       # Ruby's coverage counts only on the main Ractor, so a COVERAGE=1 run has no Ractors, and one process would use one
       # core: it is spread over processes, each storing its own coverage for the parent to merge (test/test_helper.rb).

@@ -165,7 +165,7 @@ rake test:lowering:ps1                                          # the PlayStatio
 CONSOLE=gbc rake test:all                                       # only the runs that play games as one console (any task, TEST= too)
 VARIANT=mode_x rake test:lowering:dos                           # a run's games built as a variant of its console (any task, TEST= too)
 rake test:playthroughs                                          # one module's tests: every file in test/lowering/gba/vblank/playthroughs/
-rake test:compiler                                              # the plain Ruby compiler's tests, on the interpreter
+rake test:compiler                                              # the plain Ruby compiler's tests, on the interpreter, over processes
 VBLANK_SUITE_LOCK=checkout rake test                            # in a worktree: go ahead beside another checkout's run
 FAIL_FAST=1 rake test:all                                       # stop at the first failing test; no later run starts
 RESUME=1 rake test:all                                          # after a FAIL_FAST stop: the failed test alone, then what was left
