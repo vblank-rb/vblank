@@ -588,7 +588,7 @@ module VBlank
 
         @builder.note_walking_body(self)
         variable = @places.read(place_key(node.depth, node.name), @binding, place(node))
-        refuse_handle_read_before_set!(node) if variable && Kinds.handle_unset_for?(variable, self)
+        refuse_handle_read_before_set!(node) if variable && Kinds.handle_unset_for?(variable, self, place(node))
         return variable.read if variable
 
         @binding.local_variable_get(node.name).tap { |held| note_kept_button(held, node.name) }

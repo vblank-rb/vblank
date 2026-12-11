@@ -30,11 +30,11 @@ module VBlank
       # Is +value+ a handle of the game's own that setup made and the game never makes again, such as a table in the
       # cartridge or a sprite? A place that holds one of several is a choice (Choices), each a part setup made, and a call
       # on it a branch on which, each side calling the one it is.
-      # Is +variable+ a place that a scene body set to a handle, which +body+ (a Walk) reads without
-      # having set it?
-      def self.handle_unset_for?(variable, body)
+      # Is +variable+ a place that several scene bodies set to handles, which +body+ (a Walk) reads
+      # without having set it (FixedField#handle_unset_for?)?
+      def self.handle_unset_for?(variable, body, place)
         held = variable.is_a?(NilVariable) ? variable.fixed_field : variable
-        held.is_a?(FixedField) && held.handle_unset_for?(body)
+        held.is_a?(FixedField) && held.handle_unset_for?(body, place)
       end
 
       def self.read_only_handle?(value) = value.is_a?(DSL::Table) || value.is_a?(DSL::HardwareSprite) || value.is_a?(DSL::PackTilePictureGroup) || value.is_a?(DSL::StatusBar) || value.is_a?(DSL::Mark) || value.is_a?(DSL::Background)
@@ -81,11 +81,21 @@ module VBlank
           @held = held
           @builder = builder
           @writers = {}.compare_by_identity
+          @shared = false
+          @unwritten_reads = []
         end
 
-        # Has a body set this field, and has +body+, the walk reading it now, not set it? Ruby gives
-        # the handle the body that ran last set; the walk can only give the last body built.
-        def handle_unset_for?(body) = !@writers.empty? && !@writers.key?(body)
+        # Is this field set by several bodies to different handles, read now by +body+, a walk that
+        # has not set it? Ruby gives the handle the body that ran last set; the walk can only give
+        # the last body built. A field set by one body alone is no such case. A read made before a
+        # second body sets the field is kept (+place+ names its line) and refused when that
+        # happens (#write).
+        def handle_unset_for?(body, place)
+          return false if @writers.empty? || @writers.key?(body)
+
+          @unwritten_reads << place unless @shared
+          @shared
+        end
 
         def read = @held
 
@@ -111,7 +121,12 @@ module VBlank
         private
 
         def rebind(given)
+          unless @unwritten_reads.empty?
+            raise Refused.not_built_yet(@unwritten_reads.first, "A local that several scene bodies set to a handle of their own, read before its body sets it,")
+          end
+
           @held = given
+          @shared = true
           self
         end
       end

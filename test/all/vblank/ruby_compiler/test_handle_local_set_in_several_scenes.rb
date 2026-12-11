@@ -47,7 +47,7 @@ class TestHandleLocalSetInSeveralScenes < Minitest::Test
     screen = game_player.run(program, frames: 3).screen
     white = VBlank::Testing.shown(VBlank::Graphics::Color.resolve(:white))
 
-    assert_equal white, screen.pixel(66, 18)
+    assert_equal [0, 0, white], [screen.pixel(10, 18), screen.pixel(2, 2), screen.pixel(66, 18)]
   end
 
   # Ruby gives the body the handle the body that ran last set, which the build cannot know.
@@ -69,7 +69,27 @@ class TestHandleLocalSetInSeveralScenes < Minitest::Test
       end
     end
 
-    assert_includes error.message, "hero"
-    assert_includes error.message, "before this body sets it"
+    assert_includes error.message, "test_handle_local_set_in_several_scenes.rb:64"
+    assert_includes error.message, "read before"
+  end
+
+  # A local set once (by one scene) and read by the loop or another scene builds as it always did.
+  def test_a_handle_local_set_by_one_scene_is_read_by_another_scene
+    program = compiled_program do
+      screen :tiled
+      image(:dot, "#" => :white) { "#{'#' * 8}\n" * 8 }
+      hero = nil
+      which = var :which, 0
+      seen = var :seen, 0
+      scene :first do
+        hero = sprite :only_hero, image: :dot, at: [8, 16]
+        which = 1
+      end
+      scene :second do
+        seen = hero.x
+      end
+      game_loop { call({ 0 => :first, 1 => :second }, number: :which) }
+    end
+    assert_equal 8, game_player.run(program, frames: 8).var(:seen)
   end
 end
