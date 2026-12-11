@@ -836,7 +836,8 @@ module VBlank
           note_kind(held)
           return undecide(held) unless @pool && (held.nil? || (held.is_a?(PooledArray) && held.pool.equal?(@pool)))
 
-          store_row(value) unless @pool.one_row?
+          # A place that may be nil still keeps whether it holds an Array, with one row too.
+          store_row(value) unless @pool.one_row? && !or_nil?
           self
         end
 
