@@ -39,35 +39,37 @@ module ListReadCostGames
       j = 0
       k = 0
       m = 0
+      reading = reads
+      way = index
       game_loop do
         t = (t + 1) & 31
         i = t
         j = (t + 3) & 31
         k = (t + 5) & 31
         m = (t + 7) & 31
-        if reads && index == :variable
+        if reading && way == :variable
           x = a[i]
           x = b[j]
           x = c[k]
           x = d[m]
-        elsif reads && index == :mask
+        elsif reading && way == :mask
           x = a[(t + 1) & 31]
           x = b[(t + 3) & 31]
           x = c[(t + 5) & 31]
           x = d[(t + 7) & 31]
-        elsif reads && index == :written
+        elsif reading && way == :written
           x += a[1]
           x += b[2]
           x += c[3]
           x += d[4]
-        elsif reads && index == :named
+        elsif reading && way == :named
           x += i
           x += j
           x += k
           x += m
-        elsif index == :count
+        elsif way == :count
           repeat(8) do |n|
-            if reads
+            if reading
               x = a[n]
               x = b[n]
               x = c[n]

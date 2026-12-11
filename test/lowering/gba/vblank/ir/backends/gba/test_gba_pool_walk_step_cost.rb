@@ -21,12 +21,14 @@ class TestGBAPoolWalkStepCost < Minitest::Test
       sprite_fields = drawn ? { x: 0, y: 0, image: :floor } : {}
       things = pool :thing, a: 0, b: 0, c: 0, capacity: 24, **sprite_fields
       24.times { things.spawn(a: 1, b: 2, c: 3) }
+      walking = walked
+      moved_fields = fields
       game_loop do
-        if walked
+        if walking
           things.each do |t|
-            t.a += 1 if fields >= 1
-            t.b += 1 if fields >= 2
-            t.c += 1 if fields >= 3
+            t.a += 1 if moved_fields >= 1
+            t.b += 1 if moved_fields >= 2
+            t.c += 1 if moved_fields >= 3
           end
         end
       end

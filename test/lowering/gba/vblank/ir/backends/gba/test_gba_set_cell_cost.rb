@@ -28,13 +28,15 @@ class TestGBASetCellCost < Minitest::Test
       tiles :set, images
       field = background :field, tiles: :set, map: Array.new(28) { Array.new(32) { 0 } }
       step = var :step, 0
+      working_out = worked_out
+      mask = count - 1
       game_loop do
         step += 1
         WRITES.times do |at|
-          if worked_out
-            field.set_tile at, 3, (step + at) & (count - 1)
+          if working_out
+            field.set_tile at, 3, (step + at) & mask
           else
-            field.set_tile at, 3, (at * 5) & (count - 1)
+            field.set_tile at, 3, (at * 5) & mask
           end
         end
       end
