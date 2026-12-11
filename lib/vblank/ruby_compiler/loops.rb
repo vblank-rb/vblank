@@ -913,7 +913,8 @@ module VBlank
           walk.with_scopes_held(held) do
             walk.walk_block_played(block, given, repeat: node.name == :repeat && receiver.equal?(@builder),
                                                  every: node.name == :every && receiver.equal?(@builder),
-                                                 read_where_used: node.name == :drawing_for_local_player)
+                                                 read_where_used: node.name == :drawing_for_local_player,
+                                                 answer: node.name == :layer && !unused?(node))
           end
         end
       end
@@ -959,7 +960,7 @@ module VBlank
       end
 
       # Walks +block+ given +given+, as code the game runs on some passes or rounds alone.
-      def walk_block_played(block, given, repeat: false, every: false, read_where_used: false)
+      def walk_block_played(block, given, repeat: false, every: false, read_where_used: false, answer: false)
         body = block.body
         nexts = body && jump_of_block?(body, Prism::NextNode)
         breaks = body && jump_of_block?(body, Prism::BreakNode)
@@ -968,7 +969,7 @@ module VBlank
             if nexts || (every && breaks)
               in_one_round_loop(repeat_leaves: repeat && breaks, break_ends_round: every) { statement(body) }
             else
-              body && statement(body)
+              body && (answer ? value(body) : statement(body))
             end
           end
         end
