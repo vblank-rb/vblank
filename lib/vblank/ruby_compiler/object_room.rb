@@ -116,6 +116,7 @@ SEARCH_FROM_CURSOR_AT = 16
         @full_stops = []
         @field_kinds = samples.transform_values { nil }
         samples.each { |name, sample| note_field_start(name, sample, place) }
+        note_learnt_fractions
         @pinned = {}.compare_by_identity
         @pinned_at = {}.compare_by_identity
         @unheld = {}
@@ -425,6 +426,11 @@ SEARCH_FROM_CURSOR_AT = 16
 
         refuse_other_object!(name, value, place) if value.is_a?(Kinds::Made) || Kinds::MadeVariable.keepable?(value)
         given = value.is_a?(Kinds::OrNil) ? value.kind : Kinds.of(value)
+        return note_fraction_given(name) if field == :number && given == :fraction
+        if field == :fraction && given == :number && !value.is_a?(Kinds::OrNil)
+          value = fraction_of(value)
+          given = :fraction
+        end
         unless value.nil? || given == field
           raise Refused.not_built_yet(place, "A field of #{kind_words} that holds #{Kinds::Variable::KIND_WORDS.fetch(field)}, then " \
                                              "is given #{Kinds::Variable::KIND_WORDS.fetch(given) { Kinds::Variable.class_words(value) }} (another kind),")
@@ -582,6 +588,23 @@ SEARCH_FROM_CURSOR_AT = 16
         set_kind(name, kind, place) if kind
         @builder.choices.note_given(field_site(name), sample, place) if kind == :choice && !sample.is_a?(FieldOfKind)
       end
+
+      # The fields the builds before found given a fraction after they held whole numbers hold
+      # fractions from the start.
+      def note_learnt_fractions
+        @builder.compiled_places.room_fractions(@kind.name).each do |name|
+          @field_kinds[name] = :fraction if @field_kinds[name] == :number
+        end
+      end
+
+      # The field +name+, which holds whole numbers, is given a fraction: the next build starts it
+      # as one of fractions, and this build, which is thrown away, goes on.
+      def note_fraction_given(name)
+        @builder.compiled_places.note_found(Places::FieldFractionKey.new(kind_name: @kind.name, field: name))
+      end
+
+      # +value+, a whole number, as the fraction a field of fractions keeps.
+      def fraction_of(value) = value.is_a?(DSL::Value) ? value.to_f : Float(value)
 
       # The field +name+ holds one of several objects.
       def note_undecided(name)

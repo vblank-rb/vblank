@@ -60,6 +60,14 @@ module VBlank
       # The fields of the Struct named +kind_name+ that the builds before found hold fractions (DrawnFractionKey).
       def drawn_fractions(kind_name) = known_of(DrawnFractionKey).select { |key| key.kind_name == kind_name }.map(&:field)
 
+      # A field, +field+, of the objects of the class named +kind_name+ that live in a room, that
+      # the game was found to give a fraction: its list in the room keeps fractions (ObjectRoom).
+      FieldFractionKey = Data.define(:kind_name, :field)
+
+      # The fields of the class named +kind_name+ that the builds before found hold fractions
+      # (FieldFractionKey).
+      def room_fractions(kind_name) = known_of(FieldFractionKey).select { |key| key.kind_name == kind_name }.map(&:field)
+
       # The items the Arrays of objects of the class named +kind_name+ have room for, as far as the builds before found.
       def objects_held(kind_name) = known_of(ObjectsHeldKey).select { |key| key.kind_name == kind_name }.sum(&:capacity)
 
