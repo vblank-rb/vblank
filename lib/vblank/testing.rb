@@ -283,22 +283,24 @@ module VBlank
     # the run (SkipsByReason).
     #
     # It is a plain Minitest::Skip with a mark on it, not a kind of its own: minitest counts a
-    # run's skips by the exact class of each, so one of its own would go uncounted. The mark is this
-    # module, extending the one skip, which Marshal carries from the process that played the test to
-    # the one that reports it (Testing::Processes). `raise MissingFeature, "why"` raises one.
+    # run's skips by the exact class of each, so one of its own would go uncounted. The mark is the
+    # skip's own +skip_mark+, an instance variable, which Marshal carries from the process that
+    # played the test to the one that reports it (Testing::Processes) and a Ractor's copy keeps.
+    # A module extending the skip would not do: Ruby 4.1's copy between Ractors drops it.
+    # `raise MissingFeature, "why"` raises one.
     module MissingFeature
-      def self.exception(message) = Minitest::Skip.new(message).extend(MissingFeature)
+      def self.exception(message) = Minitest::Skip.new(message).tap { |skip| skip.skip_mark = MissingFeature }
 
       # Whether +failure+ is one.
-      def self.===(failure) = failure.is_a?(Minitest::Skip) && failure.is_a?(MissingFeature)
+      def self.===(failure) = failure.is_a?(Minitest::Skip) && failure.skip_mark.equal?(MissingFeature)
     end
 
     # What this machine lacks, marked as MissingFeature is. `skip_on_this_machine "why"` raises one.
     module NotOnThisMachine
-      def self.exception(message) = Minitest::Skip.new(message).extend(NotOnThisMachine)
+      def self.exception(message) = Minitest::Skip.new(message).tap { |skip| skip.skip_mark = NotOnThisMachine }
 
       # Whether +failure+ is one.
-      def self.===(failure) = failure.is_a?(Minitest::Skip) && failure.is_a?(NotOnThisMachine)
+      def self.===(failure) = failure.is_a?(Minitest::Skip) && failure.skip_mark.equal?(NotOnThisMachine)
     end
   end
 end
@@ -340,6 +342,14 @@ if ENV.delete(VBlank::Testing::Lowering::STOPS_AT_FAILURE_SETTING)
     end
   end
   Minitest.extensions << "fail_fast"
+end
+
+module Minitest
+  class Skip
+    # Which kind of skip this is, Testing::MissingFeature or Testing::NotOnThisMachine; nil for
+    # any other. An instance variable, because it must outlive the copy a Ractor makes.
+    attr_accessor :skip_mark
+  end
 end
 
 # Must run after the files above, which define constants of their own, and before any Ractor starts: see RUBY_BEFORE_4_1's file.
