@@ -501,7 +501,9 @@ end
 - **VBlank adds `capacity:` to `Array.new`, and two settings you can leave out.** A console sets a
   list's memory aside before the game starts, so a list cannot grow as a Ruby Array does: an Array
   that game code adds to needs `capacity:`, the most items it can hold. `Array.new(4, 0,
-  capacity: 8)` starts with 4 items and has room for 8. Each setting is told in full in
+  capacity: 8)` starts with 4 items and has room for 8. On `plain_ruby: :compiled`, an Array with no
+  `capacity:` has room for 16 items in all (`ArrayRoom::DEFAULT_ROOM`), and the game stops when it is full.
+  Each setting is told in full in
   `lists.md`, with what the Array builds as:
   - `width: :byte` or `width: :half` keeps each item in less memory. A number too big for the slot
     keeps its low bits, with no error: 200 in a `:byte` reads back as -56.

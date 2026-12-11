@@ -246,7 +246,7 @@ Limits: see [Refused › Hashes](#hashes-1).
 
 ## Arrays
 
-An Array that game code changes is a list the game keeps, named after its local: `trail`, or `walker_trail` in a file `walker.rb`. A console sets the memory of a list aside before the game starts, so an Array that game code adds to needs `capacity:`, the most items it can hold. `Array.new(4, 0, capacity: 8)` starts with 4 items and has room for 8, and `[3, 1, 4]` has 3 items and no room for more.
+An Array that game code changes is a list the game keeps, named after its local: `trail`, or `walker_trail` in a file `walker.rb`. A console sets the memory of a list aside before the game starts, so an Array that game code adds to needs `capacity:`, the most items it can hold. `Array.new(4, 0, capacity: 8)` starts with 4 items and has room for 8, and `[3, 1, 4]` has 3 items and no room for more. With `plain_ruby: :compiled`, an Array with no `capacity:` has room for 16 items in all, and the game stops when it is full.
 
 ```ruby
 screen :bitmap
