@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 
 # The color's eight lists of sprite colours. A game whose sprites wear more lists than eight
 # still builds: each list borrows one of the eight as a sprite wearing it is placed
@@ -8,6 +9,8 @@ require "test_helper"
 # play that on every lowering). What cannot fit is a set given to `colors_in_use` with more than
 # eight lists, since a set's lists are shown together; that is refused here, naming the set.
 class TestGBCSpriteLists < Minitest::Test
+  include CompiledProgram
+
   GBC = VBlank::IR::Backends::GBC
 
   SHIP = Array.new(64) { |i| (i % 8) < 4 ? :red : :green }.freeze
@@ -158,10 +161,10 @@ class TestGBCSpriteLists < Minitest::Test
   # A pool of things each wearing one of +count+ lists, all of them in one set, beside a set of one.
   def one_set_of(count)
     names = (0...count).map { |n| :"set#{n}" }
-    builder = Builder.new
-    builder.instance_eval do
+    ship_art = SHIP
+    compiled_program do
       screen :tiled
-      image :ship, width: 8, height: 8, data: SHIP, colors: %i[transparent red green]
+      image :ship, width: 8, height: 8, data: ship_art, colors: %i[transparent red green]
       names.each_with_index { |name, n| colors name, [:transparent, Color.rgb(n, 31 - n, 5), Color.rgb(31 - n, n, 9)] }
       things = pool :thing, x: 0, y: 0, kind: 0, capacity: 2, image: :ship
       things.spawn x: 40, y: 40, kind: 0
@@ -170,7 +173,5 @@ class TestGBCSpriteLists < Minitest::Test
         things.each { |thing| thing.draw_with names, showing: thing.kind }
       end
     end
-    builder.finalize_program
-    builder.program
   end
 end

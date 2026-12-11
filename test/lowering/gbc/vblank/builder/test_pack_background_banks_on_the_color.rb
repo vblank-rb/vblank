@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 require "pack_background_tests"
 
 # A background from the data pack in banks of four colours, as the Color's cartridge holds it. The
@@ -11,6 +12,7 @@ require "pack_background_tests"
 # in the Color's eight. That it shows the decoded cells is TestPackBackgrounds's, on every run.
 class TestPackBackgroundBanksOnTheColor < Minitest::Test
   include PackBackgroundGames
+  include CompiledProgram
 
   GBC = VBlank::IR::Backends::GBC
 
@@ -71,8 +73,7 @@ class TestPackBackgroundBanksOnTheColor < Minitest::Test
     hut_lists = HUT_LISTS
     blank = VBlank::Original::MapCell::Cell.new(tile: 0, bank: 3)
     drawn = VBlank::Original::MapCell::Cell.new(tile: 1, bank: 3)
-    b = Builder.new
-    b.instance_eval do
+    compiled_program do
       screen :tiled
       pack = data_pack from: from, version: "1" do |slots|
         slots.tiles :video, at: TILES_AT, count: shown.video.length
@@ -93,33 +94,36 @@ class TestPackBackgroundBanksOnTheColor < Minitest::Test
         world.set_cell 3, 0, blank if step == 2
         world.set_cell 4, 0, drawn if step == 3
       end
-      unless inside_scene
-        field.call
-        next game_loop do
+      if inside_scene
+        # A bar every scene shows, of a tile that draws nothing: asked for before any scene's lists.
+        image :bar_blank, width: 8, height: 8, colors: [:transparent, :white], places: Array.new(64, 0)
+        tiles :bar_tiles, { "." => :bar_blank }
+        status_bar :bar, tiles: :bar_tiles, map: ["." * 20, "." * 20], top: screen_height - 16
+        hut_lists.each_with_index do |list, at|
+          image :"hut_#{at}", width: 8, height: 8, colors: list, places: Array.new(64) { |i| 1 + ((i + at) % 3) }
+        end
+        tiles :hut_tiles, { "a" => :hut_0, "b" => :hut_1 }
+        scene(:field) { field.call }
+        scene(:hut) { background :hut, tiles: :hut_tiles, map: ["ab"] }
+        var :state, 0
+        game_loop do
           wait_vblank
-          step.store!(step + 1)
+          step += 1
+          call({ 0 => :field, 1 => :hut }, number: :state)
+        end
+      else
+        world = background :world, tiles: pack[:video], map: pack[:map], colors: pack[:palette], across: shown.across,
+                                   set_cells: [blank, drawn]
+        walks = Array.new(8) { |at| [:"palette_#{at}", color_walk(:"palette_#{at}", from: :black, steps: COLOR_WALK_STEPS)] }.to_h
+        world.draw_with(walks, showing: step)
+        game_loop do
+          wait_vblank
+          step += 1
+          world.set_cell 3, 0, blank if step == 2
+          world.set_cell 4, 0, drawn if step == 3
         end
       end
-
-      # A bar every scene shows, of a tile that draws nothing: asked for before any scene's lists.
-      image :bar_blank, width: 8, height: 8, colors: [:transparent, :white], places: Array.new(64, 0)
-      tiles :bar_tiles, { "." => :bar_blank }
-      status_bar :bar, tiles: :bar_tiles, map: ["." * 20, "." * 20], top: screen_height - 16
-      hut_lists.each_with_index do |list, at|
-        image :"hut_#{at}", width: 8, height: 8, colors: list, places: Array.new(64) { |i| 1 + ((i + at) % 3) }
-      end
-      tiles :hut_tiles, { "a" => :hut_0, "b" => :hut_1 }
-      scene(:field) { field.call }
-      scene(:hut) { background :hut, tiles: :hut_tiles, map: ["ab"] }
-      var :state, 0
-      game_loop do
-        wait_vblank
-        step.store!(step + 1)
-        call({ 0 => :field, 1 => :hut }, number: :state)
-      end
     end
-    b.finalize_program
-    b.program
   end
 
   # The same in a scene of its own, beside a scene drawn from two other lists: ten lists between
