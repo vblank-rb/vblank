@@ -18,11 +18,14 @@ class TestStructArray < Minitest::Test
   STRUCT_PARTS = %w[Spark Drop Coin Stone FlockPart HatcheryPart KeptTally HandedPush Arrow BackTile FrontTile
                     LayeredGuard Flag PlainDrop PlainMover PlainSpeeds PlainBlockMover].freeze
 
-  private def game_of(&) = VBlank.game("STRUCTS", consoles: %i[gba], plain_ruby: :compiled, allow: STRUCT_PARTS, &)
+  private def game_of(&) = VBlank.game("STRUCTS", consoles: [game_console], plain_ruby: :compiled, allow: STRUCT_PARTS, &)
+
+  # The tree the game plays as on this run's console, as a game file's is built for it.
+  private def program_of(game) = game.program(console: game_console, for_computer: computer_run?, variant: VBlank::Testing.variant)
 
   private def played(frames:, &)
     player = game_player
-    player.run(game_of(&).program(console: :gba), frames: frames)
+    player.run(program_of(game_of(&)), frames: frames)
     player
   end
 
@@ -218,7 +221,7 @@ class TestStructArray < Minitest::Test
           files[0].save
         end
       end
-    end.program(console: :gba)
+    end.then { |game| program_of(game) }
     store = SaveImage.new
     game_player(save: store).input_each_frame(&presses_from_first_pass({ 2 => :a })).run(program, frames: 8)
     loaded = game_player(save: store).run(program, frames: 2)
@@ -242,7 +245,7 @@ class TestStructArray < Minitest::Test
           mode = :play
           call mode
         end
-      end.program(console: :gba)
+      end.then { |game| program_of(game) }
     end
 
     assert_match(/not held by one local of the game block/, error.message)
@@ -269,7 +272,7 @@ class TestStructArray < Minitest::Test
         mode = :play
         call mode
       end
-    end.program(console: :gba)
+    end.then { |game| program_of(game) }
     store = SaveImage.new
     game_player(save: store).input_each_frame(&presses_from_first_pass({ 2 => :a, 4 => :a })).run(program, frames: 8)
     loaded = game_player(save: store).run(program, frames: 2)
@@ -293,7 +296,7 @@ class TestStructArray < Minitest::Test
           mode = :play
           call mode
         end
-      end.program(console: :gba)
+      end.then { |game| program_of(game) }
     end
 
     assert_match(/`keep part:`/, error.message)
@@ -916,6 +919,11 @@ class TestStructArray < Minitest::Test
     error = assert_raises(VBlank::IR::ProgramError) do
       played(frames: 1) do
         screen :tiled
+        image :brick, "#" => :orange do
+          "########\n" * 8
+        end
+        tiles :ground, "#" => :brick
+        background :level, tiles: :ground, map: "##########"
         colors :hurt, %i[transparent red]
         sparks = Array.new(capacity: 4)
         game_loop do
