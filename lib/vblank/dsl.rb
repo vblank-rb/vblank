@@ -40,8 +40,8 @@ require_relative "dsl/save_data"
 require_relative "dsl/random_numbers"      # The random-number stream, for a save_data record to keep
 require_relative "dsl/table"
 require_relative "dsl/field_ref"
-VBlank.require_game_file "dsl/pool"
-VBlank.require_game_file "dsl/struct_array"  # An Array of Structs game code changes, kept as a pool
+require_relative "dsl/pool"
+require_relative "dsl/struct_array"  # An Array of Structs game code changes, kept as a pool
 require_relative "dsl/direction"
 require_relative "dsl/grid"
 require_relative "dsl/sprite"

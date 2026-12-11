@@ -523,6 +523,8 @@ module VBlank
       dsl/sprite
       dsl/hardware_sprite
       dsl/background
+      dsl/pool
+      dsl/struct_array
       effects/packs/screen_shake
       effects/packs/pulse
       effects/packs/follow_camera
