@@ -765,7 +765,25 @@ gem or VBlank is left alone.
 
 ## What is refused, and what to write instead
 
-Each is a friendly error naming the line.
+Each is a friendly error naming the line, on `plain_ruby: :rewritten`.
+
+`plain_ruby: :compiled` builds these as Ruby does, so no row below is an error there. Each is held to
+Ruby's answers, pass by pass, in `test/all/vblank/ruby_compiler/test_guide_examples_answers.rb`, and
+PLAIN_RUBY.md shows each working under "Looks refused, but works":
+
+- `next` leaving a game block under a game test, and `break` out of `3.times` under one;
+- `counts[0] &&= value` and `flags[:open] ||= true`;
+- `v = h.values` kept in a name;
+- `trail = []` then `trail << x` (room for 16 items, and the game stops when it is full), `Array.new(8)`
+  (each item nil), `Array.new(n, 0)` with a game number `n`, and an Array holding Arrays
+  (`grid[0][1] += 1`);
+- `rotate!`, and `==`, `eql?` and `!=` of two Arrays the game keeps;
+- `x = if ...` with no `else` (nil where the test fails), and `case hp in Integer => n if n > 2`;
+- `[a, b].find { ... }`, `max_by` and `min_by` of game numbers;
+- `"HP #{hp}".center(12)` of text that holds a game number;
+- on an Array of Structs, `min_by`, `sort_by!` inside a walk of it, `clamp` of a thing, and a `<=>` that
+  adds fields, given to `sort!`;
+- an instance variable that only a `func` gives a value, read in the game loop.
 
 | written | write instead |
 |---|---|

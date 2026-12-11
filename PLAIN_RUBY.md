@@ -4,7 +4,7 @@
 
 When a line cannot work, VBlank stops the build with a message. The message names the line and tells you what to write instead. A few lines build with no message and do something you do not expect.
 
-The three lists at the end of this page give each case: [Refused](#refused), [Builds, but surprises you](#builds-but-surprises-you) and [What costs more](#what-costs-more).
+The lists at the end of this page give each case: [Looks refused, but works](#looks-refused-but-works), [Refused](#refused), [Builds, but surprises you](#builds-but-surprises-you) and [What costs more](#what-costs-more).
 
 ## Built now, or played later
 
@@ -395,6 +395,394 @@ A number that a verb goes on showing follows the game as it changes, also where 
 - The game works the number out in steps, such as a test (`flag == 0 ? low : high`).
 - `draw_text` is given words that setup works out (`label = "S #{score}"`), not words written out or kept in a constant.
 
+## Looks refused, but works
+
+These lines can look like a game cannot run them. With `plain_ruby: :compiled` they build, and they do what Ruby does. The default way, `plain_ruby: :rewritten`, refuses them. Open a row to see the code and what it does.
+
+### Tests that work
+
+<details>
+<summary><code>x = if ... end</code> with no <code>else</code></summary>
+
+When the test fails, the answer is nil, as in Ruby. Ask `shown.nil?`, or give a number with `shown || 0`.
+
+```ruby
+screen :bitmap
+hp = 3
+shown = 0
+game_loop do
+  hp -= 1 if pressed(:a)
+  shown = if hp > 1 then 5 end
+  clear_screen :black if shown.nil?
+end
+```
+
+</details>
+
+<details>
+<summary><code>case hp in Integer =&gt; n</code></summary>
+
+A pattern can name the number, and an `if` after it can test the name.
+
+```ruby
+screen :bitmap
+hp = 3
+shown = 0
+game_loop do
+  hp -= 1 if pressed(:a)
+  case hp
+  in Integer => n if n > 2 then shown = n
+  else shown = 0
+  end
+end
+```
+
+</details>
+
+### Text that works
+
+<details>
+<summary><code>"HP #{hp}".center(12)</code></summary>
+
+The text can hold a number that the game changes, and `center`, `ljust` and `rjust` pad it as Ruby pads it. Draw the padded text as it is.
+
+```ruby
+screen :bitmap
+hp = 3
+game_loop do
+  hp -= 1 if pressed(:a)
+  draw_text "HP #{hp}".center(12), 10, 10, :white
+end
+```
+
+</details>
+
+### Loops that work
+
+<details>
+<summary><code>next</code> out of <code>game_loop</code> under a game test</summary>
+
+`next` ends the pass there, as in Ruby. The lines after it do not run on that pass.
+
+```ruby
+screen :bitmap
+hp = 3
+game_loop do
+  hp -= 1 if pressed(:a)
+  next if hp > 2
+  clear_screen :black
+end
+```
+
+</details>
+
+<details>
+<summary><code>break</code> on a game test in <code>3.times</code></summary>
+
+`break` ends `3.times` at once, as in Ruby, also where the test is one that the game makes.
+
+```ruby
+screen :bitmap
+hp = 3
+total = 0
+game_loop do
+  hp -= 1 if pressed(:a)
+  3.times do |i|
+    break if hp > i
+    total += 1
+  end
+end
+```
+
+</details>
+
+### Arrays that work
+
+<details>
+<summary><code>trail = []</code>, then <code>trail &lt;&lt; x</code></summary>
+
+An empty Array that the game adds to has room for 16 items. When it is full and the game adds one more, the game stops and tells you. To make more room, write `Array.new(capacity: 32)`.
+
+```ruby
+screen :bitmap
+trail = []
+game_loop do
+  trail << 1 if trail.size < 16
+end
+```
+
+</details>
+
+<details>
+<summary><code>Array.new(8)</code></summary>
+
+Each item is nil, as in Ruby. Give an item a number before you use it as a number, and ask `slots[1].nil?` to tell. To start with numbers, write `Array.new(8, 0)`.
+
+```ruby
+screen :bitmap
+slots = Array.new(8)
+game_loop do
+  slots[0] = 1
+  slots[0] += 1 if slots[1].nil?
+end
+```
+
+</details>
+
+<details>
+<summary><code>Array.new(n, 0)</code> with a game number</summary>
+
+The Array starts with as many items as `n` is on that pass, each of them 0.
+
+```ruby
+screen :bitmap
+n = 4
+game_loop do
+  n += 1 if pressed(:a)
+  row = Array.new(n, 0)
+  row[0] += 1
+end
+```
+
+</details>
+
+<details>
+<summary><code>rotate!</code></summary>
+
+`rotate!` moves each item one place to the left, and the first item goes to the end, as in Ruby.
+
+```ruby
+screen :bitmap
+marks = [3, 1, 4]
+game_loop do
+  marks.rotate!
+end
+```
+
+</details>
+
+<details>
+<summary><code>a == b</code> on two Arrays the game keeps</summary>
+
+Two Arrays are equal when their items are, as in Ruby. `eql?` and `!=` work the same way.
+
+```ruby
+screen :bitmap
+a = [1, 2]
+b = [1, 2]
+same = 0
+game_loop do
+  a[0] += 1 if pressed(:a)
+  b[1] += 1 if pressed(:b)
+  same = 1 if a == b
+end
+```
+
+</details>
+
+<details>
+<summary><code>grid[0][1] += 1</code> on Arrays inside an Array</summary>
+
+Each inner Array is one Array, as in Ruby. A change to one of its items is a change the game keeps.
+
+```ruby
+screen :bitmap
+grid = [[0, 0], [0, 0]]
+game_loop do
+  grid[0][1] += 1 if pressed(:a)
+end
+```
+
+</details>
+
+<details>
+<summary><code>[a, b].find { ... }</code> with game numbers</summary>
+
+`find` gives the first item that the test accepts, and nil when none is, as in Ruby.
+```ruby
+screen :bitmap
+a = 1
+b = 2
+pick = 0
+game_loop do
+  a += 1
+  pick = [a, b].find { |n| n > 2 }
+  pick = 0 if pick.nil?
+end
+```
+
+</details>
+
+<details>
+<summary><code>max_by</code> and <code>min_by</code> on game numbers</summary>
+
+They give the item with the biggest or the smallest answer of the block, as in Ruby.
+
+```ruby
+screen :bitmap
+a = 1
+b = 2
+best = 0
+game_loop do
+  a += 1
+  best = [a, b].max_by { |n| n }
+end
+```
+
+</details>
+
+### Hashes that work
+
+<details>
+<summary><code>v = h.values</code> of a game Hash</summary>
+
+`values` gives an Array of what the Hash holds on that pass, and `sum` adds it up, as in Ruby.
+
+```ruby
+screen :bitmap
+h = { a: 1, b: 2 }
+total = 0
+game_loop do
+  h[:a] += 1
+  v = h.values
+  total = v.sum
+end
+```
+
+</details>
+
+### Arrays of Structs that work
+
+<details>
+<summary><code>min_by</code> of an Array of Structs</summary>
+
+It gives the thing with the smallest answer of the block, as in Ruby.
+```ruby
+Spark = Struct.new(:x, :y)
+screen :bitmap
+sparks = Array.new(capacity: 8)
+game_loop do
+  sparks << Spark.new(1, 2) if sparks.size < 8
+  low = sparks.min_by { |s| s.y }
+  clear_screen :black if low.nil?
+end
+```
+
+</details>
+
+<details>
+<summary>Sorting an Array of Structs inside a walk of it</summary>
+
+`sort_by!` in the block of `each` sorts the Array, as in Ruby. The walk goes on with the Array in its new order.
+
+```ruby
+Spark = Struct.new(:x, :y)
+screen :bitmap
+sparks = Array.new(capacity: 8)
+game_loop do
+  sparks << Spark.new(1, 2) if sparks.size < 8
+  sparks.each do |s|
+    s.y += 1
+    sparks.sort_by! { |t| t.y }
+  end
+end
+```
+
+</details>
+
+<details>
+<summary><code>s.clamp(low, high)</code> of a thing</summary>
+
+A Struct with a `<=>` of its own, and `Comparable`, answers `clamp` as in Ruby. It gives `low` or `high` where the thing is outside them.
+
+```ruby
+Spark = Struct.new(:x, :y) do
+  include Comparable
+  def <=>(other) = y <=> other.y
+end
+screen :bitmap
+sparks = Array.new(capacity: 8)
+low = Spark.new(0, 0)
+high = Spark.new(0, 9)
+game_loop do
+  sparks << Spark.new(1, 2) if sparks.size < 8
+  sparks.each { |s| s.y = s.clamp(low, high).y }
+end
+```
+
+</details>
+
+<details>
+<summary>A <code>&lt;=&gt;</code> that adds fields, in <code>sort!</code></summary>
+
+`sort!` asks the `<=>` of the Struct, as Ruby does.
+```ruby
+Spark = Struct.new(:x, :y) do
+  include Comparable
+  def <=>(other) = (x + y) <=> (other.x + other.y)
+end
+screen :bitmap
+sparks = Array.new(capacity: 8)
+game_loop do
+  sparks << Spark.new(1, 2) if sparks.size < 8
+  sparks.sort!
+end
+```
+
+</details>
+
+### Parts that work
+
+<details>
+<summary>Read <code>@point</code> that a <code>func</code> sets</summary>
+
+The `func` runs when the game calls it, so `@point` holds its Struct after `call :place`, as in Ruby.
+
+```ruby
+Point = Struct.new(:x, :y)
+screen :bitmap
+func(:place) { @point = Point.new(5, 5) }
+game_loop do
+  call :place
+  draw_rect_at @point.x, @point.y, 2, 2, :white
+end
+```
+
+</details>
+
+### Settings that work
+
+<details>
+<summary><code>counts[0] &amp;&amp;= value</code> on a number</summary>
+
+A number is always true, so `&&=` sets it, as in Ruby.
+
+```ruby
+screen :bitmap
+counts = [0, 0]
+game_loop do
+  counts[1] += 1
+  counts[0] &&= counts[1]
+end
+```
+
+</details>
+
+<details>
+<summary><code>flags[:open] ||= true</code> on <code>false</code></summary>
+
+`||=` sets the item when it holds `false` or nil, and leaves it when it holds `true`, as in Ruby.
+
+```ruby
+screen :bitmap
+flags = { open: false }
+game_loop do
+  flags[:open] ||= true if pressed(:a)
+end
+```
+
+</details>
+
 ## Refused
 
 VBlank stops the build at each of these lines, before it builds anything. Each message ends with the file and the line, which this page leaves out. Open a row to see why, the refused code, the message, and the fix.
@@ -579,86 +967,6 @@ end
 </details>
 
 <details>
-<summary>Don't: <code>x = if ... end</code> with no <code>else</code>. Do: add an <code>else</code></summary>
-
-When the test fails, Ruby gives nil, and a game has no nil.
-
-Refused:
-
-```ruby
-screen :bitmap
-hp = 3
-shown = 0
-game_loop do
-  hp -= 1 if pressed(:a)
-  shown = if hp > 1 then 5 end
-end
-```
-
-VBlank says:
-
-```
-`x = if ...` needs an `else`. Without one, x has no number when the test fails, and a game has no nil. To fix this, add an `else`.
-```
-
-Write instead:
-
-```ruby
-screen :bitmap
-hp = 3
-shown = 0
-game_loop do
-  hp -= 1 if pressed(:a)
-  shown = if hp > 1 then 5 else 0 end
-end
-```
-
-</details>
-
-<details>
-<summary>Don't: <code>case hp in Integer =&gt; n</code>. Do: <code>in</code> with numbers or ranges</summary>
-
-The game can match a number it keeps only against numbers, ranges, symbols and constants.
-
-Refused:
-
-```ruby
-screen :bitmap
-hp = 3
-shown = 0
-game_loop do
-  hp -= 1 if pressed(:a)
-  case hp
-  in Integer => n if n > 2 then shown = 1
-  else shown = 2
-  end
-end
-```
-
-VBlank says:
-
-```
-This `case ... in` asks about a number the game keeps. The game can match that number only against numbers, ranges, symbols and constants, with `|` between them. To fix this, write one of those after `in`. Or write tests with `case ... when`: `case` with no subject, then `when hp > 3 then`.
-```
-
-Write instead:
-
-```ruby
-screen :bitmap
-hp = 3
-shown = 0
-game_loop do
-  hp -= 1 if pressed(:a)
-  case hp
-  in 3.. then shown = 1
-  else shown = 2
-  end
-end
-```
-
-</details>
-
-<details>
 <summary>Don't: <code>hp.fdiv(2)</code>. Do: <code>hp.to_f / 2</code></summary>
 
 A number the game keeps does not have `fdiv`.
@@ -815,41 +1123,6 @@ end
 ### Text and symbols
 
 <details>
-<summary>Don't: <code>"HP #{hp}".center(12)</code>. Do: <code>draw_text "HP #{hp}", :center, ...</code></summary>
-
-The game works out `hp` as it plays, so the letters of the text are not known while VBlank builds the game. The game can only draw such text.
-
-Refused:
-
-```ruby
-screen :bitmap
-hp = 3
-game_loop do
-  hp -= 1 if pressed(:a)
-  draw_text "HP #{hp}".center(12), 10, 10, :white
-end
-```
-
-VBlank says:
-
-```
-This text holds a number the game works out as it plays, so its letters are not known while the game is built, and it does not answer `center`. A game can only draw it: `draw_text "HP \#{...}", 8, 8, :white`.
-```
-
-Write instead:
-
-```ruby
-screen :bitmap
-hp = 3
-game_loop do
-  hp -= 1 if pressed(:a)
-  draw_text "HP #{hp}", :center, 10, :white
-end
-```
-
-</details>
-
-<details>
 <summary>Don't: <code>call :"level#{level}"</code>. Do: a <code>case</code> that calls each name</summary>
 
 Ruby makes the name once, while it builds the game, so it cannot follow a number that changes.
@@ -932,87 +1205,6 @@ end
 </details>
 
 ### Loops and leaving a block
-
-<details>
-<summary>Don't: <code>next</code> out of <code>game_loop</code> under a game test. Do: an <code>if</code></summary>
-
-The game block only records what the game does. While VBlank builds it, there is nothing to leave yet. `return` and `break` are refused the same way.
-
-Refused:
-
-```ruby
-screen :bitmap
-hp = 3
-game_loop do
-  hp -= 1 if pressed(:a)
-  next if hp > 2
-  clear_screen :black
-end
-```
-
-VBlank says:
-
-```
-`next` cannot leave code the game runs as it plays. This block only records what the game will do, so there is nothing to next from yet. To fix this, put the test in the `if` or `while` around this code.
-```
-
-Write instead:
-
-```ruby
-screen :bitmap
-hp = 3
-game_loop do
-  hp -= 1 if pressed(:a)
-  clear_screen :black if hp <= 2
-end
-```
-
-</details>
-
-<details>
-<summary>Don't: <code>break</code> on a game test in <code>3.times</code>. Do: a <code>while</code> loop</summary>
-
-Ruby runs `3.times` while it builds the game, so a test the game makes as it plays cannot stop it.
-
-Refused:
-
-```ruby
-screen :bitmap
-hp = 3
-total = 0
-game_loop do
-  hp -= 1 if pressed(:a)
-  3.times do |i|
-    break if hp > i
-    total += 1
-  end
-end
-```
-
-VBlank says:
-
-```
-`break` cannot leave code the game runs as it plays. This block only records what the game will do, so there is nothing to break from yet. To fix this, put the test in the `if` or `while` around this code.
-```
-
-Write instead:
-
-```ruby
-screen :bitmap
-hp = 3
-total = 0
-game_loop do
-  hp -= 1 if pressed(:a)
-  i = 0
-  while i < 3
-    break if hp > i
-    total += 1
-    i += 1
-  end
-end
-```
-
-</details>
 
 <details>
 <summary>Don't: <code>for m in marks</code> on an Array the game keeps. Do: <code>marks.each</code></summary>
@@ -1218,110 +1410,7 @@ end
 ### Arrays
 
 <details>
-<summary>Don't: <code>trail = []</code>, then <code>trail &lt;&lt; x</code>. Do: <code>Array.new(capacity: 8)</code></summary>
-
-A console sets the memory of a list aside before the game starts, so a list cannot grow.
-
-Refused:
-
-```ruby
-screen :bitmap
-trail = []
-game_loop do
-  trail << 1
-end
-```
-
-VBlank says:
-
-```
-`trail` is an Array that game code changes, so the game keeps it as a list. A console keeps a fixed number of items in a list, and this Array has no room set aside to add items to. To fix this, give the most items it can hold: `trail = Array.new(capacity: 8)`, or `trail = Array.new(4, 0, capacity: 8)` to start with 4 items of 0.
-```
-
-Write instead:
-
-```ruby
-screen :bitmap
-trail = Array.new(capacity: 8)
-game_loop do
-  trail << 1 if trail.size < 8
-end
-```
-
-</details>
-
-<details>
-<summary>Don't: <code>Array.new(8)</code>. Do: <code>Array.new(8, 0)</code> or <code>Array.new(capacity: 8)</code></summary>
-
-In Ruby the items of `Array.new(8)` are nil, and a list item cannot be nil.
-
-Refused:
-
-```ruby
-screen :bitmap
-slots = Array.new(8)
-game_loop do
-  slots[0] = 1
-end
-```
-
-VBlank says:
-
-```
-`Array.new(8)` gives items of nil in Ruby, and a list item cannot be nil. To fix this, give the number each item starts as: `Array.new(8, 0)`. For an empty list with room for 8, write `Array.new(capacity: 8)`.
-```
-
-Write instead:
-
-```ruby
-screen :bitmap
-slots = Array.new(8, 0)
-game_loop do
-  slots[0] = 1
-end
-```
-
-</details>
-
-<details>
-<summary>Don't: <code>Array.new(n, 0)</code> with a game number. Do: a number or a constant</summary>
-
-The build must know how many items a list starts with.
-
-Refused:
-
-```ruby
-screen :bitmap
-n = 4
-game_loop do
-  n += 1 if pressed(:a)
-  row = Array.new(n, 0)
-  row[0] += 1
-end
-```
-
-VBlank says:
-
-```
-`row` gets its size from a number the game works out as it plays. The build must know how many items the list starts with. To fix this, give a whole number or a constant, for example `Array.new(8, 0)`.
-```
-
-Write instead:
-
-```ruby
-screen :bitmap
-n = 4
-game_loop do
-  n += 1 if pressed(:a)
-  row = Array.new(8, 0)
-  row[0] += 1
-end
-```
-
-</details>
-
-<details>
-<summary>Don't: <code>rotate!</code>, <code>map</code>, <code>unshift</code> and the like. Do: the methods above</summary>
+<summary>Don't: <code>unshift</code>, <code>map</code> and the like. Do: the methods above</summary>
 
 A list the game keeps has only the methods in the table under "Arrays". This includes `map`, `select`, `reject`, `unshift`, `insert` and `concat`.
 
@@ -1331,26 +1420,25 @@ Refused:
 screen :bitmap
 marks = [3, 1, 4]
 game_loop do
-  marks.rotate!
+  marks.unshift(9)
 end
 ```
 
 VBlank says:
 
 ```
-`rotate!` is a method of a Ruby Array, and a list the game keeps does not have it. A list has `<<`, `push`, `append`, `shift`, `pop`, `[]`, `[]=`, `size`, `length`, `empty?`, `first`, `last`, `each`, `each_with_index`, `sum`, `min`, `max`, `include?`, `==` with an Array, `sort!`, `sort_by!`, `fill` and `copy_from`.
+`unshift` is a method of a Ruby Array, and a list the game keeps does not have it. A list has `<<`, `push`, `append`, `shift`, `pop`, `[]`, `[]=`, `size`, `length`, `empty?`, `first`, `last`, `each`, `each_with_index`, `sum`, `min`, `max`, `include?`, `==` with an Array, `sort!`, `sort_by!`, `fill` and `copy_from`.
 ```
 
-Write instead:
+Write instead, to put an item first: move the others along, then set the first.
 
 ```ruby
 screen :bitmap
 marks = [3, 1, 4]
 game_loop do
-  front = marks[0]
-  marks[0] = marks[1]
-  marks[1] = marks[2]
-  marks[2] = front
+  marks[2] = marks[1]
+  marks[1] = marks[0]
+  marks[0] = 9
 end
 ```
 
@@ -1387,47 +1475,6 @@ game_loop do
   marks[0] += 1
   marks.sort!
   draw_rect_at marks[0], 10, 2, 2, :white
-end
-```
-
-</details>
-
-<details>
-<summary>Don't: <code>a == b</code> on two Arrays the game keeps. Do: compare item by item</summary>
-
-VBlank cannot compare two Arrays that the game keeps in one step.
-
-Refused:
-
-```ruby
-screen :bitmap
-a = [1, 2]
-b = [1, 2]
-same = 0
-game_loop do
-  a[0] += 1 if pressed(:a)
-  b[1] += 1 if pressed(:b)
-  same = 1 if a == b
-end
-```
-
-VBlank says:
-
-```
-This line compares two Arrays the game keeps with `==` or `eql?`. VBlank cannot compare two of them. To fix this, compare the items one at a time, like `(a[0] == b[0]) & (a[1] == b[1])`.
-```
-
-Write instead:
-
-```ruby
-screen :bitmap
-a = [1, 2]
-b = [1, 2]
-same = 0
-game_loop do
-  a[0] += 1 if pressed(:a)
-  b[1] += 1 if pressed(:b)
-  same = 1 if (a[0] == b[0]) & (a[1] == b[1])
 end
 ```
 
@@ -1513,40 +1560,6 @@ end
 </details>
 
 <details>
-<summary>Don't: <code>grid[0][1] += 1</code> on Arrays inside an Array. Do: one Array a row</summary>
-
-A list holds numbers, not other Arrays. Ruby changes the inner Array one time, while VBlank builds the game.
-
-Refused:
-
-```ruby
-screen :bitmap
-grid = [[0, 0], [0, 0]]
-game_loop do
-  grid[0][1] += 1 if pressed(:a)
-end
-```
-
-VBlank says:
-
-```
-`grid[0][1]` holds `0`, which Ruby set while it built the game. This line changes it under a test the game makes as it plays. Ruby would make the change one time, and the game would not see it. To fix this, make a game variable where `grid[0][1]` is first set: `grid[0][1] = var :grid, 0`.
-```
-
-Write instead:
-
-```ruby
-screen :bitmap
-row0 = [0, 0]
-row1 = [0, 0]
-game_loop do
-  row0[1] += 1 if pressed(:a)
-end
-```
-
-</details>
-
-<details>
 <summary>Don't: <code>Array.new(capacity: 4, holds: :fraction)</code>. Do: drop <code>holds:</code> (rare)</summary>
 
 In game code, `Array.new` takes only `capacity:`, `width:` and `fast:`. What goes into the Array decides if it holds fractions.
@@ -1580,49 +1593,9 @@ end
 </details>
 
 <details>
-<summary>Don't: <code>[a, b].find { ... }</code> with game numbers. Do: walk with <code>each</code></summary>
+<summary>Don't: <code>sort</code> on game numbers. Do: <code>max</code> or <code>min</code></summary>
 
-Ruby needs the answer of the test while it builds the game, and the game decides the test as it plays. This is also true for `select` and the other methods that pick items by a test.
-
-Refused:
-
-```ruby
-screen :bitmap
-a = 1
-b = 2
-pick = 0
-game_loop do
-  a += 1
-  pick = [a, b].find { |n| n > 2 }
-end
-```
-
-VBlank says:
-
-```
-`find` picks items by a test, and this test is decided as the game plays. Ruby needs the answer while the game is built. To fix this, walk the items with `each` and keep what the test finds in a game number.
-```
-
-Write instead:
-
-```ruby
-screen :bitmap
-a = 1
-b = 2
-pick = 0
-game_loop do
-  a += 1
-  pick = 0
-  [a, b].each { |n| pick = n if pick == 0 && n > 2 }
-end
-```
-
-</details>
-
-<details>
-<summary>Don't: <code>max_by</code>, <code>sort</code> or <code>clamp</code> on game numbers. Do: <code>max</code> or <code>min</code></summary>
-
-These ask `<=>` while VBlank builds the game, and the game works out the numbers as it plays. Code of your own outside the game that asks `<=>` is refused too.
+`sort` asks `<=>` while VBlank builds the game, and the game works out the numbers as it plays. Code of your own outside the game that asks `<=>` is refused too.
 
 Refused:
 
@@ -1633,7 +1606,7 @@ b = 2
 best = 0
 game_loop do
   a += 1
-  best = [a, b].max_by { |n| n }
+  best = [a, b].sort.last
 end
 ```
 
@@ -1917,44 +1890,6 @@ end
 </details>
 
 <details>
-<summary>Don't: keep <code>v = h.values</code> of a game Hash. Do: <code>h.values.sum</code> in place</summary>
-
-An Array of the values kept in a name is a copy, the same as `h.to_a`. Read the values where you make them, as in `h.values.sum`, `h.values.max` or `h.values.each { ... }`.
-
-Refused:
-
-```ruby
-screen :bitmap
-h = { a: 1, b: 2 }
-total = 0
-game_loop do
-  h[:a] += 1
-  v = h.values
-  total = v.sum
-end
-```
-
-VBlank says:
-
-```
-This Hash holds game variables, and this line takes a copy of it, like `hash.dup` or `hash.merge(other)`. In Ruby the copy is its own. Here the copy would hold the same variables, so it would change when the Hash changes. To fix this, read the values one at a time, like `left = hash[:left]`, or add them up in place, like `hash.sum { |_key, value| value }`.
-```
-
-Write instead:
-
-```ruby
-screen :bitmap
-h = { a: 1, b: 2 }
-total = 0
-game_loop do
-  h[:a] += 1
-  total = h.values.sum
-end
-```
-
-</details>
-
-<details>
 <summary>Don't: <code>h[at]</code> with a key the game works out. Do: an Array</summary>
 
 Ruby finds the number for a key while it builds the game. So the key must be known then. An Array can be read at an index that the game works out.
@@ -2070,84 +2005,6 @@ end
 </details>
 
 <details>
-<summary>Don't: <code>min_by</code> and other methods a pool does not have. Do: the methods above</summary>
-
-An Array of Structs that game code changes has only the methods that the message names.
-
-Refused:
-
-```ruby
-Spark = Struct.new(:x, :y)
-screen :bitmap
-sparks = Array.new(capacity: 8)
-game_loop do
-  sparks << Spark.new(1, 2) if sparks.size < 8
-  low = sparks.min_by { |s| s.y }
-end
-```
-
-VBlank says:
-
-```
-`sparks` is an Array of Spark that game code changes, so the game keeps it in a fixed number of slots. It does not answer `min_by`. It answers `<<`, `push`, `append`, `shift`, `clear`, `each`, `reverse_each`, `each_with_index`, `delete_if`, `reject!`, `sort!`, `sort_by!`, `reverse!`, `min`, `max`, `minmax`, `size`, `length`, `count`, `empty?`, `any?`, `blocked_by`, `put_in_layer`.
-```
-
-Write instead:
-
-```ruby
-Spark = Struct.new(:x, :y)
-screen :bitmap
-sparks = Array.new(capacity: 8)
-game_loop do
-  sparks << Spark.new(1, 2) if sparks.size < 8
-  sparks.sort_by! { |s| s.y }
-end
-```
-
-</details>
-
-<details>
-<summary>Don't: sort an Array of Structs inside a walk of it. Do: sort after the walk</summary>
-
-The walk would lose its place.
-
-Refused:
-
-```ruby
-Spark = Struct.new(:x, :y)
-screen :bitmap
-sparks = Array.new(capacity: 8)
-game_loop do
-  sparks << Spark.new(1, 2) if sparks.size < 8
-  sparks.each do |s|
-    s.y += 1
-    sparks.sort_by! { |t| t.y }
-  end
-end
-```
-
-VBlank says:
-
-```
-This line sorts `sparks` while a walk of it is under way, and the walk would lose its place. To fix this, sort `sparks` after the walk ends.
-```
-
-Write instead:
-
-```ruby
-Spark = Struct.new(:x, :y)
-screen :bitmap
-sparks = Array.new(capacity: 8)
-game_loop do
-  sparks << Spark.new(1, 2) if sparks.size < 8
-  sparks.each { |s| s.y += 1 }
-  sparks.sort_by! { |t| t.y }
-end
-```
-
-</details>
-
-<details>
 <summary>Don't: <code>sparks.min(2)</code>. Do: sort, then walk the first two</summary>
 
 `min(2)` makes a new Array, and the game keeps no room for one.
@@ -2183,88 +2040,6 @@ game_loop do
   sparks << Spark.new(1, 2) if sparks.size < 8
   sparks.sort_by! { |s| s.y }
   sparks.each_with_index { |s, i| draw_rect_at s.x, s.y, 1, 1, :red if i < 2 }
-end
-```
-
-</details>
-
-<details>
-<summary>Don't: <code>s.clamp(low, high)</code> with things of no Array. Do: compare fields</summary>
-
-The game compares things of one Array only. Ruby can stop with an error where `clamp` compares two different things.
-
-Refused:
-
-```ruby
-Spark = Struct.new(:x, :y) do
-  include Comparable
-  def <=>(other) = y <=> other.y
-end
-screen :bitmap
-sparks = Array.new(capacity: 8)
-low = Spark.new(0, 0)
-high = Spark.new(0, 9)
-game_loop do
-  sparks << Spark.new(1, 2) if sparks.size < 8
-  sparks.each { |s| s.clamp(low, high) }
-end
-```
-
-VBlank says:
-
-```
-This line compares a thing of `sparks` with something that is not one of its things. The game compares things of one Array only. To fix this, compare their fields: `a.y < b.y`.
-```
-
-Write instead:
-
-```ruby
-Spark = Struct.new(:x, :y)
-screen :bitmap
-sparks = Array.new(capacity: 8)
-game_loop do
-  sparks << Spark.new(1, 2) if sparks.size < 8
-  sparks.each { |s| s.y = s.y.clamp(0, 9) }
-end
-```
-
-</details>
-
-<details>
-<summary>Don't: a <code>&lt;=&gt;</code> that adds fields. Do: <code>sort_by! { |s| [s.y, s.x] }</code></summary>
-
-The game can sort by a `<=>` only when it compares the fields one by one.
-
-Refused:
-
-```ruby
-Spark = Struct.new(:x, :y) do
-  include Comparable
-  def <=>(other) = (x + y) <=> (other.x + other.y)
-end
-screen :bitmap
-sparks = Array.new(capacity: 8)
-game_loop do
-  sparks << Spark.new(1, 2) if sparks.size < 8
-  sparks.sort!
-end
-```
-
-VBlank says:
-
-```
-The `<=>` of Spark does not compare its fields one by one, so the game cannot sort by it. To fix this, compare one field with the other thing's same field, `y <=> other.y`, or `other.y <=> y` for the biggest first. For ties, compare Arrays of fields: `[y, x] <=> [other.y, other.x]`.
-```
-
-Write instead:
-
-```ruby
-Spark = Struct.new(:x, :y)
-screen :bitmap
-sparks = Array.new(capacity: 8)
-game_loop do
-  sparks << Spark.new(1, 2) if sparks.size < 8
-  sparks.sort_by! { |s| [s.y, s.x] }
 end
 ```
 
@@ -2545,44 +2320,6 @@ class Door
   end
 
   def open! = @open = true
-end
-```
-
-</details>
-
-<details>
-<summary>Don't: read <code>@point</code> that only a <code>func</code> sets. Do: set it above the game loop</summary>
-
-VBlank builds each `func` and scene after the game loop. So while VBlank builds the loop, `@point` holds nothing yet.
-
-Refused:
-
-```ruby
-Point = Struct.new(:x, :y)
-screen :bitmap
-func(:place) { @point = Point.new(5, 5) }
-game_loop do
-  call :place
-  draw_rect_at @point.x, @point.y, 2, 2, :white
-end
-```
-
-VBlank says:
-
-```
-This line reads `@point`, which a `func` or a scene gives a value. VBlank builds each `func` and scene after the game loop, so `@point` holds nothing yet while VBlank builds this line. To fix this, give `@point` its first value above the game loop.
-```
-
-Write instead:
-
-```ruby
-Point = Struct.new(:x, :y)
-screen :bitmap
-@point = Point.new(0, 0)
-func(:place) { @point.x = 5 }
-game_loop do
-  call :place
-  draw_rect_at @point.x, @point.y, 2, 2, :white
 end
 ```
 
@@ -3133,74 +2870,6 @@ VBlank.game "SCORE", consoles: %i[gba] do
   game_loop do
     score += 1 if pressed(:a)
   end
-end
-```
-
-</details>
-
-<details>
-<summary>Don't: <code>counts[0] &amp;&amp;= value</code> on a number. Do: <code>counts[0] = value</code></summary>
-
-VBlank cannot do `&&=` on a number or on `true` or `false`. In Ruby a number is always true, so `&&=` on a number always sets it.
-
-Refused:
-
-```ruby
-screen :bitmap
-counts = [0, 0]
-game_loop do
-  counts[1] += 1
-  counts[0] &&= counts[1]
-end
-```
-
-VBlank says:
-
-```
-This line changes `counts[0]` with `&&=` as the game plays. VBlank cannot do this for a number or a true or false value. To fix this, write `counts[0] = value`. To change it only some of the time, put that line under an `if`.
-```
-
-Write instead:
-
-```ruby
-screen :bitmap
-counts = [0, 0]
-game_loop do
-  counts[1] += 1
-  counts[0] = counts[1]
-end
-```
-
-</details>
-
-<details>
-<summary>Don't: <code>flags[:open] ||= true</code> on <code>false</code>. Do: <code>flags[:open] = true</code></summary>
-
-VBlank cannot do `||=` on `true` or `false`.
-
-Refused:
-
-```ruby
-screen :bitmap
-flags = { open: false }
-game_loop do
-  flags[:open] ||= true if pressed(:a)
-end
-```
-
-VBlank says:
-
-```
-This line changes `flags[:open]` with `||=` as the game plays. VBlank cannot do this for a number or a true or false value. To fix this, write `flags[:open] = value`. To change it only some of the time, put that line under an `if`.
-```
-
-Write instead:
-
-```ruby
-screen :bitmap
-flags = { open: false }
-game_loop do
-  flags[:open] = true if pressed(:a)
 end
 ```
 
