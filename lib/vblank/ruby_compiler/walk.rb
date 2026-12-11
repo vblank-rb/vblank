@@ -1117,6 +1117,23 @@ end
         library_walk? && receiver.is_a?(DSL::StatusBar) && name == :top= && arguments.size == 1
       end
 
+      # Is this `self.size = n` in a library file, on a handle of the library that has a reader of
+      # that name answering a variable of the game and no writer?
+      def library_reader_written?(receiver, name, arguments)
+        return false unless library_walk? && arguments.size == 1 && name.end_with?("=") && !receiver.respond_to?(name)
+        return false unless receiver.class.name.to_s.start_with?("VBlank::DSL::") && !made?(receiver)
+
+        reader = name.to_s.delete_suffix("=").to_sym
+        receiver.respond_to?(reader) && Calls.behind_setup_walker(receiver.method(reader)).arity.zero?
+      end
+
+      def library_reader_written(receiver, name, given)
+        held = receiver.public_send(name.to_s.delete_suffix("=").to_sym) # rubocop:disable VBlank/ReachAround -- the reader a library line writes through
+        refuse_not_built!(@found.node, "`#{name}` on #{receiver.class}") unless held.is_a?(DSL::Value) && held.handle?
+        held.store!(given)
+        given
+      end
+
       # The module a library file asks whether a value is a test the game plays. Named by its text:
       # the compiler stands on pieces of its own (TestNoOldFrontEndPieces), and the file that asks
       # (dsl/status_bar.rb) is written against the old front end's.
@@ -1153,6 +1170,7 @@ end
       def apply(node, receiver, name, arguments, keywords)
         return light_number_written(receiver, name, arguments.first) if light_number_written?(receiver, name, arguments)
         return bar_top_written(receiver, arguments.first) if bar_top_written?(receiver, name, arguments)
+        return library_reader_written(receiver, name, arguments.first) if library_reader_written?(receiver, name, arguments)
         # Whether a value is a test the game plays (a library file asks, to branch on both sides of
         # a `now:` flag), answered as the value is, with nothing recorded.
         if game_test_asked?(receiver, name, arguments)

@@ -34,7 +34,38 @@ module VBlank
             end
           RUBY
         end
+        walked.module_eval(<<~RUBY, __FILE__, __LINE__ + 1)
+          def method_missing(name, *arguments, &block)
+            return super unless RubyCompiler::SetupHandles.reader_written?(self, name, arguments)
+
+            RubyCompiler::SetupHandles.write_through_reader(self, name, arguments.first)
+          end
+
+          # Left to answer false: the writer is only reached through method_missing, and the walk
+          # asks respond_to? to tell a handle with no writer from one with it.
+          def respond_to_missing?(name, include_private = false) = super
+        RUBY
         handle_class.prepend(walked)
+      end
+
+      # Is `self.size = n` run as Ruby on a handle that has a reader `size` answering a variable of
+      # the game and no writer? The library writes such a line where the game's own code would
+      # change the variable; run as Ruby, as in a scene's `initialize`, it is a line that changes a
+      # number there, and is refused as one is.
+      def reader_written?(handle, name, arguments)
+        return false unless arguments.size == 1 && name.end_with?("=")
+
+        reader = name.to_s.delete_suffix("=").to_sym
+        handle.respond_to?(reader) && Calls.behind_setup_walker(handle.method(reader)).arity.zero?
+      end
+
+      # Stores +given+ in the variable the reader of +name+ answers.
+      def write_through_reader(handle, name, given)
+        held = handle.public_send(name.to_s.delete_suffix("=").to_sym) # rubocop:disable VBlank/ReachAround -- the reader a library line writes through
+        raise NoMethodError, "undefined method '#{name}' for #{handle.class}" unless held.is_a?(DSL::Value) && held.handle?
+
+        held.store!(given)
+        given
       end
 
       # The same for a helper of the library a builder's verb makes and calls while the game is
