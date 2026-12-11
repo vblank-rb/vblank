@@ -1,20 +1,18 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 
 # A sprite that only moved a little keeps its pieces and has their places rewritten where they are
 # in the sprite table, which is a tenth of placing it afresh. A screen shaken a pixel a frame moves
 # every sprite on it, and placing them all afresh ran the frame over. Every case here is played
 # against the interpreter, since what this can get wrong is a piece left in the wrong place.
 class TestGBCSpritesMoved < Minitest::Test
+  include CompiledProgram
+
   GBC = VBlank::IR::Backends::GBC
 
-  private def built(&game)
-    builder = Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    builder.instance_eval(&game)
-    builder.finalize_program
-    builder.program
-  end
+  private def built(&game) = compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc), &game)
 
   private def moving(start_x, start_y, step_x, step_y, frames: 40)
     built do
