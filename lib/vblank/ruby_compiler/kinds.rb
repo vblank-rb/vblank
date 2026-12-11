@@ -368,7 +368,11 @@ module VBlank
         def self.started(builder, name, start, place, within: [], site: nil)
           Refused.own_identity!(start.class, place) if Kinds.own_identity?(start.class)
           # A `var` given a Symbol holds a state name; its local is written with Symbols.
-          return new(builder, start, start.names ? :state : Kinds.of(start)) if start.is_a?(DSL::Value) && start.handle?
+          if start.is_a?(DSL::Value) && start.handle?
+            # The names its `var` line gave it are names it holds, as one a line writes later is.
+            start.names&.names&.each { |held| builder.state_names.note(start.name, held) }
+            return new(builder, start, start.names ? :state : Kinds.of(start))
+          end
 
           return ArrayReference.started(builder, name, start, place, site) if site && within.empty? && (start.instance_of?(Array) || builder.array_pools.place?(site))
           return ChoiceVariable.started(builder, name, start, place, site) if choice_started?(builder, start, site)
