@@ -29,8 +29,6 @@ class StartOverBackup
   end
 end
 
-
-
 # A part that is given an Array of the game block under another name, and adds to it from a routine.
 class StartOverPiles
   def initialize(game, items)
@@ -179,7 +177,7 @@ class TestStartOverClassParts < Minitest::Test
   end
 
   def test_a_refusal_for_arrays_the_game_changes_names_every_one
-    refused("two piles", /these Arrays \(`\[1\]` made at .*`\[2\]` made at/, on: :compiled) do
+    refused("two piles", /these Arrays \(`pile` made at .*`pile` made at/, on: :compiled) do
       part :play
       total = StartOverTotal.new
       changer = StartOverChanger.new(total)

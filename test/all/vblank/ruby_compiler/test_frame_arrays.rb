@@ -327,7 +327,7 @@ class TestFrameArrays < Minitest::Test
   end
 
   def test_a_full_room_stops_the_game_naming_the_line
-    stops("a.times { q << 1 }", /\Atest_frame_arrays\.rb:\d+: The Array `\[\]` made at `test_frame_arrays\.rb:\d+` is full\. It has room for 16 items, and this line adds one more/, passes: 20, on: COMPILER) do
+    stops("a.times { q << 1 }", /\Atest_frame_arrays\.rb:\d+: The Array `q` made at `test_frame_arrays\.rb:\d+` is full\. It has room for 16 items, and this line adds one more/, passes: 20, on: COMPILER) do
       a = 0
       game_loop do
         a += 1
@@ -379,7 +379,7 @@ class TestFrameArrays < Minitest::Test
   end
 
   def test_the_settings_of_array_new
-    stops("Array.new(capacity: 3)", /The Array `Array\.new\(capacity: 3\)` made at `\S+` is full\. It has room for 3 items/, passes: 5, on: COMPILER) do
+    stops("Array.new(capacity: 3)", /The Array `q` made at `\S+` is full\. It has room for 3 items/, passes: 5, on: COMPILER) do
       a = 0
       game_loop do
         a += 1
