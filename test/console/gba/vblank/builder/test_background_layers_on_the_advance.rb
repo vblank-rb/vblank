@@ -78,13 +78,18 @@ module BackgroundLayersGames
   # A background that turns reads the whole colour table rather than a group of sixteen,
   # which is the other way a tile is stored: black at a place has to keep a slot there.
   private def black_by_place_turning
-    black_over_red do
+    VBlank.game("BLACKTURN", consoles: %i[gba], plain_ruby: :compiled) do
+      screen :tiled
+      image :red, width: 8, height: 8, colors: [:transparent, RED], places: [1] * 64
+      tiles :reds, "#" => :red
+      background :behind, tiles: :reds, map: Array.new(20) { "#" * 30 }
       colors :inks, [:transparent, RED, 0x0000]
       image :black, width: 8, height: 8, places: [2] * 64, colors: :inks
       tiles :blacks, "b" => :black
       angle = var :angle, 0
       background(:front, tiles: :blacks, map: Array.new(16) { "b" * 16 }).rotate!(angle)
-    end
+      game_loop {}
+    end.program(console: :gba)
   end
 
   # Tiles the game paints hold place numbers too: every pixel here is place 2, black.

@@ -3,6 +3,7 @@
 require "digest"
 require "tmpdir"
 require "pack_turning_background_games"
+require "compiled_game"
 
 # A made-up original that keeps one stretch of video memory, as a console does: tiles of sixteen
 # colours, then the map of a layer that turns, one byte a cell, then that layer's tiles, a byte a
@@ -11,6 +12,8 @@ require "pack_turning_background_games"
 # same game with a slot of its own for each part, which is how a game read them before a slot had
 # views. The turning layer's data is PackTurningBackgroundGames'.
 module PackSlotViewGames
+  include CompiledGame
+
   TABLE = PackTurningBackgroundGames::TABLE
   BYTE_TILES = PackTurningBackgroundGames::BYTE_TILES
   CELLS = PackTurningBackgroundGames::CELLS
@@ -87,16 +90,14 @@ module PackSlotViewGames
   # sixteen-colour tiles with holes in it. The block is handed the layer. Hands back the program
   # and the pack file the build made (nil for a build that leaves its pack out).
   private def two_shapes_game_and_file(from, views:, options: VBlank::Cartridge::Options.new, &more)
-    b = VBlank::Builder.new(options: options)
-    b.instance_eval do
+    evaluated = compiled_evaluated(options) do
       screen :tiled
       pack, ground_tiles, pictures, cells = PackSlotViewGames.declare_video(self, from, views: views)
       layer = background :layer, tiles: pictures, map: cells, colors: pack[:table], across: SIDE
       background :ground, tiles: ground_tiles, map: pack[:ground_map], colors: pack[:table], across: GROUND_ACROSS
       instance_exec(layer, &more)
     end
-    b.finalize_program
-    [b.program, b.made_data_pack_file]
+    [evaluated.program, evaluated.made_data_pack_file]
   end
 
   # A game of one painted screen, reading the stretch in two more shapes: a tile of the layer as a
@@ -104,8 +105,7 @@ module PackSlotViewGames
   # mark each pass. The tile has five colours in one 8x8 square over black, more than a Game Boy
   # Color keeps there, so its tests are PackSlotViewPixelTests', played by the other consoles.
   private def table_and_pixels_game_and_file(from, views:, options: VBlank::Cartridge::Options.new)
-    b = VBlank::Builder.new(options: options)
-    b.instance_eval do
+    evaluated = compiled_evaluated(options) do
       screen :bitmap
       pack, = PackSlotViewGames.declare_video(self, from, views: views)
       if views
@@ -130,7 +130,6 @@ module PackSlotViewGames
         pass = (pass + 1) & 7
       end
     end
-    b.finalize_program
-    [b.program, b.made_data_pack_file]
+    [evaluated.program, evaluated.made_data_pack_file]
   end
 end

@@ -2,6 +2,7 @@
 
 require "digest"
 require "tmpdir"
+require "compiled_game"
 
 # A made-up original whose screen is a layer that turns and resizes, kept as a console keeps one:
 # a map of one byte a cell, each the number of a tile and nothing else, over tiles of a byte a
@@ -10,6 +11,8 @@ require "tmpdir"
 # draws itself, which is the answer key: the same pixels, declared two ways. The made-up data is
 # written here and read by no reader of VBlank's.
 module PackTurningBackgroundGames
+  include CompiledGame
+
   # 256 colours, each unlike every other.
   TABLE = Array.new(256) { |at| ((at * 131) + 7) & 0x7FFF }.freeze
   # Tiles of a byte a pixel. Tile 0 draws nothing. The others pick from both ends of the table,
@@ -56,8 +59,7 @@ module PackTurningBackgroundGames
   # the program and the pack file the build made (nil for a build that leaves its pack out).
   # +from_runs+ takes the map as a run of a bigger slot and the tiles from a tile of theirs on.
   private def turning_pack_game_and_file(from, options: VBlank::Cartridge::Options.new, from_runs: false, &more)
-    b = VBlank::Builder.new(options: options)
-    b.instance_eval do
+    evaluated = compiled_evaluated(options) do
       screen :tiled
       pack = data_pack from: from, version: "1" do |slots|
         if from_runs
@@ -74,16 +76,14 @@ module PackTurningBackgroundGames
       layer = background :layer, tiles: pictures, map: cells, colors: pack[:table], across: SIDE
       instance_exec(layer, &more)
     end
-    b.finalize_program
-    [b.program, b.made_data_pack_file]
+    [evaluated.program, evaluated.made_data_pack_file]
   end
 
   private def turning_pack_game(...) = turning_pack_game_and_file(...).first
 
   # The same background from pictures the game draws itself, and the same block.
   private def turning_drawn_game(&more)
-    b = VBlank::Builder.new
-    b.instance_eval do
+    compiled_evaluated do
       screen :tiled
       drawn = (1...BYTE_TILES.length).to_h do |tile|
         image :"picture_#{tile}", width: 8, height: 8, transparent: true,
@@ -93,9 +93,7 @@ module PackTurningBackgroundGames
       tiles :pictures, drawn
       layer = background :layer, tiles: :pictures, map: CELLS.each_slice(SIDE).map { |row| row.map { |tile| tile.zero? ? nil : tile } }
       instance_exec(layer, &more)
-    end
-    b.finalize_program
-    b.program
+    end.program
   end
 
   # What the made-up data says the map's pixel at (+x+, +y+) is: a colour, or nil where it draws nothing.
