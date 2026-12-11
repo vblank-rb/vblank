@@ -2,7 +2,7 @@
 
 require "test_helper"
 
-VBlank.require_game_file "../../../fixtures/session_files/heap_shelf"
+VBlank.require_game_file "../../../fixtures/session_files/heap_shelf", plain_ruby: :rewritten
 
 # One game being built at a time on a thread (Builder::Session). A class's names follow the class:
 # a game file one game's block brings in is Ruby's for every later game too, so a later game using
@@ -18,7 +18,7 @@ class TestSession < Minitest::Test
 
   # Public: a game block calls it back through `test`.
   def bring_in_heap_reader
-    VBlank.require_game_file VBlank.root.join("test/fixtures/session_files/heap_reader").to_s
+    VBlank.require_game_file VBlank.root.join("test/fixtures/session_files/heap_reader").to_s, plain_ruby: :rewritten
   end
 
   # Bumps the shelf's middle heap on every pass, at a place the game works out.
@@ -40,7 +40,7 @@ class TestSession < Minitest::Test
 
   def test_a_class_an_earlier_games_block_brought_in_builds_in_a_later_game
     built do
-      VBlank.require_game_file VBlank.root.join("test/fixtures/session_files/heap_reader").to_s
+      VBlank.require_game_file VBlank.root.join("test/fixtures/session_files/heap_reader").to_s, plain_ruby: :rewritten
       game_loop {}
     end
     player = game_player

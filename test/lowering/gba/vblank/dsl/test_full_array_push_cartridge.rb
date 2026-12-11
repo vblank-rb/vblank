@@ -2,7 +2,7 @@
 
 require "test_helper"
 
-VBlank.require_game_file "../../../../struct_array_parts"
+VBlank.require_game_file "../../../../struct_array_parts", plain_ruby: :rewritten
 
 # A push onto a full Array on the Advance's cartridge, read in the emulator: the game stops, as the
 # interpreter stops it, and the cartridge keeps what went wrong, which the reader gives back in the

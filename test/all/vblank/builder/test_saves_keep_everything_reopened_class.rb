@@ -2,7 +2,7 @@
 
 require "test_helper"
 
-VBlank.require_game_file "../../../fixtures/game_with_working_variables/screen_flash"
+VBlank.require_game_file "../../../fixtures/game_with_working_variables/screen_flash", plain_ruby: :rewritten
 
 # A `saved: false` mark in a class reopened while the game builds. Too late once the variable has
 # its first number, since the variable is made already as one a save keeps: the build stops at the

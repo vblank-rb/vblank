@@ -2,7 +2,7 @@
 
 require "test_helper"
 
-VBlank.require_game_file "../../../struct_array_parts"
+VBlank.require_game_file "../../../struct_array_parts", plain_ruby: :rewritten
 require "struct_array_plain_parts"
 require "fixtures/own_struct_games"
 require "first_pass_presses"

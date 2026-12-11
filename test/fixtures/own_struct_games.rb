@@ -6,7 +6,7 @@ module OwnStructGames
   CONSOLES = %i[gba gbc snes genesis ps1 dos].freeze
 
   # A spark made from a Struct the block makes itself, falling a pixel a pass.
-  FALLING = VBlank.game("OWN STRUCT", consoles: CONSOLES) do
+  FALLING = VBlank.game("OWN STRUCT", consoles: CONSOLES, plain_ruby: :rewritten) do
     Spark = Struct.new(:x, :y)
     sparks = Array.new(capacity: 4)
     started = 0
