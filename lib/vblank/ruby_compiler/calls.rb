@@ -14,8 +14,9 @@ module VBlank
       # The modules whose methods are the builder's verbs: Builder itself and the concern modules
       # written inside it that it includes, the effect packs VBlank ships (Effects::VERBS, written in
       # public verbs and read by today's front end as a library file, so run while building as any verb
-      # is), and the builder of a game on the compiler.
-      VERB_MODULES = [*BlockTakers::VERB_MODULES, Effects::VERBS, PerFrameVerbs].freeze
+      # is), the probe verbs a game extends its builder with (Builder::Debug), and the
+      # builder of a game on the compiler.
+      VERB_MODULES = [*BlockTakers::VERB_MODULES, Effects::VERBS, PerFrameVerbs, Builder::Debug].freeze
 
       # The classes and modules of the handles the DSL hands a game, and those the effect packs hand it
       # (`redraw_on_change`'s, `menu`'s and the rows its block is given). The scene class a game inherits from is left out: its verbs are the game's.
