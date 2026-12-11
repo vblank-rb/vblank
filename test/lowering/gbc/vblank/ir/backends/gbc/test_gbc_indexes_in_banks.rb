@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 
 # A color game that keeps adding screens and songs (GBC#roomier_view, indexes_in_banks). The part
 # of a Color cartridge always in view holds 16384 bytes, the framework's own code among them. A game
@@ -9,6 +10,8 @@ require "test_helper"
 # colour lists, and each list of routines a call picks from. Then a song or a screen more costs
 # nothing in view that grows with the song's length or the number of screens.
 class TestGBCIndexesInBanks < Minitest::Test
+  include CompiledProgram
+
   GBC = VBlank::IR::Backends::GBC
 
   PITCHES = %i[C4 D4 E4 F4 G4 A4 B4 C5 D5 E5 F5 G5].freeze
@@ -42,16 +45,16 @@ class TestGBCIndexesInBanks < Minitest::Test
   # starts the second song, plays an effect, and calls one of two routines picked by number.
   #
   # +ships+ of the SHIPS are put on the screens, over +background_lists+ of each screen's lists.
-  # With +bare+, the second screen shown is a scene with no background of its own. +more+, given, is
-  # run in the game before its loop, and the block it gives back is run in the loop each pass.
+  # With +bare+, the second screen shown is a scene with no background of its own.
   private def many_screens(screens: 30, songs: 64, notes: 64, effect_count: 30, ships: SHIPS,
-                           background_lists: BACKGROUND_LISTS, bare: false, &more)
+                           background_lists: BACKGROUND_LISTS, bare: false)
     pitches = PITCHES
     quarters = QUARTERS
+    ship_total = SHIPS
+    screen_frames = SCREEN_FRAMES
     sounds = effects(effect_count)
     ship_count = ships
-    b = Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
-    b.instance_eval do
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       screen :tiled
       enable_sound
       sfx = sound_effects :sfx, sounds
@@ -68,14 +71,14 @@ class TestGBCIndexesInBanks < Minitest::Test
         sprite :"ship#{n}", at: [8 + (n * 16), 40], facing: { ship: :"ship#{n}" }
       end
       screens.times do |s|
-        SHIPS.times do |n|
+        ship_total.times do |n|
           shade = s % 32
           colors :"bg#{s}_#{n}", [:transparent, rgb(shade, n * 3, 31 - shade), rgb(31 - n, shade, n),
                                   rgb(n * 2, 31 - shade, shade), rgb(shade, shade, n)]
           image :"tile#{s}_#{n}", width: 8, height: 8, colors: :"bg#{s}_#{n}", places: quarters
           colors :"ship#{s}_#{n}", [:transparent, rgb(shade, n * 3, 9), rgb(9, shade, n * 3)]
         end
-        tiles :"set#{s}", (0...SHIPS).to_h { |n| [n.to_s, :"tile#{s}_#{n}"] }
+        tiles :"set#{s}", (0...ship_total).to_h { |n| [n.to_s, :"tile#{s}_#{n}"] }
       end
       showing = var :showing, 0
       tick = var :tick, 0
@@ -93,19 +96,15 @@ class TestGBCIndexesInBanks < Minitest::Test
         scene(:bare) { ships.each_with_index { |ship, n| ship.draw_with :"ship0_#{n}" } }
         shown.insert(1, :bare)
       end
-      each_pass = instance_exec(&more) if more
       game_loop do
         tick += 1
-        instance_exec(&each_pass) if more
         play_song :tune1 if tick == 2
         sfx.play :zap3 if tick == 4
         call %i[hit_low hit_high], number: tick % 2
-        showing = (showing + 1) % shown.length if (tick % SCREEN_FRAMES) == 0
+        showing = (showing + 1) % shown.length if (tick % screen_frames) == 0
         call shown.each_with_index.to_h { |name, at| [at, name] }, number: :showing
       end
     end
-    b.finalize_program
-    b.program
   end
 
   # An 8×8 ring, its edge in place 1 and its middle see-through.
@@ -133,9 +132,48 @@ class TestGBCIndexesInBanks < Minitest::Test
     dot_at = DOT_AT
     ring_from = RING_FROM
     second_song = SECOND_SONG_TICK
-    many_screens(ships: 6, background_lists: 6) do
-      image(:bar_lit, "#" => :yellow) { Minitest::Test::SOLID_TILE }
-      image(:bar_dark, "#" => :gray) { Minitest::Test::SOLID_TILE }
+    solid_tile = Minitest::Test::SOLID_TILE
+    screens = 30
+    songs = 64
+    notes = 64
+    effect_count = 30
+    ships = 6
+    background_lists = 6
+    bare = false
+    pitches = PITCHES
+    quarters = QUARTERS
+    ship_total = SHIPS
+    screen_frames = SCREEN_FRAMES
+    sounds = effects(effect_count)
+    ship_count = ships
+    compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
+      screen :tiled
+      enable_sound
+      sfx = sound_effects :sfx, sounds
+      songs.times do |s|
+        song :"tune#{s}" do
+          tempo 240
+          voice(:lead) { |v| notes.times { |n| v.note pitches[(n + s) % 12], :sixteenth } }
+          voice(:harmony) { |v| notes.times { |n| v.note pitches[((n * 5) + s) % 12], :sixteenth } }
+        end
+      end
+      ships = (0...ship_count).map do |n|
+        colors :"ship#{n}", [:transparent, rgb(31, n * 3, 0), rgb(0, n * 3, 31)]
+        image :"ship#{n}", width: 8, height: 8, colors: :"ship#{n}", places: Array.new(64) { |i| 1 + (i % 2) }
+        sprite :"ship#{n}", at: [8 + (n * 16), 40], facing: { ship: :"ship#{n}" }
+      end
+      screens.times do |s|
+        ship_total.times do |n|
+          shade = s % 32
+          colors :"bg#{s}_#{n}", [:transparent, rgb(shade, n * 3, 31 - shade), rgb(31 - n, shade, n),
+                                  rgb(n * 2, 31 - shade, shade), rgb(shade, shade, n)]
+          image :"tile#{s}_#{n}", width: 8, height: 8, colors: :"bg#{s}_#{n}", places: quarters
+          colors :"ship#{s}_#{n}", [:transparent, rgb(shade, n * 3, 9), rgb(9, shade, n * 3)]
+        end
+        tiles :"set#{s}", (0...ship_total).to_h { |n| [n.to_s, :"tile#{s}_#{n}"] }
+      end
+      image(:bar_lit, "#" => :yellow) { solid_tile }
+      image(:bar_dark, "#" => :gray) { solid_tile }
       tiles :bar_tiles, "#" => :bar_dark, "o" => :bar_lit
       bar = status_bar :score, tiles: :bar_tiles, map: ["#" * 32, "#" * 32], top: screen_height - 16
       %i[ring_red ring_green ring_blue].zip([rgb(31, 0, 0), rgb(0, 31, 0), rgb(0, 0, 31)]).each do |name, color|
@@ -148,7 +186,24 @@ class TestGBCIndexesInBanks < Minitest::Test
       still = sprite :dot, at: dot_at
       touches = var :touches, 0
       step = var :step, 0
-      proc do
+      showing = var :showing, 0
+      tick = var :tick, 0
+      hits = var :hits, 0
+      func(:hit_low) { hits += 1 }
+      func(:hit_high) { hits += 3 }
+      screens.times do |s|
+        scene :"screen#{s}" do
+          background :"field#{s}", tiles: :"set#{s}", map: Array.new(18) { (0...background_lists).map(&:to_s).join * 2 }
+          ships.each_with_index { |ship, n| ship.draw_with :"ship#{s}_#{n}" }
+        end
+      end
+      shown = (0...screens).map { |s| :"screen#{s}" }
+      if bare
+        scene(:bare) { ships.each_with_index { |ship, n| ship.draw_with :"ship0_#{n}" } }
+        shown.insert(1, :bare)
+      end
+      game_loop do
+        tick += 1
         step += 1
         walker.x = (step % 24) + ring_from
         walker.draw_with %i[ring_red ring_green ring_blue], showing: step % 3
@@ -156,6 +211,11 @@ class TestGBCIndexesInBanks < Minitest::Test
         bar.set_tile step % 20, step % 2, "o"
         bar.set_tile (step + 10) % 20, step % 2, "#"
         play_song :tune2 if step == second_song
+        play_song :tune1 if tick == 2
+        sfx.play :zap3 if tick == 4
+        call %i[hit_low hit_high], number: tick % 2
+        showing = (showing + 1) % shown.length if (tick % screen_frames) == 0
+        call shown.each_with_index.to_h { |name, at| [at, name] }, number: :showing
       end
     end
   end

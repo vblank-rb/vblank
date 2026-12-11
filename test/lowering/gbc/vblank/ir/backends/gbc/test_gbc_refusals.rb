@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 require "many_tiles"
 
 # What a Game Boy Color cannot do at all is refused when a cartridge is made for it, in the words
@@ -9,6 +10,8 @@ require "many_tiles"
 # refusal a game's build does rather than playing on without what it asked for. So is what it
 # cannot hold: more lists of colours than it has, more colours than a tile holds.
 class TestGBCRefusals < Minitest::Test
+  include CompiledProgram
+
   GBC = VBlank::IR::Backends::GBC
 
   def test_a_layer_seen_through_by_a_fixed_amount_is_refused_in_plain_words
@@ -71,7 +74,7 @@ class TestGBCRefusals < Minitest::Test
 
   # A program that names no console is still made for the Color here, so it is asked about as one.
   def test_a_turning_sprite_in_a_program_naming_no_console_is_refused
-    program = color_program do
+    program = compiled_program(options: VBlank::Cartridge::Options.new(console: :gbc)) do
       screen :tiled
       image(:ship, "#" => :white) { "########\n" * 8 }
       ship = sprite :ship, at: [40, 40]
