@@ -55,15 +55,17 @@ module ComparisonGames
         draw_rect_at x, 60, 8, 8, :white
         specks.times { |speck| pixel SPECK_X + speck, SPECK_Y, :white } if ticks >= SPECKS_FROM
       end
-      next game_loop(&play) if logo_for.zero?
-
       logo = 0
-      game_loop do
-        if logo < logo_for
-          logo += 1
-          clear_screen :black
-        else
-          play.call
+      if logo_for.zero?
+        game_loop(&play)
+      else
+        game_loop do
+          if logo < logo_for
+            logo += 1
+            clear_screen :black
+          else
+            play.call
+          end
         end
       end
     end
