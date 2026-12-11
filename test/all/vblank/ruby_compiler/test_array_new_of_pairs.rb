@@ -23,4 +23,22 @@ class TestArrayNewOfPairs < Minitest::Test
     assert_equal white, screen.pixel(8, 0)
     refute_equal white, screen.pixel(0, 0)
   end
+
+  # The same Hash made where the game plays, in a scene.
+  def test_a_hash_of_pairs_made_in_a_scene_body_is_read_there
+    program = compiled_program do
+      screen :bitmap
+      scene(:first) { fill_rect 0, 0, 4, 4, :white }
+      scene :second do
+        marks = Array.new(2) { |at| [at, 8 * at] }.to_h
+        fill_rect marks[1], 0, 4, 4, :white
+      end
+      which = var :which, 1
+      game_loop { call({ 0 => :first, 1 => :second }, number: :which) }
+    end
+    screen = game_player.run(program, frames: 2).screen
+    white = VBlank::Testing.shown(VBlank::Graphics::Color.resolve(:white))
+
+    assert_equal white, screen.pixel(8, 0)
+  end
 end
