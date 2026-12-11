@@ -365,7 +365,9 @@ module VBlank
         # that +start+ is in a field of, and +site+ what the place is known by (#initialize).
         def self.started(builder, name, start, place, within: [], site: nil)
           Refused.own_identity!(start.class, place) if Kinds.own_identity?(start.class)
-          return new(builder, start, Kinds.of(start)) if start.is_a?(DSL::Value) && start.handle?
+          # A `var` given a Symbol holds a state name; its local is written with Symbols.
+          return new(builder, start, start.names ? :state : Kinds.of(start)) if start.is_a?(DSL::Value) && start.handle?
+
           return ArrayReference.started(builder, name, start, place, site) if site && within.empty? && (start.instance_of?(Array) || builder.array_pools.place?(site))
           return ChoiceVariable.started(builder, name, start, place, site) if choice_started?(builder, start, site)
           return NilVariable.started(builder, name, site, place) if start.nil? && site
