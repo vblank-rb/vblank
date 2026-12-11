@@ -49,4 +49,27 @@ class TestHandleLocalSetInSeveralScenes < Minitest::Test
 
     assert_equal white, screen.pixel(66, 18)
   end
+
+  # Ruby gives the body the handle the body that ran last set, which the build cannot know.
+  def test_a_scene_reading_the_local_before_setting_it_is_refused_naming_the_line
+    error = assert_raises(VBlank::RubyCompiler::Refused) do
+      compiled_program do
+        screen :tiled
+        image(:dot, "#" => :white) { "#{'#' * 8}\n" * 8 }
+        hero = nil
+        scene :first do
+          hero = sprite :left_hero, image: :dot, at: [8, 16]
+        end
+        scene :second do
+          hero.x = 30
+          hero = sprite :right_hero, image: :dot, at: [64, 16]
+        end
+        which = var :which, 1
+        game_loop { call({ 0 => :first, 1 => :second }, number: :which) }
+      end
+    end
+
+    assert_includes error.message, "hero"
+    assert_includes error.message, "before this body sets it"
+  end
 end

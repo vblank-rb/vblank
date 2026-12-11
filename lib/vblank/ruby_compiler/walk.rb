@@ -574,12 +574,21 @@ module VBlank
 
       # --- locals ---
 
+      # A local that several scene bodies set to a handle of their own, read here by a body that
+      # has not set it: Ruby gives the one the body that ran last set, which is not known as the
+      # game builds.
+      def refuse_handle_read_before_set!(node)
+        refuse_not_built!(node, "`#{node.name}`, which several scene bodies set to a handle of their own, read before this body sets it,")
+      end
+
       # A local of the pass, or setup's: its game variable where per-frame code writes it, and
       # otherwise the value setup left in it.
       def local(node)
         return pass_local(node.depth, node.name, node) if pass_local?(node.depth)
 
+        @builder.note_walking_body(self)
         variable = @places.read(place_key(node.depth, node.name), @binding, place(node))
+        refuse_handle_read_before_set!(node) if variable && Kinds.handle_unset_for?(variable, self)
         return variable.read if variable
 
         @binding.local_variable_get(node.name).tap { |held| note_kept_button(held, node.name) }
@@ -599,7 +608,10 @@ module VBlank
       # past the pass's own scopes.
       def place_key(depth, name) = Places.key(@found.file, @found.scopes.fetch(depth - pass_scope_count), name)
 
-      def setup_variable(node, depth, name) = @places.write(place_key(depth, name), @binding, place(node))
+      def setup_variable(node, depth, name)
+        @builder.note_walking_body(self)
+        @places.write(place_key(depth, name), @binding, place(node))
+      end
 
       # +given+ written into the local +name+, +depth+ scopes out, and what the assignment gives
       # (Order#assigned).

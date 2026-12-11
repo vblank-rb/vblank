@@ -30,6 +30,13 @@ module VBlank
       # Is +value+ a handle of the game's own that setup made and the game never makes again, such as a table in the
       # cartridge or a sprite? A place that holds one of several is a choice (Choices), each a part setup made, and a call
       # on it a branch on which, each side calling the one it is.
+      # Is +variable+ a place that a scene body set to a handle, which +body+ (a Walk) reads without
+      # having set it?
+      def self.handle_unset_for?(variable, body)
+        held = variable.is_a?(NilVariable) ? variable.fixed_field : variable
+        held.is_a?(FixedField) && held.handle_unset_for?(body)
+      end
+
       def self.read_only_handle?(value) = value.is_a?(DSL::Table) || value.is_a?(DSL::HardwareSprite) || value.is_a?(DSL::PackTilePictureGroup) || value.is_a?(DSL::StatusBar) || value.is_a?(DSL::Mark) || value.is_a?(DSL::Background)
 
       # The kind of +value+ (:number, :fraction, :flag, :state or :choice), or nil for a value no place
@@ -68,7 +75,17 @@ module VBlank
             value.class.name.to_s.start_with?("VBlank::Original::")
         end
 
-        def initialize(held) = @held = held
+        # +builder+ says which walk is writing or reading now, where the field may be set by
+        # several scene bodies (#handle_unset_for?).
+        def initialize(held, builder = nil)
+          @held = held
+          @builder = builder
+          @writers = {}.compare_by_identity
+        end
+
+        # Has a body set this field, and has +body+, the walk reading it now, not set it? Ruby gives
+        # the handle the body that ran last set; the walk can only give the last body built.
+        def handle_unset_for?(body) = !@writers.empty? && !@writers.key?(body)
 
         def read = @held
 
@@ -83,6 +100,8 @@ module VBlank
         # before it made), is the local rebound, as Ruby rebinds it: the one a body reads is the one
         # that body wrote.
         def write(given, place)
+          body = @builder&.walking_body
+          @writers[body] = true if body
           return self if given.equal?(@held)
           return rebind(given) if Kinds.read_only_handle?(@held) && Kinds.read_only_handle?(given)
 

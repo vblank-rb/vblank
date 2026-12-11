@@ -139,6 +139,9 @@ module VBlank
 
         def kind = @held&.kind
         def handle = @held&.handle
+
+        # The place's FixedField, or nil where it holds anything else.
+        def fixed_field = @held.is_a?(FixedField) ? @held : nil
         def or_nil? = true
         def read = @held&.read
         def read_after(given) = @held&.read_after(given)
@@ -187,7 +190,7 @@ module VBlank
         # A place given a handle setup made (a status bar a routine declares and another moves)
         # holds that one handle from here on: it is made once, where its line is built, and no pass
         # makes another.
-        def learn_handle(value) = @held = FixedField.new(value)
+        def learn_handle(value) = @held = FixedField.new(value, @builder)
 
         # A place given an Array holds one of several or nil (ArrayPools) from the next build on.
         def learn_array(value, _place)

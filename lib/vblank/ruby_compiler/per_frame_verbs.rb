@@ -588,6 +588,12 @@ module VBlank
         hash
       end
 
+      # The walk (Walk) that is writing or reading a local of setup now, or nil.
+      attr_reader :walking_body
+
+      # Notes +walk+ as the one writing or reading a local of setup now.
+      def note_walking_body(walk) = @walking_body = walk
+
       # Was +hash+ made by the walk (#note_hash_made_in_walk)?
       def hash_made_in_walk?(hash) = !!@ruby_compiler_hashes_made&.key?(hash)
 
