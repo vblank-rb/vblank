@@ -27,6 +27,16 @@ class TestLoopForm < Minitest::Test
     b.program
   end
 
+  # A cartridge for a block that builds the program by hand, as the loop tests below do: bodies kept
+  # in a table and recorded by name, and a body run with instance_exec. That is the builder's own
+  # code, not game code, so the block runs on the builder as it is and not on the compiler.
+  private def raw_build(name, code: nil, maker: nil, fast_code: nil, &block)
+    options = VBlank::Cartridge::Options.new(console: :gba, consoles: %i[gba], fast_code: fast_code)
+    evaluated = VBlank::Cartridge::EvaluatedGame.new(block, options: options)
+    VBlank.build(name, console: :gba, code: code, maker: maker, fast_code: fast_code, err: StringIO.new,
+                       out: StringIO.new, evaluated: evaluated)
+  end
+
   private def shapes_of(&block)
     rom = VBlank.build("LOOPS", console: :gba, err: StringIO.new,
                                  out: StringIO.new, &block)
@@ -213,7 +223,7 @@ class TestLoopForm < Minitest::Test
 
   def test_no_other_statement_kind_lands_on_the_registers_a_held_loop_uses
     kinds = nil
-    rom = VBlank.build("LOOPSWEEP", console: :gba, code: "BLSW", maker: "01", err: StringIO.new, out: StringIO.new) do
+    rom = raw_build("LOOPSWEEP", code: "BLSW", maker: "01") do
       screen :bitmap
       enable_sound
       define_sound :hit, frequency: 400, duty: :quarter, decay: :fast
@@ -283,7 +293,7 @@ class TestLoopForm < Minitest::Test
   # number of its own in them.
   def test_the_kinds_that_keep_step_registers_write_none_of_them
     bodies = step_sweep_bodies
-    rom = VBlank.build("STEPSWEEP", console: :gba, err: StringIO.new, out: StringIO.new) do
+    rom = raw_build("STEPSWEEP") do
       screen :bitmap
       xs = list :xs, capacity: 8
       bytes = list :bytes, capacity: 8, width: :byte
@@ -667,14 +677,13 @@ class TestLoopForm < Minitest::Test
       falling = 0
       twice = 0
       last = 0
-      b = self
       game_loop do
         rising = 0
         falling = 0
         twice = 0
-        b.repeat(10) do |i|
+        repeat(10) do |i|
           rising += (i * 12) + 3
-          b.record_statement(VBlank::IR::Build.next_repeat) if i == 4
+          next if i == 4
 
           falling += 1000 + (i * -7)
           twice += (i * 12) - (i * -7) if i > 2
@@ -912,7 +921,7 @@ class TestLoopForm < Minitest::Test
   # the caller and the routine each landed — and a body written out four hundred times lands
   # somewhere different from one written out two hundred.
   private def pass_rom(name, &body)
-    VBlank.build(name, console: :gba, err: StringIO.new, out: StringIO.new, fast_code: false) do
+    raw_build(name, fast_code: false) do
       screen :bitmap
       n = 0
       stand_in = var :stand_in, 0

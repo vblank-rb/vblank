@@ -12,8 +12,24 @@ class TestFollowCameraCartridge < Minitest::Test
   # --- and on the console ---
 
   def test_the_world_scrolls_under_a_planted_character_on_the_console
-    prog = walking_game { |hero| hero.move :right, by: 2 if held(:right) }
-    rom = VBlank::Cartridge::ROM.assemble(GBA.new.lower(prog), title: "FOLLOW", code: "BFLW", maker: "01")
+    prog = program do
+      screen :tiled
+      image(:grass, "#" => :green) { (["#" * 8] * 8).join("\n") }
+      image(:mark, "#" => :blue) { (["#" * 8] * 8).join("\n") }
+      image(:guy, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      tiles :terrain, "." => :grass, "M" => :mark
+      map = (0...32).map { |r| (0...32).map { |c| r == 10 && c == 20 ? "M" : "." }.join }
+      world = background :world, tiles: :terrain, map: map
+
+      hero = sprite :guy, at: [0, 0]
+      hero.center_on_screen
+      camera_follows hero, across: world
+
+      game_loop do
+        hero.move :right, by: 2 if held(:right)
+      end
+    end
+    rom = assemble_rom(prog, name: "FOLLOW")
 
     at_rest = assert_emulator_loads_rom(rom, frames: 4)
     walked = assert_emulator_loads_rom(rom, frames: 30, keys: VBlank::Console::Hardware::KEY_RIGHT)
