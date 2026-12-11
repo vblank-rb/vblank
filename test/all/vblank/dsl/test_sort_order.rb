@@ -1,37 +1,14 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "ruby_answers"
+
+VBlank.require_game_file "../../../ruby_answers_parts"
 
 # A sorted Array drawn on the screen, row by row, matches the order Ruby sorts it in. Each item
 # is a bar as long as its number, so a bar's end shows which item stands in that row.
 class TestSortOrder < Minitest::Test
-  Spot = Struct.new(:x, :y)
-
-  # Spots that say their own order the Ruby way: by y, by y the biggest first, by y and then x.
-  Low = Struct.new(:x, :y) do
-    include Comparable
-
-    def <=>(other) = y <=> other.y
-  end
-
-  High = Struct.new(:x, :y) do
-    include Comparable
-
-    def <=>(other) = other.y <=> y
-  end
-
-  Tied = Struct.new(:x, :y) do
-    include Comparable
-
-    def <=>(other) = [y, x] <=> [other.y, other.x]
-  end
-
-  # An order that is not one field after another: the build cannot sort by it.
-  Summed = Struct.new(:x, :y) do
-    include Comparable
-
-    def <=>(other) = (x + y) <=> (other.x + other.y)
-  end
+  include RubyAnswers
 
   STARTS = [[30, 2], [10, 1], [50, 2], [20, 1], [40, 0]].freeze
 
@@ -47,7 +24,7 @@ class TestSortOrder < Minitest::Test
       started = 0
       game_loop do
         if started == 0
-          starts.each { |x, y| spots << Low.new(x, y) }
+          starts.each { |x, y| spots << AnswerLow.new(x, y) }
           started = 1
         end
         spots.sort!
@@ -56,7 +33,7 @@ class TestSortOrder < Minitest::Test
       end
     end
 
-    assert_equal ruby_order(Low), bar_lengths(screen, 5)
+    assert_equal ruby_order(AnswerLow), bar_lengths(screen, 5)
   end
 
   def test_a_struct_ordered_by_one_field_the_biggest_first_sorts_as_ruby_does
@@ -66,7 +43,7 @@ class TestSortOrder < Minitest::Test
       started = 0
       game_loop do
         if started == 0
-          starts.each { |x, y| spots << High.new(x, y) }
+          starts.each { |x, y| spots << AnswerHigh.new(x, y) }
           started = 1
         end
         spots.sort!
@@ -75,7 +52,7 @@ class TestSortOrder < Minitest::Test
       end
     end
 
-    assert_equal ruby_order(High), bar_lengths(screen, 5)
+    assert_equal ruby_order(AnswerHigh), bar_lengths(screen, 5)
   end
 
   def test_a_struct_ordered_by_two_fields_sorts_as_ruby_does
@@ -85,7 +62,7 @@ class TestSortOrder < Minitest::Test
       started = 0
       game_loop do
         if started == 0
-          starts.each { |x, y| spots << Tied.new(x, y) }
+          starts.each { |x, y| spots << AnswerTied.new(x, y) }
           started = 1
         end
         spots.sort!
@@ -94,7 +71,7 @@ class TestSortOrder < Minitest::Test
       end
     end
 
-    assert_equal ruby_order(Tied), bar_lengths(screen, 5)
+    assert_equal ruby_order(AnswerTied), bar_lengths(screen, 5)
   end
 
   # `min`, `max` and `minmax` hand back the things the Struct's order puts first and last; with
@@ -111,7 +88,7 @@ class TestSortOrder < Minitest::Test
       pair_high_x = 0
       game_loop do
         if started == 0
-          starts.each { |x, y| spots << Tied.new(x, y) }
+          starts.each { |x, y| spots << AnswerTied.new(x, y) }
           started = 1
         end
         low_x = spots.min.x
@@ -122,7 +99,7 @@ class TestSortOrder < Minitest::Test
       end
     end, frames: 2)
 
-    sorted = STARTS.map { |x, y| Tied.new(x, y) }.sort.map(&:x)
+    sorted = STARTS.map { |x, y| AnswerTied.new(x, y) }.sort.map(&:x)
     assert_equal [sorted.first, sorted.last, sorted.first, sorted.last],
                  %i[low_x high_x pair_low_x pair_high_x].map { |name| player[name] }
   end
@@ -139,7 +116,7 @@ class TestSortOrder < Minitest::Test
       clamped_x = 0
       game_loop do
         if started == 0
-          [[30, 2], [50, 2], [10, 1]].each { |x, y| spots << Low.new(x, y) }
+          [[30, 2], [50, 2], [10, 1]].each { |x, y| spots << AnswerLow.new(x, y) }
           started = 1
         end
         bits = 0
@@ -163,7 +140,7 @@ class TestSortOrder < Minitest::Test
       end
     end, frames: 2)
 
-    things = [[30, 2], [50, 2], [10, 1]].map { |x, y| Low.new(x, y) }
+    things = [[30, 2], [50, 2], [10, 1]].map { |x, y| AnswerLow.new(x, y) }
     low = things.min
     high = things.max
     ruby_bits = things.reduce(0) do |bits, s|
@@ -188,7 +165,7 @@ class TestSortOrder < Minitest::Test
       smallest_x = 0
       game_loop do
         if started == 0
-          starts.each { |x, y| spots << Low.new(x, y) }
+          starts.each { |x, y| spots << AnswerLow.new(x, y) }
           started = 1
         end
         spots.sort! { |p, q| q.y <=> p.y }
@@ -199,7 +176,7 @@ class TestSortOrder < Minitest::Test
       end
     end, frames: 2)
 
-    things = STARTS.map { |x, y| Low.new(x, y) }
+    things = STARTS.map { |x, y| AnswerLow.new(x, y) }
     ruby = [things.sort { |p, q| q.y <=> p.y }.first.x, things.max { |p, q| p.x <=> q.x }.x,
             things.min { |p, q| p.x <=> q.x }.x]
     assert_equal ruby, %i[first_x biggest_x smallest_x].map { |name| player[name] }
@@ -207,11 +184,11 @@ class TestSortOrder < Minitest::Test
   # rubocop:enable Performance/CompareWithBlock
 
   def test_min_or_max_of_a_count_is_refused
-    error = assert_raises(VBlank::DSL::PlainRuby::Refused) do
+    error = assert_raises(VBlank::RubyCompiler::Refused) do
       built_program do
         spots = Array.new(capacity: 3)
         game_loop do
-          spots << Low.new(1, 2) if spots.empty?
+          spots << AnswerLow.new(1, 2) if spots.empty?
           spots.min(2)
         end
       end
@@ -231,8 +208,8 @@ class TestSortOrder < Minitest::Test
       eql = 0
       game_loop do
         if started == 0
-          spots << Low.new(1, 2)
-          spots << Low.new(3, 2)
+          spots << AnswerLow.new(1, 2)
+          spots << AnswerLow.new(3, 2)
           started = 1
         end
         first = spots.min
@@ -248,21 +225,12 @@ class TestSortOrder < Minitest::Test
     assert_equal [2, 1], [player[:equal], player[:eql]]
   end
 
-  Counted = Struct.new(:x, :y, :n) do
-    include Comparable
-
-    def <=>(other)
-      self.n += 1
-      y <=> other.y
-    end
-  end
-
   def test_a_struct_order_that_changes_something_is_refused
-    error = assert_raises(VBlank::DSL::PlainRuby::Refused) do
+    error = assert_raises(VBlank::RubyCompiler::Refused) do
       built_program do
         spots = Array.new(capacity: 3)
         game_loop do
-          spots << Counted.new(1, 2, 0) if spots.empty?
+          spots << AnswerCounted.new(1, 2, 0) if spots.empty?
           spots.sort!
         end
       end
@@ -271,38 +239,34 @@ class TestSortOrder < Minitest::Test
     assert_match(/`<=>`/, error.message)
   end
 
-  # Ruby's `clamp` stops with an error where min comes after max, which the game cannot tell
-  # while building: refused, unless min and max are one thing.
-  def test_clamp_between_two_things_is_refused
-    error = assert_raises(VBlank::DSL::PlainRuby::Refused) do
-      built_program do
-        spots = Array.new(capacity: 3)
-        kept = 0
-        game_loop do
-          spots << Low.new(1, 2) if spots.empty?
-          kept = spots.min.clamp(spots.max, spots.min).x
+  # Ruby's `clamp` stops with an error where min comes after max: the game stops there, with Ruby's
+  # words.
+  def test_clamp_between_two_things_the_wrong_way_round_stops
+    stops("clamp(max, min)", /min argument must be less than or equal to max argument/, passes: 1) do
+      spots = Array.new(capacity: 3)
+      kept = 0
+      game_loop do
+        if spots.empty?
+          spots << AnswerLow.new(1, 2)
+          spots << AnswerLow.new(5, 9)
         end
+        kept = spots.min.clamp(spots.max, spots.min).x
       end
     end
-
-    assert_match(/`clamp`/, error.message)
   end
 
-  def test_comparing_a_thing_of_another_array_is_refused
-    error = assert_raises(VBlank::DSL::PlainRuby::Refused) do
-      built_program do
-        spots = Array.new(capacity: 3)
-        others = Array.new(capacity: 3)
-        seen = 0
-        game_loop do
-          spots << Low.new(1, 2) if spots.empty?
-          others << Low.new(1, 2) if others.empty?
-          seen += 1 if spots.min < others.min
-        end
+  # Two things of two different Arrays are compared by the Struct's `<=>` as two of one Array are.
+  def test_comparing_a_thing_of_another_array
+    agrees("spots.min < others.min", reads: %i[seen], passes: 3) do
+      spots = Array.new(capacity: 3)
+      others = Array.new(capacity: 3)
+      seen = 0
+      game_loop do
+        spots << AnswerLow.new(1, 2) if spots.empty?
+        others << AnswerLow.new(1, 3) if others.empty?
+        seen += 1 if spots.min < others.min
       end
     end
-
-    assert_match(/another Array/, error.message)
   end
 
   # `min` of an empty Array is nil in Ruby, so `if (m = spots.min)` does not run: the thing it
@@ -313,7 +277,7 @@ class TestSortOrder < Minitest::Test
       spots = Array.new(capacity: 3)
       runs = 0
       game_loop do
-        spots << Low.new(1, 2)
+        spots << AnswerLow.new(1, 2)
         spots.clear
         runs += 1 if spots.min
         runs += 10 if (smallest = spots.max)
@@ -325,26 +289,19 @@ class TestSortOrder < Minitest::Test
     assert_equal 200, player[:runs]
   end
 
-  def test_min_in_a_routine_a_walk_may_call_is_refused
-    error = assert_raises(VBlank::DSL::PlainRuby::Refused) do
-      built_program do
-        spots = Array.new(capacity: 3)
-        smallest = 0
-        func :smallest_x do
-          smallest = spots.min.x
-        end
-        game_loop do
-          spots << Low.new(1, 2) if spots.empty?
-          spots.each { |_s| call :smallest_x }
-        end
+  # `min` in a routine that a walk of the same Array calls reads the Array as the walk leaves it.
+  def test_min_in_a_routine_a_walk_may_call
+    agrees("min in a func called in a walk", reads: %i[smallest]) do
+      spots = Array.new(capacity: 3)
+      smallest = 0
+      func :smallest_x do
+        smallest = spots.min.x
+      end
+      game_loop do
+        spots << AnswerLow.new(1, 2) if spots.empty?
+        spots.each { |_s| call :smallest_x }
       end
     end
-
-    assert_match(/routine/, error.message)
-  end
-
-  Unordered = Struct.new(:x, :y) do
-    include Comparable
   end
 
   # Comparable with no `<=>` of its own: Ruby's `==` is then the same thing only.
@@ -356,8 +313,8 @@ class TestSortOrder < Minitest::Test
       equal = 0
       game_loop do
         if started == 0
-          spots << Unordered.new(1, 2)
-          spots << Unordered.new(1, 2)
+          spots << AnswerUnordered.new(1, 2)
+          spots << AnswerUnordered.new(1, 2)
           started = 1
         end
         pick = nil
@@ -371,28 +328,23 @@ class TestSortOrder < Minitest::Test
     assert_equal 1, player[:equal]
   end
 
-  def test_a_struct_order_that_is_not_fields_is_refused
-    error = assert_raises(VBlank::DSL::PlainRuby::Refused) do
-      screen_after do
-        spots = Array.new(capacity: 5)
-        game_loop do
-          spots << Summed.new(1, 2) if spots.empty?
-          spots.sort!
+  # An order that is not one field after another, the sum of two, is sorted by as Ruby sorts by it.
+  def test_a_struct_order_that_is_not_fields
+    agrees("sort! by x + y", reads: %i[first]) do
+      spots = Array.new(capacity: 3)
+      started = first = 0
+      game_loop do
+        if started == 0
+          [[30, 2], [10, 1], [5, 40]].each { |x, y| spots << AnswerSummed.new(x, y) }
+          started = 1
         end
+        spots.sort!
+        spots.each_with_index { |s, at| first = s.x if at == 0 }
       end
     end
-
-    assert_match(/`<=>`/, error.message)
   end
 
-  private def built_program(&block)
-    builder = Builder.new
-    builder.instance_eval(&VBlank::DSL::PlainRuby.rewrite(block, checked: false))
-    builder.finalize_program
-    builder.program
-  end
-
-  private def screen_after(frames: 2, &block) = game_player.run(built_program(&block), frames: frames).screen
+  private def screen_after(frames: 2, &block) = played_game(frames, &block).screen
 
   # The length of the bar in each of +rows+ rows, 10 pixels apart from y = 10.
   private def bar_lengths(screen, rows)
@@ -424,7 +376,7 @@ class TestSortOrder < Minitest::Test
       started = 0
       game_loop do
         if started == 0
-          starts.each { |x, y| spots << Spot.new(x, y) }
+          starts.each { |x, y| spots << AnswerPlain.new(x, y) }
           started = 1
         end
         spots.sort_by! { |s| [s.y, -s.x] }
@@ -433,7 +385,7 @@ class TestSortOrder < Minitest::Test
       end
     end
 
-    ruby = starts.map { |x, y| Spot.new(x, y) }.sort_by { |s| [s.y, -s.x] }.map(&:x)
+    ruby = starts.map { |x, y| AnswerPlain.new(x, y) }.sort_by { |s| [s.y, -s.x] }.map(&:x)
     assert_equal ruby, bar_lengths(screen, 5)
   end
 
@@ -445,7 +397,7 @@ class TestSortOrder < Minitest::Test
       started = 0
       game_loop do
         if started == 0
-          starts.each { |x, y| spots << Spot.new(x, y) }
+          starts.each { |x, y| spots << AnswerPlain.new(x, y) }
           started = 1
         end
         spots.sort_by! { |s| [s.y, s.x] }.reverse!
@@ -454,7 +406,7 @@ class TestSortOrder < Minitest::Test
       end
     end
 
-    ruby = starts.map { |x, y| Spot.new(x, y) }.sort_by { |s| [s.y, s.x] }.reverse.map(&:x)
+    ruby = starts.map { |x, y| AnswerPlain.new(x, y) }.sort_by { |s| [s.y, s.x] }.reverse.map(&:x)
     assert_equal ruby, bar_lengths(screen, 5)
   end
 
@@ -466,7 +418,7 @@ class TestSortOrder < Minitest::Test
       started = 0
       game_loop do
         if started == 0
-          starts.each { |x, y| spots << Spot.new(x, y) }
+          starts.each { |x, y| spots << AnswerPlain.new(x, y) }
           started = 1
         end
         spots.sort_by! { |s| -s.y }; spots.sort_by! { |s| -s.x } # rubocop:disable Style/Semicolon
@@ -478,57 +430,45 @@ class TestSortOrder < Minitest::Test
     assert_equal [30, 20, 10], bar_lengths(screen, 3)
   end
 
-  # A sort in a routine that a walk of the same Array calls would move the walk's place.
-  def test_a_sort_in_a_routine_called_during_a_walk_is_refused
-    error = assert_raises(VBlank::DSL::PlainRuby::Refused) do
-      screen_after do
-        spots = Array.new(capacity: 3)
+  # A sort in a routine that a walk of the same Array calls moves the things under the walk, as
+  # Ruby's does.
+  def test_a_sort_in_a_routine_called_during_a_walk
+    agrees("sort_by! in a func called in an each of the same Array", reads: %i[seen], passes: 3) do
+      spots = Array.new(capacity: 3)
+      seen = 0
+      func :order do
+        spots.sort_by! { |s| s.y }
+      end
+      game_loop do
+        spots << AnswerPlain.new(1, 2) if spots.empty?
         seen = 0
-        func :order do
-          spots.sort_by! { |s| s.y }
-        end
-        game_loop do
-          spots << Spot.new(1, 2) if spots.empty?
-          seen = 0
-          spots.each do |s|
-            seen += s.x
-            call :order if s.x == 1
-          end
+        spots.each do |s|
+          seen += s.x
+          call :order if s.x == 1
         end
       end
     end
-
-    assert_match(/walk/, error.message)
   end
 
-  # `reverse!` moves its sort to the routine with the key turned round, and the routine it left,
-  # which nothing calls, is not built at all.
-  def test_reverse_leaves_no_routine_that_nothing_calls
-    builder = Builder.new
-    builder.instance_eval(&VBlank::DSL::PlainRuby.rewrite(proc do
+  # `sort!.reverse!` puts the numbers in order, biggest first.
+  def test_sort_then_reverse_puts_the_biggest_first
+    agrees("marks.sort!.reverse!", reads: %i[marks]) do
       marks = [3, 1, 4]
       game_loop do
         marks[0] += 1 if pressed(:a)
         marks.sort!.reverse!
       end
-    end))
-    sorts = builder.declared_function_names.grep(/\A__sort_/)
-
-    assert_equal 1, sorts.size
-    assert_match(/item_down\z/, sorts.first.to_s)
+    end
   end
 
-  def test_a_key_of_two_numbers_on_an_array_of_numbers_is_refused
-    error = assert_raises(VBlank::DSL::PlainRuby::Refused) do
-      screen_after do
-        marks = [3, 1, 4]
-        game_loop do
-          marks[0] += 1 if pressed(:a)
-          marks.sort_by! { |n| [n, -n] }
-        end
+  # A key of two numbers sorts numbers as Ruby does: by the first, and by the second where level.
+  def test_a_key_of_two_numbers_on_an_array_of_numbers
+    agrees("marks.sort_by! { |n| [n, -n] }", reads: %i[marks]) do
+      marks = [3, 1, 4]
+      game_loop do
+        marks[0] += 1 if pressed(:a)
+        marks.sort_by! { |n| [n, -n] }
       end
     end
-
-    assert_match(/sorts by one number/, error.message)
   end
 end

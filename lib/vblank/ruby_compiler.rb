@@ -50,6 +50,7 @@ require_relative "ruby_compiler/procs"            # A Proc setup made, called by
 require_relative "ruby_compiler/own_blocks"       # A block given to a method of the game's own
 require_relative "ruby_compiler/handed_blocks"    # The block a Symbol or a block handed on stands for
 require_relative "ruby_compiler/array_walks"      # The walks of an Array that answer one value, written out as `each`
+require_relative "ruby_compiler/clamps"           # `clamp` of a thing that orders itself, written out as lines
 require_relative "ruby_compiler/setup_watch"      # What a once run while building is watched for
 require_relative "ruby_compiler/outside_reach"    # What a game's setup can reach outside its build, read from its code
 require_relative "ruby_compiler/outside_state"    # What the game keeps outside its build, put back before each rebuild

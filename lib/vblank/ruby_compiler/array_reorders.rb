@@ -331,23 +331,53 @@ module VBlank
       end
 
       # `sort!` of +room+'s items, by +block+ where it is given, which is asked of two items and gives below 0 where the
-      # first goes before the second; by the numbers themselves where it is not.
+      # first goes before the second; by the numbers themselves where it is not, or by the objects'
+      # own `<=>`.
       def sort_by_comparison(node, room, block)
-        if block.nil?
-          refuse_not_built!(node, "`sort!` with no block, on an Array of #{room.object_room.kind_words}") if room.is_a?(ObjectArrayRoom)
-          return room.sort_numbers!
-        end
+        return sort_by_own_order(node, room) if block.nil? && room.is_a?(ObjectArrayRoom)
+        return room.sort_numbers! if block.nil?
 
         way = comparison_of_items(block)
         return room.sort_numbers!(biggest_first: way == :biggest_first) if way && room.instance_of?(ArrayRoom)
 
         promote_written!(node, block)
+        sort_asking(node, room) { |item, held| block_answer(node, block, [item, held]) }
+      end
+
+      # `sort!` with no block of +room+, an Array of objects whose class has a `<=>` written in the
+      # game: Ruby asks that of two items, the later one first as
+      # `sort_by_comparison`'s block is, and so does the sort here. A `<=>` that changes the game is
+      # refused, since Ruby asks it in an order of its own.
+      def sort_by_own_order(node, room)
+        kind = room.object_room.kind
+        refuse_not_built!(node, "`sort!` with no block, on an Array of #{room.object_room.kind_words}") unless written_order?(kind)
+        refuse_not_built!(node, "`sort!` of #{Kinds::Variable.kind_words(kind).sub(/\Aa/, 'A')} whose `<=>` changes the game, which Ruby asks in an order of its own,") if order_changes_game?(kind)
+
+        sort_asking(node, room) { |item, held| apply(node, item, :<=>, [held], {}) }
+      end
+
+      # Does +kind+ order its things by a `<=>` of its own, written in a file of the game's?
+      def written_order?(kind)
+        method = kind.instance_method(:<=>)
+        game_source?(method)
+      end
+
+      # Does the `<=>` of +kind+ write a field, or a place outside itself?
+      def order_changes_game?(kind)
+        tree = Source.method_tree(kind.instance_method(:<=>))
+        ArrayWalks.body_refusal(:sort!, tree.node.body, 0, false)&.changes || false
+      end
+
+      # The insertion sort of +room+ whose order is asked by the block, handed the item at a place
+      # and the held item, and giving below 0, 0 or above 0: the game's own number. The item goes
+      # after the held one where it gives above 0.
+      def sort_asking(node, room)
         (@walks_open ||= []).push(node.name)
         begin
           insertion_sort(room) do |at, held|
             order = nil
             in_played_loop do
-              order = block_answer(node, block, [room.read(at), held_item(room, held)])
+              order = yield(room.read(at), held_item(room, held))
               refuse_key!(node, order, :sort!)
             end
             refuse_not_built!(node, "A block given to `sort!` whose answer the build knows") unless played?(order)

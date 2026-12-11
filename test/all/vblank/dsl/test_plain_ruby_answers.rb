@@ -3,7 +3,7 @@
 require "test_helper"
 require "ruby_answers"
 
-VBlank.require_game_file "../../../ruby_answers_parts", plain_ruby: :rewritten
+VBlank.require_game_file "../../../ruby_answers_parts"
 
 # Plain Ruby game code held to Ruby's own answers (RubyAnswers, test/ruby_answers.rb): each case
 # runs as plain Ruby and as the game, on every lowering, and the names it reads must agree. A
@@ -16,7 +16,7 @@ class TestPlainRubyAnswers < Minitest::Test
   # --- passes ---
 
   def test_passes_count_alike
-    agrees("passes", reads: %i[n], passes: 3, on: BOTH) do
+    agrees("passes", reads: %i[n], passes: 3) do
       n = 0
       game_loop { n += 1 }
     end
@@ -26,14 +26,14 @@ class TestPlainRubyAnswers < Minitest::Test
 
   # A block that reads its argument as `it` or `_1` is game code like any other.
   def test_a_block_reading_it_changes_a_game_number
-    agrees("[2].each { score += it }", reads: %i[score], passes: 3, on: BOTH) do
+    agrees("[2].each { score += it }", reads: %i[score], passes: 3) do
       score = 0
       game_loop { [2].each { score += it } }
     end
   end
 
   def test_a_block_reading_numbered_parameters_changes_a_game_number
-    agrees("[[2, 3]].each { score += _1 * _2 }", reads: %i[score], passes: 3, on: BOTH) do
+    agrees("[[2, 3]].each { score += _1 * _2 }", reads: %i[score], passes: 3) do
       score = 0
       game_loop { [[2, 3]].each { score += _1 * _2 } }
     end
@@ -58,7 +58,7 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   def test_clamp_and_abs
-    agrees("clamp and abs", reads: %i[m n], on: BOTH) do
+    agrees("clamp and abs", reads: %i[m n]) do
       a = 3
       m = n = 0
       game_loop do
@@ -133,7 +133,7 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   def test_tests_on_a_number
-    agrees("positive? and zero? as tests", reads: %i[m n o], on: BOTH) do
+    agrees("positive? and zero? as tests", reads: %i[m n o]) do
       a = 3
       m = n = o = p = 0
       game_loop do
@@ -165,7 +165,7 @@ class TestPlainRubyAnswers < Minitest::Test
 
   # A known count whose rounds are large: the rounds are written out, as small ones are.
   def test_a_large_known_count_written_out
-    agrees("16.times, 2.upto(17), (0...16).each and for with large bodies", reads: %i[m n o p], passes: 3, on: BOTH) do
+    agrees("16.times, 2.upto(17), (0...16).each and for with large bodies", reads: %i[m n o p], passes: 3) do
       a = 1
       m = n = o = p = 0
       game_loop do
@@ -216,7 +216,7 @@ class TestPlainRubyAnswers < Minitest::Test
 
   # A known count inside a known count.
   def test_a_known_count_inside_a_known_count
-    agrees("8.times around 16.times", reads: %i[m], on: BOTH) do
+    agrees("8.times around 16.times", reads: %i[m]) do
       a = 1
       m = 0
       game_loop do
@@ -284,7 +284,7 @@ class TestPlainRubyAnswers < Minitest::Test
   # A flag toggled from what it holds (`@open = !@open`) is one its class may change, so it is the
   # game's wherever game code first tests it: through a method, or to pick a number.
   def test_a_flag_tested_through_a_method_before_it_is_changed
-    agrees("s += 1 if door.open?, then toggled", reads: %i[s], passes: 3, on: BOTH) do
+    agrees("s += 1 if door.open?, then toggled", reads: %i[s], passes: 3) do
       door = AnswerDoor.new
       s = 0
       game_loop do
@@ -295,7 +295,7 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   def test_a_flag_tested_for_a_number_before_it_is_changed
-    agrees("@open tested for a number, then toggled", reads: %i[s], passes: 2, on: BOTH) do
+    agrees("@open tested for a number, then toggled", reads: %i[s], passes: 2) do
       door = AnswerDoor.new
       s = 0
       game_loop do
@@ -904,7 +904,7 @@ class TestPlainRubyAnswers < Minitest::Test
   # A part's Array of numbers made with room and empty, which a method of its own class fills: the
   # class shows that the Array grows, so the game keeps it, from no numbers, as it keeps a local one.
   def test_a_part_array_of_numbers_filled_by_its_own_method
-    agrees("numbers.add(3) in the loop, the Array empty above it", reads: %i[n c], passes: 3, on: BOTH) do
+    agrees("numbers.add(3) in the loop, the Array empty above it", reads: %i[n c], passes: 3) do
       numbers = AnswerNumbers.new
       n = c = 0
       game_loop do
@@ -913,7 +913,7 @@ class TestPlainRubyAnswers < Minitest::Test
         c = numbers.count
       end
     end
-    agrees("numbers.add(1) above the loop, numbers.add(3) in it", reads: %i[n c], passes: 5, on: BOTH) do
+    agrees("numbers.add(1) above the loop, numbers.add(3) in it", reads: %i[n c], passes: 5) do
       numbers = AnswerNumbers.new
       numbers.add(1)
       n = c = 0
@@ -1535,7 +1535,7 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   def test_an_instance_variable_a_func_sets_given_a_value_above_the_game_loop
-    agrees("@level above, a func sets it, game_loop reads it", reads: %i[n], passes: 3, on: BOTH) do
+    agrees("@level above, a func sets it, game_loop reads it", reads: %i[n], passes: 3) do
       n = 0
       @level = 1
       func(:answer_raises_level) { @level += 2 }
@@ -1900,7 +1900,7 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   def test_the_game_blocks_own_instance_variable
-    agrees("@score += 2 in the game block", reads: %i[s], passes: 3, on: BOTH) do
+    agrees("@score += 2 in the game block", reads: %i[s], passes: 3) do
       @score = 0
       s = 0
       game_loop do
@@ -2571,7 +2571,7 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   def test_a_fraction_floored_in_its_class
-    agrees("@x.floor after @x += 0.5", reads: %i[w], passes: 3, on: BOTH) do
+    agrees("@x.floor after @x += 0.5", reads: %i[w], passes: 3) do
       fraction = AnswerFraction.new
       w = 0
       game_loop do
@@ -2601,7 +2601,7 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   def test_an_object_of_a_class_with_no_name
-    agrees("Class.new(AnswerTicker)", reads: %i[a], passes: 3, on: BOTH) do
+    agrees("Class.new(AnswerTicker)", reads: %i[a], passes: 3) do
       ticker = Class.new(AnswerTicker).new
       a = 0
       game_loop do
@@ -2779,7 +2779,7 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   def test_succ_and_pred
-    agrees("succ and pred", reads: %i[m n], passes: 3, on: BOTH) do
+    agrees("succ and pred", reads: %i[m n], passes: 3) do
       a = -2
       m = n = 0
       game_loop do
@@ -2791,7 +2791,7 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   def test_fraction_to_whole
-    agrees("to_i on a fraction", reads: %i[m], on: BOTH) do
+    agrees("to_i on a fraction", reads: %i[m]) do
       f = 1.5
       m = 0
       game_loop do
@@ -2816,7 +2816,7 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   def test_floor_division_of_a_negative_number_on_the_compiler
-    agrees("-7 / 2", reads: %i[m n], on: COMPILER) do
+    agrees("-7 / 2", reads: %i[m n]) do
       a = -7
       m = n = 0
       game_loop do
@@ -2830,7 +2830,7 @@ class TestPlainRubyAnswers < Minitest::Test
   def test_rounding_a_fraction
     # From 1.5 down by 0.75 a pass: 0.75, 0.0, -0.75, -1.5, -2.25, -3.0, so each sum takes in
     # halves, negatives and whole numbers, and round meets -1.5 (away from zero, -2).
-    agrees("floor, ceil, round and truncate on a fraction", reads: %i[m n o p], passes: 6, on: BOTH) do
+    agrees("floor, ceil, round and truncate on a fraction", reads: %i[m n o p], passes: 6) do
       f = 1.5
       m = n = o = p = 0
       game_loop do
@@ -2844,7 +2844,7 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   def test_rounding_a_whole_number
-    agrees("floor, ceil, round, truncate on a whole number", reads: %i[m], passes: 2, on: BOTH) do
+    agrees("floor, ceil, round, truncate on a whole number", reads: %i[m], passes: 2) do
       a = -3
       m = 0
       game_loop do
@@ -2892,7 +2892,7 @@ class TestPlainRubyAnswers < Minitest::Test
   # --- loops with break and next ---
 
   def test_while_with_a_test_that_changes_a_number
-    agrees("while (calls += 1) < lim with break", reads: %i[calls i], on: BOTH) do
+    agrees("while (calls += 1) < lim with break", reads: %i[calls i]) do
       calls = 0
       i = 0
       lim = 100
@@ -2909,7 +2909,7 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   def test_break_on_one_side_of_an_if
-    agrees("break in if, else counts", reads: %i[y z i], on: BOTH) do
+    agrees("break in if, else counts", reads: %i[y z i]) do
       n = 10
       i = y = z = 0
       game_loop do
@@ -2928,7 +2928,7 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   def test_next_in_an_elsif_chain
-    agrees("next in elsif", reads: %i[a b c], on: BOTH) do
+    agrees("next in elsif", reads: %i[a b c]) do
       n = 6
       i = a = b = c = 0
       game_loop do
@@ -2949,7 +2949,7 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   def test_break_in_a_case
-    agrees("break in case", reads: %i[i s], on: BOTH) do
+    agrees("break in case", reads: %i[i s]) do
       n = 10
       i = s = 0
       game_loop do
@@ -2966,7 +2966,7 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   def test_next_and_break_in_nested_loops
-    agrees("outer next, inner break", reads: %i[outer inner tail], on: BOTH) do
+    agrees("outer next, inner break", reads: %i[outer inner tail]) do
       n = 4
       o = outer = inner = tail = 0
       game_loop do
@@ -2992,7 +2992,7 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   def test_loop_do_with_break
-    agrees("loop do with break", reads: %i[x pre], on: BOTH) do
+    agrees("loop do with break", reads: %i[x pre]) do
       g = 5
       x = pre = 0
       game_loop do
@@ -3007,7 +3007,7 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   def test_next_in_a_ruby_loop_inside_a_game_loop
-    agrees("each over a Ruby Array with next, in a while with break", reads: %i[t i], on: BOTH) do
+    agrees("each over a Ruby Array with next, in a while with break", reads: %i[t i]) do
       n = 5
       i = t = 0
       game_loop do
@@ -3026,7 +3026,7 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   def test_times_over_a_game_number_with_next_and_break
-    agrees("n.times with next and break", reads: %i[total last], on: BOTH) do
+    agrees("n.times with next and break", reads: %i[total last]) do
       n = 10
       total = last = 0
       game_loop do
@@ -3044,7 +3044,7 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   def test_until_with_next_and_break
-    agrees("until with next and break", reads: %i[i s], on: BOTH) do
+    agrees("until with next and break", reads: %i[i s]) do
       n = 10
       i = s = 0
       game_loop do
@@ -3061,7 +3061,7 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   def test_loop_do_switching_late
-    agrees("loop do whose test turns game late", reads: %i[last hits], on: BOTH) do
+    agrees("loop do whose test turns game late", reads: %i[last hits]) do
       g = 10
       last = hits = 0
       game_loop do
@@ -3102,7 +3102,7 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   def test_loop_do_inside_a_while
-    agrees("loop do inside a while, entered again", reads: %i[tot], on: BOTH) do
+    agrees("loop do inside a while, entered again", reads: %i[tot]) do
       n = 3
       o = tot = 0
       game_loop do

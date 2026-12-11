@@ -232,7 +232,7 @@ module RubyAnswers
 
   # The case named +name+ answers as Ruby does as each of +passes+ passes ends, for each of +reads+, on
   # each front end +on+ names.
-  private def agrees(name, reads:, passes: 2, on: REWRITE, rooms: {}, &game)
+  private def agrees(name, reads:, passes: 2, on: COMPILER, rooms: {}, &game)
     ruby = ruby_answers_by_pass(passes, reads, &game)
     start = ruby_answers(0, reads, &game)
     on.each do |front_end|
@@ -265,7 +265,7 @@ module RubyAnswers
   # The case named +name+ is a known gap, written in +gap+ (what the open work on it is called):
   # today the game answers otherwise than Ruby, or stops. When it answers as Ruby does, the case
   # fails saying so, and it moves to #agrees.
-  private def known_gap(name, gap:, reads:, passes: 2, on: :rewritten, &game)
+  private def known_gap(name, gap:, reads:, passes: 2, on: :compiled, &game)
     ruby = ruby_answers(passes, reads, &game)
     agree = begin
       played = played_game(passes, on, &game)
@@ -278,7 +278,7 @@ module RubyAnswers
 
   # The case named +name+ is refused while it builds, with a friendly error holding +phrase+,
   # never a raw Ruby error, and in words that name no verb plain Ruby never writes.
-  private def refused(name, phrase, on: :rewritten, &game)
+  private def refused(name, phrase, on: :compiled, &game)
     error = assert_raises(StandardError, "#{name}: built #{on}, and it must be refused") { built_program(on, &game) }
     refute RAW_ERRORS.any? { |raw| error.is_a?(raw) }, "#{name}: stopped with a raw Ruby error: #{error.class}: #{error.message}"
     assert_match phrase, error.message, "#{name}: refused in other words"
@@ -290,7 +290,7 @@ module RubyAnswers
 
   # The case named +name+ builds, and stops the game as it plays with words holding +phrase+:
   # what Ruby would do there, the console cannot (an Array grown past its room).
-  private def stops(name, phrase, passes: 2, on: REWRITE, rooms: {}, &game)
+  private def stops(name, phrase, passes: 2, on: COMPILER, rooms: {}, &game)
     on.each do |front_end|
       error = assert_raises(VBlank::IR::ProgramError, "#{name}: built #{front_end}, it played on, and it must stop") do
         played_game(passes, front_end, rooms: rooms, &game)
@@ -335,7 +335,7 @@ module RubyAnswers
   # Built as a game is built (Cartridge::EvaluatedGame), which may build it again where game code
   # read an instance variable before changing it, and asked every check a build asks (EvaluatedGame#checks):
   # a case a test player plays and a real game file's build stops on would otherwise pass.
-  private def built_program(front_end = :rewritten, rooms: {}, shortcuts: nil, &game)
+  private def built_program(front_end = :compiled, rooms: {}, shortcuts: nil, &game)
     evaluated = VBlank::Cartridge::EvaluatedGame.new(game_block_for(front_end, game, rooms: rooms, shortcuts: shortcuts))
     program = evaluated.program
     errors = VBlank::IR::ProgramChecks.findings_for!(program, checks: evaluated.checks).errors
@@ -345,7 +345,7 @@ module RubyAnswers
   end
 
   # The game played for +passes+ passes: the interpreter starts its first pass in the first frame.
-  private def played_game(passes, front_end = :rewritten, rooms: {}, &game)
+  private def played_game(passes, front_end = :compiled, rooms: {}, &game)
     game_player.run(built_program(front_end, rooms: rooms, &game), frames: passes)
   end
 

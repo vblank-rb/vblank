@@ -93,8 +93,20 @@ module VBlank
         in [:last] then settled(items.last, node)
         in [:sum] if items.all? { |item| ArrayRoom::KINDS.key?(Kinds.of(item.is_a?(Order::Taken) ? item.value : item)) }
           items.reduce(0) { |total, item| apply(node, total, :+, [settled(item, node)], {}) }
+        in [:<=>, Walk::PlayedArray | Array => other] then array_order(node, items, other.is_a?(Walk::PlayedArray) ? other.items : other)
         else ArrayCalls::NOT_ANSWERED
         end
+      end
+
+      # `items <=> others`, two Arrays of items, as Ruby orders them: the first pair of items that
+      # differ decides, and where one Array is the front of the other, the shorter goes first. Each
+      # pair gives -1, 0 or 1, so the pairs weighted by 3 to the power of the places after them add
+      # up to a number whose sign is the answer, and `<=>` against 0 makes that -1, 0 or 1.
+      def array_order(node, items, others)
+        pairs = items.zip(others).first([items.size, others.size].min).map { |item, other| apply(node, settled(item, node), :<=>, [settled(other, node)], {}) }
+        pairs << (items.size <=> others.size)
+        weighted = pairs.reduce(0) { |total, order| apply(node, apply(node, total, :*, [3], {}), :+, [order], {}) }
+        apply(node, weighted, :<=>, [0], {})
       end
 
       # Is the call of +name+ on +receiver+ one that makes an Array here?

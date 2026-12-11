@@ -29,6 +29,26 @@ AnswerCounted = Struct.new(:x, :y, :n) do
   end
 end
 
+# A point ordered by its y and then its x, one `<=>` of two Arrays.
+AnswerTied = Struct.new(:x, :y) do
+  include Comparable
+  def <=>(other) = [y, x] <=> [other.y, other.x]
+end
+
+# A point ordered by the sum of its fields, an order that is not one field after another.
+AnswerSummed = Struct.new(:x, :y) do
+  include Comparable
+  def <=>(other) = (x + y) <=> (other.x + other.y)
+end
+
+# Comparable with no `<=>` of its own.
+AnswerUnordered = Struct.new(:x, :y) do
+  include Comparable
+end
+
+# A point with no methods of its own.
+AnswerPlain = Struct.new(:x, :y)
+
 # A mover whose step asks a method of its own.
 AnswerMover = Struct.new(:x, :y) do
   def step = self.x += speed

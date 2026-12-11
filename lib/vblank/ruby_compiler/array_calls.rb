@@ -115,6 +115,8 @@ module VBlank
           return changing_array_call(node, changed_array(node, receiver, name), name, arguments)
         end
         return walk_written_out(node, receiver, arguments) if written_out_walk?(receiver, name, arguments, keywords, block: false)
+        return extremes_of_objects(node, receiver) if name == :minmax && ordered_objects?(receiver, arguments, keywords)
+        return walk_written_out(node, receiver, arguments) if %i[min max].include?(name) && ordered_objects?(receiver, arguments, keywords)
         return known_array_call(node, receiver, name, arguments, keywords).tap { |item| note_item_used(item, receiver) } unless receiver.is_a?(ArrayRoom)
 
         refuse_array_call!(node, name, receiver) unless keywords.empty?
@@ -1099,14 +1101,23 @@ module VBlank
         ArrayWalks.walk?(name, arguments.size, block: block) && (!ArrayWalks::INDEXES.include?(name) || arguments.empty? || scalar?(arguments.first))
       end
 
+      # Is +receiver+, given no +arguments+ and +keywords+, an Array of objects the game changes,
+      # which `min`, `max` and `minmax` compare by their own `<=>`?
+      def ordered_objects?(receiver, arguments, keywords) = receiver.is_a?(ObjectArrayRoom) && arguments.empty? && keywords.empty?
+
+      # `minmax` of +receiver+: its `min` and its `max`, as the two walks that give them.
+      def extremes_of_objects(node, receiver)
+        [:min, :max].map { |as| walk_written_out(node, receiver, [], as: as) }
+      end
+
       # Is +receiver+ a Range of numbers, one the build knows or one the game works out the ends of?
       def number_range?(receiver) = receiver.instance_of?(Range) || receiver.is_a?(Walk::PlayedRange)
 
       # The walk at +node+ of +receiver+, an Array or a Range of numbers, given +arguments+, walked as the `each` ArrayWalks writes it out as.
-      def walk_written_out(node, receiver, arguments)
+      def walk_written_out(node, receiver, arguments, as: node.name)
         refuse_walk_block!(ArrayWalks.refusal(node))
         fraction_key = ArrayWalks::KEYED_BESTS.include?(node.name) && @places.known?(fraction_key_of(node))
-        written = ArrayWalks.written(node, leaves_by_break?(receiver) ? :break : :flag, given: !arguments.empty?, fraction_key: fraction_key)
+        written = ArrayWalks.written(node, leaves_by_break?(receiver) ? :break : :flag, given: !arguments.empty?, fraction_key: fraction_key, as: as)
         forget_walk_locals(written)
         write_local(node, written.given.to_sym, 0, arguments.first) if written.given
         written.starts.each { |line| statement(line) }

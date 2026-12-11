@@ -103,17 +103,19 @@ module VBlank
         !counts.nil? && counts.include?(count)
       end
 
-      # The walk +node+ calls, written out, left by +leaves+ (:break or :flag): kept per Ractor by +node+.
-      def written(node, leaves, given:, fraction_key: false)
+      # The walk +node+ calls, written out, left by +leaves+ (:break or :flag): kept per Ractor by
+      # +node+. +as+ is the walk written where it is not the call's own name: `minmax` is a `min`
+      # and a `max`, each a walk of its own.
+      def written(node, leaves, given:, fraction_key: false, as: node.name)
         kept = Ractor.current[:vblank_ruby_compiler_array_walks] ||= ObjectSpace::WeakMap.new
-        (kept[node] ||= {})[[leaves, given, fraction_key]] ||= write(node, leaves, given, fraction_key)
+        (kept[node] ||= {})[[leaves, given, fraction_key, as]] ||= write(node, leaves, given, fraction_key, as)
       end
 
       # +node+'s walk written out, as text, then parsed, placed where +node+ is, and the game's block put in.
-      def write(node, leaves, given, fraction_key)
-        suffix = "#{node.location.start_offset}_#{node.location.end_offset}"
+      def write(node, leaves, given, fraction_key, as)
+        suffix = "#{node.location.start_offset}_#{node.location.end_offset}#{as == node.name ? '' : "_#{as}"}"
         local = ->(role) { "__walk_#{role}_#{suffix}" }
-        text = source(node, local, leaves, given, fraction_key)
+        text = source(node, local, leaves, given, fraction_key, as)
         # `given = given` first, so Prism reads `given` as a local where the lines name it; it is never walked, since the
         # walk puts the value in the local itself.
         text = "#{local.call(:given)} = #{local.call(:given)}\n#{text}" if given
@@ -126,7 +128,7 @@ module VBlank
 
       # The text of +node+'s walk, each local named by +local+. +given+ where the call was given a value, which the walk
       # finds in the local `given` names.
-      def source(node, local, leaves, given, fraction_key)
+      def source(node, local, leaves, given, fraction_key, as)
         answer = local.call(:answer)
         item = item_name(node, local)
         test = node.block ? "(#{BODY})" : item
@@ -141,7 +143,7 @@ module VBlank
           when :min_by, :max_by then best_by(node, answer, item, local, fraction_key)
           when :count then counted(answer, item, local, test, given)
           when :sum then ["#{answer} = #{given ? local.call(:given) : 0}", "items.each { |#{item}| #{answer} += #{test} }"]
-          else best(node, answer, local)
+          else best(node, answer, local, as)
           end
         [*lines, node.name == :one? ? "(#{answer} == 1)" : answer].join("\n")
       end
@@ -203,12 +205,20 @@ module VBlank
         ["#{answer} = 0", "items.each { |#{item}| #{answer} += 1 if #{test} }"]
       end
 
-      # `min` or `max` given a block: the first item, then each later one the block answers below 0 or above 0 for.
-      def best(node, answer, local)
-        one, other = node.block.parameters.parameters.requireds.map(&:name)
+      # `min` or `max` given a block: the first item, then each later one the block answers below 0
+      # or above 0 for. Given no block, the item's own
+      # `<=>` is asked of it, the next item first and the best so far its argument, as `rb_ary_min`
+      # and `rb_ary_max` ask it.
+      def best(node, answer, local, as)
         at = local.call(:at)
-        ["#{answer} = nil",
-         "items.each_with_index { |#{one}, #{at}| #{answer} = #{one} if #{at} == 0 || (#{other} = #{answer}; (#{BODY})) #{node.name == :min ? '<' : '>'} 0 }"]
+        way = as == :min ? "<" : ">"
+        unless node.block
+          one = local.call(:item)
+          return ["#{answer} = nil", "items.each_with_index { |#{one}, #{at}| #{answer} = #{one} if #{at} == 0 || (#{one} <=> #{answer}) #{way} 0 }"]
+        end
+
+        one, other = node.block.parameters.parameters.requireds.map(&:name)
+        ["#{answer} = nil", "items.each_with_index { |#{one}, #{at}| #{answer} = #{one} if #{at} == 0 || (#{other} = #{answer}; (#{BODY})) #{way} 0 }"]
       end
 
       # The name a round's item is read by: the block's own plain name, `it` or `_1` for `find`, and a name of the walk's

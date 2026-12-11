@@ -296,15 +296,39 @@ module VBlank
         if (test = COMPARED[name])
           refuse_argument_count!(node, name, arguments, 1)
           return true if name == :== && receiver.equal?(arguments.first)
+          # Where the other thing may be nil, `==` is false for nil and `<=>` is asked of a thing
+          # that is there.
+          return where_present(node, arguments.first, false) { comparable_call(node, receiver, name, [taken_held(arguments.first)]) } if name == :== && or_nil?(arguments.first)
+          # With no `<=>` of its own (Object's gives 0 for the same object alone), Comparable's `==`
+          # is the same object.
+          return same_object(node, receiver, arguments.first) if name == :== && !game_source?(method_of(receiver, :<=>))
 
           return compared_order(node, order.call(arguments.first), test, receiver, arguments.first)
         end
+        return clamped_thing(node, receiver, arguments) if name == :clamp
+
         refuse_not_built!(node, "`#{name}` from Comparable") unless name == :between?
 
         refuse_argument_count!(node, name, arguments, 2)
         low, high = arguments
         both_tests(truth(compared_order(node, order.call(low), :>=, receiver, low)),
                    truth(compared_order(node, order.call(high), :<=, receiver, high)))
+      end
+
+      # `clamp(min, max)` of +receiver+ at +node+: the lines Clamps writes, walked with the three
+      # things as their locals. The locals start new at every call, as a walk's do
+      # (ArrayCalls#forget_walk_locals).
+      def clamped_thing(node, receiver, arguments)
+        refuse_not_built!(node, "`clamp` given a Range") if arguments.size == 1
+        refuse_argument_count!(node, :clamp, arguments, 2)
+        written = Clamps.written(node)
+        scope = pass_scope(0)
+        [*written.starts, written.answer].flat_map { |line| local_writes(line) }.each { |depth, name| scope.delete(name) if depth.zero? && name.start_with?("__walk_") }
+        names = [written.thing, written.min, written.max].map(&:to_sym)
+        names.each { |name| scope.delete(name) }
+        names.zip([receiver, *arguments]).each { |name, given| write_local(node, name, 0, given) }
+        written.starts.each { |line| statement(line) }
+        value(written.answer)
       end
 
       # `<=>`'s answer +found+ tested against 0 by +test+. Where `<=>` gives nil, `==` is false and

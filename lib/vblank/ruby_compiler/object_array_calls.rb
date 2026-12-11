@@ -50,7 +50,9 @@ module VBlank
         in [:equal?, other] then same_array(room, other)
         in [:is_a? | :kind_of?, Module => kind] then Array <= kind || false
         in [:instance_of?, Module => kind] then kind.equal?(Array)
-        else refuse_not_built!(node, "`#{name}` on an Array of #{Kinds::Variable.kind_words(room.object_room.kind).sub(/\A(a|an) /, '')} objects, written this way,")
+        else
+          written = node.arguments ? "#{name}(#{node.arguments.slice})" : name
+          refuse_not_built!(node, "`#{written}` on an Array of #{Kinds::Variable.kind_words(room.object_room.kind).sub(/\A(a|an) /, '')} objects, written this way,")
         end
       end
 
