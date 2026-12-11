@@ -49,14 +49,14 @@ class TestConsoleLineUp < Minitest::Test
       game_loop { bg.scroll_by 1, 0 }
     end
 
-    turning = build do
+    turning = VBlank.game("TURNING", consoles: %i[gba], plain_ruby: :compiled) do
       screen :rotozoom
       image(:brick, "#" => :red) { SOLID_TILE }
       image(:floor, "#" => :blue) { SOLID_TILE }
       tiles :set, "#" => :brick, "." => :floor
       bg = background :bg, tiles: :set, map: FULL_MAP # square, which a turning map must be
       game_loop { bg.rotate! bg.angle + 5 }
-    end
+    end.program(console: :gba)
 
     assert_equal BOOT_FRAMES[:bitmap], measured_offset(bitmap, "OFSBMP"), "bitmap boot cost changed"
     assert_equal BOOT_FRAMES[:tiled], measured_offset(tiled, "OFSTIL"), "tiled boot cost changed"

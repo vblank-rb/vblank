@@ -4,6 +4,7 @@ require "test_helper"
 require "differential"
 require "pack_background_tests"
 require "pack_turning_background_games"
+require "compiled_game"
 
 # A background from the data pack on the Advance's cartridge, read in the emulator. What such a
 # background shows on every run is in test/all/vblank/builder/test_pack_backgrounds.rb.
@@ -11,6 +12,7 @@ class TestPackBackgroundsCartridge < Minitest::Test
   include PackBackgroundGames
   include PackTurningBackgroundGames
   include Differential
+  include CompiledGame
 
   private def see_through_first(colors) = colors.each_with_index.map { |color, at| at.zero? ? :transparent : color }
 
@@ -58,7 +60,15 @@ class TestPackBackgroundsCartridge < Minitest::Test
   # turns it about its map's middle, set down at a point of the screen.
   def test_a_turning_background_from_the_pack_shows_on_the_cartridge_as_on_the_interpreter
     Dir.mktmpdir do |folder|
-      program = turning_pack_game(turning_original(folder)) do |layer|
+      made_up = turning_original(folder)
+      program = compiled_evaluated do
+        screen :tiled
+        pack = data_pack from: made_up, version: "1" do |slots|
+          slots.tiles :pictures, at: TILES_AT, count: BYTE_TILES.length, colors: 256
+          slots.numbers :cells, at: MAP_AT, count: CELLS.length, width: :byte, signed: false
+          slots.colors :table, at: COLORS_AT, count: TABLE.length
+        end
+        layer = background :layer, tiles: pack[:pictures], map: pack[:cells], colors: pack[:table], across: SIDE
         layer.turns_around(*PIVOT, map_point: MIDDLE).scale(4.0)
         spin = var :spin, 0
         game_loop do
@@ -66,7 +76,7 @@ class TestPackBackgroundsCartridge < Minitest::Test
           spin += 7
           layer.rotate! spin
         end
-      end
+      end.program
 
       assert_backends_agree(program, frames: [2, 4, 7, 11, 16])
     end
