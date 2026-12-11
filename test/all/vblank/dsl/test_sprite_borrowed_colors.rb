@@ -223,7 +223,10 @@ class TestSpriteBorrowedColors < Minitest::Test
     skip_on_genesis "the build keeps each sprite's lists in a palette of their own for the whole game, rather than " \
                     "lending a palette's places to the list each sprite wears this frame, so eight sprites of " \
                     "eight lists do not fit in four palettes"
-    stepping = built do
+    stepping = compiled_program do
+      screen :tiled
+      image :ship, width: 8, height: 8, data: SHIP, colors: OWN
+      (0...KINDS).each { |n| colors :"kind#{n}", SpriteBorrowedColorsGames.colors_of_kind(n) }
       balls = (0...8).map do |n|
         8.times do |s|
           colors :"step#{n}_#{s}", [:transparent, VBlank::Graphics::Color.rgb(n * 3, s * 4, 31 - n), VBlank::Graphics::Color.rgb(s * 3, n * 2, 9)]

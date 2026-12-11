@@ -34,10 +34,7 @@ class TestFaceShowing < Minitest::Test
   end
 
   private def built(&game)
-    builder = Builder.new
-    builder.instance_eval(&game)
-    builder.finalize_program
-    builder.program
+    compiled_program(&game)
   end
 
   private def picture_after(frames, count: 4)

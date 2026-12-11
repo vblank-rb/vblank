@@ -1,16 +1,17 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 require "differential"
 
 # A sprite in a draw_in_order that changes layer, on the cartridge, where each sprite's depth is a
 # number in its row of the sprite table and the order is which row it has.
 class TestOrderedLayerChange < Minitest::Test
+  include CompiledProgram
   include Differential
 
   def test_the_cartridge_shows_the_order_in_each_layer_as_the_interpreter_does
-    b = Builder.new
-    b.instance_eval do
+    built = compiled_program do
       screen :tiled
       image(:field, "#" => :blue) { (["#" * 8] * 8).join("\n") }
       image(:red, "#" => :red) { (["#" * 8] * 8).join("\n") }
@@ -30,8 +31,7 @@ class TestOrderedLayerChange < Minitest::Test
         hero.put_in_layer %i[front behind], showing: behind
       end
     end
-    b.finalize_program
 
-    assert_backends_agree(b.program, frames: [6, 16, 28], name: "ORDERLAY")
+    assert_backends_agree(built, frames: [6, 16, 28], name: "ORDERLAY")
   end
 end

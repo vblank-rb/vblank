@@ -50,7 +50,7 @@ class TestPictureGroupsOnTheConsole < Minitest::Test
   # one up beside it for the two passes before the screen gets there. One sprite shows the room
   # the game is in and the other the room beside, and the hero shows in every room.
   private def walk_through_four_rooms
-    program do |t|
+    compiled_program do |t|
       screen :tiled
       rooms = (0...4).map { |n| :"room_#{n}" }
       rooms.each_with_index { |name, n| image name, width: 64, height: 64, data: t.big_art(n) }

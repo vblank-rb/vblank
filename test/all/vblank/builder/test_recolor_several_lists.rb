@@ -1,11 +1,13 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 
 # The game these tests play, shared with the Genesis cartridge's own test of the same colours
 # (test/lowering/genesis/vblank/ir/backends/genesis/test_genesis_recolor_several_lists.rb).
 module RecolorSeveralListsGames
   include SharedConstants
+  include CompiledProgram
 
   # Colours whose channels are multiples of four, so a console that keeps three bits of each
   # still tells them apart.
@@ -41,13 +43,46 @@ module RecolorSeveralListsGames
                                         plain: [[25, 1], [29, 1]] })
   SPRITE_PIXELS = Ractor.make_shareable({ sign: [[41, 41], [45, 41]], words: [[61, 41], [65, 41]], trim: [[81, 41], [85, 41]] })
 
+  # The game with its loop, which picks each list's set by a number the game works out, written as a
+  # game on the compiler, since the pick is a test the compiler reads.
+  private def several_lists_loop_game(following)
+    games = RecolorSeveralListsGames
+    compiled_program do
+      screen :tiled
+      halves = ->(colors) { Array.new(64) { |i| (i % 8) < 4 ? colors[1] : colors[2] } }
+      CHANGING.each_key do |list|
+        colors list, games.list(CHANGING.fetch(list))
+        image :"#{list}_tile", width: 8, height: 8, data: halves.(games.list(CHANGING.fetch(list))), colors: list
+        image :"#{list}_sprite", width: 8, height: 8, data: halves.(games.list(CHANGING.fetch(list))), colors: list
+      end
+      colors :plain, PLAIN
+      image :plain_tile, width: 8, height: 8, data: halves.(PLAIN), colors: :plain
+      tiles :title_set, "s" => :sign_tile, "w" => :words_tile, "t" => :trim_tile, "p" => :plain_tile
+      title = background :title, tiles: :title_set, map: ["swtp"]
+      title.draw_with(following) if following
+      CHANGING.each_key.with_index { |list, at| sprite(:"#{list}_sprite", at: [40 + (at * 20), 40]).draw_with list }
+      sets = CHANGING.keys.to_h do |list|
+        [list, (0...SETS).map { |step| colors :"#{list}_set#{step}", games.colors_at(list, step) }]
+      end
+      steps = STEPS.to_h { |list, by_pass| [list, table(:"#{list}_steps", by_pass)] }
+      pass = var :pass, 0
+      game_loop do
+        pass += 1
+        CHANGING.each_key { |list| recolor list, sets.fetch(list), showing: steps.fetch(list)[pass] }
+      end
+    end
+  end
+
   # One background whose tiles are drawn from four lists, three of which the game changes, each
   # through its own three sets by its own number, and a sprite drawn with each of the three. Each
   # picture is 8x8, its left half its list's first colour after place 0 and its right half the next.
   # +following+ is what the background is told to draw with, the three lists by default. A block
   # is handed each list's sets and the background, and takes the place of the loop. +builder+ is
   # the build it is declared in, for a test that names its console.
-  private def several_lists_game(following: CHANGING.keys.to_h { |list| [list, list] }, builder: Builder.new, &rest)
+  private def several_lists_game(following: CHANGING.keys.to_h { |list| [list, list] }, builder: nil, &rest)
+    return several_lists_loop_game(following) if builder.nil? && rest.nil?
+
+    builder ||= Builder.new
     games = RecolorSeveralListsGames
     builder.instance_eval do
       screen :tiled

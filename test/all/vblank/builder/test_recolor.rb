@@ -8,6 +8,7 @@ require "compiled_program"
 # (test/lowering/gba/vblank/builder/test_recolor_cartridge.rb).
 module RecolorGames
   include SharedConstants
+  include CompiledProgram
 
   OWN = [:transparent, :red, :green].freeze
   SLOT = [:transparent, :blue, :white].freeze
@@ -19,6 +20,10 @@ module RecolorGames
   SHIP = Array.new(64) { |i| (i % 8) < 4 ? :red : :green }.freeze
 
   # The ship's picture and the lists, then whatever the block declares.
+  # The ship's picture and the lists, then whatever the block declares. A bare Builder: the games
+  # below that pick a list by a number the game works out are written out as compiled games instead,
+  # for the compiler reads a game only where it is written. The Advance's cartridge test and the
+  # Genesis's build theirs from these, which pick no list by such a number.
   private def built(&body)
     builder = Builder.new
     builder.instance_eval do
@@ -79,8 +84,7 @@ module RecolorGames
   # TEXT_PIXELS), and tells the background to draw that tile's list with :screen_colors and to keep
   # its plate as drawn: words written in a changing list beside letters in a list that never changes.
   private def four_lists_game(sky: false, text: false)
-    builder = Builder.new
-    builder.instance_eval do
+    builder_program = compiled_program do
       colors :screen_colors, SCREEN
       colors :dusk, DUSK
       colors :machine_colors, MACHINE
@@ -118,8 +122,7 @@ module RecolorGames
         recolor :light_colors, :glow if pass >= FOUR_LISTS_RECOLOR_PASS
       end
     end
-    builder.finalize_program
-    builder.program
+    builder_program
   end
 end
 
@@ -148,19 +151,46 @@ class TestRecolor < Minitest::Test
   private def colors_of(*names) = names.map { |name| shown(name) }
 
   def test_a_list_nothing_recolors_holds_the_colors_it_was_declared_with
-    assert_equal colors_of(:blue, :white), halves(program { |_ship| nil })
+    assert_equal colors_of(:blue, :white), halves(compiled_program do
+      screen :tiled
+      image :ship, width: 8, height: 8, data: SHIP, colors: OWN
+      colors :slot, SLOT
+      colors :warm, WARM
+      colors :cold, COLD
+      _ship = sprite :ship, at: [40, 40]
+      _ship.draw_with :slot
+      game_loop { nil }
+    end)
   end
 
   def test_a_sprite_drawn_with_a_list_shows_the_colors_the_list_holds_now
-    assert_equal colors_of(:yellow, :orange), halves(program { |_ship| recolor :slot, :warm })
+    assert_equal colors_of(:yellow, :orange), halves(compiled_program do
+      screen :tiled
+      image :ship, width: 8, height: 8, data: SHIP, colors: OWN
+      colors :slot, SLOT
+      colors :warm, WARM
+      colors :cold, COLD
+      _ship = sprite :ship, at: [40, 40]
+      _ship.draw_with :slot
+      game_loop { recolor :slot, :warm }
+    end)
   end
 
   # One of several, by a number the game works out: the ship's column counts up, so the
   # number is 2 by the third frame.
   private def counting_through_the_sets
-    program do |ship|
-      ship.x += 1
-      recolor :slot, [:slot, :warm, :cold], showing: ship.x - 40
+    compiled_program do
+      screen :tiled
+      image :ship, width: 8, height: 8, data: SHIP, colors: OWN
+      colors :slot, SLOT
+      colors :warm, WARM
+      colors :cold, COLD
+      ship = sprite :ship, at: [40, 40]
+      ship.draw_with :slot
+      game_loop do
+        ship.x += 1
+        recolor :slot, [:slot, :warm, :cold], showing: ship.x - 40
+      end
     end
   end
 
@@ -174,13 +204,27 @@ class TestRecolor < Minitest::Test
   # A number that names none of them is the colors the list was declared with, so a counter
   # that has run off the end looks right.
   def test_a_number_outside_the_set_is_the_colors_it_was_declared_with
-    assert_equal colors_of(:blue, :white), halves(program { |ship| recolor :slot, [:warm, :cold], showing: ship.x })
+    assert_equal colors_of(:blue, :white), halves(compiled_program do
+      screen :tiled
+      image :ship, width: 8, height: 8, data: SHIP, colors: OWN
+      colors :slot, SLOT
+      colors :warm, WARM
+      colors :cold, COLD
+      ship = sprite :ship, at: [40, 40]
+      ship.draw_with :slot
+      game_loop { recolor :slot, [:warm, :cold], showing: ship.x }
+    end)
   end
 
   # A fade over the ship that ends on the pass the list changes: the list shows in full, unfaded,
   # and every other colour goes back too, whichever of the two the pass said first.
   private def fade_ending_as_a_list_changes(list_first:)
-    built do
+    compiled_program do
+      screen :tiled
+      image :ship, width: 8, height: 8, data: SHIP, colors: OWN
+      colors :slot, SLOT
+      colors :warm, WARM
+      colors :cold, COLD
       ship = sprite :ship, at: [40, 40]
       ship.draw_with :slot
       image :bystander, width: 8, height: 8, data: SHIP, colors: OWN
@@ -213,10 +257,19 @@ class TestRecolor < Minitest::Test
   end
 
   def test_own_puts_back_the_colors_it_was_declared_with
-    back = program do |ship|
-      ship.x += 1
-      recolor :slot, :warm
-      recolor :slot, :own if ship.x > 41
+    back = compiled_program do
+      screen :tiled
+      image :ship, width: 8, height: 8, data: SHIP, colors: OWN
+      colors :slot, SLOT
+      colors :warm, WARM
+      colors :cold, COLD
+      ship = sprite :ship, at: [40, 40]
+      ship.draw_with :slot
+      game_loop do
+        ship.x += 1
+        recolor :slot, :warm
+        recolor :slot, :own if ship.x > 41
+      end
     end
     i = game_player.run(back, frames: 4)
 
@@ -226,7 +279,12 @@ class TestRecolor < Minitest::Test
   # `draw_with` and `recolor` can come in either order: a list is one that changes because
   # something somewhere recolors it, however late that is written.
   def test_a_sprite_told_to_draw_with_the_list_after_it_is_recolored_shows_them_too
-    late = built do
+    late = compiled_program do
+      screen :tiled
+      image :ship, width: 8, height: 8, data: SHIP, colors: OWN
+      colors :slot, SLOT
+      colors :warm, WARM
+      colors :cold, COLD
       recolor :slot, :warm
       ship = sprite :ship, at: [40, 40]
       game_loop { ship.draw_with :slot }
@@ -240,7 +298,16 @@ class TestRecolor < Minitest::Test
   # The console's own pixels are read off the cartridge in the Advance's own test of this; here
   # the picture is held to the colours the list holds, and to the interpreter's.
   def test_the_console_shows_the_colors_the_list_holds_now
-    recolored = program { |_ship| recolor :slot, :warm }
+    recolored = compiled_program do
+      screen :tiled
+      image :ship, width: 8, height: 8, data: SHIP, colors: OWN
+      colors :slot, SLOT
+      colors :warm, WARM
+      colors :cold, COLD
+      _ship = sprite :ship, at: [40, 40]
+      _ship.draw_with :slot
+      game_loop { recolor :slot, :warm }
+    end
 
     assert_equal colors_of(:yellow, :orange), halves(recolored)
     assert_backends_agree(recolored, frames: 3)
@@ -255,9 +322,14 @@ class TestRecolor < Minitest::Test
   # A ship that walks through twenty sets of colors, a new one each frame: by recoloring the
   # one list it is drawn with, or else by being told to draw with each of the twenty.
   private def many_sets(through_one_list:)
-    klass = self.class
-    built do
-      names = (0...SETS).map { |n| colors :"set#{n}", klass.set(n) }
+    sets = (0...SETS).map { |n| self.class.set(n) }
+    compiled_program do
+      screen :tiled
+      image :ship, width: 8, height: 8, data: SHIP, colors: OWN
+      colors :slot, SLOT
+      colors :warm, WARM
+      colors :cold, COLD
+      names = (0...SETS).map { |n| colors :"set#{n}", sets[n] }
       ship = sprite :ship, at: [40, 40]
       ship.draw_with :slot if through_one_list
       game_loop do
@@ -283,7 +355,17 @@ class TestRecolor < Minitest::Test
   # A list's colors go into the console's table, and a tint moves every color in that table.
   # So they go in through the tint in force, rather than at full brightness on a red screen.
   def test_colors_go_in_through_a_tint_in_force
-    tinted = program(before: -> { tint :red, 50 }) { |_ship| recolor :slot, :warm }
+    tinted = compiled_program do
+      screen :tiled
+      image :ship, width: 8, height: 8, data: SHIP, colors: OWN
+      colors :slot, SLOT
+      colors :warm, WARM
+      colors :cold, COLD
+      _ship = sprite :ship, at: [40, 40]
+      _ship.draw_with :slot
+      tint :red, 50
+      game_loop { recolor :slot, :warm }
+    end
 
     assert_backends_agree(tinted, frames: 4)
   end
@@ -291,10 +373,19 @@ class TestRecolor < Minitest::Test
   # ...and a tint that moves afterwards moves the colors the list holds, not the ones it was
   # declared with.
   def test_a_tint_that_moves_keeps_the_colors_the_list_holds
-    moving = program do |ship|
-      ship.x += 1
-      recolor :slot, :warm
-      tint :red, (ship.x - 40) * 10
+    moving = compiled_program do
+      screen :tiled
+      image :ship, width: 8, height: 8, data: SHIP, colors: OWN
+      colors :slot, SLOT
+      colors :warm, WARM
+      colors :cold, COLD
+      ship = sprite :ship, at: [40, 40]
+      ship.draw_with :slot
+      game_loop do
+        ship.x += 1
+        recolor :slot, :warm
+        tint :red, (ship.x - 40) * 10
+      end
     end
 
     (2..5).each { |frames| assert_backends_agree(moving, frames: frames) }
@@ -303,13 +394,22 @@ class TestRecolor < Minitest::Test
   # A fade takes the tint's place, which puts the table back as it was drawn: the list still
   # holds what it was told.
   def test_a_fade_that_lifts_a_tint_keeps_the_colors_the_list_holds
-    lifted = program do |ship|
-      ship.x += 1
-      recolor :slot, :warm
-      if ship.x < 43
-        tint :red, 50
-      else
-        fade :black, 50
+    lifted = compiled_program do
+      screen :tiled
+      image :ship, width: 8, height: 8, data: SHIP, colors: OWN
+      colors :slot, SLOT
+      colors :warm, WARM
+      colors :cold, COLD
+      ship = sprite :ship, at: [40, 40]
+      ship.draw_with :slot
+      game_loop do
+        ship.x += 1
+        recolor :slot, :warm
+        if ship.x < 43
+          tint :red, 50
+        else
+          fade :black, 50
+        end
       end
     end
 
@@ -344,14 +444,30 @@ class TestRecolor < Minitest::Test
 
   # --- friendly errors ---
 
-  private def refused(&body) = assert_raises(ArgumentError) { built(&body) }.message
-
   def test_recoloring_a_name_that_is_not_a_list_says_so
-    assert_match(/:ghost, which is not a list of colors/, refused { recolor :ghost, :warm })
+    assert_match(/:ghost, which is not a list of colors/, assert_raises(ArgumentError) do
+      compiled_program do
+        screen :tiled
+        image :ship, width: 8, height: 8, data: SHIP, colors: OWN
+        colors :slot, SLOT
+        colors :warm, WARM
+        colors :cold, COLD
+          recolor :ghost, :warm
+      end
+    end.message)
   end
 
   def test_recoloring_with_a_name_that_is_not_a_list_says_so
-    message = refused { recolor :slot, :ghost }
+    message = assert_raises(ArgumentError) do
+      compiled_program do
+        screen :tiled
+        image :ship, width: 8, height: 8, data: SHIP, colors: OWN
+        colors :slot, SLOT
+        colors :warm, WARM
+        colors :cold, COLD
+          recolor :slot, :ghost
+      end
+    end.message
 
     assert_match(/list of colors :slot/, message)
     assert_match(/:ghost, which is not a list of colors/, message)
@@ -360,29 +476,61 @@ class TestRecolor < Minitest::Test
   # A sprite drawn with the list was checked against the places the list has, so a set with
   # fewer would leave some of the sprite's pixels with no color to show.
   def test_a_set_with_fewer_colors_than_the_list_says_so
-    message = refused do
-      colors :thin, [:transparent, :red]
-      recolor :slot, :thin
-    end
+    message = assert_raises(ArgumentError) do
+      compiled_program do
+        screen :tiled
+        image :ship, width: 8, height: 8, data: SHIP, colors: OWN
+        colors :slot, SLOT
+        colors :warm, WARM
+        colors :cold, COLD
+        colors :thin, [:transparent, :red]
+        recolor :slot, :thin
+      end
+    end.message
 
     assert_match(/:thin, which has 2 colors/, message)
     assert_match(/3 colors or more/, message)
   end
 
   def test_several_sets_and_nothing_to_pick_between_them_says_so
-    assert_match(/nothing to pick\s+between them/, refused { recolor :slot, [:warm, :cold] })
+    assert_match(/nothing to pick\s+between them/, assert_raises(ArgumentError) do
+      compiled_program do
+        screen :tiled
+        image :ship, width: 8, height: 8, data: SHIP, colors: OWN
+        colors :slot, SLOT
+        colors :warm, WARM
+        colors :cold, COLD
+          recolor :slot, [:warm, :cold]
+      end
+    end.message)
   end
 
   def test_one_set_and_showing_says_so
-    assert_match(/names one list/, refused { recolor :slot, :warm, showing: 1 })
+    assert_match(/names one list/, assert_raises(ArgumentError) do
+      compiled_program do
+        screen :tiled
+        image :ship, width: 8, height: 8, data: SHIP, colors: OWN
+        colors :slot, SLOT
+        colors :warm, WARM
+        colors :cold, COLD
+          recolor :slot, :warm, showing: 1
+      end
+    end.message)
   end
 
   # A list nothing is drawn with shows nothing whatever it holds: a name spelled two ways.
   def test_recoloring_a_list_nothing_draws_with_says_so
-    message = refused do
-      sprite :ship, at: [40, 40]
-      game_loop { recolor :slot, :warm }
-    end
+    message = assert_raises(ArgumentError) do
+      compiled_program do
+        screen :tiled
+        image :ship, width: 8, height: 8, data: SHIP, colors: OWN
+        colors :slot, SLOT
+        colors :warm, WARM
+        colors :cold, COLD
+        sprite :ship, at: [40, 40]
+        game_loop { recolor :slot, :warm }
+      end
+    end.message
 
     assert_match(/list of colors :slot/, message)
     assert_match(/no sprite, pool or background draws with it/, message)
@@ -392,13 +540,20 @@ class TestRecolor < Minitest::Test
   # places and a set gives those places different colors, half its pixels would be drawn
   # wrong — refused for a set a list holds as it is for a list the sprite names itself.
   def test_a_set_that_would_recolor_a_picture_wrongly_says_so
-    message = refused do
-      image :twin, width: 8, height: 8, data: Array.new(64, :red), colors: [:transparent, :red, :red]
-      colors :pair, [:transparent, :blue, :blue]
-      twin = sprite :twin, at: [40, 40]
-      twin.draw_with :pair
-      game_loop { recolor :pair, :warm }
-    end
+    message = assert_raises(ArgumentError) do
+      compiled_program do
+        screen :tiled
+        image :ship, width: 8, height: 8, data: SHIP, colors: OWN
+        colors :slot, SLOT
+        colors :warm, WARM
+        colors :cold, COLD
+        image :twin, width: 8, height: 8, data: Array.new(64, :red), colors: [:transparent, :red, :red]
+        colors :pair, [:transparent, :blue, :blue]
+        twin = sprite :twin, at: [40, 40]
+        twin.draw_with :pair
+        game_loop { recolor :pair, :warm }
+      end
+    end.message
 
     assert_match(/draws with :pair, which was told to hold :warm/, message)
     assert_match(/place 1 and place 2/, message)
@@ -407,14 +562,21 @@ class TestRecolor < Minitest::Test
   # A background drawn with a list that changes is drawn in what the list holds, so its tiles
   # are drawn in the colors the list was declared with: the colors it holds at power-on.
   def test_a_background_whose_tiles_are_not_drawn_from_the_list_says_so
-    message = refused do
-      tiles :hull, "#" => :ship
-      ship = sprite :ship, at: [40, 40]
-      ship.draw_with :slot
-      plates = background :plates, tiles: :hull, map: ["####"]
-      plates.draw_with :slot
-      game_loop { recolor :slot, :warm }
-    end
+    message = assert_raises(ArgumentError) do
+      compiled_program do
+        screen :tiled
+        image :ship, width: 8, height: 8, data: SHIP, colors: OWN
+        colors :slot, SLOT
+        colors :warm, WARM
+        colors :cold, COLD
+        tiles :hull, "#" => :ship
+        ship = sprite :ship, at: [40, 40]
+        ship.draw_with :slot
+        plates = background :plates, tiles: :hull, map: ["####"]
+        plates.draw_with :slot
+        game_loop { recolor :slot, :warm }
+      end
+    end.message
 
     assert_match(/background :plates draws with :slot/, message)
     assert_match(/colors: :slot/, message)
@@ -424,7 +586,19 @@ class TestRecolor < Minitest::Test
   # lists to take turns with, and no colors of its own to go back to.
   def test_a_background_drawn_with_the_list_and_other_lists_says_so
     message = assert_raises(ArgumentError) do
-      background_and_ship_drawn_with_the_list do |plates|
+      compiled_program do
+        screen :tiled
+        image :ship, width: 8, height: 8, data: SHIP, colors: OWN
+        colors :slot, SLOT
+        colors :warm, WARM
+        colors :cold, COLD
+        image :plate, width: 8, height: 8, data: PLATE, colors: :slot
+        tiles :hull, "#" => :plate
+        plates = background :plates, tiles: :hull, map: ["#####"]
+        ship = sprite :ship, at: [40, 40]
+        ship.draw_with :slot
+        image :bystander, width: 8, height: 8, data: SHIP, colors: OWN
+        sprite :bystander, at: [60, 40]
         plates.draw_with %i[slot warm], showing: 1
         game_loop { recolor :slot, :cold }
       end
@@ -439,20 +613,8 @@ class TestRecolor < Minitest::Test
   # Tiles drawn from :slot, the left half its first color and the right half its second.
   PLATE = Array.new(64) { |i| (i % 8) < 4 ? :blue : :white }.freeze
 
-  # A row of plates and the ship, both drawn with :slot, a bystander in its own colors, and
-  # whatever the block says.
-  private def background_and_ship_drawn_with_the_list(&rest)
-    built do
-      image :plate, width: 8, height: 8, data: PLATE, colors: :slot
-      tiles :hull, "#" => :plate
-      plates = background :plates, tiles: :hull, map: ["#####"]
-      ship = sprite :ship, at: [40, 40]
-      ship.draw_with :slot
-      image :bystander, width: 8, height: 8, data: SHIP, colors: OWN
-      sprite :bystander, at: [60, 40]
-      instance_exec(plates, ship, &rest)
-    end
-  end
+  # A row of plates and the ship, both drawn with :slot, a bystander in its own colors, and whatever
+  # each game says after: written out in each, since the compiler reads a game only where written.
 
   # The plates' two halves, the ship's two halves and the bystander's first half.
   private def background_and_ship_halves(program, frames:)
@@ -463,7 +625,19 @@ class TestRecolor < Minitest::Test
   # `recolor` reaches a background drawn with the list as it reaches a sprite: both show what
   # the list holds now, and a picture drawn in other colors keeps them.
   def test_a_background_drawn_with_the_list_shows_the_colors_the_list_holds_now
-    recolored = background_and_ship_drawn_with_the_list do |plates|
+    recolored = compiled_program do
+      screen :tiled
+      image :ship, width: 8, height: 8, data: SHIP, colors: OWN
+      colors :slot, SLOT
+      colors :warm, WARM
+      colors :cold, COLD
+      image :plate, width: 8, height: 8, data: PLATE, colors: :slot
+      tiles :hull, "#" => :plate
+      plates = background :plates, tiles: :hull, map: ["#####"]
+      ship = sprite :ship, at: [40, 40]
+      ship.draw_with :slot
+      image :bystander, width: 8, height: 8, data: SHIP, colors: OWN
+      sprite :bystander, at: [60, 40]
       plates.draw_with :slot
       game_loop { recolor :slot, :warm }
     end
@@ -474,7 +648,12 @@ class TestRecolor < Minitest::Test
 
   # A background can be the only thing drawn with the list: a title that fades its letters alone.
   def test_a_background_alone_drawn_with_the_list_shows_the_colors_the_list_holds_now
-    alone = built do
+    alone = compiled_program do
+      screen :tiled
+      image :ship, width: 8, height: 8, data: SHIP, colors: OWN
+      colors :slot, SLOT
+      colors :warm, WARM
+      colors :cold, COLD
       image :plate, width: 8, height: 8, data: PLATE, colors: :slot
       tiles :hull, "#" => :plate
       plates = background :plates, tiles: :hull, map: ["#####"]
@@ -489,7 +668,19 @@ class TestRecolor < Minitest::Test
   # A program with no game loop has no gap between frames to move the writes to, so the
   # background's colors are written where the list is told what to hold.
   def test_a_background_drawn_with_the_list_follows_it_without_a_game_loop
-    unpaced = background_and_ship_drawn_with_the_list do |plates|
+    unpaced = compiled_program do
+      screen :tiled
+      image :ship, width: 8, height: 8, data: SHIP, colors: OWN
+      colors :slot, SLOT
+      colors :warm, WARM
+      colors :cold, COLD
+      image :plate, width: 8, height: 8, data: PLATE, colors: :slot
+      tiles :hull, "#" => :plate
+      plates = background :plates, tiles: :hull, map: ["#####"]
+      ship = sprite :ship, at: [40, 40]
+      ship.draw_with :slot
+      image :bystander, width: 8, height: 8, data: SHIP, colors: OWN
+      sprite :bystander, at: [60, 40]
       plates.draw_with :slot
       recolor :slot, :warm
       halt
@@ -503,7 +694,12 @@ class TestRecolor < Minitest::Test
   # nothing else, is drawn with it for good, from power-on: its own colors are the list's.
   # So it shows what the list holds before the line that says draw_with is reached.
   def test_a_sprite_drawn_in_the_list_and_with_it_alone_follows_it_from_power_on
-    early = built do
+    early = compiled_program do
+      screen :tiled
+      image :ship, width: 8, height: 8, data: SHIP, colors: OWN
+      colors :slot, SLOT
+      colors :warm, WARM
+      colors :cold, COLD
       image :logo, width: 8, height: 8, data: PLATE, colors: :slot
       logo = sprite :logo, at: [40, 40]
       pass = var :pass, 0
@@ -519,7 +715,19 @@ class TestRecolor < Minitest::Test
 
   # Before anything recolors it, the list holds the colors it was declared with.
   def test_a_background_drawn_with_the_list_shows_its_declared_colors_until_it_is_recolored
-    waiting = background_and_ship_drawn_with_the_list do |plates|
+    waiting = compiled_program do
+      screen :tiled
+      image :ship, width: 8, height: 8, data: SHIP, colors: OWN
+      colors :slot, SLOT
+      colors :warm, WARM
+      colors :cold, COLD
+      image :plate, width: 8, height: 8, data: PLATE, colors: :slot
+      tiles :hull, "#" => :plate
+      plates = background :plates, tiles: :hull, map: ["#####"]
+      ship = sprite :ship, at: [40, 40]
+      ship.draw_with :slot
+      image :bystander, width: 8, height: 8, data: SHIP, colors: OWN
+      sprite :bystander, at: [60, 40]
       plates.draw_with :slot
       pass = var :pass, 0
       game_loop do
@@ -537,9 +745,21 @@ class TestRecolor < Minitest::Test
   # of colors, that is one list for both, whatever the sets. A number past the sets is the
   # list's own colors.
   private def stepping_through(count)
-    klass = self.class
-    background_and_ship_drawn_with_the_list do |plates|
-      names = (0...count).map { |n| colors :"set#{n}", klass.set(n) }
+    sets = (0...count).map { |n| self.class.set(n) }
+    compiled_program do
+      screen :tiled
+      image :ship, width: 8, height: 8, data: SHIP, colors: OWN
+      colors :slot, SLOT
+      colors :warm, WARM
+      colors :cold, COLD
+      image :plate, width: 8, height: 8, data: PLATE, colors: :slot
+      tiles :hull, "#" => :plate
+      plates = background :plates, tiles: :hull, map: ["#####"]
+      ship = sprite :ship, at: [40, 40]
+      ship.draw_with :slot
+      image :bystander, width: 8, height: 8, data: SHIP, colors: OWN
+      sprite :bystander, at: [60, 40]
+      names = (0...count).map { |n| colors :"set#{n}", sets[n] }
       plates.draw_with :slot
       step = var :step, 0
       game_loop do
@@ -617,7 +837,19 @@ class TestRecolor < Minitest::Test
   # the colors the list held at power-on whatever it holds now.
   def test_a_background_drawn_from_a_changing_list_and_not_told_to_follow_it_says_so
     message = assert_raises(ArgumentError) do
-      background_and_ship_drawn_with_the_list do |_plates|
+      compiled_program do
+        screen :tiled
+        image :ship, width: 8, height: 8, data: SHIP, colors: OWN
+        colors :slot, SLOT
+        colors :warm, WARM
+        colors :cold, COLD
+        image :plate, width: 8, height: 8, data: PLATE, colors: :slot
+        tiles :hull, "#" => :plate
+        _plates = background :plates, tiles: :hull, map: ["#####"]
+        ship = sprite :ship, at: [40, 40]
+        ship.draw_with :slot
+        image :bystander, width: 8, height: 8, data: SHIP, colors: OWN
+        sprite :bystander, at: [60, 40]
         game_loop { recolor :slot, :warm }
       end
     end.message

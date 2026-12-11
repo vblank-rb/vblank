@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 
 # Pictures grouped by room. A scene made of many rooms shows only one room's things at a time
 # (two while the screen slides from one to the next), and the console keeps the pictures it
@@ -10,6 +11,8 @@ require "test_helper"
 # loaded, and that the mistakes which would show garbage on the console stop the game in plain
 # words instead.
 class TestPictureGroups < Minitest::Test
+  include CompiledProgram
+
   # A red square and a blue one, each a room's thing, and a white one every room shows.
   private def boxes
     lambda do |builder|
@@ -24,24 +27,22 @@ class TestPictureGroups < Minitest::Test
   # drawn in the gap before the loop's first pass, and their pictures have to be up for that.
   # +options+ are how it is built (a size of sprite piece, say).
   private def harbor(look:, up_together: nil, options: VBlank::Cartridge::Options.new, &up)
-    b = Builder.new(options: options)
     paint = boxes
-    b.instance_eval do
+    each_room = up
+    compiled_program(options: options) do
       screen :tiled
       paint.call(self)
       seen = var :look, look
       rooms = picture_groups :rooms, { 0 => %i[red_box], 1 => %i[blue_box], 2 => %i[red_box] }, **{ up_together: up_together }.compact
       boat = sprite :boat, facing: { red: :red_box, blue: :blue_box }, at: [40, 40]
       sprite :flag, facing: { white: :white_box }, at: [80, 40]
-      instance_exec(rooms, &up)
+      each_room.call(rooms)
       boat.face %i[red blue], showing: seen
       game_loop do
-        instance_exec(rooms, &up)
+        each_room.call(rooms)
         boat.face %i[red blue], showing: seen
       end
     end
-    b.finalize_program
-    b.program
   end
 
   private def red = Color.resolve(:red)

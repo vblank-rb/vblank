@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 require "differential"
 
 # A picture made of 8x8 PIECES, each where the game puts it: `image :frame, colors:, pieces:`, as a
@@ -8,6 +9,7 @@ require "differential"
 # piece overlaps its body. The earlier piece of two that overlap is in front, and every piece shows,
 # on every console, however the pieces sit against the grid.
 class TestImagePieces < Minitest::Test
+  include CompiledProgram
   include Differential
 
   RED = VBlank::Graphics::Color.resolve(:red)
@@ -111,8 +113,7 @@ class TestImagePieces < Minitest::Test
   # reaching further down and across, and one alone. Each pose's pieces sit at their offsets from the
   # sprite's place, and a pose of fewer pieces shows none of a larger one's.
   private def changing_shape(from, to)
-    b = Builder.new
-    b.instance_eval do
+    compiled_program do
       screen :tiled
       image :medium, colors: %i[transparent red blue],
                      pieces: [[0, 0, TestImagePieces.solid(1)], [8, 0, TestImagePieces.solid(1)]]
@@ -128,8 +129,6 @@ class TestImagePieces < Minitest::Test
         shape.face %i[medium large small], showing: pick
       end
     end
-    b.finalize_program
-    b.program
   end
 
   private def shown_after_change(program) = game_player.run(program, frames: 8).screen

@@ -787,7 +787,7 @@ class TestLayerTransparencyOnTheAdvance < Minitest::Test
   # every screen, or declared there in a scene of its own that the bars are not in.
   private def glass_of_bars_and_a_sprite(how)
     tile = SOLID_TILE
-    program do
+    compiled_program do
       screen :tiled
       image(:floor, "#" => :red) { tile }
       image(:bar, "#" => :blue) { tile }

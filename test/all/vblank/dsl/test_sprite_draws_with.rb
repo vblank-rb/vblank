@@ -20,16 +20,15 @@ class TestSpriteDrawsWith < Minitest::Test
   SHIP = Array.new(64) { |i| (i % 8) < 4 ? :red : :green }.freeze
 
   private def program(&game)
-    builder = Builder.new
-    builder.instance_eval do
+    each_pass = game
+    builder_program = compiled_program do
       screen :tiled
       image :ship, width: 8, height: 8, data: SHIP, colors: OWN
       colors :hurt, HURT
       ship = sprite :ship, at: [40, 40]
-      game_loop { instance_exec(ship, &game) }
+      game_loop { each_pass.call(ship) }
     end
-    builder.finalize_program
-    builder.program
+    builder_program
   end
 
   def test_a_sprite_told_to_draw_with_other_colors_shows_them
@@ -46,8 +45,8 @@ class TestSpriteDrawsWith < Minitest::Test
   # A sprite declared `draw_with: :hurt` is drawn with that list from power-on: its first frame
   # shows the list, never its own colours, and `draw_with :own` later still puts them back.
   private def declared_hurt(&game)
-    builder = Builder.new
-    builder.instance_eval do
+    each_pass = game
+    builder_program = compiled_program do
       screen :tiled
       image :ship, width: 8, height: 8, data: SHIP, colors: OWN
       colors :hurt, HURT
@@ -55,11 +54,10 @@ class TestSpriteDrawsWith < Minitest::Test
       tick = var :tick, 0
       game_loop do
         tick += 1
-        instance_exec(ship, tick, &game) if game
+        each_pass.call(ship, tick) if each_pass
       end
     end
-    builder.finalize_program
-    builder.program
+    builder_program
   end
 
   def test_a_sprite_declared_with_a_list_shows_it_from_its_first_frame
@@ -83,8 +81,7 @@ class TestSpriteDrawsWith < Minitest::Test
 
   # Art drawn in characters takes a list too, so a hand-drawn sprite can be recoloured.
   def test_a_picture_drawn_in_characters_can_be_given_its_list
-    builder = Builder.new
-    builder.instance_eval do
+    builder_program = compiled_program do
       screen :tiled
       image :ship, "." => :transparent, "#" => :red, "=" => :green, colors: OWN do
         (["####===="] * 8).join("\n")
@@ -93,8 +90,7 @@ class TestSpriteDrawsWith < Minitest::Test
       ship = sprite :ship, at: [40, 40]
       game_loop { ship.draw_with :hurt }
     end
-    builder.finalize_program
-    i = game_player.run(builder.program, frames: 2)
+    i = game_player.run(builder_program, frames: 2)
 
     assert_equal Color.resolve(:yellow), i.screen.pixel(41, 41)
     assert_equal Color.resolve(:white), i.screen.pixel(45, 41)
@@ -104,8 +100,7 @@ class TestSpriteDrawsWith < Minitest::Test
   # it fades in. Each place is a place of its own: a pixel drawn at the second green stays green, and
   # a background of other colours beside the sprite never takes that place over.
   def test_a_list_that_repeats_a_color_keeps_each_place_beside_a_background
-    builder = Builder.new
-    builder.instance_eval do
+    builder_program = compiled_program do
       screen :tiled
       colors :dim, %i[transparent green green red]
       image :mark, width: 8, height: 8, colors: :dim, places: Array.new(64) { |i| (i % 8) < 4 ? 2 : 3 }
@@ -116,8 +111,7 @@ class TestSpriteDrawsWith < Minitest::Test
       mark.draw_with :dim
       game_loop {}
     end
-    builder.finalize_program
-    i = game_player.run(builder.program, frames: 2)
+    i = game_player.run(builder_program, frames: 2)
 
     assert_equal shown(:green), i.screen.pixel(41, 41), "the second place, which repeats the first's colour"
     assert_equal shown(:red), i.screen.pixel(45, 41), "the place after it"
@@ -127,8 +121,7 @@ class TestSpriteDrawsWith < Minitest::Test
   # A picture the game paints from a list keeps its pixels as places, so another list swaps
   # its colours by place the same way. A save file's name wears its panel's colours like this.
   private def painted_program
-    builder = Builder.new
-    builder.instance_eval do
+    builder_program = compiled_program do
       screen :tiled
       colors :ink, OWN
       colors :hurt, HURT
@@ -143,8 +136,7 @@ class TestSpriteDrawsWith < Minitest::Test
         step += 1
       end
     end
-    builder.finalize_program
-    builder.program
+    builder_program
   end
 
   def test_a_painted_picture_draws_with_other_colors_on_both_backends
@@ -161,8 +153,7 @@ class TestSpriteDrawsWith < Minitest::Test
   # A painted picture given its list by name keeps that name, so a sprite showing it can name the
   # list it draws with another, as a sprite of pictures drawn from several lists does.
   private def painted_by_name_program
-    builder = Builder.new
-    builder.instance_eval do
+    builder_program = compiled_program do
       screen :tiled
       colors :ink, OWN
       colors :hurt, HURT
@@ -174,8 +165,7 @@ class TestSpriteDrawsWith < Minitest::Test
       ship.draw_with({ ink: :hurt })
       game_loop {}
     end
-    builder.finalize_program
-    builder.program
+    builder_program
   end
 
   def test_a_painted_picture_draws_its_named_list_with_another
@@ -214,8 +204,7 @@ class TestSpriteDrawsWith < Minitest::Test
   # blank to start with, and once it is painted it shows the other list's colours, by the
   # places it holds then.
   private def painted_late_program
-    builder = Builder.new
-    builder.instance_eval do
+    builder_program = compiled_program do
       screen :tiled
       colors :ink, OWN
       colors :hurt, HURT
@@ -230,8 +219,7 @@ class TestSpriteDrawsWith < Minitest::Test
         tag.changed if pass == 3
       end
     end
-    builder.finalize_program
-    builder.program
+    builder_program
   end
 
   def test_a_painted_picture_painted_after_its_sprite_swaps_colors_shows_them
@@ -247,8 +235,7 @@ class TestSpriteDrawsWith < Minitest::Test
   # A pulse: a counter walks through two lists and past them, and the ship steps right on
   # the same frames, so a colour a frame early or late shows against the position.
   private def pulse_program
-    builder = Builder.new
-    builder.instance_eval do
+    builder_program = compiled_program do
       screen :tiled
       image :ship, width: 8, height: 8, data: SHIP, colors: OWN
       colors :warm, [:transparent, :yellow, :white]
@@ -261,8 +248,7 @@ class TestSpriteDrawsWith < Minitest::Test
         step += 1
       end
     end
-    builder.finalize_program
-    builder.program
+    builder_program
   end
 
   # The colour of the ship's left edge, wherever it has got to.
@@ -605,8 +591,7 @@ class TestSpriteDrawsWith < Minitest::Test
   # is written with magenta first, the place that means see-through: that is the colour
   # sitting on the first entry of the sprites' table, where nothing draws it.
   private def ship_drawn_with_fifteen_lists
-    builder = Builder.new
-    builder.instance_eval do
+    builder_program = compiled_program do
       screen :tiled
       image :ship, width: 8, height: 8, data: SHIP, colors: OWN
       names = (1..15).map { |n| colors :"pulse#{n}", [:magenta, VBlank::Graphics::Color.rgb(n * 2, 31 - n, n), :white] }
@@ -617,8 +602,7 @@ class TestSpriteDrawsWith < Minitest::Test
         step += 1
       end
     end
-    builder.finalize_program
-    builder.program
+    builder_program
   end
 
   # --- scenes take turns with the groups ---
@@ -638,8 +622,7 @@ class TestSpriteDrawsWith < Minitest::Test
   private def two_scenes_of_many_lists
     turns = TURNS
     shades = %i[one two].to_h { |scene| [scene, (0...turns).map { |n| shade(scene, n) }] }
-    builder = Builder.new
-    builder.instance_eval do
+    builder_program = compiled_program do
       screen :tiled
       image :ship, width: 8, height: 8, data: SHIP, colors: OWN
       step = var :step, PICKED
@@ -659,8 +642,7 @@ class TestSpriteDrawsWith < Minitest::Test
         call({ 0 => :one, 1 => :two }, number: :state)
       end
     end
-    builder.finalize_program
-    builder.program
+    builder_program
   end
 
   # ...UNDER a tint, and beside a sprite every scene shows. A tiled screen tints by moving the
@@ -671,8 +653,7 @@ class TestSpriteDrawsWith < Minitest::Test
   private def tinted_scenes
     turns = TURNS
     shades = %i[one two].to_h { |scene| [scene, (0...turns).map { |n| shade(scene, n) }] }
-    builder = Builder.new
-    builder.instance_eval do
+    builder_program = compiled_program do
       screen :tiled
       image :ship, width: 8, height: 8, data: SHIP, colors: OWN
       image :badge, width: 8, height: 8, data: Array.new(64, :blue), colors: %i[transparent blue]
@@ -695,8 +676,7 @@ class TestSpriteDrawsWith < Minitest::Test
         call({ 0 => :one, 1 => :two }, number: :state)
       end
     end
-    builder.finalize_program
-    builder.program
+    builder_program
   end
 
   # A scene that runs out on its own is named, since it is measured on its own. The small scene
@@ -735,8 +715,7 @@ class TestSpriteDrawsWith < Minitest::Test
 
   private def ships_taking_turns
     lists = HANDOVER_LISTS
-    builder = Builder.new
-    builder.instance_eval do
+    builder_program = compiled_program do
       screen :tiled
       image :ship, width: 8, height: 8, data: SHIP, colors: OWN
       firsts = (0...lists).map { |n| colors :"first#{n}", [:transparent, VBlank::Graphics::Color.rgb(8 * n, 31, 4), :white] }
@@ -751,8 +730,7 @@ class TestSpriteDrawsWith < Minitest::Test
         call({ 0 => :first, 1 => :second }, number: :state)
       end
     end
-    builder.finalize_program
-    builder.program
+    builder_program
   end
 
   def test_the_leaving_scenes_sprite_keeps_its_colors_on_the_frame_the_next_scene_takes_over

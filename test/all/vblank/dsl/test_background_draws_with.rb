@@ -1,12 +1,14 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 require "differential"
 
 # The games these tests play, shared with the Advance cartridge's own tests of the same layers
 # (test/lowering/gba/vblank/dsl/test_background_draws_with_cartridge.rb).
 module BackgroundDrawsWithGames
   include SharedConstants
+  include CompiledProgram
 
   OWN = %i[transparent red green].freeze
   SHIMMER = %i[transparent yellow white].freeze
@@ -94,8 +96,7 @@ class TestBackgroundDrawsWith < Minitest::Test
   # every other frame while a blue walker moves a pixel every frame: the walker is drawn on
   # every one of them, the frames the wall changed on included.
   private def a_walker_in_front_of_a_shimmering_wall
-    builder = Builder.new
-    builder.instance_eval do
+    compiled_program do
       screen :tiled
       image :bar, width: 8, height: 8, data: BAR, colors: OWN
       image :walker, width: 8, height: 8, data: Array.new(64, :blue)
@@ -110,8 +111,6 @@ class TestBackgroundDrawsWith < Minitest::Test
         rays.draw_with [:shimmer], showing: pass % 2
       end
     end
-    builder.finalize_program
-    builder.program
   end
 
   def test_a_sprite_stays_drawn_when_the_wall_behind_it_changes_colors
@@ -205,8 +204,7 @@ class TestBackgroundDrawsWith < Minitest::Test
   DUSK = %i[transparent magenta blue].freeze
 
   private def a_wall_that_walks_through_its_lists
-    builder = Builder.new
-    builder.instance_eval do
+    compiled_program do
       screen :tiled
       image :bar, width: 8, height: 8, data: BAR, colors: OWN
       colors :dawn, DAWN
@@ -219,8 +217,6 @@ class TestBackgroundDrawsWith < Minitest::Test
         step += 1
       end
     end
-    builder.finalize_program
-    builder.program
   end
 
   def test_a_number_the_game_works_out_picks_which_list
@@ -379,8 +375,7 @@ class TestBackgroundDrawsWith < Minitest::Test
   private def a_backdrop_drawn_from_two_lists
     sea_steps = SEA_STEPS
     sky_steps = SKY_STEPS
-    builder = Builder.new
-    builder.instance_eval do
+    compiled_program do
       screen :tiled
       colors :sea, SEA
       colors :sky, SKY
@@ -396,8 +391,6 @@ class TestBackgroundDrawsWith < Minitest::Test
         step += 1
       end
     end
-    builder.finalize_program
-    builder.program
   end
 
   SEA_AT = [1, 1].freeze   # the first place of a :sea tile
@@ -426,8 +419,7 @@ class TestBackgroundDrawsWith < Minitest::Test
   private def a_backdrop_that_steps_while_the_screen_reddens
     sea_steps = SEA_STEPS
     sky_steps = SKY_STEPS
-    builder = Builder.new
-    builder.instance_eval do
+    compiled_program do
       screen :tiled
       colors :sea, SEA
       colors :sky, SKY
@@ -446,8 +438,6 @@ class TestBackgroundDrawsWith < Minitest::Test
         tint :red, hurt
       end
     end
-    builder.finalize_program
-    builder.program
   end
 
   def test_a_tint_moves_every_list_the_layer_is_drawn_with
@@ -538,8 +528,7 @@ class TestBackgroundDrawsWith < Minitest::Test
   ARRIVING = %i[red green blue yellow cyan magenta orange].freeze
 
   private def a_screen_of_seven_lists_brought_in_from_white
-    builder = Builder.new
-    builder.instance_eval do
+    compiled_program do
       screen :tiled
       white = %i[white white white white]
       steps = ARRIVING.each_with_index.to_h do |color, i|
@@ -557,8 +546,6 @@ class TestBackgroundDrawsWith < Minitest::Test
         step += 1
       end
     end
-    builder.finalize_program
-    builder.program
   end
 
   def test_seven_lists_alike_in_colour_each_walk_their_own_steps

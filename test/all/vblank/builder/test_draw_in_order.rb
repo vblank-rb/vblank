@@ -1006,8 +1006,7 @@ class TestDrawInOrder < Minitest::Test
   # front, and the hero then sent behind the background: the guard stays in front of it, and the
   # hero shows only where nothing covers him.
   private def layer_changing_game(pool:)
-    b = Builder.new
-    b.instance_eval do
+    program do
       screen :tiled
       image(:field, "#" => :blue) { (["#" * 8] * 8).join("\n") }
       image(:red, "#" => :red) { (["#" * 8] * 8).join("\n") }
@@ -1033,8 +1032,6 @@ class TestDrawInOrder < Minitest::Test
         hero.put_in_layer %i[front behind], showing: behind
       end
     end
-    b.finalize_program
-    b.program
   end
 
   private def assert_order_holds_in_each_layer(program)
@@ -1059,8 +1056,7 @@ class TestDrawInOrder < Minitest::Test
 
   # The pool told, all of it at once, with a thing of it ordered against the sprite that stays.
   def test_a_pool_in_an_order_can_change_layer
-    b = Builder.new
-    b.instance_eval do
+    built = program do
       screen :tiled
       image(:field, "#" => :blue) { (["#" * 8] * 8).join("\n") }
       image(:red, "#" => :red) { (["#" * 8] * 8).join("\n") }
@@ -1080,10 +1076,9 @@ class TestDrawInOrder < Minitest::Test
         guards.put_in_layer %i[front behind], showing: behind
       end
     end
-    b.finalize_program
 
-    assert_equal 0x03E0, game_player.run(b.program, frames: 6).screen.pixel(6, 13), "in front of the background"
-    later = game_player.run(b.program, frames: 16).screen
+    assert_equal 0x03E0, game_player.run(built, frames: 6).screen.pixel(6, 13), "in front of the background"
+    later = game_player.run(built, frames: 16).screen
     assert_equal 0x7C00, later.pixel(6, 13), "gone behind it"
     assert_equal 0x001F, later.pixel(6, 6), "and the sprite that stayed is where it was"
   end

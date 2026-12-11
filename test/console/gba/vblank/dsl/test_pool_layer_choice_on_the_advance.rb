@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 require "differential"
 
 # A pool whose things change which layer they are in while the game runs: `put_in_layer` told to
@@ -12,6 +13,7 @@ require "differential"
 # bare floor. A Game Boy Color shows one background at a time, so this plays on the Advance's
 # runs alone.
 class TestPoolLayerChoiceOnTheAdvance < Minitest::Test
+  include CompiledProgram
   include Differential
 
   RED = VBlank::Graphics::Color.resolve(:red)
@@ -30,12 +32,7 @@ class TestPoolLayerChoiceOnTheAdvance < Minitest::Test
     GUARDS.map { |under, over| [screen.pixel(*under), screen.pixel(*over)] }
   end
 
-  private def program(&block)
-    b = Builder.new
-    b.instance_eval(&block)
-    b.finalize_program
-    b.program
-  end
+  private def program(&block) = compiled_program(&block)
 
   private def room(floor)
     program do

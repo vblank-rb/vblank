@@ -2,6 +2,8 @@
 
 require "digest"
 require "tmpdir"
+require "compiled_game"
+require "compiled_program"
 require "made_up_original_layouts"
 require "pack_at_start_tests"
 
@@ -10,6 +12,8 @@ require "pack_at_start_tests"
 # itself: each cell of the map names a tile, a bank of colours and a turn, written here from each
 # console's hardware and not from VBlank's readers.
 module PackBackgroundGames
+  include CompiledGame
+  include CompiledProgram
   # Four colours a tile, so the Game Boy Color can show every tile here too.
   PLACES = [
     Array.new(64, 0),                                                     # tile 0: draws nothing
@@ -166,8 +170,7 @@ module PackBackgroundGames
                                         color_screen: COLOR_SCREEN, solid: false)
     cells = color_screen.cells.length
     told = { **(set_cells ? { set_cells: set_cells } : {}), **(solid ? { first_color_solid: true } : {}) }
-    b = VBlank::Builder.new(options: options)
-    b.instance_eval do
+    game = compiled_evaluated(options) do
       screen :tiled
       pack = data_pack from: from, version: "1" do |slots|
         slots.tiles :video, at: TILES_AT, count: color_screen.video.length
@@ -185,8 +188,7 @@ module PackBackgroundGames
                                  **told
       PackBackgroundGames.emit_color_game_loop(self, world, walked)
     end
-    b.finalize_program
-    [b.program, b.made_data_pack_file]
+    [game.program, game.made_data_pack_file]
   end
 
   # The pixels of +color_screen+'s map, and a cell's width past it, row by row. The interpreter
@@ -200,8 +202,7 @@ module PackBackgroundGames
   # The answer key: the same screen with each cell decoded here, from the Color's hardware, and
   # written in the game as a picture of 8x8 in its bank's colours, turned as the cell says.
   private def color_cells_drawn_by_hand(walked: false, color_screen: COLOR_SCREEN)
-    b = VBlank::Builder.new
-    b.instance_eval do
+    compiled_program do
       screen :tiled
       color_screen.palette.each_slice(COLOR_BANK_SIZE).with_index { |bank, at| colors :"palette_#{at}", bank }
       pictures = {}
@@ -222,22 +223,22 @@ module PackBackgroundGames
       used = color_screen.cells.map { |_, attributes| attributes & 7 }.uniq
       PackBackgroundGames.emit_color_game_loop(self, world, walked, banks: used)
     end
-    b.finalize_program
-    b.program
   end
 
   # The Color games' loop: one that only waits, or with +walked+ one that walks every bank of
   # colours (or of +banks+) up from black by its name, a step a pass.
   def self.emit_color_game_loop(builder, world, walked, banks: (0...(COLOR_PALETTE.length / COLOR_BANK_SIZE)).to_a)
     builder.instance_eval do
-      next game_loop { wait_vblank } unless walked
-
-      walks = banks.to_h { |at| [:"palette_#{at}", color_walk(:"palette_#{at}", from: :black, steps: COLOR_WALK_STEPS)] }
-      step = var :step, 0
-      game_loop do
-        world.draw_with(walks, showing: step)
-        wait_vblank
-        step.store!(step + 1)
+      if walked
+        walks = banks.to_h { |at| [:"palette_#{at}", color_walk(:"palette_#{at}", from: :black, steps: COLOR_WALK_STEPS)] }
+        step = var :step, 0
+        game_loop do
+          world.draw_with(walks, showing: step)
+          wait_vblank
+          step.store!(step + 1)
+        end
+      else
+        game_loop { wait_vblank }
       end
     end
   end

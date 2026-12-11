@@ -1,12 +1,15 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 require "differential"
 
 # The ship and the game that walks it through fifteen lists of colours, kept once for this file
 # and for the test of the same game on the Advance's cartridge
 # (test/lowering/gba/vblank/dsl/test_sprite_draws_with_on_the_advance_cartridge.rb).
 module SpriteDrawsWithOnTheAdvanceGames
+  include CompiledProgram
+
   OWN = [:transparent, :red, :green].freeze
 
   # An 8x8 ship, left half the first colour of its list and right half the second, so a
@@ -19,8 +22,7 @@ module SpriteDrawsWithOnTheAdvanceGames
   # is written with magenta first, the place that means see-through: that is the colour
   # sitting on the first entry of the sprites' table, where nothing draws it.
   private def ship_drawn_with_fifteen_lists
-    builder = VBlank::Builder.new
-    builder.instance_eval do
+    compiled_program do
       screen :tiled
       image :ship, width: 8, height: 8, data: SHIP, colors: OWN
       names = (1..15).map { |n| colors :"pulse#{n}", [:magenta, VBlank::Graphics::Color.rgb(n * 2, 31 - n, n), :white] }
@@ -31,8 +33,6 @@ module SpriteDrawsWithOnTheAdvanceGames
         step += 1
       end
     end
-    builder.finalize_program
-    builder.program
   end
 end
 

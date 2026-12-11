@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 require "screen_backdrop_games"
 
 # A backdrop that fades with the picture: `screen :tiled, backdrop: :screen_colors` names a list of
@@ -8,6 +9,7 @@ require "screen_backdrop_games"
 # game tells the list to hold with `recolor`. It changes on the frame the list's other users do.
 # The fixed backdrop is test_screen_backdrop.rb.
 class TestScreenBackdropList < Minitest::Test
+  include CompiledProgram
   include VBlank::Testing::Pictures
 
   DARK = VBlank::Graphics::Color.rgb(0, 0, 10)
@@ -23,8 +25,7 @@ class TestScreenBackdropList < Minitest::Test
   # +with_sprite+, its pixels the list's second colour. The backdrop is the list's colour at +place+.
   # With +tinted+, a tint halfway to red is in force from the second pass on.
   private def stepping_game(with_sprite: false, place: 0, tinted: false)
-    b = Builder.new
-    b.instance_eval do
+    compiled_program do
       colors :screen_colors, %i[black black]
       STEPS.each_with_index { |set, n| colors :"step#{n}", set }
       screen :tiled, backdrop: :screen_colors, backdrop_place: place
@@ -40,8 +41,6 @@ class TestScreenBackdropList < Minitest::Test
         tint :red, 50 if tinted && step >= 2
       end
     end
-    b.finalize_program
-    b.program
   end
 
   # Pass +pass+ (from 1) said set +pass+, and its picture is as far behind as the framework draws
@@ -97,8 +96,7 @@ class TestScreenBackdropList < Minitest::Test
   # A title whose list steps to blue by the third pass, then a board from the fifth: each scene has a
   # background of its own, the corner tile in its top left cell.
   private def title_then_board
-    b = Builder.new
-    b.instance_eval do
+    compiled_program do
       colors :screen_colors, %i[black black]
       STEPS.each_with_index { |set, n| colors :"step#{n}", set }
       screen :tiled, backdrop: :screen_colors
@@ -116,8 +114,6 @@ class TestScreenBackdropList < Minitest::Test
         call({ 0 => :title, 1 => :board }, number: :state)
       end
     end
-    b.finalize_program
-    b.program
   end
 
   # A scene arriving leaves the backdrop as the list has it, rather than putting back the colour the

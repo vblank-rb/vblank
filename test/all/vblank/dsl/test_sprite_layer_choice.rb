@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "compiled_program"
 
 # A sprite that changes which layer it is in while the game runs: what `put_in_layer` refuses.
 #
@@ -9,12 +10,9 @@ require "test_helper"
 # layer to be in front of and one to be behind; a Game Boy Color shows one background at a time,
 # so they play on the Advance's runs alone.
 class TestSpriteLayerChoice < Minitest::Test
-  private def program(&block)
-    b = Builder.new
-    b.instance_eval(&block)
-    b.finalize_program
-    b.program
-  end
+  include CompiledProgram
+
+  private def program(&block) = compiled_program(&block)
 
   # --- what it refuses ---
 
@@ -86,8 +84,7 @@ class TestSpriteLayerChoice < Minitest::Test
   # Every layer in front of the front-most background is one level (only scenery opens a new one), so a
   # sprite moved between them keeps its place among the sprites.
   def test_a_sprite_moved_between_layers_in_front_of_the_backgrounds_keeps_its_place
-    b = Builder.new
-    b.instance_eval do
+    built = compiled_program do
       screen :tiled
       image(:field, "#" => :blue) { (["#" * 8] * 8).join("\n") }
       image(:red, "#" => :red) { (["#" * 8] * 8).join("\n") }
@@ -105,10 +102,9 @@ class TestSpriteLayerChoice < Minitest::Test
         hero.put_in_layer %i[back front], showing: which
       end
     end
-    b.finalize_program
 
     [6, 16].each do |frames|
-      screen = game_player.run(b.program, frames: frames).screen
+      screen = game_player.run(built, frames: frames).screen
 
       assert_equal 0x03E0, screen.pixel(8, 8), "green, in front, after #{frames} frames"
       assert_equal 0x001F, screen.pixel(5, 5), "red, after #{frames} frames"

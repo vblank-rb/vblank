@@ -80,9 +80,14 @@ class TestRecolorOnTheAdvance < Minitest::Test
   # A ship that walks through twenty sets of colors, a new one each frame: by recoloring the
   # one list it is drawn with, or else by being told to draw with each of the twenty.
   private def many_sets(through_one_list:)
-    klass = self.class
-    built do
-      names = (0...SETS).map { |n| colors :"set#{n}", klass.set(n) }
+    sets = (0...SETS).map { |n| self.class.set(n) }
+    compiled_program do
+      screen :tiled
+      image :ship, width: 8, height: 8, data: SHIP, colors: OWN
+      colors :slot, SLOT
+      colors :warm, WARM
+      colors :cold, COLD
+      names = (0...SETS).map { |n| colors :"set#{n}", sets[n] }
       ship = sprite :ship, at: [40, 40]
       ship.draw_with :slot if through_one_list
       game_loop do

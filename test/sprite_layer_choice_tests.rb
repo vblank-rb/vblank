@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "compiled_program"
+
 # A SPRITE THAT CHANGES WHICH LAYER IT IS IN, drawn: the games and tests every console that shows two
 # backgrounds at once plays (the Advance's in test/console/gba/vblank/dsl/, DOS's in test/console/dos/vblank/dsl/).
 # A Game Boy Color shows one background at a time, so these are not in test/all/.
@@ -13,6 +15,8 @@
 #   * on the ground floor, between the two, the arch covers him and the floor does not;
 #   * on the stairs, behind both, he shows nowhere, since the floor is solid.
 module SpriteLayerChoiceTests
+  include CompiledProgram
+
   RED = VBlank::Graphics::Color.resolve(:red)
   WHITE = VBlank::Graphics::Color.resolve(:white)
   BLUE = VBlank::Graphics::Color.resolve(:blue)
@@ -30,12 +34,7 @@ module SpriteLayerChoiceTests
     [screen.pixel(*UNDER_ARCH), screen.pixel(*OVER_FLOOR)]
   end
 
-  private def program(&block)
-    b = VBlank::Builder.new
-    b.instance_eval(&block)
-    b.finalize_program
-    b.program
-  end
+  private def program(&block) = compiled_program(&block)
 
   private def room(floor)
     program do
