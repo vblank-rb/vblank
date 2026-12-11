@@ -107,13 +107,14 @@ module VBlank
 
         # Setting the field to what it holds already is no change. A handle setup made, given where
         # the field held another (a scene body's `board = background ...` over the one the scene
-        # before it made), is the local rebound, as Ruby rebinds it: the one a body reads is the one
+        # before it made), is the local rebound, as Ruby rebinds it (a field of an object, which has
+        # no builder here, stays fixed): the one a body reads is the one
         # that body wrote.
         def write(given, place)
           body = @builder&.walking_body
           @writers[body] = true if body
           return self if given.equal?(@held)
-          return rebind(given) if Kinds.read_only_handle?(@held) && Kinds.read_only_handle?(given)
+          return rebind(given) if @builder && Kinds.read_only_handle?(@held) && Kinds.read_only_handle?(given)
 
           raise Refused.not_built_yet(place, "A field that holds #{Variable.class_words(@held)}, changed,")
         end
