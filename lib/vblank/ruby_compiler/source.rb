@@ -146,8 +146,16 @@ module VBlank
       def block_start_column(block)
         build = Ractor.current[THIS_BUILD] or return column_asked_of_ruby(block)
 
-        code = RubyVM::InstructionSequence.of(block)
+        code = code_key(block)
         build.columns.fetch(code) { build.columns[code] = column_asked_of_ruby(block) }
+      end
+
+      # What one block's compiled code is known by: the code itself where Ruby hands back the same
+      # object each time it is asked, as before Ruby 4.1; from 4.1 a new object each time, so the
+      # file and the code's node number.
+      def code_key(block)
+        code = RubyVM::InstructionSequence.of(block)
+        code.respond_to?(:node_id) ? [code.path, code.node_id] : code
       end
 
       # Which column +block+ starts at, asked of Ruby under the lock.
