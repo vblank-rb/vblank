@@ -659,8 +659,23 @@ module VBlank
       # told on the builder as Ruby does, whichever side of a test the game works out the line is
       # on, since both sides are built.
       def builder_note?(given)
-        library_walk? && @self.equal?(@builder) &&
-          ([Symbol, Integer, String, NilClass, TrueClass, FalseClass].any? { |kind| given.instance_of?(kind) } || rectangle_note?(given))
+        library_walk? && (@self.equal?(@builder) || library_handle_object?(@self)) &&
+          ([Symbol, Integer, String, NilClass, TrueClass, FalseClass].any? { |kind| given.instance_of?(kind) } ||
+           rectangle_note?(given) || library_object_note?(given))
+      end
+
+      # Is +object+ a handle of the library (a sprite, a background) in a walk of VBlank's own code?
+      def library_handle_object?(object)
+        object.class.name.to_s.start_with?("VBlank::DSL::") && !object.is_a?(Kinds::Made) && !played?(object)
+      end
+
+      # Is +given+ an object of VBlank's own, or an Array of them, that a handle keeps for the build
+      # (`@solid_cells = background.solid_lookup`) and not a number of the game?
+      def library_object_note?(given)
+        return given.all? { |item| library_object_note?(item) } if given.instance_of?(Array)
+
+        given.class.name.to_s.start_with?("VBlank::") && !unknown_to_ruby?(given) &&
+          !given.is_a?(DSL::Value) && !given.is_a?(DSL::Condition)
       end
 
       # Is +given+ a Hash of words to Arrays of whole numbers written out, the rectangle a screen

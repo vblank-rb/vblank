@@ -70,4 +70,27 @@ class TestLibrarySpriteHandle < Minitest::Test
 
     assert red_at?(game_player.run(program, frames: 4), 37, 37)
   end
+
+  # `blocked_by` keeps the background's walls in a field of the sprite (`@solid_cells`), an object
+  # of the library and not a number of the game.
+  def test_a_sprite_blocked_by_a_background_stops_at_its_wall
+    program = compiled_game("BLOCKED") do
+      screen :tiled
+      image(:wall, "#" => :blue) { "########\n" * 8 }
+      image(:floor, "#" => :white) { "########\n" * 8 }
+      image(:hero, "#" => :red) { "########\n" * 8 }
+      tiles :dungeon, "#" => :wall, "." => :floor, solid: ["#"]
+      room = background(:room, tiles: :dungeon, map: [".....", "..#..", "....."])
+      hero = sprite :hero, at: [8, 8]
+      hero.blocked_by room
+      reached = var :reached, 0
+      game_loop do
+        wait_vblank
+        hero.move :right, by: 1
+        reached = hero.x
+      end
+    end
+
+    assert_equal 8, game_player.run(program, frames: 30)[:reached]
+  end
 end
