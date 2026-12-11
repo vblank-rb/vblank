@@ -15,11 +15,20 @@ class TestCanvas < Minitest::Test
   WHITE = VBlank::Graphics::Color.resolve(:white)
   RED = VBlank::Graphics::Color.resolve(:red)
 
-  # A 64x16 canvas shown at the top-left of a tiled screen. +body+ runs every pass with the
-  # canvas and a frame counter.
-  private def game(&body)
-    b = Builder.new
-    b.instance_eval do
+  # A game for this run's console, built on the compiler as a game file is built. Each test writes
+  # its own game, a 64x16 canvas shown at the top-left of a tiled screen.
+  private def compiled(name, &block)
+    VBlank.game(name, consoles: [game_console], plain_ruby: :compiled, &block)
+          .program(console: game_console, variant: VBlank::Testing.variant)
+  end
+
+  private def screen(prog, frames) = game_player.run(prog, frames: frames).screen
+
+  # The framework copies the canvas's tiles for the game, so they show as late as anything else it
+  # draws: a frame after on the Advance, on the pass just ended on the Color
+  # (framework_drawing_lag).
+  def test_a_pixel_shows_on_the_frame_after_it_is_drawn
+    prog = compiled("CVPIXEL") do
       screen :tiled
       colors :ink, %i[transparent white red blue]
       image(:dot, "." => :transparent, "#" => :red) { "##\n#." }
@@ -28,19 +37,9 @@ class TestCanvas < Minitest::Test
       frame = 0
       game_loop do
         frame += 1
-        instance_exec(board, frame, &body)
+        board.pixel 3, 2, :white if frame == 2
       end
     end
-    b.finalize_program
-    b.program
-  end
-
-  private def screen(prog, frames) = game_player.run(prog, frames: frames).screen
-
-  # The framework copies the canvas's tiles for the game, so they show as late as anything else it
-  # draws: a frame after on the Advance, on the pass just ended on the Color (framework_drawing_lag).
-  def test_a_pixel_shows_on_the_frame_after_it_is_drawn
-    prog = game { |board, frame| board.pixel 3, 2, :white if frame == 2 }
     lag = framework_drawing_lag
 
     assert_equal 0, screen(prog, 1 + lag).pixel(3, 2)
@@ -48,7 +47,21 @@ class TestCanvas < Minitest::Test
   end
 
   def test_a_canvas_changed_now_shows_on_the_frame_it_is_drawn
-    prog = game { |board, frame| if frame == 2 then board.pixel 3, 2, :white; board.changed now: true end }
+    prog = compiled("CVNOW") do
+      screen :tiled
+      colors :ink, %i[transparent white red blue]
+      image(:dot, "." => :transparent, "#" => :red) { "##\n#." }
+      board = canvas :board, width: 64, height: 16, colors: :ink
+      background :front, tiles: :board, map: board.cells
+      frame = 0
+      game_loop do
+        frame += 1
+        if frame == 2
+          board.pixel 3, 2, :white
+          board.changed now: true
+        end
+      end
+    end
 
     assert_equal [0, WHITE], [screen(prog, 1).pixel(3, 2), screen(prog, 2).pixel(3, 2)]
     [1, 2].each { |frames| assert_backends_agree(prog, frames: frames) }
@@ -56,7 +69,18 @@ class TestCanvas < Minitest::Test
 
   # "W" is five pixels wide; drawn at 6 it runs from the first tile into the second.
   def test_a_letter_that_crosses_a_tile_edge_lands_in_both
-    prog = game { |board, _frame| board.clear; board.draw_letter "W", 6, 0, :white }
+    prog = compiled("CVLETTER") do
+      screen :tiled
+      colors :ink, %i[transparent white red blue]
+      image(:dot, "." => :transparent, "#" => :red) { "##\n#." }
+      board = canvas :board, width: 64, height: 16, colors: :ink
+      background :front, tiles: :board, map: board.cells
+      frame = 0
+      game_loop do
+        board.clear
+        board.draw_letter "W", 6, 0, :white
+      end
+    end
     picture = screen(prog, 3)
     lit = (0...8).flat_map { |y| (6..10).select { |x| picture.pixel(x, y) == WHITE } }
 
@@ -67,10 +91,19 @@ class TestCanvas < Minitest::Test
   # A meter that empties and a dot that moves: each frame clears and draws again, so nothing
   # of the frame before is left.
   def test_clearing_leaves_no_trail_of_a_meter_or_a_moving_dot
-    prog = game do |board, frame|
-      board.clear
-      board.fill_rect 0, 0, 20 - frame, 4, :red
-      board.pixel frame, 10, :white
+    prog = compiled("CVTRAIL") do
+      screen :tiled
+      colors :ink, %i[transparent white red blue]
+      image(:dot, "." => :transparent, "#" => :red) { "##\n#." }
+      board = canvas :board, width: 64, height: 16, colors: :ink
+      background :front, tiles: :board, map: board.cells
+      frame = 0
+      game_loop do
+        frame += 1
+        board.clear
+        board.fill_rect 0, 0, 20 - frame, 4, :red
+        board.pixel frame, 10, :white
+      end
     end
     picture = screen(prog, 10)
 
@@ -82,15 +115,24 @@ class TestCanvas < Minitest::Test
   # Every word at once, with positions and a letter the game works out, compared over the
   # whole screen between the console and the interpreter.
   private def every_word
-    game do |board, frame|
-      board.clear :blue
-      board.fill_rect 1, 1, 5, 3, :red
-      board.pixel frame, 12, :white
-      board.blit :dot, 10, 2
-      board.draw_text "Hi", 20, 0, :white
-      board.draw_number frame, 40, 0, :white, digits: 3
-      pen = board.draw_letter 65 + (frame & 3), 20, 8, :red
-      board.draw_letter "!", pen + 20, 8, :white
+    compiled("CVEVERY") do
+      screen :tiled
+      colors :ink, %i[transparent white red blue]
+      image(:dot, "." => :transparent, "#" => :red) { "##\n#." }
+      board = canvas :board, width: 64, height: 16, colors: :ink
+      background :front, tiles: :board, map: board.cells
+      frame = 0
+      game_loop do
+        frame += 1
+        board.clear :blue
+        board.fill_rect 1, 1, 5, 3, :red
+        board.pixel frame, 12, :white
+        board.blit :dot, 10, 2
+        board.draw_text "Hi", 20, 0, :white
+        board.draw_number frame, 40, 0, :white, digits: 3
+        pen = board.draw_letter 65 + (frame & 3), 20, 8, :red
+        board.draw_letter "!", pen + 20, 8, :white
+      end
     end
   end
 
@@ -109,42 +151,49 @@ class TestCanvas < Minitest::Test
            [40, 2, 0, 3], [45, 2, -2, 3], [25, 9, 1, 1], [26, 11, 1, 1], [7, 6, 2, 1]].freeze
 
   def test_rectangles_fill_exactly_their_pixels_on_both
-    prog = game do |board, _frame|
-      board.clear
-      off_left = var :off_left, -3
-      RECTS.each { |x, y, w, h| board.fill_rect x == :off_left ? off_left : x, y, w, h, :red }
+    prog = compiled("CVRECTS") do
+      screen :tiled
+      colors :ink, %i[transparent white red blue]
+      image(:dot, "." => :transparent, "#" => :red) { "##\n#." }
+      board = canvas :board, width: 64, height: 16, colors: :ink
+      background :front, tiles: :board, map: board.cells
+      frame = 0
+      game_loop do
+        frame += 1
+        # A position the game works out, so a canvas clips it: -3 on the third pass, the one read.
+        off_left = frame - 6
+        board.clear
+        RECTS.each { |x, y, w, h| board.fill_rect x == :off_left ? off_left : x, y, w, h, :red }
+      end
     end
     want = RECTS.flat_map do |x, y, w, h|
       x = -3 if x == :off_left
       (y...(y + h)).to_a.product((x...(x + w)).to_a).filter_map { |py, px| [px, py] if px.between?(0, 63) && py.between?(0, 15) }
     end.uniq.sort
-    picture = screen(prog, 3)
+    picture = screen(prog, 3 + framework_drawing_lag)
     lit = (0...16).to_a.product((0...64).to_a).filter_map { |y, x| [x, y] if picture.pixel(x, y) == RED }.sort
 
     assert_equal want, lit
-    oracle, console = backend_pictures(prog, frames: 3)
+    oracle, console = backend_pictures(prog, frames: 3 + framework_drawing_lag)
     assert_empty mismatched_pixels(oracle, console)
   end
 
   def test_a_canvas_can_be_a_sprites_picture
-    b = Builder.new
-    b.instance_eval do
+    prog = compiled("CVSPRITE") do
       screen :tiled
       tag = canvas :tag, width: 16, height: 8, colors: %i[transparent white], as: :sprite
       sprite :tag, at: [30, 30]
       game_loop { tag.pixel 9, 1, :white }
     end
-    b.finalize_program
 
-    assert_equal WHITE, screen(b.program, 3).pixel(39, 31)
+    assert_equal WHITE, screen(prog, 3).pixel(39, 31)
   end
 
   # A picture stamped with black at a place past the first draws black there. Place 0 is
   # see-through, so a black pixel that took its place would be left out of the stamp, and the
   # white under it would stay.
   def test_a_stamped_black_pixel_is_drawn_black
-    b = Builder.new
-    b.instance_eval do
+    prog = compiled("CVBLACK") do
       screen :tiled, backdrop: :blue
       image(:dot, "." => :transparent, "#" => :black) { "##\n#." }
       board = canvas :board, width: 16, height: 8, colors: %i[transparent white black]
@@ -154,8 +203,7 @@ class TestCanvas < Minitest::Test
         board.blit :dot, 2, 2
       end
     end
-    b.finalize_program
-    picture = screen(b.program, 4)
+    picture = screen(prog, 4)
 
     assert_equal [0, 0, 0, WHITE], [picture.pixel(2, 2), picture.pixel(3, 2), picture.pixel(2, 3), picture.pixel(3, 3)]
   end
@@ -178,7 +226,7 @@ class TestCanvas < Minitest::Test
   # A letter hands back where it ended, and a game that has no use for that must still build:
   # the whole build, guardrails and all, not only the tree.
   def test_drawing_words_whose_answer_nobody_reads_build
-    rom = VBlank.build("CANVAS", console: :gba, out: nil, err: nil) do
+    rom = VBlank.build("CANVAS", console: :gba, plain_ruby: :compiled, out: nil, err: nil) do
       screen :tiled
       board = canvas :board, width: 64, height: 16, colors: %i[transparent white]
       background :front, tiles: :board, map: board.cells
