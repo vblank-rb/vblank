@@ -107,7 +107,7 @@ module VBlank
         # An object made here handed to an Array setup made is refused as it is handed to any core method.
         # Added to an Array the game keeps, an object is a slot of its class's room (ObjectArrayCalls).
         return NOT_ANSWERED if receiver.instance_of?(Array) && !CHANGING.include?(name) && arguments.any? { |given| holds_made?(given) }
-        refuse_tally!(node) if name == :tally && arguments.empty? && keywords.empty?
+        refuse_tally!(node) if name == :tally && arguments.empty? && keywords.empty? && !tallied_while_building?(receiver, node)
         refuse_missing_block!(node, name) if ArrayWalks::BLOCK_ONLY.include?(name) && arguments.empty? && keywords.empty?
         if CHANGING.include?(name)
           refuse_change_in_walk!(node) if @walks_open&.any?
@@ -273,6 +273,10 @@ module VBlank
         refuse_not_built!(node, "`frozen?` of one of several Arrays") if room.pool.any_frozen?
         false
       end
+
+      # Is +receiver+ an Array setup made that no line changes, which `tally` counts as Ruby does
+      # while the game builds?
+      def tallied_while_building?(receiver, node) = receiver.instance_of?(Array) && changing_array_room(receiver, node).nil?
 
       # `tally` makes a new Hash, whose keys are the items the game works out. The console has no Hash made as the game plays.
       def refuse_tally!(node)
