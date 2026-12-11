@@ -328,8 +328,11 @@ module VBlank
                     **@options.with(console: console, variant: variant, for_computer: for_computer, consoles: @consoles,
                                     pack_at_start: pack_at_start).to_h }
         options = options.except(*(Console.console_settings - Console.for(console).console_settings))
+        # @block was read as the game's front end says when the game was declared (#game), so
+        # VBlank.build leaves it as it is.
         VBlank.build(@title, validate: validate, out: out, err: err, progress: progress, profile: profile,
-                              settings: told, cartridge: cartridge, on_read: on_read, **options, &@block)
+                              settings: told, cartridge: cartridge, on_read: on_read,
+                              plain_ruby: :rewritten, **options, &@block)
       end
 
       # A friendly output filename from the title, ending as the console's cartridges do:
