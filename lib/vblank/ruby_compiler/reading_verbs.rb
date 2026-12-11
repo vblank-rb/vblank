@@ -25,6 +25,11 @@ module VBlank
         sprite: %i[rate].freeze                             # A flipbook's beat
       }.freeze
 
+      # The verbs that record a statement, which the game runs once as it starts, and the arguments
+      # each asks again on every turn of its own: a loop's `stop_when:`. Setup's value would be
+      # asked as it stood before the loop ran.
+      STATEMENT_ARGUMENTS = { repeat: %i[stop_when].freeze }.freeze
+
       # The declarations of the IR that hold a value the console reads every frame (a value operand).
       KEPT_KINDS = %i[object see_through_layer].freeze
 
@@ -193,7 +198,7 @@ module VBlank
         end
 
         positional = keywords.empty? ? written : written[0...-1]
-        ARGUMENTS.fetch(name).filter_map do |what|
+        ARGUMENTS.fetch(name) { STATEMENT_ARGUMENTS.fetch(name) }.filter_map do |what|
           node = what.is_a?(Integer) ? positional[what] : keywords.find { |pair| pair.key.unescaped.to_sym == what }&.value
           [what, node] if node
         end
@@ -307,7 +312,19 @@ module VBlank
             note_shown_reads(node, name, place)
             what.is_a?(Integer) ? given[what] = walked : settings[what] = walked
           end
+          drop_conditions_ruby_made_for(site.call, location.path)
           [given, settings]
+        end
+
+        # Ruby worked out each argument of the call +call+ in +file+ before the verb was asked. A
+        # test it made on the game's numbers is left over, unused, as the walk made its own. Takes
+        # those out of the ones waiting.
+        def drop_conditions_ruby_made_for(call, file)
+          lines = call.location.start_line..call.location.end_line
+          @pending_conditions.reject! do |test|
+            where = test.source&.match(/\A(.*):(\d+)\z/)
+            where && where[1] == file && lines.cover?(where[2].to_i)
+          end
         end
 
         # A walk of game code at +site+ in +file+, which reads locals through +binding+.

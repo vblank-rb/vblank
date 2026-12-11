@@ -263,6 +263,11 @@ module VBlank
       def every(*, &) = super(*, &per_frame_block(&))
       def after(*, &) = super(*, &per_frame_block(&))
       def repeat(count, **settings, &block)
+        # A `stop_when:` written in setup is asked on every turn, so it reads the game's numbers as
+        # the loop changes them (ReadingVerbs::STATEMENT_ARGUMENTS).
+        where = caller_locations(1, 1).first
+        read_again = settings.key?(:stop_when) && arguments_read_again(:repeat, [count], settings, where)
+        count, settings = read_again.first.first, read_again.last if read_again
         walked = per_frame_block(&block)
         return super(count, **settings, &walked) unless walked && (block.is_a?(WalkedBlock) || !RubyCompiler.records_itself?(block))
 
