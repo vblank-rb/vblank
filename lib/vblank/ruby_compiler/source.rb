@@ -40,6 +40,17 @@ module VBlank
                   scopes: found.scopes)
       end
 
+      # Is +method+, an UnboundMethod, written with `def`? An `attr_reader` has a line in a file and
+      # no body to walk.
+      def written_with_def?(method)
+        file, line = method.source_location
+        return false unless file
+
+        openings_by_line(file).fetch(line, []).any? do |opening|
+          opening.node.is_a?(Prism::DefNode) && opening.node.name == method.original_name
+        end
+      end
+
       # The tree of +method+, an UnboundMethod written with `def` in a file: the `def` of its name
       # on the line Ruby gives. A file changed after it was loaded holds no such `def` there, and is
       # refused rather than read again, since the methods Ruby holds are the old code.

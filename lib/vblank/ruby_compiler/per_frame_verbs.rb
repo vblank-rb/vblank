@@ -514,8 +514,7 @@ module VBlank
         found = Source.method_tree(method)
         @ruby_compiler_walking_setup_verb = true
         Walk.new(self, found, nil, @ruby_compiler_places, @ruby_compiler_settings, self_object: receiver)
-            .call_method(arguments, found.node, wanted: false, keywords: keywords)
-        nil
+            .call_method(arguments, found.node, wanted: true, keywords: keywords)
       ensure
         @ruby_compiler_walking_setup_verb = false
       end

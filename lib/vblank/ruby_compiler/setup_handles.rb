@@ -24,13 +24,13 @@ module VBlank
         walked = PerFrameVerbs::SetupVerbs.new
         handle_class.public_instance_methods(false).each do |name|
           next unless Calls.walked_library_method?(handle_class.instance_method(name))
+          next unless Source.written_with_def?(Calls.behind_setup_walker(handle_class.instance_method(name)))
           next if YIELDING.include?(name)
 
           walked.module_eval(<<~RUBY, __FILE__, __LINE__ + 1)
             def #{name}(*arguments, **keywords)
               return super if block_given? || !RubyCompiler::SetupHandles.walks_in_setup?
               RubyCompiler::SetupHandles.walk(self, :#{name}, arguments, keywords)
-              self
             end
           RUBY
         end
@@ -45,12 +45,12 @@ module VBlank
         walked = PerFrameVerbs::SetupVerbs.new
         helper_class.public_instance_methods(false).each do |name|
           next unless Calls.walked_library_method?(helper_class.instance_method(name))
+          next unless Source.written_with_def?(Calls.behind_setup_walker(helper_class.instance_method(name)))
 
           walked.module_eval(<<~RUBY, __FILE__, __LINE__ + 1)
             def #{name}(*arguments, **keywords)
               return super if block_given? || !RubyCompiler::SetupHandles.walks_under_verbs?
               RubyCompiler::SetupHandles.walk(self, :#{name}, arguments, keywords)
-              self
             end
           RUBY
         end
