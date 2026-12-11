@@ -658,10 +658,21 @@ module VBlank
       # build keeps for itself (`@screen_pixelate_place = under`)? A verb keeps what it has been
       # told on the builder as Ruby does, whichever side of a test the game works out the line is
       # on, since both sides are built.
+      #
+      # A handle of the library (a sprite) keeps Symbols and objects of VBlank's own the same way
+      # (`@solid_cells = background.solid_lookup`). A number or a flag it keeps is the game's, and
+      # is tracked as any written number is.
       def builder_note?(given)
-        library_walk? && (@self.equal?(@builder) || library_handle_object?(@self)) &&
-          ([Symbol, Integer, String, NilClass, TrueClass, FalseClass].any? { |kind| given.instance_of?(kind) } ||
-           rectangle_note?(given) || library_object_note?(given))
+        return false unless library_walk?
+        return builder_keeps?(given) if @self.equal?(@builder)
+
+        library_handle_object?(@self) &&
+          (given.instance_of?(Symbol) || library_object_note?(given))
+      end
+
+      def builder_keeps?(given)
+        [Symbol, Integer, String, NilClass, TrueClass, FalseClass].any? { |kind| given.instance_of?(kind) } ||
+          rectangle_note?(given) || library_object_note?(given)
       end
 
       # Is +object+ a handle of the library (a sprite, a background) in a walk of VBlank's own code?
