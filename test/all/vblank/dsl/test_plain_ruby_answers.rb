@@ -80,8 +80,39 @@ class TestPlainRubyAnswers < Minitest::Test
     "[p, q].index(q)", "[p, q].uniq", "[p, q] - [q]"
   ].freeze
 
+  # What the compiler says of each it does not build: its refusal, naming the line and the call.
+  EQUALITY_REFUSALS = {
+    "[a, b].uniq" => /`uniq` on an Array of values the game works out/,
+    "[1, 2].uniq { n + a }" => /A block given to `uniq` cannot run/,
+    "[a, b].tally" => /`tally` makes a Hash of counts/,
+    "[a, b].group_by" => /`group_by` on an Array of values the game works out/,
+    "[1, 2].group_by { n + a }" => /A block given to `group_by` cannot run/,
+    "[a, b].rindex(7)" => /`rindex` on an Array of values the game works out/,
+    "[a, b] - [7]" => /`-` on an Array of values the game works out/,
+    "[a, b] & [7]" => /`&` on an Array of values the game works out/,
+    "[a, b] | [7]" => /`\|` on an Array of values the game works out/,
+    "[1, 7] - [a]" => /`-` on Array cannot run/,
+    "[a, b].difference([7])" => /`difference` on an Array of values the game works out/,
+    "[a, b].intersection([7])" => /`intersection` on an Array of values the game works out/,
+    "[a, b].union([7])" => /`union` on an Array of values the game works out/,
+    "[a, b].intersect?([7])" => /`intersect\?` on an Array of values the game works out/,
+    "[a, b].delete(7)" => /`delete` on an Array made as the game plays/,
+    "sizes.counts.uniq" => /`uniq` on an Array that the game changes/,
+    "[p, q].index(q)" => /`index` on Array cannot run/,
+    "[p, q].uniq" => /`uniq` on Array cannot run/,
+    "[p, q] - [q]" => /`-` on Array cannot run/
+  }.freeze
+
+  # The ones it builds, answered as Ruby answers them.
+  EQUALITY_BUILT = ["[a, b].index(7)", "[a, b].find_index(7)", "[1, 7].index(a)"].freeze
+
   def test_equality_questions_on_game_numbers_are_refused
-    EQUALITY_QUESTIONS.each { |name| refused(name, /A\ block\ given\ to\ `uniq`\ cannot\ run\ on\ the\ console\ yet/, &equality_question(name)) }
+    assert_equal EQUALITY_QUESTIONS.sort, (EQUALITY_REFUSALS.keys + EQUALITY_BUILT).sort
+    EQUALITY_REFUSALS.each { |name, words| refused(name, words, &equality_question(name)) }
+  end
+
+  def test_equality_questions_on_game_numbers_built_agree
+    EQUALITY_BUILT.each { |name| agrees(name, reads: %i[n], passes: 4, &equality_question(name)) }
   end
 
   # The same questions on Ruby's own numbers are Ruby's, answered while building, and `-` between
@@ -474,7 +505,7 @@ class TestPlainRubyAnswers < Minitest::Test
       end
     end
     agrees("sizes.counts[0] beside tallies.counts[at]", reads: %i[n m], passes: 4, &sizes_game)
-    assert_equal [:answer_tallies_counts], list_names(built_program(&sizes_game))
+    assert_equal [:tallies_counts], list_names(built_program(&sizes_game))
   end
 
   # A part made on every pass is a new one in Ruby, its Array starting again each time; the game
@@ -598,7 +629,7 @@ class TestPlainRubyAnswers < Minitest::Test
         n = sizes.counts[1]
       end
     end
-    refused("c = sizes.counts.reverse; c[0] += 5", /a copy of it/) do
+    refused("c = sizes.counts.reverse; c[0] += 5", /An Array that no local of setup holds, and changed, cannot run/) do
       sizes = AnswerNamedSizes.new
       n = 0
       game_loop do
@@ -607,7 +638,7 @@ class TestPlainRubyAnswers < Minitest::Test
         n = sizes.counts[1]
       end
     end
-    refused("c = sizes.counts.rotate; c[0] += 5", /a copy of it/) do
+    refused("c = sizes.counts.rotate; c[0] += 5", /`rotate` on Array cannot run on the console yet/) do
       sizes = AnswerNamedSizes.new
       n = 0
       game_loop do
@@ -616,7 +647,7 @@ class TestPlainRubyAnswers < Minitest::Test
         n = sizes.counts[1]
       end
     end
-    refused("c = sizes.counts.values_at(1, 0); c[0] += 5", /a copy of it/) do
+    refused("c = sizes.counts.values_at(1, 0); c[0] += 5", /An Array that no local of setup holds, and changed, cannot run/) do
       sizes = AnswerNamedSizes.new
       n = 0
       game_loop do
@@ -625,7 +656,7 @@ class TestPlainRubyAnswers < Minitest::Test
         n = sizes.counts[1]
       end
     end
-    refused("c = sizes.counts + [0]; c[0] += 5", /a copy of it/) do
+    refused("c = sizes.counts + [0]; c[0] += 5", /An Array that no local of setup holds, and changed, cannot run/) do
       sizes = AnswerNamedSizes.new
       n = 0
       game_loop do
@@ -634,7 +665,7 @@ class TestPlainRubyAnswers < Minitest::Test
         n = sizes.counts[0]
       end
     end
-    refused("c = sizes.counts.first(2); c[0] += 5", /a part of it/) do
+    refused("c = sizes.counts.first(2); c[0] += 5", /An Array that no local of setup holds, and changed, cannot run/) do
       sizes = AnswerNamedSizes.new
       n = 0
       game_loop do
@@ -643,7 +674,7 @@ class TestPlainRubyAnswers < Minitest::Test
         n = sizes.counts[0]
       end
     end
-    refused("c = sizes.counts.take(1); c[0] += 5", /a part of it/) do
+    refused("c = sizes.counts.take(1); c[0] += 5", /An Array that no local of setup holds, and changed, cannot run/) do
       sizes = AnswerNamedSizes.new
       n = 0
       game_loop do
@@ -675,7 +706,7 @@ class TestPlainRubyAnswers < Minitest::Test
         n = sizes.counts[0]
       end
     end
-    refused("c = sizes.counts.map(&:itself); c[0] += 5", /a copy of it/) do
+    refused("c = sizes.counts.map(&:itself); c[0] += 5", /`itself` on Integer cannot run on the console yet/) do
       sizes = AnswerNamedSizes.new
       n = 0
       game_loop do
@@ -684,7 +715,7 @@ class TestPlainRubyAnswers < Minitest::Test
         n = sizes.counts[0]
       end
     end
-    refused("c = sizes.counts.sort_by { 0 }; c[0] += 5", /a copy of it/) do
+    refused("c = sizes.counts.sort_by { 0 }; c[0] += 5", /A block given to `sort_by` cannot run on the console yet/) do
       sizes = AnswerNamedSizes.new
       n = 0
       game_loop do
@@ -2300,22 +2331,31 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   # Not kept, the same method adds to the Array again on every pass in Ruby.
-  def test_a_method_adding_to_another_objects_array_on_every_pass_is_refused
-    refused("AnswerQueueing.load_two(queue) in a scene", /`concat`\ on\ Array\ cannot\ run\ on\ the\ console\ yet/) do
+  def test_a_method_adding_to_another_objects_array_on_every_pass
+    agrees("AnswerQueueing.load_two(queue) in a scene", reads: %i[m n], passes: 3) do
       queue = AnswerQueue.new
-      m = 0
-      scene(:answer_unkept_loads) { m = AnswerQueueing.load_two(queue) }
+      m = n = 0
       mode = :answer_unkept_loads
+      scene(:answer_unkept_loads) do
+        m = AnswerQueueing.load_two(queue)
+        n = queue.size
+        mode = :answer_unkept_loads
+      end
       game_loop { call mode }
     end
   end
 
   # Handed back nil, `||=` keeps nothing, and Ruby runs the right side again on the next pass.
-  def test_a_method_under_or_equals_handing_back_nil_after_adding_to_an_array_is_refused
-    refused("@lost_loads ||= AnswerQueueing.load_lost(queue) in a scene", /`concat`\ on\ Array\ cannot\ run\ on\ the\ console\ yet/) do
+  def test_a_method_under_or_equals_handing_back_nil_after_adding_to_an_array
+    agrees("@lost_loads ||= AnswerQueueing.load_lost(queue) in a scene", reads: %i[n], passes: 3) do
       queue = AnswerQueue.new
-      scene(:answer_lost_loads) { @lost_loads ||= AnswerQueueing.load_lost(queue) }
+      n = 0
       mode = :answer_lost_loads
+      scene(:answer_lost_loads) do
+        @lost_loads ||= AnswerQueueing.load_lost(queue)
+        n = queue.size
+        mode = :answer_lost_loads
+      end
       game_loop { call mode }
     end
   end
