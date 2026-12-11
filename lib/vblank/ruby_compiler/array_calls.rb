@@ -184,11 +184,26 @@ module VBlank
         items = compared_items_of(other).map { |item| settled(item, node) }
         same_size = room.size == items.size
         return false if same_size == false
+        return equal_room_items_pairwise(node, room, items, name) unless same_size.is_a?(DSL::Condition)
 
-        pairs = items.each_with_index.reduce(true) do |tests, (item, at)|
+        # The size is worked out as the game plays. Ruby asks it first and reads no item where it
+        # differs, and a test built from both sides reads them all, so the items are read on the
+        # side where the sizes match.
+        answer = @builder.hidden_variable(:copy)
+        answer.store!(0)
+        branch_of(same_size) do
+          pairs = equal_room_items_pairwise(node, room, items, name)
+          pairs.is_a?(DSL::Condition) ? branch_of(pairs) { answer.store!(1) } : (answer.store!(1) if pairs)
+        end
+        answer == 1
+      end
+
+      # The test that each item of +room+ is the one of +items+ at its place, where the two hold as
+      # many items.
+      def equal_room_items_pairwise(node, room, items, name)
+        items.each_with_index.reduce(true) do |tests, (item, at)|
           both_tests(tests, name == :eql? && room.kind != Kinds.of(item) ? false : truth(apply(node, room.read_number(at), :==, [item], {})))
         end
-        both_tests(same_size, pairs)
       end
 
       # `items == others` of two Arrays written out, each holding numbers of either kind, as above.

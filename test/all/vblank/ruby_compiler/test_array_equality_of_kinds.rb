@@ -42,4 +42,21 @@ class TestArrayEqualityOfKinds < Minitest::Test
       end
     end
   end
+
+  # Ruby asks the sizes first: an Array of two is not equal to one written with three items, and
+  # no item is read.
+  def test_arrays_of_different_sizes_are_not_equal
+    agrees("l == [1, 1.0, 2] with l of 1 or 2 items", reads: %i[a], passes: 4) do
+      l = [1]
+      a = 0
+      score = 0
+      game_loop do
+        score += 1
+        l << score if l.size < 2
+        a += 1 if l == [1, 1.0]
+        a += 10 if l == [1, 1.0, 2]
+        a += 100 if l != [1.0, 1, 2.0]
+      end
+    end
+  end
 end
