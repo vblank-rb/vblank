@@ -166,6 +166,15 @@ end
         @list
       end
 
+      # The list of its items, for a verb that takes a list (`draw_text` of character codes), made
+      # now where nothing has made it yet, or nil where the items are not all numbers.
+      def list_for_verb
+        return nil if or_nil? || @kind != :number
+
+        declare if @list.nil?
+        @list
+      end
+
       # The names of its lists on the console, none for one that holds nothing on every pass.
       def list_names = [@list, @absent].compact.map(&:name)
 

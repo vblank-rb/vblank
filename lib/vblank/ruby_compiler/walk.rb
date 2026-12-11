@@ -1531,6 +1531,7 @@ end
       # +given+, what the verb +name+ is handed: a written-out Array of numbers is the numbers, each as it was when
       # the Array was made (PlayedArray).
       def verb_argument(node, name, given)
+        return list_given_to_verb(node, name, given) if given.is_a?(ArrayRoom) && LIST_VERBS.include?(name)
         return given unless given.is_a?(PlayedArray)
 
         items = given.items.map { |item| settled(item, node) }
@@ -1539,6 +1540,15 @@ end
       end
 
       NUMBER_KINDS = %i[number fraction].freeze
+
+      # The verbs that take an Array the game changes as the list of its items.
+      LIST_VERBS = %i[draw_text].freeze
+
+      # The list behind +room+, an Array the game changes, handed to +name+.
+      def list_given_to_verb(node, name, room)
+        room.list_for_verb ||
+          refuse_not_built!(node, "An Array that holds other than whole numbers, handed to `#{name}`,")
+      end
 
       # `call mode` at +node+, +state+ being a Symbol the game keeps: the dispatch that runs scenes,
       # over every scene the game declares. The game stops where the Symbol names none, as Ruby
@@ -1568,6 +1578,7 @@ end
       # Is an Array the game changes handed to +name+ on +receiver+, other than to make an object or
       # to a method of one made here?
       def array_handed?(receiver, name, arguments, keywords)
+        return false if LIST_VERBS.include?(name) && receiver.equal?(@builder)
         return false unless [*arguments, *keywords.values].any? { |given| holds_array_room?(given) }
 
         !made?(receiver) && !(name == :new && game_class?(receiver))
