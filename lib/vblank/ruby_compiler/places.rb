@@ -1532,7 +1532,7 @@ module VBlank
       # The first played place an object in +snapshot+ (#reach) holds, as words naming it
       # ("`lamp.@lit`"), or nil: a played field of one of them, or a played local of setup that a
       # Proc among them holds.
-      def played_in(snapshot)
+      def played_in(snapshot, fresh: nil)
         owners = played_fields.to_h { |object, name| [object.__id__, name] }
         local_names = [*@known, *@variables.keys].grep(Key).to_set(&:name)
         arrays = played_arrays
@@ -1541,7 +1541,7 @@ module VBlank
           return "`#{[*reached_path(snapshot, object), name].join('.')}`" if name
           return "`#{reached_path(snapshot, object).join('.')}`" if object.is_a?(Array) && arrays.any? { |array| array.equal?(object) }
           # An object setup made whose class lives in a room: the game keeps its fields in a slot.
-          return "`#{reached_path(snapshot, object).join('.')}`" if @builder.room_class?(object.class) && Kinds::MadeVariable.keepable?(object)
+          return "`#{reached_path(snapshot, object).join('.')}`" if @builder.room_class?(object.class) && Kinds::MadeVariable.keepable?(object) && !fresh&.key?(object)
           next unless object.is_a?(Proc)
 
           captured = reached.held.find { |each_name, _value| local_names.include?(each_name) }

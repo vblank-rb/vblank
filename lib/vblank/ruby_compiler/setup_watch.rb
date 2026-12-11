@@ -59,6 +59,9 @@ module VBlank
         # The fields, each [object, name], that a once may read while Ruby has nil in them.
         @watched = places.watched_fields
         @trees = {}
+        # Objects whose `initialize` the watched code ran: the game has no hold on them yet, so a
+        # room's class does not make them played.
+        @made_here = {}.compare_by_identity
       end
 
       # What +node+ reads (Reads): every local, instance variable, constant, global and class
@@ -93,13 +96,15 @@ module VBlank
       # asks a verb what the game works out.
       def watching(&)
         # Ruby's own methods are many, so they are watched only where one may read a watched field.
-        events = @watched.empty? ? %i[call b_call return] : %i[call b_call return c_call]
+        events = @watched.empty? ? %i[call b_call return c_return] : %i[call b_call return c_call c_return]
         TracePoint.new(*events) { |point| refuse_played_event!(point) }.enable(target_thread: Thread.current, &)
       end
 
       private
 
       def refuse_played_event!(point)
+        note_made_here!(point)
+        return if point.event == :c_return
         return refuse_watched_read!(point) if point.event == :c_call
         return if NOT_THE_GAMES.any? { |folder| point.path.start_with?(folder) } && point.event != :return
 
@@ -123,8 +128,12 @@ module VBlank
         reads.fields.each { |name| roots << [Places.field_start(receiver, name), [name]] }
         reached = @places.reach(roots)
         @places.note_once_reach(reached, @place)
-        found = @places.played_in(reached)
+        found = @places.played_in(reached, fresh: @made_here)
         raise Once::ReachesPlayed, "reaches #{found}, which the game changes as it plays" if found
+      end
+
+      def note_made_here!(point)
+        @made_here[point.self] = true if point.method_id == :initialize && %i[return c_return].include?(point.event)
       end
 
       # A method of Ruby's own asked of an object with a watched field: the reader of one, or one that may read
