@@ -35,21 +35,6 @@ class UnmarkedScreenFlash
   end
 end
 
-# Marked late, by test_saves_keep_everything_reopened_class.rb reopening the class once an object
-# of it has started: @damage has its first number then, and @bonus gets its own only when game
-# code calls #start_bonus.
-class LateScreenFlash
-  game_variables :damage, :bonus
-
-  def initialize
-    @damage = 0
-  end
-
-  def start_bonus
-    @bonus = 5
-  end
-end
-
 class KeptScreenFlash
   include FlashCounting
   game_variables :damage, :bonus, saved: false
