@@ -494,6 +494,7 @@ module VBlank
         @state_names = StateNames.new
         @ruby_compiler_scenes_by_name = []
         @ruby_compiler_scenes_known = false
+        @ruby_compiler_made_names = []
         @ruby_compiler_places_below = {}
         @ruby_compiler_places_inside = {}
         @ruby_compiler_calls = [].freeze
@@ -1832,9 +1833,63 @@ module VBlank
 
       # Every scene of the game's setup is declared by now.
       def convert_scene_name_dispatches
+        complete_made_names
         super
         @ruby_compiler_scenes_known = true
         @ruby_compiler_scenes_by_name.each { |by_name| complete_scene_by_name(by_name) }
+      end
+
+      # A Symbol made from a number the game works out (MadeNameCalls): the variable +state+ it is
+      # kept in,
+      # +number+ it is made from, the written words +before+ and +after+ the number, and the empty branch +body+
+      # that #complete_made_names fills.
+      MadeName = Data.define(:body, :state, :number, :before, :after, :place)
+
+      # Records where the Symbol made from +number+ is looked up. Which Symbols it can be is known
+      # once the whole game is walked, since a line below this one may write one of the same shape.
+      def record_made_name(state, number, before, after, place)
+        body = DSL::Condition.new(self, IR::Build.int(1)).open_branch
+        close_branch
+        @ruby_compiler_made_names << MadeName.new(body: body, state: state, number: number, before: before,
+                                                  after: after, place: place)
+      end
+
+      public :record_made_name
+
+      # Fills each lookup: the state of the Symbol each number makes, among every routine and every
+      # Symbol the game writes that is the written words around that whole number, and the state of
+      # no written Symbol for any other.
+      def complete_made_names
+        @ruby_compiler_made_names.each do |made|
+          # One that was taken back with the lines it is in (#undo_to) is in none.
+          next unless made.body.parent&.children&.any? { |child| child.equal?(made.body) }
+
+          names = made_name_candidates(made)
+          record_in_place_of(made.body) { fill_made_name(made, names) }
+        end
+      end
+
+      def fill_made_name(made, names)
+        made.state.store!(state_number(MadeNameCalls::OTHER_NAME, made.place))
+        names.each do |digits, name|
+          DSL::Condition.new(self, IR::Build.binop(:==, made.number.node, IR::Build.int(digits))).open_branch
+          made.state.store!(state_number(name, made.place))
+          close_branch
+          @state_names.note(made.state.name, name)
+        end
+      end
+
+      # The names of a routine or a written Symbol made of +made+'s words around a whole number, by
+      # that number.
+      def made_name_candidates(made)
+        shape = /\A#{Regexp.escape(made.before)}(-?\d+)#{Regexp.escape(made.after)}\z/
+        routines = declared_function_names.filter_map do |name|
+          name.to_s.delete_prefix("_scene_") unless name.to_s.start_with?("_") && !name.to_s.start_with?("_scene_")
+        end
+        [*routines, *@ruby_compiler_states.keys.grep(Symbol)].each_with_object({}) do |name, found|
+          digits = shape.match(name.to_s)&.captures&.first
+          found[digits.to_i] = name.to_sym if digits && digits.to_i.to_s == digits
+        end
       end
 
       # Makes the dispatch of a `call` of a Symbol the game keeps: a case over the number of each

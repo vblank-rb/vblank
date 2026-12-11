@@ -53,6 +53,21 @@ class TestMadeNamesHeld < Minitest::Test
     end
   end
 
+  # A Symbol the game writes later in the pass, that no routine has, is one a made name can be too.
+  def test_a_made_name_equals_a_written_symbol_that_names_no_routine
+    agrees("name == :level3, written after the made name", reads: %i[n threes], passes: 6) do
+      n = 0
+      threes = 0
+      func(:level1) { n += 0 }
+      game_loop do
+        n = n % 4 + 1
+        name = :"level#{n}"
+        threes += 1 if name == :level3
+        threes += 10 if name == :level4
+      end
+    end
+  end
+
   def test_a_made_name_that_names_no_routine_stops_when_called
     stops("a held made name with no level3", /names no routine/, passes: 6) do
       n = 0

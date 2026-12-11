@@ -36,13 +36,8 @@ module VBlank
 
         at = place(node)
         state = made_name_variable(at)
-        state.store!(@builder.state_number(OTHER_NAME, at))
-        routines_named_like(parts).each do |each, name|
-          apply(node, played.first, :==, [each], {}).open_branch
-          state.store!(@builder.state_number(name, at))
-          @builder.close_branch
-          @builder.state_names.note(state.name, name)
-        end
+        before, after = joined_words(parts)
+        @builder.record_made_name(state, played.first, before, after, at)
         Kinds::State.new(handle: state)
       end
 
@@ -71,20 +66,11 @@ module VBlank
         Walk::TEXT_PART_CLASSES.any? { |kind| given.instance_of?(kind) } ? given.to_s : :other
       end
 
-      # The routines named like +parts+ with a whole number in the place of the played one, as a
-      # Hash of that number to the routine's name.
-      def routines_named_like(parts)
+      # The written words before and after the number in +parts+.
+      def joined_words(parts)
         before = parts.take_while { |part| !part.is_a?(DSL::Value) }.join
         after = parts.drop_while { |part| !part.is_a?(DSL::Value) }.drop(1).join
-        shape = /\A#{Regexp.escape(before)}(-?\d+)#{Regexp.escape(after)}\z/
-        names = @builder.declared_function_names.filter_map do |name|
-          written = name.to_s.delete_prefix("_scene_")
-          written unless name.to_s.start_with?("_") && !name.to_s.start_with?("_scene_")
-        end
-        names.each_with_object({}) do |name, found|
-          digits = shape.match(name)&.captures&.first
-          found[digits.to_i] = name.to_sym if digits && digits.to_i.to_s == digits
-        end
+        [before, after]
       end
     end
   end
