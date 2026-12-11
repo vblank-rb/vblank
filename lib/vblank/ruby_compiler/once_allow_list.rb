@@ -17,7 +17,8 @@ module VBlank
     #   String made;
     # - a short list of Ruby's own methods (CORE) that make a new value from their receiver and arguments
     #   and change nothing but what the once made, with blocks that are on the list too;
-    # - the verbs that declare a picture, colours, a table, a sound, a song, a font or tiles (DECLARATIONS).
+    # - the verbs that declare a picture, colours, a table, a sound, a song, a font or tiles (DECLARATIONS),
+    #   and `func`, whose body is not run by the once.
     #
     # Anything else makes the once played: changing an object it did not make, a constant, a global or a
     # class variable, reading what may change (an object setup made and has not frozen), `yield` or a
@@ -420,7 +421,11 @@ module VBlank
       # Is +found+ a method of Ruby's core: written in C, or in Ruby inside the interpreter (`<internal:...>`)?
       def ruby_own?(found) = found.source_location.nil? || found.source_location.first.start_with?("<internal:")
 
+      # A routine's body is game code, walked where the routine is called, so the once does
+      # not run it: only the name is given here, and the routine is declared as the once runs.
       def declaration(name, block, frame)
+        return nil if name == :func
+
         DECLARATIONS.include?(name) or disallow!("asks the game's `#{name}`, which is not a verb that only declares")
         return nil unless block
 
