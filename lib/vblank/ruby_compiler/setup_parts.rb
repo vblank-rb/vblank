@@ -64,7 +64,13 @@ module VBlank
         @marker = marker
         watches = watches_by_line
         traces = watches.map do |lineno, (finishing, starting, setting)|
-          TracePoint.new(:line) { |point| finish_and_start(finishing, starting, setting, point.binding) }.tap { |trace| trace.enable(target: setup, target_line: lineno) }
+          # A line with a block on it is seen again for each round of the block: its first sight
+          # is the one that notes the numbers set.
+          sets_left = setting.dup
+          trace = TracePoint.new(:line) do |point|
+            finish_and_start(finishing, starting, sets_left.shift(sets_left.size), point.binding)
+          end
+          trace.tap { |each| each.enable(target: setup, target_line: lineno) }
         end
         yield
       ensure

@@ -1866,7 +1866,7 @@ module VBlank
         start = binding.local_variable_get(key.name)
         return @variables[key] if @variables.key?(key)
 
-        sets = numbers_set_between_played_lines(key, start)
+        sets = numbers_set_between_played_lines(key, start, place)
         start = sets.first.number if sets
 
         # A `var` line's handle is declared already, in the part its line is in.
@@ -1882,15 +1882,27 @@ module VBlank
       # statement between two of them (a `repeat` that calls a routine reading it): Ruby played that
       # statement with the earlier number, so the variable starts at the first and takes each later
       # one where its line is. Nil where nothing was recorded between them.
-      def numbers_set_between_played_lines(key, start)
+      def numbers_set_between_played_lines(key, start, place)
         return nil unless start.is_a?(Integer) && @builder.numbers_set_in_setup_own?(key)
 
         sets = @builder.numbers_set_in_setup(key.name)
-        # A write setup made some other way (inside a block it ran) leaves the local another number
-        # than the last line's.
-        return nil unless sets && sets.last.number == start
+        played = sets&.each_cons(2)&.any? { |before, after| marks_differ?(before.mark, after.mark) }
+        return nil unless played
 
-        sets if sets.each_cons(2).any? { |before, after| marks_differ?(before.mark, after.mark) }
+        refuse_set_by_code_setup_ran!(key, place) unless sets.last.number == start
+        sets
+      end
+
+      # Refuses a local that setup set on two lines with a statement between them, and then set
+      # again some other way (in a block setup ran): the number it held while that statement
+      # played is not known.
+      def refuse_set_by_code_setup_ran!(key, place)
+        raise Refused.at(place, "`#{key.name}`, set again inside a block that setup runs,",
+                         why: "A statement that setup plays comes between two lines that set `#{key.name}`. " \
+                              "Ruby gives that statement the number from the line before it. " \
+                              "The build cannot tell which number that is.",
+                         fix: "To fix this, set `#{key.name}` on its own lines in the game block, " \
+                              "or use a new local for each number.")
       end
 
       private def marks_differ?(one, other)

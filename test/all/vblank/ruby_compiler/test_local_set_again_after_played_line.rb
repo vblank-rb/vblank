@@ -44,4 +44,24 @@ class TestLocalSetAgainAfterPlayedLine < Minitest::Test
 
     assert_equal expected, seen
   end
+
+  def test_a_speed_set_again_in_a_block_setup_runs_is_refused_naming_it
+    error = assert_raises(VBlank::RubyCompiler::Refused) do
+      VBlank.game("SETREFUSED", consoles: %i[gba], plain_ruby: :compiled) do
+        screen :bitmap
+        pos = 100
+        speed = 2
+        func :move do
+          pos += speed
+          speed = -speed if pos > 230
+        end
+        repeat(3) { call :move }
+        speed = 5
+        2.times { speed += 1 }
+        game_loop { call :move }
+      end.program(console: :gba)
+    end
+
+    assert_match(/`speed`.*inside a block that setup runs/, error.message)
+  end
 end
