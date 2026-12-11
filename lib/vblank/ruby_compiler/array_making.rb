@@ -93,6 +93,9 @@ module VBlank
         in [:last] then settled(items.last, node)
         in [:sum] if items.all? { |item| ArrayRoom::KINDS.key?(Kinds.of(item.is_a?(Order::Taken) ? item.value : item)) }
           items.reduce(0) { |total, item| apply(node, total, :+, [settled(item, node)], {}) }
+        in [:== | :eql? | :!=, Walk::PlayedArray | Array => other] if number_items_of?(array) && number_items_of?(other)
+          same = equal_written_items(node, items, compared_items_of(other), name)
+          name == :!= ? !same : same
         in [:<=>, Walk::PlayedArray | Array => other] then array_order(node, items, other.is_a?(Walk::PlayedArray) ? other.items : other)
         else ArrayCalls::NOT_ANSWERED
         end

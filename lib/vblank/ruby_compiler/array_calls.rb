@@ -73,7 +73,7 @@ module VBlank
 
       # Is +name+ on +receiver+, a plain Array setup made, `==` or `!=` given one the game changes?
       def array_given_to_equal?(receiver, name, arguments, node)
-        return false unless %i[== !=].include?(name) && arguments.one? && receiver.instance_of?(Array)
+        return false unless %i[== !=].include?(name) && arguments.one? && (receiver.instance_of?(Array) || receiver.is_a?(Walk::PlayedArray))
 
         given = arguments.first
         given.instance_of?(ArrayRoom) || (given.instance_of?(Array) && !changing_array_room(given, node).nil?) || given.is_a?(Walk::PlayedArray)
@@ -156,9 +156,50 @@ module VBlank
       # that differs decides. +other+ is an Array the game changes or a plain Array of whole numbers setup made.
       def arrays_equal(node, room, other, name)
         other = @builder.made_arrays.room_of(other) || changing_array_room(other, node) || other
-        refuse_unequal_kinds!(node, room, other) unless equal_comparable?(room, other)
-        same = equal_arrays(node, room, other)
+        same = if equal_comparable?(room, other)
+                 equal_arrays(node, room, other)
+               elsif number_items_of?(other) && room.instance_of?(ArrayRoom) && !room.or_nil?
+                 equal_room_to_items(node, room, other, name)
+               else
+                 refuse_unequal_kinds!(node, room, other)
+               end
         name == :!= ? !same : same
+      end
+
+      # The items of +array+, a plain Array or one that holds numbers the game works out, or nil.
+      def compared_items_of(array)
+        array.is_a?(Walk::PlayedArray) ? array.items : (array if array.instance_of?(Array))
+      end
+
+      # Is +array+ written out, every item a whole number or a fraction, known or worked out?
+      def number_items_of?(array)
+        items = compared_items_of(array) or return false
+        items.all? { |item| %i[number fraction].include?(Kinds.of(item.is_a?(Order::Taken) ? item.value : item)) }
+      end
+
+      # `room == other` where +other+ is written out and holds numbers of either kind: the sizes are
+      # the same and each pair of items is. Ruby takes 1.0 for 1 with `==`, and never with `eql?`,
+      # which asks for the same kind too.
+      def equal_room_to_items(node, room, other, name)
+        items = compared_items_of(other).map { |item| settled(item, node) }
+        same_size = room.size == items.size
+        return false if same_size == false
+
+        pairs = items.each_with_index.reduce(true) do |tests, (item, at)|
+          both_tests(tests, name == :eql? && room.kind != Kinds.of(item) ? false : truth(apply(node, room.read_number(at), :==, [item], {})))
+        end
+        both_tests(same_size, pairs)
+      end
+
+      # `items == others` of two Arrays written out, each holding numbers of either kind, as above.
+      def equal_written_items(node, items, others, name)
+        items = items.map { |item| settled(item, node) }
+        others = others.map { |item| settled(item, node) }
+        return false if items.size != others.size
+
+        items.zip(others).reduce(true) do |tests, (item, other)|
+          both_tests(tests, name == :eql? && Kinds.of(item) != Kinds.of(other) ? false : truth(apply(node, item, :==, [other], {})))
+        end
       end
 
       # Are +room+ and +other+ Arrays of plain items of one kind, with none that may be nil?
