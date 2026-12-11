@@ -233,10 +233,13 @@ module RubyAnswers
   # The case named +name+ answers as Ruby does as each of +passes+ passes ends, for each of +reads+, on
   # each front end +on+ names.
   private def agrees(name, reads:, passes: 2, on: COMPILER, rooms: {}, &game)
+    # Built before Ruby plays the case: a part made outside the game (and so outside what a build
+    # puts back) keeps what Ruby's run changed in it, and the build would then start from that.
+    programs = on.to_h { |front_end| [front_end, built_program(front_end, rooms: rooms, &game)] }
     ruby = ruby_answers_by_pass(passes, reads, &game)
     start = ruby_answers(0, reads, &game)
-    on.each do |front_end|
-      differences = differences_by_pass(built_program(front_end, rooms: rooms, &game), ruby, start)
+    programs.each do |front_end, program|
+      differences = differences_by_pass(program, ruby, start)
       assert_empty differences, "#{name}: the game built #{front_end} does not answer as Ruby does"
     end
   end

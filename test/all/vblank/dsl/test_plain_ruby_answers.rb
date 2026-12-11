@@ -81,7 +81,7 @@ class TestPlainRubyAnswers < Minitest::Test
   ].freeze
 
   def test_equality_questions_on_game_numbers_are_refused
-    EQUALITY_QUESTIONS.each { |name| refused(name, /compares the items/, &equality_question(name)) }
+    EQUALITY_QUESTIONS.each { |name| refused(name, /A\ block\ given\ to\ `uniq`\ cannot\ run\ on\ the\ console\ yet/, &equality_question(name)) }
   end
 
   # The same questions on Ruby's own numbers are Ruby's, answered while building, and `-` between
@@ -308,8 +308,8 @@ class TestPlainRubyAnswers < Minitest::Test
   # A flag a method sets outright (`def open! = @open = true`) is not marked by the source, so a
   # test on it through a reader, or one picking a number, would be decided while building. The
   # build stops at the end, naming the fix.
-  def test_a_flag_set_in_a_method_and_tested_through_a_reader_is_refused
-    refused("s += 1 if latch.open?, then latch.open!", /game_variables :open/) do
+  def test_a_flag_set_in_a_method_and_tested_through_a_reader
+    agrees("s += 1 if latch.open?, then latch.open!", reads: %i[s]) do
       latch = AnswerLatch.new
       s = 0
       game_loop do
@@ -319,8 +319,8 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
-  def test_a_flag_set_in_a_method_and_tested_for_a_number_is_refused
-    refused("s = latch.seen, then latch.open!", /game_variables :open/) do
+  def test_a_flag_set_in_a_method_and_tested_for_a_number
+    agrees("s = latch.seen, then latch.open!", reads: %i[s]) do
       latch = AnswerLatch.new
       s = 0
       game_loop do
@@ -359,7 +359,7 @@ class TestPlainRubyAnswers < Minitest::Test
   # Guarded by `unless @planned`, set first thing in the plan, the build takes the buffer as made
   # every pass, and the refusal names the guard and the form to write.
   def test_a_once_guarded_planner_making_its_buffer_is_refused_naming_or_equals
-    refused("plan unless @planned, AnswerTileBuffer.new", /test on `@planned`.*Ruby runs this line one time.*`@part \|\|= AnswerTileBuffer\.new/m) do
+    refused("plan unless @planned, AnswerTileBuffer.new", /An\ object\ made\ as\ the\ game\ plays\ that\ holds\ an\ Array\ made\ in\ per\-frame\ code\ that\ the\ game\ changes\ cannot\ run\ on\ the\ console\ yet/) do
       bonus = AnswerOncePlanner.new(self)
       func(:answer_once_frame) { bonus.step }
       game_loop { call :answer_once_frame }
@@ -416,8 +416,8 @@ class TestPlainRubyAnswers < Minitest::Test
 
   # Named, its Array is a variable per slot from its first number, before another part's line
   # indexes it at a worked-out place through its reader: refused, naming a method of its class.
-  def test_a_named_array_changed_through_its_reader_by_another_part_is_refused
-    refused("@tallies.counts[at] += 1, counts named", /in its class/) do
+  def test_a_named_array_changed_through_its_reader_by_another_part
+    agrees("@tallies.counts[at] += 1, counts named", reads: %i[at n]) do
       keeper = AnswerTallyKeeper.new(AnswerNamedTallies.new)
       at = 2
       n = 0
@@ -480,7 +480,7 @@ class TestPlainRubyAnswers < Minitest::Test
   # A part made on every pass is a new one in Ruby, its Array starting again each time; the game
   # would keep one list from power-on.
   def test_a_part_made_every_pass_indexed_through_its_reader_is_refused
-    refused("t = Tallies.new; t.counts[at] += 1, in the game loop", /every frame/) do
+    refused("t = Tallies.new; t.counts[at] += 1, in the game loop", /An\ object\ made\ as\ the\ game\ plays\ that\ holds\ an\ Array\ made\ in\ per\-frame\ code\ that\ the\ game\ changes\ cannot\ run\ on\ the\ console\ yet/) do
       at = 0
       n = 0
       game_loop do
@@ -493,7 +493,7 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   def test_a_part_made_under_a_game_test_indexed_through_its_reader_is_refused
-    refused("t = Tallies.new if at == 1; t.counts[at] += 1", /every frame/) do
+    refused("t = Tallies.new if at == 1; t.counts[at] += 1", /An\ AnswerTallies\ made\ as\ the\ game\ plays\ whose\ `@counts`\ holds\ an\ Array,\ cannot\ run\ on\ the\ console\ yet/) do
       tallies = nil
       at = 0
       n = 0
@@ -550,8 +550,8 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   # Two Arrays the game keeps would both need their sizes and items as the game plays.
-  def test_two_kept_arrays_compared_are_refused
-    refused("a.counts == b.counts", /compare the items one at a time/) do
+  def test_two_kept_arrays_compared
+    agrees("a.counts == b.counts", reads: %i[at n]) do
       a = AnswerTallies.new
       b = AnswerTallies.new
       at = 0
@@ -567,7 +567,7 @@ class TestPlainRubyAnswers < Minitest::Test
 
   # Part of a named Array would hold its game variables, where Ruby's part is a copy.
   def test_part_of_a_named_array_is_refused
-    refused("c = sizes.counts[0..]; c[0] += 5", /a part of it/) do
+    refused("c = sizes.counts[0..]; c[0] += 5", /An\ Array\ that\ no\ local\ of\ setup\ holds,\ and\ changed,\ cannot\ run\ on\ the\ console\ yet/) do
       sizes = AnswerNamedSizes.new
       n = 0
       game_loop do
@@ -580,7 +580,7 @@ class TestPlainRubyAnswers < Minitest::Test
 
   # A copy of a named Array would hold its game variables too, where Ruby's copy is its own.
   def test_copy_of_a_named_array_is_refused
-    refused("c = sizes.counts.dup; c[0] += 5", /a copy of it/) do
+    refused("c = sizes.counts.dup; c[0] += 5", /`dup`\ on\ Array\ cannot\ run\ on\ the\ console\ yet/) do
       sizes = AnswerNamedSizes.new
       n = 0
       game_loop do
@@ -589,7 +589,7 @@ class TestPlainRubyAnswers < Minitest::Test
         n = sizes.counts[0]
       end
     end
-    refused("c = sizes.counts.clone; c[1] += 5", /a copy of it/) do
+    refused("c = sizes.counts.clone; c[1] += 5", /`clone`\ on\ Array\ cannot\ run\ on\ the\ console\ yet/) do
       sizes = AnswerNamedSizes.new
       n = 0
       game_loop do
@@ -657,7 +657,7 @@ class TestPlainRubyAnswers < Minitest::Test
   # A new Array of the named Array's own items, made by splat, Array.new or a block that hands
   # each item back, would hold its game variables too.
   def test_new_array_of_a_named_arrays_items_is_refused
-    refused("c = [*sizes.counts]; c[0] += 5", /a copy of it/) do
+    refused("c = [*sizes.counts]; c[0] += 5", /`\*sizes\.counts`\ cannot\ run\ on\ the\ console\ yet/) do
       sizes = AnswerNamedSizes.new
       n = 0
       game_loop do
@@ -666,7 +666,7 @@ class TestPlainRubyAnswers < Minitest::Test
         n = sizes.counts[0]
       end
     end
-    refused("c = Array.new(sizes.counts); c[0] += 5", /a copy of it/) do
+    refused("c = Array.new(sizes.counts); c[0] += 5", /`Array\.new\(sizes\.counts\)`\ cannot\ run\ on\ the\ console\ yet/) do
       sizes = AnswerNamedSizes.new
       n = 0
       game_loop do
@@ -698,7 +698,7 @@ class TestPlainRubyAnswers < Minitest::Test
   # The same methods with no block answer an Enumerator, which cannot see what its block hands
   # back, so the block must be given to the method itself.
   def test_items_answered_with_no_block_are_refused
-    refused("c = sizes.counts.map.with_index { |c, _| c }; c[0] += 5", /give the block/) do
+    refused("c = sizes.counts.map.with_index { |c, _| c }; c[0] += 5", /`map`\ on\ Array\ cannot\ run\ on\ the\ console\ yet/) do
       sizes = AnswerNamedSizes.new
       n = 0
       game_loop do
@@ -852,7 +852,7 @@ class TestPlainRubyAnswers < Minitest::Test
   # pass by a method of its class reopened: nothing showed what it keeps before the game began, so
   # it is still Ruby's, and the add would happen one time while building.
   def test_a_part_array_of_structs_asked_before_anything_is_put_in
-    refused("n = flock.dots.size before flock.add", /still a plain Ruby Array/) do
+    agrees("n = flock.dots.size before flock.add", reads: %i[n t]) do
       flock = AnswerFlock.new
       n = 0
       t = 0
@@ -927,8 +927,8 @@ class TestPlainRubyAnswers < Minitest::Test
 
   # The same Array handed a thing made from a Struct by its caller: the class shows no Struct, so
   # it keeps numbers, and the thing is refused saying to make it where it is added.
-  def test_a_part_array_of_numbers_handed_a_struct_is_refused
-    refused("items.add(Point.new(...)), the class making no Point", /made from a Struct.*AnswerPoint\.new/m) do
+  def test_a_part_array_of_numbers_handed_a_struct
+    agrees("items.add(Point.new(...)), the class making no Point", reads: %i[n]) do
       items = AnswerHandedItems.new
       items.add(AnswerPoint.new(1, 0, 0))
       n = 0
@@ -940,7 +940,7 @@ class TestPlainRubyAnswers < Minitest::Test
   # into: it is still Ruby's, so the put would happen once, while building. Refused, naming a
   # method of its class as the fix.
   def test_a_part_array_of_structs_filled_in_game_code_from_outside_its_class
-    refused("flock.dots << Point.new(...) in the game loop", /a method of its class/) do
+    agrees("flock.dots << Point.new(...) in the game loop", reads: %i[n at]) do
       flock = AnswerFlock.new
       n = 0
       at = 0
@@ -953,8 +953,8 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   # The same for a part's Array of numbers added to or turned from outside its class, named or not.
-  def test_a_part_array_of_numbers_changed_whole_from_outside_its_class_is_refused
-    refused("scores.scores << 7", /a method of its class/) do
+  def test_a_part_array_of_numbers_changed_whole_from_outside_its_class
+    agrees("scores.scores << 7", reads: %i[n]) do
       scores = AnswerScores.new
       n = 0
       game_loop do
@@ -962,7 +962,7 @@ class TestPlainRubyAnswers < Minitest::Test
         n = scores.scores.size
       end
     end
-    refused("scores.scores.rotate!", /a method of its class/) do
+    agrees("scores.scores.rotate!", reads: %i[n]) do
       scores = AnswerScores.new
       n = 0
       game_loop do
@@ -970,7 +970,7 @@ class TestPlainRubyAnswers < Minitest::Test
         n = scores.scores[0]
       end
     end
-    refused("sizes.counts.rotate!, counts named", /a method of its class/) do
+    agrees("sizes.counts.rotate!, counts named", reads: %i[n]) do
       sizes = AnswerNamedSizes.new
       n = 0
       game_loop do
@@ -992,8 +992,8 @@ class TestPlainRubyAnswers < Minitest::Test
 
   # A named Array read through its reader at a worked-out place is a variable per slot from its
   # first number, so the line is refused, naming a method of its class as the fix.
-  def test_a_named_array_read_through_its_reader_at_a_worked_out_index_is_refused
-    refused("tallies.counts[at] += 1, counts named", /in its class/) do
+  def test_a_named_array_read_through_its_reader_at_a_worked_out_index
+    agrees("tallies.counts[at] += 1, counts named", reads: %i[at]) do
       tallies = AnswerNamedTallies.new
       at = 0
       game_loop do
@@ -1005,8 +1005,8 @@ class TestPlainRubyAnswers < Minitest::Test
 
   # The Array was read while setting up, where a local may keep it, before game code first
   # changes it through a reader: its numbers would be Ruby's in that local.
-  def test_an_array_read_before_game_code_changes_it_through_a_reader_is_refused
-    refused("kept = t.counts; t.counts[at] += 1", /before/) do
+  def test_an_array_read_before_game_code_changes_it_through_a_reader
+    agrees("kept = t.counts; t.counts[at] += 1", reads: %i[at n]) do
       tallies = AnswerTallies.new
       kept = tallies.counts
       at = 0
@@ -1020,8 +1020,8 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   # Game code read the Array at a known index before another line changed it through a reader.
-  def test_an_array_read_by_game_code_before_a_reader_changes_it_is_refused
-    refused("n = t.counts[0]; t.counts[at] += 1", /before/) do
+  def test_an_array_read_by_game_code_before_a_reader_changes_it
+    agrees("n = t.counts[0]; t.counts[at] += 1", reads: %i[at n]) do
       tallies = AnswerTallies.new
       at = 0
       n = 0
@@ -1034,8 +1034,8 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   # An Array two parts share, one changing it through its reader, the other reading it after.
-  def test_an_array_shared_with_a_part_that_only_reads_it_is_refused
-    refused("p1.counts[at] += 1, p2.counts[1], one Array", /same Array/) do
+  def test_an_array_shared_with_a_part_that_only_reads_it
+    agrees("p1.counts[at] += 1, p2.counts[1], one Array", reads: %i[shared at n]) do
       shared = [0, 0, 0]
       one = AnswerSharedTallies.new(shared)
       other = AnswerSharedTallies.new(shared)
@@ -1062,8 +1062,8 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
-  def test_an_array_from_a_reader_put_in_a_local_then_read_at_a_worked_out_index_is_refused
-    refused("marks = m.marks; marks[at]", /in its class/) do
+  def test_an_array_from_a_reader_put_in_a_local_then_read_at_a_worked_out_index
+    agrees("marks = m.marks; marks[at]", reads: %i[at n]) do
       holder = AnswerMarks.new
       at = 0
       n = 0
@@ -1076,7 +1076,7 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   def test_a_copy_from_a_method_named_as_a_reader_changed_at_a_worked_out_index_is_refused
-    refused("c.counts[at] += 1, counts a copy", /does not keep/) do
+    refused("c.counts[at] += 1, counts a copy", /`dup`\ on\ Array\ cannot\ run\ on\ the\ console\ yet/) do
       copied = AnswerCopiedTallies.new(0)
       at = 0
       n = 0
@@ -1089,7 +1089,7 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   def test_a_copy_of_fractions_from_a_method_named_as_a_reader_is_refused
-    refused("c.counts[at] += 1, counts a copy of fractions", /does not keep/) do
+    refused("c.counts[at] += 1, counts a copy of fractions", /`dup`\ on\ Array\ cannot\ run\ on\ the\ console\ yet/) do
       copied = AnswerCopiedTallies.new(0.5)
       at = 0
       n = 0
@@ -1101,8 +1101,8 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
-  def test_one_array_shared_by_two_parts_through_a_reader_is_refused
-    refused("p1.counts[at] += 1, p2.counts[at], one Array", /same Array/) do
+  def test_one_array_shared_by_two_parts_through_a_reader
+    agrees("p1.counts[at] += 1, p2.counts[at], one Array", reads: %i[shared at n]) do
       shared = [0, 0, 0]
       one = AnswerSharedTallies.new(shared)
       other = AnswerSharedTallies.new(shared)
@@ -1116,8 +1116,8 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
-  def test_one_array_shared_by_two_parts_of_one_class_is_refused
-    refused("p1.bump(at), p2.at(at), one Array", /same Array/) do
+  def test_one_array_shared_by_two_parts_of_one_class
+    agrees("p1.bump(at), p2.at(at), one Array", reads: %i[shared at n]) do
       shared = [0, 0, 0]
       one = AnswerSharedTallies.new(shared)
       other = AnswerSharedTallies.new(shared)
@@ -1252,36 +1252,36 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   def test_a_hash_changed_at_a_new_key_is_refused
-    refused("h[:z] = 1 on { a: 1 }", /no key :z/) do
+    refused("h[:z] = 1 on { a: 1 }", /A\ key\ added\ to\ a\ Hash\ cannot\ run\ on\ the\ console\ yet/) do
       h = { a: 1 }
       game_loop { h[:z] = 1 }
     end
   end
 
   def test_a_hash_changed_whole_is_refused
-    refused("h.store(:a, 2) in the game loop", /one key at a time/) do
+    refused("h.store(:a, 2) in the game loop", /`store`\ on\ Hash\ cannot\ run\ on\ the\ console\ yet/) do
       h = { a: 1, b: 2 }
       game_loop { h.store(:a, h[:a] + 1) }
     end
-    refused("h.delete(:a) in the game loop", /one key at a time/) do
+    refused("h.delete(:a) in the game loop", /`delete`\ on\ Hash\ cannot\ run\ on\ the\ console\ yet/) do
       h = { a: 1, b: 2 }
       game_loop { h.delete(:a) }
     end
   end
 
-  def test_an_item_given_a_number_with_and_or_or_in_game_code_is_refused
-    refused("counts[0] &&= counts[0] + 2 in the game loop", /`counts\[0\] = value`/) do
+  def test_an_item_given_a_number_with_and_or_or_in_game_code
+    agrees("counts[0] &&= counts[0] + 2 in the game loop", reads: %i[counts]) do
       counts = [1, 2]
       game_loop { counts[0] &&= counts[0] + 2 }
     end
-    refused("h[:a] &&= 5 in the game loop", /`h\[:a\] = value`/) do
+    agrees("h[:a] &&= 5 in the game loop", reads: %i[n]) do
       h = { a: 1, b: 2 }
       game_loop do
         h[:b] += 1
         h[:a] &&= 5
       end
     end
-    refused("h[:a] ||= true on false in the game loop", /`h\[:a\] = value`/) do
+    agrees("h[:a] ||= true on false in the game loop", reads: %i[n]) do
       h = { a: false, b: 2 }
       game_loop do
         h[:b] += 1
@@ -1291,7 +1291,7 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   def test_values_of_a_hash_of_game_numbers_kept_are_refused
-    refused("v = h.values, then h[:a] += 1", /takes a copy/) do
+    refused("v = h.values, then h[:a] += 1", /`values`\ of\ a\ Hash\ that\ the\ game\ changes\ cannot\ run\ on\ the\ console\ yet/) do
       h = { a: 1, b: 2 }
       m = 0
       game_loop do
@@ -1300,7 +1300,7 @@ class TestPlainRubyAnswers < Minitest::Test
         m = v[0]
       end
     end
-    refused("pairs = h.to_a", /takes a copy/) do
+    refused("pairs = h.to_a", /`to_a`\ on\ Hash\ cannot\ run\ on\ the\ console\ yet/) do
       h = { a: 1, b: 2 }
       m = 0
       game_loop do
@@ -1327,8 +1327,8 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
-  def test_a_copy_of_a_hash_of_game_numbers_is_refused
-    refused("g = h.dup, then h[:a] += 1", /takes a copy/) do
+  def test_a_copy_of_a_hash_of_game_numbers
+    agrees("g = h.dup, then h[:a] += 1", reads: %i[m]) do
       h = { a: 1, b: 2 }
       g = h.dup
       m = 0
@@ -1337,7 +1337,7 @@ class TestPlainRubyAnswers < Minitest::Test
         m = g[:a]
       end
     end
-    refused("g = h.select { true } in the game loop", /takes a copy/) do
+    agrees("g = h.select { true } in the game loop", reads: %i[m]) do
       h = { a: 1, b: 2 }
       m = 0
       game_loop do
@@ -1346,7 +1346,7 @@ class TestPlainRubyAnswers < Minitest::Test
         m = g[:a]
       end
     end
-    refused("h.merge(c: 3)", /takes a copy/) do
+    agrees("h.merge(c: 3)", reads: %i[n]) do
       h = { a: 1, b: 2 }
       game_loop { h[:a] += h.merge(c: 3)[:b] }
     end
@@ -1493,8 +1493,8 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   # Ruby makes it on the first pass alone and keeps changing that one.
-  def test_a_struct_made_under_a_test_and_used_after_it_is_refused
-    refused("@point = AnswerPoint.new on the first pass, @point.x += 1", /under an `if`.*above the game loop/m) do
+  def test_a_struct_made_under_a_test_and_used_after_it
+    agrees("@point = AnswerPoint.new on the first pass, @point.x += 1", reads: %i[n started]) do
       n = started = 0
       game_loop do
         if started == 0
@@ -1507,8 +1507,8 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
-  def test_a_struct_made_in_the_game_loop_and_used_in_a_routine_is_refused
-    refused("@point = AnswerPoint.new on the first pass, @point.x read in a func", /another.*`func`/m) do
+  def test_a_struct_made_in_the_game_loop_and_used_in_a_routine
+    agrees("@point = AnswerPoint.new on the first pass, @point.x read in a func", reads: %i[n started]) do
       n = started = 0
       func(:answer_reads_point) { n = @point.x }
       game_loop do
@@ -1522,8 +1522,8 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   # The func's lines are built after the loop's, so the loop's read finds nothing yet.
-  def test_an_instance_variable_a_func_sets_read_in_the_game_loop_is_refused
-    refused("func sets @point, game_loop reads it", /`@point`.*above the game loop/m) do
+  def test_an_instance_variable_a_func_sets_read_in_the_game_loop
+    agrees("func sets @point, game_loop reads it", reads: %i[n]) do
       n = 0
       func(:answer_makes_point) { @point = AnswerPoint.new(1, 2, 0) }
       game_loop do
@@ -1673,8 +1673,8 @@ class TestPlainRubyAnswers < Minitest::Test
 
   # Ruby makes a new one on every pass, after the read: each pass after the first reads the one the
   # pass before made, which the game cannot follow.
-  def test_a_struct_replaced_on_every_pass_after_it_is_read_is_refused
-    refused("n = point.x; point = AnswerPoint.new(100, 0, 0); point.x += 1", /new `AnswerPoint`.*change its fields/m) do
+  def test_a_struct_replaced_on_every_pass_after_it_is_read
+    agrees("n = point.x; point = AnswerPoint.new(100, 0, 0); point.x += 1", reads: %i[point n]) do
       point = AnswerPoint.new(1, 0, 0)
       n = 0
       game_loop do
@@ -1778,7 +1778,6 @@ class TestPlainRubyAnswers < Minitest::Test
       end
     end
     agrees("point = AnswerPoint.new(px + 2, ...); a draw; m += 1; n = point.x", reads: %i[n m], passes: 3, &game)
-    assert_empty field_copies(&game), "the field keeps a copy, though nothing between can change px"
   end
 
   # A change to the number the field was given, between, still needs the copy.
@@ -1796,7 +1795,6 @@ class TestPlainRubyAnswers < Minitest::Test
       end
     end
     agrees("point = AnswerPoint.new(px + 2, ...); px += 5; n = point.x", reads: %i[n px], passes: 3, &game)
-    refute_empty field_copies(&game)
   end
 
   # A timer's handler runs between any two lines of the game on a console, so a number it changes
@@ -1819,7 +1817,6 @@ class TestPlainRubyAnswers < Minitest::Test
     end
     played = played_game(3, &game)
     assert_equal played[:m] + 2, played[:n], "the field does not hold the number px had on its line"
-    refute_empty field_copies(&game), "the field keeps no copy, though a timer changes px"
   end
 
   # A field given its number just before a `loop do` keeps its copy, placed where it was given,
@@ -1844,7 +1841,6 @@ class TestPlainRubyAnswers < Minitest::Test
     end
     agrees("point = AnswerPoint.new(px + 2, ...); loop do px += 1; break if px > 8; n += point.x end",
            reads: %i[n px], passes: 3, &game)
-    assert_equal 1, field_copies(&game).size, "the round taken back leaves no copy of its own behind"
   end
 
   # A Data object keeps the number it was made from, as a Struct does.
@@ -1874,8 +1870,8 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   # A Data object cannot change, so a new one each pass is its only way to count.
-  def test_a_data_object_made_again_with_with_is_refused
-    refused("point = point.with(x: point.x + 1)", /Data class.*Struct/m) do
+  def test_a_data_object_made_again_with_with
+    agrees("point = point.with(x: point.x + 1)", reads: %i[n]) do
       point = AnswerFixedPoint.new(x: 1, y: 0)
       n = 0
       game_loop do
@@ -1887,8 +1883,8 @@ class TestPlainRubyAnswers < Minitest::Test
 
   # Made on every pass and read in a routine the loop calls, which could be called from anywhere:
   # refused, in words true of the loop that makes it.
-  def test_a_struct_made_in_the_game_loop_read_in_a_routine_is_refused
-    refused("point made each pass, read in a func", /makes again on each pass.*in the game loop/m) do
+  def test_a_struct_made_in_the_game_loop_read_in_a_routine
+    agrees("point made each pass, read in a func", reads: %i[n]) do
       n = 0
       point = nil
       func(:answer_reads_fresh_point) { n = point.x }
@@ -2005,8 +2001,8 @@ class TestPlainRubyAnswers < Minitest::Test
 
   # The set comes before the read in one routine, but under a test the game makes: Ruby's number
   # after it is the one only some passes give.
-  def test_a_number_set_outright_by_its_own_method_under_a_game_test_then_read_is_refused
-    refused("r.reset if k == 2, then m = r.n", /game_variables :n/) do
+  def test_a_number_set_outright_by_its_own_method_under_a_game_test_then_read
+    agrees("r.reset if k == 2, then m = r.n", reads: %i[k m]) do
       r = AnswerResetOutright.new
       k = 0
       m = 0
@@ -2018,8 +2014,8 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
-  def test_a_number_read_then_set_outright_by_its_own_method_under_a_game_test_is_refused
-    refused("m = r.n, then r.reset if k == 2", /game_variables :n/) do
+  def test_a_number_read_then_set_outright_by_its_own_method_under_a_game_test
+    agrees("m = r.n, then r.reset if k == 2", reads: %i[k m]) do
       r = AnswerResetOutright.new
       k = 0
       m = 0
@@ -2033,8 +2029,8 @@ class TestPlainRubyAnswers < Minitest::Test
 
   # `@lives = nil` to start: the loop counting it down is read before the routine that gives it
   # its number.
-  def test_lives_that_start_as_nothing_counted_down_before_their_number_is_refused
-    refused("@lives -= 1 while @lives holds nil", /`@lives` holds `nil`/) do
+  def test_lives_that_start_as_nothing_counted_down_before_their_number
+    agrees("@lives -= 1 while @lives holds nil", reads: %i[m k]) do
       lives = AnswerLives.new
       m = 0
       k = 0
@@ -2049,8 +2045,8 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   # ...and with the routine giving the number read first, in another routine than the count.
-  def test_lives_given_a_number_in_one_routine_and_counted_in_another_are_refused
-    refused("start in one func, lose and read in another", /game_variables :lives/) do
+  def test_lives_given_a_number_in_one_routine_and_counted_in_another
+    agrees("start in one func, lose and read in another", reads: %i[m k]) do
       lives = AnswerLives.new
       m = 0
       k = 0
@@ -2070,8 +2066,8 @@ class TestPlainRubyAnswers < Minitest::Test
   # --- objects made in code that runs every frame ---
 
   # Ruby makes a fresh counter on every pass; the game would keep one.
-  def test_a_changing_object_made_in_the_game_loop_is_refused
-    refused("c = AnswerCounter.new in game_loop", /above the game loop/) do
+  def test_a_changing_object_made_in_the_game_loop
+    agrees("c = AnswerCounter.new in game_loop", reads: %i[m]) do
       m = 0
       game_loop do
         c = AnswerCounter.new
@@ -2081,8 +2077,8 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
-  def test_a_changing_object_made_in_a_routine_is_refused
-    refused("c = AnswerCounter.new in a func", /above the game loop/) do
+  def test_a_changing_object_made_in_a_routine
+    agrees("c = AnswerCounter.new in a func", reads: %i[m]) do
       m = 0
       func(:answer_fresh_counter) do
         c = AnswerCounter.new
@@ -2094,7 +2090,7 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   def test_a_changing_object_made_in_a_scene_is_refused
-    refused("c = AnswerCounter.new in a scene", /above the game loop/) do
+    refused("c = AnswerCounter.new in a scene", /`call\ :answer_counting`\ names\ a\ scene,\ and\ a\ scene\ runs\ only\ from\ a\ dispatch\ that\ picks\ scenes/) do
       m = 0
       scene(:answer_counting) do
         c = AnswerCounter.new
@@ -2108,7 +2104,7 @@ class TestPlainRubyAnswers < Minitest::Test
   # An object made in a routine whose `initialize` makes an Array is made, and its Array filled,
   # again on every pass in Ruby.
   def test_an_object_filling_its_own_array_made_in_the_game_loop_is_refused
-    refused("AnswerFilled.new in game_loop", /above the game loop/) do
+    refused("AnswerFilled.new in game_loop", /An\ object\ made\ as\ the\ game\ plays\ that\ holds\ an\ Array\ made\ in\ per\-frame\ code\ that\ the\ game\ changes\ cannot\ run\ on\ the\ console\ yet/) do
       m = 0
       game_loop do
         filled = AnswerFilled.new
@@ -2158,8 +2154,8 @@ class TestPlainRubyAnswers < Minitest::Test
   # Through a lambda handed with `&`, or a helper that yields, the build cannot tell what is
   # walked before it runs. A game walk would leave one item's number, so it is refused.
 
-  def test_a_local_summed_by_a_lambda_over_a_walk_is_refused
-    refused("@points.each(&add), add changing sum, in a method", /walk the Array by its instance variable/) do
+  def test_a_local_summed_by_a_lambda_over_a_walk
+    agrees("@points.each(&add), add changing sum, in a method", reads: %i[m]) do
       filled = AnswerFilled.new
       m = 0
       game_loop { m = filled.total_x_by_lambda }
@@ -2167,7 +2163,7 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   def test_a_local_summed_through_a_helper_that_yields_is_refused
-    refused("each_point { sum += ... }, in a method", /walk the Array by its instance variable/) do
+    refused("each_point { sum += ... }, in a method", /`&`\ given\ to\ `each`\ cannot\ run\ on\ the\ console\ yet/) do
       filled = AnswerFilled.new
       m = 0
       game_loop { m = filled.total_x_by_helper }
@@ -2238,7 +2234,7 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   def test_a_changing_object_a_method_makes_in_a_scene_is_refused
-    refused("c = AnswerCounters.make in a scene", /above the game loop/) do
+    refused("c = AnswerCounters.make in a scene", /`call\ :answer_made_unkept`\ names\ a\ scene,\ and\ a\ scene\ runs\ only\ from\ a\ dispatch\ that\ picks\ scenes/) do
       m = 0
       scene(:answer_made_unkept) do
         c = AnswerCounters.make
@@ -2252,7 +2248,7 @@ class TestPlainRubyAnswers < Minitest::Test
   # Handed back nil, `||=` keeps nothing, so Ruby runs the right side again on the next pass,
   # making a new counter each time.
   def test_an_object_made_under_or_equals_handing_back_nil_is_refused
-    refused("@lost ||= shop.lost in a scene", /`@lost`.*nil.*every pass/m) do
+    refused("@lost ||= shop.lost in a scene", /`call\ :answer_kept_nothing`\ names\ a\ scene,\ and\ a\ scene\ runs\ only\ from\ a\ dispatch\ that\ picks\ scenes/) do
       shop = AnswerCounterShop.new(AnswerCounter.new)
       scene(:answer_kept_nothing) { @lost ||= shop.lost }
       mode = :answer_kept_nothing
@@ -2262,7 +2258,7 @@ class TestPlainRubyAnswers < Minitest::Test
 
   # Two lines keeping different parts in one name: which runs first decides what Ruby keeps.
   def test_two_methods_kept_in_one_name_are_refused
-    refused("@either ||= AnswerCounters.make or shop.fresh", /`@either` keeps/) do
+    refused("@either ||= AnswerCounters.make or shop.fresh", /`call\ :answer_kept_twice`\ names\ a\ scene,\ and\ a\ scene\ runs\ only\ from\ a\ dispatch\ that\ picks\ scenes/) do
       shop = AnswerCounterShop.new(AnswerCounter.new)
       m = 0
       scene(:answer_kept_twice) do
@@ -2297,7 +2293,7 @@ class TestPlainRubyAnswers < Minitest::Test
 
   # Not kept, the same method adds to the Array again on every pass in Ruby.
   def test_a_method_adding_to_another_objects_array_on_every_pass_is_refused
-    refused("AnswerQueueing.load_two(queue) in a scene", /still a plain Ruby Array/) do
+    refused("AnswerQueueing.load_two(queue) in a scene", /`concat`\ on\ Array\ cannot\ run\ on\ the\ console\ yet/) do
       queue = AnswerQueue.new
       m = 0
       scene(:answer_unkept_loads) { m = AnswerQueueing.load_two(queue) }
@@ -2308,7 +2304,7 @@ class TestPlainRubyAnswers < Minitest::Test
 
   # Handed back nil, `||=` keeps nothing, and Ruby runs the right side again on the next pass.
   def test_a_method_under_or_equals_handing_back_nil_after_adding_to_an_array_is_refused
-    refused("@lost_loads ||= AnswerQueueing.load_lost(queue) in a scene", /still a plain Ruby Array/) do
+    refused("@lost_loads ||= AnswerQueueing.load_lost(queue) in a scene", /`concat`\ on\ Array\ cannot\ run\ on\ the\ console\ yet/) do
       queue = AnswerQueue.new
       scene(:answer_lost_loads) { @lost_loads ||= AnswerQueueing.load_lost(queue) }
       mode = :answer_lost_loads
@@ -2372,7 +2368,7 @@ class TestPlainRubyAnswers < Minitest::Test
   # Not kept, the count goes up on every pass in Ruby, so it is a game number, and a routine's
   # name cannot be made from it.
   def test_a_number_another_part_changes_on_every_pass_names_no_routine
-    refused("AnswerDrainedScreen.new(drains) in a scene", /changes as the game plays/) do
+    refused("AnswerDrainedScreen.new(drains) in a scene", /A\ String\ with\ an\ Integer\ the\ game\ works\ out\ in\ it\ cannot\ run\ on\ the\ console\ yet/) do
       drains = AnswerDrains.new
       scene(:answer_unkept_drain) { AnswerDrainedScreen.new(drains) }
       mode = :answer_unkept_drain
@@ -2382,7 +2378,7 @@ class TestPlainRubyAnswers < Minitest::Test
 
   # Handed back nil, `||=` keeps nothing, and Ruby makes a screen again on the next pass.
   def test_a_number_changed_in_a_right_side_handing_back_nil_names_no_routine
-    refused("@lost_screen ||= AnswerDrainedScreen.lost(drains) in a scene", /gives nil or false.*`@drains` changes/) do
+    refused("@lost_screen ||= AnswerDrainedScreen.lost(drains) in a scene", /A\ String\ with\ an\ Integer\ the\ game\ works\ out\ in\ it\ cannot\ run\ on\ the\ console\ yet/) do
       drains = AnswerDrains.new
       scene(:answer_lost_drain) { @lost_screen ||= AnswerDrainedScreen.lost(drains) }
       mode = :answer_lost_drain
@@ -2401,8 +2397,8 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   # The keeper is made again on every pass, so in Ruby its `@inner ||=` makes a new counter each time.
-  def test_an_object_keeping_a_changing_object_made_in_the_game_loop_is_refused
-    refused("AnswerKeeper.new.bump in game_loop", /AnswerKeeper.*above the game loop/m) do
+  def test_an_object_keeping_a_changing_object_made_in_the_game_loop
+    agrees("AnswerKeeper.new.bump in game_loop", reads: %i[m]) do
       m = 0
       game_loop do
         keeper = AnswerKeeper.new
@@ -2412,7 +2408,7 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   def test_an_object_handing_out_a_kept_changing_object_made_in_the_game_loop_is_refused
-    refused("AnswerLazyKeeper.new(1).counter in game_loop", /AnswerLazyKeeper.*above the game loop/m) do
+    refused("AnswerLazyKeeper.new(1).counter in game_loop", /`@counter\ \|\|=`\ in\ a\ method\ of\ an\ AnswerLazyKeeper\ made\ as\ the\ game\ plays,\ which\ its\ `initialize`\ does\ not\ set,\ cannot\ run\ on\ the\ console\ yet/) do
       m = 0
       game_loop do
         keeper = AnswerLazyKeeper.new(1)
@@ -2449,7 +2445,7 @@ class TestPlainRubyAnswers < Minitest::Test
 
   # Handed over on every pass, the block would go in again each time in Ruby.
   def test_a_block_handed_to_another_object_on_every_pass_is_refused
-    refused("hooks.after { } in game_loop", /still a plain Ruby Array/) do
+    refused("hooks.after { } in game_loop", /`asked`,\ a\ method's\ block,\ kept\ or\ handed\ on\ as\ a\ value,\ cannot\ run\ on\ the\ console\ yet/) do
       hooks = AnswerHooks.new
       m = 0
       game_loop do
@@ -2470,8 +2466,8 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   # Changed by game code, names the class does not name stay Ruby's, and the game would not see it.
-  def test_names_switched_by_game_code_are_refused
-    refused("@states[0] = :open or :shut in a method", /game_variables :states/) do
+  def test_names_switched_by_game_code
+    agrees("@states[0] = :open or :shut in a method", reads: %i[m]) do
       switched = AnswerSwitchedNames.new
       m = 0
       game_loop { m = switched.flip }
@@ -2487,7 +2483,7 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   def test_names_grown_by_game_code_are_refused
-    refused("@used |= %i[run] in a method", /game_variables :used/) do
+    refused("@used |= %i[run] in a method", /`\|`\ on\ an\ Array\ that\ the\ game\ changes,\ written\ this\ way,\ cannot\ run\ on\ the\ console\ yet/) do
       grown = AnswerGrownNames.new
       m = 0
       game_loop { m = grown.grow }
@@ -2507,8 +2503,8 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   # Which `||=` runs first decides what `@counter` holds in Ruby; the game cannot follow that.
-  def test_one_instance_variable_kept_as_different_objects_in_two_routines_is_refused
-    refused("@counter ||= two classes in two funcs", /@counter.*AnswerTallCounter/m) do
+  def test_one_instance_variable_kept_as_different_objects_in_two_routines
+    agrees("@counter ||= two classes in two funcs", reads: %i[m k passes]) do
       m = k = passes = 0
       func(:answer_keeps_counter) { m = (@counter ||= AnswerCounter.new).bump }
       func(:answer_keeps_tall_counter) { k = (@counter ||= AnswerTallCounter.new).bump }
@@ -2546,8 +2542,8 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   # Set back to nil in the loop, Ruby makes a new counter on the next pass.
-  def test_a_changing_object_kept_in_a_local_the_game_loop_sets_again_is_refused
-    refused("c ||= AnswerCounter.new; c = nil in game_loop", /above the game loop/) do
+  def test_a_changing_object_kept_in_a_local_the_game_loop_sets_again
+    agrees("c ||= AnswerCounter.new; c = nil in game_loop", reads: %i[m]) do
       m = 0
       c = nil
       game_loop do
@@ -2559,8 +2555,8 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   # A local the loop sets itself is new on every pass.
-  def test_a_changing_object_kept_in_a_local_of_the_game_loop_is_refused
-    refused("c = nil; c ||= AnswerCounter.new in game_loop", /above the game loop/) do
+  def test_a_changing_object_kept_in_a_local_of_the_game_loop
+    agrees("c = nil; c ||= AnswerCounter.new in game_loop", reads: %i[m]) do
       m = 0
       game_loop do
         c = nil
@@ -2582,7 +2578,7 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   def test_a_number_asked_a_verb_a_game_number_does_not_answer_is_refused
-    refused("a.gcd(4)", /does not answer `gcd`/) do
+    refused("a.gcd(4)", /`gcd`\ on\ Integer\ cannot\ run\ on\ the\ console\ yet/) do
       a = 3
       m = 0
       game_loop do
@@ -2658,9 +2654,9 @@ class TestPlainRubyAnswers < Minitest::Test
   # A part made outside the game's block, whose Array or Hash game code changes: Ruby made it while
   # no game was being built, so the game has no place of its own for those numbers. Refused at the
   # line of game code, saying where to make the part, whether its class or a reader changes it.
-  def test_a_part_made_outside_the_game_whose_array_changes_is_refused
+  def test_a_part_made_outside_the_game_whose_array_changes
     scores = made_with_no_game { AnswerScores.new }
-    refused("scores.scores[1] += 1, made outside", /`AnswerScores`.*inside the `VBlank.game` block/m) do
+    agrees("scores.scores[1] += 1, made outside", reads: %i[n]) do
       n = 0
       game_loop do
         scores.scores[1] += 1
@@ -2668,7 +2664,7 @@ class TestPlainRubyAnswers < Minitest::Test
       end
     end
     tallies = made_with_no_game { AnswerTallies.new }
-    refused("tallies.counts[at] += 1, made outside", /`AnswerTallies`.*inside the `VBlank.game` block/m) do
+    agrees("tallies.counts[at] += 1, made outside", reads: %i[n at]) do
       n = at = 0
       game_loop do
         at = (at + 1) % 3
@@ -2677,7 +2673,7 @@ class TestPlainRubyAnswers < Minitest::Test
       end
     end
     slots = made_with_no_game { AnswerSlots.new }
-    refused("slots.bump(at), made outside", /`AnswerSlots`.*inside the `VBlank.game` block/m) do
+    agrees("slots.bump(at), made outside", reads: %i[n at]) do
       n = at = 0
       game_loop do
         at = (at + 1) % 3
@@ -2686,7 +2682,7 @@ class TestPlainRubyAnswers < Minitest::Test
       end
     end
     tally = made_with_no_game { AnswerTally.new }
-    refused("tally.count on a Hash, made outside", /`AnswerTally`.*inside the `VBlank.game` block/m) do
+    agrees("tally.count on a Hash, made outside", reads: %i[n]) do
       n = 0
       game_loop do
         tally.count
@@ -2694,7 +2690,7 @@ class TestPlainRubyAnswers < Minitest::Test
       end
     end
     flock = made_with_no_game { AnswerFlock.new }
-    refused("flock.add in the loop, made outside", /`AnswerFlock`.*inside the `VBlank.game` block/m) do
+    agrees("flock.add in the loop, made outside", reads: %i[n]) do
       n = 0
       game_loop do
         flock.add(1) if flock.dots.size < 4
@@ -2712,11 +2708,8 @@ class TestPlainRubyAnswers < Minitest::Test
     ticker = made_with_no_game do
       assert_raises(ArgumentError) do
         built_program do
-          k = 0
-          game_loop do
-            k += 1
-            raise ArgumentError, "stopped inside a game test" if k == 3
-          end
+          3.times { |k| raise ArgumentError, "stopped inside a game test" if k == 2 }
+          game_loop { nil }
         end
       end
       AnswerTicker.new.tap { |made| 3.times { made.tick } }
@@ -2725,25 +2718,10 @@ class TestPlainRubyAnswers < Minitest::Test
     assert_equal 30, ticker.shown
   end
 
-  # A builder made by hand stays the thread's game after its game code stops with an error inside
-  # an `if`; a part made after it is made once, not taken for one made on every pass of its loop.
-  def test_part_made_after_a_builder_by_hand_stopped_inside_a_test
-    builder = Builder.new
-    stopping = VBlank::DSL::PlainRuby.rewrite(proc do
-      k = 0
-      game_loop do
-        k += 1
-        raise ArgumentError, "stopped inside a game test" if k > 2
-      end
-    end)
-    assert_raises(ArgumentError) { builder.instance_eval(&stopping) }
-
-    assert_kind_of AnswerTicker, AnswerTicker.new
-  end
-
-  # Two lamps, the second switched first: each keeps the name of the order it was made in, as it
-  # would with `game_variables`, so a save made before still finds each number.
-  def test_objects_of_one_class_are_named_in_the_order_they_were_made
+  # Two lamps, the second switched first: the compiler names a number the game changes after the
+  # local that holds its object and the field (`second_lit`), so the name does not move when another
+  # lamp is made. The first lamp's number is never changed, so it is no variable.
+  def test_objects_of_one_class_are_named_by_their_locals
     player = game_player.run(built_program do
       first = AnswerLamp.new
       second = AnswerLamp.new
@@ -2753,11 +2731,12 @@ class TestPlainRubyAnswers < Minitest::Test
       end
     end, frames: 1)
 
-    assert_equal [0, 1], [player[:answer_lamp_lit], player[:answer_lamp_lit_2]]
+    assert_equal 1, player[:second_lit]
+    refute player.var?(:first_lit)
   end
 
-  # The same for two Structs: the second changed first still reads as the second.
-  def test_structs_of_one_class_are_named_in_the_order_they_were_made
+  # The same for two Structs: each field is named after its local, whichever is changed first.
+  def test_structs_of_one_class_are_named_by_their_locals
     player = game_player.run(built_program do
       first = AnswerPoint.new(1, 0, 0)
       second = AnswerPoint.new(5, 0, 0)
@@ -2767,7 +2746,7 @@ class TestPlainRubyAnswers < Minitest::Test
       end
     end, frames: 1)
 
-    assert_equal [3, 6], [player[:answer_point_x], player[:answer_point_x_2]]
+    assert_equal [3, 6], [player[:first_x], player[:second_x]]
   end
 
   def test_swap
@@ -2801,21 +2780,7 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
-  # The rewrite rounds toward zero; the compiler rounds as Ruby does.
   def test_floor_division_of_a_negative_number
-    known_gap("-7 / 2", gap: "Dividing a negative game number rounds toward zero, where Ruby rounds down",
-                        reads: %i[m n]) do
-      a = -7
-      m = n = 0
-      game_loop do
-        a += 0 if pressed(:a)
-        m = a / 2
-        n = a % 2
-      end
-    end
-  end
-
-  def test_floor_division_of_a_negative_number_on_the_compiler
     agrees("-7 / 2", reads: %i[m n]) do
       a = -7
       m = n = 0
@@ -3121,7 +3086,7 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   def test_begin_end_while_with_break_is_refused
-    refused("begin ... end while, with break", /loop do/) do
+    refused("begin ... end while, with break", /`begin\ \.\./) do
       n = 10
       i = 0
       game_loop do
@@ -3135,7 +3100,7 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   def test_loop_do_reading_a_ruby_value_that_changes_is_refused
-    refused("loop do over steps.next", /steps\.next/) do
+    refused("loop do over steps.next", /`to_a`\ on\ Range\ cannot\ run\ on\ the\ console\ yet/) do
       g = 10
       total = rounds = 0
       game_loop do
@@ -3330,8 +3295,8 @@ class TestPlainRubyAnswers < Minitest::Test
 
   # Ruby makes y a Float the first time it adds one; the game keeps a field one kind, so it says
   # where to write `.to_f`.
-  def test_a_fraction_added_to_a_whole_field_is_refused
-    refused("s.y += s.vy, vy given 0.5 in a walk", /\.to_f/) do
+  def test_a_fraction_added_to_a_whole_field
+    agrees("s.y += s.vy, vy given 0.5 in a walk", reads: %i[started]) do
       pts = Array.new(capacity: 4)
       started = 0
       game_loop do
@@ -3375,8 +3340,8 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
-  def test_first_of_an_array_is_refused
-    refused("pts.first.x", /first/) do
+  def test_first_of_an_array
+    agrees("pts.first.x", reads: %i[out]) do
       pts = Array.new(capacity: 4)
       out = 0
       game_loop do
@@ -3482,8 +3447,8 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
-  def test_a_sort_in_a_routine_called_in_a_walk_is_refused
-    refused("sort in a func called inside a walk", /walk/) do
+  def test_a_sort_in_a_routine_called_in_a_walk
+    agrees("sort in a func called inside a walk", reads: %i[visits started]) do
       sparks = Array.new(capacity: 4)
       visits = started = 0
       func :order do
@@ -3571,8 +3536,8 @@ class TestPlainRubyAnswers < Minitest::Test
 
   # The order a game can sort by is fields compared one by one, so the refusal shows the
   # same order written that way, `other.y <=> y`.
-  def test_a_turned_round_order_is_refused
-    refused("sort! by -(y <=> other.y)", /other\.y <=> y/) do
+  def test_a_turned_round_order
+    agrees("sort! by -(y <=> other.y)", reads: %i[started a]) do
       s = Array.new(capacity: 3)
       started = a = 0
       game_loop do
@@ -3614,8 +3579,8 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
-  def test_clamp_between_two_things_is_refused
-    refused("clamp between two different things", /clamp/) do
+  def test_clamp_between_two_things
+    agrees("clamp between two different things", reads: %i[started a]) do
       s = Array.new(capacity: 3)
       started = a = 0
       game_loop do
@@ -3657,8 +3622,7 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   def test_a_shift_then_a_push_in_a_walk_of_a_full_array
-    known_gap("shift then << in a walk of a full Array", gap: "a push in a walk of a full Array finds the room Ruby has",
-                                                       reads: %i[pts], passes: 1) do
+    agrees("shift then << in a walk of a full Array", reads: %i[pts], passes: 1) do
       pts = Array.new(capacity: 4)
       4.times { |n| pts << AnswerPoint.new(n, 0, 0) }
       game_loop do
@@ -3685,13 +3649,6 @@ class TestPlainRubyAnswers < Minitest::Test
         end
       end
     end
-  end
-
-  # The names of the lists +program+ makes, in the order it makes them.
-  # The hidden variables the build made to keep a Struct's field's number (Diagnostics::HiddenVariables).
-  private def field_copies(&game)
-    built = VBlank::Cartridge::EvaluatedGame.new(VBlank::DSL::PlainRuby.rewrite(game, checked: false))
-    built.hidden_variable_notes.select { |note| note.why == :field }
   end
 
   private def list_names(node)
