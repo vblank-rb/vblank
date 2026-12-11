@@ -1414,11 +1414,7 @@ end
         return (0...receiver) if times_without_block?(node, receiver, name, arguments)
         # `approach` of a number the game wrote, toward a number it wrote: one step, worked out now.
         return Arithmetic.approach_known(receiver, arguments.first, arguments.last) if approach_of_known?(receiver, name, arguments)
-        if approach_bang_of_known_local?(node, receiver, name, arguments)
-          # The branches look for the lines that write a local before they walk a side, and this is not one.
-          refuse_not_built!(node, "`approach!` on a number set on one side of a test or in a round the game works out") if @played_depth.positive?
-          return approach_local!(node, receiver, arguments)
-        end
+        return approach_local!(node, receiver, arguments) if approach_bang_of_known_local?(node, receiver, name, arguments)
 
         known = [*arguments, *keywords.values].none? { |given| played?(given) || given.is_a?(PlayedRange) || given.is_a?(PlayedArray) }
         return core_call(node, receiver, name, arguments, keywords) if known && CoreEffects.pure?(receiver, name, arguments)
@@ -1488,6 +1484,9 @@ end
 
       # `local.approach!(target, step)`: the local is set to one step nearer the target.
       def approach_local!(node, receiver, arguments)
+        # The branches look for the lines that write a local before walking a side; this is not one.
+        refuse_not_built!(node, "`approach!` on a number set on one side of a test or round") if @played_depth.positive?
+
         local = node.receiver
         write_local(local, local.name, local.depth, Arithmetic.approach_known(receiver, arguments.first, arguments.last))
       end
