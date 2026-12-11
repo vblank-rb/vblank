@@ -94,8 +94,8 @@ class TestLocalView < Minitest::Test
   end
 
   def test_the_player_number_cannot_be_used_outside_the_block
-    # The compiler stops a number that may be the player's, or nothing, handed to a variable: the
-    # number the block leaves in the slot is not one the game can tell.
+    # The compiler stops a line that changes the game inside the block: each machine has its own
+    # player number, so a game that keeps it would play differently on each.
     error = assert_raises(VBlank::RubyCompiler::Refused) do
       game do
         kept = var :kept, 0
@@ -108,7 +108,7 @@ class TestLocalView < Minitest::Test
       end.checked_program(err: nil, console: :gba)
     end
 
-    assert_match(/may be nil/, error.message)
+    assert_match(/can only draw/, error.message)
   end
 
   def test_a_block_with_nothing_to_draw_is_a_friendly_error

@@ -695,11 +695,13 @@ class TestDrawInOrder < Minitest::Test
   end
 
   # A game's build runs the checks that `program do` skips, among them the one that stops a number
-  # worked out and never used: `by:` is used, so a game that names one builds, on each front end.
+  # worked out and never used: `by:` is used, so a game that names one builds. The compiler refuses
+  # a `var` line's number changed by `round += 1` where `by:` holds it too, and takes `store!`,
+  # which changes it under each name.
   def test_a_game_taking_turns_by_a_number_builds_with_the_checks_on
     block = BLOCK
-    [[{ plain_ruby: :rewritten }, true], [{ plain_ruby: :rewritten }, false], [{ plain_ruby: :compiled }, false]].each do |front_end, turn_by_round|
-      game = VBlank.game("TURNS", consoles: %i[gba], **front_end) do
+    [true, false].each do |turn_by_round|
+      game = VBlank.game("TURNS", consoles: %i[gba]) do
         screen :tiled
         image(:one, "#" => :red) { block }
         image(:two, "#" => :green) { block }
@@ -707,10 +709,10 @@ class TestDrawInOrder < Minitest::Test
         green = sprite :two, at: [64, 60]
         round = var :round, 0
         draw_in_order red, green, take_turns: :first, by: (turn_by_round ? round : frames_since_power_on)
-        game_loop { round += 1 }
+        game_loop { round.store!(round + 1) }
       end
 
-      assert game.checked_program(err: StringIO.new), "built with #{front_end.inspect}"
+      assert game.checked_program(err: StringIO.new), "built by #{turn_by_round ? 'a variable' : 'the frames'}"
     end
   end
 
