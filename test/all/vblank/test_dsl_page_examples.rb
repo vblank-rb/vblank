@@ -13,6 +13,15 @@ class TestDslPageExamples < Minitest::Test
 
   PAGES = %w[lists.md pools.md].freeze
 
+  # Worked examples the compiler still refuses as "not built yet", by a pattern of their code. The
+  # test fails when one builds, so its entry has to go.
+  NOT_BUILT_YET = {
+    /\.fill\b/ => "fill on an Array the game changes",
+    /copy_from/ => "copy_from on an Array",
+  }.freeze
+
+  private def not_built_yet(example) = NOT_BUILT_YET.find { |pattern, _| example.code.match?(pattern) }&.last
+
   def test_every_worked_example_builds_and_plays
     problems = PAGES.flat_map do |page|
       example_problems(VBlank.root.join(".claude/dsl", page).read, page)

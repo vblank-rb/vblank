@@ -785,7 +785,7 @@ end
 
 ## Refused
 
-VBlank stops the build at each of these lines, before it builds anything. Each message ends with the file and the line, which this page leaves out. Open a row to see why, the refused code, the message, and the fix.
+VBlank stops the build at each of these lines, before it builds anything. Each message names the file and the line, which this page leaves out. Open a row to see why, the refused code, the message, and the fix.
 
 ### Numbers and tests
 
@@ -807,7 +807,9 @@ end
 VBlank says:
 
 ```
-This loop's test is a number that the game keeps, `left`, with no comparison. In Ruby, every number is true, 0 too. So a `while` on it never stops, and an `until` on it never runs. To fix this, compare the number. For a number that is not 0, write `left != 0` or `left > 0`. For 0, write `left == 0`.
+A loop on a number with no comparison cannot run on the console.
+This loop's test is a number that the game keeps, with no comparison. In Ruby, every number is true, 0 too. So a `while` on it never stops.
+To fix this, compare the number. For a number that is not 0, write `n != 0` or `n > 0`.
 ```
 
 Write instead:
@@ -825,7 +827,7 @@ end
 <details>
 <summary>Don't: a loop on plain numbers that never ends. Do: a test that can fail</summary>
 
-Ruby runs a loop on plain values while it builds the game, and VBlank stops it after a million rounds.
+Ruby runs a loop on plain values while it builds the game. Every number is true there, so the loop would never end, and VBlank stops the build.
 
 Refused:
 
@@ -841,7 +843,9 @@ end
 VBlank says:
 
 ```
-This loop went round a million times while the game was built, and it did not stop. Ruby runs a loop on plain values while it builds the game. If the test is a number alone, the test is always true, because every number is true in Ruby, 0 too. To fix this, compare the number: write `n != 0` or `n > 0`.
+A loop on a number with no comparison cannot run on the console.
+This loop's test is a number that the game keeps, with no comparison. In Ruby, every number is true, 0 too. So a `while` on it never stops.
+To fix this, compare the number. For a number that is not 0, write `n != 0` or `n > 0`.
 ```
 
 Write instead:
@@ -1577,7 +1581,7 @@ end
 VBlank says:
 
 ```
-In game code, `Array.new` does not take `holds:`. It takes a size, the number each item starts as, and `capacity:`, `width:` and `fast:`.
+`Array.new` is given `holds:`, which it does not take. It takes `capacity:`, `width:` and `fast:`. To fix this, remove it.
 ```
 
 Write instead:
@@ -2085,7 +2089,7 @@ end
 <details>
 <summary>Don't: <code>shift</code>, then <code>&lt;&lt;</code>, in one walk. Do: add the new thing after the walk</summary>
 
-A thing taken out inside a walk gives its place back only when the walk ends. So a full Array has no room for the new thing yet.
+A thing taken out inside a walk gives its place back only when the walk ends. So a full Array has no room for the new thing yet, and the game stops on that pass.
 
 Refused:
 
@@ -2105,7 +2109,7 @@ end
 VBlank says:
 
 ```
-This line adds to `sparks` inside a walk of it, after a `shift` in the same walk. An item taken out inside a walk gives its place back only when the walk ends, so a full `sparks` has no room for this item. To fix this, add the new item after the walk.
+`sparks` is full: it has room for 8 items, and a console cannot make it bigger. To fix this, take an item out or test its size before you add one, or give it a larger capacity.
 ```
 
 Write instead:
@@ -2896,7 +2900,9 @@ end
 VBlank says:
 
 ```
-`eval` reaches outside the game, so this block cannot use it. If you need it while building, use it above the block and keep the result in a constant.
+`eval` cannot run on the console.
+The game runs on the console, and the console has no Ruby to read text as code.
+To fix this, do this work above the game block, or write the code out.
 ```
 
 Write instead:
@@ -2966,7 +2972,9 @@ end
 VBlank says:
 
 ```
-`instance_variable_get` reads inside an object, so this block cannot use it. To fix this, call the method by its name.
+`instance_variable_get` cannot run on the console.
+The console calls a method or reads a place only by the name written in the game.
+To fix this, call the method by its name, or do this above the game block.
 ```
 
 Write instead:
