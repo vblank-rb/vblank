@@ -205,7 +205,11 @@ module VBlank
         return NOT_A_PART if CORE.any? { |kind| receiver.is_a?(kind) } && !module_function?(receiver, name)
 
         method = method_of(receiver, name) or return NOT_A_PART
-        return hidden_method_stop(node, receiver, method) if hidden_from?(node, receiver, method)
+        if hidden_from?(node, receiver, method)
+          return Calls.apply(receiver, name, arguments, keywords) if Calls.answers_by_method_missing?(receiver, name)
+
+          return hidden_method_stop(node, receiver, method)
+        end
         return comparable_call(node, receiver, method.name, arguments) if method.owner.equal?(Comparable)
         return member_call(node, receiver, method, arguments) if member?(receiver, method)
         return attribute_call(node, receiver, method, arguments) if attribute?(method)

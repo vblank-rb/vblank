@@ -44,9 +44,19 @@ module VBlank
       def apply(receiver, name, arguments, keywords, &)
         # The game's own call, named by the game: this is Ruby applying it. A private method of the
         # builder is one Ruby lets a call with no receiver reach, which is how the game wrote it.
-        return receiver.public_send(name, *arguments, **keywords, &) if receiver.respond_to?(name)
+        reachable = receiver.respond_to?(name) || answers_by_method_missing?(receiver, name)
+        return receiver.public_send(name, *arguments, **keywords, &) if reachable
 
         receiver.__send__(name, *arguments, **keywords, &) # rubocop:disable VBlank/ReachAround -- no receiver written
+      end
+
+      # Is +name+, a private method of +receiver+, answered by its `method_missing` instead? Ruby
+      # sends a call of a private method written with a receiver there, and `respond_to_missing?`
+      # says which names it answers (a thing of a pool has a field called `field`, which its
+      # private `field` hides).
+      def answers_by_method_missing?(receiver, name)
+        receiver.private_methods.include?(name) &&
+          receiver.__send__(:respond_to_missing?, name, false) # rubocop:disable VBlank/ReachAround -- respond_to_missing? is private
       end
 
       # Is +method+ written in a library file the compiler reads as written? Such a verb is walked
