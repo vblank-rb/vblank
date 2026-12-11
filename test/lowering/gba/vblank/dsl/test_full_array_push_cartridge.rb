@@ -2,20 +2,18 @@
 
 require "test_helper"
 
-VBlank.require_game_file "../../../../struct_array_parts", plain_ruby: :rewritten
+VBlank.require_game_file "../../../../struct_array_parts"
 
 # A push onto a full Array on the Advance's cartridge, read in the emulator: the game stops, as the
 # interpreter stops it, and the cartridge keeps what went wrong, which the reader gives back in the
 # interpreter's words (Diagnostics::AdvanceReading#went_wrong). What every run does is in
 # test/all/vblank/dsl/test_plain_ruby_arrays.rb and test_struct_array.rb.
 class TestFullArrayPushCartridge < Minitest::Test
-  # +checked+ false lets the block name a Struct this file loaded, as test_struct_array.rb's do.
-  private def cartridge(frames:, checked: true, &block)
+  # The game as the compiler builds it, with the Structs of test_struct_array.rb's games named.
+  private def cartridge(frames:, &block)
     require_emulator!
-    builder = Builder.new(options: VBlank::Cartridge::Options.new(console: :gba))
-    builder.instance_eval(&VBlank::DSL::PlainRuby.rewrite(block, checked: checked))
-    builder.finalize_program
-    rom = VBlank::Cartridge::AdvanceBuild.cartridge_for(builder.program, title: "FULLPUSH")
+    game = VBlank.game("FULLPUSH", consoles: %i[gba], plain_ruby: :compiled, allow: %w[Spark], &block)
+    rom = VBlank::Cartridge::AdvanceBuild.cartridge_for(game.program(console: :gba), title: "FULLPUSH")
     VBlank::Diagnostics::Verifier.new(rom, frames: frames, vars: rom.var_addresses)
   end
 
@@ -36,7 +34,7 @@ class TestFullArrayPushCartridge < Minitest::Test
   end
 
   def test_a_push_onto_a_full_array_of_structs_stops_the_game_naming_it
-    v = cartridge(frames: 4, checked: false) do
+    v = cartridge(frames: 4) do
       screen :bitmap
       sparks = Array.new(capacity: 4)
       game_loop { 6.times { |n| sparks << Spark.new(n, 0, 0) } }
