@@ -185,10 +185,9 @@ class TestLocalView < Minitest::Test
           screen :tiled
           image(:square, "#" => :red) { "########\n" * 8 }
           square = sprite :square, at: [40, 40]
-          drawing_for_local_player do |_me|
-            word == :hide ? mark(over: square, with: :square).hide : mark(over: square, with: :square).move_to(1, 1)
-          end
-          game_loop { wait_vblank }
+          marker = nil
+          drawing_for_local_player { |_me| marker = mark(over: square, with: :square) }
+          game_loop { word == :hide ? marker.hide : marker.move_to(1, 1) }
         end.checked_program(err: nil, console: :gba)
       end
 
