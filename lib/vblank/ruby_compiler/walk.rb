@@ -1402,6 +1402,8 @@ end
         # `each_with_index` with no block on an Array the game wrote is its items paired with their
         # places, which `to_h`, `map` and `each` then walk as they walk any Array of pairs.
         return receiver.each_with_index.to_a if each_with_index_without_block?(node, receiver, name, arguments)
+        # `each_slice(n)` with no block on an Array the game wrote is its rows of n.
+        return receiver.each_slice(arguments.first).to_a if each_slice_of_known?(node, receiver, name, arguments)
         # `to_h` with no block on an Array of pairs the game wrote is the Hash of them.
         return receiver.to_h if to_h_of_known_pairs?(node, receiver, name, arguments)
         # `times` with no block on a whole number the game wrote is the numbers below it, a Range.
@@ -1492,6 +1494,12 @@ end
         name == :to_h && arguments.empty? && receiver.instance_of?(Array) && node.is_a?(Prism::CallNode) &&
           node.block.nil? &&
           receiver.all? { |pair| pair.instance_of?(Array) && pair.size == 2 && pair.none? { |part| played?(part) } }
+      end
+
+      # Is this `each_slice` of an Array the game wrote, given a row length and no block?
+      def each_slice_of_known?(node, receiver, name, arguments)
+        name == :each_slice && receiver.instance_of?(Array) && arguments.one? && arguments.first.is_a?(Integer) &&
+          arguments.first.positive? && node.is_a?(Prism::CallNode) && node.block.nil?
       end
 
       # Is this `each_with_index` of an Array the game wrote, given no block and no arguments?
