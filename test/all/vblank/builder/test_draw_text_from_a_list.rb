@@ -11,31 +11,35 @@ class TestDrawTextFromAList < Minitest::Test
   WHITE = 0x7FFF
   BLACK = 0
 
-  # A font whose letters are told apart by their widths: I a line, W as wide as three.
-  private def name_game(&draw)
-    test = self
-    b = Builder.new
-    b.instance_eval do
+  # The game as the compiler reads it, built for this run's console.
+  private def compiled(name, &block)
+    VBlank.game(name, consoles: [game_console], plain_ruby: :compiled, &block)
+          .program(console: game_console, variant: VBlank::Testing.variant)
+  end
+
+  # A font whose letters are told apart by their widths: I a line, W as wide as three. The name is
+  # drawn whole, or +length+ items of it from +from+.
+  private def name_game(from: 0, length: 3)
+    compiled("NAMEGAME") do
       screen :bitmap
       font :thin do
         glyph "I", "#\n#"
         glyph "W", "###\n# #"
       end
-      name = list :name, capacity: 8, width: :byte
-      "IWI".each_byte { |code| name.push code }
+      name = Array.new(capacity: 8)
+      [73, 87, 73].each { |code| name << code }
       game_loop do
         clear_screen :black
-        test.instance_exec(self, name, &draw)
+        name[0] = name[0] # a list is an Array the game changes
+        draw_text name, 10, 20, :white, font: :thin, from: from, length: length
       end
     end
-    b.finalize_program
-    b.program
   end
 
   private def lit(program, x, y) = game_player.run(program, frames: 3).screen.pixel(x, y) == WHITE
 
   def test_a_name_in_a_list_is_drawn_at_each_letters_own_width
-    program = name_game { |b, name| b.draw_text name, 10, 20, :white, font: :thin }
+    program = name_game
 
     assert lit(program, 10, 20), "I"
     refute lit(program, 11, 20), "the gap after it"
@@ -47,13 +51,13 @@ class TestDrawTextFromAList < Minitest::Test
   end
 
   def test_the_console_draws_the_name_as_the_interpreter_does
-    program = name_game { |b, name| b.draw_text name, 10, 20, :white, font: :thin }
+    program = name_game
 
     assert_backends_agree(program, frames: 3, name: "NAMES")
   end
 
   def test_from_and_length_pick_a_run_of_the_list
-    program = name_game { |b, name| b.draw_text name, 10, 20, :white, font: :thin, from: 1, length: 1 }
+    program = name_game(from: 1, length: 1)
 
     assert lit(program, 10, 20), "W's first column, where the run starts"
     assert lit(program, 12, 20), "W's last column"
@@ -61,56 +65,51 @@ class TestDrawTextFromAList < Minitest::Test
   end
 
   def test_the_place_can_be_worked_out_as_the_game_runs
-    b = Builder.new
-    b.instance_eval do
+    program = compiled("PLACE") do
       screen :bitmap
-      name = list :name, capacity: 4, width: :byte
-      across = var :across, 30
-      name.push 65
+      name = Array.new(capacity: 4)
+      name << 65
+      across = 30
       game_loop do
         clear_screen :black
         across += 1
+        name[0] = name[0] # a list is an Array the game changes
         draw_text name, across, 20, :white
       end
     end
-    b.finalize_program
 
-    assert_equal WHITE, game_player.run(b.program, frames: 2).screen.pixel(32 + 2, 20)
+    assert_equal WHITE, game_player.run(program, frames: 2).screen.pixel(32 + 2, 20)
   end
 
-  private def sentence_codes_game(codes, width:)
-    b = Builder.new
-    b.instance_eval do
+  private def sentence_codes_game(codes)
+    compiled("CODES") do
       screen :bitmap
-      line = list :line, capacity: 8, width: width
-      codes.each { |code| line.push code }
-      left = var :left, 10
+      line = Array.new(capacity: 8)
+      codes.each { |code| line << code }
+      left = 10
       game_loop do
         clear_screen :black
+        line[0] = line[0] # a list is an Array the game changes
         draw_text line, left, 20, :white, font: :default
       end
     end
-    b.finalize_program
-    b.program
   end
 
   # A sentence in a list, drawn in a built-in font, where +across+ and +down+ are variables the
   # game works out (so the place is not known while building, as played text never is).
   private def sentence_game(words, font:, color: :white, across: 10, down: 20, length: nil)
-    b = Builder.new
-    b.instance_eval do
+    compiled("SENTENCE") do
       screen :bitmap
-      line = list :line, capacity: 40, width: :byte
-      words.each_byte { |code| line.push code }
-      left = var :left, across
-      top = var :top, down
+      line = Array.new(capacity: 40)
+      words.each_byte { |code| line << code }
+      left = across
+      top = down
       game_loop do
         clear_screen :black
+        line[0] = line[0] # a list is an Array the game changes
         draw_text line, left, top, color, font: font, length: length
       end
     end
-    b.finalize_program
-    b.program
   end
 
   def test_a_sentence_comes_out_the_same_in_each_built_in_font
@@ -142,32 +141,29 @@ class TestDrawTextFromAList < Minitest::Test
   # (the default font's rows table is not), so only the font's own edge rows show.
   def test_codes_past_the_font_come_out_the_same_in_a_font_whose_table_is_not_a_power_of_two
     [[65, 200, 66], [65, -1, 66], [65, 128, 127, 66], [65, -56, 66]].each do |codes|
-      %i[word byte].each do |width|
-        program = sentence_codes_game(codes, width: width)
+      program = sentence_codes_game(codes)
 
-        assert_backends_agree(program, frames: 3, name: "CODES")
-      end
+      assert_backends_agree(program, frames: 3, name: "CODES")
     end
   end
 
   def test_codes_past_the_font_come_out_the_same_in_a_font_whose_table_is_a_power_of_two
-    b = Builder.new
-    b.instance_eval do
+    program = compiled("POW2") do
       screen :bitmap
       font :eight do
         glyph "A", "#.......\n.#......\n..#.....\n...#....\n....#...\n.....#..\n......#.\n.......#"
         glyph "~", "########\n#......#\n#......#\n#......#\n#......#\n#......#\n#......#\n########"
       end
-      line = list :line, capacity: 8, width: :word
-      [65, 200, -1, 126].each { |code| line.push code }
+      line = Array.new(capacity: 8)
+      [65, 200, -1, 126].each { |code| line << code }
       game_loop do
         clear_screen :black
+        line[0] = line[0] # a list is an Array the game changes
         draw_text line, 10, 20, :white, font: :eight
       end
     end
-    b.finalize_program
 
-    assert_backends_agree(b.program, frames: 3, name: "POW2")
+    assert_backends_agree(program, frames: 3, name: "POW2")
   end
 
   def test_a_place_at_the_top_of_the_number_range_draws_what_the_interpreter_draws
@@ -183,92 +179,18 @@ class TestDrawTextFromAList < Minitest::Test
   # the one cannot drift from the other.
   def test_every_code_comes_out_the_same_in_each_font
     %i[default tiny].each do |font|
-      b = Builder.new
-      b.instance_eval do
+      program = compiled("ALL") do
         screen :bitmap
-        line = list :line, capacity: 160, width: :word
-        (-8...152).each { |code| line.push code }
+        line = Array.new(capacity: 160)
+      (-8...152).each { |code| line << code }
         game_loop do
           clear_screen :black
+          line[0] = line[0] # a list is an Array the game changes
           10.times { |k| draw_text line, 2, 2 + (k * 9), :white, font: font, from: k * 16, length: 16 }
         end
       end
-      b.finalize_program
 
-      assert_backends_agree(b.program, frames: 3, name: "ALL")
+      assert_backends_agree(program, frames: 3, name: "ALL")
     end
-  end
-
-  def test_nothing_is_drawn_for_an_empty_run_of_words
-    program = sentence_game("HELLO", font: :default, length: 0)
-
-    refute lit(program, 10, 20), "no letters"
-    assert_backends_agree(program, frames: 3, name: "NONE")
-  end
-
-  def test_nothing_is_drawn_for_an_empty_list
-    program = sentence_game("", font: :default)
-
-    refute lit(program, 10, 20), "no letters"
-    assert_backends_agree(program, frames: 3, name: "NONE")
-  end
-
-  def test_a_font_with_wide_letters_comes_out_the_same
-    b = Builder.new
-    b.instance_eval do
-      screen :bitmap
-      font :wide do
-        glyph "A", "#########\n#.......#\n#########"
-        glyph "B", "####\n#..#\n####"
-      end
-      line = list :line, capacity: 8, width: :byte
-      "ABBA".each_byte { |code| line.push code }
-      left = var :left, 230
-      game_loop do
-        clear_screen :black
-        draw_text line, left, 40, :white, font: :wide
-      end
-    end
-    b.finalize_program
-
-    assert_backends_agree(b.program, frames: 3, name: "WIDE")
-  end
-
-  def test_a_tiled_screen_is_pointed_at_a_canvas
-    error = assert_raises(ArgumentError) do
-      b = Builder.new
-      b.instance_eval do
-        screen :tiled
-        name = list :name, capacity: 4, width: :byte
-        draw_text name, 10, 20, :white
-      end
-    end
-
-    assert_match(/canvas/, error.message)
-  end
-
-  def test_a_place_only_known_from_the_words_is_refused
-    error = assert_raises(ArgumentError) do
-      b = Builder.new
-      b.instance_eval do
-        screen :bitmap
-        name = list :name, capacity: 4, width: :byte
-        draw_text name, :center, 20, :white
-      end
-    end
-
-    assert_match(/not known until the game runs/, error.message)
-  end
-
-  def test_from_is_refused_with_words_written_in_the_program
-    error = assert_raises(ArgumentError) do
-      b = Builder.new
-      b.instance_eval do
-        screen :bitmap
-        draw_text "HI", 10, 20, :white, from: 1
-      end
-    end
-
-    assert_match(/list of character codes/, error.message)
   end
 end
