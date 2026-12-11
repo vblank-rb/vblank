@@ -112,7 +112,12 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   def test_equality_questions_on_game_numbers_built_agree
-    EQUALITY_BUILT.each { |name| agrees(name, reads: %i[n], passes: 4, &equality_question(name)) }
+    EQUALITY_BUILT.each do |name|
+      # A place no game code asks about nil keeps no nil, so the raw read of `n` in the last case
+      # is not something a game can see; what a game can ask of it is `nil?` and `||`.
+      reads = name == "[1, 7].index(a)" ? %i[asked kept] : %i[n]
+      agrees(name, reads: reads, passes: 4, &equality_question(name))
+    end
   end
 
   # The same questions on Ruby's own numbers are Ruby's, answered while building, and `-` between
@@ -3807,9 +3812,13 @@ class TestPlainRubyAnswers < Minitest::Test
         a = 3
         b = 7
         n = 0
+        asked = 0
+        kept = 0
         game_loop do
           a += 1
           n = [1, 7].index(a)
+          asked = n.nil? ? 1 : 0
+          kept = n || -1
         end
       end
     when "[a, b] - [7]"
