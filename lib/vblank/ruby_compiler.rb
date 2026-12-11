@@ -510,6 +510,7 @@ module VBlank
       dsl/status_bar
       dsl/list_text
       dsl/canvas
+      dsl/recolors
       effects/packs/screen_shake
       effects/packs/pulse
       effects/packs/follow_camera
