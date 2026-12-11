@@ -216,15 +216,17 @@ module VBlank
         walk_method(node, receiver, method, arguments, keywords)
       end
 
-      # Is +name+ a verb of one of the game's own packs (`uses`), or a helper the game's file wrote
-      # at its top, outside the game and any class (a private method of Object)? Either is a method
-      # the builder answers that is written in a file of the game's, not VBlank's, in a module or in
-      # Object (a `def` in the game block is the builder's own method, which is not built yet). It
+      # Is +name+ a verb of one of the game's own packs (`uses`), a helper the game's file wrote at
+      # its top, outside the game and any class (a private method of Object), or a `def` written in
+      # the game block (a method of the builder's own singleton class)? Each is a method the builder
+      # answers that is written in a file of the game's, not VBlank's, in a module or in Object. It
       # is walked as the game's method, with the game as `self`.
       def game_pack_method?(name)
         method = method_of(@builder, name)
-        return false if method.nil? || !game_source?(method) || method.owner.singleton_class?
+        return false if method.nil? || !game_source?(method)
         return false if method.source_location.first.start_with?(VBlank::LIBRARY_FOLDER) && !Calls.walked_library_method?(method)
+        return true if method.owner.equal?(@builder.singleton_class)
+        return false if method.owner.singleton_class?
 
         !method.owner.is_a?(Class) || method.owner.equal?(Object)
       end
