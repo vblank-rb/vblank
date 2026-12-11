@@ -238,7 +238,7 @@ module VBlank
 
         state = declared_state
         kept_by = @saves.records_by_kept_name
-        left_out.each { |name| refuse_bad_except_name!(name, state, kept_by) }
+        left_out.each { |name| refuse_bad_except_name!(name, state, kept_by) } unless defers_names_left_out?
         missing = state.keys - kept_by.keys - left_out
         return if missing.empty?
 
@@ -248,6 +248,26 @@ module VBlank
                              "one of these after a load, keep it in a record. If it does not, add its name " \
                              "to except:."
       end
+
+      # On the plain Ruby compiler a round of the build may not know yet every place per-frame
+      # code writes, so a name left out is judged by RubyCompiler.next_build, on the round that
+      # knows them all (#refuse_names_left_out_that_are_not_state!).
+      def defers_names_left_out? = RubyCompiler.compiling?(self)
+
+      public
+
+      # Refuses a name left out of `saves_keep_everything` that the finished game has no state
+      # under. Called by RubyCompiler.next_build once no later round is needed.
+      def refuse_names_left_out_that_are_not_state! # :nodoc:
+        left_out = @saves_keep_everything
+        return if left_out.nil? || left_out.empty? || !@saves&.records?
+
+        state = declared_state
+        kept_by = @saves.records_by_kept_name
+        left_out.each { |name| refuse_bad_except_name!(name, state, kept_by) }
+      end
+
+      private
 
       def refuse_bad_except_name!(name, state, kept_by)
         if (record = kept_by[name])
