@@ -26,15 +26,17 @@ class TestFullCollections < Minitest::Test
   end
 
   def test_two_that_fall_behind_only_together_are_named_and_one_never_walked_is_not
-    helper = self
     rom = build do
       screen :bitmap
-      left = helper.heavy_list(self, :left, divides: 5)
-      right = helper.heavy_list(self, :right, divides: 5)
+      left = list :left, capacity: 448
+      right = list :right, capacity: 448
+      total = 0
+      4.times { |i| left.push i }
+      4.times { |i| right.push i }
       list :idle, capacity: 448
       game_loop do
-        left.call
-        right.call
+        left.each { |x| repeat(5) { total += (x * 7) / (total + 3) } }
+        right.each { |x| repeat(5) { total += (x * 7) / (total + 3) } }
       end
     end
 
@@ -84,15 +86,17 @@ class TestFullCollections < Minitest::Test
   end
 
   def test_a_pool_held_full_and_never_walked_is_not_named
-    helper = self
     rom = build do
       screen :bitmap
-      left = helper.heavy_list(self, :left, divides: 5)
-      right = helper.heavy_list(self, :right, divides: 5)
+      left = list :left, capacity: 448
+      right = list :right, capacity: 448
+      total = 0
+      4.times { |i| left.push i }
+      4.times { |i| right.push i }
       pool :idle, x: 0, capacity: 64
       game_loop do
-        left.call
-        right.call
+        left.each { |x| repeat(5) { total += (x * 7) / (total + 3) } }
+        right.each { |x| repeat(5) { total += (x * 7) / (total + 3) } }
       end
     end
 

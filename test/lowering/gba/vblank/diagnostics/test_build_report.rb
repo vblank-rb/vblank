@@ -17,8 +17,8 @@ class TestBuildReport < Minitest::Test
       screen :bitmap, tear_free: true
       clear_screen :black
       x = var :x, 0
-      func(:the_big_one) { 1000.times { |n| x += 1 + (n.even? ? 5 : -5) } }
-      func(:the_other_big_one) { 1000.times { |n| x += 2 + (n.even? ? 5 : -5) } }
+      func(:the_big_one) { 45.times { |a| 45.times { |b| x += 1 + ((a + b).even? ? 5 : -5) } } }
+      func(:the_other_big_one) { 45.times { |a| 45.times { |b| x += 2 + ((a + b).even? ? 5 : -5) } } }
       game_loop do
         call :the_big_one
         call :the_other_big_one
@@ -64,8 +64,8 @@ class TestBuildReport < Minitest::Test
     rom = VBlank.build("BRSETS", console: :gba, out: StringIO.new, err: StringIO.new, profile: false) do
       x = var :x, 0
       where = 0
-      func(:title_work) { 1200.times { |n| x += 1 + (n.even? ? 5 : -5) } }
-      func(:play_work) { 1200.times { |n| x += 2 + (n.even? ? 5 : -5) } }
+      func(:title_work) { 45.times { |a| 45.times { |b| x += 1 + ((a + b).even? ? 5 : -5) } } }
+      func(:play_work) { 45.times { |a| 45.times { |b| x += 2 + ((a + b).even? ? 5 : -5) } } }
       scene(:title) { call :title_work }
       scene(:play) { call :play_work }
       game_loop do
@@ -87,9 +87,9 @@ class TestBuildReport < Minitest::Test
     rom = VBlank.build("BRMISS", console: :gba, out: StringIO.new, err: StringIO.new, profile: false) do
       x = var :x, 0
       where = 0
-      func(:title_work) { 1200.times { |n| x += 1 + (n.even? ? 5 : -5) } }
-      func(:play_work) { 1200.times { |n| x += 2 + (n.even? ? 5 : -5) } }
-      func(:play_more) { 1200.times { |n| x += 3 + (n.even? ? 5 : -5) } }
+      func(:title_work) { 35.times { |a| 35.times { |b| x += 1 + ((a + b).even? ? 5 : -5) } } }
+      func(:play_work) { 35.times { |a| 35.times { |b| x += 2 + ((a + b).even? ? 5 : -5) } } }
+      func(:play_more) { 35.times { |a| 35.times { |b| x += 3 + ((a + b).even? ? 5 : -5) } } }
       scene(:title) { call :title_work }
       scene(:play) do
         call :play_work
@@ -124,9 +124,10 @@ class TestBuildReport < Minitest::Test
     rom = VBlank.build("BRCOST", console: :gba, maker: "01", out: StringIO.new, err: StringIO.new) do
       screen :tiled
       x = var :x, 0
+      names = Array.new(60) { |n| :"pic#{n}" }
       scene(:play) do
-        1200.times { |n| image(:"pic#{n}", "#" => :red) { "########\n" * 8 } }
-        900.times { |n| x = (x * ((n ^ 1) + 3)) + (x / 7) }
+        names.each { |name| image(name, "#" => :red) { "########\n" * 8 } }
+        45.times { |a| 45.times { |b| x = (x * (((a ^ b) ^ 1) + 3)) + (x / 7) } }
         sprite :pic0, at: [0, 0]
       end
       mode = var :mode, :play
@@ -152,9 +153,10 @@ class TestBuildReport < Minitest::Test
       image(:dot, "#" => :red) { "########\n" * 8 }
       x = var :x, 3
       heavy = (x * 37) + (x / 7) + (x * x)
+      slot = var :slot, 0
       func(:play) do
         sprite :dot, at: [0, 0]
-        1200.times { |n| slot = var(:"y#{n % 8}", 0); slot = heavy }
+        40.times { 40.times { slot = heavy } }
       end
       func(:elsewhere) { z = var(:z, 0); z = heavy }
       game_loop do
