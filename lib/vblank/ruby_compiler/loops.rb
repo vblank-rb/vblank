@@ -717,7 +717,7 @@ module VBlank
       # is written. `menu` runs its block once, at once, handed the rows to add to; a row's own
       # block is walked as game code too (HANDLE_BLOCK_METHODS). `drawing_for_local_player` runs its
       # block once, at once, handed the player number.
-      BLOCK_VERBS = %i[every after repeat inside layer menu drawing_for_local_player].freeze
+      BLOCK_VERBS = %i[every after repeat inside layer menu drawing_for_local_player func].freeze
 
       # The methods of handles whose block runs where the method is written, under the method's own
       # tests: `bounce!` runs it at each turn.
