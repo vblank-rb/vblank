@@ -1537,10 +1537,16 @@ end
         answer = @builder.noting_verb_error { Calls.apply(receiver, name, arguments, keywords) }
         @places.note_call(@builder.statement_mark.last, @routine) if calls_routine
         # A verb that draws or records gives back the node it made, which VBlank's own code never
-        # reads, but for the hook a handle records its own statement through, whose node the handle
-        # hands on (`record_inline_bar_node(record_statement(...))` in DSL::StatusBar).
-        answer.is_a?(IR::Node) && library_walk? && !node_of_number?(receiver, name) && name != :record_statement ? nil : answer
+        # reads, but for the hooks a handle takes a node from and keeps (NODE_HANDING_VERBS).
+        hands_node = node_of_number?(receiver, name) || NODE_HANDING_VERBS.include?(name)
+        answer.is_a?(IR::Node) && library_walk? && !hands_node ? nil : answer
       end
+
+      # The builder's hooks a handle of the library takes the node from: the one its own statement
+      # is recorded through (`record_inline_bar_node(record_statement(...))` in DSL::StatusBar),
+      # and the one that marks a background or a sprite as recolourable, which the handle then
+      # writes into (`@colors_node = make_background_recolorable(name)`).
+      NODE_HANDING_VERBS = %i[record_statement make_background_recolorable make_object_recolorable].freeze
 
       # Is this `value.node`, the expression a number is made of? Library code hands it on, as in
       # `Build.pixels_overlap(a_x: x.node)`, and it is no statement the verb recorded.
