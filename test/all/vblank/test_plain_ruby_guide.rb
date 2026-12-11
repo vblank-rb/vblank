@@ -60,8 +60,8 @@ module WrittenExamples
     build_and_play_compiled(block)
   end
 
-  # Is +example+ built by the compiler, as a game is? A page can say all it shows working is; the rest
-  # (and a refusal) is built by the rewrite.
+  # Is +example+ built by the compiler, as a game is? A page can say all it shows working is; the
+  # the rest (and a refusal) is built by the rewrite.
   private def build_on_compiler?(example) = example.lead != "Refused:" && example.code.match?(/Struct\.new/)
 
   private def build_and_play_rewritten(block)
