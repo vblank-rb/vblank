@@ -32,19 +32,6 @@ class TestKindChangesRefused < Minitest::Test
     end
   end
 
-  def test_a_symbol_made_from_a_game_number_says_to_use_a_case
-    refused("call :\"level\#{level}\"", /A Symbol with an Integer the game works out in it cannot run.*`case`/m) do
-      screen :bitmap
-      level = 1
-      func(:level1) { clear_screen :blue }
-      func(:level2) { clear_screen :green }
-      game_loop do
-        level = 3 - level
-        call :"level#{level}"
-      end
-    end
-  end
-
   def test_a_string_the_game_changes_says_to_keep_a_number
     refused("label = \"LOW\" if hp < 2", /A place that holds a String and that the game changes cannot run.*keep a number and pick/m) do
       screen :bitmap

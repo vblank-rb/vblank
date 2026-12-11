@@ -457,6 +457,24 @@ end
 
 </details>
 
+<details>
+<summary><code>call :"level#{level}"</code></summary>
+
+The game can name a routine with a number that it changes. The routines that the name can be are the ones written with a whole number in their name, here `level1` and `level2`. The game picks one of them as a `case` on the number would. If the number names none, the game stops.
+
+```ruby
+screen :bitmap
+level = 1
+func(:level1) { clear_screen :blue }
+func(:level2) { clear_screen :green }
+game_loop do
+  level = 3 - level if pressed(:a)
+  call :"level#{level}"
+end
+```
+
+</details>
+
 ### Loops that work
 
 <details>
@@ -1104,50 +1122,6 @@ end
 </details>
 
 ### Text and symbols
-
-<details>
-<summary>Don't: <code>call :"level#{level}"</code>. Do: a <code>case</code> that calls each name</summary>
-
-Ruby makes the name once, while it builds the game, so it cannot follow a number that changes.
-
-Refused:
-
-```ruby
-screen :bitmap
-level = 1
-func(:level1) { clear_screen :blue }
-func(:level2) { clear_screen :green }
-game_loop do
-  level = 3 - level if pressed(:a)
-  call :"level#{level}"
-end
-```
-
-VBlank says:
-
-```
-A Symbol with an Integer the game works out in it cannot run on the console.
-Ruby makes the Symbol while it builds the game, and the game works out this number as it plays.
-To fix this, write a `case` on the number that calls each name.
-```
-
-Write instead:
-
-```ruby
-screen :bitmap
-level = 1
-func(:level1) { clear_screen :blue }
-func(:level2) { clear_screen :green }
-game_loop do
-  level = 3 - level if pressed(:a)
-  case level
-  when 1 then call :level1
-  else call :level2
-  end
-end
-```
-
-</details>
 
 <details>
 <summary>Don't: change a String under a game test. Do: keep a flag and pick with it</summary>

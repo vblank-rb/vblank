@@ -395,8 +395,12 @@ module VBlank
       # with an ArgumentError, so the game stops on a pass that holds two or more.
       def stop_sorting_with_no_order(node, room)
         kind = room.object_room.kind
+        message = "#{place(node)}: comparison of #{kind.name} with #{kind.name} failed (ArgumentError)"
         more_than_one = apply(node, room.size, :>, [1], {})
-        stop_where(more_than_one) { "#{place(node)}: comparison of #{kind.name} with #{kind.name} failed (ArgumentError)" }
+        return room if more_than_one == false
+        return @builder.stop_here!(message) if more_than_one == true
+
+        stop_where(more_than_one) { message }
         room
       end
 

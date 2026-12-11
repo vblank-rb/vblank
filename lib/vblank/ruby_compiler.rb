@@ -76,6 +76,7 @@ require_relative "ruby_compiler/played_texts"      # The lines of per-frame code
 require_relative "ruby_compiler/nil_calls"        # What per-frame code asks of a value that may be nil
 require_relative "ruby_compiler/nil_operators"    # The operators that choose by nil and false: || && ||= &&= &.
 require_relative "ruby_compiler/choice_calls"     # What per-frame code asks of one of several objects
+require_relative "ruby_compiler/made_name_calls"   # `call :"level#{n}"`, a pick among the routines it can name
 require_relative "ruby_compiler/stand_ins"        # Random, Time and Date in per-frame code
 # Must load after branches, loops, methods, procs, once, order, exits, making, array_calls,
 # array_records, object_array_calls, array_reorders, drawn_arrays, patterns, array_making,

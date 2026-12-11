@@ -249,7 +249,7 @@ class TestArrayReorders < Minitest::Test
   end
 
   def test_what_is_not_built_is_refused_naming_it
-    refused("sort! of objects with no block", /`sort!` with no block, on an Array of a ReorderFoe/, on: :compiled) do
+    refused("sort! of objects with no block", /comparison of ReorderFoe with ReorderFoe failed/, on: :compiled) do
       foes = [ReorderFoe.new(1, 1), ReorderFoe.new(2, 2)]
       game_loop { foes.sort! }
     end

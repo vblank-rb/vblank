@@ -559,20 +559,6 @@ class TestDesignAppendix < Minitest::Test
     end
   end
 
-  # A routine named by a Symbol made of a game number is refused saying to write a `case`.
-  def test_a_routine_named_by_a_game_number
-    refused("call :\"level\#{level}\"", /Symbol with an Integer the game works out/, on: :compiled) do
-      level = 0
-      total = 0
-      func(:level1) { total += 1 }
-      func(:level2) { total += 10 }
-      game_loop do
-        level = level % 2 + 1
-        call :"level#{level}"
-      end
-    end
-  end
-
   def test_step_with_a_game_number_as_the_step
     refused("0.step(10, by)", /step/, on: :compiled) do
       by = 1
@@ -807,7 +793,7 @@ class TestDesignAppendix < Minitest::Test
 
   # Ruby stops where the line runs, with an ArgumentError; the build says so before the game plays.
   def test_sort_on_structs_with_no_order
-    refused("sparks.sort! on RowSpark", /`sort!`/, on: :compiled) do
+    refused("sparks.sort! on RowSpark", /comparison of RowSpark with RowSpark failed/, on: :compiled) do
       sparks = [RowSpark.new(5, 1), RowSpark.new(1, 2)]
       game_loop { sparks.sort! }
     end
