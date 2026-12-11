@@ -117,7 +117,7 @@ module VBlank
         return false if location.nil?
 
         path = location.absolute_path.to_s
-        path.start_with?(VBlank::LIBRARY_FOLDER) && !RubyCompiler.library_game_code?(path)
+        path.start_with?(VBlank::LIBRARY_FOLDER) && !RubyCompiler.library_game_line?(path, location.lineno)
       end
 
       # Walks +name+ of +receiver+, a handle, as the game's code above the loop.

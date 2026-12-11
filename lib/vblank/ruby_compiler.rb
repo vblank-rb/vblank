@@ -533,14 +533,47 @@ module VBlank
       effects/packs/iris
       effects/packs/redraw_on_change
       effects/packs/music_fade
-      builder/spotlights
     ].freeze
     LIBRARY_GAME_CODE = Ractor.make_shareable(
       LIBRARY_GAME_FILES.map { |name| "#{VBlank::LIBRARY_FOLDER}vblank/#{name}.rb" }
     )
 
-    # Is +path+ a file of the library written as game code (LIBRARY_GAME_CODE)?
+    # The files of the library of which only some methods are game code, and which. The rest of such
+    # a file builds nodes from the values it is given and runs as Ruby. Paths under the library
+    # folder, without `.rb`, each with the names of its methods written as game code.
+    LIBRARY_GAME_METHODS = {
+      "builder/spotlights" => %i[work_out_half_width]
+    }.freeze
+
+    # The lines of each method of LIBRARY_GAME_METHODS, by the path of its file.
+    LIBRARY_GAME_LINES = Ractor.make_shareable(
+      LIBRARY_GAME_METHODS.to_h do |name, methods|
+        path = "#{VBlank::LIBRARY_FOLDER}vblank/#{name}.rb"
+        found = []
+        walk = lambda do |node|
+          found << (node.location.start_line..node.location.end_line) if node.is_a?(Prism::DefNode) && methods.include?(node.name)
+          node.compact_child_nodes.each { |child| walk.call(child) }
+        end
+        walk.call(Prism.parse_file(path).value)
+        [path, found.freeze]
+      end
+    )
+
+    # Is +path+ a file of the library written as game code throughout (LIBRARY_GAME_CODE)? A file of
+    # which only some methods are (LIBRARY_GAME_METHODS) is not: ask #library_game_line?.
     def library_game_code?(path) = LIBRARY_GAME_CODE.include?(path)
+
+    # Is line +line+ of +path+ written as game code: in a file that is throughout, or in a method of
+    # LIBRARY_GAME_METHODS?
+    def library_game_line?(path, line)
+      library_game_code?(path) || LIBRARY_GAME_LINES.fetch(path, []).any? { |lines| lines.cover?(line) }
+    end
+
+    # Is +method+ written as game code, as a method of VBlank's own?
+    def library_game_method?(method)
+      path, line = method.source_location
+      !path.nil? && library_game_line?(path, line)
+    end
 
     SetupHandles.walk_in_setup(DSL::PassJob)
     SetupHandles.walk_in_setup(DSL::StatusBar)
@@ -572,8 +605,8 @@ module VBlank
     # Is +block+ VBlank's own? The library records its game code by hand, except in the files it
     # writes as game code (LIBRARY_GAME_FILES), whose blocks are walked as a game's are.
     def library_block?(block)
-      file = block.source_location&.first.to_s
-      file.start_with?(VBlank::LIBRARY_FOLDER) && !library_game_code?(file)
+      file, line = block.source_location
+      file.to_s.start_with?(VBlank::LIBRARY_FOLDER) && !library_game_line?(file, line)
     end
 
     # Is the file at +path+ one today's front end read (`VBlank.require_game_file`)? Its code is rewritten already, so

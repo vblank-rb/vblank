@@ -178,7 +178,7 @@ module VBlank
         return if RubyCompiler.compiling?(builder)
 
         frames = caller_locations(2, 40)
-        inside = frames.index { |frame| RubyCompiler.library_game_code?(frame.path) }
+        inside = frames.index { |frame| RubyCompiler.library_game_line?(frame.path, frame.lineno) }
         return unless inside
 
         outermost = inside

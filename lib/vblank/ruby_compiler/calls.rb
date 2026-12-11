@@ -61,7 +61,7 @@ module VBlank
 
       # Is +method+ written in a library file the compiler reads as written? Such a verb is walked
       # where a game calls it, as a pack's of the game's is, and never run while building.
-      def walked_library_method?(method) = RubyCompiler.library_game_code?(behind_setup_walker(method).source_location&.first)
+      def walked_library_method?(method) = RubyCompiler.library_game_method?(behind_setup_walker(method))
 
       # +method+ as the verb it stands in front of, where it is one a builder was given to walk
       # above the game's loop (PerFrameVerbs#walk_library_verbs_called_in_setup).

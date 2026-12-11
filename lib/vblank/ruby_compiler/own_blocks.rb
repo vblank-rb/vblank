@@ -241,7 +241,7 @@ module VBlank
       # Is this walk of a file of VBlank's own written as game code
       # (RubyCompiler::LIBRARY_GAME_CODE)? Its blocks and `&block` parameters are held as values and
       # handed to its verbs, as Ruby does.
-      def library_walk? = RubyCompiler.library_game_code?(File.expand_path(@found.file))
+      def library_walk? = RubyCompiler.library_game_line?(File.expand_path(@found.file), @found.node.location.start_line)
 
       # The verb at +node+ of +receiver+, given `&block`: the block walked where the verb runs it.
       def verb_handed_block(node, receiver)

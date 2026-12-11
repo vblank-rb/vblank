@@ -1433,8 +1433,8 @@ end
       def library_helper_given_values?(receiver, name, arguments, keywords)
         return false unless receiver.is_a?(Module) && receiver.name.to_s.start_with?("VBlank::") && receiver.respond_to?(name)
 
-        file = receiver.method(name).source_location&.first.to_s
-        return false unless file.start_with?(VBlank::LIBRARY_FOLDER) && !RubyCompiler.library_game_code?(file)
+        found = receiver.method(name)
+        return false unless found.source_location&.first.to_s.start_with?(VBlank::LIBRARY_FOLDER) && !RubyCompiler.library_game_method?(found)
 
         [*arguments, *keywords.values].none? { |given| unknown_to_ruby?(given) && !played?(given) }
       end
