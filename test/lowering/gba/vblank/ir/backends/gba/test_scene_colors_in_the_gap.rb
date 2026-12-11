@@ -31,7 +31,7 @@ class TestSceneColorsInTheGap < Minitest::Test
   # How many things the game sorts each pass. The more, the less of the gap is left when the colours go in. Which
   # count leaves the send ending just past the gap depends on how fast the code is, so a range is played, and
   # the test says it reached the case it is about.
-  CROWDED = (76..90).step(2).to_a
+  CROWDED = (120..136).step(2).to_a
   FEW = 20
 
   DISPLAY_SETTINGS = 0x04000000

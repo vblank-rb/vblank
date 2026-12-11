@@ -104,24 +104,26 @@ module VBlank
           end
 
           # The pass has reached its wait. What it wrote is whole, so the interrupt may copy it; and where the
-          # pass ended inside the gap, it is copied now.
+          # pass ended inside the gap, it is copied now, if anything is waiting to be.
           # The block is what is done once the colours are across: the layers a sending held off come on.
           def emit_pass_ended
             return unless active?
 
             @primitives.store_word_immediate(0, @primitives.var_addr(PASS_RUNNING))
             outside = @emitter.gensym
-            @primitives.load_var(ACC, CHANGED)
-            @emitter.emit(ASM.cmp_imm(ACC, 0))
-            @emitter.emit_branch(:bcond, outside, cond: :eq)
+            nothing_to_copy = @emitter.gensym
             @emitter.emit_number(TMP, REG_VCOUNT)
             @emitter.emit(ASM.load_halfword(ACC, TMP))
             @emitter.emit(ASM.cmp_imm(ACC, GAP_START))
             @emitter.emit_branch(:bcond, outside, cond: :lo)
             @emitter.emit(ASM.cmp_imm(ACC, LAST_COPY_LINE))
             @emitter.emit_branch(:bcond, outside, cond: :hs)
+            @primitives.load_var(ACC, CHANGED)
+            @emitter.emit(ASM.cmp_imm(ACC, 0))
+            @emitter.emit_branch(:bcond, nothing_to_copy, cond: :eq)
             emit_copy
-            yield
+            @emitter.place_label(nothing_to_copy)
+            yield # the colours are across, or none were waiting: what a sending held off comes on
             @emitter.place_label(outside)
           end
 
@@ -156,14 +158,16 @@ module VBlank
             return unless active?
 
             skip = @emitter.gensym
+            nothing_to_copy = @emitter.gensym
             @primitives.load_var(ACC, PASS_RUNNING)
             @emitter.emit(ASM.cmp_imm(ACC, 0))
             @emitter.emit_branch(:bcond, skip, cond: :ne)
             @primitives.load_var(ACC, CHANGED)
             @emitter.emit(ASM.cmp_imm(ACC, 0))
-            @emitter.emit_branch(:bcond, skip, cond: :eq)
+            @emitter.emit_branch(:bcond, nothing_to_copy, cond: :eq)
             emit_copy
-            yield
+            @emitter.place_label(nothing_to_copy)
+            yield # a hold with no colours waiting must still be lifted, or nothing ever lifts it
             @emitter.place_label(skip)
           end
 
