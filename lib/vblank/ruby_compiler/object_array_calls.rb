@@ -81,6 +81,7 @@ module VBlank
         in [:delete_at, given] then delete_array_item(node, room, given)
         in [:sort!] then sort_by_comparison(node, room, nil)
         in [:reverse!] then reverse_items(node, room)
+        in [:rotate!] | [:rotate!, Integer] then rotate_items(node, room, arguments.first || 1)
         in [:clear]
           room.clear
           room

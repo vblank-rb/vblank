@@ -26,8 +26,8 @@ module VBlank
     # goes round at most as often as the Array has items, a mask, a remainder.
     module ArrayCalls
       # The methods that change how many items an Array holds, and all that change it.
-      SIZING = %i[<< push append pop shift clear compact! delete_at delete delete_if reject!].freeze
-      CHANGING = [*SIZING, :[]=, :sort!, :sort_by!, :reverse!].freeze
+      SIZING = %i[<< push append concat pop shift clear compact! delete_at delete delete_if reject!].freeze
+      CHANGING = [*SIZING, :[]=, :sort!, :sort_by!, :reverse!, :rotate!].freeze
 
       # The methods of an Array whose answer is known where the Array is, whatever its items are.
       KNOWN = %i[size length count empty? first last].freeze
@@ -893,6 +893,7 @@ module VBlank
 
         case [name, *arguments]
         in [:<< | :push | :append, value] then push_array_item(node, room, value)
+        in [:concat, *given] then concat_array_items(node, room, given)
         in [:pop | :shift] then drop_array_item(node, room, name)
         in [:clear]
           room.clear unless room.empty_for_good?
@@ -902,6 +903,7 @@ module VBlank
         in [:delete_at, given] then delete_array_item(node, room, given)
         in [:delete, wanted] then delete_equal_items(node, room, wanted)
         in [:reverse!] then reverse_items(node, room)
+        in [:rotate!] | [:rotate!, Integer] then rotate_items(node, room, arguments.first || 1)
         in [:sort!]
           refuse_reorder!(node, room, :sort!)
           refuse_not_built!(node, "`sort!` on an Array that may hold nil") if room.or_nil?
@@ -909,6 +911,19 @@ module VBlank
           room
         else refuse_array_call!(node, name, room)
         end
+      end
+
+      # `concat` at +node+ of +room+, given Arrays written out or that setup made and nothing
+      # changes: their items go on the end one after another, as `<<` does. An Array the game
+      # changes would need its size as the game plays, and may be +room+ itself.
+      def concat_array_items(node, room, given)
+        items = given.flat_map do |each|
+          refuse_not_built!(node, "`concat` given an Array that the game changes,") if each.is_a?(ArrayRoom) || changing_array_room(each, node)
+          refuse_not_built!(node, "`concat` given #{Kinds::Variable.class_words(each)}") unless each.instance_of?(Array) || each.is_a?(Walk::PlayedArray)
+          each.is_a?(Walk::PlayedArray) ? each.items.map { |item| settled(item, node) } : each
+        end
+        items.each { |item| push_array_item(node, room, item) }
+        room
       end
 
       def push_array_item(node, room, value)

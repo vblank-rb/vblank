@@ -123,6 +123,41 @@ module VBlank
         room
       end
 
+      # `rotate!` at +node+ of +room+ by +steps+, 1 or -1: every item moves one place toward the
+      # front and the first goes to the end, or the other way round. An Array of fewer than two
+      # items stays as it is. A bigger count wraps by the Array's size, which the game works out, so
+      # only these two are built.
+      def rotate_items(node, room, steps)
+        refuse_reorder!(node, room, :rotate!)
+        refuse_not_built!(node, "`rotate!` by #{steps}") unless [1, -1].include?(steps)
+        return room if room.empty_for_good?
+
+        refuse_not_built!(node, "`rotate!` on an Array that may hold nil") if room.or_nil?
+        size = @builder.hidden_variable(:copy)
+        size.store!(room.size)
+        (size > 1).open_branch
+        steps == 1 ? rotate_to_front(room, size) : rotate_to_back(room, size)
+        @builder.close_branch
+        room
+      end
+
+      def rotate_to_front(room, size)
+        held = @builder.hidden_variable(:copy, like: room.kind == :fraction ? 0.0 : nil)
+        held.store!(room.read_number(0))
+        @builder.repeat(size - 1) { |at| room.put_number(at, room.read_number(at + 1)) }
+        room.put_number(size - 1, held)
+      end
+
+      def rotate_to_back(room, size)
+        held = @builder.hidden_variable(:copy, like: room.kind == :fraction ? 0.0 : nil)
+        held.store!(room.read_number(size - 1))
+        @builder.repeat(size - 1) do |turn|
+          at = size - 1 - turn
+          room.put_number(at, room.read_number(at - 1))
+        end
+        room.put_number(0, held)
+      end
+
       # +name+ (WITH_BLOCK) at +node+ of +receiver+, given +block+.
       def reorder_with_block(node, receiver, name, block)
         refuse_change_in_walk!(node) if @walks_open&.any?
