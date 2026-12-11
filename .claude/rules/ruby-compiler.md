@@ -11,6 +11,10 @@ paths:
 - **Right is what Ruby does.** A case is played as Ruby and as a game and compared as each pass ends, never after
   the last alone (`RubyAnswers#agrees`, `on: COMPILER`). What the compiler does not build is refused naming the line
   (`refused`), and Ruby's own error stops the game in Ruby's words (`stops`). Nothing else is an answer.
+- **A refusal is only for what a console cannot do.** Where every value a name, key, String, Symbol, block or
+  handle can hold is known when the game is built, build it as a pick among those, with a small number or a flag
+  kept beside it; a value's kind can be kept the same way. Refusing what can work, to save effort, is a fault, and
+  so is a refusal that stands in for a silent wrong answer a fix would have avoided.
 - **A program without the feature builds the same bytes as before.** Costs are held in
   `test/lowering/gba/vblank/ruby_compiler/`.
 - **Run** the files the change touches, then `rake test:compiler` once. `ruby tools/compiler_faults.rb` plants known
