@@ -241,7 +241,7 @@ class TestCollectionRows < Minitest::Test
   end
 
   def test_hash_delete_merge_bang_and_clear
-    refused("h.delete(:b); h.merge!(...); h.clear", /`delete` on a Hash the game keeps cannot run/, on: :compiled) do
+    agrees("h.delete(:b); h.merge!(...); h.clear", reads: %i[m], passes: 7, on: COMPILER) do
       h = { a: 1, b: 2 }
       k = m = 0
       game_loop do

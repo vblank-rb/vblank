@@ -830,8 +830,11 @@ A Hash the game keeps takes a new key whose name a line writes: a slot and a fla
 `map`/`select` of such a Hash, and a walk of one that gains two keys, are refused saying what to write. A place that holds one of
 several Hashes a literal makes is a choice (`Choices`, `ChoiceVariable.made_hash_given`: the Hash is a part named by its literal's
 line), read and written by a branch on which; one that lasts past the pass and is read before the literal runs is refused
-(`Places#note_held_before_made`). `dup` is a copy held in such a place (`test_hash_calls_refused.rb`). `delete` and a key the
-game works out are refused saying what to write.
+(`Places#note_held_before_made`). `dup` is a copy held in such a place. `delete`, `store`, `merge!`, `update` and `clear` set the
+flag and nil the item (`KnownHashes#hash_delete`); a walk of a Hash that deletes a key and gives it again is refused, since Ruby
+moves it to the end. A key the game works out, read, written or deleted in a Hash the game changes, is a branch over the keys
+the source writes and the whole numbers it is proved below (`KnownHashes#at_worked_out_key`); a key that is none of them stops the
+game saying so (`test_hash_delete_and_worked_out_keys.rb`).
 
 | written | write instead |
 |---|---|

@@ -1875,6 +1875,25 @@ module VBlank
         @known.include?(key) || @variables.key?(key)
       end
 
+      # A key setup wrote that the game deletes and gives again: Ruby moves it to the end of the
+      # Hash, which a walk of the Hash does not know.
+      HashReadded = Data.define(:path, :key)
+
+      # A key of a Hash that the game deletes (KnownHashes#hash_delete).
+      HashDeleted = Data.define(:path, :key)
+
+      # Does the game delete +key+ of +hash+, as far as this build has seen?
+      def deleted?(hash, key)
+        path = path_of(hash) or return false
+        @known.include?(HashDeleted.new(path: path, key: key))
+      end
+
+      # Does the game give +key+ of +hash+ again after deleting it, as far as this build has seen?
+      def readded?(hash, key)
+        path = path_of(hash) or return false
+        @known.include?(HashReadded.new(path: path, key: key))
+      end
+
       # The keys of +hash+ that the game adds or deletes as it plays, as far as this build has seen:
       # each has a HashPresent field.
       def present_keys(hash)

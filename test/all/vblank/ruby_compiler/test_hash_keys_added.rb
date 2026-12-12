@@ -94,7 +94,7 @@ class TestHashKeysAdded < Minitest::Test
   end
 
   def test_a_walk_of_a_hash_that_gained_two_keys_is_refused
-    refused("h.each_key after two added keys", /gains more than one key/) do
+    refused("h.each_key after two added keys", /keys the game adds in an order it works out/) do
       h = { a: 1 }
       m = n = 0
       game_loop do

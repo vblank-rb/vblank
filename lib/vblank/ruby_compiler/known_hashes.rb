@@ -193,10 +193,18 @@ module VBlank
       def known_hash_call(node, hash, name, arguments, keywords)
         merged = name == :merge && known_hash?(hash) && hashes_merged_in(node, arguments, keywords)
         return hash_copy(node, hash, others: merged) if merged
+
+        updated = %i[merge! update].include?(name) && known_hash?(hash) && hashes_merged_in(node, arguments, keywords)
+        return hash_updated(node, hash, updated) if updated
+        return hash_cleared(node, hash) if name == :clear && arguments.empty? && keywords.empty? && known_hash?(hash)
         return Walk::NOT_ANSWERED unless keywords.empty? && known_hash?(hash)
 
         case [name, *arguments]
         in [:[]=, key, item] if known_key?(key) then write_hash_item(node, hash, key, item)
+        in [:store, key, item] if known_key?(key) then write_hash_item(node, hash, key, item)
+        in [:[]=, key, item] if worked_out_key?(hash, key) then write_at_worked_out_key(node, hash, key, item)
+        in [:delete, key] if node.block.nil? && known_key?(key) then hash_delete(node, hash, key)
+        in [:delete, key] if node.block.nil? && worked_out_key?(hash, key) then delete_at_worked_out_key(node, hash, key)
         in [:[], key] if worked_out_key?(hash, key) then read_at_worked_out_key(node, hash, key, [hash.default])
         in [:fetch, key] if worked_out_key?(hash, key) then read_at_worked_out_key(node, hash, key, [])
         in [:fetch, key, otherwise] if worked_out_key?(hash, key) then read_at_worked_out_key(node, hash, key, [otherwise])
@@ -352,22 +360,133 @@ module VBlank
         (hash_size(node, hash) == 0) # rubocop:disable Style/NumericPredicate -- the game's test
       end
 
-      # Calls on a Hash the game keeps that the console does not run, and what to write instead.
-      HASH_CALLS_REFUSED = Ractor.make_shareable({
-        delete: ["`delete` on a Hash the game keeps", "A Hash the game keeps cannot lose a key while the game plays.",
-                 "To fix this, give the key a value that means none, such as 0 or nil."],
-        :[]= => ["`[]=` at a key the game works out", "A Hash the game keeps is a set of named places, and a key the game works out names none.",
-                 "To fix this, write each key as a Symbol or a number in the code, or keep the values in an Array and use a place."]
-      })
+      # Does a line of the game write or add an item of +hash+?
+      def hash_changed?(hash)
+        hash.each_key.any? { |key| @places.played_field?(hash, key) } || !played_present_keys(hash).empty?
+      end
 
-      # Does a line of the game write an item of +hash+?
-      def hash_changed?(hash) = hash.each_key.any? { |key| @places.played_field?(hash, key) }
+      # --- delete ---
 
-      # `delete` of a key, or `[]=` at a key the game works out: a Hash the game keeps does not
-      # take them.
-      def refuse_hash_call!(node, name)
-        what, why, fix = HASH_CALLS_REFUSED[name]
-        raise Refused.at(place(node), what, why: why, fix: fix) if what
+      # `hash.delete(key)`: Ruby gives the item the key held, or nil where it held none, and the
+      # Hash no longer holds the key. Its flag is cleared and its item is nil, as a key never added
+      # has.
+      def hash_delete(node, hash, key)
+        site = @builder.hash_made_site(hash)
+        unless site && made_hash_kept?(site)
+          return hash.delete(key) if hash_made_in_walk?(hash) && !hash.frozen? && @played_depth.zero?
+
+          if site
+            @places.note_found(Places::MadeHashKey.new(site: site))
+            return hash[key]
+          end
+        end
+
+        flag = Places::HashPresent.new(key)
+        return nil unless hash.key?(key) || @places.played_field?(hash, flag)
+
+        refuse_hash_item_unwritable!(node, hash, key)
+        @places.note_found(Places::HashDeleted.new(path: @places.path_of(hash), key: key))
+        held = taken(hash_item(node, hash, key))
+        @places.write_field(hash, flag, place(node)).write(false, place(node))
+        @places.write_field(hash, key, place(node)).write(nil, place(node))
+        settled(held, node)
+      end
+
+      # `hash.merge!(other)` or `update`: each key of the Hashes in +others+ is written, in order,
+      # as `[]=` writes it.
+      def hash_updated(node, hash, others)
+        others.each do |other|
+          other.each_key { |key| write_hash_item(node, hash, key, settled(taken(hash_item(node, other, key)), node)) }
+        end
+        hash
+      end
+
+      # `hash.clear`: every key the Hash holds is deleted.
+      def hash_cleared(node, hash)
+        [*hash.keys, *played_present_keys(hash)].uniq.each { |key| hash_delete(node, hash, key) }
+        hash
+      end
+
+      def refuse_hash_item_unwritable!(node, hash, key)
+        refuse_not_built!(node, "A Hash item at a key that is not a Symbol or a whole number, written") unless key.instance_of?(Symbol) || key.instance_of?(Integer)
+        refuse_not_built!(node, "A Hash that no local of setup holds, written") if @places.path_of(hash).nil?
+        refuse_frozen!(node, hash)
+      end
+
+      # --- a key the game works out, in a Hash the game changes ---
+
+      # The keys +hash+ may hold, of the kind of +key+, a key the game works out: the ones its
+      # source writes, and the whole numbers below the most that +key+ is proved to be.
+      def keys_a_worked_out_key_may_be(hash, key, growing: false)
+        kind = Kinds.of(key)
+        keys = [*hash.keys, *played_present_keys(hash)].uniq.select { |each| Kinds.of(each) == kind }
+        below = kind == :number ? @builder.place_below(key) : nil
+        keys |= (0...below).to_a if below && below <= Loops::MOST_ROUNDS_WRITTEN_OUT
+        keys |= [true, false] if growing && kind == :flag
+        keys |= key_names(key) || [] if growing && kind == :state
+        kind == :number ? keys.sort : keys
+      end
+
+      # The Symbols +key+, a place that holds one, may hold, or nil where the build does not know
+      # them.
+      def key_names(key) = (key.is_a?(Kinds::State) ? key.handle : key).names&.names
+
+      # Runs the block for each key +key+, a key the game works out, may be, on a side of a test of
+      # which it is, and with nil on the side where it is none. Gives what the block gave, as a
+      # branch of the game does.
+      def at_worked_out_key(node, hash, key, wanted: true, growing: false, &arm)
+        keys = keys_a_worked_out_key_may_be(hash, key, growing: growing)
+        return arm.call(nil) if keys.empty?
+        return at_flag_key(node, hash, key, keys, wanted, &arm) if Kinds.of(key) == :flag
+
+        number = stepped_place(key.is_a?(Kinds::State) ? key.handle : key)
+        sides = lambda do |left|
+          return arm.call(nil) if left.empty?
+
+          one, *rest = left
+          test = truth(number == key_number(node, one))
+          played_branch(node, test, [], wanted: wanted) { |held| held ? arm.call(one) : sides.call(rest) }
+        end
+        sides.call(keys)
+      end
+
+      # A key that is true or false, as the game works it out.
+      def at_flag_key(node, hash, key, keys, wanted, &arm)
+        played_branch(node, truth(key), [], wanted: wanted) { |held| arm.call(held) if keys.include?(held) }
+      end
+
+      # `hash[key] = given` where +key+ is one the game works out: the item at the key it is,
+      # written as a key setup wrote is. A key none of the Hash's own, which Ruby would add, stops
+      # the game: the Hash keeps the keys the source writes.
+      def write_at_worked_out_key(node, hash, key, given)
+        if keys_a_worked_out_key_may_be(hash, key, growing: true).empty?
+          raise Refused.at(place(node), "`[]=` at a key the game works out, in a Hash with no key like it",
+                           why: "A Hash the game keeps has a place for each key the code writes, and none of them is a key the game works out.",
+                           fix: "To fix this, write the keys in the Hash, or keep the values in an Array.")
+        end
+        kept = taken(given)
+        at_worked_out_key(node, hash, key, wanted: false, growing: true) do |known|
+          next write_hash_item(node, hash, known, settled(kept, node)) unless known.nil?
+
+          @builder.stop_here!("#{place(node)}: a key worked out as the game plays is none of the keys " \
+                              "the Hash was written with, and a Hash the game keeps cannot take a new one")
+        end
+        settled(kept, node)
+      end
+
+      # `hash.delete(key)` where +key+ is one the game works out.
+      def delete_at_worked_out_key(node, hash, key)
+        at_worked_out_key(node, hash, key) { |known| known.nil? ? nil : hash_delete(node, hash, known) }
+      end
+
+      # The item at +key+, a key the game works out, of a Hash the game changes, or +missing+ where
+      # it holds none.
+      def read_changed_at_worked_out_key(node, hash, key, missing)
+        at_worked_out_key(node, hash, key) do |known|
+          next hash_fetch(node, hash, known, missing) unless known.nil?
+
+          missing.empty? ? @builder.stop_here!("#{place(node)}: key not found: #{key.inspect} (KeyError)") : missing.first
+        end
       end
 
       # `hash[key] = given`: the variable of the item at +key+ is given it. A key the Hash lacks would make it
@@ -385,6 +504,7 @@ module VBlank
         refuse_not_built!(node, "A Hash item at a key that is not a Symbol or a whole number, written") unless key.instance_of?(Symbol) || key.instance_of?(Integer)
         refuse_not_built!(node, "A Hash that no local of setup holds, written") if @places.path_of(hash).nil?
         refuse_frozen!(node, hash)
+        @places.note_found(Places::HashReadded.new(path: @places.path_of(hash), key: key)) if @places.deleted?(hash, key)
         mark_key_present(node, hash, key) if !hash.key?(key) || @places.played_field?(hash, Places::HashPresent.new(key))
         assigned(@places.write_field(hash, key, place(node)).write(given, place(node)), given)
       end
@@ -416,6 +536,8 @@ module VBlank
         pairs = hash.to_a
         added = played_present_keys(hash) - hash.keys
         refuse_walk_order!(node, added) if added.size > 1
+        readded = played_present_keys(hash).select { |key| @places.readded?(hash, key) }
+        refuse_walk_order!(node, readded) unless readded.empty?
         added.each { |key| pairs << [key, nil] }
         present = lambda do |at|
           key = pairs[at].first
@@ -445,9 +567,9 @@ module VBlank
       # Ruby walks a Hash in the order its keys were added, which two keys the game adds as it plays
       # have no one answer to.
       def refuse_walk_order!(node, keys)
-        raise Refused.at(place(node), "A walk of a Hash that gains more than one key while the game plays (#{keys.map(&:inspect).join(', ')})",
+        raise Refused.at(place(node), "A walk of a Hash whose keys the game adds in an order it works out (#{keys.map(&:inspect).join(', ')})",
                          why: "Ruby walks a Hash in the order its keys were added, and the game adds these as it plays.",
-                         fix: "To fix this, write each key in the Hash in setup, with a value such as nil, or ask each key by name.")
+                         fix: "To fix this, ask each key by name, or walk an Array.")
       end
 
       # Is +node+ `map` or `sum` given a block, on +receiver+, a Hash setup made whose keys are
@@ -486,7 +608,7 @@ module VBlank
       # The item of +hash+ at +key+, or what +missing+ holds where it has none: the Hash's default or `fetch`'s
       # fallback, or nothing, where Ruby's KeyError stops the game. Items of one kind a table holds, nil aside.
       def read_at_worked_out_key(node, hash, key, missing)
-        refuse_not_built!(node, "An item of a Hash that the game changes, read at a key the game works out,") if hash_changed?(hash)
+        return read_changed_at_worked_out_key(node, hash, key, missing) if hash_changed?(hash)
 
         slots = key_slots(hash, Kinds.of(key))
         return Walk::NOT_ANSWERED unless slots.items.none? { |item| played?(item) } && (data_items?(slots.items, missing) || table_items?([*slots.items, *missing]))

@@ -200,7 +200,6 @@ class TestKnownHashes < Minitest::Test
     "objects as values at a key the game works out" => [/on Hash/, proc { h = { 0 => KnownHashPart.new }; m = 0; game_loop { m = 1 - m; m += 1 if h[m] } }],
     "an item written at a key of a String" => [/not a Symbol or a whole number/, proc { h = { "a" => 3 }; m = 0; game_loop { m += 1; h["a"] = m } }],
     "an item written of a frozen Hash" => [/frozen Hash/, proc { h = { a: 3 }.freeze; m = 0; game_loop { m += 1; h[:a] = m } }],
-    "an item written, then read at a key the game works out" => [/read at a key the game works out/, proc { h = { 0 => 3, 1 => 4 }; k = m = 0; game_loop { k += 1; h[0] += 1; m = h[k % 2] } }],
     "a default made by a block" => [/on Hash/, proc { h = Hash.new { |hash, key| hash[key] = 4 }; m = 0; game_loop { m += h[:a] } }],
     "a key with its own eql" => [/on Hash/, proc { h = { KnownHashKey.new => 3 }; m = 0; game_loop { m += h[:a] || 1 } }],
     "a key asked for with its own eql" => [/on Hash/, proc { h = { a: 3 }; key = KnownHashKey.new; m = 0; game_loop { m += h[key] || 1 } }],
