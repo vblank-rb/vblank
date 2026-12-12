@@ -348,6 +348,9 @@ module VBlank
       # Is +routine+ walked after the others in this build?
       def late_routine?(routine) = @known.include?(LateRoutineKey.new(routine: routine))
 
+      # +routine+ is walked after the others from the next build on.
+      def note_late_routine(routine) = @written << LateRoutineKey.new(routine: routine)
+
       # A make-once of +object+'s field +name+ at +place+ is reached, its right side worked out from
       # +answer_key+, where one ran while building before. Ruby keeps the answer of whichever runs first:
       # the one before where it is on this path, and otherwise either, which must be the same.
@@ -548,7 +551,25 @@ module VBlank
       # the path setup's locals reach it by, or the name of the constant that holds it.
       def part_key(object)
         made_once = @setup_make_onces.each_value.any? { |record| Places.same?(record.made, object) }
-        (made_once && setup_path(object)) || path_of(object) || @constant_parts[object]
+        (made_once && setup_path(object)) || body_made_path(object) || path_of(object) || @constant_parts[object]
+      end
+
+      # The line of a scene or `func` body that made +object+, a handle: the same in every build.
+      # The place in the list of declared sprites that also reaches it changes with the order
+      # bodies are walked in.
+      def body_made_path(object)
+        @made.find { |made, path| path.first == :body && Places.same?(made, object) }&.last
+      end
+
+      # A place that holds one of several parts was asked for the part a scene or `func` body
+      # makes at +key+ ([:body, routine, name, file, line]) where the walk has not made it: in
+      # the game loop, which is walked first, in the same body before the line, or in a body
+      # that the part's own body reads in turn.
+      def note_unmade_body_part(key)
+        file, line = key.last(2)
+        @unplaceable << "#{file}:#{line}: This line makes a part in a scene or `func` body, and a place that holds one of several " \
+                        "parts can hold it in the game loop, or before this line in the same body. The build does not have the part " \
+                        "there yet. To fix this, make the part above the game loop, or read the place in another scene."
       end
 
       def part_at(key) = key.first == :constant ? Object.const_get(key.last) : object_at(key)

@@ -193,6 +193,9 @@ module VBlank
       # sets there may or may not happen as the game plays (Kinds::FixedField#write asks).
       def on_played_side? = @played_depth.positive?
 
+      # The `func` or `scene` this walk is the body of, or nil for the game loop.
+      attr_reader :routine
+
       private
 
       # The kinds of node that make less of an answer nothing uses (#unused?).
@@ -633,6 +636,7 @@ module VBlank
       def write_local(node, name, depth, given)
         refuse_array_given_in_tick!(node, given) unless pass_local?(depth)
         note_array_replacing(node, given) unless pass_local?(depth)
+        note_handle_made_by_body(node, name, given, named_anyway: true) unless pass_local?(depth)
         return assigned(setup_variable(node, depth, name).write(given, place(node)), given) unless pass_local?(depth)
 
         scope = pass_scope(depth)
@@ -669,9 +673,15 @@ module VBlank
       # a local is no local of the game block, so no path of setup reaches it. Its fields, written
       # by the verbs told to it (`wall.draw_with :own`), are reached by the line that made it, as a
       # make-once's are (Once): the same line is the same path from one build to the next.
-      def note_handle_made_by_body(node, name, given)
+      #
+      # A handle that setup's local is set to (+named_anyway+) is named by its line where only the
+      # builder's list of declared sprites reaches it: that place changes with the order the bodies
+      # are walked in, and the line does not.
+      def note_handle_made_by_body(node, name, given, named_anyway: false)
         return unless @routine && given.class.name.to_s.start_with?("VBlank::DSL::") && !given.is_a?(DSL::Value)
-        return if @places.path_of(given)
+        found = @places.path_of(given)
+        return if found && !(named_anyway && found.first == :self)
+        return if @places.body_made_path(given)
 
         line = node.location.start_line
         @places.note_made(given, [:body, @routine, name, File.basename(@found.file), line])

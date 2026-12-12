@@ -50,8 +50,8 @@ class TestHandleLocalSetInSeveralScenes < Minitest::Test
     assert_equal [0, 0, white], [screen.pixel(10, 18), screen.pixel(2, 2), screen.pixel(66, 18)]
   end
 
-  # Ruby gives the body the handle the body that ran last set. The game could keep which one it is,
-  # but a handle a scene body makes has no name the build can know it by from one build to the next.
+  # Ruby gives the body the handle the body that ran last set. The game keeps which one it is, but
+  # the sprite this body makes below the read is not there yet where the body reads the local.
   def test_a_scene_reading_a_local_set_to_handles_the_scenes_make_is_refused_naming_the_line
     error = assert_raises(VBlank::RubyCompiler::Refused) do
       compiled_program do
@@ -71,7 +71,7 @@ class TestHandleLocalSetInSeveralScenes < Minitest::Test
     end
 
     assert_includes error.message, "test_handle_local_set_in_several_scenes.rb:66"
-    assert_includes error.message, "cannot name it"
+    assert_includes error.message, "before this line in the same body"
   end
 
   # A local set once (by one scene) and read by the loop or another scene builds as it always did.
@@ -94,28 +94,29 @@ class TestHandleLocalSetInSeveralScenes < Minitest::Test
     assert_equal 8, game_player.run(program, frames: 8).var(:seen)
   end
 
-  # Which side of a test the game works out runs is known only as it plays, so the local cannot be
-  # rebound to the handle of one of them while the game is built.
-  def test_a_sprite_local_set_on_both_sides_of_a_test_the_game_works_out_is_refused
+  # The game loop is walked before the scenes, so a sprite a scene makes is not there where the loop
+  # reads a local that several scenes set to one.
+  def test_the_game_loop_reading_a_local_set_to_sprites_the_scenes_make_is_refused_naming_the_line
     error = assert_raises(VBlank::RubyCompiler::Refused) do
       compiled_program do
         screen :tiled
         image(:dot, "#" => :white) { "#{'#' * 8}\n" * 8 }
         hero = nil
-        flag = var :flag, 1
         scene :first do
-          if flag == 1
-            hero = sprite :a_hero, image: :dot, at: [8, 16]
-          else
-            hero = sprite :b_hero, image: :dot, at: [64, 16]
-          end
-          hero.x = 100
+          hero = sprite :left_hero, image: :dot, at: [8, 16]
         end
-        which = var :which, 0
-        game_loop { call({ 0 => :first }, number: :which) }
+        scene :second do
+          hero = sprite :right_hero, image: :dot, at: [64, 16]
+        end
+        which = var :which, 1
+        seen = var :seen, 0
+        game_loop do
+          call({ 0 => :first, 1 => :second }, number: :which)
+          seen = hero.x
+        end
       end
     end
 
-    assert_match(/test_handle_local_set_in_several_scenes.rb:\d+/, error.message)
+    assert_match(/test_handle_local_set_in_several_scenes.rb:\d+: This line makes a part/, error.message)
   end
 end

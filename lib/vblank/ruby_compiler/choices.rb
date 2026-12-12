@@ -65,6 +65,7 @@ module VBlank
         @undecided = []
         @rooms_wanted = []
         @unmade = []
+        @unmade_readers = {}
         @found_choices = []
         @first_asked = {}
         @found_before = nil
@@ -127,6 +128,19 @@ module VBlank
         members
       end
 
+      # The members the place at +site+ holds, for a write to count rooms by. A handle that a
+      # scene or `func` body makes, and the walk has not reached, is left out where no room is
+      # among the others. Nothing is counted for a handle, so the write does not wait for it.
+      # The body that reads it later is what asks for it (#note_unmade).
+      def members_at_write(site)
+        held = held_at(site)
+        unmade = held.select { |known| known.is_a?(APart) && known.key.first == :body && @places.part_at(known.key).nil? }
+        return members_at(site) if unmade.empty?
+
+        members = (held - unmade).filter_map { |known| member(known) }.uniq(&:first).sort_by(&:first)
+        members.any?(&:room) ? members_at(site) : members
+      end
+
       # +value+ is given to the place at +site+, at +place+.
       def note_given(site, value, place)
         case value
@@ -168,7 +182,7 @@ module VBlank
       # What this build found of every place, for the next: those that are choices, with what each may hold.
       def decide!
         @found = {}
-        @unmade.each { |known| (made = @places.part_at(known.key)) && @places.note_held_before_made(made) }
+        @unmade.each { |known| (made = @places.part_at(known.key)) && walk_reader_later_or_refuse(known, made) }
         [*@given.keys, *@flows.keys].uniq.each do |site|
           held = held_at(site)
           note_choice(site, held) if choice?(site) || choice_needed?(site, held)
@@ -303,8 +317,24 @@ module VBlank
       end
 
       def note_unmade(known)
-        @unmade << known unless @unmade.include?(known)
+        unless @unmade.include?(known)
+          @unmade << known
+          @unmade_readers[known] = @builder.walking_body&.routine
+        end
         nil
+      end
+
+      # +made+, the part +known+ names, was asked for before the walk made it. Where a scene or `func`
+      # body made it and another body asked, that body is walked after the others from the next
+      # build on, when the part is there. Anything else is a part the place can hold before it
+      # is made (Places#note_held_before_made).
+      def walk_reader_later_or_refuse(known, made)
+        reader = @unmade_readers[known]
+        maker = known.key.first == :body ? known.key[1] : nil
+        return @places.note_held_before_made(made) unless maker
+        return @places.note_unmade_body_part(known.key) unless reader && reader != maker && !@places.late_routine?(reader)
+
+        @places.note_late_routine(reader)
       end
 
       def room_of_part(object) = @builder.object_room_holding(object, "the #{object.class} object that setup made")
@@ -488,7 +518,7 @@ module VBlank
         def count_write(value, number)
           choices = @builder.choices
           choices.hold!(value, number)
-          choices.each_room_slot(@handle, choices.members_at(@site), may_be_nil: or_nil?) { |room, slot| room.let_go!(slot) }
+          choices.each_room_slot(@handle, choices.members_at_write(@site), may_be_nil: or_nil?) { |room, slot| room.let_go!(slot) }
         end
       end
     end

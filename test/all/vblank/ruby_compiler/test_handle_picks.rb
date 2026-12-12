@@ -239,6 +239,60 @@ def test_an_array_slot_given_one_of_two_sprites
     end
   end
 
+  # Each of two scene bodies makes a sprite of its own as the game is built; a third reads the local
+  # before the scene that set it last has run, so which sprite it holds is kept as the game plays.
+  def test_a_local_set_by_two_scenes_to_sprites_the_scenes_make_and_read_by_a_third
+    agrees("hero = sprite in two scenes, moved by a third", reads: %i[turn lx], passes: 8) do
+      screen :tiled
+      image(:dot, "#" => :white) { "#{'#' * 8}\n" * 8 }
+      hero = nil
+      turn = 0
+      lx = 0
+      scene :first do
+        hero = sprite :left_dot, image: :dot, at: [8, 16]
+      end
+      scene :second do
+        hero = sprite :right_dot, image: :dot, at: [64, 16]
+      end
+      scene :mover do
+        hero.x += 2
+        lx = hero.x
+      end
+      game_loop do
+        turn += 1
+        call(turn == 1 ? :first : turn == 4 ? :second : :mover)
+      end
+    end
+  end
+
+  # One scene sets the local to the sprite of one side of a test or the other, then moves it.
+  # Each sprite is made once (the scene runs on the first two passes only), as Ruby makes it.
+  def test_a_local_set_to_a_sprite_made_on_each_side_of_a_test_in_a_scene
+    agrees("hero = sprite on each side of a test, then hero.x += 100", reads: %i[turn lx], passes: 4) do
+      screen :tiled
+      image(:dot, "#" => :white) { "#{'#' * 8}\n" * 8 }
+      hero = nil
+      turn = 0
+      lx = 0
+      scene :place do
+        if turn.odd?
+          hero = sprite :a_hero, image: :dot, at: [8, 16]
+        else
+          hero = sprite :b_hero, image: :dot, at: [64, 16]
+        end
+        hero.x += 100
+        lx = hero.x
+      end
+      scene :idle do
+        turn += 0
+      end
+      game_loop do
+        turn += 1
+        call(turn < 3 ? :place : :idle)
+      end
+    end
+  end
+
   def test_a_method_that_returns_one_of_two_sprites
     agrees("def pick; return left if turn.odd?; right; end", reads: %i[turn lx rx], passes: 6) do
       screen :tiled
