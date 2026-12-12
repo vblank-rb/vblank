@@ -267,7 +267,9 @@ module VBlank
       @boot_inits = []         # statements hoisted to program start (hidden state that must start known)
       @kept_widths = {}        # the variables kept a byte or two wide, and at which (see Builder::Variables#keep_narrow)
       @pending_conditions = [] # Conditions built but not yet used; leftovers are orphans
-      @expressions = []        # every expression Value built; the unparented ones are orphans
+      @expressions = []        # every expression Value built, in order; the unparented ones are orphans
+      @forgotten_log = []      # the expressions used since, in order (#forget_expression); a log, so an undo cuts it short
+      @forgotten_expressions = {}.compare_by_identity # the same, by identity, to ask whether one is forgotten
       @untracked_expressions = [] # one list for each open with_expressions_untracked, which takes what the block builds
       @present_nodes = []      # every frame's present-objects node, filled with the full object list at finalize
       @frame_boundaries = []   # each frame's wait node, the anchor the scroll writes are inserted after at finalize
@@ -1234,13 +1236,29 @@ module VBlank
 
     def forget_expression(value)
       # A value used is nearly always one built a moment ago, so it is looked for from the end of the list.
-      [*@untracked_expressions.reverse, @expressions].each do |built|
+      @untracked_expressions.reverse_each do |built|
         index = built.rindex { |each_value| each_value.equal?(value) }
         next unless index
 
         built.delete_at(index)
         return
       end
+      return if @forgotten_expressions.key?(value)
+
+      @forgotten_log << value
+      @forgotten_expressions[value] = true
+    end
+
+    # How long the logs of expressions built and forgotten are, for #truncate_expression_logs.
+    ExpressionLogLengths = Data.define(:built, :forgotten)
+
+    def expression_log_lengths = ExpressionLogLengths.new(@expressions.size, @forgotten_log.size)
+
+    # Takes back the expressions built and forgotten after +lengths+ (#expression_log_lengths),
+    # with no copy of either log: each only grows, so what was added since is the tail.
+    def truncate_expression_logs(lengths)
+      @expressions.slice!(lengths.built..)
+      @forgotten_log.slice!(lengths.forgotten..).each { |value| @forgotten_expressions.delete(value) }
     end
 
     # Runs the block, then forgets every expression it built. For a block of the game's that the
@@ -1258,7 +1276,7 @@ module VBlank
 
     # The expressions built during this build, for the orphaned-expression guardrail.
     def expressions
-      @expressions
+      @expressions.reject { |value| @forgotten_expressions.key?(value) }
     end
 
     # The Conditions still pending at build's end: built but never used. Each did

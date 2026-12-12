@@ -1728,7 +1728,7 @@ module VBlank
       # is known not to be nil, and how many errors of lines left out are kept.
       UndoMark = Data.define(:statements, :expressions, :conditions, :present, :kept_errors, :hoisted)
 
-      def undo_mark = UndoMark.new(statement_mark, @expressions.dup, @pending_conditions.dup, @ruby_compiler_present.dup,
+      def undo_mark = UndoMark.new(statement_mark, expression_log_lengths, @pending_conditions.dup, @ruby_compiler_present.dup,
                                    @ruby_compiler_kept_errors.size, @ruby_compiler_hoisted.size)
 
       # Takes back what was recorded and made since +mark+: a known loop the walk went round that
@@ -1745,7 +1745,7 @@ module VBlank
         @ruby_compiler_kept_errors.slice!(mark.kept_errors..)
         take_round_since(mark.statements)
         forget_routines_hoisted_since(mark.hoisted)
-        @expressions.replace(mark.expressions)
+        truncate_expression_logs(mark.expressions)
         @pending_conditions.replace(mark.conditions)
         @ruby_compiler_present = mark.present.dup
       end
