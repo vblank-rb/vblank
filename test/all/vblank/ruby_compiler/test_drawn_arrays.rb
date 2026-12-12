@@ -715,8 +715,8 @@ class TestDrawnArrays < Minitest::Test
     # Ruby's field then holds an Integer, whose `/` rounds; the pool's keeps a fraction.
     "a whole number given to a field of fractions" => [/A field `sink` of a DrawnFloater drawn as a sprite that holds fractions, then is given whole numbers/,
                                                        proc { |_post| floaters = Array.new(capacity: 2); game_loop { floaters << DrawnFloater.new(1, 2.0, 0.5) if floaters.empty?; floaters.each { |floater| floater.sink = 2 } } }],
-    "a thing kept past the pass" => [/A DrawnDrop of an Array drawn as sprites, kept in a place that lasts past the pass/,
-                                     proc { |_post| drops = Array.new(capacity: 2); @kept = nil; game_loop { drops << DrawnDrop.new(1, 2, 1); drops.each { |drop| @kept = drop } } }],
+    "a thing kept past the pass, in a choice among objects" => [/A DrawnDrop of an Array drawn as sprites, kept in a place that lasts past the pass/,
+                                                                proc { |_post| drops = Array.new(capacity: 2); @kept = nil; @other = DrawnFaller.new(1, 2, 3); game_loop { drops << DrawnDrop.new(1, 2, 1); drops.each { |drop| @kept = drop }; @kept = @other if drops.empty? } }],
     "another method" => [/`max` on the Array `drops` of things drawn as sprites/,
                          proc { |_post| drops = Array.new(capacity: 2); a = 0; game_loop { drops << DrawnDrop.new(1, 2, 1); a = drops.max.x } }],
     "another walk" => [/`each_slice` on the Array `drops` of things drawn as sprites/,

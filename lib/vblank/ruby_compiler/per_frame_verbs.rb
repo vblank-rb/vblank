@@ -483,6 +483,7 @@ module VBlank
         @ruby_compiler_played_onces = played_onces
         @ruby_compiler_changing_sites = changing_sites
         @ruby_compiler_once = {}
+        @ruby_compiler_pool_rooms = {}
         @ruby_compiler_routine_calls = []
         @ruby_compiler_room_classes = room_classes
         @ruby_compiler_rooms = {}
@@ -1112,6 +1113,11 @@ module VBlank
       def note_words(site, words) = @ruby_compiler_places.note_words(site, words)
       def held_kind(site, place) = @ruby_compiler_places.held_kind(site, place)
       def note_held_kind(site, kind) = @ruby_compiler_places.note_held_kind(site, kind)
+
+      # The room of the Array drawn as sprites whose pool is named +name+ (PoolRoom), or nil.
+      def pool_room_named(name) = @ruby_compiler_pool_rooms[name]
+
+      def note_pool_room(name, room) = @ruby_compiler_pool_rooms[name] = room
 
       # The pool the game declared named +name+ (ThingReference), or nil.
       def declared_pool_named(name) = declared_pools.find { |pool| pool.name == name }

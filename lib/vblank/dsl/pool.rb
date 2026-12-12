@@ -1003,11 +1003,32 @@ module VBlank
                                Build.call(unlink_routine), Build.list_push(free_list, Build.var_ref(unlink_var)))
           free_now.else = Build.else_(Build.list_push(retired_list, Build.var_ref(unlink_var)))
           live = Build.binop(:==, Build.list_get(active_list, Build.var_ref(unlink_var)), Build.int(1))
-          [Build.if_(live,
-                     Build.list_set(active_list, Build.var_ref(unlink_var), Build.int(0)),
-                     Build.sub(count_var, Build.int(1)),
-                     free_now)]
+          removal = Build.if_(live,
+                              Build.list_set(active_list, Build.var_ref(unlink_var), Build.int(0)),
+                              Build.sub(count_var, Build.int(1)),
+                              free_now)
+          @removal_nodes = [removal]
+          (@before_removal || []).each { |waiting| @removal_nodes.unshift(waiting) }
+          @removal_nodes
         end
+      end
+
+      # Keeps the things taken out for a game that holds one past the walk that removed it: the
+      # routine that takes a thing out is built after the game's own lines, so those that hold one
+      # can add to it (#before_removal).
+      def keep_removed_things! # :nodoc:
+        @keeps_removed = true
+      end
+
+      def keeps_removed? = @keeps_removed == true # :nodoc:
+
+      # +node+, a statement that runs first when a thing is taken out, its slot in unlink_var.
+      # Added until the routine that takes a thing out is built, which is last where
+      # #keep_removed_things! was asked.
+      def before_removal(node) # :nodoc:
+        (@before_removal ||= []) << node
+        @removal_nodes&.unshift(node)
+        self
       end
 
       # Take everything removed during the walks just ended out of the chain, and free its
@@ -1080,6 +1101,7 @@ module VBlank
           nodes = yield
           builder = @builder
           builder.func(name) { nodes.each { |node| builder.record_statement(node) } }
+          builder.build_last(name) if @keeps_removed && job == :remove
           name
         end
       end

@@ -164,6 +164,9 @@ module VBlank
         when Kinds::Choice
           value.source ? note_flow(site, value.source) : value.members.each { |each| add(site, each.room ? InRoom.new(kind_name: each.kind.name) : known_part(each.object, place)) }
         when ObjectRoom then add(site, InRoom.new(kind_name: value.kind.name))
+        when PoolRoom
+          raise Refused.not_built_yet(place, "#{value.kind_words.sub(/\Aa/, 'A')} of an Array drawn as sprites, kept in a place that " \
+                                             "lasts past the pass beside other objects,")
         when Kinds::Made
           note_flow(site, value.source) if value.source
           # One of a class with no name is in no room, and so is in no choice.

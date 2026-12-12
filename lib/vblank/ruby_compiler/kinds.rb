@@ -1131,6 +1131,10 @@ module VBlank
           super(builder, builder.var(builder.reserve_free_variable_name(name), start), :object, site: site, or_nil: or_nil)
           @room = room
           @counted = counted
+          return unless counted && room.is_a?(PoolRoom)
+
+          room.note_held_past_the_pass
+          room.hold_copy_of_removed(@handle) if room.keeps_removed?
         end
 
         def read
@@ -1157,7 +1161,7 @@ module VBlank
 
           @builder.choices.note_given(@site, value, place) if @site
           slot = slot_written(value)
-          count_write(value, slot) if @counted
+          count_write(value, slot) if @counted && !@room.is_a?(PoolRoom)
           @handle.store!(slot)
           self
         end

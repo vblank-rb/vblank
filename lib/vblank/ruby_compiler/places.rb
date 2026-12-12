@@ -256,6 +256,11 @@ module VBlank
       # handle the body makes: it is walked twice from the next build on (Rehearsal).
       RehearsedBodyKey = Data.define(:routine)
 
+      # A pool of an Array drawn as sprites, by name, that a place keeping one of its things past
+      # the pass and a line taking things out of it are both met in: it copies a thing as it is
+      # taken out (PoolRoom).
+      PoolKeepsRemovedKey = Data.define(:pool_name)
+
       # The name the game loop is walked late under (LateRoutineKey): not a routine of the game's.
       GAME_LOOP_ROUTINE = :"(game loop)"
 
@@ -463,6 +468,11 @@ module VBlank
 
       # Is +routine+ walked after the others in this build?
       def late_routine?(routine) = @known.include?(LateRoutineKey.new(routine: routine))
+
+      # Is the pool named +pool_name+ built to copy a thing as it is taken out?
+      def pool_keeps_removed?(pool_name) = @known.include?(PoolKeepsRemovedKey.new(pool_name: pool_name))
+
+      def note_pool_keeps_removed(pool_name) = @written << PoolKeepsRemovedKey.new(pool_name: pool_name)
 
       # Is +routine+ walked twice in this build (Rehearsal)?
       def rehearsed_body?(routine) = @known.include?(RehearsedBodyKey.new(routine: routine))

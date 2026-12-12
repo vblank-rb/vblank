@@ -117,6 +117,11 @@ module VBlank
       # name.
       ThingKind = Data.define(:pool_name)
 
+      # The pool of an Array drawn as sprites (PoolRoom) whose thing a place that holds nil was
+      # found to be given, by its name: the place keeps the number of the thing's slot
+      # (ObjectReference).
+      PoolThingKind = Data.define(:pool_name)
+
       # A place that has been given nil and nothing else, as far as this build has seen. It takes its
       # kind from the first other value it is given, and the game is built again from the start
       # knowing that kind (Places::HeldKind), since code walked before that read it as nil.
@@ -230,11 +235,12 @@ module VBlank
 
             value.kind
           when ObjectRoom then value.kind.name
+          when PoolRoom then PoolThingKind.new(pool_name: value.pool.name)
           when String then :words
           when Mixed then :number
           when Made
-            # A thing of an Array drawn as sprites is kept by nothing past the pass.
-            value.room.refuse_kept! if value.in_room? && value.room.is_a?(PoolRoom)
+            return PoolThingKind.new(pool_name: value.room.pool.name) if value.in_room? && value.room.is_a?(PoolRoom)
+
             return MadeKind.of(value) if MadeVariable.flaggable?(value)
 
             MadeVariable.move_to_room!(value.kind, @builder, place) unless value.in_room?
@@ -264,6 +270,9 @@ module VBlank
 
           case kind
           when MadeKind then MadeVariable.absent(@builder, name, kind, @site)
+          when PoolThingKind
+            ObjectReference.new(@builder, name, @builder.pool_room_named(kind.pool_name), counted: @counted, start: OrNil::NIL_SLOT,
+                                                                                          or_nil: true, site: @site)
           when ThingKind then ThingReference.new(@builder, name, @builder.declared_pool_named(kind.pool_name), site: @site, or_nil: true)
           when :number, :fraction
             or_nil(@builder.var(name, kind == :number ? 0 : 0.0), kind, absent: Variable.absent_variable(@builder, name, 1, local: @name))
