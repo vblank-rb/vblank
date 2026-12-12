@@ -48,6 +48,53 @@ class TestSizedArrayKeptInASave < Minitest::Test
     assert_equal 0, player[:count]
   end
 
+  def test_a_load_puts_back_an_array_of_mixed_kinds
+    player = played_game(10, :compiled) do
+      items = Array.new(capacity: 6)
+      items << 1
+      items << "B"
+      items << true
+      files = save_data(:game) { keep items }
+      m = count = number = word = flag = 0
+      game_loop do
+        m += 1
+        files[0].save if m == 3
+        if m == 4
+          items << 7
+          items[0] = 99
+          items[1] = false
+        end
+        files[0].load if m == 6
+        count = items.size
+        number = items[0] if items[0] == 1
+        word = 1 if items[1] == "B"
+        flag = 1 if items[2] == true
+      end
+    end
+    # [1, "B", true] saved on pass 3; pass 4 makes [99, false, true, 7]; the load on pass 6 puts the save back.
+    assert_equal [3, 1, 1, 1], [player[:count], player[:number], player[:word], player[:flag]]
+  end
+
+  def test_a_load_puts_back_words_with_a_number_in_them
+    player = played_game(10, :compiled) do
+      items = Array.new(capacity: 4)
+      files = save_data(:game) { keep items }
+      hp = m = count = shown = 0
+      game_loop do
+        m += 1
+        hp += 1
+        items << "HP #{hp}" if m < 3
+        files[0].save if m == 3
+        items << "HP #{hp}" if m == 4
+        files[0].load if m == 6
+        count = items.size
+        shown = 1 if items[count - 1] == "HP 2"
+      end
+    end
+    # ["HP 1", "HP 2"] saved on pass 3; pass 4 adds "HP 4"; the load on pass 6 puts the two back.
+    assert_equal [2, 1], [player[:count], player[:shown]]
+  end
+
   def test_a_load_puts_back_which_items_were_nil
     player = played_game(10, :compiled) do
       slots = [4, nil, 6]
