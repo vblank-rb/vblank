@@ -3,17 +3,10 @@
 require "test_helper"
 require "ruby_answers"
 
-OrderedSpark = Struct.new(:x, :y) do
-  include Comparable
-  def <=>(other) = y <=> other.y
-end
-
 # Array calls that make a new Array or move items, held to Ruby's answers, and the one the console
 # does not run, refused saying what to write.
 class TestArrayVerbs < Minitest::Test
   include RubyAnswers
-
-  private def answer_parts = [*super, "OrderedSpark"]
 
   def test_unshift_puts_the_item_first
     agrees("marks.unshift", reads: %i[marks first last], passes: 5) do
@@ -116,17 +109,6 @@ class TestArrayVerbs < Minitest::Test
         marks << n if marks.size < 4
         marks.fill(n)
         total += marks.sum
-      end
-    end
-  end
-
-  def test_min_with_a_count_of_objects_says_to_sort
-    refused("min(2) of objects", /`min` with a count cannot run on the console.*`sort!`/m) do
-      screen :bitmap
-      sparks = Array.new(capacity: 8)
-      game_loop do
-        sparks << OrderedSpark.new(1, 2) if sparks.size < 8
-        low = sparks.min(2)
       end
     end
   end

@@ -183,18 +183,50 @@ class TestSortOrder < Minitest::Test
   end
   # rubocop:enable Performance/CompareWithBlock
 
-  def test_min_or_max_of_a_count_is_refused
-    error = assert_raises(VBlank::RubyCompiler::Refused) do
-      built_program do
-        spots = Array.new(capacity: 3)
-        game_loop do
-          spots << AnswerLow.new(1, 2) if spots.empty?
-          spots.min(2)
-        end
+# `min(n)` and `max(n)` of things make a new Array of the n smallest or biggest by `<=>`, the
+# smallest first for `min` and the biggest first for `max`, and all of them where there are fewer.
+def test_min_or_max_of_a_count_of_things_answers_as_ruby_does
+  agrees("spots.min(2) and spots.max(2) of things", reads: %i[low high many first_x], passes: 5) do
+    spots = Array.new(capacity: 6)
+    low = high = many = first_x = 0
+    n = 0
+    game_loop do
+      n += 1
+      spots << AnswerLow.new(n, (n * 7) % 11) if spots.size < 5
+      low = spots.min(2).last.x
+      high = spots.max(2).first.x
+      many = spots.min(9).size
+      first_x = spots.first.x
+    end
+  end
+end
+
+  # The count is a number the game works out, and the copy held the things a pass before: the Array
+  # they came from changes between passes, and the copy keeps what it held when it was made.
+  def test_min_of_a_count_the_game_works_out_keeps_the_things_it_took
+    agrees("spots.min(count) kept in a local", reads: %i[sum_x kept_size], passes: 6) do
+      spots = Array.new(capacity: 6)
+      sum_x = kept_size = 0
+      n = 0
+      game_loop do
+        n += 1
+        spots << AnswerLow.new(n, (n * 5) % 7) if spots.size < 5
+        lowest = spots.max(n % 4)
+        spots.pop if n % 2 == 0
+        sum_x = lowest.sum(&:x)
+        kept_size = lowest.size
       end
     end
+  end
 
-    assert_match(/`min\(2\)`/, error.message)
+  def test_a_negative_count_of_min_stops_as_ruby_raises
+    stops("spots.min(-1) of things", /negative size \(-1\)/, passes: 2) do
+      spots = Array.new(capacity: 3)
+      game_loop do
+        spots << AnswerLow.new(1, 2) if spots.empty?
+        spots.min(-1)
+      end
+    end
   end
 
   # `eql?` stays Struct's, every field, as Ruby's Comparable defines none: two things level by y

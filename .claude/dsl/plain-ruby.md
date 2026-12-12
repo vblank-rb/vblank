@@ -588,7 +588,7 @@ end
   Comparable alone, the same thing only; otherwise every field. `eql?` is always every field.
   A comparing block to `sort!`, `min`, `max` or `minmax` is read by the same rule as `<=>`, and
   a block or `<=>` that records anything (a change) is refused, since it runs once while
-  building. `min(2)` is refused. The thing `min` or `max` hands back is, as a test, whether the
+  building. `min(2)` of things is built (a room of its own for the copy, `ArrayReorders#extremes_of_objects_copy`). The thing `min` or `max` hands back is, as a test, whether the
   Array held any thing (`Thing#found`, read by `Steps.game_test?`), as Ruby's nil is falsy;
   `min`/`max` in a routine a walk may call is refused, as a sort there is.
 - Ruby's other Array methods (`insert`, `map`) are refused by
@@ -800,7 +800,7 @@ saying which it holds, and a read walks each kind on its own side of a branch on
 (`test_call_by_made_name.rb`, `test_made_names_held.rb`). So are `for` over an Array the game keeps, a `step` the game works out, `map` on a Range
 that ends at a game number, `next` on an Enumerator made in setup (StopIteration leaves the `loop do` it is in) and `break` with a
 value out of a `while` the game runs (nil where its test ends it); `test_loop_forms.rb` holds those.
-`min` with a count of an Array of objects is refused saying to sort (`test_array_verbs.rb`), while `sort!` of things with no `<=>` stops the game as Ruby does once
+`min` and `max` with a count of an Array of objects are held to Ruby in `test_sort_order.rb`, and `sort!` of things with no `<=>` stops the game as Ruby does once
 two are held (`test_sort_with_no_order.rb`).
 A Hash the game keeps refuses a new key, `delete`, `dup` and a key the game works out, saying what to write
 (`test_hash_calls_refused.rb`).

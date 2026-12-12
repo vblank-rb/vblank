@@ -204,6 +204,51 @@ module VBlank
         taken(copy)
       end
 
+      # `min(count)` or `max(count)` of +room+, an Array of objects: a new Array of the same
+      # objects, held once more each, put in the order of their own `<=>` (the smallest first, and
+      # for `max` the biggest first) and cut to +count+ or to all of them where there are fewer.
+      # It is made where the line runs, so it lets go of the objects the line held last time
+      # first. Ruby gives no order for items that compare level; these stay in the order the
+      # Array holds them.
+      def extremes_of_objects_copy(node, room, name, count)
+        if count.is_a?(Integer) && count.negative?
+          return @builder.stop_here!("#{place(node)}: negative size (#{count}) (ArgumentError)")
+        end
+
+        # rubocop:disable Style/NumericPredicate -- the game's test
+        stop_where(count < 0) { "#{place(node)}: negative size (ArgumentError)" } if count.is_a?(DSL::Value)
+        # rubocop:enable Style/NumericPredicate
+        copy = object_copy_of_room(node, room)
+        copy.clear
+        size = @builder.hidden_variable(:copy)
+        size.store!(room.size)
+        @builder.repeat(size) { |at| copy.push(room.read(at), place(node)) }
+        sort_by_comparison(node, copy, nil)
+        reverse_items(node, copy) if name == :max
+        keep = @builder.hidden_variable(:copy)
+        keep.store!(count)
+        (copy.size < count).open_branch
+        keep.store!(copy.size)
+        @builder.close_branch
+        @builder.repeat(copy.size - keep) { |at| copy.let_go_at(keep + at) }
+        copy.truncate(keep)
+        taken(copy)
+      end
+
+      # The Array of objects that the line at +node+ makes from +room+'s objects: a room of its
+      # own, the size of +room+'s, made once for the line.
+      def object_copy_of_room(node, room)
+        site = @builder.variable_site([:object_copy, node.location.end_offset].freeze, place(node))
+        @builder.made_object_copies.fetch(site) do
+          settings = ArraySettings::Given.new(capacity: room.capacity, width: :word, fast: nil)
+      label = :"copy_on_line_#{place(node).to_s[/\d+\z/]}"
+      @builder.made_object_copies[site] = ObjectArrayRoom.new(
+        @builder, [], object_kind: room.object_room.kind, label: label, written: node.slice.lines.first.strip,
+                      settings: settings, learnt: nil, sized: true, place: place(node), site: [:array_item, site].freeze
+      )
+        end
+      end
+
       # `unshift` at +node+ of +room+: +value+ goes in as `<<` puts it, at the end, and the last
       # item then turns to the front, which moves every other item one place along.
       def unshift_array_item(node, room, value)

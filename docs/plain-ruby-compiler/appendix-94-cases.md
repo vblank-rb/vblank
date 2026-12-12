@@ -81,7 +81,7 @@ choices and tagged values: 17 rows rest on one of them. If every one of those 17
 | An Array of `Data` objects that game code changes | Ruby | 4 | S | Kept by value |
 | `min_by` and other methods a pool does not have | Ruby | 4 | P | |
 | Sort an Array of Structs inside a walk of it | Ruby | 4 | | Ruby's walk by index |
-| `sparks.min(2)` | Warns | 4 | R | A copy |
+| `sparks.min(2)` | Ruby | 4 | | A copy in a room of its own |
 | `s.clamp(low, high)` with things of no Array | Ruby | 4 | P | |
 | A `<=>` that adds fields | Ruby | 4 | | `<=>` walked like any method |
 | `sort!` on Structs with no `<=>` | Ruby | 4 | K | Ruby's ArgumentError, a stop where it runs |

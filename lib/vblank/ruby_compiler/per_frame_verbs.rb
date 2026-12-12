@@ -493,6 +493,7 @@ module VBlank
         @choices = Choices.new(self, @ruby_compiler_places)
         @state_names = StateNames.new
         @ruby_compiler_scenes_by_name = []
+        @ruby_compiler_object_copies = {}
         @ruby_compiler_scenes_known = false
         @ruby_compiler_late_scenes_by_name = []
         @ruby_compiler_made_names = []
@@ -1159,6 +1160,10 @@ module VBlank
 
       # The Arrays that per-frame code makes (MadeArrays).
       attr_reader :made_arrays
+
+      # The Arrays of objects that lines of per-frame code make from another Array's objects, by
+      # the site of the line (ArrayReorders#object_copy_of_room).
+      def made_object_copies = @ruby_compiler_object_copies
 
       # The places that hold one of several Arrays (ArrayPools).
       attr_reader :array_pools

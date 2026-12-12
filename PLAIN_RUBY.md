@@ -958,7 +958,7 @@ end
 <details>
 <summary><code>marks.unshift(9)</code>, <code>marks.sort</code>, <code>marks.uniq</code> and <code>marks.min(2)</code></summary>
 
-`unshift` puts the item first and moves the others along. `sort`, `uniq` and `min` or `max` with a count make a new Array, in a room of its own that holds as many items as `marks` can. The Array of `sort` and `min(2)` is in order, the smallest first; `uniq` keeps the first of each. All four give Ruby's answer, for whole numbers and fractions. A count below 0 stops the game, as in Ruby. These are not built for an Array of your own objects, or for an Array that may hold `nil`.
+`unshift` puts the item first and moves the others along. `sort`, `uniq` and `min` or `max` with a count make a new Array, in a room of its own that holds as many items as `marks` can. The Array of `sort` and `min(2)` is in order, the smallest first; `uniq` keeps the first of each. All four give Ruby's answer, for whole numbers and fractions. A count below 0 stops the game, as in Ruby. `min` and `max` with a count are built for an Array of your own objects too: the new Array holds the same objects, in the order of their `<=>`. `sort` and `uniq` are not built for an Array of your own objects, and none of the four for an Array that may hold `nil`.
 
 ```ruby
 screen :bitmap
@@ -1722,49 +1722,6 @@ spots = Array.new(capacity: 8)
 game_loop do
   spots << Spot.new(1, 2) if spots.size < 8
   spots.each { |s| draw_rect_at s.x, s.y, 1, 1, :red }
-end
-```
-
-</details>
-
-<details>
-<summary>Don't: <code>sparks.min(2)</code>. Do: sort, then walk the first two</summary>
-
-`min(2)` makes a new Array, and the game keeps no room for one.
-
-Refused:
-
-```ruby
-Spark = Struct.new(:x, :y) do
-  include Comparable
-  def <=>(other) = y <=> other.y
-end
-screen :bitmap
-sparks = Array.new(capacity: 8)
-game_loop do
-  sparks << Spark.new(1, 2) if sparks.size < 8
-  low = sparks.min(2)
-end
-```
-
-VBlank says:
-
-```
-`min` with a count cannot run on the console.
-It makes a new Array of the smallest items, which the console does not make.
-To fix this, sort the Array with `sort!` and read the first items.
-```
-
-Write instead:
-
-```ruby
-Spark = Struct.new(:x, :y)
-screen :bitmap
-sparks = Array.new(capacity: 8)
-game_loop do
-  sparks << Spark.new(1, 2) if sparks.size < 8
-  sparks.sort_by! { |s| s.y }
-  sparks.each_with_index { |s, i| draw_rect_at s.x, s.y, 1, 1, :red if i < 2 }
 end
 ```
 

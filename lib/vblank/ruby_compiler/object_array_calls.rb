@@ -42,6 +42,7 @@ module VBlank
         in [:last] then read_object_item(node, room, -1, name)
         in [:size | :length | :count] then room.size
         in [:empty?] then array_empty(room)
+        in [:min | :max, Integer | DSL::Value => count] then extremes_of_objects_copy(node, room, name, count)
         in [:nil? | :!] | [:== | :eql? | :===, nil] then false
         in [:!=, nil] then true
         in [:frozen?] then array_frozen(node, room)
