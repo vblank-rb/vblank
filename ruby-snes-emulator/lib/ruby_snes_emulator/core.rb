@@ -29,6 +29,13 @@ module RubySNESEmulator
   # made and played in any Ractor.
   class Core
     # libretro's names for the memories, and the probe patch's own (core/bsnes-vblank-probe.patch).
+    # What one bsnes console holds that Ruby cannot see, in bytes: it allocates the memory itself, and
+    # the whole of it is touched as the console starts. Measured as the resident memory a process gains
+    # for each console it keeps (test_core_memory.rb holds the count this makes the collector allow).
+    # Told to the collector (Frontend#note_native_memory) so a console nobody destroyed is collected,
+    # and its finalizer shuts it, before consoles pile up.
+    NATIVE_BYTES = 150 * 1024 * 1024
+
     SAVE_RAM = 0
     SYSTEM_RAM = 2
     VIDEO_RAM = 3
@@ -423,6 +430,7 @@ module RubySNESEmulator
       loaded = @frontend.load_game(File.expand_path(rom_path), File.binread(rom_path))
       raise ArgumentError, "bsnes would not load #{rom_path}" unless loaded
 
+      @frontend.note_native_memory(NATIVE_BYTES)
       @frontend.set_controller_port_device(0, JOYPAD)
     end
   end

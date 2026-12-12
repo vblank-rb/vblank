@@ -235,6 +235,8 @@ struct frontend {
 
     char *game_path;
     void *game_data;            /* the cartridge's bytes, kept while the core holds it */
+
+    size_t native_bytes;        /* what the core holds that Ruby was told of (#note_native_memory) */
 };
 
 static _Thread_local struct frontend *current;
@@ -405,6 +407,8 @@ static void shut(struct frontend *f)
     if (f->started) WITH_CURRENT(f, f->call.deinit());
     dlclose(f->library);
     f->library = NULL;
+    rb_gc_adjust_memory_usage(-(ssize_t)f->native_bytes);
+    f->native_bytes = 0;
     f->game_loaded = false;
     f->started = false;
 }
@@ -562,6 +566,18 @@ static VALUE frontend_initialize(VALUE self, VALUE library, VALUE system_dir, VA
 }
 
 /* Loads the game at +path+, whose bytes are +bytes+: true when the core took it. */
+/* Tells Ruby's collector how much memory the core keeps for itself, which it cannot see: the core
+ * allocates it, not Ruby. Without this a console nobody closed costs the collector nothing, so it
+ * runs rarely and the consoles pile up until the machine swaps. Taken back as the core is shut. */
+static VALUE frontend_note_native_memory(VALUE self, VALUE bytes)
+{
+    struct frontend *f = open_frontend(self);
+    size_t more = NUM2SIZET(bytes);
+    f->native_bytes += more;
+    rb_gc_adjust_memory_usage((ssize_t)more);
+    return Qnil;
+}
+
 static VALUE frontend_load_game(VALUE self, VALUE path, VALUE bytes)
 {
     struct frontend *f = open_frontend(self);
@@ -793,6 +809,7 @@ void libretro_frontend_define(VALUE outer)
     rb_define_method(frontend, "memory_write", frontend_memory_write, 3);
     rb_define_method(frontend, "serialize", frontend_serialize, 0);
     rb_define_method(frontend, "unserialize", frontend_unserialize, 1);
+    rb_define_method(frontend, "note_native_memory", frontend_note_native_memory, 1);
     rb_define_method(frontend, "close", frontend_close, 0);
     rb_define_method(frontend, "closed?", frontend_closed_p, 0);
 }
