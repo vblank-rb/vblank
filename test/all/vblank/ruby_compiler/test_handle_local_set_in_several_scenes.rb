@@ -50,28 +50,30 @@ class TestHandleLocalSetInSeveralScenes < Minitest::Test
     assert_equal [0, 0, white], [screen.pixel(10, 18), screen.pixel(2, 2), screen.pixel(66, 18)]
   end
 
-  # Ruby gives the body the handle the body that ran last set. The game keeps which one it is, but
-  # the sprite this body makes below the read is not there yet where the body reads the local.
-  def test_a_scene_reading_a_local_set_to_handles_the_scenes_make_is_refused_naming_the_line
-    error = assert_raises(VBlank::RubyCompiler::Refused) do
-      compiled_program do
-        screen :tiled
-        image(:dot, "#" => :white) { "#{'#' * 8}\n" * 8 }
-        hero = nil
-        scene :first do
-          hero = sprite :left_hero, image: :dot, at: [8, 16]
-        end
-        scene :second do
-          hero.x = 30
-          hero = sprite :right_hero, image: :dot, at: [64, 16]
-        end
-        which = var :which, 1
-        game_loop { call({ 0 => :first, 1 => :second }, number: :which) }
+  # Ruby gives the body the handle the body that ran last set, then the body sets the local to a
+  # sprite it makes below the read: the body is walked twice, the first time to make the sprite.
+  def test_a_scene_reading_a_local_before_the_line_that_sets_it_to_a_sprite_it_makes
+    program = compiled_program do
+      screen :tiled
+      image(:dot, "#" => :white) { "#{'#' * 8}\n" * 8 }
+      hero = nil
+      seen = var :seen, 0
+      scene :first do
+        hero = sprite :left_hero, image: :dot, at: [8, 16]
+      end
+      scene :second do
+        hero.x += 30
+        seen = hero.x
+        hero = sprite :right_hero, image: :dot, at: [64, 16]
+      end
+      which = var :which, 0
+      game_loop do
+        call({ 0 => :first, 1 => :second }, number: :which)
+        which = 1
       end
     end
 
-    assert_includes error.message, "test_handle_local_set_in_several_scenes.rb:66"
-    assert_includes error.message, "before this line in the same body"
+    assert_equal 38, game_player.run(program, frames: 2).var(:seen)
   end
 
   # A local set once (by one scene) and read by the loop or another scene builds as it always did.

@@ -447,6 +447,67 @@ def test_an_array_slot_given_one_of_two_sprites
     end
   end
 
+  # A body reads the local before the line that sets it: Ruby gives it what the body that ran
+  # before left, then the body sets it to a sprite it makes.
+  def test_a_body_reading_a_local_before_the_line_that_sets_it_to_a_sprite_it_makes
+    agrees("hero moved, then hero = sprite, in one scene", reads: %i[turn lx rx], passes: 6) do
+      screen :tiled
+      image(:dot, "#" => :white) { "#{'#' * 8}\n" * 8 }
+      hero = nil
+      turn = 0
+      lx = 0
+      rx = 0
+      scene :first do
+        hero = sprite :left_dot, image: :dot, at: [8, 16]
+      end
+      scene :second do
+        hero.x += 2
+        lx = hero.x
+        hero = sprite :right_dot, image: :dot, at: [64, 16]
+      end
+      scene :mover do
+        hero.x += 2
+        rx = hero.x
+      end
+      game_loop do
+        turn += 1
+        call(turn == 1 ? :first : turn == 3 ? :second : :mover)
+      end
+    end
+  end
+
+  # The sprite the body makes below the read is made on either side of a test.
+  def test_a_body_reading_a_local_before_a_test_that_sets_it_to_a_sprite_on_each_side
+    agrees("hero moved, then hero = a sprite on each side of a test", reads: %i[turn lx rx], passes: 5) do
+      screen :tiled
+      image(:dot, "#" => :white) { "#{'#' * 8}\n" * 8 }
+      hero = nil
+      turn = 0
+      lx = 0
+      rx = 0
+      scene :first do
+        hero = sprite :left_dot, image: :dot, at: [8, 16]
+      end
+      scene :second do
+        hero.x += 2
+        lx = hero.x
+        if turn == 2
+          hero = sprite :a_dot, image: :dot, at: [64, 16]
+        else
+          hero = sprite :b_dot, image: :dot, at: [96, 16]
+        end
+      end
+      scene :mover do
+        hero.x += 2
+        rx = hero.x
+      end
+      game_loop do
+        turn += 1
+        call(turn == 1 ? :first : turn == 2 ? :second : :mover)
+      end
+    end
+  end
+
   def test_a_method_that_returns_one_of_two_sprites
     agrees("def pick; return left if turn.odd?; right; end", reads: %i[turn lx rx], passes: 6) do
       screen :tiled

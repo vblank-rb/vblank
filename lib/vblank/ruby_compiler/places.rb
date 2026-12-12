@@ -252,6 +252,10 @@ module VBlank
       # A `func` or `scene` that is walked after the others (#note_used_before_made).
       LateRoutineKey = Data.define(:routine)
 
+      # A `func` or `scene` body that reads a place before the line in it that gives the place a
+      # handle the body makes: it is walked twice from the next build on (Rehearsal).
+      RehearsedBodyKey = Data.define(:routine)
+
       # The name the game loop is walked late under (LateRoutineKey): not a routine of the game's.
       GAME_LOOP_ROUTINE = :"(game loop)"
 
@@ -459,6 +463,12 @@ module VBlank
 
       # Is +routine+ walked after the others in this build?
       def late_routine?(routine) = @known.include?(LateRoutineKey.new(routine: routine))
+
+      # Is +routine+ walked twice in this build (Rehearsal)?
+      def rehearsed_body?(routine) = @known.include?(RehearsedBodyKey.new(routine: routine))
+
+      # +routine+ is walked twice from the next build on.
+      def note_rehearsed_body(routine) = @written << RehearsedBodyKey.new(routine: routine)
 
       # +routine+ is walked after the others from the next build on.
       def note_late_routine(routine) = @written << LateRoutineKey.new(routine: routine)

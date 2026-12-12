@@ -121,6 +121,19 @@ module VBlank
         end
       end
 
+      # Runs the block, a walk the build takes back (Rehearsal): what it asked for or found missing
+      # is asked again by the walk that stays.
+      def while_rehearsing
+        asked = @first_asked.dup
+        unmade = @unmade.dup
+        readers = @unmade_readers.dup
+        yield
+      ensure
+        @first_asked = asked
+        @unmade = unmade
+        @unmade_readers = readers
+      end
+
       # The members the place at +site+ may hold, as far as the builds before and this one have seen, by number.
       def members_at(site)
         members = held_at(site).filter_map { |known| member(known) }.uniq(&:first).sort_by(&:first)
@@ -333,6 +346,7 @@ module VBlank
         maker = known.key.first == :body ? known.key[1] : nil
         return @places.note_held_before_made(made) unless maker
         reader ||= Places::GAME_LOOP_ROUTINE
+        return @places.note_rehearsed_body(maker) if reader == maker && !@places.rehearsed_body?(maker)
         return @places.note_unmade_body_part(known.key) unless reader != maker && !@places.late_routine?(reader)
 
         @places.note_loop_gates(@builder.scene_gates_now) if reader == Places::GAME_LOOP_ROUTINE

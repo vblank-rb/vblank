@@ -60,6 +60,7 @@ require_relative "ruby_compiler/changing_numbers" # Numbers setup hands on that 
 require_relative "ruby_compiler/known_seed"        # The places a settled build knew, kept for the next build
 require_relative "ruby_compiler/once_allow_list"  # Whether a once may run while the game builds
 require_relative "ruby_compiler/once"             # Parts made once in per-frame code
+require_relative "ruby_compiler/rehearsal"        # A body walked twice, to make its handles first
 require_relative "ruby_compiler/order"            # Ruby's order of evaluation, kept for values read later
 require_relative "ruby_compiler/exits"            # Leaving a method or block part way
 require_relative "ruby_compiler/making"           # Objects made in per-frame code

@@ -1760,6 +1760,34 @@ module VBlank
         @ruby_compiler_present = mark.present.dup
       end
 
+      # Runs the block, the walk of the body of +routine+. A body noted as one that reads a place
+      # before the line that gives it a handle it makes (Rehearsal) is walked twice: the first walk
+      # makes the handles and is taken back, and the second is handed them.
+      def walk_body_rehearsed(routine, &walk)
+        return walk.call unless routine && @ruby_compiler_places.rehearsed_body?(routine)
+
+        mark = undo_mark
+        rehearsal = @ruby_compiler_rehearsal = Rehearsal.new
+        choices.while_rehearsing { walk.call }
+        # A sprite's declaration is recorded where the verb ran and is made once, so it stays.
+        declared = (recorded_after(mark.statements) || []).flat_map { |statement| statement.walk.select { |node| node.kind == :object } }
+        undo_to(mark)
+        declared.each { |node| mark.statements.container.add_child(node) }
+        rehearsal.replay!
+        walk.call
+      ensure
+        @ruby_compiler_rehearsal = nil
+      end
+
+      # The answer of the verb called at +offset+ in a walk, +made+ computing it: where the body is
+      # walked twice (#walk_body_rehearsed), the handle the first walk made, in the walk after it.
+      def rehearsed_handle(offset, &made)
+        rehearsal = @ruby_compiler_rehearsal or return made.call
+        return made.call.tap { |handle| rehearsal.note_made(offset, handle) if Rehearsal.handle?(handle) } if rehearsal.recording?
+
+        rehearsal.next_made(offset) || made.call
+      end
+
       # Drops the routines #hoist_into_routine made after the first +kept+: the calls to them were
       # taken back with the statements (#undo_to), and a routine nothing calls would stay in the
       # cartridge and take a place in the console's quick memory. Walking what was taken back again
@@ -2100,7 +2128,9 @@ module VBlank
         places.note_root(binding)
         proc do |*given|
           builder.keeping_walk_error do
-            builder.with_unused_tests_dropped { Walk.new(builder, found, binding, places, settings, self_object: binding.receiver, routine: routine).compile(given, read_where_used: read_where_used) }
+            builder.walk_body_rehearsed(routine) do
+              builder.with_unused_tests_dropped { Walk.new(builder, found, binding, places, settings, self_object: binding.receiver, routine: routine).compile(given, read_where_used: read_where_used) }
+            end
           end
           nil
         end

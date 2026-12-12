@@ -1909,7 +1909,8 @@ end
         @builder.note_part_reset(place(node)) if name == :start_over && receiver.equal?(@builder)
         forget_known_fields! unless verb_keeps_known_fields?(receiver, name)
         booted = @builder.boot_count
-        answer = @builder.noting_verb_error { Calls.apply(receiver, name, arguments, keywords) }
+        applied = -> { @builder.noting_verb_error { Calls.apply(receiver, name, arguments, keywords) } }
+        answer = @routine && receiver.equal?(@builder) && !library_walk? ? @builder.rehearsed_handle([@found.file, node.location.start_offset], &applied) : applied.call
         @places.note_call(@builder.statement_mark.last, @routine) if calls_routine
         @builder.record_sprite_start_again(answer, booted) if name == :sprite && @routine && receiver.equal?(@builder)
         # A verb that draws or records gives back the node it made, which VBlank's own code never
