@@ -255,7 +255,7 @@ class TestCollectionRows < Minitest::Test
   end
 
   def test_hash_dup_merge_and_select
-    refused("h.dup, h.merge, h.select", /A block given to `select` of a Hash that gives a test the game works out/, on: :compiled) do
+    agrees("h.dup, h.merge, h.select", reads: %i[m], passes: 4, on: COMPILER) do
       h = { a: 1, b: 2 }
       k = m = 0
       game_loop do

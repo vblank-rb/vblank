@@ -205,8 +205,6 @@ class TestKnownHashes < Minitest::Test
     "a default made by a block" => [/on Hash/, proc { h = Hash.new { |hash, key| hash[key] = 4 }; m = 0; game_loop { m += h[:a] } }],
     "a key with its own eql" => [/on Hash/, proc { h = { KnownHashKey.new => 3 }; m = 0; game_loop { m += h[:a] || 1 } }],
     "a key asked for with its own eql" => [/on Hash/, proc { h = { a: 3 }; key = KnownHashKey.new; m = 0; game_loop { m += h[key] || 1 } }],
-    "a walk left part way" => [/leaves part way/, proc { h = { 2 => 3, 4 => 5 }; m = 0; game_loop { h.each { |key, value| break if m > 3; m += value } } }],
-    "a long walk" => [/more than 64 items/, proc { h = (0..70).to_h { |at| [at, at] }; m = 0; game_loop { h.each { |_, value| m += value } } }],
     "another question" => [/given to `min_by`/, proc { h = { a: 3 }; m = 0; game_loop { m += h.min_by { |_, value| value }[1] } }]
   }.freeze
 

@@ -103,7 +103,6 @@ module VBlank
         copy = hash.each_key.to_h { |key| [key, hash_item(node, hash, key)] }
         others.each { |other| other.each_key { |key| copy[key] = hash_item(node, other, key) } }
         copy.select! { |key, _item| kept.include?(key) } if kept
-        refuse_not_built!(node, "A copy of a Hash of more than #{Loops::MOST_ROUNDS_WRITTEN_OUT} items") if copy.size > Loops::MOST_ROUNDS_WRITTEN_OUT
         made_by_line(node, copy, copied: true, kept_by_tests: tests)
       end
 
@@ -220,7 +219,6 @@ module VBlank
         refuse_gained_keys!(node, hash, "`#{node.name}`")
         jump = block.body && leaving_jump(block.body)
         refuse_not_built!(jump, "`#{jump.slice.split.first}` out of the block of `#{node.name}`") if jump
-        refuse_not_built!(node, "A walk of a Hash of more than #{Loops::MOST_ROUNDS_WRITTEN_OUT} items") if hash.size > Loops::MOST_ROUNDS_WRITTEN_OUT
         # `select`, `filter` and `reject` hand the key and the value as two; `map` and `sum` hand
         # the pair.
         one_name = !HASH_FILTERS.include?(node.name) && parameter_names(block, taking_apart: true).size == 1
@@ -400,18 +398,29 @@ module VBlank
         added = played_present_keys(hash) - hash.keys
         refuse_walk_order!(node, added) if added.size > 1
         added.each { |key| pairs << [key, nil] }
-        refuse_not_built!(node, "A walk of a Hash of more than #{Loops::MOST_ROUNDS_WRITTEN_OUT} items") if pairs.size > Loops::MOST_ROUNDS_WRITTEN_OUT
         present = lambda do |at|
           key = pairs[at].first
           present_flag(node, hash, key)
         end
         item = lambda do |at|
-          refuse_not_built!(node, "A walk of a Hash that the game leaves part way") if played?(at)
+          return walked_table_pair(node, hash, pairs, WALKS.fetch(name), at) if played?(at)
+
           held = hash_item(node, hash, pairs[at].first)
           note_item_used(held, hash)
           { pair: [pairs[at].first, held], key: pairs[at].first, value: held }.fetch(WALKS.fetch(name))
         end
         Loops::Rounds.new(count: pairs.size, values: ->(_at) { [] }, item: item, present: played_present_keys(hash).empty? ? nil : present)
+      end
+
+      # The key or the value, or the pair (+wanted+), of round +at+ of a walk the game runs of a
+      # Hash of
+      # +pairs+ that setup made and no line changes: read from a table of the keys and one of the items.
+      def walked_table_pair(node, hash, pairs, wanted, at)
+        refuse_not_built!(node, "A walk of a Hash that the game changes and leaves part way") if hash_changed?(hash)
+
+        key = wanted == :value ? nil : walked_item(node, pairs.map(&:first), at)
+        held = wanted == :key ? nil : walked_item(node, pairs.map(&:last), at)
+        { pair: [key, held], key: key, value: held }.fetch(wanted)
       end
 
       # Ruby walks a Hash in the order its keys were added, which two keys the game adds as it plays

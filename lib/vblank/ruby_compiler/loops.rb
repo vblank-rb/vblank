@@ -1282,7 +1282,8 @@ module VBlank
           counted_loop(node, block, rounds, answer)
           answer.variable ? answer.variable.read : settled(kept, node)
         end
-        return played.call if played?(count) || (count > MOST_ROUNDS_WRITTEN_OUT && !array_of_handles?(receiver) && !only_images?(block))
+        long = count > MOST_ROUNDS_WRITTEN_OUT && !array_of_handles?(receiver) && !only_images?(block) && !hash_of_variables?(receiver)
+        return played.call if played?(count) || long
 
         known_loop(played, finished: ->(answer) { answer.broke ? answer.given : receiver }) do |round|
           count.times do |at|
@@ -1311,6 +1312,10 @@ module VBlank
 
         receiver.all? { |item| item.is_a?(DSL::Table) || (item.is_a?(DSL::Value) && item.handle?) }
       end
+
+      # Is +receiver+ a Hash whose items the game changes? Each is a variable of its own, which a
+      # loop cannot index, so its walk is written out however many keys it has.
+      def hash_of_variables?(receiver) = receiver.instance_of?(Hash) && hash_changed?(receiver)
 
       # Does a counted walk the game runs over +rounds+ go round at least once: is its count known
       # and above nought?
@@ -1388,7 +1393,7 @@ module VBlank
           unset_made_since(scope, before, kept: kept)
           collection
         end
-        return played.call if played?(rounds.count) || rounds.count > MOST_ROUNDS_WRITTEN_OUT
+        return played.call if played?(rounds.count) || (rounds.count > MOST_ROUNDS_WRITTEN_OUT && !hash_of_variables?(collection))
 
         known_loop(played, finished: ->(answer) { answer.broke ? answer.given : collection }) do |round|
           rounds.count.times { |at| break if round.call { body.call(at) } == :break }
