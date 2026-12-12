@@ -756,7 +756,6 @@ class TestCompiledArrays < Minitest::Test
   REFUSED = {
     "whole numbers and fractions" => [/holds whole numbers and fractions/, proc { q = [1, 2.5]; game_loop { q[0] = 1 } }],
     "a fraction into whole numbers" => [/holds whole numbers, then is given a fraction/, proc { q = [1]; game_loop { q[0] = 1.5 } }],
-    "a number and then a Symbol into nil" => [/then is given a Symbol/, proc { q = [nil]; game_loop { q[0] = 1; q << :a } }],
     "a write at the size" => [/which makes it longer/, proc { q = [1]; game_loop { q[1] = 2 } }],
     "a slice" => [/`\[\]` on an Array that the game changes, written this way/, proc { a = 0; q = [1]; game_loop { q[0] = 1; a = q[0, 1].size } }],
     "map" => [/`map` on an Array/, proc { q = [1]; game_loop { q[0] = 1; q.map { |x| x } } }],

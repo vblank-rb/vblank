@@ -193,11 +193,16 @@ class TestFlagArrays < Minitest::Test
     end
   end
 
-  def test_flags_and_symbols_in_one_array_are_refused
-    refused("[true, :a]", /An Array that holds true or false and Symbols/, on: :compiled) do
+  def test_flags_and_symbols_in_one_array_are_built
+    agrees("[true, :a]", reads: %i[m trues as], passes: 6, on: COMPILER) do
       items = [true, :a]
-      m = 0
-      game_loop { m += 1; items[0] = false }
+      m = trues = as = 0
+      game_loop do
+        m += 1
+        items[0] = false if m == 3
+        trues += 1 if items[0] == true
+        as += 1 if items[1] == :a
+      end
     end
   end
 

@@ -284,7 +284,11 @@ SEARCH_FROM_CURSOR_AT = 16
 
       # May the field +name+ hold true or false at one time and a whole number at another (Kinds::Mixed)?
       # So is a field that holds a String beside them (#mixed_words?).
-      def mixed?(name) = @builder.mixed?(field_site(name)) || mixed_words?(name)
+      def mixed?(name) = @builder.mixed?(field_site(name)) || mixed_words?(name) || mixed_symbol?(name)
+
+      # May the field +name+ hold a Symbol beside true or false or a whole number? Its number is
+      # the Symbol's number then, and the byte beside it is SYMBOL.
+      def mixed_symbol?(name) = @builder.mixed_symbol?(field_site(name))
 
       # May the field +name+ hold a String beside true or false or a whole number? Its number is the
       # String's number in the game's table then, and the byte beside it is WORDS.
@@ -460,6 +464,8 @@ SEARCH_FROM_CURSOR_AT = 16
         refuse_other_object!(name, value, place) if value.is_a?(Kinds::Made) || Kinds::MadeVariable.keepable?(value)
         return note_mixed_words_given(name) if field == :words && !value.nil? && Kinds::Variable.mixable?(value)
         return write_mixed_words(name, slot, value, place) if mixing_words?(name, field, value)
+        return note_mixed_symbol_given(name) if field == :state && !value.nil? && Kinds::Variable.mixable?(value)
+        return write_mixed_symbol(name, slot, value, place) if mixing_symbol?(field, value)
         return write_words(name, slot, value, place) if field == :words
         return write_mixed_nil(name, slot, place) if value.nil? && mixed?(name)
         return write_mixed(name, slot, value, place) if mixing?(name, field, value)
@@ -551,7 +557,7 @@ SEARCH_FROM_CURSOR_AT = 16
         tag.discard!
         item.discard!
         words = mixed_words?(name) ? words_of(name).dup.freeze : nil
-        Kinds::Mixed.new(@builder, item, tag, nilable: mixed_nil?(name), words: words, source: FieldWords.new(self, name))
+        Kinds::Mixed.new(@builder, item, tag, nilable: mixed_nil?(name), words: words, source: FieldWords.new(self, name), symbol: mixed_symbol?(name))
       end
 
       # What the field +name+, which holds one of several objects, gives, +item+ being its number.
@@ -635,6 +641,7 @@ SEARCH_FROM_CURSOR_AT = 16
         kind = @builder.held_kind(field_site(name), place)
         kind = nil if kind.is_a?(String) && !room_named?(kind)
         kind = :number if kind == :words && mixed_words?(name)
+        kind = :number if kind == :state && mixed_symbol?(name)
         kind ||= sample.is_a?(FieldOfKind) ? sample.kind : (sample.nil? ? nil : kind_given(name, sample, place))
         set_kind(name, kind, place) if kind
         @builder.choices.note_given(field_site(name), sample, place) if kind == :choice && !sample.is_a?(FieldOfKind)
@@ -686,6 +693,7 @@ SEARCH_FROM_CURSOR_AT = 16
         return value.room ? value.room.kind.name : value.kind if value.is_a?(Kinds::OrNil)
         return :number if value.is_a?(Kinds::Mixed)
         return(mixed_words?(name) ? :number : :words) if Kinds::WordsVariable.holds?(value)
+        return :number if mixed_symbol?(name) && (value.is_a?(Symbol) || value.is_a?(Kinds::State))
         return :choice if value.is_a?(Kinds::Choice) || Kinds.read_only_handle?(value) || (Kinds::MadeVariable.keepable?(value) && !@builder.room_class?(value.class))
 
         if value.is_a?(Kinds::Made) || Kinds::MadeVariable.keepable?(value)
@@ -765,6 +773,38 @@ SEARCH_FROM_CURSOR_AT = 16
         Kinds::WordsVariable.holds?(value) || (value.is_a?(Kinds::Mixed) && value.words?)
       end
       private :mixing_words?
+
+      # Is +value+ a Symbol, or a place that may hold one, given to a field of kind +field+ that
+      # holds true or false or a whole number?
+      def mixing_symbol?(field, value)
+        return false unless %i[flag number].include?(field)
+
+        value.is_a?(Symbol) || value.is_a?(Kinds::State) || (value.is_a?(Kinds::Mixed) && value.symbol?)
+      end
+      private :mixing_symbol?
+
+      # The field +name+, which holds Symbols, is given true or false or a whole number: the next
+      # build keeps a Symbol beside them, and this build, which is thrown away, goes no further.
+      def note_mixed_symbol_given(name)
+        @builder.note_mixed_symbol(field_site(name))
+        nil
+      end
+      private :note_mixed_symbol_given
+
+      # +value+, a Symbol or a place that may hold one, written into the field +name+ of the object
+      # in slot +slot+, which holds true or false or a whole number: the Symbol's number in the
+      # number, and SYMBOL in the byte beside it.
+      def write_mixed_symbol(name, slot, value, place)
+        @builder.note_mixed_symbol(field_site(name))
+        become_mixed!(name)
+        return write_mixed(name, slot, value, place) if value.is_a?(Kinds::Mixed)
+
+        slot = stepped(:slot, slot)
+        @tags.fetch(name)[slot] = Kinds::Mixed::SYMBOL
+        number = value.is_a?(Symbol) ? @builder.state_number(value, place) : value.handle
+        write_number(@lists.fetch(name), @field_kinds.fetch(name), slot, number, place)
+      end
+      private :write_mixed_symbol
 
       # The field +name+, which holds Strings, is given true or false or a whole number: the next
       # build keeps a String beside them, and this build, which is thrown away, goes no further.

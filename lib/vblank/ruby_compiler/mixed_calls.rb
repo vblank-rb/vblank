@@ -25,6 +25,8 @@ module VBlank
         return kind if %i[number flag].include?(kind)
         # A String is never equal to a number or to true or false.
         return :words if arguments.first.instance_of?(String)
+        # So is a Symbol.
+        return :symbol if arguments.first.is_a?(Symbol)
 
         refuse_not_built!(node, "`#{name}` of a value that is true or false, then a number, and #{Kinds::Variable.class_words(arguments.first)},")
       end
@@ -37,6 +39,7 @@ module VBlank
         return mixed_compared_with_mixed(node, receiver, name, arguments.first) if Walk::VALUE_COMPARES.include?(name) && arguments.one? && mixed?(arguments.first)
 
         return mixed_words_call(node, receiver, name, arguments, keywords) if receiver.words?
+        return mixed_symbol_call(node, receiver, name, arguments, keywords) if receiver.symbol?
 
         compared = mixed_compare_kind(node, name, arguments)
         played_branch(node, receiver.number_test, [], wanted: true, answer_name: :mixed_answer) do |holds_number|
@@ -65,6 +68,18 @@ module VBlank
         end
       end
 
+      # +name+ asked of +receiver+, which may hold a Symbol: a Symbol is asked as a state is, and
+      # anything else as the rest is.
+      def mixed_symbol_call(node, receiver, name, arguments, keywords)
+        played_branch(node, receiver.symbol_test, [], wanted: choice_answer_wanted?(node, name), answer_name: :mixed_answer) do |holds_symbol|
+          if holds_symbol
+            apply(node, receiver.symbol_read, name, arguments, keywords)
+          else
+            mixed_call(node, receiver.without_symbol, name, arguments, keywords)
+          end
+        end
+      end
+
       # +name+ asked of +receiver+ with +arguments+ where one holds a String as the game plays and
       # the receiver is not a number or true or false: a verb that draws it, or a String of the
       # game's compared with it. Anything else is NOT_ANSWERED.
@@ -89,6 +104,19 @@ module VBlank
 
         played_branch(node, other.words_test, [], wanted: true, answer_name: :mixed_answer) do |holds_words|
           holds_words ? words_call(node, other.words_read, name, [receiver], {}) : name == :!=
+        end
+      end
+
+      # +name+ asked of a Symbol written in the game with +arguments+ where one holds a Symbol as
+      # the game plays: they are equal where the other holds a Symbol of that name. Anything else is
+      # NOT_ANSWERED.
+      def mixed_symbol_argument_call(node, receiver, name, arguments, keywords)
+        other = arguments.first
+        return Walk::NOT_ANSWERED unless receiver.is_a?(Symbol) && mixed?(other) && arguments.one? && keywords.empty? && Walk::VALUE_COMPARES.include?(name)
+        return name == :!= unless other.symbol?
+
+        played_branch(node, other.symbol_test, [], wanted: true, answer_name: :mixed_answer) do |holds_symbol|
+          holds_symbol ? apply(node, receiver, name, [other.symbol_read], {}) : name == :!=
         end
       end
 
@@ -140,6 +168,9 @@ module VBlank
         answer = mixed_words_argument_call(node, receiver, name, arguments, keywords)
         return answer unless answer.equal?(Walk::NOT_ANSWERED)
 
+        answer = mixed_symbol_argument_call(node, receiver, name, arguments, keywords)
+        return answer unless answer.equal?(Walk::NOT_ANSWERED)
+
         kind = Kinds.of(receiver)
         comparing = Walk::VALUE_COMPARES.include?(name)
         return Walk::NOT_ANSWERED unless arguments.one? && keywords.empty? && %i[number fraction flag].include?(kind) && (comparing || ARITHMETIC.include?(name) || ORDERING.include?(name))
@@ -151,6 +182,15 @@ module VBlank
             if !holds_words then mixed_argument_call(node, receiver, name, [other.without_words], keywords)
             elsif comparing then name == :!=
             else @builder.stop_here!(mixed_flag_operand_message(node, receiver, name, "String"))
+            end
+          end
+        end
+        if other.symbol?
+          # A Symbol is never equal to a number or to true or false, and stops arithmetic.
+          return played_branch(node, other.symbol_test, [], wanted: true, answer_name: :mixed_answer) do |holds_symbol|
+            if !holds_symbol then mixed_argument_call(node, receiver, name, [other.without_symbol], keywords)
+            elsif comparing then name == :!=
+            else @builder.stop_here!(mixed_flag_operand_message(node, receiver, name, "Symbol"))
             end
           end
         end
@@ -219,6 +259,26 @@ module VBlank
           return played_branch(node, other.words_test, [], wanted: true, answer_name: :mixed_answer) do |holds_words|
             if holds_words then name == :!=
             else mixed_compared_with_mixed(node, receiver, name, other.without_words)
+            end
+          end
+        end
+
+        if receiver.symbol?
+          return played_branch(node, receiver.symbol_test, [], wanted: true, answer_name: :mixed_answer) do |holds_symbol|
+            if !holds_symbol then mixed_compared_with_mixed(node, receiver.without_symbol, name, other)
+            elsif other.symbol?
+              played_branch(node, other.symbol_test, [], wanted: true, answer_name: :mixed_answer) do |other_holds_symbol|
+                other_holds_symbol ? apply(node, receiver.symbol_read, name, [other.symbol_read], {}) : name == :!=
+              end
+            else name == :!=
+            end
+          end
+        end
+        if other.symbol?
+          # A Symbol is equal only to a Symbol.
+          return played_branch(node, other.symbol_test, [], wanted: true, answer_name: :mixed_answer) do |holds_symbol|
+            if holds_symbol then name == :!=
+            else mixed_compared_with_mixed(node, receiver, name, other.without_symbol)
             end
           end
         end

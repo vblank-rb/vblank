@@ -31,19 +31,37 @@ module VBlank
         # String's number then, one numbering for the whole game (PerFrameVerbs#words_number).
         WORDS = 3
 
+        # What the kind byte holds where the place holds a Symbol: the number's slot holds the
+        # Symbol's number then, the one a place that holds only Symbols keeps.
+        SYMBOL = 5
+
         attr_reader :handle, :tag, :words
 
         # +nilable+ where the place may hold nil too: its handle is 0 then, and its byte NIL.
         # +words+ are the Strings the place may hold, or nil where it holds none, and +source+ the
-        # place (Variable) that a String worked out from a read of it is made from.
-        def initialize(builder, handle, tag, nilable: false, words: nil, source: nil)
+        # place (Variable) that a String worked out from a read of it is made from. +symbol+ where
+        # the place may hold a Symbol.
+        def initialize(builder, handle, tag, nilable: false, words: nil, source: nil, symbol: false)
           @builder = builder
           @handle = handle
           @tag = tag
           @nilable = nilable
           @words = words
           @source = source
+          @symbol = symbol
         end
+
+        # May the place hold a Symbol?
+        def symbol? = @symbol
+
+        # The same place read where it is known not to hold a Symbol.
+        def without_symbol = Mixed.new(@builder, @handle, @tag, nilable: @nilable, words: @words, source: @source)
+
+        # A test of whether the place holds a Symbol now.
+        def symbol_test = DSL::Condition.new(@builder, IR::Build.binop(:==, @tag.node, IR::Build.int(SYMBOL)))
+
+        # The Symbol it holds, where it holds one: a state, which a name is compared with by number.
+        def symbol_read = State.new(handle: DSL::Value.new(@builder, @handle.node).tap(&:discard!))
 
         def nilable? = @nilable
 
@@ -51,10 +69,10 @@ module VBlank
         def words? = !@words.nil?
 
         # The same place read where it is known not to be nil.
-        def without_nil = Mixed.new(@builder, @handle, @tag, words: @words, source: @source)
+        def without_nil = Mixed.new(@builder, @handle, @tag, words: @words, source: @source, symbol: @symbol)
 
         # The same place read where it is known not to hold a String.
-        def without_words = Mixed.new(@builder, @handle, @tag, nilable: @nilable)
+        def without_words = Mixed.new(@builder, @handle, @tag, nilable: @nilable, symbol: @symbol)
 
         # A test of whether the place holds a String now.
         def words_test = DSL::Condition.new(@builder, IR::Build.binop(:==, @tag.node, IR::Build.int(WORDS)))
@@ -79,7 +97,12 @@ module VBlank
         def flag = DSL::Condition.new(@builder, IR::Build.binop(:!=, @handle.node, IR::Build.int(0)))
 
         # Ruby's truth of it: a number or String is always true, so only a flag may be false.
-        def truth = words? ? number_test | words_test | flag : number_test | flag
+        def truth
+          answer = number_test | flag
+          answer |= words_test if words?
+          answer |= symbol_test if symbol?
+          answer
+        end
 
         # The nodes of the IR that reading it reads.
         def nodes = [@handle.node, @tag.node]

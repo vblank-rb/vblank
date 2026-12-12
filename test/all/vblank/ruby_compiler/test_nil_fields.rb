@@ -585,20 +585,21 @@ class TestNilFields < Minitest::Test
     end
   end
 
-  REFUSED = {
-    "two kinds after nil" => [/holds .* given/, proc do
-      @foe = NilFieldFoe.new(1)
-      k = 0
+  # A field that holds nil, a number and a Symbol keeps nil, the number and the Symbol as values of
+  # the byte beside it.
+  def test_a_field_of_two_kinds_beside_nil_is_built
+    agrees("nil, 3, then :none", reads: %i[k threes nones nils], passes: 9, on: COMPILER) do
+      k = threes = nones = nils = 0
       game_loop do
         k += 1
-        @foe = NilFieldFoe.new(k)
-        @foe.hp = 3 if k == 2
-        @foe.hp = :none if k == 3
+        foe = NilFieldFoe.new(k)
+        foe.hp = 3 if k % 3 == 2
+        foe.hp = :none if k % 3 == 0
+        threes += foe.hp if foe.hp == 3
+        nones += 1 if foe.hp == :none
+        nils += 1 if foe.hp.nil?
+        @kept = foe
       end
-    end]
-  }.freeze
-
-  def test_fields_of_two_kinds_beside_nil_are_refused
-    REFUSED.each { |name, (phrase, game)| refused(name, phrase, on: :compiled, &game) }
+    end
   end
 end
