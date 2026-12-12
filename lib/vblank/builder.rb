@@ -29,7 +29,7 @@ require_relative "builder/drawing"
 require_relative "builder/places"
 require_relative "builder/spotlights"  # The circle a spotlight lights, a row at a time
 require_relative "builder/variables"
-VBlank.require_game_file "builder/control_flow"
+require_relative "builder/control_flow"
 require_relative "builder/scenes"
 require_relative "builder/scene_parts"         # A scene class's parts, made in its initialize
 require_relative "builder/collision"

@@ -428,12 +428,15 @@ module VBlank
         # Not saved: a load made half way through a step would start the job with its first step skipped.
         add_part_member(:var, stepping.name, framework: true, saved: false)
         job = DSL::PassJob.new(self, routine: routine, running: running, stepping: stepping)
+        # This file runs as plain Ruby, so the writes and the test are made with explicit calls:
+        # `stepping = 1` would only move a local name, and `running == 1` would be a test nothing
+        # branched on.
         declare_func(routine, wrote: name ? "each_pass :#{name}" : "each_pass") do
-          stepping = 1
+          stepping.store!(1)
           job.with_step_being_built { yield(job) }
-          stepping = 0
+          stepping.store!(0)
         end
-        declare_func(:"#{routine}_tick") { call routine if running == 1 }
+        declare_func(:"#{routine}_tick") { emit_conditional(:eq, running.name, 1) { call routine } }
         @per_pass_routines << :"#{routine}_tick"
         @pass_jobs[name || routine] = job
       end
