@@ -9,6 +9,23 @@ module VBlank
       # whole number each, as they were where the text was made.
       Template = Data.define(:parts) do
         def slot_count = parts.count { |part| part.is_a?(Integer) }
+
+        # The Template of +text+, words made of known pieces (PlayedText#pieces), and the numbers
+        # the game works out that go in its slots, in order, as [template, numbers].
+        def self.of_text(text, place)
+          numbers = []
+          parts = text.pieces.map do |piece|
+            next piece if piece.is_a?(String)
+            raise Refused.not_built_yet(place, "A String that holds text the game works out in a place it is kept in,") unless piece.is_a?(DSL::Value)
+
+            numbers << piece
+            numbers.size - 1
+          end
+          [new(parts: parts.freeze), numbers]
+        end
+
+        # How many numbers a place that may hold any of +strings+ keeps beside the String's number.
+        def self.slots_needed(strings) = strings.grep(self).map(&:slot_count).max || 0
       end
 
       # A String the game picks as it plays from Strings it knows when it is built: a place read
@@ -87,28 +104,7 @@ module VBlank
           @consumed = false
           @being_read = 0
           @derived_from = []
-          @slots = []
-          make_slots(@strings.grep(Template).map(&:slot_count).max || 0)
-        end
-
-        # The variables beside the place that hold the numbers of its Templates, made as far as
-        # +count+ of them.
-        private def make_slots(count)
-          (@slots.size...count).each do |at|
-            made = @builder.var(@builder.reserve_free_variable_name(:"#{@handle.name}_slot#{at}"), 0)
-            @builder.note_variable_with_no_var_line(made.name)
-            @builder.note_pass_local(made.name) if @set_each_pass
-            @builder.note_set_each_pass(made.name) if @set_each_pass
-            @slots << made
-          end
-        end
-
-        def note_set_each_pass
-          super
-          @slots.each do |slot|
-            @builder.note_pass_local(slot.name)
-            @builder.note_set_each_pass(slot.name)
-          end
+          make_slots(Template.slots_needed(@strings))
         end
 
         # The Strings the place may hold now.
@@ -148,33 +144,15 @@ module VBlank
           known = value.is_a?(Words) ? value.strings : [value]
           known.each { |each| note_given(each, place) }
           value.consume! if value.is_a?(Words)
-          copy_slots(value) if value.is_a?(Words)
+          copy_slots(value.slots) if value.is_a?(Words)
           @handle.store!(value.is_a?(Words) ? value.handle : @builder.words_number(value, place))
           self
-        end
-
-        # The numbers of the Templates of +words+ go into the slots of this place.
-        private def copy_slots(words)
-          make_slots(words.slots.size)
-          words.slots.each_with_index { |slot, at| @slots[at].store!(slot) unless slot.name == @slots[at].name }
         end
 
         # Words with numbers in them, made from +text+'s pieces: the Template is one more String
         # of the table, and each number goes into a slot beside the String's number.
         private def write_template(text, place)
-          numbers = []
-          parts = text.pieces.map do |piece|
-            next piece if piece.is_a?(String)
-            raise Refused.not_built_yet(place, "A String that holds text the game works out in a place it is kept in,") unless piece.is_a?(DSL::Value)
-
-            numbers << piece
-            numbers.size - 1
-          end
-          template = Template.new(parts: parts.freeze)
-          make_slots(numbers.size)
-          numbers.each_with_index { |number, at| @slots[at].store!(number) }
-          note_given(template, place)
-          @handle.store!(@builder.words_number(template, place))
+          note_given(store_template(text, place, @handle), place)
           self
         end
 

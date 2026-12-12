@@ -769,7 +769,7 @@ module VBlank
       # The item of +room+'s Array at +given+, or nil where there is none.
       def read_or_nil(node, room, given)
         inside, at = place_in_array(node, room, given)
-        item_where(node, room, inside) { |value, absent| store_item(room, at, value, absent) }
+        item_where(node, room, inside) { |value, absent, slots| store_item(room, at, value, absent, slots) }
       end
 
       # A test of whether +room+'s Array has an item at +given+, and the item's place from the front.
@@ -788,9 +788,10 @@ module VBlank
       end
 
       # The item of +room+'s Array at +at+ put in +value+, and whether it is nil in +absent+.
-      def store_item(room, at, value, absent)
+      def store_item(room, at, value, absent, slots = [])
         value.store!(room.read_number(at))
         absent&.store!(room.or_nil? ? room.absent_at(at) : 0)
+        slots.zip(room.slots_at(at)).each { |kept, number| kept.store!(number) if number } unless slots.empty?
       end
 
       # An item of +room+'s Array where +test+ holds, put by the block in the variables it is handed, and nil
@@ -807,12 +808,13 @@ module VBlank
         if room.kind == :state
           room.names ? room.names.each { |name| @builder.state_names.note(value.name, name) } : @builder.state_names.note_any(value.name)
         end
+        slots = room.words? ? room.slot_holders : []
         test.open_branch
-        yield value, absent
+        yield value, absent, slots
         @builder.close_branch
         return value if other
 
-        return room.words_read(value, with_nil: true) if room.words?
+        return room.words_read(value, with_nil: true, slots: slots) if room.words?
         return room.read_handle_choice_or_nil(value, absent) if room.handles?
 
         Kinds::OrNil.new(room.kind, value, absent: absent)
@@ -1174,7 +1176,7 @@ module VBlank
       def kind_given_to_array(value)
         return value.kind if or_nil?(value)
 
-        return :words if value.instance_of?(String)
+        return :words if value.instance_of?(String) || Kinds::WordsVariable.template_text?(value)
         return :handle if Kinds.read_only_handle?(value) || (value.is_a?(Kinds::Choice) && value.members.all? { |each| Kinds.read_only_handle?(each.object) })
 
         Kinds.of(value)
@@ -1221,8 +1223,8 @@ module VBlank
 
         site = nil_answer_site(node, name)
         if @builder.nil_answer_site?(site) || room.or_nil? || room.nil_in_item?
-          return item_where(node, room, !array_empty(room)) do |value, absent|
-            store_item(room, from == :back ? room.size - 1 : 0, value, absent)
+          return item_where(node, room, !array_empty(room)) do |value, absent, slots|
+            store_item(room, from == :back ? room.size - 1 : 0, value, absent, slots)
             room.drop(from)
           end
         end

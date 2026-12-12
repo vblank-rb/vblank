@@ -83,7 +83,7 @@ module VBlank
       # The item numbered +number+: one of the Strings the Array holds, and nil where
       # +with_nil+, a place past the end. The number is copied once, since a read walks
       # its call once for each String.
-      def words_read(number, with_nil: false)
+      def words_read(number, with_nil: false, slots: [])
         strings = with_nil ? [*@words, nil].uniq : @words
         kept = number
         if number.is_a?(DSL::Value) && !number.handle?
@@ -106,6 +106,11 @@ module VBlank
 
       # What says whether the item at +at+ is nil: 1 where it is.
       def absent_at(at) = @absent.entry(@builder, at).tap(&:discard!)
+
+      # A table holds no words with numbers in them: none of the numbers a Template keeps.
+      def slot_holders = []
+
+      def slots_at(_at) = []
     end
 
     # The tables of a build (ArrayTable), one for each run of values however many Arrays and names hold it. One

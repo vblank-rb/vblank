@@ -128,6 +128,7 @@ SEARCH_FROM_CURSOR_AT = 16
         @lists = {}
         @absent_lists = {}
         @tags = {}
+        @slot_lists = {}
         @field_kinds.each_key { |name| declare_field(name) }
         builder.record_at_boot do
           @holders = builder.declare_list(:"#{base}_holders", capacity: capacity, full_of: 0)
@@ -145,7 +146,7 @@ SEARCH_FROM_CURSOR_AT = 16
       # the made-on list's, for each object.
       def memory_bytes
         widths = @field_kinds.sum { |name, field| field ? IR::KeptWidths::BYTES.fetch(width_of_field(name, field), 4) : 0 }
-        @capacity * (widths + @absent_lists.size + @tags.size + 8)
+        @capacity * (widths + @absent_lists.size + @tags.size + (4 * @slot_lists.values.sum(&:size)) + 8)
       end
 
       # The lists a save record keeps for the room: each field's, the lists that say which fields
@@ -155,7 +156,7 @@ SEARCH_FROM_CURSOR_AT = 16
       def saved_lists
         return nil if holds_objects?
 
-        [*@lists.values, *@absent_lists.values, *@tags.values, @holders, @made_on]
+        [*@lists.values, *@absent_lists.values, *@tags.values, *@slot_lists.values.flatten, @holders, @made_on]
       end
 
       # Each field, with its kind, or the name of the class of what it holds (FieldOfKind).
@@ -167,7 +168,7 @@ SEARCH_FROM_CURSOR_AT = 16
       end
 
       # Is +name+ one of the room's lists?
-      def list?(name) = [*@lists.values, *@absent_lists.values, *@tags.values, @holders, @made_on].any? { |list| list.name == name }
+      def list?(name) = [*@lists.values, *@absent_lists.values, *@tags.values, *@slot_lists.values.flatten, @holders, @made_on].any? { |list| list.name == name }
 
       # The class with its article, as a message names it.
       def kind_words = Kinds::Variable.kind_words(@kind)
@@ -445,7 +446,7 @@ SEARCH_FROM_CURSOR_AT = 16
         case kind
         when :flag then DSL::Condition.new(@builder, IR::Build.binop(:!=, item.node, IR::Build.int(0)))
         when :state then Kinds::State.new(handle: item)
-        when :words then Kinds::Words.new(handle: item, strings: words_of(name).dup.freeze, source: FieldWords.new(self, name))
+        when :words then Kinds::Words.new(handle: item, strings: words_of(name).dup.freeze, source: FieldWords.new(self, name), slots: slot_reads(name, slot))
         when :object then Kinds::Made.in_room(held_room(name), item).tap { |made| made.source = field_site(name) }
         else item
         end
@@ -557,7 +558,16 @@ SEARCH_FROM_CURSOR_AT = 16
         tag.discard!
         item.discard!
         words = mixed_words?(name) ? words_of(name).dup.freeze : nil
-        Kinds::Mixed.new(@builder, item, tag, nilable: mixed_nil?(name), words: words, source: FieldWords.new(self, name), symbol: mixed_symbol?(name))
+        Kinds::Mixed.new(@builder, item, tag, nilable: mixed_nil?(name), words: words, source: FieldWords.new(self, name), symbol: mixed_symbol?(name),
+                                              slots: slot_reads(name, slot))
+      end
+
+      # Does the field +name+ hold Strings, alone or beside numbers?
+      def holds_words?(name) = @field_kinds[name] == :words || mixed_words?(name)
+
+      # The numbers of a Template that field +name+ of the object in slot +slot+ holds, read now.
+      def slot_reads(name, slot)
+        (@slot_lists[name] || []).map { |list| list[slot].tap(&:discard!) }.freeze
       end
 
       # What the field +name+, which holds one of several objects, gives, +item+ being its number.
@@ -692,7 +702,7 @@ SEARCH_FROM_CURSOR_AT = 16
         refuse_object_outside_room!(value.made.kind, place) if value.is_a?(Kinds::OrNil) && value.made
         return value.room ? value.room.kind.name : value.kind if value.is_a?(Kinds::OrNil)
         return :number if value.is_a?(Kinds::Mixed)
-        return(mixed_words?(name) ? :number : :words) if Kinds::WordsVariable.holds?(value)
+        return(mixed_words?(name) ? :number : :words) if Kinds::WordsVariable.given?(value)
         return :number if mixed_symbol?(name) && (value.is_a?(Symbol) || value.is_a?(Kinds::State))
         return :choice if value.is_a?(Kinds::Choice) || Kinds.read_only_handle?(value) || (Kinds::MadeVariable.keepable?(value) && !@builder.room_class?(value.class))
 
@@ -732,9 +742,16 @@ SEARCH_FROM_CURSOR_AT = 16
         named = :"#{ObjectRoom.list_base(@kind)}_#{name.to_s.delete('@')}"
         beside = %i[number fraction].include?(kind) && or_nil?(name) && !@absent_lists.key?(name)
         tagged = %i[number flag].include?(kind) && mixed?(name) && !@tags.key?(name)
-        return if @lists.key?(name) && !beside && !tagged
+        slotted = holds_words?(name) && (@slot_lists[name]&.size || 0) < Kinds::Template.slots_needed(words_of(name))
+        return if @lists.key?(name) && !beside && !tagged && !slotted
 
         @builder.record_at_boot do
+          if slotted
+            made = (@slot_lists[name] ||= [])
+            (made.size...Kinds::Template.slots_needed(words_of(name))).each do |at|
+              made << @builder.declare_list(:"#{named}_slot#{at}", capacity: @capacity, width: :word, full_of: 0)
+            end
+          end
           @lists[name] ||= @builder.declare_list(named, capacity: @capacity, width: width_of_field(name, kind), holds: kind == :fraction ? 0.0 : nil, full_of: 0)
           @absent_lists[name] = @builder.declare_list(:"#{named}_is_nil", capacity: @capacity, width: :byte, full_of: 0) if beside
           @tags[name] = @builder.declare_list(:"#{named}_kind", capacity: @capacity, width: :byte, full_of: 0) if tagged
@@ -770,7 +787,7 @@ SEARCH_FROM_CURSOR_AT = 16
       def mixing_words?(_name, field, value)
         return false unless %i[flag number].include?(field)
 
-        Kinds::WordsVariable.holds?(value) || (value.is_a?(Kinds::Mixed) && value.words?)
+        Kinds::WordsVariable.given?(value) || (value.is_a?(Kinds::Mixed) && value.words?)
       end
       private :mixing_words?
 
@@ -819,15 +836,19 @@ SEARCH_FROM_CURSOR_AT = 16
       # number: the String's number in the number, and WORDS in the byte beside it.
       def write_mixed_words(name, slot, value, place)
         become_mixed_words!(name)
+        text = Kinds::WordsVariable.template_text?(value)
         words = value.is_a?(Kinds::Words) ? value.strings : (value.is_a?(Kinds::Mixed) ? value.words : [value])
         Kinds::WordsVariable.refuse_growth_from_itself!(place, value, FieldWords.new(self, name), words_of(name))
-        words.each { |each| note_words_given(name, each, place) }
-        return write_mixed(name, slot, value, place) if value.is_a?(Kinds::Mixed)
+        words.each { |each| note_words_given(name, each, place) } unless text
+        if value.is_a?(Kinds::Mixed)
+          slot = stepped(:slot, slot)
+          store_slots(name, slot, value.slots) if value.words?
+          return write_mixed(name, slot, value, place)
+        end
 
-        value.consume! if value.is_a?(Kinds::Words)
         slot = stepped(:slot, slot)
         @tags.fetch(name)[slot] = Kinds::Mixed::WORDS
-        write_number(@lists.fetch(name), @field_kinds.fetch(name), slot, value.is_a?(Kinds::Words) ? value.handle : @builder.words_number(value, place), place)
+        write_number(@lists.fetch(name), @field_kinds.fetch(name), slot, words_number_written(name, slot, value, place), place)
       end
       private :write_mixed_words
 
@@ -923,17 +944,40 @@ end
       # +value+, a String, a picked String, or nil, written into the field +name+ of the object in
       # slot +slot+: the number of the String in the game's table, in a byte.
       def write_words(name, slot, value, place)
-        unless value.nil? || Kinds::WordsVariable.holds?(value)
+        unless value.nil? || Kinds::WordsVariable.given?(value)
           raise Refused.not_built_yet(place, "A field of #{kind_words} that holds a String, then is given #{Kinds::Variable.class_words(value)},")
         end
 
         Kinds::WordsVariable.refuse_growth_from_itself!(place, value, FieldWords.new(self, name), words_of(name))
-        (value.is_a?(Kinds::Words) ? value.strings : [value]).each { |words| note_words_given(name, words, place) }
-        value.consume! if value.is_a?(Kinds::Words)
         slot = stepped(:slot, slot)
-        @lists.fetch(name)[slot] = value.is_a?(Kinds::Words) ? value.handle : @builder.words_number(value, place)
+        @lists.fetch(name)[slot] = words_number_written(name, slot, value, place)
       end
       private :write_words
+
+      # The number of +value+ in the game's table of Strings, which a field +name+ keeps for the
+      # object in slot +slot+. Where +value+ is words with numbers in them, those go into the
+      # field's slot lists, and a Template is the entry in the table.
+      def words_number_written(name, slot, value, place)
+        if Kinds::WordsVariable.template_text?(value)
+          template, numbers = Kinds::Template.of_text(value, place)
+          note_words_given(name, template, place)
+          store_slots(name, slot, numbers)
+          return @builder.words_number(template, place)
+        end
+
+        (value.is_a?(Kinds::Words) ? value.strings : [value]).each { |words| note_words_given(name, words, place) }
+        value.consume! if value.is_a?(Kinds::Words)
+        store_slots(name, slot, value.slots) if value.is_a?(Kinds::Words)
+        value.is_a?(Kinds::Words) ? value.handle : @builder.words_number(value, place)
+      end
+      private :words_number_written
+
+      # +numbers+, those of a Template, put in the slot lists of the field +name+ at +slot+.
+      def store_slots(name, slot, numbers)
+        lists = @slot_lists[name] || []
+        numbers.each_with_index { |number, at| lists[at][slot] = number if lists[at] }
+      end
+      private :store_slots
 
       # +words+ may be held by the field +name+ from here on. One a line has already read the field
       # for makes the game be built again from the start knowing it.
@@ -944,6 +988,9 @@ end
         reading = (@words_being_read ||= Hash.new(0))[name].positive?
         Kinds::WordsVariable.refuse_unending!(place) if reading
         @builder.note_words(field_site(name), words) if (@words_consumed ||= {})[name]
+        # The lists that hold a Template's numbers are made before the game starts, so a Template
+        # with more numbers than they hold is known from the start of the next build.
+        @builder.note_words(field_site(name), words) if words.is_a?(Kinds::Template) && words.slot_count > (@slot_lists[name]&.size || 0)
         known << words
       end
       private :note_words_given

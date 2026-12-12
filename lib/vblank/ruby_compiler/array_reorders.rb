@@ -136,7 +136,7 @@ module VBlank
           tag = @builder.hidden_variable(:copy)
           tag.store!(room.tag_at(at))
         end
-        [number, absent, tag]
+        [number, absent, tag, room.is_a?(ArrayRoom) ? room.hold_slots(at) : []]
       end
 
       # The item +held+ (#hold_item) put at +at+.
@@ -144,6 +144,7 @@ module VBlank
         room.put_number(at, held.first)
         room.put_absent(at, held[1]) if held[1]
         room.put_tag(at, held[2]) if held[2]
+        room.put_slots(at, held[3]) if held[3]&.any?
       end
 
       # A new Array made where +node+ is, holding the items of +room+ (a number the game works out

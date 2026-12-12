@@ -94,6 +94,7 @@ module VBlank
         @handles = array.select { |item| Kinds.read_only_handle?(item) }
         @words_consumed = false
         @words_being_read = 0
+        @slot_lists = []
         @array = array
         @label = label
         @written = written
@@ -170,7 +171,7 @@ end
       end
 
       # Is +value+ a String, a picked one, or a place that may hold one?
-      def words_given?(value) = Kinds::WordsVariable.holds?(value) || (value.is_a?(Kinds::Mixed) && value.words?)
+      def words_given?(value) = Kinds::WordsVariable.given?(value) || (value.is_a?(Kinds::Mixed) && value.words?)
 
       # Is +value+ a Symbol, or a place that may hold one?
       def symbol_given?(value) = value.is_a?(Symbol) || value.is_a?(Kinds::State) || (value.is_a?(Kinds::Mixed) && value.symbol?)
@@ -250,7 +251,7 @@ end
       def guessed? = @added_to && @settings.capacity.nil?
 
       # The bytes of memory its items take.
-      def memory_bytes = capacity * (IR::KeptWidths::BYTES.fetch(item_width, 4) + (@absent ? 1 : 0) + (@tag ? 1 : 0))
+      def memory_bytes = capacity * (IR::KeptWidths::BYTES.fetch(item_width, 4) + (@absent ? 1 : 0) + (@tag ? 1 : 0) + (4 * @slot_lists.size))
 
       # The list a save record keeps for the Array, made now where nothing has made it yet, or nil where the Array needs more than
       # a list of its items: it may hold nil, its size changes, or no item gave it a kind yet.
@@ -271,7 +272,7 @@ end
       end
 
       # The names of its lists on the console, none for one that holds nothing on every pass.
-      def list_names = [@list, @absent, @tag].compact.map(&:name)
+      def list_names = [@list, @absent, @tag, *@slot_lists].compact.map(&:name)
 
       # The Array's size changes as the game plays. The build that finds it is run again knowing it
       # (Places::ArraySizeKey), so what it recorded with the size known is never played.
@@ -281,7 +282,7 @@ end
       def read(at)
         return read_mixed(at) if mixed?
 
-        return item_of(read_number(at).tap { |item| @builder.nil_answers.note_array_read(item, @array) }) unless or_nil?
+        return item_of(read_number(at).tap { |item| @builder.nil_answers.note_array_read(item, @array) }, at) unless or_nil?
 
         return read_handle_choice_or_nil(read_number(at), @absent[at]) if handles?
 
@@ -348,10 +349,22 @@ end
 
       # The item +item+, the number of a String, read: one of the Strings the Array may hold, and
       # nil where +with_nil+, a place past the end.
-      def words_read(item, with_nil: false)
+      def words_read(item, with_nil: false, slots: [])
         strings = with_nil ? [*@words, nil].uniq : @words
-        Kinds::Words.new(handle: stepped(item), strings: strings.dup.freeze, source: self)
+        Kinds::Words.new(handle: stepped(item), strings: strings.dup.freeze, source: self, slots: slots.freeze)
       end
+
+      # How many numbers an item of words with numbers in them keeps beside its String's number.
+      def slot_count = Kinds::Template.slots_needed(@words)
+
+      # Variables that hold the numbers of one item, for an answer that is worked out where the item
+      # may not be (a read past the end gives nil), each 0 until set.
+      def slot_holders
+        Array.new(slot_count) { @builder.hidden_variable(:copy).tap { |kept| kept.store!(0) } }
+      end
+
+      # The numbers of the item at +at+, those of its Template if it holds one.
+      def slots_at(at) = @slot_lists.map { |list| list[at].tap(&:discard!) }.freeze
 
       # A read of an item has been worked out into a call or a test (Kinds::Words#consume!).
       def note_consumed
@@ -411,6 +424,16 @@ end
         @absent[at] = absent_number(value) if @absent
         @tag[at] = tag_of(value) if @tag
         @list[at] = words_nil_number(value) || (value.nil? && @tag ? 0 : number_of(value)) unless value.nil? && !@tag && !words?
+        slot_numbers(value).each_with_index { |number, index| @slot_lists[index][at] = number if @slot_lists[index] }
+      end
+
+      # The numbers of a Template that +value+ carries: the pieces of words made of known ones, or
+      # the numbers a read of another place kept beside its String's number. None for other values.
+      def slot_numbers(value)
+        return Kinds::Template.of_text(value, place).last if Kinds::WordsVariable.template_text?(value)
+        return value.slots if value.is_a?(Kinds::Words) || (value.is_a?(Kinds::Mixed) && value.words?)
+
+        []
       end
 
       # The number of nil in the String table, where +value+ is nil in an Array of Strings.
@@ -423,19 +446,24 @@ end
         @made.each { |made| made.set_operand(:capacity, capacity) }
         absent = @absent && stepped(absent_number(value))
         tag = @tag && stepped(tag_of(value))
-        @list.push(words_nil_number(value) || (value.nil? ? 0 : number_of(value)))
+        number = words_nil_number(value) || (value.nil? ? 0 : number_of(value))
+        slots = slot_numbers(value)
+        kept_slots = @slot_lists.each_index.map { |index| stepped(slots[index] || 0) }
+        @list.push(number)
         @absent&.push(absent)
         @tag&.push(tag)
+        @slot_lists.each_with_index { |list, index| list.push(kept_slots[index]) }
       end
 
       # The item at +from+ (:front or :back) dropped; the Array holds one.
-      def drop(from) = [@list, @absent, @tag].compact.each { |list| from == :front ? list.shift : list.pop }
+      def drop(from) = [@list, @absent, @tag, *@slot_lists].compact.each { |list| from == :front ? list.shift : list.pop }
 
       # Every item dropped.
       def clear
         clear_list(@list, item_width)
         clear_list(@absent, :byte) if @absent
         clear_list(@tag, :byte) if @tag
+        @slot_lists.each { |list| clear_list(list, :word) }
       end
 
       # The nils taken out, the items after each moved up.
@@ -490,8 +518,15 @@ end
       def move_item(to, from)
         @absent[to] = @absent[from] if @absent
         @tag[to] = @tag[from] if @tag
+        @slot_lists.each { |list| list[to] = list[from] }
         @list[to] = @list[from]
       end
+
+      # The numbers of a Template the item at +at+ holds, copied out so a move keeps them.
+      def hold_slots(at) = @slot_lists.map { |list| @builder.hidden_variable(:copy).tap { |kept| kept.store!(list[at]) } }
+
+      # +held+ (#hold_slots) put at +at+.
+      def put_slots(at, held) = held.each_with_index { |number, index| @slot_lists[index][at] = number }
 
       # The number that says the item at +at+ is nil, put at +at+ where the Array may hold nil.
       def put_absent(at, number) = @absent[at] = number
@@ -507,7 +542,7 @@ end
       def items_list_name = @list.name
 
       # The last item dropped.
-      def drop_last = [@list, @absent, @tag].compact.each(&:pop)
+      def drop_last = [@list, @absent, @tag, *@slot_lists].compact.each(&:pop)
 
       # The number kept for the item at +at+, as the build keeps it: the byte beside it says what
       # it is.
@@ -552,6 +587,8 @@ end
       def number_of(value)
         refuse_unheld_handle!(value) if @kind == :handle
         note_words_given(value) if words_given?(value)
+        return @builder.words_number(Kinds::Template.of_text(value, place).first, place) if Kinds::WordsVariable.template_text?(value)
+
         ArrayRoom.number_of(@builder, value, place)
       end
 
@@ -561,11 +598,12 @@ end
         Kinds::WordsVariable.refuse_growth_from_itself!(place, value, self, @words)
         value.consume! if value.is_a?(Kinds::Words)
         strings = value.is_a?(Kinds::Words) ? value.strings : (value.is_a?(Kinds::Mixed) ? value.words : [value])
+        strings = [Kinds::Template.of_text(value, place).first] if Kinds::WordsVariable.template_text?(value)
         strings.each do |words|
           next if @words.include?(words)
 
           Kinds::WordsVariable.refuse_unending!(place) if @words_being_read.positive?
-          @builder.note_words(@site, words) if @words_consumed
+          @builder.note_words(@site, words) if @words_consumed || words.is_a?(Kinds::Template)
           @words << words
         end
       end
@@ -574,7 +612,7 @@ end
       def tag_of(value)
         return value.tag if value.is_a?(Kinds::Mixed)
         return Kinds::Mixed::NIL if value.nil?
-        return Kinds::Mixed::WORDS if Kinds::WordsVariable.holds?(value)
+        return Kinds::Mixed::WORDS if Kinds::WordsVariable.given?(value)
         return Kinds::Mixed::SYMBOL if value.is_a?(Symbol) || value.is_a?(Kinds::State)
 
         Kinds.of(value) == :flag ? Kinds::Mixed::FLAG : Kinds::Mixed::NUMBER
@@ -585,15 +623,16 @@ end
       def read_mixed(at)
         number = @list[at].tap { |item| @builder.nil_answers.note_array_read(item, @array) }.tap(&:discard!)
         words = mixed_words? ? @words.compact.dup.freeze : nil
-        Kinds::Mixed.new(@builder, number, @tag[at].tap(&:discard!), nilable: mixed_nil?, words: words, source: self, symbol: mixed_symbol?)
+        Kinds::Mixed.new(@builder, number, @tag[at].tap(&:discard!), nilable: mixed_nil?, words: words, source: self, symbol: mixed_symbol?,
+                                                                      slots: slots_at(at))
       end
 
       # What a read of the number +item+ gives: the test of a flag, the Symbol of a state, or the number.
-      def item_of(item)
+      def item_of(item, at = nil)
         case kind
         when :flag then DSL::Condition.new(@builder, IR::Build.binop(:!=, item.tap(&:discard!).node, IR::Build.int(0)))
         when :state then Kinds::State.new(handle: item)
-        when :words then words_read(item)
+        when :words then words_read(item, slots: at ? slots_at(at) : [])
         when :handle then read_handle_choice(item)
         else item
         end
@@ -687,6 +726,19 @@ end
         @list = declare_with_items(name, items, filled, width: item_width, holds: @kind == :fraction ? 0.0 : nil)
         declare_absent if or_nil?
         declare_tag if mixed?
+        declare_slots
+      end
+
+      # The lists beside the items that hold the numbers of words with numbers in them (a
+      # Kinds::Template), one for each number the most of them has.
+      def declare_slots
+        return unless words? || mixed_words?
+
+        (@slot_lists.size...slot_count).each do |at|
+          items = @array.map { 0 }
+          filled = items.size == capacity && !@sized ? 0 : nil
+          @slot_lists << declare_with_items(:"#{@list.name}_slot#{at}", items, filled, width: :word)
+        end
       end
 
       # The list +name+, made at power-on holding +items+: full of +filled+ where that is one item filling the room,

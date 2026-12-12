@@ -46,7 +46,8 @@ module VBlank
         # +words+ are the Strings the place may hold, or nil where it holds none, and +source+ the
         # place (Variable) that a String worked out from a read of it is made from. +symbol+ where
         # the place may hold a Symbol.
-        def initialize(builder, handle, tag, nilable: false, words: nil, source: nil, symbol: false, fraction: false)
+        def initialize(builder, handle, tag, nilable: false, words: nil, source: nil, symbol: false, fraction: false, slots: [].freeze)
+          @slots = slots
           @builder = builder
           @handle = handle
           @tag = tag
@@ -62,8 +63,12 @@ module VBlank
         private def known_not(without)
           Mixed.new(@builder, @handle, @tag, nilable: @nilable && without != :nil, words: without == :words ? nil : @words,
                                              source: @source, symbol: @symbol && without != :symbol,
-                                             fraction: @fraction && without != :fraction)
+                                             fraction: @fraction && without != :fraction, slots: @slots)
         end
+
+        # The numbers kept beside the String's number where the place holds words with numbers in
+        # them (a Kinds::Template): the variables or reads of them, in order.
+        attr_reader :slots
 
         # May the place hold a fraction? Its slot holds the raw fixed-point number then.
         def fraction? = @fraction
@@ -105,7 +110,7 @@ module VBlank
 
         # The String it holds, where it holds one: one of several known (Kinds::Words).
         def words_read
-          Words.new(handle: DSL::Value.new(@builder, @handle.node).tap(&:discard!), strings: @words.dup.freeze, source: @source)
+          Words.new(handle: DSL::Value.new(@builder, @handle.node).tap(&:discard!), strings: @words.dup.freeze, source: @source, slots: @slots)
         end
 
         # A test of whether the place holds nil now.

@@ -69,7 +69,8 @@ module VBlank
       # The words of +template+ as text the game works out, from the numbers in +slots+: made on the
       # side of the branch that holds it, as `"HP #{hp}"` is where it is written.
       def template_text(node, template, slots)
-        pieces = template.parts.map { |part| part.is_a?(Integer) ? slots.fetch(part).dup : part }
+        # A build that has just found the Template, and is built again, has no numbers kept yet.
+        pieces = template.parts.map { |part| part.is_a?(Integer) ? (slots[part] || 0).dup : part }
         played_text_of(node, pieces)
       end
 

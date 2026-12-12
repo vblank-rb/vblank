@@ -143,6 +143,7 @@ module VBlank
         @kind_proven = !kind.nil?
         @kind = kind || (:number if or_nil?)
         @list = @absent = nil
+        @slot_lists = []
         @made = []
         @pushes = []
         @full_stops = []

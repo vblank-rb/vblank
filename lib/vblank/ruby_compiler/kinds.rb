@@ -330,9 +330,53 @@ module VBlank
         attr_writer :nil_spot
       end
 
+      # The variables beside a place that may hold words with numbers in them (a Template): one for
+      # each number, kept as whole numbers where the text was made. A place that holds one includes
+      # this and has +@handle+, +@builder+ and +@set_each_pass+.
+      module TemplateSlots
+        # The variables made so far, one for each number of a Template.
+        def slot_variables = @slots
+
+        # The variables made as far as +count+ of them.
+        private def make_slots(count)
+          (@slots.size...count).each do |at|
+            made = @builder.var(@builder.reserve_free_variable_name(:"#{@handle.name}_slot#{at}"), 0)
+            @builder.note_variable_with_no_var_line(made.name)
+            @builder.note_pass_local(made.name) if @set_each_pass
+            @builder.note_set_each_pass(made.name) if @set_each_pass
+            @slots << made
+          end
+        end
+
+        # The numbers of +slots+, those of a read of another place, go into this one's variables.
+        private def copy_slots(slots)
+          make_slots(slots.size)
+          slots.each_with_index { |slot, at| @slots[at].store!(slot) unless slot.respond_to?(:name) && slot.name == @slots[at].name }
+        end
+
+        # The numbers of a Template made from +text+ go into the variables, and the String's number
+        # of the Template into +handle+.
+        private def store_template(text, place, handle)
+          template, numbers = Template.of_text(text, place)
+          make_slots(numbers.size)
+          numbers.each_with_index { |number, at| @slots[at].store!(number) }
+          handle.store!(@builder.words_number(template, place))
+          template
+        end
+
+        private def note_slots_set_each_pass
+          @slots.each do |slot|
+            @builder.note_pass_local(slot.name)
+            @builder.note_set_each_pass(slot.name)
+          end
+        end
+      end
+
       # A variable that holds one place's value on the console, of one kind, or nil beside it where
       # the game gives the place nil (#or_nil?, OrNil).
       class Variable
+        include TemplateSlots
+
         attr_reader :kind, :handle
 
         # +handle+ is the variable's DSL::Value; +kind+ what it holds (Kinds.of). +site+ is what the
@@ -350,6 +394,7 @@ module VBlank
           @words = nil
           @symbol = false
           @fraction = false
+          @slots = []
         end
 
         # Does the place hold a fraction beside true or false or a whole number (Mixed)?
@@ -424,6 +469,7 @@ module VBlank
           become_mixed!(place, start: start)
           @words = @builder.words_at(@site).dup
           @being_read = 0
+          make_slots(Template.slots_needed(@words))
         end
 
         # A String the place may hold from power-on: +words+ is the place's start.
@@ -490,12 +536,19 @@ module VBlank
         # whole number: its number goes in the slot and WORDS in the byte.
         private def write_words(value, place)
           become_mixed_words!(place)
-          strings = value.is_a?(Words) ? value.strings : [value]
+          text = WordsVariable.template_text?(value)
+          template = Template.of_text(value, place).first if text
+          strings = text ? [template] : (value.is_a?(Words) ? value.strings : [value])
           become_mixed_nil!(place) if strings.include?(nil)
           WordsVariable.refuse_growth_from_itself!(place, value, self, @words)
           strings.compact.each { |each| note_word(each, place) }
           value.consume! if value.is_a?(Words)
-          @handle.store!(value.is_a?(Words) ? value.handle : @builder.words_number(value, place))
+          make_slots(Template.slots_needed(@words))
+          if text then store_template(value, place, @handle)
+          else
+            copy_slots(value.slots) if value.is_a?(Words)
+            @handle.store!(value.is_a?(Words) ? value.handle : @builder.words_number(value, place))
+          end
           @tag.store!(Mixed::WORDS)
           store_nil_tag_where_nil(place) if strings.include?(nil)
           self
@@ -584,6 +637,7 @@ module VBlank
           if value.words?
             become_mixed_words!(place)
             value.words.each { |each| note_word(each, place) }
+            copy_slots(value.slots)
           end
           become_mixed_symbol!(place) if value.symbol?
           become_mixed_fraction!(place) if value.fraction?
@@ -689,6 +743,7 @@ module VBlank
           @builder.note_set_each_pass(@handle.name)
           @builder.note_set_each_pass(@absent.name) if @absent
           @builder.note_set_each_pass(@tag.name) if @tag
+          note_slots_set_each_pass
         end
 
         # Is a new variable at +site+ given +value+ one that holds one of several Arrays (ArrayPools)?
@@ -812,7 +867,7 @@ module VBlank
         # OrNil where it may hold nil.
         def read
           return OrNil.new(@kind, @handle, absent: @absent) if or_nil?
-          return Mixed.new(@builder, @handle, @tag, nilable: mixed_nil?, words: @words&.dup&.freeze, source: self, symbol: @symbol, fraction: @fraction) if mixed?
+          return Mixed.new(@builder, @handle, @tag, nilable: mixed_nil?, words: @words&.dup&.freeze, source: self, symbol: @symbol, fraction: @fraction, slots: @slots.dup.freeze) if mixed?
 
           case @kind
           when :flag then DSL::Condition.new(@builder, IR::Build.binop(:!=, @handle.node, IR::Build.int(0)))
@@ -828,12 +883,12 @@ module VBlank
         def write(value, place)
           return write_nil(place) if value.nil?
           return write_or_nil(value, place) if value.is_a?(OrNil)
-          return write_words(value, place) if WordsVariable.holds?(value) && mixes_with_words?
+          return write_words(value, place) if WordsVariable.given?(value) && mixes_with_words?
           return write_symbol(value, place) if (value.is_a?(Symbol) || value.is_a?(State)) && mixes_with_words?
           return become_mixed_symbol_from_state!(place) if @kind == :state && @site && !mixed? && Variable.mixable?(value)
           return write_fraction(value, place) if Variable.fraction_value?(value) && mixes_with_words?
           return become_mixed_fraction_from_fraction!(place) if @kind == :fraction && @site && !mixed? && !or_nil? && Variable.mixable?(value)
-          return become_mixed_nil_and_words!(place) if WordsVariable.holds?(value) && or_nil? && !mixed? && %i[flag number].include?(@kind)
+          return become_mixed_nil_and_words!(place) if WordsVariable.given?(value) && or_nil? && !mixed? && %i[flag number].include?(@kind)
           return become_mixed_nil_from_or_nil!(place) if or_nil? && !mixed? && mixes_with_nil?(value)
 
           MadeVariable.refuse_placed!(value, place) if value.is_a?(Made) && value.placed? && !value.in_room?
