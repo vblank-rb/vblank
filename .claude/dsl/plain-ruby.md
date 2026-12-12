@@ -378,11 +378,12 @@ instance variables.
   where setup made the Array (`PerFrameVerbs#note_array_made`, `#declaring_where_made`), though the pool is declared
   when the walk first meets the Array, as the old front end's pool stands where it was declared. A thing kept past the pass (a local above the loop, or an instance variable) holds the number of its slot
   (`Kinds::ObjectReference` over `PoolRoom`). Where the game also takes things out of that Array, the thing is
-  copied into the place's own variables as it leaves, by the pool's routine that takes a thing out, built last
-  (`DSL::Pool#before_removal`, `PoolRoom#hold_copy_of_removed`, `Places::PoolKeepsRemovedKey`): the place then
-  holds a slot number past the last, and reads and writes go to the copy, so a thing that left and whose slot was
-  reused is read with the fields it had, as Ruby has it. Refused: a thing kept beside other objects in one place,
-  and a thing with fractions in its fields kept in an Array things are taken out of. An item read at a place, a thing not new on the line that adds
+  copied once, with its fields as stored (a fraction too), into a small room of removed things as it leaves, by the
+  pool's routine that takes a thing out, built last (`DSL::Pool#before_removal`, `PoolRoom#hold_copy_of_removed`,
+  `Places::PoolKeepsRemovedKey`, which holds how many places keep a thing). Every place that held its slot then
+  holds the copy's number, past the last slot, and reads and writes go to the copy, so a thing that left and whose
+  slot was reused is read with the fields it had, and places holding one thing share it, as Ruby has it. Refused:
+  a thing kept beside other objects in one place. An item read at a place, a thing not new on the line that adds
   it, and the answer of `shift` are refused; one setup put in, or one with no `capacity:`, too.
   A field the game gives a fraction is one of fractions from the next build on
   (`Places::DrawnFractionKey`), and a whole number given to it then is refused, as Ruby's field would

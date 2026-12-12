@@ -258,8 +258,9 @@ module VBlank
 
       # A pool of an Array drawn as sprites, by name, that a place keeping one of its things past
       # the pass and a line taking things out of it are both met in: it copies a thing as it is
-      # taken out (PoolRoom).
-      PoolKeepsRemovedKey = Data.define(:pool_name)
+      # taken out (PoolRoom). +rows+ is how many places keep one, which is how many removed things
+      # it keeps a copy of at once.
+      PoolKeepsRemovedKey = Data.define(:pool_name, :rows)
 
       # The name the game loop is walked late under (LateRoutineKey): not a routine of the game's.
       GAME_LOOP_ROUTINE = :"(game loop)"
@@ -469,10 +470,13 @@ module VBlank
       # Is +routine+ walked after the others in this build?
       def late_routine?(routine) = @known.include?(LateRoutineKey.new(routine: routine))
 
-      # Is the pool named +pool_name+ built to copy a thing as it is taken out?
-      def pool_keeps_removed?(pool_name) = @known.include?(PoolKeepsRemovedKey.new(pool_name: pool_name))
+      # How many removed things the pool named +pool_name+ keeps a copy of, or nil where it is not
+      # built to copy a thing as it is taken out.
+      def pool_removed_rows(pool_name)
+        @known.grep(PoolKeepsRemovedKey).select { |key| key.pool_name == pool_name }.map(&:rows).max
+      end
 
-      def note_pool_keeps_removed(pool_name) = @written << PoolKeepsRemovedKey.new(pool_name: pool_name)
+      def note_pool_keeps_removed(pool_name, rows) = @written << PoolKeepsRemovedKey.new(pool_name: pool_name, rows: rows)
 
       # Is +routine+ walked twice in this build (Rehearsal)?
       def rehearsed_body?(routine) = @known.include?(RehearsedBodyKey.new(routine: routine))

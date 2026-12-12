@@ -95,16 +95,78 @@ class TestThingsKeptPastThePass < Minitest::Test
     end
   end
 
-  # Fields that hold fractions are not copied yet.
-  def test_a_kept_thing_with_fractions_in_an_array_that_things_are_taken_out_of_is_refused
-    refused("kept floater, delete_if", /with fractions in its fields, kept in a place that lasts past the pass/) do
+  # The copy keeps a field of fractions as the pool kept it.
+  def test_a_kept_thing_with_fractions_in_its_fields_read_after_it_left
+    agrees("kept floater removed at y 3, its sink read after", reads: %i[n ky ks], passes: 8, on: COMPILER) do
       TestThingsKeptPastThePass.drawn_screen(self)
-      floaters = Array.new(capacity: 2)
+      floaters = Array.new(capacity: 1)
       kept = nil
+      n = 0
+      ky = -1
+      ks = -1
       game_loop do
-        floaters << KeptFloater.new(1, 2, 0.5) if floaters.empty?
-        floaters.each { |floater| kept = floater }
-        floaters.delete_if { |floater| floater.y > 3 }
+        n += 1
+        floaters << KeptFloater.new(n * 10, 0, 0.75) if floaters.empty?
+        floaters.each { |floater| kept = floater if kept.nil? }
+        floaters.each { |floater| floater.y += 1 }
+        floaters.delete_if { |floater| floater.y > 2 }
+        unless kept.nil?
+          kept.sink += 0.25
+          ky = kept.y
+          ks = (kept.sink * 100).to_i
+        end
+      end
+    end
+  end
+
+  # Two places hold one thing, as Ruby's two names do. It leaves, one writes a field of it, and
+  # the other reads what was written.
+  def test_two_places_holding_one_thing_that_left_share_it
+    agrees("two locals hold one drop, it is removed, one adds to x, the other reads", reads: %i[n ax bx], passes: 8, on: COMPILER) do
+      TestThingsKeptPastThePass.drawn_screen(self)
+      drops = Array.new(capacity: 1)
+      first = nil
+      second = nil
+      n = 0
+      ax = -1
+      bx = -1
+      game_loop do
+        n += 1
+        drops << KeptDrop.new(n * 10, 0, 1) if drops.empty?
+        drops.each { |drop| first = drop if first.nil? }
+        drops.each { |drop| second = drop if second.nil? }
+        drops.each { |drop| drop.y += drop.speed }
+        drops.delete_if { |drop| drop.y > 2 }
+        unless first.nil?
+          first.x += 5
+          ax = first.x
+          bx = second.x
+        end
+      end
+    end
+  end
+
+  # A second thing leaves while the first is still held: each has its own copy.
+  def test_two_things_that_left_are_each_held
+    agrees("first holds the drop of pass 1, second the drop of pass 4", reads: %i[n ax bx], passes: 10, on: COMPILER) do
+      TestThingsKeptPastThePass.drawn_screen(self)
+      drops = Array.new(capacity: 1)
+      first = nil
+      second = nil
+      n = 0
+      ax = -1
+      bx = -1
+      game_loop do
+        n += 1
+        drops << KeptDrop.new(n * 10, 0, 1) if drops.empty?
+        drops.each { |drop| first = drop if first.nil? }
+        drops.each { |drop| second = drop if n > 3 }
+        drops.each { |drop| drop.y += drop.speed }
+        drops.delete_if { |drop| drop.y > 2 }
+        unless second.nil?
+          ax = first.x
+          bx = second.x
+        end
       end
     end
   end

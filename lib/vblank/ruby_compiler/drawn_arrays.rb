@@ -47,7 +47,7 @@ module VBlank
         @pool = builder.declaring_where_made(array) { layer ? builder.layer(layer) { made.call } : made.call }
         @pool.blocked_by(blocked_by) if blocked_by
         @room.pool = @pool
-        @pool.keep_removed_things! if builder.compiled_places.pool_keeps_removed?(@pool.name)
+        @pool.keep_removed_things! if builder.compiled_places.pool_removed_rows(@pool.name)
         builder.note_pool_room(@pool.name, @room)
       end
 
@@ -112,7 +112,9 @@ module VBlank
         @kind = kind
         @place = place
         @fractions = builder.compiled_places.drawn_fractions(kind.name)
-        @holders = {}
+        @holders = []
+        @holder_count = 0
+        @removed_room = nil
       end
 
       def field_kinds = @kind.members.to_h { |member| [member, @fractions.include?(member) ? :fraction : :number] }
@@ -167,23 +169,26 @@ module VBlank
       # A place that lasts past the pass keeps the number of one thing's slot. While nothing is
       # taken out of the Array the slot is the thing's for good. Ruby keeps a thing that left, with
       # its fields, while the pool gives its slot to the next thing added. Where the game does both,
-      # the pool copies the fields of a thing into the place's own variables as the thing is taken
-      # out (#hold_copy_of_removed), and marks the place as holding the copy by a slot number past
-      # the last (the capacity). Reads and writes of the place then go to the copy
-      # (#kept_field_read, #kept_field_write). The copy is made by the routine that takes a thing
-      # out, built last (DSL::Pool#keep_removed_things!), from the next build on
+      # the pool copies the fields of a thing, once, into a small room of removed things as the
+      # thing is taken out (#hold_copy_of_removed), and every place that held its slot is pointed
+      # at the copy, by a number past the last slot (the capacity, and the copy's place in the
+      # room). The places that held one thing then share one copy, as Ruby's one object. Reads and
+      # writes of a place go to the copy (#kept_field_read, #kept_field_write). The room has as
+      # many copies as there are places that keep a thing, so one is always free for a thing that
+      # leaves: a copy is free once no place points at it. The copy is made by the routine that
+      # takes a thing out, built last (DSL::Pool#keep_removed_things!), from the next build on
       # (Places::PoolKeepsRemovedKey).
       #
       # A place is given a thing: from now on it may hold one.
       def note_held_past_the_pass
-        @held_past_the_pass = true
+        @holder_count += 1
         note_kept_and_removed if @removed_at
       end
 
       # A line takes things out of the Array, at +place+.
       def note_removal(place)
         @removed_at ||= place
-        note_kept_and_removed if @held_past_the_pass
+        note_kept_and_removed if @holder_count.positive?
       end
 
       # Is the pool built to copy a thing as it is taken out, for the places that keep one?
@@ -192,48 +197,83 @@ module VBlank
       # The game keeps a thing and takes things out of the Array: the game is built again with the
       # pool copying them.
       def note_kept_and_removed
-        return if keeps_removed?
+        known = @builder.compiled_places.pool_removed_rows(@pool.name)
+        return if known && known >= @holder_count
 
-        @builder.compiled_places.note_pool_keeps_removed(@pool.name)
+        @builder.compiled_places.note_pool_keeps_removed(@pool.name, @holder_count)
       end
 
       # Gives the place +handle+, a variable that holds a slot, a copy of the fields of its thing
       # for when the thing is taken out of the Array.
       def hold_copy_of_removed(handle)
-        refuse_kept_fractions! if @fractions.any?
-        copies = @kind.members.to_h { |member| [member, @builder.var(@builder.reserve_free_variable_name(:"#{handle.name}_#{member}"), 0)] }
-        @holders[handle.name] = copies
-        @pool.before_removal(
-          IR::Build.if_(IR::Build.binop(:==, IR::Build.var_ref(handle.name), IR::Build.var_ref(@pool.unlink_var)),
-                        *copies.map { |member, copy| IR::Build.set(copy.name, IR::Build.list_get(@pool.field_list(member), IR::Build.var_ref(@pool.unlink_var))) },
-                        IR::Build.set(handle.name, IR::Build.int(@pool.capacity)))
-        )
+        make_removed_room if @removed_room.nil?
+        @holders << handle
       end
 
-      # The copies a place keeps (member to variable), where +slot+ is the variable of a place that
-      # keeps a thing, or nil.
+      # The room of removed things: a list for each field, as many items as the build before found
+      # places that keep a thing, holding the fields as the pool's own lists do (a fraction as the
+      # number it is kept as). A hidden variable holds the room's number for the thing being taken
+      # out. The pool asks for the statements that fill it when the routine that takes a thing out
+      # is built, after the game's lines have said which places keep a thing.
+      private def make_removed_room
+        rows = @builder.compiled_places.pool_removed_rows(@pool.name)
+        @removed_room = @kind.members.to_h do |member|
+          fraction = @fractions.include?(member)
+          list = nil
+          @builder.record_at_boot do
+            list = @builder.declare_list(@pool.part_name(:"gone_#{member}"), capacity: rows, holds: (0.0 if fraction),
+                                                                          full_of: fraction ? 0.0 : 0)
+          end
+          [member, list]
+        end
+        @moved_to = @builder.hidden_variable(:moved_to)
+        @pool.before_removal(-> { removal_statements(rows) })
+      end
+
+      # What takes a thing's fields out of its slot before the slot is given to another: where a
+      # place holds the slot being taken out, the fields go once into a room of the removed things
+      # that no place points at, and every place that held the slot points at it.
+      private def removal_statements(rows)
+        build = IR::Build
+        unlink = build.var_ref(@pool.unlink_var)
+        capacity = @pool.capacity
+        moved = -> { build.var_ref(@moved_to.name) }
+        free = lambda do |row|
+          @holders.map { |held| build.binop(:!=, build.var_ref(held.name), build.int(capacity + row)) }.reduce { |all, one| build.binop(:and, all, one) }
+        end
+        choose = Array.new(rows) { |row| build.if_(build.binop(:and, build.binop(:==, moved.call, build.int(-1)), free.call(row)), build.set(@moved_to.name, build.int(capacity + row))) }
+        copy = @kind.members.map do |member|
+          build.list_set(@removed_room.fetch(member).name, build.binop(:-, moved.call, build.int(capacity)), build.list_get(@pool.field_list(member), unlink))
+        end
+        point = @holders.map do |held|
+          build.if_(build.binop(:==, build.var_ref(held.name), unlink),
+                    build.if_(build.binop(:==, moved.call, build.int(-1)), *choose, *copy),
+                    build.set(held.name, moved.call))
+        end
+        [build.set(@moved_to.name, build.int(-1)), *point]
+      end
+
+      # Is +slot+ the variable of a place that keeps a thing, in a pool that copies the things taken
+      # out?
       private def held_by(slot)
-        @holders[slot.name] if slot.is_a?(DSL::Value) && slot.handle?
+        return nil unless slot.is_a?(DSL::Value) && slot.handle?
+
+        @removed_room if @holders.any? { |held| held.name == slot.name }
       end
 
       # Field +name+ of the thing the place +slot+ holds: its copy where the thing was taken out,
       # and the pool's list where it was not.
-      private def kept_field_read(held, name, slot)
-        answer = @builder.hidden_variable(:kept_field)
-        (slot == @pool.capacity).record_branch { answer.store!(held.fetch(name)) }
+      private def kept_field_read(room, name, slot)
+        answer = @builder.hidden_variable(:kept_field, like: (0.0 if @fractions.include?(name)))
+        (slot >= @pool.capacity).record_branch { answer.store!(room.fetch(name)[slot - @pool.capacity]) }
         (slot < @pool.capacity).record_branch { answer.store!(@pool.field_ref_at_node(name, DSL::Value.node_for(slot))) }
         answer
       end
 
-      private def kept_field_write(held, name, slot, given)
-        (slot == @pool.capacity).record_branch { held.fetch(name).store!(given) }
+      private def kept_field_write(room, name, slot, given)
+        (slot >= @pool.capacity).record_branch { room.fetch(name)[slot - @pool.capacity] = given }
         (slot < @pool.capacity).record_branch { @pool.field_ref_at_node(name, DSL::Value.node_for(slot)).store!(given) }
         given
-      end
-
-      private def refuse_kept_fractions!
-        raise Refused.not_built_yet(@place, "#{kind_words.sub(/\Aa/, 'A')} of an Array drawn as sprites, with fractions in its fields, kept in a place " \
-                                            "that lasts past the pass, where the game takes things out of that Array,")
       end
 
       # A thing kept by a place that lasts past the pass, in a choice among objects: refused.
