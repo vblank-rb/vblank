@@ -217,7 +217,19 @@ module VBlank
       def fields_of(object)
         return [] unless Kernel === object # rubocop:disable Style/CaseEquality -- as above
 
-        object.instance_variables.flat_map { |name| [name, object.instance_variable_get(name)] } # rubocop:disable VBlank/ReachAround -- everything an object keeps
+        object.instance_variables.flat_map { |name| field_pair(object, name) }
+      end
+
+      # +name+ then its value in +object+, or nothing where Ruby will not hand the value to this
+      # Ractor: an unshareable instance variable of a class another Ractor made (a test class's own
+      # bookkeeping). A game run in this Ractor cannot read it either, so it cannot change what the
+      # build does.
+      def field_pair(object, name)
+        # rubocop:disable VBlank/ReachAround -- everything an object keeps
+        [name, object.instance_variable_get(name)]
+        # rubocop:enable VBlank/ReachAround
+      rescue Ractor::IsolationError
+        []
       end
 
       def locals_of(block) = OutsideState.locals_of(block)

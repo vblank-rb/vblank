@@ -9,6 +9,8 @@ module VBlank
     # a game has no reason to. The library's own blocks are left as a game would run them.
     module RewrittenBlocks
       def instance_eval(*given, &block)
+        return super if CompiledBlocks.covers?(block)
+
         refuse_shareable_test_block!(block) if given.empty?
         return super unless given.empty? && test_block?(block)
 
@@ -16,6 +18,8 @@ module VBlank
       end
 
       def instance_exec(*given, &block)
+        return super if CompiledBlocks.covers?(block)
+
         refuse_shareable_test_block!(block)
         return super unless test_block?(block)
 
