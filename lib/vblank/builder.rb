@@ -1780,7 +1780,7 @@ module VBlank
       return if @field_copies.nil?
 
       outside = IR::UnneededCopies.names_outside_main_flow(@program)
-      IR::UnneededCopies.drop_each!(@program, @field_copies, outside).each { |name| forget_dropped_variable(name) }
+      forget_dropped_variables(IR::UnneededCopies.drop_each!(@program, @field_copies, outside))
     end
 
     # The hidden variable +name+ keeps an item of a walk of an Array, on the plain Ruby compiler
@@ -1818,6 +1818,19 @@ module VBlank
       @unique_names.delete(name)
       @fraction_vars.delete(name)
       @kept_widths.delete(name)
+    end
+
+    # #forget_dropped_variable for each of +names+, with one pass over the hidden variables' notes
+    # in place of one for each name.
+    def forget_dropped_variables(names)
+      dropped = names.to_set
+      @hidden_variable_notes.reject! { |note| dropped.include?(note.name) }
+      names.each do |name|
+        forget_variable_name(name)
+        @unique_names.delete(name)
+        @fraction_vars.delete(name)
+        @kept_widths.delete(name)
+      end
     end
 
     # A hidden variable nothing came to need, which then takes no memory and is not reported.
