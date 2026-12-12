@@ -35,13 +35,18 @@ module VBlank
         # Symbol's number then, the one a place that holds only Symbols keeps.
         SYMBOL = 5
 
+        # What the kind byte holds where the place holds a fraction: the number's slot holds the
+        # raw fixed-point number a fraction place keeps then (DSL::Fraction::DEFAULT_BITS fraction
+        # bits). A whole number beside it is kept as it is, so 3 and 3.0 stay apart.
+        FRACTION = 4
+
         attr_reader :handle, :tag, :words
 
         # +nilable+ where the place may hold nil too: its handle is 0 then, and its byte NIL.
         # +words+ are the Strings the place may hold, or nil where it holds none, and +source+ the
         # place (Variable) that a String worked out from a read of it is made from. +symbol+ where
         # the place may hold a Symbol.
-        def initialize(builder, handle, tag, nilable: false, words: nil, source: nil, symbol: false)
+        def initialize(builder, handle, tag, nilable: false, words: nil, source: nil, symbol: false, fraction: false)
           @builder = builder
           @handle = handle
           @tag = tag
@@ -49,13 +54,34 @@ module VBlank
           @words = words
           @source = source
           @symbol = symbol
+          @fraction = fraction
         end
+
+        # The same place, where it is known not to hold what +without+ names (:nil, :words, :symbol
+        # or :fraction): the others it may hold stay.
+        private def known_not(without)
+          Mixed.new(@builder, @handle, @tag, nilable: @nilable && without != :nil, words: without == :words ? nil : @words,
+                                             source: @source, symbol: @symbol && without != :symbol,
+                                             fraction: @fraction && without != :fraction)
+        end
+
+        # May the place hold a fraction? Its slot holds the raw fixed-point number then.
+        def fraction? = @fraction
+
+        # The same place read where it is known not to hold a fraction.
+        def without_fraction = known_not(:fraction)
+
+        # A test of whether the place holds a fraction now.
+        def fraction_test = DSL::Condition.new(@builder, IR::Build.binop(:==, @tag.node, IR::Build.int(FRACTION)))
+
+        # The fraction it holds, where it holds one: its slot read at the fraction's scale.
+        def fraction = DSL::Value.new(@builder, @handle.node, fraction_bits: DSL::Fraction::DEFAULT_BITS)
 
         # May the place hold a Symbol?
         def symbol? = @symbol
 
         # The same place read where it is known not to hold a Symbol.
-        def without_symbol = Mixed.new(@builder, @handle, @tag, nilable: @nilable, words: @words, source: @source)
+        def without_symbol = known_not(:symbol)
 
         # A test of whether the place holds a Symbol now.
         def symbol_test = DSL::Condition.new(@builder, IR::Build.binop(:==, @tag.node, IR::Build.int(SYMBOL)))
@@ -69,10 +95,10 @@ module VBlank
         def words? = !@words.nil?
 
         # The same place read where it is known not to be nil.
-        def without_nil = Mixed.new(@builder, @handle, @tag, words: @words, source: @source, symbol: @symbol)
+        def without_nil = known_not(:nil)
 
         # The same place read where it is known not to hold a String.
-        def without_words = Mixed.new(@builder, @handle, @tag, nilable: @nilable, symbol: @symbol)
+        def without_words = known_not(:words)
 
         # A test of whether the place holds a String now.
         def words_test = DSL::Condition.new(@builder, IR::Build.binop(:==, @tag.node, IR::Build.int(WORDS)))
@@ -101,6 +127,7 @@ module VBlank
           answer = number_test | flag
           answer |= words_test if words?
           answer |= symbol_test if symbol?
+          answer |= fraction_test if fraction?
           answer
         end
 

@@ -11,6 +11,85 @@ MixedSymbolBox = Struct.new(:mode)
 class TestMixedFractionsAndSymbols < Minitest::Test
   include RubyAnswers
 
+  def test_a_local_given_a_number_then_a_fraction
+    agrees("x = hp, then x = 0.5", reads: %i[hp halves ints sums], passes: 10) do
+      hp = 0
+      halves = ints = sums = 0
+      game_loop do
+        hp = (hp + 1) % 5
+        x = hp
+        x = 0.5 if hp == 2
+        halves += 1 if x == 0.5
+        ints += x if x == 4
+        sums += 1 if x > 1
+        sums += 10 if x == 3.0
+      end
+    end
+  end
+
+  def test_a_number_and_a_fraction_that_are_equal_are_equal
+    agrees("3 == 3.0 through a place", reads: %i[hp same], passes: 8) do
+      hp = 0
+      same = 0
+      game_loop do
+        hp = (hp + 1) % 4
+        x = hp
+        y = hp.odd? ? hp * 1.0 : hp
+        x = hp * 1.0 if hp == 2
+        same += 1 if x == y
+        same += 10 if x != y
+      end
+    end
+  end
+
+  def test_arithmetic_on_a_number_or_a_fraction_gives_one_of_each
+    agrees("x + 1, x * 2, x / 2 where x is 3 or 3.0", reads: %i[hp sum prod half], passes: 8) do
+      hp = 0
+      sum = prod = half = 0
+      game_loop do
+        hp = (hp + 1) % 4
+        x = hp + 2
+        x = (hp + 2) * 1.0 if hp.odd?
+        y = x + 1
+        sum += 1 if y == 4
+        sum += 10 if y == 4.0
+        prod += 1 if x * 2 == 6
+        half += 1 if x / 2 == 1
+        half += 10 if x / 2 == 1.5
+      end
+    end
+  end
+
+  def test_a_local_given_a_fraction_then_true
+    agrees("x = 1.5, then x = true", reads: %i[hp trues bigs], passes: 10) do
+      hp = 0
+      trues = bigs = 0
+      game_loop do
+        hp = (hp + 1) % 4
+        x = 1.5
+        x = true if hp == 2
+        trues += 1 if x == true
+        bigs += 1 if x == 1.5
+        bigs += 10 if x != true && x + 1 > 2
+      end
+    end
+  end
+
+  def test_a_kept_local_that_starts_as_a_fraction_is_given_a_number
+    agrees("speed = 0.5 above the loop, then 3", reads: %i[hp slow fast], passes: 10) do
+      hp = 0
+      slow = fast = 0
+      speed = 0.5
+      game_loop do
+        hp += 1
+        speed = 3 if hp == 4
+        speed = 0.5 if hp == 7
+        slow += 1 if speed == 0.5
+        fast += speed if speed == 3
+      end
+    end
+  end
+
   def test_a_local_given_a_number_then_a_symbol
     agrees("x = hp, then x = :idle", reads: %i[hp idles nums nots], passes: 10) do
       hp = 0

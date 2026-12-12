@@ -1087,6 +1087,8 @@ module VBlank
       def note_mixed_words(site) = @ruby_compiler_places.note_mixed_words(site)
       def mixed_symbol?(site) = @ruby_compiler_places.mixed_symbol?(site)
       def note_mixed_symbol(site) = @ruby_compiler_places.note_mixed_symbol(site)
+      def mixed_fraction?(site) = @ruby_compiler_places.mixed_fraction?(site)
+      def note_mixed_fraction(site) = @ruby_compiler_places.note_mixed_fraction(site)
       def words_at(site) = @ruby_compiler_places.words_at(site)
       def note_words(site, words) = @ruby_compiler_places.note_words(site, words)
       def held_kind(site, place) = @ruby_compiler_places.held_kind(site, place)

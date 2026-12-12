@@ -476,14 +476,25 @@ class TestTestsAndLoops < Minitest::Test
     end
   end
 
-  def test_a_whole_number_place_given_a_fraction_is_refused_for_now
-    refused("x = 0, x += 0.5", /a fraction/, on: :compiled) do
+  def test_a_whole_number_place_given_a_fraction_holds_both
+    agrees("x = 0, x += 0.5", reads: %i[n halves], passes: 6, on: COMPILER) do
+      n = halves = 0
       x = 0
-      game_loop { x += 0.5 }
+      game_loop do
+        n += 1
+        x += 0.5
+        halves += 1 if x == 1.5
+        halves += 10 if x == 2
+      end
     end
-    refused("x = 0, x = x + 0.5", /a fraction/, on: :compiled) do
+    agrees("x = 0, x = x + 0.5", reads: %i[n halves], passes: 6, on: COMPILER) do
+      n = halves = 0
       x = 0
-      game_loop { x = x + 0.5 } # rubocop:disable Style/SelfAssignment -- the spelling under test
+      game_loop do
+        n += 1
+        x = x + 0.5 # rubocop:disable Style/SelfAssignment -- the spelling under test
+        halves += 1 if x > 1
+      end
     end
   end
 

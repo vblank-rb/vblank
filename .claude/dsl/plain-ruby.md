@@ -382,6 +382,11 @@ instance variables.
   (`Places::DrawnFractionKey`), and a whole number given to it then is refused, as Ruby's field would
   hold an Integer. A draw order's block may look a thing up in a Hash setup made (a sprite there is
   itself; a pool's thing is no key of it).
+  A local that holds true or false or a whole number at one time and a fraction at another is a
+  `Kinds::Mixed` with `fraction?`: the byte beside it says FRACTION (4), and the number's slot holds
+  the raw 16-bit-fraction number a fraction place keeps. A whole number is never turned into a
+  fraction; `==` and the orderings read it as the fraction it equals (`MixedCalls#fraction_against_whole`).
+  Fields and Array items do not mix fractions with whole numbers yet.
   Taking from it inside a walk of it is refused (`DrawnArrayCalls#refuse_in_own_walk!`), and so is an add inside a walk
   that takes things out (`delete_if`), and a `call`, inside the walk, of a routine that moves it through any chain of
   calls (`PerFrameVerbs#refuse_drawn_moves_in_walks!`). A `<<` in the body of an `each` or `each_with_index` is walked

@@ -108,6 +108,11 @@ module VBlank
       # the Symbol's number (as a Symbol place does) in the number's slot and SYMBOL in the byte.
       MixedSymbolPlace = Data.define(:site)
 
+      # A place that holds a fraction beside true or false or a whole number: the next build keeps
+      # the fraction's raw fixed-point number (as a fraction place does) in the number's slot and
+      # FRACTION in the byte. A whole number is never turned into a fraction.
+      MixedFractionPlace = Data.define(:site)
+
       # A place that holds true or false, a whole number and nil (Kinds::Mixed with nilable): the
       # next build keeps nil as a third value of the byte beside the number.
       MixedNilPlace = Data.define(:site)
@@ -529,6 +534,12 @@ module VBlank
       def mixed_symbol?(site) = (key = MixedSymbolPlace.new(site: site)) && (@known.include?(key) || @written.include?(key))
 
       def note_mixed_symbol(site) = @written << MixedSymbolPlace.new(site: site)
+
+      # May the place at +site+ hold a fraction beside true or false or a whole number, as far as
+      # the build has seen?
+      def mixed_fraction?(site) = (key = MixedFractionPlace.new(site: site)) && (@known.include?(key) || @written.include?(key))
+
+      def note_mixed_fraction(site) = @written << MixedFractionPlace.new(site: site)
 
       # The Strings the place at +site+ has been given, as far as the build has seen, in the order
       # they were found.
