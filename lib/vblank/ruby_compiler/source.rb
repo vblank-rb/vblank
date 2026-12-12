@@ -151,8 +151,15 @@ module VBlank
         answers.fetch(key) { answers[key] = yield }
       end
 
+      # The most keys a table of #remembered_by_name holds. A key is often an object the game made
+      # while it was built, which the table would keep alive for the whole build, so a table that
+      # grows past this is emptied and fills again with the keys in use.
+      MOST_NAMED_KEYS = 2048
+
       # The same for a question about +name+ of +key+.
       def remembered_by_name(table, key, name)
+        build = Ractor.current[THIS_BUILD]
+        build.answers[table]&.clear if build && build.answers[table]&.size.to_i >= MOST_NAMED_KEYS
         named = remembered(table, key) { {}.compare_by_identity }
         named.fetch(name) { named[name] = yield }
       end

@@ -64,6 +64,24 @@ class TestSource < Minitest::Test
     assert_equal 3, asked
   end
 
+  # A table keyed by objects a game made does not keep them all alive for the build: it empties
+  # past a limit, and every answer is still right.
+  def test_a_table_of_made_objects_is_emptied_past_its_limit
+    source = VBlank::RubyCompiler::Source
+    asked = 0
+    keys = Array.new(source::MOST_NAMED_KEYS + 10) { Object.new }
+    source.checking_files_once do
+      keys.each { |key| source.remembered_by_name(:test_made, key, :size) { asked += 1 } }
+      before = asked
+      source.remembered_by_name(:test_made, keys.last, :size) { asked += 1 }
+
+      assert_equal before, asked, "a key still held is not asked again"
+      source.remembered_by_name(:test_made, keys.first, :size) { asked += 1 }
+
+      assert_equal before + 1, asked, "the first key was let go when the table filled"
+    end
+  end
+
   private
 
   # The top left pixel of the game written to +path+, painting +color+ every pass, its file marked
