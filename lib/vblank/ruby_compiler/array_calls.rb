@@ -1184,8 +1184,9 @@ module VBlank
       def refuse_item!(node, room, value)
         Fractions.refuse_unkept_place!(value, place(node))
         kind = kind_given_to_array(value)
+        return room.become_mixed!(value) if value.is_a?(Kinds::Mixed) && value.words? && !room.mixed_words?
         return if value.nil? || (kind && room.holds?(kind))
-        return room.become_mixed! if room.mixes_with?(value) || (value.is_a?(Kinds::Mixed) && room.kind.nil?)
+        return room.become_mixed!(value) if room.mixes_with?(value) || (value.is_a?(Kinds::Mixed) && room.kind.nil?)
 
         given = Kinds::Variable::KIND_WORDS.fetch(kind) { Kinds::Variable.class_words(value) }
         holds = room.kind ? "holds #{ArrayRoom::KINDS.fetch(room.kind)}" : "is empty to start with"

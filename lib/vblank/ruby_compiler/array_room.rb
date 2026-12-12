@@ -106,7 +106,7 @@ module VBlank
         # Until it is given a number, an Array of nothing but nil holds numbers of which every one is nil.
         @kind_proven = !(kind_of_items || learnt).nil?
         @kind = kind_of_items || learnt || (:number if or_nil? || mixed_nil?)
-        @kind = :number if mixed? && [nil, :flag, :number].include?(@kind)
+        @kind = :number if mixed? && ([nil, :flag, :number].include?(@kind) || (mixed_words? && @kind == :words))
         @kind_proven = true if mixed?
         @list = @absent = @tag = nil
         # Each statement that makes the list, or makes it empty again: its room grows with what is added.
@@ -147,22 +147,46 @@ end
 
       # Are the items true or false at one time and a whole number at another, as far as this build
       # has seen? So are those that may be nil too.
-      def mixed? = @builder.mixed?(@site) || mixed_nil?
+      # So are those that may hold a String beside them.
+      def mixed? = @builder.mixed?(@site) || mixed_nil? || mixed_words?
 
       # May an item be nil beside true or false and a whole number (Kinds::Mixed with nilable)?
       def mixed_nil? = @builder.mixed_nil?(@site)
 
-      # Can an item of the Array be given +value+, true or false or a whole number or either (Kinds::Mixed),
-      # beside what it holds, so that it holds both?
-      def mixes_with?(value) = %i[flag number].include?(@kind) && Kinds::Variable.mixable?(value)
+      # May an item be a String beside true or false or a whole number (Kinds::Mixed with words)?
+      def mixed_words? = @builder.mixed_words?(@site)
 
-      # The Array is given the other of true or false and a whole number: from here on it keeps a
-      # byte beside each item. Where the build did not know it, the game is built again from the
-      # start knowing it, and this build, which is thrown away, goes on.
-      def become_mixed!
+      # Can an item of the Array be given +value+, true or false or a whole number or either (Kinds::Mixed),
+      # beside what it holds, so that it holds both? An Array of Strings can be given those, and one
+      # of those can be given a String or a place that may hold one.
+      def mixes_with?(value)
+        return Kinds::Variable.mixable?(value) if @kind == :words
+
+        %i[flag number].include?(@kind) && (Kinds::Variable.mixable?(value) || words_given?(value))
+      end
+
+      # Is +value+ a String, a picked one, or a place that may hold one?
+      def words_given?(value) = Kinds::WordsVariable.holds?(value) || (value.is_a?(Kinds::Mixed) && value.words?)
+
+      # The Array is given the other of true or false and a whole number, or a String beside them
+      # (where +value+ is one): from here on it keeps a byte beside each item. Where the build did
+      # not know it, the game is built again from the start knowing it, and this build, which is
+      # thrown away, goes on.
+      def become_mixed!(value = nil)
+        return become_mixed_words! if words_given?(value) || @kind == :words
         return become_mixed_nil! if or_nil?
 
         @builder.note_mixed(@site) unless mixed?
+        @kind = :number
+        @kind_proven = true
+        declare if @list.nil?
+        declare_tag if @tag.nil?
+      end
+
+      # The Array may hold Strings beside true or false and whole numbers: the number of an item is
+      # the String's number in the game's table where the byte beside it is WORDS.
+      def become_mixed_words!
+        @builder.note_mixed_words(@site) unless mixed_words?
         @kind = :number
         @kind_proven = true
         declare if @list.nil?
@@ -343,7 +367,7 @@ end
 
       # Is every item of +kind+, or nil, as far as this build has seen?
       def holds?(kind)
-        return %i[flag number].include?(kind) if mixed?
+        return %i[flag number].include?(kind) || (mixed_words? && kind == :words) if mixed?
 
         @kind.nil? || !@kind_proven ? KINDS.key?(kind) : kind == @kind
       end
@@ -516,7 +540,7 @@ end
 
       def number_of(value)
         refuse_unheld_handle!(value) if @kind == :handle
-        note_words_given(value) if value.instance_of?(String) || value.is_a?(Kinds::Words)
+        note_words_given(value) if words_given?(value)
         ArrayRoom.number_of(@builder, value, place)
       end
 
@@ -525,7 +549,8 @@ end
       private def note_words_given(value)
         Kinds::WordsVariable.refuse_growth_from_itself!(place, value, self, @words)
         value.consume! if value.is_a?(Kinds::Words)
-        (value.is_a?(Kinds::Words) ? value.strings : [value]).each do |words|
+        strings = value.is_a?(Kinds::Words) ? value.strings : (value.is_a?(Kinds::Mixed) ? value.words : [value])
+        strings.each do |words|
           next if @words.include?(words)
 
           Kinds::WordsVariable.refuse_unending!(place) if @words_being_read.positive?
@@ -538,6 +563,7 @@ end
       def tag_of(value)
         return value.tag if value.is_a?(Kinds::Mixed)
         return Kinds::Mixed::NIL if value.nil?
+        return Kinds::Mixed::WORDS if Kinds::WordsVariable.holds?(value)
 
         Kinds.of(value) == :flag ? Kinds::Mixed::FLAG : Kinds::Mixed::NUMBER
       end
@@ -546,7 +572,8 @@ end
       # it.
       def read_mixed(at)
         number = @list[at].tap { |item| @builder.nil_answers.note_array_read(item, @array) }.tap(&:discard!)
-        Kinds::Mixed.new(@builder, number, @tag[at].tap(&:discard!), nilable: mixed_nil?)
+        words = mixed_words? ? @words.compact.dup.freeze : nil
+        Kinds::Mixed.new(@builder, number, @tag[at].tap(&:discard!), nilable: mixed_nil?, words: words, source: self)
       end
 
       # What a read of the number +item+ gives: the test of a flag, the Symbol of a state, or the number.
@@ -578,6 +605,7 @@ end
       def kind_of_items
         @array.each { |item| Fractions.refuse_unkept_place!(item, @place) }
         kinds = @array.compact.map { |item| ArrayRoom.kind_of_item(item) }.uniq
+        return note_started_mixed_words! if kinds.include?(:words) && (kinds & %i[flag number]).any? && (kinds - %i[flag number words]).empty?
         return note_started_mixed! if kinds.sort == %i[flag number]
 
         refuse!("An Array that holds #{item_words(@array.compact.find { |item| ArrayRoom.kind_of_item(item).nil? })}, and that the game changes,") if kinds.include?(nil)
@@ -591,6 +619,14 @@ end
       # built again knowing it, and this build, which is thrown away, goes on.
       def note_started_mixed!
         @builder.note_mixed(@site) unless @builder.mixed?(@site)
+        @builder.note_mixed_nil(@site) if @array.any?(&:nil?) && !@builder.mixed_nil?(@site)
+        :number
+      end
+
+      # Setup left Strings beside true or false or whole numbers in the Array: the game is built
+      # again knowing it, and this build, which is thrown away, goes on.
+      def note_started_mixed_words!
+        @builder.note_mixed_words(@site) unless @builder.mixed_words?(@site)
         @builder.note_mixed_nil(@site) if @array.any?(&:nil?) && !@builder.mixed_nil?(@site)
         :number
       end
@@ -621,6 +657,8 @@ end
         return :half if @kind == :handle
 
         return @builder.words_width if words?
+        # An item may be a String's number beside a number, so it keeps the room a number does.
+        return :word if mixed_words?
 
         NAMED_KINDS.include?(@kind) ? :byte : @settings.width
       end

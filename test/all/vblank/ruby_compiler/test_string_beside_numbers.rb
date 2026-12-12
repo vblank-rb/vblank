@@ -48,6 +48,65 @@ class TestStringBesideNumbers < Minitest::Test
     end
   end
 
+  def test_an_array_item_given_a_string_then_a_number
+    agrees("slots[0] = \"A\", then 7, then \"A\"", reads: %i[hp as sevens drawn picked], passes: 10, on: COMPILER) do
+      screen :bitmap
+      slots = [0, 0]
+      hp = 3
+      as = sevens = drawn = picked = 0
+      game_loop do
+        hp = (hp + 1) % 5
+        slots[0] = "A"
+        slots[1] = hp
+        slots[0] = 7 if hp == 2
+        as += 1 if slots[0] == "A"
+        sevens += slots[0] if slots[0] == 7
+        if slots[0] == "A"
+          draw_text slots[0], 10, 10, :white
+          drawn += 1
+        end
+        case slots[0]
+        when "A" then picked += 1
+        when 7 then picked += 10
+        end
+        picked += 100 if slots[1] == hp
+      end
+    end
+  end
+
+  def test_an_array_of_strings_given_a_number
+    agrees("names[1] = hp after [\"A\", \"B\"]", reads: %i[hp bs sums], passes: 10, on: COMPILER) do
+      names = %w[A B]
+      hp = 0
+      bs = sums = 0
+      game_loop do
+        hp = (hp + 1) % 5
+        names[1] = hp if hp.odd?
+        names[1] = "B" if hp == 4
+        bs += 1 if names[1] == "B"
+        sums += names[1] if names[1] == 3
+      end
+    end
+  end
+
+  def test_an_array_that_starts_with_a_string_a_number_and_a_flag
+    agrees("[1, \"B\", true]", reads: %i[hp bs trues nums], passes: 10, on: COMPILER) do
+      items = [1, "B", true]
+      hp = 0
+      bs = trues = nums = 0
+      game_loop do
+        hp = (hp + 1) % 5
+        items[hp % 3] = hp if hp == 3
+        items[1] = "B" if hp == 4
+        3.times do |i|
+          bs += 1 if items[i] == "B"
+          trues += 1 if items[i] == true
+          nums += items[i] if items[i] == 3 || items[i] == 1
+        end
+      end
+    end
+  end
+
   def test_a_struct_field_given_a_number_then_a_string
     agrees("verdict.result = hp, then \"WIN\"", reads: %i[hp wins sums], passes: 10, on: COMPILER) do
       hp = 3
