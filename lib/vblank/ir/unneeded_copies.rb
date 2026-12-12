@@ -348,16 +348,17 @@ module VBlank
       Slot = Data.define(:node, :field, :index)
 
       def slots_holding(statement, name)
-        statement.walk.flat_map do |node|
-          node.attrs.flat_map do |field, held|
+        found = []
+        statement.walk.each do |node|
+          node.attrs.each do |field, held|
             if held.is_a?(Array)
-              held.each_index.filter_map { |at| Slot.new(node, field, at) if read_of?(held[at], name) }
+              held.each_index { |at| found << Slot.new(node, field, at) if read_of?(held[at], name) }
             elsif read_of?(held, name)
-              [Slot.new(node, field, nil)]
-            else []
+              found << Slot.new(node, field, nil)
             end
           end
         end
+        found
       end
 
       def read_of?(held, name) = held.is_a?(Node) && held.kind == :var_ref && held.name == name
@@ -395,7 +396,20 @@ module VBlank
       end
 
       # Every name +node+'s operands hold, a variable's among them.
-      def names_in(node) = node.attrs.values.flatten.grep(Symbol)
+      def names_in(node)
+        found = []
+        node.attrs.each_value { |held| add_names(held, found) }
+        found
+      end
+
+      # Adds to +found+ the Symbols in +held+, an operand, or in the Arrays inside it at any depth.
+      def add_names(held, found)
+        if held.is_a?(Array)
+          held.each { |inside| add_names(inside, found) }
+        elsif held.is_a?(Symbol)
+          found << held
+        end
+      end
     end
   end
 end

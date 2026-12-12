@@ -32,7 +32,8 @@ module VBlank
       # A value the game works out as it plays: a number, a test or a state (DSL::Value,
       # DSL::Condition, State), one that may be nil (OrNil), or one of several objects (Choice).
       def self.played?(value)
-        [DSL::Value, DSL::Condition, State, OrNil, Choice, Mixed, Words].any? { |kind| value.is_a?(kind) }
+        value.is_a?(DSL::Value) || value.is_a?(DSL::Condition) || value.is_a?(State) || value.is_a?(OrNil) ||
+          value.is_a?(Choice) || value.is_a?(Mixed) || value.is_a?(Words)
       end
 
       # Is +value+ a handle of the game's own that setup made and the game never makes again, such

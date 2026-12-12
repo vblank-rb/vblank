@@ -296,7 +296,7 @@ module VBlank
       end
 
       def loop_node?(node)
-        [Prism::WhileNode, Prism::UntilNode, Prism::ForNode].any? { |kind| node.is_a?(kind) } ||
+        node.is_a?(Prism::WhileNode) || node.is_a?(Prism::UntilNode) || node.is_a?(Prism::ForNode) ||
           (node.is_a?(Prism::CallNode) && node.block.is_a?(Prism::BlockNode))
       end
 
@@ -307,14 +307,20 @@ module VBlank
       def each_place(node, inside)
         same, loops, tests = places_under(node)
         node.compact_child_nodes.each do |child|
-          held = ->(list) { list.any? { |each_node| each_node.equal?(child) } }
-          yield child, inside || !held.call(same), held.call(loops), held.call(tests)
+          yield child, inside || !holds?(same, child), holds?(loops, child), holds?(tests, child)
         end
       end
 
+      # Is +child+ one of +list+, the very node?
+      def holds?(list, child) = list.any? { |each_node| each_node.equal?(child) }
+
       # The nodes under +node+ that are where it is, those in a loop it is, and its test where it is a
-      # loop.
+      # loop. Worked out once for a node in a build: the walk asks again at every line it reads.
       def places_under(node)
+        Source.remembered(:places_under, node) { places_under_node(node) }
+      end
+
+      def places_under_node(node)
         case node
         when Prism::StatementsNode then [node.body, [], []]
         when Prism::IfNode then [[node.statements, node.subsequent], [], []]

@@ -868,15 +868,25 @@ module VBlank
       # fields are not among them, since each part's differ.
       def shape_of(body, own)
         names = own.to_h { |name| [name, nil] }
-        renamed = ->(value) do
-          case value
-          when Hash then value.transform_values(&renamed)
-          when Array then value.map(&renamed)
-          when Symbol then names.key?(value) ? (names[value] ||= :"own_#{names.count { |_, seen| seen }}") : value
-          else value
+        renamed_in(body.map(&:to_h), names)
+      end
+
+      # +value+ with each Symbol of +names+ (the variables a call made) put as `own_0`, `own_1`, in
+      # the order each is first met. A Hash and an Array are copied, and counted by the names
+      # given a number so far, which is kept in +names+ under no Symbol a game writes: `nil`.
+      def renamed_in(value, names)
+        case value
+        when Hash then value.transform_values { |each_value| renamed_in(each_value, names) }
+        when Array then value.map { |each_value| renamed_in(each_value, names) }
+        when Symbol
+          return value unless names.key?(value)
+
+          names[value] ||= begin
+            names[nil] = names.fetch(nil, 0) + 1
+            :"own_#{names[nil] - 1}"
           end
+        else value
         end
-        renamed.call(body.map(&:to_h))
       end
 
       # Runs the block with +source+ ("hero.rb:42") as the line being compiled: the statements it

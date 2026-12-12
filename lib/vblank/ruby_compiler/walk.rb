@@ -1243,12 +1243,18 @@ module VBlank
         held = receiver.is_a?(Order::Taken) ? receiver.value : receiver
         handles_live = receiver_live || own_method(held, node.name) || Calls.verb?(held, node.name) ||
                        (held.equal?(@builder) && game_pack_method?(node.name))
-        settle = lambda do
-          [values.map { |each_value| settled_unless_live(each_value, node, handles_live) },
-           keywords.transform_values { |each_value| settled_unless_live(each_value, node, handles_live) }]
-        end
-        values, keywords = NAMING_VARIABLES.include?(node.name) ? reading_live(&settle) : settle.call
+        values, keywords = if NAMING_VARIABLES.include?(node.name)
+                             reading_live { settled_arguments(values, keywords, node, handles_live) }
+                           else
+                             settled_arguments(values, keywords, node, handles_live)
+                           end
         CallArguments.new(values:, keywords:, receiver_live:)
+      end
+
+      # +values+ and +keywords+ of the call at +node+, each as #settled_unless_live gives it.
+      def settled_arguments(values, keywords, node, live)
+        [values.map { |each_value| settled_unless_live(each_value, node, live) },
+         keywords.transform_values { |each_value| settled_unless_live(each_value, node, live) }]
       end
 
       def verb_arguments(node, receiver)
@@ -1452,6 +1458,14 @@ end
         found
       end
 
+      # Does the block hold for one of +arguments+ or the values of +keywords+? Builds no Array
+      # of them.
+      private def any_given?(arguments, keywords)
+        arguments.each { |given| return true if yield(given) }
+        keywords.each_value { |given| return true if yield(given) }
+        false
+      end
+
       private def apply_to_values(node, receiver, name, arguments, keywords)
         return light_number_written(receiver, name, arguments.first) if light_number_written?(receiver, name, arguments)
         return bar_top_written(receiver, arguments.first) if bar_top_written?(receiver, name, arguments)
@@ -1479,11 +1493,11 @@ end
           return answer unless answer.equal?(NOT_ANSWERED)
         end
         return choice_call(node, receiver, name, arguments, keywords) if choice?(receiver)
-        if [*arguments, *keywords.values].any? { |given| or_nil?(given) }
+        if any_given?(arguments, keywords) { |given| or_nil?(given) }
           answer = or_nil_argument_call(node, receiver, name, arguments, keywords)
           return answer unless answer.equal?(NOT_ANSWERED)
         end
-        if [*arguments, *keywords.values].any? { |given| choice?(given) }
+        if any_given?(arguments, keywords) { |given| choice?(given) }
           answer = choice_argument_call(node, receiver, name, arguments, keywords)
           return answer unless answer.equal?(NOT_ANSWERED)
         end
@@ -1537,7 +1551,7 @@ end
         made = making_call(node, receiver, name, arguments, keywords)
         return made unless made.equal?(NOT_MADE)
         return bounds_asked_against_thing(node, receiver, arguments) if bounds_given_thing?(receiver, name, arguments, keywords)
-        return made_argument_call(node, receiver, name, arguments, keywords) if [*arguments, *keywords.values].any? { |given| holds_made?(given) }
+        return made_argument_call(node, receiver, name, arguments, keywords) if any_given?(arguments, keywords) { |given| holds_made?(given) }
 
         # A part's own operators are its class's.
         if (!made_or_setup?(receiver) && [receiver, *arguments].any? { |given| played?(given) }) || Arithmetic.rounds_toward_zero?(@settings, name)
@@ -1581,7 +1595,7 @@ end
         return Arithmetic.approach_known(receiver, arguments.first, arguments.last) if approach_of_known?(receiver, name, arguments)
         return approach_local!(node, receiver, arguments) if approach_bang_of_known_local?(node, receiver, name, arguments)
 
-        known = [*arguments, *keywords.values].none? { |given| played?(given) || given.is_a?(PlayedRange) || given.is_a?(PlayedArray) }
+        known = !any_given?(arguments, keywords) { |given| played?(given) || given.is_a?(PlayedRange) || given.is_a?(PlayedArray) }
         return core_call(node, receiver, name, arguments, keywords) if known && CoreEffects.pure?(receiver, name, arguments)
 
         answer = part_call(node, receiver, name, arguments, keywords)
@@ -1624,7 +1638,7 @@ end
         return false if library_walked_method?(receiver, name)
         return true if library_helper_given_values?(receiver, name, arguments, keywords)
 
-        [receiver, *arguments, *keywords.values].none? { |given| unknown_to_ruby?(given) }
+        !unknown_to_ruby?(receiver) && !any_given?(arguments, keywords) { |given| unknown_to_ruby?(given) }
       end
 
       # Is +name+ a method of a class of VBlank's own that builds a node out of the numbers it is
@@ -1636,7 +1650,7 @@ end
         found = receiver.method(name)
         return false unless found.source_location&.first.to_s.start_with?(VBlank::LIBRARY_FOLDER) && !RubyCompiler.library_game_method?(found)
 
-        [*arguments, *keywords.values].none? { |given| unknown_to_ruby?(given) && !played?(given) }
+        !any_given?(arguments, keywords) { |given| unknown_to_ruby?(given) && !played?(given) }
       end
 
       # Is this `each_index` of an Array, given nothing: no block and no arguments?
@@ -2014,7 +2028,7 @@ end
       # to a method of one made here?
       def array_handed?(receiver, name, arguments, keywords)
         return false if LIST_VERBS.include?(name) && receiver.equal?(@builder)
-        return false unless [*arguments, *keywords.values].any? { |given| holds_array_room?(given) }
+        return false unless any_given?(arguments, keywords) { |given| holds_array_room?(given) }
 
         !made?(receiver) && !(name == :new && game_class?(receiver))
       end
@@ -2366,7 +2380,14 @@ end
         given = node.arguments&.arguments || []
         written = given.last.is_a?(Prism::KeywordHashNode) ? given.last : nil
         given = given[0...-1] if written
-        values = given.flat_map { |argument| argument.is_a?(Prism::SplatNode) ? splat_items(argument) : [taken(value(argument))] }
+        values = []
+        given.each do |argument|
+          if argument.is_a?(Prism::SplatNode)
+            values.concat(splat_items(argument))
+          else
+            values << taken(value(argument))
+          end
+        end
         [values, written ? keyword_values(written) : {}]
       end
 
