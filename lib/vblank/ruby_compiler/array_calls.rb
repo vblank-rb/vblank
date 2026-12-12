@@ -522,6 +522,8 @@ module VBlank
       # The kind of +array+'s items, nil aside, where a table holds them.
       def kind_in_table(node, array, use)
         items = array.compact
+        return :words if items.all?(String)
+
         other = items.find { |item| !ArrayTable::KINDS.key?(Kinds.of(item)) || played?(item) }
         refuse_table!(node, Kinds::Variable.class_words(other), use) if other
 

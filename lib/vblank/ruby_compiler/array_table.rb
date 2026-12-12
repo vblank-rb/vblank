@@ -19,11 +19,11 @@ module VBlank
     # numbers, a second table says which items are nil.
     class ArrayTable
       # The kinds of item a table holds, and how a refusal names them.
-      KINDS = { number: "whole numbers", fraction: "fractions", flag: "true or false", state: "Symbols" }.freeze
+      KINDS = { number: "whole numbers", fraction: "fractions", flag: "true or false", state: "Symbols", words: "Strings" }.freeze
 
       # The kinds that keep nil as a number of their own, so that a place past the end gives it at no cost. Ruby's
       # test of a flag or a Symbol takes nil as it takes any other, so no such read stops the game.
-      NIL_IN_ITEM = %i[flag state].freeze
+      NIL_IN_ITEM = %i[flag state words].freeze
 
       # Ruby's own Array, and the kind of its items that are not nil.
       attr_reader :array, :kind
@@ -39,7 +39,8 @@ module VBlank
         @items = items
         @absent = absent
         @written = written
-        @or_nil = array.any?(&:nil?)
+        @or_nil = array.any?(&:nil?) && kind != :words
+        @words = array.uniq if kind == :words
       end
 
       def empty_for_good? = false
@@ -47,7 +48,7 @@ module VBlank
 
       # An Array of true or false and whole numbers is an ArrayRoom alone (ArrayRoom#mixed?).
       def mixed? = false
-      def words? = false
+      def words? = @kind == :words
       def handles? = false
       def mixes_with?(_value) = false
       def known_size = @array.size
@@ -57,7 +58,11 @@ module VBlank
       def nil_in_item? = NIL_IN_ITEM.include?(@kind)
 
       # What stands for nil in the number of an item, where the kind keeps it there.
-      def nil_number = @kind == :flag ? Kinds::OrNil::NIL_FLAG : @builder.nil_state_number
+      def nil_number
+        return Kinds::OrNil::NIL_FLAG if @kind == :flag
+
+        @kind == :words ? @builder.words_number(nil, nil) : @builder.nil_state_number
+      end
 
       # The Symbols an item may be.
       def names = @array.grep(Symbol).uniq
@@ -70,9 +75,29 @@ module VBlank
         case @kind
         when :flag then DSL::Condition.new(@builder, IR::Build.binop(:!=, number.tap(&:discard!).node, IR::Build.int(0)))
         when :state then Kinds::State.new(handle: number)
+        when :words then words_read(number)
         else number
         end
       end
+
+      # The item numbered +number+: one of the Strings the Array holds, and nil where
+      # +with_nil+, a place past the end. The number is copied once, since a read walks
+      # its call once for each String.
+      def words_read(number, with_nil: false)
+        strings = with_nil ? [*@words, nil].uniq : @words
+        kept = number
+        if number.is_a?(DSL::Value) && !number.handle?
+          kept = @builder.hidden_variable(:copy, like: number)
+          kept.store!(number)
+        end
+        Kinds::Words.new(handle: kept, strings: strings.dup.freeze, source: self)
+      end
+
+      # No String is given to a table, so a read worked out into a call changes nothing here.
+      def note_consumed; end
+
+      # Runs the block, which works out a call from a read of an item.
+      def while_read = yield
 
       # The number of the item at +at+, whatever says it is nil.
       def read_number(at)
@@ -166,16 +191,21 @@ module VBlank
 
       def number_of(item, kind, place)
         case item
-        when nil then ArrayTable::NIL_IN_ITEM.include?(kind) ? nil_number(kind) : 0
+        when nil then ArrayTable::NIL_IN_ITEM.include?(kind) ? nil_number(kind, place) : 0
         when true then 1
         when false then 0
         when Symbol then @builder.state_number(item, place)
+        when String then @builder.words_number(item, place)
         when Float then kept_number(item, place) { DSL::Fraction.scale(item, DSL::Fraction::DEFAULT_BITS) }
         else kept_number(item, place) { item }
         end
       end
 
-      def nil_number(kind) = kind == :flag ? Kinds::OrNil::NIL_FLAG : @builder.nil_state_number
+      def nil_number(kind, place)
+        return Kinds::OrNil::NIL_FLAG if kind == :flag
+
+        kind == :words ? @builder.words_number(nil, place) : @builder.nil_state_number
+      end
 
       def kept_number(item, place)
         kept = item.finite? ? yield : nil
