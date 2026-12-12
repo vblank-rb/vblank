@@ -42,6 +42,11 @@ module VBlank
 
         attr_reader :handle, :tag, :words
 
+        # The place a String worked out from a read of this one is made from, nil where it has none.
+        # Asked by the pop and shift of an Array (ArrayCalls#keep_mixed_item), which keep the item
+        # as it was.
+        attr_reader :source
+
         # +nilable+ where the place may hold nil too: its handle is 0 then, and its byte NIL.
         # +words+ are the Strings the place may hold, or nil where it holds none, and +source+ the
         # place (Variable) that a String worked out from a read of it is made from. +symbol+ where

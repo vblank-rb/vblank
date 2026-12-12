@@ -1209,8 +1209,12 @@ module VBlank
         kept.store!(item.handle)
         tag = @builder.hidden_variable(:taken)
         tag.store!(item.tag)
+        # The numbers inside words made of numbers are list reads at the item's place, which the
+        # drop moves on.
+        slots = item.slots.map { |number| @builder.hidden_variable(:taken).tap { |held| held.store!(number) } }
         room.drop(from)
-        Kinds::Mixed.new(@builder, kept, tag, nilable: item.nilable?)
+        Kinds::Mixed.new(@builder, kept, tag, nilable: item.nilable?, words: item.words, source: item.source,
+                                              symbol: item.symbol?, fraction: item.fraction?, slots: slots.freeze)
       end
 
       def drop_array_item(node, room, name)
@@ -1239,7 +1243,7 @@ module VBlank
         kept.store!(item)
         room.drop(from)
         note_array_answer(room, kept, site)
-        kept
+        @builder.mark_promoted(kept, @builder.promoted_sources(item))
       end
 
       # `array[given] = value` at +node+, and what the assignment gives.
