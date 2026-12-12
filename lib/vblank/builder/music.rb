@@ -198,7 +198,9 @@ module VBlank
         return @music_level * IR::Tunes::FULL_PERCENT / full if amount.nil?
 
         if amount.is_a?(Integer)
-          @music_level = amount.clamp(0, 100) * full / 100
+          # Stored in the variable: in a file run as plain Ruby, `@music_level =` would put a plain
+          # number where the variable was.
+          @music_level.store!(amount.clamp(0, 100) * full / 100)
         else
           # Worked out, held in range, and only then stored: the player reads the level from the
           # screen's interrupt, which can land between any two statements, and a level stored

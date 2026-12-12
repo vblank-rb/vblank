@@ -14,7 +14,7 @@ require_relative "builder/session"
 
 require_relative "builder/randomness"
 require_relative "builder/sound"
-VBlank.require_game_file "builder/music"
+require_relative "builder/music"
 require_relative "builder/text"
 require_relative "builder/picture_fonts"
 require_relative "builder/images"
