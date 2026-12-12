@@ -586,7 +586,9 @@ module VBlank
         return tapped(node, receiver, block) if tap_of_object?(node, receiver)
         return verb_with_block(node, receiver, block) if block_verb?(receiver, node.name)
         return both_now_sides(node, receiver, block) if library_walk? && both_now_sides_asked?(node, receiver)
-        return known_with_block(node, receiver, block) if library_walk? && !receiver.equal?(@builder) && known_walk_receiver?(node, receiver)
+        if library_walk? && !receiver.equal?(@builder) && !walked_library_method_on?(node, receiver) && known_walk_receiver?(node, receiver)
+          return known_with_block(node, receiver, block)
+        end
         return image_with_block(node, receiver, block) if receiver.equal?(@builder) && node.name == :image && Calls.verb?(receiver, :image)
         return apply_verb_that_takes_no_block(node, receiver) if receiver.equal?(@builder) && BlockTakers::TAKING_NONE.include?(node.name)
 
@@ -873,6 +875,18 @@ module VBlank
                    HANDLE_BLOCK_METHODS.any? { |kind, names| receiver.instance_of?(kind) && names.include?(name) }
                  end
         listed && Calls.verb?(receiver, name)
+      end
+
+      # Is the method +node+ calls on +receiver+ a module function of VBlank's own that is
+      # walked as written (`Packing::GBA.emit_bios_block`)? Ruby never runs it: its tests on
+      # what the game works out would all read as true. A method of an object is run by Ruby,
+      # the block it is given walked, as the pool's are.
+      def walked_library_method_on?(node, receiver)
+        receiver = settled(receiver, node)
+        return false unless receiver.is_a?(Module)
+
+        method = method_of(receiver, node.name)
+        !method.nil? && Calls.walked_library_method?(method)
       end
 
       # Is +receiver+, taken here for a call with a block in VBlank's own code, a real object with

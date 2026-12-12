@@ -72,7 +72,9 @@ module VBlank
         return false unless listed_class?(receiver)
         return true if ancestors_of(receiver.class).any? { |kind| kind.is_a?(Class) && GAME_METHOD_SETS[kind.name]&.include?(name) }
 
-        name.start_with?("unpack_") && unpacks_by_name?(receiver) && receiver.respond_to?(name)
+        # A format the copy does not offer is called all the same: the copy refuses it,
+        # naming the formats it has.
+        name.start_with?("unpack_") && unpacks_by_name?(receiver)
       end
 
       # Refuses +arguments+ and +keywords+ handed to +name+ at +place+ that the handle would read as Ruby: a test the

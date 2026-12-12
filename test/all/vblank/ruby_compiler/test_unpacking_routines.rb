@@ -658,7 +658,7 @@ end
 
   # A compiled builder whose pack is left out, so its unpacking is built when it is asked for, not in a game's build.
   def compiled_unpacking_builder
-    holder = Object.new.extend(UnpackingBuilders::Compiled)
+    holder = Object.new.extend(UnpackingBuilders)
     holder.instance_eval { unpacking_builder(options: VBlank::Cartridge::Options.new(for_computer: true, pack_at_start: true)) }
   end
 

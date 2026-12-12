@@ -22,7 +22,7 @@ class TestUnpackingBuildMemory < Minitest::Test
   def test_the_compiler_keeps_no_builder_of_an_unpacking_once_it_is_built
     Dir.mktmpdir do |folder|
       before = ObjectSpace.each_object(VBlank::RubyCompiler::GameBlock::Kept).to_a
-      builder = Object.new.extend(UnpackingBuilders::Compiled).instance_eval do
+      builder = Object.new.extend(UnpackingBuilders).instance_eval do
         unpacking_builder(options: VBlank::Cartridge::Options.new(for_computer: true, pack_at_start: true))
       end
       builder.data_pack(from: original(folder), version: "1") do |slots|

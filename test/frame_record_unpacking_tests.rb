@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "digest"
+require "unpacking_builders"
 require "tmpdir"
 require "all/vblank/builder/test_pack_poses"
 require "all/vblank/builder/test_pack_poses_of_words"
@@ -20,6 +21,7 @@ require "pack_pose_read_by_the_game_games"
 # Only a build for a computer plays an unpacking, so these are not in test/all/.
 module FrameRecordUnpackingTests
   include SharedConstants
+  include UnpackingBuilders
 
   BYTES = PackPoseGames
   WORDS = PackPoseOfWordsGames
@@ -72,7 +74,8 @@ module FrameRecordUnpackingTests
   # is a sprite of its own, all seven at one place.
   private def frames_builder(folder, options: VBlank::Cartridge::Options.new, by_routine: false, every_pose: false)
     from = frames_original(folder)
-    b = Builder.new(options: options)
+    low_first_size = LOW_FIRST.bytesize
+    b = unpacking_builder(options: options)
     b.instance_eval do
       screen :tiled
       colors :hero, [:transparent, *WORDS::COLORS.drop(1)]
@@ -82,7 +85,7 @@ module FrameRecordUnpackingTests
         slots.numbers :high_first, at: HIGH_FIRST_AT, count: HIGH_FIRST.bytesize, width: :byte, signed: false
         slots.numbers :low_first, at: (LOW_FIRST_AT unless by_routine), count: LOW_FIRST.bytesize, width: :byte, signed: false
         if by_routine
-          slots.fill_from_copy { |copy, filled| copy.copy_bytes at: LOW_FIRST_AT, count: LOW_FIRST.bytesize, into: filled[:low_first] }
+          slots.fill_from_copy { |copy, filled| copy.copy_bytes at: LOW_FIRST_AT, count: low_first_size, into: filled[:low_first] }
         end
       end
       frames = {
@@ -197,7 +200,7 @@ module FrameRecordUnpackingTests
   # A pose of the slot of bytes, one of the slot of words, then another of the slot of bytes.
   private def interleaved_builder(folder, options)
     from = frames_original(folder)
-    b = Builder.new(options: options)
+    b = unpacking_builder(options: options)
     b.instance_eval do
       screen :tiled
       colors :hero, [:transparent, *WORDS::COLORS.drop(1)]
@@ -240,7 +243,7 @@ module FrameRecordUnpackingTests
       from = frames_original(folder)
       release = VBlank::Original::Release.from("Test", { "sha1" => SHA1, "size" => COPY.bytesize })
       [LEFT_OUT, VBlank::Cartridge::Options.new].each do |options|
-        b = Builder.new(options: options)
+        b = unpacking_builder(options: options)
         refused = assert_raises(ArgumentError) do
           b.instance_eval do
             colors :hero, [:transparent, *WORDS::COLORS.drop(1)]
@@ -289,6 +292,7 @@ module FrameRecordUnpackingTests
   # the inner frame reads as its count. Three pieces between them, where the slot holds two.
   class OverlappingFrames
     include PackPoseGames
+    include UnpackingBuilders
 
     FRAME_BYTES = [2, 1, 0, 0, 1, 0x0E, 8, 0, 0, 1, 0x0E].freeze
 
@@ -300,7 +304,7 @@ module FrameRecordUnpackingTests
 
     def builder(options)
       from = original(@folder, frame_bytes: FRAME_BYTES)
-      b = Builder.new(options: options)
+      b = unpacking_builder(options: options)
       b.instance_eval do
         screen :tiled
         colors :hero, [:transparent, *COLORS.drop(1)]
