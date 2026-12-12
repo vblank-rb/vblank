@@ -79,6 +79,10 @@ module VBlank
       # record into, its picture set, the pose it's showing now, and whether it collides
       # on its drawn pixels at all.
       def pixel_perfect? = @pixel_perfect # :nodoc:
+
+      # What the names of this sprite's own variables begin with, for a build that sets them again
+      # (Builder#record_sprite_start_again).
+      def state_variable_prefix = "#{@object_name}_" # :nodoc:
       def collision_builder = @builder # :nodoc:
       def collision_poses = @poses # :nodoc:
       def collision_pose = pose_index_node # :nodoc:

@@ -52,6 +52,59 @@ class TestSpriteMadeBySceneEachPass < Minitest::Test
     end
   end
 
+  # Pass 2 makes the sprite and draws it in green; passes 1 and 3 make it, in its own colours, red.
+  # The body shows only on the passes it runs, so each pass runs it.
+  def test_the_colours_of_a_scene_made_sprite_start_over
+    program = compiled_program do
+      screen :tiled
+      colors :red_list, [:transparent, :red]
+      colors :other, [:transparent, :green]
+      image(:dot, width: 8, height: 8, colors: :red_list, places: Array.new(64, 1))
+      hero = nil
+      turn = 0
+      func :first do
+        hero = sprite :dot, at: [8, 16]
+        hero.draw_with :other if turn == 2
+      end
+      game_loop do
+        turn += 1
+        call :first
+      end
+    end
+    seen = [1, 2, 3].map { |pass| game_player.run(program, frames: pass + framework_drawing_lag).screen.pixel(10, 18) }
+    red = VBlank::Testing.shown(VBlank::Graphics::Color.resolve(:red))
+    green = VBlank::Testing.shown(VBlank::Graphics::Color.resolve(:green))
+
+    assert_equal [red, green, red], seen
+  end
+
+  # Pass 2 makes the sprite and puts it behind the ground; passes 1 and 3 make it in front.
+  def test_the_layer_of_a_scene_made_sprite_starts_over
+    program = compiled_program do
+      screen :tiled
+      image(:field, "#" => :blue) { (["#" * 8] * 8).join("\n") }
+      image(:dot, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      tiles :set, "#" => :field
+      layers :behind, :ground, :front
+      layer(:ground) { background :world, tiles: :set, map: "###\n###\n###" }
+      hero = nil
+      turn = 0
+      func :first do
+        hero = layer(:front) { sprite :dot, at: [8, 16] }
+        hero.put_in_layer %i[front behind], showing: 1 if turn == 2
+      end
+      game_loop do
+        turn += 1
+        call :first
+      end
+    end
+    seen = [1, 2, 3].map { |pass| game_player.run(program, frames: pass + framework_drawing_lag).screen.pixel(10, 18) }
+    red = VBlank::Testing.shown(VBlank::Graphics::Color.resolve(:red))
+    blue = VBlank::Testing.shown(VBlank::Graphics::Color.resolve(:blue))
+
+    assert_equal [red, blue, red], seen
+  end
+
   # A sprite hidden by one pass is shown again where its line makes it again, as a new sprite is.
   def test_a_hidden_sprite_is_shown_again_where_the_scene_makes_it_again
     program = compiled_program do

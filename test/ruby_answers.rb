@@ -90,7 +90,23 @@ module RubyAnswers
     def image(*, **) = nil
     def layer(*) = yield
     # A sprite as Ruby holds it: an object with a position, which a game moves.
-    PlacedSprite = Struct.new(:x, :y)
+    # A sprite as plain Ruby has it: a place, a way it points (degrees, 0 to 359) and a size, which
+    # `turn` and `scale` change as the game's sprite does.
+    PlacedSprite = Struct.new(:x, :y, :angle, :size) do
+      def initialize(x, y) = super(x, y, 0, 1.0)
+
+      def turn(degrees)
+        self.angle = (angle + degrees) % 360
+        self
+      end
+
+      def scale(to = nil)
+        return size if to.nil?
+
+        self.size = to
+        self
+      end
+    end
     def sprite(*, at: [0, 0], **) = PlacedSprite.new(*at)
     def draw_rect_at(*) = nil
     def draw_number(*, **) = nil

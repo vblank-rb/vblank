@@ -38,7 +38,6 @@ module VBlank
         base.extend(Declarations)
       end
 
-
       # What a kind declares about itself. Three lines at the top of each class: its name on
       # the wire, the section it belongs to, and its operands — and a fourth for a kind that
       # is not an ordinary statement every backend runs: `tier :hardware_only`,
@@ -274,6 +273,18 @@ module VBlank
         node
       end
       alias << add_child
+
+      # Attach a nested statement at +index+ among the children, before the one now there.
+      # @return [Node] the child
+      def insert_child(index, node)
+        raise ArgumentError, "child must be an IR node, got #{node.class}" unless node.is_a?(Node)
+
+        refuse_moving_written_statement!(node)
+        @children.insert(index, node)
+        node.parent = self
+        expire_cache_through_ancestors
+        node
+      end
 
       # Depth-first, pre-order over this node and every statement under it, an `.else` body
       # included (see #statement_bodies). The `.else` itself is not yielded, only what is in

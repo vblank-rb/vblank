@@ -1819,20 +1819,12 @@ end
         booted = @builder.boot_count
         answer = @builder.noting_verb_error { Calls.apply(receiver, name, arguments, keywords) }
         @places.note_call(@builder.statement_mark.last, @routine) if calls_routine
-        put_made_sprite_back(booted) if name == :sprite && @routine && receiver.equal?(@builder)
+        @builder.record_sprite_start_again(answer, booted) if name == :sprite && @routine && receiver.equal?(@builder)
         # A verb that draws or records gives back the node it made, which VBlank's own code never
         # reads, but for the hooks a handle takes a node from and keeps (NODE_HANDING_VERBS).
         hands_node = node_of_number?(receiver, name) || NODE_HANDING_VERBS.include?(name)
         answer.is_a?(IR::Node) && library_walk? && !hands_node ? nil : answer
       end
-
-# A `sprite` line of a `scene` or `func` body, run again, is a new sprite in Ruby: at its `at:`,
-# shown as the line says, with every setting the line gives. The build makes one sprite and sets
-# its state once as the game starts, so the line sets that state again where it runs. +booted+ is
-# how many boot statements there were before the line.
-def put_made_sprite_back(booted)
-  @builder.boot_copies_since(booted).each { |start| @builder.record_statement(start) if start.kind == :set }
-end
 
       # The builder's hooks a handle of the library takes the node from: the one its own statement
       # is recorded through (`record_inline_bar_node(record_statement(...))` in DSL::StatusBar),

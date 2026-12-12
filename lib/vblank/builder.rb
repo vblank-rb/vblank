@@ -831,6 +831,7 @@ module VBlank
       refuse_unlayered_when_scenery_in_front!
       initialize_rng_stream
       register_save_init
+      finish_remade_sprites
       emit_boot_inits
       drop_checks_known_to_pass # before the copies a check read go, so a check on a copy is still seen
       drop_unread_pass_locals # after the boot sets join the program, and after the copies a local fed
@@ -1131,13 +1132,38 @@ module VBlank
     # recorded through a verb (Pool#each marks its repeat as a walk). An internal hook, not a verb.
     def last_recorded_statement = @container_stack.last.children.last
 
-    # The statements #at_boot has been given since there were +count+ of them (#boot_count), each a
-    # copy of its own, for a handle that is made again where its line runs (see
-    # RubyCompiler::Walk#put_made_sprite_back). An internal hook, not a verb.
-    def boot_copies_since(count) = @boot_inits.drop(count).map(&:copy)
-
     # How many statements #at_boot has been given. An internal hook, not a verb.
     def boot_count = @boot_inits.size
+
+    # A `sprite` line of a scene or `func` body is a new sprite in Ruby each time it runs, so the
+    # line sets the sprite's start state again where it runs: +booted+ is #boot_count before the
+    # line made +sprite+. State a game gives the sprite later, only allocated when a verb first
+    # uses it (a turn, a size, a list of colours, a layer), is added at the end of the build
+    # (#finish_remade_sprites). An internal hook of RubyCompiler::Walk, not a verb.
+    def record_sprite_start_again(sprite, booted)
+      last = nil
+      @boot_inits.drop(booted).each { |start| last = record_statement(start.copy) if start.kind == :set }
+      return unless last && sprite.respond_to?(:state_variable_prefix)
+
+      (@remade_sprites ||= []) << RemadeSprite.new(after: last, prefix: sprite.state_variable_prefix,
+                                                   booted: @boot_inits.size)
+    end
+
+    # The sprite line a body runs again: the statement that ends the sprite's start state, the start
+    # of the names of the sprite's own variables, and how many boot statements existed once the line
+    # was made.
+    RemadeSprite = Data.define(:after, :prefix, :booted)
+
+    # Puts the start of each turn, size, colours and layer a game gave a sprite a body makes after
+    # the statements of its line (#record_sprite_start_again). Runs before #emit_boot_inits.
+    def finish_remade_sprites
+      (@remade_sprites || []).each do |remade|
+        starts = @boot_inits.drop(remade.booted).select { |start| start.kind == :set && start.var.to_s.start_with?(remade.prefix) }
+        parent = remade.after.parent
+        at = parent&.children&.index { |child| child.equal?(remade.after) } or next
+        starts.reverse_each { |start| parent.insert_child(at + 1, start.copy) }
+      end
+    end
 
     # Record a container node and run +block+ to fill its children — the hook a handle
     # reaches for to attach a body from outside the builder (e.g. Timer#on_tick). Lives
