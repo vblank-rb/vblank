@@ -44,6 +44,12 @@ module RubyPS1Emulator
   # never from the picture the core hands its front end (which it crops and widens for a television).
   # So a pixel here is exactly the 15 bits the program drew: red in the low five, then green, then blue.
   class Core
+    # What one Beetle PSX console holds that Ruby cannot see, in bytes: the core allocates it itself.
+    # Measured as the resident memory a process gains for each console it keeps. Told to the collector
+    # (Frontend#note_native_memory) so a console nobody destroyed is collected, and its finalizer shuts
+    # it, before consoles pile up.
+    NATIVE_BYTES = 32 * 1024 * 1024
+
     # libretro's names for the memory card in the first slot and for main RAM, and the probe patch's
     # own (core/beetle-vblank-probe.patch).
     MEMORY_CARD = 0
@@ -473,6 +479,8 @@ module RubyPS1Emulator
       bytes = File.binread(exe_path)
       loaded = @frontend.load_game(File.expand_path(exe_path), bytes)
       raise ArgumentError, "Beetle PSX would not load #{exe_path}" unless loaded
+
+      @frontend.note_native_memory(NATIVE_BYTES)
 
       @program_code = if Core.disc?(exe_path)
                         DiscProgram.code_of(exe_path)

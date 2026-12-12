@@ -565,7 +565,6 @@ static VALUE frontend_initialize(VALUE self, VALUE library, VALUE system_dir, VA
     return self;
 }
 
-/* Loads the game at +path+, whose bytes are +bytes+: true when the core took it. */
 /* Tells Ruby's collector how much memory the core keeps for itself, which it cannot see: the core
  * allocates it, not Ruby. Without this a console nobody closed costs the collector nothing, so it
  * runs rarely and the consoles pile up until the machine swaps. Taken back as the core is shut. */
@@ -578,6 +577,7 @@ static VALUE frontend_note_native_memory(VALUE self, VALUE bytes)
     return Qnil;
 }
 
+/* Loads the game at +path+, whose bytes are +bytes+: true when the core took it. */
 static VALUE frontend_load_game(VALUE self, VALUE path, VALUE bytes)
 {
     struct frontend *f = open_frontend(self);

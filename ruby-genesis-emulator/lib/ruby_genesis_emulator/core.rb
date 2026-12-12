@@ -31,6 +31,12 @@ module RubyGenesisEmulator
   # every pair of bytes is swapped in the memory it hands over. The reads here put that right, so
   # an address means what it means to the cartridge's code.
   class Core
+    # What one Genesis Plus GX console holds that Ruby cannot see, in bytes: the core allocates it itself.
+    # Measured as the resident memory a process gains for each console it keeps. Told to the collector
+    # (Frontend#note_native_memory) so a console nobody destroyed is collected, and its finalizer shuts
+    # it, before consoles pile up.
+    NATIVE_BYTES = 12 * 1024 * 1024
+
     # libretro's names for the memories, and the probe patch's own (core/gpgx-vblank-probe.patch).
     SAVE_RAM = 0
     SYSTEM_RAM = 2
@@ -405,6 +411,8 @@ module RubyGenesisEmulator
     def load_cartridge(rom_path)
       loaded = @frontend.load_game(File.expand_path(rom_path), File.binread(rom_path))
       raise ArgumentError, "Genesis Plus GX would not load #{rom_path}" unless loaded
+
+      @frontend.note_native_memory(NATIVE_BYTES)
 
       @frontend.set_controller_port_device(0, JOYPAD)
       @frontend.set_controller_port_device(1, JOYPAD)
