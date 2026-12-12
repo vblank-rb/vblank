@@ -23,7 +23,11 @@ module VBlank
       State = Data.define(:handle)
 
       # Does +kind+, a class of the game's own, answer `equal?` in its own way?
-      def self.own_identity?(kind) = !kind.instance_method(:equal?).owner.equal?(BasicObject) && !kind.name.to_s.start_with?("VBlank::")
+      def self.own_identity?(kind)
+        Source.remembered(:own_identity, kind) do
+          !kind.instance_method(:equal?).owner.equal?(BasicObject) && !kind.name.to_s.start_with?("VBlank::")
+        end
+      end
 
       # A value the game works out as it plays: a number, a test or a state (DSL::Value,
       # DSL::Condition, State), one that may be nil (OrNil), or one of several objects (Choice).

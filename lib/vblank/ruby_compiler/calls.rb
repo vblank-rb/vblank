@@ -106,15 +106,25 @@ module VBlank
           receiver.is_a?(DSL::StatusBar)
       end
 
+      # The class or module that holds +receiver+'s method +name+, and whether it is walked as
+      # written (#walked_library_method?). Ruby makes a Method each time it is asked for one, so a
+      # build asks once for each receiver and name.
+      def method_owner_and_walked(receiver, name)
+        Source.remembered_by_name(:method_owner_and_walked, receiver, name) do
+          method = receiver.method(name)
+          [method.owner, walked_library_method?(method)].freeze
+        end
+      end
+
       # Is +name+ on +receiver+ a verb, or a method of a handle the DSL hands a game?
       def verb?(receiver, name)
         return UnpackingHandles.game_method?(receiver, name) if UnpackingHandles.handle?(receiver)
         return false unless receiver.respond_to?(name, receiver.is_a?(Builder))
 
-        owner = receiver.method(name).owner
+        owner, walked = method_owner_and_walked(receiver, name)
         modules = receiver.is_a?(Builder) ? VERB_MODULES : HANDLE_MODULES
         return false if COMPILER_METHODS.include?(name)
-        return false if walked_library_method?(receiver.method(name)) && (receiver.is_a?(Builder) || walked_handle?(receiver))
+        return false if walked && (receiver.is_a?(Builder) || walked_handle?(receiver))
 
         modules.include?(owner) && (receiver.is_a?(Builder) || HANDLE_MODULES.any? { |kind| receiver.is_a?(kind) })
       end

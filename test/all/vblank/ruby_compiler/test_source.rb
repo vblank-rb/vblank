@@ -32,6 +32,38 @@ class TestSource < Minitest::Test
     assert_equal 1, asked
   end
 
+  # A node's Place is made once in a build, and says the same line each time it is read.
+  def test_a_build_makes_the_place_of_a_node_once
+    source = VBlank::RubyCompiler::Source
+    node = Prism.parse("a = 1\nb = 2\n").value.statements.body.last
+    made = source.checking_files_once { [source.place(__FILE__, node), source.place(__FILE__, node)] }
+
+    assert_same made.first, made.last
+    assert_equal "test_source.rb:2", made.first
+    assert_equal node.location.start_offset, made.first.offset
+  end
+
+  # Outside a build nothing is kept: the next walk makes its own Place.
+  def test_outside_a_build_a_place_is_made_each_time
+    source = VBlank::RubyCompiler::Source
+    node = Prism.parse("a = 1\n").value.statements.body.first
+
+    refute_same source.place(__FILE__, node), source.place(__FILE__, node)
+  end
+
+  # What Ruby is asked once of a class in a build is worked out once, by receiver and by name.
+  def test_a_build_answers_a_question_about_a_class_once
+    source = VBlank::RubyCompiler::Source
+    asked = 0
+    source.checking_files_once do
+      3.times { source.remembered(:test_question, String) { asked += 1 } }
+      3.times { source.remembered_by_name(:test_named, String, :size) { asked += 1 } }
+      source.remembered_by_name(:test_named, String, :upcase) { asked += 1 }
+    end
+
+    assert_equal 3, asked
+  end
+
   private
 
   # The top left pixel of the game written to +path+, painting +color+ every pass, its file marked

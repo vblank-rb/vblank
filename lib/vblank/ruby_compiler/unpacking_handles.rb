@@ -70,7 +70,7 @@ module VBlank
         return FORMAT_METHODS.include?(name) if format?(receiver)
 
         return false unless listed_class?(receiver)
-        return true if receiver.class.ancestors.any? { |kind| kind.is_a?(Class) && GAME_METHOD_SETS[kind.name]&.include?(name) }
+        return true if ancestors_of(receiver.class).any? { |kind| kind.is_a?(Class) && GAME_METHOD_SETS[kind.name]&.include?(name) }
 
         name.start_with?("unpack_") && unpacks_by_name?(receiver) && receiver.respond_to?(name)
       end
@@ -90,18 +90,22 @@ module VBlank
 
       # Is +name+ a method of +receiver+ whose block runs where the method is written?
       def block_method?(receiver, name)
-        receiver.class.ancestors.any? { |kind| BLOCK_METHODS.fetch(kind.name, []).include?(name) } && game_method?(receiver, name)
+        ancestors_of(receiver.class).any? { |kind| BLOCK_METHODS.fetch(kind.name, []).include?(name) } && game_method?(receiver, name)
       end
 
       # Is +receiver+ a packed format, a module that extends Original::Packing::Format?
-      def format?(receiver) = receiver.is_a?(Module) && receiver.singleton_class.ancestors.any? { |kind| kind.name == "VBlank::Original::Packing::Format" }
+      def format?(receiver) = receiver.is_a?(Module) && ancestors_of(receiver.singleton_class).any? { |kind| kind.name == "VBlank::Original::Packing::Format" }
 
       # Does +receiver+'s class, or a class above it, list methods (GAME_METHODS)? None is a handle.
       def listed_class?(receiver)
-        receiver.class.ancestors.any? { |kind| kind.is_a?(Class) && GAME_METHOD_SETS.key?(kind.name) }
+        ancestors_of(receiver.class).any? { |kind| kind.is_a?(Class) && GAME_METHOD_SETS.key?(kind.name) }
       end
 
-      def unpacks_by_name?(receiver) = receiver.class.ancestors.any? { |kind| UNPACKING_BY_NAME.include?(kind.name) }
+      # The classes and modules of +kind+, nearest first. Ruby makes a new Array of them each time
+      # it is asked, so a build asks once for each +kind+.
+      def ancestors_of(kind) = Source.remembered(:ancestors, kind) { kind.ancestors }
+
+      def unpacks_by_name?(receiver) = ancestors_of(receiver.class).any? { |kind| UNPACKING_BY_NAME.include?(kind.name) }
     end
   end
 end

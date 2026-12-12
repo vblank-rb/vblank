@@ -1323,7 +1323,12 @@ end
       # May nil answer +name+: by a method of its own or Kernel's, or by a `method_missing` a game
       # gave it?
       def nil_answers?(name)
-        NilClass.method_defined?(name) || !NilClass.instance_method(:method_missing).owner.equal?(BasicObject)
+        NilClass.method_defined?(name) || nil_method_missing_given?
+      end
+
+      # Did a game give nil a `method_missing`?
+      def nil_method_missing_given?
+        Source.remembered(:nil_method_missing, NilClass) { !NilClass.instance_method(:method_missing).owner.equal?(BasicObject) }
       end
 
       # Is +node+ being read as the receiver of such a call, and nothing else?
@@ -1684,7 +1689,7 @@ end
       # code (LIBRARY_GAME_FILES)? Run as Ruby it would write a field where the walk stores to a
       # variable.
       def library_walked_method?(receiver, name)
-        receiver.respond_to?(name, true) && Calls.walked_library_method?(receiver.method(name))
+        receiver.respond_to?(name, true) && Calls.method_owner_and_walked(receiver, name).last
       end
 
       # Is +name+ a question of what +receiver+ is, `equal?`, or `is_a?` of a number or test the

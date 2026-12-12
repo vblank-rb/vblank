@@ -127,8 +127,35 @@ module VBlank
         end
       end
 
-      # The Place of +node+ in +file+.
-      def place(file, node) = Place.new("#{File.basename(file)}:#{node.location.start_line}", node.location.start_offset)
+      # The Place of +node+ in +file+. Inside a build, a node's Place is made once, and every
+      # walk of that node gets the same frozen one (a String kept for a message or a site key is
+      # never changed, so sharing it is safe).
+      def place(file, node)
+        build = Ractor.current[THIS_BUILD] or return new_place(file, node)
+
+        offset = node.location.start_offset
+        in_file = (build.places[file] ||= {})
+        in_file.fetch(offset) { in_file[offset] = new_place(file, node).freeze }
+      end
+
+      def new_place(file, node) = Place.new("#{File.basename(file)}:#{node.location.start_line}", node.location.start_offset)
+
+      # What +key+ (an object, compared by identity) has answered in this build, worked out by the
+      # block the first time. +table+ names which question, so the one hash of the build holds
+      # several. Outside a build nothing is kept. For reflection a walk asks again at every call
+      # (`method`, `ancestors`), whose answer a build never changes.
+      def remembered(table, key)
+        build = Ractor.current[THIS_BUILD] or return yield
+
+        answers = (build.answers[table] ||= {}.compare_by_identity)
+        answers.fetch(key) { answers[key] = yield }
+      end
+
+      # The same for a question about +name+ of +key+.
+      def remembered_by_name(table, key, name)
+        named = remembered(table, key) { {}.compare_by_identity }
+        named.fetch(name) { named[name] = yield }
+      end
 
       # Of several blocks, or methods of one name, on one line, the last one that starts by the column of +block+, since Ruby
       # counts a `->` from its body, not its arrow.
@@ -169,7 +196,10 @@ module VBlank
       # What one build has asked of the file system and of Ruby, kept for the rest of it: when each
       # file was last changed (#changed_at), by path, and the column each block or method starts at
       # (#block_start_column), by the block's compiled code.
-      ThisBuild = Data.define(:changed, :columns)
+      #
+      # +places+ holds each node's Place by file and offset (#place), and +answers+ what #remembered
+      # keeps, by question.
+      ThisBuild = Data.define(:changed, :columns, :places, :answers)
 
       # Where the Ractor keeps the ThisBuild of the build it runs, or nil.
       THIS_BUILD = :vblank_ruby_compiler_this_build
@@ -181,7 +211,7 @@ module VBlank
       def checking_files_once
         return yield if Ractor.current[THIS_BUILD]
 
-        Ractor.current[THIS_BUILD] = ThisBuild.new(changed: {}, columns: {})
+        Ractor.current[THIS_BUILD] = ThisBuild.new(changed: {}, columns: {}, places: {}, answers: {})
         begin
           yield
         ensure
