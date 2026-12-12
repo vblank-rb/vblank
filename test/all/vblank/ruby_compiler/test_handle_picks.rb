@@ -508,6 +508,34 @@ def test_an_array_slot_given_one_of_two_sprites
     end
   end
 
+  # Each of two bodies moves the sprite the other makes: neither can be walked after the other.
+  def test_two_bodies_reading_the_sprites_each_other_makes
+    agrees("scene a moves b's sprite and makes its own, scene b the other way", reads: %i[turn ax bx], passes: 7) do
+      screen :tiled
+      image(:dot, "#" => :white) { "#{'#' * 8}\n" * 8 }
+      a_hero = nil
+      b_hero = nil
+      turn = 0
+      ax = 0
+      bx = 0
+      scene :a do
+        b_hero.x += 2 if turn > 3
+        a_hero = sprite :a_dot, image: :dot, at: [8, 16] if turn == 1
+        a_hero.x += 3 if turn > 3
+        ax = a_hero.x
+      end
+      scene :b do
+        a_hero.x += 5 if turn > 3
+        b_hero = sprite :b_dot, image: :dot, at: [64, 16] if turn == 2
+        bx = b_hero.x
+      end
+      game_loop do
+        turn += 1
+        call(turn.odd? ? :a : :b)
+      end
+    end
+  end
+
   def test_a_method_that_returns_one_of_two_sprites
     agrees("def pick; return left if turn.odd?; right; end", reads: %i[turn lx rx], passes: 6) do
       screen :tiled

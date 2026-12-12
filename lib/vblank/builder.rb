@@ -869,46 +869,52 @@ module VBlank
       until (pending = @functions.reject { |name, _| emitted.key?(name) || held.include?(name) }).empty?
         pending.each do |name, block|
           emitted[name] = true
-          # A scene's declarations belong to it: while its body is built, remember the
-          # scene (so its HUD/sprites may be declared here) and the state gate that
-          # scopes what it presents to when the scene is active.
-          @building_scene = name if @scene_gates.key?(name)
-          @current_scene_gate = @scene_gates[name]
-          # ...and if this routine was written inside a `layer` block, remember which, so
-          # anything it declares that wants a depth can be refused rather than quietly
-          # getting none (see Layers#refuse_deferred_layer!).
-          @deferred_layer = @routine_layer[name]
-          @screen_mode = default_screen_mode
-          @building_routine = name
-          # Each routine is laid out on the game's screen until a scene's own screen line gives it
-          # another (Drawing#apply_scene_screen_size!), and what one read of the size does not reach
-          # the next: the game's lines have all run by now.
-          laid_out = @console
-          @console = @routine_screens[name] if @routine_screens&.key?(name)
-          @screen_size_read = nil
-          @scene_screen_line_written = false
-          @scene_laid_out = @scene_routines&.[](name) # the scene this body is, by its name, or nil
-          setup = begin_body_with_scene_setup(name, default_screen_mode)
-          push_container(Build.func(name, fast: @func_fast[name], loads_first: @scene_loads_first[name],
-                                          on_chip: @func_on_chip[name], glyph_rows: @func_glyph_rows[name],
-                                          measure_holding: @scene_measure_holding[name])) do
-            add_scene_setup_to_body(setup) if setup
-            with_part_owners_of_routine(name) { run_block(&block) }
-          end
-          refuse_other_screen_in_body!(setup) if setup
-          @scene_screens[name] = @screen_mode if @building_scene
-          (@scenes_without_screen_line ||= []) << @scene_laid_out if @scene_laid_out && !@scene_screen_line_written
-        ensure
-          @console = laid_out if laid_out
-          @scene_laid_out = nil
-          @building_scene = nil
-          @current_scene_gate = nil
-          @deferred_layer = nil
-          @building_routine = nil
+          emit_routine_body(name, block, default_screen_mode)
         end
       end
     end
     private :emit_bodies
+
+    # Builds the body +block+ of the routine +name+ into a func node of its own.
+    def emit_routine_body(name, block, default_screen_mode)
+      # A scene's declarations belong to it: while its body is built, remember the
+      # scene (so its HUD/sprites may be declared here) and the state gate that
+      # scopes what it presents to when the scene is active.
+      @building_scene = name if @scene_gates.key?(name)
+      @current_scene_gate = @scene_gates[name]
+      # ...and if this routine was written inside a `layer` block, remember which, so
+      # anything it declares that wants a depth can be refused rather than quietly
+      # getting none (see Layers#refuse_deferred_layer!).
+      @deferred_layer = @routine_layer[name]
+      @screen_mode = default_screen_mode
+      @building_routine = name
+      # Each routine is laid out on the game's screen until a scene's own screen line gives it
+      # another (Drawing#apply_scene_screen_size!), and what one read of the size does not reach
+      # the next: the game's lines have all run by now.
+      laid_out = @console
+      @console = @routine_screens[name] if @routine_screens&.key?(name)
+      @screen_size_read = nil
+      @scene_screen_line_written = false
+      @scene_laid_out = @scene_routines&.[](name) # the scene this body is, by its name, or nil
+      setup = begin_body_with_scene_setup(name, default_screen_mode)
+      push_container(Build.func(name, fast: @func_fast[name], loads_first: @scene_loads_first[name],
+                                      on_chip: @func_on_chip[name], glyph_rows: @func_glyph_rows[name],
+                                      measure_holding: @scene_measure_holding[name])) do
+        add_scene_setup_to_body(setup) if setup
+        with_part_owners_of_routine(name) { run_block(&block) }
+      end
+      refuse_other_screen_in_body!(setup) if setup
+      @scene_screens[name] = @screen_mode if @building_scene
+      (@scenes_without_screen_line ||= []) << @scene_laid_out if @scene_laid_out && !@scene_screen_line_written
+    ensure
+      @console = laid_out if laid_out
+      @scene_laid_out = nil
+      @building_scene = nil
+      @current_scene_gate = nil
+      @deferred_layer = nil
+      @building_routine = nil
+    end
+    private :emit_routine_body
 
     # How many `wait_vblank` calls the game loop already covered. Read by
     # VBlank.build so Checks::DroppedFrameSync can report them.

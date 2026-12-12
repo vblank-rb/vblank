@@ -347,11 +347,23 @@ module VBlank
         return @places.note_held_before_made(made) unless maker
         reader ||= Places::GAME_LOOP_ROUTINE
         return @places.note_rehearsed_body(maker) if reader == maker && !@places.rehearsed_body?(maker)
+        cycle = reader != maker && @places.late_routine?(reader) && !rehearsed_both?(reader, maker)
+        return note_rehearsed_cycle(reader, maker) if cycle
         return @places.note_unmade_body_part(known.key) unless reader != maker && !@places.late_routine?(reader)
 
         @places.note_loop_gates(@builder.scene_gates_now) if reader == Places::GAME_LOOP_ROUTINE
         @places.note_late_routine(reader)
       end
+
+      # +reader+ was walked after the others and still asked for a part +maker+ makes: the two
+      # read each other's parts, and no order walks both after the other. Both are rehearsed from
+      # the next build on (Rehearsal).
+      def note_rehearsed_cycle(reader, maker)
+        @places.note_rehearsed_body(reader)
+        @places.note_rehearsed_body(maker)
+      end
+
+      def rehearsed_both?(reader, maker) = @places.rehearsed_body?(reader) && @places.rehearsed_body?(maker)
 
       def room_of_part(object) = @builder.object_room_holding(object, "the #{object.class} object that setup made")
 

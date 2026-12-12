@@ -1760,32 +1760,53 @@ module VBlank
         @ruby_compiler_present = mark.present.dup
       end
 
-      # Runs the block, the walk of the body of +routine+. A body noted as one that reads a place
-      # before the line that gives it a handle it makes (Rehearsal) is walked twice: the first walk
-      # makes the handles and is taken back, and the second is handed them.
-      def walk_body_rehearsed(routine, &walk)
-        return walk.call unless routine && @ruby_compiler_places.rehearsed_body?(routine)
+      # Walks the bodies noted as ones that read a place before the line that gives it a handle they
+      # make, or that read the handles each other make (Rehearsal), a first time, once, before any
+      # body is built for real. What they record is taken back, and the handles they made are handed
+      # to the walks that follow (#rehearsed_handle). A sprite's declaration is made once where the
+      # verb ran, so it is put back into its body (#add_rehearsed_declarations).
+      def rehearse_bodies(default_screen_mode)
+        return if @ruby_compiler_rehearsal
+
+        held = @built_last || []
+        names = @functions.keys.select do |name|
+          !held.include?(name) && @ruby_compiler_places.rehearsed_body?(routine_of_function(name))
+        end
+        return if names.empty?
+
+        # Every body is walked, so the handles a flagged body reads are made first, in the order the
+        # bodies were written.
+        names = @functions.keys.reject { |name| held.include?(name) }
 
         mark = undo_mark
-        rehearsal = @ruby_compiler_rehearsal = Rehearsal.new
-        choices.while_rehearsing { walk.call }
-        # A sprite's declaration is recorded where the verb ran and is made once, so it stays.
-        declared = (recorded_after(mark.statements) || []).flat_map { |statement| statement.walk.select { |node| node.kind == :object } }
+        @ruby_compiler_rehearsal = rehearsal = Rehearsal.new
+        choices.while_rehearsing do
+          names.each { |name| emit_routine_body(name, @functions.fetch(name), default_screen_mode) }
+        end
+        rehearsal.keep_declarations((recorded_after(mark.statements) || []).select { |node| node.kind == :func })
         undo_to(mark)
-        declared.each { |node| mark.statements.container.add_child(node) }
         rehearsal.replay!
-        walk.call
-      ensure
-        @ruby_compiler_rehearsal = nil
       end
 
-      # The answer of the verb called at +offset+ in a walk, +made+ computing it: where the body is
-      # walked twice (#walk_body_rehearsed), the handle the first walk made, in the walk after it.
-      def rehearsed_handle(offset, &made)
-        rehearsal = @ruby_compiler_rehearsal or return made.call
-        return made.call.tap { |handle| rehearsal.note_made(offset, handle) if Rehearsal.handle?(handle) } if rehearsal.recording?
+      # The name a routine's walk is given (Walk#routine) for the `func` or `scene` named +name+ in
+      # the list of functions.
+      def routine_of_function(name) = name.to_s.delete_prefix("_scene_").to_sym
 
-        rehearsal.next_made(offset) || made.call
+      # The answer of the verb called at +key+ in a walk, +made+ computing it: where bodies are
+      # rehearsed, the handle the first walk made, in the walks after it.
+      def rehearsed_handle(key, &made)
+        rehearsal = @ruby_compiler_rehearsal or return made.call
+        return made.call.tap { |handle| rehearsal.note_made(key, handle) if Rehearsal.handle?(handle) } if rehearsal.recording?
+
+        rehearsal.next_made(key) || made.call
+      end
+
+      # Puts into the body being built the declarations of the handles its rehearsal made.
+      def add_rehearsed_declarations
+        body = @container_stack.last
+        return unless body.kind == :func
+
+        @ruby_compiler_rehearsal&.declarations_of(body.name)&.each { |node| body.add_child(node) }
       end
 
       # Drops the routines #hoist_into_routine made after the first +kept+: the calls to them were
@@ -2057,12 +2078,13 @@ module VBlank
 
       # Builds every routine, and then what a full room does, which reads every room the game's
       # lines made (RoomSearch): its routines are built by the second call.
-      def emit_bodies(...)
+      def emit_bodies(emitted, default_screen_mode, holding_back: false)
+        rehearse_bodies(default_screen_mode)
         late, others = @functions.partition { |name, _| @ruby_compiler_places.late_routine?(name.to_s.delete_prefix("_scene_").to_sym) }
         @functions.replace([*others, *late].to_h) unless late.empty?
-        super
+        super(emitted, default_screen_mode, holding_back: holding_back)
         walk_late_loop
-        super if RoomSearch.emit_full_room_code!(self, object_rooms)
+        super(emitted, default_screen_mode, holding_back: holding_back) if RoomSearch.emit_full_room_code!(self, object_rooms)
       end
 
       def recorded_loop_gates = @ruby_compiler_places.loop_gates
@@ -2128,9 +2150,8 @@ module VBlank
         places.note_root(binding)
         proc do |*given|
           builder.keeping_walk_error do
-            builder.walk_body_rehearsed(routine) do
-              builder.with_unused_tests_dropped { Walk.new(builder, found, binding, places, settings, self_object: binding.receiver, routine: routine).compile(given, read_where_used: read_where_used) }
-            end
+            builder.add_rehearsed_declarations if routine
+            builder.with_unused_tests_dropped { Walk.new(builder, found, binding, places, settings, self_object: binding.receiver, routine: routine).compile(given, read_where_used: read_where_used) }
           end
           nil
         end
