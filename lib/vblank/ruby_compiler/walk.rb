@@ -1130,6 +1130,8 @@ module VBlank
       def text_piece(part)
         written = part.is_a?(Prism::EmbeddedVariableNode) ? part.variable : part.statements
         given = written && settled(value(written), part)
+        # Ruby writes 3 as "3" and 3.0 as "3.0".
+        @builder.note_kind_matters(@builder.promoted_sources(given)) if @builder.marked_any?
         return given if (given.is_a?(DSL::Value) && Kinds.of(given) == :number) || given.is_a?(PlayedText) || words?(given)
 
         known_part_given(part, given)
@@ -1162,6 +1164,7 @@ module VBlank
       def known_part_given(part, given)
         unless TEXT_PART_CLASSES.any? { |kind| given.instance_of?(kind) }
           what = played?(given) ? "#{Kinds::Variable.class_words(given)} the game works out" : Kinds::Variable.class_words(given)
+          what = "a number that may be a whole number or a fraction" if given.is_a?(Kinds::Mixed) && given.fraction?
           refuse_symbol_of_played!(part, what) if @symbol_being_made
           refuse_not_built!(part, "A String with #{what} in it")
         end
@@ -1411,6 +1414,40 @@ end
       # method on known inputs, or a core operator with a played side. Nothing else runs while
       # building.
       def apply(node, receiver, name, arguments, keywords)
+        return apply_to_values(node, receiver, name, arguments, keywords) unless @builder.marked_any?
+
+        sources = promoted_sources_of(receiver, arguments)
+        return apply_to_values(node, receiver, name, arguments, keywords) if sources.empty?
+
+        @builder.note_kind_matters(sources) if kind_matters_to?(receiver, name)
+        answer = apply_to_values(node, receiver, name, arguments, keywords)
+        KEEPS_SOURCE.include?(name) ? @builder.mark_promoted(answer, sources) : answer
+      end
+
+      # What a call on a value whose answer is the same whether a number is whole or a fraction
+      # keeps of where it came from (Places, "Where a whole number would be read as a fraction").
+      KEEPS_SOURCE = %i[+ - * -@ +@ abs clamp min max].freeze
+
+      # What a number is asked where Ruby's answer for 3 is not its answer for 3.0: a divide or
+      # remainder either side of the operator, its words, its class, and what only a whole number is
+      # given.
+      KIND_MATTERS = %i[/ % div modulo remainder divmod ceildiv eql? equal? to_s inspect class is_a? kind_of? instance_of?
+                        integer? odd? even? succ pred times upto downto digits bit_length gcd lcm & | ^ << >> ~].freeze
+
+      # Does asking +name+ of +receiver+ depend on whether a number is whole or a fraction?
+      private def kind_matters_to?(receiver, name)
+        KIND_MATTERS.include?(name) || name == :Integer || (name == :=== && receiver.is_a?(Module))
+      end
+
+      # The places the numbers among +receiver+ and +arguments+ were read from where they hold
+      # fractions that whole numbers were given to.
+      private def promoted_sources_of(receiver, arguments)
+        found = @builder.promoted_sources(receiver)
+        arguments.each { |given| found |= @builder.promoted_sources(given) }
+        found
+      end
+
+      private def apply_to_values(node, receiver, name, arguments, keywords)
         return light_number_written(receiver, name, arguments.first) if light_number_written?(receiver, name, arguments)
         return bar_top_written(receiver, arguments.first) if bar_top_written?(receiver, name, arguments)
         return library_reader_written(receiver, name, arguments.first) if library_reader_written?(receiver, name, arguments)

@@ -68,6 +68,93 @@ module VBlank
       # (FieldFractionKey).
       def room_fractions(kind_name) = known_of(FieldFractionKey).select { |key| key.kind_name == kind_name }.map(&:field)
 
+      # ### Where a whole number would be read as a fraction
+      #
+      # A field or an Array's items that held whole numbers and were given a fraction hold fractions
+      # from the start (FieldFractionKey, ItemFractionKey), which is Ruby's answer wherever a line
+      # only adds and compares. A line that asks what a value IS (a divide, a remainder, the words
+      # it is drawn as, its class) answers 3 as one thing and 3.0 as another. So a value read from a
+      # place held as fractions carries where it came from (#mark_promoted), arithmetic keeps that,
+      # and a place a marked value is written into is fed by it (FeedKey). A line of the kind that
+      # matters, met on a marked value, notes that the places it came from keep each number as the
+      # kind it was given (FieldKindMattersKey for a field, a MixedFractionPlace for items).
+
+      # The items of the Array at +site+ that the game was found to give a fraction after whole
+      # numbers, or a whole number after fractions: the Array keeps fractions (ArrayRoom).
+      ItemFractionKey = Data.define(:site)
+
+      # The field +field+ of the class named +kind_name+, which the builds before found given a
+      # fraction after whole numbers, was read where the kind of the number matters: its list keeps
+      # each number as the kind it was given, with a byte beside it (ObjectRoom).
+      FieldKindMattersKey = Data.define(:kind_name, :field)
+
+      # The place at +site+ is written values read from +source+ (a FieldFractionKey or an
+      # ItemFractionKey): a read of it is as good as a read of the source.
+      FeedKey = Data.define(:site, :source)
+
+      # Is the field +field+ of the class named +kind_name+ one that keeps each number as the kind
+      # it was given?
+      def field_kind_matters?(kind_name, field)
+        key = FieldKindMattersKey.new(kind_name: kind_name, field: field)
+        @known.include?(key) || @written.include?(key)
+      end
+
+      # Do the items of the Array at +site+ keep fractions, as far as the build has seen?
+      def items_fractions?(site) = (key = ItemFractionKey.new(site: site)) && (@known.include?(key) || @written.include?(key))
+
+      def note_items_fractions(site) = @written << ItemFractionKey.new(site: site)
+
+      # +value+ read from a place that holds fractions where whole numbers were given too, which +sources+ name.
+      def mark_promoted(value, sources)
+        return value if sources.empty? || !markable?(value)
+
+        @marked_any = true
+        @promoted_marks ||= ObjectSpace::WeakMap.new
+        @promoted_marks[value] = ((@promoted_marks[value] || []) | sources).freeze
+        value
+      end
+
+      # The sources +value+ was read from, none for a value that was not.
+      def promoted_sources(value)
+        return NO_SOURCES unless @marked_any && markable?(value)
+
+        @promoted_marks[value] || NO_SOURCES
+      end
+
+      NO_SOURCES = [].freeze
+
+      private def markable?(value) = value.is_a?(DSL::Value) || value.is_a?(Kinds::Mixed)
+
+      # Has any read been marked in this build?
+      def marked_any? = @marked_any
+
+      # The sources of the places the Array or field at +site+ is fed by, as far as the builds
+      # before found.
+      def fed_sources(site)
+        return NO_SOURCES if known_of(FeedKey).empty?
+
+        (@feeds_by_site ||= known_of(FeedKey).group_by(&:site))[site]&.map(&:source) || NO_SOURCES
+      end
+
+      # +value+, written into the place at +site+: where it is marked, the place is fed by what it came from.
+      def note_feeds(site, value)
+        promoted_sources(value).each do |source|
+          key = FeedKey.new(site: site, source: source)
+          @written << key unless @known.include?(key)
+        end
+      end
+
+      # A line met on a value read from +sources+ asks what kind of number it is: each keeps the
+      # kind it was given.
+      def note_kind_matters(sources)
+        sources.each do |source|
+          case source
+          when FieldFractionKey then @written << FieldKindMattersKey.new(kind_name: source.kind_name, field: source.field)
+          when ItemFractionKey then note_mixed_fraction(source.site)
+          end
+        end
+      end
+
       # The items the Arrays of objects of the class named +kind_name+ have room for, as far as the builds before found.
       def objects_held(kind_name) = known_of(ObjectsHeldKey).select { |key| key.kind_name == kind_name }.sum(&:capacity)
 

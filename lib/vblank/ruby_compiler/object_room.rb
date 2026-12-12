@@ -285,7 +285,13 @@ SEARCH_FROM_CURSOR_AT = 16
 
       # May the field +name+ hold true or false at one time and a whole number at another (Kinds::Mixed)?
       # So is a field that holds a String beside them (#mixed_words?).
-      def mixed?(name) = @builder.mixed?(field_site(name)) || mixed_words?(name) || mixed_symbol?(name)
+      def mixed?(name) = @builder.mixed?(field_site(name)) || mixed_words?(name) || mixed_symbol?(name) || mixed_fraction?(name)
+
+      # May the field +name+ hold a fraction beside true or false or a whole number, each kept as
+      # given? Its number is the fraction's raw number then, and the byte beside it is FRACTION. A
+      # field that holds whole numbers and was given a fraction holds fractions only
+      # (#note_learnt_fractions), until a line asks what kind its numbers are.
+      def mixed_fraction?(name) = @builder.mixed_fraction?(field_site(name)) || @builder.field_kind_matters?(@kind.name, name)
 
       # May the field +name+ hold a Symbol beside true or false or a whole number? Its number is
       # the Symbol's number then, and the byte beside it is SYMBOL.
@@ -432,6 +438,10 @@ SEARCH_FROM_CURSOR_AT = 16
       # What field +name+ of the object in slot +slot+ holds, read now: nil for one that no line met so far
       # gives anything else.
       def read(name, slot)
+        read_unmarked(name, slot).tap { |read| @builder.mark_promoted(read, sources_of(name)) }
+      end
+
+      private def read_unmarked(name, slot)
         kind = @field_kinds.fetch(name) or return nil
         item = @lists.fetch(name)[slot]
         @builder.nil_answers.note_list_read(item, @lists.fetch(name).name) if %i[number fraction].include?(kind)
@@ -456,6 +466,7 @@ SEARCH_FROM_CURSOR_AT = 16
       # another kind. The object is +new+ where the line that makes it writes it: what the slot's
       # field holds is what another object left in it.
       def write(name, slot, value, place, new: false)
+        @builder.note_feeds(field_site(name), value) if @builder.marked_any?
         accept_value(name, value, place)
         field = @field_kinds.fetch(name) or return
         return write_choice(name, slot, value, place, new: new) if field == :choice
@@ -469,11 +480,17 @@ SEARCH_FROM_CURSOR_AT = 16
         return write_mixed_symbol(name, slot, value, place) if mixing_symbol?(field, value)
         return write_words(name, slot, value, place) if field == :words
         return write_mixed_nil(name, slot, place) if value.nil? && mixed?(name)
+        return write_mixed_fraction(name, slot, value, place) if field == :number && mixed_fraction?(name) && Kinds::Variable.fraction_value?(value)
+        return note_mixed_fraction_given(name) if value.is_a?(Kinds::Mixed) && value.fraction? && field == :number && !mixed_fraction?(name)
         return write_mixed(name, slot, value, place) if mixing?(name, field, value)
 
         given = value.is_a?(Kinds::OrNil) ? value.kind : Kinds.of(value)
         return note_fraction_given(name) if field == :number && given == :fraction
         if field == :fraction && given == :number && !value.is_a?(Kinds::OrNil)
+          # Whole numbers given to a field of fractions are fractions from then on, as a field given
+          # a fraction after whole numbers is: a line that asks what kind they are makes the field
+          # keep each as given.
+          note_fraction_given(name)
           value = fraction_of(value)
           given = :fraction
         end
@@ -559,7 +576,7 @@ SEARCH_FROM_CURSOR_AT = 16
         item.discard!
         words = mixed_words?(name) ? words_of(name).dup.freeze : nil
         Kinds::Mixed.new(@builder, item, tag, nilable: mixed_nil?(name), words: words, source: FieldWords.new(self, name), symbol: mixed_symbol?(name),
-                                              slots: slot_reads(name, slot))
+                                              fraction: mixed_fraction?(name), slots: slot_reads(name, slot))
       end
 
       # Does the field +name+ hold Strings, alone or beside numbers?
@@ -653,6 +670,7 @@ SEARCH_FROM_CURSOR_AT = 16
         kind = :number if kind == :words && mixed_words?(name)
         kind = :number if kind == :state && mixed_symbol?(name)
         kind ||= sample.is_a?(FieldOfKind) ? sample.kind : (sample.nil? ? nil : kind_given(name, sample, place))
+        kind = :number if kind == :fraction && mixed_fraction?(name)
         set_kind(name, kind, place) if kind
         @builder.choices.note_given(field_site(name), sample, place) if kind == :choice && !sample.is_a?(FieldOfKind)
       end
@@ -660,9 +678,17 @@ SEARCH_FROM_CURSOR_AT = 16
       # The fields the builds before found given a fraction after they held whole numbers hold
       # fractions from the start.
       def note_learnt_fractions
-        @builder.compiled_places.room_fractions(@kind.name).each do |name|
-          @field_kinds[name] = :fraction if @field_kinds[name] == :number
+        @promoted_fields = @builder.compiled_places.room_fractions(@kind.name)
+        @promoted_fields.each do |name|
+          @field_kinds[name] = :fraction if @field_kinds[name] == :number && !mixed_fraction?(name)
         end
+      end
+
+      # The places a read of the field +name+ is marked as read from (Places#mark_promoted): the
+      # field, where it holds fractions that whole numbers were given too, and what feeds it.
+      def sources_of(name)
+        own = @promoted_fields.include?(name) && !mixed_fraction?(name) ? [Places::FieldFractionKey.new(kind_name: @kind.name, field: name)] : []
+        own | @builder.fed_sources(field_site(name))
       end
 
       # The field +name+, which holds whole numbers, is given a fraction: the next build starts it
@@ -670,6 +696,35 @@ SEARCH_FROM_CURSOR_AT = 16
       def note_fraction_given(name)
         @builder.compiled_places.note_found(Places::FieldFractionKey.new(kind_name: @kind.name, field: name))
       end
+
+      # The field +name+ is given a place that may hold a fraction beside a whole number: the next
+      # build keeps each number as given, and this build, which is thrown away, goes on.
+      def note_mixed_fraction_given(name)
+        @builder.note_mixed_fraction(field_site(name))
+        nil
+      end
+      private :note_mixed_fraction_given
+
+      # +value+, a fraction (known or worked out), written into the field +name+ of the object in
+      # slot +slot+, which keeps each number as it was given: the fraction's raw number, and
+      # FRACTION in the byte beside it.
+      def write_mixed_fraction(name, slot, value, place)
+        become_mixed!(name)
+        raw =
+          if value.is_a?(Float)
+            DSL::Fraction.scale(value, DSL::Fraction::DEFAULT_BITS)
+          else
+            unless value.fraction_bits == DSL::Fraction::DEFAULT_BITS
+              raise Refused.not_built_yet(place, "A fraction of #{value.fraction_bits} bits beside a whole number in one place,")
+            end
+
+            DSL::Value.new(@builder, value.node)
+          end
+        slot = stepped(:slot, slot)
+        @tags.fetch(name)[slot] = Kinds::Mixed::FRACTION
+        write_number(@lists.fetch(name), @field_kinds.fetch(name), slot, raw, place)
+      end
+      private :write_mixed_fraction
 
       # +value+, a whole number, as the fraction a field of fractions keeps.
       def fraction_of(value) = value.is_a?(DSL::Value) ? value.to_f : Float(value)
@@ -727,6 +782,7 @@ SEARCH_FROM_CURSOR_AT = 16
         end
         unless value.nil? || @field_kinds.fetch(name)
           kind = kind_given(name, value, place)
+          kind = :number if kind == :fraction && mixed_fraction?(name)
           kind == :choice ? @builder.choices.note_choice_found(field_site(name)) : @builder.note_held_kind(field_site(name), kind)
           # What was made before held nil in it.
           @builder.note_or_nil(field_site(name)) unless kind == :words || mixed_words?(name)

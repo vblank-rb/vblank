@@ -386,7 +386,17 @@ instance variables.
   `Kinds::Mixed` with `fraction?`: the byte beside it says FRACTION (4), and the number's slot holds
   the raw 16-bit-fraction number a fraction place keeps. A whole number is never turned into a
   fraction; `==` and the orderings read it as the fraction it equals (`MixedCalls#fraction_against_whole`).
-  Fields and Array items do not mix fractions with whole numbers yet.
+  A field of an object in a room (`ObjectRoom`) or the items of an Array the game changes (`ArrayRoom`) that hold
+  whole numbers and are given a fraction hold fractions from the next build on
+  (`Places::FieldFractionKey`, `Places::ItemFractionKey`), and a whole number given to them is the fraction it
+  equals: Ruby's answer wherever a line only adds and compares. Where a line asks what a number IS, 3 and 3.0
+  answer differently (`/`, `%`, `divmod`, `to_s` and interpolation, `class`, `is_a?`, `Integer()`, `odd?`, `<<`),
+  so a value read from such a place carries where it came from (`Places#mark_promoted`: `+ - * abs clamp min
+  max` keep it, and writing a marked value into a local, field or item makes that place a source too:
+  `Places::FeedKey`). The line that asks notes `Places::FieldKindMattersKey` (a field) or a
+  `Places::MixedFractionPlace` (items), and the next build keeps each number as it was given, with FRACTION in
+  the byte beside it (`Kinds::Mixed`). A field or Array no such line reads is built as before. Text made of a
+  place that may hold a fraction is refused: a fraction has no text on the console yet.
   Taking from it inside a walk of it is refused (`DrawnArrayCalls#refuse_in_own_walk!`), and so is an add inside a walk
   that takes things out (`delete_if`), and a `call`, inside the walk, of a routine that moves it through any chain of
   calls (`PerFrameVerbs#refuse_drawn_moves_in_walks!`). A `<<` in the body of an `each` or `each_with_index` is walked

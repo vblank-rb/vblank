@@ -866,6 +866,10 @@ module VBlank
         # What a read of the place gives: a number's handle, a flag's test, a state's State, or an
         # OrNil where it may hold nil.
         def read
+          read_unmarked.tap { |read| @builder.mark_promoted(read, @builder.fed_sources(@site)) if @site }
+        end
+
+        private def read_unmarked
           return OrNil.new(@kind, @handle, absent: @absent) if or_nil?
           return Mixed.new(@builder, @handle, @tag, nilable: mixed_nil?, words: @words&.dup&.freeze, source: self, symbol: @symbol, fraction: @fraction, slots: @slots.dup.freeze) if mixed?
 
@@ -881,6 +885,13 @@ module VBlank
 
         # +value+ written into the place, refused where it is of another kind.
         def write(value, place)
+          # A value read from a place that holds fractions where whole numbers were given too feeds
+          # this one.
+          @builder.note_feeds(@site, value) if @site && @builder.marked_any?
+          write_unmarked(value, place)
+        end
+
+        private def write_unmarked(value, place)
           return write_nil(place) if value.nil?
           return write_or_nil(value, place) if value.is_a?(OrNil)
           return write_words(value, place) if WordsVariable.given?(value) && mixes_with_words?

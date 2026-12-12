@@ -129,13 +129,15 @@ class TestCollectionRows < Minitest::Test
   end
 
   def test_whole_numbers_and_fractions_in_one_array
-    refused("speeds << hp then speeds << 0.5", /whole\ numbers,\ then\ is\ given\ a\ fraction/, on: :compiled) do
+    agrees("speeds << hp then speeds << 0.5", reads: %i[hp total], passes: 6, on: COMPILER) do
       hp = 3
+      total = 0
       speeds = Array.new(capacity: 4)
       game_loop do
         hp -= 1
         speeds << hp if speeds.size < 4
         speeds << 0.5 if speeds.size < 4
+        total += 1 if speeds[0] + 0.5 > 1
       end
     end
   end

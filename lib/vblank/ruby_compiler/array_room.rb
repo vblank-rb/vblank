@@ -107,7 +107,8 @@ module VBlank
         # Until it is given a number, an Array of nothing but nil holds numbers of which every one is nil.
         @kind_proven = !(kind_of_items || learnt).nil?
         @kind = kind_of_items || learnt || (:number if or_nil? || mixed_nil?)
-        @kind = :number if mixed? && ([nil, :flag, :number].include?(@kind) || (mixed_words? && @kind == :words) || (mixed_symbol? && @kind == :state))
+        @kind = :number if mixed? && ([nil, :flag, :number].include?(@kind) || (mixed_words? && @kind == :words) || (mixed_symbol? && @kind == :state) || (mixed_fraction? && @kind == :fraction))
+        @kind = :fraction if @kind == :number && items_fractions? && !mixed?
         @kind_proven = true if mixed?
         @list = @absent = @tag = nil
         # Each statement that makes the list, or makes it empty again: its room grows with what is added.
@@ -149,7 +150,44 @@ end
       # Are the items true or false at one time and a whole number at another, as far as this build
       # has seen? So are those that may be nil too.
       # So are those that may hold a String beside them.
-      def mixed? = @builder.mixed?(@site) || mixed_nil? || mixed_words? || mixed_symbol?
+      def mixed? = @builder.mixed?(@site) || mixed_nil? || mixed_words? || mixed_symbol? || mixed_fraction?
+
+      # May an item be a fraction beside whole numbers or true or false, each kept as given
+      # (Kinds::Mixed with fraction)? Items that hold whole numbers and were given a fraction hold
+      # fractions only (#items_fractions?), until a line asks what kind a number is.
+      def mixed_fraction? = @builder.mixed_fraction?(@site)
+
+      # Do the items hold fractions that whole numbers were given too, as far as this build has
+      # seen?
+      def items_fractions? = @builder.items_fractions?(@site)
+
+      # Is an item of +kind+ a whole number given to an Array of fractions, or a fraction given to
+      # one of whole numbers?
+      def whole_beside_fractions?(kind)
+        return false if mixed? || !@kind_proven
+
+        (@kind == :number && kind == :fraction) || (@kind == :fraction && kind == :number)
+      end
+
+      # The Array is given a fraction beside whole numbers, or a whole number beside fractions: from
+      # the next build its items are fractions. This build, which is thrown away, goes on.
+      def note_items_fractions! = @builder.note_items_fractions(@site)
+
+      # The Array is given a place that may hold a fraction beside a whole number: from the next
+      # build each item keeps the kind it was given, in a byte beside it.
+      def become_mixed_fraction!
+        @builder.note_mixed_fraction(@site) unless mixed_fraction?
+        @kind = :number
+        @kind_proven = true
+        declare if @list.nil?
+        declare_tag if @tag.nil?
+      end
+
+      # The places a read of an item is marked as read from (Places#mark_promoted).
+      private def item_sources
+        own = items_fractions? && !mixed_fraction? && @kind == :fraction ? [Places::ItemFractionKey.new(site: @site)] : []
+        own | @builder.fed_sources(@site)
+      end
 
       # May an item be a Symbol beside true or false or a whole number (Kinds::Mixed with symbol)?
       def mixed_symbol? = @builder.mixed_symbol?(@site)
@@ -279,8 +317,12 @@ end
       def note_sized! = @sized = true
 
       # The item at +at+, a place in the Array now: a known one, or one the game works out.
-      def read(at)
-        return read_mixed(at) if mixed?
+      def read(at) = read_unmarked(at).tap { |item| @builder.mark_promoted(item, item_sources) }
+
+      private def read_unmarked(at)
+        # A line met since the list was made may show that its items keep a byte each: the list has
+        # none until the next build, which that line makes happen.
+        return read_mixed(at) if mixed? && @tag
 
         return item_of(read_number(at).tap { |item| @builder.nil_answers.note_array_read(item, @array) }, at) unless or_nil?
 
@@ -293,7 +335,7 @@ end
 
       # The number of the item at +at+, whatever says it is nil.
       def read_number(at)
-        refuse!("An Array of true or false, then whole numbers, read as plain numbers,") if mixed?
+        refuse!("An Array of true or false, then whole numbers, read as plain numbers,") if mixed? && @tag
 
         @list[at]
       end
@@ -391,7 +433,7 @@ end
 
       # Is every item of +kind+, or nil, as far as this build has seen?
       def holds?(kind)
-        return %i[flag number].include?(kind) || (mixed_words? && kind == :words) || (mixed_symbol? && kind == :state) if mixed?
+        return %i[flag number].include?(kind) || (mixed_words? && kind == :words) || (mixed_symbol? && kind == :state) || (mixed_fraction? && kind == :fraction) if mixed?
 
         @kind.nil? || !@kind_proven ? KINDS.key?(kind) : kind == @kind
       end
@@ -420,6 +462,8 @@ end
       # +value+, of the Array's kind or nil, put in the item at +at+. What says it is nil goes first, since the
       # place may be worked out from the items.
       def write(at, value)
+        @builder.note_feeds(@site, value) if @builder.marked_any?
+        value = as_fraction(value)
         refuse!("An Array that holds true or false, then whole numbers, given a value that may be nil,") if @tag && value.is_a?(Kinds::OrNil)
         @absent[at] = absent_number(value) if @absent
         @tag[at] = tag_of(value) if @tag
@@ -441,6 +485,8 @@ end
 
       # +value+ added at the end, of the kind the Array holds, or is found to hold here, or nil.
       def push(value, _place = nil)
+        @builder.note_feeds(@site, value) if @builder.marked_any?
+        value = as_fraction(value)
         declare if @list.nil?
         @added_to = true
         @made.each { |made| made.set_operand(:capacity, capacity) }
@@ -584,7 +630,34 @@ end
         end
       end
 
+      # +value+ as an item of an Array of fractions that whole numbers are given to: a whole number is the fraction it equals.
+      def as_fraction(value)
+        # A fraction given to whole numbers is kept in the next build, which holds fractions: this
+        # one is thrown away.
+        return 0 if @kind == :number && !mixed? && Kinds::Variable.fraction_value?(value)
+        return value unless @kind == :fraction && !mixed?
+
+        case value
+        when Integer then Float(value)
+        when DSL::Value then Kinds.of(value) == :number ? value.to_f : value
+        else value
+        end
+      end
+
+      # The raw number a fraction is kept as beside a byte that says it is one (Kinds::Mixed):
+      # known, or worked out.
+      private def raw_fraction(value)
+        return DSL::Fraction.scale(value, DSL::Fraction::DEFAULT_BITS) if value.is_a?(Float)
+
+        unless value.fraction_bits == DSL::Fraction::DEFAULT_BITS
+          refuse!("A fraction of #{value.fraction_bits} bits beside a whole number in one Array,")
+        end
+        DSL::Value.new(@builder, value.node)
+      end
+
       def number_of(value)
+        return raw_fraction(value) if mixed_fraction? && Kinds::Variable.fraction_value?(value)
+
         refuse_unheld_handle!(value) if @kind == :handle
         note_words_given(value) if words_given?(value)
         return @builder.words_number(Kinds::Template.of_text(value, place).first, place) if Kinds::WordsVariable.template_text?(value)
@@ -612,6 +685,7 @@ end
       def tag_of(value)
         return value.tag if value.is_a?(Kinds::Mixed)
         return Kinds::Mixed::NIL if value.nil?
+        return Kinds::Mixed::FRACTION if Kinds::Variable.fraction_value?(value)
         return Kinds::Mixed::WORDS if Kinds::WordsVariable.given?(value)
         return Kinds::Mixed::SYMBOL if value.is_a?(Symbol) || value.is_a?(Kinds::State)
 
@@ -624,7 +698,7 @@ end
         number = @list[at].tap { |item| @builder.nil_answers.note_array_read(item, @array) }.tap(&:discard!)
         words = mixed_words? ? @words.compact.dup.freeze : nil
         Kinds::Mixed.new(@builder, number, @tag[at].tap(&:discard!), nilable: mixed_nil?, words: words, source: self, symbol: mixed_symbol?,
-                                                                      slots: slots_at(at))
+                                                                      fraction: mixed_fraction?, slots: slots_at(at))
       end
 
       # What a read of the number +item+ gives: the test of a flag, the Symbol of a state, or the number.
@@ -658,6 +732,7 @@ end
         kinds = @array.compact.map { |item| ArrayRoom.kind_of_item(item) }.uniq
         return note_started_mixed_named! if (kinds & %i[words state]).any? && kinds.size > 1 && (kinds - %i[flag number words state]).empty?
         return note_started_mixed! if kinds.sort == %i[flag number]
+        return note_started_fractions! if kinds.sort == %i[fraction number]
 
         refuse!("An Array that holds #{item_words(@array.compact.find { |item| ArrayRoom.kind_of_item(item).nil? })}, and that the game changes,") if kinds.include?(nil)
         refuse!("An Array that holds #{kinds.map { |each| KINDS.fetch(each) }.join(' and ')}, and that the game changes,") if kinds.size > 1
@@ -672,6 +747,13 @@ end
         @builder.note_mixed(@site) unless @builder.mixed?(@site)
         @builder.note_mixed_nil(@site) if @array.any?(&:nil?) && !@builder.mixed_nil?(@site)
         :number
+      end
+
+      # Setup left whole numbers beside fractions in the Array: its items are fractions from the
+      # next build on, which this build, thrown away, goes on without.
+      def note_started_fractions!
+        @builder.note_items_fractions(@site) unless @builder.items_fractions?(@site)
+        :fraction
       end
 
       # Setup left Strings or Symbols beside true or false or whole numbers in the Array: the game
@@ -711,7 +793,7 @@ end
 
         return @builder.words_width if words?
         # An item may be a String's number beside a number, so it keeps the room a number does.
-        return :word if mixed_words?
+        return :word if mixed_words? || mixed_fraction?
 
         NAMED_KINDS.include?(@kind) ? :byte : @settings.width
       end
@@ -758,7 +840,17 @@ end
       end
 
       # The numbers the list starts with: setup's items, nil a number of no meaning.
-      def start_numbers = @array.map { |item| item.nil? ? (words? ? nil_number : zero) : (NUMBERED_KINDS.include?(ArrayRoom.kind_of_item(item)) ? number_of(item) : item) }
+      def start_numbers = @array.map { |item| item.nil? ? (words? ? nil_number : zero) : start_number(item) }
+
+      # The number the list starts with for +item+, one setup left: a fraction beside whole numbers
+      # is kept as its raw number (Kinds::Mixed), and a whole number among fractions is the fraction
+      # it equals.
+      private def start_number(item)
+        return number_of(item) if NUMBERED_KINDS.include?(ArrayRoom.kind_of_item(item)) || (mixed_fraction? && item.is_a?(Float))
+        return Float(item) if @kind == :fraction && item.is_a?(Integer)
+
+        item
+      end
 
       # The list beside the items that says which are true or false and which whole numbers.
       def declare_tag
