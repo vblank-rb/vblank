@@ -110,18 +110,60 @@ class TestHandlePicks < Minitest::Test
     end
   end
 
-# An Array slot that keeps which of several sprites it holds is not built: it is refused by name.
-  def test_an_array_slot_given_one_of_two_sprites_is_refused
-    refused("bodies[0] = picked", /handed to `\[\]=`/) do
+def test_an_array_slot_given_one_of_two_sprites
+    agrees("bodies[0] = turn.odd? ? left : right", reads: %i[turn lx rx], passes: 6) do
       screen :tiled
       image(:dot, "#" => :white) { "#{'#' * 8}\n" * 8 }
       left = sprite :left_dot, image: :dot, at: [8, 16]
       right = sprite :right_dot, image: :dot, at: [64, 16]
       bodies = [left, right]
       turn = 0
+      lx = 0
+      rx = 0
       game_loop do
         turn += 1
         bodies[0] = turn.odd? ? left : right
+        bodies[0].x += 2
+        bodies[1].x += 1
+        lx = left.x
+        rx = right.x
+      end
+    end
+  end
+
+  def test_an_array_of_sprites_the_game_changes_read_at_a_place_it_works_out
+    agrees("bodies[turn % 2], bodies[0] = right", reads: %i[turn lx rx], passes: 6) do
+      screen :tiled
+      image(:dot, "#" => :white) { "#{'#' * 8}\n" * 8 }
+      left = sprite :left_dot, image: :dot, at: [8, 16]
+      right = sprite :right_dot, image: :dot, at: [64, 16]
+      bodies = [left, right]
+      turn = 0
+      lx = 0
+      rx = 0
+      game_loop do
+        turn += 1
+        bodies[0] = right if turn == 3
+        bodies[turn % 2].x += 2
+        lx = left.x
+        rx = right.x
+      end
+    end
+  end
+
+  # A sprite the Array did not hold when setup left it has no number there.
+  def test_an_array_given_a_sprite_it_did_not_hold_is_refused
+    refused("bodies[0] = third", /did not hold/) do
+      screen :tiled
+      image(:dot, "#" => :white) { "#{'#' * 8}\n" * 8 }
+      left = sprite :left_dot, image: :dot, at: [8, 16]
+      right = sprite :right_dot, image: :dot, at: [64, 16]
+      third = sprite :third_dot, image: :dot, at: [100, 16]
+      bodies = [left, right]
+      turn = 0
+      game_loop do
+        turn += 1
+        bodies[0] = third if turn == 3
         bodies[0].x += 2
       end
     end
@@ -233,6 +275,61 @@ class TestHandlePicks < Minitest::Test
         hero = turn.odd? ? left : right
         hero.x = hero.x + 1
         shown += 1 if hero.x > 20
+      end
+    end
+  end
+
+  def test_an_array_of_sprites_read_at_a_place_the_game_works_out
+    agrees("bodies[turn % 2].x += 2", reads: %i[turn lx rx], passes: 6) do
+      screen :tiled
+      image(:dot, "#" => :white) { "#{'#' * 8}\n" * 8 }
+      left = sprite :left_dot, image: :dot, at: [8, 16]
+      right = sprite :right_dot, image: :dot, at: [64, 16]
+      bodies = [left, right]
+      turn = 0
+      lx = 0
+      rx = 0
+      game_loop do
+        turn += 1
+        bodies[turn % 2].x += 2
+        lx = left.x
+        rx = right.x
+      end
+    end
+  end
+
+  # Ruby gives nil past the end, and nil has no `x`: the game stops, as it does for an object.
+  def test_an_array_of_sprites_read_past_its_end_stops_the_game
+    stops("bodies[turn].x past the end", /no such item/, passes: 4) do
+      screen :tiled
+      image(:dot, "#" => :white) { "#{'#' * 8}\n" * 8 }
+      left = sprite :left_dot, image: :dot, at: [8, 16]
+      right = sprite :right_dot, image: :dot, at: [64, 16]
+      bodies = [left, right]
+      turn = 0
+      game_loop do
+        turn += 1
+        bodies[turn].x += 2
+      end
+    end
+  end
+
+  def test_a_struct_holding_one_of_two_sprites_read_whole_with_to_a
+    agrees("actor.to_a.first.x += 2", reads: %i[turn lx rx], passes: 6) do
+      screen :tiled
+      image(:dot, "#" => :white) { "#{'#' * 8}\n" * 8 }
+      left = sprite :left_dot, image: :dot, at: [8, 16]
+      right = sprite :right_dot, image: :dot, at: [64, 16]
+      actor = Struct.new(:body, :speed).new(left, 2)
+      turn = 0
+      lx = 0
+      rx = 0
+      game_loop do
+        turn += 1
+        actor.body = turn.odd? ? left : right
+        actor.to_a.first.x += actor.to_a.last
+        lx = left.x
+        rx = right.x
       end
     end
   end

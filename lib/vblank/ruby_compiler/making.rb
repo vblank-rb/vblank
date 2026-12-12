@@ -188,8 +188,12 @@ module VBlank
         make_array(node, items)
       end
 
+      # Is +value+ one of several sprites or backgrounds setup made? Each is one object, whatever
+      # name it is read by.
+      def handle_choice?(value) = value.is_a?(Kinds::Choice) && value.members.all? { |each| Kinds.read_only_handle?(each.object) }
+
       def refuse_made_in_written_array!(node, items)
-        return unless items.any? { |item| made?(item) || (item.is_a?(Order::Taken) && choice_of(item.value)) }
+        return unless items.any? { |item| made?(item) || (item.is_a?(Order::Taken) && choice_of(item.value) && !handle_choice?(item.value)) }
 
         refuse_not_built!(node, "A Struct that holds objects made as the game plays or one of several, read whole with `to_a`,")
       end

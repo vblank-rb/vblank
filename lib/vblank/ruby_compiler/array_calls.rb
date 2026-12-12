@@ -118,12 +118,18 @@ module VBlank
         refuse_not_built!(node, "`#{name}` on an Array of Strings that the game changes (`#{room.written}`),")
       end
 
+      # +name+ is no verb an Array of sprites or backgrounds that the game changes answers: it would read the number of every item.
+      def refuse_handles_array_verb!(node, room, name)
+        refuse_not_built!(node, "`#{name}` on an Array of sprites or backgrounds that the game changes (`#{room.written}`),")
+      end
+
       # +name+ asked of +receiver+, an Array, or NOT_ANSWERED.
       def array_call(node, receiver, name, arguments, keywords)
         return receiver if name == :put_in_layer && unfilled_drawn_array?(receiver)
 
         refuse_mixed_array_verb!(node, receiver, name) if receiver.is_a?(ArrayRoom) && receiver.mixed? && !MIXED_ITEM_VERBS.include?(name)
         refuse_words_array_verb!(node, receiver, name) if receiver.is_a?(ArrayRoom) && receiver.words? && !MIXED_ITEM_VERBS.include?(name)
+        refuse_handles_array_verb!(node, receiver, name) if receiver.is_a?(ArrayRoom) && receiver.handles? && !MIXED_ITEM_VERBS.include?(name)
 
         # An object made here handed to an Array setup made is refused as it is handed to any core method.
         # Added to an Array the game keeps, an object is a slot of its class's room (ObjectArrayCalls).
@@ -438,6 +444,7 @@ module VBlank
         return nil_wherever(node, at) if array.all?(nil)
         return read_record(node, array, at, name) if record_array?(array) && !changing_array_room(array, node)
         return read_object_item(node, objects_kept(node, array), at, name) if objects?(array)
+        return read_handle_item(node, array, at, name) if handles?(array) && !changing_array_room(array, node)
 
         read_array_item(node, array_to_read(node, array), at, name)
       end
@@ -592,12 +599,12 @@ module VBlank
         return read_or_nil(node, room, given) if (@builder.nil_answer_site?(site) || room.or_nil? || room.nil_in_item?) && !sure_place?(room, given)
 
         at = array_place(node, room, given) { no_item_message(node, room, name) } or return nil
-        at = stepped_place(at) if room.or_nil? || room.mixed? || room.words?
+        at = stepped_place(at) if room.or_nil? || room.mixed? || room.words? || room.handles?
         item = room.read(at)
         return item if room.or_nil? || room.mixed?
 
         sure = (room.known_size && (given.is_a?(Integer) || at.equal?(given))) || inside_place?(room, given)
-        note_array_answer(room, item, site) unless sure || room.words?
+        note_array_answer(room, item, site) unless sure || room.words? || room.handles?
         item
       end
 
@@ -958,7 +965,7 @@ module VBlank
       def changing_array_call(node, room, name, arguments, keywords = {})
         return drawn_array_call(node, room, name, arguments, {}) if room.is_a?(DrawnArray)
         return change_object_array(node, room, name, arguments) if room.is_a?(ObjectArrayRoom)
-        if (value = arguments.last) && %i[<< push append []=].include?(name) && arguments.size == (name == :[]= ? 2 : 1) && Kinds::Variable.object?(value)
+        if (value = arguments.last) && %i[<< push append []=].include?(name) && arguments.size == (name == :[]= ? 2 : 1) && Kinds::Variable.object?(value) && !(room.is_a?(ArrayRoom) && room.handles?)
           return object_given(node, room, value)
         end
 
@@ -1071,7 +1078,10 @@ module VBlank
       def kind_given_to_array(value)
         return value.kind if or_nil?(value)
 
-        value.instance_of?(String) ? :words : Kinds.of(value)
+        return :words if value.instance_of?(String)
+        return :handle if Kinds.read_only_handle?(value) || (value.is_a?(Kinds::Choice) && value.members.all? { |each| Kinds.read_only_handle?(each.object) })
+
+        Kinds.of(value)
       end
 
       # +value+ refused where +room+'s Array cannot keep it: a number of its own kind, whole or a fraction, or nil.

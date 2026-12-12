@@ -11,7 +11,18 @@ module VBlank
 
       # Does +array+, one setup made that the game has not changed so far, hold the game's objects, which a read at a
       # place the game works out finds in their room?
-      def objects?(array) = array.any? { |item| Kinds::MadeVariable.keepable?(item) }
+def objects?(array) = array.any? { |item| Kinds::MadeVariable.keepable?(item) }
+
+      # Does +array+ hold only handles setup made (sprites, backgrounds), at least two?
+      def handles?(array) = array.size > 1 && array.all? { |item| Kinds.read_only_handle?(item) }
+
+      # The handle of +array+ at +given+, asked by +name+: one of several, and the game stops
+      # where there is none.
+      def read_handle_item(node, array, given, name)
+        table = HandleArrayTable.new(@builder, array, written: written_array(node)[/\A[^\[.]+/], place: place(node))
+        at = array_place(node, table, given) { no_object_message(node, table, name) } or return nil
+        table.read(at)
+      end
 
       # What +array+, an Array of objects the line at +node+ reads at a place it works out, is on the console: its room
       # where the game changes it, and otherwise the slots of its objects (ObjectArrayTable).

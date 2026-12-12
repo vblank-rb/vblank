@@ -140,6 +140,34 @@ module VBlank
     # its class's room, held for the whole game, since no count knows when a name the game never changes lets go
     # (ObjectRoom#held_start_slot). Where the slots are one after another in the Array's order, an item's place counted
     # from the first is its slot's number; otherwise a table in the cartridge holds the numbers (ArrayTables).
+# An Array of sprites, backgrounds or other handles setup made, which no line changes, read at a
+    # place the game works out. Each item is the number of its handle (Choices#number_of), so the
+    # read is one of several (Kinds::Choice) and a call on it a branch over the handles.
+    class HandleArrayTable
+      attr_reader :written
+
+      def initialize(builder, array, written:, place:)
+        @builder = builder
+        @array = array
+        @written = written
+        @members = array.map { |handle| builder.choices.part(handle) }.uniq(&:first).sort_by(&:first)
+        numbers = array.map { |handle| builder.choices.number_of(handle) }
+        @table = builder.array_tables.of(numbers, written, place) { :number }
+      end
+
+      def known_size = @array.size
+      def size = @array.size
+      def empty_for_good? = false
+      def or_nil? = false
+      def mixed? = false
+      def words? = false
+      def handles? = false
+      def mixes_with?(_value) = false
+
+      # The one of several handles at +at+.
+      def read(at) = Kinds::Choice.new(@table.read_number(at), @members)
+    end
+
     class ObjectArrayTable
       attr_reader :written, :object_room
 
@@ -159,6 +187,7 @@ module VBlank
       def or_nil? = false
       def mixed? = false
       def words? = false
+      def handles? = false
       def mixes_with?(_value) = false
 
       # The number of the slot of the item at +at+.

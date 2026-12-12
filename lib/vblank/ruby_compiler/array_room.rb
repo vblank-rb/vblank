@@ -56,11 +56,15 @@ module VBlank
 
       # The kinds of item an Array can hold, and how a refusal names each.
       KINDS = { number: "whole numbers", fraction: "fractions", flag: "true or false", state: "Symbols",
-                words: "Strings" }.freeze
+                words: "Strings", handle: "sprites or backgrounds" }.freeze
 
       # The kinds kept as a number the build gives the item, a byte each: 0 or 1 for a flag, and the number the game
       # gave the Symbol's name (PerFrameVerbs#state_number) for a state.
       NAMED_KINDS = %i[flag state words].freeze
+
+      # Those, and the handles (sprites, backgrounds) setup made, each kept as the number of its
+      # part (Choices#number_of), which a half-word holds.
+      NUMBERED_KINDS = [*NAMED_KINDS, :handle].freeze
 
       # Ruby's own Array, as setup left it.
       attr_reader :array
@@ -87,6 +91,7 @@ module VBlank
         @builder = builder
         @part_owners = part_owners
         @words = [*builder.words_at(site), *array.grep(String)].uniq
+        @handles = array.select { |item| Kinds.read_only_handle?(item) }
         @words_consumed = false
         @words_being_read = 0
         @array = array
@@ -116,6 +121,7 @@ def self.kind_of_item(item)
   when true, false then :flag
   when Symbol then :state
   when String then :words
+  when ->(each) { Kinds.read_only_handle?(each) } then :handle
   else :number if fixed_table_entry?(item)
   end
 end
@@ -248,8 +254,27 @@ end
         kind == :words ? @builder.words_number(nil, place) : @builder.nil_state_number
       end
 
-      # Does the Array hold Strings, each kept as the number of the String in the game's table?
+# Does the Array hold Strings, each kept as the number of the String in the game's table?
       def words? = @kind == :words
+
+      # Does the Array hold sprites or backgrounds setup made, each kept as the number of its part?
+      def handles? = @kind == :handle
+
+      # The item +item+, the number of one of the handles the Array holds, read as one of several.
+      def handle_read(item)
+        members = @handles.map { |handle| @builder.choices.part(handle) }.uniq(&:first).sort_by(&:first)
+        Kinds::Choice.new(stepped(item), members)
+      end
+
+      # A handle the Array did not hold when setup left it has no number here: the Array's
+      # members are known as the game is built, and a later one would make the reads built so
+      # far wrong.
+      def refuse_unheld_handle!(value)
+        given = value.is_a?(Kinds::Choice) ? value.members.map(&:object) : [value]
+        return if given.all? { |each| @handles.any? { |held| held.equal?(each) } }
+
+        refuse!("An Array of sprites or backgrounds that the game gives one it did not hold when setup left it,")
+      end
 
       # The item +item+, the number of a String, read: one of the Strings the Array may hold, and
       # nil where +with_nil+, a place past the end.
@@ -427,11 +452,13 @@ end
         when DSL::Condition
           builder.consume_condition(value)
           DSL::Value.new(builder, value.node)
-        else value
+        when Kinds::Choice then value.handle
+        else Kinds.read_only_handle?(value) ? builder.choices.number_of(value) : value
         end
       end
 
       def number_of(value)
+        refuse_unheld_handle!(value) if @kind == :handle
         note_words_given(value) if value.instance_of?(String) || value.is_a?(Kinds::Words)
         ArrayRoom.number_of(@builder, value, place)
       end
@@ -465,6 +492,7 @@ end
         when :flag then DSL::Condition.new(@builder, IR::Build.binop(:!=, item.tap(&:discard!).node, IR::Build.int(0)))
         when :state then Kinds::State.new(handle: item)
         when :words then words_read(item)
+        when :handle then handle_read(item)
         else item
         end
       end
@@ -515,7 +543,11 @@ end
       def refuse!(what) = raise(Refused.not_built_yet(@place, what))
 
       # The width an item is kept in: a byte for a flag or a Symbol, as the `width:` the Array was given for a number.
-      def item_width = NAMED_KINDS.include?(@kind) ? :byte : @settings.width
+      def item_width
+        return :half if @kind == :handle
+
+        NAMED_KINDS.include?(@kind) ? :byte : @settings.width
+      end
 
       # The list set aside, holding what setup left in the Array before the game starts.
       def declare
@@ -546,7 +578,7 @@ end
       end
 
       # The numbers the list starts with: setup's items, nil a number of no meaning.
-      def start_numbers = @array.map { |item| item.nil? ? zero : (NAMED_KINDS.include?(ArrayRoom.kind_of_item(item)) ? number_of(item) : item) }
+      def start_numbers = @array.map { |item| item.nil? ? zero : (NUMBERED_KINDS.include?(ArrayRoom.kind_of_item(item)) ? number_of(item) : item) }
 
       # The list beside the items that says which are true or false and which whole numbers.
       def declare_tag

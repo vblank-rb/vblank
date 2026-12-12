@@ -285,8 +285,17 @@ module VBlank
           return choice_test(node, arguments.first) { |object| apply(node, receiver, name, [object], {}) } unless array?(receiver) || receiver.is_a?(Walk::PlayedArray)
         end
         return ArrayCalls::NOT_ANSWERED if takes_nil?(receiver, name)
+        return ArrayCalls::NOT_ANSWERED if handle_array?(receiver) && %i[[]= << push].include?(name)
 
         refuse_not_built!(node, "One of several objects (#{choice_of(arguments.find { |each| choice?(each) } || keywords.values.find { |each| choice?(each) }).words}), handed to `#{name}`,")
+      end
+
+      # Is +receiver+ an Array of sprites or backgrounds setup made, or the room of one that
+      # the game changes?
+      def handle_array?(receiver)
+        return receiver.handles? if receiver.is_a?(ArrayRoom)
+
+        receiver.instance_of?(Array) && handles?(receiver)
       end
 
       # Is +name+ on +receiver+ one Comparable gives it, which asks its `<=>`?
