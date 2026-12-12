@@ -23,13 +23,13 @@ module VBlank
       def instance_eval(*given, &block)
         return super unless given.empty? && test_block?(block)
 
-        super(&VBlank.game_block(block))
+        super(&VBlank.game_block(block, plain_ruby: :compiled))
       end
 
       def instance_exec(*given, &block)
         return super unless test_block?(block)
 
-        super(*given, &VBlank.game_block(block))
+        super(*given, &VBlank.game_block(block, plain_ruby: :compiled))
       end
 
       # A block written in a covered test folder, on a builder that is not on the compiler yet.
