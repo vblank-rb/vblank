@@ -682,19 +682,36 @@ class TestStructArray < Minitest::Test
     assert_equal [[1, 2]], things_in(player, :sparks, Spark, :x, :y)
   end
 
-  def test_an_array_method_the_compiler_does_not_build_is_refused_by_name
-    error = assert_raises(VBlank::RubyCompiler::Refused) do
-      played(frames: 1) do
-        sparks = Array.new(capacity: 4)
-        game_loop do
-          sparks << Spark.new(1, 2, 3)
-          sparks.rotate!
-        end
+# `rotate!` turns the things as Ruby turns them: the last put in comes first.
+def test_rotate_on_things_turns_them_as_ruby_does
+  player = played(frames: 1) do
+    sparks = Array.new(capacity: 4)
+    game_loop do
+      sparks << Spark.new(1, 2, 3) if sparks.empty?
+      sparks << Spark.new(4, 5, 6) if sparks.size == 1
+      sparks.rotate!
+    end
+  end
+
+  ruby = [Spark.new(1, 2, 3), Spark.new(4, 5, 6)].rotate!.map(&:to_a)
+  assert_equal ruby, things_in(player, :sparks, Spark)
+end
+
+# `tally` makes a Hash of counts, which the console has no way to make as the game plays: it is
+# refused by name, with the same words for things as for numbers.
+def test_an_array_method_the_compiler_cannot_build_is_refused_by_name
+  error = assert_raises(VBlank::RubyCompiler::Refused) do
+    played(frames: 1) do
+      sparks = Array.new(capacity: 4)
+      game_loop do
+        sparks << Spark.new(1, 2, 3)
+        sparks.tally
       end
     end
-
-    assert_match(/`rotate!` on an Array of Spark objects/, error.message)
   end
+
+  assert_match(/`tally`/, error.message)
+end
 
   # Four sparks put in out of order, sorted each pass by y: the smallest first, the biggest first
   # by minus the field, and the biggest first with `reverse!`. The walk after the sort reads them
@@ -778,21 +795,26 @@ class TestStructArray < Minitest::Test
     assert_equal [[0, 0, 0], [1, 2, 3]], things_in(player, :sparks, Spark)
   end
 
-  # `sort!` with no block would compare two Structs, which Ruby cannot do: the compiler refuses it
-  # by name.
-  def test_sort_with_no_block_on_things_is_refused
-    error = assert_raises(VBlank::RubyCompiler::Refused) do
-      played(frames: 1) do
-        sparks = Array.new(capacity: 4)
-        game_loop do
-          sparks << Spark.new(1, 2, 3)
-          sparks.sort!
-        end
-      end
+# `sort!` with no block compares two Structs, which Ruby cannot do: with one Struct in the Array it
+# asks nothing and sorts, and with two the game stops as Ruby raises ArgumentError.
+def test_sort_with_no_block_on_one_thing_plays_and_on_two_stops
+  player = played(frames: 1) do
+    sparks = Array.new(capacity: 4)
+    game_loop do
+      sparks << Spark.new(1, 2, 3) if sparks.empty?
+      sparks.sort!
     end
-
-    assert_match(/`sort!` with no block, on an Array of a Spark/, error.message)
   end
+  assert_equal [[1, 2, 3]], things_in(player, :sparks, Spark)
+
+  error = assert_raises(VBlank::IR::ProgramError) do
+    played(frames: 2) do
+      sparks = Array.new(capacity: 4)
+      game_loop { sparks << Spark.new(1, 2, 3); sparks.sort! }
+    end
+  end
+  assert_match(/comparison of Spark with Spark failed/, error.message)
+end
 
   def test_drawn_as_on_a_struct_with_no_place_is_refused
     error = assert_raises(VBlank::BuildError) do
