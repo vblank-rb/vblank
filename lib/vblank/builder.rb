@@ -1131,6 +1131,14 @@ module VBlank
     # recorded through a verb (Pool#each marks its repeat as a walk). An internal hook, not a verb.
     def last_recorded_statement = @container_stack.last.children.last
 
+    # The statements #at_boot has been given since there were +count+ of them (#boot_count), each a
+    # copy of its own, for a handle that is made again where its line runs (see
+    # RubyCompiler::Walk#put_made_sprite_back). An internal hook, not a verb.
+    def boot_copies_since(count) = @boot_inits.drop(count).map(&:copy)
+
+    # How many statements #at_boot has been given. An internal hook, not a verb.
+    def boot_count = @boot_inits.size
+
     # Record a container node and run +block+ to fill its children — the hook a handle
     # reaches for to attach a body from outside the builder (e.g. Timer#on_tick). Lives
     # in the core, not a concern, so it isn't scanned as a DSL verb. Returns the node.
