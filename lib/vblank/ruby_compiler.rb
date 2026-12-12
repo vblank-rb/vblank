@@ -258,11 +258,17 @@ module VBlank
               end
       loop do
         built = nil
+        round = block
         # A build of its own, which may come after the game's: its files are asked of once (Source.checking_files_once).
         again = build_onces_known(block) { Source.checking_files_once { built = yield(block) } }
         block = again || next_build(block, block.builder)
+        # The builder is let go once its round is over (GameBlock#release_builder), or this Ractor's
+        # table of builds keeps every unpacking built in the process, with its programs.
+        round.release_builder
         return built unless block
       end
+    ensure
+      block&.release_builder
     end
 
     # Is the unpacking of +builder+'s game, whose routines are +routines+ (DSL::PackSlots::Routine), built on the

@@ -650,22 +650,36 @@ module VBlank
           builder.making_part(&)
         end
 
-        # The build each part was made in, by the part, or NO_BUILD for one made while no game was
-        # being built: above `VBlank.game`, in a constant as its file loads, or after a build ended.
-        # Held weakly, so a part nothing else keeps is let go, and one table per Ractor, since each
-        # builds games of its own.
+        # The mark of the build each part was made in, by part, or NO_BUILD for a part made while
+        # no game was being built: above `VBlank.game`, in a constant as its file loads, or after a
+        # build ended. Held weakly, so a part nothing else keeps is let go, and one table per
+        # Ractor, since each builds games of its own.
+        #
+        # The value is a mark (#build_mark_of), never the builder. A WeakKeyMap holds its values
+        # strongly, and a builder reaches the parts it made, so a builder as the value would keep
+        # its own key, and with it the whole build, in memory for as long as the process runs.
         def builds_by_part = Ractor.current[:vblank_builds_by_part] ||= ObjectSpace::WeakKeyMap.new
+
+        # The mark that stands for +builder+ in #builds_by_part: a small object that reaches
+        # nothing, the same one each time while the builder lives.
+        def build_mark_of(builder)
+          marks = Ractor.current[:vblank_build_marks] ||= ObjectSpace::WeakKeyMap.new
+          marks[builder] ||= Object.new
+        end
 
         # What #builds_by_part holds for a part made while no game was being built.
         NO_BUILD = :no_build
 
-        def note_part_made_by(owner, builder) = builds_by_part[owner] = builder || NO_BUILD
+        def note_part_made_by(owner, builder)
+          builds_by_part[owner] = builder ? build_mark_of(builder) : NO_BUILD
+        end
 
         # Was +owner+, a part, made by another build than the one recording now, or by none? Only
         # a part whose `initialize` a game file holds is known; any other answers false.
         def made_outside_this_build?(owner)
           made_by = builds_by_part[owner]
-          !made_by.nil? && !made_by.equal?(Builder::Session.builder)
+          here = Builder::Session.builder
+          !made_by.nil? && !made_by.equal?(here && build_mark_of(here))
         end
 
         # +owner+'s +label+, an Array or a Hash, is about to become numbers the game keeps, and
