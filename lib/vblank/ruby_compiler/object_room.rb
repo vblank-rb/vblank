@@ -283,7 +283,12 @@ SEARCH_FROM_CURSOR_AT = 16
       def mixed_nil?(name) = @builder.mixed_nil?(field_site(name))
 
       # May the field +name+ hold true or false at one time and a whole number at another (Kinds::Mixed)?
-      def mixed?(name) = @builder.mixed?(field_site(name))
+      # So is a field that holds a String beside them (#mixed_words?).
+      def mixed?(name) = @builder.mixed?(field_site(name)) || mixed_words?(name)
+
+      # May the field +name+ hold a String beside true or false or a whole number? Its number is the
+      # String's number in the game's table then, and the byte beside it is WORDS.
+      def mixed_words?(name) = @builder.mixed_words?(field_site(name))
 
       # What the field +name+ is known by from one build of the game to the next (Places::OrNilPlace).
       def field_site(name) = [:room_field, @kind.name, name].freeze
@@ -429,7 +434,9 @@ SEARCH_FROM_CURSOR_AT = 16
         item.discard! if object_field?(name) || or_nil?(name)
         return choice_read(name, item) if kind == :choice
         return or_nil_read(name, kind, item, slot) if or_nil?(name)
-        return mixed_read(name, item, slot) if mixed?(name)
+        # The build that finds the field holds a String beside a number, which is thrown away, has
+        # no byte beside it yet and reads the field as the kind it began as.
+        return mixed_read(name, item, slot) if mixed?(name) && @tags.key?(name)
 
         case kind
         when :flag then DSL::Condition.new(@builder, IR::Build.binop(:!=, item.node, IR::Build.int(0)))
@@ -451,6 +458,8 @@ SEARCH_FROM_CURSOR_AT = 16
         return write_object(name, slot, value, place, new: new) if field == :object
 
         refuse_other_object!(name, value, place) if value.is_a?(Kinds::Made) || Kinds::MadeVariable.keepable?(value)
+        return note_mixed_words_given(name) if field == :words && !value.nil? && Kinds::Variable.mixable?(value)
+        return write_mixed_words(name, slot, value, place) if mixing_words?(name, field, value)
         return write_words(name, slot, value, place) if field == :words
         return write_mixed_nil(name, slot, place) if value.nil? && mixed?(name)
         return write_mixed(name, slot, value, place) if mixing?(name, field, value)
@@ -541,7 +550,8 @@ SEARCH_FROM_CURSOR_AT = 16
         tag = @tags.fetch(name)[slot]
         tag.discard!
         item.discard!
-        Kinds::Mixed.new(@builder, item, tag, nilable: mixed_nil?(name))
+        words = mixed_words?(name) ? words_of(name).dup.freeze : nil
+        Kinds::Mixed.new(@builder, item, tag, nilable: mixed_nil?(name), words: words, source: FieldWords.new(self, name))
       end
 
       # What the field +name+, which holds one of several objects, gives, +item+ being its number.
@@ -624,6 +634,7 @@ SEARCH_FROM_CURSOR_AT = 16
         end
         kind = @builder.held_kind(field_site(name), place)
         kind = nil if kind.is_a?(String) && !room_named?(kind)
+        kind = :number if kind == :words && mixed_words?(name)
         kind ||= sample.is_a?(FieldOfKind) ? sample.kind : (sample.nil? ? nil : kind_given(name, sample, place))
         set_kind(name, kind, place) if kind
         @builder.choices.note_given(field_site(name), sample, place) if kind == :choice && !sample.is_a?(FieldOfKind)
@@ -674,7 +685,7 @@ SEARCH_FROM_CURSOR_AT = 16
         refuse_object_outside_room!(value.made.kind, place) if value.is_a?(Kinds::OrNil) && value.made
         return value.room ? value.room.kind.name : value.kind if value.is_a?(Kinds::OrNil)
         return :number if value.is_a?(Kinds::Mixed)
-        return :words if Kinds::WordsVariable.holds?(value)
+        return(mixed_words?(name) ? :number : :words) if Kinds::WordsVariable.holds?(value)
         return :choice if value.is_a?(Kinds::Choice) || Kinds.read_only_handle?(value) || (Kinds::MadeVariable.keepable?(value) && !@builder.room_class?(value.class))
 
         if value.is_a?(Kinds::Made) || Kinds::MadeVariable.keepable?(value)
@@ -700,7 +711,7 @@ SEARCH_FROM_CURSOR_AT = 16
           kind = kind_given(name, value, place)
           kind == :choice ? @builder.choices.note_choice_found(field_site(name)) : @builder.note_held_kind(field_site(name), kind)
           # What was made before held nil in it.
-          @builder.note_or_nil(field_site(name)) unless kind == :words
+          @builder.note_or_nil(field_site(name)) unless kind == :words || mixed_words?(name)
           set_kind(name, kind, place)
         end
         declare_field(name)
@@ -746,6 +757,48 @@ SEARCH_FROM_CURSOR_AT = 16
       end
       private :write_mixed
 
+      # Is +value+ a String, a picked one, or a place that may hold one, given to a field of kind
+      # +field+ that holds true or false or a whole number?
+      def mixing_words?(_name, field, value)
+        return false unless %i[flag number].include?(field)
+
+        Kinds::WordsVariable.holds?(value) || (value.is_a?(Kinds::Mixed) && value.words?)
+      end
+      private :mixing_words?
+
+      # The field +name+, which holds Strings, is given true or false or a whole number: the next
+      # build keeps a String beside them, and this build, which is thrown away, goes no further.
+      def note_mixed_words_given(name)
+        @builder.note_mixed_words(field_site(name))
+        nil
+      end
+      private :note_mixed_words_given
+
+      # +value+, a String or a picked one or a place holding either a String or other kinds, written
+      # into the field +name+ of the object in slot +slot+, which holds true or false or a whole
+      # number: the String's number in the number, and WORDS in the byte beside it.
+      def write_mixed_words(name, slot, value, place)
+        become_mixed_words!(name)
+        words = value.is_a?(Kinds::Words) ? value.strings : (value.is_a?(Kinds::Mixed) ? value.words : [value])
+        Kinds::WordsVariable.refuse_growth_from_itself!(place, value, FieldWords.new(self, name), words_of(name))
+        words.each { |each| note_words_given(name, each, place) }
+        return write_mixed(name, slot, value, place) if value.is_a?(Kinds::Mixed)
+
+        value.consume! if value.is_a?(Kinds::Words)
+        slot = stepped(:slot, slot)
+        @tags.fetch(name)[slot] = Kinds::Mixed::WORDS
+        write_number(@lists.fetch(name), @field_kinds.fetch(name), slot, value.is_a?(Kinds::Words) ? value.handle : @builder.words_number(value, place), place)
+      end
+      private :write_mixed_words
+
+      # The field +name+ is given a String beside true or false or a whole number: where the build
+      # did not know it, the game is built again from the start knowing it, and this build goes on.
+      def become_mixed_words!(name)
+        @builder.note_mixed_words(field_site(name))
+        become_mixed!(name)
+      end
+      private :become_mixed_words!
+
       # nil written into the field +name+ of the object in slot +slot+, which holds true or false
       # and a whole number: 0 in the number and NIL in the byte beside it.
       def write_mixed_nil(name, slot, place)
@@ -771,7 +824,8 @@ def width_of_field(name, kind)
   # A field that holds true or false and a whole number keeps the number's width, whichever it
   # started as.
   kind = :number if kind == :flag && mixed?(name)
-  narrowed = kind == :number ? DSL::StructSettings.widths_of(@kind)[name] : nil
+  # A String's number is kept whole, whatever the field is narrowed to.
+  narrowed = kind == :number && !mixed_words?(name) ? DSL::StructSettings.widths_of(@kind)[name] : nil
   return @builder.words_width if kind == :words
 
   narrowed || WIDTHS.fetch(kind)

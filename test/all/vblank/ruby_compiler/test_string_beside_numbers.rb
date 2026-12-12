@@ -6,8 +6,64 @@ require "ruby_answers"
 # A place that holds a String at one time and true or false or a whole number at another keeps the
 # number, with the String's number in it where it holds a String, and a byte that says which kind
 # it holds now (Kinds::Mixed). Every read asks the byte, as Ruby's does of the object.
+StringBesideNumbersVerdict = Struct.new(:result)
+
 class TestStringBesideNumbers < Minitest::Test
   include RubyAnswers
+
+  def test_a_struct_field_given_a_string_then_a_number_then_a_string
+    agrees("verdict.result = \"WIN\", then hp, then \"LOSE\"", reads: %i[hp wins loses sums drawn], passes: 10, on: COMPILER) do
+      screen :bitmap
+      hp = 3
+      wins = loses = sums = drawn = 0
+      game_loop do
+        hp = (hp + 1) % 5
+        verdict = StringBesideNumbersVerdict.new("WIN")
+        verdict.result = hp if hp.odd?
+        verdict.result = "LOSE" if hp == 4
+        wins += 1 if verdict.result == "WIN"
+        loses += 1 if verdict.result == "LOSE"
+        sums += verdict.result if verdict.result == 1 || verdict.result == 3
+        if verdict.result == "LOSE"
+          draw_text verdict.result, 10, 10, :white
+          drawn += 1
+        end
+        @kept = verdict
+      end
+    end
+  end
+
+  def test_a_kept_struct_field_starting_as_a_string_is_given_a_number
+    agrees("@verdict.result starts \"WIN\", then hp, then \"WIN\"", reads: %i[hp wins sums], passes: 10, on: COMPILER) do
+      @verdict = StringBesideNumbersVerdict.new("WIN")
+      hp = 0
+      wins = sums = 0
+      game_loop do
+        hp += 1
+        wins += 1 if @verdict.result == "WIN"
+        sums += @verdict.result if @verdict.result == 4
+        @verdict.result = hp if hp == 4
+        @verdict.result = "WIN" if hp == 7
+      end
+    end
+  end
+
+  def test_a_struct_field_given_a_number_then_a_string
+    agrees("verdict.result = hp, then \"WIN\"", reads: %i[hp wins sums], passes: 10, on: COMPILER) do
+      hp = 3
+      wins = sums = 0
+      game_loop do
+        hp = (hp + 1) % 4
+        verdict = StringBesideNumbersVerdict.new(hp)
+        verdict.result = "WIN" if hp == 2
+        verdict.result = true if hp == 3
+        wins += 1 if verdict.result == "WIN"
+        sums += verdict.result if verdict.result == 1
+        sums += 10 if verdict.result == true
+        @kept = verdict
+      end
+    end
+  end
 
   def test_a_local_given_true_then_a_string
     agrees("shown = true, then \"HI\" under a test", reads: %i[hp hits trues sizes], passes: 8) do
