@@ -229,7 +229,7 @@ end
 
         return item_of(read_number(at).tap { |item| @builder.nil_answers.note_array_read(item, @array) }) unless or_nil?
 
-        return handle_or_nil(read_number(at), @absent[at]) if handles?
+        return read_handle_choice_or_nil(read_number(at), @absent[at]) if handles?
 
         absent = @absent[at].tap(&:discard!)
 
@@ -264,7 +264,7 @@ end
       def handles? = @kind == :handle
 
       # The item +item+, the number of one of the handles the Array holds, read as one of several.
-      def handle_read(item)
+      def read_handle_choice(item)
         members = @handles.map { |handle| @builder.choices.part(handle) }.uniq(&:first).sort_by(&:first)
         Kinds::Choice.new(stepped(item), members)
       end
@@ -272,8 +272,8 @@ end
       # The item numbered +number+: one of the handles the Array holds, or nil where +absent+ is 1.
       # Nil is below nought, as it is for any place that holds one of several handles (Kinds::OrNil),
       # so the number is kept in a variable of its own, set to that where +absent+ says nil.
-      def handle_or_nil(number, absent)
-        choice = handle_read(number)
+      def read_handle_choice_or_nil(number, absent)
+        choice = read_handle_choice(number)
         kept = @builder.hidden_variable(:taken)
         kept.store!(Kinds::OrNil::NIL_SLOT)
         (absent == 0).open_branch
@@ -508,7 +508,7 @@ end
         when :flag then DSL::Condition.new(@builder, IR::Build.binop(:!=, item.tap(&:discard!).node, IR::Build.int(0)))
         when :state then Kinds::State.new(handle: item)
         when :words then words_read(item)
-        when :handle then handle_read(item)
+        when :handle then read_handle_choice(item)
         else item
         end
       end
