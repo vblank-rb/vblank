@@ -106,7 +106,8 @@ module VBlank
         # Until it is given a number, an Array of nothing but nil holds numbers of which every one is nil.
         @kind_proven = !(kind_of_items || learnt).nil?
         @kind = kind_of_items || learnt || (:number if or_nil? || mixed_nil?)
-        @kind = :number if mixed? && %i[flag number].include?(@kind)
+        @kind = :number if mixed? && [nil, :flag, :number].include?(@kind)
+        @kind_proven = true if mixed?
         @list = @absent = @tag = nil
         # Each statement that makes the list, or makes it empty again: its room grows with what is added.
         @made = []
@@ -163,6 +164,7 @@ end
 
         @builder.note_mixed(@site) unless mixed?
         @kind = :number
+        @kind_proven = true
         declare if @list.nil?
         declare_tag if @tag.nil?
       end
@@ -385,17 +387,20 @@ end
         @added_to = true
         @made.each { |made| made.set_operand(:capacity, capacity) }
         absent = @absent && stepped(absent_number(value))
+        tag = @tag && stepped(tag_of(value))
         @list.push(words_nil_number(value) || (value.nil? ? 0 : number_of(value)))
         @absent&.push(absent)
+        @tag&.push(tag)
       end
 
       # The item at +from+ (:front or :back) dropped; the Array holds one.
-      def drop(from) = [@list, @absent].compact.each { |list| from == :front ? list.shift : list.pop }
+      def drop(from) = [@list, @absent, @tag].compact.each { |list| from == :front ? list.shift : list.pop }
 
       # Every item dropped.
       def clear
         clear_list(@list, item_width)
         clear_list(@absent, :byte) if @absent
+        clear_list(@tag, :byte) if @tag
       end
 
       # The nils taken out, the items after each moved up.
@@ -449,6 +454,7 @@ end
       # The item at +from+ put at +to+ as well, what says it is nil with it.
       def move_item(to, from)
         @absent[to] = @absent[from] if @absent
+        @tag[to] = @tag[from] if @tag
         @list[to] = @list[from]
       end
 
@@ -466,7 +472,18 @@ end
       def items_list_name = @list.name
 
       # The last item dropped.
-      def drop_last = [@list, @absent].compact.each(&:pop)
+      def drop_last = [@list, @absent, @tag].compact.each(&:pop)
+
+      # The number kept for the item at +at+, as the build keeps it: the byte beside it says what
+      # it is.
+      def item_number_at(at) = @list[at]
+
+      # The byte that says whether the item at +at+ is true or false, a whole number or nil, where
+      # the Array holds either.
+      def tag_at(at) = @tag[at]
+
+      # +number+, the byte beside an item, put at +at+.
+      def put_tag(at, number) = @tag[at] = number
 
       # The items from +count+ on dropped.
       def truncate(count)
@@ -560,10 +577,21 @@ end
       def kind_of_items
         @array.each { |item| Fractions.refuse_unkept_place!(item, @place) }
         kinds = @array.compact.map { |item| ArrayRoom.kind_of_item(item) }.uniq
+        return note_started_mixed! if kinds.sort == %i[flag number]
+
         refuse!("An Array that holds #{item_words(@array.compact.find { |item| ArrayRoom.kind_of_item(item).nil? })}, and that the game changes,") if kinds.include?(nil)
         refuse!("An Array that holds #{kinds.map { |each| KINDS.fetch(each) }.join(' and ')}, and that the game changes,") if kinds.size > 1
         refuse!("An Array of #{KINDS.fetch(kinds.first)} that also holds nil, and that the game changes,") if NAMED_KINDS.include?(kinds.first) && kinds.first != :words && @array.any?(&:nil?)
         kinds.first
+      end
+
+      # Setup left both true or false and whole numbers in the Array: it holds either, with a byte
+      # beside each item that says which (and nil as a third value where it holds one). The game is
+      # built again knowing it, and this build, which is thrown away, goes on.
+      def note_started_mixed!
+        @builder.note_mixed(@site) unless @builder.mixed?(@site)
+        @builder.note_mixed_nil(@site) if @array.any?(&:nil?) && !@builder.mixed_nil?(@site)
+        :number
       end
 
       # How a refusal names an item setup left in the Array: a number the game works out is that, whatever whole number it would be.

@@ -316,11 +316,97 @@ class TestFlagThenNumber < Minitest::Test
     end
   end
 
-  def test_an_array_that_starts_with_both_kinds_stays_refused
-    refused("[true, 1]", /An Array that holds true or false and whole numbers/) do
-      items = [true, 1]
-      m = 0
-      game_loop { m += 1; items[0] = m }
+  def test_an_array_that_starts_with_both_kinds
+    agrees("[true, 1, false]", reads: %i[hp trues nums falses], passes: 10, on: COMPILER) do
+      items = [true, 7, false, 0]
+      hp = 0
+      trues = nums = falses = 0
+      game_loop do
+        hp = (hp + 1) % 5
+        items[hp % 4] = hp if hp == 3
+        items[1] = false if hp == 4
+        4.times do |i|
+          trues += 1 if items[i] == true
+          falses += 1 if items[i] == false
+          nums += items[i] if items[i].is_a?(Integer)
+        end
+      end
+    end
+  end
+
+  def test_push_pop_shift_and_unshift_on_an_array_of_either_kind
+    agrees("items << x, pop, shift, unshift", reads: %i[hp trues nums popped], passes: 14, on: COMPILER) do
+      items = [true, 7, false]
+      hp = 0
+      trues = nums = popped = 0
+      game_loop do
+        hp = (hp + 1) % 7
+        items << hp if hp == 1
+        items.push(hp == 2) if hp == 2
+        items.unshift(hp) if hp == 3
+        items.unshift(false) if hp == 4
+        popped += 1 if hp == 5 && items.pop == true
+        items.shift if hp == 6
+        items.pop if hp == 0 && items.size > 4
+        items.size.times do |i|
+          trues += 1 if items[i] == true
+          nums += items[i] if items[i].is_a?(Integer)
+        end
+      end
+    end
+  end
+
+  def test_an_array_of_either_kind_is_reversed_rotated_and_cleared
+    agrees("reverse!, rotate!, clear", reads: %i[hp trues nums], passes: 12, on: COMPILER) do
+      items = [true, 7, false, 2]
+      hp = 0
+      trues = nums = 0
+      game_loop do
+        hp = (hp + 1) % 6
+        items.reverse! if hp == 1
+        items.rotate! if hp == 2
+        items.clear if hp == 4
+        items << true << hp if hp == 5
+        items.size.times do |i|
+          trues += 1 if items[i] == true
+          nums += items[i] if items[i].is_a?(Integer)
+        end
+      end
+    end
+  end
+
+  def test_an_array_that_starts_with_both_kinds_and_nil
+    agrees("[true, 1, nil]", reads: %i[hp trues nums nils], passes: 10, on: COMPILER) do
+      items = [true, 7, nil]
+      hp = 0
+      trues = nums = nils = 0
+      game_loop do
+        hp = (hp + 1) % 5
+        items[2] = hp if hp == 3
+        items[0] = nil if hp == 4
+        3.times do |i|
+          trues += 1 if items[i] == true
+          nils += 1 if items[i].nil?
+          nums += items[i] if items[i].is_a?(Integer)
+        end
+      end
+    end
+  end
+
+  def test_an_empty_array_whose_first_item_is_either_kind
+    agrees("items = []; items << true; items[0] = hp", reads: %i[hp trues nums n], passes: 10, on: COMPILER) do
+      items = []
+      hp = 0
+      trues = nums = n = 0
+      game_loop do
+        hp = (hp + 1) % 5
+        items << (hp.odd? ? hp : hp == 2) if items.size < 3
+        n = items.size
+        items.size.times do |i|
+          trues += 1 if items[i] == true
+          nums += items[i] if items[i].is_a?(Integer)
+        end
+      end
     end
   end
 

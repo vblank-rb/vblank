@@ -105,7 +105,8 @@ module VBlank
 
       # The verbs an Array of true or false and whole numbers (ArrayRoom#mixed?) answers: those that
       # read or write one item, and its size.
-      MIXED_ITEM_VERBS = %i[[] []= at first last fetch size length empty?].freeze
+      MIXED_ITEM_VERBS = %i[[] []= at first last fetch size length empty? << push append unshift prepend pop shift
+                           clear reverse! rotate!].freeze
 
       # +name+ is no verb an Array of true or false and whole numbers answers: it would read the number of
       # every item as it is, and not the byte beside it that says what it is.
@@ -1090,7 +1091,7 @@ module VBlank
         Fractions.refuse_unkept_place!(value, place(node))
         kind = kind_given_to_array(value)
         return if value.nil? || (kind && room.holds?(kind))
-        return room.become_mixed! if room.mixes_with?(value)
+        return room.become_mixed! if room.mixes_with?(value) || (value.is_a?(Kinds::Mixed) && room.kind.nil?)
 
         given = Kinds::Variable::KIND_WORDS.fetch(kind) { Kinds::Variable.class_words(value) }
         holds = room.kind ? "holds #{ArrayRoom::KINDS.fetch(room.kind)}" : "is empty to start with"
@@ -1101,6 +1102,17 @@ module VBlank
       end
 
       # `pop` or `shift` at +node+: the item it gives, where the line uses it.
+      # +item+, the true or false, whole number or nil an Array dropped from +from+ holds there, kept
+      # in variables of its own with the byte beside it, before the Array drops it.
+      def keep_mixed_item(room, item, from, site)
+        kept = @builder.hidden_variable(:taken)
+        kept.store!(item.handle)
+        tag = @builder.hidden_variable(:taken)
+        tag.store!(item.tag)
+        room.drop(from)
+        Kinds::Mixed.new(@builder, kept, tag, nilable: item.nilable?)
+      end
+
       def drop_array_item(node, room, name)
         return nil if room.empty_for_good?
 
@@ -1121,6 +1133,8 @@ module VBlank
         end
 
         item = read_array_item(node, room, name == :pop ? -1 : 0, name)
+        return keep_mixed_item(room, item, from, site) if item.is_a?(Kinds::Mixed)
+
         kept = @builder.hidden_variable(:taken, like: item)
         kept.store!(item)
         room.drop(from)

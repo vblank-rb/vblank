@@ -125,19 +125,25 @@ module VBlank
       # where the Array may hold nil.
       def hold_item(room, at)
         number = @builder.hidden_variable(:copy, like: room.kind == :fraction ? 0.0 : nil)
-        number.store!(room.read_number(at))
+        number.store!(room.item_number_at(at))
         absent = nil
         if room.or_nil?
           absent = @builder.hidden_variable(:copy)
           absent.store!(room.absent_at(at))
         end
-        [number, absent]
+        tag = nil
+        if room.mixed?
+          tag = @builder.hidden_variable(:copy)
+          tag.store!(room.tag_at(at))
+        end
+        [number, absent, tag]
       end
 
       # The item +held+ (#hold_item) put at +at+.
       def put_held_item(room, at, held)
         room.put_number(at, held.first)
-        room.put_absent(at, held.last) if held.last
+        room.put_absent(at, held[1]) if held[1]
+        room.put_tag(at, held[2]) if held[2]
       end
 
       # A new Array made where +node+ is, holding the items of +room+ (a number the game works out
