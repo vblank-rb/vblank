@@ -1097,11 +1097,21 @@ module VBlank
         unless pieces.all? { |piece| piece.is_a?(String) || words?(piece) }
           refuse_not_built!(node, "A String with a picked String and a number the game works out in it")
         end
-        if pieces.any? { |piece| words?(piece) && piece.strings.include?(nil) }
-          refuse_not_built!(node, "A String with a picked String that may be nil in it")
-        end
-
+        pieces = pieces.map { |piece| words?(piece) && piece.strings.include?(nil) ? nil_as_empty_words(piece) : piece }
         pieces.reject { |piece| piece == "" }.reduce { |text, piece| apply(node, text, :+, [piece], {}) } || ""
+      end
+
+      # +words+, a picked String that may be nil, as `#{}` reads it: nil gives no letters, so the
+      # number that says nil is the number of the empty String in a variable of its own, and the
+      # strings hold "" where they held nil.
+      def nil_as_empty_words(words)
+        words.consume!
+        kept = @builder.hidden_variable(:taken)
+        kept.store!(words.handle)
+        (kept == @builder.words_number(nil, nil)).open_branch
+        kept.store!(@builder.words_number("", nil))
+        @builder.close_branch
+        Kinds::Words.new(handle: kept, strings: words.strings.map { |each| each.nil? ? "" : each }.uniq.freeze, source: words.source)
       end
 
       # The pieces of one part of a String: Strings, and the numbers the game changes (DSL::Value).
