@@ -141,7 +141,7 @@ class TestShellCheck < Minitest::Test
         pass = var :pass, 0
         game_loop do
           clear_screen :black
-          (pass > ShellCheck::STRETCH_PASSES).record_branch { draw_rect_at spots[0], 40, 4, 4, :white }
+          draw_rect_at spots[0], 40, 4, 4, :white if pass > ShellCheck::STRETCH_PASSES
           pass += 1
         end
       end

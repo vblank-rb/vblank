@@ -29,11 +29,11 @@ module VBlank
     # picture back as it is shown, one film frame at a time. The menu's buttons are the shell check's
     # (Live::ShellCheck::MENU_PRESSES: A on LOAD ROM); the film's own buttons reach the game alone.
     #
-    # The unpacking keeps real time. It plays in a Ractor of its own (Live::BackgroundUnpacking), and
-    # the window shows its newest picture each frame, a frame's time apart at most: the film shows
-    # the bar as a player's window would, so how many frames it fills over is this machine's speed.
-    # A side opened with `from: :game` plays the menu and the unpacking before the film's first frame,
-    # filming neither, so its frame 1 is the game's first pass on any machine:
+    # The unpacking keeps real time. It plays in a thread of its own (Live::BackgroundUnpacking),
+    # and the window shows its newest picture each frame, a frame's time apart at most: the film
+    # shows the bar as a player's window would, so how many frames it fills over is this machine's
+    # speed. A side opened with `from: :game` plays the menu and the unpacking before the film's
+    # first frame, filming neither, so its frame 1 is the game's first pass on any machine:
     #
     #   Film.make("game.mp4", sides: { "shell" => -> { shell.open(from: :game) },
     #                                  "all-in-one" => -> { shell.all_in_one } }, parts: [1..600])

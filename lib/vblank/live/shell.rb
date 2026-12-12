@@ -16,8 +16,8 @@ module VBlank
     # +choose_copy+ for a file, or a folder for an original whose releases are several files
     # (#pack_from_folder); one that is not a release the game reads is refused in words handed
     # to +refused+, and the menu plays again. A release the game reads is unpacked by its unpacking,
-    # played as fast as the machine goes in a Ractor of its own (BackgroundUnpacking), which draws its
-    # own progress bar while the window shows it; the pack is written to
+    # played as fast as the machine goes in a thread of its own (BackgroundUnpacking), which draws
+    # its own progress bar while the window shows it; the pack is written to
     # the folder and handed to the game. Settings calls +open_settings+ (the window opens its menu),
     # and the menu plays again.
     class Shell
@@ -150,7 +150,7 @@ module VBlank
       # The pack the unpacking of the release whose SHA-1 is +sha1+ makes from +bytes+, a copy
       # checked already and called +named+; nil when the device stopped it before its end.
       #
-      # The unpacking plays in a Ractor of its own (BackgroundUnpacking), so the window keeps
+      # The unpacking plays in a thread of its own (BackgroundUnpacking), so the window keeps
       # showing frames however long the routine works between them.
       #
       # An unpacking split in pieces plays as its split instead (WorkerUnpacking), on as many

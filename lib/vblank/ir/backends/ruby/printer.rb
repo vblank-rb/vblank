@@ -39,7 +39,7 @@ module VBlank
         #   or 9,000 sums with their check for coming round, is too long to compile, and Ruby stops
         #   with "stack level too deep" before the game's first line runs (the main thread's stack
         #   holds about seven times that). A data pack's unpacking is long, and is played in a
-        #   Ractor (Live::BackgroundUnpacking). So a routine of more than MOST_BRANCHES_A_METHOD is
+        #   thread (Live::BackgroundUnpacking) or a Ractor (Live::WorkerUnpacking). So a routine of more than MOST_BRANCHES_A_METHOD is
         #   printed in parts (#print_part_call), each a method of its own, and no method is longer
         #   than that whatever the routine's length. A routine shorter than that is printed whole,
         #   as before, since a call costs a little each time.
