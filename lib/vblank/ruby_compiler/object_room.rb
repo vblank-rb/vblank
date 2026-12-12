@@ -71,7 +71,7 @@ module VBlank
       FieldOfKind = Data.define(:kind)
 
       # How wide each kind of field's list is. An object's is the number of a slot.
-      WIDTHS = { number: :word, fraction: :word, flag: :byte, state: :byte, object: :word, choice: :word }.freeze
+      WIDTHS = { number: :word, fraction: :word, flag: :byte, state: :byte, object: :word, choice: :word, words: :byte }.freeze
 
       # The pass a slot was last made or let go of in, where nothing it holds is left to let go of:
       # one never taken, and one RoomSearch has been through.
@@ -434,6 +434,7 @@ SEARCH_FROM_CURSOR_AT = 16
         case kind
         when :flag then DSL::Condition.new(@builder, IR::Build.binop(:!=, item.node, IR::Build.int(0)))
         when :state then Kinds::State.new(handle: item)
+        when :words then Kinds::Words.new(handle: item, strings: words_of(name).dup.freeze, source: FieldWords.new(self, name))
         when :object then Kinds::Made.in_room(held_room(name), item).tap { |made| made.source = field_site(name) }
         else item
         end
@@ -450,6 +451,7 @@ SEARCH_FROM_CURSOR_AT = 16
         return write_object(name, slot, value, place, new: new) if field == :object
 
         refuse_other_object!(name, value, place) if value.is_a?(Kinds::Made) || Kinds::MadeVariable.keepable?(value)
+        return write_words(name, slot, value, place) if field == :words
         return write_mixed_nil(name, slot, place) if value.nil? && mixed?(name)
         return write_mixed(name, slot, value, place) if mixing?(name, field, value)
 
@@ -601,6 +603,7 @@ SEARCH_FROM_CURSOR_AT = 16
         when :flag then Kinds::OrNil::NIL_FLAG
         when :state then @builder.nil_state_number
         when :object then Kinds::OrNil::NIL_SLOT
+        when :words then @builder.words_number(nil, nil)
         end
       end
 
@@ -671,6 +674,7 @@ SEARCH_FROM_CURSOR_AT = 16
         refuse_object_outside_room!(value.made.kind, place) if value.is_a?(Kinds::OrNil) && value.made
         return value.room ? value.room.kind.name : value.kind if value.is_a?(Kinds::OrNil)
         return :number if value.is_a?(Kinds::Mixed)
+        return :words if Kinds::WordsVariable.holds?(value)
         return :choice if value.is_a?(Kinds::Choice) || Kinds.read_only_handle?(value) || (Kinds::MadeVariable.keepable?(value) && !@builder.room_class?(value.class))
 
         if value.is_a?(Kinds::Made) || Kinds::MadeVariable.keepable?(value)
@@ -689,14 +693,14 @@ SEARCH_FROM_CURSOR_AT = 16
         Fractions.refuse_unkept_place!(value, place)
         if (value.nil? && mixed?(name)) || (value.is_a?(Kinds::Mixed) && value.nilable?)
           @builder.note_mixed_nil(field_site(name))
-        elsif (value.nil? || value.is_a?(Kinds::OrNil)) && !or_nil?(name) && !mixed_nil?(name)
+        elsif (value.nil? || value.is_a?(Kinds::OrNil)) && !or_nil?(name) && !mixed_nil?(name) && @field_kinds.fetch(name) != :words
           @builder.note_or_nil(field_site(name)) if @field_kinds.fetch(name) || !value.nil?
         end
         unless value.nil? || @field_kinds.fetch(name)
           kind = kind_given(name, value, place)
           kind == :choice ? @builder.choices.note_choice_found(field_site(name)) : @builder.note_held_kind(field_site(name), kind)
           # What was made before held nil in it.
-          @builder.note_or_nil(field_site(name))
+          @builder.note_or_nil(field_site(name)) unless kind == :words
           set_kind(name, kind, place)
         end
         declare_field(name)
@@ -796,6 +800,56 @@ end
         each_held_slot(name, slot) { |held_in, held| held_in.let_go!(held) } unless new
         @lists.fetch(name)[slot] = number
       end
+
+      # The Strings the field +name+, which holds Strings, may hold, as far as this build has seen.
+      def words_of(name) = (@field_words ||= {})[name] ||= @builder.words_at(field_site(name)).dup
+
+      # The field +name+ has been read into a call or a test (Kinds::Words#consume!): a String it is
+      # given after that makes the game be built again knowing it.
+      public def note_words_consumed(name) = (@words_consumed ||= {})[name] = true
+
+      # Runs the block, which works out a call from a read of the field +name+: a String the field
+      # is given in it is made from itself.
+      public def while_words_read(name)
+        @words_being_read ||= Hash.new(0)
+        @words_being_read[name] += 1
+        yield
+      ensure
+        @words_being_read[name] -= 1
+      end
+
+      # A read of the field +name+, which holds Strings, for what Kinds::Words asks of its source.
+      FieldWords = Data.define(:room, :name) do
+        def note_consumed = room.note_words_consumed(name)
+        def while_read(&) = room.while_words_read(name, &)
+      end
+
+      # +value+, a String, a picked String, or nil, written into the field +name+ of the object in
+      # slot +slot+: the number of the String in the game's table, in a byte.
+      def write_words(name, slot, value, place)
+        unless value.nil? || Kinds::WordsVariable.holds?(value)
+          raise Refused.not_built_yet(place, "A field of #{kind_words} that holds a String, then is given #{Kinds::Variable.class_words(value)},")
+        end
+
+        (value.is_a?(Kinds::Words) ? value.strings : [value]).each { |words| note_words_given(name, words, place) }
+        value.consume! if value.is_a?(Kinds::Words)
+        slot = stepped(:slot, slot)
+        @lists.fetch(name)[slot] = value.is_a?(Kinds::Words) ? value.handle : @builder.words_number(value, place)
+      end
+      private :write_words
+
+      # +words+ may be held by the field +name+ from here on. One a line has already read the field
+      # for makes the game be built again from the start knowing it.
+      def note_words_given(name, words, place)
+        known = words_of(name)
+        return if known.include?(words)
+
+        reading = (@words_being_read ||= Hash.new(0))[name].positive?
+        Kinds::WordsVariable.refuse_unending!(place) if reading || known.size >= Kinds::WordsVariable::MOST_STRINGS
+        @builder.note_words(field_site(name), words) if (@words_consumed ||= {})[name]
+        known << words
+      end
+      private :note_words_given
 
       # The number of the slot of +value+, an object given to the field +name+.
       def number_written(name, value, place)

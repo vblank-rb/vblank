@@ -357,6 +357,43 @@ class TestStringPicks < Minitest::Test
       end
     end
   end
+
+  def test_a_string_field_of_an_object_made_as_the_game_plays
+    agrees("StringPickBox.new in the loop, kept", reads: %i[hp sizes wins], passes: 10) do
+      hp = 0
+      sizes = 0
+      wins = 0
+      boxes = []
+      game_loop do
+        hp = (hp + 1) % 4
+        box = StringPickBox.new
+        box.msg = "WIN" if hp > 1
+        boxes << box if boxes.size < 3
+        boxes.each do |each|
+          sizes += each.msg.size
+          wins += 1 if each.msg == "WIN"
+        end
+      end
+    end
+  end
+
+  def test_a_string_field_of_a_made_object_read_before_it_is_given_another_string_or_nil
+    agrees("each.msg read, then given \"LONGER\" and nil", reads: %i[hp sizes nils], passes: 12) do
+      hp = 0
+      sizes = nils = 0
+      boxes = []
+      game_loop do
+        hp = (hp + 1) % 5
+        boxes << StringPickBox.new if boxes.size < 2
+        boxes.each do |each|
+          nils += 1 if each.msg.nil?
+          sizes += each.msg.size unless each.msg.nil?
+        end
+        boxes[0].msg = "LONGER" if hp == 2
+        boxes[1].msg = nil if hp == 3
+      end
+    end
+  end
 end
 
 # An object of the game's own with one field the game gives one of two Strings.
