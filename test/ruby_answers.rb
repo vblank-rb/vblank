@@ -89,7 +89,9 @@ module RubyAnswers
     def layers(*) = nil
     def image(*, **) = nil
     def layer(*) = yield
-    def sprite(*, **) = nil
+    # A sprite as Ruby holds it: an object with a position, which a game moves.
+    PlacedSprite = Struct.new(:x, :y)
+    def sprite(*, at: [0, 0], **) = PlacedSprite.new(*at)
     def draw_rect_at(*) = nil
     def draw_number(*, **) = nil
     def draw_text(*, **) = nil

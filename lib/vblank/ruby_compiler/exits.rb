@@ -28,7 +28,7 @@ module VBlank
       # flag's start), and, once a played test may leave, the flag and the answer kept.
       class Exit
         attr_reader :start, :kind
-        attr_accessor :flag, :answer, :taken, :handle_answer
+        attr_accessor :flag, :answer, :taken, :handle_answer, :handle_place, :handles
 
         # +kind+ is :method or :block.
         def initialize(start, kind)
@@ -37,6 +37,8 @@ module VBlank
           @flag = nil
           @answer = nil
           @handle_answer = nil
+          @handle_place = nil
+          @handles = []
           @taken = 0
         end
       end
@@ -110,9 +112,8 @@ module VBlank
 
       def keep_exit_answer(node, answer)
         return if answer.equal?(Loops::ENDS_BY_LEAVING)
-        return keep_handle_answer(node, answer) if answer_handle?(answer)
-
         return @exit.answer.write(answer, place(node)) if @exit.answer
+        return keep_handle_answer(node, answer) if answer_handle?(answer) && !kept_handle_picked?(answer, place(node))
 
         @exit.answer = Kinds::Variable.made(@builder, :answer, answer, place(node))
       end
@@ -121,11 +122,31 @@ module VBlank
       # place holds? Every way out of the method must give the very same one.
       def answer_handle?(answer) = Kinds.read_only_handle?(answer) || answer.is_a?(DSL::Spotlight)
 
+      # A method that gives a different handle on a different pass gives one of several: the game
+      # keeps the number of the handle (ChoiceVariable) from the next build on. Where a handle
+      # cannot be named from one build to the next, it is refused.
       def keep_handle_answer(node, answer)
         kept = @exit.handle_answer
-        refuse_not_built!(node, "A method that gives a different handle on a different pass,") unless kept.nil? || kept.equal?(answer)
+        unless kept.nil? || kept.equal?(answer)
+          refuse_not_built!(node, "A method that gives a different handle on a different pass,") unless handles_nameable?(@exit.handles, answer)
 
+          site = @builder.variable_site(:answer, @exit.handle_place)
+          [*@exit.handles, answer].each { |each| @builder.choices.note_given(site, each, place(node)) }
+          @builder.choices.note_undecided(site)
+          @builder.choices.note_choice_found(site)
+        end
+        @exit.handle_place ||= place(node)
+        @exit.handles << answer unless @exit.handles.any? { |each| each.equal?(answer) }
         @exit.handle_answer = answer
+      end
+
+      # Is +answer+ a handle of a method whose answers a build before found to be several?
+      def kept_handle_picked?(answer, place)
+        Kinds.read_only_handle?(answer) && @builder.choices.choice?(@builder.variable_site(:answer, place))
+      end
+
+      def handles_nameable?(kept, answer)
+        [*kept, answer].all? { |each| Kinds.read_only_handle?(each) && @builder.compiled_places.part_key(each) }
       end
 
       # The lines of +node+ walked in turn, the last for its value where +wanted+. A line after one

@@ -598,7 +598,12 @@ module VBlank
 
         @builder.note_walking_body(self)
         variable = @places.read(place_key(node.depth, node.name), @binding, place(node))
-        refuse_handle_read_before_set!(node) if variable && Kinds.unset_handle_for?(variable, self, place(node))
+        if variable && Kinds.unset_handle_for?(variable, self, place(node))
+          # A place that held nil keeps which handle it holds from the next build on.
+          picked = variable.is_a?(Kinds::NilVariable) && variable.fixed_field.nameable_with?
+          refuse_handle_read_before_set!(node) unless picked
+          variable.become_choice!(variable.fixed_field.seen, place(node))
+        end
         return variable.read if variable
 
         @binding.local_variable_get(node.name).tap { |held| note_kept_button(held, node.name) }

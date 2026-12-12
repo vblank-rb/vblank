@@ -355,7 +355,7 @@ instance variables.
   room, it is `ObjectRoom::DEFAULT_SLOTS` plus twice the `capacity:` of each such Array
   (`Places::ObjectsHeldKey`). A field of a room's object may hold one of the sprites setup made: a
   sprite is a handle setup made once (`Kinds.read_only_handle?`), so the field is a choice of them
-  (`Choices`), and a call on it is that sprite's, a branch for each. `[]`, `[]=`, `<<`, `push`, `pop`, `shift`,
+  (`Choices`), and a call on it is that sprite's, a branch for each. A local that setup left holding a handle, or nil, may be set to another on a side of a test the game works out, by several scene bodies, or by a method returning a different one each pass: it keeps the number of the handle (`NilVariable#become_choice!`, `Exits#keep_handle_answer`), the game is built again knowing it, and every handle must be named by a setup local (`Places#part_key`), so a handle a scene body makes is refused. `[]`, `[]=`, `<<`, `push`, `pop`, `shift`,
   `clear`, `each`, `first`, `last`, `size`, `empty?` and the walks of `ArrayWalks` build; `sum`,
   `max`, `include?` and the rest are refused. An Array whose items no line moves (no change but its
   objects' fields) keeps no list: setup's objects take slots one after another in its order, so an

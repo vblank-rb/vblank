@@ -50,8 +50,9 @@ class TestHandleLocalSetInSeveralScenes < Minitest::Test
     assert_equal [0, 0, white], [screen.pixel(10, 18), screen.pixel(2, 2), screen.pixel(66, 18)]
   end
 
-  # Ruby gives the body the handle the body that ran last set, which the build cannot know.
-  def test_a_scene_reading_the_local_before_setting_it_is_refused_naming_the_line
+  # Ruby gives the body the handle the body that ran last set. The game could keep which one it is,
+  # but a handle a scene body makes has no name the build can know it by from one build to the next.
+  def test_a_scene_reading_a_local_set_to_handles_the_scenes_make_is_refused_naming_the_line
     error = assert_raises(VBlank::RubyCompiler::Refused) do
       compiled_program do
         screen :tiled
@@ -69,8 +70,8 @@ class TestHandleLocalSetInSeveralScenes < Minitest::Test
       end
     end
 
-    assert_includes error.message, "test_handle_local_set_in_several_scenes.rb:64"
-    assert_includes error.message, "read before"
+    assert_includes error.message, "test_handle_local_set_in_several_scenes.rb:66"
+    assert_includes error.message, "cannot name it"
   end
 
   # A local set once (by one scene) and read by the loop or another scene builds as it always did.

@@ -88,6 +88,27 @@ module VBlank
           @writers = {}.compare_by_identity
           @shared = false
           @unwritten_reads = []
+          @seen = [held].compact
+        end
+
+        # Every handle the field has held, in the order it was given them.
+        attr_reader :seen
+
+        # Would setting the field to +given+ need the game to keep which handle it holds, since
+        # Ruby's answer depends on a path the game takes as it plays: a rebind on a side of a test
+        # or in a round the game works out, or after a scene body read it before setting it?
+        # (NilVariable#become_choice! keeps the number of the handle.)
+        def needs_pick?(given)
+          return false if given.equal?(@held) || !@builder || !Kinds.read_only_handle?(@held) || !Kinds.read_only_handle?(given)
+
+          (@builder.walking_body&.on_played_side? || !@unwritten_reads.empty?) && nameable_with?(given)
+        end
+
+        # Can every handle the field has held, and +given+, be named from one build of the game to
+        # the next? A handle a scene body makes as the game is built cannot, so the place cannot
+        # keep which of them it holds.
+        def nameable_with?(given = nil)
+          [*@seen, given].compact.all? { |each| @builder.compiled_places.part_key(each) }
         end
 
         # Is this field set by several bodies to different handles, read now by +body+, a walk that
@@ -136,6 +157,7 @@ module VBlank
           end
 
           @held = given
+          @seen << given unless @seen.any? { |each| each.equal?(given) }
           @shared = true
           self
         end
@@ -557,7 +579,7 @@ module VBlank
         def self.choice_started?(builder, start, site)
           return false if site.nil?
 
-          builder.choices.choice?(site) ||
+          builder.choices.choice?(site) || Kinds.read_only_handle?(start) ||
             (MadeVariable.keepable?(start) && !builder.room_class?(start.class) && builder.compiled_places.in_no_place_by_value?(start))
         end
 

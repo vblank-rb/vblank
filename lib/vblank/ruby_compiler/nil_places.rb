@@ -143,7 +143,10 @@ module VBlank
         # The place's FixedField, or nil where it holds anything else.
         def fixed_field = @held.is_a?(FixedField) ? @held : nil
         def or_nil? = true
-        def read = @held&.read
+        def read
+          @read_while_empty = true if @held.nil?
+          @held&.read
+        end
         def read_after(given) = @held&.read_after(given)
 
         def write(value, place)
@@ -152,8 +155,21 @@ module VBlank
 
             learn(value, place)
           end
+          if @held.is_a?(FixedField) && @held.needs_pick?(value)
+            become_choice!([*@held.seen, value], place)
+            return self
+          end
           @held.write(value, place)
           self
+        end
+
+        # The place is set to several handles setup made as the game plays: from the next build on
+        # it keeps the number of the handle it holds (ChoiceVariable), as a place that holds one of
+        # several objects does. +handles+ are those it has held or is given.
+        def become_choice!(handles, place)
+          handles.each { |each| @builder.choices.note_given(@site, each, place) }
+          @builder.choices.note_undecided(@site)
+          @builder.choices.note_choice_found(@site)
         end
 
         def increase!(amount) = @held.increase!(amount)
@@ -163,7 +179,7 @@ module VBlank
 
         def learn(value, place)
           return learn_thing(value, place) if value.is_a?(DSL::Pool::Instance) || (value.is_a?(OrNil) && value.kind == :thing)
-          return learn_handle(value) if Kinds.read_only_handle?(value)
+          return learn_handle(value, place) if Kinds.read_only_handle?(value)
           return learn_array(value, place) if @builder.made_arrays.array?(value) || (value.is_a?(OrNil) && value.array)
 
           kind = kind_given(value, place)
@@ -189,8 +205,12 @@ module VBlank
 
         # A place given a handle setup made (a status bar a routine declares and another moves)
         # holds that one handle from here on: it is made once, where its line is built, and no pass
-        # makes another.
-        def learn_handle(value) = @held = FixedField.new(value, @builder)
+        # makes another. Where a line walked before this one read the place as nil, and Ruby may
+        # have it set by then, the place keeps which handle it holds from the next build on.
+        def learn_handle(value, place)
+          @held = FixedField.new(value, @builder)
+          become_choice!([value], place) if @read_while_empty
+        end
 
         # A place given an Array holds one of several or nil (ArrayPools) from the next build on.
         def learn_array(value, _place)
