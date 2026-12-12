@@ -129,6 +129,43 @@ module CopyReaderTests
     assert_read_outside_data_file 154, word
   end
 
+  # The faults above must not fire on a read that stays inside the file, the last byte included: a
+  # test on a number the program works out is a test of the running game, and a fault written under
+  # it as plain Ruby would fire on every read.
+  def test_run_time_reads_inside_a_file_up_to_its_last_byte_are_no_fault
+    byte = fault_reading_data_file { |index, data, slot| slot[0] = data.byte(index.word(6) + 136) }
+    last = fault_reading_data_file { |index, data, slot| slot[0] = data.byte(index.word(6) + 137) }
+    word = fault_reading_data_file { |index, data, slot| slot[0] = data.word(index.word(6) + 134) }
+    copy = fault_reading_data_file(count: 4) { |index, data, slot| data.copy_bytes at: index.word(14) + 30, count: 4, into: slot }
+
+    assert_nil byte
+    assert_nil last
+    assert_nil word
+    assert_nil copy
+  end
+
+  # A slot filled by several writes is finished by its last byte and no sooner: a finish written
+  # under a test the game works out as plain Ruby would stop the routine at the first write.
+  def test_a_slot_filled_in_several_run_time_writes_finishes_on_its_last_byte_and_no_sooner
+    b = unpacking_builder(options: PACK_LEFT_OUT)
+    b.data_pack(from: folder_original(nil), version: "1") do |slots|
+      slots.numbers :five, count: 5, width: :byte, signed: false
+      slots.numbers :after, count: 1, width: :byte, signed: false
+      slots.fill_from_copy do |copy, pack, release|
+        data = copy.file("DATA.#{release}")
+        data.copy_bytes at: copy.file("INDEX.#{release}").word(6), count: 5, into: pack[:five]
+        pack[:after][0] = 77
+      end
+    end
+    unpacking = b.declared_data_pack.unpacking(release: VBlank::Original::Release.from("MU1", RELEASES.fetch("MU1")))
+    played = game_player.hand_file(folder_original.copy.read_bytes).run(unpacking.program, frames: 8)
+
+    assert_nil unpacking.fault_in(played)
+    assert unpacking.finished_in?(played)
+    assert_equal 77, unpacking.slot_bytes_in(played)[:after].getbyte(0), "the routine went on past the first slot's last write"
+    refute_equal "\0".b * 5, unpacking.slot_bytes_in(played)[:five], "the first slot was written"
+  end
+
   def test_a_format_unpacking_from_a_run_time_place_past_the_end_of_a_file_is_a_fault
     fault = fault_reading_data_file(formats: [PairRuns]) do |index, data, slot|
       data.unpack_pair_runs at: index.word(6) + 150, into: slot

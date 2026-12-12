@@ -694,6 +694,7 @@ module VBlank
           site = builder.variable_site(name, place)
           return ArrayReference.made(builder, name, value, place, site) if array_reference?(builder, value, site)
           return HeldArray.new(builder, value, site) if builder.made_arrays.array?(value)
+          return HeldList.new(builder, value) if value.is_a?(DSL::List)
           value = MadeVariable.as_made(value) if MadeVariable.record_value?(value) && !builder.choices.choice?(site) && !builder.room_class?(value.class)
           return ChoiceVariable.made(builder, name, value, place, site) if choice_made?(builder, value, site)
           if WordsVariable.given?(value) && !builder.mixed_words?(site)
@@ -1224,6 +1225,27 @@ module VBlank
 
         def increase!(_amount) = raise(IR::InvariantError, "an object has no number to increase")
         def decrease!(_amount) = raise(IR::InvariantError, "an object has no number to decrease")
+      end
+
+      # A local that is a name for one list of the library's (DSL::List), as VBlank's own code keeps
+      # one (`level = track_list(:level)`). The list has no number to keep, so the local is the
+      # list itself; given another list or nil it is a place that holds several, which is refused.
+      class HeldList < Variable
+        def initialize(builder, list)
+          super(builder, nil, :list)
+          @list = list
+        end
+
+        def read = @list
+
+        def write(value, place)
+          return self if value.equal?(@list)
+
+          raise Refused.not_built_yet(place, "A place that holds a list, then is given another value,")
+        end
+
+        def increase!(_amount) = raise(IR::InvariantError, "a list has no number to increase")
+        def decrease!(_amount) = raise(IR::InvariantError, "a list has no number to decrease")
       end
 
       # A place that holds an object kept by value (Made): a variable for each of its fields.

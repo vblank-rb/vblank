@@ -29,9 +29,10 @@ module VBlank
       #
       # Each write is checked against the slot: one that does not fit is not made, it is the fault
       # the build stops on (the first byte that does not fit, whether +expect_size+ or +write+ finds
-      # it), and it finishes the block. This file is read as game code.
+      # it), and it finishes the block. This file is VBlank's own Ruby, not walked: its tests on a
+      # number the game works out are written as builder calls (BlockKitInternals#emit_if).
       #
-      # A routine's counters are its locals. A format's file is game code (VBlank.require_game_file),
+      # A routine's counters are its locals. A library format's file is walked as game code,
       # so its routine is a method of a game file, and `block.repeat` is the game verb `repeat`
       # (DSL::PlainRuby::LocalNames::GAME_VERBS). The rewrite that reads every game file therefore
       # makes a local the routine changes inside a `block.repeat` into a variable of the unpacking,
@@ -74,32 +75,28 @@ module VBlank
         def byte(at)
           @internals.builder.register_statements_for_value do
             at = @internals.emit_held_place(at)
-            @internals.emit_read_outside_fault(at) if @internals.outside_block_reads(at)
+            @internals.emit_if(@internals.outside_block_reads(at)) { @internals.emit_read_outside_fault(at) }
             @internals.copy[at]
           end
         end
 
         def expect_size(size)
           out = @internals.routine_variable(:out)
-          if @internals.fits_in_slot(out, size)
+          fits = @internals.fits_in_slot(out, size)
+          @internals.emit_if(fits, otherwise: -> { outside_slot_fault_and_finish }) do
             @internals.routine_variable(:goal).store!(out + size)
-            finish! if value_of(size) <= 0
-          else
-            @internals.emit_outside_slot_fault
-            finish!
+            @internals.emit_if(value_of(size) <= 0) { finish! }
           end
         end
 
         def write(value)
           out = @internals.routine_variable(:out)
-          if @internals.fits_in_slot(out, 1)
+          fits = @internals.fits_in_slot(out, 1)
+          @internals.emit_if(fits, otherwise: -> { outside_slot_fault_and_finish }) do
             @internals.pack[out] = value
             out.increase!(1)
-            finish! if out == @internals.routine_variable(:goal)
+            @internals.emit_if(out == @internals.routine_variable(:goal)) { finish! }
             @internals.emit_progress_step
-          else
-            @internals.emit_outside_slot_fault
-            finish!
           end
         end
 
@@ -113,11 +110,9 @@ module VBlank
         # count. One that is no byte the block has written is not made: it is the fault the build
         # stops on, and it finishes the block. It moves nothing on and counts nothing.
         def rewrite(at, value)
-          if at >= 0 && at < written
+          inside = @internals.both(at >= 0, at < written)
+          @internals.emit_if(inside, otherwise: -> { outside_slot_fault_and_finish }) do
             @internals.pack[@internals.routine_variable(:to) + at] = value
-          else
-            @internals.emit_outside_slot_fault
-            finish!
           end
         end
 
@@ -131,6 +126,14 @@ module VBlank
 
         def emit_wrong_format_fault
           @internals.emit_fault(Unpacking::Fault::WRONG_FORMAT, from, @internals.routine_variable(:format_number))
+          finish!
+        end
+
+        private
+
+        # The fault for a write that does not fit, and the end of the block.
+        def outside_slot_fault_and_finish
+          @internals.emit_outside_slot_fault
           finish!
         end
       end
@@ -245,7 +248,7 @@ module VBlank
           unwaited = routine_variable(:unwaited)
           add_done(count, slot_number)
           unwaited.increase!(count)
-          if unwaited >= PROGRESS_BYTES
+          emit_if(unwaited >= PROGRESS_BYTES) do
             unwaited.store!(0)
             emit_wait
           end
@@ -257,7 +260,7 @@ module VBlank
         def copy_byte(at)
           @builder.register_statements_for_value do
             at = emit_held_place(at)
-            emit_fault(Unpacking::Fault::READ_PAST_END, at, 0) if at < 0 || at >= copy.length
+            emit_if(either(at < 0, at >= copy.length)) { emit_fault(Unpacking::Fault::READ_PAST_END, at, 0) }
             copy[at]
           end
         end
@@ -268,7 +271,7 @@ module VBlank
         def file_byte(at, file)
           @builder.register_statements_for_value do
             at = emit_held_place(at)
-            emit_fault(Unpacking::Fault::READ_OUTSIDE_FILE, at, file.number) if at < 0 || at >= file.size
+            emit_if(either(at < 0, at >= file.size)) { emit_fault(Unpacking::Fault::READ_OUTSIDE_FILE, at, file.number) }
             copy[at + file.start]
           end
         end
@@ -320,7 +323,7 @@ module VBlank
         def emit_progress_step
           out = routine_variable(:out)
           mark = routine_variable(:mark)
-          if out - mark >= PROGRESS_BYTES
+          emit_if(out - mark >= PROGRESS_BYTES) do
             add_done(out - mark, routine_variable(:slot_number))
             mark.store!(out)
             emit_wait
@@ -329,7 +332,7 @@ module VBlank
 
         # Whether a write of +size+ bytes from +to+ fits between the slot's first byte and its end:
         # a test the routine makes, new each time it is asked for.
-        def fits_in_slot(to, size) = to >= routine_variable(:slot_first) && size <= routine_variable(:ends) - to
+        def fits_in_slot(to, size) = both(to >= routine_variable(:slot_first), size <= routine_variable(:ends) - to)
 
         # Whether +operand+ (a number, a game value or a value node) reads the copy anywhere in it.
         # A node met twice is looked at once, since a value's parts are shared.
@@ -353,23 +356,58 @@ module VBlank
 
         # Whether the block may not read the copy at +at+ (#block_arguments): a test the routine
         # makes.
-        def outside_block_reads(at) = at < routine_variable(:read_first) || at >= routine_variable(:read_ends)
+        def outside_block_reads(at) = either(at < routine_variable(:read_first), at >= routine_variable(:read_ends))
 
         # The fault for a block's read at +at+ outside what it may read: past the copy, or outside
         # its file, named by the file's number and the place counted from the file's start.
         def emit_read_outside_fault(at)
           file = routine_variable(:read_file)
-          if file == 0
-            emit_fault(Unpacking::Fault::READ_PAST_END, at, 0)
-          else
+          emit_if(file == 0, otherwise: -> {
             emit_fault(Unpacking::Fault::READ_OUTSIDE_FILE, at - routine_variable(:read_first), file - 1)
-          end
+          }) { emit_fault(Unpacking::Fault::READ_PAST_END, at, 0) }
         end
 
         # The fault for a write that does not fit: the first byte past the slot's end, in the slot.
         def emit_outside_slot_fault
           emit_fault(Unpacking::Fault::WRITE_OUTSIDE_SLOT, routine_variable(:ends) - routine_variable(:slot_first),
                      routine_variable(:slot_number))
+        end
+
+        # +block+ run as a branch on +test+, a test the game works out, and +otherwise+ on its other side. A
+        # test that is plain true or false (a place known as the routine is built) is decided here.
+        # This file is not walked, so Ruby's `if` would take every test the game works out as true.
+        def emit_if(test, otherwise: nil, &block)
+          if test.is_a?(DSL::Condition)
+            branch = test.record_branch(&block)
+            branch.else(&otherwise) if otherwise
+          elsif test
+            block.call
+          else
+            otherwise&.call
+          end
+          nil
+        end
+
+        # +first+ and +second+ both holding, each a test the game works out or plain true or false.
+        def both(first, second)
+          return first & second if first.is_a?(DSL::Condition) && second.is_a?(DSL::Condition)
+          return second if first == true
+          return first if second == true
+
+          first.discard! if first.is_a?(DSL::Condition)
+          second.discard! if second.is_a?(DSL::Condition)
+          false
+        end
+
+        # Either of +first+ and +second+ holding, as #both takes them.
+        def either(first, second)
+          return first | second if first.is_a?(DSL::Condition) && second.is_a?(DSL::Condition)
+          return first if second == false
+          return second if first == false
+
+          first.discard! if first.is_a?(DSL::Condition)
+          second.discard! if second.is_a?(DSL::Condition)
+          true
         end
 
         private

@@ -632,12 +632,13 @@ module VBlank
           # (var(:repeat_from) and every var(:lap) ticks after), up to MOST_LAPS past the first.
           def emit_lap_mark
             made = var(:marks_made)
+            # Named above the test: a list made inside a branch is refused.
+            area = list(:memacc, MEMACC_BYTES)
             if var(:tick) == var(:repeat_from) + (made * var(:lap))
               list(:lap_frames, MOST_LAPS + 1)[made] = var(:frame)
               list(:lap_counts, MOST_LAPS + 1)[made] = var(:tempo_count)
               memory = var(:memory_folded)
               memory.store!(0)
-              area = list(:memacc, MEMACC_BYTES)
               @block.repeat(MEMACC_BYTES) { |at| memory.store!(memory + emit_note_hash(at, area[at])) }
               list(:lap_memories, MOST_LAPS + 1)[made] = memory
               made.increase!(1)
@@ -826,16 +827,17 @@ module VBlank
           def emit_command(t, command)
             place = var(:at)
             arg = var(:arg)
+            # Kept above the tests: a list made inside a branch is refused.
+            level = track_list(:level)
+            stack = list(:stack, MOST_TRACKS * MOST_PATTERN_LEVELS)
             arg.store!(@block.byte(place))
             if command == GOTO
               emit_jump_back(t, place)
             elsif command == PATT
               emit_pattern(t)
             elsif command == PEND
-              level = track_list(:level)
               if level[t] > 0
                 level[t] = level[t] - 1
-                stack = list(:stack, MOST_TRACKS * MOST_PATTERN_LEVELS)
                 place.store!(stack[(t * MOST_PATTERN_LEVELS) + level[t]])
                 stack[(t * MOST_PATTERN_LEVELS) + level[t]] = 0
               end
@@ -1195,7 +1197,13 @@ module VBlank
             fade = var(:voiced_fade)
             shade = var(:voiced_shade)
             hz = var(:voiced_hz)
-            [names, duty, slide, fade, shade, hz].each { |each| each.store!(0) }
+            # One store each: an Array of the variables holds values, not them.
+            names.store!(0)
+            duty.store!(0)
+            slide.store!(0)
+            fade.store!(0)
+            shade.store!(0)
+            hz.store!(0)
             emit_recorded_settings(t, shade, hz, names) if channel == KIND_RECORDING
             if channel == KIND_FIRST_SQUARE || channel == KIND_SECOND_SQUARE
               duty.store!((@block.byte(voice + 4) & 3) * DUTY_EVERY_FRAME)
@@ -1322,7 +1330,9 @@ module VBlank
                 shade = var(:glide_shade)
                 key = var(:moved_key)
                 emit_sides_for_note(t, sounding_list(:velocity)[s], sounding_list(:rhythm_pan)[s], right, left)
-                [hz, names, shade].each { |each| each.store!(0) }
+                hz.store!(0)
+                names.store!(0)
+                shade.store!(0)
                 emit_shade(right, left, shade, names)
                 names.store!(names | PackNote::NAMES.fetch(:shade)) # a glide names its side, the middle too
                 if sounding_list(:fixed)[s] == 1
@@ -1333,16 +1343,21 @@ module VBlank
                 end
                 loudness = var(:glide_loudness)
                 loudness.store!(right + left)
-                change = SoundingChange.new(key: key, loudness: loudness, shade: shade, hz: hz, names: names)
-                glide = sounding_list(:glide_record)[s]
-                if glide >= 0 && sounding_list(:glide_start)[s] == var(:frame)
-                  emit_rewritten_record(glide, change, PackNote::NAMES.fetch(:glides))
-                elsif glide < 0 && sounding_list(:start)[s] == var(:frame)
-                  emit_rewritten_record(sounding_list(:record)[s], change, 0)
-                else
-                  emit_glide_record(s, change)
-                end
+                emit_changed_record(s, key, loudness, shade, hz, names)
               end
+            end
+          end
+
+          # The record of the note in place +s+ written again, or a glide added, as the frame says.
+          def emit_changed_record(s, key, loudness, shade, hz, names)
+            change = SoundingChange.new(key: key, loudness: loudness, shade: shade, hz: hz, names: names)
+            glide = sounding_list(:glide_record)[s]
+            if glide >= 0 && sounding_list(:glide_start)[s] == var(:frame)
+              emit_rewritten_record(glide, change, PackNote::NAMES.fetch(:glides))
+            elsif glide < 0 && sounding_list(:start)[s] == var(:frame)
+              emit_rewritten_record(sounding_list(:record)[s], change, 0)
+            else
+              emit_glide_record(s, change)
             end
           end
 
@@ -1570,12 +1585,13 @@ module VBlank
         # m4a_end_frame and m4a_loop_frame, walked with +lists+.
         def self.emit_song_timing(block, lists)
           Walk.new(block, lists, pass: :first_jumps).emit
+          # Made above the test: a walk made inside a branch is refused.
+          laps = Walk.new(block, lists, pass: :laps)
           if block.variable(:m4a_looped_count) == 0
             block.variable(:m4a_end_frame).store!(block.variable(:m4a_frame))
             block.variable(:m4a_loop_frame).store!(NO_LOOP)
           else
             Walk.new(block, lists, pass: :repeats).emit
-            laps = Walk.new(block, lists, pass: :laps)
             laps.emit_repeat_from
             laps.emit
             laps.emit_laps_timing

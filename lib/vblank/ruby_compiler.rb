@@ -538,6 +538,7 @@ module VBlank
       original/packing/format
       original/packing/gba
       original/packing/genesis
+      original/packing/m4a
       dsl/bounds
       dsl/pixel_bounds
       dsl/spotlight
