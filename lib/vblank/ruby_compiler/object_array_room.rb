@@ -157,6 +157,8 @@ module VBlank
       def size = @array.size
       def empty_for_good? = false
       def or_nil? = false
+      def mixed? = false
+      def mixes_with?(_value) = false
 
       # The number of the slot of the item at +at+.
       def read_number(at)

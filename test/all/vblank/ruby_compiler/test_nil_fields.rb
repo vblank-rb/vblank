@@ -586,15 +586,6 @@ class TestNilFields < Minitest::Test
   end
 
   REFUSED = {
-    "two kinds" => [/holds whole numbers, then is given true or false/, proc do
-      @node = NilFieldNode.new(1, nil)
-      k = 0
-      game_loop do
-        k += 1
-        @node = NilFieldNode.new(k, nil)
-        @node.n = k > 2
-      end
-    end],
     "two kinds after nil" => [/holds .* given/, proc do
       @foe = NilFieldFoe.new(1)
       k = 0

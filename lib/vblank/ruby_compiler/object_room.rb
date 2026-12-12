@@ -127,6 +127,7 @@ SEARCH_FROM_CURSOR_AT = 16
         base = ObjectRoom.list_base(kind)
         @lists = {}
         @absent_lists = {}
+        @tags = {}
         @field_kinds.each_key { |name| declare_field(name) }
         builder.record_at_boot do
           @holders = builder.declare_list(:"#{base}_holders", capacity: capacity, full_of: 0)
@@ -144,7 +145,7 @@ SEARCH_FROM_CURSOR_AT = 16
       # the made-on list's, for each object.
       def memory_bytes
         widths = @field_kinds.sum { |name, field| field ? IR::KeptWidths::BYTES.fetch(width_of_field(name, field), 4) : 0 }
-        @capacity * (widths + @absent_lists.size + 8)
+        @capacity * (widths + @absent_lists.size + @tags.size + 8)
       end
 
       # The lists a save record keeps for the room: each field's, the lists that say which fields
@@ -154,7 +155,7 @@ SEARCH_FROM_CURSOR_AT = 16
       def saved_lists
         return nil if holds_objects?
 
-        [*@lists.values, *@absent_lists.values, @holders, @made_on]
+        [*@lists.values, *@absent_lists.values, *@tags.values, @holders, @made_on]
       end
 
       # Each field, with its kind, or the name of the class of what it holds (FieldOfKind).
@@ -166,7 +167,7 @@ SEARCH_FROM_CURSOR_AT = 16
       end
 
       # Is +name+ one of the room's lists?
-      def list?(name) = [*@lists.values, *@absent_lists.values, @holders, @made_on].any? { |list| list.name == name }
+      def list?(name) = [*@lists.values, *@absent_lists.values, *@tags.values, @holders, @made_on].any? { |list| list.name == name }
 
       # The class with its article, as a message names it.
       def kind_words = Kinds::Variable.kind_words(@kind)
@@ -276,6 +277,9 @@ SEARCH_FROM_CURSOR_AT = 16
 
       # May the field +name+ hold nil?
       def or_nil?(name) = @builder.or_nil?(field_site(name))
+
+      # May the field +name+ hold true or false at one time and a whole number at another (Kinds::Mixed)?
+      def mixed?(name) = @builder.mixed?(field_site(name))
 
       # What the field +name+ is known by from one build of the game to the next (Places::OrNilPlace).
       def field_site(name) = [:room_field, @kind.name, name].freeze
@@ -408,7 +412,7 @@ SEARCH_FROM_CURSOR_AT = 16
       # The list field +name+ is kept in, indexed by slot, when it holds plain numbers (not nil, a
       # fraction or another object); nil otherwise. A sort by that field can be the list sort.
       def number_field_list(name)
-        @lists[name] if @field_kinds[name] == :number && !or_nil?(name)
+        @lists[name] if @field_kinds[name] == :number && !or_nil?(name) && !mixed?(name)
       end
 
       # What field +name+ of the object in slot +slot+ holds, read now: nil for one that no line met so far
@@ -421,6 +425,7 @@ SEARCH_FROM_CURSOR_AT = 16
         item.discard! if object_field?(name) || or_nil?(name)
         return choice_read(name, item) if kind == :choice
         return or_nil_read(name, kind, item, slot) if or_nil?(name)
+        return mixed_read(name, item, slot) if mixed?(name)
 
         case kind
         when :flag then DSL::Condition.new(@builder, IR::Build.binop(:!=, item.node, IR::Build.int(0)))
@@ -441,6 +446,8 @@ SEARCH_FROM_CURSOR_AT = 16
         return write_object(name, slot, value, place, new: new) if field == :object
 
         refuse_other_object!(name, value, place) if value.is_a?(Kinds::Made) || Kinds::MadeVariable.keepable?(value)
+        return write_mixed(name, slot, value, place) if mixing?(name, field, value)
+
         given = value.is_a?(Kinds::OrNil) ? value.kind : Kinds.of(value)
         return note_fraction_given(name) if field == :number && given == :fraction
         if field == :fraction && given == :number && !value.is_a?(Kinds::OrNil)
@@ -519,6 +526,15 @@ SEARCH_FROM_CURSOR_AT = 16
         absent&.discard!
         object = kind == :object
         Kinds::OrNil.new(kind, item, absent: absent, room: object ? held_room(name) : nil, source: object ? field_site(name) : nil)
+      end
+
+      # What the field +name+, which holds true or false or a whole number, gives: +item+, and the
+      # byte beside it in the slot +slot+.
+      def mixed_read(name, item, slot)
+        tag = @tags.fetch(name)[slot]
+        tag.discard!
+        item.discard!
+        Kinds::Mixed.new(@builder, item, tag)
       end
 
       # What the field +name+, which holds one of several objects, gives, +item+ being its number.
@@ -649,6 +665,7 @@ SEARCH_FROM_CURSOR_AT = 16
       def kind_given(name, value, place)
         refuse_object_outside_room!(value.made.kind, place) if value.is_a?(Kinds::OrNil) && value.made
         return value.room ? value.room.kind.name : value.kind if value.is_a?(Kinds::OrNil)
+        return :number if value.is_a?(Kinds::Mixed)
         return :choice if value.is_a?(Kinds::Choice) || Kinds.read_only_handle?(value) || (Kinds::MadeVariable.keepable?(value) && !@builder.room_class?(value.class))
 
         if value.is_a?(Kinds::Made) || Kinds::MadeVariable.keepable?(value)
@@ -684,17 +701,52 @@ SEARCH_FROM_CURSOR_AT = 16
         kind = @field_kinds.fetch(name) or return
         named = :"#{ObjectRoom.list_base(@kind)}_#{name.to_s.delete('@')}"
         beside = %i[number fraction].include?(kind) && or_nil?(name) && !@absent_lists.key?(name)
-        return if @lists.key?(name) && !beside
+        tagged = %i[number flag].include?(kind) && mixed?(name) && !@tags.key?(name)
+        return if @lists.key?(name) && !beside && !tagged
 
         @builder.record_at_boot do
           @lists[name] ||= @builder.declare_list(named, capacity: @capacity, width: width_of_field(name, kind), holds: kind == :fraction ? 0.0 : nil, full_of: 0)
           @absent_lists[name] = @builder.declare_list(:"#{named}_is_nil", capacity: @capacity, width: :byte, full_of: 0) if beside
+          @tags[name] = @builder.declare_list(:"#{named}_kind", capacity: @capacity, width: :byte, full_of: 0) if tagged
         end
       end
+
+      # Does writing +value+ into the field +name+, of kind +field+, make the field hold true or
+      # false and a whole number at different times, or is it one that already does?
+      def mixing?(name, field, value)
+        return false unless %i[flag number].include?(field) && !or_nil?(name) && Kinds::Variable.mixable?(value)
+
+        mixed?(name) || value.is_a?(Kinds::Mixed) || Kinds.of(value) != field
+      end
+      private :mixing?
+
+      # +value+, true or false or a whole number or one that is either (Kinds::Mixed), written into
+      # the field +name+ of the object in slot +slot+: the number, and the byte beside it that says
+      # which kind it is now.
+      def write_mixed(name, slot, value, place)
+        become_mixed!(name)
+        slot = stepped(:slot, slot)
+        tag = value.is_a?(Kinds::Mixed) ? value.tag : (Kinds.of(value) == :flag ? Kinds::Mixed::FLAG : Kinds::Mixed::NUMBER)
+        @tags.fetch(name)[slot] = tag
+        write_number(@lists.fetch(name), @field_kinds.fetch(name), slot, value.is_a?(Kinds::Mixed) ? value.handle : value, place)
+      end
+      private :write_mixed
+
+      # The field +name+ is given the other of true or false and a whole number: where the build did
+      # not know it, the game is built again from the start knowing it, and this build goes on with
+      # it known.
+      def become_mixed!(name)
+        @builder.note_mixed(field_site(name))
+        declare_field(name)
+      end
+      private :become_mixed!
 
 # The width of the list that keeps the field +name+, of kind +kind+: what a Struct's `narrow` names for a field
 # holding a number, as it does for a field of a pool (DSL::StructSettings), and else the kind's own.
 def width_of_field(name, kind)
+  # A field that holds true or false and a whole number keeps the number's width, whichever it
+  # started as.
+  kind = :number if kind == :flag && mixed?(name)
   narrowed = kind == :number ? DSL::StructSettings.widths_of(@kind)[name] : nil
   narrowed || WIDTHS.fetch(kind)
 end

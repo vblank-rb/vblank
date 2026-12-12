@@ -6,6 +6,16 @@ require "ruby_answers"
 # A place that holds true or false and is then given a whole number is one of two kinds, so the
 # console keeps a number and a byte that says which kind it holds now. Every read asks the byte, as
 # Ruby's does of the object.
+
+# An object of the game's own with one field the game gives true or false and then a number.
+class FlagThenNumberBox
+  def initialize(held) = @held = held
+  attr_accessor :held
+end
+
+# The same as a Struct member.
+FlagThenNumberPair = Struct.new(:left, :right)
+
 class TestFlagThenNumber < Minitest::Test
   include RubyAnswers
 
@@ -82,6 +92,277 @@ class TestFlagThenNumber < Minitest::Test
         alive = hp
         alive = false if hp < 2
         total = alive + 1
+      end
+    end
+  end
+
+  def test_a_field_of_an_object_given_a_flag_then_a_number
+    agrees("box.held = true, then = hp", reads: %i[hp trues threes total], passes: 10, on: COMPILER) do
+      hp = 3
+      trues = threes = total = 0
+      game_loop do
+        hp = (hp + 1) % 5
+        box = FlagThenNumberBox.new(true)
+        box.held = hp if hp.odd?
+        box.held = hp == 2 if hp.even?
+        trues += 1 if box.held == true
+        threes += 1 if box.held == 3
+        total += box.held + 1 if box.held == 1
+        total += 10 unless box.held
+        @kept = box
+      end
+    end
+  end
+
+  def test_a_field_that_keeps_what_it_holds_from_one_pass_to_the_next
+    agrees("@box.held holds a number or a flag from the pass before", reads: %i[hp trues numbers], passes: 10, on: COMPILER) do
+      @box = FlagThenNumberBox.new(false)
+      hp = 3
+      trues = numbers = 0
+      game_loop do
+        hp = (hp + 1) % 5
+        trues += 1 if @box.held == true
+        numbers += @box.held if @box.held == 3 || @box.held == 1
+        @box.held = hp > 2 ? hp : hp == 2
+        @box = FlagThenNumberBox.new(@box.held) if hp == 0
+      end
+    end
+  end
+
+  def test_a_member_of_a_struct_given_a_flag_then_a_number
+    agrees("pair.left = true, then = hp", reads: %i[hp trues twos total], passes: 10, on: COMPILER) do
+      hp = 3
+      trues = twos = total = 0
+      game_loop do
+        hp = (hp + 1) % 5
+        pair = FlagThenNumberPair.new(true, hp)
+        pair.left = hp if hp.odd?
+        pair.left = false if hp == 2
+        trues += 1 if pair.left == true
+        twos += 1 if pair.left == 2
+        total += pair.left + pair.right if pair.left == 3
+        total += 100 unless pair.left
+        @kept = pair
+      end
+    end
+  end
+
+  def test_an_array_item_given_a_flag_then_a_number
+    agrees("answers[0] = hp == 1, then = hp", reads: %i[hp trues threes total], passes: 10, on: COMPILER) do
+      answers = [0, 0]
+      hp = 3
+      trues = threes = total = 0
+      game_loop do
+        hp = (hp + 1) % 5
+        answers[0] = hp == 1
+        answers[1] = hp
+        answers[0] = hp if hp == 3
+        trues += 1 if answers[0] == true
+        threes += 1 if answers[0] == 3
+        total += answers[0] + answers[1] if answers[0] == 3
+        total += 100 unless answers[0]
+        total += answers[1]
+      end
+    end
+  end
+
+  def test_an_array_of_flags_given_a_number
+    agrees("flags[0] = hp, after [true, false]", reads: %i[hp trues falses total], passes: 10, on: COMPILER) do
+      flags = [true, false]
+      hp = 3
+      trues = falses = total = 0
+      game_loop do
+        hp = (hp + 1) % 5
+        flags[1] = hp if hp.odd?
+        flags[0] = false if hp == 0
+        trues += 1 if flags[0] == true
+        falses += 1 if flags[1] == false
+        total += flags[1] if flags[1] == 3
+      end
+    end
+  end
+
+  def test_an_item_of_an_array_reads_and_writes_into_a_local_that_holds_either
+    agrees("one = answers[0]; answers[1] = one", reads: %i[hp trues threes], passes: 10, on: COMPILER) do
+      answers = [0, 0, 0]
+      hp = 3
+      trues = threes = 0
+      game_loop do
+        hp = (hp + 1) % 5
+        answers[0] = hp > 2 ? hp : hp == 2
+        one = answers[0]
+        answers[1] = one
+        trues += 1 if answers[1] == true
+        threes += 1 if answers[1] == 3
+      end
+    end
+  end
+
+  def test_two_places_that_hold_either_are_compared_with_each_other
+    agrees("a == b, a != b", reads: %i[hp same differ], passes: 12, on: COMPILER) do
+      hp = 3
+      same = differ = 0
+      a = true
+      b = 0
+      game_loop do
+        hp = (hp + 1) % 5
+        a = hp if hp.odd?
+        a = hp == 2 if hp.even?
+        b = hp > 2 ? hp : hp.zero?
+        same += 1 if a == b
+        differ += 1 if a != b
+      end
+    end
+  end
+
+  def test_a_place_that_holds_either_is_compared_with_an_item_that_does
+    agrees("a == answers[0]", reads: %i[hp same], passes: 12, on: COMPILER) do
+      answers = [0, 0]
+      hp = 3
+      same = 0
+      a = false
+      game_loop do
+        hp = (hp + 1) % 5
+        a = hp == 1
+        a = hp if hp == 3
+        answers[0] = hp > 2 ? hp : hp == 2
+        same += 1 if a == answers[0]
+      end
+    end
+  end
+
+  def test_a_number_added_to_a_place_that_holds_false_stops_as_ruby_does
+    stops("total + alive where alive holds false", /true or false can't be coerced into Integer/, passes: 4) do
+      hp = 3
+      total = 0
+      alive = true
+      game_loop do
+        hp -= 1
+        alive = hp
+        alive = false if hp < 2
+        total = total + alive
+      end
+    end
+  end
+
+  def test_a_number_ordered_against_a_place_that_holds_true_stops_as_ruby_does
+    stops("total < alive where alive holds true", /comparison of Integer with true or false failed/, passes: 4) do
+      hp = 3
+      total = 0
+      alive = 0
+      game_loop do
+        hp -= 1
+        alive = hp > 1
+        alive = hp if hp == 3
+        total += 1 if total < alive
+      end
+    end
+  end
+
+  def test_the_flag_side_of_an_array_item_has_no_plus
+    stops("answers[0] + 1 where it holds false", /undefined method '[+]' for true or false/, passes: 4) do
+      answers = [3, 3]
+      hp = 3
+      total = 0
+      game_loop do
+        hp -= 1
+        answers[0] = hp > 1
+        answers[1] = hp
+        total = answers[0] + 1
+      end
+    end
+  end
+
+  def test_a_field_that_holds_false_has_no_plus
+    stops("pair.left + 1 where it holds false", /undefined method '[+]' for true or false/, passes: 4) do
+      hp = 3
+      total = 0
+      game_loop do
+        hp -= 1
+        pair = FlagThenNumberPair.new(hp, 0)
+        pair.left = hp > 1
+        total = pair.left + 1
+        @kept = pair
+      end
+    end
+  end
+
+  def test_a_verb_that_would_read_every_item_of_such_an_array_is_refused
+    refused("answers.sum", /`sum` on an Array that holds true or false, then whole numbers/) do
+      answers = [0, 0]
+      hp = 3
+      total = 0
+      game_loop do
+        hp -= 1
+        answers[0] = hp > 1
+        total = answers.sum
+      end
+    end
+  end
+
+  def test_an_array_that_starts_with_both_kinds_stays_refused
+    refused("[true, 1]", /An Array that holds true or false and whole numbers/) do
+      items = [true, 1]
+      m = 0
+      game_loop { m += 1; items[0] = m }
+    end
+  end
+
+  def test_a_field_of_an_object_nothing_keeps
+    agrees("box.held = hp, box never kept", reads: %i[hp trues], passes: 8) do
+      hp = 3
+      trues = 0
+      game_loop do
+        hp = (hp + 1) % 4
+        box = FlagThenNumberBox.new(true)
+        box.held = hp if hp.odd?
+        trues += 1 if box.held == true
+      end
+    end
+  end
+
+  def test_a_field_of_the_one_object_setup_made
+    agrees("@box.held = hp, then = false", reads: %i[hp trues], passes: 8) do
+      @box = FlagThenNumberBox.new(true)
+      hp = 3
+      trues = 0
+      game_loop do
+        hp = (hp + 1) % 4
+        @box.held = hp if hp.odd?
+        @box.held = false if hp == 0
+        trues += 1 if @box.held == true
+      end
+    end
+  end
+
+  # A place that started as true or false is held as a byte, a number beside it needs more than
+  # that.
+  def test_a_big_number_in_a_field_that_started_as_a_flag
+    agrees("box.held = hp * 100 after true", reads: %i[hp total], passes: 8) do
+      hp = 3
+      total = 0
+      game_loop do
+        hp = (hp + 1) % 5
+        box = FlagThenNumberBox.new(true)
+        box.held = hp * 100 if hp.odd?
+        total += box.held if box.held == 300
+        total += box.held + 1 if box.held == 100
+        @kept = box
+      end
+    end
+  end
+
+  def test_a_big_number_in_an_array_of_flags
+    agrees("flags[0] = hp * 100 after [true, false]", reads: %i[hp total], passes: 8) do
+      flags = [true, false]
+      hp = 3
+      total = 0
+      game_loop do
+        hp = (hp + 1) % 5
+        flags[0] = hp * 100 if hp.odd?
+        flags[0] = true if hp.zero?
+        total += flags[0] if flags[0] == 300
+        total += flags[0] + 1 if flags[0] == 100
       end
     end
   end

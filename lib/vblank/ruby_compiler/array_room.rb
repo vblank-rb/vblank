@@ -35,6 +35,14 @@ module VBlank
     # 0 or 1, or the number the game gave the name. A read gives the test or the Symbol back, and `==` against one
     # asks the number. Items of two kinds, or nil beside them, are refused: a byte cannot say which kind it is.
     #
+    # ### Flags that are then numbers
+    #
+    # An Array whose items are true or false at one time and a whole number at another (#mixed?)
+    # keeps a byte beside each item that says which it holds now (Kinds::Mixed), as a place does
+    # (Kinds::Variable#become_mixed!). A read gives a Mixed. Only the read and the write of one
+    # item, and the size, are built: any other verb on it is refused, since each would have to ask
+    # the byte of every item it looks at.
+    #
     # ### Items that may be nil
     #
     # An Array that setup left a nil in, or that the game gives one, holds nil beside numbers of its kind
@@ -89,7 +97,8 @@ module VBlank
         # Until it is given a number, an Array of nothing but nil holds numbers of which every one is nil.
         @kind_proven = !(kind_of_items || learnt).nil?
         @kind = kind_of_items || learnt || (:number if or_nil?)
-        @list = @absent = nil
+        @kind = :number if mixed? && %i[flag number].include?(@kind)
+        @list = @absent = @tag = nil
         # Each statement that makes the list, or makes it empty again: its room grows with what is added.
         @made = []
         declare if @kind
@@ -122,6 +131,24 @@ end
 
       # May an item be nil?
       def or_nil? = @builder.or_nil?(@site)
+
+      # Are the items true or false at one time and a whole number at another, as far as this build
+      # has seen?
+      def mixed? = @builder.mixed?(@site)
+
+      # Can an item of the Array be given +value+, true or false or a whole number or either (Kinds::Mixed),
+      # beside what it holds, so that it holds both?
+      def mixes_with?(value) = %i[flag number].include?(@kind) && !or_nil? && @array.none?(&:nil?) && Kinds::Variable.mixable?(value)
+
+      # The Array is given the other of true or false and a whole number: from here on it keeps a
+      # byte beside each item. Where the build did not know it, the game is built again from the
+      # start knowing it, and this build, which is thrown away, goes on.
+      def become_mixed!
+        @builder.note_mixed(@site) unless mixed?
+        @kind = :number
+        declare if @list.nil?
+        declare_tag if @tag.nil?
+      end
 
       # Does the Array hold nothing on every pass, as far as this build has seen?
       def empty_for_good? = @kind.nil?
@@ -158,12 +185,12 @@ end
       def guessed? = @added_to && @settings.capacity.nil?
 
       # The bytes of memory its items take.
-      def memory_bytes = capacity * (IR::KeptWidths::BYTES.fetch(item_width, 4) + (@absent ? 1 : 0))
+      def memory_bytes = capacity * (IR::KeptWidths::BYTES.fetch(item_width, 4) + (@absent ? 1 : 0) + (@tag ? 1 : 0))
 
       # The list a save record keeps for the Array, made now where nothing has made it yet, or nil where the Array needs more than
       # a list of its items: it may hold nil, its size changes, or no item gave it a kind yet.
       def kept_list
-        return nil if or_nil? || known_size.nil? || @kind.nil?
+        return nil if or_nil? || mixed? || known_size.nil? || @kind.nil?
 
         declare if @list.nil?
         @list
@@ -172,14 +199,14 @@ end
       # The list of its items, for a verb that takes a list (`draw_text` of character codes), made
       # now where nothing has made it yet, or nil where the items are not all numbers.
       def list_for_verb
-        return nil if or_nil? || @kind != :number
+        return nil if or_nil? || mixed? || @kind != :number
 
         declare if @list.nil?
         @list
       end
 
       # The names of its lists on the console, none for one that holds nothing on every pass.
-      def list_names = [@list, @absent].compact.map(&:name)
+      def list_names = [@list, @absent, @tag].compact.map(&:name)
 
       # The Array's size changes as the game plays. The build that finds it is run again knowing it
       # (Places::ArraySizeKey), so what it recorded with the size known is never played.
@@ -187,6 +214,8 @@ end
 
       # The item at +at+, a place in the Array now: a known one, or one the game works out.
       def read(at)
+        return read_mixed(at) if mixed?
+
         return item_of(read_number(at).tap { |item| @builder.nil_answers.note_array_read(item, @array) }) unless or_nil?
 
         absent = @absent[at].tap(&:discard!)
@@ -194,7 +223,11 @@ end
       end
 
       # The number of the item at +at+, whatever says it is nil.
-      def read_number(at) = @list[at]
+      def read_number(at)
+        refuse!("An Array of true or false, then whole numbers, read as plain numbers,") if mixed?
+
+        @list[at]
+      end
 
       # Does a read past either end give nil as a number of its own, as a table's does (ArrayTable#nil_in_item?)? Ruby's
       # test of a flag or a Symbol takes nil as any other, so no such read stops the game. No item holds nil itself.
@@ -216,7 +249,11 @@ end
       def kind_proven? = @kind_proven
 
       # Is every item of +kind+, or nil, as far as this build has seen?
-      def holds?(kind) = @kind.nil? || !@kind_proven ? KINDS.key?(kind) : kind == @kind
+      def holds?(kind)
+        return %i[flag number].include?(kind) if mixed?
+
+        @kind.nil? || !@kind_proven ? KINDS.key?(kind) : kind == @kind
+      end
 
       # +value+, which is no nil, is given to the Array: where it held nothing but nil, its kind is what
       # it holds. Gives whether the build took it as another kind until here.
@@ -240,6 +277,7 @@ end
       # place may be worked out from the items.
       def write(at, value)
         @absent[at] = absent_number(value) if @absent
+        @tag[at] = tag_of(value) if @tag
         @list[at] = number_of(value) unless value.nil?
       end
 
@@ -347,7 +385,7 @@ end
       # The number kept for +value+: a flag or a Symbol as the byte that stands for it. +place+ is the line that needed the Array.
       def self.number_of(builder, value, place)
         case value
-        when Kinds::OrNil then value.handle
+        when Kinds::OrNil, Kinds::Mixed then value.handle
         when true then 1
         when false then 0
         when Symbol then builder.state_number(value, place)
@@ -360,6 +398,16 @@ end
       end
 
       def number_of(value) = ArrayRoom.number_of(@builder, value, place)
+
+      # The byte that says whether +value+ is true or false or a whole number.
+      def tag_of(value) = value.is_a?(Kinds::Mixed) ? value.tag : (Kinds.of(value) == :flag ? Kinds::Mixed::FLAG : Kinds::Mixed::NUMBER)
+
+      # The item at +at+ of an Array that holds true or false and whole numbers, and the byte beside
+      # it.
+      def read_mixed(at)
+        number = @list[at].tap { |item| @builder.nil_answers.note_array_read(item, @array) }.tap(&:discard!)
+        Kinds::Mixed.new(@builder, number, @tag[at].tap(&:discard!))
+      end
 
       # What a read of the number +item+ gives: the test of a flag, the Symbol of a state, or the number.
       def item_of(item)
@@ -427,6 +475,7 @@ end
         filled = items.size == capacity && !@sized && items.uniq.one? ? items.first : nil
         @list = declare_with_items(name, items, filled, width: item_width, holds: @kind == :fraction ? 0.0 : nil)
         declare_absent if or_nil?
+        declare_tag if mixed?
       end
 
       # The list +name+, made at power-on holding +items+: full of +filled+ where that is one item filling the room,
@@ -446,7 +495,14 @@ end
       end
 
       # The numbers the list starts with: setup's items, nil a number of no meaning.
-      def start_numbers = @array.map { |item| item.nil? ? zero : (NAMED_KINDS.include?(@kind) ? number_of(item) : item) }
+      def start_numbers = @array.map { |item| item.nil? ? zero : (NAMED_KINDS.include?(ArrayRoom.kind_of_item(item)) ? number_of(item) : item) }
+
+      # The list beside the items that says which are true or false and which whole numbers.
+      def declare_tag
+        items = @array.map { |item| ArrayRoom.kind_of_item(item) == :flag ? Kinds::Mixed::FLAG : Kinds::Mixed::NUMBER }
+        filled = items.size == capacity && !@sized && items.uniq.one? ? items.first : nil
+        @tag = declare_with_items(:"#{@list.name}_kind", items, filled, width: :byte)
+      end
 
       # The list beside the items that says which are nil.
       def declare_absent

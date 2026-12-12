@@ -352,10 +352,11 @@ module VBlank
 
         # Can the place hold +value+ beside what it holds, as true or false and a whole number are
         # held together?
-        private def mixes_with?(value)
-          kinds = %i[flag number]
-          @site && !or_nil? && !value.is_a?(OrNil) && kinds.include?(@kind) && (value.is_a?(Mixed) || kinds.include?(Kinds.of(value)))
-        end
+        private def mixes_with?(value) = @site && !or_nil? && %i[flag number].include?(@kind) && Variable.mixable?(value)
+
+        # Is +value+ true or false, a whole number, or one that is either (Mixed): what a place
+        # holds beside the other of the two?
+        def self.mixable?(value) = value.is_a?(Mixed) || (!value.nil? && !value.is_a?(OrNil) && %i[flag number].include?(Kinds.of(value)))
 
         # A place that holds both kinds, +value+, is read and written into this one: the number and
         # the byte.
@@ -418,13 +419,16 @@ module VBlank
             return value.roomed? ? HeldObject.new(builder, value) : MadeVariable.made(builder, name, value, place, site: site)
           end
 
-          kind = Kinds.of(value) or refuse_unknown_kind!(value, place)
+          # A value that is either true or false or a number starts a place of the number's kind,
+          # which then mixes.
+          kind = value.is_a?(Mixed) ? :number : (Kinds.of(value) or refuse_unknown_kind!(value, place))
           Fractions.refuse_unkept_place!(value, place)
           refuse_past_32_bits!(value, place)
           name = builder.compiled_places.name_beside_setup(name)
           handle =
             case value
             when DSL::Value then builder.local_copy_for(place, value)
+            when Mixed then builder.var(builder.reserve_free_variable_name(name), 0)
             when DSL::Condition then builder.var(builder.reserve_free_variable_name(name), false)
             when Symbol, State then state_variable(builder, name, 0, place)
             else builder.var(builder.reserve_free_variable_name(name), value)

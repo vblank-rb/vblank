@@ -649,6 +649,32 @@ end
 
 </details>
 
+<details>
+<summary><code>answers[0] = hp == 1</code> in an Array of numbers, and a field or Struct member given a test then a number</summary>
+
+An item of an Array, a field of an object and a member of a Struct can hold true or false at one time and a whole
+number at another, as in Ruby. The console keeps a byte beside the number that says which it holds now. A number is
+true whatever it is, `answers[0] == 3` is false while it holds `true`, and `answers[0] + 1` stops the game while it
+holds `true` or `false`. Two such places can be compared with `==`. An Array like this answers only `[]`, `[]=`,
+`at`, `first`, `last`, `fetch`, `size`, `length` and `empty?`: `sum`, `each`, `include?` and the other verbs are
+refused, naming the verb, and a save record cannot keep it. An Array that setup fills with both kinds (`[true, 1]`) is refused.
+
+```ruby
+screen :bitmap
+answers = [0, 0]
+hp = 3
+trues = 0
+game_loop do
+  hp = (hp + 1) % 4
+  answers[0] = hp == 1
+  answers[1] = hp
+  answers[0] = hp if hp == 3
+  trues += 1 if answers[0] == true
+end
+```
+
+</details>
+
 ### Hashes that work
 
 <details>
@@ -1286,48 +1312,6 @@ end
 ### Loops and leaving a block
 
 ### Arrays
-
-<details>
-<summary>Don't: <code>answers[0] = hp == 1</code>. Do: <code>answers[0] = hp == 1 ? 1 : 0</code></summary>
-
-A list item holds a number, never `true` or `false`, on the default front end (`plain_ruby: :rewritten`). On the compiled
-front end (`plain_ruby: :compiled`) an Array can hold `true` and `false`, or Symbols, a byte an item, so `answers[0] = hp == 1`
-builds there and `if answers[0]` reads it back. One Array holds one kind: not `true` beside a Symbol, and no `nil`. Its
-`sum`, `min` and `max` are refused, and a save record keeps an Array of one kind on the compiled front end (`keep taken`), where the game does not change its size and it holds no `nil`.
-
-Refused:
-
-```ruby
-screen :bitmap
-answers = [0, 0]
-hp = 3
-game_loop do
-  hp -= 1 if pressed(:a)
-  answers[0] = hp == 1
-end
-```
-
-VBlank says:
-
-```
-An Array that holds whole numbers, then is given true or false, cannot run on the console.
-The items of an Array the game changes are all of one kind.
-To fix this, keep numbers: write `test ? 1 : 0` for the answer of a test, and compare it with 1 where you read it.
-```
-
-Write instead:
-
-```ruby
-screen :bitmap
-answers = [0, 0]
-hp = 3
-game_loop do
-  hp -= 1 if pressed(:a)
-  answers[0] = hp == 1 ? 1 : 0
-end
-```
-
-</details>
 
 <details>
 <summary>Don't: whole game numbers and fractions in one Array. Do: <code>.to_f</code></summary>

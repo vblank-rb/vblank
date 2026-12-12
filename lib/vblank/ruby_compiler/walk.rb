@@ -1377,6 +1377,10 @@ end
         receiver = scene_or_game(node, receiver, name) if receiver.is_a?(DSL::Scene)
         return or_nil_call(node, receiver, name, arguments, keywords) if or_nil?(receiver)
         return mixed_call(node, receiver, name, arguments, keywords) if mixed?(receiver)
+        if arguments.any? { |given| mixed?(given) }
+          answer = mixed_argument_call(node, receiver, name, arguments, keywords)
+          return answer unless answer.equal?(NOT_ANSWERED)
+        end
         return choice_call(node, receiver, name, arguments, keywords) if choice?(receiver)
         if [*arguments, *keywords.values].any? { |given| or_nil?(given) }
           answer = or_nil_argument_call(node, receiver, name, arguments, keywords)

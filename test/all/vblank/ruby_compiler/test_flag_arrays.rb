@@ -209,14 +209,6 @@ class TestFlagArrays < Minitest::Test
     end
   end
 
-  def test_a_number_given_to_an_array_of_flags_is_refused
-    refused("flags[0] = 1", /An Array that holds true or false, then is given whole numbers/, on: :compiled) do
-      flags = [true, false]
-      m = 0
-      game_loop { m += 1; flags[0] = m }
-    end
-  end
-
   def test_a_read_past_the_end_is_nil_and_false_as_a_test
     agrees("flags[a]", reads: %i[m], passes: 6, on: COMPILER) do
       flags = [true, false, true]

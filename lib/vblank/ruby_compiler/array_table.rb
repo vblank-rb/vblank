@@ -44,6 +44,10 @@ module VBlank
 
       def empty_for_good? = false
       def or_nil? = @or_nil
+
+      # An Array of true or false and whole numbers is an ArrayRoom alone (ArrayRoom#mixed?).
+      def mixed? = false
+      def mixes_with?(_value) = false
       def known_size = @array.size
       def size = @array.size
 

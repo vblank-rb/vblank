@@ -103,9 +103,21 @@ module VBlank
         Walk::VALUE_COMPARES.include?(name) && arguments.one? && arguments.first.is_a?(Walk::PlayedArray) && scalar?(receiver)
       end
 
+      # The verbs an Array of true or false and whole numbers (ArrayRoom#mixed?) answers: those that
+      # read or write one item, and its size.
+      MIXED_ITEM_VERBS = %i[[] []= at first last fetch size length empty?].freeze
+
+      # +name+ is no verb an Array of true or false and whole numbers answers: it would read the number of
+      # every item as it is, and not the byte beside it that says what it is.
+      def refuse_mixed_array_verb!(node, room, name)
+        refuse_not_built!(node, "`#{name}` on an Array that holds true or false, then whole numbers (`#{room.written}`),")
+      end
+
       # +name+ asked of +receiver+, an Array, or NOT_ANSWERED.
       def array_call(node, receiver, name, arguments, keywords)
         return receiver if name == :put_in_layer && unfilled_drawn_array?(receiver)
+
+        refuse_mixed_array_verb!(node, receiver, name) if receiver.is_a?(ArrayRoom) && receiver.mixed? && !MIXED_ITEM_VERBS.include?(name)
 
         # An object made here handed to an Array setup made is refused as it is handed to any core method.
         # Added to an Array the game keeps, an object is a slot of its class's room (ObjectArrayCalls).
@@ -574,9 +586,9 @@ module VBlank
         return read_or_nil(node, room, given) if (@builder.nil_answer_site?(site) || room.or_nil? || room.nil_in_item?) && !sure_place?(room, given)
 
         at = array_place(node, room, given) { no_item_message(node, room, name) } or return nil
-        at = stepped_place(at) if room.or_nil?
+        at = stepped_place(at) if room.or_nil? || room.mixed?
         item = room.read(at)
-        return item if room.or_nil?
+        return item if room.or_nil? || room.mixed?
 
         sure = (room.known_size && (given.is_a?(Integer) || at.equal?(given))) || inside_place?(room, given)
         note_array_answer(room, item, site) unless sure
@@ -1052,6 +1064,7 @@ module VBlank
         Fractions.refuse_unkept_place!(value, place(node))
         kind = or_nil?(value) ? value.kind : Kinds.of(value)
         return if value.nil? || (kind && room.holds?(kind))
+        return room.become_mixed! if room.mixes_with?(value)
 
         given = Kinds::Variable::KIND_WORDS.fetch(kind) { Kinds::Variable.class_words(value) }
         holds = room.kind ? "holds #{ArrayRoom::KINDS.fetch(room.kind)}" : "is empty to start with"
@@ -1118,7 +1131,7 @@ module VBlank
         return value unless played?(value)
 
         # What was given is what it holds: nil only where that may be.
-        return room.read(at) if or_nil?(value)
+        return room.read(at) if or_nil?(value) || room.mixed?
 
         room.read_number(at).tap(&:discard!)
       end

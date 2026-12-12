@@ -51,7 +51,16 @@ a gem sees no change; a call with them would have raised in Ruby, so nothing tha
 number keeps the number and a byte beside it (0 flag, 1 number), and the build is made again knowing the place is mixed
 (Places::MixedPlace, as OrNilPlace). A read walks the call once for each kind, each side of a branch on the byte; the
 flag side of `+` stops the game in Ruby's NoMethodError words. A flag and a number are never `==`. A mixed place beside
-nil, a fraction or a Symbol, and one in a field or an Array item, are not built yet and stay refused.
+nil, a fraction or a Symbol is not built yet and stays refused.
+
+A field of an object or Struct in a room (ObjectRoom) keeps a byte list beside the field's list, declared when the
+field's site is a MixedPlace, and a read of it is a Mixed over the slot's two entries. An Array item (ArrayRoom#mixed?)
+keeps the byte list beside its items the same way and, since every verb that reads items as plain numbers would
+answer wrongly, answers only `[]`, `[]=`, `at`, `first`, `last`, `fetch` and its size (ArrayCalls::MIXED_ITEM_VERBS);
+the rest are refused by name, and ArrayRoom#read_number refuses as a net. An Array that setup fills with both kinds, and
+one that is empty at first, stay refused. Two Mixed values compared with `==` or a relative (MixedCalls
+#mixed_compared_with_mixed) are walked once for each pair of kinds; a number with a Mixed argument is
+MixedCalls#mixed_argument_call, which stops as Ruby does for arithmetic or ordering against true or false.
 
 **Built so far: Arrays of numbers that setup made** (RubyCompiler::ArrayRoom, ArrayCalls,
 ArraySettings). An Array of whole numbers or of fractions that setup made and per-frame code changes,
