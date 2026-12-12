@@ -1151,9 +1151,14 @@ module VBlank
     # uses it (a turn, a size, a list of colours, a layer), is added at the end of the build
     # (#finish_remade_sprites). An internal hook of RubyCompiler::Walk, not a verb.
     def record_sprite_start_again(sprite, booted)
+      # A sprite of a painted screen keeps where it was last drawn beside its place, which the
+      # painter erases by: setting that again where the line runs leaves the old picture behind.
+      # Only a sprite the console draws (HardwareSprite) is set again.
+      return unless sprite.respond_to?(:state_variable_prefix)
+
       last = nil
       @boot_inits.drop(booted).each { |start| last = record_statement(start.copy) if start.kind == :set }
-      return unless last && sprite.respond_to?(:state_variable_prefix)
+      return unless last
 
       (@remade_sprites ||= []) << RemadeSprite.new(after: last, prefix: sprite.state_variable_prefix,
                                                    booted: @boot_inits.size)
