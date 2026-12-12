@@ -244,7 +244,7 @@ module VBlank
       def library_walk?
         return @library_walk unless @library_walk.nil?
 
-        @library_walk = RubyCompiler.library_game_line?(@builder.expanded_path(@found.file), @found.node.location.start_line)
+        @library_walk = RubyCompiler.library_walk_of?(@builder.expanded_path(@found.file), @found.node)
       end
 
       # The verb at +node+ of +receiver+, given `&block`: the block walked where the verb runs it.

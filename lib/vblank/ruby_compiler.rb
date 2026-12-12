@@ -586,6 +586,17 @@ module VBlank
       library_game_code?(path) || LIBRARY_GAME_LINES.fetch(path, []).any? { |lines| lines.cover?(line) }
     end
 
+    # Is +node+, a tree of the file +path+, written as game code? A file is answered by its path
+    # alone, and the node's line is looked up only for a file of which some methods are
+    # (LIBRARY_GAME_METHODS).
+    def library_walk_of?(path, node)
+      return true if library_game_code?(path)
+
+      lines = LIBRARY_GAME_LINES[path] or return false
+      line = node.location.start_line
+      lines.any? { |covered| covered.cover?(line) }
+    end
+
     # Is +method+ written as game code, as a method of VBlank's own?
     def library_game_method?(method)
       path, line = method.source_location
