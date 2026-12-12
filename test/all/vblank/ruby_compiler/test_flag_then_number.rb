@@ -166,6 +166,22 @@ class TestFlagThenNumber < Minitest::Test
     end
   end
 
+  # Ruby reads the left side of `+` before the right side writes the same item, so the sum holds the
+  # item as it was.
+  def test_an_item_read_before_the_same_item_is_written_in_one_sum
+    agrees("answers[0] + (answers[0] = 5)", reads: %i[hp total], passes: 8, on: COMPILER) do
+      answers = [0, 0]
+      hp = 3
+      total = 0
+      game_loop do
+        hp = (hp + 1) % 5
+        answers[0] = hp == 1
+        answers[0] = hp if hp > 2
+        total += answers[0] + (answers[0] = 5) if hp > 2
+      end
+    end
+  end
+
   def test_an_array_of_flags_given_a_number
     agrees("flags[0] = hp, after [true, false]", reads: %i[hp trues falses total], passes: 10, on: COMPILER) do
       flags = [true, false]
