@@ -1443,7 +1443,7 @@ end
       # remainder either side of the operator, its words, its class, and what only a whole number is
       # given.
       KIND_MATTERS = %i[/ % div modulo remainder divmod ceildiv eql? equal? to_s inspect class is_a? kind_of? instance_of?
-                        integer? odd? even? succ pred times upto downto digits bit_length gcd lcm & | ^ << >> ~].freeze
+                        integer? odd? even? succ pred times upto downto digits bit_length size gcd lcm & | ^ << >> ~].freeze
 
       # Does asking +name+ of +receiver+ depend on whether a number is whole or a fraction?
       private def kind_matters_to?(receiver, name)

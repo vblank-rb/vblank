@@ -1122,7 +1122,7 @@ end
 <details>
 <summary><code>hp.digits</code>, <code>hp.bit_length</code>, <code>hp.ceildiv(3)</code>, <code>Integer.sqrt(hp)</code> and <code>hp.integer?</code></summary>
 
-These answer as in Ruby for whole numbers up to 32 bits. `digits` gives the digits of a number that is 0 or more, the last digit first, in an Array of at most 10 items. `Integer.sqrt` gives the biggest whole number whose square is no more than the number. `digits` and `Integer.sqrt` of a number below 0 stop the game, as Ruby raises an error there.
+These answer as in Ruby for whole numbers up to 32 bits. `digits` gives the digits of a number that is 0 or more, the last digit first, in an Array of at most 10 items. `Integer.sqrt` gives the biggest whole number whose square is no more than the number. `digits` and `Integer.sqrt` of a number below 0 stop the game, as Ruby raises an error there. `hp.size` is 8, as Ruby answers for every whole number; a name that holds text at one time and a number at another answers `size` the way each holds.
 
 ```ruby
 screen :bitmap

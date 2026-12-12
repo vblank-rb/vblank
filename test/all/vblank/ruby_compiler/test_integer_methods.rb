@@ -104,6 +104,32 @@ class TestIntegerMethods < Minitest::Test
     end
   end
 
+  def test_size_of_a_number_is_eight
+    agrees("hp.size", reads: %i[a b], passes: 5) do
+      hp = 3
+      a = b = 0
+      game_loop do
+        hp = hp * 7 - 2
+        hp = 5 if hp > 1000
+        a = hp.size
+        b = 255.size + (-hp).size
+      end
+    end
+  end
+
+  def test_size_of_a_place_that_holds_text_and_then_a_number
+    agrees("x.size, x \"AB\" then 7", reads: %i[a b], passes: 6) do
+      m = a = b = 0
+      x = "AB"
+      game_loop do
+        m += 1
+        x = m.odd? ? "AB" : 7
+        a += x.size
+        b = x.size
+      end
+    end
+  end
+
   def test_digits_of_a_negative_number_stops
     stops("n.digits, n below 0", /./, passes: 4) do
       n = 2

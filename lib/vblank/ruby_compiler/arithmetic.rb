@@ -69,6 +69,7 @@ module VBlank
         when :lcm then whole?(receiver, arguments) ? lcm(builder, receiver, arguments.first) : NONE
         when :fdiv then whole?(receiver, arguments) ? fdiv(builder, receiver, arguments.first, place) : NONE
         when :bit_length then arguments.empty? && number?(receiver) && !receiver.fraction? ? bit_length(builder, receiver) : NONE
+        when :size then arguments.empty? && number?(receiver) && !receiver.fraction? ? whole_number_size(receiver) : NONE
         when :integer? then arguments.empty? && number?(receiver) ? !receiver.fraction? : NONE
         when :ceildiv then whole?(receiver, arguments) ? ceildiv(builder, receiver, arguments.first, place) : NONE
         when :sqrt then receiver.equal?(Integer) && whole_argument?(arguments) ? integer_sqrt(builder, arguments.first, place) : NONE
@@ -283,6 +284,13 @@ module VBlank
         absent.store!(1)
         builder.close_branch
         Kinds::OrNil.new(number.fraction? ? :fraction : :number, kept, absent: absent)
+      end
+
+      # `number.size`: the bytes of the machine word Ruby keeps a whole number in, 8 for every
+      # number the console keeps.
+      def whole_number_size(number)
+        number.discard!
+        8
       end
 
       # How many bits `number.bit_length` counts: the number's own bits where it is 0 or more, and
