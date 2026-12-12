@@ -1680,14 +1680,17 @@ module VBlank
       # The Symbols the variable +name+ is given, or nil where it may hold any the game names.
       def names_held_by(name) = state_names.held_by(name)&.to_a
 
+      # The width a place keeps a String's number in: a byte, or two bytes where the game has more
+      # Strings than a byte numbers.
+      def words_width = @ruby_compiler_places.words_wide? ? :half : :byte
+
       # The number the game gives the String +words+, one numbering for the whole game
       # (Kinds::Words), so two places holding the same String hold the same number.
       def words_number(words, place)
         @ruby_compiler_words.fetch(words) do
-          if @ruby_compiler_words.size >= Kinds::MOST_STATE_NAMES
-            raise Refused.not_built_yet(place, "A game that picks among more than #{Kinds::MOST_STATE_NAMES} " \
-                                               "Strings")
-          end
+          # Numbers past a signed byte are kept in two bytes, which the next build does
+          # in every place that holds a String number (#words_width).
+          @ruby_compiler_places.note_words_wide if @ruby_compiler_words.size >= Kinds::MOST_STATE_NAMES
 
           @ruby_compiler_words[words.dup.freeze] = @ruby_compiler_words.size
         end

@@ -31,7 +31,7 @@ module VBlank
         # A local of the pass, or a test's answer, given +value+, a String or Words.
         def self.made(builder, name, value, place, site)
           name = builder.compiled_places.name_beside_setup(name)
-          handle = builder.var(builder.reserve_free_variable_name(name), 0, width: :byte)
+          handle = builder.var(builder.reserve_free_variable_name(name), 0, width: builder.words_width)
           builder.note_variable_with_no_var_line(handle.name)
           builder.note_pass_local(handle.name)
           new(builder, handle, site).tap(&:note_set_each_pass).tap { |made| made.write(value, place) }
@@ -40,7 +40,7 @@ module VBlank
         # A place setup left holding +start+, a String, from power-on.
         def self.started(builder, name, start, place, site)
           number = builder.words_number(start, place)
-          handle = builder.var(builder.reserve_free_variable_name(name), number, width: :byte)
+          handle = builder.var(builder.reserve_free_variable_name(name), number, width: builder.words_width)
           builder.note_variable_with_no_var_line(handle.name)
           new(builder, handle, site).tap { |made| made.note_known(start) }
         end
@@ -49,7 +49,7 @@ module VBlank
         # entry of the table, as a String is.
         def self.holding_nil(builder, name, site, counted:)
           name = builder.reserve_free_variable_name(builder.compiled_places.name_beside_setup(name))
-          handle = builder.var(name, builder.words_number(nil, nil), width: :byte)
+          handle = builder.var(name, builder.words_number(nil, nil), width: builder.words_width)
           builder.note_variable_with_no_var_line(handle.name)
           builder.note_pass_local(handle.name) unless counted
           new(builder, handle, site).tap { |made| made.note_known(nil) }.tap { |made| made.note_set_each_pass unless counted }

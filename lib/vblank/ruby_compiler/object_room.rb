@@ -772,6 +772,8 @@ def width_of_field(name, kind)
   # started as.
   kind = :number if kind == :flag && mixed?(name)
   narrowed = kind == :number ? DSL::StructSettings.widths_of(@kind)[name] : nil
+  return @builder.words_width if kind == :words
+
   narrowed || WIDTHS.fetch(kind)
 end
 

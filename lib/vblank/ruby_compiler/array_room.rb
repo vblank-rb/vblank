@@ -620,6 +620,8 @@ end
       def item_width
         return :half if @kind == :handle
 
+        return @builder.words_width if words?
+
         NAMED_KINDS.include?(@kind) ? :byte : @settings.width
       end
 

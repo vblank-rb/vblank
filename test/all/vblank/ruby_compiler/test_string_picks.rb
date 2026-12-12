@@ -198,6 +198,45 @@ class TestStringPicks < Minitest::Test
     end
   end
 
+  # More Strings than a signed byte can number: the table index of each place is two bytes then.
+  MANY_STRINGS = Array.new(130) { |at| "S#{at}" }.freeze
+
+  def test_a_game_picks_among_more_than_a_byte_of_strings
+    agrees("MANY_STRINGS[n].size and == \"S129\"", reads: %i[n sizes hits], passes: 135) do
+      screen :bitmap
+      n = 0
+      sizes = 0
+      names = MANY_STRINGS.dup
+      hits = 0
+      game_loop do
+        names[0] = "S0" if n == 200
+        msg = names[n]
+        sizes += msg.size
+        hits += 1 if msg == "S129"
+        hits += 100 if msg == "S5"
+        draw_text msg, 10, 10, :white
+        n = (n + 1) % 130
+      end
+    end
+  end
+
+  def test_a_string_kept_across_passes_is_one_of_more_than_a_byte_of_strings
+    agrees("label = MANY_STRINGS[n] kept, read before it is given", reads: %i[n sizes hits], passes: 135) do
+      n = 0
+      sizes = 0
+      hits = 0
+      label = "S0"
+      names = MANY_STRINGS.dup
+      game_loop do
+        names[0] = "S0" if n == 200
+        sizes += label.size
+        hits += 1 if label == "S129"
+        label = names[n]
+        n = (n + 1) % 130
+      end
+    end
+  end
+
   def test_a_string_made_from_itself_that_does_not_grow_is_built
     agrees("label = label.upcase and a shorter label", reads: %i[hp sizes], passes: 6) do
       hp = 0

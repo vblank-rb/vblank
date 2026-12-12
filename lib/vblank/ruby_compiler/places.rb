@@ -109,6 +109,10 @@ module VBlank
       # every String the place is given from its start, and a read before a later write sees it.
       WordsPlace = Data.define(:site, :words)
 
+      # The game has more Strings than fit a signed byte (Kinds::WordsVariable): a String's number
+      # is kept in two bytes, in every place that holds one.
+      WordsWide = Data.define
+
       # A place that holds nil first, and the kind of value the game was found to give it: a kind
       # (Kinds.of), or the name of an object's class.
       HeldKind = Data.define(:site, :kind)
@@ -513,6 +517,12 @@ module VBlank
       end
 
       def note_words(site, words) = @written << WordsPlace.new(site: site, words: words)
+
+      # Has the game more Strings than a signed byte numbers, as far as the build saw? Every place
+      # that holds one keeps its number in two bytes from the next build on.
+      def words_wide? = @known.include?(WordsWide.new) || @written.include?(WordsWide.new)
+
+      def note_words_wide = @written << WordsWide.new
 
       # Does the read known by +site+ give nil in this build?
       def nil_answer_site?(site) = @known.include?(NilAnswerSite.new(site: site))
