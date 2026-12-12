@@ -560,4 +560,40 @@ class TestFlagThenNumber < Minitest::Test
       end
     end
   end
+
+  def test_two_places_that_may_be_nil_are_compared_with_each_other
+    agrees("a == b, a != b where either may be nil", reads: %i[hp same differ], passes: 20, on: COMPILER) do
+      hp = 0
+      same = differ = 0
+      a = true
+      b = 0
+      game_loop do
+        hp = (hp + 1) % 7
+        a = hp if hp.odd?
+        a = hp == 2 if hp == 2
+        a = nil if hp == 4
+        b = hp > 2 ? hp : hp.zero?
+        b = nil if hp == 5 || hp == 4
+        same += 1 if a == b
+        differ += 1 if a != b
+      end
+    end
+  end
+
+  def test_an_array_of_flags_given_nil_before_any_number
+    agrees("flags[0] = nil, then a number", reads: %i[hp nils nums trues], passes: 10, on: COMPILER) do
+      flags = [false, true]
+      hp = 0
+      nils = nums = trues = 0
+      game_loop do
+        hp = (hp + 1) % 5
+        flags[0] = nil if hp == 2
+        flags[0] = hp if hp == 3
+        flags[0] = true if hp == 4
+        nils += 1 if flags[0].nil?
+        trues += 1 if flags[0] == true
+        nums += flags[0] if flags[0] == 3
+      end
+    end
+  end
 end

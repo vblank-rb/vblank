@@ -135,7 +135,22 @@ module VBlank
       # +name+, `==` or a relative, asked of +receiver+ with +other+, which holds a number or a flag
       # too: the byte of each is asked, and two of one kind are compared as that kind.
       def mixed_compared_with_mixed(node, receiver, name, other)
-        refuse_not_built!(node, "Two values that are true or false, a number or nil, compared with each other,") if receiver.nilable? || other.nilable?
+        if receiver.nilable?
+          # nil is equal only to nil.
+          return played_branch(node, receiver.nil_test, [], wanted: true, answer_name: :mixed_answer) do |holds_nil|
+            if !holds_nil then mixed_compared_with_mixed(node, receiver.without_nil, name, other)
+            elsif other.nilable? then mixed_compared_with_nil(other, name)
+            else name == :!=
+            end
+          end
+        end
+        if other.nilable?
+          return played_branch(node, other.nil_test, [], wanted: true, answer_name: :mixed_answer) do |holds_nil|
+            if holds_nil then name == :!=
+            else mixed_compared_with_mixed(node, receiver, name, other.without_nil)
+            end
+          end
+        end
 
         played_branch(node, receiver.number_test, [], wanted: true, answer_name: :mixed_answer) do |holds_number|
           played_branch(node, other.number_test, [], wanted: true, answer_name: :mixed_answer) do |other_holds_number|
