@@ -150,8 +150,8 @@ module VBlank
         @builder = builder
         @array = array
         @written = written
-        @members = array.map { |handle| builder.choices.part(handle) }.uniq(&:first).sort_by(&:first)
-        numbers = array.map { |handle| builder.choices.number_of(handle) }
+        @members = array.compact.map { |handle| builder.choices.part(handle) }.uniq(&:first).sort_by(&:first)
+        numbers = array.map { |handle| handle.nil? ? Kinds::OrNil::NIL_SLOT : builder.choices.number_of(handle) }
         @table = builder.array_tables.of(numbers, written, place) { :number }
       end
 
@@ -164,8 +164,14 @@ module VBlank
       def handles? = false
       def mixes_with?(_value) = false
 
-      # The one of several handles at +at+.
-      def read(at) = Kinds::Choice.new(@table.read_number(at), @members)
+      # The number of the handle at +at+ (nil's number where the Array holds nil there).
+      def read_number(at) = @table.read_number(at)
+
+      # The one of several handles at +at+, or one or nil where the Array holds nil.
+      def read(at) = @array.any?(nil) ? or_nil_of(read_number(at)) : Kinds::Choice.new(read_number(at), @members)
+
+      # The handle numbered +number+, or nil where it is below nought.
+      def or_nil_of(number) = Kinds::OrNil.new(:choice, number, choice: Kinds::Choice.new(number, @members))
     end
 
     class ObjectArrayTable

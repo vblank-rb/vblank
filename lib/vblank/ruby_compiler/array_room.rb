@@ -229,7 +229,10 @@ end
 
         return item_of(read_number(at).tap { |item| @builder.nil_answers.note_array_read(item, @array) }) unless or_nil?
 
+        return handle_or_nil(read_number(at), @absent[at]) if handles?
+
         absent = @absent[at].tap(&:discard!)
+
         Kinds::OrNil.new(@kind, read_number(at).tap(&:discard!), absent: absent)
       end
 
@@ -264,6 +267,19 @@ end
       def handle_read(item)
         members = @handles.map { |handle| @builder.choices.part(handle) }.uniq(&:first).sort_by(&:first)
         Kinds::Choice.new(stepped(item), members)
+      end
+
+      # The item numbered +number+: one of the handles the Array holds, or nil where +absent+ is 1.
+      # Nil is below nought, as it is for any place that holds one of several handles (Kinds::OrNil),
+      # so the number is kept in a variable of its own, set to that where +absent+ says nil.
+      def handle_or_nil(number, absent)
+        choice = handle_read(number)
+        kept = @builder.hidden_variable(:taken)
+        kept.store!(Kinds::OrNil::NIL_SLOT)
+        (absent == 0).open_branch
+        kept.store!(choice.handle)
+        @builder.close_branch
+        Kinds::OrNil.new(:choice, kept, choice: Kinds::Choice.new(kept, choice.members))
       end
 
       # A handle the Array did not hold when setup left it has no number here: the Array's

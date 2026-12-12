@@ -718,6 +718,7 @@ module VBlank
         return value if other
 
         return room.words_read(value, with_nil: true) if room.words?
+        return room.handle_or_nil(value, absent) if room.handles?
 
         Kinds::OrNil.new(room.kind, value, absent: absent)
       end

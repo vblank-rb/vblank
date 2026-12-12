@@ -293,6 +293,107 @@ def test_an_array_slot_given_one_of_two_sprites
     end
   end
 
+  def test_an_array_of_sprites_with_a_nil_among_them_tested_with_nil_before_the_move
+    agrees("bodies[turn % 3] is nil, left or right", reads: %i[turn lx rx], passes: 6) do
+      screen :tiled
+      image(:dot, "#" => :white) { "#{'#' * 8}\n" * 8 }
+      left = sprite :left_dot, image: :dot, at: [8, 16]
+      right = sprite :right_dot, image: :dot, at: [64, 16]
+      bodies = [left, nil, right]
+      turn = 0
+      lx = 0
+      rx = 0
+      game_loop do
+        turn += 1
+        body = bodies[turn % 3]
+        body.x += 2 unless body.nil?
+        lx = left.x
+        rx = right.x
+      end
+    end
+  end
+
+  def test_an_array_of_sprites_with_a_nil_among_them_moved_by_safe_navigation_and_truth
+    agrees("bodies[turn % 3]&.x, if body", reads: %i[turn lx rx seen], passes: 7) do
+      screen :tiled
+      image(:dot, "#" => :white) { "#{'#' * 8}\n" * 8 }
+      left = sprite :left_dot, image: :dot, at: [8, 16]
+      right = sprite :right_dot, image: :dot, at: [64, 16]
+      bodies = [left, nil, right]
+      turn = 0
+      lx = 0
+      rx = 0
+      seen = 0
+      game_loop do
+        turn += 1
+        body = bodies[turn % 3]
+        body.y += 1 if body
+        body&.x += 1
+        seen += body.x if body
+        lx = left.y
+        rx = right.y
+      end
+    end
+  end
+
+  # Ruby gives nil there, and nil has no `x`: the game stops, as it does for an object.
+  def test_an_array_of_sprites_with_a_nil_among_them_read_without_a_test_stops_the_game
+    stops("bodies[1].x is nil", /nil/, passes: 4) do
+      screen :tiled
+      image(:dot, "#" => :white) { "#{'#' * 8}\n" * 8 }
+      left = sprite :left_dot, image: :dot, at: [8, 16]
+      right = sprite :right_dot, image: :dot, at: [64, 16]
+      bodies = [left, nil, right]
+      turn = 0
+      game_loop do
+        turn += 1
+        bodies[turn % 3].x += 2
+      end
+    end
+  end
+
+  # Ruby gives nil past the end, and the game tests for it, so nothing stops.
+  def test_an_array_of_sprites_read_past_its_end_and_tested_with_nil
+    agrees("body = bodies[turn % 3]; body.y += 1 unless body.nil?", reads: %i[turn ly ry], passes: 7) do
+      screen :tiled
+      image(:dot, "#" => :white) { "#{'#' * 8}\n" * 8 }
+      left = sprite :left_dot, image: :dot, at: [8, 16]
+      right = sprite :right_dot, image: :dot, at: [64, 16]
+      bodies = [left, right]
+      turn = 0
+      ly = 0
+      ry = 0
+      game_loop do
+        turn += 1
+        body = bodies[turn % 3]
+        body.y += 1 unless body.nil?
+        ly = left.y
+        ry = right.y
+      end
+    end
+  end
+
+  def test_an_array_of_sprites_the_game_changes_given_nil
+    agrees("bodies[0] = nil on pass 3", reads: %i[turn ly ry], passes: 7) do
+      screen :tiled
+      image(:dot, "#" => :white) { "#{'#' * 8}\n" * 8 }
+      left = sprite :left_dot, image: :dot, at: [8, 16]
+      right = sprite :right_dot, image: :dot, at: [64, 16]
+      bodies = [left, right]
+      turn = 0
+      ly = 0
+      ry = 0
+      game_loop do
+        turn += 1
+        bodies[0] = nil if turn == 3
+        body = bodies[turn % 2]
+        body.y += 1 unless body.nil?
+        ly = left.y
+        ry = right.y
+      end
+    end
+  end
+
   def test_a_method_that_returns_one_of_two_sprites
     agrees("def pick; return left if turn.odd?; right; end", reads: %i[turn lx rx], passes: 6) do
       screen :tiled
@@ -352,9 +453,9 @@ def test_an_array_slot_given_one_of_two_sprites
     end
   end
 
-  # Ruby gives nil past the end, and nil has no `x`: the game stops, as it does for an object.
+  # Ruby gives nil past the end, and nil has no `x`: the game stops, in Ruby's own words.
   def test_an_array_of_sprites_read_past_its_end_stops_the_game
-    stops("bodies[turn].x past the end", /no such item/, passes: 4) do
+    stops("bodies[turn].x past the end", /undefined method 'x' for nil/, passes: 4) do
       screen :tiled
       image(:dot, "#" => :white) { "#{'#' * 8}\n" * 8 }
       left = sprite :left_dot, image: :dot, at: [8, 16]

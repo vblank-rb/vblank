@@ -13,15 +13,31 @@ module VBlank
       # place the game works out finds in their room?
 def objects?(array) = array.any? { |item| Kinds::MadeVariable.keepable?(item) }
 
-      # Does +array+ hold only handles setup made (sprites, backgrounds), at least two?
-      def handles?(array) = array.size > 1 && array.all? { |item| Kinds.read_only_handle?(item) }
+      # Does +array+ hold only handles setup made (sprites, backgrounds), at least two, and nil?
+      def handles?(array)
+        array.count { |item| Kinds.read_only_handle?(item) } > 1 && array.all? { |item| item.nil? || Kinds.read_only_handle?(item) }
+      end
 
-      # The handle of +array+ at +given+, asked by +name+: one of several, and the game stops
-      # where there is none.
+      # The handle of +array+ at +given+, asked by +name+: one of several. Where the build does not
+      # know there is an item at +given+, the answer is one or nil, as Ruby's is, and a line that
+      # uses nil as a handle stops the game.
       def read_handle_item(node, array, given, name)
         table = HandleArrayTable.new(@builder, array, written: written_array(node)[/\A[^\[.]+/], place: place(node))
+        return read_handle_or_nil(node, table, given) unless sure_place?(table, given)
+
         at = array_place(node, table, given) { no_object_message(node, table, name) } or return nil
         table.read(at)
+      end
+
+      # The handle of +table+'s Array at +given+, or nil where the Array has no item there.
+      def read_handle_or_nil(node, table, given)
+        inside, at = place_in_array(node, table, given)
+        number = @builder.hidden_variable(:taken)
+        number.store!(Kinds::OrNil::NIL_SLOT)
+        inside.open_branch
+        number.store!(table.read_number(at))
+        @builder.close_branch
+        table.or_nil_of(number)
       end
 
       # What +array+, an Array of objects the line at +node+ reads at a place it works out, is on the console: its room
