@@ -24,13 +24,21 @@ module VBlank
         made = super() do |*given|
           mark_pass_start
           emit_scene_pass_start
-          walked.call(*given)
+          if @ruby_compiler_places.late_routine?(Places::GAME_LOOP_ROUTINE)
+            @ruby_compiler_late_loop = LateLoop.new(container: @container_stack.last, walked: walked, given: given)
+          else
+            walked.call(*given)
+          end
         end
         # Ruby never comes back from the loop, so setup's lines below it are watched from here
         # (BelowLoop). Only setup runs a loop: the walk refuses one in per-frame code.
         @ruby_compiler_below_loop ||= BelowLoop.new(caller_locations(0), Source.tree_of(@ruby_compiler_setup))
         made
       end
+
+      # The game loop, its body left to walk after the scene and `func` bodies: it reads a
+      # local that several of them set to a part they make, which is not there before then.
+      LateLoop = Data.define(:container, :walked, :given)
 
       # `game_variables` in the game block, for the block's own instance variables: a name of the
       # game's own, or `saved: false`, read where the walk makes each variable (Places#chosen_name,
@@ -1997,7 +2005,33 @@ module VBlank
         late, others = @functions.partition { |name, _| @ruby_compiler_places.late_routine?(name.to_s.delete_prefix("_scene_").to_sym) }
         @functions.replace([*others, *late].to_h) unless late.empty?
         super
+        walk_late_loop
         super if RoomSearch.emit_full_room_code!(self, object_rooms)
+      end
+
+      def recorded_loop_gates = @ruby_compiler_places.loop_gates
+
+      # The game loop walked late picks the scenes the build before it recorded gates for, in the
+      # same way. Where it does not, the gates the bodies were walked with are wrong: a fault of
+      # the compiler's, never of the game's.
+      def refuse_loop_gates_unmet!
+        recorded = recorded_loop_gates
+        return if recorded.empty? || scan_scene_gates.slice(*recorded.keys) == recorded
+
+        raise "The game loop picks other scenes than the build before it recorded (#{recorded.keys.join(', ')}). This is a fault in the compiler."
+      end
+
+      # Walks the game loop's body into the loop, once the bodies it reads are walked (LateLoop).
+      def walk_late_loop
+        late = @ruby_compiler_late_loop or return
+        @ruby_compiler_late_loop = nil
+        @screen_mode = @default_screen_mode
+        @container_stack.push(late.container)
+        begin
+          late.walked.call(*late.given)
+        ensure
+          @container_stack.pop
+        end
       end
 
       # Where a pass of the game loop starts: the rooms' pass number goes up there, once

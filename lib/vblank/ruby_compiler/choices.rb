@@ -332,8 +332,10 @@ module VBlank
         reader = @unmade_readers[known]
         maker = known.key.first == :body ? known.key[1] : nil
         return @places.note_held_before_made(made) unless maker
-        return @places.note_unmade_body_part(known.key) unless reader && reader != maker && !@places.late_routine?(reader)
+        reader ||= Places::GAME_LOOP_ROUTINE
+        return @places.note_unmade_body_part(known.key) unless reader != maker && !@places.late_routine?(reader)
 
+        @places.note_loop_gates(@builder.scene_gates_now) if reader == Places::GAME_LOOP_ROUTINE
         @places.note_late_routine(reader)
       end
 

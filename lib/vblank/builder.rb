@@ -761,7 +761,7 @@ module VBlank
       refuse_library_tests_taken_as_true!
       resolve_hash_dispatches! # a Hash given to `call` is a scene dispatch or a call by number
       convert_scene_name_dispatches # `call mode` over scene names is a scene dispatch over them
-      @scene_gates = scan_scene_gates # which state value each scene is shown for (from the scene dispatch)
+      @scene_gates = recorded_loop_gates.merge(scan_scene_gates) # which state value each scene is shown for (from the scene dispatch)
       fill_in_scene_gates! # ...which what a scene's `initialize` declared is held to
 
       # The program's default display mode — whatever the top-level `screen` left set.
@@ -785,6 +785,7 @@ module VBlank
       lay_out_save_records
       emit_bodies(emitted, default_screen_mode)
       complete_late_scene_names # `call` of a Symbol in a body walked after the scene dispatches
+      refuse_loop_gates_unmet! # ...and a game loop walked late picks the scenes it was given gates for
       refuse_scene_without_screen_line! # every scene's body is built by now
       refuse_starts_not_declared! unless starts_checked_by_compiler? # ...and so is every `var` and `list` a start can name
       # Every line of game code is recorded, so each plain flag's tests and changes are known.
@@ -2777,6 +2778,17 @@ module VBlank
     # Where a `call` of a Symbol is walked in a scene body, after #convert_scene_name_dispatches,
     # its dispatch is completed here. Nothing to do without the plain Ruby compiler.
     def complete_late_scene_names; end
+
+    # The scene gates now, read from the dispatches built so far (#scan_scene_gates).
+    def scene_gates_now = scan_scene_gates
+    public :scene_gates_now # asked by RubyCompiler::Choices, between builds
+
+    # The gates of the scenes a game loop walked late picks, known before it is walked.
+    # None without the plain Ruby compiler.
+    def recorded_loop_gates = {}
+
+    # Nothing to check without the plain Ruby compiler.
+    def refuse_loop_gates_unmet!; end
 
     # A name that picks a scene. `call mode` runs the routine its variable names, and when
     # those names are scenes it is exactly a scene dispatch (a case node) over them — so it is made one, here,

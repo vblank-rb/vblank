@@ -94,29 +94,27 @@ class TestHandleLocalSetInSeveralScenes < Minitest::Test
     assert_equal 8, game_player.run(program, frames: 8).var(:seen)
   end
 
-  # The game loop is walked before the scenes, so a sprite a scene makes is not there where the loop
-  # reads a local that several scenes set to one.
-  def test_the_game_loop_reading_a_local_set_to_sprites_the_scenes_make_is_refused_naming_the_line
-    error = assert_raises(VBlank::RubyCompiler::Refused) do
-      compiled_program do
-        screen :tiled
-        image(:dot, "#" => :white) { "#{'#' * 8}\n" * 8 }
-        hero = nil
-        scene :first do
-          hero = sprite :left_hero, image: :dot, at: [8, 16]
-        end
-        scene :second do
-          hero = sprite :right_hero, image: :dot, at: [64, 16]
-        end
-        which = var :which, 1
-        seen = var :seen, 0
-        game_loop do
-          call({ 0 => :first, 1 => :second }, number: :which)
-          seen = hero.x
-        end
+  # The game loop reads a local that several scenes set to sprites they make: it is walked after
+  # the scene bodies, which have made them, and the scenes it picks keep their gates.
+  def test_the_game_loop_reading_a_local_set_to_sprites_the_scenes_make
+    program = compiled_program do
+      screen :tiled
+      image(:dot, "#" => :white) { "#{'#' * 8}\n" * 8 }
+      hero = nil
+      scene :first do
+        hero = sprite :left_hero, image: :dot, at: [8, 16]
+      end
+      scene :second do
+        hero = sprite :right_hero, image: :dot, at: [64, 16]
+      end
+      which = var :which, 1
+      seen = var :seen, 0
+      game_loop do
+        call({ 0 => :first, 1 => :second }, number: :which)
+        seen = hero.x
       end
     end
 
-    assert_match(/test_handle_local_set_in_several_scenes.rb:\d+: This line makes a part/, error.message)
+    assert_equal 64, game_player.run(program, frames: 3).var(:seen)
   end
 end

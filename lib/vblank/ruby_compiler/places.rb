@@ -148,6 +148,14 @@ module VBlank
       # A `func` or `scene` that is walked after the others (#note_used_before_made).
       LateRoutineKey = Data.define(:routine)
 
+      # The name the game loop is walked late under (LateRoutineKey): not a routine of the game's.
+      GAME_LOOP_ROUTINE = :"(game loop)"
+
+      # The scenes the game loop picks, as Builder#scan_scene_gates reads them (scene name to
+      # [state variable, values]), from the build that walked the loop first. A loop walked late has not
+      # made its dispatch when the gates are read, so the next build is given them here.
+      LoopGatesKey = Data.define(:gates)
+
       # Kinds of value whose parts #parts lists by their own rule, which is not a field of the object each.
       KINDS_WITH_LISTED_PARTS = [Numeric, Symbol, String, NilClass, TrueClass, FalseClass, Module, Proc, Method, Struct, Data, Array, Hash].freeze
 
@@ -350,6 +358,12 @@ module VBlank
 
       # +routine+ is walked after the others from the next build on.
       def note_late_routine(routine) = @written << LateRoutineKey.new(routine: routine)
+
+      # +gates+, the scene gates this build read with the game loop's dispatch in the tree, are given to the next build.
+      def note_loop_gates(gates) = @written << LoopGatesKey.new(gates: gates)
+
+      # The scene gates an earlier build recorded for the game loop, or none.
+      def loop_gates = known_of(LoopGatesKey).first&.gates || {}
 
       # A make-once of +object+'s field +name+ at +place+ is reached, its right side worked out from
       # +answer_key+, where one ran while building before. Ruby keeps the answer of whichever runs first:
@@ -563,12 +577,12 @@ module VBlank
 
       # A place that holds one of several parts was asked for the part a scene or `func` body
       # makes at +key+ ([:body, routine, name, file, line]) where the walk has not made it: in
-      # the game loop, which is walked first, in the same body before the line, or in a body
+      # the same body before the line, or in a body
       # that the part's own body reads in turn.
       def note_unmade_body_part(key)
         file, line = key.last(2)
         @unplaceable << "#{file}:#{line}: This line makes a part in a scene or `func` body, and a place that holds one of several " \
-                        "parts can hold it in the game loop, or before this line in the same body. The build does not have the part " \
+                        "parts can hold it before this line in the same body. The build does not have the part " \
                         "there yet. To fix this, make the part above the game loop, or read the place in another scene."
       end
 

@@ -265,6 +265,59 @@ def test_an_array_slot_given_one_of_two_sprites
     end
   end
 
+  # The loop reads the local that two scenes set to sprites they make: the loop is walked after
+  # the scene bodies, when the sprites exist.
+  def test_the_game_loop_reading_a_local_set_to_sprites_the_scenes_make
+    agrees("hero = sprite in two scenes, moved by the loop", reads: %i[turn lx], passes: 8) do
+      screen :tiled
+      image(:dot, "#" => :white) { "#{'#' * 8}\n" * 8 }
+      hero = nil
+      turn = 0
+      lx = 0
+      scene :first do
+        hero = sprite :left_dot, image: :dot, at: [8, 16]
+      end
+      scene :second do
+        hero = sprite :right_dot, image: :dot, at: [64, 16]
+      end
+      game_loop do
+        turn += 1
+        call(turn == 1 ? :first : :second) if turn == 1 || turn == 4
+        if turn > 1
+          hero.x += 2
+          lx = hero.x
+        end
+      end
+    end
+  end
+
+  # The same, with the scenes picked by a `case` of the game's own.
+  def test_the_game_loop_picking_scenes_with_a_case_reading_a_local_set_to_sprites_they_make
+    agrees("hero = sprite in two scenes, picked by a case", reads: %i[turn lx], passes: 8) do
+      screen :tiled
+      image(:dot, "#" => :white) { "#{'#' * 8}\n" * 8 }
+      hero = nil
+      turn = 0
+      lx = 0
+      mode = 0
+      scene :first do
+        hero = sprite :left_dot, image: :dot, at: [8, 16]
+      end
+      scene :second do
+        hero = sprite :right_dot, image: :dot, at: [64, 16]
+      end
+      game_loop do
+        turn += 1
+        mode = 1 if turn == 4
+        case mode
+        when 0 then call :first
+        when 1 then call :second
+        end
+        lx = hero.x
+      end
+    end
+  end
+
   # One scene sets the local to the sprite of one side of a test or the other, then moves it.
   # Each sprite is made once (the scene runs on the first two passes only), as Ruby makes it.
   def test_a_local_set_to_a_sprite_made_on_each_side_of_a_test_in_a_scene
