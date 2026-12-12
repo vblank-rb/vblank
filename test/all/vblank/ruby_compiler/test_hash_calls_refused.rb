@@ -7,17 +7,6 @@ require "ruby_answers"
 class TestHashCallsRefused < Minitest::Test
   include RubyAnswers
 
-  def test_a_new_key_says_to_write_the_key_in_setup
-    refused("h[:b] = 2", /A key added to a Hash \(`:b`\) cannot run.*in setup/m) do
-      screen :bitmap
-      h = { a: 1 }
-      game_loop do
-        h[:a] += 1
-        h[:b] = 2 if pressed(:a)
-      end
-    end
-  end
-
   def test_delete_says_to_give_the_key_a_value_that_means_none
     refused("h.delete(:b)", /`delete` on a Hash the game keeps cannot run.*means none/m) do
       screen :bitmap

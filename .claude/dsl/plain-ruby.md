@@ -823,8 +823,10 @@ that ends at a game number, `next` on an Enumerator made in setup (StopIteration
 value out of a `while` the game runs (nil where its test ends it); `test_loop_forms.rb` holds those.
 `min` and `max` with a count of an Array of objects are held to Ruby in `test_sort_order.rb`, and `sort!` of things with no `<=>` stops the game as Ruby does once
 two are held (`test_sort_with_no_order.rb`).
-A Hash the game keeps refuses a new key, `delete`, `dup` and a key the game works out, saying what to write
-(`test_hash_calls_refused.rb`).
+A Hash the game keeps takes a new key whose name a line writes: a slot and a flag `Places::HashPresent` for each, read by
+`key?`, `fetch`, `size`, `empty?` and `each` (`KnownHashes#present_flag`, `test_hash_keys_added.rb`). `keys`, `values`, a copy and
+`map`/`select` of such a Hash, and a walk of one that gains two keys, are refused saying what to write. `delete`, `dup` and a key the
+game works out are refused saying what to write (`test_hash_calls_refused.rb`).
 
 | written | write instead |
 |---|---|

@@ -27,23 +27,6 @@ class TestHashGrownInTheLoop < Minitest::Test
     refute_equal white, screen.pixel(0, 0)
   end
 
-  # Whether the key is added is known only as the game plays; the Hash is read as it is built.
-  def test_a_key_added_on_one_side_of_a_test_the_game_works_out_is_refused_naming_it
-    error = assert_raises(VBlank::RubyCompiler::Refused) do
-      compiled_program do
-        screen :bitmap
-        n = var :n, 0
-        game_loop do
-          h = { a: 1 }
-          h[:b] = 2 if n == 3
-          fill_rect h.size * 10, 0, 4, 4, :white
-        end
-      end
-    end
-
-    assert_match(/test_hash_grown_in_the_loop.rb:\d+/, error.message)
-  end
-
   def test_a_key_added_in_a_round_the_game_works_out_is_refused_naming_it
     error = assert_raises(VBlank::RubyCompiler::Refused) do
       compiled_program do

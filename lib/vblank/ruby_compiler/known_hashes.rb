@@ -95,6 +95,7 @@ module VBlank
       # A copy of +hash+ made at +node+: `dup`, `merge` or `select`. +others+ are Hashes whose items
       # it takes over the ones +hash+ holds, and +kept+ says which keys it holds, or nil for all.
       def hash_copy(node, hash, others: [], kept: nil)
+        [hash, *others].each { |each| refuse_gained_keys!(node, each, "A copy") }
         copy = hash.each_key.to_h { |key| [key, hash_item(node, hash, key)] }
         others.each { |other| other.each_key { |key| copy[key] = hash_item(node, other, key) } }
         copy.select! { |key, _item| kept.include?(key) } if kept
@@ -123,6 +124,14 @@ module VBlank
         items = hash.dup
         hash.each_key { |key| hash[key] = made_item_start(node, items.fetch(key)) }
         items.each { |key, item| write_hash_item(node, hash, key, item) }
+        (played_present_keys(hash) - items.keys).each { |key| start_key_absent(node, hash, key) }
+      end
+
+      # The key a game adds to the Hash made at +node+ starts each pass as no key: its flag false,
+      # its item nil.
+      def start_key_absent(node, hash, key)
+        @places.write_field(hash, Places::HashPresent.new(key), place(node)).write(false, place(node))
+        @places.write_field(hash, key, place(node)).write(nil, place(node))
       end
 
       # What the variable of an item of a Hash made at +node+ starts as: the item where setup knows
@@ -166,14 +175,14 @@ module VBlank
         in [:fetch, key, otherwise] if worked_out_key?(hash, key) then read_at_worked_out_key(node, hash, key, [otherwise])
         in [:key? | :has_key? | :include? | :member?, key] if worked_out_key?(hash, key) then worked_out_key_held(node, hash, key)
         in [:[], key] if known_key?(key) then hash_item(node, hash, key)
-        in [:fetch, key] if known_key?(key) then hash.key?(key) ? hash_item(node, hash, key) : @builder.stop_here!("#{place(node)}: key not found: #{key.inspect} (KeyError)")
-        in [:fetch, key, otherwise] if known_key?(key) then hash.key?(key) ? hash_item(node, hash, key) : otherwise
-        in [:key? | :has_key? | :include? | :member?, key] if known_key?(key) then hash.key?(key)
+        in [:fetch, key] if known_key?(key) then hash_fetch(node, hash, key, [])
+        in [:fetch, key, otherwise] if known_key?(key) then hash_fetch(node, hash, key, [otherwise])
+        in [:key? | :has_key? | :include? | :member?, key] if known_key?(key) then present_flag(node, hash, key) || hash.key?(key)
         in [:dup] then hash_copy(node, hash)
         in [:keys] then hash_items(node, hash, :keys) { hash.keys }
         in [:values] then hash_items(node, hash, :values) { hash.values }
-        in [:size | :length | :count] then hash.size
-        in [:empty?] then hash.empty?
+        in [:size | :length | :count] then hash_size(node, hash)
+        in [:empty?] then hash_empty(node, hash)
         in [:nil? | :!] then false
         else Walk::NOT_ANSWERED
         end
@@ -181,6 +190,7 @@ module VBlank
 
       # The keys or the values of +hash+ as an Array, one for the whole build, as what setup left in it is.
       def hash_items(node, hash, name)
+        refuse_gained_keys!(node, hash, "`#{name}`")
         return changed_hash_values(node, hash) if name == :values && hash_changed?(hash)
 
         ((@builder.hash_items[hash] ||= {})[name] ||= yield.freeze)
@@ -198,6 +208,7 @@ module VBlank
       # holds as the walk reaches it. `map` gives the Array of what the blocks gave, and `sum` their
       # total, as Ruby adds them from 0.
       def hash_block_walk(node, hash, block)
+        refuse_gained_keys!(node, hash, "`#{node.name}`")
         jump = block.body && leaving_jump(block.body)
         refuse_not_built!(jump, "`#{jump.slice.split.first}` out of the block of `#{node.name}`") if jump
         refuse_not_built!(node, "A walk of a Hash of more than #{Loops::MOST_ROUNDS_WRITTEN_OUT} items") if hash.size > Loops::MOST_ROUNDS_WRITTEN_OUT
@@ -228,9 +239,76 @@ module VBlank
       # The item of +hash+ at +key+, a key it holds or the default's: the variable of an item the game changes, or
       # what setup left there.
       def hash_item(node, hash, key)
-        return hash[key] unless hash.key?(key) && @places.played_field?(hash, key)
+        return hash[key] unless @places.played_field?(hash, key)
 
         @places.read_field(hash, key, place(node)).read
+      end
+
+      # --- a key the game adds or deletes ---
+
+      # The flag that says whether +hash+ holds +key+ as the game plays, or nil where only setup
+      # decides it.
+      def present_flag(node, hash, key)
+        name = Places::HashPresent.new(key)
+        return nil unless @places.played_field?(hash, name)
+
+        @places.read_field(hash, name, place(node)).read
+      end
+
+      # The keys of +hash+ whose presence the game decides as it plays.
+      def played_present_keys(hash) = hash.instance_of?(Hash) ? @places.present_keys(hash) : []
+
+      # Refuses +what+ of a Hash that gains or loses a key as the game plays: its keys, in an order,
+      # are known only as it plays.
+      def refuse_gained_keys!(node, hash, what)
+        return if played_present_keys(hash).empty?
+
+        raise Refused.at(place(node), "#{what} of a Hash that gains or loses a key while the game plays",
+                         why: "The keys such a Hash holds are known only as the game plays.",
+                         fix: "To fix this, ask the key you want with `key?`, or walk the Hash with `each`.")
+      end
+
+      # `fetch(key)` or `fetch(key, otherwise)` (+missing+ holds the fallback, or nothing): the
+      # item, or the fallback or Ruby's KeyError where the Hash lacks the key, as the game plays
+      # where it decides.
+      def hash_fetch(node, hash, key, missing)
+        flag = present_flag(node, hash, key)
+        unless flag
+          return hash_item(node, hash, key) if hash.key?(key)
+
+          return missing.empty? ? @builder.stop_here!("#{place(node)}: key not found: #{key.inspect} (KeyError)") : missing.first
+        end
+
+        played_branch(node, truth(flag), [], wanted: true) do |held|
+          next hash_item(node, hash, key) if held
+
+          missing.empty? ? @builder.stop_here!("#{place(node)}: key not found: #{key.inspect} (KeyError)") : missing.first
+        end
+      end
+
+      # The number of keys +hash+ holds: the ones setup made, less and plus one for each that the
+      # game adds or deletes, as it plays.
+      def hash_size(node, hash)
+        optional = played_present_keys(hash)
+        return hash.size if optional.empty?
+
+        size = @builder.hidden_variable(:copy)
+        size.store!((hash.keys - optional).size)
+        optional.each do |key|
+          truth(present_flag(node, hash, key)).open_branch
+          size.store!(size + 1)
+          @builder.close_branch
+        end
+        size
+      end
+
+      # `empty?` of +hash+.
+      def hash_empty(node, hash)
+        optional = played_present_keys(hash)
+        return hash.empty? if optional.empty?
+        return false unless (hash.keys - optional).empty?
+
+        (hash_size(node, hash) == 0) # rubocop:disable Style/NumericPredicate -- the game's test
       end
 
       # Calls on a Hash the game keeps that the console does not run, and what to write instead.
@@ -243,14 +321,6 @@ module VBlank
 
       # Does a line of the game write an item of +hash+?
       def hash_changed?(hash) = hash.each_key.any? { |key| @places.played_field?(hash, key) }
-
-      # A key the Hash lacks, written: it would make the Hash longer, which a Hash the console
-      # keeps cannot.
-      def refuse_hash_key_added!(node, key)
-        raise Refused.at(place(node), "A key added to a Hash (`#{key.inspect}`)",
-                         why: "A Hash the game keeps has the keys it was written with, and cannot grow while the game plays.",
-                         fix: "To fix this, write the key in the Hash in setup, with a value such as 0 or nil.")
-      end
 
       # `delete` of a key, or `[]=` at a key the game works out: a Hash the game keeps does not
       # take them.
@@ -271,18 +341,24 @@ module VBlank
           return note_made_hash_written(node, hash, key, given, site) if site
         end
 
-        refuse_hash_key_added!(node, key) unless hash.key?(key)
         refuse_not_built!(node, "A Hash item at a key that is not a Symbol or a whole number, written") unless key.instance_of?(Symbol) || key.instance_of?(Integer)
         refuse_not_built!(node, "A Hash that no local of setup holds, written") if @places.path_of(hash).nil?
         refuse_frozen!(node, hash)
+        mark_key_present(node, hash, key) if !hash.key?(key) || @places.played_field?(hash, Places::HashPresent.new(key))
         assigned(@places.write_field(hash, key, place(node)).write(given, place(node)), given)
+      end
+
+      # +key+ of +hash+ is held from here on: its flag is set, so a key the game adds is a slot and a flag, as
+      # every key the source writes is known while building.
+      def mark_key_present(node, hash, key)
+        refuse_not_built!(node, "A Hash with a default, given a key as the game plays") unless hash.default.nil?
+        @places.write_field(hash, Places::HashPresent.new(key), place(node)).write(true, place(node))
       end
 
       # `hash[key] = given` where +hash+, made by the literal known by +site+, is written in a way
       # the build cannot do while building: the game is built again knowing the line (MadeHashKey),
       # and its items are variables then. This build goes on, and is thrown away.
       def note_made_hash_written(node, hash, key, given, site)
-        refuse_hash_key_added!(node, key) unless hash.key?(key)
         refuse_not_built!(node, "A Hash item at a key that is not a Symbol or a whole number, written") unless key.instance_of?(Symbol) || key.instance_of?(Integer)
         unless hash.each_value.all? { |item| item.nil? || played?(item) || [Numeric, Symbol, TrueClass, FalseClass].any? { |kind| item.is_a?(kind) } }
           refuse_not_built!(node, "A Hash made as the game plays, written, holding more than numbers and names")
@@ -297,14 +373,29 @@ module VBlank
         return nil unless WALKS.key?(name) && arguments.empty?
 
         pairs = hash.to_a
+        added = played_present_keys(hash) - hash.keys
+        refuse_walk_order!(node, added) if added.size > 1
+        added.each { |key| pairs << [key, nil] }
         refuse_not_built!(node, "A walk of a Hash of more than #{Loops::MOST_ROUNDS_WRITTEN_OUT} items") if pairs.size > Loops::MOST_ROUNDS_WRITTEN_OUT
+        present = lambda do |at|
+          key = pairs[at].first
+          present_flag(node, hash, key)
+        end
         item = lambda do |at|
           refuse_not_built!(node, "A walk of a Hash that the game leaves part way") if played?(at)
           held = hash_item(node, hash, pairs[at].first)
           note_item_used(held, hash)
           { pair: [pairs[at].first, held], key: pairs[at].first, value: held }.fetch(WALKS.fetch(name))
         end
-        Loops::Rounds.new(count: pairs.size, values: ->(_at) { [] }, item: item)
+        Loops::Rounds.new(count: pairs.size, values: ->(_at) { [] }, item: item, present: played_present_keys(hash).empty? ? nil : present)
+      end
+
+      # Ruby walks a Hash in the order its keys were added, which two keys the game adds as it plays
+      # have no one answer to.
+      def refuse_walk_order!(node, keys)
+        raise Refused.at(place(node), "A walk of a Hash that gains more than one key while the game plays (#{keys.map(&:inspect).join(', ')})",
+                         why: "Ruby walks a Hash in the order its keys were added, and the game adds these as it plays.",
+                         fix: "To fix this, write each key in the Hash in setup, with a value such as nil, or ask each key by name.")
       end
 
       # Is +node+ `map` or `sum` given a block, on +receiver+, a Hash setup made whose keys are

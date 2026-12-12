@@ -80,18 +80,6 @@ class TestHashMadeEachPass < Minitest::Test
     end
   end
 
-  def test_a_key_added_is_refused
-    refused("h[:z] = n on a Hash made in the pass", /A key added to a Hash/) do
-      m = n = 0
-      game_loop do
-        n += 1
-        h = { a: 1 }
-        h[:z] = n
-        m = h[:a]
-      end
-    end
-  end
-
   def test_a_hash_holding_an_array_is_refused
     refused("h[:a] = n on { a: 1, list: [1] }", /A Hash made as the game plays, written, holding more than numbers and names/) do
       m = n = 0

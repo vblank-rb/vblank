@@ -1113,8 +1113,9 @@ module VBlank
       # What a counted walk goes round: +count+ rounds, a number or a played one, and +values+,
       # which makes a round's block values from the round's number. +item+ makes the first of them
       # where it is an Array's item, which a block that names it nowhere never reads.
-      Rounds = Data.define(:count, :values, :item) do
-        def initialize(count:, values:, item: nil) = super
+      Rounds = Data.define(:count, :values, :item, :present) do
+        # +present+ makes the flag that says whether round +at+ is one the game goes round, or nil where it is.
+        def initialize(count:, values:, item: nil, present: nil) = super
 
         # The values of round +at+: what a block is handed, its item left nil where it is not
         # +item_read+.
@@ -1286,7 +1287,7 @@ module VBlank
         known_loop(played, finished: ->(answer) { answer.broke ? answer.given : receiver }) do |round|
           count.times do |at|
             given = round_values(block, rounds, at)
-            break if round.call { in_scope(block_locals(block, given)) { block.body && statement(block.body) } } == :break
+            break if round.call { gated_round(rounds, at) { in_scope(block_locals(block, given)) { block.body && statement(block.body) } } } == :break
           end
         end
       end
@@ -1323,11 +1324,23 @@ module VBlank
           yield if block_given?
           below_rounds(rounds, at) do
             in_played_loop(answer, runs_once: known_rounds?(rounds)) do
-              in_scope(block_locals(block, round_values(block, rounds, at))) { block.body && statement(block.body) }
+              gated_round(rounds, at) { in_scope(block_locals(block, round_values(block, rounds, at))) { block.body && statement(block.body) } }
             end
           end
         end
         nil
+      end
+
+      # Runs the block for round +at+ of +rounds+ where the round is one the game goes round
+      # (Rounds#present).
+      def gated_round(rounds, at)
+        flag = rounds.present&.call(at)
+        return yield unless flag
+
+        truth(flag).open_branch
+        answer = yield
+        @builder.close_branch
+        answer
       end
 
       # Runs the block, a round of a loop the game runs numbered +at+, knowing the number is below
@@ -1359,8 +1372,10 @@ module VBlank
         end
 
         body = lambda do |at|
-          write_local(node, target.name, target.depth, rounds.values_at(at).first)
-          node.statements && statement(node.statements)
+          gated_round(rounds, at) do
+            write_local(node, target.name, target.depth, rounds.values_at(at).first)
+            node.statements && statement(node.statements)
+          end
         end
         played = lambda do
           promote_written!(node, node)

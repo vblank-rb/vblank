@@ -718,6 +718,25 @@ end
 
 </details>
 
+<details>
+<summary><code>h[:b] = 2</code> with a key the Hash does not have</summary>
+
+Every key that a line writes is known when the game is built, so the game keeps a number and a yes-or-no for each. `key?` and `size` answer as Ruby does, `h[:b]` is nil until the key is given, and `each` skips a key the Hash does not hold. A Hash that a line makes on each pass starts with its own keys again on each pass.
+
+```ruby
+screen :bitmap
+h = { a: 1 }
+n = 0
+shown = 0
+game_loop do
+  n += 1
+  h[:b] = n if n > 2
+  shown = h.key?(:b) ? h[:b] : h.size
+end
+```
+
+</details>
+
 ### Arrays of Structs that work
 
 <details>
@@ -1475,43 +1494,6 @@ end
 </details>
 
 ### Hashes
-
-<details>
-<summary>Don't: give a game Hash a key it does not have. Do: write every key at the start</summary>
-
-The game keeps one number for each key that the Hash starts with. So a key that the Hash does not have stops the build, and a misspelt key stops it too.
-
-Refused:
-
-```ruby
-screen :bitmap
-h = { a: 1 }
-game_loop do
-  h[:a] += 1
-  h[:b] = 2 if pressed(:a)
-end
-```
-
-VBlank says:
-
-```
-A key added to a Hash (`:b`) cannot run on the console.
-A Hash the game keeps has the keys it was written with, and cannot grow while the game plays.
-To fix this, write the key in the Hash in setup, with a value such as 0 or nil.
-```
-
-Write instead:
-
-```ruby
-screen :bitmap
-h = { a: 1, b: 0 }
-game_loop do
-  h[:a] += 1
-  h[:b] = 2 if pressed(:a)
-end
-```
-
-</details>
 
 <details>
 <summary>Don't: <code>h.delete(:b)</code>, <code>merge!</code>, <code>clear</code> on a game Hash. Do: one key at a time</summary>

@@ -167,6 +167,13 @@ module VBlank
       # (KnownHashes#start_made_hash_items).
       MadeHashKey = Data.define(:site)
 
+      # The name of the field that says whether a Hash holds +key+ while the game plays (the item at
+      # +key+ has the name +key+ itself). A Hash whose key the game adds or deletes has one of these
+      # for the key, a flag that starts as Ruby's `key?` of the Hash setup made (KnownHashes).
+      HashPresent = Data.define(:key) do
+        def to_s = "#{key}_present"
+      end
+
       # A place that holds one of several Arrays, +counted+ where it lasts past the pass, and an Array it may hold
       # (ArrayPools). An Array made in per-frame code that takes a row of its pool each time it is made, the size an Array of a
       # pool starts with, and the sizes of the pool of +members+, the newest of +generation+s.
@@ -951,7 +958,9 @@ module VBlank
 
       # What +object+'s field +name+ holds as setup left it. A Hash's field is its item at the key +name+ (KnownHashes).
       def self.field_start(object, name)
-        return object.fetch(name) if object.instance_of?(Hash)
+        return object.key?(name.key) if object.instance_of?(Hash) && name.is_a?(HashPresent)
+        # A key the Hash lacks starts as nil: the game adds it as it plays.
+        return object.fetch(name, nil) if object.instance_of?(Hash)
         return object[name] if object.is_a?(Struct) && !name.start_with?("@")
         return members_of(object).fetch(name) if object.is_a?(Data) && !name.start_with?("@")
 
@@ -1857,6 +1866,15 @@ module VBlank
         path = path_of(object) or return false
         key = FieldKey.new(path: path, name: name)
         @known.include?(key) || @variables.key?(key)
+      end
+
+      # The keys of +hash+ that the game adds or deletes as it plays, as far as this build has seen:
+      # each has a HashPresent field.
+      def present_keys(hash)
+        path = path_of(hash) or return []
+        [*@known, *@variables.keys].filter_map do |key|
+          key.name.key if key.is_a?(FieldKey) && key.path == path && key.name.is_a?(HashPresent)
+        end.uniq
       end
 
       # Is a local of setup named +name+ played anywhere in +file+?

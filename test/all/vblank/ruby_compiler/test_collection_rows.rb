@@ -229,7 +229,7 @@ class TestCollectionRows < Minitest::Test
   end
 
   def test_a_hash_given_a_new_key
-    refused("h[:c] = 3 on a Hash that has :a and :b", /key\ added\ to\ a\ Hash/, on: :compiled) do
+    agrees("h[:c] = k on a Hash that has :a and :b", reads: %i[m], passes: 3, on: COMPILER) do
       h = { a: 1, b: 2 }
       k = m = 0
       game_loop do
