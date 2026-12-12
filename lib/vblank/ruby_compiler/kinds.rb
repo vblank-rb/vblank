@@ -584,7 +584,7 @@ module VBlank
           return HeldArray.new(builder, value, site) if builder.made_arrays.array?(value)
           value = MadeVariable.as_made(value) if MadeVariable.record_value?(value) && !builder.choices.choice?(site) && !builder.room_class?(value.class)
           return ChoiceVariable.made(builder, name, value, place, site) if choice_made?(builder, value, site)
-          if WordsVariable.holds?(value) && !builder.mixed_words?(site)
+          if WordsVariable.given?(value) && !builder.mixed_words?(site)
             return WordsVariable.made(builder, name, value, place, site)
           end
           return NilVariable.made(builder, name, site, place) if value.nil?

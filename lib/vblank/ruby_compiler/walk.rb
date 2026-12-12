@@ -1111,7 +1111,7 @@ module VBlank
         (kept == @builder.words_number(nil, nil)).open_branch
         kept.store!(@builder.words_number("", nil))
         @builder.close_branch
-        Kinds::Words.new(handle: kept, strings: words.strings.map { |each| each.nil? ? "" : each }.uniq.freeze, source: words.source)
+        words.with(handle: kept, strings: words.strings.map { |each| each.nil? ? "" : each }.uniq.freeze)
       end
 
       # The pieces of one part of a String: Strings, and the numbers the game changes (DSL::Value).

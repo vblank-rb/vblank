@@ -3,6 +3,14 @@
 module VBlank
   module RubyCompiler
     module Kinds
+      # One of the Strings of the table that is words with numbers the game works out in them
+      # (`"HP #{hp}"`): +parts+ are Strings, and the number of a slot (an Integer) where a number
+      # goes. The place that holds it keeps the numbers in slots beside the String's number, a
+      # whole number each, as they were where the text was made.
+      Template = Data.define(:parts) do
+        def slot_count = parts.count { |part| part.is_a?(Integer) }
+      end
+
       # A String the game picks as it plays from Strings it knows when it is built: a place read
       # that was given `"WIN"` on one line and `"LOSE"` on another.
       #
@@ -16,8 +24,11 @@ module VBlank
       # +strings+ are the Strings the place may hold at the moment it is read, and +source+ the
       # place. Once a call or a test has been worked out from the read (#consume!), a String the
       # place is given after that makes the game be built again, knowing it from the start
-      # (WordsVariable#write).
-      Words = Data.define(:handle, :strings, :source) do
+      # (WordsVariable#write). +slots+ are the variables that hold the numbers of each Template
+      # among the strings.
+      Words = Data.define(:handle, :strings, :source, :slots) do
+        def initialize(handle:, strings:, source:, slots: [].freeze) = super
+
         # The read is used: the Strings the place may hold are now fixed.
         def consume! = source.note_consumed
 
@@ -63,12 +74,41 @@ module VBlank
         # Is +value+ a String the game keeps as one of several?
         def self.holds?(value) = value.instance_of?(String) || value.is_a?(Words)
 
+        # Is +value+ words with numbers the game works out in them, made from known pieces, which a
+        # place keeps as a Template?
+        def self.template_text?(value) = value.is_a?(PlayedText) && !value.pieces.nil?
+
+        # Can a place that holds Strings be given +value+: a String, a picked one, or such text?
+        def self.given?(value) = holds?(value) || template_text?(value)
+
         def initialize(builder, handle, site)
           super(builder, handle, :words, site: site)
           @strings = site ? builder.words_at(site) : []
           @consumed = false
           @being_read = 0
           @derived_from = []
+          @slots = []
+          make_slots(@strings.grep(Template).map(&:slot_count).max || 0)
+        end
+
+        # The variables beside the place that hold the numbers of its Templates, made as far as
+        # +count+ of them.
+        private def make_slots(count)
+          (@slots.size...count).each do |at|
+            made = @builder.var(@builder.reserve_free_variable_name(:"#{@handle.name}_slot#{at}"), 0)
+            @builder.note_variable_with_no_var_line(made.name)
+            @builder.note_pass_local(made.name) if @set_each_pass
+            @builder.note_set_each_pass(made.name) if @set_each_pass
+            @slots << made
+          end
+        end
+
+        def note_set_each_pass
+          super
+          @slots.each do |slot|
+            @builder.note_pass_local(slot.name)
+            @builder.note_set_each_pass(slot.name)
+          end
         end
 
         # The Strings the place may hold now.
@@ -86,7 +126,7 @@ module VBlank
         end
 
         def read
-          Words.new(handle: @handle, strings: @strings.dup.freeze, source: self)
+          Words.new(handle: @handle, strings: @strings.dup.freeze, source: self, slots: @slots.dup.freeze)
         end
 
         def note_consumed
@@ -100,14 +140,41 @@ module VBlank
         def write(value, place)
           return become_mixed_with_words!(value, place) if @site && !value.nil? && !WordsVariable.holds?(value) && Variable.mixable?(value)
 
-          refuse_other_kind!(value, place) unless value.nil? || WordsVariable.holds?(value)
+          refuse_other_kind!(value, place) unless value.nil? || WordsVariable.given?(value)
+          return write_template(value, place) if WordsVariable.template_text?(value)
 
           WordsVariable.refuse_growth_from_itself!(place, value, self, @strings) unless written_in_order_this_pass?
           note_derived_from(value.source) if value.is_a?(Words) && value.source.is_a?(WordsVariable) && !value.source.equal?(self)
           known = value.is_a?(Words) ? value.strings : [value]
           known.each { |each| note_given(each, place) }
           value.consume! if value.is_a?(Words)
+          copy_slots(value) if value.is_a?(Words)
           @handle.store!(value.is_a?(Words) ? value.handle : @builder.words_number(value, place))
+          self
+        end
+
+        # The numbers of the Templates of +words+ go into the slots of this place.
+        private def copy_slots(words)
+          make_slots(words.slots.size)
+          words.slots.each_with_index { |slot, at| @slots[at].store!(slot) unless slot.name == @slots[at].name }
+        end
+
+        # Words with numbers in them, made from +text+'s pieces: the Template is one more String
+        # of the table, and each number goes into a slot beside the String's number.
+        private def write_template(text, place)
+          numbers = []
+          parts = text.pieces.map do |piece|
+            next piece if piece.is_a?(String)
+            raise Refused.not_built_yet(place, "A String that holds text the game works out in a place it is kept in,") unless piece.is_a?(DSL::Value)
+
+            numbers << piece
+            numbers.size - 1
+          end
+          template = Template.new(parts: parts.freeze)
+          make_slots(numbers.size)
+          numbers.each_with_index { |number, at| @slots[at].store!(number) }
+          note_given(template, place)
+          @handle.store!(@builder.words_number(template, place))
           self
         end
 

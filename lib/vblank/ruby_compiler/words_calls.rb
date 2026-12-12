@@ -62,7 +62,15 @@ module VBlank
 
       def words_compared?(receiver, name, arguments, keywords)
         keywords.empty? && arguments.size == 1 && %i[== != === eql?].include?(name) &&
-          [receiver, arguments.first].all? { |given| words?(given) || given.instance_of?(String) || given.nil? }
+          [receiver, arguments.first].all? { |given| words?(given) || given.instance_of?(String) || given.nil? } &&
+          [receiver, arguments.first].none? { |given| words?(given) && given.strings.any?(Kinds::Template) }
+      end
+
+      # The words of +template+ as text the game works out, from the numbers in +slots+: made on the
+      # side of the branch that holds it, as `"HP #{hp}"` is where it is written.
+      def template_text(node, template, slots)
+        pieces = template.parts.map { |part| part.is_a?(Integer) ? slots.fetch(part).dup : part }
+        played_text_of(node, pieces)
       end
 
       # `one == other` of two Strings, either picked: a test of their numbers, or known where
@@ -116,7 +124,7 @@ module VBlank
         sides = lambda do |left|
           member, *rest = left
           if rest.empty?
-            given = yield(member)
+            given = yield(member.is_a?(Kinds::Template) ? template_text(node, member, words.slots) : member)
             wanted ? answer = keep_answer(spot, answer, given, :words_answer) : unused_until_asked(given)
             next
           end

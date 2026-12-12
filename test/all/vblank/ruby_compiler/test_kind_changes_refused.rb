@@ -11,14 +11,15 @@ require "ruby_answers"
 class TestKindChangesRefused < Minitest::Test
   include RubyAnswers
 
-  def test_a_string_the_game_works_out_given_to_a_picked_string_is_refused
-    refused("label = text with a number under a test", /holds a String, then is given text the game works out/) do
+  def test_a_string_the_game_works_out_given_to_a_picked_string
+    agrees("label = text with a number under a test", reads: %i[hp], passes: 6) do
       screen :bitmap
       hp = 3
       label = "OK"
       game_loop do
         hp -= 1
         label = "HP #{hp}" if hp < 2
+        draw_text label, 8, 8, :white
       end
     end
   end

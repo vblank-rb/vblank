@@ -32,6 +32,7 @@ module VBlank
         text = PlayedText.new(room, repeating_depth)
         room.empty
         pieces.each { |piece| append_piece(node, text, piece) }
+        text.pieces = pieces.flat_map { |piece| piece.is_a?(PlayedText) ? piece.pieces || [piece] : [piece] }.freeze
         text
       end
 
@@ -202,14 +203,35 @@ module VBlank
 
       # `==` and its relatives of +text+ and +other+: words or text. Anything else is not equal.
       def text_equal(node, text, name, other)
+        # A picked String is asked as each String it may hold, each against the text.
+        return words_call(node, other, name, [text], {}) if words?(other)
+
         same = case other
                when String
                  refuse_not_built!(node, "`==` of text with words of more than 40 letters") if other.size > 40
-                 equal_arrays(node, text.room, other.bytes)
+                 # Words longer than the most the text can hold are never equal to it, and the
+                 # room holds nothing at the places past its end.
+                 other.size > text.most ? false : text_has_letters(text, other.bytes)
                when PlayedText then equal_arrays(node, text.room, other.room)
                else false
                end
         name == :!= ? !same : same
+      end
+
+      # The test that +text+ holds exactly +letters+ (character codes). A text is as long as it
+      # holds now, so its letters are read only where its size is theirs.
+      def text_has_letters(text, letters)
+        same = @builder.hidden_variable(:copy)
+        same.store!(0)
+        (text.size == letters.size).open_branch
+        same.store!(1)
+        letters.each_with_index do |letter, at|
+          (text.room.list[at] != letter).open_branch
+          same.store!(0)
+          @builder.close_branch
+        end
+        @builder.close_branch
+        same == 1
       end
 
       # +text+ with each letter written in capitals (`upcase`) or small letters (`downcase`).

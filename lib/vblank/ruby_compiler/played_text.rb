@@ -62,6 +62,11 @@ module VBlank
       # +room+ is its TextRoom, and +depth+ how many loops the game runs are open where it was made.
       attr_reader :room, :depth
 
+      # What it was made from: Strings and the numbers the game works out, in order, or nil where
+      # it was made another way. A place given the text keeps these as a template
+      # (Kinds::Template).
+      attr_accessor :pieces
+
       def initialize(room, depth)
         @room = room
         @depth = depth

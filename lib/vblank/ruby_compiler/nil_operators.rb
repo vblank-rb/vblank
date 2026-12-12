@@ -335,7 +335,7 @@ module VBlank
       def words_where_present(words)
         return words unless words.strings.include?(nil)
 
-        Kinds::Words.new(handle: words.handle, strings: words.strings.compact.freeze, source: words.source)
+        words.with(strings: words.strings.compact.freeze)
       end
 
       # What +given+ is on the side of a branch where it is false.
@@ -492,7 +492,7 @@ module VBlank
         strings = words.strings.compact
         return nil if strings.empty?
 
-        held = Kinds::Words.new(handle: words.handle, strings: strings.freeze, source: words.source)
+        held = words.with(strings: strings.freeze)
         answer = played_branch(spot_of(node.call_operator_loc), present, [node.arguments, node.block], wanted: !unused?(node)) do |holds|
           call_on(node, held).tap { |given| discard_answer(node, given) } if holds
         end

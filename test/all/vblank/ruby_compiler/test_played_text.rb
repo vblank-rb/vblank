@@ -96,10 +96,10 @@ class TestPlayedText < Minitest::Test
     shows_alike([8, 8, 40, 8], spelled_answer, game)
   end
 
-  # Words that are one of two on a test: the old front end refuses them, and so does the compiler, never showing the one
-  # the walk met last.
-  def test_words_picked_by_a_test_are_refused
-    refused("label = \"B \#{score}\" if score > 4", /text the game works out|words with a number the game changes|String/, on: :compiled) do
+  # Words that are one of two on a test are a place that holds one of two templates, each drawn
+  # as it is where the place holds it (test_string_templates.rb).
+  def test_words_picked_by_a_test_are_drawn_as_the_one_held
+    agrees("label = \"B \#{score}\" if score > 4", reads: %i[score], passes: 8, on: COMPILER) do
       screen :bitmap
       score = 0
       game_loop do
@@ -120,12 +120,17 @@ class TestPlayedText < Minitest::Test
     end
   end
 
-  # Words kept in a place that outlives the pass, in a list or handed to a method of the game's own are refused.
-  def test_words_kept_past_the_pass_or_in_an_array_are_refused
-    refused("@label = words", /holds a String, then is given text the game works out/, on: :compiled) do
+  # Words kept in a place that outlives the pass keep their numbers beside the String's number.
+  def test_words_kept_past_the_pass_are_drawn
+    agrees("@label = words", reads: %i[score], passes: 6, on: COMPILER) do
+      screen :bitmap
       score = 0
       @label = "S"
-      game_loop { score += 1; @label = "S #{score}" }
+      game_loop do
+        score += 1
+        draw_text @label, 8, 8, :white
+        @label = "S #{score}"
+      end
     end
   end
 
