@@ -737,6 +737,30 @@ end
 
 </details>
 
+<details>
+<summary><code>c = h.dup</code>, <code>merge</code>, <code>select</code> of a game Hash, or a local that holds one of two Hashes</summary>
+
+The copy keeps the numbers that the Hash held when the copy was made, as in Ruby. A local that holds a Hash made on one side of a test, and another on the other side, is read and written as the Hash it holds.
+
+```ruby
+screen :bitmap
+h = { a: 1, b: 2 }
+n = 0
+shown = 0
+game_loop do
+  n += 1
+  h[:a] += 1
+  c = h.dup
+  h[:b] += 5
+  d = n.odd? ? { a: n } : { a: 10 }
+  shown = c[:a] + c[:b] + d[:a]
+end
+```
+
+A Hash that a place holds past the pass, and that a line reads before the line that makes it, is refused.
+
+</details>
+
 ### Arrays of Structs that work
 
 <details>
@@ -1527,45 +1551,6 @@ h = { a: 1, b: 2 }
 game_loop do
   h[:a] += 1
   h[:b] = 0
-end
-```
-
-</details>
-
-<details>
-<summary>Don't: <code>h.dup</code>, <code>merge</code>, <code>select</code> of a game Hash. Do: read one value</summary>
-
-In Ruby the copy keeps its own numbers. Here the copy holds the numbers of the Hash, so it changes when the Hash changes. This is true for `dup`, `merge`, `select`, `slice` and the others that give a new Hash.
-
-Refused:
-
-```ruby
-screen :bitmap
-h = { a: 1, b: 2 }
-c = nil
-game_loop do
-  h[:a] += 1
-  c = h.dup
-end
-```
-
-VBlank says:
-
-```
-A place that holds a Hash and that the game changes cannot run on the console.
-A Hash on the console is one the game wrote, and `dup` or a new Hash makes another while it plays.
-To fix this, keep the numbers in variables, or write the second Hash in setup.
-```
-
-Write instead:
-
-```ruby
-screen :bitmap
-h = { a: 1, b: 2 }
-a_now = 0
-game_loop do
-  h[:a] += 1
-  a_now = h[:a]
 end
 ```
 

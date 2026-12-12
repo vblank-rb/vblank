@@ -608,6 +608,13 @@ module VBlank
         (object, name), record = @setup_make_onces.filter_map { |(_, field), each| [[each.object, field], each] if Places.same?(each.made, made) }.first
         return share_make_once(object, name, record.place) if record && placeable?(object, name)
 
+        if made.instance_of?(Hash)
+          @unplaceable << "A Hash that a line makes each pass is held by a place that lasts past the pass, and read before that line. " \
+                          "The build does not have the Hash there. To fix this, keep each number in a variable of its own, or read the place " \
+                          "only after the line that makes the Hash."
+          return
+        end
+
         line = record ? "The line `#{record.source}`" : "A `once`"
         @unplaceable << "#{record ? "#{record.place}: " : ''}#{line} makes #{Kinds::Variable.class_words(made)}, and a place that holds one of several " \
                         "objects can hold it before the line in a pass. The build does not have the object there. To fix this, make the part above the game loop."

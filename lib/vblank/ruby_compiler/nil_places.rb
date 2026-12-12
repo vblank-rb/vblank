@@ -246,6 +246,8 @@ module VBlank
             MadeVariable.move_to_room!(value.kind, @builder, place) unless value.in_room?
             value.kind.name
           else
+            # A Hash a literal made is one of a choice too (ChoiceVariable.made_hash_given).
+            return :choice if value.instance_of?(Hash) && @builder.hash_made_in_walk?(value)
             return Kinds.of(value) || Variable.refuse_unknown_kind!(value, place) unless MadeVariable.keepable?(value)
 
             # A part setup made is one of a choice, unless its class's room holds it: that is decided when the build ends.

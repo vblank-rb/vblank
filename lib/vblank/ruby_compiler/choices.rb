@@ -135,11 +135,18 @@ module VBlank
       end
 
       # The members the place at +site+ may hold, as far as the builds before and this one have seen, by number.
-      def members_at(site)
-        members = held_at(site).filter_map { |known| member(known) }.uniq(&:first).sort_by(&:first)
-        @first_asked[site] ||= members
+      def members_at(site, pass_local: false)
+        held = held_at(site)
+        # A place made in the pass is given its object in the pass: a Hash whose literal the walk
+        # has not met yet is not what it holds.
+        left_out = pass_local ? held.select { |known| unmade_hash?(known) } : []
+        members = (held - left_out).filter_map { |known| member(known) }.uniq(&:first).sort_by(&:first)
+        @first_asked[site] ||= members if left_out.empty?
         members
       end
+
+      # Is +known+ a Hash a literal makes, which the walk has not reached?
+      def unmade_hash?(known) = known.is_a?(APart) && known.key.first.to_s.start_with?("hash_made_on_line_") && @places.part_at(known.key).nil?
 
       # The members the place at +site+ holds, for a write to count rooms by. A handle that a
       # scene or `func` body makes, and the walk has not reached, is left out where no room is
@@ -147,12 +154,16 @@ module VBlank
       # The body that reads it later is what asks for it (#note_unmade).
       def members_at_write(site)
         held = held_at(site)
-        unmade = held.select { |known| known.is_a?(APart) && known.key.first == :body && @places.part_at(known.key).nil? }
+        unmade = held.select { |known| known.is_a?(APart) && unmade_kind?(known.key) && @places.part_at(known.key).nil? }
         return members_at(site) if unmade.empty?
 
         members = (held - unmade).filter_map { |known| member(known) }.uniq(&:first).sort_by(&:first)
         members.any?(&:room) ? members_at(site) : members
       end
+
+      # Is the part at +key+ one a line makes while the game is walked: a handle a scene or `func`
+      # body makes, or a Hash a literal makes (KnownHashes#start_made_hash_items)?
+      def unmade_kind?(key) = key.first == :body || key.first.to_s.start_with?("hash_made_on_line_")
 
       # +value+ is given to the place at +site+, at +place+.
       def note_given(site, value, place)
@@ -461,7 +472,7 @@ module VBlank
 
         # nil where no line met so far gives the place an object.
         def read
-          members = @builder.choices.members_at(@site)
+          members = @builder.choices.members_at(@site, pass_local: !@counted)
           return nil if members.empty?
 
           choice = Choice.new(@handle, members, source: @site)
@@ -493,6 +504,8 @@ module VBlank
         # where it is no object, or one that no number is given.
         def self.accepted(builder, site, value, place)
           return value if Kinds.read_only_handle?(value)
+          return made_hash_given(builder, value) if value.instance_of?(Hash) && builder.hash_made_in_walk?(value)
+
           if MadeVariable.keepable?(value)
             room = builder.object_room_holding(value, place) or return value
             return Made.in_room(room, room.held_start_slot(value, place))
@@ -508,6 +521,19 @@ module VBlank
           given = KIND_WORDS.fetch(value.is_a?(OrNil) ? value.kind : Kinds.of(value)) { Variable.class_words(value) }
           held = builder.choices.members_at(site).map { |each| Variable.kind_words(each.kind) }.uniq.join(" or ")
           raise Refused.not_built_yet(place, "A place that holds #{held}, then is given #{given} (another kind),")
+        end
+
+        # +hash+, which a literal in per-frame code made, given to a place. Its items are variables of the
+        # literal's line (KnownHashes#start_made_hash_items), so it is a part the place may
+        # hold, named by that line. The build that does not know the line yet notes it and goes
+        # on holding nothing, and is thrown away.
+        def self.made_hash_given(builder, hash)
+          site = builder.hash_made_site(hash) or return hash
+          key = Places::MadeHashKey.new(site: site)
+          return hash if builder.compiled_places.known?(key)
+
+          builder.compiled_places.note_found(key)
+          nil
         end
 
         private

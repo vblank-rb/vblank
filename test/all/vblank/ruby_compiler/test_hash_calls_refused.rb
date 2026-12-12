@@ -18,14 +18,17 @@ class TestHashCallsRefused < Minitest::Test
     end
   end
 
-  def test_dup_says_to_keep_the_numbers_in_variables
-    refused("h.dup", /place that holds a Hash and that the game changes cannot run.*variables/m) do
-      screen :bitmap
+  def test_dup_held_in_a_place_of_setup_is_a_copy
+    agrees("c = h.dup, a place of setup", reads: %i[m o], passes: 4, on: COMPILER) do
       h = { a: 1, b: 2 }
       c = nil
+      m = o = 0
       game_loop do
         h[:a] += 1
         c = h.dup
+        h[:b] += 5
+        m = c[:a] + c[:b]
+        o = h[:b]
       end
     end
   end

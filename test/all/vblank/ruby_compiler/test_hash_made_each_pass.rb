@@ -38,8 +38,8 @@ class TestHashMadeEachPass < Minitest::Test
     end
   end
 
-  def test_a_name_for_one_of_two_hashes_is_refused
-    refused("a Hash made on both sides of a test", /A place that holds a Hash and that the game changes/) do
+  def test_a_name_for_one_of_two_hashes
+    agrees("a Hash made on both sides of a test", reads: %i[m], passes: 5) do
       m = n = 0
       game_loop do
         n += 1
@@ -51,6 +51,51 @@ class TestHashMadeEachPass < Minitest::Test
           h[:a] -= n
         end
         m += h[:a]
+      end
+    end
+  end
+
+  def test_one_of_two_hashes_with_different_keys
+    agrees("{ a: } or { a:, b: } on two sides", reads: %i[m o p], passes: 6) do
+      m = o = p = n = 0
+      game_loop do
+        n += 1
+        if n % 3 == 0
+          h = { a: n }
+        else
+          h = { a: 1, b: n * 2 }
+          h[:b] += 1
+        end
+        m += h[:a]
+        o += h.size
+        p += 1 if h.key?(:b)
+      end
+    end
+  end
+
+  def test_a_hash_made_on_one_side_of_a_test_and_nil_on_the_other
+    agrees("h = nil, h = { a: n } if n.odd?", reads: %i[m], passes: 5) do
+      m = n = 0
+      game_loop do
+        n += 1
+        h = nil
+        h = { a: n, b: 2 } if n.odd?
+        h[:a] += 1 if h
+        m += h ? h[:a] + h[:b] : 100
+      end
+    end
+  end
+
+  # The build has no Hash to read before the line that makes it, so a place that lasts past the pass
+  # is refused.
+  def test_a_hash_kept_past_the_pass_is_read_before_it_is_made_again
+    refused("kept = { a: m } read on the next pass", /read before that line/) do
+      m = x = 0
+      kept = nil
+      game_loop do
+        x = kept ? kept[:a] : -1
+        m += 1
+        kept = { a: m }
       end
     end
   end

@@ -199,7 +199,7 @@ module VBlank
       # +name+ asked of +object+, one a choice may be: Ruby's NoMethodError where its class has no such method, which
       # stops the game on the passes it is that one.
       def choice_arm_call(node, object, name, arguments, keywords)
-        unless made?(object) || method_of(object, name)
+        unless made?(object) || object.instance_of?(Hash) || method_of(object, name)
           unless object.class.instance_method(:method_missing).owner.equal?(BasicObject)
             refuse_not_built!(node, "`#{name}` on #{Kinds::Variable.class_words(object)}, which answers methods it has not got,")
           end

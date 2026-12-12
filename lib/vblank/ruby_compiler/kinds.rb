@@ -762,6 +762,7 @@ module VBlank
         # made, which its class's room or a choice holds?
         def self.choice_made?(builder, value, site)
           return true if builder.choices.choice?(site) || value.is_a?(Choice) || (value.is_a?(OrNil) && value.choice)
+          return true if value.instance_of?(Hash) && builder.hash_made_in_walk?(value)
 
           Kinds.read_only_handle?(value) || (MadeVariable.keepable?(value) && !builder.room_class?(value.class))
         end

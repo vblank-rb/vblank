@@ -827,8 +827,11 @@ A Hash literal or a `**rest` that holds numbers the game works out, and a `**oth
 numbers are variables set where it is made (`KnownHashes#known_hash`, `test_hash_holding_numbers_the_game_works_out.rb`).
 A Hash the game keeps takes a new key whose name a line writes: a slot and a flag `Places::HashPresent` for each, read by
 `key?`, `fetch`, `size`, `empty?` and `each` (`KnownHashes#present_flag`, `test_hash_keys_added.rb`). `keys`, `values`, a copy and
-`map`/`select` of such a Hash, and a walk of one that gains two keys, are refused saying what to write. `delete`, `dup` and a key the
-game works out are refused saying what to write (`test_hash_calls_refused.rb`).
+`map`/`select` of such a Hash, and a walk of one that gains two keys, are refused saying what to write. A place that holds one of
+several Hashes a literal makes is a choice (`Choices`, `ChoiceVariable.made_hash_given`: the Hash is a part named by its literal's
+line), read and written by a branch on which; one that lasts past the pass and is read before the literal runs is refused
+(`Places#note_held_before_made`). `dup` is a copy held in such a place (`test_hash_calls_refused.rb`). `delete` and a key the
+game works out are refused saying what to write.
 
 | written | write instead |
 |---|---|
