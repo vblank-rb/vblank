@@ -451,12 +451,33 @@ module VBlank
         # whole number: its number goes in the slot and WORDS in the byte.
         private def write_words(value, place)
           become_mixed_words!(place)
-          refuse_nil_beside_numbers!(place) if value.is_a?(Words) && value.strings.include?(nil)
+          strings = value.is_a?(Words) ? value.strings : [value]
+          become_mixed_nil!(place) if strings.include?(nil)
           WordsVariable.refuse_growth_from_itself!(place, value, self, @words)
-          (value.is_a?(Words) ? value.strings : [value]).each { |each| note_word(each, place) }
+          strings.compact.each { |each| note_word(each, place) }
           value.consume! if value.is_a?(Words)
           @handle.store!(value.is_a?(Words) ? value.handle : @builder.words_number(value, place))
           @tag.store!(Mixed::WORDS)
+          store_nil_tag_where_nil(place) if strings.include?(nil)
+          self
+        end
+
+        # A picked String that may be nil was written: the byte says nil where the number is the one
+        # the game's table gives nil.
+        private def store_nil_tag_where_nil(place)
+          (@handle == @builder.words_number(nil, place)).open_branch
+          @tag.store!(Mixed::NIL)
+          @builder.close_branch
+        end
+
+        # A place that holds a number and may be nil is given a String: it keeps nil and the String
+        # as values of a byte from the next build on, and this build, which is thrown away, stops
+        # here.
+        private def become_mixed_nil_and_words!(place)
+          raise Refused.not_built_yet(place, "A `var` line's number, given nil and text,") unless @site
+
+          @builder.note_mixed_nil(@site)
+          @builder.note_mixed_words(@site)
           self
         end
 
@@ -468,10 +489,6 @@ module VBlank
           WordsVariable.refuse_unending!(place) if @being_read.positive?
           @builder.note_words(@site, words)
           @words << words
-        end
-
-        private def refuse_nil_beside_numbers!(place)
-          raise Refused.not_built_yet(place, "A place that holds a String or nil, and true or false or a whole number,")
         end
 
         # A place that holds both kinds, +value+, is read and written into this one: the number and
@@ -699,6 +716,7 @@ module VBlank
           return write_nil(place) if value.nil?
           return write_or_nil(value, place) if value.is_a?(OrNil)
           return write_words(value, place) if WordsVariable.holds?(value) && mixes_with_words?
+          return become_mixed_nil_and_words!(place) if WordsVariable.holds?(value) && or_nil? && !mixed? && %i[flag number].include?(@kind)
           return become_mixed_nil_from_or_nil!(place) if or_nil? && !mixed? && mixes_with_nil?(value)
 
           MadeVariable.refuse_placed!(value, place) if value.is_a?(Made) && value.placed? && !value.in_room?

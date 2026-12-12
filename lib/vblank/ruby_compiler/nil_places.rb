@@ -251,10 +251,16 @@ module VBlank
         # no line has made in this build yet, and no build before told of (the next one will).
         def variable_of(kind)
           return ChoiceVariable.new(@builder, @name, @site, counted: @counted) if kind == :choice
+          # Nil, a String and a whole number in one place: nil and the String are values of the
+          # byte beside its number.
+          if kind == :words && @builder.mixed_words?(@site)
+            name = @builder.compiled_places.name_beside_setup(@name)
+            return mixed_nil_variable(@builder.reserve_free_variable_name(name), :number)
+          end
           return WordsVariable.holding_nil(@builder, @name, @site, counted: @counted) if kind == :words
 
           name = @builder.reserve_free_variable_name(@builder.compiled_places.name_beside_setup(@name))
-          return mixed_nil_variable(name, kind) if %i[flag number].include?(kind) && @builder.mixed_nil?(@site)
+          return mixed_nil_variable(name, kind) if %i[flag number].include?(kind) && (@builder.mixed_nil?(@site) || @builder.mixed_words?(@site))
 
           case kind
           when MadeKind then MadeVariable.absent(@builder, name, kind, @site)
@@ -271,7 +277,10 @@ module VBlank
 
         # A place of true or false and a whole number that holds nil too (Mixed): nil from power-on.
         def mixed_nil_variable(name, kind)
-          Variable.new(@builder, @builder.var(name, 0), kind, site: @site).tap { |made| made.become_mixed_nil!(nil, start_nil: true) }
+          Variable.new(@builder, @builder.var(name, 0), kind, site: @site).tap do |made|
+            made.become_mixed_words!(nil) if @builder.mixed_words?(@site)
+            made.become_mixed_nil!(nil, start_nil: true)
+          end
         end
 
         def or_nil(handle, kind, absent: nil) = Variable.new(@builder, handle, kind, site: @site, or_nil: true, absent: absent)

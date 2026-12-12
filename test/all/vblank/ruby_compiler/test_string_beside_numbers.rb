@@ -324,14 +324,107 @@ class TestStringBesideNumbers < Minitest::Test
     end
   end
 
-  def test_a_place_that_holds_nil_a_string_and_a_number_is_refused
-    refused("msg = nil, \"HI\", then hp", /holds a String or nil/) do
+  def test_a_place_that_holds_nil_a_string_and_a_number
+    agrees("msg = nil, \"X\", then hp", reads: %i[hp nils xs sums drawn], passes: 9) do
+      screen :bitmap
       hp = 0
+      nils = xs = sums = drawn = 0
       msg = nil
       game_loop do
         hp += 1
-        msg = "HI" if hp == 1
-        msg = hp if hp == 2
+        msg = "X" if hp % 3 == 1
+        msg = 4 if hp % 3 == 2
+        msg = nil if hp % 3 == 0
+        nils += 1 if msg.nil?
+        xs += 1 if msg == "X"
+        sums += msg if msg == 4
+        if msg == "X"
+          draw_text msg, 10, 10, :white
+          drawn += 1
+        end
+      end
+    end
+  end
+
+  def test_a_struct_field_that_holds_nil_a_string_and_a_number
+    agrees("verdict.result = nil, \"X\", then hp", reads: %i[hp nils xs sums], passes: 9, on: COMPILER) do
+      hp = 0
+      nils = xs = sums = 0
+      verdict = StringBesideNumbersVerdict.new(nil)
+      game_loop do
+        hp += 1
+        verdict.result = "X" if hp % 3 == 1
+        verdict.result = 4 if hp % 3 == 2
+        verdict.result = nil if hp % 3 == 0
+        nils += 1 if verdict.result.nil?
+        xs += 1 if verdict.result == "X"
+        sums += verdict.result if verdict.result == 4
+      end
+    end
+  end
+
+  def test_an_array_item_that_holds_nil_a_string_and_a_number
+    agrees("slots[0] = nil, \"X\", then hp", reads: %i[hp nils xs sums], passes: 9, on: COMPILER) do
+      slots = [nil, 0]
+      hp = 0
+      nils = xs = sums = 0
+      game_loop do
+        hp += 1
+        slots[0] = "X" if hp % 3 == 1
+        slots[0] = 4 if hp % 3 == 2
+        slots[0] = nil if hp % 3 == 0
+        nils += 1 if slots[0].nil?
+        xs += 1 if slots[0] == "X"
+        sums += slots[0] if slots[0] == 4
+      end
+    end
+  end
+
+  def test_a_number_then_nil_then_a_string
+    agrees("shown = hp, then nil, then \"X\"", reads: %i[hp nils xs sums], passes: 9) do
+      hp = 0
+      nils = xs = sums = 0
+      game_loop do
+        hp += 1
+        shown = hp
+        shown = nil if hp % 3 == 0
+        shown = "X" if hp % 3 == 1
+        nils += 1 if shown.nil?
+        xs += 1 if shown == "X"
+        sums += shown if shown == 2
+      end
+    end
+  end
+
+  def test_a_picked_string_or_nil_given_to_a_field_that_holds_a_number
+    agrees("verdict.result = picked String or nil", reads: %i[hp nils bigs sums], passes: 9, on: COMPILER) do
+      hp = 0
+      nils = bigs = sums = 0
+      game_loop do
+        hp += 1
+        msg = hp > 4 ? "BIG" : nil
+        verdict = StringBesideNumbersVerdict.new(hp)
+        verdict.result = msg if hp.odd?
+        nils += 1 if verdict.result.nil?
+        bigs += 1 if verdict.result == "BIG"
+        sums += verdict.result if verdict.result == hp
+        @kept = verdict
+      end
+    end
+  end
+
+  def test_a_string_picked_or_nil_given_to_a_place_that_holds_a_number
+    agrees("shown = hp, then a picked String or nil", reads: %i[hp nils bigs sums], passes: 9) do
+      hp = 0
+      nils = bigs = sums = 0
+      game_loop do
+        hp += 1
+        msg = hp > 4 ? "BIG" : nil
+        shown = hp
+        shown = msg if hp.odd?
+        nils += 1 if shown.nil?
+        bigs += 1 if shown == "BIG"
+        sums += shown if shown == hp
       end
     end
   end
