@@ -30,7 +30,8 @@ module VBlank
       # +name+ asked of +receiver+, which holds a number or a flag as the game plays.
       def mixed_call(node, receiver, name, arguments, keywords)
         return opposite(truth(receiver)) if name == :!
-        return false if name == :nil?
+        return (receiver.nilable? ? receiver.nil_test : false) if name == :nil?
+        return mixed_compared_with_nil(receiver, name) if Walk::VALUE_COMPARES.include?(name) && arguments.size == 1 && arguments.first.nil?
         return mixed_compared_with_mixed(node, receiver, name, arguments.first) if Walk::VALUE_COMPARES.include?(name) && arguments.one? && mixed?(arguments.first)
 
         compared = mixed_compare_kind(node, name, arguments)
@@ -40,12 +41,47 @@ module VBlank
             name == :!=
           elsif holds_number
             apply(node, receiver.number, name, arguments, keywords)
-          elsif true.respond_to?(name)
-            apply(node, receiver.flag, name, arguments, keywords)
+          elsif receiver.nilable?
+            mixed_flag_or_nil_call(node, receiver, name, arguments, keywords, compared)
           else
-            @builder.stop_here!("#{place(node)}: undefined method '#{name}' for true or false (NoMethodError)")
+            mixed_flag_call(node, receiver, name, arguments, keywords)
           end
         end
+      end
+
+      # +name+ asked of the true or false +receiver+ holds. The game stops where true or false has
+      # no such method.
+      def mixed_flag_call(node, receiver, name, arguments, keywords)
+        return apply(node, receiver.flag, name, arguments, keywords) if true.respond_to?(name)
+
+        @builder.stop_here!("#{place(node)}: undefined method '#{name}' for true or false (NoMethodError)")
+      end
+
+      # +name+ asked of +receiver+ where it holds true, false or nil: the byte says which.
+      def mixed_flag_or_nil_call(node, receiver, name, arguments, keywords, compared)
+        played_branch(node, receiver.nil_test, [], wanted: true, answer_name: :mixed_answer) do |holds_nil|
+          if holds_nil
+            if compared
+              # nil is never equal to true or false.
+              name == :!=
+            elsif nil.respond_to?(name)
+              apply(node, nil, name, arguments, keywords)
+            else
+              @builder.stop_here!("#{place(node)}: undefined method '#{name}' for nil (NoMethodError)")
+            end
+          else
+            mixed_flag_call(node, receiver, name, arguments, keywords)
+          end
+        end
+      end
+
+      # `receiver == nil` and its relatives: a test of the byte where the place may hold nil, and
+      # never equal where it may not.
+      def mixed_compared_with_nil(receiver, name)
+        same = receiver.nilable? ? receiver.nil_test : false
+        return same unless name == :!=
+
+        same.is_a?(DSL::Condition) ? opposite(same) : !same
       end
 
       # The operators that take a number and the ones that order it, whose answer Ruby stops on
@@ -63,6 +99,15 @@ module VBlank
         return Walk::NOT_ANSWERED unless arguments.one? && keywords.empty? && %i[number fraction flag].include?(kind) && (comparing || ARITHMETIC.include?(name) || ORDERING.include?(name))
 
         other = arguments.first
+        if other.nilable?
+          # nil is never equal to a number or to true or false, and stops arithmetic and ordering.
+          return played_branch(node, other.nil_test, [], wanted: true, answer_name: :mixed_answer) do |holds_nil|
+            if !holds_nil then mixed_argument_call(node, receiver, name, [other.without_nil], keywords)
+            elsif comparing then name == :!=
+            else @builder.stop_here!(mixed_flag_operand_message(node, receiver, name, "nil"))
+            end
+          end
+        end
         played_branch(node, other.number_test, [], wanted: true, answer_name: :mixed_answer) do |holds_number|
           if comparing && (kind == :flag) == holds_number
             # A number is never equal to true or false, and a flag never to a number.
@@ -80,16 +125,18 @@ module VBlank
       end
 
       # What Ruby says where a number is combined with true or false by +name+.
-      def mixed_flag_operand_message(node, receiver, name)
+      def mixed_flag_operand_message(node, receiver, name, operand = "true or false")
         written = receiver.is_a?(DSL::Value) && receiver.fraction? ? "Float" : "Integer"
-        return "#{place(node)}: comparison of #{written} with true or false failed (ArgumentError)" if ORDERING.include?(name)
+        return "#{place(node)}: comparison of #{written} with #{operand} failed (ArgumentError)" if ORDERING.include?(name)
 
-        "#{place(node)}: true or false can't be coerced into #{written} (TypeError)"
+        "#{place(node)}: #{operand} can't be coerced into #{written} (TypeError)"
       end
 
       # +name+, `==` or a relative, asked of +receiver+ with +other+, which holds a number or a flag
       # too: the byte of each is asked, and two of one kind are compared as that kind.
       def mixed_compared_with_mixed(node, receiver, name, other)
+        refuse_not_built!(node, "Two values that are true or false, a number or nil, compared with each other,") if receiver.nilable? || other.nilable?
+
         played_branch(node, receiver.number_test, [], wanted: true, answer_name: :mixed_answer) do |holds_number|
           played_branch(node, other.number_test, [], wanted: true, answer_name: :mixed_answer) do |other_holds_number|
             if holds_number != other_holds_number

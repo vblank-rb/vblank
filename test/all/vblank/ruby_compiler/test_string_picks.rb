@@ -158,6 +158,70 @@ class TestStringPicks < Minitest::Test
     end
   end
 
+  def test_a_picked_string_that_may_be_nil_is_asked
+    agrees("msg = nil, then a String", reads: %i[hp nils sizes presents], passes: 8) do
+      screen :bitmap
+      hp = 0
+      nils = 0
+      sizes = 0
+      presents = 0
+      game_loop do
+        hp = (hp + 1) % 4
+        msg = nil
+        msg = "HI" if hp == 1
+        msg = "THERE" if hp == 2
+        nils += 1 if msg.nil?
+        presents += 1 if msg
+        sizes += msg.size if msg
+        nils += 10 if msg == nil
+        presents += 10 if msg == "HI"
+        draw_text msg, 10, 10, :white if msg
+      end
+    end
+  end
+
+  def test_a_string_kept_across_passes_may_be_given_nil
+    agrees("label kept, then nil", reads: %i[hp nils sizes], passes: 8) do
+      hp = 0
+      nils = 0
+      sizes = 0
+      label = "OK"
+      game_loop do
+        hp = (hp + 1) % 4
+        label = nil if hp == 2
+        label = "BACK" if hp == 3
+        nils += 1 if label.nil?
+        sizes += label.size unless label.nil?
+      end
+    end
+  end
+
+  def test_a_picked_string_that_is_nil_stops_the_game_where_it_is_drawn
+    stops("draw_text nil", /draw_text draws words/, passes: 3) do
+      screen :bitmap
+      hp = 0
+      game_loop do
+        hp += 1
+        msg = nil
+        msg = "HI" if hp == 1
+        draw_text msg, 10, 10, :white
+      end
+    end
+  end
+
+  def test_a_picked_string_that_may_be_nil_is_asked_with_a_safe_call
+    agrees("msg&.size || 0", reads: %i[hp sizes], passes: 6) do
+      hp = 0
+      sizes = 0
+      game_loop do
+        hp = (hp + 1) % 3
+        msg = nil
+        msg = "HELLO" if hp == 1
+        sizes += msg&.size || 0
+      end
+    end
+  end
+
   def test_a_field_picked_from_two_strings
     agrees("@msg of an object", reads: %i[hp sizes wins], passes: 8) do
       hp = 0

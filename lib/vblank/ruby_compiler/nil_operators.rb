@@ -455,6 +455,8 @@ module VBlank
         receiver = value(node.receiver)
         return nil if receiver.nil?
 
+        return safe_call_on_words(node, receiver, test) if receiver.is_a?(Kinds::Words) && receiver.strings.include?(nil)
+
         unless or_nil?(receiver)
           note_nil_asked(receiver)
           answer = call_on(node, taken(receiver))
@@ -469,6 +471,20 @@ module VBlank
 
         answer = played_branch(spot_of(node.call_operator_loc), present, [node.arguments, node.block], wanted: !unused?(node)) do |holds|
           call.call.tap { |given| discard_answer(node, given) } if holds
+        end
+        test ? truth(answer) : answer
+      end
+
+      # `words&.name` where +words+ may be nil: the call is made only on the Strings it holds when
+      # it is not nil.
+      def safe_call_on_words(node, words, test)
+        present = words_truth(words)
+        strings = words.strings.compact
+        return nil if strings.empty?
+
+        held = Kinds::Words.new(handle: words.handle, strings: strings.freeze, source: words.source)
+        answer = played_branch(spot_of(node.call_operator_loc), present, [node.arguments, node.block], wanted: !unused?(node)) do |holds|
+          call_on(node, held).tap { |given| discard_answer(node, given) } if holds
         end
         test ? truth(answer) : answer
       end

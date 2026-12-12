@@ -44,6 +44,16 @@ module VBlank
           new(builder, handle, site).tap { |made| made.note_known(start) }
         end
 
+        # A place that holds nil at power-on or where it is made, and Strings after: nil is one more
+        # entry of the table, as a String is.
+        def self.holding_nil(builder, name, site, counted:)
+          name = builder.reserve_free_variable_name(builder.compiled_places.name_beside_setup(name))
+          handle = builder.var(name, builder.words_number(nil, nil), width: :byte)
+          builder.note_variable_with_no_var_line(handle.name)
+          builder.note_pass_local(handle.name) unless counted
+          new(builder, handle, site).tap { |made| made.note_known(nil) }.tap { |made| made.note_set_each_pass unless counted }
+        end
+
         # Is +value+ a String the game keeps as one of several?
         def self.holds?(value) = value.instance_of?(String) || value.is_a?(Words)
 
@@ -67,8 +77,7 @@ module VBlank
         end
 
         def write(value, place)
-          raise Refused.not_built_yet(place, "A place that holds a String, then is given nil,") if value.nil?
-          refuse_other_kind!(value, place) unless WordsVariable.holds?(value)
+          refuse_other_kind!(value, place) unless value.nil? || WordsVariable.holds?(value)
 
           known = value.is_a?(Words) ? value.strings : [value]
           known.each { |each| note_given(each, place) }

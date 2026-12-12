@@ -21,12 +21,26 @@ module VBlank
       # +name+ asked of +receiver+ with +arguments+, one of which (or the receiver) is picked.
       def words_call(node, receiver, name, arguments, keywords)
         return words_test(node, receiver, name, arguments.first) if words_compared?(receiver, name, arguments, keywords)
-        return false if receiver.is_a?(Kinds::Words) && %i[nil? !].include?(name) && arguments.empty?
+        return words_nil_test(receiver) if receiver.is_a?(Kinds::Words) && %i[nil? !].include?(name) && arguments.empty?
 
         wanted = choice_answer_wanted?(node, name)
         words_dispatch(node, first_words(receiver, arguments), wanted: wanted) do |known|
           words_known_call(node, receiver, name, arguments, keywords, known)
         end
+      end
+
+      # Is +words+ nil: a test of its number where it may be, or never.
+      def words_nil_test(words)
+        words.consume!
+        return false unless words.strings.include?(nil)
+
+        words.handle == @builder.words_number(nil, nil)
+      end
+
+      # Ruby's truth of +words+: only nil is not true.
+      def words_truth(words)
+        test = words_nil_test(words)
+        test.is_a?(DSL::Condition) ? opposite(test) : true
       end
 
       def first_words(receiver, arguments) = [receiver, *arguments].find { |given| words?(given) }
@@ -36,12 +50,19 @@ module VBlank
         at = words?(receiver) ? nil : arguments.index { |given| words?(given) }
         receiver = known if at.nil?
         arguments = arguments.each_with_index.map { |given, each| each == at ? known : given } unless at.nil?
-        apply(node, receiver, name, arguments, keywords)
+        return apply(node, receiver, name, arguments, keywords) unless known.nil?
+
+        # A verb given nil raises in Ruby, which stops the game on the passes the place holds nil.
+        begin
+          apply(node, receiver, name, arguments, keywords)
+        rescue ArgumentError, TypeError => e
+          @builder.stop_here!("#{place(node)}: #{e.message} (#{e.class})")
+        end
       end
 
       def words_compared?(receiver, name, arguments, keywords)
-        keywords.empty? && arguments.one? && %i[== != === eql?].include?(name) &&
-          [receiver, arguments.first].all? { |given| words?(given) || given.instance_of?(String) }
+        keywords.empty? && arguments.size == 1 && %i[== != === eql?].include?(name) &&
+          [receiver, arguments.first].all? { |given| words?(given) || given.instance_of?(String) || given.nil? }
       end
 
       # `one == other` of two Strings, either picked: a test of their numbers, or known where
@@ -69,7 +90,7 @@ module VBlank
         if words?(subject) && given.is_a?(Module)
           return given === "" # rubocop:disable Style/CaseEquality -- Ruby's own test of a `when`
         end
-        return false unless [subject, given].all? { |each| words?(each) || each.instance_of?(String) }
+        return false unless [subject, given].all? { |each| words?(each) || each.instance_of?(String) || each.nil? }
 
         truth(words_test(condition, subject, :==, given))
       end

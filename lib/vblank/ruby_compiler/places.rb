@@ -100,6 +100,10 @@ module VBlank
       # byte beside the number that says which it holds.
       MixedPlace = Data.define(:site)
 
+      # A place that holds true or false, a whole number and nil (Kinds::Mixed with nilable): the
+      # next build keeps nil as a third value of the byte beside the number.
+      MixedNilPlace = Data.define(:site)
+
       # A String a place that holds one of several known Strings is given somewhere in the game
       # (Kinds::WordsVariable), known by the place's +site+ the same way, so the next build holds
       # every String the place is given from its start, and a read before a later write sees it.
@@ -478,6 +482,12 @@ module VBlank
       def mixed?(site) = (key = MixedPlace.new(site: site)) && (@known.include?(key) || @written.include?(key))
 
       def note_mixed(site) = @written << MixedPlace.new(site: site)
+
+      # May the place at +site+ hold nil beside true or false and a whole number, as far as the
+      # build has seen?
+      def mixed_nil?(site) = (key = MixedNilPlace.new(site: site)) && (@known.include?(key) || @written.include?(key))
+
+      def note_mixed_nil(site) = @written << MixedNilPlace.new(site: site)
 
       # The Strings the place at +site+ has been given, as far as the build has seen, in the order
       # they were found.

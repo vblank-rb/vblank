@@ -4,7 +4,8 @@ module VBlank
   module RubyCompiler
     module Kinds
       # A value the game works out that is true or false at one moment and a whole number at
-      # another: a place read that was given both (`alive = true`, then `alive = hp`).
+      # another, and nil where the place may hold it too (NIL): a place read that was given both
+      # (`alive = true`, then `alive = hp`).
       #
       # ### What the console keeps
       #
@@ -22,13 +23,26 @@ module VBlank
         # What the kind byte holds where the place holds a whole number.
         NUMBER = 1
 
+        # What the kind byte holds where the place holds nil, in a place that may.
+        NIL = 2
+
         attr_reader :handle, :tag
 
-        def initialize(builder, handle, tag)
+        # +nilable+ where the place may hold nil too: its handle is 0 then, and its byte NIL.
+        def initialize(builder, handle, tag, nilable: false)
           @builder = builder
           @handle = handle
           @tag = tag
+          @nilable = nilable
         end
+
+        def nilable? = @nilable
+
+        # The same place read where it is known not to be nil.
+        def without_nil = Mixed.new(@builder, @handle, @tag)
+
+        # A test of whether the place holds nil now.
+        def nil_test = DSL::Condition.new(@builder, IR::Build.binop(:==, @tag.node, IR::Build.int(NIL)))
 
         # A test of whether the place holds a whole number now.
         def number_test = DSL::Condition.new(@builder, IR::Build.binop(:==, @tag.node, IR::Build.int(NUMBER)))

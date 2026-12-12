@@ -35,6 +35,7 @@ module VBlank
         case given
         when Kinds::OrNil then or_nil_truth(given)
         when Kinds::Mixed then given.truth
+        when Kinds::Words then words_truth(given)
         when DSL::Condition then given
         when DSL::Value
           return Kinds::Variable.new(@builder, given, :flag).read if given.boolean?

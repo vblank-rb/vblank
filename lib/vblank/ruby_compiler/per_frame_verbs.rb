@@ -1073,6 +1073,8 @@ module VBlank
       def note_or_nil(site) = @ruby_compiler_places.note_or_nil(site)
       def mixed?(site) = @ruby_compiler_places.mixed?(site)
       def note_mixed(site) = @ruby_compiler_places.note_mixed(site)
+      def mixed_nil?(site) = @ruby_compiler_places.mixed_nil?(site)
+      def note_mixed_nil(site) = @ruby_compiler_places.note_mixed_nil(site)
       def words_at(site) = @ruby_compiler_places.words_at(site)
       def note_words(site, words) = @ruby_compiler_places.note_words(site, words)
       def held_kind(site, place) = @ruby_compiler_places.held_kind(site, place)

@@ -382,4 +382,59 @@ class TestFlagThenNumber < Minitest::Test
       end
     end
   end
+
+  def test_a_local_given_true_a_number_and_nil_is_asked_each_kind
+    agrees("alive = true, hp, nil", reads: %i[hp nils nums flags nots], passes: 8) do
+      hp = 0
+      nils = 0
+      nums = 0
+      flags = 0
+      nots = 0
+      game_loop do
+        hp = (hp + 1) % 4
+        alive = true
+        alive = hp if hp == 1
+        alive = nil if hp == 2
+        nils += 1 if alive.nil?
+        nums += alive if alive.is_a?(Integer)
+        flags += 1 if alive == true
+        nots += 1 unless alive
+        nils += 10 if alive == nil
+        nums += 100 if alive == 1
+        nots += 100 if alive != nil
+      end
+    end
+  end
+
+  def test_a_local_that_starts_nil_then_is_given_true_and_a_number
+    agrees("alive = nil, true, hp", reads: %i[hp nils nums flags], passes: 8) do
+      hp = 0
+      nils = 0
+      nums = 0
+      flags = 0
+      game_loop do
+        hp = (hp + 1) % 4
+        alive = nil
+        alive = true if hp == 1
+        alive = hp if hp == 3
+        nils += 1 if alive.nil?
+        nums += alive if alive == 3
+        flags += 1 if alive == true
+      end
+    end
+  end
+
+  def test_a_number_added_to_a_place_that_may_be_nil_stops_the_game
+    stops("1 + alive where alive is nil", /nil can't be coerced into Integer/, passes: 4) do
+      hp = 0
+      total = 0
+      game_loop do
+        hp += 1
+        alive = true
+        alive = hp if hp == 1
+        alive = nil if hp == 2
+        total += 1 + alive
+      end
+    end
+  end
 end

@@ -210,6 +210,7 @@ module VBlank
 
             value.kind
           when ObjectRoom then value.kind.name
+          when String then :words
           when Made
             # A thing of an Array drawn as sprites is kept by nothing past the pass.
             value.room.refuse_kept! if value.in_room? && value.room.is_a?(PoolRoom)
@@ -229,8 +230,11 @@ module VBlank
         # no line has made in this build yet, and no build before told of (the next one will).
         def variable_of(kind)
           return ChoiceVariable.new(@builder, @name, @site, counted: @counted) if kind == :choice
+          return WordsVariable.holding_nil(@builder, @name, @site, counted: @counted) if kind == :words
 
           name = @builder.reserve_free_variable_name(@builder.compiled_places.name_beside_setup(@name))
+          return mixed_nil_variable(name, kind) if %i[flag number].include?(kind) && @builder.mixed_nil?(@site)
+
           case kind
           when MadeKind then MadeVariable.absent(@builder, name, kind, @site)
           when ThingKind then ThingReference.new(@builder, name, @builder.declared_pool_named(kind.pool_name), site: @site, or_nil: true)
@@ -242,6 +246,11 @@ module VBlank
             room = @builder.object_room_named(kind)
             room && ObjectReference.new(@builder, name, room, counted: @counted, start: OrNil::NIL_SLOT, or_nil: true, site: @site)
           end
+        end
+
+        # A place of true or false and a whole number that holds nil too (Mixed): nil from power-on.
+        def mixed_nil_variable(name, kind)
+          Variable.new(@builder, @builder.var(name, 0), kind, site: @site).tap { |made| made.become_mixed_nil!(nil, start_nil: true) }
         end
 
         def or_nil(handle, kind, absent: nil) = Variable.new(@builder, handle, kind, site: @site, or_nil: true, absent: absent)
