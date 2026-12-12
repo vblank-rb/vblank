@@ -125,6 +125,7 @@ module VBlank
           end
         end
         words.source.while_read { sides.call(words.strings) }
+        answer.note_derived_from(words.source) if answer.is_a?(Kinds::WordsVariable)
         wanted ? answer&.read : nil
       end
     end

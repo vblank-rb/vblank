@@ -145,6 +145,73 @@ class TestStringPicks < Minitest::Test
     end
   end
 
+  def test_a_string_made_from_itself_is_refused_in_each_way_of_writing_it
+    refused("label = label + \"b\"", /keep a number and pick the String/) do
+      screen :bitmap
+      label = "a"
+      game_loop { label = label + "b" }
+    end
+    refused("label << \"b\"", /keep a number and pick the String/) do
+      screen :bitmap
+      label = +"a"
+      game_loop { label << "b" }
+    end
+    refused("label = \"\#{label}b\"", /keep a number and pick the String/) do
+      screen :bitmap
+      label = "a"
+      game_loop { label = "#{label}b" }
+    end
+    refused("label = \"b\" + label under a test", /keep a number and pick the String/) do
+      screen :bitmap
+      hp = 0
+      label = "a"
+      game_loop do
+        hp += 1
+        label = "b" + label if hp > 1
+      end
+    end
+  end
+
+  def test_a_string_each_pass_made_longer_from_a_pick_of_that_pass_is_built
+    agrees("msg = pick; msg += \"!\" each pass", reads: %i[hp sizes wins], passes: 6) do
+      hp = 0
+      sizes = 0
+      wins = 0
+      game_loop do
+        hp += 1
+        msg = hp.odd? ? "WIN" : "LOSE"
+        msg += "!"
+        sizes += msg.size
+        wins += 1 if msg == "WIN!"
+      end
+    end
+  end
+
+  def test_an_array_item_and_a_field_made_longer_from_themselves_are_refused
+    refused("names[0] += \"b\"", /keep a number and pick the String/) do
+      names = ["a", "b"]
+      game_loop { names[0] += "b" }
+    end
+    refused("item.label += \"b\"", /keep a number and pick the String/) do
+      item = Struct.new(:label).new("a")
+      game_loop { item.label += "b" }
+    end
+  end
+
+  def test_a_string_made_from_itself_that_does_not_grow_is_built
+    agrees("label = label.upcase and a shorter label", reads: %i[hp sizes], passes: 6) do
+      hp = 0
+      sizes = 0
+      label = "Ab"
+      game_loop do
+        hp += 1
+        label = label.upcase
+        label = "x" if hp == 3
+        sizes += label.size
+      end
+    end
+  end
+
   def test_a_string_kept_across_passes_and_read_before_a_later_write
     agrees("b = label before label = \"LOW\"", reads: %i[hp sizes], passes: 8) do
       hp = 3

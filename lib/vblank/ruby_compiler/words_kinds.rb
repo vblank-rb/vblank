@@ -20,13 +20,14 @@ module VBlank
       Words = Data.define(:handle, :strings, :source) do
         # The read is used: the Strings the place may hold are now fixed.
         def consume! = source.note_consumed
+
+        # Was this String worked out from a read of +place+ (a call on it, or an answer built from
+        # such an answer)? Only a String made by a call has the answer of one in its source.
+        def made_from?(place) = source.is_a?(WordsVariable) && source.derived_from?(place)
       end
 
       # A place that holds one of several known Strings: the number of the String, in a byte.
       class WordsVariable < Variable
-        # The most Strings one place holds: more is a String made from itself, over and over.
-        MOST_STRINGS = 64
-
         # A local of the pass, or a test's answer, given +value+, a String or Words.
         def self.made(builder, name, value, place, site)
           name = builder.compiled_places.name_beside_setup(name)
@@ -54,6 +55,11 @@ module VBlank
           new(builder, handle, site).tap { |made| made.note_known(nil) }.tap { |made| made.note_set_each_pass unless counted }
         end
 
+        # What a place with no site of its own is known by from one build of the game to the next:
+        # the file and line that makes it, so a String given to it after a read is named in a later
+        # build (Places::WordsPlace).
+        def self.site_of_line(place) = [:written_at, place.to_s].freeze
+
         # Is +value+ a String the game keeps as one of several?
         def self.holds?(value) = value.instance_of?(String) || value.is_a?(Words)
 
@@ -62,6 +68,21 @@ module VBlank
           @strings = site ? builder.words_at(site) : []
           @consumed = false
           @being_read = 0
+          @derived_from = []
+        end
+
+        # The Strings the place may hold now.
+        def held = @strings
+
+        # The places a call read to work out the String this place holds: this place is an answer.
+        attr_reader :derived_from
+
+        # Was this place's String worked out from a read of +place+, or of an answer built from it?
+        def derived_from?(place) = @derived_from.include?(place)
+
+        # This place is the answer of a call on a read of +place+.
+        def note_derived_from(place)
+          @derived_from |= [place, *(place.derived_from if place.is_a?(WordsVariable))]
         end
 
         def read
@@ -79,6 +100,8 @@ module VBlank
         def write(value, place)
           refuse_other_kind!(value, place) unless value.nil? || WordsVariable.holds?(value)
 
+          WordsVariable.refuse_growth_from_itself!(place, value, self, @strings) unless written_in_order_this_pass?
+          note_derived_from(value.source) if value.is_a?(Words) && value.source.is_a?(WordsVariable) && !value.source.equal?(self)
           known = value.is_a?(Words) ? value.strings : [value]
           known.each { |each| note_given(each, place) }
           value.consume! if value.is_a?(Words)
@@ -87,18 +110,31 @@ module VBlank
         end
 
         # +words+ may be held from here on. One a line has already used the place for makes the game
-        # built again from the start knowing it, so each read of the place walks it. A place with
-        # no site to be known by cannot be built again, so a read already made refuses it.
+        # built again from the start knowing it, so each read of the place walks it.
         private def note_given(words, place)
           return if @strings.include?(words)
 
-          WordsVariable.refuse_unending!(place) if @being_read.positive? || @strings.size >= MOST_STRINGS
-          if @consumed && @site
-            @builder.note_words(@site, words)
-          elsif @consumed
-            raise Refused.not_built_yet(place, "A String given to a place after a line has used the place,")
-          end
+          WordsVariable.refuse_unending!(place) if @being_read.positive?
+          @builder.note_words(@site, words) if @consumed && !written_in_order_this_pass?
           @strings << words
+        end
+
+        # Does a read before this write see only what was written before it? So it does in a local
+        # made again on each pass, outside a loop the game runs: its Strings in the order of the
+        # lines, so a String given after a read never reaches the read.
+        private def written_in_order_this_pass?
+          @set_each_pass && !@builder.walking_body&.in_played_loop?
+        end
+
+        # The place +source+ is given +value+. A String worked out from a read of that place that
+        # is longer than any it holds (`label += "b"`, `label = "b" + label`) is a longer one each
+        # pass, for as long as the game plays. A String that is not longer (`label.upcase`) comes
+        # from Strings of a size the place already holds, so there are only so many.
+        def self.refuse_growth_from_itself!(place, value, source, held)
+          return unless value.is_a?(Words) && value.made_from?(source)
+
+          longest = held.compact.map(&:size).max || 0
+          refuse_unending!(place) if value.strings.compact.any? { |words| words.size > longest }
         end
 
         # The place is given a String made from what it holds: a longer one each pass.
@@ -113,11 +149,16 @@ module VBlank
         # Runs the block, which works out a call from a read of the place: a String the place is
         # given in it is made from itself.
         def while_read
-          @being_read += 1
+          reading = [self, *@derived_from.grep(WordsVariable)]
+          reading.each { |place| place.change_being_read(1) }
           yield
         ensure
-          @being_read -= 1
+          reading.each { |place| place.change_being_read(-1) }
         end
+
+        # Counts a call being worked out from this place, or from a place that is a copy of it.
+        # Public for #while_read, which asks it of the places a read is a copy of.
+        def change_being_read(by) = @being_read += by
 
         def increase!(_amount) = raise(IR::InvariantError, "a String has no number to increase")
         def decrease!(_amount) = raise(IR::InvariantError, "a String has no number to decrease")

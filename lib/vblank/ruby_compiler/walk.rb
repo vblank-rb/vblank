@@ -193,6 +193,9 @@ module VBlank
       # sets there may or may not happen as the game plays (Kinds::FixedField#write asks).
       def on_played_side? = @played_depth.positive?
 
+      # Is the walk in a loop the game runs (a `while`, or a block it runs again and again)?
+      def in_played_loop? = @loops.any?(&:played)
+
       # The `func` or `scene` this walk is the body of, or nil for the game loop.
       attr_reader :routine
 
@@ -1082,9 +1085,23 @@ module VBlank
       # played text, is a part.
       def text_of(node)
         pieces = node.parts.flat_map { |part| text_pieces(part) }
+        return picked_strings_joined(node, pieces) if pieces.any? { |piece| words?(piece) }
         return pieces.join unless pieces.any? { |piece| piece.is_a?(DSL::Value) || piece.is_a?(PlayedText) }
 
         played_text_of(node, pieces)
+      end
+
+      # The text of +pieces+ where one is a picked String (Kinds::Words): the pieces added one after
+      # another as `+` adds them, so each String the place may hold gives its own text.
+      def picked_strings_joined(node, pieces)
+        unless pieces.all? { |piece| piece.is_a?(String) || words?(piece) }
+          refuse_not_built!(node, "A String with a picked String and a number the game works out in it")
+        end
+        if pieces.any? { |piece| words?(piece) && piece.strings.include?(nil) }
+          refuse_not_built!(node, "A String with a picked String that may be nil in it")
+        end
+
+        pieces.reject { |piece| piece == "" }.reduce { |text, piece| apply(node, text, :+, [piece], {}) } || ""
       end
 
       # The pieces of one part of a String: Strings, and the numbers the game changes (DSL::Value).
@@ -1103,7 +1120,7 @@ module VBlank
       def text_piece(part)
         written = part.is_a?(Prism::EmbeddedVariableNode) ? part.variable : part.statements
         given = written && settled(value(written), part)
-        return given if (given.is_a?(DSL::Value) && Kinds.of(given) == :number) || given.is_a?(PlayedText)
+        return given if (given.is_a?(DSL::Value) && Kinds.of(given) == :number) || given.is_a?(PlayedText) || words?(given)
 
         known_part_given(part, given)
       end
@@ -1372,6 +1389,14 @@ end
         node.statements && value(node.statements)
       end
 
+      # Is +node+ `label << x` (or `concat`) on a String the game keeps in a name? Per-frame code
+      # runs for as long as the game plays, so the String is longer each pass. A walk of a routine
+      # or a `once` that runs while the game plays is not that (Builder#lines_left_out?).
+      def string_appended_to_a_place?(node, receiver, name)
+        %i[<< concat].include?(name) && receiver.instance_of?(String) && node.is_a?(Prism::CallNode) && @builder.lines_left_out? &&
+          !node.receiver.is_a?(Prism::StringNode) && !node.receiver.is_a?(Prism::InterpolatedStringNode)
+      end
+
       # A call to +name+ on +receiver+ made at +node+: a verb or a handle's method, a pure core
       # method on known inputs, or a core operator with a played side. Nothing else runs while
       # building.
@@ -1387,6 +1412,7 @@ end
         return library_slot_store(receiver, arguments) if library_slot_written?(receiver, name, arguments)
         return library_call(node, receiver, name, arguments, keywords) if library_known_call?(receiver, name, arguments, keywords)
         return stand_in_call(node, receiver, name, arguments, keywords) if StandIns.answers?(receiver)
+        Kinds::WordsVariable.refuse_unending!(place(node)) if string_appended_to_a_place?(node, receiver, name)
         return played_text_call(node, receiver, name, arguments, keywords) if played_text_asked?(receiver, name, arguments)
         return scene_update(node, receiver, arguments, keywords) if name == :update && @builder.scene_object_name(receiver)
 

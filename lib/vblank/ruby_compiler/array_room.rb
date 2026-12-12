@@ -523,11 +523,12 @@ end
       # +value+, a String or a picked one, may be an item from here on. One a line has read an
       # item for makes the game built again knowing it, so each read walks it.
       private def note_words_given(value)
+        Kinds::WordsVariable.refuse_growth_from_itself!(place, value, self, @words)
         value.consume! if value.is_a?(Kinds::Words)
         (value.is_a?(Kinds::Words) ? value.strings : [value]).each do |words|
           next if @words.include?(words)
 
-          Kinds::WordsVariable.refuse_unending!(place) if @words_being_read.positive? || @words.size >= Kinds::WordsVariable::MOST_STRINGS
+          Kinds::WordsVariable.refuse_unending!(place) if @words_being_read.positive?
           @builder.note_words(@site, words) if @words_consumed
           @words << words
         end

@@ -831,6 +831,7 @@ end
           raise Refused.not_built_yet(place, "A field of #{kind_words} that holds a String, then is given #{Kinds::Variable.class_words(value)},")
         end
 
+        Kinds::WordsVariable.refuse_growth_from_itself!(place, value, FieldWords.new(self, name), words_of(name))
         (value.is_a?(Kinds::Words) ? value.strings : [value]).each { |words| note_words_given(name, words, place) }
         value.consume! if value.is_a?(Kinds::Words)
         slot = stepped(:slot, slot)
@@ -845,7 +846,7 @@ end
         return if known.include?(words)
 
         reading = (@words_being_read ||= Hash.new(0))[name].positive?
-        Kinds::WordsVariable.refuse_unending!(place) if reading || known.size >= Kinds::WordsVariable::MOST_STRINGS
+        Kinds::WordsVariable.refuse_unending!(place) if reading
         @builder.note_words(field_site(name), words) if (@words_consumed ||= {})[name]
         known << words
       end
