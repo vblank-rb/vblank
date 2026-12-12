@@ -80,17 +80,33 @@ class TestHashMadeEachPass < Minitest::Test
     end
   end
 
-  def test_a_hash_holding_an_array_is_refused
-    refused("h[:a] = n on { a: 1, list: [1] }", /A Hash made as the game plays, written, holding more than numbers and names/) do
-      m = n = 0
+  def test_a_hash_holding_an_array_is_written
+    agrees("h[:a] = n on { a: 1, list: [1] }", reads: %i[m o], passes: 4) do
+      m = o = n = 0
       game_loop do
         n += 1
-        h = { a: 1, list: [1] }
+        h = { a: 1, list: [1, 2] }
         h[:a] = n
-        m = h[:a]
+        h[:list][0] += n
+        m = h[:a] + h[:list][0]
+        o += h[:list].sum
       end
     end
   end
+
+  def test_a_hash_holding_an_array_that_a_test_grows
+    agrees("an Array item pushed under a test", reads: %i[m], passes: 5) do
+      m = n = 0
+      game_loop do
+        n += 1
+        h = { count: 0, list: [] }
+        h[:count] += n
+        h[:list] << n if n.odd?
+        m += h[:count] + h[:list].size
+      end
+    end
+  end
+
   # A copy of a Hash the game changes holds the numbers the Hash held when the copy was made.
   def test_a_dup_in_the_pass_keeps_what_the_hash_held
     agrees("g = h.dup, then h[:a] += 1", reads: %i[m o], passes: 3) do

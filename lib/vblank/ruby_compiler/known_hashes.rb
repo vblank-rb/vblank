@@ -123,7 +123,9 @@ module VBlank
         @places.note_made_hash(hash, [:"hash_made_on_line_#{node.location.start_line}_column_#{node.location.start_column}"])
         items = hash.dup
         hash.each_key { |key| hash[key] = made_item_start(node, items.fetch(key)) }
-        items.each { |key, item| write_hash_item(node, hash, key, item) }
+        # An Array item is a room the literal made: it is not a variable, and a line that changes it
+        # changes the room (ArrayRoom).
+        items.each { |key, item| write_hash_item(node, hash, key, item) unless kept_as_room?(item) }
         (played_present_keys(hash) - items.keys).each { |key| start_key_absent(node, hash, key) }
       end
 
@@ -138,7 +140,7 @@ module VBlank
       # it, or a number of its kind where the game works it out. A variable that started as the
       # game's own would be that variable, not a copy of it.
       def made_item_start(node, item)
-        return item unless played?(item)
+        return item if !played?(item) || kept_as_room?(item)
 
         case Kinds.of(item)
         when :number then 0
@@ -146,6 +148,9 @@ module VBlank
         else refuse_not_built!(node, "A Hash made as the game plays, written, holding more than numbers and names")
         end
       end
+
+      # Is +item+ an Array the game keeps in a room of its own (ArrayRoom)?
+      def kept_as_room?(item) = item.is_a?(ArrayRoom)
 
       # Does Ruby find +key+ by its value alone, as the keys of a Hash the walk made are found?
       def key_found_by_value?(key) = VALUE_KEYS.any? { |kind| key.instance_of?(kind) } || library_value_key?(key)
@@ -360,7 +365,7 @@ module VBlank
       # and its items are variables then. This build goes on, and is thrown away.
       def note_made_hash_written(node, hash, key, given, site)
         refuse_not_built!(node, "A Hash item at a key that is not a Symbol or a whole number, written") unless key.instance_of?(Symbol) || key.instance_of?(Integer)
-        unless hash.each_value.all? { |item| item.nil? || played?(item) || [Numeric, Symbol, TrueClass, FalseClass].any? { |kind| item.is_a?(kind) } }
+        unless hash.each_value.all? { |item| item.nil? || played?(item) || kept_as_room?(item) || [Numeric, Symbol, TrueClass, FalseClass].any? { |kind| item.is_a?(kind) } }
           refuse_not_built!(node, "A Hash made as the game plays, written, holding more than numbers and names")
         end
         @places.note_found(Places::MadeHashKey.new(site: site))
