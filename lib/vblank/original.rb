@@ -45,7 +45,7 @@ require_relative "original/step_tables"    # An unpacking routine's steps, kept 
 # The unpacking routine's handles do their work in game words, so they come in as a part of a game does.
 VBlank.require_game_file "original/copy_reader"  # The copy and the pack as the unpacking routine sees them
 VBlank.require_game_file "original/frame_rewrite"  # Each frame a game names, written again as a record of VBlank's own
-VBlank.require_game_file "original/unpacking_progress"  # The bar a shell shows while it unpacks
+require_relative "original/unpacking_progress"  # The bar a shell shows while it unpacks
 require_relative "original/shell_facts"    # What every runtime is told about a shell
 require_relative "original/shell"          # A port built with no data, which makes its pack on the player's machine
 require_relative "original/whole_game_check"  # A shell's game held to its all-in-one build over a whole tape, as C

@@ -528,6 +528,7 @@ module VBlank
     # the library folder, without `.rb`.
     LIBRARY_GAME_FILES = %w[
       effects/packs/menu
+      original/unpacking_progress
       dsl/bounds
       dsl/pixel_bounds
       dsl/spotlight
