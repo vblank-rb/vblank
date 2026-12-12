@@ -305,6 +305,37 @@ class TestStringPicks < Minitest::Test
     end
   end
 
+  def test_an_array_of_strings_given_nil
+    agrees("names[0] = nil", reads: %i[hp nils sizes], passes: 8) do
+      hp = 0
+      nils = sizes = 0
+      names = ["A", "BB"]
+      game_loop do
+        hp = (hp + 1) % 4
+        names[0] = nil if hp == 2
+        names[0] = "CCC" if hp == 3
+        nils += 1 if names[0].nil?
+        sizes += names[0].size unless names[0].nil?
+      end
+    end
+  end
+
+  def test_an_array_of_strings_that_holds_nil
+    agrees("names = [\"A\", nil]", reads: %i[hp nils sizes], passes: 8) do
+      hp = 0
+      nils = sizes = 0
+      names = ["A", nil]
+      game_loop do
+        hp = (hp + 1) % 4
+        names[1] = "DD" if hp == 2
+        names[0] = nil if hp == 3
+        nils += 1 if names[1].nil?
+        nils += 10 if names[0].nil?
+        sizes += names[1].size unless names[1].nil?
+      end
+    end
+  end
+
   def test_a_verb_on_an_array_of_strings_the_game_changes_is_refused
     refused("names.sort!", /`sort!` on an Array of Strings/) do
       names = ["B", "A"]

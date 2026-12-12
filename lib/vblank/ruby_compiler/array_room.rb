@@ -90,7 +90,7 @@ module VBlank
       def initialize(builder, array, label:, written:, settings:, learnt:, sized:, place:, site:, part_owners: [])
         @builder = builder
         @part_owners = part_owners
-        @words = [*builder.words_at(site), *array.grep(String)].uniq
+        @words = [*builder.words_at(site), *array.grep(String), *(array.any?(String) ? array.select(&:nil?) : [])].uniq
         @handles = array.select { |item| Kinds.read_only_handle?(item) }
         @words_consumed = false
         @words_being_read = 0
@@ -102,7 +102,7 @@ module VBlank
         @place = place
         @added_to = false
         @site = site
-        @array.any?(&:nil?) && builder.note_or_nil(site)
+        @array.any?(&:nil?) && !@array.any?(String) && builder.note_or_nil(site)
         # Until it is given a number, an Array of nothing but nil holds numbers of which every one is nil.
         @kind_proven = !(kind_of_items || learnt).nil?
         @kind = kind_of_items || learnt || (:number if or_nil? || mixed_nil?)
@@ -312,7 +312,7 @@ end
       # The item +item+, the number of a String, read: one of the Strings the Array may hold, and
       # nil where +with_nil+, a place past the end.
       def words_read(item, with_nil: false)
-        strings = with_nil ? [*@words, nil] : @words
+        strings = with_nil ? [*@words, nil].uniq : @words
         Kinds::Words.new(handle: stepped(item), strings: strings.dup.freeze, source: self)
       end
 
@@ -358,8 +358,9 @@ end
       # The Array is given nil, or what may be.
       def note_or_nil!
         return become_mixed_nil! if mixed?
+        return note_words_given(nil) if words?
 
-        refuse!("An Array of #{KINDS.fetch(@kind)} that is given nil, and that the game changes,") if NAMED_KINDS.include?(@kind)
+        refuse!("An Array of #{KINDS.fetch(@kind)} that is given nil, and that the game changes,") if NAMED_KINDS.include?(@kind) && !words?
         @builder.note_or_nil(@site)
         @kind ||= :number
         declare if @list.nil?
@@ -372,8 +373,11 @@ end
         refuse!("An Array that holds true or false, then whole numbers, given a value that may be nil,") if @tag && value.is_a?(Kinds::OrNil)
         @absent[at] = absent_number(value) if @absent
         @tag[at] = tag_of(value) if @tag
-        @list[at] = value.nil? && @tag ? 0 : number_of(value) unless value.nil? && !@tag
+        @list[at] = words_nil_number(value) || (value.nil? && @tag ? 0 : number_of(value)) unless value.nil? && !@tag && !words?
       end
+
+      # The number of nil in the String table, where +value+ is nil in an Array of Strings.
+      private def words_nil_number(value) = (nil_number if value.nil? && words?)
 
       # +value+ added at the end, of the kind the Array holds, or is found to hold here, or nil.
       def push(value, _place = nil)
@@ -381,7 +385,7 @@ end
         @added_to = true
         @made.each { |made| made.set_operand(:capacity, capacity) }
         absent = @absent && stepped(absent_number(value))
-        @list.push(value.nil? ? 0 : number_of(value))
+        @list.push(words_nil_number(value) || (value.nil? ? 0 : number_of(value)))
         @absent&.push(absent)
       end
 
@@ -558,7 +562,7 @@ end
         kinds = @array.compact.map { |item| ArrayRoom.kind_of_item(item) }.uniq
         refuse!("An Array that holds #{item_words(@array.compact.find { |item| ArrayRoom.kind_of_item(item).nil? })}, and that the game changes,") if kinds.include?(nil)
         refuse!("An Array that holds #{kinds.map { |each| KINDS.fetch(each) }.join(' and ')}, and that the game changes,") if kinds.size > 1
-        refuse!("An Array of #{KINDS.fetch(kinds.first)} that also holds nil, and that the game changes,") if NAMED_KINDS.include?(kinds.first) && @array.any?(&:nil?)
+        refuse!("An Array of #{KINDS.fetch(kinds.first)} that also holds nil, and that the game changes,") if NAMED_KINDS.include?(kinds.first) && kinds.first != :words && @array.any?(&:nil?)
         kinds.first
       end
 
@@ -619,7 +623,7 @@ end
       end
 
       # The numbers the list starts with: setup's items, nil a number of no meaning.
-      def start_numbers = @array.map { |item| item.nil? ? zero : (NUMBERED_KINDS.include?(ArrayRoom.kind_of_item(item)) ? number_of(item) : item) }
+      def start_numbers = @array.map { |item| item.nil? ? (words? ? nil_number : zero) : (NUMBERED_KINDS.include?(ArrayRoom.kind_of_item(item)) ? number_of(item) : item) }
 
       # The list beside the items that says which are true or false and which whole numbers.
       def declare_tag
