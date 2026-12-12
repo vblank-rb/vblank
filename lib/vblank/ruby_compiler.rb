@@ -530,6 +530,7 @@ module VBlank
       effects/packs/menu
       original/unpacking_progress
       original/packing/format
+      original/packing/gba
       dsl/bounds
       dsl/pixel_bounds
       dsl/spotlight

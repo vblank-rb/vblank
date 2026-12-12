@@ -10,7 +10,7 @@
 
 require_relative "packing/format"              # What a format declares: its name and settings
 VBlank.require_game_file "packing/block_kit"   # What a format's routine is written with
-VBlank.require_game_file "packing/gba"        # The Game Boy Advance BIOS's LZ77 and RLE
+require_relative "packing/gba"                 # The Game Boy Advance BIOS's LZ77 and RLE
 VBlank.require_game_file "packing/m4a"        # The Advance's common sound driver, MusicPlayer2000
 VBlank.require_game_file "packing/genesis"    # The Sega Genesis's Nemesis tiles and Enigma plane maps
 
