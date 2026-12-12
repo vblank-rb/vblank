@@ -437,4 +437,127 @@ class TestFlagThenNumber < Minitest::Test
       end
     end
   end
+
+  def test_a_field_given_true_a_number_and_nil_is_asked_each_kind
+    agrees("box.held = true, hp, nil", reads: %i[hp nils nums flags total], passes: 10, on: COMPILER) do
+      hp = 0
+      nils = nums = flags = total = 0
+      game_loop do
+        hp = (hp + 1) % 5
+        box = FlagThenNumberBox.new(true)
+        box.held = hp if hp == 1 || hp == 3
+        box.held = nil if hp == 2
+        nils += 1 if box.held.nil?
+        nils += 10 if box.held == nil
+        flags += 1 if box.held == true
+        nums += 1 if box.held == 3
+        total += box.held + 1 if box.held == 1
+        total += 100 if box.held
+        @kept = box
+      end
+    end
+  end
+
+  def test_a_struct_member_given_true_a_number_and_nil_is_asked_each_kind
+    agrees("pair.left = true, hp, nil", reads: %i[hp nils nums flags total], passes: 10, on: COMPILER) do
+      hp = 0
+      nils = nums = flags = total = 0
+      game_loop do
+        hp = (hp + 1) % 5
+        pair = FlagThenNumberPair.new(true, hp)
+        pair.left = hp if hp == 1 || hp == 3
+        pair.left = nil if hp == 2
+        nils += 1 if pair.left.nil?
+        nils += 10 if pair.left == nil
+        flags += 1 if pair.left == true
+        nums += 1 if pair.left == 3
+        total += pair.left + 1 if pair.left == 1
+        total += 100 if pair.left
+        @kept = pair
+      end
+    end
+  end
+
+  def test_a_number_added_to_a_field_that_is_nil_stops_the_game
+    stops("1 + box.held where held is nil", /nil can't be coerced into Integer/, passes: 4, on: COMPILER) do
+      hp = 0
+      total = 0
+      game_loop do
+        hp += 1
+        box = FlagThenNumberBox.new(true)
+        box.held = hp if hp == 1
+        box.held = nil if hp == 2
+        total += 1 + box.held
+        @kept = box
+      end
+    end
+  end
+
+  def test_an_array_item_given_true_a_number_and_nil_is_asked_each_kind
+    agrees("answers[0] = true, hp, nil", reads: %i[hp nils nums flags total], passes: 10, on: COMPILER) do
+      answers = [0, 0]
+      hp = 0
+      nils = nums = flags = total = 0
+      game_loop do
+        hp = (hp + 1) % 5
+        answers[0] = hp if hp == 1 || hp == 3
+        answers[0] = nil if hp == 2
+        answers[0] = true if hp == 4
+        nils += 1 if answers[0].nil?
+        nils += 10 if answers[0] == nil
+        flags += 1 if answers[0] == true
+        nums += 1 if answers[0] == 3
+        total += answers[0] + 1 if answers[0] == 1
+        total += 100 if answers[0]
+      end
+    end
+  end
+
+  def test_a_number_added_to_an_array_item_that_is_nil_stops_the_game
+    stops("1 + answers[0] where it is nil", /nil can't be coerced into Integer/, passes: 4, on: COMPILER) do
+      answers = [0, 0]
+      hp = 0
+      total = 0
+      game_loop do
+        hp += 1
+        answers[0] = hp if hp == 1
+        answers[0] = nil if hp == 2
+        total += 1 + answers[0]
+      end
+    end
+  end
+
+  def test_a_field_that_starts_nil_then_is_given_true_and_a_number
+    agrees("box.held = nil, true, hp", reads: %i[hp nils nums flags], passes: 10, on: COMPILER) do
+      hp = 0
+      nils = nums = flags = 0
+      game_loop do
+        hp = (hp + 1) % 5
+        box = FlagThenNumberBox.new(nil)
+        box.held = true if hp == 1
+        box.held = hp if hp == 3
+        nils += 1 if box.held.nil?
+        flags += 1 if box.held == true
+        nums += box.held if box.held == 3
+        @kept = box
+      end
+    end
+  end
+
+  def test_an_array_of_flags_given_a_number_then_nil
+    agrees("flags[0] = hp, then nil", reads: %i[hp nils nums trues], passes: 10, on: COMPILER) do
+      flags = [false, true]
+      hp = 0
+      nils = nums = trues = 0
+      game_loop do
+        hp = (hp + 1) % 5
+        flags[0] = hp if hp == 3
+        flags[0] = nil if hp == 2
+        flags[0] = true if hp == 4
+        nils += 1 if flags[0].nil?
+        trues += 1 if flags[0] == true
+        nums += flags[0] if flags[0] == 3
+      end
+    end
+  end
 end

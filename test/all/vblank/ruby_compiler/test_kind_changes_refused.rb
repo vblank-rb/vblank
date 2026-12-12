@@ -3,10 +3,10 @@
 require "test_helper"
 require "ruby_answers"
 
-# A place the game changes keeps one kind of value where it is a Hash or an Array. Another kind is
-# refused saying what to write. (True or false, then a number, is built in a local, a field and an
-# Array item: test_flag_then_number.rb. A String picked from Strings known while building is built
-# in a local: test_string_picks.rb.)
+# A place the game changes keeps one kind of value where it is a Hash or an Array. Another kind
+# is refused saying what to write. (True or false, then a number, and nil beside them, is built
+# in a local, a field and an Array item: test_flag_then_number.rb. A String picked from Strings
+# known while building is built in a local: test_string_picks.rb.)
 class TestKindChangesRefused < Minitest::Test
   include RubyAnswers
 

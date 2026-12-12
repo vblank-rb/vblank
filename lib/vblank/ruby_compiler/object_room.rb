@@ -275,8 +275,12 @@ SEARCH_FROM_CURSOR_AT = 16
         end
       end
 
-      # May the field +name+ hold nil?
-      def or_nil?(name) = @builder.or_nil?(field_site(name))
+      # May the field +name+ hold nil, beside one kind of value? A field that holds nil beside
+      # true or false and a whole number keeps nil as a value of its byte instead (#mixed_nil?).
+      def or_nil?(name) = @builder.or_nil?(field_site(name)) && !mixed_nil?(name)
+
+      # May the field +name+ hold nil beside true or false and a whole number (a nilable Mixed)?
+      def mixed_nil?(name) = @builder.mixed_nil?(field_site(name))
 
       # May the field +name+ hold true or false at one time and a whole number at another (Kinds::Mixed)?
       def mixed?(name) = @builder.mixed?(field_site(name))
@@ -446,6 +450,7 @@ SEARCH_FROM_CURSOR_AT = 16
         return write_object(name, slot, value, place, new: new) if field == :object
 
         refuse_other_object!(name, value, place) if value.is_a?(Kinds::Made) || Kinds::MadeVariable.keepable?(value)
+        return write_mixed_nil(name, slot, place) if value.nil? && mixed?(name)
         return write_mixed(name, slot, value, place) if mixing?(name, field, value)
 
         given = value.is_a?(Kinds::OrNil) ? value.kind : Kinds.of(value)
@@ -534,7 +539,7 @@ SEARCH_FROM_CURSOR_AT = 16
         tag = @tags.fetch(name)[slot]
         tag.discard!
         item.discard!
-        Kinds::Mixed.new(@builder, item, tag)
+        Kinds::Mixed.new(@builder, item, tag, nilable: mixed_nil?(name))
       end
 
       # What the field +name+, which holds one of several objects, gives, +item+ being its number.
@@ -682,7 +687,9 @@ SEARCH_FROM_CURSOR_AT = 16
       # it held nothing but nil it learns its kind. The game is built again from the start knowing either.
       def accept_value(name, value, place)
         Fractions.refuse_unkept_place!(value, place)
-        if (value.nil? || value.is_a?(Kinds::OrNil)) && !or_nil?(name)
+        if (value.nil? && mixed?(name)) || (value.is_a?(Kinds::Mixed) && value.nilable?)
+          @builder.note_mixed_nil(field_site(name))
+        elsif (value.nil? || value.is_a?(Kinds::OrNil)) && !or_nil?(name) && !mixed_nil?(name)
           @builder.note_or_nil(field_site(name)) if @field_kinds.fetch(name) || !value.nil?
         end
         unless value.nil? || @field_kinds.fetch(name)
@@ -714,9 +721,12 @@ SEARCH_FROM_CURSOR_AT = 16
       # Does writing +value+ into the field +name+, of kind +field+, make the field hold true or
       # false and a whole number at different times, or is it one that already does?
       def mixing?(name, field, value)
-        return false unless %i[flag number].include?(field) && !or_nil?(name) && Kinds::Variable.mixable?(value)
+        return false unless %i[flag number].include?(field) && Kinds::Variable.mixable?(value)
 
-        mixed?(name) || value.is_a?(Kinds::Mixed) || Kinds.of(value) != field
+        # A field that may be nil beside one kind and is given the other kind keeps all three, and
+        # the game is built again from the start knowing it.
+        @builder.note_mixed_nil(field_site(name)) if or_nil?(name) && (value.is_a?(Kinds::Mixed) || Kinds.of(value) != field)
+        !or_nil?(name) && (mixed?(name) || value.is_a?(Kinds::Mixed) || Kinds.of(value) != field)
       end
       private :mixing?
 
@@ -731,6 +741,16 @@ SEARCH_FROM_CURSOR_AT = 16
         write_number(@lists.fetch(name), @field_kinds.fetch(name), slot, value.is_a?(Kinds::Mixed) ? value.handle : value, place)
       end
       private :write_mixed
+
+      # nil written into the field +name+ of the object in slot +slot+, which holds true or false
+      # and a whole number: 0 in the number and NIL in the byte beside it.
+      def write_mixed_nil(name, slot, place)
+        become_mixed!(name)
+        slot = stepped(:slot, slot)
+        @tags.fetch(name)[slot] = Kinds::Mixed::NIL
+        write_number(@lists.fetch(name), @field_kinds.fetch(name), slot, 0, place)
+      end
+      private :write_mixed_nil
 
       # The field +name+ is given the other of true or false and a whole number: where the build did
       # not know it, the game is built again from the start knowing it, and this build goes on with

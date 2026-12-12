@@ -105,7 +105,7 @@ module VBlank
         @array.any?(&:nil?) && builder.note_or_nil(site)
         # Until it is given a number, an Array of nothing but nil holds numbers of which every one is nil.
         @kind_proven = !(kind_of_items || learnt).nil?
-        @kind = kind_of_items || learnt || (:number if or_nil?)
+        @kind = kind_of_items || learnt || (:number if or_nil? || mixed_nil?)
         @kind = :number if mixed? && %i[flag number].include?(@kind)
         @list = @absent = @tag = nil
         # Each statement that makes the list, or makes it empty again: its room grows with what is added.
@@ -140,22 +140,39 @@ end
       # What an Array that per-frame code makes is known by from one build of the game to the next, and nil for one of setup's.
       def known_by = nil
 
-      # May an item be nil?
-      def or_nil? = @builder.or_nil?(@site)
+      # May an item be nil, beside items of one kind? Items that are nil beside true or false and a
+      # whole number keep nil as a value of their byte instead (#mixed_nil?).
+      def or_nil? = @builder.or_nil?(@site) && !mixed_nil?
 
       # Are the items true or false at one time and a whole number at another, as far as this build
-      # has seen?
-      def mixed? = @builder.mixed?(@site)
+      # has seen? So are those that may be nil too.
+      def mixed? = @builder.mixed?(@site) || mixed_nil?
+
+      # May an item be nil beside true or false and a whole number (Kinds::Mixed with nilable)?
+      def mixed_nil? = @builder.mixed_nil?(@site)
 
       # Can an item of the Array be given +value+, true or false or a whole number or either (Kinds::Mixed),
       # beside what it holds, so that it holds both?
-      def mixes_with?(value) = %i[flag number].include?(@kind) && !or_nil? && @array.none?(&:nil?) && Kinds::Variable.mixable?(value)
+      def mixes_with?(value) = %i[flag number].include?(@kind) && Kinds::Variable.mixable?(value)
 
       # The Array is given the other of true or false and a whole number: from here on it keeps a
       # byte beside each item. Where the build did not know it, the game is built again from the
       # start knowing it, and this build, which is thrown away, goes on.
       def become_mixed!
+        return become_mixed_nil! if or_nil?
+
         @builder.note_mixed(@site) unless mixed?
+        @kind = :number
+        declare if @list.nil?
+        declare_tag if @tag.nil?
+      end
+
+      # The Array may hold nil beside true or false and whole numbers: nil is a third value of the
+      # byte beside each item, with 0 in the number. The game is built again from the start knowing
+      # it where the build did not, and this build, which is thrown away, goes on.
+      def become_mixed_nil!
+        @builder.note_mixed(@site) unless @builder.mixed?(@site)
+        @builder.note_mixed_nil(@site) unless mixed_nil?
         @kind = :number
         declare if @list.nil?
         declare_tag if @tag.nil?
@@ -340,6 +357,8 @@ end
 
       # The Array is given nil, or what may be.
       def note_or_nil!
+        return become_mixed_nil! if mixed?
+
         refuse!("An Array of #{KINDS.fetch(@kind)} that is given nil, and that the game changes,") if NAMED_KINDS.include?(@kind)
         @builder.note_or_nil(@site)
         @kind ||= :number
@@ -350,9 +369,10 @@ end
       # +value+, of the Array's kind or nil, put in the item at +at+. What says it is nil goes first, since the
       # place may be worked out from the items.
       def write(at, value)
+        refuse!("An Array that holds true or false, then whole numbers, given a value that may be nil,") if @tag && value.is_a?(Kinds::OrNil)
         @absent[at] = absent_number(value) if @absent
         @tag[at] = tag_of(value) if @tag
-        @list[at] = number_of(value) unless value.nil?
+        @list[at] = value.nil? && @tag ? 0 : number_of(value) unless value.nil? && !@tag
       end
 
       # +value+ added at the end, of the kind the Array holds, or is found to hold here, or nil.
@@ -493,13 +513,18 @@ end
       end
 
       # The byte that says whether +value+ is true or false or a whole number.
-      def tag_of(value) = value.is_a?(Kinds::Mixed) ? value.tag : (Kinds.of(value) == :flag ? Kinds::Mixed::FLAG : Kinds::Mixed::NUMBER)
+      def tag_of(value)
+        return value.tag if value.is_a?(Kinds::Mixed)
+        return Kinds::Mixed::NIL if value.nil?
+
+        Kinds.of(value) == :flag ? Kinds::Mixed::FLAG : Kinds::Mixed::NUMBER
+      end
 
       # The item at +at+ of an Array that holds true or false and whole numbers, and the byte beside
       # it.
       def read_mixed(at)
         number = @list[at].tap { |item| @builder.nil_answers.note_array_read(item, @array) }.tap(&:discard!)
-        Kinds::Mixed.new(@builder, number, @tag[at].tap(&:discard!))
+        Kinds::Mixed.new(@builder, number, @tag[at].tap(&:discard!), nilable: mixed_nil?)
       end
 
       # What a read of the number +item+ gives: the test of a flag, the Symbol of a state, or the number.
@@ -598,7 +623,7 @@ end
 
       # The list beside the items that says which are true or false and which whole numbers.
       def declare_tag
-        items = @array.map { |item| ArrayRoom.kind_of_item(item) == :flag ? Kinds::Mixed::FLAG : Kinds::Mixed::NUMBER }
+        items = @array.map { |item| tag_of(item) }
         filled = items.size == capacity && !@sized && items.uniq.one? ? items.first : nil
         @tag = declare_with_items(:"#{@list.name}_kind", items, filled, width: :byte)
       end
