@@ -347,6 +347,7 @@ module VBlank
           @or_nil = or_nil
           @absent = absent
           @mixed_nil = false
+          @words = nil
         end
 
         # May the place hold nil?
@@ -359,13 +360,53 @@ module VBlank
         # here it keeps a byte beside the number that says which it holds. Where it was not known to
         # from the start, the game is built again from the start knowing it, since code walked
         # before this took it as one kind.
-        def become_mixed!(place)
+        def become_mixed!(place, start: nil)
           return if mixed?
 
           raise Refused.not_built_yet(place, "A `var` line's number, then given true or false,") unless @site
           @builder.note_mixed(@site)
-          @tag = Variable.kind_variable(@builder, @handle.name, @kind == :flag ? Mixed::FLAG : Mixed::NUMBER)
+          @tag = Variable.kind_variable(@builder, @handle.name, start || (@kind == :flag ? Mixed::FLAG : Mixed::NUMBER))
           @builder.note_set_each_pass(@tag.name) if @set_each_pass
+        end
+
+        # Does the place hold a String beside true or false or a whole number (Mixed)?
+        def mixed_words? = !@words.nil?
+
+        # The place was given a String beside true or false or a whole number: from here the byte
+        # beside the number also says WORDS, and the number's slot holds the String's number then.
+        # Where it was not known to from the start, the game is built again from the start knowing
+        # it, so that every String the place is given is known to each read of it.
+        # +start+ is what the byte holds at power-on, where the place starts as a String.
+        def become_mixed_words!(place, start: nil)
+          return if mixed_words?
+
+          raise Refused.not_built_yet(place, "A `var` line's number, then given text,") unless @site
+          @builder.note_mixed_words(@site)
+          become_mixed!(place, start: start)
+          @words = @builder.words_at(@site).dup
+          @being_read = 0
+        end
+
+        # A String the place may hold from power-on: +words+ is the place's start.
+        def note_start_words(words)
+          return if @words.include?(words)
+
+          @builder.note_words(@site, words)
+          @words << words
+        end
+
+        # A read of the place has been worked out into a call or a test (Kinds::Words#consume!): a
+        # String given later makes the game be built again knowing it (#note_word), so nothing is
+        # kept here.
+        def note_consumed; end
+
+        # Runs the block, which works out a call from a read of the place: a String the place is
+        # given in it is made from itself (WordsVariable#while_read).
+        def while_read
+          @being_read += 1
+          yield
+        ensure
+          @being_read -= 1
         end
 
         # Does the place hold nil too, beside true or false and a whole number?
@@ -402,10 +443,45 @@ module VBlank
         # holds beside the other of the two?
         def self.mixable?(value) = value.is_a?(Mixed) || (!value.nil? && !value.is_a?(OrNil) && %i[flag number].include?(Kinds.of(value)))
 
+        # Can the place hold a String beside what it holds, as true or false and a whole number are
+        # held together?
+        private def mixes_with_words? = @site && !or_nil? && %i[flag number].include?(@kind)
+
+        # A String, or a picked one (Words), written into a place that holds true or false or a
+        # whole number: its number goes in the slot and WORDS in the byte.
+        private def write_words(value, place)
+          become_mixed_words!(place)
+          refuse_nil_beside_numbers!(place) if value.is_a?(Words) && value.strings.include?(nil)
+          WordsVariable.refuse_growth_from_itself!(place, value, self, @words)
+          (value.is_a?(Words) ? value.strings : [value]).each { |each| note_word(each, place) }
+          value.consume! if value.is_a?(Words)
+          @handle.store!(value.is_a?(Words) ? value.handle : @builder.words_number(value, place))
+          @tag.store!(Mixed::WORDS)
+          self
+        end
+
+        # +words+ may be held from here on: the game is built again knowing it, so a read before
+        # this line holds it too.
+        private def note_word(words, place)
+          return if @words.include?(words)
+
+          WordsVariable.refuse_unending!(place) if @being_read.positive?
+          @builder.note_words(@site, words)
+          @words << words
+        end
+
+        private def refuse_nil_beside_numbers!(place)
+          raise Refused.not_built_yet(place, "A place that holds a String or nil, and true or false or a whole number,")
+        end
+
         # A place that holds both kinds, +value+, is read and written into this one: the number and
         # the byte.
         private def copy_mixed(value, place)
           become_mixed!(place)
+          if value.words?
+            become_mixed_words!(place)
+            value.words.each { |each| note_word(each, place) }
+          end
           @handle.store!(value.handle)
           @tag.store!(value.tag)
           become_mixed_nil!(place) if value.nilable? && !mixed_nil?
@@ -456,7 +532,7 @@ module VBlank
           return HeldArray.new(builder, value, site) if builder.made_arrays.array?(value)
           value = MadeVariable.as_made(value) if MadeVariable.record_value?(value) && !builder.choices.choice?(site) && !builder.room_class?(value.class)
           return ChoiceVariable.made(builder, name, value, place, site) if choice_made?(builder, value, site)
-          if WordsVariable.holds?(value)
+          if WordsVariable.holds?(value) && !builder.mixed_words?(site)
             return WordsVariable.made(builder, name, value, place, site)
           end
           return NilVariable.made(builder, name, site, place) if value.nil?
@@ -469,21 +545,21 @@ module VBlank
 
           # A value that is either true or false or a number starts a place of the number's kind,
           # which then mixes.
-          kind = value.is_a?(Mixed) ? :number : (Kinds.of(value) or refuse_unknown_kind!(value, place))
+          kind = value.is_a?(Mixed) || WordsVariable.holds?(value) ? :number : (Kinds.of(value) or refuse_unknown_kind!(value, place))
           Fractions.refuse_unkept_place!(value, place)
           refuse_past_32_bits!(value, place)
           name = builder.compiled_places.name_beside_setup(name)
           handle =
             case value
             when DSL::Value then builder.local_copy_for(place, value)
-            when Mixed then builder.var(builder.reserve_free_variable_name(name), 0)
+            when Mixed, String, Words then builder.var(builder.reserve_free_variable_name(name), 0)
             when DSL::Condition then builder.var(builder.reserve_free_variable_name(name), false)
             when Symbol, State then state_variable(builder, name, 0, place)
             else builder.var(builder.reserve_free_variable_name(name), value)
             end
           builder.note_variable_with_no_var_line(handle.name) unless value.is_a?(DSL::Value)
           builder.note_pass_local(handle.name)
-          new(builder, handle, kind, site: site).tap { |made| made.become_or_nil!(place) if builder.or_nil?(site) && !builder.mixed_nil?(site) }.tap { |made| made.become_mixed!(place) if builder.mixed?(site) }.tap { |made| made.become_mixed_nil!(place) if builder.mixed_nil?(site) }.tap(&:note_set_each_pass).write(value, place)
+          new(builder, handle, kind, site: site).tap { |made| made.become_or_nil!(place) if builder.or_nil?(site) && !builder.mixed_nil?(site) }.tap { |made| made.become_mixed!(place) if builder.mixed?(site) }.tap { |made| made.become_mixed_words!(place) if builder.mixed_words?(site) }.tap { |made| made.become_mixed_nil!(place) if builder.mixed_nil?(site) }.tap(&:note_set_each_pass).write(value, place)
         end
 
         # Refuses a variable made holding a known whole number past what the console keeps: it would
@@ -553,6 +629,8 @@ module VBlank
           return ChoiceVariable.started(builder, name, start, place, site) if choice_started?(builder, start, site)
           return NilVariable.started(builder, name, site, place) if start.nil? && site
           if start.instance_of?(String)
+            return started_mixed_words(builder, name, start, place, site) if site && builder.mixed_words?(site)
+
             return WordsVariable.started(builder, name, start, place, site)
           end
           if MadeVariable.keepable?(start)
@@ -571,7 +649,18 @@ module VBlank
             else builder.var(builder.reserve_free_variable_name(name), start)
             end
           builder.note_variable_with_no_var_line(handle.name)
-          new(builder, handle, kind, site: site).tap { |made| made.become_or_nil!(place) if site && builder.or_nil?(site) && !builder.mixed_nil?(site) }.tap { |made| made.become_mixed!(place) if site && builder.mixed?(site) }.tap { |made| made.become_mixed_nil!(place) if site && builder.mixed_nil?(site) }
+          new(builder, handle, kind, site: site).tap { |made| made.become_or_nil!(place) if site && builder.or_nil?(site) && !builder.mixed_nil?(site) }.tap { |made| made.become_mixed!(place) if site && builder.mixed?(site) }.tap { |made| made.become_mixed_words!(place) if site && builder.mixed_words?(site) }.tap { |made| made.become_mixed_nil!(place) if site && builder.mixed_nil?(site) }
+        end
+
+        # A place of setup that holds the String +start+ at power-on and was given true or false or
+        # a whole number: the String's number, and WORDS in the byte beside it.
+        def self.started_mixed_words(builder, name, start, place, site)
+          handle = builder.var(builder.reserve_free_variable_name(name), builder.words_number(start, place))
+          builder.note_variable_with_no_var_line(handle.name)
+          new(builder, handle, :number, site: site).tap do |made|
+            made.become_mixed_words!(place, start: Mixed::WORDS)
+            made.note_start_words(start)
+          end
         end
 
         # Is the place at +site+ that setup left holding +start+ a choice: known to be one, or one that starts holding a
@@ -593,7 +682,7 @@ module VBlank
         # OrNil where it may hold nil.
         def read
           return OrNil.new(@kind, @handle, absent: @absent) if or_nil?
-          return Mixed.new(@builder, @handle, @tag, nilable: mixed_nil?) if mixed?
+          return Mixed.new(@builder, @handle, @tag, nilable: mixed_nil?, words: @words&.dup&.freeze, source: self) if mixed?
 
           case @kind
           when :flag then DSL::Condition.new(@builder, IR::Build.binop(:!=, @handle.node, IR::Build.int(0)))
@@ -609,6 +698,7 @@ module VBlank
         def write(value, place)
           return write_nil(place) if value.nil?
           return write_or_nil(value, place) if value.is_a?(OrNil)
+          return write_words(value, place) if WordsVariable.holds?(value) && mixes_with_words?
           return become_mixed_nil_from_or_nil!(place) if or_nil? && !mixed? && mixes_with_nil?(value)
 
           MadeVariable.refuse_placed!(value, place) if value.is_a?(Made) && value.placed? && !value.in_room?

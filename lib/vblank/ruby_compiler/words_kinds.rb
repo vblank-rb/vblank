@@ -98,6 +98,8 @@ module VBlank
         end
 
         def write(value, place)
+          return become_mixed_with_words!(value, place) if @site && !value.nil? && !WordsVariable.holds?(value) && Variable.mixable?(value)
+
           refuse_other_kind!(value, place) unless value.nil? || WordsVariable.holds?(value)
 
           WordsVariable.refuse_growth_from_itself!(place, value, self, @strings) unless written_in_order_this_pass?
@@ -106,6 +108,19 @@ module VBlank
           known.each { |each| note_given(each, place) }
           value.consume! if value.is_a?(Words)
           @handle.store!(value.is_a?(Words) ? value.handle : @builder.words_number(value, place))
+          self
+        end
+
+        # The place that holds Strings is given true or false or a whole number: it keeps the
+        # number and a byte beside it from the next build on (Variable#become_mixed_words!), and
+        # this build, which is built again, goes on as if nothing was written. A place already
+        # known to mix is made as one, so one that reaches here then holds nil too: refused.
+        private def become_mixed_with_words!(_value, place)
+          if @builder.mixed_words?(@site)
+            raise Refused.not_built_yet(place, "A place that holds a String or nil, then is given true or false or a whole number,")
+          end
+
+          @builder.note_mixed_words(@site)
           self
         end
 

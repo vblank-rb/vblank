@@ -23,6 +23,8 @@ module VBlank
 
         kind = Kinds.of(arguments.first)
         return kind if %i[number flag].include?(kind)
+        # A String is never equal to a number or to true or false.
+        return :words if arguments.first.instance_of?(String)
 
         refuse_not_built!(node, "`#{name}` of a value that is true or false, then a number, and #{Kinds::Variable.class_words(arguments.first)},")
       end
@@ -33,6 +35,8 @@ module VBlank
         return (receiver.nilable? ? receiver.nil_test : false) if name == :nil?
         return mixed_compared_with_nil(receiver, name) if Walk::VALUE_COMPARES.include?(name) && arguments.size == 1 && arguments.first.nil?
         return mixed_compared_with_mixed(node, receiver, name, arguments.first) if Walk::VALUE_COMPARES.include?(name) && arguments.one? && mixed?(arguments.first)
+
+        return mixed_words_call(node, receiver, name, arguments, keywords) if receiver.words?
 
         compared = mixed_compare_kind(node, name, arguments)
         played_branch(node, receiver.number_test, [], wanted: true, answer_name: :mixed_answer) do |holds_number|
@@ -46,6 +50,45 @@ module VBlank
           else
             mixed_flag_call(node, receiver, name, arguments, keywords)
           end
+        end
+      end
+
+      # +name+ asked of +receiver+, which may hold a String: a String is asked as a picked one is
+      # (WordsCalls), and anything else as the rest is.
+      def mixed_words_call(node, receiver, name, arguments, keywords)
+        played_branch(node, receiver.words_test, [], wanted: choice_answer_wanted?(node, name), answer_name: :mixed_answer) do |holds_words|
+          if holds_words
+            words_call(node, receiver.words_read, name, arguments, keywords)
+          else
+            mixed_call(node, receiver.without_words, name, arguments, keywords)
+          end
+        end
+      end
+
+      # +name+ asked of +receiver+ with +arguments+ where one holds a String as the game plays and
+      # the receiver is not a number or true or false: a verb that draws it, or a String of the
+      # game's compared with it. Anything else is NOT_ANSWERED.
+      def mixed_words_argument_call(node, receiver, name, arguments, keywords)
+        other = arguments.first
+        return Walk::NOT_ANSWERED unless mixed?(other)
+
+        if name == :draw_text && other.words?
+          return played_branch(node, other.words_test, [], wanted: false) do |holds_words|
+            if holds_words
+              apply(node, receiver, name, [other.words_read, *arguments.drop(1)], keywords)
+            else
+              @builder.stop_here!("#{place(node)}: draw_text draws words (a String, or a list of character codes). " \
+                                  "It was given a number or true or false, and draw_number draws a number (ArgumentError)")
+            end
+          end
+        end
+        return Walk::NOT_ANSWERED unless receiver.instance_of?(String) && arguments.one? && keywords.empty? && %i[== != === eql?].include?(name)
+
+        # A String is equal only to a String that says the same.
+        return name == :!= unless other.words?
+
+        played_branch(node, other.words_test, [], wanted: true, answer_name: :mixed_answer) do |holds_words|
+          holds_words ? words_call(node, other.words_read, name, [receiver], {}) : name == :!=
         end
       end
 
@@ -94,11 +137,23 @@ module VBlank
       # A number is never equal to true or false; arithmetic and ordering with true or false stop
       # the game as Ruby does. Any other call is NOT_ANSWERED.
       def mixed_argument_call(node, receiver, name, arguments, keywords)
+        answer = mixed_words_argument_call(node, receiver, name, arguments, keywords)
+        return answer unless answer.equal?(Walk::NOT_ANSWERED)
+
         kind = Kinds.of(receiver)
         comparing = Walk::VALUE_COMPARES.include?(name)
         return Walk::NOT_ANSWERED unless arguments.one? && keywords.empty? && %i[number fraction flag].include?(kind) && (comparing || ARITHMETIC.include?(name) || ORDERING.include?(name))
 
         other = arguments.first
+        if other.words?
+          # A String is never equal to a number or to true or false, and stops arithmetic.
+          return played_branch(node, other.words_test, [], wanted: true, answer_name: :mixed_answer) do |holds_words|
+            if !holds_words then mixed_argument_call(node, receiver, name, [other.without_words], keywords)
+            elsif comparing then name == :!=
+            else @builder.stop_here!(mixed_flag_operand_message(node, receiver, name, "String"))
+            end
+          end
+        end
         if other.nilable?
           # nil is never equal to a number or to true or false, and stops arithmetic and ordering.
           return played_branch(node, other.nil_test, [], wanted: true, answer_name: :mixed_answer) do |holds_nil|
@@ -148,6 +203,22 @@ module VBlank
           return played_branch(node, other.nil_test, [], wanted: true, answer_name: :mixed_answer) do |holds_nil|
             if holds_nil then name == :!=
             else mixed_compared_with_mixed(node, receiver, name, other.without_nil)
+            end
+          end
+        end
+
+        if receiver.words?
+          return played_branch(node, receiver.words_test, [], wanted: true, answer_name: :mixed_answer) do |holds_words|
+            if holds_words then words_call(node, receiver.words_read, name, [other], {})
+            else mixed_compared_with_mixed(node, receiver.without_words, name, other)
+            end
+          end
+        end
+        if other.words?
+          # A String is equal only to a String.
+          return played_branch(node, other.words_test, [], wanted: true, answer_name: :mixed_answer) do |holds_words|
+            if holds_words then name == :!=
+            else mixed_compared_with_mixed(node, receiver, name, other.without_words)
             end
           end
         end
