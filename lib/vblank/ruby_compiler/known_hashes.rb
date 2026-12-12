@@ -82,25 +82,29 @@ module VBlank
       # walk's own. Where the game was found to write it, or it holds numbers the game works out
       # that change after it is made (a copy of a Hash the game changes), its items are variables
       # set here (MadeHashKey).
-      def made_by_line(node, hash, copied: false)
+      def made_by_line(node, hash, copied: false, kept_by_tests: {})
         site = @builder.variable_site([:made_hash, node.location.start_offset].freeze, place(node))
         @builder.note_hash_made_in_walk(hash, site)
         return hash if @builder.outside_frame?
 
-        @places.note_found(Places::MadeHashKey.new(site: site)) if copied && hash.each_value.any? { |item| played?(item) }
-        start_made_hash_items(node, hash, site) if made_hash_kept?(site)
+        played_items = hash.each_value.any? { |item| played?(item) }
+        @places.note_found(Places::MadeHashKey.new(site: site)) if copied && (played_items || kept_by_tests.any?)
+        if made_hash_kept?(site)
+          start_made_hash_items(node, hash, site)
+          start_keys_by_tests(node, hash, kept_by_tests)
+        end
         hash
       end
 
       # A copy of +hash+ made at +node+: `dup`, `merge` or `select`. +others+ are Hashes whose items
       # it takes over the ones +hash+ holds, and +kept+ says which keys it holds, or nil for all.
-      def hash_copy(node, hash, others: [], kept: nil)
+      def hash_copy(node, hash, others: [], kept: nil, tests: {})
         [hash, *others].each { |each| refuse_gained_keys!(node, each, "A copy") }
         copy = hash.each_key.to_h { |key| [key, hash_item(node, hash, key)] }
         others.each { |other| other.each_key { |key| copy[key] = hash_item(node, other, key) } }
         copy.select! { |key, _item| kept.include?(key) } if kept
         refuse_not_built!(node, "A copy of a Hash of more than #{Loops::MOST_ROUNDS_WRITTEN_OUT} items") if copy.size > Loops::MOST_ROUNDS_WRITTEN_OUT
-        made_by_line(node, copy, copied: true)
+        made_by_line(node, copy, copied: true, kept_by_tests: tests)
       end
 
       # The Hash `merge` is given at +node+, from its arguments and keywords, or nil where one is
@@ -231,14 +235,29 @@ module VBlank
       end
 
       # +hash+ as `select`, `filter` or `reject` at +node+ keeps it, +answers+ being what the
-      # block gave for each pair: a copy holding those pairs. The game must not work the test
-      # out, since the keys of a Hash are known while building.
+      # block gave for each pair: a copy holding those pairs. Where the game works the test out,
+      # the copy holds the key as a flag (Places::HashPresent) that the test sets.
       def hash_kept_by(node, hash, answers)
         taken_answers = answers.map { |answer| settled(answer, node) }
-        refuse_not_built!(node, "A block given to `#{node.name}` of a Hash that gives a test the game works out") if taken_answers.any? { |answer| played?(answer) }
+        pairs = hash.keys.zip(taken_answers)
+        tests = pairs.select { |_key, answer| played?(answer) }.to_h
+        keys = pairs.filter_map { |key, answer| key if tests.key?(key) || (node.name == :reject) == !answer }
+        hash_copy(node, hash, kept: keys, tests: tests)
+      end
 
-        keys = hash.keys.zip(taken_answers).filter_map { |key, answer| key if (node.name == :reject) == !answer }
-        hash_copy(node, hash, kept: keys)
+      # The flag of each key of the copy +copy+ that `select` or `reject` at +node+ keeps by a test
+      # the game works out: the key is held where the test holds, and its item is nil where it is
+      # not.
+      def start_keys_by_tests(node, copy, tests)
+        tests.each do |key, answer|
+          flag = @places.write_field(copy, Places::HashPresent.new(key), place(node))
+          item = @places.write_field(copy, key, place(node))
+          played_branch(node, truth(answer), [], wanted: false) do |met|
+            kept = met == (node.name != :reject)
+            flag.write(kept, place(node))
+            item.write(nil, place(node)) unless kept
+          end
+        end
       end
 
       # The item of +hash+ at +key+, a key it holds or the default's: the variable of an item the game changes, or

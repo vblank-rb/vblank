@@ -154,14 +154,45 @@ class TestHashMadeEachPass < Minitest::Test
     end
   end
 
-  def test_a_select_whose_test_the_game_works_out_is_refused
-    refused("h.select { value > n }", /A block given to `select` of a Hash that gives a test the game works out/) do
-      h = { a: 1, b: 2 }
-      m = n = 0
+  def test_a_select_whose_test_the_game_works_out
+    agrees("h.select { value > n }", reads: %i[m o p], passes: 6) do
+      h = { a: 1, b: 2, c: 5 }
+      m = o = p = n = 0
       game_loop do
         n += 1
         h[:a] += n
-        m = h.select { |_key, value| value > n }.size
+        s = h.select { |_key, value| value > n }
+        m = s.size
+        o = s.key?(:b) ? 1 : 0
+        p += s[:c] || 0
+      end
+    end
+  end
+
+  def test_a_select_of_numbers_setup_wrote_whose_test_the_game_works_out
+    agrees("{ a: 1, b: 2, c: 3 }.select { value > n }, read at a key", reads: %i[m o], passes: 5) do
+      h = { a: 1, b: 2, c: 3 }
+      m = o = n = 0
+      game_loop do
+        n += 1
+        s = h.select { |_key, value| value > n }
+        m += s[:b] || 10
+        o = s.size
+      end
+    end
+  end
+
+  def test_a_reject_whose_test_the_game_works_out
+    agrees("h.reject { value > n }", reads: %i[m o p], passes: 6) do
+      h = { a: 1, b: 2, c: 5 }
+      m = o = p = n = 0
+      game_loop do
+        n += 1
+        h[:a] += n
+        s = h.reject { |_key, value| value > n }
+        m = s.size
+        o = s.key?(:a) ? 1 : 0
+        s.each_value { |value| p += value }
       end
     end
   end
