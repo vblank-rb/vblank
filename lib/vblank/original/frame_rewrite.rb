@@ -9,15 +9,16 @@ module VBlank
     # frame from the pack's own bytes and writes its record after the last slot
     # (FrameRecord::Section). Nothing that draws a pose then reads an original's layout.
     #
-    # It is game code, as the rest of an unpacking is, so the interpreter and every runtime play
-    # it and none of them is taught a layout: the layout is asked for each part of a piece as
-    # sums of the piece's bytes (FrameLayout#piece_from), and those sums are the routine. The
-    # build that holds the pack asks the layout the same question with numbers
+    # It builds the game's code, as the rest of an unpacking does, so the interpreter and every
+    # runtime play it and none of them is taught a layout: the layout is asked for each part of a
+    # piece as sums of the piece's bytes (FrameLayout#piece_from), and those sums are the
+    # routine. The build that holds the pack asks the layout the same question with numbers
     # (FrameRecord::Section#bytes), and the two must write the same bytes. Why there are two, and
     # why the pack keeps a frame's slot beside its record, is told atop FrameRecord.
     #
     # The frames of one slot kept one way are a table of where each starts, and one loop over it.
-    # This file is read as game code, so each `if` on a test the routine makes is a branch in it.
+    # This file is not walked: each test on a number the routine works out is written as a branch
+    # (DSL::Condition#record_branch), since Ruby's `if` takes every such test as true.
     class FrameRewrite
       # How many pieces are written between one wait for the next frame and the next. A wait costs
       # far more than a piece does, so they are few: a routine must wait now and then so a shell
@@ -93,17 +94,16 @@ module VBlank
           held.store!(named)
           if layout.counted
             most.store!((value_of(slot_at + source.slot.byte_size) - first) / layout.piece_bytes)
-            if held > most
-              held.store!(most)
-            end
+            (held > most).record_branch { held.store!(most) }
           end
           # Frames that overlap can name more pieces than the section keeps room for
           # (FrameRecord::Section#index_of_first_without_room): the record is cut to the room, or left
           # out, and the unpacking stops with a fault, so a shell refuses the copy rather than
           # drawing a pose short of its pieces.
-          if out + FrameRecord::HEADER_BYTES <= section_end
+          room = (out + FrameRecord::HEADER_BYTES) <= section_end
+          branch = room.record_branch do
             most.store!((value_of(section_end - FrameRecord::HEADER_BYTES) - out) / FrameRecord::PIECE_BYTES)
-            if held > most
+            (held > most).record_branch do
               held.store!(most)
               emit_frames_without_room_fault(frames[frame * row], source)
             end
@@ -117,13 +117,12 @@ module VBlank
               out.increase!(FrameRecord::PIECE_BYTES)
             end
             waited.increase!(held + 1)
-            if waited >= PIECES_A_WAIT
+            (waited >= PIECES_A_WAIT).record_branch do
               waited.store!(0)
               @wait.call
             end
-          else
-            emit_frames_without_room_fault(frames[frame * row], source)
           end
+          branch.else { emit_frames_without_room_fault(frames[frame * row], source) }
         end
       end
 

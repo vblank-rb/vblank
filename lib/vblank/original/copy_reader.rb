@@ -30,8 +30,8 @@ module VBlank
     # past the end of the copy is the same. Each format is a routine written once in the program
     # however often it is used, with the BlockKit every format shares.
     #
-    # This file is read as game code (VBlank.require_game_file), so each `if` on a test the routine
-    # makes is a branch in the routine.
+    # This file is not walked: a test on a number the routine works out is written as a branch
+    # (SlotBytes#write_or_emit_fault), since Ruby's `if` takes every such test as true.
     class CopyReader
       # The settings every format's verb takes.
       PLACE_SETTINGS = %i[at into start].freeze
@@ -603,12 +603,12 @@ module VBlank
       # The write the block makes, when +index+ is 0 or more and below +items+ (the slot's bytes, or
       # its numbers) as the routine runs; otherwise the fault that stops the build, naming +byte+,
       # the first byte the write reached.
-      def write_or_emit_fault(index, items, byte)
-        if index >= 0 && index < items
-          yield
-        else
-          @faults.emit_fault(Unpacking::Fault::WRITE_OUTSIDE_SLOT, byte, @number)
-        end
+      def write_or_emit_fault(index, items, byte, &write)
+        inside = (index >= 0) & (index < items)
+        outside = -> { @faults.emit_fault(Unpacking::Fault::WRITE_OUTSIDE_SLOT, byte, @number) }
+        return (inside ? write.call : outside.call) unless inside.is_a?(DSL::Condition)
+
+        inside.record_branch(&write).else(&outside)
       end
 
       # A place written in the program, past the slot: a number on a slot of halves or words, a byte

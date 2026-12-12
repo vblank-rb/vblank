@@ -166,6 +166,33 @@ module CopyReaderTests
     refute_equal "\0".b * 5, unpacking.slot_bytes_in(played)[:five], "the first slot was written"
   end
 
+  # A write at a place the routine works out is made when the place is in the slot, and is the
+  # fault WRITE_OUTSIDE_SLOT (the slot's number, 0, and the first byte outside) when it is not.
+  private def written_at_run_time_place(offset)
+    b = unpacking_builder(options: PACK_LEFT_OUT)
+    b.data_pack(from: folder_original(nil), version: "1") do |slots|
+      slots.numbers :three, count: 3, width: :byte, signed: false
+      slots.fill_from_copy do |copy, pack, release|
+        index = copy.file("INDEX.#{release}")
+        pack[:three][index.byte(0) - 77 + offset] = 9
+      end
+    end
+    unpacking = b.declared_data_pack.unpacking(release: VBlank::Original::Release.from("MU1", RELEASES.fetch("MU1")))
+    played = game_player.hand_file(folder_original.copy.read_bytes).run(unpacking.program, frames: 8)
+    [unpacking.fault_in(played), unpacking.slot_bytes_in(played)[:three]]
+  end
+
+  def test_a_write_at_a_run_time_place_inside_the_slot_is_made_and_one_past_it_is_a_fault
+    inside_fault, inside = written_at_run_time_place(2)
+    past_fault, = written_at_run_time_place(3)
+    below_fault, = written_at_run_time_place(-1)
+
+    assert_nil inside_fault
+    assert_equal 9, inside.getbyte(2)
+    assert_equal [VBlank::Original::Unpacking::Fault::WRITE_OUTSIDE_SLOT, 3, 0], [past_fault.kind, past_fault.at, past_fault.detail]
+    assert_equal VBlank::Original::Unpacking::Fault::WRITE_OUTSIDE_SLOT, below_fault.kind
+  end
+
   def test_a_format_unpacking_from_a_run_time_place_past_the_end_of_a_file_is_a_fault
     fault = fault_reading_data_file(formats: [PairRuns]) do |index, data, slot|
       data.unpack_pair_runs at: index.word(6) + 150, into: slot
