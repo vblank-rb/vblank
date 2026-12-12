@@ -241,6 +241,7 @@ module VBlank
         case given
         when FalseSide then given.value
         when Kinds::OrNil then given.kind == :flag ? NOT_JOINED : nil
+        when Kinds::Words then given.strings.include?(nil) ? nil : ALWAYS_TRUE
         when nil, false then given
         else Kinds.of(given) == :flag && !given.equal?(true) ? false : ALWAYS_TRUE
         end
@@ -324,9 +325,17 @@ module VBlank
 
       # What +given+ is on the side of a branch where it is true.
       def kept_where_true(given)
+        return words_where_present(given) if given.is_a?(Kinds::Words)
         return true if Kinds.of(given) == :flag || (or_nil?(given) && given.kind == :flag)
 
         or_nil?(given) ? taken_held(given) : given
+      end
+
+      # +words+ where it is not nil: the Strings it holds but nil, on the same number.
+      def words_where_present(words)
+        return words unless words.strings.include?(nil)
+
+        Kinds::Words.new(handle: words.handle, strings: words.strings.compact.freeze, source: words.source)
       end
 
       # What +given+ is on the side of a branch where it is false.
@@ -359,6 +368,7 @@ module VBlank
         return :object if Kinds::Variable.object?(given)
         return :array if @builder.made_arrays.array?(given)
         return given.kind if or_nil?(given)
+        return :words if Kinds::WordsVariable.holds?(given)
 
         Kinds.of(given) || Kinds::Variable.class_written(given)
       end

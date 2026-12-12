@@ -460,7 +460,7 @@ end
 <details>
 <summary><code>label = "LOW" if hp &lt; 2</code></summary>
 
-A String that the game picks as it plays, from Strings written in the code, works as it does in Ruby. The game keeps which of the Strings the name holds, and `draw_text`, `==`, `case`, `size` and `+` read it. An Array of Strings can have an item set (`names[i] = "LOW"`) and read (`names[i].size`, `draw_text names[i]`). The name can hold `nil` too (`label = nil`, then `label = "LOW"`, tested with `label.nil?`, `if label` or `label&.size`). A String that the game works out with a number in it (`"HP #{hp}"`) cannot be given to the same name.
+A String that the game picks as it plays, from Strings written in the code, works as it does in Ruby. The game keeps which of the Strings the name holds, and `draw_text`, `==`, `case`, `size` and `+` read it. An Array of Strings can have an item set (`names[i] = "LOW"`) and read (`names[i].size`, `draw_text names[i]`). The name can hold `nil` too (`label = nil`, then `label = "LOW"`, tested with `label.nil?`, `if label` or `label&.size`; `label || "NONE"` and `label ||= "NONE"` give a String that is never nil). A String that the game works out with a number in it (`"HP #{hp}"`) cannot be given to the same name.
 
 ```ruby
 screen :bitmap

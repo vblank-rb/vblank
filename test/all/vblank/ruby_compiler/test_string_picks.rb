@@ -196,6 +196,44 @@ class TestStringPicks < Minitest::Test
     end
   end
 
+  def test_a_picked_string_that_may_be_nil_is_given_a_string_by_or
+    agrees("label = msg || \"NONE\"", reads: %i[hp nones sizes], passes: 8) do
+      screen :bitmap
+      hp = 0
+      nones = 0
+      sizes = 0
+      game_loop do
+        hp = (hp + 1) % 4
+        msg = nil
+        msg = "HI" if hp == 1
+        msg = "THERE" if hp == 2
+        label = msg || "NONE"
+        nones += 1 if label == "NONE"
+        sizes += label.size
+        draw_text label, 10, 10, :white
+      end
+    end
+  end
+
+  def test_a_picked_string_that_may_be_nil_is_given_a_string_by_or_write
+    agrees("msg ||= \"NONE\", with msg nil again later", reads: %i[hp nones nils sizes], passes: 8) do
+      hp = 0
+      nones = 0
+      nils = 0
+      sizes = 0
+      game_loop do
+        hp = (hp + 1) % 4
+        msg = nil
+        msg = "HI" if hp == 1
+        msg ||= "NONE"
+        nones += 1 if msg == "NONE"
+        sizes += msg.size
+        msg = nil if hp == 2
+        nils += 1 if msg.nil?
+      end
+    end
+  end
+
   def test_a_picked_string_that_is_nil_stops_the_game_where_it_is_drawn
     stops("draw_text nil", /draw_text draws words/, passes: 3) do
       screen :bitmap
