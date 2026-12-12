@@ -675,9 +675,12 @@ end
 An item of an Array, a field of an object and a member of a Struct can hold true or false at one time and a whole
 number at another, as in Ruby. The console keeps a byte beside the number that says which it holds now. A number is
 true whatever it is, `answers[0] == 3` is false while it holds `true`, and `answers[0] + 1` stops the game while it
-holds `true` or `false`. Two such places can be compared with `==`. An Array like this answers only `[]`, `[]=`,
-`at`, `first`, `last`, `fetch`, `size`, `length` and `empty?`: `sum`, `each`, `include?` and the other verbs are
-refused, naming the verb, and a save record cannot keep it. An Array that setup fills with both kinds (`[true, 1]`) is refused.
+holds `true` or `false`. Two such places can be compared with `==`. An Array like this answers `[]`, `[]=`,
+`at`, `first`, `last`, `fetch`, `size`, `length`, `empty?`, `<<`, `push`, `pop`, `shift`, `unshift`, `clear`, `reverse!`,
+`rotate!`, `each`, `each_with_index`, `count`, `any?`, `all?`, `find`, `include?`, `index`, `sum` (which stops the game at a
+flag, as Ruby's TypeError does) and `==` between two Arrays. `select` and `map` on an Array the game changes, and the
+other verbs, are refused, naming the verb, and a save record cannot keep it. An Array that setup fills with both kinds
+(`[true, 1]`), and an empty one whose first item is either kind, are built.
 
 ```ruby
 screen :bitmap

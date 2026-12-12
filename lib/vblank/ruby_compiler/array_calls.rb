@@ -108,6 +108,97 @@ module VBlank
       MIXED_ITEM_VERBS = %i[[] []= at first last fetch size length empty? << push append unshift prepend pop shift
                            clear reverse! rotate!].freeze
 
+      # The verbs that ask every item of an Array of true or false and whole numbers, each item
+      # read with the byte beside it (MixedCalls).
+      MIXED_WHOLE_VERBS = %i[sum include? member? index == != eql?].freeze
+
+      # +name+ asked of +room+, an Array that holds true or false, whole numbers and perhaps nil, or
+      # Strings: a walk of its items, each read as a Mixed or picked String value, so each item is
+      # asked by what it holds.
+      def mixed_array_call(node, room, name, arguments)
+        case [name, *arguments]
+        in [:sum] if room.mixed? then mixed_array_sum(node, room)
+        in [:include? | :member?, value] then mixed_array_includes(node, room, value)
+        in [:index, value] then mixed_array_index(node, room, value)
+        in [:== | :!= | :eql?, other] if array_question_about?(other) then mixed_arrays_equal(node, room, other, name)
+        in [:== | :eql?, _] then false
+        in [:!=, _] then true
+        else room.words? ? refuse_words_array_verb!(node, room, name) : refuse_mixed_array_verb!(node, room, name)
+        end
+      end
+
+      # The numbers of +room+ added up: an item that holds true or false stops the game, as Ruby's
+      # `sum` does where it adds true to a number.
+      def mixed_array_sum(node, room)
+        return 0 if room.empty_for_good?
+
+        total = @builder.hidden_variable(:copy)
+        total.store!(0)
+        @builder.repeat(room.size) do |at|
+          item = room.read(at)
+          total.store!(total + apply(node, 0, :+, [item], {}))
+        end
+        total
+      end
+
+      # Is +value+ equal to any item of +room+, each asked `==` as Ruby asks it?
+      def mixed_array_includes(node, room, value)
+        return false if room.empty_for_good?
+
+        found = @builder.hidden_variable(:copy)
+        found.store!(0)
+        @builder.repeat(room.size, stop_when: found == 1) do |at|
+          truth(apply(node, room.read(at), :==, [value], {})).open_branch
+          found.store!(1)
+          @builder.close_branch
+        end
+        found == 1
+      end
+
+      # The place of the first item of +room+ equal to +value+, or nil.
+      def mixed_array_index(node, room, value)
+        return nil if room.empty_for_good?
+
+        found = @builder.hidden_variable(:copy)
+        absent = @builder.hidden_variable(:copy)
+        absent.store!(1)
+        @builder.repeat(room.size, stop_when: absent == 0) do |at| # rubocop:disable Style/NumericPredicate -- the game's test
+          truth(apply(node, room.read(at), :==, [value], {})).open_branch
+          found.store!(at)
+          absent.store!(0)
+          @builder.close_branch
+        end
+        Kinds::OrNil.new(:number, found, absent: absent)
+      end
+
+      # `room == other`, or `!=`, item by item: the same size, and every pair of items equal as
+      # MixedCalls asks it.
+      def mixed_arrays_equal(node, room, other, name)
+        other = @builder.made_arrays.room_of(other) || changing_array_room(other, node) || other
+        same = @builder.hidden_variable(:copy)
+        same.store!(1)
+        if other.is_a?(ArrayRoom)
+          sizes_differ = room.size != other.size
+          if sizes_differ.respond_to?(:open_branch)
+            sizes_differ.open_branch
+            same.store!(0)
+            @builder.close_branch
+          elsif sizes_differ
+            same.store!(0)
+          end
+          @builder.repeat(room.size, stop_when: same == 0) do |at| # rubocop:disable Style/NumericPredicate -- the game's test
+            (same == 1).open_branch
+            (!truth(apply(node, room.read(at), :==, [other.read(at)], {}))).open_branch
+            same.store!(0)
+            @builder.close_branch
+            @builder.close_branch
+          end
+        else
+          refuse_not_built!(node, "`#{name}` of an Array that holds true or false, then whole numbers, and #{Kinds::Variable.class_words(other)},")
+        end
+        name == :!= ? opposite(same == 1) : (same == 1)
+      end
+
       # +name+ is no verb an Array of true or false and whole numbers answers: it would read the number of
       # every item as it is, and not the byte beside it that says what it is.
       def refuse_mixed_array_verb!(node, room, name)
@@ -128,6 +219,7 @@ module VBlank
       def array_call(node, receiver, name, arguments, keywords)
         return receiver if name == :put_in_layer && unfilled_drawn_array?(receiver)
 
+        return mixed_array_call(node, receiver, name, arguments) if receiver.is_a?(ArrayRoom) && (receiver.mixed? || receiver.words?) && MIXED_WHOLE_VERBS.include?(name) && keywords.empty?
         refuse_mixed_array_verb!(node, receiver, name) if receiver.is_a?(ArrayRoom) && receiver.mixed? && !MIXED_ITEM_VERBS.include?(name)
         refuse_words_array_verb!(node, receiver, name) if receiver.is_a?(ArrayRoom) && receiver.words? && !MIXED_ITEM_VERBS.include?(name)
         refuse_handles_array_verb!(node, receiver, name) if receiver.is_a?(ArrayRoom) && receiver.handles? && !MIXED_ITEM_VERBS.include?(name)

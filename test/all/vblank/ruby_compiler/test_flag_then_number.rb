@@ -304,14 +304,14 @@ class TestFlagThenNumber < Minitest::Test
   end
 
   def test_a_verb_that_would_read_every_item_of_such_an_array_is_refused
-    refused("answers.sum", /`sum` on an Array that holds true or false, then whole numbers/) do
+    refused("answers.sort", /`sort` on an Array that holds true or false, then whole numbers/) do
       answers = [0, 0]
       hp = 3
       total = 0
       game_loop do
         hp -= 1
         answers[0] = hp > 1
-        total = answers.sum
+        total = answers.sort.size
       end
     end
   end
@@ -371,6 +371,102 @@ class TestFlagThenNumber < Minitest::Test
           trues += 1 if items[i] == true
           nums += items[i] if items[i].is_a?(Integer)
         end
+      end
+    end
+  end
+
+  def test_each_and_each_with_index_on_an_array_of_either_kind
+    agrees("items.each, each_with_index", reads: %i[hp trues nums], passes: 8, on: COMPILER) do
+      items = [true, 7, false]
+      hp = 0
+      trues = nums = 0
+      game_loop do
+        hp = (hp + 1) % 4
+        items[hp % 3] = hp == 2 if hp.odd?
+        items[1] = hp if hp == 2
+        items.each do |item|
+          trues += 1 if item == true
+          nums += item if item.is_a?(Integer)
+        end
+        items.each_with_index { |item, i| nums += 10 * i if item == false }
+      end
+    end
+  end
+
+  def test_count_any_all_and_find_on_an_array_of_either_kind
+    agrees("count, any?, all?, find", reads: %i[hp a b c d], passes: 8, on: COMPILER) do
+      items = [true, 7, false]
+      hp = 0
+      a = b = c = d = 0
+      game_loop do
+        hp = (hp + 1) % 4
+        items[0] = hp if hp.odd?
+        items[2] = hp == 2 if hp.even?
+        a += items.count { |item| item == true }
+        b += 1 if items.any? { |item| item == 7 }
+        c += 1 if items.all? { |item| item != 3 }
+        d += 1 if items.find { |item| item == true }
+      end
+    end
+  end
+
+  def test_include_and_index_on_an_array_of_either_kind
+    agrees("include?, index", reads: %i[hp a b c], passes: 8, on: COMPILER) do
+      items = [true, 7, false]
+      hp = 0
+      a = b = c = 0
+      game_loop do
+        hp = (hp + 1) % 4
+        items[0] = hp if hp.odd?
+        items[2] = hp == 2 if hp.even?
+        a += 1 if items.include?(true)
+        b += 1 if items.include?(3)
+        c += items.index(false) || 5
+      end
+    end
+  end
+
+  def test_sum_of_an_array_of_either_kind_adds_the_numbers
+    agrees("sum while only numbers", reads: %i[hp total], passes: 8, on: COMPILER) do
+      items = [3, 7, 1]
+      hp = 0
+      total = 0
+      game_loop do
+        hp = (hp + 1) % 4
+        items[1] = hp
+        items[0] = true if hp == 9
+        total += items.sum
+      end
+    end
+  end
+
+  def test_sum_of_an_array_of_either_kind_stops_at_a_flag
+    stops("sum of [true, 7]", /true or false can't be coerced into Integer/, passes: 6, on: COMPILER) do
+      items = [3, 7, 1]
+      hp = 0
+      total = 0
+      game_loop do
+        hp = (hp + 1) % 4
+        items[hp % 3] = true if hp == 3
+        total += items.sum
+      end
+    end
+  end
+
+  def test_two_arrays_of_either_kind_are_compared_item_by_item
+    agrees("items == others", reads: %i[hp same differ], passes: 10, on: COMPILER) do
+      items = [true, 7, false]
+      others = [true, 7, false]
+      hp = 0
+      same = differ = 0
+      game_loop do
+        hp = (hp + 1) % 5
+        items[0] = hp if hp == 2
+        others[0] = hp if hp == 3
+        others[0] = hp > 2 if hp == 4
+        items[2] = hp == 4 if hp == 4
+        same += 1 if items == others
+        differ += 1 if items != others
       end
     end
   end

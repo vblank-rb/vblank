@@ -56,9 +56,10 @@ nil, a fraction or a Symbol is not built yet and stays refused.
 A field of an object or Struct in a room (ObjectRoom) keeps a byte list beside the field's list, declared when the
 field's site is a MixedPlace, and a read of it is a Mixed over the slot's two entries. An Array item (ArrayRoom#mixed?)
 keeps the byte list beside its items the same way and, since every verb that reads items as plain numbers would
-answer wrongly, answers only `[]`, `[]=`, `at`, `first`, `last`, `fetch` and its size (ArrayCalls::MIXED_ITEM_VERBS);
-the rest are refused by name, and ArrayRoom#read_number refuses as a net. An Array that setup fills with both kinds, and
-one that is empty at first, stay refused. Two Mixed values compared with `==` or a relative (MixedCalls
+answer wrongly, answers the verbs of ArrayCalls::MIXED_ITEM_VERBS (items, size, and the ones that move an item with its byte)
+and ArrayCalls::MIXED_WHOLE_VERBS (`sum`, `include?`, `index`, `==`, each item read as a Mixed); a walk with a block reads
+each item as a Mixed too. The rest are refused by name, and ArrayRoom#read_number refuses as a net. An Array that setup
+fills with both kinds, and one that is empty at first, build the byte list from the start (ArrayRoom#note_started_mixed!). Two Mixed values compared with `==` or a relative (MixedCalls
 #mixed_compared_with_mixed) are walked once for each pair of kinds; a number with a Mixed argument is
 MixedCalls#mixed_argument_call, which stops as Ruby does for arithmetic or ordering against true or false.
 

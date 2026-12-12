@@ -231,6 +231,7 @@ module VBlank
             value.kind
           when ObjectRoom then value.kind.name
           when String then :words
+          when Mixed then :number
           when Made
             # A thing of an Array drawn as sprites is kept by nothing past the pass.
             value.room.refuse_kept! if value.in_room? && value.room.is_a?(PoolRoom)

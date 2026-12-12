@@ -336,6 +336,39 @@ class TestStringPicks < Minitest::Test
     end
   end
 
+  def test_push_pop_and_shift_on_an_array_of_strings
+    agrees("names << x, pop, shift", reads: %i[hp sizes pops], passes: 12) do
+      names = ["A", "BB"]
+      hp = 0
+      sizes = pops = 0
+      game_loop do
+        hp = (hp + 1) % 6
+        names << "CCC" if hp == 1
+        names.push("DDDD") if hp == 2
+        pops += names.pop.size if hp == 4
+        names.shift if hp == 5 && names.size > 1
+        names.each { |name| sizes += name.size }
+      end
+    end
+  end
+
+  def test_include_index_and_equality_on_an_array_of_strings
+    agrees("include?, index, ==", reads: %i[hp a b c], passes: 8) do
+      names = ["A", "BB", "CCC"]
+      others = ["A", "BB", "CCC"]
+      hp = 0
+      a = b = c = 0
+      game_loop do
+        hp = (hp + 1) % 4
+        names[1] = "ZZ" if hp == 2
+        others[1] = "ZZ" if hp == 3
+        a += 1 if names.include?("ZZ")
+        b += names.index("CCC") || 7
+        c += 1 if names == others
+      end
+    end
+  end
+
   def test_a_verb_on_an_array_of_strings_the_game_changes_is_refused
     refused("names.sort!", /`sort!` on an Array of Strings/) do
       names = ["B", "A"]
