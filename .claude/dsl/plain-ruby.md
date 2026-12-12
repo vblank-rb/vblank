@@ -65,7 +65,9 @@ plays.
   reads the copy's number the same way. Friendly errors: a number worked out from others
   (`keep hearts + 1`), a number handed over by `*`, two `keep` calls on one line, and a plain number
   kept in per-frame code. An Array of one kind (numbers, fractions, flags or Symbols) is kept as its
-  list (`keep taken`) where the game does not change its size and it holds no nil. Worked example: `test/all/vblank/builder/test_save_data_plain_numbers.rb`.
+  lists (`keep taken`): its slots and its size, and where it may hold nil the flags beside them, so a
+  load puts back the items, the size and which were nil (`ArrayRoom#kept_lists`,
+  `test_sized_array_kept_in_a_save.rb`). Worked example: `test/all/vblank/builder/test_save_data_plain_numbers.rb`.
 - **A method's own names are set each time the method runs**, as in Ruby: `count = 0` on a method's
   first line, or at the top of a loop's body in it, sets `count` again on every call and every round,
   whether the method is called from a game loop, from an unpacking routine or twice while setting up,

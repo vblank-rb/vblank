@@ -227,9 +227,9 @@ module VBlank
         def kept_array_lists(array, target)
           place = target&.place || "A `keep` line"
           room = @ruby_compiler_places.changed_array_room(array, place, sized: false)
-          lists = room.instance_of?(ObjectArrayRoom) ? room.kept_lists : room.kept_list&.then { |list| [list] }
+          lists = room.kept_lists
           unless lists
-            raise Refused.not_built_yet(place, "An Array kept in a save record that may hold nil, or changes its size,")
+            raise Refused.not_built_yet(place, "An Array kept in a save record that no line gives an item,")
           end
 
           lists

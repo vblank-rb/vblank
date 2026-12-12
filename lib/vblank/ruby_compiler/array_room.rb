@@ -291,13 +291,15 @@ end
       # The bytes of memory its items take.
       def memory_bytes = capacity * (IR::KeptWidths::BYTES.fetch(item_width, 4) + (@absent ? 1 : 0) + (@tag ? 1 : 0) + (4 * @slot_lists.size))
 
-      # The list a save record keeps for the Array, made now where nothing has made it yet, or nil where the Array needs more than
-      # a list of its items: it may hold nil, its size changes, or no item gave it a kind yet.
-      def kept_list
-        return nil if or_nil? || mixed? || known_size.nil? || @kind.nil?
+      # The lists a save record keeps for the Array, made now where nothing has made it yet: its
+      # items, then the lists beside them (which items are nil, which kind each holds). A list
+      # holds its own size, so a load puts back the capacity's slots and the size together. Nil
+      # where no item gave the Array a kind yet.
+      def kept_lists
+        return nil if @kind.nil?
 
         declare if @list.nil?
-        @list
+        [@list, @absent, @tag, *@slot_lists].compact
       end
 
       # The list of its items, for a verb that takes a list (`draw_text` of character codes), made

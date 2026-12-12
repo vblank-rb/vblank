@@ -363,18 +363,23 @@ class TestFlagArrays < Minitest::Test
     assert_equal [4, 8, 13], [player[:a], player[:b], player[:c]]
   end
 
-  # What a record keeps is a list of a fixed size, so an Array whose size the game changes is refused in plain words.
-  def test_an_array_that_changes_size_kept_in_a_save_record_is_refused
-    refused("keep taken", /An Array kept in a save record/, on: :compiled) do
+  # An Array of flags whose size the game changes is saved with its size, and a load puts both back.
+  def test_an_array_of_flags_that_changes_size_kept_in_a_save_record
+    player = played_game(10, :compiled) do
       taken = [false, false]
-      m = 0
+      m = count = 0
       files = save_data(:game) { keep taken }
       game_loop do
         m += 1
         taken << true if m < 3
         files[0].save if m == 4
+        taken << true if m == 5
+        files[0].load if m == 7
+        count = taken.size
       end
     end
+    # Four flags saved on pass 4; pass 5 makes five; the load on pass 7 puts four back.
+    assert_equal 4, player[:count]
   end
 
   def test_a_place_that_holds_one_of_two_arrays_of_flags

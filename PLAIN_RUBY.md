@@ -698,7 +698,8 @@ holds `true` or `false`. Two such places can be compared with `==`. An Array lik
 `at`, `first`, `last`, `fetch`, `size`, `length`, `empty?`, `<<`, `push`, `pop`, `shift`, `unshift`, `clear`, `reverse!`,
 `rotate!`, `each`, `each_with_index`, `count`, `any?`, `all?`, `find`, `include?`, `index`, `sum` (which stops the game at a
 flag, as Ruby's TypeError does) and `==` between two Arrays. `select` and `map` on an Array the game changes, and the
-other verbs, are refused, naming the verb, and a save record cannot keep it. An Array that setup fills with both kinds
+other verbs, are refused, naming the verb. A save record keeps such an Array with its size, and where it may hold nil, which
+items are nil. An Array that setup fills with both kinds
 (`[true, 1]`), and an empty one whose first item is either kind, are built.
 
 ```ruby
