@@ -312,7 +312,8 @@ module VBlank
       @program.screen_size = screen_size if screen_size
       @console = @program.described_console
       @container_stack = [@program]
-      @shown_while = []       # the conditions open right here, for a declaration that is only presented under them
+      @expanded_paths = {}  # each raw file path the build asked about, with its absolute path (#expanded_path)
+      @shown_while = []     # the conditions open right here, for a declaration that is only presented under them
 
       # Persisted variables (from `save_var`), in declaration order — each is
       # { name:, default:, slot: }, the slot being its place in save memory. Drives
@@ -1342,6 +1343,11 @@ module VBlank
     # and the statement last recorded in it (nil for none), so a statement taken back before it
     # cannot move the place.
     StatementMark = Data.define(:container, :last)
+
+    # The absolute path of +file+, worked out once a build: the walk asks it for every call it
+    # walks, and the file system is asked each time otherwise. Kept on the builder, so each
+    # build has its own.
+    def expanded_path(file) = @expanded_paths[file] ||= File.expand_path(file)
 
     def statement_mark = StatementMark.new(container: @container_stack.last, last: @container_stack.last.children.last)
 
