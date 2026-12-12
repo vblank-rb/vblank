@@ -70,25 +70,29 @@ class TestLocalSetAgainAfterPlayedLine < Minitest::Test
     assert_equal expected, seen
   end
 
-  def test_a_speed_set_again_in_a_block_setup_runs_after_a_played_line_is_refused_naming_it
-    error = assert_raises(VBlank::RubyCompiler::Refused) do
-      VBlank.game("SETREFUSED", consoles: [game_console], plain_ruby: :compiled) do
-        screen :bitmap
-        pos = 100
-        speed = 2
-        func :move do
-          pos += speed
-          speed = -speed if pos > 230
-        end
-        repeat(3) { call :move }
-        speed = 5
-        repeat(3) { call :move }
-        2.times { speed += 1 }
-        game_loop { call :move }
-      end.program(console: game_console)
+  # `speed` is 2 for the first repeat's calls, 5 for the second's, then the block makes it 7 after a
+  # played line: the game plays each call with the number it had, and ends setup on 7.
+  def test_a_speed_set_again_by_a_block_after_a_played_line_holds_each_number_for_its_calls
+    seen = seen_by_pass do
+      screen :bitmap
+      pos = 100
+      speed = 2
+      func :move do
+        pos += speed
+        speed = -speed if pos > 230
+      end
+      repeat(3) { call :move }
+      speed = 5
+      repeat(3) { call :move }
+      2.times { speed += 1 }
+      game_loop { call :move }
     end
 
-    assert_match(/`speed`.*inside a block that setup runs/, error.message)
+    pos = 100 + (3 * 2) + (3 * 5)
+    speed = 7
+    expected = Array.new(PASSES) { [pos, speed].tap { pos += speed } }
+
+    assert_equal expected, seen
   end
 
   # A local that played code only reads is not a variable of the game, but it still holds one

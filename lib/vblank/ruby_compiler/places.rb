@@ -2186,6 +2186,7 @@ module VBlank
 
         sets = numbers_set_between_played_lines(key, start, place)
         start = sets.first.number if sets
+        start = number_before_block_set(key, start) unless sets
 
         # A `var` line's handle is declared already, in the part its line is in.
         owners = start.is_a?(DSL::Value) && start.handle? ? [] : @builder.setup_part_owners(key, place)
@@ -2193,7 +2194,62 @@ module VBlank
           kept_start(Kinds::Variable.started(@builder, key.name, start, place, site: [key].freeze), start, place, [key].freeze)
         end
         store_numbers_set_again(@variables[key], sets) if sets
+        note_started_in_setup(key, start) unless sets
         @variables[key]
+      end
+
+      # The number the game block's own local +key+ held after its first line, where a block that
+      # setup runs gave it another (+start+, what it holds now): a statement setup played before the
+      # block ran saw the first.
+      private def number_before_block_set(key, start)
+        return start unless start.is_a?(Integer) && @builder.numbers_set_in_setup_own?(key)
+
+        sets = @builder.numbers_set_in_setup(key.name)
+        sets && sets.last.number != start ? sets.first.number : start
+      end
+
+      # The variable of the game block's own local +key+ was made while setup still ran, from the
+      # number +start+ the local held then. A line or a block that setup runs after that gives the
+      # local another number, which #store_numbers_setup_left stores where it was given.
+      private def note_started_in_setup(key, start)
+        return unless start.is_a?(Integer) && @builder.setup_end_mark.nil? && @builder.numbers_set_in_setup_own?(key)
+
+        (@started_in_setup ||= {})[key] = start
+      end
+
+      # Setup is over, and +binding+ is the game block's: each variable made while it ran from a
+      # local of the block takes the numbers the local was given afterwards, each stored where the
+      # line that gave it ended, as ruby played the statements between with the number before it.
+      def store_numbers_setup_left(binding)
+        (@started_in_setup || {}).each do |key, started|
+          variable = @variables[key] or next
+          final = binding.local_variable_get(key.name)
+          next unless final.is_a?(Integer)
+
+          steps = (@builder.numbers_set_in_setup(key.name) || []).map { |set| [set.mark, set.number] }
+          steps << [before_game_loop(@builder.setup_end_mark), final]
+          store_each_number_given(variable, started, steps)
+        end
+      end
+      public :store_numbers_setup_left
+
+      # Where setup ends, as +ended+ names it, but before the game loop and the routines it closes
+      # with, which a number setup left must be stored ahead of.
+      private def before_game_loop(ended)
+        children = ended.container.children
+        at = children.rindex { |statement| !%i[loop func].include?(statement.kind) }
+        VBlank::Builder::StatementMark.new(container: ended.container, last: at && children[at])
+      end
+
+      # +steps+, each a mark and the number the local held from there on, stored in order after +before+, skipping a
+      # number that is the one already held and keeping only the last of those at one mark.
+      private def store_each_number_given(variable, before, steps)
+        steps.chunk_while { |one, other| !marks_differ?(one.first, other.first) }.map(&:last).each do |mark, number|
+          next if number == before
+
+          @builder.record_at(mark) { variable.handle.store!(number) }
+          before = number
+        end
       end
 
       # The numbers the game block's local +key+ was given on its lines, where setup recorded a
@@ -2209,10 +2265,15 @@ module VBlank
 
         return sets if sets.last.number == start
 
-        # A block setup ran set it again after its last line, with nothing played since then, so the
-        # number the block left is that line's number: no played statement saw it between.
-        refuse_set_by_code_setup_ran!(key, place) if played_after?(sets.last.mark)
-        [*sets[0...-1], sets.last.with(number: start)]
+        # A block setup ran set it again after its last line. With nothing played since then the
+        # number the block left is that line's number: no played statement saw it between. Where a
+        # statement was played, it saw the line's number, and the block's number is stored where
+        # setup ends. Where setup's end is not known yet, the number cannot be placed.
+        return [*sets[0...-1], sets.last.with(number: start)] unless played_after?(sets.last.mark)
+
+        ended = @builder.setup_end_mark
+        refuse_set_by_code_setup_ran!(key, place) if ended.nil?
+        [*sets, sets.last.with(number: start, mark: before_game_loop(ended))]
       end
 
       # Was a statement played between +mark+ and the end of setup? The game loop that closes setup

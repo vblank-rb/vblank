@@ -735,6 +735,7 @@ module VBlank
           @ruby_compiler_setup_parts.finish_watches(@ruby_compiler_setup_binding)
           (@ruby_compiler_kept_traces || []).each(&:disable)
         end
+        @ruby_compiler_places.store_numbers_setup_left(@ruby_compiler_setup_binding) if @ruby_compiler_setup_binding
         claim_kept_places!
         refuse_changed_shown_arguments!
         refuse_tested_shows!

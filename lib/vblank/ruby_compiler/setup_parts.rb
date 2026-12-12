@@ -325,7 +325,23 @@ end
           kinds = [Prism::LocalVariableWriteNode, Prism::LocalVariableOperatorWriteNode, Prism::LocalVariableOrWriteNode, Prism::LocalVariableAndWriteNode]
           writes[line.name] << line.location.start_line if kinds.any? { |kind| line.is_a?(kind) }
         end
-        writes.select { |_name, linenos| linenos.size > 1 }
+        by_block = names_written_in_setup_blocks
+        writes.select { |name, linenos| linenos.size > 1 || (linenos.size == 1 && by_block.include?(name)) }
+      end
+
+      # The locals a block of a call with a receiver (`2.times { speed += 1 }`) writes, which Ruby
+      # runs as setup. A block of a game verb (`game_loop`, `repeat`) is game code and is left out.
+      private def names_written_in_setup_blocks
+        found = Set.new
+        queue = @lines.select { |line| line.is_a?(Prism::CallNode) && line.receiver && line.block }.map(&:block)
+        until queue.empty?
+          node = queue.shift
+          next unless node.is_a?(Prism::Node)
+
+          found << node.name if node.is_a?(Prism::LocalVariableWriteNode) || node.is_a?(Prism::LocalVariableOperatorWriteNode)
+          queue.concat(node.compact_child_nodes)
+        end
+        found
       end
 
       def finish_and_start(finishing, starting, setting, binding)
