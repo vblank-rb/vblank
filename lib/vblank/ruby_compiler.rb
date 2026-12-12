@@ -529,6 +529,7 @@ module VBlank
     LIBRARY_GAME_FILES = %w[
       effects/packs/menu
       original/unpacking_progress
+      original/packing/format
       dsl/bounds
       dsl/pixel_bounds
       dsl/spotlight
