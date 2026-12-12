@@ -14,15 +14,17 @@ module VBlank
     # - `a | b`, either of two patterns that bind no name;
     # - `[first, *]`, `[a, b]` or `Point[a, b]`, which asks an Array, or a Struct's members in order,
     #   for its items;
-    # - `{ x: }`, `{ x: Integer => n }` or `Point(x:)`, which asks a Struct for the members it names.
-    #
-    # - `[*, 3, *]`, a find pattern: each place the written items can start in the Array, in turn;
+    # - `{ x: }`, `{ x: Integer => n }` or `Point(x:)`, which asks a Struct for the members it names;
+    # - `[*, 3, *]`, a find pattern: each place the written items can start in the Array, in turn,
+    #   and a name inside it holds what the first place that matches gave it;
     # - `[first, *rest]`, a name for the items the pattern leaves over, as an Array;
     # - `^n` and `^(n + 1)`, a value the game holds or works out, tested as a `when` is;
-    # - `{ x:, **rest }`, the Struct members not named, and `**nil`, no member besides those named.
+    # - `{ x:, **rest }`, the Struct members not named, as a Hash that keeps the numbers the game
+    #   works out as they were, and `**nil`, no member besides those named.
     #
     # An `in` may have a guard, `in n if n > 1` or `in n unless n > 1`. A pattern the walk cannot
-    # take apart is refused naming the line.
+    # take apart is refused naming the line. A find pattern that names the items before or after
+    # it, on an Array holding more items than it asks for, is refused: those Arrays differ in size.
     #
     # ### What the walk knows
     #
@@ -206,19 +208,50 @@ module VBlank
         starts = (0..(items.size - wanted)).to_a
         return false if starts.empty?
 
-        names_inside = !pattern_names(pattern).empty?
-        if names_inside && starts.size > 1
-          refuse_not_built!(pattern, "A find pattern with a name inside it (`#{pattern.slice}`), on an Array that holds more items than it asks for,")
+        if starts.size > 1 && (named_rest?(pattern.left) || named_rest?(pattern.right))
+          refuse_not_built!(pattern, "A find pattern with a name for the items around (`#{pattern.slice}`), on an Array that holds more items than it asks for,")
         end
 
-        found = starts.reduce(false) do |so_far, start|
-          here = pattern.requireds.each_with_index.reduce(true) do |holds, (each, at)|
-            holds == false ? false : both_tests(holds, pattern_test(each, items.fetch(start + at), binds))
-          end
-          either_test(so_far, here)
-        end
+        tried = starts.map { |start| find_start_test(pattern, items, start) }
+        found = tried.reduce(false) { |so_far, attempt| either_test(so_far, attempt.test) }
+        bind_find_names(pattern, tried, binds) if found != false
         bind_find_splats(pattern, items, binds) if found != false
         both_tests(test, found)
+      end
+
+      # One start of a find pattern: its test, and the names it binds there as [target, value].
+      FindStart = Data.define(:test, :binds)
+
+      # The test of the items a find pattern writes, placed in +items+ from +start+.
+      def find_start_test(pattern, items, start)
+        names = []
+        test = pattern.requireds.each_with_index.reduce(true) do |holds, (each, at)|
+          holds == false ? false : both_tests(holds, pattern_test(each, items.fetch(start + at), names))
+        end
+        FindStart.new(test: test, binds: names)
+      end
+
+      # The names inside a find pattern hold what the first start that matches gave them. A start
+      # that is tested as the game plays is a branch that picks among the starts after it.
+      def bind_find_names(pattern, tried, binds)
+        possible = tried.reject { |attempt| attempt.test == false }
+        return if possible.empty? || possible.first.binds.empty?
+
+        possible.first.binds.each_index do |index|
+          target = possible.first.binds.fetch(index).first
+          binds << [target, first_start_value(pattern, possible, index)]
+        end
+      end
+
+      # The value the name at +index+ takes from the first of +possible+ whose test holds.
+      def first_start_value(pattern, possible, index)
+        attempt, *later = possible
+        given = attempt.binds.fetch(index).last
+        return given if later.empty? || attempt.test == true
+
+        played_branch(pattern, attempt.test, [], wanted: true) do |yes|
+          yes ? given : first_start_value(pattern, later, index)
+        end
       end
 
       # The names a pattern binds, as Prism writes them.
@@ -242,8 +275,6 @@ module VBlank
         binds << [pattern.left.expression, []] if named_rest?(pattern.left)
         binds << [pattern.right.expression, []] if named_rest?(pattern.right)
       end
-
-      # Is +rest+, a pattern's `*`, one that names what it takes?
 
       # Is +rest+, a pattern's `*`, one that names what it takes?
       def named_rest?(rest) = rest.is_a?(Prism::SplatNode) && !rest.expression.nil?
@@ -276,13 +307,15 @@ module VBlank
         left = members - named
         return left.empty? if pattern.rest.is_a?(Prism::NoKeywordsParameterNode)
         target = pattern.rest.value
-    return true if target.nil? || target.name == :_
+        return true if target.nil? || target.name == :_
 
         items = left.to_h { |member| [member, settled_unless_live(taken(field(pattern.rest, subject, member)), pattern.rest, true)] }
-        if items.each_value.any? { |item| played?(item) }
+        # A Hash holding numbers the game works out keeps each in a variable set here, as a
+        # literal does.
+        unless items.each_value.all? { |item| !played?(item) || held_as_variable?(item) }
           refuse_not_built!(pattern.rest, "`#{pattern.rest.slice}`, a Hash holding values the game works out,")
         end
-        binds << [target, items.freeze]
+        binds << [target, made_by_line(pattern.rest, items, copied: true)]
         true
       end
 

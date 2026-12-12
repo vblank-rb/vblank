@@ -709,8 +709,9 @@ end
   written out (`in [1, n]`), a find pattern (`[*, 3, *]`), a name for `*rest`, a pinned value (`^n`),
   `**rest` and `**nil` of a Struct, and an `if` or `unless` guard. The names are set as the walk reaches them, as Ruby
   sets them. A case that matches nothing and has no `else` stops the game with NoMatchingPatternError.
-  A find pattern with a name inside it, on an Array that holds more items than it asks for, and a
-  `**rest` that holds a number the game works out are refused. On `plain_ruby: :rewritten` any other pattern is Ruby's, on a plain value only.
+  A find pattern's names inside it take what the first place that matches gave them, and a `**rest` that holds
+  numbers the game works out is a Hash that keeps them as they were. A find pattern that names the items before
+  or after it (`[*before, 3, *]`), on an Array that holds more items than it asks for, is refused. On `plain_ruby: :rewritten` any other pattern is Ruby's, on a plain value only.
 - **A `case` that picks a scene**: `case state`, `when 0 then call :title`, `when 1 then call :playing`.
   On a game variable, with every `when` a whole number (or a constant holding one) and every arm one
   `call` of a scene, it is the game's scene dispatch, the one `call mode` makes (`scenes.md`). Any
