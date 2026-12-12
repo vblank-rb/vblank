@@ -471,6 +471,7 @@ module VBlank
         @ruby_compiler_settings = settings
         @ruby_compiler_places = Places.new(self, known)
         @ruby_compiler_states = {}
+        @ruby_compiler_words = {}
         @ruby_compiler_played_onces = played_onces
         @ruby_compiler_changing_sites = changing_sites
         @ruby_compiler_once = {}
@@ -1666,6 +1667,19 @@ module VBlank
 
       # The Symbols the variable +name+ is given, or nil where it may hold any the game names.
       def names_held_by(name) = state_names.held_by(name)&.to_a
+
+      # The number the game gives the String +words+, one numbering for the whole game
+      # (Kinds::Words), so two places holding the same String hold the same number.
+      def words_number(words, place)
+        @ruby_compiler_words.fetch(words) do
+          if @ruby_compiler_words.size >= Kinds::MOST_STATE_NAMES
+            raise Refused.not_built_yet(place, "A game that picks among more than #{Kinds::MOST_STATE_NAMES} " \
+                                               "Strings")
+          end
+
+          @ruby_compiler_words[words.dup.freeze] = @ruby_compiler_words.size
+        end
+      end
 
       # The number the game gives the Symbol +start+, for the variable +name+.
       def number_of_name(_name, start) = @ruby_compiler_states.fetch(start)

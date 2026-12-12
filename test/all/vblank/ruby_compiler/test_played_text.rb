@@ -122,7 +122,7 @@ class TestPlayedText < Minitest::Test
 
   # Words kept in a place that outlives the pass, in a list or handed to a method of the game's own are refused.
   def test_words_kept_past_the_pass_or_in_an_array_are_refused
-    refused("@label = words", /A place that holds a String and that the game changes/, on: :compiled) do
+    refused("@label = words", /holds a String, then is given text the game works out/, on: :compiled) do
       score = 0
       @label = "S"
       game_loop { score += 1; @label = "S #{score}" }

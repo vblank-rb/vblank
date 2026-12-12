@@ -27,7 +27,9 @@ module VBlank
 
       # A value the game works out as it plays: a number, a test or a state (DSL::Value,
       # DSL::Condition, State), one that may be nil (OrNil), or one of several objects (Choice).
-      def self.played?(value) = [DSL::Value, DSL::Condition, State, OrNil, Choice, Mixed].any? { |kind| value.is_a?(kind) }
+      def self.played?(value)
+        [DSL::Value, DSL::Condition, State, OrNil, Choice, Mixed, Words].any? { |kind| value.is_a?(kind) }
+      end
 
       # Is +value+ a handle of the game's own that setup made and the game never makes again, such
       # as a table in the cartridge or a sprite? A place that holds one of several is a choice
@@ -55,6 +57,7 @@ module VBlank
         when Float then :fraction
         when Symbol, State then :state
         when Choice then :choice
+        when Words then :words
         end
       end
 
@@ -411,6 +414,9 @@ module VBlank
           return HeldArray.new(builder, value, site) if builder.made_arrays.array?(value)
           value = MadeVariable.as_made(value) if MadeVariable.record_value?(value) && !builder.choices.choice?(site) && !builder.room_class?(value.class)
           return ChoiceVariable.made(builder, name, value, place, site) if choice_made?(builder, value, site)
+          if WordsVariable.holds?(value)
+            return WordsVariable.made(builder, name, value, place, site)
+          end
           return NilVariable.made(builder, name, site, place) if value.nil?
           return ThingReference.made(builder, name, value, place, site) if ThingReference.holds?(value)
           return made_or_nil(builder, name, value, place, site) if value.is_a?(OrNil)
@@ -504,6 +510,9 @@ module VBlank
           return ArrayReference.started(builder, name, start, place, site) if site && within.empty? && (start.instance_of?(Array) || builder.array_pools.place?(site))
           return ChoiceVariable.started(builder, name, start, place, site) if choice_started?(builder, start, site)
           return NilVariable.started(builder, name, site, place) if start.nil? && site
+          if start.instance_of?(String)
+            return WordsVariable.started(builder, name, start, place, site)
+          end
           if MadeVariable.keepable?(start)
             room = builder.object_room_holding(start, place)
             return ObjectReference.started(builder, name, start, room, place, site) if room
@@ -696,7 +705,8 @@ module VBlank
         private
 
         # How a refusal names each kind of value.
-        KIND_WORDS = { number: "whole numbers", fraction: "a fraction", flag: "true or false", state: "a Symbol", choice: "one of several objects", array: "an Array" }.freeze
+        KIND_WORDS = { number: "whole numbers", fraction: "a fraction", flag: "true or false", state: "a Symbol",
+                       choice: "one of several objects", array: "an Array", words: "a String" }.freeze
 
         def refuse_other_kind!(value, place)
           given = KIND_WORDS.fetch(value.is_a?(OrNil) ? value.kind : Kinds.of(value)) { Variable.class_words(value) }

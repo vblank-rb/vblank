@@ -191,7 +191,7 @@ module VBlank
       def played_nodes(value)
         case value
         when Kinds::OrNil, Kinds::Mixed then value.nodes
-        when Kinds::State, Kinds::Choice then [value.handle.node]
+        when Kinds::State, Kinds::Choice, Kinds::Words then [value.handle.node]
         else [value.node]
         end
       end
