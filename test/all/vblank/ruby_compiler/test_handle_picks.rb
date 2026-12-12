@@ -476,6 +476,30 @@ def test_an_array_slot_given_one_of_two_sprites
     end
   end
 
+  # A sprite line of a scene that runs on more than one pass makes a new sprite each time, at its
+  # `at:`: the one moved by the scene after it is put back where the line says
+  # (Builder#record_sprite_start_again).
+  def test_a_sprite_made_in_a_scene_that_runs_on_more_than_one_pass_starts_again_where_it_is_made
+    agrees("first, mover, first, mover", reads: %i[turn lx], passes: 6) do
+      screen :tiled
+      image(:dot, "#" => :white) { "#{'#' * 8}\n" * 8 }
+      hero = nil
+      turn = 0
+      lx = 0
+      scene :first do
+        hero = sprite :left_dot, image: :dot, at: [8, 16]
+      end
+      scene :mover do
+        hero.x += 2
+        lx = hero.x
+      end
+      game_loop do
+        turn += 1
+        call(turn.odd? ? :first : :mover)
+      end
+    end
+  end
+
   # The sprite the body makes below the read is made on either side of a test.
   def test_a_body_reading_a_local_before_a_test_that_sets_it_to_a_sprite_on_each_side
     agrees("hero moved, then hero = a sprite on each side of a test", reads: %i[turn lx rx], passes: 5) do
