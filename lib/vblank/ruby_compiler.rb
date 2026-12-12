@@ -537,6 +537,7 @@ module VBlank
       original/unpacking_progress
       original/packing/format
       original/packing/gba
+      original/packing/genesis
       dsl/bounds
       dsl/pixel_bounds
       dsl/spotlight
@@ -679,11 +680,16 @@ module VBlank
       !path.nil? && compiled_game_files.include?(path)
     end
 
-    # Is +method+, a format's routine (Original::Packing::Format), walked from its tree in an unpacking on the compiler?
-    # Not where it records its game code itself: VBlank's own formats, and a port's in a file today's front end read.
+    # Is +method+, a format's routine (Original::Packing::Format), walked from its tree in an
+    # unpacking on the compiler? Not where it records its game code itself: a port's in a file
+    # today's front end read. A format of VBlank's own written as game code (LIBRARY_GAME_FILES)
+    # is walked, since run as Ruby its tests on what the game works out would all read as true.
     def walked_format_routine?(method)
       path = method.source_location&.first
-      !path.nil? && !path.start_with?(VBlank::LIBRARY_FOLDER) && !rewritten_file?(path)
+      return false if path.nil?
+      return library_game_method?(method) if path.start_with?(VBlank::LIBRARY_FOLDER)
+
+      !rewritten_file?(path)
     end
 
     # The words a game with no file is refused in.
