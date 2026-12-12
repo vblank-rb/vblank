@@ -25,6 +25,9 @@ module VBlank
                                                     emit_wrong_format_fault]
       }.transform_values(&:freeze).freeze
 
+      # GAME_METHODS as sets, to ask whether a name is on one.
+      GAME_METHOD_SETS = GAME_METHODS.transform_values { |names| names.to_set.freeze }.freeze
+
       # The public methods of the handles that are the library's own: what one handle asks of another, or what the
       # build asks of them. A routine never calls them.
       LIBRARY_METHODS = {
@@ -60,14 +63,14 @@ module VBlank
       def routine_variable?(given) = given.is_a?(DSL::Value) && given.handle? && Original::Packing::BlockKitInternals.format_variable?(given.name)
 
       # Is +receiver+ a handle of an unpacking routine?
-      def handle?(receiver) = !listed_names(receiver).nil? || format?(receiver)
+      def handle?(receiver) = listed_class?(receiver) || format?(receiver)
 
       # Is +name+ a method of +receiver+, a handle, that a routine may call?
       def game_method?(receiver, name)
         return FORMAT_METHODS.include?(name) if format?(receiver)
 
-        names = listed_names(receiver) or return false
-        return true if names.include?(name)
+        return false unless listed_class?(receiver)
+        return true if receiver.class.ancestors.any? { |kind| kind.is_a?(Class) && GAME_METHOD_SETS[kind.name]&.include?(name) }
 
         name.start_with?("unpack_") && unpacks_by_name?(receiver) && receiver.respond_to?(name)
       end
@@ -93,10 +96,9 @@ module VBlank
       # Is +receiver+ a packed format, a module that extends Original::Packing::Format?
       def format?(receiver) = receiver.is_a?(Module) && receiver.singleton_class.ancestors.any? { |kind| kind.name == "VBlank::Original::Packing::Format" }
 
-      # The methods +receiver+'s class and the classes above it list, or nil where it is no handle.
-      def listed_names(receiver)
-        names = receiver.class.ancestors.filter_map { |kind| GAME_METHODS[kind.name] if kind.is_a?(Class) }
-        names.empty? ? nil : names.flatten
+      # Does +receiver+'s class, or a class above it, list methods (GAME_METHODS)? None is a handle.
+      def listed_class?(receiver)
+        receiver.class.ancestors.any? { |kind| kind.is_a?(Class) && GAME_METHOD_SETS.key?(kind.name) }
       end
 
       def unpacks_by_name?(receiver) = receiver.class.ancestors.any? { |kind| UNPACKING_BY_NAME.include?(kind.name) }
