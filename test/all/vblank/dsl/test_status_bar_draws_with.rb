@@ -19,7 +19,7 @@ class TestStatusBarDrawsWith < Minitest::Test
   # own in the tiles' first place, and a counter given to both as the step. Step 3 is none of the
   # lists, so both are drawn in their own colours then.
   private def field_and_bar(bar_steps: true)
-    program do
+    compiled_program("A bar that fades with its field") do
       screen :tiled
       image :solid, width: 8, height: 8, data: Array.new(64, :red), colors: OWN
       STEPS.each_with_index { |color, at| colors :"s#{at}", [:transparent, color, :green] }
@@ -57,7 +57,7 @@ class TestStatusBarDrawsWith < Minitest::Test
   # A bar with tiles and lists of its own beside a field with others, as a game's bar has: each
   # follows its own lists, by the one step.
   private def field_and_bar_with_lists_of_their_own
-    program do
+    compiled_program("A bar with lists of its own") do
       screen :tiled
       image :solid, width: 8, height: 8, data: Array.new(64, :red), colors: OWN
       image :plate, width: 8, height: 8, data: Array.new(64, :blue), colors: %i[transparent blue green]
