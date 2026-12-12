@@ -103,7 +103,7 @@ module VBlank
             sides.call(holds ? [member] : rest)
           end
         end
-        sides.call(words.strings)
+        words.source.while_read { sides.call(words.strings) }
         wanted ? answer&.read : nil
       end
     end

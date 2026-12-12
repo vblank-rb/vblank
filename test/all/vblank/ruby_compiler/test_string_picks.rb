@@ -118,21 +118,35 @@ class TestStringPicks < Minitest::Test
     end
   end
 
-  def test_a_string_given_after_it_was_read_is_refused
-    refused("label read, then given another String", /String given to a place after/) do
+  def test_a_string_given_after_a_read_is_read_again
+    agrees("label read, then given another String, read again", reads: %i[hp early late], passes: 8) do
       screen :bitmap
       hp = 3
+      early = 0
+      late = 0
       label = "OK"
       game_loop do
-        hp -= 1
+        hp = (hp + 1) % 4
+        early += label.size
         draw_text label, 10, 10, :white
         label = "LOW" if hp < 2
+        label = "CRITICAL" if hp == 0
+        late += label.size
+        late += 100 if label == "CRITICAL"
       end
     end
   end
 
-  def test_a_string_kept_across_passes_and_given_after_a_use_is_refused
-    refused("b = label before label = \"LOW\"", /String given to a place after/) do
+  def test_a_string_that_grows_without_end_says_what_to_write
+    refused("label += \"b\" in a loop", /keep a number and pick the String/) do
+      screen :bitmap
+      label = "a"
+      game_loop { label += "b" }
+    end
+  end
+
+  def test_a_string_kept_across_passes_and_read_before_a_later_write
+    agrees("b = label before label = \"LOW\"", reads: %i[hp sizes], passes: 8) do
       hp = 3
       sizes = 0
       label = "OK"

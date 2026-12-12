@@ -15,7 +15,7 @@ module VBlank
       #
       # +strings+ are the Strings the place may hold at the moment it is read, and +source+ the
       # place. Once a call or a test has been worked out from the read (#consume!), a String the
-      # place is given after that would make the answer wrong, so the place refuses it
+      # place is given after that makes the game be built again, knowing it from the start
       # (WordsVariable#write).
       Words = Data.define(:handle, :strings, :source) do
         # The read is used: the Strings the place may hold are now fixed.
@@ -24,6 +24,9 @@ module VBlank
 
       # A place that holds one of several known Strings: the number of the String, in a byte.
       class WordsVariable < Variable
+        # The most Strings one place holds: more is a String made from itself, over and over.
+        MOST_STRINGS = 64
+
         # A local of the pass, or a test's answer, given +value+, a String or Words.
         def self.made(builder, name, value, place, site)
           name = builder.compiled_places.name_beside_setup(name)
@@ -46,8 +49,9 @@ module VBlank
 
         def initialize(builder, handle, site)
           super(builder, handle, :words, site: site)
-          @strings = []
+          @strings = site ? builder.words_at(site) : []
           @consumed = false
+          @being_read = 0
         end
 
         def read
@@ -67,14 +71,43 @@ module VBlank
           refuse_other_kind!(value, place) unless WordsVariable.holds?(value)
 
           known = value.is_a?(Words) ? value.strings : [value]
-          if @consumed && known.any? { |each| !@strings.include?(each) }
-            raise Refused.not_built_yet(place, "A String given to a place after the lines before it have used the place,")
-          end
-
-          known.each { |each| note_known(each) }
+          known.each { |each| note_given(each, place) }
           value.consume! if value.is_a?(Words)
           @handle.store!(value.is_a?(Words) ? value.handle : @builder.words_number(value, place))
           self
+        end
+
+        # +words+ may be held from here on. One a line has already used the place for makes the game
+        # built again from the start knowing it, so each read of the place walks it. A place with
+        # no site to be known by cannot be built again, so a read already made refuses it.
+        private def note_given(words, place)
+          return if @strings.include?(words)
+
+          refuse_unending!(place) if @being_read.positive? || @strings.size >= MOST_STRINGS
+          if @consumed && @site
+            @builder.note_words(@site, words)
+          elsif @consumed
+            raise Refused.not_built_yet(place, "A String given to a place after a line has used the place,")
+          end
+          @strings << words
+        end
+
+        # The place is given a String made from what it holds: a longer one each pass.
+        private def refuse_unending!(place)
+          raise Refused.at(place, "A String that grows as the game plays",
+                           why: "The game keeps one of the Strings written in the code, and a String made " \
+                                "from itself is a new one each time.",
+                           fix: "To fix this, keep a number and pick the String with it, like `n += 1`, " \
+                                "then `draw_text \"b\" * n`.")
+        end
+
+        # Runs the block, which works out a call from a read of the place: a String the place is
+        # given in it is made from itself.
+        def while_read
+          @being_read += 1
+          yield
+        ensure
+          @being_read -= 1
         end
 
         def increase!(_amount) = raise(IR::InvariantError, "a String has no number to increase")

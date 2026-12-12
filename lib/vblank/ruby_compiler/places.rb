@@ -100,6 +100,11 @@ module VBlank
       # byte beside the number that says which it holds.
       MixedPlace = Data.define(:site)
 
+      # A String a place that holds one of several known Strings is given somewhere in the game
+      # (Kinds::WordsVariable), known by the place's +site+ the same way, so the next build holds
+      # every String the place is given from its start, and a read before a later write sees it.
+      WordsPlace = Data.define(:site, :words)
+
       # A place that holds nil first, and the kind of value the game was found to give it: a kind
       # (Kinds.of), or the name of an object's class.
       HeldKind = Data.define(:site, :kind)
@@ -473,6 +478,14 @@ module VBlank
       def mixed?(site) = (key = MixedPlace.new(site: site)) && (@known.include?(key) || @written.include?(key))
 
       def note_mixed(site) = @written << MixedPlace.new(site: site)
+
+      # The Strings the place at +site+ has been given, as far as the build has seen, in the order
+      # they were found.
+      def words_at(site)
+        [*@known, *@written].grep(WordsPlace).select { |key| key.site == site }.map(&:words).uniq
+      end
+
+      def note_words(site, words) = @written << WordsPlace.new(site: site, words: words)
 
       # Does the read known by +site+ give nil in this build?
       def nil_answer_site?(site) = @known.include?(NilAnswerSite.new(site: site))
