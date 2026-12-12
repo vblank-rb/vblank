@@ -615,7 +615,10 @@ end
   `min`/`max` in a routine a walk may call is refused, as a sort there is.
 - Ruby's other Array methods (`insert`, `map`) are refused by
   name, listing those that work. `unshift`, `sort`, `uniq`, `min` and `max` with a count, `fill` and `copy_from`
-  of an Array of numbers the game changes are built, and `rotate!` by any count (`test_array_verbs.rb`). They put nothing in as far as the fraction rule goes.
+  of an Array of numbers the game changes are built, and `rotate!` by any count (`test_array_verbs.rb`).
+  `flat_map` of such an Array is built when the block gives an Array literal, or an `if` whose sides each give one: a new
+  Array with room for the source's capacity times the longest literal, filled by a loop over the source
+  (`ArrayCalls#flat_map_of_room`, `test_flat_map_of_an_array.rb`). They put nothing in as far as the fraction rule goes.
 - **A named instance variable's Array** (`game_variables :counts`) is a game variable for each index
   where every index is known while building, and a list where the game may work one out
   ("Instance variables" above).

@@ -600,6 +600,25 @@ end
 </details>
 
 <details>
+<summary><code>flat_map</code> of an Array the game changes</summary>
+
+`flat_map` gives one Array of everything the block gave, as in Ruby. The block must give an Array
+written out, or an `if` whose sides each give one.
+
+```ruby
+screen :bitmap
+marks = Array.new(capacity: 8)
+n = 0
+game_loop do
+  n += 1
+  marks << n if marks.size < 8
+  pairs = marks.flat_map { |x| [x, x + n] }
+end
+```
+
+</details>
+
+<details>
 <summary><code>a == b</code> on two Arrays the game keeps</summary>
 
 Two Arrays are equal when their items are, as in Ruby. `eql?` and `!=` work the same way.

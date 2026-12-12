@@ -1394,6 +1394,82 @@ module VBlank
         room
       end
 
+      # --- flat_map of an Array the game changes ---
+
+      # `room.flat_map { |item| [a, b] }` at +node+: a new Array holding every item of the Arrays
+      # the block gave, in order. Its room is the source's capacity times the longest Array the
+      # block writes, and a loop over the source's items fills it, as `Array.new(count) { ... }`
+      # fills one.
+      def flat_map_of_room(node, room, block)
+        return room if room.empty_for_good?
+
+        jump = block.body && leaving_jump(block.body)
+        refuse_not_built!(jump, "`#{jump.slice.split.first}` out of the block of `flat_map`") if jump
+        refuse_not_built!(node, "`flat_map` on an Array of objects, or of a kind other than numbers") unless room.is_a?(ArrayRoom) && !room.is_a?(ObjectArrayRoom)
+        longest = longest_array_written(block.body)
+        refuse_not_built!(node, "`flat_map` given a block that gives something other than an Array written out") unless longest
+
+        settings = ArraySettings::Given.new(capacity: room.capacity * longest, width: :word, fast: nil)
+        made = room_as_played(array_record(node, nil, settings), [room.kind])
+        promote_written!(node, block)
+        rounds = Loops::Rounds.new(count: room.size, values: ->(at) { [room.read(at)] })
+        @builder.repeat(rounds.count) do |at|
+          in_played_loop do
+            in_scope(block_locals(block, rounds.values.call(at))) { push_flat_map_items(node, made, block.body) }
+          end
+        end
+        taken(made)
+      end
+
+      # The items of the Array that +body+ gives, pushed on +made+. Where +body+ is an `if` the game
+      # works out, each side pushes its own, so the Arrays may differ in length.
+      def push_flat_map_items(node, made, body)
+        case body
+        when Prism::StatementsNode
+          return push_flat_map_items(node, made, body.body.first) if body.body.one? && (body.body.first.is_a?(Prism::IfNode) || body.body.first.is_a?(Prism::ElseNode))
+        when Prism::ElseNode then return push_flat_map_items(node, made, body.statements)
+        when Prism::IfNode then return push_flat_map_sides(node, made, body)
+        end
+        push_flat_map_array(node, made, value(body))
+      end
+
+      # An `if` of a block of `flat_map`: the side that holds is walked on its own, and the Array
+      # it gives pushed there.
+      def push_flat_map_sides(node, made, branch_node)
+        refuse_not_built!(node, "`flat_map` given a test that joins tests with `&&`") if joined_tests(branch_node.predicate).size > 1
+        test = test_of(branch_node.predicate)
+        sides = [branch_node.statements, branch_node.subsequent]
+        return push_flat_map_items(node, made, test ? sides.first : sides.last) unless test.is_a?(DSL::Condition)
+
+        played_branch(branch_node, test, sides, wanted: false) { |holds| push_flat_map_items(node, made, sides[holds ? 0 : 1]) }
+      end
+
+      # +gave+, what a block of `flat_map` gave, pushed on +made+ one item after another.
+      def push_flat_map_array(node, made, gave)
+        refuse_not_built!(node, "`flat_map` given a block that gives something other than an Array") unless gave.instance_of?(Array) || gave.is_a?(Walk::PlayedArray)
+        items = gave.is_a?(Walk::PlayedArray) ? gave.items.map { |item| settled(item, node) } : gave
+        items.each do |item|
+          refuse_array_item!(node, item)
+          accept_item(node, made, item)
+          made.push(item, place(node), making: true)
+        end
+      end
+
+      # The most items an Array written as what +body+ gives holds, or nil where +body+ can give
+      # anything else: an Array literal, or a test choosing between them.
+      def longest_array_written(body)
+        case body
+        when Prism::StatementsNode then body.body.last && longest_array_written(body.body.last)
+        when Prism::ParenthesesNode then body.body && longest_array_written(body.body)
+        when Prism::ArrayNode then body.elements.none?(Prism::SplatNode) ? body.elements.size : nil
+        when Prism::ElseNode then body.statements && longest_array_written(body.statements)
+        when Prism::IfNode
+          sizes = [body.statements && longest_array_written(body.statements),
+                   body.subsequent && longest_array_written(body.subsequent)]
+          sizes.all? ? sizes.max : nil
+        end
+      end
+
       # --- the walks that answer one value ---
 
       # Is +name+ on +receiver+, given +arguments+ and +keywords+, and a block where +block+, one of the walks ArrayWalks
