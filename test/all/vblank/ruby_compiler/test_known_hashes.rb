@@ -198,7 +198,6 @@ class TestKnownHashes < Minitest::Test
     "a fraction key" => [/on Hash/, proc { h = { 1 => 3 }; m = 0.0; game_loop { m += 0.5; m += h[m] || 0 } }],
     "Strings as values at a key the game works out" => [/on Hash/, proc { h = { 1 => "a" }; m = 0; game_loop { m += 1; m += 1 if h[m] } }],
     "objects as values at a key the game works out" => [/on Hash/, proc { h = { 0 => KnownHashPart.new }; m = 0; game_loop { m = 1 - m; m += 1 if h[m] } }],
-    "a Hash made as the game plays" => [/cannot run on the console/, proc { m = 0; game_loop { h = { 1 => m }; m += h[1] } }],
     "an item written at a key of a String" => [/not a Symbol or a whole number/, proc { h = { "a" => 3 }; m = 0; game_loop { m += 1; h["a"] = m } }],
     "an item written of a frozen Hash" => [/frozen Hash/, proc { h = { a: 3 }.freeze; m = 0; game_loop { m += 1; h[:a] = m } }],
     "an item written, then read at a key the game works out" => [/read at a key the game works out/, proc { h = { 0 => 3, 1 => 4 }; k = m = 0; game_loop { k += 1; h[0] += 1; m = h[k % 2] } }],

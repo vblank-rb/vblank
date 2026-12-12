@@ -64,6 +64,8 @@ module VBlank
       # place the game keeps holds a number that changes.
       def known_hash(node)
         node.elements.each_with_object({}) do |element, made|
+          next splatted_into(node, element, made) if element.is_a?(Prism::AssocSplatNode)
+
           refuse_not_built!(element, "`#{element.slice}` in a Hash") unless element.is_a?(Prism::AssocNode)
 
           key = value(element.key)
@@ -72,11 +74,27 @@ module VBlank
           end
 
           item = settled(value(element.value), element)
-          refuse_not_built!(element, "`#{node.slice}`") if (played?(item) && !library_handle?(item)) || item.is_a?(Kinds::Made)
+          refuse_not_built!(element, "`#{node.slice}`") if item.is_a?(Kinds::Made) || (played?(item) && !library_handle?(item) && !held_as_variable?(item))
 
           made[key] = item
-        end.tap { |made| made_by_line(node, made) }
+        end.tap { |made| made_by_line(node, made, copied: made.each_value.any? { |item| held_as_variable?(item) }) }
       end
+
+      # `**other` written in the literal at +node+: its pairs go into +made+ as `merge` takes them.
+      def splatted_into(node, element, made)
+        other = element.value && value(element.value)
+        unless other.nil? || (other.instance_of?(Hash) && known_hash?(other))
+          refuse_not_built!(element, "`#{element.slice}` in a Hash, of something that setup did not make as a Hash")
+        end
+        return if other.nil?
+
+        refuse_gained_keys!(node, other, "A `**`")
+        other.each_key { |key| made[key] = hash_item(node, other, key) }
+      end
+
+      # Is +item+ a number, a fraction or true or false that the game works out, which a Hash made
+      # as the game plays keeps in a variable of its own?
+      def held_as_variable?(item) = played?(item) && !library_handle?(item) && %i[number fraction flag].include?(Kinds.of(item))
 
       # +hash+, what the line at +node+ made, a literal or a copy of another Hash: noted as the
       # walk's own. Where the game was found to write it, or it holds numbers the game works out
@@ -148,6 +166,7 @@ module VBlank
         case Kinds.of(item)
         when :number then 0
         when :fraction then 0.0
+        when :flag then false
         else refuse_not_built!(node, "A Hash made as the game plays, written, holding more than numbers and names")
         end
       end

@@ -57,20 +57,16 @@ end
     end
   end
 
-  def test_a_keyword_the_game_works_out_is_refused_naming_the_line
-    error = assert_raises(VBlank::RubyCompiler::Refused) do
-      built_program(:compiled) do
-        part = AnswerKeywordRestPart.new
-        n = 1
-        total = 0
-        game_loop do
-          n += 1
-          total = part.add(2, a: n)
-        end
+  def test_a_keyword_the_game_works_out_is_held_as_ruby_holds_it
+    agrees("part.add(2, a: n) with **amounts", reads: %i[total], passes: 3, on: COMPILER) do
+      part = AnswerKeywordRestPart.new
+      n = 1
+      total = 0
+      game_loop do
+        n += 1
+        total = part.add(2, a: n)
       end
     end
-
-    assert_match(/test_keyword_rest\.rb:\d+: `\*\*amounts` given a value the game works out/, error.message)
   end
 
   def test_a_named_keyword_is_taken_before_the_keyword_rest

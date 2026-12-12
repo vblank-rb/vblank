@@ -516,9 +516,13 @@ module VBlank
         taken = parameters.keywords.map(&:name)
         kept = keywords.reject { |name, _| taken.include?(name) }
         kept.each_value do |given|
+          next if held_as_variable?(given)
+
           refuse_not_built!(node, "`#{parameters.keyword_rest.slice}` given a value the game works out, in `#{call_word(node)}`,") if played?(given) || given.is_a?(Kinds::Made)
         end
-        kept
+        # Numbers the game works out are kept as a Hash made here keeps them, each in a variable
+        # that the call sets.
+        kept.each_value.any? { |given| held_as_variable?(given) } ? made_by_line(node, kept, copied: true) : kept
       end
 
       # The arguments past the required and optional ones, which `*names` holds: an Array of
