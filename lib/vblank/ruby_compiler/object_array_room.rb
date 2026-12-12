@@ -158,6 +158,7 @@ module VBlank
       def empty_for_good? = false
       def or_nil? = false
       def mixed? = false
+      def words? = false
       def mixes_with?(_value) = false
 
       # The number of the slot of the item at +at+.

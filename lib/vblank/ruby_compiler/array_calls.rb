@@ -113,11 +113,17 @@ module VBlank
         refuse_not_built!(node, "`#{name}` on an Array that holds true or false, then whole numbers (`#{room.written}`),")
       end
 
+      # +name+ is no verb an Array of Strings answers: it would read the number of every item.
+      def refuse_words_array_verb!(node, room, name)
+        refuse_not_built!(node, "`#{name}` on an Array of Strings that the game changes (`#{room.written}`),")
+      end
+
       # +name+ asked of +receiver+, an Array, or NOT_ANSWERED.
       def array_call(node, receiver, name, arguments, keywords)
         return receiver if name == :put_in_layer && unfilled_drawn_array?(receiver)
 
         refuse_mixed_array_verb!(node, receiver, name) if receiver.is_a?(ArrayRoom) && receiver.mixed? && !MIXED_ITEM_VERBS.include?(name)
+        refuse_words_array_verb!(node, receiver, name) if receiver.is_a?(ArrayRoom) && receiver.words? && !MIXED_ITEM_VERBS.include?(name)
 
         # An object made here handed to an Array setup made is refused as it is handed to any core method.
         # Added to an Array the game keeps, an object is a slot of its class's room (ObjectArrayCalls).
@@ -586,12 +592,12 @@ module VBlank
         return read_or_nil(node, room, given) if (@builder.nil_answer_site?(site) || room.or_nil? || room.nil_in_item?) && !sure_place?(room, given)
 
         at = array_place(node, room, given) { no_item_message(node, room, name) } or return nil
-        at = stepped_place(at) if room.or_nil? || room.mixed?
+        at = stepped_place(at) if room.or_nil? || room.mixed? || room.words?
         item = room.read(at)
         return item if room.or_nil? || room.mixed?
 
         sure = (room.known_size && (given.is_a?(Integer) || at.equal?(given))) || inside_place?(room, given)
-        note_array_answer(room, item, site) unless sure
+        note_array_answer(room, item, site) unless sure || room.words?
         item
       end
 
@@ -703,6 +709,8 @@ module VBlank
         yield value, absent
         @builder.close_branch
         return value if other
+
+        return room.words_read(value, with_nil: true) if room.words?
 
         Kinds::OrNil.new(room.kind, value, absent: absent)
       end
@@ -1053,16 +1061,23 @@ module VBlank
         return if room.kind_proven?
 
         learnt = room.empty_for_good?
-        taken_as_other = room.learn_kind(or_nil?(value) ? value.kind : Kinds.of(value))
+        taken_as_other = room.learn_kind(kind_given_to_array(value))
         @places.note_array_kind(room)
         # Lists made for whole numbers hold no fraction: the next build makes them knowing it.
         refuse_not_built!(node, "An Array of nil given a fraction,") if taken_as_other && !learnt
       end
 
+      # The kind an item given to an Array is: a String is words, which no place of its own is.
+      def kind_given_to_array(value)
+        return value.kind if or_nil?(value)
+
+        value.instance_of?(String) ? :words : Kinds.of(value)
+      end
+
       # +value+ refused where +room+'s Array cannot keep it: a number of its own kind, whole or a fraction, or nil.
       def refuse_item!(node, room, value)
         Fractions.refuse_unkept_place!(value, place(node))
-        kind = or_nil?(value) ? value.kind : Kinds.of(value)
+        kind = kind_given_to_array(value)
         return if value.nil? || (kind && room.holds?(kind))
         return room.become_mixed! if room.mixes_with?(value)
 

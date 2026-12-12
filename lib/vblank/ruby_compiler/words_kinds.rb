@@ -92,7 +92,7 @@ module VBlank
         private def note_given(words, place)
           return if @strings.include?(words)
 
-          refuse_unending!(place) if @being_read.positive? || @strings.size >= MOST_STRINGS
+          WordsVariable.refuse_unending!(place) if @being_read.positive? || @strings.size >= MOST_STRINGS
           if @consumed && @site
             @builder.note_words(@site, words)
           elsif @consumed
@@ -102,7 +102,7 @@ module VBlank
         end
 
         # The place is given a String made from what it holds: a longer one each pass.
-        private def refuse_unending!(place)
+        def self.refuse_unending!(place)
           raise Refused.at(place, "A String that grows as the game plays",
                            why: "The game keeps one of the Strings written in the code, and a String made " \
                                 "from itself is a new one each time.",

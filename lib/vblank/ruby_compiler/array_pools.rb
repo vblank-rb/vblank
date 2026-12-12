@@ -352,6 +352,7 @@ module VBlank
 
       # An Array of true or false and whole numbers is an ArrayRoom alone (ArrayRoom#mixed?).
       def mixed? = false
+      def words? = false
       def mixes_with?(_value) = false
 
       # Is each Array in the one row, so a name's number never changes?
@@ -636,6 +637,7 @@ module VBlank
       def kind = @pool.kind
       def or_nil? = @pool.or_nil?
       def mixed? = false
+      def words? = false
       def mixes_with?(_value) = false
       def empty_for_good? = @pool.kind.nil?
       def known_size = @pool.known_size

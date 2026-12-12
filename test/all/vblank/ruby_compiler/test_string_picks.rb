@@ -222,6 +222,58 @@ class TestStringPicks < Minitest::Test
     end
   end
 
+  def test_an_array_item_picked_from_strings
+    agrees("names[i] = \"LONGER\"; names[i].size", reads: %i[hp sizes lowers], passes: 8) do
+      screen :bitmap
+      hp = 0
+      sizes = 0
+      lowers = 0
+      names = ["A", "BB", "CCC"]
+      game_loop do
+        hp = (hp + 1) % 4
+        names[hp % 3] = "LONGER" if hp > 1
+        names[0] = "BB" if hp == 0
+        sizes += names[hp % 3].size
+        lowers += 1 if names[1] == "BB"
+        lowers += 10 if names[hp % 3] == names[0]
+        draw_text names[hp % 3], 10, 10, :white
+      end
+    end
+  end
+
+  def test_an_array_item_given_a_string_after_a_read_is_read_again
+    agrees("names[1] read, then given another String", reads: %i[hp early], passes: 8) do
+      hp = 0
+      early = 0
+      names = ["A", "BB"]
+      game_loop do
+        hp = (hp + 1) % 4
+        early += names[1].size
+        names[1] = "LONGER" if hp == 2
+      end
+    end
+  end
+
+  def test_an_array_of_strings_read_past_its_end_is_nil
+    agrees("names[5].nil?", reads: %i[hp nils], passes: 4) do
+      hp = 0
+      nils = 0
+      names = ["A", "BB"]
+      game_loop do
+        hp = (hp + 1) % 4
+        names[0] = "Z" if hp == 1
+        nils += 1 if names[hp + 1].nil?
+      end
+    end
+  end
+
+  def test_a_verb_on_an_array_of_strings_the_game_changes_is_refused
+    refused("names.sort!", /`sort!` on an Array of Strings/) do
+      names = ["B", "A"]
+      game_loop { names[0] = "C" if pressed(:a); names.sort! }
+    end
+  end
+
   def test_a_field_picked_from_two_strings
     agrees("@msg of an object", reads: %i[hp sizes wins], passes: 8) do
       hp = 0

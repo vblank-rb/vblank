@@ -55,11 +55,12 @@ module VBlank
       DEFAULT_ROOM = 16
 
       # The kinds of item an Array can hold, and how a refusal names each.
-      KINDS = { number: "whole numbers", fraction: "fractions", flag: "true or false", state: "Symbols" }.freeze
+      KINDS = { number: "whole numbers", fraction: "fractions", flag: "true or false", state: "Symbols",
+                words: "Strings" }.freeze
 
       # The kinds kept as a number the build gives the item, a byte each: 0 or 1 for a flag, and the number the game
       # gave the Symbol's name (PerFrameVerbs#state_number) for a state.
-      NAMED_KINDS = %i[flag state].freeze
+      NAMED_KINDS = %i[flag state words].freeze
 
       # Ruby's own Array, as setup left it.
       attr_reader :array
@@ -85,6 +86,9 @@ module VBlank
       def initialize(builder, array, label:, written:, settings:, learnt:, sized:, place:, site:, part_owners: [])
         @builder = builder
         @part_owners = part_owners
+        @words = [*builder.words_at(site), *array.grep(String)].uniq
+        @words_consumed = false
+        @words_being_read = 0
         @array = array
         @label = label
         @written = written
@@ -111,6 +115,7 @@ def self.kind_of_item(item)
   when Float then :fraction
   when true, false then :flag
   when Symbol then :state
+  when String then :words
   else :number if fixed_table_entry?(item)
   end
 end
@@ -237,7 +242,35 @@ end
       def names = nil
 
       # What stands for nil in the number of an item, where the kind keeps it there.
-      def nil_number = kind == :flag ? Kinds::OrNil::NIL_FLAG : @builder.nil_state_number
+      def nil_number
+        return Kinds::OrNil::NIL_FLAG if kind == :flag
+
+        kind == :words ? @builder.words_number(nil, place) : @builder.nil_state_number
+      end
+
+      # Does the Array hold Strings, each kept as the number of the String in the game's table?
+      def words? = @kind == :words
+
+      # The item +item+, the number of a String, read: one of the Strings the Array may hold, and
+      # nil where +with_nil+, a place past the end.
+      def words_read(item, with_nil: false)
+        strings = with_nil ? [*@words, nil] : @words
+        Kinds::Words.new(handle: stepped(item), strings: strings.dup.freeze, source: self)
+      end
+
+      # A read of an item has been worked out into a call or a test (Kinds::Words#consume!).
+      def note_consumed
+        @words_consumed = true
+      end
+
+      # Runs the block, which works out a call from a read of an item: a String given in it is made
+      # from the Array's own.
+      def while_read
+        @words_being_read += 1
+        yield
+      ensure
+        @words_being_read -= 1
+      end
 
       # A test of whether the item at +at+ is nil.
       def nil_at(at) = absent_at(at) != 0
@@ -389,7 +422,8 @@ end
         when true then 1
         when false then 0
         when Symbol then builder.state_number(value, place)
-        when Kinds::State then value.handle
+        when String then builder.words_number(value, place)
+        when Kinds::State, Kinds::Words then value.handle
         when DSL::Condition
           builder.consume_condition(value)
           DSL::Value.new(builder, value.node)
@@ -397,7 +431,23 @@ end
         end
       end
 
-      def number_of(value) = ArrayRoom.number_of(@builder, value, place)
+      def number_of(value)
+        note_words_given(value) if value.instance_of?(String) || value.is_a?(Kinds::Words)
+        ArrayRoom.number_of(@builder, value, place)
+      end
+
+      # +value+, a String or a picked one, may be an item from here on. One a line has read an
+      # item for makes the game built again knowing it, so each read walks it.
+      private def note_words_given(value)
+        value.consume! if value.is_a?(Kinds::Words)
+        (value.is_a?(Kinds::Words) ? value.strings : [value]).each do |words|
+          next if @words.include?(words)
+
+          Kinds::WordsVariable.refuse_unending!(place) if @words_being_read.positive? || @words.size >= Kinds::WordsVariable::MOST_STRINGS
+          @builder.note_words(@site, words) if @words_consumed
+          @words << words
+        end
+      end
 
       # The byte that says whether +value+ is true or false or a whole number.
       def tag_of(value) = value.is_a?(Kinds::Mixed) ? value.tag : (Kinds.of(value) == :flag ? Kinds::Mixed::FLAG : Kinds::Mixed::NUMBER)
@@ -414,6 +464,7 @@ end
         case kind
         when :flag then DSL::Condition.new(@builder, IR::Build.binop(:!=, item.tap(&:discard!).node, IR::Build.int(0)))
         when :state then Kinds::State.new(handle: item)
+        when :words then words_read(item)
         else item
         end
       end
