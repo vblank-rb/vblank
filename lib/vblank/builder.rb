@@ -784,6 +784,7 @@ module VBlank
       check_saves_keep_everything!
       lay_out_save_records
       emit_bodies(emitted, default_screen_mode)
+      complete_late_scene_names # `call` of a Symbol in a body walked after the scene dispatches
       refuse_scene_without_screen_line! # every scene's body is built by now
       refuse_starts_not_declared! unless starts_checked_by_compiler? # ...and so is every `var` and `list` a start can name
       # Every line of game code is recorded, so each plain flag's tests and changes are known.
@@ -2738,6 +2739,10 @@ module VBlank
     def finalize_name_dispatches
       @name_dispatches.each { |node, held| node.targets = held.names }
     end
+
+    # Where a `call` of a Symbol is walked in a scene body, after #convert_scene_name_dispatches,
+    # its dispatch is completed here. Nothing to do without the plain Ruby compiler.
+    def complete_late_scene_names; end
 
     # A name that picks a scene. `call mode` runs the routine its variable names, and when
     # those names are scenes it is exactly a scene dispatch (a case node) over them — so it is made one, here,

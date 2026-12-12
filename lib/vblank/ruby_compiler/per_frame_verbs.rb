@@ -494,6 +494,7 @@ module VBlank
         @state_names = StateNames.new
         @ruby_compiler_scenes_by_name = []
         @ruby_compiler_scenes_known = false
+        @ruby_compiler_late_scenes_by_name = []
         @ruby_compiler_made_names = []
         @ruby_compiler_places_below = {}
         @ruby_compiler_places_inside = {}
@@ -977,7 +978,15 @@ module VBlank
         call = RoutineCall.new(from: routine, to: nil, live: live, place: place)
         by_name = SceneByName.new(handle: handle, stop: stop, dispatch: dispatch, call: call)
         @ruby_compiler_scenes_by_name << by_name
-        complete_scene_by_name(by_name) if @ruby_compiler_scenes_known
+        @ruby_compiler_late_scenes_by_name << by_name if @ruby_compiler_scenes_known
+      end
+
+      # Completes the `call`s of a Symbol a scene's body walked, once every body is, so the Symbols
+      # a made name can be (#complete_made_names) include those a later line of the game writes.
+      def complete_late_scene_names
+        complete_made_names
+        @ruby_compiler_late_scenes_by_name.each { |by_name| complete_scene_by_name(by_name) }
+        @ruby_compiler_late_scenes_by_name.clear
       end
 
       # Refuses a `call` of a Symbol that can be the name of a scene and of a `func` too: Ruby runs
@@ -1862,7 +1871,9 @@ module VBlank
       # Symbol the game writes that is the written words around that whole number, and the state of
       # no written Symbol for any other.
       def complete_made_names
-        @ruby_compiler_made_names.each do |made|
+        made_names = @ruby_compiler_made_names.dup
+        @ruby_compiler_made_names.clear
+        made_names.each do |made|
           # One that was taken back with the lines it is in (#undo_to) is in none.
           next unless made.body.parent&.children&.any? { |child| child.equal?(made.body) }
 
