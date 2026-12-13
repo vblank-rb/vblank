@@ -345,6 +345,40 @@ module VBlank
         test/all/vblank/effects/packs
         test/all/vblank/ir/backends/reference
         test/all/vblank/live
+        test/console/gba/vblank/ir/test_per_scene_mode_on_the_advance.rb
+        test/console/gba/vblank/dsl/test_background_switch.rb
+        test/console/gba/vblank
+        test/console/gba/vblank/ruby_compiler/test_fade_held_to_a_rectangle.rb
+        test/console/gba/vblank/ruby_compiler/test_handle_answers.rb
+        test/console/gba/vblank/ruby_compiler/test_light_number_written.rb
+        test/console/gba/vblank/ruby_compiler/test_read_scanline.rb
+        test/console/gba/vblank/ruby_compiler/test_sprite_turn_and_size_made_by_a_scene.rb
+        test/console/gba/vblank/ruby_compiler/test_verbs_in_game_code_on_the_advance.rb
+        test/console/gba/vblank/ir/test_cross_backend_conformance_on_the_advance.rb
+        test/console/gba/vblank/ir/test_differential_on_the_advance.rb
+        test/console/gba/vblank/ir/test_layer_allocation_on_the_advance.rb
+        test/console/gba/vblank/dsl/test_background_box.rb
+        test/console/gba/vblank/dsl/test_clock_set_to.rb
+        test/console/gba/vblank/dsl/test_clock_set_to_on_the_advance.rb
+        test/console/gba/vblank/dsl/test_direct_sound_on_the_advance.rb
+        test/console/gba/vblank/dsl/test_directional_animation_on_the_advance.rb
+        test/console/gba/vblank/dsl/test_fraction_type_on_the_advance.rb
+        test/console/gba/vblank/dsl/test_hardware_sprite_rotation_on_the_advance.rb
+        test/console/gba/vblank/dsl/test_hardware_sprite_scale_on_the_advance.rb
+        test/console/gba/vblank/dsl/test_held_tiles_on_the_advance.rb
+        test/console/gba/vblank/dsl/test_instrument_on_the_advance.rb
+        test/console/gba/vblank/dsl/test_pack_background_set_cell_now.rb
+        test/console/gba/vblank/dsl/test_pack_slot_view_pixels_on_the_advance.rb
+        test/console/gba/vblank/dsl/test_pool_layer_choice_on_the_advance.rb
+        test/console/gba/vblank/dsl/test_pool_sprites_on_the_advance.rb
+        test/console/gba/vblank/dsl/test_sample_stream_on_the_advance.rb
+        test/console/gba/vblank/dsl/test_spotlight_plain_ruby_on_the_advance.rb
+        test/console/gba/vblank/dsl/test_spotlight_shape_on_the_advance.rb
+        test/console/gba/vblank/dsl/test_spotlight_show_now.rb
+        test/console/gba/vblank/dsl/test_sprite_draws_with_on_the_advance.rb
+        test/console/gba/vblank/dsl/test_sprite_layer_choice_on_the_advance.rb
+        test/console/gba/vblank/dsl/test_status_bar_cell_shown_now.rb
+        test/console/gba/vblank/dsl/test_walking_backgrounds_draw_with_on_the_advance.rb
         test/screen_backdrop_games.rb
         test/console/gba/vblank/builder/test_tile_runs_on_the_advance.rb
         test/console/gba/vblank/builder/test_still_frames_on_the_advance.rb

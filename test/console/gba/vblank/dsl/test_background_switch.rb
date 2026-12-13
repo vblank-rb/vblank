@@ -49,7 +49,7 @@ class TestBackgroundSwitch < Minitest::Test
       image(:red_tile, "#" => :red) { (["#" * 8] * 8).join("\n") }
       tiles :front_set, "#" => :red_tile
       sword = background :sword, tiles: :front_set, map: Array.new(16) { "#" * 16 }
-      state = 0
+      state = var :state, 0
       tick = 0
       scene(:field) { state = 1 if tick == 5 }
       scene(:painted) do
