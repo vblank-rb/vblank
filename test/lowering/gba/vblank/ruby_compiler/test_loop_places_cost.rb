@@ -2,11 +2,11 @@
 
 require "test_helper"
 
-# A read of an Array at a loop's own number costs the console no more than the same read on the front end
-# that does not check places (`plain_ruby: :rewritten`): where the build can tell the number is 0 or more, or
-# below the Array's size, the read needs no test, and where it is not so the read keeps its test.
+# A read of an Array at a loop's own number costs the console no more than the old front end
+# emitted, which did not check places: where the build can tell the number is 0 or more, or below
+# the Array's size, the read needs no test, and where it is not so the read keeps its test.
 class TestLoopPlacesCost < Minitest::Test
-  def test_a_repeat_over_the_arrays_size_reads_it_as_cheaply_as_the_old_front_end
+  def test_a_repeat_over_the_arrays_size_reads_it_as_cheaply_as_the_old_front_end_emitted
     game = proc do
       screen :bitmap
       xs = Array.new(capacity: 20)
@@ -23,13 +23,16 @@ class TestLoopPlacesCost < Minitest::Test
       end
     end
 
-    assert_operator emitted_size(:compiled, &game), :<=, emitted_size(:rewritten, &game)
+    assert_operator emitted_size(&game), :<=, OLD_BYTES
   end
+
+  # What the old front end emitted for this game.
+  OLD_BYTES = 816
 
   private
 
-  def emitted_size(front_end, &game)
-    built = VBlank.game("COST", consoles: %i[gba], plain_ruby: front_end, &game)
+  def emitted_size(&game)
+    built = VBlank.game("COST", consoles: %i[gba], plain_ruby: :compiled, &game)
     VBlank::IR::Backends::GBA.new.lower(built.program).bytesize
   end
 end

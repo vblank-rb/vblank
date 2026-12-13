@@ -43,7 +43,7 @@ class TestJoinedTestsCost < Minitest::Test
     assert_operator emitted_size(:compiled, &joined), :<=, emitted_size(:compiled, &nested)
   end
 
-  def test_an_if_with_no_else_costs_no_more_than_on_the_old_front_end
+  def test_an_if_with_no_else_costs_no_more_than_the_old_front_end_emitted
     game = proc do
       screen :bitmap
       n = 0
@@ -55,7 +55,8 @@ class TestJoinedTestsCost < Minitest::Test
       end
     end
 
-    assert_operator emitted_size(:compiled, &game), :<=, emitted_size(:rewritten, &game)
+    # The old front end emitted 508 bytes for this game.
+    assert_operator emitted_size(:compiled, &game), :<=, 508
   end
 
   private
