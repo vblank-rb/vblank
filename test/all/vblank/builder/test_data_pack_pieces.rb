@@ -42,7 +42,7 @@ class TestDataPackPieces < Minitest::Test
   # the music are one program, which plays the piece it is handed the number of.
   def test_the_routine_split_for_workers_joins_into_the_whole_routines_pack
     Dir.mktmpdir do |folder|
-      builder = Builder.new
+      builder = unpacking_builder
       pack = builder.data_pack(from: pieced_original(folder), version: "1") { |slots| PiecedOriginal.declare(slots, pieces: :songs) }
       whole = pack.unpacking
       split = pack.pieced_unpacking
@@ -59,7 +59,7 @@ class TestDataPackPieces < Minitest::Test
 
   def test_the_queue_hands_out_the_piece_of_most_work_first
     Dir.mktmpdir do |folder|
-      pack = Builder.new.data_pack(from: pieced_original(folder), version: "1") { |slots| PiecedOriginal.declare(slots, pieces: :songs) }
+      pack = unpacking_builder.data_pack(from: pieced_original(folder), version: "1") { |slots| PiecedOriginal.declare(slots, pieces: :songs) }
 
       assert_equal [2, 0, 4, 1, 3], pack.pieced_unpacking.queue_order
     end
@@ -67,7 +67,7 @@ class TestDataPackPieces < Minitest::Test
 
   def test_a_routine_with_no_part_in_pieces_has_no_split
     Dir.mktmpdir do |folder|
-      pack = Builder.new.data_pack(from: pieced_original(folder), version: "1") { |slots| PiecedOriginal.declare(slots, pieces: :none) }
+      pack = unpacking_builder.data_pack(from: pieced_original(folder), version: "1") { |slots| PiecedOriginal.declare(slots, pieces: :none) }
 
       assert_nil pack.pieced_unpacking
     end

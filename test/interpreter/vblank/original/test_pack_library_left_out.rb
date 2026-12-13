@@ -373,7 +373,8 @@ class TestPackLibraryLeftOut < Minitest::Test
     "vblank/console/kit.rb" => "the parts that serve each console, named and never run",
     "vblank/builder.rb" => "raw instructions (`entry`), assembled into the program",
     "vblank/builder/scenes.rb" => "a tape's presses, read into the program",
-    "vblank/testing.rb" => "a game's tests asking whether the emulator is there"
+    "vblank/testing.rb" => "a game's tests asking whether the emulator is there",
+    "vblank/testing/compiled_blocks.rb" => "a game's tests building their blocks on the compiler, never a pack's"
   }.freeze
 
   # Whether +path+ is inside a LEFT_OUT entry, kept or not.
