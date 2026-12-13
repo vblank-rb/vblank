@@ -184,6 +184,24 @@ module VBlank
         saves.declare(name, copies: copies, when_busy: when_busy, fast: fast, &block)
       end
 
+      # A list of what to save, kept before the record exists and given to it later.
+      #
+      # The code that owns a number can `keep` it where it is made, and another part of the game
+      # gives the whole list to a `save_data` record once that record exists, with `keep_in`. The
+      # record keeps the things in the order they were kept. Where a record is declared first, its
+      # own `keep` does the same, so a list is for code that cannot see the record.
+      #
+      # ```ruby
+      # to_save = save_list
+      # to_save.keep hearts, score
+      # files = save_data :files, copies: 3
+      # to_save.keep_in files
+      # ```
+      def save_list
+        refuse_verb_in_scene_setup!(:save_list, :game)
+        DSL::SaveList.new(saves)
+      end
+
       # Makes the build fail unless the records keep all of the game's own state between them.
       #
       # That is every variable, list and pool the game declared, and the random numbers if it

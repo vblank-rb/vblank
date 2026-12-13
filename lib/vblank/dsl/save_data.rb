@@ -21,6 +21,9 @@ module VBlank
         @layout = layout
       end
 
+      # The record's name, for a SaveList given to it (SaveList#keep_in). # :nodoc:
+      def record_name = @layout.name
+
       # One copy of the record, as a SaveDataCopy, counted from 0.
       #
       # A number written in the program has to be one the record has. One the game works out

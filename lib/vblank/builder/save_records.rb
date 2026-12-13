@@ -77,21 +77,61 @@ module VBlank
           raise ArgumentError, "save_data :#{name} is already laid out in save memory, so it cannot keep more. " \
                                "To fix this, call `keep` while the program is declared."
         end
-        plain = []
-        things.each_with_index do |thing, at|
-          # An Array of Structs is kept as the pool it is built as (DSL::StructArray).
-          thing = thing.pool if thing.is_a?(DSL::StructArray)
-          next @save_data_keeping.fetch(name) << thing.with(name: @port.kept_part_name.call(thing.name)) if thing.is_a?(KeptPart)
-          next @save_data_keeping.fetch(name) << keep_pool_part(name, thing) if pool_part?(thing)
-          next @save_data_keeping.fetch(name) << (plain << KeptPlace.new(record: name, value: thing, at: at, count: things.size)).last if plain_value?(thing)
-
-          @save_data_keeping.fetch(name) << claim_kept_item!(name, thing)
-        end
+        entries = kept_entries(name, things)
+        plain = entries.grep(KeptPlace)
+        keep_entries(name, entries)
         return if plain.empty? || @port.read_kept_places.call(plain)
 
         # A build may go on past the refusal, to find more (RubyCompiler::PerFrameVerbs#keeping_walk_error).
         @save_data_keeping.fetch(name).reject! { |each| plain.any? { |kept| kept.equal?(each) } }
         refuse_non_state_keep!(name, plain.first.value.inspect)
+      end
+
+      # What +things+ handed to a `keep` stand for, in order: an Array of Structs as the pool it
+      # is built as (DSL::StructArray), and a value that is no handle of the game's state as the
+      # KeptPlace that holds its place until the builder has read it. +record+ is the record's
+      # name, or the SaveList that holds them until it is given to a record.
+      private def kept_entries(record, things)
+        things.each_with_index.map do |thing, at|
+          thing = thing.pool if thing.is_a?(DSL::StructArray)
+          plain = plain_value?(thing) && !thing.is_a?(KeptPart) && !pool_part?(thing)
+          plain ? KeptPlace.new(record: record, value: thing, at: at, count: things.size) : thing
+        end
+      end
+
+      # Puts +entries+ (#kept_entries) in what record +name+ keeps, after the ones it keeps already.
+      private def keep_entries(name, entries)
+        keeping = @save_data_keeping.fetch(name)
+        entries.each do |entry|
+          case entry
+          when KeptPlace then keeping << entry
+          when KeptPart then keeping << entry.with(name: @port.kept_part_name.call(entry.name))
+          else keeping << (pool_part?(entry) ? keep_pool_part(name, entry) : claim_kept_item!(name, entry))
+          end
+        end
+      end
+
+      # `list.keep(*things)` before +list+ (a DSL::SaveList) is given to a record: what is handed
+      # over is held in +list+, and the place of each plain value is read from the line now, as a
+      # record's `keep` reads it.
+      def save_list_keep(list, things)
+        entries = kept_entries(list, things)
+        plain = entries.grep(KeptPlace)
+        list.hold(entries)
+        return if plain.empty? || @port.read_kept_places.call(plain)
+
+        list.release(plain)
+        refuse_non_state_keep!(nil, plain.first.value.inspect)
+      end
+
+      # Gives record +name+ what +list+ (a DSL::SaveList) holds, in the order it was kept, after
+      # what the record keeps already.
+      def save_list_give(list, name)
+        if @save_data_settled
+          raise ArgumentError, "save_data :#{name} is already laid out in save memory, so it cannot keep more. " \
+                               "To fix this, give the list to it while the program is declared."
+        end
+        keep_entries(name, list.entries)
       end
 
       # A value `keep` was handed that is no handle of the game's state: a plain number, say, which
@@ -107,12 +147,15 @@ module VBlank
       # handles), the variable of the place the builder read it from, or refused where +handle+ is
       # nil: the value was read from no place.
       def replace_kept_place(kept, handle)
-        keeping = @save_data_keeping.fetch(kept.record)
-        at = keeping.index { |each| each.equal?(kept) }
-        refuse_non_state_keep!(kept.record, kept.value.inspect) unless handle
+        record = kept.record.is_a?(DSL::SaveList) ? kept.record.record_name : kept.record
+        refuse_non_state_keep!(record, kept.value.inspect) unless handle
+        # A list never given to a record keeps nothing.
+        return if record.nil?
 
+        keeping = @save_data_keeping.fetch(record)
+        at = keeping.index { |each| each.equal?(kept) }
         handles = handle.instance_of?(Array) ? handle : [handle]
-        keeping[at, 1] = handles.map { |each| claim_kept_item!(kept.record, each) }
+        keeping[at, 1] = handles.map { |each| claim_kept_item!(record, each) }
       end
 
       # +claim+ is called once every routine is built, before the records are laid out, for a kept
@@ -814,7 +857,8 @@ module VBlank
       end
 
       def refuse_non_state_keep!(record, what)
-        raise ArgumentError, "save_data :#{record} was asked to keep #{what}. A record keeps the game's " \
+        subject = record ? "save_data :#{record}" : "A save_list"
+        raise ArgumentError, "#{subject} was asked to keep #{what}. A record keeps the game's " \
                              "own state: a number the game changes, an Array the game changes, or an Array " \
                              "of Structs. To fix this, give it one of those."
       end

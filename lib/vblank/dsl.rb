@@ -37,6 +37,7 @@ require_relative "dsl/box"
 require_relative "dsl/sort_order"   # Which way a game's sort! or sort_by! puts an Array
 require_relative "dsl/list"
 require_relative "dsl/save_data"
+require_relative "dsl/save_list"  # What to save, kept before the record exists
 require_relative "dsl/random_numbers"      # The random-number stream, for a save_data record to keep
 require_relative "dsl/table"
 require_relative "dsl/field_ref"

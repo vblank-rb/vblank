@@ -64,7 +64,9 @@ plays.
   writes the place, so the game plays it, starting from what setup left in it. `files[n].peek(part.hearts)`
   reads the copy's number the same way. Friendly errors: a number worked out from others
   (`keep hearts + 1`), a number handed over by `*`, two `keep` calls on one line, and a plain number
-  kept in per-frame code. An Array of one kind (numbers, fractions, flags or Symbols) is kept as its
+  kept in per-frame code. A helper that forwards the numbers it is handed to `keep` keeps nothing, since all it has
+  is the numbers: a part that needs one keeps through a `save_list` (`variables.md`), whose `keep` is the line
+  that names the place. An Array of one kind (numbers, fractions, flags or Symbols) is kept as its
   lists (`keep taken`): its slots and its size, and where it may hold nil the flags beside them, so a
   load puts back the items, the size and which were nil (`ArrayRoom#kept_lists`,
   `test_sized_array_kept_in_a_save.rb`). Worked example: `test/all/vblank/builder/test_save_data_plain_numbers.rb`.
