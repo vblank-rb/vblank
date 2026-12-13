@@ -242,8 +242,10 @@ class TestSceneHandoverScenarios < Minitest::Test
 
   private def built(&block)
     builder = Builder.new
-    builder.extend(Words)
-    builder.instance_eval(&block)
+    builder.instance_eval do
+      uses Words
+      instance_exec(&block)
+    end
     builder.finalize_program
     builder.program
   end
@@ -291,10 +293,10 @@ class TestSceneHandoverScenarios < Minitest::Test
     end
 
     # A tiled scene that hands over to a bitmap screen — all blue — on frame BITMAP_AWAY and takes
-    # over again on frame BITMAP_BACK. +tiled+ is what the tiled scene declares; the block runs
-    # every frame with the frame count and the variable :state. +third+ names a scene run while
-    # :state is 2.
-    def across_a_bitmap_screen(tiled: -> {}, third: nil)
+    # over again on frame BITMAP_BACK. +tiled+ is what the tiled scene declares. +each_pass+, when
+    # given, is called every frame with the frame count. +third+ names a scene run while :state is
+    # 2, which it is from frame +leave_on+.
+    def across_a_bitmap_screen(tiled: -> {}, third: nil, each_pass: nil, leave_on: nil)
       instance_eval do
         state = var :state, 0
         tick = var :tick, 0
@@ -309,7 +311,8 @@ class TestSceneHandoverScenarios < Minitest::Test
         end
         game_loop do
           tick += 1
-          yield tick, state if block_given?
+          each_pass&.call(tick)
+          state = 2 if leave_on && tick == leave_on
           screens = { 0 => :tiled_screen, 1 => :bitmap_screen }
           screens[2] = third if third
           call screens, number: :state
@@ -414,9 +417,7 @@ class TestSceneHandoverScenarios < Minitest::Test
       tiles :set, "#" => :red_art
       scene(:walk) { nil }
       across_a_bitmap_screen(tiled: -> { background :field, tiles: :set, map: Array.new(20) { "#" * 30 } },
-                             third: :walk) do |tick, state|
-        state.store! 2 if tick == LEAVE_AFTER_BITMAP
-      end
+                             third: :walk, leave_on: LEAVE_AFTER_BITMAP)
     end
   end
 
@@ -580,7 +581,7 @@ class TestSceneHandoverScenarios < Minitest::Test
       red_and_blue_art
       tiles :set, "#" => :red_art, "o" => :blue_art
       field = background :field, tiles: :set, map: Array.new(20) { "#" * 30 }
-      across_a_bitmap_screen { |tick| field.set_tile 0, 0, "o" if tick == 2 }
+      across_a_bitmap_screen(each_pass: ->(tick) { field.set_tile 0, 0, "o" if tick == 2 })
     end
   end
 
@@ -594,7 +595,7 @@ class TestSceneHandoverScenarios < Minitest::Test
       tiles :set, "#" => :red_art, "o" => :blue_art
       field = background :field, tiles: :set,
                                  map: { red: Array.new(20) { "#" * 30 }, blue: Array.new(20) { "o" * 30 } }
-      across_a_bitmap_screen { |tick| field.show_map :blue if tick == 2 || tick == 11 }
+      across_a_bitmap_screen(each_pass: ->(tick) { field.show_map :blue if tick == 2 || tick == 11 })
     end
   end
 
@@ -606,7 +607,7 @@ class TestSceneHandoverScenarios < Minitest::Test
       canvas = blank_canvas
       box = tiles :box, from: canvas, count: 2, colors: :ink
       background :box, tiles: :box, map: [[1, 2]]
-      across_a_bitmap_screen { |tick| if tick == 2 then canvas[0] = 0x01; box.changed end }
+      across_a_bitmap_screen(each_pass: ->(tick) { if tick == 2 then canvas[0] = 0x01; box.changed end })
     end
   end
 
@@ -617,7 +618,7 @@ class TestSceneHandoverScenarios < Minitest::Test
       canvas = blank_canvas
       tag = image :tag, from: canvas, width: 16, height: 8, colors: :ink
       sprite :tag, at: [0, 0]
-      across_a_bitmap_screen { |tick| if tick == 2 then canvas[0] = 0x01; tag.changed end }
+      across_a_bitmap_screen(each_pass: ->(tick) { if tick == 2 then canvas[0] = 0x01; tag.changed end })
     end
   end
 
@@ -697,9 +698,8 @@ class TestSceneHandoverScenarios < Minitest::Test
     built do
       screen :tiled
       slot_box
-      across_a_bitmap_screen(tiled: -> { sprite(:slot_box, at: [112, 72]).draw_with :slot }) do |tick|
-        recolor :slot, :sea if tick == 2
-      end
+      across_a_bitmap_screen(tiled: -> { sprite(:slot_box, at: [112, 72]).draw_with :slot },
+                             each_pass: ->(tick) { recolor :slot, :sea if tick == 2 })
     end
   end
 
@@ -773,7 +773,7 @@ class TestSceneHandoverScenarios < Minitest::Test
       screen :tiled
       slot_box
       sprite(:slot_box, at: [112, 72]).draw_with :slot
-      across_a_bitmap_screen { |tick| recolor :slot, :sea if tick == 2 }
+      across_a_bitmap_screen(each_pass: ->(tick) { recolor :slot, :sea if tick == 2 })
     end
   end
 end
