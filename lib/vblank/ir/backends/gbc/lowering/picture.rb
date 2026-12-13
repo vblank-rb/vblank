@@ -894,8 +894,7 @@ module VBlank
 
             # Framebuffer#fill_rect: from the corner up to the corner past the far edge.
             def emit_fill_rect(node)
-              runtime_call("rt_paint_rect", [node.x, node.y, Build.binop(:+, node.x, node.w),
-                                                 Build.binop(:+, node.y, node.h), paint_place_of(node.color)])
+              runtime_call("rt_paint_rect", [node.x, node.y, node.w, node.h, paint_place_of(node.color)])
             end
 
             def emit_pixel(node) = paint_bits(node.x, node.y, paint_place_of(node.color), [[0, 0]])
@@ -1052,8 +1051,7 @@ module VBlank
               see_through = fresh("see_through")
               jump_unless(Build.binop(:!=, Build.var_ref(place), Build.int(-1)), see_through)
               down = Build.binop(:+, top, Build.var_ref(row))
-              runtime_call("rt_paint_rect", [x, down, Build.binop(:+, x, width), Build.binop(:+, down, Build.int(1)),
-                                                 Build.var_ref(place)])
+              runtime_call("rt_paint_rect", [x, down, width, Build.int(1), Build.var_ref(place)])
               @asm.label(see_through)
               add_in_place(place_of(row), 1)
               @asm.jump(walk)

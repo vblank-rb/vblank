@@ -171,6 +171,7 @@ module VBlank
               emit_cell(asm, memory, quick)
               emit_area(asm, memory)
               emit_clear(asm, memory, quick)
+              emit_far_edge(asm)
               emit_rect(asm, memory, quick)
               emit_bits(asm, memory, quick)
               emit_patches(asm, memory, quick)
@@ -634,7 +635,6 @@ module VBlank
               asm.ret
             end
 
-
             # rt_paint_clear(color): the whole screen the colour, by moving on a generation.
             # Generations count round from 0 to one short of NO_GENERATION; going round, every tile
             # is put in NO_GENERATION first, so none can be taken for this one.
@@ -750,9 +750,61 @@ module VBlank
               asm.ret
             end
 
-            # rt_paint_rect(left, top, right, bottom, color): every pixel from (left, top) up to
-            # but not including (right, bottom), held to the screen. A tile at a time: each tile row
-            # the rectangle crosses is written as a mask of the pixels it covers there.
+            # rt_paint_far_edge: the 32-bit number at DE (a rectangle's width or height) becomes the
+            # number at HL (its left or top) plus it, so the sum is the edge past the rectangle. A
+            # width of nought or less covers no pixels, so it adds nothing. A sum past the top of
+            # the range is the top of the range, as the interpreter's numbers do not wrap round to
+            # the other end, so a rectangle at the top of the range is off the screen, and one from
+            # the screen's edge with a huge width reaches the other edge.
+            def emit_far_edge(asm)
+              asm.label("rt_paint_far_edge")
+              asm.load(:b, 4)
+              asm.xor_a(:a) # no carry in, and a width of nought if it is below nought
+              asm.push(:de)
+              3.times { asm.inc(:de) }
+              asm.load(:a, [:de])
+              asm.pop(:de)
+              asm.bit(7, :a)
+              asm.jump_relative(:z, "rt_paint_far_edge_byte")
+              asm.label("rt_paint_far_edge_none")
+              asm.xor_a(:a)
+              asm.load([:de], :a)
+              asm.inc(:de)
+              asm.dec(:b)
+              asm.jump_relative(:nz, "rt_paint_far_edge_none")
+              asm.load(:b, 4)
+              4.times { asm.dec(:de) }
+              asm.and_a(:a) # no carry in
+              asm.label("rt_paint_far_edge_byte")
+              asm.load(:a, [:de])
+              asm.adc_a([:hl])
+              asm.load([:de], :a)
+              asm.inc(:hl)
+              asm.inc(:de)
+              asm.dec(:b)
+              asm.jump_relative(:nz, "rt_paint_far_edge_byte")
+              asm.dec(:hl)
+              asm.load(:a, [:hl])
+              asm.bit(7, :a)
+              asm.ret(:nz) # from below nought, a number added to cannot pass the top
+              asm.dec(:de)
+              asm.load(:a, [:de])
+              asm.bit(7, :a)
+              asm.ret(:z)
+              asm.load(:a, 0x7F)
+              asm.load([:de], :a)
+              asm.load(:a, 0xFF)
+              3.times do
+                asm.dec(:de)
+                asm.load([:de], :a)
+              end
+              asm.ret
+            end
+
+            # rt_paint_rect(left, top, width, height, color): every pixel from (left, top) across by
+            # the width and down by the height, held to the screen (rt_paint_far_edge works out the
+            # edges). A tile at a time: each tile row the rectangle crosses is written as a mask of
+            # the pixels it covers there.
             def emit_rect(asm, memory, quick)
               h = Console::GBCHardware
               at = memory[SCRATCH]
@@ -768,6 +820,12 @@ module VBlank
               asm.load_hl_sp(2)
               asm.load(:b, 20)
               asm.call("rt_take_args")
+              # The width and the height become the right and bottom edges.
+              [[0, 2], [1, 3]].each do |near, far|
+                asm.load(:hl, arg.call(near))
+                asm.load(:de, arg.call(far))
+                asm.call("rt_paint_far_edge")
+              end
               [[0, left, h::SCREEN_WIDTH], [1, top, h::SCREEN_HEIGHT], [2, right, h::SCREEN_WIDTH],
                [3, bottom, h::SCREEN_HEIGHT]].each do |i, to, past|
                 asm.load(:hl, arg.call(i))
