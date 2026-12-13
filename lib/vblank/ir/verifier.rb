@@ -62,6 +62,7 @@ module VBlank
         tone:    ->(v) { v.is_a?(Symbol) || v.is_a?(Integer) }, # a defined-sound name or raw frequency
         player:  ->(v) { v.is_a?(Symbol) || v.is_a?(Integer) }, # whose controller: a number, or :any
         list:    ->(v) { v.is_a?(Array) },                     # a case dispatch table
+        numbers: ->(v) { v.is_a?(Array) && v.all? { |item| item.is_a?(Node) && item.value? } }, # values read as a stop is made
         score:   ->(v) { v.is_a?(Array) && v.all?(Audio::Music::Part) }, # a song's parts, each resolved
         save:    ->(v) { v.is_a?(Array) && v.all?(SavedVar) },    # the variables that survive power-off
         font:    ->(v) { v.is_a?(Graphics::Font) },            # a font the program declared

@@ -83,4 +83,21 @@ class TestStop < Minitest::Test
 
     assert_equal "game.rb:30: floor (a number) does not exist (ArgumentError)", words
   end
+
+  def test_a_value_held_in_a_stops_numbers_can_be_replaced
+    held = B.var_ref(:passes)
+    stop = B.stop(WITH_NUMBER, values: [held])
+
+    assert held.parent.nil? || held.parent.equal?(stop)
+    assert stop.replace_operand(held, B.int(9))
+    assert_equal [9], stop.values.map(&:value)
+  end
+
+  def test_a_stop_whose_numbers_are_not_values_is_refused
+    refused = assert_raises(VBlank::IR::InvariantError) do
+      VBlank::IR::Verifier.verify!(B.program(B.screen(:bitmap), B.stop(WITH_NUMBER, values: [3]), B.halt))
+    end
+
+    assert_includes refused.message, "values"
+  end
 end

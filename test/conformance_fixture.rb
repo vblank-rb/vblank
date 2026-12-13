@@ -537,6 +537,9 @@ module ConformanceFixture
       B.if_(B.binop(:==, B.var_ref(:acc), B.int(-12_345)), B.stop_full(:never_full, 4)),
       # ...and a stop with a message, behind the same test
       B.if_(B.binop(:==, B.var_ref(:acc), B.int(-12_345)), B.stop("fixture.rb:1: never stops (RuntimeError)")),
+      # ...and a stop whose message holds a number the game works out, behind the same test
+      B.if_(B.binop(:==, B.var_ref(:acc), B.int(-12_345)),
+            B.stop("fixture.rb:2: got #{VBlank::IR::Nodes::Stop::PLACE} (RuntimeError)", values: [B.var_ref(:acc)])),
 
       # --- terminate: a loop that syncs once then halts (covers loop + halt) ---
       B.loop_(B.wait_vblank, B.halt),

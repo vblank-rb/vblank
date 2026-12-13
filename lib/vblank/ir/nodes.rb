@@ -1240,7 +1240,7 @@ module VBlank
         category :control
         # +checked+ where it is a check of a number the game works out (a place in an Array), which most
         # lines of the kind never fail: a build does not warn of each.
-        operands message: :text, checked: :flag, values: :list
+        operands message: :text, checked: :flag, values: :numbers
 
         # Where a number the game works out goes in a message, filled in as the game stops. The
         # interpreter fills each place with the number the line held (#filled); a cartridge keeps

@@ -438,10 +438,17 @@ module VBlank
       def operand_nodes = node_fields.flat_map { |field| Array(operand_named(field)).flatten.grep(Node) }
 
       # Put +fresh+ in the operand of this node that holds +old+ itself, and return whether there
-      # was one. A node held inside a list is not such an operand, and is left where it is.
+      # was one. A node held in a flat list (the numbers a stop reads) is such an operand too. A
+      # list of pairs, as a case holds, is not, and is left as it is.
       def replace_operand(old, fresh)
         field, = attrs.find { |_name, held| held.equal?(old) }
-        return false if field.nil?
+        if field.nil?
+          field, held = attrs.find { |_name, list| list.is_a?(Array) && list.any? { |item| item.equal?(old) } }
+          return false if field.nil?
+
+          store_operand(field, held.map { |item| item.equal?(old) ? fresh : item })
+          return true
+        end
 
         store_operand(field, fresh)
         true
