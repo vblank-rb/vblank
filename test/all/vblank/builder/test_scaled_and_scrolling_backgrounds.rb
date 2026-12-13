@@ -42,15 +42,16 @@ class TestScaledAndScrollingBackgrounds < Minitest::Test
   # build and quietly stop the scroll working.
   def test_scrolling_a_background_and_then_resizing_it_is_a_friendly_error
     b = Builder.new
-    b.instance_eval { screen :tiled }
-    solid_tile(b, :i_blue, :blue)
     square = marked_map(32, 32, {})
     err = assert_raises(ArgumentError) do
       b.instance_eval do
+        screen :tiled
+        image(:i_blue, "#" => :blue) { "########\n" * 8 }
         tiles :t, "#" => :i_blue
         bg = background :both, tiles: :t, map: square
-        game_loop { bg.scroll_by 1, 0 }
+        bg.scroll_by 1, 0
         bg.scale(2.0)
+        game_loop { wait_vblank }
       end
     end
     assert_match(/scrolls background :both/, err.message, "it names the background that says both")
@@ -88,10 +89,10 @@ class TestScaledAndScrollingBackgrounds < Minitest::Test
   # nothing. Counting them together would refuse a program that has always built.
   def test_a_turning_title_screen_does_not_cost_a_tiled_scene_its_layers
     b = Builder.new
-    solid_tile(b, :i_blue, :blue)
     full = marked_map(30, 20, {}).map { |row| row.tr(" ", "#") }
     square = marked_map(32, 32, {}).map { |row| row.tr(" ", "#") }
     b.instance_eval do
+      image(:i_blue, "#" => :blue) { "########\n" * 8 }
       var :state, 0
       tiles :t, "#" => :i_blue
       scene(:title) do

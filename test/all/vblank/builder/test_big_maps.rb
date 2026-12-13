@@ -253,9 +253,10 @@ class TestBigMaps < Minitest::Test
       test.tileset(self)
       mode = var :mode, 0
       pass = var :pass, 0
+      outside_map = test.scrambled(100, 90)
+      x = var :view_x, start
       scene(:outside) do
-        ground = background :ground, tiles: :ground, map: test.scrambled(100, 90)
-        x = var :view_x, start
+        ground = background :ground, tiles: :ground, map: outside_map
         x += 5
         ground.scroll_to x, x
       end
@@ -298,11 +299,15 @@ class TestBigMaps < Minitest::Test
       mode = var :mode, 0
       pass = var :pass, 0
       x = var :view_x, 0
-      %i[forest swamp].each_with_index do |name, seed|
-        scene(name) do
-          ground = background :ground, tiles: :ground, map: test.scrambled(100, 90, seed: seed + 3)
-          ground.scroll_to x, x
-        end
+      forest_map = test.scrambled(100, 90, seed: 3)
+      swamp_map = test.scrambled(100, 90, seed: 4)
+      scene(:forest) do
+        ground = background :ground, tiles: :ground, map: forest_map
+        ground.scroll_to x, x
+      end
+      scene(:swamp) do
+        ground = background :ground, tiles: :ground, map: swamp_map
+        ground.scroll_to x, x
       end
       game_loop do
         pass += 1

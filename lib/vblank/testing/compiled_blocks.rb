@@ -16,6 +16,17 @@ module VBlank
       DIRECTORIES = %w[
         test/all
         test/all/tools
+        test/all/vblank/builder/test_big_maps.rb
+        test/all/vblank/builder/test_scene_sprite.rb
+        test/all/vblank/builder/test_sprite.rb
+        test/pack_pose_read_by_the_game_games.rb
+        test/all/vblank/builder/test_equal_recordings.rb
+        test/all/vblank/builder/test_sprite_mirror.rb
+        test/all/vblank/builder/test_pack_background_areas.rb
+        test/all/vblank/builder/test_pack_poses_read_by_the_game.rb
+        test/all/vblank/builder/test_colors_in_use.rb
+        test/all/vblank/builder/test_facing_sheet.rb
+        test/all/vblank/builder/test_scaled_and_scrolling_backgrounds.rb
         test/all/vblank/builder/test_draw_in_order.rb
         test/all/vblank/builder/test_repeat.rb
         test/all/vblank/builder/test_timer.rb

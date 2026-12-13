@@ -186,13 +186,15 @@ class TestColorsInUse < Minitest::Test
     klass = self.class
     built do
       (LISTS...(LISTS + 3)).each { |n| colors :"set#{n}", klass.colors_of_list(n) }
-      { one: (0...4), two: (4...8) }.each do |name, kinds|
-        scene(name) do
-          lists = kinds.map { |n| :"set#{n}" }
-          ship = sprite :ship, at: [40, 40]
-          colors_in_use lists.each_slice(2).to_a, showing: 0
-          ship.draw_with lists, showing: 0
-        end
+      scene(:one) do
+        ship = sprite :ship, at: [40, 40]
+        colors_in_use [%i[set0 set1], %i[set2 set3]], showing: 0
+        ship.draw_with %i[set0 set1 set2 set3], showing: 0
+      end
+      scene(:two) do
+        ship = sprite :ship, at: [40, 40]
+        colors_in_use [%i[set4 set5], %i[set6 set7]], showing: 0
+        ship.draw_with %i[set4 set5 set6 set7], showing: 0
       end
       scene(:three) do
         lists = (8...(LISTS + 3)).map { |n| :"set#{n}" }

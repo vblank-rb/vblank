@@ -127,11 +127,10 @@ class TestSpriteMirror < Minitest::Test
     canvas = CANVAS
     clear = CLEAR
     art = lopsided(6, 4)
-    first, second = builder.instance_eval do
-      screen :tiled
-      image :hero_right, width: canvas, height: canvas, data: art, transparent: clear
-      [mirror(:hero_right), mirror(:hero_right)]
-    end
+    builder.screen :tiled
+    builder.image :hero_right, width: canvas, height: canvas, data: art, transparent: clear
+    first = builder.mirror(:hero_right)
+    second = builder.mirror(:hero_right)
 
     assert_equal first, second
   end
@@ -142,12 +141,10 @@ class TestSpriteMirror < Minitest::Test
     canvas = CANVAS
     clear = CLEAR
     art = lopsided(6, 4)
-    turned = builder.instance_eval do
-      screen :tiled
-      image :r1, width: canvas, height: canvas, data: art, transparent: clear
-      image :r2, width: canvas, height: canvas, data: art.reverse, transparent: clear
-      mirror(%i[r1 r2])
-    end
+    builder.screen :tiled
+    builder.image :r1, width: canvas, height: canvas, data: art, transparent: clear
+    builder.image :r2, width: canvas, height: canvas, data: art.reverse, transparent: clear
+    turned = builder.mirror(%i[r1 r2])
 
     assert_equal 2, turned.length
     assert_kind_of Symbol, turned.first

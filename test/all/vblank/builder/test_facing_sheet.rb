@@ -73,9 +73,11 @@ module FacingSheetGames
         else
           clear_screen :black
         end
-        opts = { tile: 8, dirs: DIRS }
-        opts[:rate] = rate if cols > 1
-        hero = sprite :hero, at: [40, 40], facing_from: "/walk.png", **opts
+        hero = if cols > 1
+                 sprite :hero, at: [40, 40], facing_from: "/walk.png", tile: 8, dirs: DIRS, rate: rate
+               else
+                 sprite :hero, at: [40, 40], facing_from: "/walk.png", tile: 8, dirs: DIRS
+               end
         hero.face face
         f = var :f, 0
         game_loop do

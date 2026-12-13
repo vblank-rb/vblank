@@ -4,6 +4,23 @@ require "test_helper"
 require "differential"
 require "compiled_game"
 
+# A scene of one red block that hides itself on its pass +hide_at+ and shows itself on +show_at+
+# (-1 for never), counted from its own first pass. The block starts hidden where +shown+ is false.
+class BlockHidingScene < VBlank::Scene
+  def initialize(at, shown, hide_at, show_at)
+    @hide_at = hide_at
+    @show_at = show_at
+    @pass = 0
+    @hero = sprite :block, at: at, shown: shown
+  end
+
+  def update
+    @hero.hide if @pass == @hide_at
+    @hero.show if @pass == @show_at
+    @pass += 1
+  end
+end
+
 # A `sprite` on a bitmap screen declared inside a scene: it is painted while its scene is the
 # one running, leaves no trail as it moves, and comes off the picture when another scene
 # takes over — the promises a sprite declared above the game loop already keeps.
@@ -97,29 +114,6 @@ class TestSceneSprite < Minitest::Test
   include SceneSpriteGames
 
   START = [40, 40].freeze
-
-  # A game of two scenes on a blue field, picked by :state, with a counter of the passes so
-  # far. The block declares the scenes and is handed both variables. +first+ runs at the top
-  # of every pass, before the scene is picked.
-  private def scenes_program(first: nil, &scenes)
-    b = Builder.new
-    b.instance_eval do
-      screen :bitmap
-      image(:block, "#" => :red) { BLOCK }
-      image(:other, "#" => :green) { BLOCK }
-      clear_screen :blue
-      state = var :state, PLAY
-      step = 0
-      instance_exec(state, step, &scenes)
-      game_loop do
-        instance_exec(state, step, &first) if first
-        call({ PLAY => :play, REST => :rest }, number: :state)
-        step += 1
-      end
-    end
-    b.finalize_program
-    b.program
-  end
 
   # How many pixels of each colour the picture holds after +frames+ passes, once both
   # backends have been seen to draw the same picture.
@@ -291,15 +285,22 @@ class TestSceneSprite < Minitest::Test
     assert_equal field - (2 * ONE), seen[:blue]
   end
 
-  def test_a_scenes_sprite_hides_and_shows
-    prog = scenes_program do |_state, step|
-      scene(:play) do
-        hero = sprite :block, at: START
-        hero.hide if step == 2
-        hero.show if step == 5
-      end
-      scene(:rest) {}
+  # A blue field and a scene of one block that hides and shows itself (BlockHidingScene).
+  private def hiding_program(shown:, hide_at:, show_at:)
+    b = Builder.new
+    b.instance_eval do
+      screen :bitmap
+      image(:block, "#" => :red) { BLOCK }
+      clear_screen :blue
+      play = scene BlockHidingScene, START, shown, hide_at, show_at
+      game_loop { play.update }
     end
+    b.finalize_program
+    b.program
+  end
+
+  def test_a_scenes_sprite_hides_and_shows
+    prog = hiding_program(shown: true, hide_at: 2, show_at: 5)
 
     assert_equal 0, colors_after(prog, 5)[:red], "hidden, it is off the picture"
     assert_equal ONE, colors_after(prog, 9)[:red], "shown again, it is back"
@@ -307,13 +308,7 @@ class TestSceneSprite < Minitest::Test
   end
 
   def test_a_scenes_sprite_can_start_hidden
-    prog = scenes_program do |_state, step|
-      scene(:play) do
-        hero = sprite :block, at: START, shown: false
-        hero.show if step == 4
-      end
-      scene(:rest) {}
-    end
+    prog = hiding_program(shown: false, hide_at: -1, show_at: 4)
 
     assert_equal 0, colors_after(prog, 4)[:red]
     assert_equal ONE, colors_after(prog, 8)[:red]
@@ -348,10 +343,18 @@ class TestSceneSprite < Minitest::Test
   # The same hand-over the other way round: the state changes at the top of the pass, so the
   # leaving scene's sprite was drawn for that frame, and the new scene paints over it.
   def test_a_scene_paints_its_field_over_the_last_scenes_sprite
-    leave = proc { |state, step| state.store! REST if step == 3 }
-    prog = scenes_program(first: leave) do |_state, step|
+    test = self
+    prog = compiled_game("SCNSPR") do
+      test.field_and_blocks(self)
+      state = var :state, PLAY
+      step = 0
       scene(:play) { sprite :block, at: START }
       scene(:rest) { clear_screen :green if step == 3 }
+      game_loop do
+        state = REST if step == 3
+        call({ PLAY => :play, REST => :rest }, number: :state)
+        step += 1
+      end
     end
 
     seen = colors_after(prog, 8)
