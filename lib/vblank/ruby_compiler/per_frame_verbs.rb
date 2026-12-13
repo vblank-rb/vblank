@@ -503,6 +503,7 @@ module VBlank
         @choices = Choices.new(self, @ruby_compiler_places)
         @state_names = StateNames.new
         @ruby_compiler_scenes_by_name = []
+        @ruby_compiler_name_dispatches = {}.compare_by_identity
         @ruby_compiler_object_copies = {}
         @ruby_compiler_scenes_known = false
         @ruby_compiler_late_scenes_by_name = []
@@ -1035,6 +1036,7 @@ module VBlank
         complete_made_names
         @ruby_compiler_late_scenes_by_name.each { |by_name| complete_scene_by_name(by_name) }
         @ruby_compiler_late_scenes_by_name.clear
+        @ruby_compiler_scenes_by_name.each { |by_name| complete_scene_by_name(by_name) }
       end
 
       # Refuses a `call` of a Symbol that can be the name of a scene and of a `func` too: Ruby runs
@@ -2055,13 +2057,21 @@ module VBlank
         funcs = funcs_named_by(by_name)
         raise Refused.not_built_yet(call.place, "`call` of a Symbol the game works out, in a game with no scene or func it can name") if scenes.empty? && funcs.empty?
 
+        # A name a routine's body gives the variable is known once that body is walked, so a
+        # dispatch made before it is made again over every name then.
+        made, before = @ruby_compiler_name_dispatches[by_name]
+        return if before == [*scenes, *funcs]
+
+        current = made || by_name.dispatch
         arms = [*scenes, *funcs].map { |name| [state_number(name, call.place), name] }
         none = arms.map { |number, _| IR::Build.binop(:!=, by_name.handle.node, IR::Build.int(number)) }.reduce { |one, other| IR::Build.binop(:and, one, other) }
         # One that was taken back with the lines it is in (#undo_to) is in none.
-        return unless by_name.dispatch.parent&.children&.any? { |child| child.equal?(by_name.dispatch) }
+        return unless current.parent&.children&.any? { |child| child.equal?(current) }
 
         by_name.stop.set_operand(:cond, none)
-        swap_node(by_name.dispatch, name_dispatch_node(by_name, arms, scenes))
+        dispatch = name_dispatch_node(by_name, arms, scenes)
+        swap_node(current, dispatch)
+        @ruby_compiler_name_dispatches[by_name] = [dispatch, [*scenes, *funcs]]
         note_routine_call(call.from, [*scenes, *funcs], call.live, call.place)
       end
 
