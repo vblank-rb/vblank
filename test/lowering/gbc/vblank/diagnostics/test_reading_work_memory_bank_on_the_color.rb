@@ -4,10 +4,10 @@ require "test_helper"
 
 # A Color game keeps its numbers and lists in work memory bank 1, in the half of work memory whose
 # bank the console switches at 0xD000 to 0xDFFF (Pan Docs, "CGB Registers: FF70 SVBK"). Its runtime
-# switches in bank 5 for a few instructions to queue a background cell in the far list, so a frame
-# the emulator ends in those instructions ends with bank 5 in view. A reader that read through
-# whatever bank was in view then read the far list's bytes where a list's header should be, and
-# divided by a capacity of nought; a write went into bank 5 and corrupted the far list.
+# switches in bank 6 for a few instructions to store a background cell in the map's shadow, so a
+# frame the emulator ends in those instructions ends with bank 6 in view. A reader that read
+# through whatever bank was in view then read the shadow's bytes where a list's header should be,
+# and divided by a capacity of nought; a write went into bank 6 and corrupted the shadow.
 class TestReadingWorkMemoryBankOnTheColor < Minitest::Test
   SVBK = 0xFF70
   BANK_BITS = 0x07
