@@ -2400,6 +2400,7 @@ end
         end
         raise Refused.at(place(node), "`#{node.name}`", why: why, fix: fix) if why
         return if node.receiver || node.name == :loop || !@self.equal?(@builder) || Calls.verb?(@builder, node.name) || game_pack_method?(node.name)
+        return if node.name == :block_given? && core_method?(@self, :block_given?, Kernel)
 
         refuse_not_built!(node, "`#{node.name}`")
       end
