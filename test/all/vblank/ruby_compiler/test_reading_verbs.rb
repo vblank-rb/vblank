@@ -646,13 +646,25 @@ class TestReadingVerbs < Minitest::Test
     end
   end
 
-  def test_two_calls_on_one_line_are_refused
-    refused("two draw_numbers on a line", /Two calls of `draw_number` on one line/, on: :compiled) do
+  # Two calls on one line are told apart by the column each starts at, so each goes on showing
+  # its own number.
+  def test_two_calls_on_one_line_each_show_their_own_number
+    answer = proc do
       screen :tiled
-      score = lives = 0
+      score = 0
+      lives = 9
+      draw_number score, 8, 8, :white
+      draw_number lives, 40, 8, :white
+      game_loop { score += 1 }
+    end
+    game = proc do
+      screen :tiled
+      score = 0
+      lives = 9
       draw_number score, 8, 8, :white; draw_number lives, 40, 8, :white # rubocop:disable Style/Semicolon -- the case
       game_loop { score += 1 }
     end
+    shows_alike([8, 8, 48, 8], answer, game)
   end
 
   def test_arguments_handed_on_whole_are_refused

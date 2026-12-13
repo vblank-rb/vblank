@@ -1385,9 +1385,7 @@ end
       tiles :lawn, "#" => :turf
       layer(:ground) { background :lawn, tiles: :lawn, map: ["#" * 30] * 20 }
       left, right = layer(:ghosts, shows: 60, shows_behind: 100) do
-        first = sprite :ghost, at: [60, 50]
-        second = sprite :ghost, at: [100, 56]
-        [first, second]
+        [sprite(:ghost, at: [60, 50]), sprite(:ghost, at: [100, 56])]
       end
       n = 0
       game_loop do
@@ -1423,9 +1421,7 @@ end
       n = 0
       ground = layer(:ground) { background :lawn, tiles: :lawn, map: ["#" * 32] * 32 }
       left, right = layer(:ghosts, shows: 90 - (n * 6), shows_behind: 70) do
-        first = sprite :ghost, at: [60, 50]
-        second = sprite :ghost, at: [100, 56]
-        [first, second]
+        [sprite(:ghost, at: [60, 50]), sprite(:ghost, at: [100, 56])]
       end
       game_loop do
         ground.scroll_by 3, 1

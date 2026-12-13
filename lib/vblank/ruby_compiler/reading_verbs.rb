@@ -95,9 +95,23 @@ module VBlank
         return nil unless File.expand_path(location.path) == File.expand_path(setup.file)
 
         found = calls_at(location, name).select { |each| own_call?(each.call) && in_setup?(each.scopes, setup.node) }
+        found = sites_starting_at_column(found, location) if found.size > 1
         raise Refused.at(place_of(location), "Two calls of `#{name}` on one line", why: "The compiler cannot tell the two apart.", fix: "To fix this, write each call on a line of its own.") if found.size > 1
 
         found.first
+      end
+
+      # Of +found+, the Sites on one line, those that start where the call at +location+ does.
+      # A Ruby that gives a backtrace its column (Thread::Backtrace::Location#source_range)
+      # tells two calls on a line apart; one that gives the line alone leaves them all.
+      def sites_starting_at_column(found, location)
+        return found unless location.respond_to?(:source_range)
+
+        at = location.source_range
+        same = found.select do |each|
+          each.call.location.start_column == at.start_column && each.call.location.start_line == at.start_line
+        end
+        same.empty? ? found : same
       end
 
       # Each Site of a call of +name+ on the line of +location+. A build asks this for each call of

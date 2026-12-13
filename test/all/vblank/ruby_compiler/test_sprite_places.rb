@@ -103,4 +103,18 @@ class TestSpritePlaces < Minitest::Test
       end
     end
   end
+
+  # Two `sprite` calls on one line are told apart by where each starts on the line: each is
+  # made at its own place and moved on its own.
+  def test_two_sprites_made_on_one_line_are_each_their_own
+    near = far = nil
+    player = played_game(2, :compiled) do
+      screen :tiled
+      image(:dot, "#" => :red) { (["########"] * 8).join("\n") }
+      near, far = [sprite(:dot, at: [8, 16]), sprite(:dot, at: [100, 60])]
+      game_loop { far.x += 3 }
+    end
+
+    assert_equal([8, 16, 106, 60], [player[near.x.name], player[near.y.name], player[far.x.name], player[far.y.name]])
+  end
 end
