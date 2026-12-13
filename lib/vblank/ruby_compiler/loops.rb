@@ -1298,7 +1298,7 @@ module VBlank
           counted_loop(node, block, rounds, answer)
           answer.variable ? answer.variable.read : settled(kept, node)
         end
-        long = count > MOST_ROUNDS_WRITTEN_OUT && !array_of_handles?(receiver) && !only_images?(block) && !hash_of_variables?(receiver)
+        long = count > MOST_ROUNDS_WRITTEN_OUT && !array_of_handles?(receiver) && !only_images?(block) && !makes_sprites?(block) && !hash_of_variables?(receiver)
         return played.call if played?(count) || long
 
         known_loop(played, finished: ->(answer) { answer.broke ? answer.given : receiver }) do |round|
@@ -1318,6 +1318,22 @@ module VBlank
         body.is_a?(Prism::StatementsNode) && body.body.all? do |line|
           line.is_a?(Prism::CallNode) && line.receiver.nil? && line.name == :image
         end
+      end
+
+      # Does +block+ make a sprite (`sprite :dot, at: [...]`)? Each round makes a sprite of its
+      # own, and a loop the game runs would make one, where Ruby makes a sprite for every round.
+      # The rounds are written out however many there are, and the build checks how many sprites
+      # the game keeps places for.
+      def makes_sprites?(block)
+        body = block.is_a?(Prism::BlockNode) ? block.body : nil
+        sprite_call_in?(body)
+      end
+
+      def sprite_call_in?(node)
+        return false if node.nil?
+        return true if node.is_a?(Prism::CallNode) && node.receiver.nil? && node.name == :sprite
+
+        node.compact_child_nodes.any? { |child| sprite_call_in?(child) }
       end
 
       # Is +receiver+ an Array that setup filled with `var`s or tables? Each round of its walk
