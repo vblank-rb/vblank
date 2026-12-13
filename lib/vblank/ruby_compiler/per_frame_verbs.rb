@@ -503,6 +503,7 @@ module VBlank
         @ruby_compiler_scenes_known = false
         @ruby_compiler_late_scenes_by_name = []
         @ruby_compiler_made_names = []
+        @ruby_compiler_blits_by_name = []
         @ruby_compiler_places_below = {}
         @ruby_compiler_places_inside = {}
         @ruby_compiler_calls = [].freeze
@@ -1032,6 +1033,7 @@ module VBlank
       # a made name can be (#complete_made_names) include those a later line of the game writes.
       def complete_late_scene_names
         complete_made_names
+        complete_blits_by_name
         @ruby_compiler_late_scenes_by_name.each { |by_name| complete_scene_by_name(by_name) }
         @ruby_compiler_late_scenes_by_name.clear
         @ruby_compiler_scenes_by_name.each { |by_name| complete_scene_by_name(by_name) }
@@ -2010,6 +2012,7 @@ module VBlank
       # Every scene of the game's setup is declared by now.
       def convert_scene_name_dispatches
         complete_made_names
+        complete_blits_by_name
         super
         @ruby_compiler_scenes_known = true
         @ruby_compiler_scenes_by_name.each { |by_name| complete_scene_by_name(by_name) }
@@ -2031,6 +2034,51 @@ module VBlank
       end
 
       public :record_made_name
+
+      # A `blit` of the Symbol the variable +handle+ holds: the empty branch +body+ that
+      # #complete_blits_by_name fills with a draw for each picture it can name, and the +stop+ where it names none.
+      BlitByName = Data.define(:body, :stop, :handle, :x, :y, :place)
+
+      # Records a `blit` of the picture whose name +handle+ holds, at +x+ and +y+. Which pictures
+      # the Symbol can be is known once the whole game is walked, as for a made name, so the draws
+      # are made then.
+      def record_blit_by_name(handle, x, y, place)
+        stop = DSL::Condition.new(self, IR::Build.int(0)).open_branch
+        record_stop("#{place}: `blit` names no picture of the game. To fix this, give the game an `image` of that name, " \
+                    "or give the Symbol the name of one it has.")
+        close_branch
+        body = DSL::Condition.new(self, IR::Build.int(1)).open_branch
+        close_branch
+        @ruby_compiler_blits_by_name << BlitByName.new(body: body, stop: stop, handle: handle, x: x, y: y, place: place)
+      end
+
+      public :record_blit_by_name
+
+      # Makes the draws of each `blit` of a Symbol the game works out: a test and a draw for each
+      # picture the Symbol may hold. The game stops where it holds none of them.
+      def complete_blits_by_name
+        blits = @ruby_compiler_blits_by_name.dup
+        @ruby_compiler_blits_by_name.clear
+        blits.each do |blit|
+          # One that was taken back with the lines it is in (#undo_to) is in none.
+          next unless blit.body.parent&.children&.any? { |child| child.equal?(blit.body) }
+
+          held = @state_names.held_by(blit.handle.name)&.to_a || @ruby_compiler_states.keys.compact
+          pictures = held.select { |name| @images.key?(name) }
+          raise Refused.not_built_yet(blit.place, "`blit` of a Symbol the game works out, in a game with no picture it can name") if pictures.empty?
+
+          arms = pictures.map { |name| [state_number(name, blit.place), name] }
+          none = arms.map { |number, _| IR::Build.binop(:!=, blit.handle.node, IR::Build.int(number)) }.reduce { |one, other| IR::Build.binop(:and, one, other) }
+          blit.stop.set_operand(:cond, none)
+          record_in_place_of(blit.body) do
+            arms.each do |number, name|
+              DSL::Condition.new(self, IR::Build.binop(:==, blit.handle.node, IR::Build.int(number))).open_branch
+              blit(name, blit.x, blit.y)
+              close_branch
+            end
+          end
+        end
+      end
 
       # Fills each lookup: the state of the Symbol each number makes, among every routine and every
       # Symbol the game writes that is the written words around that whole number, and the state of
@@ -2064,7 +2112,7 @@ module VBlank
         routines = declared_function_names.filter_map do |name|
           name.to_s.delete_prefix("_scene_") unless name.to_s.start_with?("_") && !name.to_s.start_with?("_scene_")
         end
-        [*routines, *@ruby_compiler_states.keys.grep(Symbol)].each_with_object({}) do |name, found|
+        [*routines, *@ruby_compiler_states.keys.grep(Symbol), *@images.keys].each_with_object({}) do |name, found|
           digits = shape.match(name.to_s)&.captures&.first
           found[digits.to_i] = name.to_sym if digits && digits.to_i.to_s == digits
         end
