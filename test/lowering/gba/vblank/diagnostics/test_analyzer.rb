@@ -235,9 +235,10 @@ class TestAnalyzer < Minitest::Test
   # Build a game loop that draws +n+ full screens a frame and measure what one pass costs.
   def measure_pass(clears)
     b = Builder.new
-    b.instance_eval { screen :bitmap }
-    body = proc { clears.times { b.clear_screen :blue } }
-    b.instance_eval { game_loop(&body) }
+    b.instance_eval do
+      screen :bitmap
+      game_loop { clears.times { clear_screen :blue } }
+    end
     b.finalize_program
     Analyzer.measure_passes(b.program)
   end

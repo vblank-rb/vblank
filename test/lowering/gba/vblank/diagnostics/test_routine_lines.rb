@@ -12,21 +12,26 @@ class TestRoutineLines < Minitest::Test
   # A func the author keeps in the cartridge (`fast: false`), so the quick memory never weighs it,
   # with one heavy statement among light ones. Answers the program and the heavy statement's line.
   private def routine_with_one_heavy_line
-    heavy = nil
     builder = Builder.new
     builder.instance_eval do
       x = var :x, 0
       y = var :y, 0
       func :spin, fast: false do
         x += 1
-        heavy = __LINE__ + 1
-        repeat(300) { y += 1 }
+        repeat(300) { y += 1 } # heavy statement
         x += 2
       end
       game_loop { call :spin }
     end
     builder.finalize_program
-    [builder.program, heavy]
+    [builder.program, heavy_statement_line]
+  end
+
+  # The line of this file that ends in the comment "# heavy statement". The game block is compiled
+  # as plain Ruby, which cannot ask for `__LINE__`, so the line is found in the file instead.
+  private def heavy_statement_line
+    marker = "# heavy" + " statement\n"
+    File.foreach(__FILE__).with_index(1).find { |text, _| text.end_with?(marker) }.last
   end
 
   def test_the_profile_names_the_heavy_line_of_a_routine_the_quick_memory_never_weighed

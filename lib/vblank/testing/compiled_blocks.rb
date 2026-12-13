@@ -345,6 +345,9 @@ module VBlank
         test/all/vblank/effects/packs
         test/all/vblank/ir/backends/reference
         test/all/vblank/live
+        test/lowering/gba/vblank/diagnostics/test_routine_lines.rb
+        test/lowering/gba/vblank/diagnostics/test_analyzer_input.rb
+        test/lowering/gba/vblank/diagnostics/test_analyzer.rb
         test/lowering/gba/vblank/builder/test_scene_backgrounds_cartridge.rb
         test/lowering/gba/vblank/builder/test_recolor_several_lists_cartridge.rb
         test/lowering/gba/vblank/builder/test_tint_cartridge.rb
@@ -1082,7 +1085,6 @@ module VBlank
         test/all/examples
         test/all/vblank/graphics
         test/lowering/gba/vblank/ir/backends/reference
-        test/lowering/gba/vblank/playthroughs
       ].freeze
 
       # Is the +block+ written in one of DIRECTORIES?

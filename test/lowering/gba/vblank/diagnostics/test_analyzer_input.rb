@@ -229,7 +229,7 @@ class TestAnalyzerInput < Minitest::Test
   def test_a_button_that_leaves_the_scene_is_not_reported_for_that_scene
     program = build do
       screen :bitmap
-      state = 0
+      state = var :state, 0
       x = 0
       scene(:over) do
         state = 1 if pressed(:start)

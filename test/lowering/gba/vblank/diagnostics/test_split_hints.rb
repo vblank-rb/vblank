@@ -13,7 +13,6 @@ class TestSplitHints < Minitest::Test
   # A game loop too big for the quick memory, because of a block that never runs, with a small
   # loop in it that runs every frame. Answers the program and the busy loop's line.
   private def big_loop_with_a_busy_part
-    busy = nil
     builder = Builder.new
     builder.instance_eval do
       x = var :x, 0
@@ -22,12 +21,18 @@ class TestSplitHints < Minitest::Test
         if x == 99_999
           2400.times { |n| x += 1 + (n.even? ? 5 : -5) }
         end
-        busy = __LINE__ + 1
-        repeat(300) { y += 1 }
+        repeat(300) { y += 1 } # heavy statement
       end
     end
     builder.finalize_program
-    [builder.program, busy]
+    [builder.program, heavy_statement_line]
+  end
+
+  # The line of this file that ends in the comment "# heavy statement". The game block is compiled
+  # as plain Ruby, which cannot ask for `__LINE__`, so the line is found in the file instead.
+  private def heavy_statement_line
+    marker = "# heavy" + " statement\n"
+    File.foreach(__FILE__).with_index(1).find { |text, _| text.end_with?(marker) }.last
   end
 
   def test_the_profile_names_the_busy_part_of_a_routine_that_did_not_fit
