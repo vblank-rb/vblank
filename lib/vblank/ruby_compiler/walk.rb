@@ -647,7 +647,11 @@ module VBlank
         refuse_array_given_in_tick!(node, given) unless pass_local?(depth)
         note_array_replacing(node, given) unless pass_local?(depth)
         note_handle_made_by_body(node, name, given, named_anyway: true) unless pass_local?(depth)
-        return assigned(setup_variable(node, depth, name).write(given, place(node)), given) unless pass_local?(depth)
+        unless pass_local?(depth)
+          variable = setup_variable(node, depth, name)
+          variable.note_handle_written_in_branch(given, place(node)) if variable.is_a?(Kinds::NilVariable) && @played_depth.positive?
+          return assigned(variable.write(given, place(node)), given)
+        end
 
         scope = pass_scope(depth)
         note_array_kept(node, name, depth, given)

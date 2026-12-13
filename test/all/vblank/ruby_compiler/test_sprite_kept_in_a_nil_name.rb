@@ -51,4 +51,51 @@ class TestSpriteKeptInANilName < Minitest::Test
       game_loop { call :play }
     end
   end
+
+  # Until the line that makes the sprite has run, the name is nil, and a test of it says so.
+  def test_the_name_is_nil_until_the_pass_that_makes_the_sprite
+    agrees("nil until made", reads: %i[seen], passes: 5, on: COMPILER) do
+      image(:hero, "#" => :red) { "#" }
+      hero = nil
+      seen = 0
+      m = 0
+      func :play do
+        hero = sprite :hero, at: [1, 2] if m == 2
+        seen = hero.nil? ? 7 : hero.x
+      end
+      game_loop { m += 1; call :play }
+    end
+  end
+
+  def test_the_name_is_nil_until_the_pass_that_makes_a_sprite_the_console_draws
+    agrees("nil until made, tiled", reads: %i[seen], passes: 5, on: COMPILER) do
+      screen :tiled
+      image(:hero, "#" => :red) { "#" }
+      hero = nil
+      seen = 0
+      m = 0
+      func :play do
+        hero = sprite :hero, at: [8, 8] if m == 2
+        seen = hero.nil? ? 7 : hero.x
+      end
+      game_loop { m += 1; call :play }
+    end
+  end
+
+  def test_a_name_made_nil_then_given_one_sprite_then_another
+    agrees("nil, then two sprites", reads: %i[seen], passes: 6, on: COMPILER) do
+      image(:hero, "#" => :red) { "#" }
+      other = sprite :hero, at: [50, 50]
+      hero = nil
+      seen = 0
+      m = 0
+      func :play do
+        hero = sprite :hero, at: [1, 2] if hero.nil?
+        hero = other if m == 3
+        hero.x += 2
+        seen = hero.x
+      end
+      game_loop { m += 1; call :play }
+    end
+  end
 end

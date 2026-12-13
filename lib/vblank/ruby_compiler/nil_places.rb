@@ -177,6 +177,15 @@ module VBlank
           @builder.choices.note_choice_found(@site)
         end
 
+        # A handle (a sprite, a table) is about to be written inside a branch or loop played.
+        # Until that line has run the place holds nil, so it keeps which handle it holds and nil
+        # (ChoiceVariable), and a test of it answers as Ruby does, from the next build on.
+        def note_handle_written_in_branch(value, place)
+          return unless Kinds.read_only_handle?(value) && (@held.nil? || @held.is_a?(FixedField))
+
+          become_choice!([*@held&.seen, value].uniq, place)
+        end
+
         def increase!(amount) = @held.increase!(amount)
         def decrease!(amount) = @held.decrease!(amount)
 
