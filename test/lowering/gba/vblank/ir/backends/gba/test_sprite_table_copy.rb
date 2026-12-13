@@ -90,12 +90,12 @@ class TestSpriteTableCopy < Minitest::Test
       where = 0
       scene :play do
         screen :tiled
-        pools = COLORS.map do |color|
+        COLORS.each do |color|
           image(:"#{color}_square", "#" => color) { "########\n" * 8 }
-          pool :"#{color}s", x: 0, y: 0, capacity: 60, image: :"#{color}_square"
-        end
-        if pools.first.count == 0
-          pools.each { |things| 50.times { |n| things.spawn(x: 20 + ((n % 20) * 10), y: 20 + ((n / 20) * 10)) } }
+          things = pool(:"#{color}s", x: 0, y: 0, capacity: 60, image: :"#{color}_square")
+          if things.count == 0
+            50.times { |n| things.spawn(x: 20 + ((n % 20) * 10), y: 20 + ((n / 20) * 10)) }
+          end
         end
       end
       scene(:rest) { screen :bitmap }

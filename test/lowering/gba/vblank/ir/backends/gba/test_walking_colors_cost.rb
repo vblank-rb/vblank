@@ -20,6 +20,7 @@ class TestWalkingColorsCost < Minitest::Test
   # +borrow+ the house is drawn with dark lists, and then with its own again.
   private def walking_game(lists:, borrow:)
     keys = ("a".."z").first(lists)
+    hall_rows = Array.new(20) { (keys.join * 30)[0, 30] }
     builder = Builder.new
     builder.instance_eval do
       screen :tiled
@@ -39,7 +40,7 @@ class TestWalkingColorsCost < Minitest::Test
       scene(:play) do
         ground = background :ground, tiles: { field: :field_tiles, house: :house_tiles },
                                      map: { field: { meadow: Array.new(20) { "g" * 30 } },
-                                            house: { hall: Array.new(20) { (keys.join * 30)[0, 30] } } }
+                                            house: { hall: hall_rows } }
         room = 1 if tick == 3
         if borrow
           ground.draw_with(lists.times.to_h { |n| [:"house#{n}", :"dark#{n}"] }) if tick == 4

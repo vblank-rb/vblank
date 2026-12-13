@@ -83,7 +83,7 @@ class TestRoomyMemory < Minitest::Test
       game_loop do
         clear_screen :black
         walked.each_with_index { |list, k| list[k] = list[k + 1] + 1 }
-        counts.each_slice(10) { |slice| slice.first.store!(slice.last + 1) }
+        counts.each_slice(10) { |first, _, _, _, _, _, _, _, _, last| first.store!(last + 1) }
         draw_place :wall, seen_by: eye
       end
     end
