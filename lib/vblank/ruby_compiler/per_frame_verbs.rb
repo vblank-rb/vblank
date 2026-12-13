@@ -1776,6 +1776,16 @@ module VBlank
       # is known not to be nil, and how many errors of lines left out are kept.
       UndoMark = Data.define(:statements, :expressions, :conditions, :present, :kept_errors, :hoisted)
 
+      # How many tests from one line can wait unused before the build stops. Setup is Ruby, which
+      # takes a test on a game number as true, so a `while` on one never ends and builds one a turn.
+      MOST_UNUSED_TESTS_FROM_ONE_LINE = 1000
+
+      def track_condition(condition)
+        super
+        waiting = @pending_conditions[-MOST_UNUSED_TESTS_FROM_ONE_LINE]
+        RubyCompiler.refuse_game_value_tests_in_setup!(self) if waiting && waiting.source == condition.source
+      end
+
       def undo_mark = UndoMark.new(statement_mark, expression_log_lengths, @pending_conditions.dup, @ruby_compiler_present.dup,
                                    @ruby_compiler_kept_errors.size, @ruby_compiler_hoisted.size)
 
