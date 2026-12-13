@@ -102,9 +102,9 @@ class TestValueCoercion < Minitest::Test
       x = var :x, 10
       y = var :y, 20
       d = var :d, 2
-      x = d              # same operand as a Value
-      x += d
-      y -= 3
+      x.store! d         # same operand as a Value
+      x.increase! d
+      y.decrease! 3
       draw_rect_at x, y, 4, 4, :white
       blit :ball, x, y
       halt

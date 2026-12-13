@@ -182,14 +182,19 @@ module BitOperationsCases
       screen :bitmap
       left = var :wrong_left, 0
       right = var :wrong_right, 0
-      EDGES.each_with_index do |written, i|
-        number = var :"edge#{i}", written
-        32.times do |count|
-          left += 1 if (number << count) != VBlank::IR::Int32.shift_left(written, count)
-          right += 1 if (number >> count) != VBlank::IR::Int32.shift_right(written, count)
+      numbers = EDGES.each_with_index.map { |written, i| var :"edge#{i}", written }
+      # Ruby's answers, worked out while building: the game only compares against them.
+      lefts = EDGES.map { |written| Array.new(32) { |count| VBlank::IR::Int32.shift_left(written, count) } }
+      rights = EDGES.map { |written| Array.new(32) { |count| VBlank::IR::Int32.shift_right(written, count) } }
+      game_loop do
+        EDGES.each_with_index do |_written, i|
+          number = numbers[i]
+          32.times do |count|
+            left += 1 if (number << count) != lefts[i][count]
+            right += 1 if (number >> count) != rights[i][count]
+          end
         end
       end
-      halt
     end
     [{ wrong_left: wrong_left, wrong_right: wrong_right }, game]
   end
@@ -330,15 +335,16 @@ class TestBitOperations < Minitest::Test
       same = var :same, 0
       grown = var :grown, a
       shrunk = var :shrunk, a
-      less = left - (right >> 3)
-      more = left + (right >> 3)
-      masked = left & (right << 4)
-      above = 1 if left < (right >> 3)
-      below = 1 if left > (right >> 3)
-      same = 1 if left == (right & 0xFFFF)
-      grown += right & 0xFF0
-      shrunk -= right >> 9
-      halt
+      game_loop do
+        less = left - (right >> 3)
+        more = left + (right >> 3)
+        masked = left & (right << 4)
+        above = 1 if left < (right >> 3)
+        below = 1 if left > (right >> 3)
+        same = 1 if left == (right & 0xFFFF)
+        grown = left + (right & 0xFF0)
+        shrunk = left - (right >> 9)
+      end
     end
   end
 
@@ -461,7 +467,6 @@ class TestBitOperations < Minitest::Test
   # ---------------------------------------------------------------------------
 
   private
-
 
   # Run one program through the reference interpreter and assert each named variable.
   def assert_computes(expected, &block)
