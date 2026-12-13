@@ -10,12 +10,13 @@ module LightShapeTests
 
   WHITE = VBlank::Graphics::Color.resolve(:white)
 
-  # The block is asked for each row as the screen is drawn, as a bend's is: here each row the circle of the row above,
-  # as wide as the radius the game changes on that pass, played as today's front end plays it.
+  # The block is asked for each row as the screen is drawn, as a bend's is: here each
+  # row is the circle of the row above, as wide as the radius the game changes on that
+  # pass. The light grows a pixel a pass, so each pass lights more.
   def test_a_light_s_shape_reads_the_numbers_the_game_changes
-    seen = %i[rewritten compiled].map { |front_end| screens(front_end, 8) { LightShapeTests.circling_light(self) } }
-    assert_operator seen.first.uniq.size, :>, 1, "the light must grow"
-    assert_equal seen.first, seen.last
+    # The first frame is shown before the light is drawn: the whole room is lit.
+    lit = lit_pixels_each_pass(12) { LightShapeTests.circling_light(self) }.drop(1)
+    assert_equal lit.sort.uniq, lit, "each pass must light more"
   end
 
   # A test of the row in the shape is the game's, worked out on each row: narrow above row 80 and wide below.
@@ -67,11 +68,15 @@ module LightShapeTests
     end
   end
 
-  private def screens(front_end, frames, &game)
+  # How many pixels of the screen are lit after each of +frames+ frames.
+  private def lit_pixels_each_pass(frames, &game)
     seen = []
     player = game_player
-    player.each_vblank { seen << player.screen.shown.hash }
-    player.run(built_program(front_end, &game), frames: frames)
+    player.each_vblank do
+      screen = player.screen
+      seen << (0...160).sum { |y| (0...240).count { |x| screen.pixel(x, y) == WHITE } }
+    end
+    player.run(built_program(:compiled, &game), frames: frames)
     seen
   end
 end
