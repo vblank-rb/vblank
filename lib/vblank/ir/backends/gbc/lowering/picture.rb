@@ -92,6 +92,32 @@ module VBlank
             # Does the game ask for a cell on the frame being drawn (`now: true`)?
             def cells_shown_now? = @reachable.any? { |node| node.kind == :set_tile && node.now }
 
+            # Does the game keep a shadow copy of its background map in work memory, and copy the
+            # changed rows to video memory in the blank, instead of queueing each cell it changes?
+            # It is for a game that sets cells from a loop, where a cell costs a store and a mark
+            # and not a queue entry. It is decided when the game is built. A game that writes the
+            # grid some other way stays on the far list of cells: a map bigger than the grid
+            # (Runtime::BigMaps), screens that bring their own tiles in (GBC::Art::Room), or a
+            # painted screen in any scene (Runtime::Paint). A shadow that missed one of those
+            # writes would put an old tile back on the screen.
+            def shadow_map?
+              return @shadow_map unless @shadow_map.nil?
+
+              @shadow_map = sets_cells_in_a_loop? && !@art.painting? && @art.rooms.empty? &&
+                            @backgrounds.each_value.none? { |bg| big?(bg) }
+            end
+
+            # Does a reachable `set_tile` sit inside a counted loop of the same routine?
+            def sets_cells_in_a_loop?
+              @reachable.any? do |node|
+                next false unless node.kind == :set_tile
+
+                ancestor = node.parent
+                ancestor = ancestor.parent until ancestor.nil? || ancestor.kind == :repeat
+                !ancestor.nil?
+              end
+            end
+
             # Does the runtime keep GRID_KEPT, for a put-up that keeps the cells its layer holds: a background
             # every screen shows going up from a line that can run more than once (#put_up_again?), or put back
             # as a scene takes over with the cells the game changed (#puts_changed_cells_back?).
