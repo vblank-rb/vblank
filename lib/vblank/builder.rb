@@ -837,6 +837,7 @@ module VBlank
       register_save_init
       finish_remade_sprites
       drop_unneeded_sprite_starts
+      IR::StepsBesideTurn.apply!(@program) { |name| ensure_var(name) }
       # After the last pass that adds statements the game wrote, and before the ones that only take
       # statements out, rename a variable or add a wrap after a statement that writes it
       # (#finalize_kept_widths): the boot sets #emit_boot_inits adds write every variable once

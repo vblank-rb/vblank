@@ -60,6 +60,7 @@ require_relative "ir/tunes"                 # Which tunes a program plays, and t
 require_relative "ir/mixing"                # How recordings are added together into one stream
 require_relative "ir/rules_only"            # A program with nothing to see or hear, for a bot to play fast
 require_relative "ir/loop_jumps"            # Which loop a `break` or `next` belongs to
+require_relative "ir/steps_beside_turn"     # A column and a row stepped beside a loop's turn number, for `i % n` and `i / n`
 require_relative "ir/verifier"
 require_relative "ir/portability"
 require_relative "ir/backends"
