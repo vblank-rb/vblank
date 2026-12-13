@@ -1181,6 +1181,23 @@ module VBlank
         test/all/vblank/builder/test_draw_rect_at_far_off.rb
         test/all/vblank/dsl/test_plain_ruby_answers.rb
         test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_press_to_picture.rb
+        test/all/vblank/builder/test_byte_divided_by_constant.rb
+        test/all/vblank/builder/test_half_divided_by_constant.rb
+        test/all/vblank/builder/test_hidden_copy_pose_range.rb
+        test/all/vblank/builder/test_loop_that_counts_turns_left.rb
+        test/all/vblank/builder/test_turn_read_as_column_and_row.rb
+        test/all/vblank/cartridge/test_evaluated_game.rb
+        test/all/vblank/dsl/test_background_list_colors.rb
+        test/all/vblank/dsl/test_plain_ruby_part_builds_memory.rb
+        test/all/vblank/dsl/test_plain_ruby_writer_names.rb
+        test/all/vblank/ir/guardrails/test_ir_guardrail_array_room_guessed.rb
+        test/all/vblank/ir/guardrails/test_ir_guardrail_orphaned_condition.rb
+        test/all/vblank/ir/test_sunk_starts.rb
+        test/all/vblank/ruby_compiler/test_nested_game_loop.rb
+        test/all/vblank/ruby_compiler/test_setup_stops_tracing_allocations.rb
+        test/all/vblank/ruby_compiler/test_sunk_sprite_starts.rb
+        test/all/vblank/test_plain_ruby_guide.rb
+        test/all/vblank/test_builder_ir.rb
       ].freeze
 
       # Is the +block+ written in one of DIRECTORIES?

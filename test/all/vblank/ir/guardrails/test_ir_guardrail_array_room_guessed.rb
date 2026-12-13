@@ -42,19 +42,19 @@ class TestIRGuardrailArrayRoomGuessed < Minitest::Test
     assert_match(/the Array `@trail`/, said)
   end
 
-  # An Array made again in the loop is not emptied by a line, so it is warned of as it always was.
-  def test_an_array_made_again_every_frame_is_said_on_the_other_front_end
-    err = StringIO.new
-    VBlank.build("AGAIN", console: :gba, plain_ruby: :rewritten, out: StringIO.new, err: err) do
+  # An Array made in the loop is made again, empty, on every pass, so what the game adds to it is
+  # lost. One made above the loop and made again below it is a `clear` (said nothing of, as `clear`
+  # is), so the Array here is made only in the loop.
+  def test_an_array_made_again_every_frame_is_said
+    said = build_warnings do
       screen :bitmap
-      q = Array.new(capacity: 4)
       game_loop do
         q = Array.new(capacity: 4)
         q << 1
       end
     end
 
-    assert_match(/The Array `q` is made inside your game loop/, err.string)
+    assert_match(/The Array `q` made at .* is made inside your game loop/, said)
   end
 
   def test_a_room_the_game_set_and_an_array_nothing_adds_to_say_nothing

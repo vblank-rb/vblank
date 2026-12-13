@@ -140,12 +140,12 @@ class TestEvaluatedGame < Minitest::Test
       x = var :x, 0
       game_loop do
         wait_vblank # the loop already covers this one
-        x > 3       # a Condition built and never branched on
+        x > 3       # a test nothing branches on: the walk reads it and leaves no Condition behind
       end
     end)
 
     assert_equal 1, evaluated.dropped_syncs
-    assert_equal 1, evaluated.unused_conditions.length
+    assert_empty evaluated.unused_conditions
     refute_predicate evaluated, :debug_halted?
   end
 end

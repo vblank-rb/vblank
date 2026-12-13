@@ -14,99 +14,132 @@ require "stringio"
 class TestIRGuardrailOrphanedCondition < Minitest::Test
   Guardrails = VBlank::IR::Guardrails
 
-  # The Conditions a build block left unused (the builder's leftover "pending" set).
-  private def orphans_for(&block)
+  # The refusal a game gets for a test it makes above its game loop, where Ruby runs the line as it
+  # is written: the comparison is built, taken as true and never branched on.
+  private def refusal_for(&block)
+    assert_raises(VBlank::RubyCompiler::Refused) do
+      VBlank.build("GUARD", console: :gba, code: "BGRD", maker: "01", out: StringIO.new, err: StringIO.new, &block)
+    end
+  end
+
+  # The Condition `x > 3` leaves behind when nothing branches on it, made by plain calls on a
+  # builder, outside any game block.
+  private def orphaned_condition
     builder = Builder.new
-    builder.instance_eval(&block)
-    builder.pending_conditions
+    x = builder.var :x, 5
+    x > 3
+    builder.pending_conditions.first
+  end
+
+  # The value of :y after the game's first pass, played as the game is.
+  private def y_after_one_pass(&block)
+    game = VBlank.game("GUARD", consoles: [game_console], &block)
+    game_player.run(game.program(console: game_console), frames: 1)[:y]
   end
 
   # ---- which Conditions are orphaned --------------------------------------
 
-  def test_a_comparison_never_used_to_branch_is_orphaned
-    orphans = orphans_for do
+  def test_a_comparison_never_used_to_branch_is_refused
+    error = refusal_for do
+      screen :bitmap
       x = var :x, 5
       x > 3 # built, never `.then`-ed — the native-if slip
+      game_loop { halt }
     end
 
-    assert_equal 1, orphans.size
+    assert_match(/cannot run above the game loop/, error.message)
   end
 
-  def test_a_comparison_used_with_then_is_not_orphaned
-    orphans = orphans_for do
+  def test_a_comparison_used_with_if_in_the_game_loop_branches
+    y = y_after_one_pass do
+      screen :bitmap
       x = var :x, 5
-      store! :y, 1 if x > 3
+      y = var :y, 0
+      game_loop { y = 1 if x > 3 }
     end
 
-    assert_empty orphans
+    assert_equal 1, y
   end
 
-  def test_a_then_else_chain_is_not_orphaned
-    orphans = orphans_for do
-      x = var :x, 5
-      if x > 3
-        store! :y, 1
-      else
-        store! :y, 0
+  def test_an_if_else_in_the_game_loop_takes_the_side_the_test_picks
+    y = y_after_one_pass do
+      screen :bitmap
+      x = var :x, 1
+      y = var :y, 7
+      game_loop do
+        if x > 3
+          y = 1
+        else
+          y = 0
+        end
       end
     end
 
-    assert_empty orphans
+    assert_equal 0, y
   end
 
-  def test_composed_conditions_all_count_as_used_when_branched
-    orphans = orphans_for do
+  def test_composed_conditions_in_the_game_loop_both_count
+    y = y_after_one_pass do
+      screen :bitmap
       x = var :x, 5
-      y = var :y, 2
-      store! :z, 1 if x > 3 && y < 10
+      z = var :z, 2
+      y = var :y, 0
+      game_loop { y = 1 if x > 3 && z < 10 }
     end
 
-    assert_empty orphans, "both operands are folded in by `&`, and the result is `.then`-ed"
+    assert_equal 1, y
   end
 
-  def test_a_composed_condition_never_branched_is_orphaned_once
-    orphans = orphans_for do
+  def test_a_composed_condition_never_branched_is_refused
+    error = refusal_for do
+      screen :bitmap
       x = var :x, 5
-      y = var :y, 2
-      (x > 3) && (y < 10) # the two operands are consumed by `&&`; the result is not
+      z = var :z, 2
+      (x > 3) && (z < 10) # the two operands are consumed by `&&`; the result is not
+      game_loop { halt }
     end
 
-    assert_equal 1, orphans.size, "only the un-branched combined Condition is orphaned"
+    assert_match(/cannot run above the game loop/, error.message)
   end
 
-  def test_a_bare_held_is_orphaned
-    orphans = orphans_for { held(:a) } # held(:a) that nothing tests does nothing
+  def test_a_bare_held_is_refused
+    error = refusal_for do
+      screen :bitmap
+      held(:a) # held(:a) that nothing tests does nothing
+      game_loop { halt }
+    end
 
-    assert_equal 1, orphans.size
+    assert_match(/cannot run above the game loop/, error.message)
   end
 
-  def test_held_used_with_if_is_not_orphaned
-    orphans = orphans_for { pixel 1, 1, :red if held(:a) }
-
-    assert_empty orphans
+  def test_held_used_with_if_in_the_game_loop_is_built
+    VBlank.build("GUARD", console: :gba, code: "BGRD", maker: "01", out: StringIO.new, err: StringIO.new) do
+      screen :bitmap
+      game_loop { pixel 1, 1, :red if held(:a) }
+    end
   end
 
   # ---- it points at the author's line -------------------------------------
 
-  def test_the_orphan_records_where_the_author_built_it
-    orphan = orphans_for do
+  def test_the_refusal_names_the_authors_file_and_line
+    error = refusal_for do
+      screen :bitmap
       x = var :x, 5
       x > 3
-    end.first
+      game_loop { halt }
+    end
 
-    assert_includes orphan.source, "test_ir_guardrail_orphaned_condition.rb",
-                    "the source points at the author's file, not the library"
+    assert_match(/test_ir_guardrail_orphaned_condition\.rb:\d+/, error.message)
   end
 
   # ---- the explain half: it's an error, and it teaches --------------------
 
   def test_the_finding_is_an_error_that_names_the_source_and_the_fix
-    orphan = orphans_for do
-      x = var :x, 5
-      x > 3
-    end.first
+    orphan = orphaned_condition
     finding = Guardrails::Checks::OrphanedCondition.finding(orphan)
 
+    assert_includes orphan.source, "test_ir_guardrail_orphaned_condition.rb",
+                    "the source points at the author's file, not the library"
     assert finding.error?, "an unused Condition is a definite bug, not advisory"
     assert_equal :orphaned_condition, finding.check
     assert_match(/require_game_file/, finding.message, "the message names the fix")

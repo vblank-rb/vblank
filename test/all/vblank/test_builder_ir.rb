@@ -2,17 +2,12 @@
 
 require "test_helper"
 
-# The DSL builds an IR tree, which VBlank.build lowers to a ROM. These tests
-# assert the DSL constructs the RIGHT tree — without lowering anything — so a
-# mistake in how a DSL method shapes the tree is caught here directly. (The
-# lowered output is exercised by the behavioral backend tests.)
+# What a game built through the DSL does when it plays: its variables, its picture and its sound
+# on the interpreter, which is the answer key every lowering is checked against. Each test builds
+# a small game with a different kind of verb and asserts the result a player would see, not the
+# tree the verbs build.
 class TestBuilderIR < Minitest::Test
-  include VBlank::IR::Build # the expected-tree constructors
-
-  # Build through the DSL and hand back the IR tree it constructed. Functions are
-  # deferred in the DSL (so call/func order is free), so their bodies are only
-  # evaluated — and recorded — when finalize_program runs, just like a real
-  # build does.
+  # Build through the DSL and hand back the program, finalized as a real build does it.
   private def tree(&block)
     builder = Builder.new
     builder.instance_eval(&block)
@@ -20,44 +15,42 @@ class TestBuilderIR < Minitest::Test
     builder.program
   end
 
-  def test_variable_ops_build_a_matching_ir_tree
-    got = tree do
+  def test_variable_ops_change_the_variables_as_named
+    played = game_player.run(tree {
       x = var :x, 5
       y = var :y, 10
       z = var :z, 0
-      x.increase! 3        # immediate operand
-      x.decrease! y        # variable operand
-      z.store! x
-      z.flip!
-      z.abs!
-      z.negate_abs!
-      x.clamp! 0, 100
-    end
+      x.increase! 3        # a plain number: 8
+      x.decrease! y        # another variable: -2
+      z.store! x           # -2
+      z.flip!              # 2
+      w = var :w, 0
+      w.store! z
+      w.abs!               # 2
+      z.negate_abs!        # -2
+      x.clamp! 0, 100      # -2 is below 0: 0
+    })
 
-    assert_same_shape program(
-      set(:x, 5),
-      set(:y, 10),
-      set(:z, 0),
-      add(:x, 3),
-      sub(:x, :y),
-      set(:z, var_ref(:x)),
-      negate(:z),
-      abs(:z),
-      negate_abs(:z),
-      clamp(:x, 0, 100),
-    ), got
+    assert_equal 0, played[:x]
+    assert_equal 10, played[:y]
+    assert_equal(-2, played[:z])
+    assert_equal 2, played[:w]
   end
 
-  def test_clamp_records_one_node_not_its_byte_expansion
-    # The legacy clamp expands to a pair of compares in bytes, but in the IR it
-    # is a single clamp node — the inner set/if calls must not leak in.
-    got = tree { var(:hp, 0).clamp! 0, 100 }
-    assert_equal [:set, :clamp], got.children.map(&:kind)
+  def test_clamp_keeps_a_number_inside_its_range_from_either_side
+    played = game_player.run(tree {
+      low = var :low, -5
+      high = var :high, 150
+      inside = var :inside, 40
+      low.clamp! 0, 100
+      high.clamp! 0, 100
+      inside.clamp! 0, 100
+    })
+
+    assert_equal [0, 100, 40], [played[:low], played[:high], played[:inside]]
   end
 
   def test_the_built_tree_runs_in_the_interpreter
-    # Structural equality proves the shape; running it proves the meaning. The
-    # same tree the DSL built executes on the reference backend and clamps as intended.
     got = tree do
       x = var :x, 10
       x += 100         # 110
@@ -66,26 +59,36 @@ class TestBuilderIR < Minitest::Test
     assert_equal 20, game_player.run(got)[:x]
   end
 
-  def test_draw_ops_build_a_matching_ir_tree
-    got = tree do
+  def test_draw_ops_paint_the_screen_in_the_order_written
+    picture = game_player.run(tree {
       screen :bitmap
       clear_screen :black
       pixel 10, 20, :red
       fill_rect 5, 5, 4, 3, :green
       fill_rect 100, 50, 2, 12, :gray
-      draw_rect_at :ball_x, 40, 4, 4, :white # variable x position
-      draw_text "HI", 40, 30, :white
-    end
+      draw_rect_at :ball_x, 40, 4, 4, :white # a variable x position
+    }).screen
+    color = ->(name) { VBlank::Graphics::Color.resolve(name) }
 
-    assert_same_shape program(
-      screen(:bitmap),
-      clear_screen(:black),
-      pixel(10, 20, :red),
-      fill_rect(5, 5, 4, 3, :green),
-      fill_rect(100, 50, 2, 12, :gray),
-      draw_rect_at(:ball_x, 40, 4, 4, :white),
-      draw_text("HI", 40, 30, :white),
-    ), got
+    assert_equal color.call(:black), picture.pixel(0, 0)
+    assert_equal color.call(:red), picture.pixel(10, 20)
+    assert_equal color.call(:green), picture.pixel(8, 7)
+    assert_equal color.call(:black), picture.pixel(9, 7), "the rectangle is four wide"
+    assert_equal color.call(:gray), picture.pixel(101, 61)
+    assert_equal color.call(:black), picture.pixel(102, 61), "the rectangle is two wide"
+  end
+
+  def test_text_draws_in_the_colour_asked_and_leaves_the_rest
+    picture = game_player.run(tree {
+      screen :bitmap
+      clear_screen :black
+      draw_text "HI", 40, 30, :white
+    }).screen
+    white = VBlank::Graphics::Color.resolve(:white)
+    lit = (30...40).sum { |y| (40...56).count { |x| picture.pixel(x, y) == white } }
+
+    assert_operator lit, :>, 0
+    assert_equal VBlank::Graphics::Color.resolve(:black), picture.pixel(0, 0)
   end
 
   def test_the_built_draw_tree_renders_in_the_interpreter
@@ -95,78 +98,73 @@ class TestBuilderIR < Minitest::Test
       pixel 10, 20, :red
       fill_rect 5, 5, 4, 3, :green
     end
-    screen = game_player.run(got).screen
-    assert_equal VBlank::Graphics::Color.resolve(:red), screen.pixel(10, 20)
-    assert_equal VBlank::Graphics::Color.resolve(:green), screen.pixel(5, 5)
-    assert_equal VBlank::Graphics::Color.resolve(:black), screen.pixel(0, 0)
+    picture = game_player.run(got).screen
+    assert_equal VBlank::Graphics::Color.resolve(:red), picture.pixel(10, 20)
+    assert_equal VBlank::Graphics::Color.resolve(:green), picture.pixel(5, 5)
+    assert_equal VBlank::Graphics::Color.resolve(:black), picture.pixel(0, 0)
   end
 
-  # ---- control flow: nesting, conditions, funcs, dispatch ----
+  # ---- control flow: conditions, routines, scenes ----
 
-  def test_control_flow_builds_a_nested_ir_tree
-    got = tree do
+  # A game that adds one each pass through a routine, ten more while UP is held, and starts over
+  # past five.
+  private def counting_game
+    tree do
       x = var :x, 0
       func :bump do
-        increase! :x, 1
+        x.increase! 1
       end
       game_loop do
         wait_vblank
-        if x > 5              # condition becomes a binop over var + operand
-          store! :x, 0
-        end
+        x = 0 if x > 5
         call :bump
-        increase! :x, 10 if held(:up) # condition becomes a held(:up) read
+        x += 10 if held(:up)
       end
     end
-
-    assert_same_shape program(
-      set(:x, 0),
-      loop_(
-        wait_vblank,
-        if_(binop(:>, var_ref(:x), int(5)), set(:x, 0)),
-        call(:bump),
-        if_(held(:up), add(:x, 10)),
-      ),
-      func(:bump, add(:x, 1)), # deferred funcs land after the main flow
-    ), got
   end
 
-  def test_scene_and_scene_dispatch_build_func_and_case_nodes
+  def test_a_test_a_routine_and_a_held_button_each_change_the_count
+    assert_equal 3, game_player.run(counting_game, frames: 3)[:x], "no button: one each pass"
+  end
+
+  def test_a_held_button_adds_ten_each_pass_until_the_test_starts_it_over
+    # Passes: 0 -> 11 (bump, up) -> 0 (over five) then 1 and 11.
+    assert_equal 11, game_player.hold(:up).run(counting_game, frames: 2)[:x]
+    assert_equal 1, game_player.hold(:up).run(counting_game, frames: 1)[:x] - 10
+  end
+
+  def test_scenes_picked_by_a_number_run_the_one_the_number_names
+    scenes = lambda do |state|
+      tree do
+        var :state, state
+        scene :title do
+          clear_screen :black
+        end
+        scene :playing do
+          clear_screen :white
+        end
+        game_loop do
+          call({ 0 => :title, 1 => :playing }, number: :state)
+        end
+      end
+    end
+    pixel = ->(state) { game_player.run(scenes.call(state), frames: 2).screen.pixel(0, 0) }
+
+    assert_equal VBlank::Graphics::Color.resolve(:black), pixel.call(0)
+    assert_equal VBlank::Graphics::Color.resolve(:white), pixel.call(1)
+  end
+
+  def test_a_press_test_runs_its_body_on_the_frame_the_button_goes_down
     got = tree do
-      var :state, 0
-      scene :title do
-        clear_screen :black
-      end
-      scene :playing do
-        clear_screen :white
-      end
-      game_loop do
-        call({ 0 => :title, 1 => :playing }, number: :state)
-      end
+      go = var :go, 0
+      game_loop { go = 1 if pressed(:start) }
     end
 
-    # A scene is a func named _scene_<name>; the dispatch is one case node whose
-    # clauses point at those scene funcs. The loop opens with the frame boundary the
-    # framework puts there, since a game loop runs once per frame.
-    assert_same_shape program(
-      set(:state, 0),
-      loop_(
-        wait_vblank,
-        case_(:state, 0 => :_scene_title, 1 => :_scene_playing),
-      ),
-      func(:_scene_title, clear_screen(:black)),
-      func(:_scene_playing, clear_screen(:white)),
-    ), got
-  end
-
-  def test_a_press_test_builds_a_pressed_condition
-    got = tree { store!(:go, 1) if pressed(:start) }
-    assert_same_shape program(if_(pressed(:start), set(:go, 1))), got
+    assert_equal 0, game_player.run(got, frames: 3)[:go]
+    assert_equal 1, game_player.hold(:start).run(got, frames: 3)[:go]
   end
 
   def test_the_built_control_flow_tree_runs_in_the_interpreter
-    # Build a loop that calls a func until a counter reaches the limit, then run
-    # the exact tree the DSL built and check the counter.
     got = tree do
       x = var :x, 0
       func :bump do
@@ -182,28 +180,33 @@ class TestBuilderIR < Minitest::Test
 
   # ---- sound ----
 
-  def test_sound_ops_build_a_matching_ir_tree
-    got = tree do
+  def test_sound_ops_make_the_sounds_named
+    audio = game_player.run(tree {
       enable_sound
       define_sound :hit, frequency: 880, duty: :quarter, decay: :fast, volume: 12
-      song :tune do
-        tempo 120        # 30 frames per quarter note
-        note :C4, :quarter # C4 = 262 Hz, at frame 0
-        rest :quarter      # rest at frame 30
-      end
       beep :hit
-      play_song :tune
       stop_music
-    end
+    }).audio
 
-    assert_same_shape program(
-      enable_sound,
-      define_sound(:hit, frequency: 880, duty: :quarter, decay: :fast, volume: 12),
-      song(:tune, events: [[0, 262], [30, 0]], total_frames: 60, duty: :half, volume: 12),
-      beep(:hit),
-      play_song(:tune),
-      stop_music,
-    ), got
+    assert_equal [:enabled], audio[0]
+    assert_equal 880, audio[1][1].frequency
+    assert_equal 2, audio.length, "no tune is playing, so stopping the music makes no sound"
+  end
+
+  def test_a_song_started_plays_its_first_note
+    audio = game_player.run(tree {
+      enable_sound
+      song :tune do
+        tempo 120
+        note :C4, :quarter
+        rest :quarter
+      end
+      play_song :tune
+      game_loop { wait_vblank }
+    }, frames: 3).audio
+    notes = audio.select { |entry| entry[0] == :note }
+
+    assert_equal [[:note, :tune, 262]], notes, "C4 is 262 Hz, played once"
   end
 
   def test_the_built_sound_tree_runs_in_the_interpreter
@@ -218,7 +221,7 @@ class TestBuilderIR < Minitest::Test
     assert_equal 2, audio.length, "no tune is playing, so stopping the music makes no sound"
   end
 
-  # ---- everything together: draws + sound + control + funcs in one tree ----
+  # ---- everything together: draws + sound + control + funcs in one program ----
 
   def test_a_full_mini_program_builds_and_runs
     got = tree do
