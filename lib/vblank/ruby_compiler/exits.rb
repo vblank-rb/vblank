@@ -313,18 +313,43 @@ module VBlank
         end
       end
 
-      # Is +child+ one of +list+, the very node?
-      def holds?(list, child) = list.any? { |each_node| each_node.equal?(child) }
+      # Is +child+ among +places+, the very node? Every child of a node's lines is, so a node of
+      # lines has no list; a short list is read through, and a long one, a `case` of many branches,
+      # is a table.
+      def holds?(places, child)
+        return true if places.equal?(EVERY_CHILD)
+        return places.key?(child) if places.is_a?(Hash)
 
-      # The nodes under +node+ that are where it is, those in a loop it is, and its test where it is a
-      # loop. Worked out once for a node in a build: the walk asks again at every line it reads.
-      def places_under(node)
-        Source.remembered(:places_under, node) { places_under_node(node) }
+        places.any? { |each_node| each_node.equal?(child) }
       end
+
+      EVERY_CHILD = :every_child
+      NO_PLACES = [].freeze
+      LINES_PLACES = [EVERY_CHILD, NO_PLACES, NO_PLACES].freeze
+      NO_NODE_PLACES = [NO_PLACES, NO_PLACES, NO_PLACES].freeze
+      LONG_LIST = 4
+
+      # The nodes under +node+ that are where it is, those in a loop it is, and its test where it is
+      # a loop. Worked out once for a node in a build: the walk asks again at every line it reads.
+      def places_under(node)
+        return LINES_PLACES if node.is_a?(Prism::StatementsNode)
+
+        Source.remembered(:places_under, node) { places_of_lists(places_under_node(node)) }
+      end
+
+      # The lists of #places_under_node, which are made for the call and may hold nil, each as the
+      # list, or the one empty list, or a table for a long one.
+      def places_of_lists(lists)
+        lists.each(&:compact!)
+        return NO_NODE_PLACES if lists.all?(&:empty?)
+
+        lists.map { |nodes| nodes.empty? ? NO_PLACES : (nodes.size < LONG_LIST ? nodes : identity_table(nodes)) }
+      end
+
+      def identity_table(nodes) = {}.compare_by_identity.tap { |table| nodes.each { |each_node| table[each_node] = true } }.freeze
 
       def places_under_node(node)
         case node
-        when Prism::StatementsNode then [node.body, [], []]
         when Prism::IfNode then [[node.statements, node.subsequent], [], []]
         when Prism::UnlessNode then [[node.statements, node.else_clause], [], []]
         when Prism::CaseNode, Prism::CaseMatchNode then [[*node.conditions, node.else_clause], [], []]
