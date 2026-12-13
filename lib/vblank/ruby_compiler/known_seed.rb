@@ -42,7 +42,6 @@ module VBlank
       # exactly those unwritten is the same round, and one that leaves another place unwritten is not (see
       # EvaluatedGame#seeded_round_settles?).
       Entry = Data.define(:known, :room_classes, :strikes, :unneeded) do
-
         def worth_trying? = strikes < STRIKES_TO_LEAVE_ALONE || strikes >= STRIKES_TO_TRY_AGAIN
       end
 
@@ -72,9 +71,12 @@ module VBlank
 
       # The kept entry for this game, or nil where there is none or it cannot be read.
       def read
-        Marshal.load(File.binread(path)) if File.file?(path)
-      rescue StandardError
-        nil
+        file = path # outside the rescue: an error in the key is a fault of the compiler's, never an entry that is missing
+        begin
+          Marshal.load(File.binread(file)) if File.file?(file)
+        rescue SystemCallError, EOFError, TypeError, ArgumentError
+          nil # a file that cannot be read back whole (Marshal says which) is no seed
+        end
       end
 
       # Keeps what the settled +block+ knew after a build that, given the entry +kept+ (or none), ended as +outcome+
@@ -114,12 +116,15 @@ module VBlank
       end
 
       def keep(entry)
-        FileUtils.mkdir_p(File.dirname(path))
-        keeping = "#{path}.#{Process.pid}.#{rand(1 << 30)}"
-        File.binwrite(keeping, Marshal.dump(entry))
-        File.rename(keeping, path)
-      rescue StandardError
-        nil # a place that cannot be dumped, or a folder that cannot be written, is no seed
+        file = path # outside the rescue, as in #read
+        begin
+          FileUtils.mkdir_p(File.dirname(file))
+          keeping = "#{file}.#{Process.pid}.#{rand(1 << 30)}"
+          File.binwrite(keeping, Marshal.dump(entry))
+          File.rename(keeping, file)
+        rescue SystemCallError, TypeError
+          nil # a place that cannot be dumped (Marshal says TypeError), or a folder that cannot be written, is no seed
+        end
       end
 
       def path = @path ||= File.join(folder, "#{key}.known")
@@ -138,6 +143,10 @@ module VBlank
       # What the game's block captured from the method that made it, where that is a number, a name, a flag or a block (by where it is written): a method
       # that makes several games from one block, each with another count, makes games with other places.
       def captured_numbers_and_names
+        # A block cut loose from its scope (Ractor.make_shareable) captures nothing, and Ruby will
+        # not make a Binding from it.
+        return "" if Ractor.shareable?(@block.setup)
+
         scope = @block.setup.binding
         scope.local_variables.filter_map do |name|
           held = scope.local_variable_get(name)

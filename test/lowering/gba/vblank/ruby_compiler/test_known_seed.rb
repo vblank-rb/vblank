@@ -12,6 +12,35 @@ require "tmpdir"
 # An object setup makes whose field per-frame code changes: a place the first round does not know is played.
 SeedBall = Struct.new(:x)
 
+# A game written in a module, as a game file does: nothing in its block belongs to a scope, so it is
+# cut loose from it.
+module SeedShared
+  RUNS_FILE = File.join(Dir.tmpdir, "known-seed-shared-#{Process.pid}")
+
+  GAME = VBlank.game("SHARED", consoles: %i[gba], plain_ruby: :compiled) do
+    File.write(RUNS_FILE, "x", mode: "a")
+    screen :bitmap
+    ball = SeedBall.new(0)
+    func :show do
+      fill_rect ball.x, 10, 8, 8, :white
+    end
+    game_loop do
+      ball.x += 1
+      call :show
+    end
+  end
+end
+
+# Notes the setup block of each game a seed is asked for, in a test that sets
+# Ractor.current[:seed_setups].
+module SeedSetupLog
+  def initialize(block, options)
+    Ractor.current[:seed_setups]&.push(block.setup)
+    super
+  end
+end
+VBlank::RubyCompiler::KnownSeed.prepend(SeedSetupLog)
+
 class TestKnownSeed < Minitest::Test
   runs_on_the_main_ractor! # sets the folder the seed is kept in, and the logger, for the whole process
 
@@ -92,6 +121,52 @@ class TestKnownSeed < Minitest::Test
     assert_equal first, second
     assert_equal 1, setup_runs
     assert_match(/known seed.*used/, @said.string)
+  end
+
+  # A game whose block captures nothing is made shareable (Cartridge::Game#shareable_if_possible),
+  # and Ruby will not make a Binding from such a proc, which the seed key once asked for: the seed
+  # was never read or kept.
+  def test_the_game_of_a_module_is_cut_loose_from_its_scope
+    Ractor.current[:seed_setups] = []
+    digest_of_shareable_build
+
+    assert_operator Ractor.current[:seed_setups].size, :>, 0, "the build asked for a seed"
+    assert(Ractor.current[:seed_setups].all? { |setup| Ractor.shareable?(setup) }, "the block of a game in a module is made shareable")
+  ensure
+    Ractor.current[:seed_setups] = nil
+    FileUtils.rm_f(SeedShared::RUNS_FILE)
+  end
+
+  def test_a_fault_in_the_key_is_raised_and_not_taken_for_a_missing_seed
+    broken = Object.new
+    def broken.setup = raise(ArgumentError, "key is broken")
+    seed = VBlank::RubyCompiler::KnownSeed.new(broken, nil)
+
+    assert_raises(ArgumentError) { seed.read }
+  end
+
+  def test_a_game_whose_block_captures_nothing_keeps_its_seed
+    first = digest_of_shareable_build
+    rounds_without_a_seed = shareable_setup_runs
+    FileUtils.rm_f(SeedShared::RUNS_FILE)
+    second = digest_of_shareable_build
+
+    assert_operator rounds_without_a_seed, :>, 1, "the game needs more than one round without a seed"
+    assert_equal 1, shareable_setup_runs, "setup runs once with a seed"
+    assert_equal first, second
+    assert_match(/known seed.*used/, @said.string)
+  ensure
+    FileUtils.rm_f(SeedShared::RUNS_FILE)
+  end
+
+  private def shareable_game = SeedShared::GAME
+
+  private def shareable_setup_runs = File.exist?(SeedShared::RUNS_FILE) ? File.size(SeedShared::RUNS_FILE) : 0
+
+  private def digest_of_shareable_build
+    VBlank::RubyCompiler::KnownSeed.with(folder: @folder, forced: true) do
+      Digest::SHA256.hexdigest(shareable_game.build_rom(console: :gba, from_cache: false, out: StringIO.new, err: StringIO.new).buffer.to_s)
+    end
   end
 
   def test_a_seed_that_lacks_a_place_is_rejected_and_the_bytes_are_the_same
