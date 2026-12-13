@@ -47,6 +47,11 @@ module VBlank
       # number.
       COLOR_FUNCTIONS = %i[rgb rgb8 resolve].freeze
 
+      # The functions of the fonts module that find a font by a name written out, or list the
+      # names. The fonts are registered while the game is set up, so they answer the same on every
+      # pass.
+      FONT_FUNCTIONS = %i[get find names].freeze
+
       # The pure methods of an Array whose items are all numbers or nil. Of any other Array they may call
       # a game's own `<=>` or `==`, which is per-frame code.
       ARRAY_OF_NUMBERS = %i[max min minmax sum size length first last include? count index].freeze
@@ -89,6 +94,7 @@ module VBlank
         end
 
         return COLOR_FUNCTIONS.include?(name) && arguments.all? { |given| written_out?(given) } if receiver.equal?(Graphics::Color)
+        return FONT_FUNCTIONS.include?(name) && arguments.all? { |given| written_out?(given) } if receiver.equal?(Graphics::Fonts)
         return pure_of_range?(receiver, name) if receiver.instance_of?(Range)
         return HASH_READS.include?(name) && words?(receiver) && arguments.all? { |given| words?(given) } if receiver.instance_of?(Hash)
         return true if name == :nil? && library_value?(receiver)
