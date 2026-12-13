@@ -101,4 +101,17 @@ class TestRepeatStopWhenOnAValueJustAssigned < Minitest::Test
       end
     end
   end
+
+  def test_a_number_given_as_the_stop_holds_unless_it_is_zero
+    agrees("repeat with a number stop", reads: %i[zero three], passes: 2) do
+      zero = 0
+      three = 0
+      game_loop do
+        zero = 0
+        three = 0
+        repeat(4, stop_when: 0) { zero += 1 }
+        repeat(4, stop_when: 3) { three += 1 }
+      end
+    end
+  end
 end

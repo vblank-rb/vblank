@@ -215,7 +215,8 @@ module RubyAnswers
     # as the console does. One that holds only part way through has no Ruby answer here, so a case
     # that changes it in the body shows a difference to explain and is not given a looser answer.
     def repeat(count, stop_when: nil, &)
-      return if stop_when
+      # A number is a test as the console reads it: 0 does not hold, any other number does.
+      return if stop_when.is_a?(Numeric) ? !stop_when.zero? : stop_when
 
       count.times(&)
     end
