@@ -270,7 +270,8 @@ class TestProfiler < Minitest::Test
   end
 
   # Additions in each scene's own routine: enough that the two routines do not fit the quick
-  # memory together, so each is kept in a set of its own that comes in with its scene.
+  # memory together, so each is kept in a set of its own that comes in with its scene. Written as
+  # rounds of 60, since a count above 64 is a loop the game runs, which would fit.
   SET_ADDS = 1200
 
   # A title, then a play scene whose routine runs a game loop of its own for good, the routine kept
@@ -278,7 +279,7 @@ class TestProfiler < Minitest::Test
   # +gap_until+ on the routine's eighth pass before it places the frame's sprites. The scenes are
   # built in the DSL, for their sets, and the spin is put in by hand, as above.
   private def game_whose_set_kept_gap_runs_to(gap_until)
-    adds = SET_ADDS
+    rounds = SET_ADDS / 60
     b = Builder.new
     b.instance_eval do
       screen :bitmap
@@ -287,10 +288,9 @@ class TestProfiler < Minitest::Test
       where = 0
       passes = var :passes, 0
       var :spin, 0
-      func(:title_work) { adds.times { |n| title += 1 + (n.even? ? 5 : -5) } }
+      func(:title_work) { rounds.times { 60.times { |n| title += 1 + (n.even? ? 5 : -5) } } }
       func(:play_work) do
-        adds.times { |n| title += 1 + (n.even? ? 5 : -5) }
-        game_loop { passes += 1 }
+        rounds.times { 60.times { |n| title += 1 + (n.even? ? 5 : -5) } }
       end
       scene(:title) { call :title_work }
       scene(:play) { call :play_work }
@@ -302,8 +302,19 @@ class TestProfiler < Minitest::Test
     end
     b.finalize_program
     program = b.program
+    give_routine_its_own_game_loop(program, :play_work)
     insert_gap_spin(program.walk.to_a.reverse.find { |node| node.kind == :loop }, gap_until)
     assemble_rom(program, name: "PGSET")
+  end
+
+  # A game loop that counts +passes+, put at the end of the routine named +name+. A game does not
+  # write a loop inside a routine, so it is added to the built program, as the spin is.
+  private def give_routine_its_own_game_loop(program, name)
+    build = VBlank::IR::Build
+    routine = program.walk.find { |node| node.kind == :func && node.attrs[:name] == name }
+    inner = build.loop_(build.wait_vblank, build.add(:passes, build.int(1)))
+    inner.parent = routine
+    routine.children << inner
   end
 
   # The loop +inner+ made to spin after its wait to line +gap_until+ on its eighth pass, then place

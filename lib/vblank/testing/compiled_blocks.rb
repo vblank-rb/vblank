@@ -1160,6 +1160,7 @@ module VBlank
         test/all/vblank/graphics
         test/lowering/gba/vblank/ir/backends/reference
         test/lowering/gba/vblank/diagnostics/test_verifier_on_each_console.rb
+        test/lowering/gba/vblank/diagnostics/test_profiler.rb
       ].freeze
 
       # Is the +block+ written in one of DIRECTORIES?
