@@ -167,6 +167,36 @@ class TestVarCopies < Minitest::Test
     refused("a field", /where `part\.@x` holds the same/, on: :compiled) { h = var(:hp, 5); part = VarCopyPart.new; part.x = h; game_loop { h += 1 } }
   end
 
+  # A local of the pass copies the number, is given another, and then the variable's own name is
+  # given that number: the local no longer holds the variable's number, so nothing is kept
+  # under two names.
+  def test_a_pass_local_given_another_number_before_the_variable_is_assigned
+    player = played_game(3, :compiled) do
+      h = var(:hp, 5)
+      game_loop do
+        left = h
+        left = left - 1
+        h = left
+      end
+    end
+
+    assert_equal 2, player[:hp]
+  end
+
+  # But a read of the copy after the variable was assigned still sees the variable's new number.
+  def test_a_pass_local_read_after_the_variable_is_assigned_is_refused
+    refused("a copy read late", /, given a new number where `left` holds the same `var` line's number/, on: :compiled) do
+      h = var(:hp, 5)
+      m = 0
+      game_loop do
+        left = h
+        h = 9
+        m = left
+        left = 1
+      end
+    end
+  end
+
   # A number held twice and changed by a word alone, and one held once and captured by a block.
   def test_a_number_held_twice_and_changed_by_a_word
     player = played_game(2, :compiled) do

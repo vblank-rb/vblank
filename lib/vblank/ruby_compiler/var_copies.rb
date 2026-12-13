@@ -47,6 +47,13 @@ module VBlank
         @names[value.name][key] = written if value.is_a?(DSL::Value) && value.handle?
       end
 
+      # The place +key+ stopped holding +value+'s number: it was given another. Where the variable
+      # has been assigned already, the place was read after that and the note stays, so the refusal
+      # below still fires; where not, nothing can have read a changed number through the place.
+      def note_released(value, key)
+        @names[value.name].delete(key) if value.is_a?(DSL::Value) && value.handle? && !@assigned.key?(value.name)
+      end
+
       # Per-frame code assigned, at +place+, the place +key+ that setup left +value+ in.
       def note_assigned(value, key, written, place)
         return unless value.is_a?(DSL::Value) && value.handle?

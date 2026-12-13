@@ -756,6 +756,7 @@ module VBlank
                            fix: "To fix this, use a new name for the new number.")
         end
         @alias_slots.delete(slot)
+        @builder.var_copies.note_released(slot.value, [:pass_local, scope.__id__, name])
         scope.delete(name)
         nil
       end
