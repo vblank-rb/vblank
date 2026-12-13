@@ -33,6 +33,16 @@ class TestGBCSteppedCells < Minitest::Test
     assert_checked_and_stepped fill_game_360, 2
   end
 
+  # A fill as wide as the map, the commonest there is: a width that is a power of two is read
+  # as a remainder and a quotient, or as a mask and a shift, and is stepped all the same.
+  def test_a_fill_as_wide_as_the_map_is_stepped
+    assert_checked_and_stepped whole_row_game, 4
+  end
+
+  def test_a_fill_by_mask_and_shift_is_stepped
+    assert_checked_and_stepped masked_row_game, 4
+  end
+
   # A cell changed before the loop and after it, and the loop over cells already changed: the last
   # change of each stands.
   def test_the_last_change_of_a_cell_stands_over_a_stepped_loop
@@ -54,6 +64,12 @@ class TestGBCSteppedCells < Minitest::Test
 
   def test_cells_of_a_status_bar_in_the_loop_leave_the_stepped_way
     assert_checked_and_stepped other_background_game, 0
+  end
+
+  # A background declared in two scenes is two maps of one name: the cells of the one showing are
+  # not the other's, so the loop changes each cell where its place is worked out.
+  def test_a_background_declared_in_two_scenes_leaves_the_stepped_way
+    assert_checked_and_stepped two_scenes_game, 0
   end
 
   # A column that wraps past the map's width puts cells off the map, which are not written.
@@ -170,6 +186,70 @@ class TestGBCSteppedCells < Minitest::Test
     b.program
   end
 
+  private def whole_row_game
+    b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
+    b.instance_eval do
+      screen :tiled
+      image(:red_art, "#" => :red) { "########\n" * 8 }
+      image(:blue_art, "#" => :blue) { "########\n" * 8 }
+      image(:green_art, "#" => :green) { "########\n" * 8 }
+      tiles :set, "#" => :red_art, "." => :blue_art, "g" => :green_art
+      field = background :field, tiles: :set, map: Array.new(32) { "#" * 32 }
+      image(:dot, "#" => :white) { "##\n##" }
+      dot = sprite :dot, at: [100, 100]
+      passes = var :passes, 0
+      work = var :work, 0
+      func(:busy) { work += 1 }
+      game_loop do
+        passes += 1
+        dot.x += 1
+        if (passes & 7) == 4
+          200.times do |i|
+            field.set_tile i % 32, i / 32, "."
+          end
+        elsif (passes & 7) == 0
+          200.times do |i|
+            field.set_tile i % 32, i / 32, "#"
+          end
+        end
+      end
+    end
+    b.finalize_program
+    b.program
+  end
+
+  private def masked_row_game
+    b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
+    b.instance_eval do
+      screen :tiled
+      image(:red_art, "#" => :red) { "########\n" * 8 }
+      image(:blue_art, "#" => :blue) { "########\n" * 8 }
+      image(:green_art, "#" => :green) { "########\n" * 8 }
+      tiles :set, "#" => :red_art, "." => :blue_art, "g" => :green_art
+      field = background :field, tiles: :set, map: Array.new(32) { "#" * 32 }
+      image(:dot, "#" => :white) { "##\n##" }
+      dot = sprite :dot, at: [100, 100]
+      passes = var :passes, 0
+      work = var :work, 0
+      func(:busy) { work += 1 }
+      game_loop do
+        passes += 1
+        dot.x += 1
+        if (passes & 7) == 4
+          200.times do |i|
+            field.set_tile i & 31, i >> 5, "."
+          end
+        elsif (passes & 7) == 0
+          200.times do |i|
+            field.set_tile i & 31, i >> 5, "#"
+          end
+        end
+      end
+    end
+    b.finalize_program
+    b.program
+  end
+
   private def fill_game_360
     b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
     b.instance_eval do
@@ -196,6 +276,39 @@ class TestGBCSteppedCells < Minitest::Test
             field.set_tile i % 20, i / 20, "#"
           end
         end
+      end
+    end
+    b.finalize_program
+    b.program
+  end
+
+  private def two_scenes_game
+    b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
+    b.instance_eval do
+      screen :tiled
+      image(:red_art, "#" => :red) { "########\n" * 8 }
+      image(:blue_art, "#" => :blue) { "########\n" * 8 }
+      image(:green_art, "#" => :green) { "########\n" * 8 }
+      tiles :set, "#" => :red_art, "." => :blue_art, "g" => :green_art
+      which = var :which, 0
+      passes = var :passes, 0
+      scene(:one) do
+        field = background :field, tiles: :set, map: Array.new(32) { "#" * 32 }
+        if passes == 3
+          100.times { |i| field.set_tile i % 20, i / 20, "g" }
+          which = 1
+        end
+      end
+      scene(:two) do
+        field = background :field, tiles: :set, map: Array.new(32) { "." * 32 }
+        if passes == 6
+          100.times { |i| field.set_tile i % 20, i / 20, "g" }
+          which = 0
+        end
+      end
+      game_loop do
+        passes += 1
+        call({ 0 => :one, 1 => :two }, number: :which)
       end
     end
     b.finalize_program

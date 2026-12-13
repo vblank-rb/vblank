@@ -1530,11 +1530,15 @@ module VBlank
             # runs. The cells must all be on the map, so none is written to a place it does not
             # have. Any other loop changes each cell where its place is worked out.
             def stepped_cells_in(node, turns)
-              return unless shadow_map?
+              return unless shadow_map? && node.count.kind == :int
 
               stepped = StepsBesideTurn.stepped_by(node)
               cells = node.children[0...-2] if stepped
-              return unless cells&.any? && cells.all? { |cell| stepped_cell?(cell, stepped) }
+              if stepped.nil? && (size = power_of_two_width_of(node))
+                stepped = StepsBesideTurn::Stepped.new(column: nil, row: nil, size: size)
+                cells = node.children
+              end
+              return unless cells&.any? && cells.all? { |cell| stepped_cell?(cell, stepped, node.index) }
               return unless cells.map(&:name).uniq.one? && !declarations_in_several_scenes[cells.first.name]
 
               bg = declared_background!(cells.first)
@@ -1552,10 +1556,38 @@ module VBlank
                                column: stepped.column, row: stepped.row)
             end
 
-            def stepped_cell?(cell, stepped)
-              cell.kind == :set_tile && !cell.picked? && !cell.now && !cell.held &&
+            # The width of a loop whose cells are written at `i % n` and `i / n` (or the mask
+            # `i & (n - 1)` and shift `i >> k`) for a power of two n, which IR::StepsBesideTurn
+            # leaves to the lowerings: the first cell's, or nil.
+            def power_of_two_width_of(node)
+              first = node.children.first
+              return unless first&.kind == :set_tile && first.col.kind == :binop && first.col.rhs.kind == :int
+
+              width = first.col.op == :% ? first.col.rhs.value : first.col.rhs.value + 1
+              width if %i[% &].include?(first.col.op) && width >= 2 && ConstantDivisor.shift_bits(width)
+            end
+
+            # A cell of the stepped loop at its column and row: the variables it steps, or, for a
+            # width that is a power of two, the turn number taken as a remainder and a quotient.
+            def stepped_cell?(cell, stepped, index)
+              return false unless cell.kind == :set_tile && !cell.picked? && !cell.now && !cell.held
+
+              if stepped.column
                 cell.col.kind == :var_ref && cell.col.name == stepped.column &&
-                cell.row.kind == :var_ref && cell.row.name == stepped.row
+                  cell.row.kind == :var_ref && cell.row.name == stepped.row
+              else
+                power_of_two_place?(cell.col, cell.row, index, stepped.size)
+              end
+            end
+
+            def power_of_two_place?(col, row, index, size)
+              turn = ->(node) { node.kind == :var_ref && node.name == index }
+              bits = ConstantDivisor.shift_bits(size)
+              column = col.kind == :binop && turn.(col.lhs) && col.rhs.kind == :int &&
+                       ((col.op == :% && col.rhs.value == size) || (col.op == :& && col.rhs.value == size - 1))
+              shifted = row.kind == :binop && turn.(row.lhs) && row.rhs.kind == :int &&
+                        ((row.op == :>> && row.rhs.value == bits) || (row.op == :/ && row.rhs.value == size))
+              column && shifted
             end
 
             # The cells of a stepped loop (SteppedCells), stored straight into the shadow of the
@@ -1582,7 +1614,7 @@ module VBlank
               @asm.load(:c, cells.colour_byte)
               emit_stepped_full_rows(cells, full_rows) if full_rows.positive?
               if tail.positive?
-                if full_rows.positive?
+                if full_rows.positive? && cells.size < 32
                   @asm.load(:de, 32 - cells.size)
                   @asm.add_hl(:de)
                 end
@@ -1606,8 +1638,10 @@ module VBlank
               done = fresh("stepped_rows_done")
               @asm.jump_relative(:z, done)
               @asm.label(next_row)
-              @asm.load(:de, 32 - cells.size)
-              @asm.add_hl(:de)
+              if cells.size < 32
+                @asm.load(:de, 32 - cells.size)
+                @asm.add_hl(:de)
+              end
               @asm.jump(again)
               @asm.label(done)
             end
@@ -1624,7 +1658,7 @@ module VBlank
               @asm.inc(:hl)
               @asm.load(:a, :l)
               @asm.and_a(31)
-              @asm.cp_a(length)
+              @asm.cp_a(length) unless length == 32 # a whole row ends where the low five bits wrap to nought
               @asm.jump_relative(:nz, store)
               @asm.push(:hl)
               @asm.load(:de, (0x10000 - length) & 0xFFFF)

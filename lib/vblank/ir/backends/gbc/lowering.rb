@@ -1101,17 +1101,21 @@ module VBlank
           # `break` or `next`, or one that names the turn number anywhere, counts up as before.
           def emit_repeat(node)
             turns = folded(node.count)
-            return super unless turns && turns >= 1 && counts_down?(node)
+            return super unless turns && turns >= 1
 
             index = node.index
             if (cells = stepped_cells_in(node, turns))
               emit_stepped_cells(cells)
               # The loop's own numbers, left as its turns would have left them: the column where the
               # last turn stopped, and the row the last turn was on.
-              statement(Build.set(cells.column, Build.int(turns % cells.size)))
-              statement(Build.set(cells.row, Build.int((turns - 1) / cells.size)))
+              if cells.column
+                statement(Build.set(cells.column, Build.int(turns % cells.size)))
+                statement(Build.set(cells.row, Build.int((turns - 1) / cells.size)))
+              end
               return statement(Build.set(index, Build.int(turns - 1)))
             end
+            return super unless counts_down?(node)
+
             top = fresh_label("repeat")
             statement(Build.set(index, Build.int(turns)))
             place_label(top)
