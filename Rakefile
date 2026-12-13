@@ -202,6 +202,8 @@ namespace :test do
   # a shortcut builds (the costs in test/lowering/gba) are left out, since they hold the shortcuts to their cost.
   plain = ENV["PLAIN"].to_s.empty? ? nil : ENV["PLAIN"]
   ENV["VBLANK_PLAIN"] = plain if plain
+  # A shortcut that skips a search also runs it, and raises where they differ (Places#read_library_field).
+  ENV["VBLANK_CHECK_SHORTCUTS"] = "1" if Rake.application.top_level_tasks.include?("test:compiler")
   VBlank::Testing::TestTask.new(compiler: %i[compile_emulator clear_coverage]) do |t|
     t.libs = %w[lib test]
     t.spread_over_processes = true

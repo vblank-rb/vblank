@@ -308,7 +308,8 @@ module VBlank
         @unplaceable = []
         @routine_calls = {}.compare_by_identity
         @once_reached = {}.compare_by_identity
-        @unreached_reads = []
+        @unreached_reads = {}
+        @played_field_names = known.each_with_object(Set.new) { |key, names| names << key.name if FieldKey === key }
         @owned_fields = {}
         @reached = {}
         @value_starts = {}.compare_by_identity
@@ -894,8 +895,10 @@ module VBlank
       def read_field(object, name, place)
         return nil if object.frozen? && !Places.same?(object, @builder)
 
+        return read_library_field(object, name, place) if library_field_unplayed?(object, name)
+
         unless path_of(object)
-          @unreached_reads << UnreachedRead.new(object: object, name: name, place: place)
+          note_unreached_read(object, name, place)
           return nil
         end
 
@@ -905,16 +908,61 @@ module VBlank
         field_variable(key, object, name, place)
       end
 
+      # Is +name+ a field of +object+, which is no part of the game (a handle or another object of
+      # the library), that no place of the game has played, nor played before this build? Then the
+      # read is as setup left it, whatever path reaches the object, and none is searched for: a
+      # search goes over every object of the game, for each read. (Shortcut
+      # +library_fields_unsearched+.)
+      def library_field_unplayed?(object, name)
+        @builder.shortcuts.proved?(:library_fields_unsearched) { !game_part?(object) && !@played_field_names.include?(name) }
+      end
+
+      # The answer of #read_field for a field that #library_field_unplayed? says is not played: nil,
+      # and the read noted as one no local reached. Where the check is on (VBLANK_CHECK_SHORTCUTS),
+      # the search is made too, and a field the search finds played is a fault in the proof.
+      def read_library_field(object, name, place)
+        if ENV.key?("VBLANK_CHECK_SHORTCUTS") && path_of(object)
+          key = FieldKey.new(path: path_of(object), name: name)
+          if @known.include?(key) || @variables.key?(key)
+            raise "library_fields_unsearched: #{object.class}##{name} is played at #{key.path.inspect}, which the shortcut missed"
+          end
+        end
+        note_unreached_read(object, name, place, roots: @roots.size)
+        nil
+      end
+
+      # Notes the read of +object+'s field +name+ once, as the first place that made it.
+      def note_unreached_read(object, name, place, roots: nil)
+        @unreached_reads[[object.__id__, name]] ||= UnreachedRead.new(object: object, name: name, place: place, roots: roots)
+      end
+
       # A read of +object+'s field +name+ at +place+, where no local of setup that the walk had met reached the object.
-      UnreachedRead = Data.define(:object, :name, :place)
+      # +roots+ is nil where the search found no path then. A read the search was skipped for
+      # (#read_library_field) holds how many game blocks the walk had met, and is asked again when
+      # its field changes (#reached_when_read?).
+      UnreachedRead = Data.define(:object, :name, :place, :roots)
 
       # Refuses a read of a field as setup left it that a block met after it changes, by a local that only that block has.
       def refuse_changed_unreached!
         return if @unreached_reads.empty?
 
         changed = played_fields.to_h { |object, name| [[object.__id__, name], true] }
-        read = @unreached_reads.find { |each| changed.key?([each.object.__id__, each.name]) } or return
+        read = @unreached_reads.each_pair.find { |key, each| changed.key?(key) && !reached_when_read?(each) }&.last or return
+
         raise Refused.not_built_yet(read.place, "A field of a part that only a block below this line reaches")
+      end
+
+      # Did the game blocks the walk had met when +read+ was made reach its object? Asked only of a
+      # read whose search was skipped, and of a field that changes: the answer is the one the search
+      # then would have given.
+      def reached_when_read?(read)
+        return false if read.roots.nil?
+
+        starts = @roots.first(read.roots).flat_map do |root|
+          @root_names.fetch(root).map { |name| [root.local_variable_get(name), [name]] }
+        end
+        PathSearch.new(self, [*starts, *builder_parts.map { |name, part| [part, [:self, name]] }, *@made], block_self_objects)
+                  .path_to(read.object) ? true : false
       end
 
       # The variable a write of +object+'s field +name+ goes into.
@@ -1404,6 +1452,7 @@ module VBlank
         start = copy_of_shared_variable(start, object, name) if start.is_a?(DSL::Value) && start.handle? && places_holding(start.name).size > 1
 
         owners = field_part_owners(key, object, name, place)
+        @played_field_names << name
         @variables[key] = @builder.with_part_owners(owners) do
           kept_start(Kinds::Variable.started(@builder, label, start, place, site: [key].freeze), start, place, [key].freeze)
         end
