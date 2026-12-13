@@ -1188,6 +1188,8 @@ module VBlank
       # --- calls ---
 
       def call(node)
+        return instance_exec_of_known_proc(node) if instance_exec_given_block_argument?(node)
+
         refuse_reflection!(node)
         if node.name == :raise && node.receiver.nil? && !node.block && core_method?(@self, :raise, Kernel)
           return library_walk? && @played_depth.zero? ? raise_while_building(node) : raise_as_stop(node)
@@ -2346,6 +2348,24 @@ end
       def method_written_by_game?(receiver, name)
         owner = method_of(receiver, name)&.owner
         !owner.nil? && ![Kernel, BasicObject, Object, Module, Class].include?(owner)
+      end
+
+      # Is +node+ `instance_exec(arguments, &name)` on the game, given a block by `&`?
+      def instance_exec_given_block_argument?(node)
+        node.name == :instance_exec && node.block.is_a?(Prism::BlockArgumentNode) && node.block.expression &&
+          (node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode)) && @self.equal?(@builder)
+      end
+
+      # `instance_exec(arguments, &name)` at +node+, where `name` holds a Proc fixed while the game
+      # is built: the Proc's body is walked in place, with the game as `self` and its parameters
+      # taking the arguments. Where the block is not such a Proc, the call is refused as any
+      # reflection is.
+      def instance_exec_of_known_proc(node)
+        block = value(node.block.expression)
+        refuse_reflection!(node) unless block.instance_of?(Proc) && !RubyVM::InstructionSequence.of(block).nil?
+
+        given, keywords = arguments(node)
+        walk_proc(node, block, given, keywords, self_object: @builder)
       end
 
       def refuse_reflection!(node)

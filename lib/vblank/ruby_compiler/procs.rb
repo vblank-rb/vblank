@@ -32,8 +32,9 @@ module VBlank
 
       private
 
-      # The call of +block+ at +node+, in a walk of its own.
-      def walk_proc(node, block, arguments, keywords)
+      # The call of +block+ at +node+, in a walk of its own. +self_object+ is its
+      # `self` where it is not the one of where the Proc was made (`instance_exec`).
+      def walk_proc(node, block, arguments, keywords, self_object: nil)
         refuse_not_built!(node, "Keywords given to `#{call_word(node)}` of a proc") unless keywords.empty? || block.lambda?
         # One made from a method or a Symbol has no code of its own: no iseq, or, from Ruby 4.1,
         # the line of a `def`.
@@ -43,7 +44,7 @@ module VBlank
         refuse_not_built!(node, "A Proc of VBlank's own") if block.source_location.first.start_with?(VBlank::LIBRARY_FOLDER)
 
         binding = Procs.binding_of(block) or refuse_not_built!(node, "A Proc made to be shared between Ractors")
-        in_called_walk(node, Source.tree_of(block), binding, binding.receiver, arguments, keywords) do |walk, given, given_keywords|
+        in_called_walk(node, Source.tree_of(block), binding, self_object || binding.receiver, arguments, keywords) do |walk, given, given_keywords|
           walk.call_proc(block, given, node, wanted: !unused?(node), keywords: given_keywords)
         end
       end
