@@ -28,14 +28,30 @@ class TestGBCSpriteLists < Minitest::Test
     assert GBC.new.build(one_set_of(8))
   end
 
+  # The most rounds of filler tried, a bound for the search below: the first scene's code is some
+  # 20 bytes an addition, so a bank of 16,384 bytes is passed well before this many.
+  MOST_FILLER_ROUNDS = 40
+
+  # The fewest rounds of filler that put the ship's pieces and the later scenes' code in different
+  # banks, with the scene's colours lent from a bank after the first. Found by building the game
+  # with one round more each time, as the size of the code a round makes is the compiler's to
+  # change, and a count written down here would not stay right.
+  def self.rounds_that_split_the_banks
+    (1..MOST_FILLER_ROUNDS).find do |rounds|
+      code = GBC.new.build(fading_scenes(size: 16, filler: rounds).program(console: :gbc)).built.code
+      code.fetch("art_lent_scene_1_colors").bank.positive? &&
+        code.fetch("art_pieces_0").bank != code.fetch("routine _scene_fading1").bank
+    end
+  end
+
   # Scenes that each fade their own sprites, as a game fades every screen in and out: three
   # scenes, three sprites each, each sprite stepping through 33 lists of its own. That is 297
   # lists in all, more than the 254 a build numbers for the whole game, and 99 for any one
   # scene, since a scene never shows another's sprites. +size+ is the ships' width and height, so
-  # a ship of 16 is four pieces. With +filler+, 70 written-out rounds of code the first scene never
-  # runs fill the cartridge's first bank, so the ship's pieces go in the third bank and the other
-  # scenes' code stays in the second.
-  def self.fading_scenes(scenes: 3, sprites: 3, steps: 33, size: 8, filler: false)
+  # a ship of 16 is four pieces. With +filler+ rounds of 60 additions each, code the first scene
+  # never runs, each addition written out, the first scene is too big for one bank, so the ship's
+  # pieces and the other scenes' code are not in the same bank (see .rounds_that_split_the_banks).
+  def self.fading_scenes(scenes: 3, sprites: 3, steps: 33, size: 8, filler: 0)
     ship = Array.new(size * size) { |i| ((i % size) + (i / size)).even? ? :red : :green }
     VBlank.game("FADING SCENES", consoles: %i[gbc]) do
       screen :tiled
@@ -43,81 +59,12 @@ class TestGBCSpriteLists < Minitest::Test
       showing = 0
       scenes.times do |s|
         scene :"fading#{s}" do
-          if s.zero? && filler
+          if s.zero? && filler.positive?
             never = var :never, 0
             if never == 1
-              # A number of its own each round, not one that counts up, so the rounds stay
-              # written out: rounds alike, or differing only by a count, are made one loop.
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
-              60.times { |i| never = never + ((i * 7919) % 251) }
+              # A number of its own each time, not one that counts up, so the additions stay
+              # written out: ones alike, or differing only by a count, are made one loop.
+              filler.times { |round| 60.times { |i| never = never + ((((round * 60) + i) * 7919) % 251) } }
             end
           end
           ships = (0...sprites).map do |n|
@@ -154,7 +101,9 @@ class TestGBCSpriteLists < Minitest::Test
   # that the bank put back would otherwise be the code's, not the pieces': the later scenes' code
   # is in the second bank, the ship's pieces in the third.
   def test_scenes_fading_sprites_of_many_pieces_play_as_the_interpreter_plays_them
-    game = TestGBCSpriteLists.fading_scenes(size: 16, filler: true)
+    rounds_that_split_the_banks = TestGBCSpriteLists.rounds_that_split_the_banks
+    assert rounds_that_split_the_banks, "no filler up to #{MOST_FILLER_ROUNDS} rounds splits the banks"
+    game = TestGBCSpriteLists.fading_scenes(size: 16, filler: rounds_that_split_the_banks)
     code = GBC.new.build(game.program(console: :gbc)).built.code
     assert_operator code.fetch("art_lent_scene_1_colors").bank, :positive?
     refute_equal code.fetch("art_pieces_0").bank, code.fetch("routine _scene_fading1").bank,
