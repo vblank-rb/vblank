@@ -341,6 +341,16 @@ class TestRefusals < Minitest::Test
     refused("st in sym range", /A Range of names tested on a Symbol the game works out/, on: :compiled) { m = 0; st = :a; game_loop { m += 1; st = :b if m > 2; case st when :a..:c then m += 10 else m += 1 end } }
   end
 
+  def test_the_square_root_of_a_negative_number_stops_the_game_naming_the_line
+    stops("Math.sqrt(-4)", /Numerical argument is out of domain - sqrt \(Math::DomainError\)/, passes: 4, on: COMPILER) do
+      m = n = k = 0
+      game_loop do
+        m += 1
+        n = Math.sqrt(-4).to_i if m > 2
+      end
+    end
+  end
+
   def test_jumps_and_loops
     refused("next 1,2", /`next` with more than one value/, on: :compiled) { m = 0; game_loop { m += 1; 3.times { |i| next 1, 2 if m > 2 } } }
     refused("break top", /`break` out of a game block/, on: :compiled) { m = 0; game_loop { m += 1; break if m > 2 } }

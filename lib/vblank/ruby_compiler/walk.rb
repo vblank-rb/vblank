@@ -1299,13 +1299,15 @@ module VBlank
         return played_range_end(node, receiver) if played_range_end_asked?(node, receiver)
 
         given = call_arguments(node, receiver)
-        return math_of(node.name, given.values) if math_of_known_numbers?(receiver, node.name, given)
+        return math_of(node, node.name, given.values) if math_of_known_numbers?(receiver, node.name, given)
 
         apply(node, settled_unless_live(receiver, node, given.receiver_live), node.name, given.values, given.keywords)
       end
 
       # What `Math.name(*numbers)` gives, as Ruby works it out.
-      def math_of(name, numbers)
+      # A number outside the function's domain (`Math.sqrt(-4)`) stops the game at that line with
+      # Ruby's own error, as a whole number divided by 0 does, and the answer after it is 0.0.
+      def math_of(node, name, numbers)
         case name
         when :sqrt then Math.sqrt(*numbers)
         when :sin then Math.sin(*numbers)
@@ -1313,6 +1315,9 @@ module VBlank
         when :atan2 then Math.atan2(*numbers)
         else Math.hypot(*numbers)
         end
+      rescue Math::DomainError => e
+        @builder.stop_here!("#{place(node)}: #{e.message} (#{e.class})")
+        0.0
       end
 
       # Is this a `Math` function, given numbers known while building and nothing else? Its answer
