@@ -3,6 +3,55 @@
 require "test_helper"
 require "differential"
 
+# Scenes whose background bends. A bend is asked for each row, and not when its line runs, so it is
+# written where the background is made: in a scene class's `initialize`.
+class RowBendSeaScene < VBlank::Scene
+  def initialize
+    background(:sea, tiles: :stripes, map: Array.new(20) { "#" * 30 }).scroll_each_row { |row| row % 8 }
+  end
+
+  def update = nil
+end
+
+# The shore, bent by a bend of its own only where +bends+ says.
+class RowBendShoreScene < VBlank::Scene
+  def initialize(bends)
+    shore = background(:shore, tiles: :stripes, map: Array.new(20) { "#" * 30 })
+    shore.scroll_each_row { |row| (row / 4) % 8 } if bends
+  end
+
+  def update = nil
+end
+
+# A sea whose bend keeps its row in the game's number +sea_row+.
+class RowBendKeepsRowScene < VBlank::Scene
+  def initialize(sea_row)
+    @sea_row = sea_row
+    background(:sea, tiles: :stripes, map: Array.new(20) { "#" * 30 }).scroll_each_row do |row|
+      @sea_row = row
+      0
+    end
+  end
+
+  def update = nil
+end
+
+# A shore whose bend notes the sea's row, in the game's numbers :top_saw and :next_saw.
+class RowBendReadsRowScene < VBlank::Scene
+  def initialize(sea_row)
+    @sea_row = sea_row
+    @top_saw = var(:top_saw, -1)
+    @next_saw = var(:next_saw, -1)
+    background(:shore, tiles: :stripes, map: Array.new(20) { "#" * 30 }).scroll_each_row do |row|
+      @top_saw = @sea_row if row == 0
+      @next_saw = @sea_row if row == 1
+      0
+    end
+  end
+
+  def update = nil
+end
+
 # The bending games these tests play, kept once for this file and for the tests of the same
 # games on the Advance's cartridge (test/lowering/gba/vblank/dsl/test_row_bend_cartridge.rb).
 module RowBendGames
@@ -27,7 +76,13 @@ module RowBendGames
       tiles :stripes, "#" => :bar
       water = background :water, tiles: :stripes, map: Array.new(20) { "#" * 30 }
       instance_exec(water, &bend) if bend
-      frames ? game_loop { } : halt
+      if frames
+        game_loop do
+          wait_vblank
+        end
+      else
+        halt
+      end
     end
     b.finalize_program
     b.program
@@ -384,19 +439,17 @@ class TestRowBend < Minitest::Test
       tiles :stripes, "#" => :bar
       state = var :state, 0
       passes = 0
-      scene(:sea) do
-        sea = background :sea, tiles: :stripes, map: Array.new(20) { "#" * 30 }
-        sea.scroll_each_row { |row| row % 8 }
-        state = 1 if passes == 3
-      end
-      scene(:shore) do
-        shore = background :shore, tiles: :stripes, map: Array.new(20) { "#" * 30 }
-        shore.scroll_each_row { |row| (row / 4) % 8 } if second_bends
-        state = 0 if passes == 6
-      end
+      sea = scene RowBendSeaScene
+      shore = scene RowBendShoreScene, second_bends
       game_loop do
         passes += 1
-        call({ 0 => :sea, 1 => :shore }, number: :state)
+        if state == 0
+          sea.update
+          state = 1 if passes == 3
+        else
+          shore.update
+          state = 0 if passes == 6
+        end
       end
     end
     b.finalize_program
@@ -469,42 +522,33 @@ class TestRowBend < Minitest::Test
 
   # A block may read another bend's row. The interpreter asks every bend's top row first
   # (Reference#work_out_bends), each leaving its row at nought, and then the rest of each bend in
-  # turn, each leaving its row at the height. So the shore's bend, asked its top row, finds the sea's
-  # row at nought, and asked its next row finds it at the height. The two backgrounds are in scenes of
-  # their own, so a console showing one background at a time bends both.
-  def test_a_bend_reading_another_bends_row_finds_it_where_the_interpreter_left_it
+  # turn. So the shore's bend, asked its top row, finds the sea's row at nought, and asked its
+  # next row finds the last row the sea's block was asked: the height less one. The block keeps
+  # the row it was given, not the interpreter's own row, which ends at the height. The two
+  # backgrounds are in scenes of their own, so a console showing one background at a time bends
+  # both.
+  def test_a_bend_reading_another_bends_row_finds_the_row_it_was_last_asked
     b = Builder.new
     b.instance_eval do
       screen :tiled
       image(:bar, "." => :transparent, "#" => :red) { (["##......"] * 8).join("\n") }
       tiles :stripes, "#" => :bar
-      top_saw = var :top_saw, -1
-      next_saw = var :next_saw, -1
-      # The sea's row, kept while building. An Array of a slot that is never a number stays
-      # Ruby's; one game code pushes onto would be a list the game keeps.
-      sea_rows = [nil]
-      scene(:sea) do
-        sea = background :sea, tiles: :stripes, map: Array.new(20) { "#" * 30 }
-        sea.scroll_each_row do |row|
-          sea_rows[0] = row
-          0
+      sea_row = var :sea_row, 0
+      sea = scene RowBendKeepsRowScene, sea_row
+      shore = scene RowBendReadsRowScene, sea_row
+      state = var :state, 0
+      game_loop do
+        if state == 0
+          sea.update
+        else
+          shore.update
         end
       end
-      scene(:shore) do
-        shore = background :shore, tiles: :stripes, map: Array.new(20) { "#" * 30 }
-        shore.scroll_each_row do |row|
-          top_saw = sea_rows.first if row == 0
-          next_saw = sea_rows.first if row == 1
-          0
-        end
-      end
-      var :state, 0
-      game_loop { call({ 0 => :sea, 1 => :shore }, number: :state) }
     end
     b.finalize_program
     run = game_player.run(b.program, frames: 4)
 
-    assert_equal [0, VBlank::Console.described(game_console).screen_height], [run[:top_saw], run[:next_saw]]
+    assert_equal [0, VBlank::Console.described(game_console).screen_height - 1], [run[:top_saw], run[:next_saw]]
   end
 
   # A bend written for a name the game never declares as a background bends nothing: the interpreter
