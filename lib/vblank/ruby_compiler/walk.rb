@@ -649,7 +649,10 @@ module VBlank
         note_handle_made_by_body(node, name, given, named_anyway: true) unless pass_local?(depth)
         unless pass_local?(depth)
           variable = setup_variable(node, depth, name)
-          variable.note_handle_written_in_branch(given, place(node)) if variable.is_a?(Kinds::NilVariable) && @played_depth.positive?
+          if @played_depth.positive?
+            variable.note_handle_written_in_branch(given, place(node)) if variable.is_a?(Kinds::NilVariable)
+            @builder.hide_sprite_until_made(given) if variable.or_nil? && given.respond_to?(:shown_variable)
+          end
           return assigned(variable.write(given, place(node)), given)
         end
 

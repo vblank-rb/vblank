@@ -102,6 +102,8 @@ module VBlank
       # rather than handed to stacking hardware, so its layer is the order it is painted
       # in; the name is what sets what that order has to be.
       attr_reader :layer # :nodoc:
+      # The variable that says whether the sprite is shown.
+      def shown_variable = @active # :nodoc:
 
       # The scene this sprite was declared inside, or nil for one every scene shows.
       attr_reader :scene # :nodoc:

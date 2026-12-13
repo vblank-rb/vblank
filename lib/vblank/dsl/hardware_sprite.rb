@@ -110,6 +110,8 @@ module VBlank
       # The object this handle drives — Builder#wait_vblank lists it for the per-frame
       # draw.
       attr_reader :object_name # :nodoc:
+      # The variable that says whether the sprite is shown.
+      def shown_variable = @active # :nodoc:
 
       # The object node itself, for the build to read where the sprite sits — its layer, its
       # scene — when it puts sprites in an order (see Builder#draw_in_order).

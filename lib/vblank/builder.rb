@@ -1189,6 +1189,18 @@ module VBlank
                                                    booted: @boot_inits.size)
     end
 
+    # A sprite handed to a name that is nil until a branch the game plays runs makes no sprite in
+    # Ruby before then: it starts hidden, and the line shows it. An internal hook of
+    # RubyCompiler::Walk, not a verb.
+    def hide_sprite_until_made(sprite)
+      shown = sprite.shown_variable
+      at = @boot_inits.index do |start|
+        start.kind == :set && start.var == shown && start.value.kind == :int && start.value.value == 1
+      end
+      @boot_inits[at] = IR::Build.set(shown, IR::Build.int(0)) if at
+      record_statement(IR::Build.set(shown, IR::Build.int(1)))
+    end
+
     # The sprite line a body runs again: the statement that ends the sprite's start state, the start
     # of the names of the sprite's own variables, and how many boot statements existed once the line
     # was made.
