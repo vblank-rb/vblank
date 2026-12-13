@@ -21,4 +21,33 @@ class TestCompactOfPlayedItems < Minitest::Test
       end
     end
   end
+
+  def test_a_change_to_the_compacted_copy_leaves_the_original
+    agrees("copy changed", reads: %i[r s], passes: 3) do
+      r = s = 0
+      n = 0
+      game_loop do
+        n += 1
+        xs = [n, n + 1]
+        c = xs.compact
+        c[0] = 99
+        r = xs[0]
+        s = c[0]
+      end
+    end
+  end
+
+  def test_a_change_to_the_original_leaves_the_compacted_copy
+    agrees("original changed", reads: %i[r], passes: 3) do
+      r = 0
+      n = 0
+      game_loop do
+        n += 1
+        xs = [n, n + 1]
+        c = xs.compact
+        xs[0] = 50
+        r = c[0]
+      end
+    end
+  end
 end
