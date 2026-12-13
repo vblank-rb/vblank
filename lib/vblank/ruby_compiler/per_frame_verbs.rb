@@ -48,6 +48,22 @@ module VBlank
       # per-frame code changes. Today's front end rewrites the line into the same call.
       def game_variables(*names, **settings) = DSL::GameVariables.name_game_variables(self, *names, **settings)
 
+      # A method the game makes from a block (`define_singleton_method(:step) { ... }`) is made by
+      # Ruby, as setup runs. The block is kept here, by the method's name, because Ruby hands back
+      # no closure from a method made of one: the locals the block closes over are only in the
+      # block (#block_of_made_method).
+      def define_singleton_method(name, *, &block)
+        (@ruby_compiler_made_methods ||= {})[name.to_sym] = block if block
+        super
+      end
+
+      # The block that made +method+ (a Method of this game), or nil where `def` or another way
+      # made it.
+      def block_of_made_method(method)
+        block = @ruby_compiler_made_methods&.fetch(method.name, nil)
+        block if block && block.source_location == method.source_location
+      end
+
       def scene(name, *, **, &)
         return scene_of_class(name, *, **, &) if name.is_a?(Class) && name <= DSL::Scene
 

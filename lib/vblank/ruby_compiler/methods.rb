@@ -411,7 +411,11 @@ module VBlank
         read_made_fields!(receiver, node) if building
         mark = @builder.statement_mark
         variables_before = @builder.variables_named
+        made_from = receiver.equal?(@builder) ? @builder.block_of_made_method(method) : nil
         answer, locals = @builder.keeping_call_locals do
+          # A method made from a block runs as the lambda it is, with the locals it closes over.
+          next walk_proc(node, made_from, arguments, keywords, self_object: receiver) if made_from && block.nil?
+
           in_called_walk(node, Source.method_tree(method, called_at: place(node)), nil, carried(receiver), arguments, keywords) do |walk, given, given_keywords|
             if block
               walk.call_method_with_block(given, node, block, wanted: answer_wanted?(node, method), keywords: given_keywords)
