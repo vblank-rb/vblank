@@ -2720,6 +2720,9 @@ end
       # reads on every round: that copy is noted as what the test needs made again before each round
       # (Builder#note_test_statements), and with it the read and its check.
       def loop_test(node)
+        # The test is asked on every turn, and the loop's body may change a field the lines before
+        # set to a number: the field is read, not taken as that number (KnownFields).
+        forget_known_fields!
         mark = @builder.statement_mark
         variables_before = @builder.variables_named
         test = taken(value(node))

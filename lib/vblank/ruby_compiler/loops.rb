@@ -1128,7 +1128,7 @@ module VBlank
         inner = walked_block_for(node, receiver, block)
         depth = @builder.container_depth
         begin
-          @builder.noting_verb_error { Calls.apply(receiver, node.name, arguments, keywords, &inner) }
+          @builder.noting_verb_error { naming_game_line(node) { Calls.apply(receiver, node.name, arguments, keywords, &inner) } }
         rescue StandardError
           # A block walked inside the verb stopped part way, in a branch or a routine the verb had
           # opened: the line walk that catches this takes the line back, and records into the place
