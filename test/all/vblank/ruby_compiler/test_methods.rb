@@ -737,12 +737,15 @@ class TestMethods < Minitest::Test
     end
   end
 
-  def test_a_method_made_without_def_is_refused_naming_how_it_was_made
-    refused("define_method", /made from a block \(`define_method`\)/, on: :compiled) do
+  def test_a_method_made_by_define_method_is_built_and_one_made_by_forwardable_is_refused
+    # `made` is one. Ruby is not asked: a test's Ractor cannot call a class's `define_method`.
+    played = played_game(3, :compiled) do
       made = CompiledMadeMethods.new
       m = 0
       game_loop { m += made.made }
     end
+
+    assert_equal 3, played[:m]
     refused("def_delegator", /made by Ruby's `forwardable`/, on: :compiled) do
       made = CompiledMadeMethods.new
       m = 0

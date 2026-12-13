@@ -89,7 +89,7 @@ module VBlank
       #
       # A method of VBlank's own or of Ruby's library is refused at +called_at+, the game's line that calls it ("game.rb:42"),
       # where it is given: the library's line is no line the author can change.
-      def method_tree(method, called_at: nil)
+      def method_tree(method, called_at: nil, made_by: :define_method, blocks: false)
         file, line = method.source_location
         place = "#{File.basename(file)}:#{line}"
         if file.start_with?(VBlank::LIBRARY_FOLDER) && !RubyCompiler.library_game_method?(method)
@@ -105,7 +105,9 @@ module VBlank
         found = found.size > 1 ? at_column(found, method) : found.first
         unless found
           if openings.any? { |opening| opening.node.is_a?(Prism::BlockNode) }
-            raise Refused.not_built_yet(place, "`#{method.name}`, a method made from a block (`define_method`),")
+            return block_method_tree(method, file, openings) if blocks
+
+            raise Refused.not_built_yet(place, "`#{method.name}`, a method made from a block (`#{made_by}`),")
           end
 
           raise Refused.at(place, "`#{method.name}`", why: "`#{File.basename(file)}` changed after it was loaded.",
@@ -114,6 +116,20 @@ module VBlank
 
         Found.new(node: found.node, file: file, nesting: found.nesting.filter_map { |path| module_named(path) },
                   scopes: found.scopes)
+      end
+
+      # The tree of +method+, made by `define_method` from a block written in a class body: the
+      # block on its line. A block that reads a local of the class body is refused, since the
+      # console keeps no such local.
+      def block_method_tree(method, file, openings)
+        blocks = openings.select { |opening| opening.node.is_a?(Prism::BlockNode) }
+        found = blocks.size > 1 ? at_column(blocks, method) : blocks.first
+        place = "#{File.basename(file)}:#{found.node.location.start_line}"
+        if reaches_outside?(found.node, 0)
+          raise Refused.not_built_yet(place, "`#{method.name}`, a method made from a block that reads a local of the code around it,")
+        end
+
+        Found.new(node: found.node, file: file, nesting: found.nesting.filter_map { |path| module_named(path) }, scopes: found.scopes)
       end
 
       # Where a node of a game's file is, as an error points to it: "game.rb:42". +offset+ is where the

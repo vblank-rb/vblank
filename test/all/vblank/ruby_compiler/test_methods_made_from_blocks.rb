@@ -59,4 +59,16 @@ class TestMethodsMadeFromBlocks < Minitest::Test
       end
     end
   end
+
+  def test_a_made_method_given_a_block_is_refused_by_the_name_the_game_wrote
+    error = assert_raises(VBlank::RubyCompiler::Refused) do
+      built_program(:compiled) do
+        total = 0
+        define_singleton_method(:twice) { |value| yield(value) * 2 }
+        game_loop { total = twice(3) { |each| each + 1 } }
+      end
+    end
+
+    assert_match(/define_singleton_method/, error.message)
+  end
 end

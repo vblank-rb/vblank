@@ -30,6 +30,20 @@ module VBlank
         walk_body_for_answer(node, wanted, returns: block.lambda?) { proc_locals(block, arguments, node, keywords) }
       end
 
+      # What stands for the Proc of a method made by `define_method` in #proc_locals: it takes
+      # just the values it names.
+      MadeMethodBlock = Data.define do
+        def lambda? = true
+      end
+
+      # Walks the body of the block this walk was made for, the one `define_method` made a method
+      # of, given +arguments+, and gives its answer, or nil where it is not +wanted+. As a
+      # lambda's, its `return` gives the answer.
+      def call_made_method_block(arguments, node, wanted:, keywords: {})
+        @next_answers = true
+        walk_body_for_answer(node, wanted, returns: true) { proc_locals(MadeMethodBlock.new, arguments, node, keywords) }
+      end
+
       private
 
       # The call of +block+ at +node+, in a walk of its own. +self_object+ is its

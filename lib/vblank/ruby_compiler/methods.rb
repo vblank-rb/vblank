@@ -416,8 +416,11 @@ module VBlank
           # A method made from a block runs as the lambda it is, with the locals it closes over.
           next walk_proc(node, made_from, arguments, keywords, self_object: receiver) if made_from && block.nil?
 
-          in_called_walk(node, Source.method_tree(method, called_at: place(node)), nil, carried(receiver), arguments, keywords) do |walk, given, given_keywords|
-            if block
+          found = Source.method_tree(method, called_at: place(node), blocks: block.nil?, made_by: made_by_word(receiver, method))
+          in_called_walk(node, found, nil, carried(receiver), arguments, keywords) do |walk, given, given_keywords|
+            if found.node.is_a?(Prism::BlockNode)
+              walk.call_made_method_block(given, node, wanted: answer_wanted?(node, method), keywords: given_keywords)
+            elsif block
               walk.call_method_with_block(given, node, block, wanted: answer_wanted?(node, method), keywords: given_keywords)
             else
               walk.call_method(given, node, wanted: answer_wanted?(node, method), keywords: given_keywords)
@@ -429,6 +432,9 @@ module VBlank
         @builder.free_call_locals(locals, answer)
         answer
       end
+
+      # The verb of Ruby that made +method+ from a block, as the game wrote it.
+      def made_by_word(receiver, method) = receiver.equal?(@builder) && @builder.block_of_made_method(method) ? :define_singleton_method : :define_method
 
       # What a routine made of a call of +method+ on +receiver+ is named after: `Hud_update`.
       def hoisted_name(receiver, method)
