@@ -97,11 +97,22 @@ module VBlank
         found.first
       end
 
-      # Each Site of a call of +name+ on the line of +location+.
+      # Each Site of a call of +name+ on the line of +location+. A build asks this for each call of
+      # a verb, so the pass over the file that finds every call of +name+ is made once, and its
+      # Sites kept by line until the build ends.
       def calls_at(location, name)
+        tree = program(location.path)
+        by_line = Source.remembered_by_name(:calls_by_line, tree, name) { calls_by_line(tree, name) }
+        by_line.fetch(location.lineno, NO_SITES)
+      end
+
+      NO_SITES = [].freeze
+
+      # Each Site of a call of +name+ in +tree+, by the line the call starts on.
+      def calls_by_line(tree, name)
         found = []
-        collect_calls(program(location.path), name, location.lineno, found)
-        found
+        collect_calls(tree, name, found)
+        found.group_by { |site| site.call.location.start_line }.each_value(&:freeze).freeze
       end
 
       # Are +scopes+, innermost first, those of a line of +setup+ or of a block inside it, and no method?
@@ -176,8 +187,8 @@ module VBlank
         found.first
       end
 
-      def collect_calls(node, name, line, found)
-        collect(node, [], [], false, found) { |each| each.is_a?(Prism::CallNode) && each.name == name && each.location.start_line == line }
+      def collect_calls(node, name, found)
+        collect(node, [], [], false, found) { |each| each.is_a?(Prism::CallNode) && each.name == name }
       end
 
       # Each node under +node+ the block picks, as a Site. +walked+ is whether a block a walk reads is around it.
