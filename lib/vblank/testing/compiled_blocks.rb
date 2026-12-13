@@ -16,6 +16,7 @@ module VBlank
       DIRECTORIES = %w[
         test/all
         test/all/tools
+        test/lowering/native/vblank/ir/backends/native/test_native_picture.rb
         test/all/vblank/dsl/test_value_coercion.rb
         test/all/vblank/dsl/test_row_bend.rb
         test/all/vblank/dsl/test_value_number_questions.rb

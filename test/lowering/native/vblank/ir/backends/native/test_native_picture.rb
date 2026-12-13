@@ -3,6 +3,34 @@
 require "test_helper"
 require "native_comparison"
 
+# A lake whose water is bent by a block that counts each time it is asked for a row, in the
+# game's number +asked+, and offsets the row by how far the game's pass number +pass+ has got.
+# The water is scrolled as well as bent, by rows that sit further across than the grid is wide
+# and below nought.
+class NativePictureLake < VBlank::Scene
+  def initialize(asked, pass)
+    @asked = asked
+    @pass = pass
+    water = background :water, tiles: :water, map: ["~ ~~ ~~~ ~~~~"] * 24
+    water.scroll_each_row do |row|
+      @asked += 1
+      ((row * 37) % 700) - 300 + @pass
+    end
+    water.scroll_by(-5, 3)
+  end
+
+  def update = nil
+end
+
+# A shore with scenery of its own and no bend.
+class NativePictureShore < VBlank::Scene
+  def initialize
+    background :ground, tiles: :ground, map: ["# ##"] * 20
+  end
+
+  def update = nil
+end
+
 # A game's picture, drawn by the C runtime, shows the same pixel in every place the interpreter's
 # does, at every frame boundary. Each test is a small game built through the DSL; the answer is
 # the interpreter's picture (see NativeComparison).
@@ -108,7 +136,7 @@ class TestNativePicture < Minitest::Test
       end
       scene(:walled) { background :wall, tiles: :wall, map: ["#" * 30] * 20 }
       game_loop do
-        call({ 0 => :waiting, 1 => :walled }, number: :state)
+        call({ 0 => :waiting, 1 => :walled }, number: state)
       end
     end
 
@@ -281,7 +309,7 @@ class TestNativePicture < Minitest::Test
         state = 0 if ticks == 11
       end
       game_loop do
-        call({ 0 => :nowhere, 1 => :indoors, 2 => :outdoors }, number: :state)
+        call({ 0 => :nowhere, 1 => :indoors, 2 => :outdoors }, number: state)
       end
     end
 
@@ -314,7 +342,7 @@ class TestNativePicture < Minitest::Test
       end
       scene(:without) { ticks += 1 }
       game_loop do
-        call({ 0 => :with_scenery, 1 => :without }, number: :state)
+        call({ 0 => :with_scenery, 1 => :without }, number: state)
       end
     end
 
@@ -633,7 +661,7 @@ class TestNativePicture < Minitest::Test
       game_loop do
         ticks += 1
         state = ticks / 4 % 3
-        call({ 0 => :tear_free, 1 => :plain, 2 => :tiled }, number: :state)
+        call({ 0 => :tear_free, 1 => :plain, 2 => :tiled }, number: state)
       end
     end
 
@@ -776,18 +804,30 @@ class TestNativePicture < Minitest::Test
       image :floor, "#" => :blue do "########\n" * 8 end
       tiles :room, "#" => :brick, "." => :floor
       room = background :room, tiles: :room, map: ["#..#...#" * 4] * 32
-      n = 0
+      n = var :n, 0
       game_loop do
         room.rotate! 30
-        record_statement(VBlank::IR::Build.scroll_background(:room, x: VBlank::IR::Build.var_ref(:n), y: VBlank::IR::Build.int(5)))
         n += 7
       end
     end
+    with_scroll_written_by_hand(program)
 
     assert_native_matches_reference program, frames: 6
 
     assert_operator different_pictures_in(program, frames: 6), :>=, 5, "the scroll should move the turned picture"
   end
+
+# +program+ with a scroll of :room written into its loop just before the loop's last statement,
+# which adds to the game's number :n: across by :n and down 5. The plain Ruby compiler cannot
+# call the builder's IR constructors, so the statement is put in by hand after the build.
+private def with_scroll_written_by_hand(program)
+  build = VBlank::IR::Build
+  loop_node = program.walk.find { |node| node.kind == :loop }
+  scroll = build.scroll_background(:room, x: build.var_ref(:n), y: build.int(5))
+  loop_node.children.insert(-2, scroll)
+  scroll.parent = loop_node
+  program
+end
 
   # Cells of the scenery become other tiles as the game counts: a wall grows over floor and over
   # cells that held nothing, and another opens. A cell off any edge of the map is left alone.
@@ -894,7 +934,7 @@ class TestNativePicture < Minitest::Test
       game_loop do
         ticks += 1
         state = order[ticks]
-        call({ 0 => :room, 1 => :bare, 2 => :painted }, number: :state)
+        call({ 0 => :room, 1 => :bare, 2 => :painted }, number: state)
       end
     end
 
@@ -937,7 +977,7 @@ class TestNativePicture < Minitest::Test
       game_loop do
         ticks += 1
         state = order[ticks]
-        call({ 0 => :first, 1 => :second }, number: :state)
+        call({ 0 => :first, 1 => :second }, number: state)
       end
     end
 
@@ -971,7 +1011,7 @@ class TestNativePicture < Minitest::Test
       game_loop do
         ticks += 1
         state = order[ticks]
-        call({ 0 => :first, 1 => :second }, number: :state)
+        call({ 0 => :first, 1 => :second }, number: state)
       end
     end
 
@@ -1006,7 +1046,7 @@ class TestNativePicture < Minitest::Test
       game_loop do
         ticks += 1
         state = order[ticks]
-        call({ 0 => :first, 1 => :second }, number: :state)
+        call({ 0 => :first, 1 => :second }, number: state)
       end
     end
 
@@ -1042,7 +1082,7 @@ class TestNativePicture < Minitest::Test
       game_loop do
         ticks += 1
         state = order[ticks]
-        call({ 0 => :first, 1 => :second }, number: :state)
+        call({ 0 => :first, 1 => :second }, number: state)
       end
     end
 
@@ -1287,11 +1327,13 @@ class TestNativePicture < Minitest::Test
       fence = layer(:fence) { background :posts, tiles: :posts, map: ["#" * 32] * 32 }
       kite = layer(:actors) { sprite :kite, at: [226, 70] }
       n = 0
+      size = 1.0
       game_loop do
         ground.scroll_by 1, 2
         fence.scroll_by(-3, 0)
         kite.turn(-29)
-        kite.scale += 0.125
+        size += 0.125
+        kite.scale size
         kite.move :left, by: 6
         n += 1
       end
@@ -1345,7 +1387,9 @@ class TestNativePicture < Minitest::Test
       tiles :lawn, "#" => :turf
       layer(:ground) { background :lawn, tiles: :lawn, map: ["#" * 30] * 20 }
       left, right = layer(:ghosts, shows: 60, shows_behind: 100) do
-        [sprite(:ghost, at: [60, 50]), sprite(:ghost, at: [100, 56])]
+        first = sprite :ghost, at: [60, 50]
+        second = sprite :ghost, at: [100, 56]
+        [first, second]
       end
       n = 0
       game_loop do
@@ -1381,7 +1425,9 @@ class TestNativePicture < Minitest::Test
       n = 0
       ground = layer(:ground) { background :lawn, tiles: :lawn, map: ["#" * 32] * 32 }
       left, right = layer(:ghosts, shows: 90 - (n * 6), shows_behind: 70) do
-        [sprite(:ghost, at: [60, 50]), sprite(:ghost, at: [100, 56])]
+        first = sprite :ghost, at: [60, 50]
+        second = sprite :ghost, at: [100, 56]
+        [first, second]
       end
       game_loop do
         ground.scroll_by 3, 1
@@ -1556,7 +1602,7 @@ class TestNativePicture < Minitest::Test
         fade :black, 0 if n == 8
       end
       game_loop do
-        call({ 0 => :title, 1 => :pool }, number: :state)
+        call({ 0 => :title, 1 => :pool }, number: state)
         state = 1 if n == 3
         n += 1
       end
@@ -1908,7 +1954,7 @@ class TestNativePicture < Minitest::Test
       end
       scene(:inside) { n += 0 }
       game_loop do
-        call({ 0 => :outside, 1 => :inside }, number: :state)
+        call({ 0 => :outside, 1 => :inside }, number: state)
         state = 1 if n == 5
         state = 0 if n == 7
         n += 1
@@ -1947,7 +1993,7 @@ class TestNativePicture < Minitest::Test
       scene(:pool) { layer(:water, transparency: 50) { background :waves, tiles: :waves, map: ["~" * 30] * 20 } }
       scene(:shrine) { layer(:glow, shows: 20 + (n * 5), shows_behind: 100) { background :rays, tiles: :rays, map: ["r" * 30] * 20 } }
       game_loop do
-        call({ 0 => :pool, 1 => :shrine }, number: :state)
+        call({ 0 => :pool, 1 => :shrine }, number: state)
         state = 1 if n == 3
         state = 0 if n == 7
         n += 1
@@ -2048,25 +2094,22 @@ class TestNativePicture < Minitest::Test
       image :ball, "o" => :red, "." => :transparent do "..oooo..\n" * 8 end
       tiles :ground, "#" => :turf
       tiles :water, "~" => :reed
-      asked = 0
-      state = 0
-      n = 0
-      ball = sprite :ball, at: [20, 60]
-      scene(:lake) do
-        water = background :water, tiles: :water, map: ["~ ~~ ~~~ ~~~~"] * 24
-        water.scroll_each_row do |row|
-          asked += 1
-          ((row * 37) % 700) - 300 + n
-        end
-        water.scroll_by(-5, 3)
-      end
-      scene(:shore) { background :ground, tiles: :ground, map: ["# ##"] * 20 }
-      game_loop do
-        call({ 0 => :lake, 1 => :shore }, number: :state)
+asked = var :asked, 0
+state = var :state, 0
+n = var :n, 0
+ball = sprite :ball, at: [20, 60]
+lake = scene NativePictureLake, asked, n
+shore = scene NativePictureShore
+game_loop do
+  if state == 0
+    lake.update
+  else
+    shore.update
+  end
         ball.move :right, by: 3
         state = 1 if n == 3
         state = 0 if n == 6
-        n += 1
+        n.increase! 1
       end
     end
 
@@ -2178,7 +2221,7 @@ class TestNativePicture < Minitest::Test
       n = 0
       scene(:room) do
         board = tiles :board, from: sheet, count: 3, colors: :ink, "#" => :wall
-        room = background :room, tiles: :board, map: [[1, 2, "#", 3], ["#", 3, 2, 1]] * 2
+        room = background :room, tiles: :board, map: [[1, 2, "#", 3], ["#", 3, 2, 1], [1, 2, "#", 3], ["#", 3, 2, 1]]
         room.scroll_to n, 2
         if n == 2
           repeat(32) { |i| sheet[i] = 0x21 }
@@ -2192,7 +2235,7 @@ class TestNativePicture < Minitest::Test
       scene(:hall) { state = 0 if n == 11 }
       game_loop do
         n += 1
-        call({ 0 => :room, 1 => :hall }, number: :state)
+        call({ 0 => :room, 1 => :hall }, number: state)
       end
     end
 
