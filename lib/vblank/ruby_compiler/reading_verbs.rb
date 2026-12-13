@@ -88,10 +88,13 @@ module VBlank
 
       module_function
 
-      # The call of +name+ at +location+ (a Thread::Backtrace::Location) in a game's file, written in +setup+ (a
-      # Prism node, the game block) or a block inside it, or nil where the line holds none.
+      # The call of +name+ at +location+ (a Thread::Backtrace::Location) in a game's file, written
+      # in +setup+ (a Source::Found, the game block and the file it is in) or a block inside it, or
+      # nil where the line holds none.
       def site(location, name, setup)
-        found = calls_at(location, name).select { |each| own_call?(each.call) && in_setup?(each.scopes, setup) }
+        return nil unless File.expand_path(location.path) == File.expand_path(setup.file)
+
+        found = calls_at(location, name).select { |each| own_call?(each.call) && in_setup?(each.scopes, setup.node) }
         raise Refused.at(place_of(location), "Two calls of `#{name}` on one line", why: "The compiler cannot tell the two apart.", fix: "To fix this, write each call on a line of its own.") if found.size > 1
 
         found.first
@@ -306,7 +309,7 @@ module VBlank
           return nil if ReadingVerbs.calls_at(location, name).any?(&:walked)
 
           setup = Source.tree_of(@ruby_compiler_setup)
-          site = ReadingVerbs.site(location, name, setup.node)
+          site = ReadingVerbs.site(location, name, setup)
           unless site
             written = only || ReadingVerbs.written_out?(location, name)
             @ruby_compiler_method_frame = [name, location] unless written
