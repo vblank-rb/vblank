@@ -842,6 +842,7 @@ module VBlank
       # (#finalize_kept_widths): the boot sets #emit_boot_inits adds write every variable once
       # more, and the pass that shares slots writes one variable for several.
       refuse_second_write_of_single_write_copies!
+      refuse_game_loop_in_per_frame_routines!
       emit_boot_inits
       drop_checks_known_to_pass # before the copies a check read go, so a check on a copy is still seen
       drop_unread_pass_locals # after the boot sets join the program, and after the copies a local fed
@@ -3151,6 +3152,66 @@ module VBlank
       raise BuildError, "The build wrote #{twice.map { |name| ":#{name}" }.join(', ')} more than once, " \
                         "and each is a copy that is made to be written once. This is a fault in VBlank, " \
                         "not in the game."
+    end
+
+    # Raises where a `game_loop` is written in a routine that runs once a frame or from an interrupt
+    # (`once_a_frame`, `each_pass`, a timer's `on_tick`), or in a `func` or a scene it calls,
+    # directly, through other routines, or by a name picked as the game runs. A loop there never
+    # ends, so the game goes on no further than the frame boundary or the interrupt that ran it.
+    def refuse_game_loop_in_per_frame_routines!
+      funcs = @program.walk.select { |node| node.kind == :func }.to_h { |node| [node.name, node] }
+      roots = @per_frame_routines.map { |name| [:once_a_frame, funcs[name]] } +
+              @per_pass_routines.map { |name| [:each_pass, funcs[name]] } +
+              @program.walk.select { |node| node.kind == :on_timer }.map { |node| [:on_tick, node] }
+      roots.each do |verb, root|
+        next unless root
+
+        found = routine_holding_game_loop(root, funcs)
+        raise BuildError, game_loop_in_per_frame_routine_message(verb, root, *found) if found
+      end
+    end
+
+    PER_FRAME_VERB_RUNS = { once_a_frame: "once each frame", each_pass: "once each pass",
+                            on_tick: "each time the timer ticks" }.freeze
+
+    # The words for a `game_loop` in the `once_a_frame`, `each_pass` or `on_tick` block +root+, or
+    # in +holder+, a func or scene it calls. +loop_node+ is the loop, which knows the line the game
+    # wrote it on.
+    def game_loop_in_per_frame_routine_message(verb, root, holder, loop_node)
+      where = loop_node.source ? "#{loop_node.source}: " : ""
+      inside = if holder.equal?(root) || holder.name.to_s.start_with?("__")
+                 "inside #{verb}"
+               else
+                 "inside #{routine_words(holder.name)}, which #{verb} calls"
+               end
+      "#{where}A game_loop cannot run #{inside}. #{verb} runs #{PER_FRAME_VERB_RUNS.fetch(verb)}, " \
+        "so a loop in it stops the game. Move the loop into the game loop, or into a scene " \
+        "that the game loop calls."
+    end
+
+    # How a message names the routine +name+: a scene by its own name, a func by its name.
+    def routine_words(name)
+      name.to_s.start_with?("_scene_") ? "the scene :#{name.to_s.delete_prefix('_scene_')}" : ":#{name}"
+    end
+
+    # The first of +root+ and the routines it calls, directly or through others, whose own
+    # statements hold a `game_loop`, as [routine, loop], or nil. Every node says which routines it
+    # calls (a `call`, a scene dispatch, a call picked as the game runs).
+    def routine_holding_game_loop(root, funcs)
+      seen = {}.compare_by_identity
+      queue = [root]
+      until queue.empty?
+        routine = queue.shift
+        next if seen[routine]
+
+        seen[routine] = true
+        routine.children.each do |child|
+          loop_node = child.walk.find { |node| node.kind == :loop }
+          return [routine, loop_node] if loop_node
+        end
+        routine.walk.each { |node| node.callees.each { |name| funcs[name] && queue << funcs[name] } }
+      end
+      nil
     end
 
     # Most statements one place (the program, a loop, a branch) can hold. Past it, something

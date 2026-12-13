@@ -21,18 +21,20 @@ module VBlank
         walked = per_frame_block(&block)
         return super(&walked) if walked.nil?
 
+        # A loop written in per-frame code arrives as a block already walked.
+        nested = block.is_a?(WalkedBlock)
         made = super() do |*given|
           mark_pass_start
           emit_scene_pass_start
-          if @ruby_compiler_places.late_routine?(Places::GAME_LOOP_ROUTINE)
+          if !nested && @ruby_compiler_places.late_routine?(Places::GAME_LOOP_ROUTINE)
             @ruby_compiler_late_loop = LateLoop.new(container: @container_stack.last, walked: walked, given: given)
           else
             walked.call(*given)
           end
         end
         # Ruby never comes back from the loop, so setup's lines below it are watched from here
-        # (BelowLoop). Only setup runs a loop: the walk refuses one in per-frame code.
-        @ruby_compiler_below_loop ||= BelowLoop.new(caller_locations(0), Source.tree_of(@ruby_compiler_setup))
+        # (BelowLoop). A loop in per-frame code is not setup's, and has no lines below it to watch.
+        @ruby_compiler_below_loop ||= BelowLoop.new(caller_locations(0), Source.tree_of(@ruby_compiler_setup)) unless nested
         made
       end
 

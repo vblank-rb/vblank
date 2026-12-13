@@ -874,6 +874,14 @@ module VBlank
       BLOCK_VERBS = %i[every after repeat inside layer menu drawing_for_local_player func scene once_a_frame
                        each_pass].freeze
 
+      # Is +name+ a `game_loop` written in per-frame code? That is a loop of its own, which the game
+      # goes into and never leaves, as in setup. Where it is written is not asked here: a loop in a
+      # routine that runs once a frame or from an interrupt (`once_a_frame`, `each_pass`, a timer's
+      # `on_tick`), or in a `func` they call, is refused when the build ends
+      # (Builder#refuse_game_loop_in_per_frame_routines!), where the calls between routines are
+      # known.
+      def nested_game_loop?(name) = name == :game_loop
+
       # Does +name+ on +receiver+ declare a routine, walked after the block that wrote it?
       def routine_verb?(receiver, name) = receiver.equal?(@builder) && ROUTINE_VERBS.include?(name)
 
@@ -890,7 +898,7 @@ module VBlank
         return UnpackingHandles.block_method?(receiver, name) if UnpackingHandles.handle?(receiver)
 
         listed = if receiver.equal?(@builder)
-                   BLOCK_VERBS.include?(name) || library_walk?
+                   BLOCK_VERBS.include?(name) || library_walk? || nested_game_loop?(name)
                  else
                    HANDLE_BLOCK_METHODS.any? { |kind, names| receiver.instance_of?(kind) && names.include?(name) }
                  end

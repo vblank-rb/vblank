@@ -97,17 +97,6 @@ class TestBelowLoop < Minitest::Test
     end
   end
 
-  # Only setup runs a loop, so only setup is watched below one.
-  def test_a_loop_in_a_func_is_refused
-    refused("func(:f) { game_loop { } }", /A block given to `game_loop`/, on: :compiled) do
-      n = 0
-      func(:f) do
-        game_loop { n += 1 }
-      end
-      game_loop { call :f }
-    end
-  end
-
   def test_a_line_after_the_loop_on_its_own_line_is_refused
     refused("game_loop { }; box.v = 5", /`game_loop` with more code on its line/, on: :compiled) do
       box = BelowBox.new(3)
