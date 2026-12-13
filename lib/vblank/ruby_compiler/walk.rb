@@ -1649,8 +1649,17 @@ end
         refuse_not_built!(node, "`#{name}` of a letter picked by a number the game works out, used as text,")
       end
 
+      # +name+ of Enumerable asked of +part+, with no block: asked of the Array its `each` yields.
+      def enumerated_part_call(node, part, name, arguments, keywords)
+        items = collect_part_items(node, part)
+        return items if %i[to_a entries].include?(name) && arguments.empty?
+
+        apply(node, items, name, arguments, keywords)
+      end
+
       private def apply_to_values(node, receiver, name, arguments, keywords)
         return played_letter_call(node, receiver, name, arguments) if receiver.is_a?(PlayedLetter)
+        return enumerated_part_call(node, receiver, name, arguments, keywords) if enumerable_of_part?(receiver, name)
         return letter_at_played_place(node, receiver, arguments.first) if letter_at_played_place?(receiver, name, arguments, keywords)
 
         return light_number_written(receiver, name, arguments.first) if light_number_written?(receiver, name, arguments)
@@ -2654,7 +2663,7 @@ end
       # What `*items` at +node+ hands on: the items of an Array the game does not change, or none
       # for nil.
       def splat_items(node)
-        case (given = value(node.expression))
+        case (given = node.expression ? value(node.expression) : pass_local(0, Methods::ANONYMOUS_REST, node))
         when nil then []
         when PlayedArray then given.items
         when Array then given
@@ -2677,7 +2686,7 @@ end
       # What `**items` at +node+ hands on as keywords: the items of a Hash of Symbols setup made, as
       # it holds them now, or none for nil. A key that is no Symbol cannot be a keyword.
       def double_splat_items(node)
-        given = node.value && value(node.value)
+        given = node.value ? value(node.value) : pass_local(0, Methods::ANONYMOUS_KEYWORD_REST, node)
         return {} if given.nil?
         refuse_not_built!(node, "`#{node.slice}`") unless given.instance_of?(Hash) && known_hash?(given) && given.each_key.all?(Symbol)
 

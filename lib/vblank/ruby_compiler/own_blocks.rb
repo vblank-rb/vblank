@@ -28,8 +28,11 @@ module VBlank
       # (:block, :proc or :lambda), and the scopes of the walk where it was made, whose locals it reads.
       # +counter+ is nil, or the Counter of an `each_with_index` that walks the `each` of a part:
       # each value that `each` yields is handed to the block with the count so far.
-      OwnBlock = Data.define(:node, :walk, :called, :container, :broken, :kind, :scopes, :counter) do
-        def initialize(counter: nil, **rest) = super
+      #
+      # +items+ is nil, or the Array a part's `each` is walked into: each value it yields is added
+      # to it and no block runs (#collect_part_items).
+      OwnBlock = Data.define(:node, :walk, :called, :container, :broken, :kind, :scopes, :counter, :items) do
+        def initialize(counter: nil, items: nil, **rest) = super
       end
 
       # The index `each_with_index` hands the block, counted as `each` yields.
@@ -65,6 +68,8 @@ module VBlank
       # Walks +block+ (an OwnBlock), a block of the code this walk is of, run by a method's code (the walk +from+, at
       # +node+), given +arguments+, and gives its answer.
       def walk_own_block(block, from, arguments, node, wanted:)
+        return collect_yielded(block, from, arguments, node) if block.items
+
         arguments = counted_arguments(block, from, arguments, node)
         walk = Walk.new(@builder, @found.with(node: block.node), @binding, @places, @settings,
                         self_object: @self, calls_deep: from.calls_deep, repeating: from.repeating_depth,
@@ -75,6 +80,17 @@ module VBlank
         made_in = block.scopes.size
         walk.enter_own_block(@scopes.first(made_in), @scope_starts.first(made_in), @scope_depths.first(made_in), @own_block, @played_depth, block)
         @builder.in_call_at(node.location.start_offset) { walk.call_own_block(arguments, node, wanted: wanted) }
+      end
+
+      # Adds the value a yield to +block+ (see OwnBlock#items) hands over to its items. Nothing the
+      # build does not know the count of is collected: a yield the game plays more than once has no
+      # one list of values.
+      def collect_yielded(block, from, arguments, node)
+        if from.played_depth > block.walk.played_depth
+          refuse_not_built!(node, "A part's `each` that yields as the game plays, given to a method of Enumerable,")
+        end
+        block.items << (arguments.one? ? arguments.first : arguments)
+        nil
       end
 
       # +arguments+ of a yield to +block+, with the index of an `each_with_index` after them. The
@@ -339,6 +355,7 @@ module VBlank
 
       # Is +argument+ `&:name`, or `&local` where the local holds a block?
       def handed_block?(argument)
+        return !@own_block.nil? if argument.expression.nil?
         return true if argument.expression.is_a?(Prism::SymbolNode)
         return false unless argument.expression.is_a?(Prism::LocalVariableReadNode)
 
@@ -348,7 +365,7 @@ module VBlank
       # The locals of the code around that +block+, written here, writes are variables from here on: the method may run
       # it on some passes, or many times.
       def ready_locals_of!(node, block)
-        return unless block.is_a?(OwnBlock) && block.walk.equal?(self)
+        return unless block.is_a?(OwnBlock) && block.walk.equal?(self) && block.items.nil?
 
         words = block.kind == :block ? "a block given to `#{node.name}`" : "the proc in `#{block.called}`"
         written = local_writes(block.node)

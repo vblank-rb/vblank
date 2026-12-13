@@ -601,6 +601,24 @@ module VBlank
           !own_method(receiver, :each_with_index) && !own_method(receiver, :each).nil?
       end
 
+      # Is +name+ a method Enumerable gives +receiver+, a part the game wrote with an `each` of its
+      # own, that the game did not write itself?
+      def enumerable_of_part?(receiver, name)
+        receiver.is_a?(Enumerable) && Enumerable.method_defined?(name) && name != :each &&
+          !own_method(receiver, name) && own_method(receiver, :each) && method_of(receiver, name)&.owner.equal?(Enumerable)
+      end
+
+      # The items the `each` of +part+ yields, as an Array: its `each` walked once, handed a block
+      # that collects what it yields. The methods of Enumerable are then asked of that Array, as
+      # Ruby asks them of what `each` yields. The `each` runs to its end before the block of the
+      # method runs, where Ruby interleaves them; the two differ only where the block changes what
+      # `each` reads.
+      def collect_part_items(node, part)
+        collecting = own_block_at(node, :each).with(items: [])
+        catch(collecting.broken) { own_method_with_block(node, part, collecting, name: :each) }
+        collecting.items
+      end
+
       # `part.each_with_index { |item, at| ... }` at +node+: the part's own `each` walked with the
       # game's block, handed the count after each value.
       def each_with_index_of_part(node, receiver, block)
@@ -627,6 +645,7 @@ module VBlank
         refuse_bend_in_game_code!(node) if receiver.is_a?(DSL::Background) && node.name == :scroll_each_row
         return made_method_with_block(node, settled(receiver, node), own_block_at(block, node.name)) if made_game_method?(settled(receiver, node), node.name)
         return each_with_index_of_part(node, settled(receiver, node), block) if each_with_index_of_part?(node, settled(receiver, node))
+        return iterate(node, collect_part_items(node, settled(receiver, node))) if enumerable_of_part?(settled(receiver, node), node.name)
         if own_method(settled(receiver, node), node.name)
           given = own_block_at(block, node.name)
           return catch(given.broken) { own_method_with_block(node, settled(receiver, node), given) }

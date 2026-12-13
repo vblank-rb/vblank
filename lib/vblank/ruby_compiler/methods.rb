@@ -489,12 +489,14 @@ module VBlank
           given = in_scope(locals) { value(optional.value) } if arguments.size <= parameters.requireds.size + at
           locals[optional.name] = parameter(optional.name, given, node)
         end
-        locals[parameters.rest.name] = rest_arguments(parameters, arguments, node) if parameters.rest&.name
+        locals[parameters.rest.name || ANONYMOUS_REST] = rest_arguments(parameters, arguments, node) if parameters.rest
         parameters.keywords.each do |keyword|
           given = keywords.fetch(keyword.name) { in_scope(locals) { value(keyword.value) } }
           locals[keyword.name] = parameter(keyword.name, given, node)
         end
-        locals[parameters.keyword_rest.name] = keyword_rest_arguments(parameters, keywords, node) if parameters.keyword_rest&.name
+        if parameters.keyword_rest&.respond_to?(:name)
+          locals[parameters.keyword_rest.name || ANONYMOUS_KEYWORD_REST] = keyword_rest_arguments(parameters, keywords, node)
+        end
         locals[parameters.block.name] = @own_block if parameters.block&.name
         locals
       end
@@ -508,6 +510,11 @@ module VBlank
         write = first_local_write(@found.node.body, name)
         @builder.record_handed_name_write(name, given.name, source: place(write)) if write
       end
+
+      # The names a method's `*` and `**` have as locals when written with no name, which a bare
+      # `*` or `**` handed on in a call reads (they are no name Ruby code can write).
+      ANONYMOUS_REST = :"*"
+      ANONYMOUS_KEYWORD_REST = :"**"
 
       # Is +rest+, a method's `*names` or none, one the walk gives? A `*` with no name is,
       # and takes its arguments away.
@@ -545,7 +552,7 @@ module VBlank
         worked_out = spare.any? { |given| played?(given) || given.is_a?(Kinds::Made) }
         return Walk::PlayedArray.new(items: spare.freeze) if worked_out
 
-        spare.freeze.tap { |held| @builder.made_arrays.note_rest(held, parameters.rest.name) }
+        spare.freeze.tap { |held| @builder.made_arrays.note_rest(held, parameters.rest.name || ANONYMOUS_REST) }
       end
 
       # The keyword parameters the walk gives a method: `now:`, which must be given, and `now: false`. A

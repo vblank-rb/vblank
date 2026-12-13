@@ -20,6 +20,8 @@ module VBlank
       # What a Symbol stands for, and what a block handed on does.
       SYMBOL_BLOCK = "_ { |handed_item| handed_item.handed_name }"
       HANDED_BLOCK = "_ { |handed_item| handed_block.call(handed_item) }"
+      # What a bare `&` stands for: the block the method itself was given.
+      FORWARDED_BLOCK = "_ { |handed_item| yield handed_item }"
 
       module_function
 
@@ -35,6 +37,7 @@ module VBlank
       # The block +argument+ (`&:name` or `&local`) stands for.
       def block_node(argument)
         expression = argument.expression
+        return relocated(template(FORWARDED_BLOCK), argument.location) if expression.nil?
         return relocated(template(SYMBOL_BLOCK), argument.location).then { |block| named(block, expression.unescaped.to_sym) } if expression.is_a?(Prism::SymbolNode)
 
         relocated(template(HANDED_BLOCK), argument.location).then { |block| reading(block, expression) }
