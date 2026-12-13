@@ -19,8 +19,6 @@ module VBlank
         test/all/vblank/builder/test_tiled_text.rb
         test/all/vblank/builder/test_scene_class_form.rb
         test/all/vblank/builder/test_text_missing_character.rb
-        test/all/vblank/builder/test_data_pack_pieces.rb
-        test/all/vblank/builder/test_data_packs.rb
         test/all/vblank/builder/test_variables.rb
         test/all/vblank/builder/test_values_worked_out_once.rb
         test/all/vblank/builder/test_uses.rb
