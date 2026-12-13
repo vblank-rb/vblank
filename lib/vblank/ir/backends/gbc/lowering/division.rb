@@ -37,6 +37,8 @@ module VBlank
               value(node.lhs)
               if bits
                 emit_quotient_by_power_of_two(bits, size)
+              elsif a_byte?(node.lhs)
+                emit_byte_divided_by_byte(size, :quotient, proven_range(node.lhs).end)
               else
                 @divides_by_written_bytes = true
                 @asm.load(:a, size)
@@ -57,6 +59,9 @@ module VBlank
 
               if bits
                 value(Build.binop(:&, node.lhs, Build.int(size - 1)))
+              elsif a_byte?(node.lhs)
+                value(node.lhs)
+                emit_byte_divided_by_byte(size, :remainder, proven_range(node.lhs).end)
               else
                 @divides_by_written_bytes = true
                 value(node.lhs)
@@ -65,6 +70,75 @@ module VBlank
               end
               emit_size_taken_unless_zero(size) if divisor.negative?
               true
+            end
+
+            # Is +node+ proven a number from nought up to 255, so that BCDE holds it in E alone?
+            def a_byte?(node) = proven_within?(node, 0..0xFF)
+
+            # BCDE, a number of a byte in E, divided by the byte +size+, 3 to 255: the quotient or
+            # what is over (+answer+), in E. B, C and D stay nought.
+            #
+            # Where a multiplier exists, the quotient is the number times it, shifted down: the same
+            # reciprocal IR::ConstantDivisor works out for 32 bits, here for a number of a byte, so
+            # the product fits 16 bits and is added up in HL a bit of the multiplier at a time.
+            # Where none fits, only the byte's own eight digits are brought down (rt_byte_digits),
+            # where rt_div32_by_byte goes through the four bytes of the number.
+            def emit_byte_divided_by_byte(size, answer, most)
+              recipe = byte_reciprocal(size, most)
+              return emit_byte_divided_by_digits(size, answer) unless recipe
+
+              multiplier, shift = recipe
+              @asm.load(:c, :e) if answer == :remainder
+              emit_bytes_multiplied(multiplier, from: :number)
+              @asm.load(:a, :h)
+              (shift - 8).times { @asm.srl(:a) }
+              @asm.load(:e, :a)
+              return unless answer == :remainder
+
+              @asm.load(:h, 0)
+              @asm.load(:l, :a)
+              emit_bytes_multiplied(size, from: :quotient)
+              @asm.load(:a, :c)
+              @asm.sub_a(:l)
+              @asm.load(:e, :a)
+              @asm.load(:c, 0)
+            end
+
+            # HL = DE times +number+, the bits of +number+ added in from the top: HL doubled and DE
+            # added for each. DE is the number to start with, HL a copy (+from+ :number), or the
+            # quotient already in HL and E (+from+ :quotient).
+            def emit_bytes_multiplied(number, from:)
+              if from == :number
+                @asm.load(:h, :d)
+                @asm.load(:l, :e)
+              end
+              (number.bit_length - 2).downto(0) do |bit|
+                @asm.add_hl(:hl)
+                @asm.add_hl(:de) if number[bit] == 1
+              end
+            end
+            # [multiplier, shift] with +number+ * multiplier >> shift the quotient of +number+ by
+            # +size+ for every number from nought to +most+, the product under 65536 and the shift
+            # from 8 to 16; nil where none is.
+            # 16; nil where none is.
+            def byte_reciprocal(size, most)
+              (8..16).each do |shift|
+                multiplier = ((1 << shift) + size - 1) / size
+                next if most * multiplier > 0xFFFF
+
+                exact = (0..most).all? { |number| (number * multiplier) >> shift == number / size }
+                return [multiplier, shift] if exact
+              end
+              nil
+            end
+
+            def emit_byte_divided_by_digits(size, answer)
+              @divides_by_written_bytes = true
+              @asm.xor_a(:a)
+              @asm.load(:h, size)
+              @asm.load(:l, :e)
+              @asm.call("rt_byte_digits")
+              @asm.load(:e, answer == :quotient ? :l : :a)
             end
 
             # A divisor rt_div32_by_byte takes: one that fits a byte and is no power of two.

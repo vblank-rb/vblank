@@ -31,9 +31,7 @@ class TestGBCCellsPerBlank < Minitest::Test
       world = background :world, tiles: :set, map: Array.new(32) { "a" * 32 }
       phase = var :phase, 0
       game_loop do
-        full_rows, last_row = count.divmod(20)
-        full_rows.times { |row| 20.times { |col| world.set_tile col, row, phase } }
-        last_row.times { |col| world.set_tile col, full_rows, phase }
+        count.times { |n| world.set_tile n % 20, n / 20, phase }
         world.set_tile 0, 0, 1 - phase if twice
         phase.store!(1 - phase)
       end
