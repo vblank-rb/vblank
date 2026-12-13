@@ -2695,14 +2695,37 @@ end
       end
 
       # The value of an argument written at +node+: what `value` gives, but a lambda written there
-      # is the block the method it is handed to calls (an OwnBlock).
+      # (`-> { }` or `lambda { }`, or a `proc { }`) is the block the method it is handed to calls
+      # (an OwnBlock), and so is one chosen by a test known while building (`(lambda { } if held)`),
+      # which is nil where the test fails.
       def argument_value(node)
-        return value(node) unless node.is_a?(Prism::LambdaNode) && !library_walk?
+        return value(node) if library_walk?
+        return made_proc_argument(node) if proc_made?(node)
 
-        made = OwnBlocks::OwnBlock.new(node: node, walk: self, called: :lambda, container: @builder.statement_mark.container,
-                                       broken: Object.new, kind: :lambda, scopes: @scopes.dup)
-        ready_locals_of!(node, made)
+        conditional = conditional_proc_argument(node)
+        conditional ? conditional.call : value(node)
+      end
+
+      def made_proc_argument(node)
+        written = node.is_a?(Prism::LambdaNode) ? node : node.block
+        made = OwnBlocks::OwnBlock.new(node: written, walk: self, called: :lambda, container: @builder.statement_mark.container,
+                                       broken: Object.new, kind: node.is_a?(Prism::LambdaNode) ? :lambda : OwnBlocks::MADE_PROCS.fetch(node.name),
+                                       scopes: @scopes.dup)
+        ready_locals_of!(written, made)
         made
+      end
+
+      # `(proc if test)` at +node+, as a call that gives the proc or nil, or nil where +node+ is
+      # no such line.
+      def conditional_proc_argument(node)
+        line = node.is_a?(Prism::ParenthesesNode) && node.body.is_a?(Prism::StatementsNode) && node.body.body.one? ? node.body.body.first : nil
+        return nil unless line.is_a?(Prism::IfNode) && line.subsequent.nil? && line.statements&.body&.one? && proc_made?(line.statements.body.first)
+
+        lambda do
+          test = value(line.predicate)
+          refuse_not_built!(line, "A proc chosen by a test the game works out") if played?(test)
+          test ? made_proc_argument(line.statements.body.first) : nil
+        end
       end
 
       def keyword_values(node)
