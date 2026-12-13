@@ -1471,14 +1471,28 @@ module VBlank
           answer.variable ? answer.variable.read : settled(kept, node)
         end
         long = count > MOST_ROUNDS_WRITTEN_OUT && !array_of_handles?(receiver) && !only_images?(block) && !makes_sprites?(block) && !hash_of_variables?(receiver)
-        return played.call if played?(count) || long
-
+        return played.call if played?(count)
+        # A long walk that records nothing is written out: each round is worked out while building
+        # (a count over records setup made, asked of constants), so the game runs none of it.
+        # The first round that records a line takes the walk back, and the game runs a loop.
+        # round that records a line takes the walk back, and the game runs it as a loop.
+        written = @builder.undo_mark if long
         known_loop(played, finished: ->(answer) { answer.broke ? answer.given : receiver }) do |round|
           count.times do |at|
+            raise PlayedJump, @loops.last if long && worked_out_by_game_since?(written)
+
             given = round_values(block, rounds, at)
             break if round.call { gated_round(rounds, at) { in_scope(block_locals(block, given)) { block.body && statement(block.body) } } } == :break
           end
+          raise PlayedJump, @loops.last if long && worked_out_by_game_since?(written)
         end
+      end
+
+      # Did the walk since +mark+ record a line, or build an expression the game works out? Then it
+      # is not a walk of constants.
+      def worked_out_by_game_since?(mark)
+        !(@builder.recorded_after(mark.statements) || [:taken_back]).empty? ||
+          @builder.expression_log_lengths.built != mark.expressions.built
       end
 
       # Does +block+ do nothing but make images (`image(:"pic#{n}", ...) { ... }`)? An image is made
