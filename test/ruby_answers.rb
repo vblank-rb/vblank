@@ -210,10 +210,15 @@ module RubyAnswers
       @timer_reaches, @timer_func = outside
     end
 
-    # `stop_when:` is a test the console asks on every turn, where Ruby has the value it was
-    # written as once: a game compared here changes nothing after the stop is met, so the same
-    # answer is read whether the loop stops early or goes on.
-    def repeat(count, stop_when: nil, &) = count.times(&)
+    # `stop_when:` is a test the console asks before every turn, where Ruby has the value it was
+    # written as once, at the call. A value that holds there stops the loop before its first turn,
+    # as the console does. One that holds only part way through has no Ruby answer here, so a case
+    # that changes it in the body shows a difference to explain and is not given a looser answer.
+    def repeat(count, stop_when: nil, &)
+      return if stop_when
+
+      count.times(&)
+    end
 
     # VBlank's `every` and `after`, a pass being one frame: each time a line is reached counts the passes that reach
     # it, so a line reached twice in a pass (a loop, a method called twice) is two timers, as each call records a timer of its

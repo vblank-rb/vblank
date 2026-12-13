@@ -88,4 +88,17 @@ class TestRepeatStopWhenOnAValueJustAssigned < Minitest::Test
 
     assert_equal [4, 0], [run[:never], run[:at_once]]
   end
+
+  def test_plain_ruby_agrees_that_a_true_stop_runs_no_turn_and_a_false_one_runs_all
+    agrees("repeat with a plain stop", reads: %i[never at_once], passes: 2) do
+      never = 0
+      at_once = 0
+      game_loop do
+        never = 0
+        at_once = 0
+        repeat(4, stop_when: false) { never += 1 }
+        repeat(4, stop_when: true) { at_once += 1 }
+      end
+    end
+  end
 end
