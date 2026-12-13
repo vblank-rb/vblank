@@ -345,6 +345,7 @@ module VBlank
         test/all/vblank/effects/packs
         test/all/vblank/ir/backends/reference
         test/all/vblank/live
+        test/console/gba/vblank/dsl/test_row_bend_on_the_advance.rb
         test/console/gba/vblank/ruby_compiler/test_light_shapes_on_the_advance.rb
         test/console/gba/vblank/ruby_compiler/test_reading_verbs_on_the_advance.rb
         test/all/vblank/ruby_compiler/test_played_text.rb

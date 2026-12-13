@@ -2,6 +2,7 @@
 
 require "test_helper"
 require "differential"
+require "all/vblank/dsl/test_row_bend"
 
 # The tests of test_row_bend.rb whose games show a second background while another is showing, and
 # a Game Boy Color's hardware cannot, so they play on the Advance's runs alone.
@@ -155,19 +156,17 @@ class TestRowBendOnTheAdvance < Minitest::Test
       end
       state = var :state, 0
       passes = var :passes, 0
-      scene(:sea) do
-        sea = background :sea, tiles: :stripes, map: Array.new(20) { "#" * 30 }
-        sea.scroll_each_row { |row| row % 8 }
-        state = 1 if passes == 3
-      end
-      scene(:shore) do
-        shore = background :shore, tiles: :stripes, map: Array.new(20) { "#" * 30 }
-        shore.scroll_each_row { |row| (row / 4) % 8 }
-        state = 0 if passes == 6
-      end
+      sea = scene RowBendSeaScene
+      shore = scene RowBendShoreScene, true
       game_loop do
         passes += 1
-        call({ 0 => :sea, 1 => :shore }, number: :state)
+        if state == 0
+          sea.update
+          state = 1 if passes == 3
+        else
+          shore.update
+          state = 0 if passes == 6
+        end
       end
     end
     b.finalize_program
