@@ -220,6 +220,11 @@ module VBlank
         require "ruby_dos_emulator"
         true
       rescue LoadError
+        # Only the main Ractor may read or change $LOAD_PATH. A test Ractor that finds the emulator
+        # missing repeats why (Testing loads it up front on the main Ractor, where the fallback
+        # below runs), rather than being refused with an isolation error that says nothing of it.
+        raise unless Ractor.current == Ractor.main
+
         lib = VBlank.root.join("ruby-dos-emulator", "lib").to_s
         unless File.directory?(lib)
           raise LoadError, "An emulator is required to run a DOS program, and ruby-dos-emulator will " \
