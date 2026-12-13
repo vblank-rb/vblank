@@ -29,6 +29,9 @@ module VBlank
         @assigned = {}
       end
 
+      # Is +name+ a variable that a `var` line of the game made, which is an object to Ruby?
+      def var_line?(name) = variable?(name)
+
       # The compiler made the variable +name+ for a place of the game's.
       def note_own(name) = @own << name
 

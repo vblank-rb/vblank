@@ -127,6 +127,8 @@ module VBlank
         @known_on_side = {}.compare_by_identity
         # The locals made by a `var` line in per-frame code, by slot: a write to one writes it.
         @var_slots = {}.compare_by_identity
+        # The locals that are another name for a `var` line's variable, by slot.
+        @alias_slots = {}.compare_by_identity
         @exit = nil
         @unused_calls = {}.compare_by_identity
         @leaving_lines = 0
@@ -645,9 +647,11 @@ module VBlank
         scope = pass_scope(depth)
         note_array_kept(node, name, depth, given)
         slot = scope[name]
+        slot = rebind_alias(node, scope, name, slot, given)
         note_local_given_by_call(node, scope, name, given, slot)
         return write_handle_local(scope, slot, name, given) if writes_game_variable_local?(slot, given) || @var_slots.key?(slot)
         return keep_var_line_local(scope, name, given) if made_by_var_line?(node, given) && !library_walk?
+        return keep_variable_alias(node, scope, name, given) if names_game_variable?(slot, given)
         if slot && slot.value.is_a?(Kinds::Variable)
           return assigned(slot.value.write(given, place(node)), given)
         elsif slot && slot.value.is_a?(Branches::Unset)
@@ -730,6 +734,41 @@ module VBlank
       # Does +slot+ hold the variable a `var` line of the pass made? A write to it stores to that
       # variable, so a branch has no known value to turn into a variable of its own first.
       def var_line_slot?(slot) = @var_slots.key?(slot)
+
+      # Is a first write of +given+ to a local of the pass one that makes the local another name for
+      # a `var` line's variable (`by = spin`)? To Ruby that name is the same object, so a word that
+      # changes the variable (`spin.store!(3)`) changes what `by` reads too.
+      def names_game_variable?(slot, given)
+        slot.nil? && !library_walk? && given.is_a?(DSL::Value) && given.handle? && given.name && played?(given) &&
+          @builder.var_copies.var_line?(given.name)
+      end
+
+      # The local +name+, another name for a variable is given another number.
+      # To Ruby the name now names that number and the variable keeps its own, so the local is made
+      # again as one with no slot, where nothing outside this side of a test reads the
+      # name: otherwise the name would be the variable on a path that did not give it the number.
+      def rebind_alias(node, scope, name, slot, given)
+        return slot unless slot && @alias_slots.key?(slot) && !slot.value.equal?(given)
+
+        if slot.depth != @played_depth
+          raise Refused.at(place(node), "`#{name}`, which is another name for `#{slot.value.name}`, given a new number on one side of a test",
+                           why: "To Ruby `#{name}` now names the new number and `#{slot.value.name}` keeps its own, which the console cannot tell apart where only one side of a test gives it.",
+                           fix: "To fix this, use a new name for the new number.")
+        end
+        @alias_slots.delete(slot)
+        scope.delete(name)
+        nil
+      end
+
+      # The local +name+ is another name for the variable +given+: it reads the variable.
+      # A new number given to the variable by a name of setup's is refused, since Ruby gives that
+      # name the number alone (VarCopies#refuse_two_names!).
+      def keep_variable_alias(node, scope, name, given)
+        @builder.var_copies.note_used(given, [:pass_local, scope.__id__, name], name.to_s)
+        scope[name] = Slot.new(value: given, depth: @played_depth)
+        @alias_slots[scope[name]] = place(node)
+        given
+      end
 
       # Keeps the variable +given+ in the local, or stores +given+ to the one the local holds.
       def write_handle_local(scope, slot, name, given)

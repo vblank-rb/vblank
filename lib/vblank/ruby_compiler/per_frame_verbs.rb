@@ -692,11 +692,14 @@ module VBlank
       def var(name, *, **)
         made = super
         from = caller_locations(1, 1).first.path
-        var_copies.note_own(name) if var_copies && from.start_with?(COMPILER_FOLDER) && !from.end_with?("/calls.rb")
+        var_copies.note_own(name) if var_copies && (from.start_with?(COMPILER_FOLDER) || from == BUILDER_FILE) && !from.end_with?("/calls.rb")
         made
       end
 
       COMPILER_FOLDER = "#{__dir__}/".freeze
+
+      # Builder#plain_local_variable makes the variable of a local the rewrite of plain Ruby keeps.
+      BUILDER_FILE = File.expand_path("../builder.rb", __dir__).freeze
 
       # The places that take a variable's number.
       def var_copies = @ruby_compiler_var_copies

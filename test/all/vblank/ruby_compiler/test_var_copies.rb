@@ -34,13 +34,10 @@ class TestVarCopies < Minitest::Test
 
   # Each changes `hp` or `mp` to Ruby, through another name for it.
   REFUSED = {
-    "a local" => proc { h = var(:hp, 5); game_loop { x = h; x.store!(7) } },
-    "an item" => proc { hs = [var(:hp, 5)]; game_loop { x = hs[0]; x.store!(7) } },
     "a method's" => proc { h = var(:hp, 5); part = VarCopyPart.new; game_loop { part.set(h) } },
     "a lambda's" => proc { h = var(:hp, 5); set = ->(v) { v.store!(7) }; game_loop { set.call(h) } },
     "given after another number" => proc { h = var(:hp, 5); m = 0; game_loop { m += 1; x = 1 + m; x = h; x.store!(7) } },
     "a local of setup" => proc { h = var(:hp, 5); x = 0; game_loop { x = h; x.store!(7) } },
-    "a copy of a copy" => proc { h = var(:hp, 5); game_loop { x = h; y = x; y.store!(7) } },
     "one of two" => proc { h = var(:hp, 5); g = var(:mp, 5); m = 0; game_loop { m += 1; x = g; x = h if m > 2; x.store!(7) } },
     "a test's" => proc { h = var(:hp, 5); g = var(:mp, 5); m = 0; game_loop { m += 1; x = m > 2 ? h : g; x.store!(7) } },
     "another number on some passes" => proc { h = var(:hp, 5); m = 0; game_loop { m += 1; x = h; x = 7 if m > 2; x.store!(7) } },
@@ -55,6 +52,48 @@ class TestVarCopies < Minitest::Test
     define_method(:"test_#{name.tr(" '", '__')}_is_refused") do
       refused(name, /`store!` on a place that takes the number of `[hm]p`/, on: :compiled, &game)
     end
+  end
+
+  # A local of per-frame code given a `var` line's variable is another name for it, so a word
+  # that changes the variable changes what the local reads, whether the word comes before or after.
+  def test_a_local_that_names_a_variable_reads_its_new_number
+    player = played_game(3, :compiled) do
+      spin = var(:spin, 0)
+      seen = var(:seen, 0)
+      game_loop do
+        by = spin
+        spin.store!(spin + 5)
+        seen.store!(by)
+      end
+    end
+
+    assert_equal 15, player[:seen]
+  end
+
+  def test_a_word_asked_of_the_local_changes_the_variable
+    games = {
+      "a local" => proc { h = var(:hp, 5); game_loop { x = h; x.store!(7) } },
+      "a copy of a copy" => proc { h = var(:hp, 5); game_loop { x = h; y = x; y.store!(7) } },
+      "an item" => proc { hs = [var(:hp, 5)]; game_loop { x = hs[0]; x.store!(7) } }
+    }
+    games.each do |name, game|
+      assert_equal 7, played_game(2, :compiled, &game)[:hp], name
+    end
+  end
+
+  # The local names the new number alone, as in Ruby, and the variable keeps its own.
+  def test_a_local_given_a_new_number_leaves_the_variable
+    player = played_game(2, :compiled) do
+      h = var(:hp, 5)
+      seen = var(:seen, 0)
+      game_loop do
+        x = h
+        x += 2
+        seen.store!(x)
+      end
+    end
+
+    assert_equal [5, 7], [player[:hp], player[:seen]]
   end
 
   # A `var` line's number made on the line that gives it to a part, and held by that field alone, is the field's own.
