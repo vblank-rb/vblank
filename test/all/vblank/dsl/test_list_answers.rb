@@ -1,18 +1,16 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "ruby_answers"
 
 # What a list answers about all its items, as Ruby's Array does: `sum`, `min`, `max`,
 # `include?`, and `each_with_index` to walk them with their places. Each is worked out as the game
 # plays, on the items the list holds then.
 class TestListAnswers < Minitest::Test
+  include RubyAnswers
+
   private def played(frames: 2, &block)
-    builder = Builder.new
-    builder.instance_eval(&VBlank::DSL::PlainRuby.rewrite(block))
-    builder.finalize_program
-    player = game_player
-    player.run(builder.program, frames: frames)
-    player
+    game_player.run(built_program(:compiled, &block), frames: frames)
   end
 
   # The list holds 3, 9, 4 on the first pass and 3, 9, 4, 1 on the second.

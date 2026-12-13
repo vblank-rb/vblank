@@ -1,16 +1,16 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "ruby_answers"
 
 # A loop's count may be kept in an index register where nothing in the loop disturbs it. A body that
 # reads a list at a number of its own uses the register for that, so the count must stay in memory,
 # and the loop must still go round as many times as Ruby's.
 class TestLoopCountBesideIndexRegister < Minitest::Test
+  include RubyAnswers
+
   private def built(&block)
-    builder = Builder.new
-    builder.instance_eval(&VBlank::DSL::PlainRuby.rewrite(block))
-    builder.finalize_program
-    builder.program
+    built_program(:compiled, &block)
   end
 
   def test_a_counted_loop_reading_a_list_at_another_number_goes_round_like_ruby
