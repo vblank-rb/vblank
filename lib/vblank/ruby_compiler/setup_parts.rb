@@ -382,7 +382,7 @@ end
 
         require "objspace"
         ObjectSpace.trace_object_allocations_clear
-        ObjectSpace.trace_object_allocations_start
+        ObjectSpace.trace_object_allocations_start unless @tracing
         @tracing = true
         @marked[name] = true
       end
