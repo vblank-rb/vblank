@@ -31,7 +31,9 @@ class TestGBCCellsPerBlank < Minitest::Test
       world = background :world, tiles: :set, map: Array.new(32) { "a" * 32 }
       phase = var :phase, 0
       game_loop do
-        count.times { |n| world.set_tile n % 20, n / 20, phase }
+        full_rows, last_row = count.divmod(20)
+        full_rows.times { |row| 20.times { |col| world.set_tile col, row, phase } }
+        last_row.times { |col| world.set_tile col, full_rows, phase }
         world.set_tile 0, 0, 1 - phase if twice
         phase.store!(1 - phase)
       end
@@ -57,6 +59,26 @@ class TestGBCCellsPerBlank < Minitest::Test
     [8, 7, CELLS_SHOWN_NEXT_FRAME + 2, 120].each do |count|
       game_player.run(cells_game(count).program, frames: 8)
     end
+  end
+
+  # Cells whose column and row a loop works out as bytes, some of them off a 12 by 10 map: the place
+  # is added up in registers (Lowering::Picture#emit_cell_at_byte_place), and a cell off the map
+  # writes nothing.
+  def test_cells_a_loop_works_out_show_as_the_interpreter_shows
+    game = VBlank.game("CELLS WORKED OUT", consoles: %i[gbc], plain_ruby: :compiled) do
+      screen :tiled
+      image(:dark, "#" => :blue, "." => :black) { (["##..##.."] * 8).join("\n") }
+      image(:light, "#" => :yellow, "." => :red) { (["#..##..#"] * 8).join("\n") }
+      tiles :set, "a" => :dark, "b" => :light
+      world = background :world, tiles: :set, map: Array.new(10) { "a" * 12 }
+      phase = var :phase, 0
+      game_loop do
+        200.times { |n| world.set_tile n % 16, n / 16, (n + phase) & 1 }
+        phase.store!(1 - phase)
+      end
+    end
+
+    game_player.run(game.program, frames: 8)
   end
 
   def test_a_cell_written_twice_in_a_pass_ends_with_its_last_tile

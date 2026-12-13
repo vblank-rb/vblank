@@ -1609,14 +1609,15 @@ module VBlank
                 row = folded(node.row)
                 col = folded(node.col)
                 # On maps of different sizes the cell is kept while the map up is asked (#emit_worked_out_cell_change).
-                if row && (col || byte_column?(node.col)) && maps_of_one_size?(bg)
+                if (row && (col || byte_column?(node.col)) || byte_place?(node)) && maps_of_one_size?(bg)
                   return emit_cell_shown_when(node) do
                     cols, rows = map_size_of(bg)
                     routine = bg.bar? ? "rt_bar_cell" : "rt_background_cell"
                     grid = bg.bar? ? Console::GBCHardware::TILE_MAP1 : Console::GBCHardware::TILE_MAP0
-                    next emit_cell_at_known_place(routine, grid, col, row, [cols, rows], :de) if col
+                    next emit_cell_at_known_place(routine, grid, col, row, [cols, rows], :de) if row && col
+                    next emit_cell_at_known_row(routine, grid, node.col, row, [cols, rows], :de) if row
 
-                    emit_cell_at_known_row(routine, grid, node.col, row, [cols, rows], :de)
+                    emit_cell_at_byte_place(routine, grid, node, [cols, rows], :de)
                   end
                 end
               end
@@ -1679,6 +1680,7 @@ module VBlank
                 col = folded(node.col)
                 next emit_cell_at_known_place(routine, grid, col, row, [cols, rows], cell.value) if row && col
                 next emit_cell_at_known_row(routine, grid, node.col, row, [cols, rows], cell.value) if row && byte_column?(node.col)
+                next emit_cell_at_byte_place(routine, grid, node, [cols, rows], cell.value) if byte_place?(node)
 
                 emit_cell_numbers(node.col, node.row, cols | (rows << 8), cell.value)
                 @asm.call("#{routine}_taken")
@@ -1731,6 +1733,49 @@ module VBlank
               @asm.load(:bc, cell) unless cell == :de
               @asm.call("#{routine}_at_hl")
               @asm.label(off)
+            end
+
+            # Can the column and the row of +node+ only be bytes, both worked out as the game runs
+            # (a loop's cells, a column and a row counted from a number)? Where either is written
+            # in the program the cases above are cheaper.
+            def byte_place?(node) = byte_column?(node.col) && byte_column?(node.row)
+
+            # A cell whose column and row are bytes the game works out: its place in the grid, 32
+            # cells a row, is added up in registers, each checked against the map's size, and the
+            # routine is handed the place and the cell, as for a place known now
+            # (#emit_cell_at_known_row). The 32-bit numbers rt_background_cell reads from quick
+            # memory are never written. A cell held in DE (+cell+ :de) is kept on the stack while
+            # the place is worked out.
+            def emit_cell_at_byte_place(routine, grid, node, (cols, rows), cell)
+              off_the_map = fresh("cell_off_the_map")
+              dropped_place = fresh("cell_place_dropped")
+              @asm.push(:de) if cell == :de
+              emit_low_byte_in_a(node.row)
+              @asm.cp_a(rows)
+              @asm.jump(:nc, off_the_map)
+              @asm.load(:l, :a)
+              @asm.load(:h, 0)
+              5.times { @asm.add_hl(:hl) }
+              @asm.push(:hl)
+              emit_low_byte_in_a(node.col)
+              @asm.cp_a(cols)
+              @asm.jump(:nc, dropped_place)
+              @asm.load(:e, :a)
+              @asm.load(:d, 0)
+              @asm.pop(:hl)
+              @asm.add_hl(:de)
+              @asm.load(:de, grid)
+              @asm.add_hl(:de)
+              @asm.pop(:bc) if cell == :de
+              @asm.load(:bc, cell) unless cell == :de
+              @asm.call("#{routine}_at_hl")
+              done = fresh("cell_written")
+              @asm.jump(done)
+              @asm.label(dropped_place)
+              @asm.pop(:hl)
+              @asm.label(off_the_map)
+              @asm.pop(:bc) if cell == :de
+              @asm.label(done)
             end
 
             # A cell's four numbers written where rt_background_cell reads them once it has taken
