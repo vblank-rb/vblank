@@ -120,8 +120,7 @@ class TestOrphanedExpression < Minitest::Test
       hp = var :hp, 10
       flags |= 4
       hp += 1
-      flags &= ~4 if hp > 5
-      halt
+      game_loop { flags &= ~4 if hp > 5 }
     }
   end
 

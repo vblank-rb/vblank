@@ -31,9 +31,11 @@ class TestLayerGuardrails < Minitest::Test
   # either check looks at.
   private def built(&block)
     b = Builder.new
-    b.image(:red_guy, "#" => :red) { (["#" * 8] * 8).join("\n") }
-    b.image(:blue_guy, "#" => :blue) { (["#" * 8] * 8).join("\n") }
-    b.instance_eval(&block)
+    b.instance_eval do
+      image(:red_guy, "#" => :red) { (["#" * 8] * 8).join("\n") }
+      image(:blue_guy, "#" => :blue) { (["#" * 8] * 8).join("\n") }
+      instance_exec(&block)
+    end
     b.finalize_program
     [b.program, b.sprites]
   end
@@ -296,34 +298,41 @@ class TestLayerGuardrails < Minitest::Test
     assert_equal [:actors], program.walk.filter_map { |node| node.layer if node.kind == :object }
   end
 
-  # The other two are written as the source of the call rather than as a block that makes it. A
-  # block carries the scope it was written in, which cannot cross to another core, and these tests
-  # run in a pool of them — so the line goes straight into the test that is generated below.
-  EFFECTS_IN_A_LAYER = {
-    "fade_out" => "fade_out frames: 10",
-    "shake_screen" => "shake_screen intensity: 3, frames: 8",
-  }.freeze
-
-  EFFECTS_IN_A_LAYER.each do |verb, effect|
-    class_eval <<~TEST, __FILE__, __LINE__ + 1
-      def test_#{verb}_still_works_inside_a_layer
-        program, = built do
-          screen :tiled
-          image(:tile, "#" => :green) { (["#" * 8] * 8).join("\\n") }
-          tiles :set, "#" => :tile
-          layers :world, :actors
-          world = layer(:world) { background :bg, tiles: :set, map: (0...20).map { "#" * 30 } }
-          layer(:actors) do
-            hero = sprite :red_guy, at: [100, 60]
-            _ = [hero, world] # both are named by one effect or another
-            #{effect}
-          end
-          game_loop { fade_in }
-        end
-
-        assert_equal [:actors], program.walk.filter_map { |node| node.layer if node.kind == :object }
+  # The other two are written out in full: the compiler reads each test's source by line.
+  def test_fade_out_still_works_inside_a_layer
+    program, = built do
+      screen :tiled
+      image(:tile, "#" => :green) { (["#" * 8] * 8).join("\n") }
+      tiles :set, "#" => :tile
+      layers :world, :actors
+      world = layer(:world) { background :bg, tiles: :set, map: (0...20).map { "#" * 30 } }
+      layer(:actors) do
+        hero = sprite :red_guy, at: [100, 60]
+        _ = [hero, world] # both are named by one effect or another
+        fade_out frames: 10
       end
-    TEST
+      game_loop { fade_in }
+    end
+
+    assert_equal [:actors], program.walk.filter_map { |node| node.layer if node.kind == :object }
+  end
+
+  def test_shake_screen_still_works_inside_a_layer
+    program, = built do
+      screen :tiled
+      image(:tile, "#" => :green) { (["#" * 8] * 8).join("\n") }
+      tiles :set, "#" => :tile
+      layers :world, :actors
+      world = layer(:world) { background :bg, tiles: :set, map: (0...20).map { "#" * 30 } }
+      layer(:actors) do
+        hero = sprite :red_guy, at: [100, 60]
+        _ = [hero, world] # both are named by one effect or another
+        shake_screen intensity: 3, frames: 8
+      end
+      game_loop { fade_in }
+    end
+
+    assert_equal [:actors], program.walk.filter_map { |node| node.layer if node.kind == :object }
   end
 
   # And a plain routine that declares nothing with a depth can live beside the sprite it

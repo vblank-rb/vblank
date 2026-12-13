@@ -343,6 +343,66 @@ module VBlank
         test/all/vblank/effects/packs
         test/all/vblank/ir/backends/reference
         test/all/vblank/live
+        test/all/vblank/ir/guardrails/test_black_shows_backdrop.rb
+        test/all/vblank/ir/guardrails/test_console_answers.rb
+        test/all/vblank/ir/guardrails/test_glides_refused.rb
+        test/all/vblank/ir/guardrails/test_ir_guardrail_background_layers.rb
+        test/all/vblank/ir/guardrails/test_ir_guardrail_bigger_pixels_not_made_yet.rb
+        test/all/vblank/ir/guardrails/test_ir_guardrail_bitmap_draw_on_tiled.rb
+        test/all/vblank/ir/guardrails/test_ir_guardrail_border_not_made_yet.rb
+        test/all/vblank/ir/guardrails/test_ir_guardrail_boxed_background_cannot_share.rb
+        test/all/vblank/ir/guardrails/test_ir_guardrail_call_inside_area.rb
+        test/all/vblank/ir/guardrails/test_ir_guardrail_channel_conflict.rb
+        test/all/vblank/ir/guardrails/test_ir_guardrail_clock_never_asked.rb
+        test/all/vblank/ir/guardrails/test_ir_guardrail_effect_on_timer_this_frame.rb
+        test/all/vblank/ir/guardrails/test_ir_guardrail_effect_timer_too_fast.rb
+        test/all/vblank/ir/guardrails/test_ir_guardrail_effect_tune_tempo_unknown.rb
+        test/all/vblank/ir/guardrails/test_ir_guardrail_effects_take_voices_not_made_yet.rb
+        test/all/vblank/ir/guardrails/test_ir_guardrail_empty_tiled.rb
+        test/all/vblank/ir/guardrails/test_ir_guardrail_exact_loop_not_made_yet.rb
+        test/all/vblank/ir/guardrails/test_ir_guardrail_falling_note_not_made_yet.rb
+        test/all/vblank/ir/guardrails/test_ir_guardrail_frame_from_cartridge.rb
+        test/all/vblank/ir/guardrails/test_ir_guardrail_handed_name_written.rb
+        test/all/vblank/ir/guardrails/test_ir_guardrail_held_fade_cannot_share.rb
+        test/all/vblank/ir/guardrails/test_ir_guardrail_hide_sprites_on_bitmap.rb
+        test/all/vblank/ir/guardrails/test_ir_guardrail_interrupt_from_cartridge.rb
+        test/all/vblank/ir/guardrails/test_ir_guardrail_iwram_budget.rb
+        test/all/vblank/ir/guardrails/test_ir_guardrail_light_cannot_share.rb
+        test/all/vblank/ir/guardrails/test_ir_guardrail_list_filled_by_loop.rb
+        test/all/vblank/ir/guardrails/test_ir_guardrail_list_in_loop.rb
+        test/all/vblank/ir/guardrails/test_ir_guardrail_loop_never_waits.rb
+        test/all/vblank/ir/guardrails/test_ir_guardrail_note_never_plays.rb
+        test/all/vblank/ir/guardrails/test_ir_guardrail_object_room_guessed.rb
+        test/all/vblank/ir/guardrails/test_ir_guardrail_off_screen_draw.rb
+        test/all/vblank/ir/guardrails/test_ir_guardrail_once_made_as_played.rb
+        test/all/vblank/ir/guardrails/test_ir_guardrail_painted_picture_with_other_poses.rb
+        test/all/vblank/ir/guardrails/test_ir_guardrail_part_loop_not_made_yet.rb
+        test/all/vblank/ir/guardrails/test_ir_guardrail_played_text_large.rb
+        test/all/vblank/ir/guardrails/test_ir_guardrail_poses_with_different_colors.rb
+        test/all/vblank/ir/guardrails/test_ir_guardrail_press_kept_from_setting_up.rb
+        test/all/vblank/ir/guardrails/test_ir_guardrail_redraw_everything.rb
+        test/all/vblank/ir/guardrails/test_ir_guardrail_row_past_frame.rb
+        test/all/vblank/ir/guardrails/test_ir_guardrail_screen_inside_scene.rb
+        test/all/vblank/ir/guardrails/test_ir_guardrail_seed_in_loop.rb
+        test/all/vblank/ir/guardrails/test_ir_guardrail_slide_off_first_square.rb
+        test/all/vblank/ir/guardrails/test_ir_guardrail_song_instrument_unknown.rb
+        test/all/vblank/ir/guardrails/test_ir_guardrail_song_loops_into_silence.rb
+        test/all/vblank/ir/guardrails/test_ir_guardrail_song_needs_frames.rb
+        test/all/vblank/ir/guardrails/test_ir_guardrail_song_too_many_parts.rb
+        test/all/vblank/ir/guardrails/test_ir_guardrail_sound_driver_not_made_yet.rb
+        test/all/vblank/ir/guardrails/test_ir_guardrail_sprite.rb
+        test/all/vblank/ir/guardrails/test_ir_guardrail_sprite_in_blocks_kept_from_fade.rb
+        test/all/vblank/ir/guardrails/test_ir_guardrail_sprite_over_picture_beside_tiles.rb
+        test/all/vblank/ir/guardrails/test_ir_guardrail_square_note_too_low.rb
+        test/all/vblank/ir/guardrails/test_ir_guardrail_status_bar_cannot_share.rb
+        test/all/vblank/ir/guardrails/test_ir_guardrail_stop_from_power_on.rb
+        test/all/vblank/ir/guardrails/test_ir_guardrail_termination.rb
+        test/all/vblank/ir/guardrails/test_ir_guardrail_too_many_status_bars.rb
+        test/all/vblank/ir/guardrails/test_ir_guardrail_vblank_sync.rb
+        test/all/vblank/ir/guardrails/test_ir_guardrail_web_portability.rb
+        test/all/vblank/ir/guardrails/test_layer_guardrails.rb
+        test/all/vblank/ir/guardrails/test_orphaned_expression.rb
+        test/all/vblank/dsl/test_value_arithmetic.rb
         test/all/vblank/messages
         test/all/vblank/playthroughs
         test/all/vblank/testing

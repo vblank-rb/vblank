@@ -105,12 +105,14 @@ class TestSpriteGuardrails < Minitest::Test
       screen :bitmap
       image(:heart, "#" => :red) { "##\n##" }
       ready = var :ready, 1
-      if ready == 0
-        clear_screen :blue
-      else
-        sprite :heart, at: [40, 40]
+      game_loop do
+        if ready == 0
+          clear_screen :blue
+        else
+          sprite :heart, at: [40, 40]
+        end
+        wait_vblank
       end
-      game_loop { wait_vblank }
     end
     assert_empty Manual.new.detect(prog)
   end

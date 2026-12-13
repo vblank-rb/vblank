@@ -12,6 +12,7 @@ require "test_helper"
 # sprites were.
 class TestIRGuardrailTooManySprites < Minitest::Test
   Guardrails = VBlank::IR::Guardrails
+  THIRTY_LETTERS = "A" * 30
 
   private def validator
     Guardrails::Validator.new(checks: [Guardrails::Checks::TooManySprites.new])
@@ -25,7 +26,7 @@ class TestIRGuardrailTooManySprites < Minitest::Test
       image(:dot, "#" => :white) { "########\n" * 8 }
       sprites.times { |i| sprite :dot, at: [i % 30 * 8, i / 30 * 8] }
       pool :spark, x: 0, y: 0, capacity: 20, image: :dot
-      draw_text "A" * letters, 0, 150, :white
+      draw_text THIRTY_LETTERS, 0, 150, :white if letters == 30
       game_loop {}
     end
     b.finalize_program

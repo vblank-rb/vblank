@@ -21,20 +21,15 @@ class TestIRGuardrailBackgroundLayers < Minitest::Test
     Guardrails::Validator.new(checks: [Guardrails::Checks::TooManyBackgroundLayers.new])
   end
 
-  # A solid 8x8 tile, so a background is a background and nothing about the art matters.
-  private def solid_tile(builder, name)
-    builder.image(name, "#" => :blue) { "########\n" * 8 }
-  end
-
   private def filled_map(cols, rows) = Array.new(rows) { "#" * cols }
 
   # Five scrolling layers where the console stacks four.
   private def five_scrolling_layers
     b = Builder.new
-    b.instance_eval { screen :tiled }
-    solid_tile(b, :i_blue)
     map = filled_map(30, 20)
     b.instance_eval do
+      screen :tiled
+      image(:i_blue, "#" => :blue) { "########\n" * 8 }
       tiles :t, "#" => :i_blue
       %i[one two three four five].each { |name| background name, tiles: :t, map: map }
       halt
@@ -47,11 +42,11 @@ class TestIRGuardrailBackgroundLayers < Minitest::Test
   # one that resizes.
   private def scrolling_layers_beside_a_turning_one(scrolling)
     b = Builder.new
-    b.instance_eval { screen :tiled }
-    solid_tile(b, :i_blue)
     map = filled_map(30, 20)
     square = filled_map(32, 32)
     b.instance_eval do
+      screen :tiled
+      image(:i_blue, "#" => :blue) { "########\n" * 8 }
       tiles :t, "#" => :i_blue
       scrolling.each { |name| background name, tiles: :t, map: map }
       background(:spin, tiles: :t, map: square).scale(1.0)
@@ -95,10 +90,10 @@ class TestIRGuardrailBackgroundLayers < Minitest::Test
   # No false alarm: four scrolling layers and nothing turning is the other one.
   def test_four_scrolling_layers_are_left_alone
     b = Builder.new
-    b.instance_eval { screen :tiled }
-    solid_tile(b, :i_blue)
     map = filled_map(30, 20)
     b.instance_eval do
+      screen :tiled
+      image(:i_blue, "#" => :blue) { "########\n" * 8 }
       tiles :t, "#" => :i_blue
       %i[one two three four].each { |name| background name, tiles: :t, map: map }
       halt
@@ -116,10 +111,10 @@ class TestIRGuardrailBackgroundLayers < Minitest::Test
   # that has always built.
   def test_a_turning_title_screen_does_not_cost_a_tiled_scene_its_layers
     b = Builder.new
-    solid_tile(b, :i_blue)
     map = filled_map(30, 20)
     square = filled_map(32, 32)
     b.instance_eval do
+      image(:i_blue, "#" => :blue) { "########\n" * 8 }
       var :state, 0
       tiles :t, "#" => :i_blue
       scene(:title) do
@@ -151,10 +146,10 @@ class TestIRGuardrailBackgroundLayers < Minitest::Test
   # anywhere capped every screen in the game at two scrolling layers.
   def test_a_tiled_title_that_turns_does_not_cost_the_play_scene_its_layers
     b = Builder.new
-    solid_tile(b, :i_blue)
     map = filled_map(30, 20)
     square = filled_map(32, 32)
     b.instance_eval do
+      image(:i_blue, "#" => :blue) { "########\n" * 8 }
       screen :tiled
       var :state, 0
       tiles :t, "#" => :i_blue
@@ -183,10 +178,10 @@ class TestIRGuardrailBackgroundLayers < Minitest::Test
   # anything at all would be worse than the one it replaced.
   def test_a_scene_that_turns_one_still_cannot_stack_three_beside_it
     b = Builder.new
-    solid_tile(b, :i_blue)
     map = filled_map(30, 20)
     square = filled_map(32, 32)
     b.instance_eval do
+      image(:i_blue, "#" => :blue) { "########\n" * 8 }
       screen :tiled
       var :state, 0
       tiles :t, "#" => :i_blue
@@ -213,10 +208,10 @@ class TestIRGuardrailBackgroundLayers < Minitest::Test
   # refused outright.
   def test_two_scenes_can_each_turn_a_background_of_their_own
     b = Builder.new
-    solid_tile(b, :i_blue)
     map = filled_map(30, 20)
     square = filled_map(32, 32)
     b.instance_eval do
+      image(:i_blue, "#" => :blue) { "########\n" * 8 }
       screen :tiled
       var :state, 0
       tiles :t, "#" => :i_blue
@@ -246,9 +241,9 @@ class TestIRGuardrailBackgroundLayers < Minitest::Test
   # followed.
   def test_one_scene_still_cannot_turn_two_backgrounds
     b = Builder.new
-    solid_tile(b, :i_blue)
     square = filled_map(32, 32)
     b.instance_eval do
+      image(:i_blue, "#" => :blue) { "########\n" * 8 }
       screen :tiled
       var :state, 0
       tiles :t, "#" => :i_blue
@@ -278,10 +273,10 @@ class TestIRGuardrailBackgroundLayers < Minitest::Test
   # are counted — see the note on which side of the count is per screen.
   def test_a_program_drawn_only_on_a_bitmap_screen_has_no_layers_to_run_out_of
     b = Builder.new
-    b.instance_eval { screen :bitmap }
-    solid_tile(b, :i_blue)
     map = filled_map(30, 20)
     b.instance_eval do
+      screen :bitmap
+      image(:i_blue, "#" => :blue) { "########\n" * 8 }
       tiles :t, "#" => :i_blue
       %i[one two three four five six].each { |name| background name, tiles: :t, map: map }
       halt
@@ -305,11 +300,11 @@ class TestIRGuardrailBackgroundLayers < Minitest::Test
   # arrangement the scrolling ones were counted against is not one the console has.
   def test_a_second_turning_background_is_reported_before_the_count
     b = Builder.new
-    b.instance_eval { screen :tiled }
-    solid_tile(b, :i_blue)
     map = filled_map(30, 20)
     square = filled_map(32, 32)
     b.instance_eval do
+      screen :tiled
+      image(:i_blue, "#" => :blue) { "########\n" * 8 }
       tiles :t, "#" => :i_blue
       %i[one two three].each { |name| background name, tiles: :t, map: map }
       background(:spin, tiles: :t, map: square).scale(1.0)
