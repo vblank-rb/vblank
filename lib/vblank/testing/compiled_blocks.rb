@@ -386,6 +386,7 @@ module VBlank
         test/frame_record_unpacking_tests.rb
         test/copy_reader_tests.rb
         test/console/gba/vblank/builder/test_pack_poses_of_shapes_on_the_advance.rb
+        test/console/gba/vblank/builder/test_big_maps_on_the_advance.rb
         test/brr_recordings.rb
         test/all/vblank/original/test_pack_note_fall.rb
         test/all/vblank/original/test_pack_note_attenuation.rb

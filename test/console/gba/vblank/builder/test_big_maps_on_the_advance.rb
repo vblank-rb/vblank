@@ -44,6 +44,10 @@ class TestBigMapsOnTheAdvance < Minitest::Test
   # hands over to on pass 3.
   private def two_layers_between_areas(tinted: false, scene: nil)
     test = self
+    hall = scrambled(100, 80, seed: 5)
+    woods = scrambled(100, 80, seed: 9)
+    hall_arch = scrambled(100, 80, seed: 11, holes: true)
+    glade_trees = scrambled(100, 80, seed: 13, holes: true)
     program do
       screen :tiled
       test.tileset(self)
@@ -63,11 +67,11 @@ class TestBigMapsOnTheAdvance < Minitest::Test
       tint :blue, 20 if tinted
       declare = lambda do
         [background(:ground, tiles: { shrine: :ground, wilds: :wilds },
-                             map: { shrine: { hall: test.scrambled(100, 80, seed: 5) },
-                                    wilds: { woods: test.scrambled(100, 80, seed: 9) } }),
+                             map: { shrine: { hall: hall },
+                                    wilds: { woods: woods } }),
          background(:scenery, tiles: { shrine: :arches, wilds: :trees },
-                              map: { shrine: { hall_arch: test.scrambled(100, 80, seed: 11, holes: true) },
-                                     wilds: { glade_trees: test.scrambled(100, 80, seed: 13, holes: true) } })]
+                              map: { shrine: { hall_arch: hall_arch },
+                                     wilds: { glade_trees: glade_trees } })]
       end
       play = lambda do |ground, scenery|
         if pass == 5
