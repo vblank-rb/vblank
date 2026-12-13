@@ -32,10 +32,15 @@ module TiledTextGames
     b = Builder.new
     b.instance_eval do
       screen :tiled
-      blink = 1
-      draw_text "A", 100, 20, :white                       # always on: the control
-      draw_text "B", 140, 20, :white if blink == 1  # only while blink is 1
+      blink = var :blink, 1
+      var :state, 0
+      draw_text "A", 100, 20, :white # always on: the control
+      # Declared once, in a scene the loop dispatches (one nothing dispatches is built every pass).
+      scene :prompt do
+        draw_text "B", 140, 20, :white if blink == 1 # only while blink is 1
+      end
       game_loop do
+        call({ 0 => :prompt }, number: :state)
         if blink == 1
           blink = 0
         else
@@ -153,12 +158,16 @@ class TestTiledText < Minitest::Test
       screen :tiled
       shown = Array.new(3, 0)
       at = 0
-      draw_number shown[1], 100, 20, :white, digits: 1
-      draw_number shown[at], 120, 20, :white, digits: 1
+      item_one = 0
+      chosen = 0
+      draw_number item_one, 100, 20, :white, digits: 1
+      draw_number chosen, 120, 20, :white, digits: 1
       game_loop do
         shown[1] = 7
         shown[2] = 4
         at = 2
+        item_one = shown[1]
+        chosen = shown[at]
       end
     end
     s = game_player.run(prog, frames: 3).screen
@@ -166,9 +175,9 @@ class TestTiledText < Minitest::Test
     assert_glyph(s, "4", 120, 20, WHITE)
   end
 
-  # A game block written as plain Ruby, rewritten and built as a game is.
+  # A game block built as a game is, on the compiler.
   private def plain_ruby_program(&game)
-    VBlank::Cartridge::EvaluatedGame.new(VBlank::DSL::PlainRuby.rewrite(game, checked: false)).program
+    VBlank::Cartridge::EvaluatedGame.new(VBlank.game_block(game, plain_ruby: :compiled)).program
   end
 
   # --- text declared under a condition: a blinking prompt ---
@@ -176,7 +185,6 @@ class TestTiledText < Minitest::Test
   # A tiled glyph is not painted where the call sits — it is a sprite the console
   # redraws every frame from a list settled at build time — so an `if` around the
   # call has to reach the glyph itself, or a prompt written to blink stands still.
-
 
   # The first frame shows `blink` as 1 where the text is drawn from the pass before, and as 0
   # where it is drawn from the pass just ended (Testing#framework_drawing_lag).
@@ -199,13 +207,17 @@ class TestTiledText < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :tiled
-      blink = 1
-      if blink == 1
-        draw_text "A", 100, 20, :white
-      else
-        draw_text "B", 140, 20, :white
+      blink = var :blink, 1
+      var :state, 0
+      scene :prompt do
+        if blink == 1
+          draw_text "A", 100, 20, :white
+        else
+          draw_text "B", 140, 20, :white
+        end
       end
       game_loop do
+        call({ 0 => :prompt }, number: :state)
         if blink == 1
           blink = 0
         else

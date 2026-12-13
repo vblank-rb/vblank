@@ -5,32 +5,31 @@ require "test_helper"
 require VBlank.root.join("test/fixtures/scene_classes/title_screen").to_s
 require VBlank.root.join("test/fixtures/scene_classes/play_screen").to_s
 
-# A scene can be a plain class in its own file — the coarse-grained form of the multi-file
-# parts pattern. Each screen (TitleScreen, PlayScreen — separate files) takes the build,
-# declares its presentation in initialize, and exposes `update`. You wire them with the
-# ordinary verbs: construct each inside its `scene` block (so its sprites belong to that
-# scene) and pick one with `call`. No base class, no registrar, no magic — this test
-# proves only the active screen's presentation shows and only its update runs.
+# A scene can be a class in its own file (`class Title < VBlank::Scene`) — the coarse-grained
+# form of the multi-file parts pattern. Each screen (TitleScreen, PlayScreen — separate files)
+# declares its presentation in initialize, and exposes `update`. The game makes each with
+# `scene Klass` and runs the active one's `update` in the loop. This test proves only the active
+# screen's presentation shows and only its update runs.
 class TestSceneClassForm < Minitest::Test
   GREEN = Color.resolve(:green) # TitleScreen's marker
   CYAN = Color.resolve(:cyan)   # PlayScreen's marker
 
   private def program
+    title_class = SceneClassFixture::TitleScreen
+    play_class = SceneClassFixture::PlayScreen
     b = Builder.new
     b.instance_eval do
       screen :tiled
-      var :state, 0
-      scene :title do
-        screen_obj = SceneClassFixture::TitleScreen.new(self)
-        screen_obj.update
-      end
-      scene :play do
-        screen_obj = SceneClassFixture::PlayScreen.new(self)
-        screen_obj.update
-      end
+      state = var :state, 0
+      title = scene title_class
+      play = scene play_class
       game_loop do
         wait_vblank
-        call({ 0 => :title, 1 => :play }, number: :state)
+        if state == 0
+          title.update
+        else
+          play.update
+        end
       end
     end
     b.finalize_program
@@ -65,19 +64,21 @@ class TestSceneClassForm < Minitest::Test
 
   # The same program but starting in :play (state = 1).
   private def mutate_to_play
+    title_class = SceneClassFixture::TitleScreen
+    play_class = SceneClassFixture::PlayScreen
     b = Builder.new
     b.instance_eval do
       screen :tiled
-      var :state, 1
-      scene :title do
-        SceneClassFixture::TitleScreen.new(self).update
-      end
-      scene :play do
-        SceneClassFixture::PlayScreen.new(self).update
-      end
+      state = var :state, 1
+      title = scene title_class
+      play = scene play_class
       game_loop do
         wait_vblank
-        call({ 0 => :title, 1 => :play }, number: :state)
+        if state == 0
+          title.update
+        else
+          play.update
+        end
       end
     end
     b.finalize_program

@@ -1781,6 +1781,11 @@ module VBlank
 
     def share_slots_across_routines = @share_slots_across_routines != false
 
+    # Whether this builder makes a data pack's unpacking. data_packs.rb turns
+    # share_slots_across_routines off on that builder alone, so it is how the unpacking's builder
+    # is told from a game's.
+    def unpacking_builder? = !share_slots_across_routines
+
     # The number a data pack's part in pieces is handed as its piece (Builder::DataPacks), or nil.
     # The routine's code hands it on as it is (a method's parameter, a field of the part), since a
     # slot's `piece(number)` asks for this very value and refuses a copy of it.

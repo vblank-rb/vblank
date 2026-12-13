@@ -66,10 +66,31 @@ class TestTextMissingCharacter < Minitest::Test
     assert_equal lit("LIVES 3", 40), drawn
   end
 
-  # A heredoc's lines are words too, made while the game is built, so a game number put into them
-  # is refused as a one-line String's is.
-  def test_a_game_number_put_into_a_heredoc_is_a_friendly_error
-    error = assert_raises(VBlank::DSL::PlainRuby::Refused) do
+  # A heredoc's lines are words like a one-line String's: a game number put into them is drawn as
+  # the number it holds on that pass.
+  def test_a_game_number_put_into_a_heredoc_draws_the_live_number
+    game = program do
+      screen :bitmap
+      hp = 3
+      game_loop do
+        words = <<~WORDS
+          HP #{hp} LEFT
+        WORDS
+        draw_text words, 0, 0, :white
+        hp -= 1
+      end
+    end
+    first = game_player.run(game, frames: 1).screen
+    later = game_player.run(game, frames: 2).screen
+    white = VBlank::Graphics::Color.resolve(:white)
+    drawn = ->(shown) { Array.new(7) { |y| Array.new(70) { |x| shown.pixel(x, y) == white } } }
+
+    refute_equal drawn.call(first), drawn.call(later), "the number the heredoc shows changes as the game plays"
+  end
+
+  # `chomp` of words the game works out is not built, and says so.
+  def test_chomp_on_a_heredoc_holding_a_game_number_is_refused
+    error = assert_raises(VBlank::RubyCompiler::Refused) do
       program do
         screen :bitmap
         hp = 3
@@ -83,8 +104,7 @@ class TestTextMissingCharacter < Minitest::Test
       end
     end
 
-    assert_match(/`\#\{\.\.\.\}`/, error.message)
-    assert_match(/draw_number/, error.message)
+    assert_match(/`chomp` on text the game works out cannot run on the console/, error.message)
   end
 
   # ...and a plain number in a heredoc is Ruby's, worked out while building.
@@ -93,12 +113,10 @@ class TestTextMissingCharacter < Minitest::Test
       screen :bitmap
       lives = 3
       level = 2
-      game_loop do
-        words = <<~WORDS.chomp
-          LIVES #{lives} LV #{level}
-        WORDS
-        draw_text words, 0, 0, :white
-      end
+      words = <<~WORDS.chomp
+        LIVES #{lives} LV #{level}
+      WORDS
+      game_loop { draw_text words, 0, 0, :white }
     end
     shown = game_player.run(game, frames: 2).screen
     white = VBlank::Graphics::Color.resolve(:white)

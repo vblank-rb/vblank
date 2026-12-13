@@ -6,11 +6,10 @@ require "test_helper"
 # Same shape as TitleScreen — a plain object that takes the build, declares its presentation
 # in initialize, and exposes `update`.
 module SceneClassFixture
-  class PlayScreen
-    def initialize(build)
-      @build = build
-      build.image(:play_dot, "#" => :cyan) { "########\n" * 8 }
-      @dot = build.sprite(:play_dot, at: [20, 40])
+  class PlayScreen < VBlank::Scene
+    def initialize
+      image(:play_dot, "#" => :cyan) { "########\n" * 8 }
+      @dot = sprite(:play_dot, at: [20, 40])
     end
 
     def update
