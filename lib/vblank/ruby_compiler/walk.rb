@@ -1610,6 +1610,7 @@ end
         return made unless made.equal?(NOT_MADE)
         return bounds_asked_against_thing(node, receiver, arguments) if bounds_given_thing?(receiver, name, arguments, keywords)
         return made_argument_call(node, receiver, name, arguments, keywords) if any_given?(arguments, keywords) { |given| holds_made?(given) }
+        return Calls.apply(receiver, name, arguments, keywords) if library_record_class_asked_to_make?(receiver, name, arguments, keywords)
 
         # A part's own operators are its class's.
         if (!made_or_setup?(receiver) && [receiver, *arguments].any? { |given| played?(given) }) || Arithmetic.rounds_toward_zero?(@settings, name)
@@ -1647,6 +1648,8 @@ end
         return receiver.each_slice(arguments.first).to_a if each_slice_of_known?(node, receiver, name, arguments)
         # `to_h` with no block on an Array of pairs the game wrote is the Hash of them.
         return receiver.to_h if to_h_of_known_pairs?(node, receiver, name, arguments)
+        # `to_h` with no block on a record setup made (a Data) is the Hash of its members.
+        return Places.members_of(receiver) if to_h_of_a_record?(node, receiver, name, arguments)
         # `times` with no block on a whole number the game wrote is the numbers below it, a Range.
         return (0...receiver) if times_without_block?(node, receiver, name, arguments)
         # `approach` of a number the game wrote, toward a number it wrote: one step, worked out now.
@@ -1739,6 +1742,12 @@ end
           receiver.all? { |pair| pair.instance_of?(Array) && pair.size == 2 && pair.none? { |part| played?(part) } }
       end
 
+      # Is this `to_h` of a Data setup made, given no block, which answers as Data does?
+      def to_h_of_a_record?(node, receiver, name, arguments)
+        name == :to_h && arguments.empty? && receiver.is_a?(Data) && node.is_a?(Prism::CallNode) && node.block.nil? &&
+          !played?(receiver) && method_of(receiver, :to_h)&.owner.equal?(Data)
+      end
+
       # Is this `each_slice` of an Array the game wrote, given a row length and no block?
       def each_slice_of_known?(node, receiver, name, arguments)
         name == :each_slice && receiver.instance_of?(Array) && arguments.one? && arguments.first.is_a?(Integer) &&
@@ -1777,6 +1786,14 @@ end
       # game works out among it?
       def library_record?(receiver)
         receiver.is_a?(Data) && receiver.class.name.to_s.start_with?("VBlank::") && !played?(receiver)
+      end
+
+      # Is this `new` of a record class (a Data) of VBlank's own, given only numbers, flags and
+      # names, which the game may work out? The record holds what it is given, as Ruby makes it
+      # (`MapCell::Cell`).
+      def library_record_class_asked_to_make?(receiver, name, arguments, keywords)
+        name == :new && receiver.is_a?(Class) && receiver < Data && receiver.name.to_s.start_with?("VBlank::") &&
+          !any_given?(arguments, keywords) { |given| !(given.is_a?(DSL::Value) || given.is_a?(DSL::Condition) || [Numeric, Symbol, true, false, nil].any? { |kind| kind === given }) } # rubocop:disable Style/CaseEquality -- a value or a class
       end
 
       # Is +name+ `new` asked of one of VBlank's own classes, which holds the numbers it is given as
