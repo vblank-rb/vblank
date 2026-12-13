@@ -28,8 +28,8 @@ module InsideGames
     b.instance_eval do
       tear_free ? (screen mode, tear_free: true, colors: colours) : (screen mode)
       image :bars, width: 2, height: 4, data: BARS
+      instance_exec(&block)
     end
-    b.instance_eval(&block)
     b.finalize_program
     b.program
   end

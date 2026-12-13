@@ -10,8 +10,7 @@ class TestVariableWidths < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      instance_eval(&game)
-      game_loop { wait_vblank }
+      instance_exec(&game)
     end
     b.finalize_program
     game_player.run(b.program, frames: 3)
@@ -20,11 +19,14 @@ class TestVariableWidths < Minitest::Test
   def test_a_byte_wraps_with_its_sign_as_a_list_slot_does
     run = played do
       x = var :x, 100, width: :byte
-      x += 100
       copy_of = var :copy_of, 0
-      copy_of = x
       y = var :y, 200 - 73, width: :byte
+      x += 100
       y += 1
+      game_loop do
+        copy_of = x
+        halt
+      end
     end
 
     assert_equal(-56, run[:x], "100 + 100 kept in a byte")
@@ -37,6 +39,7 @@ class TestVariableWidths < Minitest::Test
       x = var :x, 30_000, width: :half
       y = var :y, 10_000, width: :half
       x += y
+      game_loop { halt }
     end
 
     assert_equal(-25_536, run[:x])
@@ -46,19 +49,22 @@ class TestVariableWidths < Minitest::Test
   def test_every_change_of_a_kept_variable_wraps
     run = played do
       lowest = var :lowest, -128, width: :byte
-      lowest.flip!
       other = var :other, -128, width: :byte
-      other.abs!
       taken = var :taken, -128, width: :byte
       n = var :n, 1
-      if n == 1
-        taken -= 1
-      end
       summed = var :summed, 0, width: :byte
-      if n == 2
-        summed = 1
-      else
-        summed = n + 127
+      game_loop do
+        lowest.flip!
+        other.abs!
+        if n == 1
+          taken -= 1
+        end
+        if n == 2
+          summed = 1
+        else
+          summed = n + 127
+        end
+        halt
       end
     end
 
@@ -73,15 +79,18 @@ class TestVariableWidths < Minitest::Test
       x = var :x, -3, width: :byte
       y = var :y, -300, width: :half
       seen = var :seen, 0
-      seen += 1 if x == -3
-      seen += 2 if x < 0
-      seen += 4 if x < 5
-      seen += 8 if x > -4
-      seen += 16 if y < x
-      seen += 32 if y == -300
-      seen += 64 if y >= 0
-      seen += 128 if x + y == -303
-      seen += 256 if x != 253
+      game_loop do
+        seen += 1 if x == -3
+        seen += 2 if x < 0
+        seen += 4 if x < 5
+        seen += 8 if x > -4
+        seen += 16 if y < x
+        seen += 32 if y == -300
+        seen += 64 if y >= 0
+        seen += 128 if x + y == -303
+        seen += 256 if x != 253
+        halt
+      end
     end
 
     assert_equal 1 + 2 + 4 + 8 + 16 + 32 + 128 + 256, run[:seen]
@@ -96,12 +105,15 @@ class TestVariableWidths < Minitest::Test
       d = var :d, 0x1235, width: :half
       e = var :e, 0x2234, width: :half
       seen = var :seen, 0
-      seen += 1 if a == same
-      seen += 2 if a != b
-      seen += 4 if a == b
-      seen += 8 if c == d
-      seen += 16 if c != e
-      seen += 32 if c != d
+      game_loop do
+        seen += 1 if a == same
+        seen += 2 if a != b
+        seen += 4 if a == b
+        seen += 8 if c == d
+        seen += 16 if c != e
+        seen += 32 if c != d
+        halt
+      end
     end
 
     assert_equal 1 + 2 + 16 + 32, run[:seen]
@@ -110,15 +122,18 @@ class TestVariableWidths < Minitest::Test
   def test_turning_a_kept_variable_negative_keeps_its_width
     run = played do
       a = var :a, 5, width: :byte
-      a = -a
       b = var :b, -300, width: :half
-      b.flip!
       c = var :c, 256, width: :half
-      c = -c
       d = var :d, -128, width: :byte
-      d = -d
       e = var :e, -32_768, width: :half
-      e = -e
+      game_loop do
+        a = -a
+        b.flip!
+        c = -c
+        d = -d
+        e = -e
+        halt
+      end
     end
 
     assert_equal(-5, run[:a])
@@ -135,17 +150,20 @@ class TestVariableWidths < Minitest::Test
       c = var :c, -7, width: :byte
       d = var :d, 9, width: :byte
       over = var :over, 0, width: :half
-      over = a * b
       under = var :under, 0, width: :half
-      under = c * d
       byte = var :byte, 0, width: :byte
-      byte = c * a
       masked = var :masked, 0, width: :half
-      masked = (a & 0xff) * d
       written = var :written, 0, width: :half
-      written = a * 1000
       none = var :none, 0, width: :half
-      none = a * 0
+      game_loop do
+        over = a * b
+        under = c * d
+        byte = c * a
+        masked = (a & 0xff) * d
+        written = a * 1000
+        none = a * 0
+        halt
+      end
     end
 
     assert_equal(-5536, run[:over], "60000 kept in a half")
@@ -161,11 +179,14 @@ class TestVariableWidths < Minitest::Test
       a = var :a, 0x1234, width: :half
       b = var :b, -256, width: :half
       x = var :x, 0, width: :half
-      x = a ^ b
       y = var :y, 0, width: :half
-      y = a & b
       z = var :z, 0, width: :half
-      z = a | b
+      game_loop do
+        x = a ^ b
+        y = a & b
+        z = a | b
+        halt
+      end
     end
 
     assert_equal(0x1234 ^ -256, run[:x])
@@ -180,17 +201,20 @@ class TestVariableWidths < Minitest::Test
       first = var :first, 2, width: :half
       small = var :small, 5, width: :byte
       high = var :high, 0
-      high = slots[first + 3]
       low = var :low, 0
-      low = slots[small - 2]
       plain = var :plain, 0
-      plain = slots[small]
-      slots[first + 4] = 99
-      slots[small - 5] = 77
       after = var :after, 0
-      after = slots[6]
       start = var :start, 0
-      start = slots[0]
+      game_loop do
+        high = slots[first + 3]
+        low = slots[small - 2]
+        plain = slots[small]
+        slots[first + 4] = 99
+        slots[small - 5] = 77
+        after = slots[6]
+        start = slots[0]
+        halt
+      end
     end
 
     assert_equal 50, run[:high]
@@ -209,7 +233,10 @@ class TestVariableWidths < Minitest::Test
           6.times { |i| slots.push(i) }
           first = var :first, at, width: :half
           read = var :read, 0
-          read = slots[first + added]
+          game_loop do
+            read = slots[first + added]
+            halt
+          end
         end
       end
 
@@ -229,13 +256,16 @@ class TestVariableWidths < Minitest::Test
       slots.push(10)
       slots.push(11)
       read = var :read, 0
-      read = slots[at]
       looked = var :looked, 0
-      looked = steps[at]
       total = var :total, 0
-      repeat(at) { total += 1 }
-      draw_rect_at far, at, at, at, :red
-      draw_number :far, 10, 10, :white, digits: 2
+      game_loop do
+        read = slots[at]
+        looked = steps[at]
+        repeat(at) { total += 1 }
+        draw_rect_at far, at, at, at, :red
+        draw_number :far, 10, 10, :white, digits: 2
+        halt
+      end
     end
 
     assert_equal 11, run[:read]
@@ -270,7 +300,7 @@ class TestVariableWidths < Minitest::Test
     error = assert_raises(ArgumentError) do
       played do
         x = var :x, 0, width: :byte
-        x = 300
+        game_loop { x = 300 }
       end
     end
     assert_match(/:x/, error.message)

@@ -10,8 +10,8 @@ class TestPlaces < Minitest::Test
     b.instance_eval do
       screen :bitmap, tear_free: tear_free
       image(:wall, "#" => :white) { picture }
+      instance_exec(&block)
     end
-    b.instance_eval(&block)
     b.finalize_program
     b.program
   end

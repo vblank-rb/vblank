@@ -62,7 +62,7 @@ class TestTimers < Minitest::Test
       marks = { fires: var(:fires, 0), last_fire: var(:last_fire, 0), frame: frame }
       game_loop do
         wait_vblank
-        frame += 1
+        frame.increase!(1)
         instance_exec(marks, &body)
         halt if frame >= frames
       end
@@ -73,7 +73,7 @@ class TestTimers < Minitest::Test
 
   def test_after_fires_exactly_once
     i = run_for(20) do |marks|
-      after(5) { marks[:fires] += 1 }
+      after(5) { marks[:fires].increase!(1) }
     end
     assert_equal 1, i[:fires], "after(5) should fire exactly once across 20 frames"
   end
@@ -81,8 +81,8 @@ class TestTimers < Minitest::Test
   def test_after_fires_on_the_nth_frame
     i = run_for(20) do |marks|
       after(5) do
-        marks[:fires] += 1
-        marks[:last_fire] = marks[:frame] # capture which frame it fired on
+        marks[:fires].increase!(1)
+        marks[:last_fire].store!(marks[:frame]) # capture which frame it fired on
       end
     end
     assert_equal 5, i[:last_fire], "after(5) should fire on the 5th frame"
@@ -92,7 +92,7 @@ class TestTimers < Minitest::Test
   # never reach n. Reaching n exactly once proves the counter is hoisted to boot.
   def test_after_does_not_fire_before_its_time
     i = run_for(3) do |marks|
-      after(5) { marks[:fires] += 1 }
+      after(5) { marks[:fires].increase!(1) }
     end
     assert_equal 0, i[:fires], "after(5) shouldn't fire within the first 3 frames"
   end
@@ -101,14 +101,14 @@ class TestTimers < Minitest::Test
 
   def test_every_fires_on_each_multiple
     i = run_for(12) do |marks|
-      every(3) { marks[:fires] += 1 }
+      every(3) { marks[:fires].increase!(1) }
     end
     assert_equal 4, i[:fires], "every(3) over 12 frames should fire on 3,6,9,12"
   end
 
   def test_every_one_fires_each_frame
     i = run_for(7) do |marks|
-      every(1) { marks[:fires] += 1 }
+      every(1) { marks[:fires].increase!(1) }
     end
     assert_equal 7, i[:fires], "every(1) should fire every frame"
   end
@@ -119,8 +119,8 @@ class TestTimers < Minitest::Test
     # 1 second is 60 frames, so it should fire on the 60th.
     i = run_for(80) do |marks|
       after(1, :seconds) do
-        marks[:fires] += 1
-        marks[:last_fire] = marks[:frame]
+        marks[:fires].increase!(1)
+        marks[:last_fire].store!(marks[:frame])
       end
     end
     assert_equal 1, i[:fires]
@@ -130,7 +130,7 @@ class TestTimers < Minitest::Test
   def test_every_seconds_can_be_fractional
     # Half a second is 30 frames -> fires on 30 and 60.
     i = run_for(60) do |marks|
-      every(0.5, :seconds) { marks[:fires] += 1 }
+      every(0.5, :seconds) { marks[:fires].increase!(1) }
     end
     assert_equal 2, i[:fires], "every(0.5, :seconds) should fire on frames 30 and 60"
   end
@@ -149,7 +149,7 @@ class TestTimers < Minitest::Test
       b = var :b, 0
       game_loop do
         wait_vblank
-        frame += 1
+        frame.increase!(1)
         every(2) { a += 1 } # 2,4,6,8,10 -> 5
         every(5) { b += 1 } # 5,10 -> 2
         halt if frame >= 10

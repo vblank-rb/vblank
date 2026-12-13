@@ -15,20 +15,20 @@ module TextPlacementGames
 
   # A proportional demo font, both glyphs 5 tall, each lighting its leftmost column in
   # every row — so "where does this glyph start" is one pixel to look at.
-  private def define_demo_font(builder)
-    builder.instance_eval do
-      font :vari do
-        glyph "I", "#\n#\n#\n#\n#"
-        glyph "M", "#...#\n##.##\n#.#.#\n#...#\n#...#"
-      end
+  # Public: the game blocks below call it back as `test.define_demo_font(self)`.
+  def define_demo_font(builder)
+    builder.font :vari do
+      glyph "I", "#\n#\n#\n#\n#"
+      glyph "M", "#...#\n##.##\n#.#.#\n#...#\n#...#"
     end
   end
 
   # "IM" in the demo font, centred on a tiled screen.
   private def tiled_vari_program
+    test = self
     b = VBlank::Builder.new
-    define_demo_font(b)
     b.instance_eval do
+      test.define_demo_font(self)
       screen :tiled
       draw_text "IM", :center, Y, :white, font: :vari
       game_loop { halt }
@@ -83,13 +83,14 @@ class TestTextPlacement < Minitest::Test
 
   # Run a bitmap program that declares the demo font, and hand back its screen.
   private def bitmap_screen(&block)
+    test = self
     b = Builder.new
-    define_demo_font(b)
     b.instance_eval do
+      test.define_demo_font(self)
       screen :bitmap
       clear_screen :black
+      instance_exec(&block)
     end
-    b.instance_eval(&block)
     b.finalize_program
     @built = b.program
     game_player.run(@built).screen
@@ -222,9 +223,10 @@ class TestTextPlacement < Minitest::Test
 
   def test_text_width_is_what_the_screen_will_really_draw
     measured = []
+    test = self
     b = Builder.new
-    define_demo_font(b)
     b.instance_eval do
+      test.define_demo_font(self)
       screen :bitmap
       measured << text_width("IM", font: :vari)
       measured << text_width("", font: :vari)
@@ -236,9 +238,10 @@ class TestTextPlacement < Minitest::Test
 
   def test_text_width_on_a_tiled_screen_is_the_same_as_on_a_bitmap_one
     measured = nil
+    test = self
     b = Builder.new
-    define_demo_font(b)
     b.instance_eval do
+      test.define_demo_font(self)
       screen :tiled
       measured = text_width("IM", font: :vari)
     end

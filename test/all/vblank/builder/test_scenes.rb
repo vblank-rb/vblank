@@ -289,14 +289,16 @@ class TestScenes < Minitest::Test
   end
 
   def test_a_hash_of_scenes_and_funcs_together_is_a_friendly_error
-    builder = Builder.new
-    builder.instance_eval do
-      state = 0
-      scene(:title) { state = 1 }
-      func(:reset) { state = 0 }
-      game_loop { call({ 0 => :title, 1 => :reset }, number: state) }
+    error = assert_raises(ArgumentError) do
+      builder = Builder.new
+      builder.instance_eval do
+        state = 0
+        scene(:title) { state = 1 }
+        func(:reset) { state = 0 }
+        game_loop { call({ 0 => :title, 1 => :reset }, number: state) }
+      end
+      builder.finalize_program
     end
-    error = assert_raises(ArgumentError) { builder.finalize_program }
 
     assert_match(/scenes and other routines together/, error.message)
   end
@@ -344,39 +346,45 @@ class TestScenes < Minitest::Test
   end
 
   def test_a_hash_naming_a_scene_never_declared_is_a_friendly_error
-    builder = Builder.new
-    builder.instance_eval do
-      state = 0
-      scene(:menu) { state = 1 }
-      game_loop { call({ 0 => :menu, 1 => :options }, number: state) }
+    error = assert_raises(ArgumentError) do
+      builder = Builder.new
+      builder.instance_eval do
+        state = 0
+        scene(:menu) { state = 1 }
+        game_loop { call({ 0 => :menu, 1 => :options }, number: state) }
+      end
+      builder.finalize_program
     end
-    error = assert_raises(ArgumentError) { builder.finalize_program }
 
     assert_match(/scene :options is picked but never declared/, error.message)
   end
 
   # `number:` named by the variable's name gets the checks the variable itself gets.
   def test_a_hash_of_scenes_picked_by_a_variable_of_names_is_a_friendly_error
-    builder = Builder.new
-    builder.instance_eval do
-      var :mode, :title
-      scene(:title) {}
-      scene(:play) {}
-      game_loop { call({ 0 => :title, 1 => :play }, number: :mode) }
+    error = assert_raises(ArgumentError) do
+      builder = Builder.new
+      builder.instance_eval do
+        var :mode, :title
+        scene(:title) {}
+        scene(:play) {}
+        game_loop { call({ 0 => :title, 1 => :play }, number: :mode) }
+      end
+      builder.finalize_program
     end
-    error = assert_raises(ArgumentError) { builder.finalize_program }
 
     assert_match(/holds names/, error.message)
   end
 
   def test_a_hash_of_scenes_picked_by_a_name_that_is_no_variable_is_a_friendly_error
-    builder = Builder.new
-    builder.instance_eval do
-      var :state, 0
-      scene(:title) {}
-      game_loop { call({ 0 => :title }, number: :stat) }
+    error = assert_raises(ArgumentError) do
+      builder = Builder.new
+      builder.instance_eval do
+        var :state, 0
+        scene(:title) {}
+        game_loop { call({ 0 => :title }, number: :stat) }
+      end
+      builder.finalize_program
     end
-    error = assert_raises(ArgumentError) { builder.finalize_program }
 
     assert_match(/no variable :stat/, error.message)
   end
@@ -384,30 +392,33 @@ class TestScenes < Minitest::Test
   # A `case` on a Symbol is plain Ruby, answered while the game is built: :state is not 0, so
   # nothing is picked and no dispatch is made.
   def test_a_plain_case_on_a_symbol_does_not_pick_a_scene
-    builder = Builder.new
-    builder.instance_eval do
-      var :state, 0
-      scene(:title) {}
-      game_loop do
-        case :state
-        when 0 then call :title
+    error = assert_raises(VBlank::RubyCompiler::Refused) do
+      Builder.new.instance_eval do
+        var :state, 0
+        scene(:title) {}
+        game_loop do
+          case :state
+          when 0 then call :title
+          end
         end
       end
     end
-    builder.finalize_program
 
-    refute_includes builder.program.walk.map(&:kind), :case
+    assert_match(/cannot run a scene/, error.message)
+    assert_match(/not a Symbol/, error.message)
   end
 
   def test_a_func_declared_after_a_hash_with_a_scenes_name_is_a_friendly_error
-    builder = Builder.new
-    builder.instance_eval do
-      state = 0
-      scene(:title) { state = 0 }
-      game_loop { call({ 0 => :title }, number: state) }
-      func(:title) { state = 0 }
+    error = assert_raises(ArgumentError) do
+      builder = Builder.new
+      builder.instance_eval do
+        state = 0
+        scene(:title) { state = 0 }
+        game_loop { call({ 0 => :title }, number: state) }
+        func(:title) { state = 0 }
+      end
+      builder.finalize_program
     end
-    error = assert_raises(ArgumentError) { builder.finalize_program }
 
     assert_match(/both a scene and a func/, error.message)
   end
@@ -473,22 +484,24 @@ class TestScenes < Minitest::Test
   # A func declared below the `case`, named as a scene it picks, would have been what `call`
   # ran: the build stops rather than run the scene in its place.
   def test_a_func_declared_after_a_plain_case_with_a_scenes_name_is_a_friendly_error
-    builder = Builder.new
-    builder.instance_eval do
-      state = 0
-      ran = 0
-      scene(:title) { ran += 1 }
-      game_loop do
-        case state
-        when 0 then call :title
+    error = assert_raises(ArgumentError) do
+      builder = Builder.new
+      builder.instance_eval do
+        state = 0
+        ran = 0
+        scene(:title) { ran += 1 }
+        game_loop do
+          case state
+          when 0 then call :title
+          end
+        end
+        func(:title) do
+          ran += 1000
+          state = 0
         end
       end
-      func(:title) do
-        ran += 1000
-        state = 0
-      end
+      builder.finalize_program
     end
-    error = assert_raises(ArgumentError) { builder.finalize_program }
 
     assert_match(/both a scene and a func/, error.message)
   end
@@ -496,38 +509,43 @@ class TestScenes < Minitest::Test
   # A `case` whose value is read is the chain of tests, so a scene called there is refused, not
   # made the dispatch with no value to give.
   def test_a_plain_case_whose_value_is_read_does_not_pick_a_scene
-    builder = Builder.new
-    builder.instance_eval do
-      state = 0
-      scene(:title) { state = 0 }
-      game_loop do
-        picked = (case state
-                  when 0 then call :title
-                  end)
+    error = assert_raises(VBlank::RubyCompiler::Refused) do
+      builder = Builder.new
+      builder.instance_eval do
+        state = 0
+        scene(:title) { state = 0 }
+        game_loop do
+          picked = (case state
+                    when 0 then call :title
+                    end)
+        end
       end
+      builder.finalize_program
     end
-    error = assert_raises(ArgumentError) { builder.finalize_program }
 
-    assert_match(/names a scene/, error.message)
+    assert_match(/cannot run a scene/, error.message)
+    assert_match(/value is used/, error.message)
   end
 
   # A scene is picked by a game variable. A `case` on a working-out is a chain of tests, and a
   # scene named there is a friendly error saying what to write.
   def test_a_scene_called_from_a_case_on_a_working_out_is_a_friendly_error
-    builder = Builder.new
-    builder.instance_eval do
-      state = 0
-      scene(:title) { state = 1 }
-      game_loop do
-        case state + 1
-        when 1 then call :title
+    error = assert_raises(VBlank::RubyCompiler::Refused) do
+      builder = Builder.new
+      builder.instance_eval do
+        state = 0
+        scene(:title) { state = 1 }
+        game_loop do
+          case state + 1
+          when 1 then call :title
+          end
         end
       end
+      builder.finalize_program
     end
-    error = assert_raises(ArgumentError) { builder.finalize_program }
 
-    assert_match(/names a scene/, error.message)
-    assert_match(/case state/, error.message)
+    assert_match(/cannot run a scene/, error.message)
+    assert_match(/worked out/, error.message)
   end
 
   # ========================================================================
@@ -671,5 +689,4 @@ class TestScenes < Minitest::Test
     error = assert_raises(ArgumentError) { Builder.new.instance_eval { scene(:title, 5, speed: 2) { wait_vblank } } }
     assert_match(/`scene :title` was given 5, speed: 2\. A scene block takes its name/, error.message)
   end
-
 end

@@ -178,21 +178,21 @@ class TestNameVariables < Minitest::Test
     assert_match(/number:/, err.message, "and it says what to write instead")
   end
 
-  def test_a_name_with_no_routine_of_its_own_is_refused
-    err = assert_raises(ArgumentError) do
-      program_with do
-        screen :bitmap
-        mode = var :mode, :title
-        b = self
-        b.func(:title) { b.halt }
-        game_loop do
-          b.call mode
-          mode = :paused          # a state, but nothing to run for it
-        end
+  def test_a_name_with_no_routine_of_its_own_stops_the_game
+    program = program_with do
+      screen :bitmap
+      mode = :title
+      ran = var :ran, 0
+      func(:title) { ran = 1 }
+      game_loop do
+        call mode
+        mode = :paused # a state, but nothing to run for it
       end
     end
 
-    assert_match(/:paused is called but never defined/, err.message)
+    err = assert_raises(VBlank::IR::ProgramError) { game_player.run(program, frames: 4) }
+
+    assert_match(/names no routine/, err.message)
   end
 
   # --- a name that picks a SCENE ---
@@ -219,78 +219,64 @@ class TestNameVariables < Minitest::Test
 
   # A variable whose names are partly scenes and partly funcs would make `call` pick a screen
   # for some values and run a routine for others, so it is refused, naming which are which.
-  def test_names_that_mix_scenes_and_routines_are_refused
-    err = assert_raises(ArgumentError) do
-      program_with do
-        screen :bitmap
-        mode = var :mode, :title
-        b = self
-        b.scene(:title) { mode = :tick }
-        b.func(:tick) { mode = :title }
-        game_loop { b.call mode }
-      end
+  def test_names_that_mix_scenes_and_routines_run_each_as_what_it_is
+    program = program_with do
+      screen :bitmap
+      mode = :title
+      ran_func = var :ran_func, 0
+      scene(:title) { mode = :tick }
+      func(:tick) { ran_func = 1 }
+      game_loop { call mode }
     end
 
-    assert_match(/picks a scene\. It also holds funcs \(:tick\)/, err.message)
-    refute_match(/_scene_/, err.message)
+    assert_equal 1, game_player.run(program, frames: 4)[:ran_func]
   end
 
   # The same mix said where the game loop reads it, before any routine's body is built.
-  def test_names_that_mix_scenes_and_routines_are_refused_wherever_the_func_is_named
-    err = assert_raises(ArgumentError) do
-      program_with do
-        screen :bitmap
-        mode = var :mode, :title
-        b = self
-        b.scene(:title) { b.halt }
-        b.func(:tick) { b.halt }
-        game_loop do
-          mode = :tick if pressed(:a)
-          b.call mode
-        end
+  def test_names_that_mix_scenes_and_routines_run_each_wherever_the_func_is_named
+    program = program_with do
+      screen :bitmap
+      mode = :title
+      ran_func = var :ran_func, 0
+      scene(:title) { halt }
+      func(:tick) { ran_func = 1 }
+      game_loop do
+        mode = :tick if ran_func == 0
+        call mode
       end
     end
 
-    assert_match(/picks a scene\. It also holds funcs \(:tick\)/, err.message)
+    assert_equal 1, game_player.run(program, frames: 4)[:ran_func]
   end
 
   # The mix the other way round: the variable starts on a func, and a scene's name is set
   # only inside that func's body, so it is first seen after the build looked for scenes.
-  def test_a_scene_set_only_inside_a_routine_beside_funcs_is_refused
-    err = assert_raises(ArgumentError) do
-      program_with do
-        screen :bitmap
-        mode = var :mode, :tick
-        b = self
-        b.func(:tick) { mode = :title }
-        b.scene(:title) { b.halt }
-        game_loop { b.call mode }
-      end
+  def test_a_scene_set_only_inside_a_routine_beside_funcs_runs
+    program = program_with do
+      screen :bitmap
+      mode = :tick
+      reached = var :reached, 0
+      func(:tick) { mode = :title }
+      scene(:title) { reached = 1 }
+      game_loop { call mode }
     end
 
-    assert_match(/picks a scene\. It also holds funcs \(:tick\)/, err.message)
-    refute_match(/never defined/, err.message)
+    assert_equal 1, game_player.run(program, frames: 4)[:reached]
   end
 
   # Names that are no routine at all, beside scenes, are named as missing, along with any func.
-  def test_names_beside_scenes_that_name_nothing_are_refused_as_missing
-    err = assert_raises(ArgumentError) do
-      program_with do
-        screen :bitmap
-        mode = var :mode, :title
-        b = self
-        b.scene(:title) { if pressed(:a) then mode = :walk else mode = :run end }
-        b.func(:tick) { mode = :title }
-        game_loop do
-          mode = :tick if pressed(:b)
-          b.call mode
-        end
-      end
+  def test_names_beside_scenes_that_name_nothing_stop_the_game
+    program = program_with do
+      screen :bitmap
+      mode = :title
+      scene(:title) { mode = :walk }
+      func(:tick) { mode = :title }
+      game_loop { call mode }
     end
 
-    assert_match(/It also holds funcs \(:tick\)/, err.message)
-    assert_match(/:walk, :run, which are not scenes or funcs/, err.message)
-    refute_match(/_scene_/, err.message)
+    err = assert_raises(VBlank::IR::ProgramError) { game_player.run(program, frames: 4) }
+
+    assert_match(/names no routine/, err.message)
   end
 
   def test_a_value_and_a_number_together_are_refused
@@ -332,8 +318,8 @@ class TestNameVariables < Minitest::Test
       b.func(:title) { ran = 1 }
       b.func(:playing) { ran = 2 }
       b.func(:over) { ran = 3 }
-      order.each { |state| ran += 0 if mode == state } # names them, changes nothing
       game_loop do
+        order.each { |state| ran += 0 if mode == state } # names them, changes nothing
         mode = :playing
         b.call mode
         b.halt

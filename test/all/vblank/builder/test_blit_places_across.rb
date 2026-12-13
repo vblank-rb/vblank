@@ -65,8 +65,8 @@ class TestBlitPlacesAcross < Minitest::Test
     builder.instance_eval do
       screen :bitmap
       image(:mark, "." => :transparent, "#" => :red) { PATTERN }
+      instance_exec(&game)
     end
-    builder.instance_eval(&game)
     builder.finalize_program
     game_player.run(builder.program, frames: frames).screen
   end

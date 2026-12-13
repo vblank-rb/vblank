@@ -22,8 +22,8 @@ class TestDrawRectAtClipping < Minitest::Test
     b = Builder.new
     b.instance_eval do
       tear_free ? (screen :bitmap, tear_free: true, colors: [:black, :red]) : (screen :bitmap)
+      instance_exec(&block)
     end
-    b.instance_eval(&block)
     b.finalize_program
     b.program
   end

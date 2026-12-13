@@ -11,11 +11,22 @@ module VBlank
     # Only the blocks of the test folders named in DIRECTORIES are built here. The others are still
     # rewritten (RewrittenBlocks), and each folder moves over once its tests pass on the compiler.
     module CompiledBlocks
-      # The test folders, from the repository's root, whose blocks are built on the compiler. Each
-      # names the folder itself, not the folders inside it.
+      # The test folders and test files, from the repository's root, whose blocks are built on the
+      # compiler. A folder entry names the folder itself, not the folders inside it.
       DIRECTORIES = %w[
         test/all
         test/all/tools
+        test/all/vblank/builder/test_text_placement.rb
+        test/all/vblank/builder/test_save_data.rb
+        test/all/vblank/builder/test_variable_widths.rb
+        test/all/vblank/builder/test_timers.rb
+        test/all/vblank/builder/test_draw_rect_at_clipping.rb
+        test/all/vblank/builder/test_scenes.rb
+        test/all/vblank/builder/test_name_variables.rb
+        test/all/vblank/builder/test_blit_places_across.rb
+        test/all/vblank/builder/test_draw_column_at.rb
+        test/all/vblank/builder/test_inside.rb
+        test/all/vblank/builder/test_places.rb
         test/all/vblank/console
         test/all/vblank/effects/packs
         test/all/vblank/ir/backends/reference
@@ -49,8 +60,13 @@ module VBlank
       # Is the +block+ written in one of DIRECTORIES?
       def self.covers?(block)
         file = block&.source_location&.first
-        folder = file && File.dirname(File.expand_path(file))
-        DIRECTORIES.any? { |each| VBlank.root.join(each).to_s == folder }
+        return false unless file
+
+        folder = File.dirname(File.expand_path(file))
+        DIRECTORIES.any? do |each|
+          path = VBlank.root.join(each).to_s
+          path == folder || path == File.expand_path(file)
+        end
       end
 
       def instance_eval(*given, &block)

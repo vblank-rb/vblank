@@ -46,9 +46,13 @@ module SaveDataGames
       items = list :items, capacity: 4, width: :byte
       was_good = var :was_good, 0
       progress = save_data(:progress) { keep hearts, items }
-      was_good = 1 if progress[0].good?
-      progress[0].load
+      booted = 0
       game_loop do
+        if booted == 0
+          was_good = 1 if progress[0].good?
+          progress[0].load
+          booted = 1
+        end
         if pressed(:a)
           hearts = 7
           items.push 200
@@ -76,8 +80,8 @@ module SaveDataGames
       name = list :name, capacity: 3, width: :byte
       slot = var :slot, 0
       files = save_data(:file, copies: 3) { keep hearts, name }
-      shown = Array.new(3) { |n| var :"shown#{n}", 0 }
-      states = Array.new(3) { |n| var :"state#{n}", 0 }
+      shown = [0, 0, 0]
+      states = [0, 0, 0]
       stray = var :stray, 0
       game_loop do
         slot += 1 if pressed(:up)
@@ -242,10 +246,10 @@ module SaveDataGames
       screen :tiled, backdrop: :black
       files = save_data :file, copies: 3
       slot = var :slot, 0
-      shown = Array.new(3) { |n| var :"shown#{n}", 0 }
-      states = Array.new(3) { |n| var :"state#{n}", 0 }
-      lengths = Array.new(3) { |n| var :"length#{n}", 0 }
-      firsts = Array.new(3) { |n| var :"first#{n}", 0 }
+      shown = [0, 0, 0]
+      states = [0, 0, 0]
+      lengths = [0, 0, 0]
+      firsts = [0, 0, 0]
       name = list :name, capacity: 3, width: :byte # a list is made where it is written
       game_loop do
         slot += 1 if pressed(:up)
@@ -324,9 +328,13 @@ module SaveDataGames
       files = save_data(:file) { keep flags }
       was_good = var :was_good, 0
       saving_passes = var :saving_passes, 0
-      was_good = 1 if files[0].good?
-      files[0].load
+      booted = 0
       game_loop do
+        if booted == 0
+          was_good = 1 if files[0].good?
+          files[0].load
+          booted = 1
+        end
         if pressed(:a)
           repeat(1196) { |i| flags.push i & 0x7F }
           files[0].save
@@ -409,7 +417,7 @@ module SaveDataGames
       records = order.to_h { |name| [name, declare.fetch(name).call] }
       files = records.fetch(:file)
       settings_record = records.fetch(:settings)
-      shown = Array.new(4) { |n| var :"shown#{n}", -1 }
+      shown = [-1, -1, -1, -1]
       kept_speed = var :kept_speed, -1
       game_loop do
         if pressed(:a)
@@ -539,8 +547,8 @@ class TestSaveData < Minitest::Test
     files_after(store, :a, :up, :a, :up, :a)
     back = files_after(store)
 
-    assert_equal [10, 11, 12], (0..2).map { |n| back[:"shown#{n}"] }
-    assert_equal [2, 2, 2], (0..2).map { |n| back[:"state#{n}"] }
+    assert_equal [10, 11, 12], back.list(:shown).first(3)
+    assert_equal [2, 2, 2], back.list(:states).first(3)
     assert_equal 3, back[:hearts], "reading a copy does not load it"
   end
 
@@ -558,7 +566,7 @@ class TestSaveData < Minitest::Test
     files_after(store, :a, :up, :a, :b)
     back = files_after(store, :up, :start)
 
-    assert_equal [2, 1, 0], (0..2).map { |n| back[:"state#{n}"] }, "good, erased, never saved"
+    assert_equal [2, 1, 0], back.list(:states).first(3), "good, erased, never saved"
     assert_equal 3, back[:hearts], "an erased copy loads nothing"
   end
 
@@ -567,7 +575,7 @@ class TestSaveData < Minitest::Test
     files_after(store, :a, :up, :up, :left)
     back = files_after(store)
 
-    assert_equal [10, 0, 10], (0..2).map { |n| back[:"shown#{n}"] }
+    assert_equal [10, 0, 10], back.list(:shown).first(3)
   end
 
   def test_reset_puts_the_kept_things_back_as_they_were_declared
@@ -600,7 +608,7 @@ class TestSaveData < Minitest::Test
     files_after(store, :down, :a)
     back = files_after(store)
 
-    assert_equal [0, 0, 0], (0..2).map { |n| back[:"state#{n}"] }, "copy -1 is none of them"
+    assert_equal [0, 0, 0], back.list(:states).first(3), "copy -1 is none of them"
     assert_equal 0, back[:stray]
   end
 
@@ -700,10 +708,10 @@ class TestSaveData < Minitest::Test
     screen_first_after(store, :a, :up, :a)
     back = screen_first_after(store)
 
-    assert_equal [10, 11, 0], (0..2).map { |n| back[:"shown#{n}"] }
-    assert_equal [1, 2, 0], (0..2).map { |n| back[:"length#{n}"] }
-    assert_equal [0, 0, 0], (0..2).map { |n| back[:"first#{n}"] }
-    assert_equal [2, 2, 0], (0..2).map { |n| back[:"state#{n}"] }
+    assert_equal [10, 11, 0], back.list(:shown).first(3)
+    assert_equal [1, 2, 0], back.list(:lengths).first(3)
+    assert_equal [0, 0, 0], back.list(:firsts).first(3)
+    assert_equal [2, 2, 0], back.list(:states).first(3)
 
     loaded = screen_first_after(store, :up, :start)
     assert_equal 11, loaded[:hearts]
@@ -715,8 +723,8 @@ class TestSaveData < Minitest::Test
     screen_first_after(store, :a, :up, :up, :left, :down, :b)
     back = screen_first_after(store)
 
-    assert_equal [10, 0, 10], (0..2).map { |n| back[:"shown#{n}"] }
-    assert_equal [2, 1, 2], (0..2).map { |n| back[:"state#{n}"] }
+    assert_equal [10, 0, 10], back.list(:shown).first(3)
+    assert_equal [2, 1, 2], back.list(:states).first(3)
     assert_equal 3, screen_first_after(SaveImage.new, :a, new_game_button)[:hearts]
   end
 
@@ -727,7 +735,7 @@ class TestSaveData < Minitest::Test
     files_after(store, :a, :up, :a)
     back = screen_first_after(store)
 
-    assert_equal [10, 11, 0], (0..2).map { |n| back[:"shown#{n}"] }
+    assert_equal [10, 11, 0], back.list(:shown).first(3)
   end
 
   # A save says whether it worked. `saving?` holds from the moment one is asked for until it is
@@ -742,8 +750,10 @@ class TestSaveData < Minitest::Test
       busy_at_first = var :busy_at_first, 0
       busy = var :busy, 0
       files[0].save
-      busy_at_first = 1 if files.saving?
+      first_pass = 1
       game_loop do
+        busy_at_first = 1 if first_pass == 1 && files.saving?
+        first_pass = 0
         if files.saving?
           busy = 1
         else
@@ -855,27 +865,27 @@ class TestSaveData < Minitest::Test
   def test_a_record_keeps_its_saves_when_one_declared_before_it_grows
     back = play(version(settings: %i[speed volume]), saved_by_the_first_build)
 
-    assert_equal [42, 43], [back[:shown0], back[:shown1]], "the files are where they were"
+    assert_equal [42, 43], back.list(:shown).first(2), "the files are where they were"
     assert_equal 0, back[:kept_speed], "the settings changed, so their old save reads as empty"
   end
 
   def test_records_declared_in_another_order_keep_their_saves
     back = play(version(order: %i[file settings]), saved_by_the_first_build)
 
-    assert_equal [42, 43, 7], [back[:shown0], back[:shown1], back[:kept_speed]]
+    assert_equal [42, 43, 7], [*back.list(:shown).first(2), back[:kept_speed]]
   end
 
   def test_a_record_given_more_copies_keeps_the_ones_it_had
     back = play(version(copies: 4), saved_by_the_first_build)
 
-    assert_equal [42, 43, 0, 0], (0..3).map { |n| back[:"shown#{n}"] }
+    assert_equal [42, 43, 0, 0], back.list(:shown).first(4)
     assert_equal 7, back[:kept_speed]
   end
 
   def test_a_record_given_fewer_copies_keeps_the_ones_that_are_left
     back = play(version(copies: 1), saved_by_the_first_build)
 
-    assert_equal [42, 7], [back[:shown0], back[:kept_speed]]
+    assert_equal [42, 7], [back.list(:shown).first, back[:kept_speed]]
   end
 
   # A copy one build dropped is gone: a later build that has that copy again finds it empty,
@@ -886,7 +896,7 @@ class TestSaveData < Minitest::Test
     play(version(copies: 2), store)
     back = play(version(copies: 3), store)
 
-    assert_equal [42, 43, 0], [back[:shown0], back[:shown1], back[:shown2]]
+    assert_equal [42, 43, 0], back.list(:shown).first(3)
   end
 
   def test_records_named_like_the_framework_keep_their_own_saves
@@ -993,9 +1003,9 @@ class TestSaveData < Minitest::Test
     message = refused do
       files = save_data :file
       shown = var :shown, 0
-      game_loop { shown = files[0].peek(:lives) }
       h = var :h, 0
       files.keep h
+      game_loop { shown = files[0].peek(:lives) }
     end
     assert_match(/does not keep :lives/, message)
     assert_match(/It keeps :h/, message)
@@ -1005,8 +1015,8 @@ class TestSaveData < Minitest::Test
     as_number = refused do
       files = save_data :file
       shown = var :shown, 0
-      game_loop { shown = files[0].peek(:name) }
       files.keep list(:name, capacity: 3)
+      game_loop { shown = files[0].peek(:name) }
     end
     assert_match(/keeps :name as a list/, as_number)
     assert_match(/peek\(:name\)\[i\]/, as_number)
@@ -1014,8 +1024,8 @@ class TestSaveData < Minitest::Test
     as_list = refused do
       files = save_data :file
       shown = var :shown, 0
-      game_loop { shown = files[0].peek(:hearts).length }
       files.keep var(:hearts, 3)
+      game_loop { shown = files[0].peek(:hearts).length }
     end
     assert_match(/keeps :hearts as a variable/, as_list)
   end
