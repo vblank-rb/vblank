@@ -1163,11 +1163,25 @@ mgba_core_maker_code(VALUE self)
 /* what memory holds, so a Game Boy's bytes are read the way the    */
 /* emulator's own memory view reads them, in the banks the game has */
 /* in view. An Advance's bus has no such lock, and stays as it is.  */
+/*                                                                  */
+/* The one exception is 0xD000-0xDFFF, the switchable half of work  */
+/* memory (Pan Docs, "CGB Registers: FF70 SVBK"). A game keeps its  */
+/* numbers and lists in bank 1, and its runtime maps another bank   */
+/* in for a few instructions at a time, so a frame that ends there  */
+/* shows the other bank's bytes at a variable's address. A reader   */
+/* asks about the game's state, so that half is always read as      */
+/* bank 1, whatever SVBK holds.                                     */
+#define GB_BANKED_WORK_RAM_START 0xD000
+#define GB_BANKED_WORK_RAM_END   0xDFFF
+#define GB_GAME_WORK_RAM_BANK    1
+
 static uint8_t
 core_read8(struct mCore *core, uint32_t address)
 {
     if (core->platform(core) == mPLATFORM_GB) {
-        return (uint8_t)core->rawRead8(core, address, -1);
+        int segment = (address >= GB_BANKED_WORK_RAM_START && address <= GB_BANKED_WORK_RAM_END)
+            ? GB_GAME_WORK_RAM_BANK : -1;
+        return (uint8_t)core->rawRead8(core, address, segment);
     }
     return (uint8_t)core->busRead8(core, address);
 }
@@ -1273,7 +1287,24 @@ static VALUE
 mgba_core_bus_write32(VALUE self, VALUE addr, VALUE value)
 {
     struct mgba_core *mc = get_mgba_core(self);
-    mc->core->busWrite32(mc->core, (uint32_t)NUM2UINT(addr), (uint32_t)NUM2UINT(value));
+    uint32_t address = (uint32_t)NUM2UINT(addr);
+    uint32_t word = (uint32_t)NUM2UINT(value);
+    if (mc->core->platform(mc->core) == mPLATFORM_GB) {
+        /* Bytes in order, so the switchable half of work memory is written in bank 1, */
+        /* the bank core_read8 reads it in, whatever SVBK holds.                       */
+        int i;
+        for (i = 0; i < 4; i++) {
+            uint32_t at = address + (uint32_t)i;
+            uint8_t byte = (uint8_t)(word >> (8 * i));
+            if (at >= GB_BANKED_WORK_RAM_START && at <= GB_BANKED_WORK_RAM_END) {
+                mc->core->rawWrite8(mc->core, at, GB_GAME_WORK_RAM_BANK, byte);
+            } else {
+                mc->core->busWrite8(mc->core, at, byte);
+            }
+        }
+        return Qnil;
+    }
+    mc->core->busWrite32(mc->core, address, word);
     return Qnil;
 }
 
