@@ -17,6 +17,8 @@ module VBlank
         test/all
         test/all/tools
         test/all/vblank/dsl/test_value_coercion.rb
+        test/all/vblank/dsl/test_row_bend.rb
+        test/all/vblank/dsl/test_value_number_questions.rb
         test/all/vblank/dsl/test_bit_operations.rb
         test/all/vblank/dsl/test_whole_number_guardrails.rb
         test/all/vblank/dsl/test_walking_background_draws_with.rb
