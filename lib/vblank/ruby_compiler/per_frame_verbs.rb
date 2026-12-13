@@ -143,32 +143,9 @@ module VBlank
       # whichever recordings are open (InitializeWatch).
       def recording_initialized(initialized)
         watch = InitializeWatch.current
-        watch.trace_all(initializes_in_ruby)
+        watch.trace_all(InitializeWatch.initializes_in_ruby)
+        watch.settle
         watch.recording(initialized) { yield }
-      end
-
-      # Each `initialize` written in Ruby that a class has, once: a class that inherits one shares
-      # it with the class that wrote it.
-      def initializes_in_ruby
-        found = {}.compare_by_identity
-        classes = [BasicObject]
-        until classes.empty?
-          kind = classes.pop
-          classes.concat(kind.subclasses)
-          method = initialize_of(kind) or next
-
-          file, = method.source_location
-          found[method.owner] ||= method unless file.nil? || file.start_with?("<internal:")
-        end
-        found.values
-      end
-
-      # The `initialize` +kind+ has, or nil where it has none. A method another Ractor defined from
-      # a block it did not share cannot be read from here, and is left unwatched.
-      def initialize_of(kind)
-        kind.instance_method(:initialize) if kind.private_method_defined?(:initialize)
-      rescue RuntimeError
-        nil
       end
 
       # A name for the next scene of the class +scene_class+: the class's own last name in snake

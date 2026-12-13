@@ -223,6 +223,7 @@ module VBlank
           yield
         ensure
           Ractor.current[THIS_BUILD] = nil
+          InitializeWatch.current.end_build
         end
       end
 
