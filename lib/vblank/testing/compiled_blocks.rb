@@ -345,6 +345,7 @@ module VBlank
         test/all/vblank/effects/packs
         test/all/vblank/ir/backends/reference
         test/all/vblank/live
+        test/all/vblank/ir/guardrails/test_ir_guardrail_routine_never_called.rb
         test/all/vblank/ir/guardrails/test_black_shows_backdrop.rb
         test/all/vblank/ir/guardrails/test_console_answers.rb
         test/all/vblank/ir/guardrails/test_glides_refused.rb

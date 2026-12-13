@@ -157,14 +157,15 @@ class TestIRGuardrailRoutineNeverCalled < Minitest::Test
     end)
   end
 
-  # The console installs a timer's handler wherever it is written, so a routine the handler
-  # calls runs even when the routine around the handler never does.
+  # A timer's handler is installed wherever it is written, so a routine the handler calls runs
+  # even when another routine in the game is never called.
   def test_a_routine_called_from_a_timer_handler_inside_an_uncalled_routine_is_quiet
     found = findings do
       screen :bitmap
       ticks = 0
       func(:tick) { ticks += 1 }
-      func(:setup) { timer(:clock, per_second: 60).on_tick { call :tick } }
+      func(:setup) { ticks += 10 }
+      timer(:clock, per_second: 60).on_tick { call :tick }
       game_loop { wait_vblank }
     end
 
