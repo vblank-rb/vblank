@@ -837,6 +837,11 @@ module VBlank
       register_save_init
       finish_remade_sprites
       drop_unneeded_sprite_starts
+      # After the last pass that adds statements the game wrote, and before the ones that only take
+      # statements out, rename a variable or add a wrap after a statement that writes it
+      # (#finalize_kept_widths): the boot sets #emit_boot_inits adds write every variable once
+      # more, and the pass that shares slots writes one variable for several.
+      refuse_second_write_of_single_write_copies!
       emit_boot_inits
       drop_checks_known_to_pass # before the copies a check read go, so a check on a copy is still seen
       drop_unread_pass_locals # after the boot sets join the program, and after the copies a local fed
@@ -3121,6 +3126,31 @@ module VBlank
       refuse_endless_recording!(node) if container.children.size >= MOST_STATEMENTS_IN_ONE_PLACE
       container.add_child(node)
       node
+    end
+
+    # Says the copy +name+, made fresh for one value, is written by one statement alone. A pose
+    # picked by it needs no range check where its one `set` reads a table of poses (see
+    # Sprites#hidden_copy_source), so a second write of it, wherever it is added, is a fault in the
+    # build, which #refuse_second_write_of_single_write_copies! raises when the program is finished.
+    # An internal hook of RubyCompiler::Order.
+    public def note_single_write(name) = (@single_write_names ||= Set.new) << name
+
+    # Is +name+ a copy noted by #note_single_write? An internal hook of the sprite verbs.
+    public def single_write?(name) = !@single_write_names.nil? && @single_write_names.include?(name)
+
+    # Raises where a copy noted by #note_single_write is written more than once in the finished
+    # program, however the second write got into the tree.
+    def refuse_second_write_of_single_write_copies!
+      return if @single_write_names.nil? || @single_write_names.empty?
+
+      writes = Hash.new(0)
+      @program.walk { |node| IR::Movement.written_by(node).each { |name| writes[name] += 1 } }
+      twice = @single_write_names.select { |name| writes[name] > 1 }
+      return if twice.empty?
+
+      raise BuildError, "The build wrote #{twice.map { |name| ":#{name}" }.join(', ')} more than once, " \
+                        "and each is a copy that is made to be written once. This is a fault in VBlank, " \
+                        "not in the game."
     end
 
     # Most statements one place (the program, a loop, a branch) can hold. Past it, something

@@ -586,10 +586,14 @@ module VBlank
         !values.nil? && values.all? { |value| value.between?(0, count - 1) }
       end
 
-      # What the hidden variable +node+ reads was last set to in the open statements,
-      # where the game's own line made it a copy of one number (a pose picked by
-      # `blink[step]` is handed over as the copy). The node itself where that is not to be seen.
+      # What the hidden variable +node+ reads was set to, where the game's own line made it a copy
+      # of one number (a pose picked by `blink[step]` is handed over as the copy). That is only
+      # known where the variable is a copy made to be written once (#note_single_write), which the
+      # build checks as it ends, and its `set` is in the open container. The node itself where that
+      # is not to be seen.
       def hidden_copy_source(node)
+        return node unless single_write?(node.name)
+
         written = @container_stack.last.children.reverse_each.find { |each| each.kind == :set && each.var == node.name }
         written ? written.value : node
       end

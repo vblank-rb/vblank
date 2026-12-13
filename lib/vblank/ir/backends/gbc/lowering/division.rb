@@ -120,7 +120,6 @@ module VBlank
             # [multiplier, shift] with +number+ * multiplier >> shift the quotient of +number+ by
             # +size+ for every number from nought to +most+, the product under 65536 and the shift
             # from 8 to 16; nil where none is.
-            # 16; nil where none is.
             def byte_reciprocal(size, most)
               (8..16).each do |shift|
                 multiplier = ((1 << shift) + size - 1) / size

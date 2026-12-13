@@ -591,7 +591,34 @@ module VBlank
         # works out, which its reads test again, so it is left out the same way: a method called
         # thousands of times with one would otherwise keep a variable for each call.
         copy = @builder.parameter_copy_variable(like: given.is_a?(DSL::Value) ? given : nil)
+        single = library_walk? && !parameter_written_in_method?(name)
+        @builder.note_single_write(copy.name) if single
         Kinds::Variable.new(@builder, copy, Kinds.of(given), site: site).write(given, place(node))
+      end
+
+      # Does the method being walked write its parameter +name+ anywhere in its body? Then its copy
+      # is written more than once, and is not noted as written once (Builder#note_single_write).
+      # A walk that is not of a method is taken to write it. Worked out once for each method.
+      def parameter_written_in_method?(name)
+        method = @found.node
+        return true unless method.is_a?(Prism::DefNode)
+
+        (@method_local_writes ||= {}.compare_by_identity)[method] ||= local_writes_in(method.body)
+        @method_local_writes[method].include?(name)
+      end
+
+      LOCAL_WRITE_NODES = [Prism::LocalVariableWriteNode, Prism::LocalVariableOperatorWriteNode,
+                           Prism::LocalVariableOrWriteNode, Prism::LocalVariableAndWriteNode,
+                           Prism::LocalVariableTargetNode].freeze
+
+      # The names of the locals written anywhere in +node+: by `=`, an operator write, `||=`, `&&=`
+      # or a multiple assignment.
+      def local_writes_in(node, found = Set.new)
+        return found if node.nil?
+
+        found << node.name if LOCAL_WRITE_NODES.any? { |kind| node.is_a?(kind) }
+        node.compact_child_nodes.each { |child| local_writes_in(child, found) }
+        found
       end
 
       # Is +given+, a played value, one a parameter keeps in a copy the build may leave out: a number or a true or false?

@@ -53,4 +53,21 @@ class TestSunkStarts < Minitest::Test
 
     assert_equal %i[set call if], tree.children.map(&:kind)
   end
+
+  # A jump, a frame or a read of the number by name in the way leaves the start where it is.
+  def test_a_start_stays_when_a_jump_a_frame_or_a_copy_is_in_the_way
+    [Build.if_(Build.var_ref(:stop), Build.break_repeat), Build.next_repeat, Build.wait_vblank,
+     Build.copy(:other, :on)].each do |between|
+      tree = sunk(body(start, between, Build.if_(Build.var_ref(:passes), show)))
+
+      assert_equal :set, tree.children.first.kind, "the start moved past a #{between.kind}"
+    end
+  end
+
+  # A break inside the test that writes: the way out of it needs the start too, so it stays.
+  def test_a_start_stays_when_the_test_that_writes_has_a_break_in_it
+    tree = sunk(body(start, Build.if_(Build.var_ref(:passes), Build.break_repeat, show)))
+
+    assert_equal %i[set if], tree.children.map(&:kind)
+  end
 end

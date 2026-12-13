@@ -119,6 +119,7 @@ module VBlank
         name = choice_of(given.value) ? :taken_object : (or_nil?(given.value) && given.value.array ? :taken_array : :taken)
         name = :"#{name}_slot_of_#{given.slot_kind}" if given.slot_kind
         given.copy = @builder.record_at(given.mark) { copy_read(Kinds::Variable.made(@builder, name, given.value, place(node)), given.value) }
+        @builder.note_single_write(given.copy.name) if given.copy.is_a?(DSL::Value) && given.copy.node.kind == :var_ref
         # A copy is read as what it was copied from was (Places#mark_promoted).
         @builder.mark_promoted(given.copy, @builder.promoted_sources(given.value))
         given.pool&.note_root(given.copy.name)
