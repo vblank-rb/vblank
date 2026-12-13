@@ -228,6 +228,12 @@ class TestSceneHandoverScenarios < Minitest::Test
     # place says so as it hands over (the next row).
     Scenario.new(name: :bent_scrolled_room_back_keeps_the_scroll_it_left_with,
                  program: :bent_scrolled_room_with_a_sprite, frames: SCENE_BACK + 1, probe: [0, 0], color: :blue),
+    # On the same frame the put-back room shows red, the room that kept its scroll shows blue; one
+    # frame later the put-back room has scrolled again.
+    Scenario.new(name: :bent_scrolled_room_keeps_the_scroll_on_the_frame_the_other_is_put_back,
+                 program: :bent_scrolled_room_with_a_sprite, frames: SCENE_BACK, probe: [0, 0], color: :blue),
+    Scenario.new(name: :bent_scrolled_room_put_back_by_the_game_scrolls_again,
+                 program: :bent_scrolled_room_put_back_by_the_game, frames: SCENE_BACK + 1, probe: [0, 0], color: :blue),
     Scenario.new(name: :bent_scrolled_room_put_back_by_the_game_shows_from_its_corner,
                  program: :bent_scrolled_room_put_back_by_the_game, frames: SCENE_BACK, probe: [0, 0], color: :red),
     # Row 1 is bent a pixel along, so its last red pixel at the corner shows the blue cell
