@@ -114,15 +114,21 @@ module VBlank
         raise kept.error if kept.is_a?(Cartridge::Game::FailedBuild)
         return kept if kept
 
+        build_error = nil
         begin
           built[[object_id, key]] = read_or_build(key, label, parts, key_seconds) do
             game.build_rom(out: nil, err: nil, profile: profile, settings: settings, console: console, variant: variant,
                            from_cache: false)
+          rescue StandardError => e
+            build_error = e
+            raise
           end
         rescue StandardError => e
           # A build that fails fails again: the error is kept under the key a good cartridge is kept
           # under, in this Ractor, so every test that asks for it meets the error without building.
-          built[[object_id, key]] = Cartridge::Game::FailedBuild.new(e)
+          # Only the build's own error is kept. A fault of the cache's files (a half-written log)
+          # is not the game's, and the next ask tries again.
+          built[[object_id, key]] = Cartridge::Game::FailedBuild.new(e) if e.equal?(build_error)
           raise
         end
       end

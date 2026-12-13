@@ -307,4 +307,21 @@ class TestCartridgeCache < Minitest::Test
       assert_equal first.message, second.message
     end
   end
+
+  # A half-written record of what the last build was made from is a fault of the cache's files and
+  # not of the game, so the game is built on the next ask and not refused for ever.
+  def test_a_damaged_cache_file_is_not_kept_as_the_games_failed_build
+    Dir.mktmpdir do |folder|
+      cache = VBlank::Testing::CartridgeCache.new(folder)
+      ask(cache, dot_game(:red), settings: { floors: 1 })
+      damaged = Dir.glob(File.join(folder, "**", "last", "*.json"))
+      assert_equal 1, damaged.size
+      damaged.each { |path| File.write(path, "{ half written") }
+
+      assert_raises(JSON::ParserError) { ask(cache, dot_game(:blue), settings: { floors: 1 }) }
+      damaged.each { |path| File.delete(path) }
+
+      assert_equal :miss, ask(cache, dot_game(:blue), settings: { floors: 1 })
+    end
+  end
 end
