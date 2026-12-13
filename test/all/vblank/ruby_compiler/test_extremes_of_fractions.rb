@@ -63,4 +63,34 @@ class TestExtremesOfFractions < Minitest::Test
       end
     end
   end
+
+  # Ruby gives [nil, nil] for an empty Array and plays on: the game stops only where it uses a
+  # nil half as a number.
+  def test_minmax_of_an_empty_array_the_game_tests_for_nil_plays_on
+    agrees("minmax of nothing", reads: %i[n], passes: 8, on: COMPILER) do
+      n = 0
+      xs = []
+      game_loop do
+        xs << 1.5 if n > 5
+        n += 1
+        a, _b = xs.minmax
+        n += 1 if a.nil?
+      end
+    end
+  end
+
+  def test_minmax_of_whole_numbers_that_may_be_none_plays_on
+    agrees("whole minmax of nothing", reads: %i[n lo], passes: 8, on: COMPILER) do
+      n = 0
+      lo = 0
+      xs = []
+      game_loop do
+        xs << 4 if n > 5
+        n += 1
+        a, _b = xs.minmax
+        n += 1 if a.nil?
+        lo = a unless a.nil?
+      end
+    end
+  end
 end

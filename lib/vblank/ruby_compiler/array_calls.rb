@@ -253,7 +253,7 @@ module VBlank
         in [:sum] then array_sum(node, receiver)
         in [:count | :index, nil] then nil_count_or_index(receiver, name)
         in [:max | :min] then array_extreme(node, receiver, name)
-        in [:minmax] then make_array(node, [array_extreme(node, receiver, :min), array_extreme(node, receiver, :max)])
+        in [:minmax] then make_array(node, [array_extreme(node, receiver, :min, :minmax), array_extreme(node, receiver, :max, :minmax)])
         in [:sort] then sorted_copy(node, receiver)
         in [:uniq] then unique_copy(node, receiver)
         in [:min | :max, Integer | DSL::Value => count] then extremes_copy(node, receiver, name, count)
@@ -918,14 +918,14 @@ module VBlank
       end
 
       # The biggest or smallest item of +room+'s Array: nil where it holds none.
-      def array_extreme(node, room, name)
+      def array_extreme(node, room, name, site_name = name)
         return nil if room.empty_for_good?
 
         refuse_arithmetic_on_named!(node, room, name)
         return extreme_beside_nil(node, room, name) if room.or_nil?
         return room.extreme(name) if room.known_size
 
-        site = nil_answer_site(node, name)
+        site = nil_answer_site(node, site_name)
         return extreme_or_nil(node, room, name, !array_empty(room)) if @builder.nil_answer_site?(site)
 
         stop_where(array_empty(room)) { no_item_message(node, room, name) }
