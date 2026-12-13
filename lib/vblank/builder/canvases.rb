@@ -39,7 +39,7 @@ module VBlank
 
       # FontTables: one font, as the tables a canvas reads a letter out of while the game
       # runs — each character's rows of lit pixels, and its width.
-      FontTables = Data.define(:rows, :widths, :height, :widest, :spacing)  # :nodoc:
+      FontTables = Data.define(:rows, :widths, :height, :widest, :spacing, :cell)  # :nodoc:
 
       # Declares a picture the game draws into while it runs, and returns it to draw with.
       #
@@ -91,7 +91,7 @@ module VBlank
             rows: table(Messages::MadeNames.make(:canvas_font, font: font, part: :rows), rows, width: :half, signed: false),
             widths: table(Messages::MadeNames.make(:canvas_font, font: font, part: :widths), widths, width: :byte,
                                                                                                      signed: false),
-            height: face.height, widest: face.width, spacing: face.spacing
+            height: face.height, widest: face.width, spacing: face.spacing, cell: face.cell_w
           )
         end
       end

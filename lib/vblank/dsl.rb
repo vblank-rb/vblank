@@ -74,6 +74,7 @@ require_relative "dsl/pack_tile_picture_group" # A data pack's tiles taking turn
 require_relative "dsl/sprite_tile_set"     # Sprite tiles loaded from the cartridge, for poses drawn from them
 require_relative "dsl/canvas"            # A picture the game draws into with words
 require_relative "dsl/list_text"          # Words held in a list, drawn on a painted screen
+require_relative "dsl/word_codes"         # The words a font draws at a worked-out column, as one table
 require_relative "dsl/data_pack"           # The original's data, read through the pack made from the player's copy
 require_relative "dsl/shell_screen"        # A shell's first screen, as a game makes it its own
 require_relative "dsl/scene"               # A scene written as a class, which a game subclasses

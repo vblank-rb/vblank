@@ -238,6 +238,10 @@ module VBlank
         colors = text_colors!(color, showing)
         chosen = IR::FontTable.of(@program).get(font) # fail early with a friendly error on an unknown font name
         refuse_missing_characters!(text, chosen, font)
+        if column_worked_out?(x, y, within, colors, showing)
+          return draw_text_at_worked_out_column(text, x, y, colors.first, font)
+        end
+
         x = column_for(x, chosen.text_width(text), within, "draw_text")
         refuse_unwritten_row!(y, "draw_text")
 
@@ -306,6 +310,10 @@ module VBlank
 
         refuse_missing_color!("draw_number", color)
         chosen = IR::FontTable.of(@program).get(font)
+        if column_worked_out?(x, y, within, [color], nil)
+          return draw_number_at_worked_out_column(value, x, y, color, digits, font, leading_zeros)
+        end
+
         x = column_for(x, (digits * chosen.cell_w) - chosen.spacing, within, "draw_number")
         refuse_unwritten_row!(y, "draw_number")
 
@@ -451,6 +459,13 @@ module VBlank
       # how much room it is being placed in.
       def column_for(x, width, within, verb)
         return placed_column(x, width, within, verb) if ALIGNMENTS.include?(x)
+        if x.is_a?(DSL::Value) && TILE_HARDWARE_MODES.include?(@screen_mode)
+          raise ArgumentError,
+                "#{verb} on a tiled screen takes a left edge written in the program, or :left, :center or " \
+                ":right. Each letter is a sprite, and the build places it. " \
+                "You gave #{Messages::PlainWords.words_for_given(x)}. " \
+                "To fix this, write the column, or draw on a bitmap screen."
+        end
         unless x.is_a?(Integer)
           raise ArgumentError,
                 "#{verb} takes a left edge as a number written in the program, or as :left, :center or :right. " \
@@ -525,6 +540,53 @@ module VBlank
         text = @list_texts[[list.name, font, color]] ||=
           DSL::ListText.new(self, number: @list_texts.length + 1, list: list, font: font, color: color)
         text.draw(x, y, start, letters)
+      end
+
+      # Is this line of the built-in font's letters at a column the game works out, on a painted
+      # screen, in one colour? Its letters are then read from the font's tables as the game runs
+      # (DSL::ListText), not painted into the code at a place settled while building.
+      def column_worked_out?(x, y, within, colors, showing)
+        x.is_a?(DSL::Value) && y.is_a?(Integer) && within.nil? && showing.nil? && colors.one? &&
+          !TILE_HARDWARE_MODES.include?(@screen_mode)
+      end
+
+      # +text+ at a column the game works out. Its character codes join the table every such word
+      # of the font shares, so the line only sets where its run starts and how long it is.
+      def draw_text_at_worked_out_column(text, x, y, color, font)
+        beyond = text.each_char.find { |char| char.ord >= Canvases::LETTER_CODES }
+        if beyond
+          raise ArgumentError, "draw_text at a column the game works out draws the letters, digits and signs " \
+                               "of a plain keyboard, and #{beyond.inspect} is not one of them. To fix this, " \
+                               "write the column in the program, or leave that character out."
+        end
+        return nil if text.empty?
+
+        codes = word_codes(font)
+        column_text(font, color, codes).draw(x, y, codes.add(text), text.length)
+      end
+
+      # +value+ at a column the game works out: its digits read from the ones place back.
+      def draw_number_at_worked_out_column(value, x, y, color, digits, font, leading_zeros)
+        unless value.is_a?(Integer) || value.is_a?(Symbol) || value.is_a?(DSL::Value)
+          raise ArgumentError, "draw_number draws a number: a value, a variable, or an expression. Got #{value.inspect}."
+        end
+
+        value = DSL::Value.new(self, Build.var_ref(value)) if value.is_a?(Symbol)
+        column_text(font, color, word_codes(font)).draw_figure(x, y, value, digits, leading_zeros ? 1 : 0)
+      end
+
+      # The table of every word of +font+ drawn at a column the game works out, made last.
+      def word_codes(font)
+        @word_codes ||= {}
+        @word_codes[font] ||= DSL::WordCodes.new(self, font)
+      end
+
+      # The routines that draw the font's letters in +color+ at a worked-out column: one pair for a
+      # font and a colour, however many words and numbers use them.
+      def column_text(font, color, codes)
+        @list_texts ||= {}
+        @list_texts[[:column, font, color]] ||=
+          DSL::ListText.new(self, number: @list_texts.length + 1, list: codes, font: font, color: color)
       end
 
       # A number known at build time: right-align its glyphs in the field now. The
