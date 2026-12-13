@@ -836,6 +836,7 @@ module VBlank
       initialize_rng_stream
       register_save_init
       finish_remade_sprites
+      drop_unneeded_sprite_starts
       emit_boot_inits
       drop_checks_known_to_pass # before the copies a check read go, so a check on a copy is still seen
       drop_unread_pass_locals # after the boot sets join the program, and after the copies a local fed
@@ -1164,7 +1165,10 @@ module VBlank
       beat = @animations.flat_map { |animation| [animation[:pose], animation[:tick]] }
       last = nil
       @boot_inits.drop(booted).each do |start|
-        last = record_statement(start.copy) if start.kind == :set && !beat.include?(start.var)
+        next unless start.kind == :set && !beat.include?(start.var)
+
+        last = record_statement(start.copy)
+        (@sprite_start_again ||= []) << last
       end
       return unless last
 
@@ -1184,7 +1188,27 @@ module VBlank
         starts = @boot_inits.drop(remade.booted).select { |start| start.kind == :set && start.var.to_s.start_with?(remade.prefix) }
         parent = remade.after.parent
         at = parent&.children&.index { |child| child.equal?(remade.after) } or next
-        starts.reverse_each { |start| parent.insert_child(at + 1, start.copy) }
+        starts.reverse_each do |start|
+          again = start.copy
+          parent.insert_child(at + 1, again)
+          (@sprite_start_again ||= []) << again
+        end
+      end
+    end
+
+    # Takes out the statements that set a sprite's variables again where its line runs
+    # (#record_sprite_start_again) when nothing else ever writes the variable: it holds its start,
+    # so setting it again changes nothing, and a sprite no number of which changes is a still one
+    # (IR::Movement). A program with raw instructions keeps them all. Runs after
+    # #finish_remade_sprites and before #emit_boot_inits.
+    def drop_unneeded_sprite_starts
+      starts = @sprite_start_again
+      return if starts.nil? || starts.empty? || @program.walk.any? { |node| node.kind == :raw }
+
+      ours = starts.to_h { |start| [start, true] }.compare_by_identity
+      written = @program.walk.reject { |node| ours.key?(node) }.flat_map { |node| IR::Movement.written_by(node) }.to_set
+      starts.each do |start|
+        start.parent.children.delete_if { |child| child.equal?(start) } unless written.include?(start.var)
       end
     end
 

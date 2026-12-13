@@ -86,11 +86,11 @@
       "data": 2574
     },
     "floating_digits": {
-      "code": 11816,
+      "code": 11656,
       "data": 0
     },
     "floating_digits@snes": {
-      "code": 17998,
+      "code": 17942,
       "data": 12275
     },
     "flowers": {
@@ -150,11 +150,11 @@
       "data": 555
     },
     "hero": {
-      "code": 83552,
+      "code": 83532,
       "data": 0
     },
     "hero@snes": {
-      "code": 53378,
+      "code": 53315,
       "data": 13831
     },
     "jukebox": {
