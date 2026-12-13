@@ -1478,7 +1478,7 @@ end
       # Is +node+ `label << x` (or `concat`) on a String the game keeps in a name? Per-frame code
       # runs for as long as the game plays, so the String is longer each pass. A walk of a routine
       # or a `once` that runs while the game plays is not that (Builder#lines_left_out?).
-      def string_appended_to_a_place?(node, receiver, name)
+      def string_appended_to_place?(node, receiver, name)
         %i[<< concat].include?(name) && receiver.instance_of?(String) && node.is_a?(Prism::CallNode) && @builder.lines_left_out? &&
           !node.receiver.is_a?(Prism::StringNode) && !node.receiver.is_a?(Prism::InterpolatedStringNode)
       end
@@ -1540,7 +1540,7 @@ end
         return library_slot_store(receiver, arguments) if library_slot_written?(receiver, name, arguments)
         return library_call(node, receiver, name, arguments, keywords) if library_known_call?(receiver, name, arguments, keywords)
         return stand_in_call(node, receiver, name, arguments, keywords) if StandIns.answers?(receiver)
-        Kinds::WordsVariable.refuse_unending!(place(node)) if string_appended_to_a_place?(node, receiver, name)
+        Kinds::WordsVariable.refuse_unending!(place(node)) if string_appended_to_place?(node, receiver, name)
         return played_text_call(node, receiver, name, arguments, keywords) if played_text_asked?(receiver, name, arguments)
         return scene_update(node, receiver, arguments, keywords) if name == :update && @builder.scene_object_name(receiver)
 
@@ -1653,7 +1653,7 @@ end
         # `to_h` with no block on an Array of pairs the game wrote is the Hash of them.
         return receiver.to_h if to_h_of_known_pairs?(node, receiver, name, arguments)
         # `to_h` with no block on a record setup made (a Data) is the Hash of its members.
-        return Places.members_of(receiver) if to_h_of_a_record?(node, receiver, name, arguments)
+        return Places.members_of(receiver) if to_h_of_record?(node, receiver, name, arguments)
         # `times` with no block on a whole number the game wrote is the numbers below it, a Range.
         return (0...receiver) if times_without_block?(node, receiver, name, arguments)
         # `approach` of a number the game wrote, toward a number it wrote: one step, worked out now.
@@ -1747,7 +1747,7 @@ end
       end
 
       # Is this `to_h` of a Data setup made, given no block, which answers as Data does?
-      def to_h_of_a_record?(node, receiver, name, arguments)
+      def to_h_of_record?(node, receiver, name, arguments)
         name == :to_h && arguments.empty? && receiver.is_a?(Data) && node.is_a?(Prism::CallNode) && node.block.nil? &&
           !played?(receiver) && method_of(receiver, :to_h)&.owner.equal?(Data)
       end

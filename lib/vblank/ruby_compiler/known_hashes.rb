@@ -417,7 +417,7 @@ module VBlank
 
       # The keys +hash+ may hold, of the kind of +key+, a key the game works out: the ones its
       # source writes, and the whole numbers below the most that +key+ is proved to be.
-      def keys_a_worked_out_key_may_be(hash, key, growing: false)
+      def possible_keys_for_worked_out_key(hash, key, growing: false)
         kind = Kinds.of(key)
         keys = [*hash.keys, *played_present_keys(hash)].uniq.select { |each| Kinds.of(each) == kind }
         below = kind == :number ? @builder.place_below(key) : nil
@@ -435,7 +435,7 @@ module VBlank
       # which it is, and with nil on the side where it is none. Gives what the block gave, as a
       # branch of the game does.
       def at_worked_out_key(node, hash, key, wanted: true, growing: false, &arm)
-        keys = keys_a_worked_out_key_may_be(hash, key, growing: growing)
+        keys = possible_keys_for_worked_out_key(hash, key, growing: growing)
         return arm.call(nil) if keys.empty?
         return at_flag_key(node, hash, key, keys, wanted, &arm) if Kinds.of(key) == :flag
 
@@ -459,7 +459,7 @@ module VBlank
       # written as a key setup wrote is. A key none of the Hash's own, which Ruby would add, stops
       # the game: the Hash keeps the keys the source writes.
       def write_at_worked_out_key(node, hash, key, given)
-        if keys_a_worked_out_key_may_be(hash, key, growing: true).empty?
+        if possible_keys_for_worked_out_key(hash, key, growing: true).empty?
           raise Refused.at(place(node), "`[]=` at a key the game works out, in a Hash with no key like it",
                            why: "A Hash the game keeps has a place for each key the code writes, and none of them is a key the game works out.",
                            fix: "To fix this, write the keys in the Hash, or keep the values in an Array.")

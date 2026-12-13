@@ -1146,7 +1146,7 @@ module VBlank
           @counted = counted
           return unless counted && room.is_a?(PoolRoom)
 
-          room.note_held_past_the_pass
+          room.note_held_past_pass
           room.hold_copy_of_removed(@handle) if room.keeps_removed?
         end
 

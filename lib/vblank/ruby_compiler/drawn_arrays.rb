@@ -180,7 +180,7 @@ module VBlank
       # (Places::PoolKeepsRemovedKey).
       #
       # A place is given a thing: from now on it may hold one.
-      def note_held_past_the_pass
+      def note_held_past_pass
         @holder_count += 1
         note_kept_and_removed if @removed_at
       end
