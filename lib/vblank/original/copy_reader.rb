@@ -248,9 +248,23 @@ module VBlank
       # compiler and the routine is a port's whose file the compiler reads, else run as it is, as this file is.
       def run_format_routine(format)
         routine = format.singleton_class.instance_method(:routine)
-        return @builder.walk_format_routine(format, @kit) if RubyCompiler.compiling?(@builder) && RubyCompiler.walked_format_routine?(routine)
+        walked = RubyCompiler.walked_format_routine?(routine)
+        return @builder.walk_format_routine(format, @kit) if RubyCompiler.compiling?(@builder) && walked
 
+        library_format = routine.source_location&.first.to_s.start_with?(VBlank::LIBRARY_FOLDER)
+        refuse_walked_format_off_the_compiler!(format) if walked && library_format
         format.routine(@kit)
+      end
+
+      # Only VBlank's own formats are refused here: a game's own format is Ruby that a plain builder
+      # may run as it is. Run as plain Ruby, a walked format's tests on what the game works out
+      # would all read as true and its loops would run once, so it would write wrong bytes and
+      # say nothing.
+      def refuse_walked_format_off_the_compiler!(format)
+        raise ArgumentError, "`copy.unpack_#{format.format_name}` is a packed format that only the compiler can " \
+                             "build. This builder is not on the compiler, so the format would write wrong bytes. " \
+                             "To fix this, build the game through `VBlank.game`. In a test, make the builder with " \
+                             "`UnpackingBuilders#unpacking_builder`."
       end
 
       def sum_of(a, b) = a.is_a?(Integer) && b.is_a?(Integer) ? a + b : @internals.value_of(a) + b

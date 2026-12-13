@@ -358,16 +358,16 @@ module PackAtStartTests
      ["the game of pictures", draws_hero.call(VBlank::Cartridge::Options.new), draws_hero.call(PACK_AT_START), [hero, mirrored]],
      ["the bigger game", big_game_program(folder, options: VBlank::Cartridge::Options.new),
       big_game_program(folder, options: PACK_AT_START), [*(0...BIG_TILES).map(&tile), COPY.bytes.first(FILLER_BYTES)]],
-     ["the game of unpacked slots", game_program(reads_heights), game_program(reads_heights, options: PACK_AT_START),
-      [tile.call(0), tile.call(1), HEIGHTS]]]
+     ["the game of unpacked slots", game_program(reads_heights, compiled: true),
+      game_program(reads_heights, options: PACK_AT_START, compiled: true), [tile.call(0), tile.call(1), HEIGHTS]]]
   end
 
   # The unpacking reads the copy as a file however it is built, so neither build of it holds the
   # copy's bytes: [the all-in-one build's program, the left-out build's].
   private def unpackings_searched(folder)
     heights = ->(builder) { unpacked_pack(builder, folder) }
-    [heights.call(VBlank::Builder.new).unpacking.program,
-     heights.call(VBlank::Builder.new(options: PACK_AT_START)).unpacking(release: made_up_release).program]
+    [heights.call(unpacking_builder).unpacking.program,
+     heights.call(unpacking_builder(options: PACK_AT_START)).unpacking(release: made_up_release).program]
   end
 
   # Each program as the block writes it out (as C, JavaScript or Ruby) holds every needle when
@@ -441,7 +441,7 @@ module PackAtStartTests
   # left out, that program holds none of the copy either: it is built for a copy of a known size
   # (the release's), and reads the copy from the file it is handed.
   private def unpacking_without_copy(folder)
-    unpacked_pack(VBlank::Builder.new(options: PACK_AT_START), folder).unpacking(release: made_up_release)
+    unpacked_pack(unpacking_builder(options: PACK_AT_START), folder).unpacking(release: made_up_release)
   end
 
   # The bar a shell shows as it unpacks, measured off the screen: a pack of a slot copied as it is
@@ -571,8 +571,9 @@ module PackAtStartTests
       end
       held = ->(builder) { [PALETTE, TILE_PLACES[0], TILE_PLACES[1], builder.table(:speeds, HEIGHTS, width: :byte, signed: false)] }
 
+      from_pack = game_program(reads_slots, options: PACK_AT_START, compiled: true)
       assert_equal game_player.run(game_program(held), frames: 5).screen.to_a,
-                   game_player.hand_file(pack).run(game_program(reads_slots, options: PACK_AT_START), frames: 5).screen.to_a
+                   game_player.hand_file(pack).run(from_pack, frames: 5).screen.to_a
     end
   end
 end

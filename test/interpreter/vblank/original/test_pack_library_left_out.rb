@@ -268,8 +268,8 @@ class TestPackLibraryLeftOut < Minitest::Test
   # The made-up port's routine of two packed blocks, as one routine and as three parts, the last
   # reading what the first wrote.
   private def routines(folder)
-    whole = unpacked_pack(VBlank::Builder.new, folder).unpacking
-    parted = VBlank::Builder.new.data_pack(from: original(folder), version: "1") do |slots|
+    whole = unpacked_pack(unpacking_builder, folder).unpacking
+    parted = unpacking_builder.data_pack(from: original(folder), version: "1") do |slots|
       slots.tiles :walls, count: 2
       slots.numbers :heights, count: HEIGHTS.length, width: :byte, signed: false
       slots.numbers :sums, count: 8, width: :byte, signed: false
