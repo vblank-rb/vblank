@@ -393,6 +393,8 @@ module VBlank
         test/all/vblank/original/test_pack_cache_parts.rb
         test/all/vblank/original/test_pack_cache_library.rb
         test/all/vblank/original/test_pack_cache_defaults.rb
+        test/all/vblank/original/test_pack_cache_routine_index.rb
+        test/all/vblank/original/test_pack_cache_default_folder.rb
         test/all/vblank/dsl/test_pack_background_set_cell.rb
         test/all/vblank/builder/test_pack_turning_backgrounds.rb
         test/all/vblank/builder/test_pack_tile_poses.rb

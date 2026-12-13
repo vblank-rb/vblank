@@ -12,27 +12,13 @@ require "made_up_original"
 class TestPackCacheRoutineIndex < Minitest::Test
   include MadeUpOriginal
 
-  # How many times the routine's block was built. Not a plain number: a number the block holds is
-  # part of what the routine is declared from, and would change it.
-  Counter = Struct.new(:count)
+  # The made-up port, its walls unpacked only where the file +choice+ holds "unpack". The file is
+  # read as the game file loads, before the pack is declared (#read_levels): the compiled routine
+  # itself cannot open a file.
+  private def game_choosing_walls(folder, cache, choice) = game_reading_levels(folder, cache, read_levels(choice))
 
-  # The made-up port, its walls unpacked only where the file +choice+ holds "unpack", so the
-  # routine is built from a data file it reads as it is built. +built+ counts the builds.
-  private def game_choosing_walls(folder, cache, choice, built)
-    game_program(lambda do |builder|
-      pack = builder.data_pack(from: original(folder), version: "1", cache: cache) do |slots|
-        slots.colors :palette, at: PALETTE_AT, count: 16
-        slots.tiles :walls, count: 2
-        slots.numbers :heights, count: HEIGHTS.length, width: :byte, signed: false
-        slots.fill_from_copy do |copy, into|
-          built.count += 1
-          copy.copy_bytes at: TILES_AT, count: 64, into: into[:walls] if File.read(choice).strip == "unpack"
-          copy.copy_bytes at: SPEEDS_AT, count: HEIGHTS.length, into: into[:heights]
-        end
-      end
-      [pack[:palette], pack[:walls].tile(0), pack[:walls].tile(1), builder.table(:speeds, pack[:heights])]
-    end)
-  end
+  # How many routines were built (not handed out again) since +before+, a RoutineBuild.builds_made.
+  private def routines_built_since(before) = VBlank::Original::RoutineBuild.builds_made - before
 
   private def picture(program) = game_player.run(program, frames: 3).screen.to_a
 
@@ -40,18 +26,18 @@ class TestPackCacheRoutineIndex < Minitest::Test
   private def answer(folder, chosen)
     choice = File.join(folder, "answer_choice.txt")
     File.write(choice, chosen)
-    picture(game_choosing_walls(folder, nil, choice, Counter.new(0)))
+    picture(game_choosing_walls(folder, nil, choice))
   end
 
   def test_a_second_build_with_the_pack_kept_builds_no_routine
-    Dir.mktmpdir do |folder|
+    in_ignored_folder do |folder|
+      builds_before = VBlank::Original::RoutineBuild.builds_made
       choice = File.join(folder, "choice.txt")
       File.write(choice, "unpack")
-      built = Counter.new(0)
-      first = picture(game_choosing_walls(folder, File.join(folder, "packs"), choice, built))
-      second = picture(game_choosing_walls(folder, File.join(folder, "packs"), choice, built))
+      first = picture(game_choosing_walls(folder, File.join(folder, "packs"), choice))
+      second = picture(game_choosing_walls(folder, File.join(folder, "packs"), choice))
 
-      assert_equal 1, built.count
+      assert_equal 1, routines_built_since(builds_before)
       assert_equal answer(folder, "unpack"), first
       assert_equal first, second
     end
@@ -59,29 +45,29 @@ class TestPackCacheRoutineIndex < Minitest::Test
 
   # A new process has no routine built before: the cache on disk alone says the pack is kept.
   def test_a_build_with_no_routine_built_before_reads_the_kept_pack
-    Dir.mktmpdir do |folder|
+    in_ignored_folder do |folder|
+      builds_before = VBlank::Original::RoutineBuild.builds_made
       choice = File.join(folder, "choice.txt")
       File.write(choice, "unpack")
-      built = Counter.new(0)
-      first = picture(game_choosing_walls(folder, File.join(folder, "packs"), choice, built))
+      first = picture(game_choosing_walls(folder, File.join(folder, "packs"), choice))
       VBlank::Original::RoutineBuild.forget_built
-      second = picture(game_choosing_walls(folder, File.join(folder, "packs"), choice, built))
+      second = picture(game_choosing_walls(folder, File.join(folder, "packs"), choice))
 
-      assert_equal 1, built.count
+      assert_equal 1, routines_built_since(builds_before)
       assert_equal first, second
     end
   end
 
   def test_a_changed_file_the_routine_reads_builds_it_again
-    Dir.mktmpdir do |folder|
+    in_ignored_folder do |folder|
+      builds_before = VBlank::Original::RoutineBuild.builds_made
       choice = File.join(folder, "choice.txt")
       File.write(choice, "leave")
-      built = Counter.new(0)
-      before = picture(game_choosing_walls(folder, File.join(folder, "packs"), choice, built))
+      before = picture(game_choosing_walls(folder, File.join(folder, "packs"), choice))
       File.write(choice, "unpack")
-      after = picture(game_choosing_walls(folder, File.join(folder, "packs"), choice, built))
+      after = picture(game_choosing_walls(folder, File.join(folder, "packs"), choice))
 
-      assert_equal 2, built.count
+      assert_equal 2, routines_built_since(builds_before)
       assert_equal answer(folder, "leave"), before
       assert_equal answer(folder, "unpack"), after
       refute_equal before, after
@@ -91,18 +77,18 @@ class TestPackCacheRoutineIndex < Minitest::Test
   # The routine is built again where the file changed, and the program it builds is the one kept
   # before, so the pack kept for it is read and the routine is not played again.
   def test_a_file_changed_back_reads_the_pack_kept_for_it
-    Dir.mktmpdir do |folder|
+    in_ignored_folder do |folder|
+      builds_before = VBlank::Original::RoutineBuild.builds_made
       choice = File.join(folder, "choice.txt")
       cache = File.join(folder, "packs")
-      built = Counter.new(0)
       File.write(choice, "unpack")
-      first = picture(game_choosing_walls(folder, cache, choice, built))
+      first = picture(game_choosing_walls(folder, cache, choice))
       File.write(choice, "leave")
-      picture(game_choosing_walls(folder, cache, choice, built))
+      picture(game_choosing_walls(folder, cache, choice))
       File.write(choice, "unpack")
-      again = picture(game_choosing_walls(folder, cache, choice, built))
+      again = picture(game_choosing_walls(folder, cache, choice))
 
-      assert_equal 3, built.count
+      assert_equal 3, routines_built_since(builds_before)
       assert_equal first, again
       assert_equal 2, Dir.glob(File.join(cache, "*#{VBlank::Original::PackCache::ENTRY_EXTENSION}")).size
     end
@@ -115,14 +101,13 @@ class TestPackCacheRoutineIndex < Minitest::Test
   private def read_levels(path) = Levels.new(File.read(path).strip == "unpack")
 
   # The made-up port, its walls unpacked where +levels+ (read before) says so.
-  private def game_reading_levels(folder, cache, levels, built)
+  private def game_reading_levels(folder, cache, levels)
     game_program(lambda do |builder|
       pack = builder.data_pack(from: original(folder), version: "1", cache: cache) do |slots|
         slots.colors :palette, at: PALETTE_AT, count: 16
         slots.tiles :walls, count: 2
         slots.numbers :heights, count: HEIGHTS.length, width: :byte, signed: false
         slots.fill_from_copy do |copy, into|
-          built.count += 1
           copy.copy_bytes at: TILES_AT, count: 64, into: into[:walls] if levels.unpack_walls
           copy.copy_bytes at: SPEEDS_AT, count: HEIGHTS.length, into: into[:heights]
         end
@@ -139,16 +124,16 @@ class TestPackCacheRoutineIndex < Minitest::Test
 
   def test_a_changed_file_read_before_the_pack_is_declared_builds_the_routine_again
     in_ignored_folder do |folder|
+      builds_before = VBlank::Original::RoutineBuild.builds_made
       path = File.join(folder, "levels.txt")
       cache = File.join(folder, "packs")
-      built = Counter.new(0)
       File.write(path, "leave")
-      before = picture(game_reading_levels(folder, cache, read_levels(path), built))
+      before = picture(game_reading_levels(folder, cache, read_levels(path)))
       File.write(path, "unpack")
-      after = picture(game_reading_levels(folder, cache, read_levels(path), built))
+      after = picture(game_reading_levels(folder, cache, read_levels(path)))
 
-      assert_equal 2, built.count
-      assert_equal picture(game_reading_levels(folder, nil, read_levels(path), Counter.new(0))), after
+      assert_equal 2, routines_built_since(builds_before)
+      assert_equal picture(game_reading_levels(folder, nil, read_levels(path))), after
       refute_equal before, after
     end
   end
@@ -156,14 +141,14 @@ class TestPackCacheRoutineIndex < Minitest::Test
   # With no cache the routine is built once all the same, and later builds of the same game in
   # this process share it.
   def test_builds_with_no_cache_share_the_routine_built_first
-    Dir.mktmpdir do |folder|
+    in_ignored_folder do |folder|
+      builds_before = VBlank::Original::RoutineBuild.builds_made
       choice = File.join(folder, "choice.txt")
       File.write(choice, "unpack")
-      built = Counter.new(0)
-      first = picture(game_choosing_walls(folder, nil, choice, built))
-      second = picture(game_choosing_walls(folder, nil, choice, built))
+      first = picture(game_choosing_walls(folder, nil, choice))
+      second = picture(game_choosing_walls(folder, nil, choice))
 
-      assert_equal 1, built.count
+      assert_equal 1, routines_built_since(builds_before)
       assert_equal first, second
     end
   end

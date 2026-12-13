@@ -16,19 +16,14 @@ class TestPackCacheDefaultFolder < Minitest::Test
   # The test of a build with no harness runs Ruby, whose settings only the main Ractor reads.
   runs_on_the_main_ractor!
 
-  # How many times the routine's block was built. Not a plain number: a number the block holds is
-  # part of what the routine is declared from, and would change it.
-  Counter = Struct.new(:count)
-
-  # The made-up port with no `cache:`, +built+ counting the builds of its routine.
-  private def game_without_cache(folder, built, **options)
+  # The made-up port with no `cache:`.
+  private def game_without_cache(folder, **options)
     game_program(lambda do |builder|
       pack = builder.data_pack(from: original(folder), version: "1", **options) do |slots|
         slots.colors :palette, at: PALETTE_AT, count: 16
         slots.tiles :walls, count: 2
         slots.numbers :heights, count: HEIGHTS.length, width: :byte, signed: false
         slots.fill_from_copy do |copy, into|
-          built.count += 1
           copy.copy_bytes at: TILES_AT, count: 64, into: into[:walls]
           copy.copy_bytes at: SPEEDS_AT, count: HEIGHTS.length, into: into[:heights]
         end
@@ -44,12 +39,12 @@ class TestPackCacheDefaultFolder < Minitest::Test
   def test_a_second_build_reads_the_pack_the_first_kept_in_the_folder_the_setting_names
     Dir.mktmpdir do |folder|
       with_pack_setting(File.join(folder, "packs")) do
-        built = Counter.new(0)
-        first = picture(game_without_cache(folder, built))
+        builds_before = VBlank::Original::RoutineBuild.builds_made
+        first = picture(game_without_cache(folder))
         VBlank::Original::RoutineBuild.forget_built
-        second = picture(game_without_cache(folder, built))
+        second = picture(game_without_cache(folder))
 
-        assert_equal 1, built.count
+        assert_equal 1, VBlank::Original::RoutineBuild.builds_made - builds_before
         assert_equal first, second
         refute_empty Dir.glob(File.join(folder, "packs", "*.pack"))
       end
@@ -59,12 +54,12 @@ class TestPackCacheDefaultFolder < Minitest::Test
   def test_the_setting_set_to_zero_keeps_nothing
     Dir.mktmpdir do |folder|
       with_pack_setting("0") do
-        built = Counter.new(0)
-        picture(game_without_cache(folder, built))
+        builds_before = VBlank::Original::RoutineBuild.builds_made
+        picture(game_without_cache(folder))
         VBlank::Original::RoutineBuild.forget_built
-        picture(game_without_cache(folder, built))
+        picture(game_without_cache(folder))
 
-        assert_equal 2, built.count
+        assert_equal 2, VBlank::Original::RoutineBuild.builds_made - builds_before
       end
     end
   end
@@ -85,13 +80,13 @@ class TestPackCacheDefaultFolder < Minitest::Test
       root = File.realpath(folder)
       FileUtils.mkdir_p(File.join(root, ".git"))
       with_pack_setting("") do
-        built = Counter.new(0)
-        first = game_without_cache(folder, built)
+        builds_before = VBlank::Original::RoutineBuild.builds_made
+        first = game_without_cache(folder)
         first_pack = picture(first)
         VBlank::Original::RoutineBuild.forget_built
-        second_pack = picture(game_without_cache(folder, built))
+        second_pack = picture(game_without_cache(folder))
 
-        assert_equal 1, built.count
+        assert_equal 1, VBlank::Original::RoutineBuild.builds_made - builds_before
         assert_equal first_pack, second_pack
       end
     end
@@ -100,12 +95,12 @@ class TestPackCacheDefaultFolder < Minitest::Test
   def test_cache_false_keeps_nothing_even_with_a_default_folder
     Dir.mktmpdir do |folder|
       with_pack_setting(File.join(folder, "packs")) do
-        built = Counter.new(0)
-        picture(game_without_cache(folder, built, cache: false))
+        builds_before = VBlank::Original::RoutineBuild.builds_made
+        picture(game_without_cache(folder, cache: false))
         VBlank::Original::RoutineBuild.forget_built
-        picture(game_without_cache(folder, built, cache: false))
+        picture(game_without_cache(folder, cache: false))
 
-        assert_equal 2, built.count
+        assert_equal 2, VBlank::Original::RoutineBuild.builds_made - builds_before
         assert_empty Dir.glob(File.join(folder, "packs", "*"))
       end
     end

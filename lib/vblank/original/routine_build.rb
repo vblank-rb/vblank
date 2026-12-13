@@ -29,6 +29,8 @@ module VBlank
       # Where each Ractor keeps the routines it built, by key.
       KEPT = :vblank_routine_builds
       MOST_KEPT = 4
+      # Where each Ractor counts the routines it built (see .builds_made).
+      MADE = :vblank_routine_builds_made
 
       # One routine built: it, its three records and its files.
       Built = Data.define(:unpacking, :names, :uses, :programs, :files)
@@ -66,6 +68,11 @@ module VBlank
       # new process would. Asked by the pack cache's tests (test_pack_cache_routine_index.rb).
       def self.forget_built = Ractor.current[KEPT] = nil
 
+      # How many routines this Ractor has built (not handed out again) since it started. Asked by
+      # the pack cache's tests, which cannot count builds from inside a routine: a routine's code
+      # may not change anything outside it.
+      def self.builds_made = Ractor.current[MADE] || 0
+
       private
 
       def built
@@ -82,6 +89,7 @@ module VBlank
       end
 
       def build_now
+        Ractor.current[MADE] = RoutineBuild.builds_made + 1
         names = BuiltNames.new
         uses = {}
         programs = PartPrograms.new
