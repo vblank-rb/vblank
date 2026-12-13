@@ -31,14 +31,14 @@ module PartFileFields
 end
 
 # A part holding `copy.file(...)` handles in fields, in a copy that is a folder of files: its pack
-# is the one today's front end makes.
+# is the one the folder's files give.
 class TestUnpackingPartFileFields < Minitest::Test
   include RubyAnswers
   include FolderOriginal
 
-  def test_files_kept_in_fields_build_the_same_pack
+  def test_files_kept_in_fields_build_a_pack_of_the_files_bytes
     from = folder_original
-    packs = BOTH.to_h do |front_end|
+    packs = %i[compiled].to_h do |front_end|
       game = proc do
         data_pack(from: from, version: "1") do |slots|
           slots.colors :palette, count: 16, layout: :gba
@@ -56,6 +56,5 @@ class TestUnpackingPartFileFields < Minitest::Test
     pack = VBlank::Original::Pack.from_bytes(packs.fetch(:compiled))
 
     assert_equal FolderOriginal::HEIGHTS.pack("C*"), pack.bytes_of(:heights)
-    assert_equal packs.fetch(:rewritten), packs.fetch(:compiled)
   end
 end

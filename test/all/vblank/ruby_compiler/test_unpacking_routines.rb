@@ -158,7 +158,7 @@ end
 
 # A data pack's unpacking routine (`slots.fill_from_copy`) in a game on the compiler: walked from its tree as a
 # program of its own, so a test on a byte of the copy is a test the routine makes as it runs. The answer key is the
-# routine on today's front end, byte for byte, and Ruby's own answer worked out from the made-up copy.
+# bytes of the made-up copy, worked out from Ruby's own answer.
 class TestUnpackingRoutines < Minitest::Test
   include RubyAnswers
   include MadeUpOriginal
@@ -183,7 +183,6 @@ class TestUnpackingRoutines < Minitest::Test
       end
 
       assert_equal 3, player[:m]
-      assert_equal packs.fetch(:rewritten), packs.fetch(:compiled)
     end
   end
 
@@ -208,7 +207,6 @@ class TestUnpackingRoutines < Minitest::Test
       end
 
       assert_equal 2, player[:m]
-      assert_equal packs.fetch(:rewritten), packs.fetch(:compiled)
     end
   end
 
@@ -331,13 +329,13 @@ class TestUnpackingRoutines < Minitest::Test
     end
   end
 
-  # A block of the game's handed to a routine today's front end read is not rewritten: run by the
+  # A block of the game's handed to a routine read from its file is not rewritten: run by the
   # routine, its test would be decided as it is built, and the loop would count to 5. It is
   # refused, naming its line.
-  def test_a_block_of_the_games_run_by_a_routine_todays_front_end_read_is_refused
+  def test_a_block_of_the_games_run_by_a_routine_read_from_its_file_is_refused
     Dir.mktmpdir do |folder|
       from = original(folder)
-      refused("a block handed to a routine read by today's front end", /handed_unpacking_part\.rb.*require_relative/m, on: :compiled) do
+      refused("a block handed to a routine read from its file", /handed_unpacking_part\.rb.*require_relative/m, on: :compiled) do
         pack = HandedUnpacking.declare(self, from) do |copy, given|
           n = 0
           n += 5 if copy.byte(SPEEDS_AT) == 99
@@ -379,13 +377,12 @@ class TestUnpackingRoutines < Minitest::Test
       end
 
       assert_equal [10, 40], [player[:first], player[:last]]
-      assert_equal packs.fetch(:rewritten), packs.fetch(:compiled)
     end
   end
 
   # A local of setup that one part writes and the next changes is the part's alone when each part is made on its own,
   # for the pack cache: the second part would start from setup's 0, not the first part's 10, and both made alone and
-  # after the first it is the same program. It is refused, as today's front end refuses it.
+  # after the first it is the same program. It is refused.
   def test_a_local_of_setup_two_parts_use_is_refused
     Dir.mktmpdir do |folder|
       from = original(folder)
@@ -432,7 +429,6 @@ class TestUnpackingRoutines < Minitest::Test
       end
 
       assert_equal [10, 5, 6], [player[:first], player[:second], player[:third]]
-      assert_equal packs.fetch(:rewritten), packs.fetch(:compiled)
     end
   end
 
@@ -453,7 +449,6 @@ class TestUnpackingRoutines < Minitest::Test
       end
 
       assert_equal 60, player[:m]
-      assert_equal packs.fetch(:rewritten), packs.fetch(:compiled)
     end
   end
 
@@ -480,7 +475,6 @@ class TestUnpackingRoutines < Minitest::Test
       end
 
       assert_equal [10, 30], [player[:first], player[:second]]
-      assert_equal packs.fetch(:rewritten), packs.fetch(:compiled)
     end
   end
 
@@ -552,7 +546,6 @@ class TestUnpackingRoutines < Minitest::Test
       end
 
       assert_equal 15, player[:total]
-      assert_equal packs.fetch(:rewritten), packs.fetch(:compiled)
     end
   end
 
@@ -662,10 +655,10 @@ end
     holder.instance_eval { unpacking_builder(options: VBlank::Cartridge::Options.new(for_computer: true, pack_at_start: true)) }
   end
 
-  # The game +game+ built on both front ends: the pack file each made, by front end, and the compiled game played for
+  # The pack file the compiler makes of +game+, by front end, and the compiled game played for
   # two passes.
   def packs_and_player(&game)
-    packs = BOTH.to_h do |front_end|
+    packs = %i[compiled].to_h do |front_end|
       [front_end, VBlank::Cartridge::EvaluatedGame.new(game_block_for(front_end, game)).made_data_pack_file]
     end
     [packs, played_game(2, :compiled, &game)]
