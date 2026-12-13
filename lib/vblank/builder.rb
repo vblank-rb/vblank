@@ -3093,8 +3093,22 @@ module VBlank
     def attach(node)
       refuse_statement_in_scene_setup!(node)
       node.source ||= caller_source_location
-      @container_stack.last.add_child(node)
+      container = @container_stack.last
+      refuse_endless_recording!(node) if container.children.size >= MOST_STATEMENTS_IN_ONE_PLACE
+      container.add_child(node)
       node
+    end
+
+    # Most statements one place (the program, a loop, a branch) can hold. Past it, something
+    # records without end: a Ruby `while` in setup, whose test is a number or a test the game works
+    # out. Ruby counts those as true, so the loop never stops and each turn adds a statement.
+    MOST_STATEMENTS_IN_ONE_PLACE = 1_000_000
+
+    def refuse_endless_recording!(node)
+      raise BuildError, "#{node.source}: This place already holds #{MOST_STATEMENTS_IN_ONE_PLACE} statements, and a " \
+                        "loop here never ends. In Ruby, a test the game works out, such as `row < rows` where " \
+                        "`rows` is a `var`, is always true, so a `while` on it never stops while the game is built. " \
+                        "To fix this, write the loop inside `game_loop`, or count with a plain Ruby number."
     end
 
     # The user's call site that led here — "hero.rb:42", the nearest caller that
