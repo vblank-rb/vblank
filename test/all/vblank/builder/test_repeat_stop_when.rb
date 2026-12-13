@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "ruby_answers"
 
 # A loop that stops as soon as it has its answer.
 #
@@ -40,6 +41,7 @@ end
 
 class TestRepeatStopWhen < Minitest::Test
   include RepeatStopWhenGames
+  include RubyAnswers
 
   def test_it_stops_the_pass_after_the_answer_arrives
     assert_equal 5, game_player.run(marching, frames: 2)[:steps]
@@ -67,17 +69,11 @@ class TestRepeatStopWhen < Minitest::Test
 
     assert_equal 0, run[:n]
   end
-  private def rewritten(&block)
-    b = VBlank::Builder.new
-    b.instance_eval(&VBlank::DSL::PlainRuby.rewrite(block))
-    b.finalize_program
-    b.program
-  end
 
-  # A list read at a place the game works out makes the join keep its answer in a variable, which the
-  # loop must work out again each round.
+  # A list read at a place the game works out makes the join keep its answer in a variable,
+  # which the loop must work out again each round.
   def test_a_test_joined_by_or_stops_on_its_second_side
-    program = rewritten do
+    program = built_program do
       screen :bitmap
       xs = [3, 2, 0, 9, 9, 9, 9, 9]
       n = 0
@@ -100,7 +96,7 @@ class TestRepeatStopWhen < Minitest::Test
   end
 
   def test_a_test_joined_by_and_stops_on_its_second_side
-    program = rewritten do
+    program = built_program do
       screen :bitmap
       xs = [3, 2, 0, 9, 9, 9, 9, 9]
       n = 0

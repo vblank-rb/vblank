@@ -2538,13 +2538,15 @@ end
       # (Builder#note_test_statements), and with it the read and its check.
       def loop_test(node)
         mark = @builder.statement_mark
+        variables_before = @builder.variables_named
         test = taken(value(node))
         before = @builder.recorded_after(mark) || []
         read = settled(test, node)
         # The copy of the test itself is made by `settled`, where no proof leaves it out, and it
         # goes in at the mark.
         made_now = (@builder.recorded_after(mark) || []).reject { |statement| before.any? { |each| each.equal?(statement) } }
-        copies = made_now + before.select { |statement| test_statement_to_repeat?(statement) }
+        made = @builder.variables.drop(variables_before)
+        copies = made_now + before.select { |statement| test_statement_to_repeat?(statement, made) }
         @builder.note_test_statements(read, copies)
         test
       end
@@ -2556,7 +2558,22 @@ end
       # Is +statement+, recorded as a loop's test was worked out, one to make again before each
       # round? In VBlank's own code a routine the working out was moved into is: it sets what the
       # test reads.
-      def test_statement_to_repeat?(statement) = kept_copy?(statement) || (library_walk? && statement.kind == :call)
+      def test_statement_to_repeat?(statement, made)
+        kept_copy?(statement) || writes_only?(statement, made) || (library_walk? && statement.kind == :call)
+      end
+
+      # Does +statement+, or every statement of the `if` it is, change only variables in +made+,
+      # those the working out of a test made for itself (the copies it keeps, the answer of a `||`)?
+      # Such a statement belongs to the test and is made again with it before each round.
+      def writes_only?(statement, made)
+        if statement.kind == :if
+          bodies = statement.statement_bodies
+          return !bodies.empty? && bodies.all? { |inner| writes_only?(inner, made) }
+        end
+
+        %i[set add].include?(statement.kind) &&
+          (made.include?(statement.var) || statement.var.start_with?(IR::Build::KEPT_VARIABLE_PREFIX))
+      end
 
       # What names a keyword: a Symbol, or a String, as in an image's letters.
       KEYWORD_NAMES = [Prism::SymbolNode, Prism::StringNode].freeze
