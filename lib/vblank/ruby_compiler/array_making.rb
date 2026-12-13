@@ -213,13 +213,18 @@ module VBlank
         make_array_as_played(node, count, ArraySettings::NONE, "negative argument") { settled(array.first, node) }
       end
 
-      # Is this `["#" * 32] * 20`: an Array the build knows, of text, times a number it knows? Ruby
-      # makes it as written: a known value the game reads (a map's rows), not an Array the console
-      # keeps.
-      def known_text_rows?(array, count)
-        count.is_a?(Integer) && count >= 0 && array.instance_of?(Array) &&
-          array.all? { |item| item.instance_of?(String) }
-      end
+# Is this `["#" * 32] * 20` or `[[1, "#"], ["#", 1]] * 2`: an Array the build knows, of text or
+# of rows of plain items, times a number it knows? Ruby makes it as written: a known value the
+# game reads (a map's rows), not an Array the console keeps.
+def known_text_rows?(array, count)
+  count.is_a?(Integer) && count >= 0 && array.instance_of?(Array) &&
+    array.all? { |item| item.instance_of?(String) || plain_row?(item) }
+end
+
+# Is +item+ an Array of whole numbers, Symbols and text the game wrote, as a row of a map is?
+def plain_row?(item)
+  item.instance_of?(Array) && item.all? { |cell| [Integer, String, Symbol].include?(cell.class) }
+end
 
       def refuse_changed_times!(node, array)
         refuse_not_built!(node, "`*` on an Array that the game changes, written this way,") if holds_array_room?(array)

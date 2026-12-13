@@ -2219,7 +2219,7 @@ game_loop do
       n = 0
       scene(:room) do
         board = tiles :board, from: sheet, count: 3, colors: :ink, "#" => :wall
-        room = background :room, tiles: :board, map: [[1, 2, "#", 3], ["#", 3, 2, 1], [1, 2, "#", 3], ["#", 3, 2, 1]]
+        room = background :room, tiles: :board, map: [[1, 2, "#", 3], ["#", 3, 2, 1]] * 2
         room.scroll_to n, 2
         if n == 2
           repeat(32) { |i| sheet[i] = 0x21 }
