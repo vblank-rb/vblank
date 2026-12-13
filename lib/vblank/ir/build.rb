@@ -623,8 +623,13 @@ module VBlank
 
       # The game stops with +message+ (Nodes::Stop). +checked+ where it is a check of a number the game
       # works out.
-      def stop(message, checked: false)
-        checked ? Nodes.build(:stop, message: message, checked: true) : Nodes.build(:stop, message: message)
+      # +values+ are the numbers the game works out that the message holds, one for each place in it
+      # (Nodes::Stop::PLACE).
+      def stop(message, checked: false, values: [])
+        attrs = { message: message }
+        attrs[:checked] = true if checked
+        attrs[:values] = values unless values.empty?
+        Nodes.build(:stop, **attrs)
       end
 
       def hide_sprites

@@ -815,7 +815,7 @@ module VBlank
           end
 
           # Reference#exec_stop: the runtime faults in the words the build kept.
-          def lower_stop(node) = [eval_call("rg_stop", Statements::Text.new(node.message))]
+          def lower_stop(node) = [eval_call("rg_stop", Statements::Text.new(Nodes::Stop.without_numbers(node.message)))]
 
           # Reference#exec_rumble. A desktop or a web page shakes no gamepad yet, but the runtime
           # keeps the motor as the console runs it, on a console whose cartridge carries one.

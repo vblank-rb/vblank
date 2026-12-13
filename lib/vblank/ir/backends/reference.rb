@@ -1165,7 +1165,11 @@ module VBlank
         end
 
         # The game stops with the message the build kept (Nodes::Stop).
-        def exec_stop(node) = raise(ProgramError, node.message)
+        # Each number the line held is read as it stops, and put where the message holds a place.
+        def exec_stop(node)
+          numbers = (node.values || []).map { |each| eval_value(each) }
+          raise ProgramError, Nodes::Stop.filled(node.message, numbers)
+        end
 
         def exec_wait_vblank(node)
           advance_frame

@@ -2459,17 +2459,27 @@ end
       end
 
       def raise_as_stop(node)
-        given, = arguments(node)
+        given, = words_as_pieces { arguments(node) }
         refuse_not_built!(node, "`raise` of words the game works out") if given.any? { |each| played?(each) }
-        kind, words =
+        text = DSL::TextWithNumbers
+        kind, words, numbers =
           case given
-          in [] then [RuntimeError, "unhandled exception"]
-          in [String => text] then [RuntimeError, text]
-          in [Class => error] then [error, error.name]
-          in [Class => error, String => text] then [error, text]
+          in [] then [RuntimeError, "unhandled exception", []]
+          in [String | ^text => said] then [RuntimeError, *stop_words(said)]
+          in [Class => error] then [error, error.name, []]
+          in [Class => error, String | ^text => said] then [error, *stop_words(said)]
           else refuse_not_built!(node, "`raise` given `#{node.arguments.slice}`")
           end
-        @builder.stop_here!("#{place(node)}: #{words} (#{kind.name})")
+        @builder.stop_here!("#{place(node)}: #{words} (#{kind.name})", values: numbers)
+      end
+
+      # The words of a stop and the numbers the game works out that are in them: each number is a
+      # place in the words (IR::Nodes::Stop::PLACE), filled as the game stops.
+      def stop_words(text)
+        return [text, []] if text.is_a?(String)
+
+        numbers = text.parts.grep(DSL::Value).map { |each| DSL::Value.node_for(each) }
+        [text.parts.map { |part| part.is_a?(String) ? part : IR::Nodes::Stop::PLACE }.join, numbers]
       end
 
       # A method the receiver has not, called on it: Ruby's NoMethodError, a stop where the line

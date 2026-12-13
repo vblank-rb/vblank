@@ -1240,7 +1240,22 @@ module VBlank
         category :control
         # +checked+ where it is a check of a number the game works out (a place in an Array), which most
         # lines of the kind never fail: a build does not warn of each.
-        operands message: :text, checked: :flag
+        operands message: :text, checked: :flag, values: :list
+
+        # Where a number the game works out goes in a message, filled in as the game stops. The
+        # interpreter fills each place with the number the line held (#filled); a cartridge keeps
+        # only the message's number, and its reader writes "(a number)" in each place (#words).
+        PLACE = "\u0001"
+        UNKNOWN_NUMBER = "(a number)"
+
+        # The message of +node+ with each place filled by the next of +numbers+.
+        def self.filled(message, numbers)
+          pending = numbers.dup
+          message.gsub(PLACE) { pending.shift.to_s }
+        end
+
+        # +message+ for a reader that has no numbers to put in it.
+        def self.without_numbers(message) = message.gsub(PLACE, UNKNOWN_NUMBER)
 
         # The number each message a stop in +program+ gives is known by, in the order the program
         # first gives them: what a cartridge keeps for its reader to find the words by.
@@ -1249,7 +1264,10 @@ module VBlank
         end
 
         # The message numbered +number+ in +program+.
-        def self.words(program, number) = numbers(program).key(number) || "the game stopped (#{number})"
+        def self.words(program, number)
+          message = numbers(program).key(number)
+          message ? without_numbers(message) : "the game stopped (#{number})"
+        end
       end
 
       # How many players are connected now, at least 1: a player counts from the first time one of

@@ -1184,6 +1184,8 @@ end
 
 </details>
 
+**A `raise` that holds a number the game works out.** `raise ArgumentError, "floor #{floor} does not exist"` stops the game where the line runs, with the words Ruby prints and the number the game had as it stopped. The interpreter shows the number. A cartridge, and a game built for a computer, keep only the words and show `(a number)` in its place.
+
 ## Refused
 
 VBlank stops the build at each of these lines, before it builds anything. Each message names the file and the line, which this page leaves out. Open a row to see why, the refused code, the message, and the fix.

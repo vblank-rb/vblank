@@ -1919,12 +1919,13 @@ module VBlank
 
       # The game stops here with +message+ (IR::Nodes::Stop): an error Ruby raises as the line runs.
       # +checked+ where it is a check of a number the game works out.
-      def record_stop(message, checked: false) = record(IR::Build.stop(message, checked: checked))
+      # +values+ are the numbers the game works out that +message+ holds a place for (IR::Nodes::Stop::PLACE).
+      def record_stop(message, checked: false, values: []) = record(IR::Build.stop(message, checked: checked, values: values))
 
       # The game stops here with +message+, on every pass this path runs: recorded, and the walk
       # leaves the path (Stopped), since nothing after it runs.
-      def stop_here!(message)
-        record_stop(message)
+      def stop_here!(message, values: [])
+        record_stop(message, values: values)
         raise Stopped
       end
 

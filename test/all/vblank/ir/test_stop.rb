@@ -45,4 +45,42 @@ class TestStop < Minitest::Test
     assert_equal({ SECOND => 0, FIRST => 1 }, numbers)
     assert_equal FIRST, VBlank::IR::Nodes::Stop.words(program, 1)
   end
+
+  PLACE = VBlank::IR::Nodes::Stop::PLACE
+  WITH_NUMBER = "game.rb:30: floor #{PLACE} does not exist (ArgumentError)".freeze
+
+  # A stop whose words hold the count the game has reached.
+  def program_with_a_number
+    B.program(
+      B.screen(:bitmap),
+      B.set(:passes, 0),
+      B.loop_(
+        B.add(:passes, 1),
+        B.if_(B.binop(:==, B.var_ref(:passes), B.int(4)), B.stop(WITH_NUMBER, values: [B.var_ref(:passes)])),
+        B.wait_vblank
+      )
+    )
+  end
+
+  # The interpreter, played by name: it fills the place with the number the game had as it stopped.
+  # A lowering keeps only the message's number, and its stop reads "(a number)" there.
+  def test_a_number_in_the_words_is_the_number_the_game_had_as_it_stopped
+    error = assert_raises(VBlank::IR::ProgramError) do
+      VBlank::IR::Backends::Reference.new.run(program_with_a_number, frames: 10)
+    end
+
+    assert_includes error.message, "game.rb:30: floor 4 does not exist (ArgumentError)"
+  end
+
+  def test_every_run_stops_in_the_words_around_the_number
+    error = assert_raises(VBlank::IR::ProgramError) { game_player.run(program_with_a_number, frames: 10) }
+
+    assert_match(/game\.rb:30: floor .+ does not exist \(ArgumentError\)/, error.message)
+  end
+
+  def test_a_cartridge_reads_a_number_it_does_not_keep_as_a_number_sign
+    words = VBlank::IR::Nodes::Stop.words(program_with_a_number, 0)
+
+    assert_equal "game.rb:30: floor (a number) does not exist (ArgumentError)", words
+  end
 end
