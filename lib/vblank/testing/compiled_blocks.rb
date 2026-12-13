@@ -1174,6 +1174,12 @@ module VBlank
         test/all/vblank/ir/test_scene_handover_scenarios.rb
         test/all/vblank/ruby_compiler/test_scene_classes.rb
         test/all/vblank/ruby_compiler/test_var_copies.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_still_sprites.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_sprite_lists.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_number_width_cost.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_cells_per_blank.rb
+        test/all/vblank/builder/test_draw_rect_at_far_off.rb
+        test/all/vblank/dsl/test_plain_ruby_answers.rb
       ].freeze
 
       # Is the +block+ written in one of DIRECTORIES?
