@@ -15,14 +15,9 @@ class TestGameLoopInRoutine < Minitest::Test
     builder.instance_eval do
       screen :bitmap, tear_free: true
       t = 0
-      dots = 0
-      where = 0
-      func(:play_work) do
-        game_loop do
-          draw_rect_at (dots % 100) * 2, 20, 2, 2, :white
-          dots += 1
-        end
-      end
+      dots = var :dots, 0
+      where = var :where, 0
+      func(:play_work) { dots += 0 }
       scene(:title) { draw_rect_at t * 2, 10, 2, 2, :red }
       scene(:play) { call :play_work }
       game_loop do
@@ -32,7 +27,25 @@ class TestGameLoopInRoutine < Minitest::Test
       end
     end
     builder.finalize_program
-    builder.program
+    program = builder.program
+    give_routine_its_own_game_loop(program)
+    program
+  end
+
+  # The loop the routine runs for good, put at the end of :play_work: a game does not write a loop
+  # inside a routine, so it is added to the built program. Each pass waits for the frame, draws a
+  # dot a pass along a row and counts it.
+  private def give_routine_its_own_game_loop(program)
+    build = VBlank::IR::Build
+    routine = program.walk.find { |node| node.kind == :func && node.attrs[:name] == :play_work }
+    dot_at = build.binop(:*, build.binop(:%, build.var_ref(:dots), build.int(100)), build.int(2))
+    inner = build.loop_(
+      build.wait_vblank,
+      build.draw_rect_at(dot_at, 20, 2, 2, VBlank::Graphics::Color.resolve(:white)),
+      build.add(:dots, build.int(1))
+    )
+    inner.parent = routine
+    routine.children << inner
   end
 
   # The pictures are not compared: the check that lines a picture up with the interpreter counts

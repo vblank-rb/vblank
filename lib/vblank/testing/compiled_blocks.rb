@@ -1288,6 +1288,7 @@ module VBlank
         test/lowering/gba/vblank/ir/backends/gba/test_roomy_memory.rb
         test/lowering/gba/vblank/ir/backends/gba/test_sprite_table_copy.rb
         test/lowering/gba/vblank/ir/backends/gba/test_walking_colors_cost.rb
+        test/lowering/gba/vblank/ir/backends/gba/test_game_loop_in_routine.rb
       ].freeze
 
       # Is the +block+ written in one of DIRECTORIES?
