@@ -1294,8 +1294,8 @@ mgba_core_work_bank_bytes(VALUE self, VALUE bank, VALUE addr, VALUE count)
     if (mc->core->platform(mc->core) != mPLATFORM_GB) {
         rb_raise(rb_eArgError, "work memory banks are the Game Boy Color's");
     }
-    if (segment < 0 || segment > 7 || address < GB_BANKED_WORK_RAM_START || address + wanted - 1 > GB_BANKED_WORK_RAM_END || wanted <= 0) {
-        rb_raise(rb_eArgError, "bank %d, %ld bytes from 0x%X is not inside 0xD000 to 0xDFFF of a bank 0 to 7", segment, wanted, address);
+    if (segment < 1 || segment > 7 || address < GB_BANKED_WORK_RAM_START || address + wanted - 1 > GB_BANKED_WORK_RAM_END || wanted <= 0) {
+        rb_raise(rb_eArgError, "bank %d, %ld bytes from 0x%X is not inside 0xD000 to 0xDFFF of a bank 1 to 7", segment, wanted, address);
     }
     out = rb_str_new(NULL, wanted);
     bytes = (uint8_t *)RSTRING_PTR(out);
