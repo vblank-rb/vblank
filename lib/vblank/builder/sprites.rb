@@ -504,11 +504,7 @@ module VBlank
         step = picked_step!(showing, subject, "face a pose")
         always = always_within?(step, rows.length)
         step = kept_step(step) unless always
-        row = if rows.each_cons(2).all? { |a, b| b == a + 1 }
-                step + rows.first
-              else
-                pose_rows_table(rows)[step]
-              end
+        row = pose_row_picked_by(rows, step)
         return yield row.node if always
 
         yield row.node if step >= 0 && step < rows.length
@@ -583,10 +579,19 @@ module VBlank
       # through by a table of an animation's frames.
       def always_within?(step, count)
         node = step.node
+        node = hidden_copy_source(node) if node.kind == :var_ref && step.hidden?
         return false unless node.kind == :table_get
 
         values = @table_values&.fetch(node.name, nil)
         !values.nil? && values.all? { |value| value.between?(0, count - 1) }
+      end
+
+      # What the hidden variable +node+ reads was last set to in the open statements,
+      # where the game's own line made it a copy of one number (a pose picked by
+      # `blink[step]` is handed over as the copy). The node itself where that is not to be seen.
+      def hidden_copy_source(node)
+        written = @container_stack.last.children.reverse_each.find { |each| each.kind == :set && each.var == node.name }
+        written ? written.value : node
       end
 
       # Scratch for a step worked out from an expression (see #kept_step): one variable for
@@ -635,6 +640,14 @@ module VBlank
         kept = var(PICKED_POSE_STEP, 0)
         kept = step
         kept
+      end
+
+      # The row of +rows+ that +step+ picks: a sum where the rows count up by one, a read of a table
+      # of them where not. Kept out of the walked methods above, so the pick is not made a copy.
+      def pose_row_picked_by(rows, step)
+        return step + rows.first if rows.each_cons(2).all? { |a, b| b == a + 1 }
+
+        pose_rows_table(rows)[step]
       end
 
       # One table of rows for each different order of rows, however many picks use it.

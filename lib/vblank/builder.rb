@@ -1207,9 +1207,9 @@ module VBlank
 
       ours = starts.to_h { |start| [start, true] }.compare_by_identity
       written = @program.walk.reject { |node| ours.key?(node) }.flat_map { |node| IR::Movement.written_by(node) }.to_set
-      starts.each do |start|
-        start.parent.children.delete_if { |child| child.equal?(start) } unless written.include?(start.var)
-      end
+      kept, dropped = starts.partition { |start| written.include?(start.var) }
+      dropped.each { |start| start.parent.children.delete_if { |child| child.equal?(start) } }
+      IR::SunkStarts.sink!(kept)
     end
 
     # Record a container node and run +block+ to fill its children — the hook a handle
