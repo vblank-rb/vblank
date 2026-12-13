@@ -208,11 +208,11 @@ class TestDrawNumber < Minitest::Test
     assert_match(/positive number of digits/, err.message)
   end
 
-  # The place and the width of the field are settled while the game is built, so a
-  # variable in one of them is refused, and the message names the variable the author wrote rather
+  # On a tiled screen the place of the field is settled while the game is built, so a
+  # variable in it is refused, and the message names the variable the author wrote rather
   # than printing a Ruby object.
   def test_draw_number_given_a_variable_for_its_left_edge_names_it
-    err = assert_raises(ArgumentError) { tree { left = var(:left, 3); draw_number 5, left, 0, :white } }
+    err = assert_raises(ArgumentError) { tree { screen :tiled; left = var(:left, 3); draw_number 5, left, 0, :white } }
     assert_match(/draw_number/, err.message)
     assert_match(/`left`/, err.message)
     refute_match(/#</, err.message, "the message prints no Ruby object")

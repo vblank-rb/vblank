@@ -287,10 +287,13 @@ class TestTextPlacement < Minitest::Test
     assert_match(/span of columns/, err.message)
   end
 
-  # A line of words is placed while the game is built, so a variable for its place is refused,
-  # and the message names the variable the author wrote rather than printing a Ruby object.
+  # On a tiled screen a line of words is placed while the game is built, so a variable for its
+  # place is refused, and the message names the variable the author wrote rather than printing a
+  # Ruby object. A bitmap screen draws each letter as a picture at the column instead.
   def test_a_variable_for_the_left_edge_is_named
-    err = assert_raises(ArgumentError) { bitmap_screen { left = var(:left, 3); draw_text "IM", left, Y, :white } }
+    err = assert_raises(ArgumentError) do
+      Builder.new.instance_eval { screen :tiled; left = var(:left, 3); draw_text "IM", left, Y, :white }
+    end
 
     assert_match(/draw_text/, err.message)
     assert_match(/`left`/, err.message)
