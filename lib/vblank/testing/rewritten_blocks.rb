@@ -12,7 +12,7 @@ module VBlank
         return super if CompiledBlocks.covers?(block)
 
         refuse_shareable_test_block!(block) if given.empty?
-        return super unless given.empty? && test_block?(block)
+        return super unless given.empty? && rewritable_test_block?(block)
 
         super(&DSL::PlainRuby.rewrite(block, checked: false))
       end
@@ -21,7 +21,7 @@ module VBlank
         return super if CompiledBlocks.covers?(block)
 
         refuse_shareable_test_block!(block)
-        return super unless test_block?(block)
+        return super unless rewritable_test_block?(block)
 
         super(*given, &DSL::PlainRuby.rewrite(block, checked: false))
       end
@@ -35,7 +35,7 @@ module VBlank
 
       # A game built on the plain Ruby compiler runs its setup as Ruby and compiles the rest from its
       # tree, so nothing of it is rewritten.
-      private def test_block?(block)
+      private def rewritable_test_block?(block)
         block && !RubyCompiler.compiling?(self) && DSL::PlainRuby.rewritable?(block) && !library_block?(block)
       end
 
