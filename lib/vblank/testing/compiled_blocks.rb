@@ -1276,6 +1276,8 @@ module VBlank
         test/lowering/gba/vblank/ir/backends/gba/test_address_register.rb
         test/lowering/gba/vblank/ir/backends/gba/test_fill_scratch_word.rb
         test/lowering/gba/vblank/ir/backends/gba/test_fraction_division.rb
+        test/lowering/gba/vblank/ir/backends/gba/test_console_line_up.rb
+        test/lowering/gba/vblank/ir/backends/gba/test_console_line_up_one_pass_off.rb
       ].freeze
 
       # Is the +block+ written in one of DIRECTORIES?

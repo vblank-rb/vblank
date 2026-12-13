@@ -46,7 +46,7 @@ class TestConsoleLineUpOnePassOff < Minitest::Test
       game_loop do
         x += 3 if held(:right)
         repeat(12) { clear_screen :black }
-        draw_rect_at x, 40, 8, 8, Color.resolve(:white)
+        draw_rect_at x, 40, 8, 8, :white
       end
     end
   end
@@ -81,7 +81,7 @@ class TestConsoleLineUpOnePassOff < Minitest::Test
       x = 10
       game_loop do
         clear_screen :black
-        draw_rect_at x, 40, 8, 8, Color.resolve(:white)
+        draw_rect_at x, 40, 8, 8, :white
         x += 3
       end
     end

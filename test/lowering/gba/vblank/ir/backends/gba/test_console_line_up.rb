@@ -39,7 +39,7 @@ class TestConsoleLineUp < Minitest::Test
       x = 10
       game_loop do
         x += 2
-        draw_rect_at x, 40, 8, 8, Color.resolve(:white)
+        draw_rect_at x, 40, 8, 8, :white
       end
     end
     tiled = build do
@@ -78,7 +78,7 @@ class TestConsoleLineUp < Minitest::Test
       game_loop do
         x += 3 if held(:right)
         repeat(12) { clear_screen :black } # far more than a frame's worth of drawing
-        draw_rect_at x, 40, 8, 8, Color.resolve(:white)
+        draw_rect_at x, 40, 8, 8, :white
       end
     end
   end
@@ -116,7 +116,7 @@ class TestConsoleLineUp < Minitest::Test
       game_loop do
         x += 3
         repeat(12) { clear_screen :black }
-        draw_rect_at x, 40, 8, 8, Color.resolve(:white)
+        draw_rect_at x, 40, 8, 8, :white
       end
     end
     (9..20).each { |frame| assert_backends_agree(program, frames: frame, console_frames: frame, name: "SLOWMOVE") }
@@ -223,13 +223,14 @@ class TestConsoleLineUp < Minitest::Test
     prog = build do
       screen :bitmap
       var :state, 0
+      image(:brick, "#" => :red) { SOLID_TILE }
+      image(:floor, "#" => :blue) { SOLID_TILE }
+      tiles :set, "#" => :brick, "." => :floor
+      full_map = FULL_MAP
       scene(:title) { clear_screen :blue }
       scene(:play) do
         screen :tiled
-        image(:brick, "#" => :red) { SOLID_TILE }
-        image(:floor, "#" => :blue) { SOLID_TILE }
-        tiles :set, "#" => :brick, "." => :floor
-        background :bg, tiles: :set, map: FULL_MAP
+        background :bg, tiles: :set, map: full_map
       end
       game_loop do
         call({ 0 => :title, 1 => :play }, number: :state)
