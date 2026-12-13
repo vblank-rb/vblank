@@ -110,6 +110,28 @@ class TestDefaultFontAtAPlayedColumn < Minitest::Test
     assert_equal cells.map { |x, y| b.screen.pixel(x, y) }, cells.map { |x, y| a.screen.pixel(x, y) }
   end
 
+  def test_a_number_wider_than_its_field_draws_every_digit_as_a_written_column_does
+    played = built do
+      screen :bitmap
+      left = 0
+      score = 123_456
+      game_loop do
+        left = 20
+        draw_number score, left, 10, :white, digits: 3
+      end
+    end
+    written = built do
+      screen :bitmap
+      score = 123_456
+      game_loop { draw_number score, 20, 10, :white, digits: 3 }
+    end
+    a = game_player.run(played.program(console: game_console), frames: 2)
+    b = game_player.run(written.program(console: game_console), frames: 2)
+    cells = (18..70).to_a.product((8..18).to_a)
+
+    assert_equal cells.map { |x, y| b.screen.pixel(x, y) }, cells.map { |x, y| a.screen.pixel(x, y) }
+  end
+
   def test_a_tiled_screen_refuses_a_column_the_game_works_out_and_says_why
     error = assert_raises(ArgumentError) do
       builder = VBlank::Builder.new

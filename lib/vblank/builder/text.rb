@@ -572,6 +572,8 @@ module VBlank
         end
 
         value = DSL::Value.new(self, Build.var_ref(value)) if value.is_a?(Symbol)
+        # A number known now is drawn whole, however many places it has, as a written column does.
+        digits = [digits, value.to_s.length].max if value.is_a?(Integer)
         column_text(font, color, word_codes(font)).draw_figure(x, y, value, digits, leading_zeros ? 1 : 0)
       end
 
