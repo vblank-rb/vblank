@@ -648,7 +648,7 @@ module VBlank
         refuse_rounding_digits!(:truncate, digits)
         return self unless fraction?
 
-        Value.new(@builder, truncated_node(@node))
+        Value.new(@builder, truncated_node(node_read_more_than_once))
       end
 
       # The nearest whole number, as Ruby's `round`: a half goes away from zero, so 2.5 becomes 3
@@ -667,9 +667,10 @@ module VBlank
         refuse_rounding_mode!(half)
         return self unless fraction?
 
-        sign = Build.binop(:>>, @node, Build.int(31))
+        read = node_read_more_than_once
+        sign = Build.binop(:>>, read, Build.int(31))
         half_away = Build.binop(:-, Build.binop(:^, Build.int(1 << (@scale.bits - 1)), sign), sign)
-        Value.new(@builder, truncated_node(Build.binop(:+, @node, half_away)))
+        Value.new(@builder, truncated_node(Build.binop(:+, read, half_away)))
       end
 
       # The next whole number up, `self + 1`, as Ruby's Integer#succ.
@@ -910,6 +911,13 @@ module VBlank
       # +node+, a number holding this one's fraction, with the fraction dropped toward zero. A
       # negative number has all its fraction's bits added first (`sign & mask`, with `sign` -1 for
       # a negative number), so the shift, which rounds down, rounds it up instead.
+      # A node that gives this number where a rounding reads it more than once: the number itself
+      # where that is a variable or a constant, and otherwise a hidden copy of it, so a division
+      # or a product is worked out once and not once for each read.
+      def node_read_more_than_once # :nodoc:
+        %i[var_ref int].include?(@node.kind) ? @node : hidden_copy.node
+      end
+
       def truncated_node(node) # :nodoc:
         toward_zero = Build.binop(:&, Build.binop(:>>, node, Build.int(31)), Build.int(fraction_mask))
         Build.shift_right(Build.binop(:+, node, toward_zero), @scale.bits)

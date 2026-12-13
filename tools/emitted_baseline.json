@@ -54,7 +54,7 @@
       "data": 0
     },
     "corridor": {
-      "code": 10646,
+      "code": 10598,
       "data": 0
     },
     "cube3d": {
@@ -278,11 +278,11 @@
       "data": 25472
     },
     "raycaster": {
-      "code": 6332,
+      "code": 6292,
       "data": 0
     },
     "raycaster@snes": {
-      "code": 16740,
+      "code": 16719,
       "data": 2667
     },
     "rotozoom_bg": {
