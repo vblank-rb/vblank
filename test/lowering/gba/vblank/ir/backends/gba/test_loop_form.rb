@@ -19,6 +19,7 @@ require "tmpdir"
 # and that is asserted against the reference interpreter and against the console.
 class TestLoopForm < Minitest::Test
   LoopForm = VBlank::IR::Backends::GBA::LoopForm
+  Build = VBlank::IR::Build
 
   private def program_with(&block)
     b = VBlank::Builder.new
@@ -27,14 +28,27 @@ class TestLoopForm < Minitest::Test
     b.program
   end
 
-  # A cartridge for a block that builds the program by hand, as the loop tests below do: bodies kept
-  # in a table and recorded by name, and a body run with instance_exec. That is the builder's own
-  # code, not game code, so the block runs on the builder as it is and not on the compiler.
-  private def raw_build(name, code: nil, maker: nil, fast_code: nil, &block)
-    options = VBlank::Cartridge::Options.new(console: :gba, consoles: %i[gba], fast_code: fast_code)
-    evaluated = VBlank::Cartridge::EvaluatedGame.new(block, options: options)
-    VBlank.build(name, console: :gba, code: code, maker: maker, fast_code: fast_code, err: StringIO.new,
-                       out: StringIO.new, evaluated: evaluated)
+  # A cartridge for a program the block records on the builder it is given, by calling its
+  # verbs. The loop tests below record statements by hand (b.record_statement) and keep bodies in a
+  # table, which is the library's own code and no game's, so the block is not run as game code.
+  private def rom_built_by_hand(name)
+    b = VBlank::Builder.new
+    yield b
+    b.finalize_program
+    assemble_rom(b.program, name: name)
+  end
+
+  # An `if` recorded step by step, as the compiler records one: +then_body+ runs when +test+ holds
+  # and +else_body+ when it does not.
+  private def branch_on(test, then_body, else_body = nil)
+    if_node = test.open_branch
+    then_body.call
+    test.close_branch
+    return unless else_body
+
+    test.open_other_branch(if_node)
+    else_body.call
+    test.close_branch
   end
 
   private def shapes_of(&block)
@@ -223,34 +237,33 @@ class TestLoopForm < Minitest::Test
 
   def test_no_other_statement_kind_lands_on_the_registers_a_held_loop_uses
     kinds = nil
-    rom = raw_build("LOOPSWEEP", code: "BLSW", maker: "01") do
-      screen :bitmap
-      enable_sound
-      define_sound :hit, frequency: 400, duty: :quarter, decay: :fast
-      xs = list :xs, capacity: 8
+    rom = rom_built_by_hand("LOOPSWEEP") do |b|
+      b.screen :bitmap
+      b.enable_sound
+      b.define_sound :hit, frequency: 400, duty: :quarter, decay: :fast
+      xs = b.list :xs, capacity: 8
       8.times { |i| xs << (i + 1) }
-      curve = table :curve, (0...8).map { |i| i * 3 }
-      n = var :n, 5
-      other = var :other, 2
-      b = self
+      curve = b.table :curve, (0...8).map { |i| i * 3 }
+      n = b.var :n, 5
+      other = b.var :other, 2
 
       bodies = {
-        set: ->(_i) { n = 3 },
-        add: ->(_i) { n += 1 },
-        sub: ->(_i) { n -= 1 },
+        set: ->(_i) { n.store! 3 },
+        add: ->(_i) { n.increase! 1 },
+        sub: ->(_i) { n.decrease! 1 },
         copy: ->(_i) { b.copy_variable! :n, :other },
         negate: ->(_i) { n.flip! },
         abs: ->(_i) { n.abs! },
         clamp: ->(_i) { n.clamp! 0, 9 },
         approach: ->(_i) { n.approach! 4, 1 },
-        branch: ->(_i) { if n > 2 then n = 1 else n = 8 end },
-        multiply: ->(_i) { n = other * 3 },
-        divide_by_a_fixed_number: ->(_i) { n = other / 3 },
-        divide_by_a_power_of_two: ->(_i) { n = other / 4 },
-        list_read: ->(i) { n = xs[i] },
+        branch: ->(_i) { branch_on(n > 2, -> { n.store! 1 }, -> { n.store! 8 }) },
+        multiply: ->(_i) { n.store!(other * 3) },
+        divide_by_a_fixed_number: ->(_i) { n.store!(other / 3) },
+        divide_by_a_power_of_two: ->(_i) { n.store!(other / 4) },
+        list_read: ->(i) { n.store!(xs[i]) },
         list_write: ->(i) { xs[i] = 2 },
         list_fill: ->(_i) { b.record_statement(VBlank::IR::Build.list_fill(:xs, from: 1, count: 5, value: 2)) },
-        table_read: ->(i) { n = curve[i] },
+        table_read: ->(i) { n.store!(curve[i]) },
         pixel: ->(_i) { b.pixel 4, 4, :red },
         fill_rect: ->(_i) { b.fill_rect 0, 0, 2, 2, :blue },
         draw_rect_at: ->(_i) { b.draw_rect_at other, 20, 4, 4, :green },
@@ -260,7 +273,7 @@ class TestLoopForm < Minitest::Test
       kinds = bodies.keys
 
       counts = kinds.to_h { |kind| [kind, b.var(:"count_#{kind}", 0)] }
-      game_loop do
+      b.game_loop do
         bodies.each do |kind, body|
           count = counts[kind]
           count.store! 0
@@ -293,38 +306,37 @@ class TestLoopForm < Minitest::Test
   # number of its own in them.
   def test_the_kinds_that_keep_step_registers_write_none_of_them
     bodies = step_sweep_bodies
-    rom = raw_build("STEPSWEEP") do
-      screen :bitmap
-      xs = list :xs, capacity: 8
-      bytes = list :bytes, capacity: 8, width: :byte
+    rom = rom_built_by_hand("STEPSWEEP") do |b|
+      b.screen :bitmap
+      xs = b.list :xs, capacity: 8
+      bytes = b.list :bytes, capacity: 8, width: :byte
       8.times { |i| xs << (i + 1) }
       8.times { |i| bytes << i }
-      curve = table :curve, (0...8).map { |i| i * 3 }
-      n = var :n, 5
-      other = var :other, 2
-      b = self
+      curve = b.table :curve, (0...8).map { |i| i * 3 }
+      n = b.var :n, 5
+      other = b.var :other, 2
       made = {
-        set: ->(_i) { n = 3 },
-        add: ->(_i) { n += 1 },
-        sub: ->(_i) { n -= 1 },
+        set: ->(_i) { n.store! 3 },
+        add: ->(_i) { n.increase! 1 },
+        sub: ->(_i) { n.decrease! 1 },
         copy: ->(_i) { b.copy_variable! :n, :other },
         negate: ->(_i) { n.flip! },
         abs: ->(_i) { n.abs! },
         clamp: ->(_i) { n.clamp! 0, 9 },
         approach: ->(_i) { n.approach! 4, 1 },
-        branch: ->(_i) { if n > 2 then n = 1 else n = 8 end },
-        arithmetic: ->(i) { n = ((other * 3) + (n * 5) - (n * other)) ^ (i << 2) },
-        bits: ->(i) { n = ~other & ((i | 3) >> 1) },
-        negative: ->(_i) { n = -other },
-        divides: ->(i) { n = (other / 4) + (i % 8) + (other / 3) + (n % 5) },
-        list_read: ->(i) { n = xs[i] + bytes[i] },
+        branch: ->(_i) { branch_on(n > 2, -> { n.store! 1 }, -> { n.store! 8 }) },
+        arithmetic: ->(i) { n.store!(((other * 3) + (n * 5) - (n * other)) ^ (i << 2)) },
+        bits: ->(i) { n.store!(~other & ((i | 3) >> 1)) },
+        negative: ->(_i) { n.store!(-other) },
+        divides: ->(i) { n.store!((other / 4) + (i % 8) + (other / 3) + (n % 5)) },
+        list_read: ->(i) { n.store!(xs[i] + bytes[i]) },
         list_write: ->(i) { xs[i] = 2; bytes[i] = n },
-        table_read: ->(i) { n = curve[i] },
-        jumps: ->(i) { b.record_statement(VBlank::IR::Build.next_repeat) if i == 2; b.record_statement(VBlank::IR::Build.break_repeat) if n > 50; n += 1 },
+        table_read: ->(i) { n.store!(curve[i]) },
+        jumps: ->(i) { branch_on(i == 2, -> { b.record_statement(Build.next_repeat) }); branch_on(n > 50, -> { b.record_statement(Build.break_repeat) }); n.increase! 1 },
         draw_rect_at: ->(_i) { b.draw_rect_at other, 20, 4, 4, :green },
       }
-      made.each_key { |kind| func(:"body_#{kind}") { b.repeat(7) { |i| made[kind].call(i) } } }
-      game_loop { made.each_key { |kind| b.call :"body_#{kind}" } }
+      made.each_key { |kind| b.func(:"body_#{kind}") { b.repeat(7) { |i| made[kind].call(i) } } }
+      b.game_loop { made.each_key { |kind| b.call :"body_#{kind}" } }
     end
     program = rom.built.source_program
     backend = GBA.new
@@ -614,7 +626,7 @@ class TestLoopForm < Minitest::Test
   # so the body finds the base of the variable memory again there, where written out in a row it
   # would still be sitting in its register from the statement before.
   def test_a_held_pass_that_ignores_its_index_is_a_subtract_and_a_branch
-    overhead = loop_overhead { |_b, counted| counted[:n] += 1 }
+    overhead = loop_overhead { |_index| [Build.add(:n, 1)] }
 
     assert_equal 3, overhead
   end
@@ -623,7 +635,7 @@ class TestLoopForm < Minitest::Test
   # not read, so nothing has to be written out to its variable before the call — the bracket is
   # the save and the restore.
   def test_a_spilled_pass_that_ignores_its_index_is_the_save_the_restore_and_the_count
-    overhead = loop_overhead { |b, _n| b.call :bump }
+    overhead = loop_overhead { |_index| [Build.call(:bump)] }
 
     assert_equal 4, overhead
   end
@@ -633,7 +645,7 @@ class TestLoopForm < Minitest::Test
   # is two instructions, because the calls in the body have left the base of the variable
   # memory somewhere else by then.
   def test_a_pass_through_memory_that_ignores_its_index_loads_takes_one_off_and_stores
-    overhead = loop_overhead { |b, _n| 3.times { b.call :bump } }
+    overhead = loop_overhead { |_index| Array.new(3) { Build.call(:bump) } }
 
     assert_equal 5, overhead
   end
@@ -647,7 +659,7 @@ class TestLoopForm < Minitest::Test
   # Written out with no loop, the body reads an ordinary variable instead of the index, which is
   # the same one instruction as reading the index out of its register.
   def test_a_held_pass_that_reads_its_index_is_an_add_a_compare_and_a_branch
-    overhead = loop_overhead { |_b, counted, index| counted[:n] = index }
+    overhead = loop_overhead { |index| [Build.set(:n, index)] }
 
     assert_equal 4, overhead
   end
@@ -662,7 +674,7 @@ class TestLoopForm < Minitest::Test
   # pass is a quarter of five less three: -1.75. One copy a turn it was two more than written
   # out, and multiplying from the count four.
   def test_a_held_pass_that_reads_its_index_times_twelve_adds_twelve_as_it_ends
-    overhead = loop_overhead { |_b, counted, index| counted[:n] = (index * 12) + 3 }
+    overhead = loop_overhead { |index| [Build.set(:n, Build.binop(:+, Build.binop(:*, index, Build.int(12)), Build.int(3)))] }
 
     assert_in_delta(-1.75, overhead)
   end
@@ -743,10 +755,7 @@ class TestLoopForm < Minitest::Test
   # ...and the same around a call, where the index is also written out to its variable before
   # the call, and the pair saved and restored around it.
   def test_a_spilled_pass_that_reads_its_index_is_the_write_the_save_the_restore_and_the_count
-    overhead = loop_overhead do |b, counted, index|
-      counted[:n] = index
-      b.call :bump
-    end
+    overhead = loop_overhead { |index| [Build.set(:n, index), Build.call(:bump)] }
 
     assert_equal 6, overhead
   end
@@ -755,10 +764,7 @@ class TestLoopForm < Minitest::Test
   # limit, compares and branches back. Tested first it loads the index twice — once to compare
   # and once to add — and spends a branch out and a branch back.
   def test_a_pass_through_memory_that_reads_its_index_loads_it_once
-    overhead = loop_overhead do |b, counted, index|
-      counted[:n] = index
-      3.times { b.call :bump }
-    end
+    overhead = loop_overhead { |index| [Build.set(:n, index), *Array.new(3) { Build.call(:bump) }] }
 
     assert_equal 7, overhead
   end
@@ -771,9 +777,8 @@ class TestLoopForm < Minitest::Test
   def test_a_loop_gets_whichever_shape_is_cheaper_for_the_calls_in_its_body
     [true, false].each do |reads|
       costs = (1..3).to_h do |calls|
-        [calls, loop_overhead do |b, counted, index|
-          counted[:n] = index if reads
-          calls.times { b.call :bump }
+        [calls, loop_overhead do |index|
+          [*(Build.set(:n, index) if reads), *Array.new(calls) { Build.call(:bump) }]
         end]
       end
 
@@ -897,38 +902,35 @@ class TestLoopForm < Minitest::Test
 
   # The instructions a pass of the loop runs beyond its body. Each form is measured at PASSES
   # and at twice that, so what either spends once — setting the loop up, or the first statement
-  # finding the variables — cancels out of the difference. The body is given the builder, a
-  # variable to count with, and something to read: the loop's index, or with no loop an
-  # ordinary variable.
+  # finding the variables — cancels out of the difference. The body is given the loop's index,
+  # or with no loop an ordinary variable, and returns the statements it is made of.
   private def loop_overhead(&body)
     looped = [PASSES, PASSES * 2].map do |passes|
-      instructions_a_frame(pass_rom("LOOPED") { |b, n, _stand_in| b.repeat(passes) { |i| instance_exec(b, n, i, &body) } })
+      instructions_a_frame(pass_rom("LOOPED", Build.repeat(passes, :i, *body.call(Build.var_ref(:i)))))
     end
-    # Written out by a `while` Ruby runs while building.
+    # Written out, a pass a time, with no loop.
     inline = [PASSES, PASSES * 2].map do |passes|
-      instructions_a_frame(pass_rom("INLINE") do |b, n, stand_in|
-        written = 0
-        while written < passes
-          instance_exec(b, n, stand_in, &body)
-          written += 1
-        end
-      end)
+      instructions_a_frame(pass_rom("INLINE", *Array.new(passes) { body.call(Build.var_ref(:stand_in)) }.flatten))
     end
     ((looped.last - looped.first) - (inline.last - inline.first)) / PASSES
   end
 
-  # Nothing is moved to the quick memory, which changes how a call is made depending on where
-  # the caller and the routine each landed — and a body written out four hundred times lands
-  # somewhere different from one written out two hundred.
-  private def pass_rom(name, &body)
-    raw_build(name, fast_code: false) do
-      screen :bitmap
-      n = 0
-      stand_in = var :stand_in, 0
-      b = self
-      func(:bump) { n += 1 }
-      game_loop { instance_exec(b, { n: n }, stand_in, &body) }
-    end
+  # The game's loop holding +statements+, and a routine :bump to call. Nothing is moved to the
+  # quick memory, which changes how a call is made depending on where the caller and the routine
+  # each landed — and a body written out four hundred times lands somewhere different from one
+  # written out two hundred. Built by hand, since a loop counting by the console is the lowering's
+  # own form and no game writes it.
+  private def pass_rom(name, *statements)
+    program = Build.program(
+      Build.screen(:bitmap),
+      Build.set(:n, Build.int(0)),
+      Build.set(:stand_in, Build.int(0)),
+      Build.func(:bump, Build.add(:n, 1)),
+      Build.loop_(Build.wait_vblank, *statements)
+    )
+    backend = GBA.new(fast_code: false)
+    ROM.assemble(backend.lower(program), title: name, code: "TEST", maker: "01",
+                                         built: backend.build_record(program))
   end
 
   private def instructions_a_frame(rom)
