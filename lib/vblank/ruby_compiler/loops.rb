@@ -594,7 +594,7 @@ module VBlank
       # block gives is the answer.
       def then_of_value(node, value, block)
         given = own_block_at(block, node.name)
-        given.walk.walk_own_block(given, self, [value], node, wanted: true)
+        run_block(node, given, [settled(value, node)])
       end
 
       # `object.tap { |it| ... }` at +node+, on an object the game made or a number: the block

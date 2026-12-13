@@ -48,4 +48,27 @@ class TestThenWithABlock < Minitest::Test
       end
     end
   end
+
+  def test_then_with_a_test_inside_the_block_on_a_worked_out_number
+    agrees("then ternary", reads: %i[a], passes: 4) do
+      a = 0
+      n = 0
+      game_loop do
+        n += 1
+        a = n.then { |w| w.odd? ? w + 1 : w }
+      end
+    end
+  end
+
+  def test_then_with_a_test_inside_the_block_kept_in_a_local
+    agrees("then into a local", reads: %i[a], passes: 4) do
+      a = 0
+      n = 0
+      game_loop do
+        n += 1
+        t = n.then { |w| w.odd? ? w + 1 : w }
+        a = t
+      end
+    end
+  end
 end
