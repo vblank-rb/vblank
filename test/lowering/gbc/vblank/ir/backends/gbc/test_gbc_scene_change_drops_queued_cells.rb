@@ -28,6 +28,49 @@ class TestGBCSceneChangeDropsQueuedCells < Minitest::Test
     end
   end
 
+  # A scene that has no background of its own takes over after a scene changed cells of its map:
+  # the interpreter shows what it shows (Reference#put_up_background), with the dispatch called
+  # twice a pass.
+  [5, 300].each do |cells|
+    define_method(:"test_a_scene_with_no_background_after_#{cells}_cells_shows_the_interpreters_picture") do
+      GBC::CheckedRun.new.run(no_background_game(cells), frames: 14)
+      pass
+    end
+  end
+
+  private def no_background_game(cells)
+    b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
+    b.instance_eval do
+      screen :tiled
+      image(:red_art, "#" => :red) { "########\n" * 8 }
+      image(:blue_art, "#" => :blue, "." => :white) { "#.#.#.#.\n" * 8 }
+      image(:green_art, "#" => :green, "." => :white) { "##..##..\n" * 8 }
+      tiles :set, "#" => :red_art, "." => :blue_art, "g" => :green_art
+      which = var :which, 0
+      passes = var :passes, 0
+      at = var :at, 0
+      scene(:one) do
+        field = background :field, tiles: :set, map: Array.new(18) { "#" * 20 }
+        if passes == 3
+          at = 0
+          repeat(cells) do
+            field.set_tile at % 20, at / 20, "g"
+            at += 1
+          end
+          which = 1
+        end
+      end
+      scene(:two) { passes += 0 }
+      game_loop do
+        passes += 1
+        call({ 0 => :one, 1 => :two }, number: :which)
+        call({ 0 => :one, 1 => :two }, number: :which)
+      end
+    end
+    b.finalize_program
+    b.program
+  end
+
   private def two_maps_game(cells)
     b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
     b.instance_eval do

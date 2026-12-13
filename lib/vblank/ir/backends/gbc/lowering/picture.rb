@@ -109,15 +109,25 @@ module VBlank
 
             # Can a grid be put up with cells of the one it replaces still to write? That is a game
             # that changes cells and can put up more than one grid: more than one background, a
-            # background with more than one map (`show_map`), or the empty grid a painted screen's
-            # scene change puts up when it takes the tiled screen down (rt_picture_take_down). A
-            # scene or a map can take over after a
+            # background with more than one map (`show_map`), the empty grid a scene with no
+            # background puts up, or the one a painted screen's scene change puts up when it takes
+            # the tiled screen down (rt_picture_take_down). A scene or a map can take over after a
             # pass that changed some (Runtime::Picture, rt_picture_cells_drop), as the interpreter
             # forgets the changes of a grid put up (Reference#put_up_background).
             def drops_cells_on_put_up?
               return false unless sets_cells?
 
-              @backgrounds.size > 1 || @art.painting? || @backgrounds.each_value.any? { |bg| bg.every_map.size > 1 }
+              @backgrounds.size > 1 || @art.painting? || puts_up_empty_grid_on_arrival? ||
+                @backgrounds.each_value.any? { |bg| bg.every_map.size > 1 }
+            end
+
+            # Does a scene with no background, in a game where none is shown on every screen, take
+            # over by putting up the empty grid (#emit_scene_arrival)? That replaces the grid the
+            # scene before it changed cells of.
+            def puts_up_empty_grid_on_arrival?
+              return false unless @handover.always_up.scenery.reject(&:bar?).empty?
+
+              @scenes.each_key.any? { |scene| @handover.arrival(scene).scenery.reject(&:bar?).empty? }
             end
 
             # Does the game change a cell of a background anywhere (`set_tile`)? Then the list of
