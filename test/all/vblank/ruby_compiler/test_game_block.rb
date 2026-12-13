@@ -73,14 +73,14 @@ class TestGameBlock < Minitest::Test
     game_player.input_each_frame(&A_HELD).run(game.program(console: game_console), frames: frames)
   end
 
-  def test_the_counting_game_plays_as_it_does_on_the_default_front_end
-    rewritten = played(TestGameBlock.counting_game(:rewritten), 8)
-    compiled = played(TestGameBlock.counting_game(:compiled), 8)
+  # A is held on passes 3 to 6: presses falls by 1 on each of the two passes before (to -2), climbs
+  # by 2 on each of the four held (to 6), and falls by 1 on each of the last two (to 4), so the red
+  # square, which shows while presses is over 4, is not up after pass 8.
+  def test_the_counting_game_counts_its_passes_and_presses
+    player = played(TestGameBlock.counting_game(:compiled), 8)
 
-    assert_equal rewritten[:passes], compiled[:passes]
-    assert_equal rewritten[:presses], compiled[:presses]
-    assert_equal 8, compiled[:passes]
-    assert_equal rewritten.screen.pixel(31, 11), compiled.screen.pixel(31, 11)
+    assert_equal [8, 4], [player[:passes], player[:presses]]
+    assert_equal shown(:black), player.screen.pixel(31, 11)
   end
 
   def test_the_counting_game_draws_while_a_is_held

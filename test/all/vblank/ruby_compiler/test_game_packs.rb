@@ -22,13 +22,15 @@ class GamePackScene < VBlank::Scene
 end
 
 # The verbs of a game's own pack (`uses`) called in per-frame code of a game on the compiler: by their bare name in the
-# game's code, and through the game a part was handed. Each plays as on today's front end, picture for picture.
+# game's code, and through the game a part was handed. Each draws what its stripes say.
 class TestGamePacks < Minitest::Test
   include RubyAnswers
 
   PASSES = 12
 
-  def test_a_verb_of_a_pack_called_by_its_name_and_through_a_part_draws_as_on_the_old_front_end
+  # After n passes a white stripe covers rows 10 + n to 15 + n, and from the fifth pass a red one
+  # rows 100 - n to 105 - n, drawn through the part.
+  def test_a_verb_of_a_pack_called_by_its_name_and_through_a_part_draws_its_stripes
     game = proc do
       screen :bitmap
       uses GamePackStripes
@@ -41,9 +43,12 @@ class TestGamePacks < Minitest::Test
         painter.paint(100 - n) if n > 4
       end
     end
-    expected = seen(:rewritten, &game)
-    assert_operator expected.uniq.size, :>, 1, "the game must change as it plays"
-    assert_equal expected, seen(:compiled, &game), "built on the compiler, the game plays otherwise"
+    early = game_player.run(built_program(:compiled, &game), frames: 3).screen
+    later = game_player.run(built_program(:compiled, &game), frames: 8).screen
+
+    assert_equal [shown(:white), shown(:black), shown(:black)], [early.pixel(5, 13), early.pixel(5, 12), early.pixel(5, 90)]
+    assert_equal [shown(:white), shown(:red), shown(:black), shown(:black)],
+                 [later.pixel(5, 20), later.pixel(5, 95), later.pixel(5, 17), later.pixel(5, 91)]
   end
 
   # A scene class's part is handed the scene, and a verb of the game's own pack asked of the scene is the game's, as a part

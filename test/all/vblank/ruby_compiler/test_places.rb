@@ -31,11 +31,9 @@ class TestCompilerPlaces < Minitest::Test
   private def played(game, frames) = game_player.run(game.program(console: game_console), frames: frames)
 
   def test_a_local_one_block_writes_is_read_as_the_game_has_it_in_another
-    rewritten = played(TestCompilerPlaces.read_elsewhere(:rewritten), 6)
     compiled = played(TestCompilerPlaces.read_elsewhere(:compiled), 6)
 
     assert_equal 6, compiled[:ticks]
-    assert_equal rewritten[:ticks], compiled[:ticks]
     assert_equal shown(:white), compiled.screen.pixel(1, 1)
   end
 
