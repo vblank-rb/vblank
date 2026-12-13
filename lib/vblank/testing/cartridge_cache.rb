@@ -111,11 +111,19 @@ module VBlank
         label ||= label_for(game, console, variant, settings, profile)
         built = (::Ractor.current[:vblank_cartridge_cache] ||= {})
         kept = built[[object_id, key]]
+        raise kept.error if kept.is_a?(Cartridge::Game::FailedBuild)
         return kept if kept
 
-        built[[object_id, key]] = read_or_build(key, label, parts, key_seconds) do
-          game.build_rom(out: nil, err: nil, profile: profile, settings: settings, console: console, variant: variant,
-                         from_cache: false)
+        begin
+          built[[object_id, key]] = read_or_build(key, label, parts, key_seconds) do
+            game.build_rom(out: nil, err: nil, profile: profile, settings: settings, console: console, variant: variant,
+                           from_cache: false)
+          end
+        rescue StandardError => e
+          # A build that fails fails again: the error is kept under the key a good cartridge is kept
+          # under, in this Ractor, so every test that asks for it meets the error without building.
+          built[[object_id, key]] = Cartridge::Game::FailedBuild.new(e)
+          raise
         end
       end
 

@@ -453,11 +453,24 @@ module VBlank
       # never asks pays nothing.
       def evaluated(settings, console, variant, for_computer: false)
         seen = (Ractor.current[:vblank_evaluated_games] ||= {})
-        seen[[self, settings, console, variant, for_computer]] ||=
+        key = [self, settings, console, variant, for_computer]
+        kept = seen[key] ||= begin
           EvaluatedGame.new(@block, options: @options.with(console: console, variant: variant, consoles: @consoles,
                                                            for_computer: for_computer),
                                     settings: settings, screen_as_asked: for_computer)
+        rescue StandardError => e
+          # A game that fails to build fails the same way each time it is asked: the error is kept
+          # under the key a good build is kept under, so a game's tests do not each build the whole
+          # game again to meet it.
+          FailedBuild.new(e)
+        end
+        raise kept.error if kept.is_a?(FailedBuild)
+
+        kept
       end
+
+      # The error a build of a game raised, kept in place of its EvaluatedGame (#evaluated).
+      FailedBuild = Data.define(:error) # :nodoc:
 
       # A game names its chip where it names its consoles: `consoles: %i[gba snes], variants: {
       # snes: :superfx }`. A chip is part of what the cartridge is, as much as which console it goes
