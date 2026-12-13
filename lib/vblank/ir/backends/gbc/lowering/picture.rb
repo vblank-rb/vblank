@@ -103,7 +103,7 @@ module VBlank
             def shadow_map?
               return @shadow_map unless @shadow_map.nil?
 
-              @shadow_map = sets_cells_in_a_loop? && !@art.painting? && @art.rooms.empty? &&
+              @shadow_map = sets_cells_in_loop? && !@art.painting? && @art.rooms.empty? &&
                             @backgrounds.each_value.none? { |bg| big?(bg) }
             end
 
@@ -136,7 +136,7 @@ module VBlank
             def sets_cells? = @reachable.any? { |node| node.kind == :set_tile }
 
             # Does a reachable `set_tile` sit inside a counted loop of the same routine?
-            def sets_cells_in_a_loop?
+            def sets_cells_in_loop?
               @reachable.any? do |node|
                 next false unless node.kind == :set_tile
 

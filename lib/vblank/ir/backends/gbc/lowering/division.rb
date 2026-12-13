@@ -37,9 +37,9 @@ module VBlank
               value(node.lhs)
               if bits
                 emit_quotient_by_power_of_two(bits, size)
-              elsif a_byte?(node.lhs)
+              elsif byte_sized?(node.lhs)
                 emit_byte_divided_by_byte(size, :quotient, proven_range(node.lhs).end)
-              elsif a_half_with_reciprocal?(node.lhs, size)
+              elsif half_with_reciprocal?(node.lhs, size)
                 emit_half_divided_by_byte(size, :quotient, proven_range(node.lhs).end)
               else
                 @divides_by_written_bytes = true
@@ -61,10 +61,10 @@ module VBlank
 
               if bits
                 value(Build.binop(:&, node.lhs, Build.int(size - 1)))
-              elsif a_byte?(node.lhs)
+              elsif byte_sized?(node.lhs)
                 value(node.lhs)
                 emit_byte_divided_by_byte(size, :remainder, proven_range(node.lhs).end)
-              elsif a_half_with_reciprocal?(node.lhs, size)
+              elsif half_with_reciprocal?(node.lhs, size)
                 value(node.lhs)
                 emit_half_divided_by_byte(size, :remainder, proven_range(node.lhs).end)
               else
@@ -78,12 +78,12 @@ module VBlank
             end
 
             # Is +node+ proven a number from nought up to 255, so that BCDE holds it in E alone?
-            def a_byte?(node) = proven_within?(node, 0..0xFF)
+            def byte_sized?(node) = proven_within?(node, 0..0xFF)
 
             # Is +node+ proven a number from nought up to 65535, and is there a multiplier that
             # divides every such number up to its proven last by +size+ (#half_reciprocal)? Then
             # BCDE holds it in DE alone.
-            def a_half_with_reciprocal?(node, size)
+            def half_with_reciprocal?(node, size)
               proven_within?(node, 0..0xFFFF) && !half_reciprocal(size, proven_range(node).end).nil?
             end
 

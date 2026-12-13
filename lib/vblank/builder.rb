@@ -848,8 +848,8 @@ module VBlank
       # statements out, rename a variable or add a wrap after a statement that writes it
       # (#finalize_kept_widths): the boot sets #emit_boot_inits adds write every variable once
       # more, and the pass that shares slots writes one variable for several.
-      refuse_second_write_of_single_write_copies!
-      refuse_game_loop_in_per_frame_routines!
+      refuse_repeat_write_to_single_write!
+      refuse_nested_game_loop!
       emit_boot_inits
       drop_checks_known_to_pass # before the copies a check read go, so a check on a copy is still seen
       drop_unread_pass_locals # after the boot sets join the program, and after the copies a local fed
@@ -3146,7 +3146,7 @@ module VBlank
     # Says the copy +name+, made fresh for one value, is written by one statement alone. A pose
     # picked by it needs no range check where its one `set` reads a table of poses (see
     # Sprites#hidden_copy_source), so a second write of it, wherever it is added, is a fault in the
-    # build, which #refuse_second_write_of_single_write_copies! raises when the program is finished.
+    # build, which #refuse_repeat_write_to_single_write! raises when the program is finished.
     # An internal hook of RubyCompiler::Order.
     public def note_single_write(name) = (@single_write_names ||= Set.new) << name
 
@@ -3155,7 +3155,7 @@ module VBlank
 
     # Raises where a copy noted by #note_single_write is written more than once in the finished
     # program, however the second write got into the tree.
-    def refuse_second_write_of_single_write_copies!
+    def refuse_repeat_write_to_single_write!
       return if @single_write_names.nil? || @single_write_names.empty?
 
       writes = Hash.new(0)
@@ -3172,7 +3172,7 @@ module VBlank
     # (`once_a_frame`, `each_pass`, a timer's `on_tick`), or in a `func` or a scene it calls,
     # directly, through other routines, or by a name picked as the game runs. A loop there never
     # ends, so the game goes on no further than the frame boundary or the interrupt that ran it.
-    def refuse_game_loop_in_per_frame_routines!
+    def refuse_nested_game_loop!
       funcs = @program.walk.select { |node| node.kind == :func }.to_h { |node| [node.name, node] }
       roots = @per_frame_routines.map { |name| [:once_a_frame, funcs[name]] } +
               @per_pass_routines.map { |name| [:each_pass, funcs[name]] } +
@@ -3181,7 +3181,7 @@ module VBlank
         next unless root
 
         found = routine_holding_game_loop(root, funcs)
-        raise BuildError, game_loop_in_per_frame_routine_message(verb, root, *found) if found
+        raise BuildError, nested_game_loop_message(verb, root, *found) if found
       end
     end
 
@@ -3191,7 +3191,7 @@ module VBlank
     # The words for a `game_loop` in the `once_a_frame`, `each_pass` or `on_tick` block +root+, or
     # in +holder+, a func or scene it calls. +loop_node+ is the loop, which knows the line the game
     # wrote it on.
-    def game_loop_in_per_frame_routine_message(verb, root, holder, loop_node)
+    def nested_game_loop_message(verb, root, holder, loop_node)
       where = loop_node.source ? "#{loop_node.source}: " : ""
       inside = if holder.equal?(root) || holder.name.to_s.start_with?("__")
                  "inside #{verb}"
