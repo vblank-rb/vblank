@@ -48,8 +48,10 @@ class TestSceneHandoverScenariosOnTheAdvance < Minitest::Test
 
   private def built(&block)
     builder = Builder.new
-    builder.extend(Words)
-    builder.instance_eval(&block)
+    builder.instance_eval do
+      uses Words
+      instance_exec(&block)
+    end
     builder.finalize_program
     builder.program
   end
@@ -70,12 +72,13 @@ class TestSceneHandoverScenariosOnTheAdvance < Minitest::Test
     end
 
     # A tiled scene that hands over to a bitmap screen — all blue — on frame BITMAP_AWAY and takes
-    # over again on frame BITMAP_BACK. +tiled+ is what the tiled scene declares; the block runs
-    # every frame with the frame count. +third+ names a scene run while :state is 2.
-    def across_a_bitmap_screen(tiled: -> {}, third: nil)
+    # over again on frame BITMAP_BACK. +tiled+ is what the tiled scene declares; +each_pass+, when
+    # given, is called every frame with the frame count. +third+ names a scene
+    # run while :state is 2.
+    def across_a_bitmap_screen(tiled: -> {}, third: nil, each_pass: nil)
       instance_eval do
-        state = 0
-        tick = 0
+        state = var :state, 0
+        tick = var :tick, 0
         scene(:tiled_screen) do
           instance_exec(&tiled)
           state = 1 if tick == BITMAP_AWAY
@@ -87,7 +90,7 @@ class TestSceneHandoverScenariosOnTheAdvance < Minitest::Test
         end
         game_loop do
           tick += 1
-          yield tick if block_given?
+          each_pass&.call(tick)
           screens = { 0 => :tiled_screen, 1 => :bitmap_screen }
           screens[2] = third if third
           call screens, number: :state
@@ -105,7 +108,7 @@ class TestSceneHandoverScenariosOnTheAdvance < Minitest::Test
       red_and_blue_art
       tiles :set, "#" => :red_art, "o" => :blue_art
       field = background :field, tiles: :set, map: Array.new(16) { ("#" * 8) + ("o" * 8) }
-      across_a_bitmap_screen { |tick| field.rotate! 180 if tick == 2 }
+      across_a_bitmap_screen(each_pass: ->(tick) { field.rotate! 180 if tick == 2 })
     end
   end
 end
