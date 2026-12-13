@@ -1123,7 +1123,7 @@ module VBlank
       # enemies.field_ref(:hp, nearest).decrease! 1
       # ```
       def field_ref(field, index)
-        field_ref_at_node(field, index.node)
+        field_ref_at_node(field, index.is_a?(Integer) ? IR::Build.int(index) : index.node)
       end
 
       # One field of one slot, with everything it needs to read, write and complain clearly.

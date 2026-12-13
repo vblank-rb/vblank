@@ -492,6 +492,15 @@ module VBlank
       # `hash[key] = given`: the variable of the item at +key+ is given it. A key the Hash lacks would make it
       # longer, which a Hash the console keeps cannot.
       def write_hash_item(node, hash, key, given)
+        # A Hash made by `to_h` of pool field handles holds the slot's fields: a write to a key
+        # stores into the field, since a name could not hold the value.
+        held = hash.key?(key) && hash_made_in_walk?(hash) ? hash[key] : nil
+        held = held.value if held.is_a?(Order::Taken)
+        if held.is_a?(DSL::FieldRef)
+          held.store!(given)
+          return given
+        end
+
         site = @builder.hash_made_site(hash)
         unless site && made_hash_kept?(site)
           # A Hash the walk made itself, from a literal or `to_h`, lives only while its pass is

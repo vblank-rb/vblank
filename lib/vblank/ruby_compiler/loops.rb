@@ -778,8 +778,13 @@ module VBlank
       # The Hash that the pairs the blocks of `to_h` gave make, each `[key, item]` written out.
       def hash_of_pairs(node, pairs)
         pairs.to_h do |pair|
+          pair = pair.items if pair.is_a?(Walk::PlayedArray)
+          # A slot's field handle reads the slot whenever it is read, so it is kept as it is and
+          # never as a copy of what the slot held when the Hash was made.
+          pair = pair.map { |item| item.is_a?(Order::Taken) && item.value.is_a?(DSL::FieldRef) ? item.value : item }
           refuse_not_built!(node, "`to_h` given a block that gives something other than a pair") unless pair.instance_of?(Array) && pair.size == 2
-          refuse_not_built!(node, "`to_h` given a block that gives a value the game works out") if pair.any? { |item| played?(item) }
+          worked_out = pair.any? { |item| played?(item) && !item.is_a?(DSL::FieldRef) }
+          refuse_not_built!(node, "`to_h` given a block that gives a value the game works out") if worked_out
           pair
         end.tap { |made| @builder.note_hash_made_in_walk(made) }
       end
