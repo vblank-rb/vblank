@@ -125,18 +125,22 @@ class TestListItemValues < Minitest::Test
     assert_equal 4, run[:held_x]
   end
 
-  def test_a_pick_with_no_else_into_a_slot_is_refused
-    error = assert_raises(VBlank::DSL::PlainRuby::Refused) do
-      built do
-        answers = list :answers, capacity: 2, full_of: 9
-        pass = 0
-        game_loop do
-          answers[0] = (4 if pass == 0)
-          pass += 1
-        end
+  # A test with no else gives nil when false. Whether it is false is known only as the game
+  # plays, so the build goes on and the game stops, in plain words, on the first pass giving nil;
+  # the passes before it write the number.
+  def test_a_pick_with_no_else_into_a_slot_stops_the_game_on_the_nil_pass
+    game = proc do
+      answers = list :answers, capacity: 2, full_of: 9
+      pass = 0
+      game_loop do
+        answers[0] = (4 if pass == 0)
+        pass += 1
       end
     end
-    assert_includes error.message, "else"
+
+    assert_equal 4, played(frames: 1, &game).list(:answers)[0]
+    error = assert_raises(VBlank::IR::ProgramError) { played(frames: 3, &game) }
+    assert_includes error.message, "nil"
   end
 
   # A fraction keeps sixteen bits below the point, so a narrow slot would lose its whole part.
