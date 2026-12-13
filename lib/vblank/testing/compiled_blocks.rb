@@ -345,6 +345,7 @@ module VBlank
         test/all/vblank/effects/packs
         test/all/vblank/ir/backends/reference
         test/all/vblank/live
+        test/all/vblank/ir/test_scene_handover_scenarios.rb
         test/console/gba/vblank/dsl/test_sound_effects_on_the_advance.rb
         test/sound_effect_recording_tests.rb
         test/console/gba/vblank/builder/test_save_data_on_the_advance.rb

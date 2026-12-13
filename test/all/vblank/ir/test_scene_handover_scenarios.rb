@@ -3,6 +3,68 @@
 require "test_helper"
 require "differential"
 
+# The scrolled room of the bent games below, as a scene class: a bend is declared once, where the
+# background is made, so it is written in `initialize`. Its rows are bent, every other one a pixel
+# further along; the room scrolls three pixels a pass and leaves for the bare scene on SCENE_AWAY.
+class BentRoomScene < VBlank::Scene
+  def initialize(state, tick)
+    @state = state
+    @tick = tick
+    @field = background :field, tiles: :set, map: Array.new(20) { "r" + ("b" * 29) }
+    @field.scroll_each_row { |row| row & 1 }
+    sprite :blue_box, at: [112, 72]
+  end
+
+  def update
+    @field.scroll_by 3, 0
+    @state = 1 if @tick == TestSceneHandoverScenarios::SCENE_AWAY
+  end
+end
+
+# The same room, whose game puts the scroll back where it was declared as it hands over.
+class BentRoomPutBackScene < VBlank::Scene
+  def initialize(state, tick)
+    @state = state
+    @tick = tick
+    @field = background :field, tiles: :set, map: Array.new(20) { "r" + ("b" * 29) }
+    @field.scroll_each_row { |row| row & 1 }
+    sprite :blue_box, at: [112, 72]
+  end
+
+  def update
+    @field.scroll_by 3, 0
+    return unless @tick == TestSceneHandoverScenarios::SCENE_AWAY
+
+    @field.scroll_to 0, 0
+    @state = 1
+  end
+end
+
+# The bare scene the bent room hands over to, and comes back from on SCENE_BACK.
+class BareScene < VBlank::Scene
+  def initialize(state, tick)
+    @state = state
+    @tick = tick
+  end
+
+  def update
+    @state = 0 if @tick == TestSceneHandoverScenarios::SCENE_BACK
+  end
+end
+
+# A bent background held at one scroll each pass, made once with its bend.
+class BentFieldScene < VBlank::Scene
+  def initialize
+    @field = background :field, tiles: :set, map: Array.new(20) { "r" + ("b" * 29) }
+    @field.scroll_each_row { |row| row & 1 }
+    sprite :blue_box, at: [112, 72]
+  end
+
+  def update
+    @field.scroll_to 3, 0
+  end
+end
+
 # What a scene puts up as it takes over, asked the same way of both backends.
 #
 # A scene owns its scenery, its sprites' pictures and the tiles it paints, and they go up as
@@ -160,17 +222,24 @@ class TestSceneHandoverScenarios < Minitest::Test
                  frames: SCENE_BACK + 2, probe: [0, 0], color: :blue),
     # ...and the same room with its rows bent (`scroll_each_row`): its corner, each row along by its
     # own bend, on the frame it comes back.
-    Scenario.new(name: :bent_scrolled_room_back_shows_from_its_corner, program: :bent_scrolled_room_with_a_sprite,
-                 frames: SCENE_BACK + 1, probe: [0, 0], color: :red),
-    # Row 1 is bent a pixel along, so its last red pixel at the corner shows the blue cell beside it.
+    # A scene class makes its background once, so the room keeps the scroll it left with (blue at
+    # the corner), as scenery declared outside any scene does;
+    # a game that wants it back at its declared
+    # place says so as it hands over (the next row).
+    Scenario.new(name: :bent_scrolled_room_back_keeps_the_scroll_it_left_with,
+                 program: :bent_scrolled_room_with_a_sprite, frames: SCENE_BACK + 1, probe: [0, 0], color: :blue),
+    Scenario.new(name: :bent_scrolled_room_put_back_by_the_game_shows_from_its_corner,
+                 program: :bent_scrolled_room_put_back_by_the_game, frames: SCENE_BACK, probe: [0, 0], color: :red),
+    # Row 1 is bent a pixel along, so its last red pixel at the corner shows the blue cell
+    # beside it.
     Scenario.new(name: :bent_scrolled_room_back_keeps_its_bend, program: :bent_scrolled_room_with_a_sprite,
                  frames: SCENE_BACK + 1, probe: [7, 1], color: :blue),
     Scenario.new(name: :bent_scrolled_room_back_scrolls_again, program: :bent_scrolled_room_with_a_sprite,
                  frames: SCENE_BACK + 2, probe: [0, 0], color: :blue),
-    Scenario.new(name: :bent_background_put_up_every_pass_shows_from_its_corner, program: :bent_field_put_up_every_pass,
+    Scenario.new(name: :bent_background_held_every_pass_shows_from_its_corner, program: :bent_field_held_every_pass,
                  frames: SCENE_AWAY, probe: [0, 0], color: :red),
-    Scenario.new(name: :bent_background_put_up_twice_a_pass_shows_from_its_corner, program: :bent_field_put_up_twice_a_pass,
-                 frames: SCENE_AWAY, probe: [0, 0], color: :red),
+    Scenario.new(name: :bent_background_held_every_pass_shows_the_same_on_a_later_pass, program: :bent_field_held_every_pass,
+                 frames: LOOK_BACK, probe: [0, 0], color: :red),
   ].freeze
 
   SCENARIOS.each_with_index do |scenario, i|
@@ -209,8 +278,8 @@ class TestSceneHandoverScenarios < Minitest::Test
     when :always_up_recolored_sprite then always_up_recolored_sprite
     when :scrolled_room_with_a_sprite then scrolled_room_with_a_sprite
     when :bent_scrolled_room_with_a_sprite then bent_scrolled_room_with_a_sprite
-    when :bent_field_put_up_every_pass then bent_field_put_up_every_pass
-    when :bent_field_put_up_twice_a_pass then bent_field_put_up_twice_a_pass
+    when :bent_scrolled_room_put_back_by_the_game then bent_scrolled_room_put_back_by_the_game
+    when :bent_field_held_every_pass then bent_field_held_every_pass
     end
   end
 
@@ -491,8 +560,8 @@ class TestSceneHandoverScenarios < Minitest::Test
     end
   end
 
-  # A sprite declared in no scene, over a tiled scene, in a game that scrolls nothing, and the bitmap
-  # screen cleared blue once.
+  # A sprite declared in no scene, over a tiled scene, in a game that scrolls nothing, and
+  # the bitmap screen cleared blue once.
   private def always_up_sprite_over_a_bitmap_screen
     built do
       screen :tiled
@@ -733,37 +802,49 @@ class TestSceneHandoverScenarios < Minitest::Test
       tiles :set, "r" => :red_art, "b" => :blue_art
       state = var :state, 0
       tick = var :tick, 0
-      scene(:room) do
-        field = background :field, tiles: :set, map: Array.new(20) { "r" + ("b" * 29) }
-        field.scroll_each_row { |row| row & 1 }
-        sprite :blue_box, at: [112, 72]
-        field.scroll_by 3, 0
-        state = 1 if tick == SCENE_AWAY
+      room = scene BentRoomScene, state, tick
+      walk = scene BareScene, state, tick
+      game_loop do
+        tick.increase! 1
+        if state == 0
+          room.update
+        else
+          walk.update
+        end
       end
-      scene(:walk) { state = 0 if tick == SCENE_BACK }
-      two_scene_loop(tick, :room, :walk)
     end
   end
 
-  # A bent, scrolled background in no scene whose statement runs from a routine every pass: put up
-  # again each time, it shows from its corner each time.
-  private def bent_field_put_up_every_pass = bent_field_put_up(times: 1)
-
-  # ...and put up twice in each pass, which takes the scroll out of its rows once.
-  private def bent_field_put_up_twice_a_pass = bent_field_put_up(times: 2)
-
-  private def bent_field_put_up(times:)
+  # The bent room again, its game scrolling it back to where it was declared as it hands over.
+  private def bent_scrolled_room_put_back_by_the_game
     built do
       screen :tiled
       red_and_blue_art
       tiles :set, "r" => :red_art, "b" => :blue_art
-      func(:field_up) do
-        field = background :field, tiles: :set, map: Array.new(20) { "r" + ("b" * 29) }
-        field.scroll_each_row { |row| row & 1 }
-        field.scroll_by 3, 0
+      state = var :state, 0
+      tick = var :tick, 0
+      room = scene BentRoomPutBackScene, state, tick
+      walk = scene BareScene, state, tick
+      game_loop do
+        tick.increase! 1
+        if state == 0
+          room.update
+        else
+          walk.update
+        end
       end
-      sprite :blue_box, at: [112, 72]
-      game_loop { times.times { call :field_up } }
+    end
+  end
+
+  # A bent background held at one scroll every pass, made once with its bend:
+  # it shows from its corner on every pass, the first and a later one alike.
+  private def bent_field_held_every_pass
+    built do
+      screen :tiled
+      red_and_blue_art
+      tiles :set, "r" => :red_art, "b" => :blue_art
+      field = scene BentFieldScene
+      game_loop { field.update }
     end
   end
 
