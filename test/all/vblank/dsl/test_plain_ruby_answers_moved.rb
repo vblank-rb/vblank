@@ -536,4 +536,139 @@ class TestPlainRubyAnswersMoved < Minitest::Test
 
     assert_equal [5, 7, [6]], [player[:taken], player[:second], player.list(:queue)]
   end
+
+  # A reader that keeps its places and results in Arrays of two, one for each channel, and moves
+  # the place on in a method between reading a byte and writing what it read.
+  class SongReader
+    def initialize(bytes)
+      @bytes = bytes
+      @at = [0, 0]
+      @pitch_offset = [0, 0]
+      @drum = [0, 0]
+      @envelope = [0, 0]
+      @noise = [0, 0]
+    end
+
+    attr_reader :at, :pitch_offset, :drum, :envelope, :noise
+
+    def read_pitch_offset(channel)
+      high = next_byte(channel)
+      @pitch_offset[channel] = (high << 8) | next_byte(channel)
+    end
+
+    def read_drum_step(channel)
+      at = @drum[channel]
+      envelope = @bytes[at + 1]
+      noise = @bytes[at + 2]
+      @drum[channel] = at + 3
+      @envelope[channel] = envelope
+      @noise[channel] = noise
+    end
+
+    private
+
+    def next_byte(channel)
+      at = @at[channel]
+      @at[channel] = at + 1
+      @bytes[at]
+    end
+  end
+
+  # `at` holds the place before the move, and `high` the byte before the second read: channel 0's
+  # pitch offset is 0x0001, from bytes 0x00 then 0x01, and its place ends two bytes on. Read late,
+  # each byte would be the next one.
+  def test_a_name_read_through_a_method_keeps_it_when_another_method_moves_the_place_on
+    player = played(frames: 1) do
+      reader = SongReader.new([0x00, 0x01, 0x02, 0x03, 0x04])
+      game_loop do
+        reader.read_pitch_offset(0)
+      end
+    end
+
+    assert_equal [0x0001, 0], player.list(:reader_pitch_offset)
+    assert_equal [2, 0], player.list(:reader_at)
+  end
+
+  # The drum step reads the envelope and noise at places worked out from `drum` before the place
+  # moves on: they hold the bytes after the step's first, where the next step's would follow.
+  def test_a_name_read_through_another_name_keeps_it_when_a_method_moves_the_place_on
+    player = played(frames: 1) do
+      reader = SongReader.new([0x10, 0x11, 0x12, 0x13, 0x14, 0x15])
+      game_loop do
+        reader.read_drum_step(0)
+      end
+    end
+
+    assert_equal [[0x11, 0], [0x12, 0], [3, 0]], [player.list(:reader_envelope), player.list(:reader_noise), player.list(:reader_drum)]
+  end
+
+  # A method reads the item at a place kept in an Array reached through a Hash, then moves the
+  # place on: each call hands back the next item, 1, then 2 and 3 joined into 0x0203.
+  def test_a_name_set_from_a_place_kept_in_an_array_holds_it_when_the_place_moves_on
+    player = played(frames: 1) do
+      def next_item(state, packed, channel)
+        at = state.fetch(:at)[channel]
+        state.fetch(:at)[channel] = at + 1
+        packed[at]
+      end
+      packed = [1, 2, 3, 4]
+      state = { at: [0, 0] }
+      first = 0
+      pair = 0
+      game_loop do
+        first = next_item(state, packed, 0)
+        high = next_item(state, packed, 0)
+        pair = (high << 8) | next_item(state, packed, 0)
+      end
+    end
+
+    assert_equal [1, 0x0203], [player[:first], player[:pair]]
+  end
+
+  # `place` is changed by `+=` and read by the line that sets `item`, and a call moves `at`, which
+  # `place` was worked out from: `item` keeps the 20 at place 1.
+  def test_a_name_read_through_a_name_changed_by_add_keeps_its_number
+    player = played(frames: 2) do
+      def bump(place) = place[0] += 1
+      packed = [10, 20, 30]
+      at = [0]
+      seen = 0
+      game_loop do
+        at[0] = 0
+        place = at[0] + 0
+        place += 1
+        item = packed[place]
+        bump(at)
+        seen = item
+      end
+    end
+
+    assert_equal 20, player[:seen]
+  end
+
+  # `out` keeps the 10 it read while a method moves its place on; `bend` is given `out` and then 0
+  # under a test the game makes, inside another: `out` keeps its 10.
+  def test_a_name_given_another_names_copy_and_then_0_leaves_the_other_alone
+    player = played(frames: 2) do
+      def bump(place) = place[0] += 1
+      packed = [10, 20, 30]
+      at = [0]
+      flag = 0
+      seen = 9
+      kept = 0
+      game_loop do
+        at[0] = 0
+        out = packed[at[0]]
+        bump(at)
+        if flag == 0
+          bend = out
+          bend = 0 if flag == 0
+          seen = bend
+        end
+        kept = out
+      end
+    end
+
+    assert_equal [0, 10], [player[:seen], player[:kept]]
+  end
 end
