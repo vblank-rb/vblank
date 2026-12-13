@@ -6,6 +6,34 @@ require "test_helper"
 # read input, then assert what landed on the fake screen and which branch a
 # supplied button state took. Still no emulator and no ROM — the point is that a
 # game's *visible* behavior is assertable in-process.
+
+# The two screens of #title_and_plain_screen as scene classes: a bend is declared once, where the
+# background is made, so the title's is written in `initialize`. +tick+ is the game's counter the
+# bend and the rays' see-through amount read.
+class BendingTitleScene < VBlank::Scene
+  GRID = Array.new(20) { |r| (r.even? ? "#." : ".#") * 15 }.freeze
+
+  def initialize(tick, bends)
+    layer(:back) do
+      sky = background :sky, tiles: :set, map: GRID
+      sky.scroll_each_row { |row| (row + tick) % 5 } if bends
+    end
+    layer(:rays, transparency: 40 + (tick % 4)) { background :rays, tiles: :glow, map: ["#" * 30] * 4 }
+  end
+
+  def update = nil
+end
+
+class ScrollingFieldScene < VBlank::Scene
+  def initialize
+    @field = layer(:back) { background :field, tiles: :set, map: BendingTitleScene::GRID }
+  end
+
+  def update
+    @field.scroll_by 3, 1
+  end
+end
+
 class TestIRBackendReferenceHardware < Minitest::Test
   include VBlank::IR::Build
 
@@ -300,20 +328,10 @@ class TestIRBackendReferenceHardware < Minitest::Test
       image(:light, "#" => :yellow) { tile }
       tiles :set, "#" => :brick, "." => :brick
       tiles :glow, "#" => :light
-      grid = Array.new(20) { |r| (r.even? ? "#." : ".#") * 15 }
       tick = var :tick, 0
       state = var :state, 0
-      scene :title do
-        layer(:back) do
-          sky = background :sky, tiles: :set, map: grid
-          sky.scroll_each_row { |row| (row + tick) % 5 } if bends
-        end
-        layer(:rays, transparency: 40 + (tick % 4)) { background :rays, tiles: :glow, map: ["#" * 30] * 4 }
-      end
-      scene :plain do
-        field = layer(:back) { background :field, tiles: :set, map: grid }
-        field.scroll_by 3, 1
-      end
+      title = scene BendingTitleScene, tick, bends
+      plain = scene ScrollingFieldScene
       game_loop do
         tick += 1
         if comes_back
@@ -321,7 +339,11 @@ class TestIRBackendReferenceHardware < Minitest::Test
         else
           state = 1 if tick == 4
         end
-        call({ 0 => :title, 1 => :plain }, number: :state)
+        if state == 0
+          title.update
+        else
+          plain.update
+        end
       end
     end
     builder.finalize_program
@@ -381,7 +403,11 @@ class TestIRBackendReferenceHardware < Minitest::Test
       grid = Array.new(20) { |r| (r.even? ? "# " : " #") * 15 }
       tick = var :tick, 0
       field = layer(:back) { background :field, tiles: :set, map: grid }
-      layer(:front, **(see_through ? { transparency: 40 } : {})) { background :strip, tiles: :set, map: ["#" * 30] * 3 }
+      if see_through
+        layer(:front, transparency: 40) { background :strip, tiles: :set, map: ["#" * 30] * 3 }
+      else
+        layer(:front) { background :strip, tiles: :set, map: ["#" * 30] * 3 }
+      end
       game_loop do
         tick += 1
         field.scroll_by 3, 1 if scrolls
