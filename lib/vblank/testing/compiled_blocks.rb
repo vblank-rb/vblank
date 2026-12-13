@@ -345,6 +345,13 @@ module VBlank
         test/all/vblank/effects/packs
         test/all/vblank/ir/backends/reference
         test/all/vblank/live
+        test/console/gbc/vblank/ruby_compiler/test_verbs_in_game_code_on_the_color.rb
+        test/interpreter/vblank/cartridge/test_game_copies_that_differed.rb
+        test/all/vblank/ruby_compiler/test_unpacking_format_settings.rb
+        test/all/vblank/ruby_compiler/test_scene_setup.rb
+        test/all/vblank/ruby_compiler/test_scene_class_parts.rb
+        test/all/vblank/ruby_compiler/test_setup_parts.rb
+        test/all/vblank/ruby_compiler/test_verbs_in_game_code.rb
         test/lowering/gba/vblank/diagnostics/test_routine_lines.rb
         test/lowering/gba/vblank/diagnostics/test_analyzer_input.rb
         test/lowering/gba/vblank/diagnostics/test_analyzer.rb
