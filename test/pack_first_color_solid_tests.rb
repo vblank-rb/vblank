@@ -58,8 +58,6 @@ module PackFirstColorSolidGames
     end
   end
 
-          bank = banks_of_four.fetch(at)
-          shown = PackFirstColorSolidGames.fade_colors(bank, step, black_moves: black_moves)
   def self.emit_walked_loop(builder, world, palette, kept:, black_moves:, banks:)
     builder.instance_eval do
       banks_of_four = palette.each_slice(COLOR_BANK_SIZE).to_a

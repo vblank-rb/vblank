@@ -345,6 +345,73 @@ module VBlank
         test/all/vblank/effects/packs
         test/all/vblank/ir/backends/reference
         test/all/vblank/live
+        test/unpacking_builders.rb
+        test/packing_genesis_tests.rb
+        test/packing_gba_tests.rb
+        test/pack_turning_background_games.rb
+        test/pack_tile_pose_at_start_tests.rb
+        test/pack_table_tile_background_games.rb
+        test/pack_stand_in_size_tests.rb
+        test/pack_sound_tests.rb
+        test/pack_slot_view_pixel_tests.rb
+        test/pack_slot_view_games.rb
+        test/pack_site_coverage.rb
+        test/pack_scores_at_start_tests.rb
+        test/pack_pose_of_split_tiles_at_start_tests.rb
+        test/pack_pose_of_shapes_games.rb
+        test/pack_pose_bank_colors_at_start_tests.rb
+        test/pack_pose_at_start_tests.rb
+        test/pack_place_games.rb
+        test/pack_parity_tests.rb
+        test/pack_hold_tests.rb
+        test/pack_games.rb
+        test/pack_first_color_solid_tests.rb
+        test/pack_color_list_at_start_tests.rb
+        test/pack_cells_in_front_tests.rb
+        test/pack_cell_written_now_tests.rb
+        test/pack_background_set_cell_at_start_tests.rb
+        test/pack_backdrop_at_start_tests.rb
+        test/pack_at_start_tests.rb
+        test/made_up_vblank_layout_originals.rb
+        test/made_up_original.rb
+        test/made_up_original_layouts.rb
+        test/m4a_answers.rb
+        test/library_walk_packs.rb
+        test/interpreter/vblank/testing/test_pack_parity_difference_parts.rb
+        test/interpreter/vblank/original/test_pack_library_left_out.rb
+        test/interpreter/vblank/dsl/test_pack_background_set_cell_at_start_interpreter.rb
+        test/interpreter/vblank/builder/test_save_data_interpreter.rb
+        test/interpreter/vblank/builder/test_pack_parity_interpreter.rb
+        test/genesis_packing_answers.rb
+        test/frame_record_unpacking_tests.rb
+        test/copy_reader_tests.rb
+        test/console/gba/vblank/builder/test_pack_poses_of_shapes_on_the_advance.rb
+        test/brr_recordings.rb
+        test/all/vblank/original/test_pack_note_fall.rb
+        test/all/vblank/original/test_pack_note_attenuation.rb
+        test/all/vblank/original/test_pack_cache.rb
+        test/all/vblank/original/test_pack_cache_parts.rb
+        test/all/vblank/original/test_pack_cache_library.rb
+        test/all/vblank/original/test_pack_cache_defaults.rb
+        test/all/vblank/dsl/test_pack_background_set_cell.rb
+        test/all/vblank/builder/test_pack_turning_backgrounds.rb
+        test/all/vblank/builder/test_pack_tile_poses.rb
+        test/all/vblank/builder/test_pack_tile_pictures.rb
+        test/all/vblank/builder/test_pack_table_tile_backgrounds.rb
+        test/all/vblank/builder/test_pack_scores.rb
+        test/all/vblank/builder/test_pack_poses.rb
+        test/all/vblank/builder/test_pack_poses_sharing_tiles.rb
+        test/all/vblank/builder/test_pack_poses_of_words.rb
+        test/all/vblank/builder/test_pack_poses_of_split_tiles.rb
+        test/all/vblank/builder/test_pack_pose_build_cost.rb
+        test/all/vblank/builder/test_pack_pose_bank_colors.rb
+        test/all/vblank/builder/test_pack_places.rb
+        test/all/vblank/builder/test_pack_pixel_color_lists.rb
+        test/all/vblank/builder/test_pack_part_loops.rb
+        test/all/vblank/builder/test_pack_color_lists.rb
+        test/all/vblank/builder/test_pack_background_first_color_refusals.rb
+        test/all/vblank/builder/test_pack_backdrops.rb
+        test/all/vblank/builder/test_data_packs.rb
         test/console/gbc/vblank/ruby_compiler/test_verbs_in_game_code_on_the_color.rb
         test/interpreter/vblank/cartridge/test_game_copies_that_differed.rb
         test/all/vblank/ruby_compiler/test_unpacking_format_settings.rb
