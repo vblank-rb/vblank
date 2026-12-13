@@ -345,6 +345,7 @@ module VBlank
         test/all/vblank/effects/packs
         test/all/vblank/ir/backends/reference
         test/all/vblank/live
+        test/lowering/gba/vblank/builder/test_recolor_several_lists_cartridge.rb
         test/lowering/gba/vblank/builder/test_tint_cartridge.rb
         test/lowering/gba/vblank/builder/test_text_placement_cartridge.rb
         test/lowering/gba/vblank/builder/test_save_data_cartridge.rb

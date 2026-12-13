@@ -102,12 +102,14 @@ module RecolorSeveralListsGames
         [list, (0...SETS).map { |step| colors :"#{list}_set#{step}", games.colors_at(list, step) }]
       end
       steps = STEPS.to_h { |list, by_pass| [list, table(:"#{list}_steps", by_pass)] }
-      next instance_exec(sets, title, &rest) if rest
-
-      pass = var :pass, 0
-      game_loop do
-        pass += 1
-        CHANGING.each_key { |list| recolor list, sets.fetch(list), showing: steps.fetch(list)[pass] }
+      if rest
+        instance_exec(sets, title, &rest)
+      else
+        pass = var :pass, 0
+        game_loop do
+          pass += 1
+          CHANGING.each_key { |list| recolor list, sets.fetch(list), showing: steps.fetch(list)[pass] }
+        end
       end
     end
     builder.finalize_program
