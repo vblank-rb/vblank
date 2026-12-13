@@ -16,6 +16,76 @@ module VBlank
       DIRECTORIES = %w[
         test/all
         test/all/tools
+        test/all/vblank/dsl/test_whole_number_guardrails.rb
+        test/all/vblank/dsl/test_walking_background_draws_with.rb
+        test/all/vblank/dsl/test_viewer.rb
+        test/all/vblank/dsl/test_value_small_numbers.rb
+        test/all/vblank/dsl/test_value_bit_tests.rb
+        test/all/vblank/dsl/test_tiled_collision.rb
+        test/all/vblank/dsl/test_struct_array.rb
+        test/all/vblank/dsl/test_status_bar.rb
+        test/all/vblank/dsl/test_status_bar_draws_with.rb
+        test/all/vblank/dsl/test_sprite_screen_edges.rb
+        test/all/vblank/dsl/test_sprite_mover.rb
+        test/all/vblank/dsl/test_sprite_layer_choice.rb
+        test/all/vblank/dsl/test_sprite_facing.rb
+        test/all/vblank/dsl/test_sprite_draws_with.rb
+        test/all/vblank/dsl/test_sprite_borrowed_colors.rb
+        test/all/vblank/dsl/test_spotlight_shape.rb
+        test/all/vblank/dsl/test_sound_effect_keeps_voices.rb
+        test/all/vblank/dsl/test_sort_order.rb
+        test/all/vblank/dsl/test_snake_core.rb
+        test/all/vblank/dsl/test_show_map.rb
+        test/all/vblank/dsl/test_set_tile.rb
+        test/all/vblank/dsl/test_sample_loop.rb
+        test/all/vblank/dsl/test_pool_walk_order.rb
+        test/all/vblank/dsl/test_pool_sprites.rb
+        test/all/vblank/dsl/test_pool_routines.rb
+        test/all/vblank/dsl/test_pool_poses.rb
+        test/all/vblank/dsl/test_pool_layer_choice.rb
+        test/all/vblank/dsl/test_pool_field_mutation.rb
+        test/all/vblank/dsl/test_pool_drawing_order.rb
+        test/all/vblank/dsl/test_plain_file_structs.rb
+        test/all/vblank/dsl/test_pixel_perfect_collision.rb
+        test/all/vblank/dsl/test_pitched_voices.rb
+        test/all/vblank/dsl/test_picture_groups_show.rb
+        test/all/vblank/dsl/test_pack_slot_views.rb
+        test/all/vblank/dsl/test_pack_map.rb
+        test/all/vblank/dsl/test_overlaps.rb
+        test/all/vblank/dsl/test_list_ring.rb
+        test/all/vblank/dsl/test_list_ring_writes.rb
+        test/all/vblank/dsl/test_list_item_values.rb
+        test/all/vblank/dsl/test_list_fill_word.rb
+        test/all/vblank/dsl/test_list_copy_from.rb
+        test/all/vblank/dsl/test_list_answers.rb
+        test/all/vblank/dsl/test_instrument.rb
+        test/all/vblank/dsl/test_hitbox.rb
+        test/all/vblank/dsl/test_held_tiles.rb
+        test/all/vblank/dsl/test_hardware_sprites_multi.rb
+        test/all/vblank/dsl/test_hardware_sprite.rb
+        test/all/vblank/dsl/test_hardware_sprite_scale.rb
+        test/all/vblank/dsl/test_hardware_sprite_rotation.rb
+        test/all/vblank/dsl/test_hardware_sprite_facing.rb
+        test/all/vblank/dsl/test_handle_doc_comments.rb
+        test/all/vblank/dsl/test_grid.rb
+        test/all/vblank/dsl/test_fraction_type.rb
+        test/all/vblank/dsl/test_fraction_math.rb
+        test/all/vblank/dsl/test_fraction_collections.rb
+        test/all/vblank/dsl/test_face_showing.rb
+        test/all/vblank/dsl/test_dsl_expression.rb
+        test/all/vblank/dsl/test_directional_animation.rb
+        test/all/vblank/dsl/test_direct_sound.rb
+        test/all/vblank/dsl/test_bounce.rb
+        test/all/vblank/dsl/test_big_map_refusals.rb
+        test/all/vblank/dsl/test_background_switch_refusals.rb
+        test/all/vblank/dsl/test_background_scroll.rb
+        test/all/vblank/dsl/test_background_room_cells.rb
+        test/all/vblank/dsl/test_background_picked_tiles.rb
+        test/all/vblank/dsl/test_background_draws_with.rb
+        test/all/vblank/dsl/test_background_box_refusals.rb
+        test/all/vblank/dsl/test_approach.rb
+        test/all/vblank/dsl/test_affine_background.rb
+        test/all/vblank/dsl/test_adlib_log.rb
         test/shell_screen_tests.rb
         test/all/vblank/builder/test_shell_screens.rb
         test/all/vblank/builder/test_tiled_text.rb
