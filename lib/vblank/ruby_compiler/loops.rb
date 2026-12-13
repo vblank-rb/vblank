@@ -852,13 +852,13 @@ module VBlank
       # block once, at once, handed the player number. `func`, `once_a_frame` and `each_pass`
       # written in per-frame code (a scene's block) declare a routine of the game, built after the
       # block that wrote it: its block is walked as game code, in the scene's own screen size.
-      BLOCK_VERBS = %i[every after repeat inside layer menu drawing_for_local_player func once_a_frame
+      BLOCK_VERBS = %i[every after repeat inside layer menu drawing_for_local_player func scene once_a_frame
                        each_pass].freeze
 
       # Does +name+ on +receiver+ declare a routine, walked after the block that wrote it?
       def routine_verb?(receiver, name) = receiver.equal?(@builder) && ROUTINE_VERBS.include?(name)
 
-      ROUTINE_VERBS = %i[func once_a_frame each_pass].freeze
+      ROUTINE_VERBS = %i[func scene once_a_frame each_pass].freeze
 
       # The methods of handles whose block runs where the method is written, under the method's own
       # tests: `bounce!` runs it at each turn.
