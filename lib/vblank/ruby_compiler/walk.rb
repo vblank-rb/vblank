@@ -1019,13 +1019,15 @@ module VBlank
       # A written-out Array: its items, which per-frame code reads and walks while building, or a
       # room where it is changed (ArrayMaking#make_array).
       def known_array(node)
-        items = node.elements.map do |element|
-          refuse_not_built!(element, "`#{element.slice}`") if element.is_a?(Prism::SplatNode)
+        items = node.elements.flat_map do |element|
+          # `[*first, 3]` spreads an Array the build knows (written_out_items refuses any other).
+          next written_out_items(element) if element.is_a?(Prism::SplatNode)
+
           item = taken(value(element))
           refuse_not_built!(element, "#{Kinds::Variable.kind_words(item.kind).sub(/\Aa/, 'A')} made as the game plays, in a written-out Array,") if made?(item)
           refuse_not_built!(element, "One of several objects, in a written-out Array,") if item.is_a?(Taken) && choice_of(item.value)
           refuse_not_built!(element, "An Array made in per-frame code that the game changes, in a written-out Array,") if item.is_a?(MadeArrayRoom) || item.is_a?(PooledArray) || (item.is_a?(Taken) && or_nil?(item.value) && item.value.array)
-          item
+          [item]
         end
         make_array(node, items)
       end
