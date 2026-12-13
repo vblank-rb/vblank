@@ -50,12 +50,12 @@ class TestDifferential < Minitest::Test
     assert_backends_agree(build do
       screen :bitmap
       clear_screen :blue
-      fill_rect 8, 8, 40, 24, Color.resolve(:red)
-      fill_rect 200, 130, 32, 24, Color.resolve(:green)
+      fill_rect 8, 8, 40, 24, :red
+      fill_rect 200, 130, 32, 24, :green
       image(:strip, "#" => :white, "." => :transparent) { "#.#.#.#.\n.#.#.#.#\n########" }
       blit :strip, 100, 70
-      draw_text "DIFF", 60, 100, Color.resolve(:yellow)
-      pixel screen_width - 1, screen_height - 1, Color.resolve(:magenta)
+      draw_text "DIFF", 60, 100, :yellow
+      pixel screen_width - 1, screen_height - 1, :magenta
       halt
     end)
   end
@@ -64,8 +64,8 @@ class TestDifferential < Minitest::Test
     assert_backends_agree(build do
       screen :bitmap
       clear_screen :blue
-      fill_rect 8, 8, 40, 24, Color.resolve(:red)
-      fill_rect 100, 60, 40, 24, Color.resolve(:green)
+      fill_rect 8, 8, 40, 24, :red
+      fill_rect 100, 60, 40, 24, :green
       fade :white, 50
       halt
     end, name: "FADEW")
@@ -76,8 +76,8 @@ class TestDifferential < Minitest::Test
       assert_backends_agree(build do
         screen :bitmap
         clear_screen :blue
-        fill_rect 8, 8, 40, 24, Color.resolve(:red)
-        fill_rect 100, 60, 40, 24, Color.resolve(:green)
+        fill_rect 8, 8, 40, 24, :red
+        fill_rect 100, 60, 40, 24, :green
         tint :orange, amount
         halt
       end, name: "TINT")
@@ -90,7 +90,7 @@ class TestDifferential < Minitest::Test
     assert_backends_agree(build do
       screen :bitmap
       clear_screen :black
-      fill_rect 40, 40, 40, 24, Color.resolve(:white)
+      fill_rect 40, 40, 40, 24, :white
       camera 16, 8
       halt
     end, name: "CAM")
@@ -106,14 +106,14 @@ class TestDifferential < Minitest::Test
       assert_backends_agree(build do
         screen :bitmap
         clear_screen :black
-        fill_rect x, 40, 8, 8, Color.resolve(:white)
+        fill_rect x, 40, 8, 8, :white
         halt
       end, name: "DMAFILL")
 
       assert_backends_agree(build do
         screen :bitmap
         clear_screen :black
-        draw_rect_at x, 40, 8, 8, Color.resolve(:white)
+        draw_rect_at x, 40, 8, 8, :white
         halt
       end, name: "RECTAT")
     end
@@ -130,7 +130,7 @@ class TestDifferential < Minitest::Test
       game_loop do
         clear_screen :black
         x += 3
-        draw_rect_at x, 40, 8, 8, Color.resolve(:white)
+        draw_rect_at x, 40, 8, 8, :white
       end
     end
     (2..6).each { |f| assert_backends_agree(prog, frames: f, name: "ODDSTEP") }
@@ -162,8 +162,8 @@ class TestDifferential < Minitest::Test
       game_loop do
         clear_screen :black
         x += 3
-        draw_rect_at x, 40, 8, 8, Color.resolve(:white)
-        draw_text "BUF", 10, 100, Color.resolve(:cyan)
+        draw_rect_at x, 40, 8, 8, :white
+        draw_text "BUF", 10, 100, :cyan
       end
     end
     (2..5).each { |f| assert_backends_agree(prog, frames: f, name: "BUFFER") }
@@ -181,8 +181,8 @@ class TestDifferential < Minitest::Test
           screen :bitmap, tear_free: true
           game_loop do
             clear_screen :black
-            fill_rect x, 40, w, 8, Color.resolve(:white)
-            draw_rect_at x, 60, w, 8, Color.resolve(:red)
+            fill_rect x, 40, w, 8, :white
+            draw_rect_at x, 60, w, 8, :red
           end
         end, name: "BUFCOL")
       end
@@ -268,13 +268,13 @@ class TestDifferential < Minitest::Test
     as_built = build do
       screen :bitmap
       clear_screen :black
-      fill_rect 10, 10, 20, 20, Color.resolve(:red)
+      fill_rect 10, 10, 20, 20, :red
       halt
     end
     as_lowered_wrong = build do
       screen :bitmap
       clear_screen :black
-      fill_rect 10, 30, 20, 20, Color.resolve(:red) # 20 pixels lower
+      fill_rect 10, 30, 20, 20, :red # 20 pixels lower
       halt
     end
 

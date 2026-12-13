@@ -117,7 +117,7 @@ class TestIRVerifier < Minitest::Test
   # naming the verb and the line, not as an invariant a lowering trips over later.
   def test_a_game_number_in_a_fixed_number_slot_is_refused_naming_the_verb_and_line
     builder = VBlank::Builder.new
-    speed = builder.instance_eval { var :speed, 3 }
+    speed = builder.var :speed, 3
     bad = program(Nodes::FillRect.new(x: speed, y: 0, w: 2, h: 2, color: :red, source: "game.rb:7"))
 
     err = assert_raises(VBlank::IR::Guardrails::ValidationError) { Verifier.verify!(bad) }

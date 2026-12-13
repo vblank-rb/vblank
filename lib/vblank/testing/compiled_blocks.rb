@@ -345,6 +345,54 @@ module VBlank
         test/all/vblank/effects/packs
         test/all/vblank/ir/backends/reference
         test/all/vblank/live
+        test/all/vblank/ir/test_backing_store.rb
+        test/all/vblank/ir/test_blit_pose.rb
+        test/all/vblank/ir/test_buttons.rb
+        test/all/vblank/ir/test_check_doc_comments.rb
+        test/all/vblank/ir/test_clock_calendar.rb
+        test/all/vblank/ir/test_computer_controls.rb
+        test/all/vblank/ir/test_constant_divisor.rb
+        test/all/vblank/ir/test_cross_backend_conformance.rb
+        test/all/vblank/ir/test_differential.rb
+        test/all/vblank/ir/test_fading.rb
+        test/all/vblank/ir/test_format_reading.rb
+        test/all/vblank/ir/test_frame_pairing.rb
+        test/all/vblank/ir/test_glyph_usage.rb
+        test/all/vblank/ir/test_guardrail_registry.rb
+        test/all/vblank/ir/test_handed_over_slots.rb
+        test/all/vblank/ir/test_ir_contracts.rb
+        test/all/vblank/ir/test_ir_dump.rb
+        test/all/vblank/ir/test_ir_guardrails.rb
+        test/all/vblank/ir/test_ir_int32.rb
+        test/all/vblank/ir/test_ir_modes.rb
+        test/all/vblank/ir/test_ir_node.rb
+        test/all/vblank/ir/test_ir_palette.rb
+        test/all/vblank/ir/test_ir_parity.rb
+        test/all/vblank/ir/test_ir_portability.rb
+        test/all/vblank/ir/test_ir_verifier.rb
+        test/all/vblank/ir/test_kind_coverage.rb
+        test/all/vblank/ir/test_known_sizes.rb
+        test/all/vblank/ir/test_large_tiled_maps.rb
+        test/all/vblank/ir/test_late_page_lines.rb
+        test/all/vblank/ir/test_layer_allocation.rb
+        test/all/vblank/ir/test_list_packing.rb
+        test/all/vblank/ir/test_liveness.rb
+        test/all/vblank/ir/test_per_scene_mode.rb
+        test/all/vblank/ir/test_picture_group_places.rb
+        test/all/vblank/ir/test_printer.rb
+        test/all/vblank/ir/test_program_names_a_console.rb
+        test/all/vblank/ir/test_reach.rb
+        test/all/vblank/ir/test_reach_variables.rb
+        test/all/vblank/ir/test_reading_by_name.rb
+        test/all/vblank/ir/test_remembered.rb
+        test/all/vblank/ir/test_save_image.rb
+        test/all/vblank/ir/test_scene_display_mode.rb
+        test/all/vblank/ir/test_scene_handover.rb
+        test/all/vblank/ir/test_shared_slots.rb
+        test/all/vblank/ir/test_stop.rb
+        test/all/vblank/ir/test_sums_with_written_numbers.rb
+        test/all/vblank/ir/test_unneeded_copies.rb
+        test/all/vblank/ir/test_whole_screen.rb
         test/all/vblank/cartridge/test_advance_build.rb
         test/all/vblank/cartridge/test_build_record.rb
         test/all/vblank/cartridge/test_build_reproducibility.rb

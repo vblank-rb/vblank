@@ -74,8 +74,6 @@ class TestSceneDisplayMode < Minitest::Test
   # one. Each scene's `sprite` picks its own backend from its own mode: the tiled
   # scene's is a hardware sprite, the bitmap scene's a software one.
   def test_a_scenes_mode_does_not_leak_into_a_later_scene
-    tiled_sprite = nil
-    bitmap_sprite = nil
     b = Builder.new
     b.instance_eval do
       image(:hero, "#" => :green) { "########\n" * 8 }
@@ -84,11 +82,11 @@ class TestSceneDisplayMode < Minitest::Test
       var :state, 0
       scene :play do
         screen :tiled # tiled, and built first
-        tiled_sprite = sprite :hero, at: [100, 76]
+        sprite :hero, at: [100, 76]
       end
       scene :menu do
         # no `screen` here: inherits the bitmap default despite the tiled scene above
-        bitmap_sprite = sprite :cursor, at: [10, 10]
+        sprite :cursor, at: [10, 10]
       end
       game_loop do
         wait_vblank
@@ -97,9 +95,9 @@ class TestSceneDisplayMode < Minitest::Test
     end
     b.finalize_program
 
-    assert_instance_of VBlank::DSL::HardwareSprite, tiled_sprite,
-                       "the tiled scene's sprite is a hardware (OAM) sprite"
-    assert_instance_of VBlank::DSL::Sprite, bitmap_sprite,
-                       "the bitmap scene's sprite stays a software sprite, even though a tiled scene was built first"
+    assert_equal [VBlank::DSL::Sprite], b.sprites.map(&:class),
+                 "the bitmap scene's sprite stays a software sprite, even though a tiled scene was built first"
+    assert_equal 1, b.program.walk.count { |node| node.kind == :object },
+                 "the tiled scene's sprite is a hardware (OAM) sprite"
   end
 end
