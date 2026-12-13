@@ -345,6 +345,26 @@ module VBlank
         test/all/vblank/effects/packs
         test/all/vblank/ir/backends/reference
         test/all/vblank/live
+        test/console/gba/vblank/dsl/test_sound_effects_on_the_advance.rb
+        test/sound_effect_recording_tests.rb
+        test/console/gba/vblank/builder/test_save_data_on_the_advance.rb
+        test/console/gba/vblank/builder/test_layer_transparency_on_the_advance.rb
+        test/console/gba/vblank/dsl/test_affine_background_on_the_advance.rb
+        test/lowering/gba/vblank/effects/packs
+        test/lowering/gba/vblank/testing
+        test/lowering/gba/vblank/messages
+        test/lowering/gba/vblank/ir/guardrails
+        test/lowering/gba/vblank/ir/test_backing_store_cartridge.rb
+        test/lowering/gba/vblank/ir/test_blit_pose_cartridge.rb
+        test/lowering/gba/vblank/ir/test_cross_backend_conformance_cartridge.rb
+        test/lowering/gba/vblank/ir/test_frame_pairing_cartridge.rb
+        test/lowering/gba/vblank/ir/test_layer_allocation_cartridge.rb
+        test/lowering/gba/vblank/ir/test_per_scene_mode_on_the_advance_cartridge.rb
+        test/lowering/gba/vblank/ir/test_place_geometry_cost.rb
+        test/lowering/gba/vblank/ir/test_scene_display_mode_cartridge.rb
+        test/lowering/gba/vblank/graphics
+        test/lowering/gba/vblank/audio
+        test/lowering/gba/vblank/cartridge
         test/interpreter/vblank/builder/test_brr_recordings_interpreter.rb
         test/interpreter/vblank/builder/test_built_for_variant.rb
         test/interpreter/vblank/builder/test_clock_on_the_advance_interpreter.rb
@@ -914,14 +934,10 @@ module VBlank
         test/interpreter/vblank/original/packing
         test/interpreter/vblank/ruby_compiler
         test/lowering/gba/examples
-        test/lowering/gba/vblank/cartridge
         test/all/examples
         test/all/vblank/graphics
-        test/lowering/gba/vblank/effects/packs
         test/lowering/gba/vblank/ir/backends/reference
-        test/lowering/gba/vblank/messages
         test/lowering/gba/vblank/playthroughs
-        test/lowering/gba/vblank/testing
       ].freeze
 
       # Is the +block+ written in one of DIRECTORIES?
