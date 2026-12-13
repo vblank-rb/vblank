@@ -49,7 +49,9 @@ module VBlank
       # test may leave. Gives the block's answer, or the answer every way out wrote.
       def leaving_on_played_tests(kind)
         @exit = Exit.new(@builder.statement_mark, kind)
-        @places_in_expressions = expression_places(body_lines(@found.node))
+        # Worked out from the method's tree alone, so once for a build however many calls walk it.
+        body = body_lines(@found.node)
+        @places_in_expressions = Source.remembered(:places_in_expressions, body) { expression_places(body) }
         answer =
           begin
             yield
