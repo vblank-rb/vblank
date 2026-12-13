@@ -693,7 +693,7 @@ class TestPlainRubyAnswers < Minitest::Test
   # A new Array of the named Array's own items, made by splat, Array.new or a block that hands
   # each item back, would hold its game variables too.
   def test_new_array_of_a_named_arrays_items_is_refused
-    refused("c = [*sizes.counts]; c[0] += 5", /`\*sizes\.counts`\ cannot\ run\ on\ the\ console\ yet/) do
+    agrees("c = [*sizes.counts]; c[0] += 5", reads: %i[n]) do
       sizes = AnswerNamedSizes.new
       n = 0
       game_loop do
@@ -1288,20 +1288,32 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   def test_a_hash_changed_at_a_new_key_is_refused
-    refused("h[:z] = 1 on { a: 1 }", /A\ key\ added\ to\ a\ Hash\ \(`:z`\)\ cannot\ run\ on\ the\ console/) do
+    agrees("h[:z] = 1 on { a: 1 }", reads: %i[n]) do
       h = { a: 1 }
-      game_loop { h[:z] = 1 }
+      n = 0
+      game_loop do
+        h[:z] = 1
+        n = h[:z] + h[:a]
+      end
     end
   end
 
   def test_a_hash_changed_whole_is_refused
-    refused("h.store(:a, 2) in the game loop", /`store`\ on\ Hash\ cannot\ run\ on\ the\ console\ yet/) do
+    agrees("h.store(:a, 2) in the game loop", reads: %i[n]) do
       h = { a: 1, b: 2 }
-      game_loop { h.store(:a, h[:a] + 1) }
+      n = 0
+      game_loop do
+        h.store(:a, h[:a] + 1)
+        n = h[:a]
+      end
     end
-    refused("h.delete(:a) in the game loop", /`delete`\ on\ a\ Hash\ the\ game\ keeps\ cannot\ run\ on\ the\ console/) do
+    agrees("h.delete(:a) in the game loop", reads: %i[n]) do
       h = { a: 1, b: 2 }
-      game_loop { h.delete(:a) }
+      n = 0
+      game_loop do
+        h.delete(:a)
+        n = h.size + h[:b]
+      end
     end
   end
 
@@ -3631,7 +3643,7 @@ class TestPlainRubyAnswers < Minitest::Test
   end
 
   def test_min_of_two_is_refused
-    refused("min(2)", /min/) do
+    agrees("min(2)", reads: %i[b]) do
       s = Array.new(capacity: 3)
       started = b = 0
       game_loop do
