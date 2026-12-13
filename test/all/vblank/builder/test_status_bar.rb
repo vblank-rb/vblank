@@ -216,7 +216,8 @@ class TestStatusBar < Minitest::Test
     prog = routine_bar_game do
       step = var :step, 0
       wanted = var :wanted, 1
-      background :field, tiles: :field_tiles, map: Array.new(32) { "#" * 32 } if wanted == 1
+      func(:maybe_put_up_field) { background :field, tiles: :field_tiles, map: Array.new(32) { "#" * 32 } if wanted == 1 }
+      call :maybe_put_up_field
       game_loop do
         call :put_up_bar if step >= 2
         step += 1
@@ -332,8 +333,9 @@ class TestStatusBar < Minitest::Test
   # A bar declared in one scene is up in that scene alone: the scene after it shows its field to
   # the bottom of the screen.
   def test_a_bar_belongs_to_the_scene_that_declares_it
+    bar_top = screen_height - 16
     prog = scene_leaves_and_comes_back do
-      status_bar :score, tiles: :bar_tiles, map: ["#" * 32, "#" * 32], top: screen_height - 16
+      status_bar :score, tiles: :bar_tiles, map: ["#" * 32, "#" * 32], top: bar_top
     end
     bottom = screen_height - 4
 

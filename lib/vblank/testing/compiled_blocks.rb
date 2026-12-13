@@ -76,9 +76,11 @@ module VBlank
       end
 
       def instance_exec(*given, &block)
-        return super unless test_block?(block)
+        # A block handed arguments is a helper's, run as the test wrote it: a settled block takes
+        # none.
+        return super unless given.empty? && test_block?(block)
 
-        super(*given, &settled(block))
+        super(&settled(block))
       end
 
       # +block+ as a game: built until the compiler knows each place it writes, as a game's is (a
