@@ -714,6 +714,32 @@ module VBlank
 
       def kept_error = @ruby_compiler_kept_errors.empty? ? nil : Refused.listing(@ruby_compiler_kept_errors)
 
+      # `instance_exec` and `instance_eval` of a Proc of the game's, run by setup: its lines are
+      # watched as the game block's own are, so a `var` it gives a number again changes the
+      # variable. A block written inside the game block is in its tree already.
+      def instance_exec(*given, &block)
+        return super unless watched_setup_proc?(block, given)
+
+        SetupParts.new(Source.tree_of(block)).watching_rebinds(block) { super }
+      end
+
+      def instance_eval(*given, &block)
+        return super unless watched_setup_proc?(block, given)
+
+        SetupParts.new(Source.tree_of(block)).watching_rebinds(block) { super }
+      end
+
+      # Is +block+ a Proc of the game's, outside the game block, that setup runs now?
+      def watched_setup_proc?(block, given)
+        return false unless @ruby_compiler_in_setup && block.is_a?(Proc) && given.none?(String)
+
+        file, line = block.source_location
+        return false if file.nil? || file.start_with?(VBlank::LIBRARY_FOLDER) || !Source.written_as_block?(block)
+
+        found = Source.tree_of(@ruby_compiler_setup)
+        !(file == found.file && line.between?(found.node.location.start_line, found.node.location.end_line))
+      end
+
       # Runs the block, the game's setup, +setup+ the game's block: its locals, where a verb that
       # goes on reading a number reads them (ReadingVerbs), are those of the one run of the block,
       # taken as it starts.

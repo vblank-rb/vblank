@@ -81,6 +81,20 @@ module VBlank
         traces&.each(&:disable)
       end
 
+      # Runs the block with the lines of +proc+, a Proc of the game's that setup runs
+      # (`instance_exec(&proc)`), watched as the game block's own lines are for a `var` they give
+      # a number again (#watch_rebinds): `x += 100` changes the variable there as well. The
+      # tree of this object is +proc+'s.
+      def watching_rebinds(proc)
+        @rebinds = []
+        @item_rebinds = []
+        traces = Array(watch_rebinds(proc))
+        yield
+      ensure
+        settle_rebinds
+        traces&.each(&:disable)
+      end
+
 # A `while` on one local that holds a number, with nothing in its body that can leave it or give
 # the local anything but a number, never ends: Ruby takes every number as true, 0 too. Setup is
 # Ruby, so the build would stop for ever; each such loop is refused as it starts, where it is
