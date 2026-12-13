@@ -84,10 +84,8 @@ module PackBackdropGames
   # +written_out+ gives the logos' and the title's `screen` lines the two colours written in the
   # game, where they are otherwise taken from the pack. +options+ are how each of these is built.
   private def scenes_with_backdrops(from, written_out: false, options: VBlank::Cartridge::Options.new)
-    scenes_under(from, written_out: written_out, options: options) do |level|
-      level.store!((level - 10).clamp(0, 100))
-      tint :red, level
-    end
+    lifted = ->(level) { (level - 10).clamp(0, 100) }
+    scenes_under(from, written_out: written_out, options: options, step: lifted) { |level| tint :red, level }
   end
 
   # The same scenes under a tint that holds still, so nothing but a scene arriving writes colours.
@@ -100,8 +98,7 @@ module PackBackdropGames
   FADE_PASS = 3
 
   private def scenes_under_a_tint_then_a_fade(from, options: VBlank::Cartridge::Options.new)
-    scenes_under(from, options: options) do |level|
-      level.store!(level + 1)
+    scenes_under(from, options: options, step: ->(level) { level + 1 }) do |level|
       if level < 100 + FADE_PASS
         tint :red, 50
       else
@@ -110,9 +107,11 @@ module PackBackdropGames
     end
   end
 
-  # The three scenes, the block run on each pass before the scene is, with the variable `level`,
-  # which starts at 100.
-  private def scenes_under(from, written_out: false, options: VBlank::Cartridge::Options.new, &each_pass)
+  # The three scenes, the block run on each pass before the scene is, given the number of the
+  # variable `level`, which starts at 100. +step+, where given, works out the number `level` is
+  # given first on each pass from the number it holds. A block is handed the number, never the
+  # variable, which it could not change as Ruby would.
+  private def scenes_under(from, written_out: false, options: VBlank::Cartridge::Options.new, step: nil, &each_pass)
     test = self
     b = Builder.new(options: options)
     b.instance_eval do
@@ -133,6 +132,7 @@ module PackBackdropGames
       scene(:menu) { test.pack_cell_of(self, pack, :menu) }
       game_loop do
         tick += 1
+        level.store!(instance_exec(level, &step)) if step
         instance_exec(level, &each_pass)
         state = 1 if tick == TITLE_PASS
         state = 2 if tick == MENU_PASS

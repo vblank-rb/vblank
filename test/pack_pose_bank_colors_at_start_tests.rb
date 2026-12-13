@@ -120,16 +120,19 @@ module PackPoseBankColorsAtStartTests
     test = self
     other = see_through_first(OTHER)
     Dir.mktmpdir do |folder|
+      guards = nil
+      walk = proc do
+        guards.each do |guard|
+          guard.draw_with colors_name_of(:second)
+          guard.draw_with :other
+        end
+      end
       error = assert_raises(ArgumentError) do
-        game_of(folder, options: LEFT_OUT) do |pack|
+        game_of(folder, options: LEFT_OUT, each_pass: walk) do |pack|
           test.declare_poses_for(self, pack, size: [16, 8])
           colors :other, other
           guards = pool :guard, x: 0, y: 0, capacity: 2, image: :second
           guards.spawn x: 40, y: 40
-          guards.each do |guard|
-            guard.draw_with colors_name_of(:second)
-            guard.draw_with :other
-          end
         end
       end
 

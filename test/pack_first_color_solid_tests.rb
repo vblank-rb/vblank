@@ -44,9 +44,24 @@ module PackFirstColorSolidGames
   # (+banks+ of the palette's banks of four), one step a pass; +kept+ for lists of four, as a bank of
   # the pack is, and else of five, a colour nothing draws first, as the answer key's are.
   def self.emit_fade_loop(builder, world, palette, walked:, kept:, black_moves: false, banks: (0...(palette.length / COLOR_BANK_SIZE)).to_a)
-    builder.instance_eval do
-      next game_loop { wait_vblank } unless walked
+    if walked
+      emit_walked_loop(builder, world, palette, kept: kept, black_moves: black_moves, banks: banks)
+    else
+      emit_waiting_loop(builder)
+    end
+  end
 
+  # The loop of a game that only waits.
+  def self.emit_waiting_loop(builder)
+    builder.instance_eval do
+      game_loop { wait_vblank }
+    end
+  end
+
+          bank = banks_of_four.fetch(at)
+          shown = PackFirstColorSolidGames.fade_colors(bank, step, black_moves: black_moves)
+  def self.emit_walked_loop(builder, world, palette, kept:, black_moves:, banks:)
+    builder.instance_eval do
       banks_of_four = palette.each_slice(COLOR_BANK_SIZE).to_a
       steps = banks.to_h do |at|
         [:"palette_#{at}", (0..FADE_STEPS).map do |step|
