@@ -807,7 +807,8 @@ module VBlank
       # index counted from n?
       def with_index_call?(node)
         node.name == :with_index && node.receiver.respond_to?(:arguments) && node.receiver.arguments.nil? &&
-          (enumerator_of?(node.receiver, :each) || enumerator_of?(node.receiver, :each_byte))
+          (enumerator_of?(node.receiver, :each) || enumerator_of?(node.receiver, :each_byte) ||
+           enumerator_of?(node.receiver, :each_char))
       end
 
       # Is +node+ `range.step(n).each { ... }` or `from.step(to, by).each { ... }`: the walk
@@ -836,9 +837,11 @@ module VBlank
         names = parameter_names(node.block, taking_apart: true)
         offset = 0 unless names.size > 1 && names_taken_apart(names[1]).any? { |name| named_in?(node.block.body, name) }
         walked = receiver_or_stop(node, settled(receiver, node), :each)
-        if node.receiver.name == :each_byte
-          refuse_not_built!(node, "`each_byte` on #{Kinds::Variable.class_words(walked)}") unless walked.instance_of?(String)
-          walked = walked.bytes.freeze
+        if %i[each_byte each_char].include?(node.receiver.name)
+          unless walked.instance_of?(String)
+            refuse_not_built!(node, "`#{node.receiver.name}` on #{Kinds::Variable.class_words(walked)}")
+          end
+          walked = (node.receiver.name == :each_byte ? walked.bytes : walked.chars).freeze
         end
         return walk_array(node, walked, :each_with_index, node.block, index_from: offset) if walked.is_a?(ArrayRoom)
 

@@ -1620,7 +1620,39 @@ end
         false
       end
 
+      # A letter of a word the game wrote, picked by a number the game works out: the letter's code,
+      # which the console holds in place of the letter. Only what a number can answer is built:
+      # `ord` and a test against a letter written out.
+      PlayedLetter = Data.define(:code)
+
+      # Is +node+ `[]` of a word the game wrote, at a place the game works out?
+      def letter_at_played_place?(receiver, name, arguments, keywords)
+        name == :[] && receiver.instance_of?(String) && arguments.one? && keywords.empty? && played?(arguments.first) &&
+          Kinds.of(arguments.first) == :number
+      end
+
+      # The letter of +word+ at +place+ (a number the game works out), as a PlayedLetter.
+      def letter_at_played_place(node, word, place)
+        refuse_not_built!(node, "`[]` of a word with letters beyond the plain ones, at a place the game works out,") unless word.ascii_only?
+        PlayedLetter.new(code: apply(node, word.bytes.freeze, :[], [place], {}))
+      end
+
+      # +name+ asked of +letter+ (a PlayedLetter): its code for `ord`, and a test against a letter written out.
+      def played_letter_call(node, letter, name, arguments)
+        return letter.code if name == :ord && arguments.empty?
+
+        other = arguments.first
+        if %i[== !=].include?(name) && arguments.one? && other.instance_of?(String) && other.size == 1 && other.ascii_only?
+          return apply(node, letter.code, name, [other.ord], {})
+        end
+
+        refuse_not_built!(node, "`#{name}` of a letter picked by a number the game works out, used as text,")
+      end
+
       private def apply_to_values(node, receiver, name, arguments, keywords)
+        return played_letter_call(node, receiver, name, arguments) if receiver.is_a?(PlayedLetter)
+        return letter_at_played_place(node, receiver, arguments.first) if letter_at_played_place?(receiver, name, arguments, keywords)
+
         return light_number_written(receiver, name, arguments.first) if light_number_written?(receiver, name, arguments)
         return bar_top_written(receiver, arguments.first) if bar_top_written?(receiver, name, arguments)
         return library_reader_written(receiver, name, arguments.first) if library_reader_written?(receiver, name, arguments)
