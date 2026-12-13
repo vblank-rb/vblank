@@ -70,4 +70,26 @@ class TestRefusedFormsFromTheOldTests < Minitest::Test
 
     assert_includes error.message, "`begin ... end while`"
   end
+
+  class HeldThing
+    attr_accessor :x
+
+    def initialize(x) = @x = x
+  end
+
+  # Objects the game swaps between live in a room of slots, which copies a handle's value in and
+  # never follows it, so a write through the slot would silently miss the variable.
+  def test_objects_swapped_between_that_hold_a_var_are_refused_naming_it
+    error = refused do
+      marker = HeldThing.new(var(:first_x, 1))
+      other = HeldThing.new(var(:second_x, 2))
+      game_loop do
+        marker = other
+        marker.x = 5
+      end
+    end
+
+    assert_includes error.message, "var"
+    assert_includes error.message, "HeldThing"
+  end
 end

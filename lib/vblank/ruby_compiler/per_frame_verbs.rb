@@ -1374,7 +1374,21 @@ module VBlank
       def object_room_holding(start, place)
         return nil unless room_class?(start.class)
 
-        object_room_for(start.class, Kinds::MadeVariable.fields_of(start), place)
+        fields = Kinds::MadeVariable.fields_of(start)
+        fields.each { |name, sample| refuse_handle_field!(start.class, name, sample, place) }
+        object_room_for(start.class, fields, place)
+      end
+
+      # A field of an object setup made that is a `var` handle cannot go into a room. The room keeps
+      # each field in a list slot and copies the handle's number in once, so a write through the
+      # slot would never reach the variable the handle names, and the game would play wrong
+      # without a word.
+      def refuse_handle_field!(kind, name, sample, place)
+        return unless sample.is_a?(DSL::Value) && sample.handle?
+
+        raise Refused.at(place, "A `var` kept in `#{name}` of #{Kinds::Variable.kind_words(kind)} the game swaps between",
+                         why: "The console keeps the objects of a class that a game swaps between in a table, which holds the number and not the `var`.",
+                         fix: "To fix this, start `#{name}` with a plain number such as `1`.")
       end
 
       # The room of +kind+, which a field of a room's objects holds one of: made already, or with
