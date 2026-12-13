@@ -38,6 +38,7 @@ module VBlank
         @marked = {}
         @sets = {}
         @written_lines = lines_writing_again
+        @statement_at = statement_at_line
       end
 
       # A number a local of the game block was given on a line, and where in the statements setup
@@ -306,6 +307,12 @@ end
 
       private
 
+      # The place in the game block's statements of the statement that starts on each line, by the
+      # line's number. The first statement of a line, where two start on one.
+      def statement_at_line
+        @lines.each_with_index.with_object({}) { |(line, at), found| found[line.location.start_line] ||= at }
+      end
+
       # The local each line of the game block that is `name = call { ... }` sets, by the line's number.
       def game_block_call_lines
         @lines.each_with_object({}) do |line, found|
@@ -323,7 +330,7 @@ end
         @last_sets = []
         @written_lines.each do |name, linenos|
           linenos.each do |lineno|
-            at = @lines.index { |line| line.location.start_line == lineno }
+            at = @statement_at.fetch(lineno)
             following = @lines[at + 1]&.location&.start_line
             following ? by_line[following][2] << name : @last_sets << name
           end
@@ -331,7 +338,7 @@ end
         # Ruby can tell where an object was allocated only on the main Ractor (see #watching_lines).
         (Ractor.current == Ractor.main ? @call_lines : {}).each do |lineno, name|
           by_line[lineno][1] << name
-          at = @lines.index { |line| line.location.start_line == lineno }
+          at = @statement_at.fetch(lineno)
           following = @lines[at + 1]&.location&.start_line
           by_line[following].first << name if following
         end
