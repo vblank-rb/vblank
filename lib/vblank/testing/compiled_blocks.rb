@@ -345,6 +345,9 @@ module VBlank
         test/all/vblank/effects/packs
         test/all/vblank/ir/backends/reference
         test/all/vblank/live
+        test/lowering/gba/vblank/ir/test_per_scene_mode_cartridge.rb
+        test/lowering/gba/vblank/diagnostics
+        test/lowering/gba/vblank/dsl
         test/all/vblank/ir/test_scene_handover_scenarios.rb
         test/console/gba/vblank/dsl/test_sound_effects_on_the_advance.rb
         test/sound_effect_recording_tests.rb

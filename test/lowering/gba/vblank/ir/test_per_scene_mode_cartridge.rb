@@ -92,7 +92,7 @@ class TestPerSceneModeCartridge < Minitest::Test
     b = Builder.new
     b.instance_eval do
       screen :bitmap
-      state = 0
+      state = var :state, 0
 
       func :unrelated do
         flash_screen :red, frames: 4 # never called — presence alone must not break anything
