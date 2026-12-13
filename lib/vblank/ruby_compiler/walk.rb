@@ -727,6 +727,10 @@ module VBlank
       # the variable, so it is no local to make a copy of for the game's tests.
       def library_handle_slot?(slot) = library_walk? && slot.value.is_a?(DSL::Value) && slot.value.handle?
 
+      # Does +slot+ hold the variable a `var` line of the pass made? A write to it stores to that
+      # variable, so a branch has no known value to turn into a variable of its own first.
+      def var_line_slot?(slot) = @var_slots.key?(slot)
+
       # Keeps the variable +given+ in the local, or stores +given+ to the one the local holds.
       def write_handle_local(scope, slot, name, given)
         held = slot&.value

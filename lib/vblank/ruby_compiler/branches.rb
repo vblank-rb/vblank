@@ -336,7 +336,7 @@ module VBlank
 
           scope = pass_scope(depth)
           slot = scope[name]
-          next if slot.nil? || slot.value.is_a?(Kinds::Variable) || slot.value.is_a?(Unset) || library_handle_slot?(slot)
+          next if slot.nil? || slot.value.is_a?(Kinds::Variable) || slot.value.is_a?(Unset) || library_handle_slot?(slot) || var_line_slot?(slot)
           refuse_not_built!(node, "`#{name}`, which holds a proc, set again under a test or a loop the game works out,") if slot.value.is_a?(OwnBlocks::OwnBlock)
 
           made = Kinds::Variable.made(@builder, name, slot.value, place(node))
