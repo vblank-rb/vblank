@@ -1424,7 +1424,10 @@ end
       def call_handing_block_on(node)
         receiver = node.receiver ? taken(receiver_value(node, node.name)) : @self
         receiver = scene_or_game(node, receiver, node.name) if receiver.is_a?(DSL::Scene)
-        return verb_handed_block(node, receiver) if receiver.equal?(@builder) && library_walk? && Calls.verb?(receiver, node.name)
+        on_game = settled(receiver, node).equal?(@builder)
+        return verb_handed_block(node, @builder) if on_game && Calls.verb?(@builder, node.name) && library_walk?
+        return pack_method_with_block(node, block_handed_on(node.block)) if on_game && game_pack_method?(node.name)
+
         return handed_block_call(node, receiver) unless own_method(settled(receiver, node), node.name)
 
         receiver = settled(receiver, node)
