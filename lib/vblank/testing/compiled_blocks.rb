@@ -16,6 +16,9 @@ module VBlank
       DIRECTORIES = %w[
         test/all
         test/all/tools
+        test/all/vblank/builder/test_pack_cells_in_front.rb
+        test/all/vblank/builder/test_pack_backgrounds.rb
+        test/pack_background_tests.rb
         test/all/vblank/builder/test_big_maps.rb
         test/all/vblank/builder/test_scene_sprite.rb
         test/all/vblank/builder/test_sprite.rb
