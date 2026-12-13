@@ -345,6 +345,72 @@ module VBlank
         test/all/vblank/effects/packs
         test/all/vblank/ir/backends/reference
         test/all/vblank/live
+        test/console/gba/vblank/builder/test_background_layers_on_the_advance.rb
+        test/console/gba/vblank/builder/test_background_tile_sets_on_the_advance.rb
+        test/console/gba/vblank/builder/test_bigger_pixels_camera_on_the_advance.rb
+        test/console/gba/vblank/builder/test_bigger_pixels_fade_area_on_the_advance.rb
+        test/console/gba/vblank/builder/test_bigger_pixels_pixelate_on_the_advance.rb
+        test/console/gba/vblank/builder/test_blit_clipping.rb
+        test/console/gba/vblank/builder/test_blit_one_of_on_the_advance.rb
+        test/console/gba/vblank/builder/test_buffered_blit_on_the_advance.rb
+        test/console/gba/vblank/builder/test_camera_shake_on_the_advance.rb
+        test/console/gba/vblank/builder/test_clock.rb
+        test/console/gba/vblank/builder/test_clock_on_the_advance.rb
+        test/console/gba/vblank/builder/test_computed_tilemap_on_the_advance.rb
+        test/console/gba/vblank/builder/test_csv_tilemap_on_the_advance.rb
+        test/console/gba/vblank/builder/test_display_held_on_the_advance.rb
+        test/console/gba/vblank/builder/test_draw_column_at_tear_free_on_the_advance.rb
+        test/console/gba/vblank/builder/test_draw_in_order_on_the_advance.rb
+        test/console/gba/vblank/builder/test_fade_held_to_area_on_the_advance.rb
+        test/console/gba/vblank/builder/test_fade_on_the_advance.rb
+        test/console/gba/vblank/builder/test_game_defined_iris_on_the_advance.rb
+        test/console/gba/vblank/builder/test_layer_change_blend_on_the_advance.rb
+        test/console/gba/vblank/builder/test_layer_over_sprites_on_the_advance.rb
+        test/console/gba/vblank/builder/test_layer_stacking_on_the_advance.rb
+        test/console/gba/vblank/builder/test_layer_two_amounts_on_the_advance.rb
+        test/console/gba/vblank/builder/test_main_volume_on_the_advance.rb
+        test/console/gba/vblank/builder/test_music_volume_on_the_advance.rb
+        test/console/gba/vblank/builder/test_name_variables_on_the_advance.rb
+        test/console/gba/vblank/builder/test_pack_backdrops_at_start_on_the_advance.rb
+        test/console/gba/vblank/builder/test_pack_backdrops_on_the_advance.rb
+        test/console/gba/vblank/builder/test_pack_background_areas_now_on_the_advance.rb
+        test/console/gba/vblank/builder/test_pack_background_first_color_on_the_advance.rb
+        test/console/gba/vblank/builder/test_pack_cells_in_front_on_the_advance.rb
+        test/console/gba/vblank/builder/test_pack_envelope_on_the_advance.rb
+        test/console/gba/vblank/builder/test_pack_hold_on_the_advance.rb
+        test/console/gba/vblank/builder/test_pack_pose_banks_on_the_advance.rb
+        test/console/gba/vblank/builder/test_pack_slot_views_on_the_advance.rb
+        test/console/gba/vblank/builder/test_pack_table_tile_backgrounds_on_the_advance.rb
+        test/console/gba/vblank/builder/test_pack_turning_backgrounds_on_the_advance.rb
+        test/console/gba/vblank/builder/test_picture_groups_many_rooms.rb
+        test/console/gba/vblank/builder/test_picture_places_on_the_advance.rb
+        test/console/gba/vblank/builder/test_pixelate_backgrounds_on_the_advance.rb
+        test/console/gba/vblank/builder/test_placed_fade_across_scenes_on_the_advance.rb
+        test/console/gba/vblank/builder/test_places_on_the_advance.rb
+        test/console/gba/vblank/builder/test_play_this_frame_on_the_advance.rb
+        test/console/gba/vblank/builder/test_players_connected.rb
+        test/console/gba/vblank/builder/test_pose_color_lists_on_the_advance.rb
+        test/console/gba/vblank/builder/test_recolor_on_the_advance.rb
+        test/console/gba/vblank/builder/test_save_places_on_the_advance.rb
+        test/console/gba/vblank/builder/test_save_var_record_on_the_advance.rb
+        test/console/gba/vblank/builder/test_scene_background_colors_on_the_advance.rb
+        test/console/gba/vblank/builder/test_screen_backdrop_list_on_the_advance.rb
+        test/console/gba/vblank/builder/test_screen_pixel_size_on_the_advance.rb
+        test/console/gba/vblank/builder/test_settings.rb
+        test/console/gba/vblank/builder/test_snes_envelope_on_the_advance.rb
+        test/console/gba/vblank/builder/test_spotlight_on_the_advance.rb
+        test/console/gba/vblank/builder/test_spotlight_outside_nothing_on_the_advance.rb
+        test/console/gba/vblank/builder/test_sprite_cleared_field_on_the_advance.rb
+        test/console/gba/vblank/builder/test_sprite_mirror_on_the_advance.rb
+        test/console/gba/vblank/builder/test_sprite_off_screen_on_the_advance.rb
+        test/console/gba/vblank/builder/test_sprite_over_picture_on_the_advance.rb
+        test/console/gba/vblank/builder/test_sprite_upside_down_on_the_advance.rb
+        test/console/gba/vblank/builder/test_status_bar_on_the_advance.rb
+        test/console/gba/vblank/builder/test_subtracting_layer_on_the_advance.rb
+        test/console/gba/vblank/builder/test_text_placement_on_the_advance.rb
+        test/console/gba/vblank/builder/test_tint_across_screens_on_the_advance.rb
+        test/console/gba/vblank/builder/test_tint_on_the_advance.rb
+        test/console/gba/vblank/audio
         test/all/vblank/ir/guardrails/test_ir_guardrail_too_many_sprites.rb
         test/all/vblank/diagnostics/test_hidden_variables.rb
         test/all/vblank/ruby_compiler/test_approach_bang_on_a_number.rb
