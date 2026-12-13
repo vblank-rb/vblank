@@ -2,24 +2,37 @@
 
 require "test_helper"
 
-# `anybits?`, `allbits?` and `nobits?` are not answered by a number the game keeps on the old front end
-# (`plain_ruby: :rewritten`). Asking one says so in plain words and names the `&` form that does the
-# same, instead of Ruby's "undefined method".
+# `anybits?`, `allbits?` and `nobits?` of a number the game keeps answer as Ruby's do, as the same
+# test written with `&`.
 class TestValueBitTests < Minitest::Test
-  def test_each_bit_test_names_the_and_form
-    asks = { anybits?: ->(flags) { flags.anybits?(4) }, allbits?: ->(flags) { flags.allbits?(4) }, nobits?: ->(flags) { flags.nobits?(4) } }
-    forms = { anybits?: /\(number & MASK\) != 0/, allbits?: /\(number & MASK\) == MASK/, nobits?: /\(number & MASK\) == 0/ }
-    asks.each do |name, ask|
-      error = assert_raises(ArgumentError, name.to_s) do
-        Builder.new.instance_eval do
+  # Flags 5 (0b101) asked about 4 (0b100), 2 (0b010) and 6 (0b110): Ruby's answers, by pass.
+  def test_each_bit_test_answers_as_ruby_does
+    played = game_player.run(
+      Builder.new.then do |builder|
+        builder.instance_eval do
           flags = var :flags, 5
-          game_loop { halt if ask.call(flags) }
+          any_four = var :any_four, 0
+          all_four = var :all_four, 0
+          no_four = var :no_four, 0
+          any_two = var :any_two, 0
+          all_six = var :all_six, 0
+          no_two = var :no_two, 0
+          game_loop do
+            any_four += 1 if flags.anybits?(4)
+            all_four += 1 if flags.allbits?(4)
+            no_four += 1 if flags.nobits?(4)
+            any_two += 1 if flags.anybits?(2)
+            all_six += 1 if flags.allbits?(6)
+            no_two += 1 if flags.nobits?(2)
+          end
         end
-      end
+        builder.finalize_program
+        builder.program
+      end, frames: 3
+    )
+    answers = %i[any_four all_four no_four any_two all_six no_two].map { |name| played[name] }
 
-      assert_match(/does not answer `#{Regexp.escape(name.to_s)}`/, error.message)
-      assert_match(forms.fetch(name), error.message)
-    end
+    assert_equal [3, 3, 0, 0, 0, 3], answers, "5.anybits?(4), 5.allbits?(4), 5.nobits?(4), 5.anybits?(2), 5.allbits?(6), 5.nobits?(2)"
   end
 
   def test_the_and_form_the_message_names_works
