@@ -1446,9 +1446,30 @@ end
         (@held_against ||= {}.compare_by_identity)[written_in(node.receiver)] = held if held
       end
 
+      # What a String's `each_char` or `each_byte` with no block makes is an Enumerator in Ruby.
+      # A call chained on it that an Array answers the same way (`sum`, `map`, `count`) takes
+      # the Array of the letters or bytes instead.
+      ENUMERATOR_FROM_STRING = { each_char: :chars, each_byte: :bytes }.freeze
+      ASKED_OF_ENUMERATOR_AND_ARRAY = %i[
+        sum map flat_map count select filter reject find detect find_index any? all? none? one? to_a entries min max
+        minmax reduce inject sort sort_by min_by max_by group_by partition take take_while drop include? first tally
+      ].freeze
+
+      # Is +node+ an `each_char` or `each_byte` with no block and no arguments?
+      def string_enumerator_node?(node)
+        node.is_a?(Prism::CallNode) && ENUMERATOR_FROM_STRING.key?(node.name) && node.receiver &&
+          node.arguments.nil? && node.block.nil?
+      end
+
       # The receiver of the call of +name+ at +node+. Where nil has no such method, it is read for
       # nothing that nil could answer (Places#note_unmade_read).
       def receiver_value(node, name)
+        inner = node.receiver
+        if string_enumerator_node?(inner) && ASKED_OF_ENUMERATOR_AND_ARRAY.include?(name)
+          from = value(inner.receiver)
+          return apply(inner, from, from.instance_of?(String) ? ENUMERATOR_FROM_STRING.fetch(inner.name) : inner.name, [], {})
+        end
+
         outside = @receiver_read
         @receiver_read = nil_answers?(name) ? nil : written_in(node.receiver)
         value(node.receiver)
