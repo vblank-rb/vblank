@@ -38,20 +38,26 @@ module VBlank
         @marked = {}
         @sets = {}
         @written_lines = lines_writing_again
-        @statement_at = statement_at_line
+        @start_lines = start_lines_of_statements
+        @line_after = line_after_each_line
+        @names_written_within_line = names_written_within_line
       end
 
-      # A number a local of the game block was given on a line, and where in the statements setup
-      # had recorded when the line ended (Builder#statement_mark).
-      Assigned = Data.define(:number, :mark)
+      # A number a local of the game block was given, and where in the statements setup had recorded
+      # when it was (Builder#statement_mark). +final+ is whether it is what the local held when the
+      # line that wrote it ended; a number the local held between two statements of one line, which
+      # played code saw, is not final.
+      Assigned = Data.define(:number, :mark, :final)
 
-      # The sets of the game block's local +name+, one for each line of the game block that writes
-      # it, or nil where it is not written on two lines or more of the block itself, or was ever
-      # given anything but a whole number. The number a local holds when setup ends is wrong for
-      # code setup played between two of the writes (Places#variable).
+      # The sets of the game block's local +name+, in the order Ruby made them: one final for each
+      # line of the game block that writes it, and the numbers it held in between where a line holds
+      # statements that play code between two writes. Nil where it is not written on two lines or
+      # more of the block itself, or was ever given anything but a whole number. The number a local
+      # holds when setup ends is wrong for code setup played between two of the writes
+      # (Places#variable).
       def sets_of(name)
         found = @sets[name]
-        return nil unless found && found.size == @written_lines.fetch(name, []).size
+        return nil unless found && found.count(&:final) == @written_lines.fetch(name, []).uniq.size
 
         found if found.all? { |each| each.number.is_a?(Integer) }
       end
@@ -66,12 +72,12 @@ module VBlank
         @rebinds = []
         @item_rebinds = []
         watches = watches_on_event_lines(setup, watches_by_line)
-        traces = watches.map do |lineno, (finishing, starting, setting)|
+        traces = watches.map do |lineno, (finishing, starting, setting, within)|
           # A line with a block on it is seen again for each round of the block: its first sight
           # is the one that notes the numbers set.
           sets_left = setting.dup
           trace = TracePoint.new(:line) do |point|
-            finish_and_start(finishing, starting, sets_left.shift(sets_left.size), point.binding)
+            finish_and_start(finishing, starting, sets_left.shift(sets_left.size), within, point.binding)
           end
           trace.tap { |each| each.enable(target: setup, target_line: lineno) }
         end
@@ -80,6 +86,7 @@ module VBlank
         yield
       ensure
         traces&.each(&:disable)
+        stop_watching_within_line
       end
 
       # +watches+ moved to the lines of +setup+ where Ruby reports a line. A statement that starts
@@ -88,7 +95,7 @@ module VBlank
       def watches_on_event_lines(setup, watches)
         points = RubyVM::InstructionSequence.of(setup).trace_points
         event_lines = points.filter_map { |line, event| line if event == :line }.sort
-        watches.each_with_object(Hash.new { |hash, lineno| hash[lineno] = [[], [], []] }) do |(lineno, found), moved|
+        watches.each_with_object(Hash.new { |hash, lineno| hash[lineno] = [[], [], [], []] }) do |(lineno, found), moved|
           at = event_lines.find { |event_line| event_line >= lineno } || lineno
           found.each_with_index { |names, part| moved[at][part].concat(names) }
         end
@@ -255,6 +262,7 @@ end
       # +binding+ the game block's (nil if it never ran).
       def finish_watches(binding)
         settle_rebinds
+        stop_watching_within_line
         @end_mark = @marker.call if @marker
         @last_sets&.each { |name| note_set(name, binding) } if binding
         @marked.each_key { |name| finish_mark(name, binding) } if binding
@@ -307,10 +315,27 @@ end
 
       private
 
-      # The place in the game block's statements of the statement that starts on each line, by the
-      # line's number. The first statement of a line, where two start on one.
-      def statement_at_line
-        @lines.each_with_index.with_object({}) { |(line, at), found| found[line.location.start_line] ||= at }
+      # For the line of each statement of the game block, the line the next statement that starts on
+      # another line begins at. A watch of a statement ends there: Ruby reports one line event for a
+      # line, however many statements it holds.
+      def line_after_each_line
+        after = @start_lines.to_h { |lineno| [lineno, nil] }
+        @start_lines.each_cons(2) { |lineno, later| after[lineno] = later if later != lineno }
+        after
+      end
+
+      # The line each statement of the game block starts on, asked once for each.
+      def start_lines_of_statements = @lines.map { |line| line.location.start_line }
+
+      # For each line that holds two statements or more, the names written on it that a watch keeps
+      # the numbers of. A statement that plays code between two writes of one line saw the number
+      # the first gave, and Ruby reports no line between them, so #note_within_line asks as each
+      # statement is recorded.
+      def names_written_within_line
+        sharing = @start_lines.tally.select { |_lineno, count| count > 1 }.keys
+        @written_lines.each_with_object(Hash.new { |hash, lineno| hash[lineno] = [] }) do |(name, linenos), found|
+          linenos.uniq.each { |lineno| found[lineno] << name if sharing.include?(lineno) }
+        end
       end
 
       # The local each line of the game block that is `name = call { ... }` sets, by the line's number.
@@ -326,28 +351,70 @@ end
       # its name's watch, and the next statement of the game block ends it. One line can do both, and ends first, so the table
       # a new watch clears is never one a watch before it still has to read.
       def watches_by_line
-        by_line = Hash.new { |hash, lineno| hash[lineno] = [[], [], []] }
+        by_line = Hash.new { |hash, lineno| hash[lineno] = [[], [], [], []] }
         @last_sets = []
         @written_lines.each do |name, linenos|
-          linenos.each do |lineno|
-            at = @statement_at.fetch(lineno)
-            following = @lines[at + 1]&.location&.start_line
+          linenos.uniq.each do |lineno|
+            following = @line_after.fetch(lineno)
             following ? by_line[following][2] << name : @last_sets << name
           end
         end
+        @names_written_within_line.each { |lineno, names| by_line[lineno][3].concat(names) }
         # Ruby can tell where an object was allocated only on the main Ractor (see #watching_lines).
         (Ractor.current == Ractor.main ? @call_lines : {}).each do |lineno, name|
           by_line[lineno][1] << name
-          at = @statement_at.fetch(lineno)
-          following = @lines[at + 1]&.location&.start_line
+          following = @line_after.fetch(lineno)
           by_line[following].first << name if following
         end
         by_line
       end
 
       # Notes the number the local +name+ holds, which the line before just set.
-      def note_set(name, binding)
-        (@sets[name] ||= []) << Assigned.new(number: binding.local_variable_get(name), mark: @marker.call)
+      def note_set(name, binding, mark = @marker.call, final: true)
+        (@sets[name] ||= []) << Assigned.new(number: binding.local_variable_get(name), mark: mark, final: final)
+      end
+
+      # A line that holds two statements or more is one line event. From it until the line after,
+      # each statement that records code finds the numbers of the line's names as the code before it
+      # left them: that statement saw those, and the number the line ends on is for what is recorded
+      # after it. A number found is kept only once something is recorded after it, which is when it
+      # differs from the line's final one.
+      def open_within_line(names, binding)
+        @within_binding = binding
+        @within_names = names
+        @within_container = @marker.call.container
+        @within_pending = nil
+        @within_trace = TracePoint.new(:call, :c_call) { note_within_line }
+        @within_trace.enable(target_thread: Thread.current)
+      end
+
+      def note_within_line
+        mark = @marker.call
+        return unless mark.container.equal?(@within_container)
+
+        keep_pending_within_line(mark)
+        return if @within_pending
+
+        @within_pending = [mark, @within_names.select { |name| @within_binding.local_variable_defined?(name) }.to_h { |name| [name, @within_binding.local_variable_get(name)] }]
+      end
+
+      # Keeps the numbers found at +mark+'s predecessor as sets of their own, where code was
+      # recorded since.
+      def keep_pending_within_line(mark)
+        return unless @within_pending && !@within_pending.first.last.equal?(mark.last)
+
+        before, numbers = @within_pending
+        numbers.each { |name, number| (@sets[name] ||= []) << Assigned.new(number: number, mark: before, final: false) }
+        @within_pending = nil
+      end
+
+      def stop_watching_within_line
+        return unless @within_trace
+
+        @within_trace.disable
+        @within_trace = nil
+        keep_pending_within_line(@marker.call)
+        @within_pending = nil
       end
 
       # The lines of the game block that write each local that two or more lines of the block itself
@@ -377,10 +444,12 @@ end
         found
       end
 
-      def finish_and_start(finishing, starting, setting, binding)
+      def finish_and_start(finishing, starting, setting, within, binding)
+        stop_watching_within_line
         setting.each { |name| note_set(name, binding) }
         finishing.each { |name| finish_mark(name, binding) }
         starting.each { |name| start_mark(name) }
+        open_within_line(within, binding) unless within.empty?
       end
 
       # Allocations from here are the line's: the ones made before are forgotten, and so their objects are told older.

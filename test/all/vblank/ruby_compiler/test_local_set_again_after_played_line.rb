@@ -45,6 +45,119 @@ class TestLocalSetAgainAfterPlayedLine < Minitest::Test
     assert_equal expected, seen
   end
 
+private def positions_by_pass(&game)
+  program = VBlank.game("SETAGAIN", consoles: [game_console], plain_ruby: :compiled, &game).program(console: game_console)
+  run = game_player
+  seen = []
+  run.each_vblank { seen << run[:pos] }
+  run.run(program, frames: PASSES)
+  seen
+end
+
+  # Setup is Ruby, so what a statement that plays code sees is what Ruby holds when the statement
+  # runs: the statements on one line run one after the other, as the lines do. Each case is played
+  # as the game and compared with Ruby's answer, `exp_positions` being what Ruby gives for pos on
+  # each pass once setup ended, moving by speed.
+  private def exp_positions(pos, speed) = Array.new(PASSES) { pos.tap { pos += speed } }
+
+  def test_a_speed_written_before_a_repeat_on_one_line_is_seen_by_the_repeat
+    seen = positions_by_pass do
+      screen :bitmap
+      pos = 100
+      speed = 2
+      func(:move) { pos += speed }
+      speed = 1; repeat(3) { call :move }
+      speed = 5
+      game_loop { call :move }
+    end
+
+    assert_equal exp_positions(103, 5), seen
+  end
+
+  def test_a_speed_written_after_a_repeat_on_one_line_is_not_seen_by_the_repeat
+    seen = positions_by_pass do
+      screen :bitmap
+      pos = 100
+      speed = 2
+      func(:move) { pos += speed }
+      repeat(3) { call :move }; speed = 5
+      game_loop { call :move }
+    end
+
+    assert_equal exp_positions(106, 5), seen
+  end
+
+  def test_a_speed_written_on_each_side_of_a_repeat_on_one_line
+    seen = positions_by_pass do
+      screen :bitmap
+      pos = 100
+      speed = 2
+      func(:move) { pos += speed }
+      speed = 1; repeat(3) { call :move }; speed = 7
+      game_loop { call :move }
+    end
+
+    assert_equal exp_positions(103, 7), seen
+  end
+
+  def test_a_speed_written_three_times_on_one_line_holds_the_last_number
+    seen = positions_by_pass do
+      screen :bitmap
+      pos = 100
+      speed = 2
+      func(:move) { pos += speed }
+      repeat(3) { call :move }
+      speed = 1; speed += 1; speed *= 3
+      game_loop { call :move }
+    end
+
+    assert_equal exp_positions(106, 6), seen
+  end
+
+  def test_a_speed_written_by_a_modifier_and_an_operator_on_one_line
+    seen = positions_by_pass do
+      screen :bitmap
+      pos = 100
+      speed = 2
+      func(:move) { pos += speed }
+      repeat(3) { call :move }
+      speed = 1 if pos > 0; speed += 4
+      game_loop { call :move }
+    end
+
+    assert_equal exp_positions(106, 5), seen
+  end
+
+  def test_a_speed_written_before_a_repeat_whose_block_spans_lines
+    seen = positions_by_pass do
+      screen :bitmap
+      pos = 100
+      speed = 2
+      func(:move) { pos += speed }
+      speed = 1; repeat(3) do
+        call :move
+      end
+      speed = 5
+      game_loop { call :move }
+    end
+
+    assert_equal exp_positions(103, 5), seen
+  end
+
+  def test_a_speed_written_twice_on_one_line_before_a_repeat_is_seen_by_the_repeat
+    seen = positions_by_pass do
+      screen :bitmap
+      pos = 100
+      speed = 1; speed += 1
+      func(:move) { pos += speed }
+      repeat(3) { call :move }
+      speed = 5
+      game_loop { call :move }
+    end
+
+    assert_equal exp_positions(106, 5), seen
+  end
+
   # `speed` is 2 for the repeat's calls, then 5, then the block makes it 7, with nothing played.
   def test_a_speed_set_again_by_a_block_after_its_last_line_holds_the_number_the_block_left
     seen = seen_by_pass do

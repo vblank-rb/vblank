@@ -2270,7 +2270,9 @@ module VBlank
       def numbers_set_between_played_lines(key, start, place)
         return nil unless start.is_a?(Integer) && @builder.numbers_set_in_setup_own?(key)
 
-        sets = @builder.numbers_set_in_setup(key.name)
+        # Two numbers set with nothing recorded between them are one: the later is what a statement
+        # recorded after saw.
+        sets = @builder.numbers_set_in_setup(key.name)&.chunk_while { |before, after| !marks_differ?(before.mark, after.mark) }&.map(&:last)
         played = sets&.each_cons(2)&.any? { |before, after| marks_differ?(before.mark, after.mark) }
         return nil unless played
 

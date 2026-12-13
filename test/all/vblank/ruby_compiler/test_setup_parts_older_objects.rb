@@ -46,4 +46,18 @@ class TestSetupPartsOlderObjects < Minitest::Test
       end
     end
   end
+
+  # Another statement on the call's line does not end its watch before the line is over: an older
+  # object is still told older.
+  def test_a_call_with_a_block_on_a_line_with_another_statement_that_gives_back_an_older_object_is_refused
+    refused("older ball, shared line", /`start_over` or `keep part:` in a game where setup makes a field the game changes, of the object in `ball`/, on: :compiled) do
+      balls = [OlderObjectsBall.new]
+      part :play
+      ball = balls.find { true }; spare = 1
+      game_loop do
+        ball.x += spare
+        start_over :play if ball.x == 3
+      end
+    end
+  end
 end
