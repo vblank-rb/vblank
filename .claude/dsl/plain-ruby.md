@@ -763,13 +763,11 @@ end
   `a.upto(b)`, `a.downto(b)`, `a.step(b, by)`, `(a...b).each`, `(a..b).step(by)` and `for i in a...b`.
   With a count or an end that is a game number, the loop is one the game runs (`repeat` underneath),
   reading its start and count once as it begins, as Ruby does. With every number known while
-  building, Ruby runs the rounds while building and every round is written out, `3.times { x += 1 }`
-  adding 3 on every pass: a loop the game runs costs time on every round that written-out rounds do
-  not, so the build never folds rounds into one loop to save room. Where a large count fills the cartridge,
-  write `repeat(n) { |i| ... }` instead: one loop that costs the room of one round. **On
-  `plain_ruby: :compiled` a known count above 64 is that loop already** (`Loops::MOST_ROUNDS_WRITTEN_OUT`),
-  as the rounds after the sixty-fourth would otherwise fill the cartridge: a 100-round `times` is one
-  loop the game runs, with its count known, where 64 rounds or fewer are written out. A loop with a
+  building, Ruby runs the rounds while building. Up to 64 rounds every round is written out,
+  `3.times { x += 1 }` adding 3 on every pass: that is the fastest form, since a loop the game runs
+  costs time on every round that written-out rounds do not. Above 64 rounds the body is one loop the
+  game runs with its count known (`Loops::MOST_ROUNDS_WRITTEN_OUT`), costing the room of one round.
+  `repeat(n) { |i| ... }` makes that loop at any count. A loop with a
   `break` or `next` is written out. A step
   the game works out and `map` of a range that ends at a game number are built (`test_loop_forms.rb`).
 - `.each`, `.map` and the rest on something written in the source (a literal, a constant, a range of

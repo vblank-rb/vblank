@@ -3026,7 +3026,7 @@ end
 <details>
 <summary>Don't: expect a counting loop to be a loop. Do: write `repeat(n)` where the room matters</summary>
 
-When every number of `n.times`, `upto`, `downto`, `step`, `each` on a range or `for` is known while building, the body is written out once for each time round. That is the fastest form: a loop the game runs counts and goes back on every round, and works out each number that counts up with `i`, which rounds written out do not. A large count makes the cartridge bigger, and the build never trades the speed for that room. Where a large count fills the cartridge, write `repeat(n) { |i| ... }`: it is one loop that costs the room of one round, and each round costs a little more time. With `plain_ruby: :compiled`, a known count above 64 is already that loop: only 64 rounds or fewer are written out.
+When every number of `n.times`, `upto`, `downto`, `step`, `each` on a range or `for` is known while building, a count of 64 or fewer writes the body out once for each time round. That is the fastest form: a loop the game runs counts and goes back on every round, and works out each number that counts up with `i`, which rounds written out do not. Above 64, the body is one loop that the game runs, with its count known, and it costs the room of one round. `repeat(n) { |i| ... }` makes that loop at any count.
 
 When a count or an end is a number the game keeps, the loop is a loop in the game, and it goes round as many times as the number holds when the loop starts.
 
