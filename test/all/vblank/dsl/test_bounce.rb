@@ -78,7 +78,10 @@ class TestBounce < Minitest::Test
       x = var :x, 50
       dx = var :dx, -3
       hits = var :hits, 0
-      x.bounce!(dx, 0..100) { hits += 1 }
+      game_loop do
+        x.bounce!(dx, 0..100) { hits += 1 }
+        halt
+      end
     end
 
     assert_equal [50, -3, 0], [i[:x], i[:dx], i[:hits]]
