@@ -67,16 +67,14 @@ class TestFractionType < Minitest::Test
   # --- declaring ---
 
   def test_a_float_declares_a_variable_that_holds_a_fraction
-    b = VBlank::Builder.new
-    speed = b.instance_eval { var :speed, 1.5 }
+    speed = VBlank::Builder.new.var :speed, 1.5
 
     assert_predicate speed, :fraction?
     assert_equal 16, speed.fraction_bits
   end
 
   def test_a_whole_number_declares_a_variable_that_does_not
-    b = VBlank::Builder.new
-    refute_predicate b.instance_eval { var :count, 3 }, :fraction?
+    refute_predicate VBlank::Builder.new.var(:count, 3), :fraction?
   end
 
   # The scale is declared once and carried. A second handle for the same variable — from
@@ -128,8 +126,8 @@ class TestFractionType < Minitest::Test
 
   def test_to_i_on_a_whole_number_and_to_f_on_a_fraction_change_nothing
     b = VBlank::Builder.new
-    whole = b.instance_eval { var :n, 5 }
-    fraction = b.instance_eval { var :f, 5.0 }
+    whole = b.var :n, 5
+    fraction = b.var :f, 5.0
 
     assert_same whole, whole.to_i
     assert_same fraction, fraction.to_f
@@ -152,9 +150,10 @@ class TestFractionType < Minitest::Test
 
   def test_mixing_two_different_scales_is_a_build_error
     err = assert_raises(ArgumentError) do
-      b = VBlank::Builder.new
-      coarse = VBlank::DSL::Value.new(b, VBlank::IR::Build.var_ref(:c), name: :c, fraction_bits: 8)
-      b.instance_eval { var :fine, 1.5 } + coarse
+      build do
+        coarse = VBlank::DSL::Value.new(self, VBlank::IR::Build.var_ref(:c), name: :c, fraction_bits: 8)
+        var(:fine, 1.5) + coarse
+      end
     end
 
     assert_match(/not the same amount/, err.message)
@@ -172,9 +171,10 @@ class TestFractionType < Minitest::Test
   # they cannot be added — the answer would be wrong by a factor of thousands.
   def test_dividing_fractions_of_different_scales_is_a_build_error
     err = assert_raises(ArgumentError) do
-      b = VBlank::Builder.new
-      coarse = VBlank::DSL::Value.new(b, VBlank::IR::Build.var_ref(:c), name: :c, fraction_bits: 8)
-      b.instance_eval { var :fine, 3.0 } / coarse
+      build do
+        coarse = VBlank::DSL::Value.new(self, VBlank::IR::Build.var_ref(:c), name: :c, fraction_bits: 8)
+        var(:fine, 3.0) / coarse
+      end
     end
 
     assert_match(/not the same amount/, err.message)
