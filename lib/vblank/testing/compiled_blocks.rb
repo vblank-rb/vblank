@@ -41,20 +41,29 @@ module VBlank
 
       # Is the +block+ written in one of DIRECTORIES?
       def self.covers?(block)
-        folder = File.dirname(block&.source_location&.first.to_s)
+        file = block&.source_location&.first
+        folder = file && File.dirname(File.expand_path(file))
         DIRECTORIES.any? { |each| VBlank.root.join(each).to_s == folder }
       end
 
       def instance_eval(*given, &block)
         return super unless given.empty? && test_block?(block)
 
-        super(&VBlank.game_block(block, plain_ruby: :compiled))
+        super(&settled(block))
       end
 
       def instance_exec(*given, &block)
         return super unless test_block?(block)
 
-        super(*given, &VBlank.game_block(block, plain_ruby: :compiled))
+        super(*given, &settled(block))
+      end
+
+      # +block+ as a game: built until the compiler knows each place it writes, as a game's is (a
+      # builder given the block once would find a place written inside a scene only after its first
+      # build), and handed back as the last round ran it.
+      private def settled(block)
+        game = VBlank.game_block(block, plain_ruby: :compiled)
+        Cartridge::EvaluatedGame.new(game).settled_block
       end
 
       # A block written in a covered test folder, on a builder that is not on the compiler yet.

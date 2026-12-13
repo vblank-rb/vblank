@@ -125,6 +125,11 @@ module VBlank
       # interpreter runs.
       attr_reader :program
 
+      # The game's block as the last round of its build ran it, one that knows every place the game
+      # writes, so a builder can run it once and have the whole game (Testing::CompiledBlocks). The
+      # block it was given, where the game is not on the compiler.
+      def settled_block = @block
+
       # The game's data pack (DSL::DataPack), or nil for a game with none.
       def declared_data_pack = @builder.declared_data_pack
 
