@@ -35,8 +35,9 @@ class TestSaveDataCartridge < Minitest::Test
     v = assert_emulator_loads_rom(rom, frames: (buttons.length * 2) + 8, keys: ->(f) { schedule.fetch(f, 0) },
                                        vars: rom.var_addresses)
 
-    %i[shown0 shown1 shown2 state0 state1 state2 hearts].each do |name|
-      assert_equal oracle[name], v.var(name), name.to_s
+    assert_equal oracle[:hearts], v.var(:hearts)
+    %i[shown states].each do |name|
+      assert_equal oracle.list(name).first(3), v.list(name).first(3), name.to_s
     end
     written = store.written.keys.sort
     assert_equal written.map { |at| store.read(at, 1) }, written.map { |at| v.mem8(SRAM_START + at) }
@@ -90,8 +91,9 @@ class TestSaveDataCartridge < Minitest::Test
     v = assert_emulator_loads_rom(rom, frames: (buttons.length * 2) + 8, keys: ->(f) { schedule.fetch(f, 0) },
                                        vars: rom.var_addresses)
 
-    %i[shown0 shown1 shown2 state0 state1 state2 length0 length1 length2 first1 hearts].each do |name|
-      assert_equal oracle[name], v.var(name), name.to_s
+    assert_equal oracle[:hearts], v.var(:hearts)
+    %i[shown states lengths firsts].each do |name|
+      assert_equal oracle.list(name).first(3), v.list(name).first(3), name.to_s
     end
   end
 
@@ -110,7 +112,7 @@ class TestSaveDataCartridge < Minitest::Test
     rom = assemble_rom(version(settings: %i[speed volume], copies: 4), name: "MOVED")
     v = assert_emulator_loads_rom(rom, frames: 4, save: store, vars: rom.var_addresses)
 
-    assert_equal [42, 43, 0, 0], (0..3).map { |n| v.var(:"shown#{n}") }
+    assert_equal [42, 43, 0, 0], v.list(:shown).first(4)
   end
 
   def test_the_console_keeps_records_named_like_the_framework_apart

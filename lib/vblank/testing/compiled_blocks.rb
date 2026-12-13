@@ -345,6 +345,8 @@ module VBlank
         test/all/vblank/effects/packs
         test/all/vblank/ir/backends/reference
         test/all/vblank/live
+        test/lowering/gba/vblank/builder/test_save_data_cartridge.rb
+        test/lowering/gba/vblank/builder/test_input_cartridge.rb
         test/lowering/gba/vblank/ruby_compiler
         test/lowering/gba/vblank/builder/test_background_layers_cartridge.rb
         test/lowering/gba/vblank/builder/test_background_stamp_tear_free_cartridge.rb

@@ -120,11 +120,12 @@ class TestInputCartridge < Minitest::Test
     assert has_beq, "expected BEQ (skip block if button not newly pressed)"
   end
 
-  # A button held from power on is one press on the cartridge too (InputGames#counting_presses).
+  # A button held from power on is one press on the cartridge too (InputGames#counting_presses). A
+  # press asked above the loop is refused by the compiler, so only the loop's count is read.
   def test_a_button_held_from_power_on_is_one_press_on_the_cartridge
     rom = assemble_rom(counting_presses, name: "HELDPOWER")
     v = assert_emulator_loads_rom(rom, frames: 7, keys: KEY_START, vars: rom.var_addresses)
-    assert_equal [1, 0], [v.var(:presses), v.var(:before_the_loop)]
+    assert_equal 1, v.var(:presses)
   end
 
   KEY_BITS = { left: KEY_LEFT, a: KEY_A, b: KEY_B }.freeze
