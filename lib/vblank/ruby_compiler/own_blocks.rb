@@ -411,7 +411,7 @@ module VBlank
       # Can a block given to a method read the local that holds +held+? A plain local, or an object the game made: the
       # block runs where the method calls it, while the local still holds that object, and it reads the object's fields
       # as the code around it does. A block that WRITES such a local is still refused (#ready_locals_of!).
-      def readable_in_block?(held) = held.is_a?(Kinds::Made) || plain_local?(held)
+      def readable_in_block?(held) = held.is_a?(Kinds::Made) || held.is_a?(OwnBlock) || plain_local?(held)
 
       # A local of the code around the block this walk is of.
       def refuse_outer_local!(node, name, depth, held)
