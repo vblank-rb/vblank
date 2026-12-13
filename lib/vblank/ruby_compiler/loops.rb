@@ -881,7 +881,8 @@ module VBlank
 
       # The methods of handles whose block runs where the method is written, under the method's own
       # tests: `bounce!` runs it at each turn.
-      HANDLE_BLOCK_METHODS = Ractor.make_shareable({ DSL::Value => %i[bounce!], DSL::List => %i[each each_with_index], Effects::Packs::Menus::Items => %i[item] })
+      HANDLE_BLOCK_METHODS = Ractor.make_shareable({ DSL::Value => %i[bounce!], DSL::List => %i[each each_with_index], Effects::Packs::Menus::Items => %i[item],
+                                                 DSL::Timer => %i[on_tick] })
 
       # Is +name+ on +receiver+ a verb that takes a block of per-frame code run where it is written?
       def block_verb?(receiver, name)
@@ -1024,7 +1025,7 @@ module VBlank
         # A routine block (`func`, `once_a_frame`, `each_pass`) is walked after the block that wrote
         # it has ended, with the same scopes around it.
         holds_scopes = library_walk? || receiver.instance_of?(Effects::Packs::Menus::Items) ||
-                       routine_verb?(receiver, node.name)
+                       routine_verb?(receiver, node.name) || receiver.instance_of?(DSL::Timer)
         held = ScopesHeld.new(scopes: @scopes.dup, starts: @scope_starts.dup, depths: @scope_depths.dup) if holds_scopes
         WalkedBlock.new do |*given|
           walk.with_scopes_held(held) do

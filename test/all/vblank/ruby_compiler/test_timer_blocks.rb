@@ -20,6 +20,22 @@ class TestTimerBlocks < Minitest::Test
     assert_equal 500, player[:m]
   end
 
+  # The timer owns the block from power-on wherever the line is written (Timer#on_tick), so a line
+  # in the game loop registers it once, not again on each pass: five passes of a timer that ticks
+  # once a pass add 100 five times, not fifteen.
+  def test_on_tick_written_in_the_game_loop_is_registered_once
+    player = played_game(5, :compiled) do
+      m = 0
+      tm = timer(:beat, per_second: 60)
+      game_loop do
+        wait_vblank
+        tm.on_tick { m += 100 }
+      end
+    end
+
+    assert_equal 500, player[:m]
+  end
+
   def test_on_tick_plays_as_on_the_old_front_end
     game = proc do
       m = 0
