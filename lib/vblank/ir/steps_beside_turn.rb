@@ -17,6 +17,47 @@ module VBlank
     module StepsBesideTurn
       module_function
 
+      # What a lowering needs of a loop this pass stepped: the variables holding the column and the
+      # row, and the number the column wraps at.
+      Stepped = Data.define(:column, :row, :size)
+
+      # The column and row +loop+ was stepped with by #apply!, read back from the shape it was
+      # given, or nil for a loop it was not applied to. The loop starts at column and row nought:
+      # the statements that set them are the two before it. A loop with a column and no row (only
+      # `i % n` was read) answers nil, since a lowering that keeps a place by the pair needs both.
+      def stepped_by(loop)
+        return unless loop.kind == :repeat && loop.index && loop.parent
+
+        add, wrap = loop.children.last(2)
+        return unless add && wrap && add.kind == :add && add.operand.kind == :int && add.operand.value == 1
+
+        column = add.var
+        prefix = "#{loop.index}_column_of_"
+        return unless column.to_s.start_with?(prefix)
+
+        size = column.to_s.delete_prefix(prefix).to_i
+        return unless wraps_at?(wrap, column, size) && wrap.children.size == 2
+
+        row = :"#{loop.index}_row_of_#{size}"
+        Stepped.new(column: column, row: row, size: size) if starts_at_nought?(loop, column, row)
+      end
+
+      def wraps_at?(wrap, column, size)
+        cond = wrap.kind == :if && wrap.cond
+        cond && cond.kind == :binop && cond.op == :>= && cond.lhs.kind == :var_ref && cond.lhs.name == column &&
+          cond.rhs.kind == :int && cond.rhs.value == size
+      end
+
+      def starts_at_nought?(loop, column, row)
+        siblings = loop.parent.children
+        at = siblings.index(loop)
+        return false if at.nil? || at < 2
+
+        siblings[at - 2, 2].zip([column, row]).all? do |set, name|
+          set.kind == :set && set.var == name && set.value.kind == :int && set.value.value.zero?
+        end
+      end
+
       # Rewrites each `repeat` under +program+ that reads its turn number divided or taken the
       # remainder of by one written number, declaring the variables it steps with through
       # +declare+ (a block taking the variable's name).

@@ -1112,6 +1112,7 @@ module VBlank
         test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_sprites_moved.rb
         test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_start_file.rb
         test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_step_locals.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_stepped_cells.rb
         test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_suite.rb
         test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_tile_pictures_see_through.rb
         test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_tile_rooms.rb

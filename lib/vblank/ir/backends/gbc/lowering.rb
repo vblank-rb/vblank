@@ -1104,6 +1104,14 @@ module VBlank
             return super unless turns && turns >= 1 && counts_down?(node)
 
             index = node.index
+            if (cells = stepped_cells_in(node, turns))
+              emit_stepped_cells(cells)
+              # The loop's own numbers, left as its turns would have left them: the column where the
+              # last turn stopped, and the row the last turn was on.
+              statement(Build.set(cells.column, Build.int(turns % cells.size)))
+              statement(Build.set(cells.row, Build.int((turns - 1) / cells.size)))
+              return statement(Build.set(index, Build.int(turns - 1)))
+            end
             top = fresh_label("repeat")
             statement(Build.set(index, Build.int(turns)))
             place_label(top)

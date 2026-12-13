@@ -130,4 +130,37 @@ class TestTurnReadAsColumnAndRow < Minitest::Test
     assert_empty names.select { |name| name.to_s.match?(/_column_of_|_row_of_/) }
     game_player.run(game.program(console: game_console), frames: 2)
   end
+
+  # A lowering that keeps a place by the pair reads the steps back (StepsBesideTurn.stepped_by): the
+  # loop with a column and a row, and nothing for a loop with only a column or one never stepped.
+  def test_a_loop_given_a_column_and_a_row_says_which_they_are
+    program = VBlank.game("STEPPED", consoles: [game_console], plain_ruby: :compiled) do
+      screen :bitmap
+      cols = var :cols, 0
+      rows = var :rows, 0
+      game_loop do
+        360.times do |i|
+          cols = i % 20
+          rows = i / 20
+        end
+      end
+    end.program(console: game_console)
+
+    stepped = VBlank::IR::StepsBesideTurn.stepped_by(program.walk.find { |node| node.kind == :repeat })
+    assert_equal 20, stepped.size
+    assert_match(/_column_of_20\z/, stepped.column.to_s)
+    assert_match(/_row_of_20\z/, stepped.row.to_s)
+  end
+
+  def test_a_loop_reading_only_a_remainder_has_no_stepped_pair
+    program = VBlank.game("COLUMN ONLY", consoles: [game_console], plain_ruby: :compiled) do
+      screen :bitmap
+      cols = var :cols, 0
+      game_loop do
+        360.times { |i| cols = i % 20 }
+      end
+    end.program(console: game_console)
+
+    assert_nil VBlank::IR::StepsBesideTurn.stepped_by(program.walk.find { |node| node.kind == :repeat })
+  end
 end

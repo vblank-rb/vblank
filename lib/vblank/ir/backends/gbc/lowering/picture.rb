@@ -1506,6 +1506,130 @@ module VBlank
             # Reference#exec_set_tile_block: its cells one by one, as its children write them.
             def emit_set_tile_block(node) = node.children.each { |child| statement(child) }
 
+            # A counted loop of cells at a column and a row it steps (IR::StepsBesideTurn, from
+            # `360.times { |i| field.set_tile i % 20, i / 20, "." }`), for a game on the shadow of
+            # its map (#shadow_map?): the cells it changes, as #emit_stepped_cells writes them.
+            SteppedCells = Data.define(:grid, :tile_byte, :colour_byte, :size, :turns, :up, :column, :row)
+
+            # The cells +node+, a loop counted down for +turns+ turns, changes as a place stepped
+            # through the shadow, or nil when it is not that loop. It is that loop where each of its
+            # statements but the two that step the column and the row changes a cell of one
+            # background, a plain tile, at the stepped column and row, and nothing else in a turn
+            # could move the grid or call anything: a scroll, a layer, a call or a wait is a
+            # statement of its own, and so is a cell shown now, one held or one picked as the game
+            # runs. The cells must all be on the map, so none is written to a place it does not
+            # have. Any other loop changes each cell where its place is worked out.
+            def stepped_cells_in(node, turns)
+              return unless shadow_map?
+
+              stepped = StepsBesideTurn.stepped_by(node)
+              cells = node.children[0...-2] if stepped
+              return unless cells&.any? && cells.all? { |cell| stepped_cell?(cell, stepped) }
+              return unless cells.map(&:name).uniq.one? && !declarations_in_several_scenes[cells.first.name]
+
+              bg = declared_background!(cells.first)
+              return if bg.bar? || big?(bg) || !maps_of_one_size?(bg)
+
+              refuse_background!(bg, as_grid: true)
+              return unless cells.all? { |cell| cell.tile && cell.tile >= 0 && cell.tile < bg.tiles.length }
+
+              columns, rows = map_size_of(bg)
+              return unless stepped.size <= columns && (turns - 1) / stepped.size < rows
+
+              cell = grid_cell_of(bg, cells.last.tile)
+              SteppedCells.new(grid: Console::GBCHardware::TILE_MAP0, tile_byte: cell & 0xFF, colour_byte: cell >> 8,
+                               size: stepped.size, turns: turns, up: @memory[Runtime::Picture::GRID_UP],
+                               column: stepped.column, row: stepped.row)
+            end
+
+            def stepped_cell?(cell, stepped)
+              cell.kind == :set_tile && !cell.picked? && !cell.now && !cell.held &&
+                cell.col.kind == :var_ref && cell.col.name == stepped.column &&
+                cell.row.kind == :var_ref && cell.row.name == stepped.row
+            end
+
+            # The cells of a stepped loop (SteppedCells), stored straight into the shadow of the
+            # map with its place kept in HL for the whole loop, so a cell is a few stores and a step
+            # and no queue entry. Nothing else runs between the loop's turns, so no register is
+            # needed for anything but the loop, and no variable is read while the shadow's bank is
+            # in view in place of the game's.
+            #
+            # A row is a run of cells from column nought to the wrap (`size`), and a half row of 16
+            # cells is what the blank's copy takes (Runtime::Picture#emit_shadow_dirty), so a run is
+            # marked as it ends: its first half row, and its last when that is another. The marks
+            # are made after the run's stores, so a blank taken between two turns copies only whole
+            # runs. The last run is shorter than the rest where the turns do not fill the last row.
+            def emit_stepped_cells(cells)
+              h = Console::GBCHardware
+              picture = Runtime::Picture
+              full_rows, tail = cells.turns.divmod(cells.size)
+              @asm.load(:a, 0xFF)
+              @asm.load([cells.up], :a) # the grid is no longer the one declared
+              @asm.load(:a, picture::SHADOW_BANK)
+              @asm.load_high(h::SVBK, :a)
+              @asm.load(:hl, cells.grid + picture::SHADOW_OFFSET)
+              @asm.load(:b, cells.tile_byte)
+              @asm.load(:c, cells.colour_byte)
+              emit_stepped_full_rows(cells, full_rows) if full_rows.positive?
+              if tail.positive?
+                if full_rows.positive?
+                  @asm.load(:de, 32 - cells.size)
+                  @asm.add_hl(:de)
+                end
+                emit_stepped_run(cells, tail)
+              end
+              @asm.load(:a, 1)
+              @asm.load_high(h::SVBK, :a) # the game's bank back
+            end
+
+            def emit_stepped_full_rows(cells, rows)
+              again = fresh("stepped_row")
+              next_row = fresh("stepped_next_row")
+              last_run_end = cells.grid + Runtime::Picture::SHADOW_OFFSET + ((rows - 1) * 32) + cells.size
+              @asm.label(again)
+              emit_stepped_run(cells, cells.size)
+              @asm.load(:a, :l)
+              @asm.cp_a(last_run_end & 0xFF)
+              @asm.jump_relative(:nz, next_row)
+              @asm.load(:a, :h)
+              @asm.cp_a(last_run_end >> 8)
+              done = fresh("stepped_rows_done")
+              @asm.jump_relative(:z, done)
+              @asm.label(next_row)
+              @asm.load(:de, 32 - cells.size)
+              @asm.add_hl(:de)
+              @asm.jump(again)
+              @asm.label(done)
+            end
+
+            # +length+ cells from the one HL is at, the first at column nought, stored and marked.
+            # Leaves HL just past the last.
+            def emit_stepped_run(cells, length)
+              store = fresh("stepped_cell")
+              @asm.label(store)
+              @asm.load([:hl], :b) # the tile
+              @asm.set(3, :h) # the colours are 0x800 on from the tiles
+              @asm.load([:hl], :c)
+              @asm.res(3, :h)
+              @asm.inc(:hl)
+              @asm.load(:a, :l)
+              @asm.and_a(31)
+              @asm.cp_a(length)
+              @asm.jump_relative(:nz, store)
+              @asm.push(:hl)
+              @asm.load(:de, (0x10000 - length) & 0xFFFF)
+              @asm.add_hl(:de)
+              @asm.call("rt_shadow_mark")
+              @asm.pop(:hl)
+              if (length - 1) >= 16
+                @asm.push(:hl)
+                @asm.dec(:hl)
+                @asm.call("rt_shadow_mark")
+                @asm.pop(:hl)
+              end
+              @asm.load(:c, cells.colour_byte) # the mark used C
+            end
+
             # Reference#exec_set_tile: one cell of the background given another of its tiles — or
             # none, the backdrop — written into the console's grid (Runtime::Picture's
             # rt_background_cell), and a cell off the map changing nothing. Its maps must be one size,

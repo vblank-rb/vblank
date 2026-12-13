@@ -28,6 +28,11 @@ require "stringio"
 #
 # The pin is the measured cost with 4 cycles over for the profiler's rounding. A place not worked
 # out in the game spends about 90 cycles more a cell, so it fails.
+#
+# That game is kept off the shadow of the map (Lowering::Picture#shadow_map?) by a map bigger than
+# the grid in a scene never reached, so its cells go the way every game's did before the shadow: the
+# first test measures that path, and is the budget it always had. The second test is the same loop
+# on the shadow, where the cells are stored straight in (Lowering::Picture#emit_stepped_cells).
 class TestGBCCellPlaceCost < Minitest::Test
   UNITS_A_FRAME = 154 * 228 * 4
   CELLS = 100
@@ -40,21 +45,23 @@ class TestGBCCellPlaceCost < Minitest::Test
     starts from: power-on
   TAPE
 
-  private def cells_game(set)
+  private def cells_game(set, shadow: false, cells: CELLS)
+    off_the_shadow = shadow ? 32 : 64
     VBlank.game("CELLPLACE", consoles: %i[gbc], plain_ruby: :compiled) do
       screen :tiled
       image(:red_art, "#" => :red) { "########\n" * 8 }
       image(:blue_art, "#" => :blue) { "########\n" * 8 }
       tiles :set, "#" => :red_art, "." => :blue_art
       field = background :field, tiles: :set, map: Array.new(32) { "#" * 32 }
+      scene(:never) { background :wide, tiles: :set, map: Array.new(off_the_shadow) { "#" * off_the_shadow } }
       passes = var :passes, 0
       game_loop do
         passes += 1
         if (passes & 3) == 0
           if set
-            CELLS.times { |i| field.set_tile i % 20, i / 20, "." }
+            cells.times { |i| field.set_tile i % 20, i / 20, "." }
           else
-            CELLS.times { |i| passes += 0 }
+            cells.times { |i| passes += 0 }
           end
         end
       end
@@ -72,5 +79,41 @@ class TestGBCCellPlaceCost < Minitest::Test
     each_cell = (cycles_a_pass(true) - cycles_a_pass(false)) * PASSES_BETWEEN / CELLS
 
     assert_operator each_cell, :<=, MOST_CYCLES_A_CELL, "a cell cost #{each_cell.round(1)} cycles"
+  end
+
+  # On the shadow, the pass is the loop's own instructions, counted from Pan Docs ("CPU Instruction
+  # Set", machine cycles at the double speed the game runs at), and the marks it makes
+  # (rt_shadow_mark, 45 cycles a call). A cell is LD [HL],B 2, SET 3,H 2, LD [HL],C 2, RES 3,H 2,
+  # INC HL 2, LD A,L 1, AND A,31 2, CP A,size 2 and JR NZ 3 (2 on a row's last cell): 18, 359 a row
+  # of 20. A row ends with two marks, each PUSH HL 4, an address 3 + 2 (or DEC HL 2), CALL 6, the
+  # mark 45 and POP HL 3, then LD C 2, the test for the last row 6 and the step to the next row
+  # 3 + 2 + 4: 499. So 20 cells more, one more row, cost 499, which is 24.95 a cell. (Counts of 140
+  # and 180 read 4 to 6 cycles over with the same code, which is not explained; 100 and 120 are
+  # exact.) The pass is
+  # read as the game loop's share of the frame it ran in and the runtime's rt_shadow_mark (the
+  # profiler's own split by routine); the copies of the rows to video memory are other routines,
+  # run in the frames after, and are not in it.
+  CELLS_MORE = 120
+  ROW_OF_20_CYCLES = 499
+  ROWS_MORE = (CELLS_MORE - CELLS) / 20
+  MARGIN_CYCLES_A_CELL = 0.1
+
+  def test_a_cell_of_a_stepped_loop_on_the_shadow_costs_the_stores_and_the_marks_of_its_row
+    more = pass_cycles(cells_game(true, shadow: true, cells: CELLS_MORE))
+    fewer = pass_cycles(cells_game(true, shadow: true, cells: CELLS))
+    each_cell = (more - fewer) / (CELLS_MORE - CELLS).to_f
+
+    assert_in_delta ROW_OF_20_CYCLES * ROWS_MORE / (CELLS_MORE - CELLS).to_f, each_cell, MARGIN_CYCLES_A_CELL,
+                    "a cell cost #{each_cell.round(2)} cycles"
+  end
+
+  # The pass's own cycles in the frame it ran in: the game loop's and rt_shadow_mark's.
+  private def pass_cycles(program)
+    rom = VBlank::Console.for(:gbc).builder.cartridge_for(program, title: "CELLPLACE")
+    result = rom.profile(out: StringIO.new, tape: NOTHING_PRESSED, frames: 10..30)
+    shares = result.readings.map do |reading|
+      (reading.game + reading.runtime).select { |spent| ["the game loop", "rt_shadow_mark"].include?(spent.routine) }.sum(&:share)
+    end
+    shares.max * UNITS_A_FRAME / 4.0
   end
 end
