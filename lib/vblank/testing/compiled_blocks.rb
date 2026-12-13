@@ -380,13 +380,11 @@ module VBlank
         test/interpreter/vblank/testing/test_pack_parity_difference_parts.rb
         test/interpreter/vblank/original/test_pack_library_left_out.rb
         test/interpreter/vblank/dsl/test_pack_background_set_cell_at_start_interpreter.rb
-        test/interpreter/vblank/builder/test_save_data_interpreter.rb
-        test/interpreter/vblank/builder/test_pack_parity_interpreter.rb
+        test/interpreter/vblank/builder
         test/genesis_packing_answers.rb
         test/frame_record_unpacking_tests.rb
         test/copy_reader_tests.rb
-        test/console/gba/vblank/builder/test_pack_poses_of_shapes_on_the_advance.rb
-        test/console/gba/vblank/builder/test_big_maps_on_the_advance.rb
+        test/console/gba/vblank/builder
         test/brr_recordings.rb
         test/all/vblank/original/test_pack_note_fall.rb
         test/all/vblank/original/test_pack_note_attenuation.rb
@@ -416,336 +414,49 @@ module VBlank
         test/all/vblank/builder/test_pack_backdrops.rb
         test/all/vblank/builder/test_data_packs.rb
         test/console/gbc/vblank/ruby_compiler/test_verbs_in_game_code_on_the_color.rb
-        test/interpreter/vblank/cartridge/test_game_copies_that_differed.rb
+        test/interpreter/vblank/cartridge
         test/all/vblank/ruby_compiler/test_unpacking_format_settings.rb
         test/all/vblank/ruby_compiler/test_scene_setup.rb
         test/all/vblank/ruby_compiler/test_scene_class_parts.rb
         test/all/vblank/ruby_compiler/test_setup_parts.rb
         test/all/vblank/ruby_compiler/test_verbs_in_game_code.rb
-        test/lowering/gba/vblank/diagnostics/test_routine_lines.rb
-        test/lowering/gba/vblank/diagnostics/test_analyzer_input.rb
-        test/lowering/gba/vblank/diagnostics/test_analyzer.rb
-        test/lowering/gba/vblank/builder/test_scene_backgrounds_cartridge.rb
-        test/lowering/gba/vblank/builder/test_recolor_several_lists_cartridge.rb
-        test/lowering/gba/vblank/builder/test_tint_cartridge.rb
-        test/lowering/gba/vblank/builder/test_text_placement_cartridge.rb
-        test/lowering/gba/vblank/builder/test_save_data_cartridge.rb
-        test/lowering/gba/vblank/builder/test_input_cartridge.rb
+        test/lowering/gba/vblank/diagnostics
+        test/lowering/gba/vblank/builder
         test/lowering/gba/vblank/ruby_compiler
-        test/lowering/gba/vblank/builder/test_background_layers_cartridge.rb
-        test/lowering/gba/vblank/builder/test_background_stamp_tear_free_cartridge.rb
-        test/lowering/gba/vblank/builder/test_big_maps_cartridge.rb
-        test/lowering/gba/vblank/builder/test_blit_clipping_cartridge.rb
-        test/lowering/gba/vblank/builder/test_buffered_blit_cartridge.rb
-        test/lowering/gba/vblank/builder/test_call_one_of_cartridge.rb
-        test/lowering/gba/vblank/builder/test_camera_shake_cartridge.rb
-        test/lowering/gba/vblank/builder/test_computed_tilemap_cartridge.rb
-        test/lowering/gba/vblank/builder/test_computer_controls_cartridge.rb
-        test/lowering/gba/vblank/builder/test_conditionals_cartridge.rb
-        test/lowering/gba/vblank/builder/test_console_format_tiles_cartridge.rb
-        test/lowering/gba/vblank/builder/test_dma.rb
-        test/lowering/gba/vblank/builder/test_draw_column_at_cartridge.rb
-        test/lowering/gba/vblank/builder/test_draw_column_at_on_the_advance_cartridge.rb
-        test/lowering/gba/vblank/builder/test_draw_in_order_cartridge.rb
-        test/lowering/gba/vblank/builder/test_draw_in_order_cost.rb
-        test/lowering/gba/vblank/builder/test_draw_number_cartridge.rb
-        test/lowering/gba/vblank/builder/test_facing_sheet_cartridge.rb
-        test/lowering/gba/vblank/builder/test_fade_cartridge.rb
-        test/lowering/gba/vblank/builder/test_frames_since_power_on_cartridge.rb
-        test/lowering/gba/vblank/builder/test_game_defined_iris_cartridge.rb
-        test/lowering/gba/vblank/builder/test_game_loop_cartridge.rb
-        test/lowering/gba/vblank/builder/test_hold_music_cartridge.rb
-        test/lowering/gba/vblank/builder/test_inside_cartridge.rb
-        test/lowering/gba/vblank/builder/test_layer_over_sprites_cartridge.rb
-        test/lowering/gba/vblank/builder/test_layer_transparency_cartridge.rb
-        test/lowering/gba/vblank/builder/test_layer_transparency_on_the_advance_cartridge.rb
-        test/lowering/gba/vblank/builder/test_layer_two_amounts_on_the_advance_cartridge.rb
-        test/lowering/gba/vblank/builder/test_layers_cartridge.rb
-        test/lowering/gba/vblank/builder/test_music_cartridge.rb
-        test/lowering/gba/vblank/builder/test_music_volume_cartridge.rb
-        test/lowering/gba/vblank/builder/test_name_variables_on_the_advance_cartridge.rb
-        test/lowering/gba/vblank/builder/test_pack_backdrops_cartridge.rb
-        test/lowering/gba/vblank/builder/test_pack_background_areas_cartridge.rb
-        test/lowering/gba/vblank/builder/test_pack_backgrounds_cartridge.rb
-        test/lowering/gba/vblank/builder/test_pack_color_lists_cartridge.rb
-        test/lowering/gba/vblank/builder/test_pack_tile_pictures_cartridge.rb
-        test/lowering/gba/vblank/builder/test_parts_cartridge.rb
-        test/lowering/gba/vblank/builder/test_picture_font_cartridge.rb
-        test/lowering/gba/vblank/builder/test_placed_fade_across_scenes_cartridge.rb
-        test/lowering/gba/vblank/builder/test_placed_fade_beside_light_cartridge.rb
-        test/lowering/gba/vblank/builder/test_places_cartridge.rb
-        test/lowering/gba/vblank/builder/test_play_this_frame_cartridge.rb
-        test/lowering/gba/vblank/builder/test_pool_cartridge.rb
-        test/lowering/gba/vblank/builder/test_pool_field_names_cartridge.rb
-        test/lowering/gba/vblank/builder/test_pool_on_the_advance_cartridge.rb
-        test/lowering/gba/vblank/builder/test_pool_recycle_cartridge.rb
-        test/lowering/gba/vblank/builder/test_random_cartridge.rb
-        test/lowering/gba/vblank/builder/test_recolor_cartridge.rb
-        test/lowering/gba/vblank/builder/test_repeat_cartridge.rb
-        test/lowering/gba/vblank/builder/test_repeat_stop_when_cartridge.rb
-        test/lowering/gba/vblank/builder/test_room_walls_cartridge.rb
-        test/lowering/gba/vblank/builder/test_sample_full_depth_cartridge.rb
-        test/lowering/gba/vblank/builder/test_save_cartridge.rb
-        test/lowering/gba/vblank/builder/test_save_data_on_the_advance_cartridge.rb
-        test/lowering/gba/vblank/builder/test_save_jobs_snapshot_cost.rb
-        test/lowering/gba/vblank/builder/test_save_places_on_the_advance_cartridge.rb
-        test/lowering/gba/vblank/builder/test_save_var_record_cartridge.rb
-        test/lowering/gba/vblank/builder/test_scaled_and_scrolling_backgrounds_cartridge.rb
-        test/lowering/gba/vblank/builder/test_scene_backgrounds_on_the_advance_cartridge.rb
-        test/lowering/gba/vblank/builder/test_scene_parts_cartridge.rb
-        test/lowering/gba/vblank/builder/test_scene_sprite_cartridge.rb
-        test/lowering/gba/vblank/builder/test_scenes_cartridge.rb
-        test/lowering/gba/vblank/builder/test_sheet_import_cartridge.rb
-        test/lowering/gba/vblank/builder/test_sound_cartridge.rb
-        test/lowering/gba/vblank/builder/test_spotlight_outside_nothing_cartridge.rb
-        test/lowering/gba/vblank/builder/test_sprite_animation_cartridge.rb
-        test/lowering/gba/vblank/builder/test_sprite_cartridge.rb
-        test/lowering/gba/vblank/builder/test_sprite_off_screen_cartridge.rb
-        test/lowering/gba/vblank/builder/test_sprite_over_picture_cartridge.rb
-        test/lowering/gba/vblank/builder/test_sprite_table_writes_cartridge.rb
-        test/lowering/gba/vblank/builder/test_subroutines_cartridge.rb
-        test/lowering/gba/vblank/builder/test_text_two_colors_cartridge.rb
-        test/lowering/gba/vblank/builder/test_tiled_background_cartridge.rb
-        test/lowering/gba/vblank/builder/test_tiled_text_cartridge.rb
-        test/lowering/gba/vblank/builder/test_timer_cartridge.rb
-        test/lowering/gba/vblank/builder/test_timers_cartridge.rb
-        test/lowering/gba/vblank/builder/test_tint_lifted_by_fade_cartridge.rb
-        test/lowering/gba/vblank/builder/test_walking_background_order_cartridge.rb
         test/lowering/gba/vblank/playthroughs
-        test/lowering/gba/vblank/ir/test_per_scene_mode_cartridge.rb
-        test/lowering/gba/vblank/diagnostics/test_build_report.rb
-        test/lowering/gba/vblank/diagnostics/test_console_tables.rb
-        test/lowering/gba/vblank/diagnostics/test_dropped_sounds.rb
-        test/lowering/gba/vblank/diagnostics/test_emulator_blend.rb
-        test/lowering/gba/vblank/diagnostics/test_emulator_builds.rb
-        test/lowering/gba/vblank/diagnostics/test_emulator_open_files.rb
-        test/lowering/gba/vblank/diagnostics/test_emulator_seam.rb
-        test/lowering/gba/vblank/diagnostics/test_film.rb
-        test/lowering/gba/vblank/diagnostics/test_film_cartridge.rb
-        test/lowering/gba/vblank/diagnostics/test_film_cartridge_choices.rb
-        test/lowering/gba/vblank/diagnostics/test_film_start_on_the_advance.rb
-        test/lowering/gba/vblank/diagnostics/test_film_tasks.rb
-        test/lowering/gba/vblank/diagnostics/test_flicker.rb
-        test/lowering/gba/vblank/diagnostics/test_flicker_measured.rb
-        test/lowering/gba/vblank/diagnostics/test_frame_pitch.rb
-        test/lowering/gba/vblank/diagnostics/test_full_collections.rb
-        test/lowering/gba/vblank/diagnostics/test_full_collections_cost.rb
-        test/lowering/gba/vblank/diagnostics/test_hand_overs.rb
-        test/lowering/gba/vblank/diagnostics/test_inspector.rb
-        test/lowering/gba/vblank/diagnostics/test_late_pages_shown.rb
-        test/lowering/gba/vblank/diagnostics/test_looping_recording_seam.rb
-        test/lowering/gba/vblank/diagnostics/test_measured_past_power_on.rb
-        test/lowering/gba/vblank/diagnostics/test_memory_listing.rb
-        test/lowering/gba/vblank/diagnostics/test_mixed_frames.rb
-        test/lowering/gba/vblank/diagnostics/test_named_sprites.rb
-        test/lowering/gba/vblank/diagnostics/test_one_reader_per_cartridge.rb
-        test/lowering/gba/vblank/diagnostics/test_pass_count_after_a_state.rb
-        test/lowering/gba/vblank/diagnostics/test_picture_groups_memory_map.rb
-        test/lowering/gba/vblank/diagnostics/test_profile_built_cartridge.rb
-        test/lowering/gba/vblank/diagnostics/test_profile_json.rb
-        test/lowering/gba/vblank/diagnostics/test_reader_left_open.rb
-        test/lowering/gba/vblank/diagnostics/test_reading_lists.rb
-        test/lowering/gba/vblank/diagnostics/test_recorded_sound.rb
-        test/lowering/gba/vblank/diagnostics/test_recording_comparison.rb
-        test/lowering/gba/vblank/diagnostics/test_rom_in_mgba.rb
-        test/lowering/gba/vblank/diagnostics/test_routine_profile.rb
-        test/lowering/gba/vblank/diagnostics/test_routine_statements_of_methods.rb
-        test/lowering/gba/vblank/diagnostics/test_screen_questions.rb
-        test/lowering/gba/vblank/diagnostics/test_scroll_tearing.rb
-        test/lowering/gba/vblank/diagnostics/test_short_sprite_colors.rb
-        test/lowering/gba/vblank/diagnostics/test_sound_names.rb
-        test/lowering/gba/vblank/diagnostics/test_sound_recording.rb
-        test/lowering/gba/vblank/diagnostics/test_sprite_memory_map.rb
-        test/lowering/gba/vblank/diagnostics/test_sprite_pictures.rb
-        test/lowering/gba/vblank/diagnostics/test_survey_compiled_scenes.rb
-        test/lowering/gba/vblank/diagnostics/test_survey_saves.rb
-        test/lowering/gba/vblank/diagnostics/test_tearing.rb
-        test/lowering/gba/vblank/diagnostics/test_tick_rate.rb
-        test/lowering/gba/vblank/diagnostics/test_tick_rate_measured.rb
-        test/lowering/gba/vblank/diagnostics/test_verifier.rb
-        test/lowering/gba/vblank/diagnostics/test_verifier_memory.rb
-        test/lowering/gba/vblank/diagnostics/test_verifier_passes.rb
-        test/lowering/gba/vblank/diagnostics/test_verifier_registers.rb
-        test/lowering/gba/vblank/diagnostics/test_verifier_sound.rb
-        test/lowering/gba/vblank/diagnostics/test_video_copies.rb
+        test/lowering/gba/vblank/ir
         test/lowering/gba/vblank/dsl
-        test/all/vblank/ir/test_scene_handover_scenarios.rb
-        test/console/gba/vblank/dsl/test_sound_effects_on_the_advance.rb
+        test/all/vblank/ir
+        test/console/gba/vblank/dsl
         test/sound_effect_recording_tests.rb
-        test/console/gba/vblank/builder/test_save_data_on_the_advance.rb
-        test/console/gba/vblank/builder/test_layer_transparency_on_the_advance.rb
-        test/console/gba/vblank/dsl/test_affine_background_on_the_advance.rb
         test/lowering/gba/vblank/effects/packs
         test/lowering/gba/vblank/testing
         test/lowering/gba/vblank/messages
         test/lowering/gba/vblank/ir/guardrails
-        test/lowering/gba/vblank/ir/test_backing_store_cartridge.rb
-        test/lowering/gba/vblank/ir/test_blit_pose_cartridge.rb
-        test/lowering/gba/vblank/ir/test_cross_backend_conformance_cartridge.rb
-        test/lowering/gba/vblank/ir/test_frame_pairing_cartridge.rb
-        test/lowering/gba/vblank/ir/test_layer_allocation_cartridge.rb
-        test/lowering/gba/vblank/ir/test_per_scene_mode_on_the_advance_cartridge.rb
-        test/lowering/gba/vblank/ir/test_place_geometry_cost.rb
-        test/lowering/gba/vblank/ir/test_scene_display_mode_cartridge.rb
         test/lowering/gba/vblank/graphics
         test/lowering/gba/vblank/audio
         test/lowering/gba/vblank/cartridge
-        test/interpreter/vblank/builder/test_brr_recordings_interpreter.rb
-        test/interpreter/vblank/builder/test_built_for_variant.rb
-        test/interpreter/vblank/builder/test_clock_on_the_advance_interpreter.rb
-        test/interpreter/vblank/builder/test_each_pass_interpreter.rb
-        test/interpreter/vblank/builder/test_frames_since_power_on_interpreter.rb
-        test/interpreter/vblank/builder/test_input_interpreter.rb
-        test/interpreter/vblank/builder/test_many_players_interpreter.rb
-        test/interpreter/vblank/builder/test_pack_at_start_interpreter.rb
-        test/interpreter/vblank/builder/test_pack_backdrop_at_start_interpreter.rb
-        test/interpreter/vblank/builder/test_pack_background_at_start_interpreter.rb
-        test/interpreter/vblank/builder/test_pack_color_list_at_start_interpreter.rb
-        test/interpreter/vblank/builder/test_pack_parity_coverage.rb
-        test/interpreter/vblank/builder/test_pack_places_interpreter.rb
-        test/interpreter/vblank/builder/test_pack_pose_at_start_interpreter.rb
-        test/interpreter/vblank/builder/test_pack_pose_bank_colors_at_start_interpreter.rb
-        test/interpreter/vblank/builder/test_pack_pose_of_split_tiles_at_start_interpreter.rb
-        test/interpreter/vblank/builder/test_pack_scores_at_start_interpreter.rb
-        test/interpreter/vblank/builder/test_pack_tile_pose_at_start_interpreter.rb
-        test/interpreter/vblank/builder/test_pulled_interpreter.rb
-        test/interpreter/vblank/builder/test_sample_full_depth_interpreter.rb
-        test/interpreter/vblank/builder/test_save_data_on_the_advance_interpreter.rb
-        test/interpreter/vblank/builder/test_save_data_snapshot_in_save_memory_interpreter.rb
-        test/interpreter/vblank/builder/test_save_places_on_the_color_interpreter.rb
         test/interpreter/vblank/testing
         test/interpreter/vblank/original
         test/interpreter/vblank/dsl
-        test/interpreter/vblank/cartridge/test_forked_builds.rb
         test/interpreter/vblank/audio
-        test/console/gba/vblank/ir/test_scene_handover_scenarios_on_the_advance.rb
-        test/console/gba/vblank/dsl/test_row_bend_on_the_advance.rb
-        test/console/gba/vblank/ruby_compiler/test_light_shapes_on_the_advance.rb
-        test/console/gba/vblank/ruby_compiler/test_reading_verbs_on_the_advance.rb
+        test/console/gba/vblank/ir
+        test/console/gba/vblank/ruby_compiler
         test/all/vblank/ruby_compiler/test_played_text.rb
         test/all/vblank/ruby_compiler/test_arrays.rb
         test/all/vblank/ruby_compiler/test_reading_verbs.rb
         test/all/vblank/dsl/test_fraction_type.rb
         test/all/vblank/dsl/test_list_item_values.rb
         test/all/vblank/dsl/test_bounce.rb
-        test/console/gba/vblank/ir/test_per_scene_mode_on_the_advance.rb
-        test/console/gba/vblank/dsl/test_background_switch.rb
         test/console/gba/vblank
-        test/console/gba/vblank/ruby_compiler/test_fade_held_to_a_rectangle.rb
-        test/console/gba/vblank/ruby_compiler/test_handle_answers.rb
-        test/console/gba/vblank/ruby_compiler/test_light_number_written.rb
-        test/console/gba/vblank/ruby_compiler/test_read_scanline.rb
-        test/console/gba/vblank/ruby_compiler/test_sprite_turn_and_size_made_by_a_scene.rb
-        test/console/gba/vblank/ruby_compiler/test_verbs_in_game_code_on_the_advance.rb
-        test/console/gba/vblank/ir/test_cross_backend_conformance_on_the_advance.rb
-        test/console/gba/vblank/ir/test_differential_on_the_advance.rb
-        test/console/gba/vblank/ir/test_layer_allocation_on_the_advance.rb
-        test/console/gba/vblank/dsl/test_background_box.rb
-        test/console/gba/vblank/dsl/test_clock_set_to.rb
-        test/console/gba/vblank/dsl/test_clock_set_to_on_the_advance.rb
-        test/console/gba/vblank/dsl/test_direct_sound_on_the_advance.rb
-        test/console/gba/vblank/dsl/test_directional_animation_on_the_advance.rb
-        test/console/gba/vblank/dsl/test_fraction_type_on_the_advance.rb
-        test/console/gba/vblank/dsl/test_hardware_sprite_rotation_on_the_advance.rb
-        test/console/gba/vblank/dsl/test_hardware_sprite_scale_on_the_advance.rb
-        test/console/gba/vblank/dsl/test_held_tiles_on_the_advance.rb
-        test/console/gba/vblank/dsl/test_instrument_on_the_advance.rb
-        test/console/gba/vblank/dsl/test_pack_background_set_cell_now.rb
-        test/console/gba/vblank/dsl/test_pack_slot_view_pixels_on_the_advance.rb
-        test/console/gba/vblank/dsl/test_pool_layer_choice_on_the_advance.rb
-        test/console/gba/vblank/dsl/test_pool_sprites_on_the_advance.rb
-        test/console/gba/vblank/dsl/test_sample_stream_on_the_advance.rb
-        test/console/gba/vblank/dsl/test_spotlight_plain_ruby_on_the_advance.rb
-        test/console/gba/vblank/dsl/test_spotlight_shape_on_the_advance.rb
-        test/console/gba/vblank/dsl/test_spotlight_show_now.rb
-        test/console/gba/vblank/dsl/test_sprite_draws_with_on_the_advance.rb
-        test/console/gba/vblank/dsl/test_sprite_layer_choice_on_the_advance.rb
-        test/console/gba/vblank/dsl/test_status_bar_cell_shown_now.rb
-        test/console/gba/vblank/dsl/test_walking_backgrounds_draw_with_on_the_advance.rb
         test/screen_backdrop_games.rb
-        test/console/gba/vblank/builder/test_tile_runs_on_the_advance.rb
-        test/console/gba/vblank/builder/test_still_frames_on_the_advance.rb
-        test/console/gba/vblank/builder/test_screen_backdrop_on_the_advance.rb
-        test/console/gba/vblank/builder/test_scene_backgrounds_on_the_advance.rb
-        test/console/gba/vblank/builder/test_scaled_and_scrolling_backgrounds_on_the_advance.rb
-        test/console/gba/vblank/builder/test_pool_on_the_advance.rb
-        test/console/gba/vblank/builder/test_pixelate_on_the_advance.rb
-        test/console/gba/vblank/builder/test_inside_on_the_advance.rb
-        test/console/gba/vblank/builder/test_hide_sprites_on_the_advance.rb
-        test/console/gba/vblank/builder/test_facing_sheet_on_the_advance.rb
-        test/console/gba/vblank/builder/test_draw_column_at_on_the_advance.rb
         test/all/vblank/dsl/test_show_map.rb
         test/all/vblank/dsl/test_viewer.rb
         test/all/vblank/dsl/test_value_bit_tests.rb
         test/all/vblank/dsl/test_dsl_expression.rb
-        test/console/gba/vblank/builder/test_background_layers_on_the_advance.rb
-        test/console/gba/vblank/builder/test_background_tile_sets_on_the_advance.rb
-        test/console/gba/vblank/builder/test_bigger_pixels_camera_on_the_advance.rb
-        test/console/gba/vblank/builder/test_bigger_pixels_fade_area_on_the_advance.rb
-        test/console/gba/vblank/builder/test_bigger_pixels_pixelate_on_the_advance.rb
-        test/console/gba/vblank/builder/test_blit_clipping.rb
-        test/console/gba/vblank/builder/test_blit_one_of_on_the_advance.rb
-        test/console/gba/vblank/builder/test_buffered_blit_on_the_advance.rb
-        test/console/gba/vblank/builder/test_camera_shake_on_the_advance.rb
-        test/console/gba/vblank/builder/test_clock.rb
-        test/console/gba/vblank/builder/test_clock_on_the_advance.rb
-        test/console/gba/vblank/builder/test_computed_tilemap_on_the_advance.rb
-        test/console/gba/vblank/builder/test_csv_tilemap_on_the_advance.rb
-        test/console/gba/vblank/builder/test_display_held_on_the_advance.rb
-        test/console/gba/vblank/builder/test_draw_column_at_tear_free_on_the_advance.rb
-        test/console/gba/vblank/builder/test_draw_in_order_on_the_advance.rb
-        test/console/gba/vblank/builder/test_fade_held_to_area_on_the_advance.rb
-        test/console/gba/vblank/builder/test_fade_on_the_advance.rb
-        test/console/gba/vblank/builder/test_game_defined_iris_on_the_advance.rb
-        test/console/gba/vblank/builder/test_layer_change_blend_on_the_advance.rb
-        test/console/gba/vblank/builder/test_layer_over_sprites_on_the_advance.rb
-        test/console/gba/vblank/builder/test_layer_stacking_on_the_advance.rb
-        test/console/gba/vblank/builder/test_layer_two_amounts_on_the_advance.rb
-        test/console/gba/vblank/builder/test_main_volume_on_the_advance.rb
-        test/console/gba/vblank/builder/test_music_volume_on_the_advance.rb
-        test/console/gba/vblank/builder/test_name_variables_on_the_advance.rb
-        test/console/gba/vblank/builder/test_pack_backdrops_at_start_on_the_advance.rb
-        test/console/gba/vblank/builder/test_pack_backdrops_on_the_advance.rb
-        test/console/gba/vblank/builder/test_pack_background_areas_now_on_the_advance.rb
-        test/console/gba/vblank/builder/test_pack_background_first_color_on_the_advance.rb
-        test/console/gba/vblank/builder/test_pack_cells_in_front_on_the_advance.rb
-        test/console/gba/vblank/builder/test_pack_envelope_on_the_advance.rb
-        test/console/gba/vblank/builder/test_pack_hold_on_the_advance.rb
-        test/console/gba/vblank/builder/test_pack_pose_banks_on_the_advance.rb
-        test/console/gba/vblank/builder/test_pack_slot_views_on_the_advance.rb
-        test/console/gba/vblank/builder/test_pack_table_tile_backgrounds_on_the_advance.rb
-        test/console/gba/vblank/builder/test_pack_turning_backgrounds_on_the_advance.rb
-        test/console/gba/vblank/builder/test_picture_groups_many_rooms.rb
-        test/console/gba/vblank/builder/test_picture_places_on_the_advance.rb
-        test/console/gba/vblank/builder/test_pixelate_backgrounds_on_the_advance.rb
-        test/console/gba/vblank/builder/test_placed_fade_across_scenes_on_the_advance.rb
-        test/console/gba/vblank/builder/test_places_on_the_advance.rb
-        test/console/gba/vblank/builder/test_play_this_frame_on_the_advance.rb
-        test/console/gba/vblank/builder/test_players_connected.rb
-        test/console/gba/vblank/builder/test_pose_color_lists_on_the_advance.rb
-        test/console/gba/vblank/builder/test_recolor_on_the_advance.rb
-        test/console/gba/vblank/builder/test_save_places_on_the_advance.rb
-        test/console/gba/vblank/builder/test_save_var_record_on_the_advance.rb
-        test/console/gba/vblank/builder/test_scene_background_colors_on_the_advance.rb
-        test/console/gba/vblank/builder/test_screen_backdrop_list_on_the_advance.rb
-        test/console/gba/vblank/builder/test_screen_pixel_size_on_the_advance.rb
-        test/console/gba/vblank/builder/test_settings.rb
-        test/console/gba/vblank/builder/test_snes_envelope_on_the_advance.rb
-        test/console/gba/vblank/builder/test_spotlight_on_the_advance.rb
-        test/console/gba/vblank/builder/test_spotlight_outside_nothing_on_the_advance.rb
-        test/console/gba/vblank/builder/test_sprite_cleared_field_on_the_advance.rb
-        test/console/gba/vblank/builder/test_sprite_mirror_on_the_advance.rb
-        test/console/gba/vblank/builder/test_sprite_off_screen_on_the_advance.rb
-        test/console/gba/vblank/builder/test_sprite_over_picture_on_the_advance.rb
-        test/console/gba/vblank/builder/test_sprite_upside_down_on_the_advance.rb
-        test/console/gba/vblank/builder/test_status_bar_on_the_advance.rb
-        test/console/gba/vblank/builder/test_subtracting_layer_on_the_advance.rb
-        test/console/gba/vblank/builder/test_text_placement_on_the_advance.rb
-        test/console/gba/vblank/builder/test_tint_across_screens_on_the_advance.rb
-        test/console/gba/vblank/builder/test_tint_on_the_advance.rb
         test/console/gba/vblank/audio
         test/all/vblank/ir/guardrails/test_ir_guardrail_too_many_sprites.rb
-        test/all/vblank/diagnostics/test_hidden_variables.rb
+        test/all/vblank/diagnostics
         test/all/vblank/ruby_compiler/test_approach_bang_on_a_number.rb
         test/all/vblank/ruby_compiler/test_approach_on_a_number.rb
         test/all/vblank/ruby_compiler/test_array_each_index_without_block.rb
@@ -989,77 +700,7 @@ module VBlank
         test/all/vblank/ruby_compiler/test_walked_files_guard.rb
         test/all/vblank/dsl/test_sound_effects.rb
         test/all/vblank/dsl/test_background_room_cells.rb
-        test/all/vblank/diagnostics/test_instance_variable_numbers.rb
-        test/all/vblank/diagnostics/test_memory_comparison.rb
-        test/all/vblank/diagnostics/test_missing_emulator.rb
-        test/all/vblank/ir/backends/test_bend_schedule.rb
-        test/all/vblank/ir/backends/test_blocks.rb
-        test/all/vblank/ir/backends/test_build_tries.rb
-        test/all/vblank/ir/backends/test_cartridge_check.rb
-        test/all/vblank/ir/backends/test_cartridge_headless_run.rb
-        test/all/vblank/ir/backends/test_control_flow.rb
-        test/all/vblank/ir/backends/test_list_pack_blocks.rb
-        test/all/vblank/ir/backends/test_loop_count_beside_index_register.rb
-        test/all/vblank/ir/backends/test_loop_form.rb
-        test/all/vblank/ir/backends/test_lowering_plan.rb
-        test/all/vblank/ir/backends/test_measured_on_copies.rb
-        test/all/vblank/ir/backends/test_number_ranges.rb
-        test/all/vblank/ir/backends/test_number_ranges_clamps_and_walls.rb
-        test/all/vblank/ir/backends/test_number_ranges_under_tests.rb
-        test/all/vblank/ir/backends/test_palette_walk.rb
-        test/all/vblank/ir/backends/test_pool_layout.rb
-        test/all/vblank/ir/backends/test_row_bends.rb
-        test/all/vblank/ir/backends/test_run_comparison.rb
-        test/all/vblank/ir/backends/test_song_table.rb
-        test/all/vblank/ir/backends/test_variable_use.rb
-        test/all/vblank/ir/test_backing_store.rb
-        test/all/vblank/ir/test_blit_pose.rb
-        test/all/vblank/ir/test_buttons.rb
-        test/all/vblank/ir/test_check_doc_comments.rb
-        test/all/vblank/ir/test_clock_calendar.rb
-        test/all/vblank/ir/test_computer_controls.rb
-        test/all/vblank/ir/test_constant_divisor.rb
-        test/all/vblank/ir/test_cross_backend_conformance.rb
-        test/all/vblank/ir/test_differential.rb
-        test/all/vblank/ir/test_fading.rb
-        test/all/vblank/ir/test_format_reading.rb
-        test/all/vblank/ir/test_frame_pairing.rb
-        test/all/vblank/ir/test_glyph_usage.rb
-        test/all/vblank/ir/test_guardrail_registry.rb
-        test/all/vblank/ir/test_handed_over_slots.rb
-        test/all/vblank/ir/test_ir_contracts.rb
-        test/all/vblank/ir/test_ir_dump.rb
-        test/all/vblank/ir/test_ir_guardrails.rb
-        test/all/vblank/ir/test_ir_int32.rb
-        test/all/vblank/ir/test_ir_modes.rb
-        test/all/vblank/ir/test_ir_node.rb
-        test/all/vblank/ir/test_ir_palette.rb
-        test/all/vblank/ir/test_ir_parity.rb
-        test/all/vblank/ir/test_ir_portability.rb
-        test/all/vblank/ir/test_ir_verifier.rb
-        test/all/vblank/ir/test_kind_coverage.rb
-        test/all/vblank/ir/test_known_sizes.rb
-        test/all/vblank/ir/test_large_tiled_maps.rb
-        test/all/vblank/ir/test_late_page_lines.rb
-        test/all/vblank/ir/test_layer_allocation.rb
-        test/all/vblank/ir/test_list_packing.rb
-        test/all/vblank/ir/test_liveness.rb
-        test/all/vblank/ir/test_per_scene_mode.rb
-        test/all/vblank/ir/test_picture_group_places.rb
-        test/all/vblank/ir/test_printer.rb
-        test/all/vblank/ir/test_program_names_a_console.rb
-        test/all/vblank/ir/test_reach.rb
-        test/all/vblank/ir/test_reach_variables.rb
-        test/all/vblank/ir/test_reading_by_name.rb
-        test/all/vblank/ir/test_remembered.rb
-        test/all/vblank/ir/test_save_image.rb
-        test/all/vblank/ir/test_scene_display_mode.rb
-        test/all/vblank/ir/test_scene_handover.rb
-        test/all/vblank/ir/test_shared_slots.rb
-        test/all/vblank/ir/test_stop.rb
-        test/all/vblank/ir/test_sums_with_written_numbers.rb
-        test/all/vblank/ir/test_unneeded_copies.rb
-        test/all/vblank/ir/test_whole_screen.rb
+        test/all/vblank/ir/backends
         test/all/vblank/cartridge/test_advance_build.rb
         test/all/vblank/cartridge/test_build_record.rb
         test/all/vblank/cartridge/test_build_reproducibility.rb
@@ -1162,10 +803,7 @@ module VBlank
         test/all/examples
         test/all/vblank/graphics
         test/lowering/gba/vblank/ir/backends/reference
-        test/lowering/gba/vblank/diagnostics/test_verifier_on_each_console.rb
-        test/lowering/gba/vblank/diagnostics/test_profiler.rb
-        test/lowering/gba/vblank/diagnostics/test_split_hints.rb
-        test/all/vblank/ir/backends/test_ir_backend_reference_hardware.rb
+        test/lowering/gba/vblank
         test/lowering/gba/vblank/ir/backends/gba/test_asm.rb
         test/lowering/gba/vblank/ir/backends/gba/test_banked_sprite_draw_cost.rb
         test/lowering/gba/vblank/ir/backends/gba/test_banked_sprite_storage.rb
@@ -1290,11 +928,7 @@ module VBlank
         test/lowering/gba/vblank/ir/backends/gba/test_walking_colors_cost.rb
         test/lowering/gba/vblank/ir/backends/gba/test_game_loop_in_routine.rb
         test/lowering/gba/vblank/ir/backends/gba/test_loop_form.rb
-        test/lowering/gba/vblank/test_list_full_of_on_the_advance_cartridge.rb
-        test/lowering/gba/vblank/test_long_list_on_the_advance_cartridge.rb
-        test/lowering/gba/vblank/test_measured_build_reads_game_once.rb
-        test/lowering/gba/vblank/test_scene_presentation_cartridge.rb
-        test/lowering/gba/vblank/test_table_cartridge.rb
+        test/lowering/gba/vblank/ir/backends/gba/test_still_objects.rb
       ].freeze
 
       # Is the +block+ written in one of DIRECTORIES?

@@ -180,8 +180,7 @@ class TestTintLiftedByFadeCartridge < Minitest::Test
   # first place, so the copy puts it back by itself. The title's is the second bank's first colour,
   # and the title is up when the fade takes the tint's place.
   private def a_scenes_backdrop_from_the_pack(from)
-    scenes_under(from) do |level|
-      level.store!(level + 1)
+    scenes_under(from, step: ->(level) { level + 1 }) do |level|
       tint :red, 50 if level == 100 + TITLE_PASS + 1
       fade :black, 25 if level == 100 + TITLE_PASS + 4
     end
