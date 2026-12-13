@@ -345,6 +345,34 @@ module VBlank
         test/all/vblank/effects/packs
         test/all/vblank/ir/backends/reference
         test/all/vblank/live
+        test/interpreter/vblank/builder/test_brr_recordings_interpreter.rb
+        test/interpreter/vblank/builder/test_built_for_variant.rb
+        test/interpreter/vblank/builder/test_clock_on_the_advance_interpreter.rb
+        test/interpreter/vblank/builder/test_each_pass_interpreter.rb
+        test/interpreter/vblank/builder/test_frames_since_power_on_interpreter.rb
+        test/interpreter/vblank/builder/test_input_interpreter.rb
+        test/interpreter/vblank/builder/test_many_players_interpreter.rb
+        test/interpreter/vblank/builder/test_pack_at_start_interpreter.rb
+        test/interpreter/vblank/builder/test_pack_backdrop_at_start_interpreter.rb
+        test/interpreter/vblank/builder/test_pack_background_at_start_interpreter.rb
+        test/interpreter/vblank/builder/test_pack_color_list_at_start_interpreter.rb
+        test/interpreter/vblank/builder/test_pack_parity_coverage.rb
+        test/interpreter/vblank/builder/test_pack_places_interpreter.rb
+        test/interpreter/vblank/builder/test_pack_pose_at_start_interpreter.rb
+        test/interpreter/vblank/builder/test_pack_pose_bank_colors_at_start_interpreter.rb
+        test/interpreter/vblank/builder/test_pack_pose_of_split_tiles_at_start_interpreter.rb
+        test/interpreter/vblank/builder/test_pack_scores_at_start_interpreter.rb
+        test/interpreter/vblank/builder/test_pack_tile_pose_at_start_interpreter.rb
+        test/interpreter/vblank/builder/test_pulled_interpreter.rb
+        test/interpreter/vblank/builder/test_sample_full_depth_interpreter.rb
+        test/interpreter/vblank/builder/test_save_data_on_the_advance_interpreter.rb
+        test/interpreter/vblank/builder/test_save_data_snapshot_in_save_memory_interpreter.rb
+        test/interpreter/vblank/builder/test_save_places_on_the_color_interpreter.rb
+        test/interpreter/vblank/testing
+        test/interpreter/vblank/original
+        test/interpreter/vblank/dsl
+        test/interpreter/vblank/cartridge/test_forked_builds.rb
+        test/interpreter/vblank/audio
         test/console/gba/vblank/ir/test_scene_handover_scenarios_on_the_advance.rb
         test/console/gba/vblank/dsl/test_row_bend_on_the_advance.rb
         test/console/gba/vblank/ruby_compiler/test_light_shapes_on_the_advance.rb
