@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "minitest/ractor"
+require_relative "../ruby_before_4_1"  # RUBY_BEFORE_4_1, read by share_constant
 
 module VBlank
   module Testing
