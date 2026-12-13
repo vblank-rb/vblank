@@ -4,22 +4,23 @@ require "test_helper"
 require "native_comparison"
 
 # A lake whose water is bent by a block that counts each time it is asked for a row, in the
-# game's number +asked+, and offsets the row by how far the game's pass number +pass+ has got.
-# The water is scrolled as well as bent, by rows that sit further across than the grid is wide
-# and below nought.
+# game's number :asked, and offsets the row by how many passes the lake has run. The water is
+# scrolled as well as bent, by rows that sit further across than the grid is wide and below nought.
 class NativePictureLake < VBlank::Scene
-  def initialize(asked, pass)
-    @asked = asked
-    @pass = pass
+  def initialize
+    @asked = var(:asked, 0)
+    @passes = 0
     water = background :water, tiles: :water, map: ["~ ~~ ~~~ ~~~~"] * 24
     water.scroll_each_row do |row|
       @asked += 1
-      ((row * 37) % 700) - 300 + @pass
+      ((row * 37) % 700) - 300 + @passes
     end
     water.scroll_by(-5, 3)
   end
 
-  def update = nil
+  def update
+    @passes += 1
+  end
 end
 
 # A shore with scenery of its own and no bend.
@@ -804,7 +805,7 @@ class TestNativePicture < Minitest::Test
       image :floor, "#" => :blue do "########\n" * 8 end
       tiles :room, "#" => :brick, "." => :floor
       room = background :room, tiles: :room, map: ["#..#...#" * 4] * 32
-      n = var :n, 0
+      n = 0
       game_loop do
         room.rotate! 30
         n += 7
@@ -817,17 +818,17 @@ class TestNativePicture < Minitest::Test
     assert_operator different_pictures_in(program, frames: 6), :>=, 5, "the scroll should move the turned picture"
   end
 
-# +program+ with a scroll of :room written into its loop just before the loop's last statement,
-# which adds to the game's number :n: across by :n and down 5. The plain Ruby compiler cannot
-# call the builder's IR constructors, so the statement is put in by hand after the build.
-private def with_scroll_written_by_hand(program)
-  build = VBlank::IR::Build
-  loop_node = program.walk.find { |node| node.kind == :loop }
-  scroll = build.scroll_background(:room, x: build.var_ref(:n), y: build.int(5))
-  loop_node.children.insert(-2, scroll)
-  scroll.parent = loop_node
-  program
-end
+  # +program+ with a scroll of :room written into its loop just before the loop's last statement,
+  # which adds to the game's number :n: across by :n and down 5. No verb scrolls a turned background
+  # (the builder refuses it), so the statement is put in by hand after the build.
+  private def with_scroll_written_by_hand(program)
+    build = VBlank::IR::Build
+    loop_node = program.walk.find { |node| node.kind == :loop }
+    scroll = build.scroll_background(:room, x: build.var_ref(:n), y: build.int(5))
+    loop_node.children.insert(-2, scroll)
+    scroll.parent = loop_node
+    program
+  end
 
   # Cells of the scenery become other tiles as the game counts: a wall grows over floor and over
   # cells that held nothing, and another opens. A cell off any edge of the map is left alone.
@@ -2088,22 +2089,21 @@ end
       image :ball, "o" => :red, "." => :transparent do "..oooo..\n" * 8 end
       tiles :ground, "#" => :turf
       tiles :water, "~" => :reed
-asked = var :asked, 0
-state = var :state, 0
-n = var :n, 0
-ball = sprite :ball, at: [20, 60]
-lake = scene NativePictureLake, asked, n
-shore = scene NativePictureShore
-game_loop do
-  if state == 0
-    lake.update
-  else
-    shore.update
-  end
+      state = 0
+      n = 0
+      ball = sprite :ball, at: [20, 60]
+      lake = scene NativePictureLake
+      shore = scene NativePictureShore
+      game_loop do
+        if state == 0
+          lake.update
+        else
+          shore.update
+        end
         ball.move :right, by: 3
         state = 1 if n == 3
         state = 0 if n == 6
-        n.increase! 1
+        n += 1
       end
     end
 
