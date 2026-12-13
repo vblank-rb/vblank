@@ -688,6 +688,7 @@ module VBlank
         end
         receiver, name = bytes_walk_of(receiver, node.name, arguments)
         walked = counted_walk(node, name, receiver, arguments)
+        return hash_fetch_with_block(node, receiver, arguments, block) if hash_fetch_with_block?(node, receiver, arguments)
         return hash_block_walk(node, receiver, block) if walked.nil? && hash_block_walk?(node, receiver, arguments, keywords)
         refuse_block_on_hash!(node) if walked.nil? && receiver.instance_of?(Hash)
         return played_range_map(node, receiver, block) if walked.nil? && receiver.is_a?(Walk::PlayedRange) && node.name == :map
@@ -835,6 +836,20 @@ module VBlank
           refuse_not_built!(node, "`to_h` given a block that gives a value the game works out") if worked_out
           pair
         end.tap { |made| @builder.note_hash_made_in_walk(made) }
+      end
+
+      # Is +node+ `hash.fetch(key) { ... }` of a Hash setup made, asked for a key that is known?
+      def hash_fetch_with_block?(node, receiver, arguments)
+        node.name == :fetch && receiver.instance_of?(Hash) && arguments.one? && known_key?(arguments.first)
+      end
+
+      # `hash.fetch(key) { |key| ... }` at +node+: the item at +key+, or what the block gives where
+      # the Hash has none, which the block is walked for only then, as Ruby runs it only then.
+      def hash_fetch_with_block(node, hash, arguments, block)
+        key = arguments.first
+        hash_fetch(node, hash, key, []) do
+          in_scope(block_locals(block, [key])) { block.body ? value(block.body) : nil }
+        end
       end
 
       # `image` written where the game plays, given its art as a block. An image is made once, while

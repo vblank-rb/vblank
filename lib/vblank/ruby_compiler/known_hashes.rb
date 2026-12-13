@@ -332,18 +332,21 @@ module VBlank
       # `fetch(key)` or `fetch(key, otherwise)` (+missing+ holds the fallback, or nothing): the
       # item, or the fallback or Ruby's KeyError where the Hash lacks the key, as the game plays
       # where it decides.
-      def hash_fetch(node, hash, key, missing)
+      def hash_fetch(node, hash, key, missing, &absent)
+        absent ||= lambda do
+          missing.empty? ? @builder.stop_here!("#{place(node)}: key not found: #{key.inspect} (KeyError)") : missing.first
+        end
         flag = present_flag(node, hash, key)
         unless flag
           return hash_item(node, hash, key) if hash.key?(key)
 
-          return missing.empty? ? @builder.stop_here!("#{place(node)}: key not found: #{key.inspect} (KeyError)") : missing.first
+          return absent.call
         end
 
         played_branch(node, truth(flag), [], wanted: true) do |held|
           next hash_item(node, hash, key) if held
 
-          missing.empty? ? @builder.stop_here!("#{place(node)}: key not found: #{key.inspect} (KeyError)") : missing.first
+          absent.call
         end
       end
 
