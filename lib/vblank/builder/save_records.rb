@@ -117,6 +117,7 @@ module VBlank
       def save_list_keep(list, things)
         entries = kept_entries(list, things)
         plain = entries.grep(KeptPlace)
+        (@save_lists_kept ||= []) << list unless @save_lists_kept&.any? { |each| each.equal?(list) }
         list.hold(entries)
         return if plain.empty? || @port.read_kept_places.call(plain)
 
@@ -163,6 +164,15 @@ module VBlank
       # kind.
       def claim_kept_array_later(&claim) = (@kept_array_claims ||= []) << claim
 
+      # Must run before the records are laid out: a list that holds things and was never given to a
+      # record, which would save nothing, and says so as a mistake of the game's.
+      private def refuse_save_lists_given_to_no_record!
+        list = (@save_lists_kept || []).find { |each| each.record_name.nil? && !each.entries.empty? } or return
+
+        raise ArgumentError, "This save_list was given to no save_data record, so nothing in it is saved. " \
+                             "To fix this, call keep_in with the record."
+      end
+
       # Must run before the records are laid out: a plain value the builder never replaced.
       private def refuse_unreplaced_kept_places!
         kept = @save_data_keeping.values.flatten.grep(KeptPlace).first or return
@@ -194,6 +204,7 @@ module VBlank
         claims = @kept_array_claims || []
         @kept_array_claims = nil
         claims.each(&:call)
+        refuse_save_lists_given_to_no_record!
         refuse_unreplaced_kept_places!
         @save_data_keeping.each do |record, keeping|
           next unless keeping.any?(KeptPart)

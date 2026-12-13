@@ -85,4 +85,14 @@ class TestSaveList < Minitest::Test
       game_loop { nil }
     end
   end
+
+  def test_a_list_given_to_no_record_is_refused
+    refused("list never given", /given to no save_data record/, on: :compiled) do
+      to_save = save_list
+      part = SaveListPart.new
+      to_save.keep part.hearts
+      save_data(:file)
+      game_loop { part.hearts += 1 }
+    end
+  end
 end
