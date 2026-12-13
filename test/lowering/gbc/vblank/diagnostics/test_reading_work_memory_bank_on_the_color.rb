@@ -12,10 +12,12 @@ class TestReadingWorkMemoryBankOnTheColor < Minitest::Test
   SVBK = 0xFF70
   BANK_BITS = 0x07
   GAME_BANK = 1
-  FRAMES = 60
-  # Measured with this game: 16 of its first 60 frames end in bank 5. A floor of half that leaves
-  # room for a change in what a pass costs and still fails if the game stops reaching the window.
-  FEWEST_BANK_5_FRAMES = 8
+  FRAMES = 240
+  # This game keeps a shadow of its map in bank 6 (Lowering::Picture#shadow_map?) and copies marked
+  # half rows of it in the blank, so a frame the emulator ends in that copy ends with bank 6 in
+  # view. Measured: at least 16 of its first 240 frames end in another bank. A floor of half that
+  # leaves room for a change in what a pass costs and still fails if the game stops reaching it.
+  FEWEST_OTHER_BANK_FRAMES = 8
   ITEMS = [1, 2, 3].freeze
   WRITTEN = [9, 8, 7].freeze
 
@@ -59,7 +61,7 @@ class TestReadingWorkMemoryBankOnTheColor < Minitest::Test
       bank != GAME_BANK
     end
 
-    assert_operator in_another_bank, :>=, FEWEST_BANK_5_FRAMES, "too few frames ended in another bank to prove anything"
+    assert_operator in_another_bank, :>=, FEWEST_OTHER_BANK_FRAMES, "too few frames ended in another bank to prove anything"
   end
 
   def test_a_write_to_the_banked_half_on_another_banks_frame_lands_in_bank_1

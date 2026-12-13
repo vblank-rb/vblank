@@ -104,6 +104,17 @@ module VBlank
             SHADOW_AT = 0xD000
             SHADOW_COLORS_FROM = 0x800
             SHADOW_OFFSET = SHADOW_AT - Console::GBCHardware::TILE_MAP0
+            # The half rows of the shadow (16 cells, the console's copy's block) changed since the
+            # blank
+            # copied them: a bit each, 128 of them, 64 for each map's 32 rows of two, in 16 bytes,
+            # the
+            # background's first; then a byte that is not nought while any bit is set. In one page
+            # so
+            # a bit's byte is found by adding to the page's low byte.
+            SHADOW_DIRTY = "rt picture shadow dirty"
+            SHADOW_DIRTY_BYTES = 16
+            SHADOW_DIRTY_ANY = SHADOW_DIRTY_BYTES
+            SHADOW_HALF_ROW_BYTES = 16
             # A background bent row by row (`scroll_each_row`): how far each of the screen's rows
             # sits along, worked out once a pass into a table of the bend's own (the lowering keeps
             # one for each bend) and shown from BENDS in the frame after, as the scroll is.
@@ -200,7 +211,7 @@ module VBlank
             module_function
 
             def reserve(memory, lends: false, groups: false, bar_rows: nil, rooms: false, cells_shown_now: false,
-                        bar_covers: false, painting: false, grids_kept: false)
+                        bar_covers: false, painting: false, grids_kept: false, shadow_map: false)
               if grids_kept
                 memory.reserve(GRID_KEPT, 1)
                 memory.reserve(BAR_KEPT, 1) if bar_rows
@@ -208,6 +219,7 @@ module VBlank
               memory.reserve(ROOMS, 3) if rooms
               memory.reserve(BAR_COVERS, 2) if bar_covers
               memory.reserve(CELL_SHOWN_NOW, CELL_SHOWN_NOW_BYTES) if cells_shown_now
+              memory.reserve_in_page(SHADOW_DIRTY, SHADOW_DIRTY_BYTES + 1) if shadow_map
               if bar_rows
                 memory.reserve(BAR, 3)
                 memory.reserve(BAR_JOB, 6)
@@ -269,13 +281,13 @@ module VBlank
                      palettes_in_use:, groups: false, bar_rows: nil, bar_maps: false, rooms: false,
                      room_colors: false, lent_families: false, backdrop: nil, banked_colors: false, first_kept_list: nil,
                      tall_pieces: false, sprites_over_picture: false, indexes_in_banks: false, walks_colors: false,
-                     shadow_map: false)
+                     shadow_map: false, drops_cells: false)
               emit_start(asm, memory, sprite_tiles: sprite_tiles, background_tiles: background_tiles,
                                       drawn_palettes: drawn_palettes, bar: !bar_rows.nil?, backdrop: backdrop,
                                       tall_pieces: tall_pieces)
               emit_rooms(asm, memory, colors: room_colors, in_bank: indexes_in_banks) if rooms
               emit_upload(asm, memory, groups: groups, bar: !bar_rows.nil?, label: rooms ? "rt_upload_now" : "rt_upload",
-                                       over_picture: sprites_over_picture)
+                                       over_picture: sprites_over_picture, shadow: shadow_map)
               emit_oam_dma_held(asm)
               PictureGroups.emit(asm, memory) if groups
               emit_tile_runs(asm, runs)
@@ -284,15 +296,17 @@ module VBlank
               emit_lend_colors(asm, memory, drawn_palettes, families: lent_families,
                                                             first_kept: (first_kept_list if lends == :by_scene),
                                                             kept_in_bank: indexes_in_banks) if lends
-              emit_background(asm, memory, bar: !bar_rows.nil?, grids_in_bank: indexes_in_banks, shadow: shadow_map)
+              emit_background(asm, memory, bar: !bar_rows.nil?, grids_in_bank: indexes_in_banks, shadow: shadow_map,
+                                  drops_cells: drops_cells)
               emit_bar(asm, memory, bar_rows, grids_in_bank: indexes_in_banks, shadow: shadow_map) if bar_rows
               if shadow_map
                 emit_shadow_rows(asm)
+                emit_shadow_dirty(asm, memory)
                 emit_shadow_fill(asm, memory, memory[MAP_JOB], "rt_shadow_fill", SHADOW_AT)
                 emit_shadow_fill(asm, memory, memory[BAR_JOB], "rt_bar_shadow_fill", SHADOW_AT + 1024) if bar_rows
               end
               emit_bar_covers(asm, memory) if memory.reserved?(BAR_COVERS)
-              emit_bar_show(asm, memory) if bar_maps
+              emit_bar_show(asm, memory, far_to_near_emitted: drops_cells) if bar_maps
               emit_choices(asm, memory)
               emit_overlap(asm, memory, index_in_bank: indexes_in_banks)
               emit_tint(asm, memory, drawn_palettes, palettes_in_use, walks: walks_colors)
@@ -1219,7 +1233,7 @@ module VBlank
             # A game whose sprites are shown over a painted screen (+over_picture+) copies the sprite
             # table on every screen, since the sprites show there too, and leaves the picture that
             # much less of the blank.
-            def emit_upload(asm, memory, groups: false, bar: false, label: "rt_upload", over_picture: false)
+            def emit_upload(asm, memory, groups: false, bar: false, label: "rt_upload", over_picture: false, shadow: false)
               h = Console::GBCHardware
               pending = memory[PictureGroups::JOB] + PictureGroups::PENDING if groups
               asm.label(label)
@@ -1284,7 +1298,14 @@ module VBlank
                 asm.label("rt_upload_jobs")
               end
               asm.push(:af)
-              asm.call(:nc, "rt_picture_cells") # once the grid is all up, the cells changed since
+              # once the grid is all up, the cells changed since, and for a game on the shadow the
+              # half rows marked
+              asm.call(:nc, "rt_picture_cells")
+              if shadow # one load, one test, when no half row is marked: the blank is tight
+                asm.load(:a, [memory[SHADOW_DIRTY] + SHADOW_DIRTY_ANY])
+                asm.and_a(:a)
+                asm.call(:nz, "rt_shadow_rows_copy")
+              end
               asm.call("rt_paint_upload")
               asm.call("rt_bends_copy")
               asm.call("rt_picture_display_back_on")
@@ -1292,6 +1313,11 @@ module VBlank
               asm.load(:a, [memory[CELLS]]) # cells the blank did not reach (rt_picture_cells_kept)
               asm.and_a(:a)
               asm.jump_relative(:nz, "rt_upload_more") # ...or the far list's (FAR_CELLS_IN_USE)
+              if shadow # ...or half rows of the shadow not copied yet
+                asm.load(:a, [memory[SHADOW_DIRTY] + SHADOW_DIRTY_ANY])
+                asm.and_a(:a)
+                asm.jump_relative(:nz, "rt_upload_more")
+              end
               if groups
                 asm.load(:a, [pending])
                 asm.add_a(:a) # carry from 0xFF
@@ -1841,7 +1867,7 @@ module VBlank
               asm.label("#{label}_queued")
               asm.load(:a, [memory[CELLS]])
               asm.cp_a(CELLS_KEPT)
-              asm.jump(:nc, "rt_cells_push_far")
+              asm.jump(:nc, shadow ? "rt_shadow_mark" : "rt_cells_push_far")
               emit_cell_push_near(asm, memory)
               if memory.reserved?(CELL_SHOWN_NOW)
                 # Written as soon as the display allows, whatever line it is on. A test of whether it
@@ -2142,6 +2168,165 @@ module VBlank
               asm.load(:a, 1)
               asm.load_high(h::SVBK, :a)
               asm.jump("rt_bank_back")
+            end
+
+            # The half rows of the shadow changed (SHADOW_DIRTY), marked as the pass changes cells
+            # and
+            # copied in the blank. A half row is 16 cells, the console's copy's block, and a map's
+            # 32 rows
+            # are 64 of them: both maps' half rows are numbered from the background's first, so
+            # half row N
+            # is at 16 × N from the shadow's start (tiles, and colours SHADOW_COLORS_FROM on) and
+            # from the
+            # first map's start in video memory.
+            #
+            # ### rt_shadow_mark
+            # A cell past the first list of cells (CELLS), where HL is its place in the console's
+            # grid:
+            # its half row's bit is set, and the any-byte. Half row N is bit N mod 8 of byte N / 8,
+            # with N
+            # = (high byte mod 8) × 16 + low byte / 16, which the table of masks turns into the bit.
+            # Straight-line, 45 instruction cycles (Pan Docs, "CPU Instruction Set"). It is jumped
+            # to, and
+            # returns to the game.
+            #
+            # ### rt_shadow_rows_copy
+            # Called by rt_upload after the cells the first list holds (rt_picture_cells), when any
+            # half
+            # row is marked, and nothing if some of the first list's are still waiting for a blank:
+            # the
+            # cells go in the order they were changed, and the rows are the last changes.
+            # Each marked half row in the blank, lowest first, by the console's own copy (rt_gdma):
+            # the
+            # tiles from the shadow to video memory's first bank, then the colours to its second. A
+            # copy
+            # starts only while the blank has two lines or more to go (LY 144 to 151), so it ends
+            # inside
+            # the blank, when video memory is open (Pan Docs, "VRAM DMA transfers"); a half row not
+            # copied by then stays marked for the next blank. With the display off every one is
+            # copied.
+            # The bits are cleared as the rows are copied, and the any-byte once none are left.
+            def emit_shadow_dirty(asm, memory)
+              h = Console::GBCHardware
+              dirty = memory[SHADOW_DIRTY]
+              any = dirty + SHADOW_DIRTY_ANY
+              asm.label("rt_shadow_mark")
+              asm.load(:a, :l)
+              asm.swap(:a)
+              asm.and_a(7)
+              asm.load(:e, :a) # the bit's number
+              asm.load(:a, :h)
+              asm.and_a(7)
+              asm.add_a(:a)
+              asm.load(:d, :a)
+              asm.load(:a, :l)
+              asm.rlca
+              asm.and_a(1)
+              asm.or_a(:d) # the byte's number
+              asm.add_a(dirty & 0xFF)
+              asm.load(:c, :a)
+              asm.load(:hl, "rt_shadow_masks")
+              asm.load(:d, 0)
+              asm.add_hl(:de)
+              asm.load(:a, [:hl])
+              asm.load(:l, :c)
+              asm.load(:h, dirty >> 8)
+              asm.or_a([:hl])
+              asm.load([:hl], :a)
+              asm.load(:a, 1)
+              asm.load([any], :a)
+              asm.ret
+              asm.label("rt_shadow_masks")
+              asm.data_bytes(1, 2, 4, 8, 16, 32, 64, 128)
+
+              asm.label("rt_shadow_rows_copy")
+              asm.load(:a, [memory[CELLS]])
+              asm.and_a(:a)
+              asm.ret(:nz)
+              asm.load_high(:a, h::LCDC)
+              asm.bit(7, :a)
+              asm.jump_relative(:z, "rt_shadow_rows_scan") # display off: video memory is open
+              asm.load_high(:a, h::STAT)
+              asm.and_a(STAT_MODE)
+              asm.cp_a(STAT_MODE_BLANK)
+              asm.ret(:nz) # the display is drawing: the rows wait
+              asm.label("rt_shadow_rows_scan")
+              asm.load(:hl, dirty)
+              asm.load(:c, 0) # the number of the first half row of this byte
+              asm.label("rt_shadow_rows_byte")
+              asm.load(:a, [:hl])
+              asm.and_a(:a)
+              asm.jump_relative(:z, "rt_shadow_rows_byte_done")
+              asm.load(:d, 1) # the bit being looked at
+              asm.load(:e, :c) # its half row
+              asm.label("rt_shadow_rows_bit")
+              asm.load(:a, [:hl])
+              asm.and_a(:d)
+              asm.jump_relative(:z, "rt_shadow_rows_next")
+              asm.load_high(:a, h::LCDC)
+              asm.bit(7, :a)
+              asm.jump_relative(:z, "rt_shadow_rows_go")
+              asm.load_high(:a, h::LY)
+              asm.cp_a(h::SCREEN_HEIGHT)
+              asm.ret(:c) # the blank's last line, read as nought, or the display drawing
+              asm.cp_a(LAST_COPY_LINE)
+              asm.ret(:nc) # too near the blank's end to start one
+              asm.label("rt_shadow_rows_go")
+              asm.push(:hl)
+              asm.push(:bc)
+              asm.push(:de)
+              asm.call("rt_shadow_half_row")
+              asm.pop(:de)
+              asm.pop(:bc)
+              asm.pop(:hl)
+              asm.load(:a, [:hl])
+              asm.xor_a(:d)
+              asm.load([:hl], :a)
+              asm.label("rt_shadow_rows_next")
+              asm.inc(:e)
+              asm.sla(:d)
+              asm.jump_relative(:nz, "rt_shadow_rows_bit")
+              asm.label("rt_shadow_rows_byte_done")
+              asm.load(:a, :c)
+              asm.add_a(8)
+              asm.load(:c, :a)
+              asm.inc(:hl)
+              asm.cp_a(SHADOW_DIRTY_BYTES * 8)
+              asm.jump_relative(:nz, "rt_shadow_rows_byte")
+              asm.xor_a(:a)
+              asm.load([:hl], :a) # HL is the any-byte: none are left
+              asm.ret
+
+              # Half row E: its tiles, then its colours.
+              asm.label("rt_shadow_half_row")
+              asm.load(:l, :e)
+              asm.load(:h, 0)
+              4.times { asm.add_hl(:hl) } # × 16
+              asm.load(:b, :h)
+              asm.load(:c, :l)
+              asm.load(:hl, h::TILE_MAP0)
+              asm.add_hl(:bc)
+              asm.load(:d, :h)
+              asm.load(:e, :l) # DE = where it goes
+              asm.load(:hl, SHADOW_AT)
+              asm.add_hl(:bc)
+              asm.load(:c, 0) # one block
+              asm.load(:a, SHADOW_BANK)
+              asm.load_high(h::SVBK, :a)
+              asm.xor_a(:a)
+              asm.load_high(h::VBK, :a)
+              asm.call("rt_gdma")
+              asm.load(:a, :h)
+              asm.add_a(SHADOW_COLORS_FROM >> 8)
+              asm.load(:h, :a)
+              asm.load(:a, 1)
+              asm.load_high(h::VBK, :a)
+              asm.call("rt_gdma")
+              asm.xor_a(:a)
+              asm.load_high(h::VBK, :a)
+              asm.inc(:a)
+              asm.load_high(h::SVBK, :a)
+              asm.ret
             end
 
             # rt_shadow_rows(B rows, HL from, DE to): rows of 32 bytes copied. The place it goes is
@@ -2502,11 +2687,13 @@ module VBlank
               asm.jump("rt_background_put_up")
             end
 
-            def emit_background(asm, memory, bar: false, grids_in_bank: false, shadow: false)
+            def emit_background(asm, memory, bar: false, grids_in_bank: false, shadow: false, drops_cells: false)
               h = Console::GBCHardware
               emit_background_cell(asm, memory, shadow: shadow)
               emit_cells_write_now(asm, memory)
               emit_cells_far(asm, memory)
+              emit_cells_far_to_near(asm, memory) if drops_cells
+              emit_cells_drop_background(asm, memory) if drops_cells
               # ...and one of a status bar's, in the window's grid (#emit_bar).
               if bar
                 emit_background_cell(asm, memory, label: "rt_bar_cell", grid: h::TILE_MAP1, up: memory[BAR] + BAR_UP,
@@ -2524,6 +2711,7 @@ module VBlank
               asm.cp_a([:hl])
               asm.ret(:z)
               asm.label("rt_picture_put_up") # A = the grid's number
+              asm.call("rt_picture_cells_drop") if drops_cells
               asm.load([memory[GRID_UP]], :a)
               asm.load([memory[GRID_KEPT]], :a) if memory.reserved?(GRID_KEPT)
               asm.load(:hl, memory[BigMaps::STATE] + BigMaps::ON) # a big map is not up any more
@@ -3260,75 +3448,111 @@ module VBlank
               asm.label("#{name}_uncovered")
             end
 
-            # rt_bar_show(grid), for a bar with several maps (Reference#exec_show_map): the whole bar
+            # rt_bar_show(grid), for a bar with several maps (Reference#exec_show_map): the whole
+            # bar
             # is another map, its top left where it is. The copy waits for the blank, as a bar's
             # always does, and the cells kept for that blank go in after it (rt_upload), so a cell
             # changed after this shows over the new map. A cell changed before this in the same pass
             # is one the new map replaces, and it is still in that list: it is taken out here, or it
             # would land on the new map.
-            def emit_bar_show(asm, memory)
-              h = Console::GBCHardware
+            def emit_bar_show(asm, memory, far_to_near_emitted: false)
               asm.label("rt_bar_show")
+              emit_cells_filter(asm, memory, "rt_bar_show", drops: :window_cells)
+              asm.label("rt_bar_show_grid")
+              asm.load_hl_sp(2)
+              asm.load(:a, [:hl])
+              asm.jump("rt_bar_grid_in_a")
+              emit_cells_far_to_near(asm, memory) unless far_to_near_emitted
+            end
+
+            # rt_picture_cells_drop: the cells of the background's grid taken out of the lists of
+            # cells
+            # still to write, for a grid put up (rt_picture_put_up): a cell changed before it in
+            # the same
+            # pass is one of the grid it replaces, and would land on the new one. A status bar's
+            # cells,
+            # in the window's grid, stay. The caller's registers are kept.
+            def emit_cells_drop_background(asm, memory)
+              asm.label("rt_picture_cells_drop")
+              asm.push(:af)
+              asm.push(:bc)
+              asm.push(:de)
+              asm.push(:hl)
+              emit_cells_filter(asm, memory, "rt_picture_cells_drop", drops: :background_cells)
+              asm.pop(:hl)
+              asm.pop(:de)
+              asm.pop(:bc)
+              asm.pop(:af)
+              asm.ret
+            end
+
+            # The cells of CELLS and of the far list, those of one grid taken out (+drops+: the
+            # window's or the background's, told apart by where a cell goes: the window's grid is
+            # the last in video memory) and the rest kept in order, as many in CELLS as it has room
+            # for (rt_cells_far_to_near). Registers are used freely.
+            def emit_cells_filter(asm, memory, prefix, drops:)
+              h = Console::GBCHardware
+              dropped = drops == :window_cells ? :nc : :c
               asm.load(:hl, memory[CELLS])
               asm.load(:a, [:hl])
               asm.and_a(~FAR_CELLS_IN_USE & 0xFF) # left clear here, set again by rt_cells_far_to_near
               asm.load([:hl], :a)
-              asm.jump_relative(:z, "rt_bar_show_far")
+              asm.jump_relative(:z, "#{prefix}_far")
               asm.load(:b, :a)
               asm.load(:c, 0) # how many stay
               asm.xor_a(:a)
               asm.load([:hli], :a)
               asm.load(:d, :h)
               asm.load(:e, :l)
-              asm.label("rt_bar_show_cell")
-              # A cell's place is two bytes, low first: the window's grid is the last in video memory.
+              asm.label("#{prefix}_cell")
+              # A cell's place is two bytes, low first.
               asm.inc(:hl)
               asm.load(:a, [:hld])
               asm.cp_a(h::TILE_MAP1 >> 8)
-              asm.jump_relative(:nc, "rt_bar_show_drop")
+              asm.jump_relative(dropped, "#{prefix}_drop")
               CELL_BYTES.times do
                 asm.load(:a, [:hli])
                 asm.load([:de], :a)
                 asm.inc(:de)
               end
               asm.inc(:c)
-              asm.jump_relative("rt_bar_show_next")
-              asm.label("rt_bar_show_drop")
+              asm.jump_relative("#{prefix}_next")
+              asm.label("#{prefix}_drop")
               CELL_BYTES.times { asm.inc(:hl) }
-              asm.label("rt_bar_show_next")
+              asm.label("#{prefix}_next")
               asm.dec(:b)
-              asm.jump_relative(:nz, "rt_bar_show_cell")
+              asm.jump_relative(:nz, "#{prefix}_cell")
               asm.load(:a, :c)
               asm.load([memory[CELLS]], :a)
               # The far list's the same way, and then as many of its cells as CELLS has room for
               # again moved to CELLS's end, so a cell changed after this goes after them.
-              asm.label("rt_bar_show_far")
+              asm.label("#{prefix}_far")
               asm.call("rt_cells_far_span")
-              asm.jump_relative(:z, "rt_bar_show_grid")
+              asm.jump_relative(:z, "#{prefix}_done")
               asm.load(:d, :h)
               asm.load(:e, :l)
               asm.load(:a, FAR_CELLS_BANK)
               asm.load_high(h::SVBK, :a)
-              asm.label("rt_bar_show_far_cell")
+              asm.label("#{prefix}_far_cell")
               asm.inc(:hl)
               asm.load(:a, [:hld])
               asm.cp_a(h::TILE_MAP1 >> 8)
-              asm.jump_relative(:nc, "rt_bar_show_far_drop")
+              asm.jump_relative(dropped, "#{prefix}_far_drop")
               CELL_BYTES.times do
                 asm.load(:a, [:hli])
                 asm.load([:de], :a)
                 asm.inc(:de)
               end
-              asm.jump_relative("rt_bar_show_far_next")
-              asm.label("rt_bar_show_far_drop")
+              asm.jump_relative("#{prefix}_far_next")
+              asm.label("#{prefix}_far_drop")
               CELL_BYTES.times { asm.inc(:hl) }
-              asm.label("rt_bar_show_far_next")
+              asm.label("#{prefix}_far_next")
               asm.load(:a, :l)
               asm.cp_a(:c)
-              asm.jump_relative(:nz, "rt_bar_show_far_cell")
+              asm.jump_relative(:nz, "#{prefix}_far_cell")
               asm.load(:a, :h)
               asm.cp_a(:b)
-              asm.jump_relative(:nz, "rt_bar_show_far_cell")
+              asm.jump_relative(:nz, "#{prefix}_far_cell")
               asm.load(:a, 1)
               asm.load_high(h::SVBK, :a)
               asm.load(:a, :e) # where the next cell goes: just past the last that stayed
@@ -3336,11 +3560,7 @@ module VBlank
               asm.load(:a, :d)
               asm.load([memory[FAR_CELLS] + 1], :a)
               asm.call("rt_cells_far_to_near")
-              asm.label("rt_bar_show_grid")
-              asm.load_hl_sp(2)
-              asm.load(:a, [:hl])
-              asm.jump("rt_bar_grid_in_a")
-              emit_cells_far_to_near(asm, memory)
+              asm.label("#{prefix}_done")
             end
 
             # Choosing by number. rt_place_of_choice(which, others) is which list of colours a

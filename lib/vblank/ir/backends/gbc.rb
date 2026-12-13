@@ -406,7 +406,8 @@ module VBlank
                                   effect_tempo_now: lowering.music.counts_tempo_now?,
                                   cells_shown_now: lowering.cells_shown_now?,
                                   bar_covers: lowering.bar_covers_sprites?, tile_loads: lowering.loads_sprite_tiles?,
-                                  walks_colors: lowering.walks_colors?, grids_kept: lowering.reserves_grid_kept?)
+                                  walks_colors: lowering.walks_colors?, grids_kept: lowering.reserves_grid_kept?,
+                                  shadow_map: lowering.shadow_map?)
           Runtime::Frame.reserve_last_pass(memory) if cache.plan.keeps_last_pass_number?
           game = lowering.sections
           runs = lowering.run_uploads
@@ -431,7 +432,8 @@ module VBlank
                                              far_words: lowering.reads_far_words?,
                                              walks_colors: lowering.walks_colors?,
                                              sprite_roles: lowering.sprite_roles,
-                                             shadow_map: lowering.shadow_map?)
+                                             shadow_map: lowering.shadow_map?,
+                                             drops_cells: lowering.drops_cells_on_put_up?)
           data = [*lowering.art.sections, *(lowering.music.any? ? lowering.music.sections : []), *clips&.sections]
           Lowered.new(lowering: lowering, memory: memory, sections: runtime + game + data)
         end
