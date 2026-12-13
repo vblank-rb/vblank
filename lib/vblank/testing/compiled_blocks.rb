@@ -16,6 +16,16 @@ module VBlank
       DIRECTORIES = %w[
         test/all
         test/all/tools
+        test/all/vblank/builder/test_draw_in_order.rb
+        test/all/vblank/builder/test_repeat.rb
+        test/all/vblank/builder/test_timer.rb
+        test/all/vblank/builder/test_sprite_animation.rb
+        test/all/vblank/builder/test_computer_controls.rb
+        test/all/vblank/builder/test_hide_sprites.rb
+        test/all/vblank/builder/test_computed_tilemap.rb
+        test/all/vblank/builder/test_random.rb
+        test/all/vblank/builder/test_runtime_rect_size.rb
+        test/all/vblank/builder/test_screen_spot.rb
         test/all/vblank/builder/test_data_pack_vblank_layout.rb
         test/all/vblank/builder/test_tiled_background.rb
         test/all/vblank/builder/test_text_two_colors.rb
@@ -99,7 +109,7 @@ module VBlank
       # build), and handed back as the last round ran it.
       private def settled(block)
         game = VBlank.game_block(block, plain_ruby: :compiled)
-        Cartridge::EvaluatedGame.new(game).settled_block
+        Cartridge::EvaluatedGame.new(game, options: @build_options).settled_block
       end
 
       # A block written in a covered test folder, on a builder that is not on the compiler yet.

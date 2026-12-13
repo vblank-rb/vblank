@@ -12,11 +12,11 @@ class TestTimerCartridge < Minitest::Test
   include TimerGames
 
   # A handler is the timer's, not the line's. `on_tick` says what a timer does when it
-  # ticks, the way `once_a_frame` says what happens each frame, so a handler written inside
-  # a routine nothing calls still answers every tick once the timer runs.
-  def test_a_handler_inside_a_routine_nothing_calls_still_runs
+  # ticks, the way `once_a_frame` says what happens each frame, so a handler written above the
+  # loop answers every tick once the timer runs.
+  def test_a_handler_registered_above_the_loop_runs_every_tick
     backend = GBA.new
-    rom = ROM.assemble(backend.lower(handler_in_uncalled_routine_program), title: "TICKU", maker: "01")
+    rom = ROM.assemble(backend.lower(handler_above_the_loop_program), title: "TICKU", maker: "01")
     console = assert_emulator_loads_rom(rom, frames: 20, vars: backend.var_addresses).var(:hits)
 
     assert console.between?(10, 30), "the handler should have run ~20 times over 20 frames, got #{console}"

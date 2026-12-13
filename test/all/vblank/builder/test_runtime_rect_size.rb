@@ -32,7 +32,7 @@ class TestRuntimeRectSize < Minitest::Test
       screen :bitmap, tear_free: tear_free
       var :h, height
       clear_screen :blue
-      draw_rect_at x, 20, 20, :h, Color.resolve(:red)
+      draw_rect_at x, 20, 20, :h, :red
       wait_vblank if tear_free
       halt
     end
@@ -101,7 +101,7 @@ class TestRuntimeRectSize < Minitest::Test
       cell = var :cell, 5
       var :h, 12
       clear_screen :blue
-      draw_rect_at (cell * times) + offset, 20, 20, :h, Color.resolve(:red)
+      draw_rect_at (cell * times) + offset, 20, 20, :h, :red
       wait_vblank
       halt
     end
@@ -135,7 +135,7 @@ class TestRuntimeRectSize < Minitest::Test
       screen :bitmap, tear_free: true
       var :h, 40
       clear_screen :blue
-      draw_rect_at x, 20, width, :h, Color.resolve(:red)
+      draw_rect_at x, 20, width, :h, :red
       wait_vblank
       halt
     end
@@ -174,7 +174,7 @@ class TestRuntimeRectSize < Minitest::Test
       game_loop do
         clear_screen :blue
         h -= 1
-        draw_rect_at 40, 20, 20, :h, Color.resolve(:red)
+        draw_rect_at 40, 20, 20, :h, :red
       end
     end
 
@@ -191,7 +191,7 @@ class TestRuntimeRectSize < Minitest::Test
       game_loop do
         clear_screen :blue
         h -= 1
-        draw_rect_at 40, 20, 20, :h, Color.resolve(:red)
+        draw_rect_at 40, 20, 20, :h, :red
       end
     end
 
@@ -206,7 +206,7 @@ class TestRuntimeRectSize < Minitest::Test
       base = var :base, 10
       top = var :top, 20
       clear_screen :blue
-      draw_rect_at base * 4, top + 5, 20, base * 3, Color.resolve(:red)
+      draw_rect_at base * 4, top + 5, 20, base * 3, :red
       halt
     end
 
@@ -252,7 +252,7 @@ class TestRuntimeRectSize < Minitest::Test
       screen :bitmap, tear_free: tear_free
       var :w, width
       clear_screen :blue
-      draw_rect_at x, 20, :w, 6, Color.resolve(:red)
+      draw_rect_at x, 20, :w, 6, :red
       wait_vblank if tear_free
       halt
     end
@@ -314,7 +314,7 @@ class TestRuntimeRectSize < Minitest::Test
         program = build do
           screen :bitmap, tear_free: true
           clear_screen :blue
-          draw_rect_at x, 20, width, 4, Color.resolve(:red)
+          draw_rect_at x, 20, width, 4, :red
           wait_vblank
           halt
         end
@@ -338,7 +338,7 @@ class TestRuntimeRectSize < Minitest::Test
       game_loop do
         clear_screen :blue
         w -= 1
-        draw_rect_at 41, 20, :w, 6, Color.resolve(:red)
+        draw_rect_at 41, 20, :w, 6, :red
       end
     end
 
@@ -353,7 +353,7 @@ class TestRuntimeRectSize < Minitest::Test
       clear_screen :blue
       w = var :w, 3
       h = var :h, 5
-      draw_rect_at 41, 20, w * 3, h + 2, Color.resolve(:red)
+      draw_rect_at 41, 20, w * 3, h + 2, :red
       halt
     end
 

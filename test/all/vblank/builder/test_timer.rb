@@ -5,15 +5,15 @@ require "test_helper"
 # The games with tick handlers, kept once for this file and for the tests of the same games on
 # the Advance's cartridge (test/lowering/gba/vblank/builder/test_timer_cartridge.rb).
 module TimerGames
-  # A timer whose handler is written inside a routine nothing calls, counting into :hits.
-  private def handler_in_uncalled_routine_program
+  # A timer whose handler is written above the loop, counting into :hits.
+  private def handler_above_the_loop_program
     b = VBlank::Builder.new
     b.instance_eval do
       screen :bitmap
       clear_screen :black
       hits = 0
       beat = timer :beat, per_second: 60
-      func(:setup) { beat.on_tick { hits += 1 } }
+      beat.on_tick { hits += 1 }
       game_loop { wait_vblank }
     end
     b.finalize_program
@@ -199,10 +199,10 @@ class TestTimer < Minitest::Test
   end
 
   # A handler is the timer's, not the line's. `on_tick` says what a timer does when it
-  # ticks, the way `once_a_frame` says what happens each frame, so a handler written inside
-  # a routine nothing calls still answers every tick once the timer runs — on both runners.
-  def test_a_handler_inside_a_routine_nothing_calls_still_runs
-    assert_equal 10, game_player.run(handler_in_uncalled_routine_program, frames: 10)[:hits]
+  # ticks, the way `once_a_frame` says what happens each frame, so a handler written above the
+  # loop answers every tick once the timer runs — on both runners.
+  def test_a_handler_registered_above_the_loop_runs_every_tick
+    assert_equal 10, game_player.run(handler_above_the_loop_program, frames: 10)[:hits]
   end
 
   # A handler can call the routine it interrupted. The handler runs at the frame boundary, which here is

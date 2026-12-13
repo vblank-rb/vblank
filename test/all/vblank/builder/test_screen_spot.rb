@@ -24,12 +24,12 @@ class TestScreenSpot < Minitest::Test
       var :height, screen_height
       answers = numbers.each_index.map { |k| [var(:"x#{k}", -1), var(:"y#{k}", -1), var(:"behind#{k}", -1)] }
       game_loop do
-        numbers.zip(answers).each do |number, (x, y, behind)|
+        numbers.each_with_index do |number, k|
           spot = screen_spot(:marks, number, seen_by: eye)
-          x.store!(spot.x)
-          y.store!(spot.y)
-          behind.store!(0)
-          behind.store!(1) if spot.behind?
+          answers[k][0].store!(spot.x)
+          answers[k][1].store!(spot.y)
+          answers[k][2].store!(0)
+          answers[k][2].store!(1) if spot.behind?
         end
       end
     end

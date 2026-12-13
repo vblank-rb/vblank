@@ -26,7 +26,7 @@ class TestHideSprites < Minitest::Test
       end
       passes = var :passes, 0
       sprite :hero, at: TestHideSprites::HERO
-      draw_text "HI", *TestHideSprites::TEXT, :white
+      draw_text "HI", 100, 40, :white
       game_loop do
         passes += 1
         hide_sprites if passes == TestHideSprites::CALLED_ON

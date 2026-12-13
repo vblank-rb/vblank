@@ -160,7 +160,7 @@ class TestRandom < Minitest::Test
     i = interpret do
       seed 1
       draws = Array.new(10) { |k| var :"v#{k}", 0 }
-      10.times { |k| draws[k] = rand(1..6) }
+      10.times { |k| draws[k].store!(rand(1..6)) }
     end
     (0...10).each { |k| assert_includes 1..6, i[:"v#{k}"], "rand(1..6) out of range" }
   end
@@ -193,7 +193,7 @@ class TestRandom < Minitest::Test
       seed 1
       never = var :never, 0
       always = var :always, 0
-      10.times do
+      repeat 10 do
         never += 1 if chance(0)
         always += 1 if chance(100)
       end
@@ -206,7 +206,7 @@ class TestRandom < Minitest::Test
     i = interpret do
       seed 777
       hits = var :hits, 0
-      100.times { hits += 1 if chance(50) }
+      repeat(100) { hits += 1 if chance(50) }
     end
     # Deterministic given the seed, but assert a band so the test states the intent
     # (roughly half) rather than pinning an incidental exact count.

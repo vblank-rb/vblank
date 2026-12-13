@@ -147,7 +147,7 @@ class TestRepeat < Minitest::Test
         last = 0
         repeat(12,stop_when: (last * 3) > 25) do |i|
           rising += (i * 3) + 1
-          record_statement(VBlank::IR::Build.next_repeat) if i == 4
+          next if i == 4
           falling += 1000 + (i * -7)
           twice += (i * 3) - (i * -7) if i > 2
           last = i

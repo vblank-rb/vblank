@@ -693,7 +693,7 @@ class TestDrawInOrder < Minitest::Test
       green = sprite :block_green, at: [at[0] + 4, at[1]]
       round = var :round, 0
       draw_in_order red, green, take_turns: :first, by: round
-      game_loop { round += 2 }
+      game_loop { round.store!(round + 2) }
     end
 
     seen = (1..3).map { |frames| game_player.run(prog, frames: frames + framework_drawing_lag).screen.pixel(*RED_GREEN) }

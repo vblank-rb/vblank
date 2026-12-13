@@ -64,14 +64,6 @@ class TestComputedTilemap < Minitest::Test
 
   SHEET = VBlank.root.join("examples/assets/tiles.png").to_s # brick = tile 1, floor = tile 2
 
-  # A tileset of +count+ tiles keyed 0, 1, 2… — bigger than any alphabet, which is the
-  # whole point of it. Each tile is its own shade so no two can be confused on screen.
-  private def big_tileset(builder, count)
-    count.times { |n| solid_tile(builder, :"tile_#{n}", VBlank::Graphics::Color.rgb(n % 32, 0, 0)) }
-    keyed = (0...count).to_h { |n| [n, :"tile_#{n}"] }
-    builder.tiles(:many, keyed)
-  end
-
   private def checker_program
     b = Builder.new
     b.instance_eval do
@@ -211,9 +203,13 @@ class TestComputedTilemap < Minitest::Test
 
   def test_a_key_the_tileset_does_not_have_is_a_friendly_error
     b = Builder.new
-    numbered_tileset(b)
     err = assert_raises(ArgumentError) do
-      b.instance_eval { background :oops, tiles: :room, map: [[0, 7]] }
+      b.instance_eval do
+        image(:tile_red, "#" => :red) { "####\n####\n####\n####" }
+        image(:tile_blue, "#" => :blue) { "####\n####\n####\n####" }
+        tiles :room, 0 => :tile_red, 1 => :tile_blue
+        background :oops, tiles: :room, map: [[0, 7]]
+      end
     end
     assert_match(/not in tileset/, err.message)
     assert_match(/7/, err.message, "the error names the key that is not there")
@@ -224,9 +220,17 @@ class TestComputedTilemap < Minitest::Test
   # fact the reader came for.
   def test_a_big_tilesets_error_says_how_many_tiles_it_has_rather_than_naming_them_all
     b = Builder.new
-    big_tileset(b, 100)
+    shades = Array.new(100) { |n| VBlank::Graphics::Color.rgb(n % 32, 0, 0) }
     err = assert_raises(ArgumentError) do
-      b.instance_eval { background :oops, tiles: :many, map: [[500]] }
+      b.instance_eval do
+        keyed = {}
+        100.times do |n|
+          image(:"tile_#{n}", "#" => shades[n]) { "####\n####\n####\n####" }
+          keyed[n] = :"tile_#{n}"
+        end
+        tiles :many, keyed
+        background :oops, tiles: :many, map: [[500]]
+      end
     end
     assert_match(/500 is not in tileset :many/, err.message)
     assert_match(/has 100 tiles/, err.message)
@@ -235,9 +239,13 @@ class TestComputedTilemap < Minitest::Test
 
   def test_a_ragged_grid_of_keys_is_a_friendly_error
     b = Builder.new
-    numbered_tileset(b)
     err = assert_raises(ArgumentError) do
-      b.instance_eval { background :ragged, tiles: :room, map: [[0, 1, 0], [1, 0]] }
+      b.instance_eval do
+        image(:tile_red, "#" => :red) { "####\n####\n####\n####" }
+        image(:tile_blue, "#" => :blue) { "####\n####\n####\n####" }
+        tiles :room, 0 => :tile_red, 1 => :tile_blue
+        background :ragged, tiles: :room, map: [[0, 1, 0], [1, 0]]
+      end
     end
     assert_match(/same length/, err.message)
   end
