@@ -584,6 +584,19 @@ module VBlank
           core_method?(receiver, :tap, Kernel)
       end
 
+      # Is +node+ `then` (or `yield_self`) given a block, on a number, a text, an Array or an object
+      # of the game's, which Kernel answers?
+      def then_of_value?(node, receiver)
+        %i[then yield_self].include?(node.name) && node.arguments.nil? && core_method?(receiver, node.name, Kernel)
+      end
+
+      # `value.then { |it| ... }` at +node+: the block walked once, handed the value, and what the
+      # block gives is the answer.
+      def then_of_value(node, value, block)
+        given = own_block_at(block, node.name)
+        given.walk.walk_own_block(given, self, [value], node, wanted: true)
+      end
+
       # `object.tap { |it| ... }` at +node+, on an object the game made or a number: the block
       # walked once, handed the object, which is the answer, so what it changes shows through every
       # name.
@@ -640,6 +653,7 @@ module VBlank
         receiver = scene_or_game(node, receiver, node.name) if receiver.is_a?(DSL::Scene)
         return once(node) if node.receiver && once_on_builder?(node, receiver)
         return tapped(node, receiver, block) if tap_of_object?(node, receiver)
+        return then_of_value(node, receiver, block) if then_of_value?(node, receiver)
         return verb_with_block(node, receiver, block) if block_verb?(receiver, node.name)
         return both_now_sides(node, receiver, block) if library_walk? && both_now_sides_asked?(node, receiver)
         if library_walk? && !receiver.equal?(@builder) && !walked_library_method_on?(node, receiver) && known_walk_receiver?(node, receiver)
