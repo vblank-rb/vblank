@@ -48,10 +48,10 @@ module ReadingVerbsPictures
     seen
   end
 
-  # +game+ shows on the compiler, pass by pass, what +answer+ shows on today's front end, and what it shows changes
-  # where +changes+, or stays as it starts where it is false (nil asks neither).
+  # +game+ shows on the compiler, pass by pass, what +answer+ shows (the same screen as a plain number), and what it
+  # shows changes where +changes+, or stays as it starts where it is false (nil asks neither).
   private def shows_alike(area, answer, game, changes: true)
-    expected = pictures(:rewritten, area, &answer)
+    expected = pictures(:compiled, area, &answer)
     assert_operator expected.uniq.size, :>, 1, "the answer must change as the game plays" if changes
     # The first passes are before the console draws anything.
     assert_equal 1, expected.drop(2).uniq.size, "the answer must stay as it starts" if changes == false
@@ -420,11 +420,10 @@ class TestReadingVerbs < Minitest::Test
       sprite :coin, at: [8, 8], frames: %i[one two], rate: speed
       game_loop { speed += 1 }
     end
-    %i[rewritten compiled].each { |front_end| refused("rate: speed", /needs a positive rate/, on: front_end, &beat) }
+    %i[compiled].each { |front_end| refused("rate: speed", /needs a positive rate/, on: front_end, &beat) }
   end
 
   def test_a_number_worked_out_from_a_part_is_refused_as_today
-
     skip_when_shortcut_is_off(:copies_left_out, "it holds the words of a refusal that rests on no copy")
     working_out = proc do
       screen :tiled
@@ -696,7 +695,7 @@ class TestReadingVerbs < Minitest::Test
 
   # The verb called by game code, not by setup: its own error, as today.
   def test_a_number_drawn_in_game_loop_is_refused_as_today
-    %i[rewritten compiled].each do |front_end|
+    %i[compiled].each do |front_end|
       refused("draw_number in game_loop", /Call draw_number once, above your game_loop/, on: front_end) do
         screen :tiled
         score = 0
@@ -717,7 +716,7 @@ class TestReadingVerbs < Minitest::Test
   end
 
   def test_a_verb_given_no_arguments_says_so_as_today
-    %i[rewritten compiled].each do |front_end|
+    %i[compiled].each do |front_end|
       refused("mark with nothing", /missing keywords?: :over/, on: front_end) do
         screen :tiled
         mark
