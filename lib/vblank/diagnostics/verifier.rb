@@ -495,6 +495,13 @@ module VBlank
         @probe.read8(address)
       end
 
+      # A Color's switchable half of work memory read in one bank, whichever the console has in view
+      # (Probe#read_work_bank): what the runtime keeps in a bank of its own.
+      def work_bank_bytes(bank, address, count)
+        ensure_rendered!
+        @probe.read_work_bank(bank, address, count)
+      end
+
       # The save chip as it is now, as an IR::SaveImage the size the chip is — which is what
       # turning the console off leaves. Hand it to another run's `save:` to turn it on again.
       #

@@ -653,6 +653,16 @@ module RubyGBAEmulator
       @core.bus_read_bytes(address, count)
     end
 
+    # A Game Boy Color's switchable half of work memory (0xD000 to 0xDFFF) read in the bank
+    # +bank+ (1 to 7), whatever bank the console has in view. For a test of what a runtime keeps
+    # in a bank of its own.
+    #
+    # @return [String] +count+ bytes, binary
+    def read_work_bank(bank, address, count)
+      ensure_open!
+      @core.work_bank_bytes(bank, address, count)
+    end
+
     # The same stretch as whole numbers — +count+ words, each four bytes, little-endian.
     # What a run of variables or a pool's column reads as.
     #

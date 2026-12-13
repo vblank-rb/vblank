@@ -1272,6 +1272,39 @@ mgba_core_bus_read_bytes(VALUE self, VALUE addr, VALUE count)
     return out;
 }
 
+/* Core#work_bank_bytes(bank, address, count)                 */
+/*                                                            */
+/* A Color's work memory half at 0xD000 to 0xDFFF read in one */
+/* named bank (Pan Docs, "CGB Registers: FF70 SVBK"), whatever */
+/* SVBK holds. For a test of what a game's runtime keeps in a */
+/* bank of its own, such as a copy of a background map.       */
+/* ---------------------------------------------------------- */
+
+static VALUE
+mgba_core_work_bank_bytes(VALUE self, VALUE bank, VALUE addr, VALUE count)
+{
+    struct mgba_core *mc = get_mgba_core(self);
+    uint32_t address = (uint32_t)NUM2UINT(addr);
+    long wanted = NUM2LONG(count);
+    int segment = NUM2INT(bank);
+    VALUE out;
+    uint8_t *bytes;
+    long i;
+
+    if (mc->core->platform(mc->core) != mPLATFORM_GB) {
+        rb_raise(rb_eArgError, "work memory banks are the Game Boy Color's");
+    }
+    if (segment < 0 || segment > 7 || address < GB_BANKED_WORK_RAM_START || address + wanted - 1 > GB_BANKED_WORK_RAM_END || wanted <= 0) {
+        rb_raise(rb_eArgError, "bank %d, %ld bytes from 0x%X is not inside 0xD000 to 0xDFFF of a bank 0 to 7", segment, wanted, address);
+    }
+    out = rb_str_new(NULL, wanted);
+    bytes = (uint8_t *)RSTRING_PTR(out);
+    for (i = 0; i < wanted; i++) {
+        bytes[i] = (uint8_t)mc->core->rawRead8(mc->core, address + (uint32_t)i, segment);
+    }
+    return out;
+}
+
 /* Core#bus_write32(address, value)                          */
 /* Write four bytes (little-endian) to the GBA address bus.  */
 /*                                                           */
@@ -5506,6 +5539,7 @@ Init_ruby_gba_emulator_ext(void)
     rb_define_method(cCore, "bus_read16",   mgba_core_bus_read16, 1);
     rb_define_method(cCore, "bus_read32",   mgba_core_bus_read32, 1);
     rb_define_method(cCore, "bus_read_bytes", mgba_core_bus_read_bytes, 2);
+    rb_define_method(cCore, "work_bank_bytes", mgba_core_work_bank_bytes, 3);
     rb_define_method(cCore, "bus_write32",  mgba_core_bus_write32, 2);
     rb_define_method(cCore, "step",          mgba_core_step, 0);
     rb_define_method(cCore, "global_cycles", mgba_core_global_cycles, 0);

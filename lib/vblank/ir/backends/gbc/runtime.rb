@@ -112,13 +112,15 @@ module VBlank
           # (Lowering#clamps_to_floor?). +far_words+ means it reads a picked cell from a banked table
           # (Lowering#reads_far_words?). +walks_colors+ is as for #reserve. +sprite_roles+ is how many
           # bytes of a sprite's on, scene and pose it reads (GBC::NarrowVariables::Roles), whole when none.
+          # +shadow_map+ means it keeps a copy of each map in work memory (Lowering::Picture#shadow_map?), which every
+          # cell it changes and every map put up is stored into (Picture::SHADOW_BANK).
           def sections(memory, main:, art:, music_level: nil, songs: false, music: nil, frame_begins: nil, runs: [],
                        drawn_palettes: nil, big_maps: nil, together: false, bar_rows: nil, bar_maps: false, clips: nil,
                        count_at: nil, banked_colors: false, fills: false, queues: false, half_queues: false,
                        queue_sets: false, half_queue_sets: false,
                        sprites_over_picture: false, indexes_in_banks: false, byte_divides: false, saves: false, save_list_moves: false, list_packs: false,
                        clamps_outside: false, clamps_to_floor: false, far_words: false, walks_colors: false,
-                       sprite_roles: nil)
+                       sprite_roles: nil, shadow_map: false)
             # A game whose songs are kept in banks notes every bank the runtime puts in view, for the
             # music player to put back (SM83#select_rom_bank, Music::BANK_NOTED); one that plays a
             # recording writes down every bank put in view, for the timer to put back (Runtime::Clips).
@@ -142,7 +144,7 @@ module VBlank
                                       backdrop: art.first_screen_backdrop, banked_colors: banked_colors,
                                       first_kept_list: art.first_kept_list, tall_pieces: art.tall_pieces?,
                                       sprites_over_picture: sprites_over_picture, indexes_in_banks: indexes_in_banks,
-                                      walks_colors: walks_colors)
+                                      walks_colors: walks_colors, shadow_map: shadow_map)
             BigMaps.emit(asm, memory, buffer: big_maps&.first, staged: big_maps&.last, repeats: art.big_maps_repeat?)
             Paint.emit(asm, memory, painting: art.painting?, map_count: art.square_maps.length, bar: !bar_rows.nil?)
             Sound.emit(asm, memory)

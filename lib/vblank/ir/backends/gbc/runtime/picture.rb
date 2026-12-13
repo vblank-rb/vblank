@@ -93,6 +93,17 @@ module VBlank
             FAR_CELLS_BANK = 5
             FAR_CELLS_AT = Memory::HIGH_START
             FAR_CELLS_END = Memory::HIGH_END
+            # The shadow of the background maps (Lowering::Picture#shadow_map?): a copy of each
+            # map's cells in work memory, in a bank of its own so the far list's bank stays put.
+            # It is at the switchable half's start in that bank: the background's tiles first (1024
+            # bytes, 32 cells a row), then the window's, then each map's colours SHADOW_COLORS_FROM
+            # on from its tiles. So a cell's place in the shadow is its place in the console's grid
+            # plus SHADOW_OFFSET, for either map (0x9800 and 0x9C00), and its colours
+            # SHADOW_COLORS_FROM further on.
+            SHADOW_BANK = 6
+            SHADOW_AT = 0xD000
+            SHADOW_COLORS_FROM = 0x800
+            SHADOW_OFFSET = SHADOW_AT - Console::GBCHardware::TILE_MAP0
             # A background bent row by row (`scroll_each_row`): how far each of the screen's rows
             # sits along, worked out once a pass into a table of the bend's own (the lowering keeps
             # one for each bend) and shown from BENDS in the frame after, as the scroll is.
@@ -257,7 +268,8 @@ module VBlank
             def emit(asm, memory, sprite_tiles:, background_tiles:, runs: [], drawn_palettes: nil, lends: false,
                      palettes_in_use:, groups: false, bar_rows: nil, bar_maps: false, rooms: false,
                      room_colors: false, lent_families: false, backdrop: nil, banked_colors: false, first_kept_list: nil,
-                     tall_pieces: false, sprites_over_picture: false, indexes_in_banks: false, walks_colors: false)
+                     tall_pieces: false, sprites_over_picture: false, indexes_in_banks: false, walks_colors: false,
+                     shadow_map: false)
               emit_start(asm, memory, sprite_tiles: sprite_tiles, background_tiles: background_tiles,
                                       drawn_palettes: drawn_palettes, bar: !bar_rows.nil?, backdrop: backdrop,
                                       tall_pieces: tall_pieces)
@@ -272,8 +284,13 @@ module VBlank
               emit_lend_colors(asm, memory, drawn_palettes, families: lent_families,
                                                             first_kept: (first_kept_list if lends == :by_scene),
                                                             kept_in_bank: indexes_in_banks) if lends
-              emit_background(asm, memory, bar: !bar_rows.nil?, grids_in_bank: indexes_in_banks)
-              emit_bar(asm, memory, bar_rows, grids_in_bank: indexes_in_banks) if bar_rows
+              emit_background(asm, memory, bar: !bar_rows.nil?, grids_in_bank: indexes_in_banks, shadow: shadow_map)
+              emit_bar(asm, memory, bar_rows, grids_in_bank: indexes_in_banks, shadow: shadow_map) if bar_rows
+              if shadow_map
+                emit_shadow_rows(asm)
+                emit_shadow_fill(asm, memory, memory[MAP_JOB], "rt_shadow_fill", SHADOW_AT)
+                emit_shadow_fill(asm, memory, memory[BAR_JOB], "rt_bar_shadow_fill", SHADOW_AT + 1024) if bar_rows
+              end
               emit_bar_covers(asm, memory) if memory.reserved?(BAR_COVERS)
               emit_bar_show(asm, memory) if bar_maps
               emit_choices(asm, memory)
@@ -1765,7 +1782,7 @@ module VBlank
             # A grid with a cell changed is no longer the one declared, so the next put up of it puts
             # it up again (GRID_UP), as declared.
             def emit_background_cell(asm, memory, label: "rt_background_cell", grid: Console::GBCHardware::TILE_MAP0,
-                                     up: memory[GRID_UP])
+                                     up: memory[GRID_UP], shadow: false)
               h = Console::GBCHardware
               arg = ->(i) { Calls.arg(memory, i, 4) }
               asm.label(label)
@@ -1811,6 +1828,7 @@ module VBlank
               # BC the cell, which stays in BC to the end, so a status bar's text, a cell a letter,
               # is never written into quick memory and read back.
               asm.label("#{label}_at_hl")
+              emit_shadow_store(asm) if shadow
               asm.load(:a, 0xFF)
               asm.load([up], :a)
               if memory.reserved?(CELL_SHOWN_NOW)
@@ -2054,22 +2072,97 @@ module VBlank
             # no game shows a cell now.
             def emit_grid_put_up_noted(asm, memory)
               return unless memory.reserved?(CELL_SHOWN_NOW)
-            
+
               asm.load(:a, [memory[CELL_SHOWN_NOW]])
               asm.or_a(GRID_PUT_UP_PENDING)
               asm.load([memory[CELL_SHOWN_NOW]], :a)
             end
-            
+
             # The grid is all up and the cells noted since are about to be written: cells shown now go straight
             # in again. Leaves A changed, which rt_picture_cells loads anyway.
             def emit_grid_put_up_done(asm, memory)
               return unless memory.reserved?(CELL_SHOWN_NOW)
-            
+
               asm.load(:a, [memory[CELL_SHOWN_NOW]])
               asm.and_a(~GRID_PUT_UP_PENDING & 0xFF)
               asm.load([memory[CELL_SHOWN_NOW]], :a)
             end
-            
+
+            # The cell at HL (a place in the console's grid), its tile in C and its colours in B,
+            # stored in the shadow (SHADOW_BANK) as well as noted for the blank: the bank is put in
+            # view for the two stores and the game's bank back. Keeps BC and HL; leaves A and DE
+            # changed.
+            def emit_shadow_store(asm)
+              h = Console::GBCHardware
+              asm.push(:hl)
+              asm.load(:a, SHADOW_BANK)
+              asm.load_high(h::SVBK, :a)
+              asm.load(:de, SHADOW_OFFSET)
+              asm.add_hl(:de)
+              asm.load([:hl], :c)
+              asm.load(:de, SHADOW_COLORS_FROM)
+              asm.add_hl(:de)
+              asm.load([:hl], :b)
+              asm.load(:a, 1)
+              asm.load_high(h::SVBK, :a)
+              asm.pop(:hl)
+            end
+
+            # rt_shadow_fill, rt_bar_shadow_fill: the grid just put up, copied into its shadow, as
+            # many rows as the put-up reaches (the job's first byte): each row's 32 tiles, then its
+            # 32 cells' colours (a grid in the cartridge is its tiles, 1024 bytes, then its
+            # colours). The shadow is in work memory, which the console's own copy cannot write, so
+            # the processor copies it. The put-up job (MAP_JOB, BAR_JOB) is read as the blank's copy
+            # reads it. Returns to the game's bank.
+            def emit_shadow_fill(asm, memory, job, label, at)
+              h = Console::GBCHardware
+              asm.label(label)
+              asm.load(:a, [job])
+              asm.and_a(:a)
+              asm.ret(:z)
+              asm.load(:c, :a) # the rows
+              asm.load(:a, [job + 5])
+              asm.select_rom_bank
+              asm.load(:a, [job + 1])
+              asm.load(:l, :a)
+              asm.load(:a, [job + 2])
+              asm.load(:h, :a)
+              asm.load(:a, SHADOW_BANK)
+              asm.load_high(h::SVBK, :a)
+              asm.push(:hl)
+              asm.load(:de, at)
+              asm.load(:b, :c)
+              asm.call("rt_shadow_rows")
+              asm.pop(:hl)
+              asm.load(:de, 1024)
+              asm.add_hl(:de)
+              asm.load(:de, at + SHADOW_COLORS_FROM)
+              asm.load(:b, :c)
+              asm.call("rt_shadow_rows")
+              asm.load(:a, 1)
+              asm.load_high(h::SVBK, :a)
+              asm.jump("rt_bank_back")
+            end
+
+            # rt_shadow_rows(B rows, HL from, DE to): rows of 32 bytes copied. The place it goes is
+            # a multiple of 32, so a row's low byte never carries into the high one before its last
+            # byte: the first 31 step on by the low byte alone (5 cycles a byte, with the two
+            # loads).
+            def emit_shadow_rows(asm)
+              asm.label("rt_shadow_rows")
+              31.times do
+                asm.load(:a, [:hli])
+                asm.load([:de], :a)
+                asm.inc(:e)
+              end
+              asm.load(:a, [:hli])
+              asm.load([:de], :a)
+              asm.inc(:de)
+              asm.dec(:b)
+              asm.jump_relative(:nz, "rt_shadow_rows")
+              asm.ret
+            end
+
             # A cell into CELLS, which has room for it: A how many it holds, HL where the cell goes,
             # BC the cell. The last thing rt_background_cell does.
             def emit_cell_push_near(asm, memory)
@@ -2409,14 +2502,15 @@ module VBlank
               asm.jump("rt_background_put_up")
             end
 
-            def emit_background(asm, memory, bar: false, grids_in_bank: false)
+            def emit_background(asm, memory, bar: false, grids_in_bank: false, shadow: false)
               h = Console::GBCHardware
-              emit_background_cell(asm, memory)
+              emit_background_cell(asm, memory, shadow: shadow)
               emit_cells_write_now(asm, memory)
               emit_cells_far(asm, memory)
               # ...and one of a status bar's, in the window's grid (#emit_bar).
               if bar
-                emit_background_cell(asm, memory, label: "rt_bar_cell", grid: h::TILE_MAP1, up: memory[BAR] + BAR_UP)
+                emit_background_cell(asm, memory, label: "rt_bar_cell", grid: h::TILE_MAP1, up: memory[BAR] + BAR_UP,
+                                                    shadow: shadow)
               end
               emit_background_put_up_kept(asm, memory) if memory.reserved?(GRID_KEPT)
               asm.label("rt_background_put_up_unscrolled")
@@ -2467,6 +2561,7 @@ module VBlank
               asm.load([memory[GRID_ROWS] + GRID_ROWS_REACHED], :a)
               asm.load(:a, :b)
               asm.load([memory[GRID_ROWS]], :a)
+              asm.call("rt_shadow_fill") if shadow
               emit_grid_put_up_noted(asm, memory)
               asm.load_high(:a, h::LCDC) # with the screen off it goes in now
               asm.bit(7, :a)
@@ -2820,7 +2915,7 @@ module VBlank
             # rt_place_bar(top): its top at +top+, kept between 0 and the bottom of the screen.
             # rt_bar_take_down: the window off, for a screen with no bar; and its grid forgotten too
             # when the kind of screen changes, since a painted screen keeps its own grid there.
-            def emit_bar(asm, memory, rows, grids_in_bank: false)
+            def emit_bar(asm, memory, rows, grids_in_bank: false, shadow: false)
               h = Console::GBCHardware
               top = Calls.arg(memory, 0, 1)
               kept = memory.reserved?(BAR_KEPT)
@@ -2868,6 +2963,7 @@ module VBlank
               asm.load([memory[BAR_JOB] + 4], :a)
               asm.load(:a, rows)
               asm.load([memory[BAR_JOB]], :a)
+              asm.call("rt_bar_shadow_fill") if shadow
               emit_grid_put_up_noted(asm, memory)
               asm.load_high(:a, h::LCDC) # with the screen off it goes in now
               asm.bit(7, :a)

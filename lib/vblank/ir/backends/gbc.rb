@@ -430,7 +430,8 @@ module VBlank
                                              clamps_to_floor: lowering.clamps_to_floor?,
                                              far_words: lowering.reads_far_words?,
                                              walks_colors: lowering.walks_colors?,
-                                             sprite_roles: lowering.sprite_roles)
+                                             sprite_roles: lowering.sprite_roles,
+                                             shadow_map: lowering.shadow_map?)
           data = [*lowering.art.sections, *(lowering.music.any? ? lowering.music.sections : []), *clips&.sections]
           Lowered.new(lowering: lowering, memory: memory, sections: runtime + game + data)
         end
