@@ -278,4 +278,53 @@ class TestPlainRubyAnswersMoved < Minitest::Test
 
     assert_equal 4, player[:shown]
   end
+
+  # Ruby works out a slot target's index before the right side is written to anything, so
+  # `xs[i], i = 7, 0` writes slot 1 and then sets i.
+  def test_a_slot_index_in_a_multiple_assignment_is_worked_out_before_the_writes
+    player = played(frames: 1) do
+      xs = [0, 0, 0]
+      i = 1
+      first = 9
+      second = 9
+      third = 9
+      game_loop do
+        xs[i], i = 7, 0
+        first = xs[0]
+        second = xs[1]
+        third = i
+      end
+    end
+
+    assert_equal [0, 7, 0], [player[:first], player[:second], player[:third]]
+  end
+
+  def test_minmax_of_three_numbers_the_game_changes
+    player = played(frames: 2) do
+      a = 3
+      b = 7
+      low = 0
+      high = 0
+      game_loop do
+        a += 0
+        b += 0
+        low, high = [a, a, -a].minmax
+      end
+    end
+
+    assert_equal [-3, 3], [player[:low], player[:high]]
+  end
+
+  def test_minmax_of_numbers_the_game_never_changes
+    player = played(frames: 1) do
+      a = 3
+      low = 0
+      high = 0
+      game_loop do
+        low, high = [a, a, -a].minmax
+      end
+    end
+
+    assert_equal [-3, 3], [player[:low], player[:high]]
+  end
 end

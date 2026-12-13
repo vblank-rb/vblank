@@ -49,7 +49,7 @@ module VBlank
 
       # The pure methods of an Array whose items are all numbers or nil. Of any other Array they may call
       # a game's own `<=>` or `==`, which is per-frame code.
-      ARRAY_OF_NUMBERS = %i[max min sum size length first last include? count index].freeze
+      ARRAY_OF_NUMBERS = %i[max min minmax sum size length first last include? count index].freeze
 
       # The pure methods of an Array made of words (#words?): its items' own `==`, `hash` and `<=>` are Ruby's.
       ARRAY_OF_WORDS = %i[== != eql? include? index count first last dig join & | - difference intersection union intersect? uniq tally].freeze

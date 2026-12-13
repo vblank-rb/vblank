@@ -894,7 +894,7 @@ module VBlank
         when Prism::CallTargetNode
           apply(target, settled(receiver, target), target.name, [given], {})
         when Prism::IndexTargetNode
-          apply(target, settled(receiver.first, target), :[]=, [*receiver.last, given], {})
+          apply(target, settled(receiver.first, target), :[]=, [*receiver.last.map { |index| settled(index, target) }, given], {})
         when Prism::MultiTargetNode then write_nested_targets(target, given)
         else refuse_not_built!(target, "`#{target.slice}` in a multiple assignment")
         end
