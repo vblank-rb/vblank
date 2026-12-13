@@ -804,8 +804,18 @@ module VBlank
           @ruby_compiler_hoisted[name] = own
           @ruby_compiler_hoisted_shapes[shape] ||= name
           @container_stack.first.add_child(IR::Build.func(name, *body))
+          keep_a_pool_routine(name)
         end
         record(IR::Build.call(name))
+      end
+
+      # A routine hoisted out of a routine of a pool is a routine of that pool too: it works on the
+      # instance the pool is walking, as the routine it was taken from does. Without this, a call of
+      # another routine of the pool in it would be read as a call outside any walk
+      # (Builder::Composition#verify_instance_routines!).
+      def keep_a_pool_routine(name)
+        pool = instance_routines[@building_routine]
+        instance_routines[name] = pool if pool
       end
 
       # Do +children+ from index +start+ on hold +limit+ statements or more, counting those inside
