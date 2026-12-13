@@ -23,6 +23,10 @@ module VBlank
         @recording = true
       end
 
+      # What a handle's verb declares: a console's own sprite is an :object, and a painted sprite
+      # keeps the picture under it in a :backing_buffer.
+      DECLARED_WITH_HANDLE = %i[object backing_buffer].freeze
+
       # Is +answer+ a handle a verb made (a sprite, a background), as against a number or a value?
       def self.handle?(answer) = answer.class.name.to_s.start_with?("VBlank::DSL::") && !answer.is_a?(DSL::Value)
 
@@ -50,7 +54,7 @@ module VBlank
       # its verb ran, and that verb does not run again.
       def keep_declarations(funcs)
         funcs.each do |func|
-          @declarations[func.name] = func.walk.select { |node| node.kind == :object }
+          @declarations[func.name] = func.walk.select { |node| DECLARED_WITH_HANDLE.include?(node.kind) }
         end
       end
 
