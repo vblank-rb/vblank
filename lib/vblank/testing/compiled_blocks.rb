@@ -345,6 +345,31 @@ module VBlank
         test/all/vblank/effects/packs
         test/all/vblank/ir/backends/reference
         test/all/vblank/live
+        test/all/vblank/dsl/test_sound_effects.rb
+        test/all/vblank/dsl/test_background_room_cells.rb
+        test/all/vblank/diagnostics/test_instance_variable_numbers.rb
+        test/all/vblank/diagnostics/test_memory_comparison.rb
+        test/all/vblank/diagnostics/test_missing_emulator.rb
+        test/all/vblank/ir/backends/test_bend_schedule.rb
+        test/all/vblank/ir/backends/test_blocks.rb
+        test/all/vblank/ir/backends/test_build_tries.rb
+        test/all/vblank/ir/backends/test_cartridge_check.rb
+        test/all/vblank/ir/backends/test_cartridge_headless_run.rb
+        test/all/vblank/ir/backends/test_control_flow.rb
+        test/all/vblank/ir/backends/test_list_pack_blocks.rb
+        test/all/vblank/ir/backends/test_loop_count_beside_index_register.rb
+        test/all/vblank/ir/backends/test_loop_form.rb
+        test/all/vblank/ir/backends/test_lowering_plan.rb
+        test/all/vblank/ir/backends/test_measured_on_copies.rb
+        test/all/vblank/ir/backends/test_number_ranges.rb
+        test/all/vblank/ir/backends/test_number_ranges_clamps_and_walls.rb
+        test/all/vblank/ir/backends/test_number_ranges_under_tests.rb
+        test/all/vblank/ir/backends/test_palette_walk.rb
+        test/all/vblank/ir/backends/test_pool_layout.rb
+        test/all/vblank/ir/backends/test_row_bends.rb
+        test/all/vblank/ir/backends/test_run_comparison.rb
+        test/all/vblank/ir/backends/test_song_table.rb
+        test/all/vblank/ir/backends/test_variable_use.rb
         test/all/vblank/ir/test_backing_store.rb
         test/all/vblank/ir/test_blit_pose.rb
         test/all/vblank/ir/test_buttons.rb
