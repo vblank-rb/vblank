@@ -49,6 +49,11 @@ class TestSceneArrivalCopy < Minitest::Test
   # layer over its bottom half whose tiles have to count from the 16K mark at 32K.
   private def hand_over
     test = self
+    # The maps are made here, as Ruby, not by the game's scene.
+    cover_map = every_tile(1000)
+    room_map = every_tile(NEAR)
+    field_map = every_tile(FAR)
+    top_map = every_tile(TOP, blank_rows: 10)
     b = Builder.new
     b.instance_eval do
       screen :tiled
@@ -61,11 +66,11 @@ class TestSceneArrivalCopy < Minitest::Test
 
       state = var :state, 0
       pass = var :pass, 0
-      scene(:title) { background :cover, tiles: :cover, map: test.every_tile(1000) }
+      scene(:title) { background :cover, tiles: :cover, map: cover_map }
       scene(:play, loads_first: true) do
         background :ground, tiles: { near: :near, far: :far },
-                            map: { near: { room: test.every_tile(NEAR) }, far: { field: test.every_tile(FAR) } }
-        background :top, tiles: :top, map: test.every_tile(TOP, blank_rows: 10)
+                            map: { near: { room: room_map }, far: { field: field_map } }
+        background :top, tiles: :top, map: top_map
       end
       game_loop do
         pass += 1

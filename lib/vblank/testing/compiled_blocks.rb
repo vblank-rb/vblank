@@ -1268,6 +1268,10 @@ module VBlank
         test/lowering/gba/vblank/ir/backends/gba/test_view_fill_cost.rb
         test/lowering/gba/vblank/ir/backends/gba/test_vram_layout.rb
         test/lowering/gba/vblank/ir/backends/gba/test_written_slot_reads.rb
+        test/lowering/gba/vblank/ir/backends/gba/test_picture_groups_on_the_console.rb
+        test/lowering/gba/vblank/ir/backends/gba/test_pool_pictures_sent_when_shown.rb
+        test/lowering/gba/vblank/ir/backends/gba/test_scene_loads_first.rb
+        test/lowering/gba/vblank/ir/backends/gba/test_scene_arrival_copy.rb
       ].freeze
 
       # Is the +block+ written in one of DIRECTORIES?
