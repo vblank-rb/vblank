@@ -183,7 +183,8 @@ class TestTable < Minitest::Test
   # sine table can be written as plain trigonometry.
   def test_a_table_of_floats_holds_numbers_with_a_fraction
     b = Builder.new
-    t = b.instance_eval { table :halves, [0.5, -1.25] }
+    t = nil
+    b.instance_eval { t = table :halves, [0.5, -1.25] }
 
     assert_predicate t[0], :fraction?
     assert_equal 16, t[0].fraction_bits

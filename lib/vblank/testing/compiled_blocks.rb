@@ -929,6 +929,56 @@ module VBlank
         test/lowering/gba/vblank/ir/backends/gba/test_game_loop_in_routine.rb
         test/lowering/gba/vblank/ir/backends/gba/test_loop_form.rb
         test/lowering/gba/vblank/ir/backends/gba/test_still_objects.rb
+        test/all/vblank/builder/test_data_pack_layouts.rb
+        test/all/vblank/builder/test_data_pack_pieces.rb
+        test/all/vblank/cartridge/test_evaluated_game_memory.rb
+        test/all/vblank/dsl/test_background_cell_blocks.rb
+        test/all/vblank/ruby_compiler/test_background_scale.rb
+        test/all/vblank/ruby_compiler/test_block_given_in_a_pack_method.rb
+        test/all/vblank/ruby_compiler/test_block_takers.rb
+        test/all/vblank/ruby_compiler/test_data_to_h.rb
+        test/all/vblank/ruby_compiler/test_group_by_of_known_items.rb
+        test/all/vblank/ruby_compiler/test_library_record_made.rb
+        test/all/vblank/ruby_compiler/test_repeat_stop_when_reads_an_array.rb
+        test/all/vblank/ruby_compiler/test_setup_line_watch.rb
+        test/all/vblank/ruby_compiler/test_setup_loop_that_never_ends.rb
+        test/all/vblank/ruby_compiler/test_timers_reached_twice.rb
+        test/all/vblank/test_cli.rb
+        test/all/vblank/test_cli_help.rb
+        test/all/vblank/test_derived_names.rb
+        test/all/vblank/test_doc_comment_games.rb
+        test/all/vblank/test_dsl_page_examples.rb
+        test/all/vblank/test_dsl_reference.rb
+        test/all/vblank/test_effects_registry.rb
+        test/all/vblank/test_facts_kept.rb
+        test/all/vblank/test_hidden_reads.rb
+        test/all/vblank/test_list.rb
+        test/all/vblank/test_list_full_of.rb
+        test/all/vblank/test_logger.rb
+        test/all/vblank/test_method_names.rb
+        test/all/vblank/test_original_copy.rb
+        test/all/vblank/test_pager.rb
+        test/all/vblank/test_published_text_links.rb
+        test/all/vblank/test_ractor_safety.rb
+        test/all/vblank/test_ruby_before_4_1.rb
+        test/all/vblank/test_scene_presentation.rb
+        test/all/vblank/test_table.rb
+        test/all/vblank/test_verb_doc_comments.rb
+        test/interpreter/vblank/ir/backends/reference/test_reference_wide_screen.rb
+        test/interpreter/vblank/ir/backends/reference/test_save_memory_rules_interpreter.rb
+        test/interpreter/vblank/ir/backends/reference/test_turned_background_row.rb
+        test/all/vblank/dsl/test_plain_ruby_answers.rb
+        test/test_helper.rb
+        test/ruby_answers.rb
+        test/ractor_workers.rb
+        test/published_comments.rb
+        test/author_text_checks.rb
+        test/pieced_original.rb
+        test/folder_original.rb
+        test/dsl_verbs.rb
+        test/conformance_fixture.rb
+        test/compiled_program.rb
+        test/block_takers_unpacking.rb
       ].freeze
 
       # Is the +block+ written in one of DIRECTORIES?

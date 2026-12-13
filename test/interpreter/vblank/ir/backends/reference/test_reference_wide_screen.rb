@@ -23,8 +23,11 @@ class TestReferenceWideScreen < Minitest::Test
       image(:wall, "#" => :white) { "########\n" * 8 }
       tiles :set, "#" => :wall
       room = background :room, tiles: :set, map: Array.new(4) { "#" * 24 }
-      game_loop { room.scroll_to 0, 0 if pressed(:a) } if scrolling
-      game_loop {} unless scrolling
+      if scrolling
+        game_loop { room.scroll_to 0, 0 if pressed(:a) }
+      else
+        game_loop {}
+      end
     end
   end
 

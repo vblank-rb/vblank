@@ -15,6 +15,8 @@ class TestBackgroundCellBlocks < Minitest::Test
   ROWS = 6
   # Red and blue in a pattern of their own, so a cell put back in the wrong place shows.
   MAP = Array.new(ROWS) { |row| Array.new(COLS) { |col| ((col * 3) + row) % 4 < 2 ? "#" : "." }.join }.freeze
+  # The same map one character to an item, for a game that reads a cell by its row and column.
+  CELLS = MAP.map(&:chars).freeze
   FRAMES = 7
 
   # The game, a pass writing blocks by the block (+blocks+) or the same cells one by one. Pass 2
@@ -46,17 +48,17 @@ class TestBackgroundCellBlocks < Minitest::Test
           if blocks
             room.restore_cells 0, 0, 2, left + 3
           else
-            room.set_tile 0, 0, TestBackgroundCellBlocks::MAP[0][0]
-            room.set_tile 1, 0, TestBackgroundCellBlocks::MAP[0][1]
-            room.set_tile 0, 1, TestBackgroundCellBlocks::MAP[1][0]
-            room.set_tile 1, 1, TestBackgroundCellBlocks::MAP[1][1]
+            room.set_tile 0, 0, TestBackgroundCellBlocks::CELLS[0][0]
+            room.set_tile 1, 0, TestBackgroundCellBlocks::CELLS[0][1]
+            room.set_tile 0, 1, TestBackgroundCellBlocks::CELLS[1][0]
+            room.set_tile 1, 1, TestBackgroundCellBlocks::CELLS[1][1]
           end
         elsif t == 6
           if blocks
             room.restore_cells top, top, 20, 20
           else
             TestBackgroundCellBlocks::ROWS.times do |row|
-              TestBackgroundCellBlocks::COLS.times { |col| room.set_tile col, row, TestBackgroundCellBlocks::MAP[row][col] }
+              TestBackgroundCellBlocks::COLS.times { |col| room.set_tile col, row, TestBackgroundCellBlocks::CELLS[row][col] }
             end
           end
         end

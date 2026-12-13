@@ -130,16 +130,18 @@ class TestList < Minitest::Test
       body.push 30
       # Copy each item, in order, into a second list — so the order is observable.
       seen = list :seen, capacity: 8
-      body.each { |cell| seen.push cell }
       s0 = var :s0, 0
       s1 = var :s1, 0
       s2 = var :s2, 0
       count = var :count, 0
-      s0 = seen[0]
-      s1 = seen[1]
-      s2 = seen[2]
-      count = seen.length
-      halt
+      game_loop do
+        body.each { |cell| seen.push cell }
+        s0 = seen[0]
+        s1 = seen[1]
+        s2 = seen[2]
+        count = seen.length
+        halt
+      end
     end
 
     assert_equal [10, 20, 30], [result[:s0], result[:s1], result[:s2]]
@@ -150,8 +152,10 @@ class TestList < Minitest::Test
     result = interpret do
       body = list :body, capacity: 8
       ran = var :ran, 0
-      body.each { |_cell| ran = 1 }
-      halt
+      game_loop do
+        body.each { |_cell| ran = 1 }
+        halt
+      end
     end
 
     assert_equal 0, result[:ran], "the body never runs for an empty list"
@@ -492,9 +496,11 @@ class TestList < Minitest::Test
       wait[0] = wait[0] - 7
       a = var :a, 0
       b = var :b, 0
-      a = wait[0]
-      b = 1 if wait[0] <= 0
-      halt
+      game_loop do
+        a = wait[0]
+        b = 1 if wait[0] <= 0
+        halt
+      end
     end
 
     assert_equal(-4, result[:a], "three take seven is below nothing and the slot holds it")
