@@ -37,8 +37,8 @@ module VBlank
         @older = {}
         @marked = {}
         @sets = {}
-        @written_lines = lines_writing_again
         @start_lines = start_lines_of_statements
+        @written_lines = lines_writing_again
         @line_after = line_after_each_line
         @names_written_within_line = names_written_within_line
       end
@@ -418,15 +418,38 @@ end
       end
 
       # The lines of the game block that write each local that two or more lines of the block itself
-      # write, by name: a plain `name = ...` or `name += ...` on a line of its own.
+      # write, by name: a line for each statement that writes it as `name = ...`, `name += ...`,
+      # `||=` or `&&=`, however deep in the statement's own branches (a modifier `if`, an `if` and
+      # `else`, a `case`).
       def lines_writing_again
         writes = Hash.new { |hash, name| hash[name] = [] }
-        @lines.each do |line|
-          kinds = [Prism::LocalVariableWriteNode, Prism::LocalVariableOperatorWriteNode, Prism::LocalVariableOrWriteNode, Prism::LocalVariableAndWriteNode]
-          writes[line.name] << line.location.start_line if kinds.any? { |kind| line.is_a?(kind) }
+        @lines.each_with_index do |line, at|
+          names_written_by(line).each { |name| writes[name] << @start_lines.fetch(at) }
         end
         by_block = names_written_in_setup_blocks
         writes.select { |name, linenos| linenos.size > 1 || (linenos.size == 1 && by_block.include?(name)) }
+      end
+
+      WRITE_KINDS = [Prism::LocalVariableWriteNode, Prism::LocalVariableOperatorWriteNode, Prism::LocalVariableOrWriteNode, Prism::LocalVariableAndWriteNode].freeze
+      private_constant :WRITE_KINDS
+
+      # What a block or a definition holds runs when it is called, not as the statement does.
+      NOT_RUN_WITH_STATEMENT = [Prism::BlockNode, Prism::LambdaNode, Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode].freeze
+      private_constant :NOT_RUN_WITH_STATEMENT
+
+      # The names of the locals +statement+ writes as it runs: its own write, and those in its
+      # branches.
+      private def names_written_by(statement)
+        found = []
+        queue = [statement]
+        until queue.empty?
+          node = queue.shift
+          next if NOT_RUN_WITH_STATEMENT.any? { |kind| node.is_a?(kind) }
+
+          found << node.name if WRITE_KINDS.any? { |kind| node.is_a?(kind) }
+          queue.concat(node.compact_child_nodes)
+        end
+        found.uniq
       end
 
       # The locals a block of a call with a receiver (`2.times { speed += 1 }`) writes, which Ruby

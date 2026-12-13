@@ -158,6 +158,71 @@ end
     assert_equal exp_positions(106, 5), seen
   end
 
+  # A write inside a branch of a line of its own is a write of that line: the repeat after it sees
+  # the number it gave.
+  def test_a_speed_written_by_a_modifier_on_its_own_line_is_seen_by_the_repeat_after_it
+    seen = positions_by_pass do
+      screen :bitmap
+      pos = 100
+      speed = 2
+      func(:move) { pos += speed }
+      speed = 3 if pos < 200
+      repeat(3) { call :move }
+      speed = 4
+      game_loop { call :move }
+    end
+
+    assert_equal exp_positions(109, 4), seen
+  end
+
+  def test_a_speed_written_in_both_sides_of_an_if_is_seen_by_the_repeat_after_it
+    seen = positions_by_pass do
+      screen :bitmap
+      pos = 100
+      speed = 2
+      func(:move) { pos += speed }
+      if pos > 200 then speed = 9 else speed = 3 end
+      repeat(3) { call :move }
+      speed = 4
+      game_loop { call :move }
+    end
+
+    assert_equal exp_positions(109, 4), seen
+  end
+
+  def test_a_speed_written_by_a_case_is_seen_by_the_repeat_after_it
+    seen = positions_by_pass do
+      screen :bitmap
+      pos = 100
+      speed = 2
+      func(:move) { pos += speed }
+      case pos
+      when 0..50 then speed = 9
+      when 51..200 then speed = 3
+      end
+      repeat(3) { call :move }
+      speed = 4
+      game_loop { call :move }
+    end
+
+    assert_equal exp_positions(109, 4), seen
+  end
+
+  def test_a_speed_written_by_a_branch_not_taken_keeps_the_number_before
+    seen = positions_by_pass do
+      screen :bitmap
+      pos = 100
+      speed = 2
+      func(:move) { pos += speed }
+      speed = 3 if pos > 200
+      repeat(3) { call :move }
+      speed = 4
+      game_loop { call :move }
+    end
+
+    assert_equal exp_positions(106, 4), seen
+  end
+
   # `speed` is 2 for the repeat's calls, then 5, then the block makes it 7, with nothing played.
   def test_a_speed_set_again_by_a_block_after_its_last_line_holds_the_number_the_block_left
     seen = seen_by_pass do
