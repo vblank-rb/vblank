@@ -73,14 +73,19 @@ class TestRepeatStopWhenOnAValueJustAssigned < Minitest::Test
     assert_equal 2, game_player.run(program, frames: 1)[:turns]
   end
 
-  def test_a_stop_that_is_plain_false_is_refused_in_plain_words
-    error = assert_raises(ArgumentError) do
-      built_program(:compiled) do
-        game_loop { repeat(3, stop_when: false) { nil } }
+  def test_a_stop_of_plain_false_never_stops_early_and_plain_true_stops_before_the_first_turn
+    program = built_program(:compiled) do
+      never = 0
+      at_once = 0
+      game_loop do
+        never = 0
+        at_once = 0
+        repeat(4, stop_when: false) { never += 1 }
+        repeat(4, stop_when: true) { at_once += 1 }
       end
     end
+    run = game_player.run(program, frames: 1)
 
-    assert_match(/stop_when: false/, error.message)
-    assert_match(/test_repeat_stop_when_on_a_value_just_assigned\.rb:\d+/, error.message)
+    assert_equal [4, 0], [run[:never], run[:at_once]]
   end
 end

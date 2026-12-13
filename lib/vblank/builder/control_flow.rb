@@ -235,7 +235,7 @@ module VBlank
       # A repeat that counts in +index+, a variable the caller names: the loops of one routine that run one
       # after another can count in one variable (Saves, which has many small ones).
       def repeat_counting_in(index, count, stop_when: nil, &block) # :nodoc:
-        refuse_stop_when_that_is_true_or_false!(stop_when)
+        stop_when = stop_when_as_number(stop_when)
         ensure_var(count)
         i = DSL::Value.new(self, Build.var_ref(index), name: index)
         # A Condition carries its own node; anything else is an ordinary value, where not-zero
@@ -264,13 +264,12 @@ module VBlank
         end
       end
 
-      # A `stop_when:` of plain true or false was worked out once, before the loop, so it is no test
-      # the loop can ask on each turn.
-      private def refuse_stop_when_that_is_true_or_false!(stop_when)
-        return unless stop_when.equal?(true) || stop_when.equal?(false)
+      # A `stop_when:` of plain true or false was worked out once and is the same on every turn:
+      # false never stops the loop early, and true stops it before its first turn. Nil is none.
+      private def stop_when_as_number(stop_when)
+        return 1 if stop_when.equal?(true)
 
-        raise ArgumentError, "repeat was given stop_when: #{stop_when}, which is the same on every turn. " \
-                             "To fix this, give a test that reads a number the loop changes, such as stop_when: found == 1."
+        stop_when.equal?(false) ? nil : stop_when
       end
 
       # The console refreshes the screen ~59.73 times a second; like every game, we
