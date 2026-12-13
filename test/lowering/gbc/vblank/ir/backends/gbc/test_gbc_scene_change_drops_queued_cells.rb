@@ -19,6 +19,43 @@ class TestGBCSceneChangeDropsQueuedCells < Minitest::Test
     pass
   end
 
+  # One background with two maps: showing the other map puts its grid up, and the cells queued for
+  # the first map in the same pass are not written onto it (Reference#put_up_background).
+  [10, 100, 300].each do |cells|
+    define_method(:"test_a_map_shown_after_#{cells}_cells_in_the_same_pass_shows_its_own_cells") do
+      GBC::CheckedRun.new.run(two_maps_game(cells), frames: 14)
+      pass
+    end
+  end
+
+  private def two_maps_game(cells)
+    b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
+    b.instance_eval do
+      screen :tiled
+      image(:red_art, "#" => :red) { "########\n" * 8 }
+      image(:blue_art, "#" => :blue, "." => :white) { "#.#.#.#.\n" * 8 }
+      image(:green_art, "#" => :green, "." => :white) { "##..##..\n" * 8 }
+      tiles :set, "#" => :red_art, "." => :blue_art, "g" => :green_art
+      field = background :field, tiles: { main: :set },
+                                 map: { main: { a: Array.new(18) { "#" * 20 }, b: Array.new(18) { "." * 20 } } }
+      passes = var :passes, 0
+      at = var :at, 0
+      game_loop do
+        passes += 1
+        if passes == 3
+          at = 0
+          repeat(cells) do
+            field.set_tile at % 20, at / 20, "g"
+            at += 1
+          end
+          field.show_map :b
+        end
+      end
+    end
+    b.finalize_program
+    b.program
+  end
+
   private def game(shadow:)
     b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
     b.instance_eval do

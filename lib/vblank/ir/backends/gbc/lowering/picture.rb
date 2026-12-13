@@ -107,11 +107,15 @@ module VBlank
                             @backgrounds.each_value.none? { |bg| big?(bg) }
             end
 
-            # Can a grid be put up with cells of the one it replaces still to write: a game that
-            # changes cells and has more than one background, so a scene can take over after a pass
-            # that changed some (Runtime::Picture, rt_picture_cells_drop).
+            # Can a grid be put up with cells of the one it replaces still to write? That is a game
+            # that changes cells and can put up more than one grid: more than one background, or a
+            # background with more than one map (`show_map`). A scene or a map can take over after a
+            # pass that changed some (Runtime::Picture, rt_picture_cells_drop), as the interpreter
+            # forgets the changes of a grid put up (Reference#put_up_background).
             def drops_cells_on_put_up?
-              @backgrounds.size > 1 && @reachable.any? { |node| node.kind == :set_tile }
+              return false unless @reachable.any? { |node| node.kind == :set_tile }
+
+              @backgrounds.size > 1 || @backgrounds.each_value.any? { |bg| bg.every_map.size > 1 }
             end
 
             # Does a reachable `set_tile` sit inside a counted loop of the same routine?
