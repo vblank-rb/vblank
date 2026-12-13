@@ -479,11 +479,23 @@ module VBlank
         case node
         when Prism::CallNode
           found[node.receiver] = true if ASKED_OF_BLOCK.include?(node.name)
+          handed_arguments(node).each { |argument| found[argument] = true }
           found[node.block.expression] = true if node.block.is_a?(Prism::BlockArgumentNode) && node.block.expression
         when Prism::IfNode, Prism::UnlessNode then tested_reads(node.predicate, found)
         end
         node.compact_child_nodes.each { |child| reads_of_block(child, found) }
         found
+      end
+
+      # The reads of a local among the arguments of +call+, positional or the value of a keyword,
+      # which hand it to the method called (a block held by a local is then that method's to run).
+      def handed_arguments(call)
+        written = call.arguments&.arguments || []
+        written.flat_map do |argument|
+          next argument.elements.filter_map { |element| element.value if element.is_a?(Prism::AssocNode) } if argument.is_a?(Prism::KeywordHashNode)
+
+          [argument]
+        end.grep(Prism::LocalVariableReadNode)
       end
 
       # The reads a test at +node+ asks for their truth alone.

@@ -2619,7 +2619,7 @@ end
           if argument.is_a?(Prism::SplatNode)
             values.concat(splat_items(argument))
           else
-            values << taken(value(argument))
+            values << taken(argument_value(argument))
           end
         end
         [values, written ? keyword_values(written) : {}]
@@ -2671,6 +2671,17 @@ end
         end
       end
 
+      # The value of an argument written at +node+: what `value` gives, but a lambda written there
+      # is the block the method it is handed to calls (an OwnBlock).
+      def argument_value(node)
+        return value(node) unless node.is_a?(Prism::LambdaNode) && !library_walk?
+
+        made = OwnBlocks::OwnBlock.new(node: node, walk: self, called: :lambda, container: @builder.statement_mark.container,
+                                       broken: Object.new, kind: :lambda, scopes: @scopes.dup)
+        ready_locals_of!(node, made)
+        made
+      end
+
       def keyword_values(node)
         node.elements.each_with_object({}) do |element, found|
           next found.merge!(double_splat_items(element)) if element.is_a?(Prism::AssocSplatNode)
@@ -2679,7 +2690,7 @@ end
             refuse_not_built!(element, "`#{element.slice}`")
           end
           key = value(element.key)
-          found[key] = key == :stop_when ? loop_test(element.value) : taken(value(element.value))
+          found[key] = key == :stop_when ? loop_test(element.value) : taken(argument_value(element.value))
         end
       end
 

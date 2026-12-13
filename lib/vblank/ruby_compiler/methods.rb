@@ -486,12 +486,12 @@ module VBlank
         end.to_h
         parameters.optionals.each_with_index do |optional, at|
           given = arguments[parameters.requireds.size + at]
-          given = in_scope(locals) { value(optional.value) } if arguments.size <= parameters.requireds.size + at
+          given = in_scope(locals) { argument_value(optional.value) } if arguments.size <= parameters.requireds.size + at
           locals[optional.name] = parameter(optional.name, given, node)
         end
         locals[parameters.rest.name || ANONYMOUS_REST] = rest_arguments(parameters, arguments, node) if parameters.rest
         parameters.keywords.each do |keyword|
-          given = keywords.fetch(keyword.name) { in_scope(locals) { value(keyword.value) } }
+          given = keywords.fetch(keyword.name) { in_scope(locals) { argument_value(keyword.value) } }
           locals[keyword.name] = parameter(keyword.name, given, node)
         end
         if parameters.keyword_rest&.respond_to?(:name)
