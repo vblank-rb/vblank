@@ -61,9 +61,11 @@ class TestFacingSheetOnTheAdvance < Minitest::Test
         else
           clear_screen :black
         end
-        opts = { tile: 8, dirs: DIRS }
-        opts[:rate] = rate if cols > 1
-        hero = sprite :hero, at: [40, 40], facing_from: "/walk.png", **opts
+        if cols > 1
+          hero = sprite :hero, at: [40, 40], facing_from: "/walk.png", tile: 8, dirs: DIRS, rate: rate
+        else
+          hero = sprite :hero, at: [40, 40], facing_from: "/walk.png", tile: 8, dirs: DIRS
+        end
         hero.face face
         f = var :f, 0
         game_loop do

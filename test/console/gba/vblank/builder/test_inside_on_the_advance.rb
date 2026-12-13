@@ -7,7 +7,6 @@ require "test_helper"
 # runs alone. Those the Advance's cartridge is held to in the emulator are in
 # test/lowering/gba/vblank/builder/test_inside_cartridge.rb.
 class TestInsideOnTheAdvance < Minitest::Test
-
   BARS = %i[red red green green blue blue white white].freeze
   AREA = [40, 20, 120, 80].freeze # x, y, w, h — off every edge of the screen
 
@@ -17,8 +16,8 @@ class TestInsideOnTheAdvance < Minitest::Test
     b.instance_eval do
       tear_free ? (screen mode, tear_free: true, colors: colours) : (screen mode)
       image :bars, width: 2, height: 4, data: BARS
+      instance_exec(&block)
     end
-    b.instance_eval(&block)
     b.finalize_program
     b.program
   end

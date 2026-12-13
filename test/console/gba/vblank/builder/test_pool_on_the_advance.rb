@@ -78,7 +78,7 @@ class TestPoolOnTheAdvance < Minitest::Test
   # None of a pool's lists is a queue the game shifts, so none is rounded up to a power of
   # two: 513 slots are 513 slots, not 1024.
   def test_a_capacity_is_counted_as_given_and_not_rounded_up
-    motes = Builder.new.instance_eval { pool :mote, x: 0, y: 0, vx: 0, vy: 0, capacity: 513 }
+    motes = Builder.new.pool :mote, x: 0, y: 0, vx: 0, vy: 0, capacity: 513
 
     assert_equal 513, motes.capacity
   end

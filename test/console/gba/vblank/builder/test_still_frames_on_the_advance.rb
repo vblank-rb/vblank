@@ -13,6 +13,7 @@ class TestStillFramesOnTheAdvance < Minitest::Test
   include StillFrameGames
 
   WHITE = VBlank::Graphics::Color.resolve(:white)
+  SCROLL = Ractor.make_shareable(StillFrameGames::SCROLL.dup) # the module is in another folder, so a game block cannot name its own
   STRIPES = Ractor.make_shareable(Array.new(32) { ("#" * 16) + ("o" * 16) })
   CHECKERS = Ractor.make_shareable(Array.new(32) { |row| (row.even? ? "#o" : "o#") * 16 })
 

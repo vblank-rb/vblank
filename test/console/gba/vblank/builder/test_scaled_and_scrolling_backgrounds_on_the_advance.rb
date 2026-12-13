@@ -19,11 +19,6 @@ require "test_helper"
 # because the program turns it, and the build picks the hardware that holds what was
 # declared.
 class TestScaledAndScrollingBackgroundsOnTheAdvance < Minitest::Test
-  # A solid 8x8 tile of one colour, so a cell's colour is the whole assertion.
-  private def solid_tile(builder, name, color)
-    builder.image(name, "#" => color) { "########\n" * 8 }
-  end
-
   # Rows of cells with one mark in them, the rest blank.
   private def marked_map(cols, rows, marks)
     grid = Array.new(rows) { Array.new(cols, " ") }
@@ -35,15 +30,15 @@ class TestScaledAndScrollingBackgroundsOnTheAdvance < Minitest::Test
   # one screen, all three showing. Built at the size it was drawn (1.0) so the picture
   # reads exactly as authored and each layer is judged by one pixel.
   private def three_layer_program(scale: 1.0)
-    b = Builder.new
-    b.instance_eval { screen :tiled }
-    solid_tile(b, :i_blue, :blue)
-    solid_tile(b, :i_red, :red)
-    solid_tile(b, :i_green, :green)
     sky = marked_map(30, 20, {}).map { |row| row.tr(" ", "#") }
     rays = marked_map(30, 20, { [1, 1] => "$" })
     sword = marked_map(32, 32, { [2, 2] => "%" })
+    b = Builder.new
     b.instance_eval do
+      screen :tiled
+      image(:i_blue, "#" => :blue) { "########\n" * 8 }
+      image(:i_red, "#" => :red) { "########\n" * 8 }
+      image(:i_green, "#" => :green) { "########\n" * 8 }
       tiles :t_sky,   "#" => :i_blue
       tiles :t_rays,  "$" => :i_red
       tiles :t_sword, "%" => :i_green
@@ -77,13 +72,13 @@ class TestScaledAndScrollingBackgroundsOnTheAdvance < Minitest::Test
   # shares the screen — the scroll is the one worth asserting, because it is the hardware
   # the resizing layer does not have.
   def test_a_scrolling_layer_still_scrolls_beside_a_resizing_one
-    b = Builder.new
-    b.instance_eval { screen :tiled }
-    solid_tile(b, :i_blue, :blue)
-    solid_tile(b, :i_red, :red)
     rays = marked_map(30, 20, { [1, 1] => "$" })
     sword = marked_map(32, 32, {})
+    b = Builder.new
     b.instance_eval do
+      screen :tiled
+      image(:i_blue, "#" => :blue) { "########\n" * 8 }
+      image(:i_red, "#" => :red) { "########\n" * 8 }
       tiles :t_rays,  "$" => :i_red
       tiles :t_sword, "#" => :i_blue
       moving = background :rays, tiles: :t_rays, map: rays
@@ -106,15 +101,15 @@ class TestScaledAndScrollingBackgroundsOnTheAdvance < Minitest::Test
   # the ones a different hardware arrangement could plausibly have broken. A game with a
   # turning title over rooms it walks between needs both.
   def test_a_plain_layer_keeps_show_map_and_set_tile_beside_a_resizing_one
-    b = Builder.new
-    b.instance_eval { screen :tiled }
-    solid_tile(b, :i_red, :red)
-    solid_tile(b, :i_green, :green)
-    solid_tile(b, :i_blue, :blue)
     hall = marked_map(30, 20, {}).map { |row| row.tr(" ", "R") }
     cave = marked_map(30, 20, {}).map { |row| row.tr(" ", "G") }
     square = marked_map(32, 32, {})
+    b = Builder.new
     b.instance_eval do
+      screen :tiled
+      image(:i_red, "#" => :red) { "########\n" * 8 }
+      image(:i_green, "#" => :green) { "########\n" * 8 }
+      image(:i_blue, "#" => :blue) { "########\n" * 8 }
       tiles :t, "R" => :i_red, "G" => :i_green
       tiles :t_spin, "#" => :i_blue
       rooms = background :rooms, tiles: :t, map: { hall: hall, cave: cave }
@@ -135,16 +130,14 @@ class TestScaledAndScrollingBackgroundsOnTheAdvance < Minitest::Test
   # redraws — it is not pinned in front just because of the hardware it uses. A layer
   # declared behind a solid one is covered by it.
   def test_the_stack_can_put_the_resizing_layer_behind_a_scrolling_one
+    full = marked_map(30, 20, {}).map { |row| row.tr(" ", "#") }
+    square = marked_map(32, 32, {}).map { |row| row.tr(" ", "#") }
     b = Builder.new
     b.instance_eval do
       screen :tiled
       layers :under, :over
-    end
-    solid_tile(b, :i_blue, :blue)
-    solid_tile(b, :i_red, :red)
-    full = marked_map(30, 20, {}).map { |row| row.tr(" ", "#") }
-    square = marked_map(32, 32, {}).map { |row| row.tr(" ", "#") }
-    b.instance_eval do
+      image(:i_blue, "#" => :blue) { "########\n" * 8 }
+      image(:i_red, "#" => :red) { "########\n" * 8 }
       tiles :t_spin, "#" => :i_blue
       tiles :t_flat, "#" => :i_red
       layer(:under) { background(:spin, tiles: :t_spin, map: square).scale(1.0) }
@@ -160,16 +153,14 @@ class TestScaledAndScrollingBackgroundsOnTheAdvance < Minitest::Test
   # because it is the half of a title screen that the turning piece flies over: rays or
   # mist blended over a backdrop while something zooms in front of them.
   def test_a_see_through_layer_still_shows_through_beside_a_resizing_one
+    full = marked_map(30, 20, {}).map { |row| row.tr(" ", "#") }
+    square = marked_map(32, 32, {})
     b = Builder.new
     b.instance_eval do
       screen :tiled
       layers :behind, :water, :front
-    end
-    solid_tile(b, :i_blue, :blue)
-    solid_tile(b, :i_red, :red)
-    full = marked_map(30, 20, {}).map { |row| row.tr(" ", "#") }
-    square = marked_map(32, 32, {})
-    b.instance_eval do
+      image(:i_blue, "#" => :blue) { "########\n" * 8 }
+      image(:i_red, "#" => :red) { "########\n" * 8 }
       tiles :t_blue, "#" => :i_blue
       tiles :t_red,  "#" => :i_red
       layer(:behind) { background :deep, tiles: :t_blue, map: full }
@@ -188,15 +179,13 @@ class TestScaledAndScrollingBackgroundsOnTheAdvance < Minitest::Test
   # turning layer left out, so this pins the blend to what screen :tiled already did
   # rather than to arithmetic restated here.
   private def see_through_red_over_blue
+    full = marked_map(30, 20, {}).map { |row| row.tr(" ", "#") }
     b = Builder.new
     b.instance_eval do
       screen :tiled
       layers :behind, :water
-    end
-    solid_tile(b, :i_blue, :blue)
-    solid_tile(b, :i_red, :red)
-    full = marked_map(30, 20, {}).map { |row| row.tr(" ", "#") }
-    b.instance_eval do
+      image(:i_blue, "#" => :blue) { "########\n" * 8 }
+      image(:i_red, "#" => :red) { "########\n" * 8 }
       tiles :t_blue, "#" => :i_blue
       tiles :t_red,  "#" => :i_red
       layer(:behind) { background :deep, tiles: :t_blue, map: full }
@@ -214,11 +203,11 @@ class TestScaledAndScrollingBackgroundsOnTheAdvance < Minitest::Test
 
   # The same three layers with nothing resized — the control for the assertion above.
   private def scrolling_only_program
-    b = Builder.new
-    b.instance_eval { screen :tiled }
-    solid_tile(b, :i_blue, :blue)
     full = marked_map(30, 20, {}).map { |row| row.tr(" ", "#") }
+    b = Builder.new
     b.instance_eval do
+      screen :tiled
+      image(:i_blue, "#" => :blue) { "########\n" * 8 }
       tiles :t, "#" => :i_blue
       background :sky,  tiles: :t, map: full
       background :rays, tiles: :t, map: full

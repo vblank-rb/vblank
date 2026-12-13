@@ -464,9 +464,8 @@ class TestPixelateOnTheAdvance < Minitest::Test
   def test_text_drawn_as_sprites_is_in_blocks
     lettered = lambda do |size|
       cast_on_floor do
-        score = var :score, 407
         draw_text "SCORE", 13, 9, :white
-        draw_number score, 61, 9, :yellow, digits: 4
+        draw_number 407, 61, 9, :yellow, digits: 4
         pixelate size
         game_loop {}
       end

@@ -49,6 +49,24 @@ module SceneBackgroundsOnTheAdvanceGames
   end
 end
 
+# A scene that owns a background drawn magnified, and eases it down to its natural size (and
+# upright, if it turns) a pass at a time. The background is made once, in the scene class's
+# initialize; the scene's update runs each pass.
+class SwordFliesScene < VBlank::Scene
+  def initialize(map, zoomed_in, turning)
+    @turning = turning
+    @sword = layer(:sword) do
+      declared = background(:sword, tiles: :marks, map: map).scale(zoomed_in)
+      turning ? declared.rotate!(90) : declared
+    end
+  end
+
+  def update
+    @sword.scale.approach! 1.0, 1.0
+    @sword.angle.approach! 0, 10 if @turning
+  end
+end
+
 # The tests of test_scene_backgrounds.rb whose games show a second background while another is
 # showing, or turn or resize a background, and a Game Boy Color's hardware cannot, so they play on
 # the Advance's runs alone.
@@ -305,7 +323,7 @@ class TestSceneBackgroundsOnTheAdvance < Minitest::Test
       tiles :one, "#" => :art_0
       layers :back, :panel
 
-      layer(:back) { background :back, tiles: :every, map: Array.new(20) { "0123456789abcdef".chars.cycle.first(30).join } }
+      layer(:back) { background :back, tiles: :every, map: Array.new(20) { DIGIT_ROW } }
 
       state = var :state, 0
       waiting = var :waiting, SWITCH_AT
@@ -364,7 +382,7 @@ class TestSceneBackgroundsOnTheAdvance < Minitest::Test
       end
 
       scene :play do
-        rows = Array.new(20) { "0123456789abcdef".chars.cycle.first(30).join }
+        rows = Array.new(20) { DIGIT_ROW }
         layer(:ground)  { background :ground,  tiles: :every, map: rows }
         layer(:scenery) { background :scenery, tiles: :every, map: rows }
         layer(:panel)   { background :panel,   tiles: :every, map: rows }
@@ -401,6 +419,9 @@ class TestSceneBackgroundsOnTheAdvance < Minitest::Test
   # says how big the picture is, with no matrix arithmetic restated in the test.
   ZOOMED_IN = 16.0
 
+  # A row of thirty cells that each show a different tile.
+  DIGIT_ROW = "0123456789abcdef0123456789abcd"
+
   private def a_sword_that_flies_at_the_player(turning: false)
     marks = Array.new(32) { Array.new(32, " ") }
     marks[10][15] = "n" # what the middle of the screen samples while it is magnified
@@ -413,18 +434,8 @@ class TestSceneBackgroundsOnTheAdvance < Minitest::Test
       image(:far_art, "#" => :blue) { SOLID_TILE }
       tiles :marks, "n" => :near_art, "f" => :far_art
       layers :sword
-
-      scene :title do
-        sword = layer(:sword) do
-          declared = background(:sword, tiles: :marks, map: map).scale(ZOOMED_IN)
-          turning ? declared.rotate!(90) : declared
-        end
-        sword.scale.approach! 1.0, 1.0
-        sword.angle.approach! 0, 10 if turning
-      end
-
-      game_loop { call({ 0 => :title }, number: :state) }
-      var :state, 0
+      title = scene SwordFliesScene, map, ZOOMED_IN, turning
+      game_loop { title.update }
     end
   end
 

@@ -345,6 +345,18 @@ module VBlank
         test/all/vblank/effects/packs
         test/all/vblank/ir/backends/reference
         test/all/vblank/live
+        test/screen_backdrop_games.rb
+        test/console/gba/vblank/builder/test_tile_runs_on_the_advance.rb
+        test/console/gba/vblank/builder/test_still_frames_on_the_advance.rb
+        test/console/gba/vblank/builder/test_screen_backdrop_on_the_advance.rb
+        test/console/gba/vblank/builder/test_scene_backgrounds_on_the_advance.rb
+        test/console/gba/vblank/builder/test_scaled_and_scrolling_backgrounds_on_the_advance.rb
+        test/console/gba/vblank/builder/test_pool_on_the_advance.rb
+        test/console/gba/vblank/builder/test_pixelate_on_the_advance.rb
+        test/console/gba/vblank/builder/test_inside_on_the_advance.rb
+        test/console/gba/vblank/builder/test_hide_sprites_on_the_advance.rb
+        test/console/gba/vblank/builder/test_facing_sheet_on_the_advance.rb
+        test/console/gba/vblank/builder/test_draw_column_at_on_the_advance.rb
         test/all/vblank/dsl/test_show_map.rb
         test/all/vblank/dsl/test_viewer.rb
         test/all/vblank/dsl/test_value_bit_tests.rb

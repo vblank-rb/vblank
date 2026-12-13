@@ -13,8 +13,8 @@ module DrawColumnAtOnTheAdvanceGames
     b.instance_eval do
       screen :bitmap
       image :bars, width: 2, height: 4, data: BARS
+      instance_exec(&block)
     end
-    b.instance_eval(&block)
     b.finalize_program
     b.program
   end
