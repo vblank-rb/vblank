@@ -19,7 +19,7 @@ class TestSaveDataInterpreter < Minitest::Test
     files_after(before, :a, :up, :a)
     whole = before.dup
     game_player(save: whole).input_each_frame(&presses_from_first_pass(2 => :right)).run(three_files, frames: 4)
-    assert_equal 99, files_after(whole)[:shown0], "uncut, the new save is the copy"
+    assert_equal 99, files_after(whole).list(:shown)[0], "uncut, the new save is the copy"
 
     (0..40).each do |cut|
       store = before.dup
@@ -27,9 +27,9 @@ class TestSaveDataInterpreter < Minitest::Test
                .input_each_frame(&presses_from_first_pass(2 => :right)).run(three_files, frames: 4)
       back = files_after(store)
 
-      assert_equal [2, 2], [back[:state0], back[:state1]], "cut after #{cut} bytes"
-      assert_includes [10, 99], back[:shown0], "cut after #{cut} bytes"
-      assert_equal 11, back[:shown1], "cut after #{cut} bytes"
+      assert_equal [2, 2], back.list(:states).first(2), "cut after #{cut} bytes"
+      assert_includes [10, 99], back.list(:shown)[0], "cut after #{cut} bytes"
+      assert_equal 11, back.list(:shown)[1], "cut after #{cut} bytes"
     end
   end
 
@@ -41,7 +41,7 @@ class TestSaveDataInterpreter < Minitest::Test
              .input_each_frame(&presses_from_first_pass(2 => :a)).run(three_files, frames: 4)
     back = files_after(store)
 
-    assert_equal [3, 0, 2], (0..2).map { |n| back[:"state#{n}"] }
+    assert_equal [3, 0, 2], back.list(:states).first(3)
   end
 
   # The power going off between two passes of a save. A big save of 99 over a good save of 12
@@ -83,7 +83,7 @@ class TestSaveDataInterpreter < Minitest::Test
       game_player(save: store.cut_power_after(cut)).run(bigger, frames: 2)
       back = play(bigger, store)
 
-      assert_equal [42, 43, 7], [back[:shown0], back[:shown1], back[:kept_speed]], "cut after #{cut} bytes"
+      assert_equal [42, 43, 7], [*back.list(:shown).first(2), back[:kept_speed]], "cut after #{cut} bytes"
     end
   end
 
