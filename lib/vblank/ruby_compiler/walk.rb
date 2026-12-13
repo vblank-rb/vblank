@@ -1795,6 +1795,9 @@ end
         # `approach` of a number the game wrote, toward a number it wrote: one step, worked out now.
         return Arithmetic.approach_known(receiver, arguments.first, arguments.last) if approach_of_known?(receiver, name, arguments)
         return approach_local!(node, receiver, arguments) if approach_bang_of_known_local?(node, receiver, name, arguments)
+        # `clamp!` of a local or field that holds a number the build knows: it is set to the
+        # clamped number.
+        return clamp_known_variable!(node, receiver, arguments) if clamp_bang_of_known_variable?(node, receiver, name, arguments)
 
         known = !any_given?(arguments, keywords) { |given| played?(given) || given.is_a?(PlayedRange) || given.is_a?(PlayedArray) }
         return core_call(node, receiver, name, arguments, keywords) if known && CoreEffects.pure?(receiver, name, arguments)
@@ -1868,6 +1871,22 @@ end
       def approach_local!(node, receiver, arguments)
         local = node.receiver
         write_local(local, local.name, local.depth, Arithmetic.approach_known(receiver, arguments.first, arguments.last))
+      end
+
+      # Is this `clamp!(low, high)` of a local or an instance variable that holds a number the build
+      # knows? Integer has no `clamp!`, so the game's own `clamp!` of a variable is what is meant.
+      def clamp_bang_of_known_variable?(node, receiver, name, arguments)
+        name == :clamp! && arguments.size == 2 && receiver.is_a?(Numeric) && !played?(receiver) && node.is_a?(Prism::CallNode) &&
+          (node.receiver.is_a?(Prism::LocalVariableReadNode) || node.receiver.is_a?(Prism::InstanceVariableReadNode))
+      end
+
+      # `local.clamp!(low, high)`: the local or field is set to what `clamp` gives.
+      def clamp_known_variable!(node, receiver, arguments)
+        clamped = apply(node, receiver, :clamp, arguments, {})
+        written = node.receiver
+        return write_instance_field(written, clamped) if written.is_a?(Prism::InstanceVariableReadNode)
+
+        write_local(written, written.name, written.depth, clamped)
       end
 
       # Is this `approach(target, step)`, all three numbers the game wrote?
