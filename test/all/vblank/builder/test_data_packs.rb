@@ -110,7 +110,7 @@ class TestDataPacks < Minitest::Test
   # slots, so the game is built once against it.
   def two_release_pack_from(copy)
     Dir.mktmpdir do |folder|
-      builder = Builder.new
+      builder = unpacking_builder
       builder.data_pack(from: two_release_original(folder, copy: copy), version: "1") { |slots| two_release_slots(slots) }
       VBlank::Original::Pack.from_bytes(builder.made_data_pack_file)
     end
@@ -187,7 +187,7 @@ class TestDataPacks < Minitest::Test
 
       [1, 5].each do |frames|
         assert_equal game_player.run(game_program(held), frames: frames).screen.to_a,
-                     game_player.run(game_program(unpacked), frames: frames).screen.to_a,
+                     game_player.run(game_program(unpacked, compiled: true), frames: frames).screen.to_a,
                      "after #{frames} frames the two games show the same picture"
       end
     end
@@ -204,7 +204,7 @@ class TestDataPacks < Minitest::Test
   def test_a_table_of_an_unpacked_genesis_map_reads_its_cells
     Dir.mktmpdir do |folder|
       from = copy_of(folder, GENESIS_MAP + ([0] * 4).pack("C*"), platform: :genesis)
-      b = Builder.new
+      b = unpacking_builder
       b.instance_eval do
         pack = data_pack(from: from, version: "1") do |slots|
           slots.numbers :map, count: 4, width: :half, signed: false

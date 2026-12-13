@@ -2,10 +2,13 @@
 
 require "digest"
 require "tmpdir"
+require "unpacking_builders"
 
 # The made-up original and the game reading it, shared by the data pack, copy reader, packing, shell and pack-at-start tests:
 # the same game built with its data left out, handed its pack as it starts.
 module MadeUpOriginal
+  include UnpackingBuilders
+
   # Sixteen colours: place 0 see-through, then red, green, blue, white and a run of greys.
   PALETTE = [0x0000, 0x001F, 0x03E0, 0x7C00, 0x7FFF, *(1..11).map { |grey| grey * 0x0421 }].freeze
   # Two 8x8 tiles as their places: stripes of three colours, and a diagonal over two greys. Each
@@ -122,8 +125,10 @@ end.each_slice(2).map { |left, right| left | (right << 4) }.pack("C*").freeze
   # The game: the two tiles laid out as a background, and a marker whose place across the screen
   # is read from the table each frame. +data+ hands over the colours, each tile's places and the
   # table, from the pack or held directly. +options+ are the build's (Cartridge::Options).
-  private def game_program(data, options: VBlank::Cartridge::Options.new)
-    b = VBlank::Builder.new(options: options)
+  # +compiled+ makes the game's builder one on the compiler (UnpackingBuilders#unpacking_builder), where a pack's
+  # routine that uses a packed format of VBlank's own is built.
+  private def game_program(data, options: VBlank::Cartridge::Options.new, compiled: false)
+    b = compiled ? unpacking_builder(options: options) : VBlank::Builder.new(options: options)
     b.instance_eval do
       screen :bitmap
       clear_screen :black

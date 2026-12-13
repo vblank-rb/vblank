@@ -3,6 +3,7 @@
 require "test_helper"
 require "tmpdir"
 require "pieced_original"
+require "unpacking_builders"
 VBlank.require_game_file "../../../pieced_original_parts"
 
 # A part of the unpacking in pieces (`slots.fill_from_copy :music, pieces: n`, a slot's
@@ -11,10 +12,11 @@ VBlank.require_game_file "../../../pieced_original_parts"
 # program write another pack is refused as the routine is built.
 class TestDataPackPieces < Minitest::Test
   include PiecedOriginal
+  include UnpackingBuilders
 
   private def pack_file_with(pieces)
     Dir.mktmpdir do |folder|
-      builder = Builder.new
+      builder = unpacking_builder
       builder.data_pack(from: pieced_original(folder), version: "1") { |slots| PiecedOriginal.declare(slots, pieces: pieces) }
       builder.made_data_pack_file
     end
