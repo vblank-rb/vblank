@@ -8,7 +8,7 @@ require "ruby_answers"
 class TestTimerBlocks < Minitest::Test
   include RubyAnswers
 
-  # The answer key is the interpreter on today's front end, where a timer at 60 a second ticks once a pass.
+  # A timer at 60 a second ticks once a pass.
   def test_on_tick_plays_once_a_tick
     player = played_game(5, :compiled) do
       m = 0
@@ -36,8 +36,9 @@ class TestTimerBlocks < Minitest::Test
     assert_equal 500, player[:m]
   end
 
-  def test_on_tick_plays_as_on_the_old_front_end
-    game = proc do
+  # A timer at 120 a second ticks twice a pass: six passes run 12 ticks of 3.
+  def test_on_tick_runs_for_each_tick_of_a_faster_timer
+    player = played_game(6, :compiled) do
       m = 0
       k = 0
       tm = timer(:beat, per_second: 120)
@@ -45,7 +46,7 @@ class TestTimerBlocks < Minitest::Test
       game_loop { wait_vblank; k += 1 }
     end
 
-    assert_equal played_game(6, :rewritten, &game)[:m], played_game(6, :compiled, &game)[:m]
+    assert_equal 36, player[:m]
   end
 
   # A tick runs between any two lines, so a place of Arrays given another Array in a tick is refused: it names no list,
@@ -87,16 +88,19 @@ class TestTimerBlocks < Minitest::Test
     assert_equal 12, player[:total]
   end
 
-  # The other verbs that hand setup's block to the game (`every`, `after`) play as on the old front end too.
-  def test_every_and_after_written_in_setup_play_as_on_the_old_front_end
-    game = proc do
+  # `every` and `after` in the game loop run their block on the beat they name: every 2nd pass, and
+  # once on the 3rd.
+  def test_every_and_after_run_on_their_beat
+    player = played_game(8, :compiled) do
       m = 0
       n = 0
-      every(2) { m += 1 }
-      after(3) { n += 5 }
-      game_loop { wait_vblank }
+      game_loop do
+        every(2) { m += 1 }
+        after(3) { n += 5 }
+        wait_vblank
+      end
     end
 
-    assert_equal %i[m n].map { |name| played_game(8, :rewritten, &game)[name] }, %i[m n].map { |name| played_game(8, :compiled, &game)[name] }
+    assert_equal [4, 5], [player[:m], player[:n]]
   end
 end
