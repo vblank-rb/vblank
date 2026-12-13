@@ -1223,6 +1223,25 @@ module VBlank
         known_part_given(part, given)
       end
 
+      # A setting of +node+ from ReadingVerbs::VARIABLE_SETTINGS that reads a field of the part
+      # (`showing: @in_game`) takes the field's variable. A field nothing writes as the game plays
+      # is the number setup left, and the verb refuses a number. So the field is made a variable
+      # the build after knows is played (Places#write_field), whatever number the lines before
+      # set it to.
+      def keep_variable_settings_as_variables(node)
+        names = ReadingVerbs::VARIABLE_SETTINGS[node.name] or return
+        settings = node.arguments&.arguments&.last
+        return unless settings.is_a?(Prism::KeywordHashNode)
+
+        settings.elements.each do |element|
+          next unless element.is_a?(Prism::AssocNode) && element.key.is_a?(Prism::SymbolNode) && names.include?(element.key.unescaped.to_sym)
+          next unless element.value.is_a?(Prism::InstanceVariableReadNode)
+
+          forget_known_fields!
+          @places.write_field(@self, element.value.name, place(element.value))
+        end
+      end
+
       # One part of a String: its own words, a String written beside it (a line continued with a
       # backslash is one more Prism node, with parts of its own), or a part worked out while
       # building.
@@ -1275,6 +1294,10 @@ module VBlank
 
       def call(node)
         return instance_exec_of_known_proc(node) if instance_exec_given_block_argument?(node)
+
+        # A setting that names the variable the game goes on reading is handed the variable, not the
+        # number a line before set it to (KnownFields), as a loop's `stop_when:` is.
+        keep_variable_settings_as_variables(node)
 
         refuse_reflection!(node)
         if node.name == :raise && node.receiver.nil? && !node.block && core_method?(@self, :raise, Kernel)

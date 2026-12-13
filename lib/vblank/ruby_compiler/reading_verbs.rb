@@ -30,6 +30,11 @@ module VBlank
       # asked as it stood before the loop ran.
       STATEMENT_ARGUMENTS = { repeat: %i[stop_when].freeze }.freeze
 
+      # The calls given a setting that names the variable the game goes on reading, each with its
+      # settings: a menu row's `showing:`. The variable is handed on whatever number a line before
+      # set it to.
+      VARIABLE_SETTINGS = { item: %i[showing].freeze }.freeze
+
       # The verbs that draw where they are written, as the game starts, and the arguments each is
       # given: a place and a size. Ruby hands such a verb the number setup holds, the number the
       # game starts from, unless an earlier statement of setup that plays (a `repeat`) has
