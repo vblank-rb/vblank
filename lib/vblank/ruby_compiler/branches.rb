@@ -500,6 +500,7 @@ module VBlank
       # Does a `when`'s +condition+ match +subject+, as Ruby's `condition === subject` answers?
       def when_test(condition, subject)
         return test_of(condition) if subject.equal?(NO_SUBJECT)
+        return spread_when_test(condition, subject) if condition.is_a?(Prism::SplatNode)
 
         given = value(condition)
         subject = settled(subject, condition)
@@ -509,6 +510,16 @@ module VBlank
         note_when(subject, given)
         refuse_not_built!(condition, "A lambda in a `when`") if [Proc, Method].any? { |kind| given.is_a?(kind) }
         when_matches(condition, subject, given)
+      end
+
+      # `when *items`: the subject matches where it matches any of the items of an Array the game
+      # builds while it builds, as Ruby tries each in turn.
+      def spread_when_test(condition, subject)
+        spread = value(condition.expression)
+        refuse_not_built!(condition, "`#{condition.slice}`") unless spread.instance_of?(Array)
+
+        subject = settled(subject, condition)
+        spread.reduce(false) { |so_far, item| either_test(so_far, when_matches(condition, subject, item)) }
       end
 
       # Does +given+, a `when`'s at +condition+, match +subject+?

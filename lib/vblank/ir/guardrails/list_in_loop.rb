@@ -59,7 +59,12 @@ module VBlank
               next if node.empties && !@made_each_pass.include?(node.name)
 
               container = node.parent
-              next unless per_frame_container?(container, per_frame)
+              unless per_frame_container?(container, per_frame)
+                # Made above the loop, and made again as the game plays: a line made it empty on
+                # each pass.
+                findings << remade_finding(node) if !node.empties && @made_each_pass.include?(node.name)
+                next
+              end
 
               findings << Finding.new(check: NAME, severity: :warning,
                                       message: message_for(node, container), node: node)
@@ -77,6 +82,19 @@ module VBlank
               "re-created empty every frame. Whatever you push onto it is lost on the next frame, and " \
               "its length never grows. You declare a list one time. To fix this, declare it in setup, " \
               "above the loop or outside the scene. Then push to it and read it inside the loop."
+          end
+
+          def remade_finding(node)
+            Finding.new(check: NAME, severity: :warning, node: node,
+                        message: "An Array #{named_array(node)}is made again, empty, every frame. What you add to " \
+                                 "it is lost on the next frame, and its size never grows. To fix this, make the Array " \
+                                 "above the loop only. To empty it, write `clear`.")
+          end
+
+          # The Array's name as the game wrote it, where the list is not one the build named itself.
+          def named_array(node)
+            local = @arrays[node.name]
+            local && local != node.name ? "`#{local}` " : ""
           end
 
           def array_message(local, container)

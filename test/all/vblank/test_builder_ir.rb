@@ -66,6 +66,7 @@ class TestBuilderIR < Minitest::Test
       pixel 10, 20, :red
       fill_rect 5, 5, 4, 3, :green
       fill_rect 100, 50, 2, 12, :gray
+      ball_x = var :ball_x, 70
       draw_rect_at :ball_x, 40, 4, 4, :white # a variable x position
     }).screen
     color = ->(name) { VBlank::Graphics::Color.resolve(name) }
@@ -76,6 +77,10 @@ class TestBuilderIR < Minitest::Test
     assert_equal color.call(:black), picture.pixel(9, 7), "the rectangle is four wide"
     assert_equal color.call(:gray), picture.pixel(101, 61)
     assert_equal color.call(:black), picture.pixel(102, 61), "the rectangle is two wide"
+    assert_equal [color.call(:black), color.call(:white), color.call(:white), color.call(:black)],
+                 [69, 70, 73, 74].map { |x| picture.pixel(x, 41) }, "four wide from the variable's x"
+    assert_equal [color.call(:black), color.call(:white), color.call(:white), color.call(:black)],
+                 [39, 40, 43, 44].map { |y| picture.pixel(71, y) }, "four tall from y 40"
   end
 
   def test_text_draws_in_the_colour_asked_and_leaves_the_rest
@@ -154,10 +159,10 @@ class TestBuilderIR < Minitest::Test
     assert_equal VBlank::Graphics::Color.resolve(:white), pixel.call(1)
   end
 
-  def test_a_press_test_runs_its_body_on_the_frame_the_button_goes_down
+  def test_a_press_test_runs_its_body_once_however_long_the_button_is_held
     got = tree do
       go = var :go, 0
-      game_loop { go = 1 if pressed(:start) }
+      game_loop { go += 1 if pressed(:start) }
     end
 
     assert_equal 0, game_player.run(got, frames: 3)[:go]
@@ -189,8 +194,18 @@ class TestBuilderIR < Minitest::Test
     }).audio
 
     assert_equal [:enabled], audio[0]
-    assert_equal 880, audio[1][1].frequency
+    assert_equal VBlank::Audio::Sound::Effect.new(frequency: 880, duty: :quarter, decay: :fast, volume: 12), audio[1][1]
     assert_equal 2, audio.length, "no tune is playing, so stopping the music makes no sound"
+  end
+
+  def test_a_sound_keeps_the_duty_decay_and_volume_it_was_defined_with
+    audio = game_player.run(tree {
+      enable_sound
+      define_sound :soft, frequency: 440, duty: :half, decay: :slow, volume: 5
+      beep :soft
+    }).audio
+
+    assert_equal [440, :half, :slow, 5], audio[1][1].then { |sound| [sound.frequency, sound.duty, sound.decay, sound.volume] }
   end
 
   def test_a_song_started_plays_its_first_note

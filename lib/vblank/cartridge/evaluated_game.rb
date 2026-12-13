@@ -153,7 +153,7 @@ module VBlank
                                                arrays_made_each_pass: @builder.arrays_made_each_pass)
         told_checks = IR::Guardrails.default_checks.map { |check| check.respond_to?(:told_of) ? check.told_of(facts) : check }
         told_checks + game_pack_checks +
-          [IR::Guardrails::Checks::OrphanedCondition.new(unused_conditions),
+          [IR::Guardrails::Checks::OrphanedCondition.new(unused_conditions, tests_thrown_away),
            IR::Guardrails::Checks::OrphanedExpression.new(expressions),
            IR::Guardrails::Checks::DroppedFrameSync.new(dropped_syncs),
            IR::Guardrails::Checks::HandedNameWritten.new(handed_name_writes),
@@ -172,6 +172,9 @@ module VBlank
       # `if`, which is truthy for a Condition, so the body ran unconditionally and the
       # comparison was silently ignored.
       def unused_conditions = @builder.pending_conditions
+
+      # Tests the game's walked code made on a line of its own, and dropped.
+      def tests_thrown_away = @builder.tests_thrown_away
 
       # Every expression the block worked out. The ones whose node never joined the tree
       # were built and thrown away — see the orphaned-expression guardrail.

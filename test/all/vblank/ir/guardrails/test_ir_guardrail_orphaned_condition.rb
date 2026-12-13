@@ -149,6 +149,49 @@ class TestIRGuardrailOrphanedCondition < Minitest::Test
                     "the location is appended by full_message, not written into the message"
   end
 
+  # ---- a test on a line of its own in the game loop ------------------------
+
+  private def loop_warnings(&block)
+    err = StringIO.new
+    VBlank.build("GUARD", console: :gba, code: "BGRD", maker: "01", out: StringIO.new, err: err, &block)
+    err.string
+  end
+
+  def test_a_comparison_alone_on_a_line_in_the_game_loop_is_warned_of
+    said = loop_warnings do
+      screen :bitmap
+      x = var :x, 5
+      game_loop { x > 3 }
+    end
+
+    assert_match(/test on a line of its own does nothing/, said)
+    assert_match(/test_ir_guardrail_orphaned_condition\.rb:\d+/, said)
+  end
+
+  def test_a_bare_held_in_the_game_loop_is_warned_of
+    said = loop_warnings do
+      screen :bitmap
+      game_loop { held(:a) }
+    end
+
+    assert_match(/test on a line of its own does nothing/, said)
+  end
+
+  def test_a_test_branched_on_or_kept_in_the_game_loop_is_not_warned_of
+    said = loop_warnings do
+      screen :bitmap
+      x = var :x, 5
+      y = var :y, 0
+      game_loop do
+        y = 1 if x > 3
+        big = x > 3
+        y = 2 if big
+      end
+    end
+
+    refute_match(/line of its own/, said)
+  end
+
   # ---- build-finalize surfaces it -----------------------------------------
 
   # Code the rewrite does not reach, which is the one place a native `if` can still go wrong.

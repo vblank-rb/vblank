@@ -392,7 +392,13 @@ module VBlank
       # --- while, until, loop ---
 
       def while_loop(node, stops_when:)
-        refuse_not_built!(node, "`begin ... end #{stops_when ? 'until' : 'while'}`") if node.begin_modifier?
+        if node.begin_modifier?
+          refuse_not_built!(node, "`begin ... end #{stops_when ? 'until' : 'while'}` with a jump in it") if jumps_in?(node.statements)
+
+          # The body runs once before the test is asked, then as the rounds of a `while`: written
+          # out twice.
+          node.statements && statement(node.statements)
+        end
 
         known_loop(-> { played_while(node, stops_when) }) do |round|
           rounds = 0
@@ -426,6 +432,14 @@ module VBlank
             break if round_of_statements(round, node.statements) == :break
           end
         end
+      end
+
+      # Does +node+, or anything inside it, `break`, `next` or `return`?
+      def jumps_in?(node)
+        return false if node.nil?
+
+        [Prism::BreakNode, Prism::NextNode, Prism::ReturnNode].any? { |kind| node.is_a?(kind) } ||
+          node.compact_child_nodes.any? { |child| jumps_in?(child) }
       end
 
       def round_of_statements(round, statements) = round.call { statements && statement(statements) }

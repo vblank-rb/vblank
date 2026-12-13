@@ -267,6 +267,7 @@ module VBlank
       @boot_inits = []         # statements hoisted to program start (hidden state that must start known)
       @kept_widths = {}        # the variables kept a byte or two wide, and at which (see Builder::Variables#keep_narrow)
       @pending_conditions = [] # Conditions built but not yet used; leftovers are orphans
+      @tests_thrown_away = [] # Conditions the walk met on a line of their own (see #note_test_thrown_away)
       @expressions = []        # every expression Value built, in order; the unparented ones are orphans
       @forgotten_log = []      # the expressions used since, in order (#forget_expression); a log, so an undo cuts it short
       @forgotten_expressions = {}.compare_by_identity # the same, by identity, to ask whether one is forgotten
@@ -1328,6 +1329,13 @@ module VBlank
     def expressions
       @expressions.reject { |value| @forgotten_expressions.key?(value) }
     end
+
+    # Records +condition+, a test the game's code walked on a line of its own, whose answer is
+    # dropped.
+    def note_test_thrown_away(condition) = @tests_thrown_away << condition # :nodoc:
+
+    # The tests the walked code threw away (#note_test_thrown_away).
+    def tests_thrown_away = @tests_thrown_away.dup.freeze # :nodoc:
 
     # The Conditions still pending at build's end: built but never used. Each did
     # nothing, which almost always means it was handed to a native `if` (a Condition

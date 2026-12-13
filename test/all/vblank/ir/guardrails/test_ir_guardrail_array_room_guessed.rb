@@ -43,8 +43,8 @@ class TestIRGuardrailArrayRoomGuessed < Minitest::Test
   end
 
   # An Array made in the loop is made again, empty, on every pass, so what the game adds to it is
-  # lost. One made above the loop and made again below it is a `clear` (said nothing of, as `clear`
-  # is), so the Array here is made only in the loop.
+  # lost. One who means to empty an Array writes `clear`, so an Array made above the loop and made
+  # again in it is warned of too.
   def test_an_array_made_again_every_frame_is_said
     said = build_warnings do
       screen :bitmap
@@ -55,6 +55,19 @@ class TestIRGuardrailArrayRoomGuessed < Minitest::Test
     end
 
     assert_match(/The Array `q` made at .* is made inside your game loop/, said)
+  end
+
+  def test_an_array_made_above_the_loop_and_again_in_it_is_said
+    said = build_warnings do
+      screen :bitmap
+      q = Array.new(capacity: 4)
+      game_loop do
+        q = Array.new(capacity: 4)
+        q << 1
+      end
+    end
+
+    assert_match(/is made again, empty, every frame/, said)
   end
 
   def test_a_room_the_game_set_and_an_array_nothing_adds_to_say_nothing

@@ -231,7 +231,12 @@ module VBlank
       # (Guardrails::Checks::OrphanedExpression), but not where it is the answer of a method that
       # this call of it has no use for.
       def discard_answer(node, given)
-        unused_until_asked(given.is_a?(Kinds::State) ? given.handle : given) if @answer_lines&.key?(node)
+        if @answer_lines&.key?(node)
+          unused_until_asked(given.is_a?(Kinds::State) ? given.handle : given)
+        elsif node.is_a?(Prism::CallNode) && given.is_a?(DSL::Condition) && !library_walk?
+          # A test on a line of its own, `x > 3` or `held(:a)`: true or false, then dropped.
+          @builder.note_test_thrown_away(given)
+        end
       end
 
       # +node+, one of ANSWERS_LEFT_UNUSED, walked, its answer unused (#unused?).
@@ -812,7 +817,7 @@ module VBlank
         # take the first items.
         rest = node.rest.is_a?(Prism::SplatNode) ? node.rest : nil
         targets = [*node.lefts, *node.rights]
-        receivers = targets.map { |target| target.is_a?(Prism::CallTargetNode) ? taken(value(target.receiver)) : nil }
+        receivers = targets.map { |target| target_receiver(target) }
         array = node.value.is_a?(Prism::ArrayNode) ? written_out_array(node) : value(node.value)
         left_items, rest_items, right_items = split_items(node, array)
         node.lefts.zip(left_items, receivers) { |target, given, receiver| write_target(target, settled(given, target), receiver) }
@@ -821,6 +826,17 @@ module VBlank
           write_target(target, settled(given, target), receiver)
         end
         array
+      end
+
+      # What a target of a multiple assignment is written through, worked out before the right side
+      # as Ruby does: a call target's receiver, a slot target's receiver and index, and nil for the
+      # rest.
+      def target_receiver(target)
+        case target
+        when Prism::CallTargetNode then taken(value(target.receiver))
+        when Prism::IndexTargetNode
+          [taken(value(target.receiver)), (target.arguments&.arguments || []).map { |index| taken(value(index)) }]
+        end
       end
 
       # The items of +array+ for the targets left of a rest, for the rest (an Array, as the right
@@ -877,6 +893,8 @@ module VBlank
         when Prism::InstanceVariableTargetNode then write_field(target, @self, target.name, given)
         when Prism::CallTargetNode
           apply(target, settled(receiver, target), target.name, [given], {})
+        when Prism::IndexTargetNode
+          apply(target, settled(receiver.first, target), :[]=, [*receiver.last, given], {})
         when Prism::MultiTargetNode then write_nested_targets(target, given)
         else refuse_not_built!(target, "`#{target.slice}` in a multiple assignment")
         end
@@ -1107,6 +1125,10 @@ module VBlank
         if %i[max min].include?(name) && items.any? { |item| or_nil?(item) } && items.size > 1
           items = items.map { |item| or_stop(item, "#{place(node)}: comparison of Integer with nil failed (ArgumentError)") }
         end
+        # `minmax` is the `min` and the `max`, as Ruby's own is, in an Array written out.
+        if name == :minmax && arguments.empty? && items.any? && items.all? { |item| Kinds.of(item) == :number && !or_nil?(item) }
+          return make_array(node, %i[min max].map { |each_name| taken(items.reduce { |one, other| Arithmetic.extreme(one, other, each_name) }) })
+        end
         unless %i[max min].include?(name) && arguments.empty? && items.any? && items.all? { |item| Kinds.of(item) == :number }
           return played_items_call(node, array, name, arguments)
         end
@@ -1274,8 +1296,44 @@ module VBlank
           return apply(node, settled(receiver, node), node.name, arguments, keywords)
         end
 
+        return played_range_end(node, receiver) if played_range_end_asked?(node, receiver)
+
         given = call_arguments(node, receiver)
+        return math_of(node.name, given.values) if math_of_known_numbers?(receiver, node.name, given)
+
         apply(node, settled_unless_live(receiver, node, given.receiver_live), node.name, given.values, given.keywords)
+      end
+
+      # What `Math.name(*numbers)` gives, as Ruby works it out.
+      def math_of(name, numbers)
+        case name
+        when :sqrt then Math.sqrt(*numbers)
+        when :sin then Math.sin(*numbers)
+        when :cos then Math.cos(*numbers)
+        when :atan2 then Math.atan2(*numbers)
+        else Math.hypot(*numbers)
+        end
+      end
+
+      # Is this a `Math` function, given numbers known while building and nothing else? Its answer
+      # is a number Ruby works out then, as for any call on known numbers.
+      def math_of_known_numbers?(receiver, name, given)
+        receiver.equal?(Math) && %i[sqrt sin cos atan2 hypot].include?(name) && given.keywords.empty? &&
+          given.values.all?(Numeric)
+      end
+
+      # Is +node+ `begin`, `first`, `end` or `last`, with nothing handed, asked of a Range with an
+      # end the game works out?
+      def played_range_end_asked?(node, receiver)
+        held = receiver.is_a?(Order::Taken) ? receiver.value : receiver
+        held.is_a?(PlayedRange) && node.arguments.nil? && !node.block && %i[begin first end last].include?(node.name)
+      end
+
+      # The end of the Range +receiver+ that +node+ asks for, as it is for a use there:
+      # `end` and `last` give the end whether or not it is left out of the Range, as Ruby's do.
+      def played_range_end(node, receiver)
+        range = settled_range(receiver.is_a?(Order::Taken) ? receiver.value : receiver, node)
+        %i[begin first].include?(node.name) ? range.low : range.high
       end
 
       # Verbs that name a variable of the game in their arguments:

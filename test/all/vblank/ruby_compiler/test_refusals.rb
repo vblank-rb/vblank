@@ -307,7 +307,6 @@ class TestRefusals < Minitest::Test
   def test_lines_blocks_and_arguments
     refused("block opt", /A block that takes `\|i = 2\|`/, on: :compiled) { m = 0; game_loop { m += 1; 3.times { |i = 2| m += i } } }
     refused("a,b of changing", /An Array that the game changes, taken apart into a block's names,/, on: :compiled) { m = 0; xs = [1,2]; game_loop { m += 1; xs[0] = m; [xs].each { |a, b| m += a } } }
-    refused("xs[0], b =", /`xs\[0\]` in a multiple assignment/, on: :compiled) { m = 0; xs = [1,2];  game_loop { m += 1; xs[0], m = 1, 2 } }
     refused("expr::X", /`pr::ARR`/, on: :compiled) { m = 0; pr = RefusedLineP.new(1); game_loop { m += pr::ARR } }
     refused("[*m]", /`\*m`/, on: :compiled) { m = 0; game_loop { m += 1; m += [*m, 1].size } }
     refused("[choice]", /One of several objects, in a written-out Array,/, on: :compiled) { m = 0; a = RefusedLineP.new(1); b = RefusedLinePt.new(1, 2); @c = a; game_loop { m += 1; @c = m.even? ? a : b; [@c, 1].each { |x| m += 1 } } }
@@ -346,7 +345,7 @@ class TestRefusals < Minitest::Test
     refused("next 1,2", /`next` with more than one value/, on: :compiled) { m = 0; game_loop { m += 1; 3.times { |i| next 1, 2 if m > 2 } } }
     refused("break top", /`break` out of a game block/, on: :compiled) { m = 0; game_loop { m += 1; break if m > 2 } }
     refused("loop break mixed", /A loop whose `break` gives a value on one path and none on another/, on: :compiled) { m = 0; game_loop { m += 1; x = loop { m += 1; break if m > 100; break 5 if m > 3 } ; m += x} }
-    refused("begin while", /`begin \.\.\. end while`/, on: :compiled) { m = 0; game_loop { begin m += 1 end while m < 3 } }
+    refused("begin while", /`begin \.\.\. end while` with a jump in it/, on: :compiled) { m = 0; game_loop { begin m += 1; break if m > 1 end while m < 3 } }
     refused("times given nil", /`step` given a value that may be nil/, on: :compiled) { m = 0; n = nil; game_loop { m += 1; n = m if m == 2; n = nil if m == 3; 10.step(20, n) { |x| m += x } } }
     stops("every n or nil", /`repeat` is given nil, and it needs a number\./, passes: 4, on: COMPILER) { m = 0; n = nil; game_loop { m += 1; n = m if m == 2; n = nil if m == 3; repeat(n) { |x| m += 1 } if m > 2 } }
     refused("every obj or nil", /`repeat` given a value that may be nil/, on: :compiled) { m = 0; n = nil; pr = RefusedJumpP.new(1); game_loop { m += 1; n = pr if m == 2; n = nil if m == 3; repeat(n) { |x| m += 1 } if m > 2 } }
@@ -545,7 +544,7 @@ class TestRefusals < Minitest::Test
     refused("@a = multiple", /An Array that no local of setup holds, in a place that holds several,/, on: :compiled) { m = 0; @a = [1]; b = c = 0; game_loop { m += 1; @a = (b, c = m, 2) if m > 2; m += @a.size } }
     refused("xs * 2 in room", /`\*` on an Array that the game changes, written this way,/, on: :compiled) { m = 0; pr = RefusedSecondA.new(1); ys = [1]; game_loop { m += 1; ys[0] = m; q = [ys] * 2; m += q.size } }
     refused("n = once obj", /A RefusedSecondHold that a `once` makes as the game plays, kept in a second place,/, on: :compiled) { m = 0; n = 1; game_loop { m += 1; x = once { RefusedSecondHold.new(m) }; x.x += 1; n = x if m > 2 } }
-    refused("begin until", /`begin \.\.\. end until`/, on: :compiled) { m = 0; game_loop { begin m += 1 end until m > 3 } }
+    refused("begin until", /`begin \.\.\. end until` with a jump in it/, on: :compiled) { m = 0; game_loop { begin m += 1; break if m > 1 end until m > 3 } }
     refused("once holding once obj", /A RefusedSecondHold that a `once` makes as the game plays, kept in a second place,/, on: :compiled) { m = 0; game_loop { m += 1; x = once { RefusedSecondHold.new(m) }; x.x += 1; y = once { RefusedSecondPt.new(x, m) }; m += y.y; m = m % 40 } }
     refused("chain && of chain", /`\(n \|\| \(m \+= 1; m\)\) && 2` that gives whole numbers on some passes and true or false on oth/, on: :compiled) { m = 0; n = nil; game_loop { m += 1; n = m if m == 2; n = nil if m == 3; z = (n || (m += 1; m)) && 2; m += z } }
   end

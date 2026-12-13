@@ -67,7 +67,10 @@ module VBlank
         kinds = items.compact.map { |item| item_kind(item) }
         refuse_kept_items!(record.node, items, kinds)
         items.each { |item| accept_item(record.node, pool.stand_for_all, item) }
-        taken(pool.made_row(record, items))
+        row = pool.made_row(record, items)
+        # Walked code runs on every pass, so an Array made here is made again, empty, each time.
+        @builder.note_array_made_each_pass(pool.list.name) if pool.list
+        taken(row)
       end
 
       # The room of +record+, filled here.

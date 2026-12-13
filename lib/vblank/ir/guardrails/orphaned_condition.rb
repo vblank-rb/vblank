@@ -42,22 +42,32 @@ module VBlank
           PLAIN_NAME = "a test nothing branched on"
 
           # @param pending [Array<Condition>] the Conditions built but never used
-          def initialize(pending)
+          # @param thrown_away [Array<Condition>] the tests game code made on a line of their own
+          def initialize(pending, thrown_away = [])
             @pending = pending
+            @thrown_away = thrown_away
           end
 
           # One Finding per leftover Condition. The program is irrelevant here — the
           # data is the pending set — so it's ignored. The class is named rather than asked of
           # self, for the reason Validator#plain_name gives.
           def detect(_program)
-            @pending.map { |condition| OrphanedCondition.finding(condition) }
+            @pending.map { |condition| OrphanedCondition.finding(condition) } +
+              @thrown_away.map { |condition| OrphanedCondition.thrown_away_finding(condition) }
           end
 
-          # A Finding for a Condition built but never used to branch. The Condition
-          # itself is what the finding blames: it carries the author's call site, and
-          # there is no node to point at (an orphan records none — that's the whole
-          # reason this check reads a pending set instead of the tree). Standalone so
-          # the message is easy to assert.
+          # A Finding for a Condition built but never used to branch. The Condition itself is what
+          # the finding blames: it carries the author's call site, and there is no node to point at
+          # (an orphan records none — that's the whole reason this check reads a pending set instead
+          # of the tree). Standalone so the message is easy to assert. A Finding for a test on a
+          # line of its own in the game's code: true or false, and then dropped.
+          def self.thrown_away_finding(condition)
+            message =
+              "A test on a line of its own does nothing: the game works out true or false and drops it. " \
+              "To fix this, branch on it with `if`, as in `if x > 3`, or keep it, as in `big = x > 3`."
+            Finding.new(check: NAME, severity: :warning, message: message, node: condition)
+          end
+
           def self.finding(condition)
             message =
               "You made a test like `x > 5`, but the game does not use it. This line is in code " \
