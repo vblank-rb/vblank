@@ -192,6 +192,9 @@ class TestSceneClassParts < Minitest::Test
   RED = VBlank::Graphics::Color.resolve(:red)
   BLUE = VBlank::Graphics::Color.resolve(:blue)
   WHITE = VBlank::Graphics::Color.resolve(:white)
+  # What a picture's pixel shows, by the name the lists of expected pictures give it: `:clear` is
+  # the backdrop, where nothing is drawn.
+  PICTURE_COLORS = { clear: 0, red: RED, blue: BLUE, white: WHITE, green: VBlank::Graphics::Color.resolve(:green) }.freeze
 
   def self.block_picture(game, color = :red, name = :block)
     game.instance_eval { image(name, "#" => color) { "########\n" * 8 } }
@@ -200,25 +203,19 @@ class TestSceneClassParts < Minitest::Test
   # --- what is declared is the scene's ---
 
   def test_a_sprite_is_on_screen_while_its_scene_is
-    key = proc do
-      screen :tiled
-      TestSceneClassParts.block_picture(self)
-      step = 0
-      state = 0
-      scene(:title) { state = 1 if step == 3 }
-      scene(:play) do
-        sprite :block, at: [40, 40]
-        state = 0 if step == 6
-      end
-      game_loop do
-        case state
-        when 0 then call :title
-        when 1 then call :play
-        end
-        step += 1
-      end
-    end
-    seen = assert_alike(key, 10, [SPOT], later: [0]) do
+    shows = [
+      [:clear],
+      [:clear],
+      [:clear],
+      [:clear],
+      [:clear],
+      [:red],
+      [:red],
+      [:red],
+      [:clear],
+      [:clear]
+    ]
+    seen = assert_alike(shows, 10, [SPOT], later: [0]) do
       screen :tiled
       TestSceneClassParts.block_picture(self)
       clock = PartsClock.new
@@ -234,33 +231,20 @@ class TestSceneClassParts < Minitest::Test
   end
 
   def test_a_background_and_text_are_on_screen_while_their_scene_is
-    key = proc do
-      screen :tiled
-      TestSceneClassParts.block_picture(self)
-      TestSceneClassParts.block_picture(self, :blue, :water)
-      tiles :ground, "#" => :block
-      tiles :sea, "~" => :water
-      step = 0
-      state = 0
-      scene(:title) do
-        background :sky, tiles: :sea, map: "~~~~~~~~\n~~~~~~~~"
-        state = 1 if step == 3
-      end
-      scene(:play) do
-        background :floor, tiles: :ground, map: "########\n########"
-        draw_text "I", 80, 40, :white
-        state = 0 if step == 6
-      end
-      game_loop do
-        case state
-        when 0 then call :title
-        when 1 then call :play
-        end
-        step += 1
-      end
-    end
+    shows = [
+      [:clear, :clear, :clear, :clear, :clear, :clear, :clear, :clear, :clear, :clear],
+      [:blue, :blue, :clear, :clear, :clear, :clear, :clear, :clear, :clear, :clear],
+      [:blue, :blue, :clear, :clear, :clear, :clear, :clear, :clear, :clear, :clear],
+      [:blue, :blue, :clear, :clear, :clear, :clear, :clear, :clear, :clear, :clear],
+      [:blue, :blue, :clear, :clear, :clear, :clear, :clear, :clear, :clear, :clear],
+      [:red, :red, :clear, :clear, :white, :clear, :clear, :clear, :clear, :clear],
+      [:red, :red, :clear, :clear, :white, :clear, :clear, :clear, :clear, :clear],
+      [:red, :red, :clear, :clear, :white, :clear, :clear, :clear, :clear, :clear],
+      [:blue, :blue, :clear, :clear, :clear, :clear, :clear, :clear, :clear, :clear],
+      [:blue, :blue, :clear, :clear, :clear, :clear, :clear, :clear, :clear, :clear]
+    ]
     spots = [[4, 4], [4, 12], *(80..87).map { |x| [x, 43] }]
-    seen = assert_alike(key, 10, spots, later: (2...spots.size).to_a) do
+    seen = assert_alike(shows, 10, spots, later: (2...spots.size).to_a) do
       screen :tiled
       TestSceneClassParts.block_picture(self)
       TestSceneClassParts.block_picture(self, :blue, :water)
@@ -280,29 +264,24 @@ class TestSceneClassParts < Minitest::Test
   end
 
   def test_a_sprite_of_a_painted_screen_is_put_on_the_picture_and_taken_off_again
-    key = proc do
-      screen :bitmap
-      TestSceneClassParts.block_picture(self)
-      step = 0
-      state = 0
-      walker = nil
-      clear_screen :blue
-      scene(:title) { state = 1 if step == 3 || step == 10 }
-      scene(:play) do
-        walker = sprite(:block, at: [40, 40])
-        walker.x += 8
-        state = 0 if step == 6
-      end
-      game_loop do
-        case state
-        when 0 then call :title
-        when 1 then call :play
-        end
-        step += 1
-      end
-    end
+    shows = [
+      [:blue, :blue, :blue, :blue, :blue],
+      [:blue, :blue, :blue, :blue, :blue],
+      [:blue, :blue, :blue, :blue, :blue],
+      [:blue, :blue, :blue, :blue, :blue],
+      [:blue, :blue, :blue, :blue, :blue],
+      [:blue, :blue, :blue, :blue, :blue],
+      [:blue, :red, :blue, :blue, :blue],
+      [:blue, :blue, :red, :blue, :blue],
+      [:blue, :blue, :blue, :blue, :blue],
+      [:blue, :blue, :blue, :blue, :blue],
+      [:blue, :blue, :blue, :blue, :blue],
+      [:blue, :blue, :blue, :blue, :blue],
+      [:blue, :blue, :blue, :blue, :blue],
+      [:blue, :blue, :blue, :blue, :red]
+    ]
     spots = [[44, 44], [52, 44], [60, 44], [68, 44], [76, 44]]
-    seen = assert_alike(key, 14, spots, fronts: %i[compiled]) do
+    seen = assert_alike(shows, 14, spots) do
       screen :bitmap
       TestSceneClassParts.block_picture(self)
       clear_screen :blue
@@ -320,30 +299,36 @@ class TestSceneClassParts < Minitest::Test
 
   # A game on a painted screen, whose title is on one of tiles.
   def test_a_scene_has_a_screen_of_its_own
-    key = proc do
-      screen :bitmap
-      TestSceneClassParts.block_picture(self)
-      step = 0
-      state = 0
-      scene(:title) do
-        screen :tiled
-        sprite :block, at: [80, 40]
-        state = 1 if step == 4
-      end
-      scene(:play) do
-        screen :bitmap
-        clear_screen :blue
-        state = 0 if step == 8
-      end
-      game_loop do
-        case state
-        when 0 then call :title
-        when 1 then call :play
-        end
-        step += 1
-      end
-    end
-    seen = assert_alike(key, 12, [SPOT, OTHER, [4, 4]]) do
+    # The sprite at the second spot is up a pass sooner where the framework draws it before the wait
+    # (`framework_drawing_lag` is zero).
+    shows = framework_drawing_lag.zero? ? [
+      [:clear, :clear, :clear],
+      [:clear, :red, :clear],
+      [:clear, :red, :clear],
+      [:clear, :red, :clear],
+      [:clear, :red, :clear],
+      [:clear, :red, :clear],
+      [:blue, :blue, :blue],
+      [:blue, :blue, :blue],
+      [:blue, :blue, :blue],
+      [:blue, :blue, :blue],
+      [:clear, :red, :clear],
+      [:clear, :red, :clear]
+    ] : [
+      [:clear, :clear, :clear],
+      [:clear, :clear, :clear],
+      [:clear, :red, :clear],
+      [:clear, :red, :clear],
+      [:clear, :red, :clear],
+      [:clear, :red, :clear],
+      [:blue, :blue, :blue],
+      [:blue, :blue, :blue],
+      [:blue, :blue, :blue],
+      [:blue, :blue, :blue],
+      [:clear, :clear, :clear],
+      [:clear, :red, :clear]
+    ]
+    seen = assert_alike(shows, 12, [SPOT, OTHER, [4, 4]]) do
       screen :bitmap
       TestSceneClassParts.block_picture(self)
       clock = PartsClock.new
@@ -362,21 +347,13 @@ class TestSceneClassParts < Minitest::Test
 
   # Red is declared above white here and shown behind it: by the line that makes the scene, as by the line of a sprite.
   def test_sprites_are_in_front_of_each_other_by_line
-    key = proc do
-      screen :tiled
-      TestSceneClassParts.block_picture(self)
-      TestSceneClassParts.block_picture(self, :white, :over)
-      TestSceneClassParts.block_picture(self, :green, :own)
-      sprite :block, at: [40, 40]
-      sprite :over, at: [40, 40]
-      scene(:play) do
-        sprite :block, at: [80, 40]
-        sprite :own, at: [80, 40]
-      end
-      mode = :play
-      game_loop { call mode; mode = :play }
-    end
-    seen = assert_alike(key, 4, [SPOT, OTHER], from: 2) do
+    shows = [
+      [:clear, :clear],
+      [:white, :green],
+      [:white, :green],
+      [:white, :green]
+    ]
+    seen = assert_alike(shows, 4, [SPOT, OTHER], from: 2) do
       screen :tiled
       TestSceneClassParts.block_picture(self)
       TestSceneClassParts.block_picture(self, :white, :over)
@@ -390,17 +367,13 @@ class TestSceneClassParts < Minitest::Test
   end
 
   def test_a_layer_in_initialize_puts_what_it_holds_where_the_game_names_it
-    key = proc do
-      screen :tiled
-      layers :behind, :front
-      TestSceneClassParts.block_picture(self)
-      TestSceneClassParts.block_picture(self, :white, :over)
-      layer(:behind) { sprite :over, at: [40, 40] }
-      scene(:play) { layer(:front) { sprite :block, at: [40, 40] } }
-      mode = :play
-      game_loop { call mode; mode = :play }
-    end
-    seen = assert_alike(key, 4, [SPOT], from: 2) do
+    shows = [
+      [:clear],
+      [:red],
+      [:red],
+      [:red]
+    ]
+    seen = assert_alike(shows, 4, [SPOT], from: 2) do
       screen :tiled
       layers :behind, :front
       TestSceneClassParts.block_picture(self)
@@ -468,28 +441,7 @@ class TestSceneClassParts < Minitest::Test
   # --- sound ---
 
   def test_a_song_declared_in_initialize_is_played_by_the_scene
-    key = proc do
-      screen :tiled
-      TestSceneClassParts.block_picture(self)
-      enable_sound
-      step = 0
-      mode = :title
-      sprite :block, at: [0, 0]
-      song(:tune) do
-        tempo 120
-        voice(:lead) do
-          note :C4, :quarter
-          note :E4, :quarter
-        end
-      end
-      scene(:title) { mode = :play if step == 2 }
-      scene(:play) { play_song :tune if step == 3 }
-      game_loop do
-        call mode
-        step += 1
-      end
-    end
-    heard = [[:rewritten, key], [:compiled, proc do
+    game = proc do
       screen :tiled
       TestSceneClassParts.block_picture(self)
       enable_sound
@@ -502,42 +454,19 @@ class TestSceneClassParts < Minitest::Test
         current.update
         clock.step += 1
       end
-    end]].map do |front_end, game|
-      player = game_player
-      playing = []
-      player.each_vblank { playing << player.music_playing }
-      player.run(built_program(front_end, &game), frames: 10)
-      playing
     end
-    assert_equal 1, heard.uniq.size
-    assert_equal [nil, :tune], heard.first.uniq
+    player = game_player
+    playing = []
+    player.each_vblank { playing << player.music_playing }
+    player.run(built_program(:compiled, &game), frames: 10)
+    assert_equal [nil, :tune], playing.uniq
   end
 
   # --- more than initialize's own lines reach what it declared ---
 
   # A mark over the scene's sprite, and the sprite shown from the scene's update.
   def test_a_mark_over_what_initialize_declares_follows_the_scene_too
-    key = proc do
-      screen :tiled
-      TestSceneClassParts.block_picture(self)
-      TestSceneClassParts.block_picture(self, :white, :arrow)
-      step = 0
-      mode = :title
-      walker = nil
-      scene(:title) { mode = :play if step == 2 }
-      scene(:play) do
-        walker = sprite(:block, at: [40, 40], shown: false)
-        mark over: walker, with: :arrow
-        walker.show if step == 5
-        mode = :title if step == 7
-      end
-      game_loop do
-        call mode
-        step += 1
-      end
-    end
-    seen = pictures(12, [SPOT, [44, 36]], front_end: :rewritten, &key)
-    in_classes = pictures(12, [SPOT, [44, 36]]) do
+    seen = pictures(12, [SPOT, [44, 36]]) do
       screen :tiled
       TestSceneClassParts.block_picture(self)
       TestSceneClassParts.block_picture(self, :white, :arrow)
@@ -698,24 +627,26 @@ class TestSceneClassParts < Minitest::Test
     end
   end
 
-  # The scene class game, played as the scene block key is: the same picture at +spots+ as each of +passes+ passes begins.
-  # A scene block shows what it declared from the pass that picks it, because its test reads the game number a scene set; a
-  # scene class shows it from the pass its `update` runs, one pass after the scene before it set the number. So the
-  # spots in +later+ (sprites and text, which the framework draws) show a frame later than the key, and a background does not.
-  # Frames before +from+ are not compared: a scene class puts its parts up one pass after the first pass of the game.
-  # Gives what the key shows.
-  private def assert_alike(key, passes, spots, later: [], from: 0, fronts: %i[compiled], &classes)
-    expected = pictures(passes, spots, front_end: :rewritten, &key)
+  # The scene class game plays the pictures in +shows+: the color named at each of +spots+ as each
+  # of +passes+ passes begins, as a game that picks its scenes with scene blocks shows them. A scene
+  # block shows what it declared from the pass that picks it, because its test reads the game number
+  # a scene set; a scene class shows it from the pass its `update` runs, one pass after the scene
+  # before it set the number. So the spots in +later+ (sprites and text, which the framework draws)
+  # show a frame later than +shows+ lists them, and a background does not. Frames before +from+ are
+  # not compared: a scene class puts its parts up one pass after the first pass of the game. Gives
+  # the colors as +shows+ lists them.
+  private def assert_alike(shows, passes, spots, later: [], from: 0, &classes)
+    expected = shows.map { |row| row.map { |name| PICTURE_COLORS.fetch(name) } }
     delayed = expected.each_index.map { |frame| expected[frame].each_index.map { |at| expected[later.include?(at) && frame.positive? && framework_drawing_lag.positive? ? frame - 1 : frame][at] } }
-    fronts.each { |front_end| assert_equal delayed.drop(from), pictures(passes, spots, front_end: front_end, &classes).drop(from), front_end }
+    assert_equal delayed.drop(from), pictures(passes, spots, &classes).drop(from)
     expected
   end
 
-  private def pictures(passes, spots, front_end: :compiled, &game)
+  private def pictures(passes, spots, &game)
     player = game_player
     seen = []
     player.each_vblank { seen << spots.map { |x, y| player.screen.pixel(x, y) } }
-    player.run(built_program(front_end, &game), frames: passes)
+    player.run(built_program(:compiled, &game), frames: passes)
     seen
   end
 end
