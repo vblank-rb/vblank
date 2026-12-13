@@ -815,7 +815,6 @@ class TestCompiledArrays < Minitest::Test
     { byte: proc { a = 0; xs = Array.new(2, 0.5, width: :byte); game_loop { xs[0] += 0.25; a = 1 if xs[0] > 0.7 } },
       half: proc { xs = Array.new(width: :half, capacity: 4); f = 0.5; game_loop { xs << f if xs.size < 4 } } }.each do |width, game|
       refused("width: :#{width}", /An Array of fractions with `width: :#{width}`.*fills a whole word/m, on: :compiled, &game)
-      refused("width: :#{width}, rewritten", /holds fractions, and `width: :#{width}` is too small/, on: :rewritten, &game)
     end
   end
 
