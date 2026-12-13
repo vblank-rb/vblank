@@ -39,6 +39,8 @@ module VBlank
                 emit_quotient_by_power_of_two(bits, size)
               elsif a_byte?(node.lhs)
                 emit_byte_divided_by_byte(size, :quotient, proven_range(node.lhs).end)
+              elsif a_half_with_reciprocal?(node.lhs, size)
+                emit_half_divided_by_byte(size, :quotient, proven_range(node.lhs).end)
               else
                 @divides_by_written_bytes = true
                 @asm.load(:a, size)
@@ -62,6 +64,9 @@ module VBlank
               elsif a_byte?(node.lhs)
                 value(node.lhs)
                 emit_byte_divided_by_byte(size, :remainder, proven_range(node.lhs).end)
+              elsif a_half_with_reciprocal?(node.lhs, size)
+                value(node.lhs)
+                emit_half_divided_by_byte(size, :remainder, proven_range(node.lhs).end)
               else
                 @divides_by_written_bytes = true
                 value(node.lhs)
@@ -74,6 +79,80 @@ module VBlank
 
             # Is +node+ proven a number from nought up to 255, so that BCDE holds it in E alone?
             def a_byte?(node) = proven_within?(node, 0..0xFF)
+
+            # Is +node+ proven a number from nought up to 65535, and is there a multiplier that
+            # divides every such number up to its proven last by +size+ (#half_reciprocal)? Then
+            # BCDE holds it in DE alone.
+            def a_half_with_reciprocal?(node, size)
+              proven_within?(node, 0..0xFFFF) && !half_reciprocal(size, proven_range(node).end).nil?
+            end
+
+            # BCDE, a number of two bytes in DE, divided by the byte +size+, 3 to 255: the quotient
+            # or what is over (+answer+), in DE. B and C stay nought.
+            #
+            # The quotient is the number times a multiplier, shifted down, as
+            # #emit_byte_divided_by_byte has it, but the product is up to 24 bits, so it is added
+            # up in A and HL together: A is doubled with the carry out of HL (ADC A,A), and the
+            # carry of each add of DE goes into it (ADC A,0). That is a few cycles a bit of the
+            # multiplier where the four-byte long divide (rt_div32_by_byte) takes the eight digits
+            # of each of two bytes. The remainder is the number less the quotient times +size+,
+            # which fits 16 bits.
+            def emit_half_divided_by_byte(size, answer, most)
+              multiplier, shift = half_reciprocal(size, most)
+              if answer == :remainder
+                @asm.load(:b, :d)
+                @asm.load(:c, :e)
+              end
+              @asm.load(:h, :d)
+              @asm.load(:l, :e)
+              @asm.xor_a(:a)
+              (multiplier.bit_length - 2).downto(0) do |bit|
+                @asm.add_hl(:hl)
+                @asm.adc_a(:a)
+                next unless multiplier[bit] == 1
+
+                @asm.add_hl(:de)
+                @asm.adc_a(0)
+              end
+              # The quotient is the top 16 bits of the product, A:H, moved down by +shift+ less
+              # the byte L that is dropped.
+              (shift - 8).times do
+                @asm.srl(:a)
+                @asm.rr(:h)
+              end
+              @asm.load(:d, :a)
+              @asm.load(:e, :h)
+              return unless answer == :remainder
+
+              @asm.load(:h, :d)
+              @asm.load(:l, :e)
+              emit_bytes_multiplied(size, from: :quotient)
+              @asm.load(:a, :c)
+              @asm.sub_a(:l)
+              @asm.load(:e, :a)
+              @asm.load(:a, :b)
+              @asm.sbc_a(:h)
+              @asm.load(:d, :a)
+              @asm.load(:b, 0)
+              @asm.load(:c, 0)
+            end
+
+            # [multiplier, shift] with +number+ * multiplier >> shift the quotient of +number+ by
+            # +size+ for every number from nought to +most+, the product under 2**24 and the shift
+            # from 8 to 24; nil where none is. Worked out once for each (size, most): the check is
+            # every number.
+            def half_reciprocal(size, most)
+              @half_reciprocals ||= {}
+              @half_reciprocals.fetch([size, most]) do
+                @half_reciprocals[[size, most]] = (8..24).each do |shift|
+                  multiplier = ((1 << shift) + size - 1) / size
+                  next if most * multiplier >= (1 << 24)
+                  next unless (0..most).all? { |number| (number * multiplier) >> shift == number / size }
+
+                  break [multiplier, shift]
+                end.then { |found| found.is_a?(Array) ? found : nil }
+              end
+            end
 
             # BCDE, a number of a byte in E, divided by the byte +size+, 3 to 255: the quotient or
             # what is over (+answer+), in E. B, C and D stay nought.
