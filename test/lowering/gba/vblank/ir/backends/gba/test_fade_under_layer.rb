@@ -229,7 +229,7 @@ class TestFadeUnderLayer < Minitest::Test
       tiles :terrain, "." => :grass
       layer(:world) { background :field, tiles: :terrain, map: (0...32).map { "." * 32 } }
       layer(:actors) { sprite :guy, at: [100, 80] } # something the fade does reach
-      layer(:ui) { draw_text "A" * 70, 0, 8, :white }
+      layer(:ui) { draw_text "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", 0, 8, :white }
       game_loop { fade :black, 100, under: :ui }
     end
     b.finalize_program
