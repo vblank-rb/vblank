@@ -144,9 +144,18 @@ class TestTextTwoColors < Minitest::Test
   def test_the_long_way_round_really_does_cost_twice_as_much
     written_out = build_program do
       screen :tiled
-      draw_text WORDS, X, Y, :white
-      draw_text WORDS, X, Y, :gray
-      game_loop { }
+      flag = var :flag, 0
+      var :state, 0
+      # A tiled screen declares its text once: in a scene, which is built once and shown by the
+      # loop's dispatch (a scene nothing dispatches is a routine, which is built every pass).
+      scene :label do
+        if flag == 1
+          draw_text WORDS, X, Y, :white
+        else
+          draw_text WORDS, X, Y, :gray
+        end
+      end
+      game_loop { call({ 0 => :label }, number: :state) }
     end
 
     assert_equal 2 * WORDS.length, sprites_in(written_out),
