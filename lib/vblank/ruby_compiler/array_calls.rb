@@ -895,6 +895,9 @@ module VBlank
 
       # The game stops where +test+ holds, with the words the block gives.
       def stop_where(test)
+        return if @stops_only_where == :never
+
+        test &= @stops_only_where if @stops_only_where
         test.open_branch
         @builder.record_stop(yield, checked: true)
         @builder.close_branch

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "ruby_answers"
 
 # The games these tests play, shared with the Advance cartridge's own tests of the same fills
 # (test/lowering/gba/vblank/dsl/test_list_fill_word_cartridge.rb).
@@ -38,6 +39,7 @@ end
 # test/lowering/gba/vblank/dsl/test_list_fill_word_cartridge.rb.
 class TestListFillWord < Minitest::Test
   include ListFillWordGames
+  include RubyAnswers
 
   private def interpreted(game)
     builder = Builder.new
@@ -127,8 +129,7 @@ class TestListFillWord < Minitest::Test
   # fills with what the last pass wrote there. The count starts at +count_start+ and the place read
   # at +at_start+, which may be outside the list read.
   private def filled_from_another_list(count_start, at_start)
-    builder = Builder.new
-    builder.instance_eval(&VBlank::DSL::PlainRuby.rewrite(proc do
+    built_program do
       screen :bitmap
       board = Array.new(8, 0)
       other = Array.new(2, 5)
@@ -142,9 +143,7 @@ class TestListFillWord < Minitest::Test
         other[1] = done
         first = board[0]
       end
-    end))
-    builder.finalize_program
-    builder.program
+    end
   end
 
   # A run of no items reads nothing, so a value read out of range in it stops no game, as it stops

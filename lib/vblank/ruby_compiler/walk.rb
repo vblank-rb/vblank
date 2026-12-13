@@ -1296,6 +1296,10 @@ module VBlank
       # argument is walked, so an argument that writes the receiver's variable leaves a copy of
       # both.
       def call_arguments(node, receiver)
+        stopping_only_where(node) { call_arguments_unguarded(node, receiver) }
+      end
+
+      def call_arguments_unguarded(node, receiver)
         values, keywords = taken_arguments(node)
         receiver_live = lazy_unwritten?(receiver)
         held = receiver.is_a?(Order::Taken) ? receiver.value : receiver
@@ -2465,8 +2469,10 @@ end
       # worked it out, whatever a later one writes (Order). The tree is read, never changed: it
       # is kept for every build of the game.
       def arguments(node)
-        values, keywords = taken_arguments(node)
-        [values.map { |each_value| settled(each_value, node) }, keywords.transform_values { |each_value| settled(each_value, node) }]
+        stopping_only_where(node) do
+          values, keywords = taken_arguments(node)
+          [values.map { |each_value| settled(each_value, node) }, keywords.transform_values { |each_value| settled(each_value, node) }]
+        end
       end
 
       # The arguments of a call and its keywords, each read and not settled (Order::Taken).
@@ -2483,6 +2489,28 @@ end
           end
         end
         [values, written ? keyword_values(written) : {}]
+      end
+
+      # Runs the block, in which the reads of the arguments of `fill` at +node+ stop the game only
+      # where the run has items. Ruby works the value out before it asks how many, but a read out
+      # of range gives nil and a run of no items puts it nowhere. Only a count that is a number or a
+      # local, read twice with no effect, is asked first.
+      def stopping_only_where(node)
+        was = @stops_only_where
+        return yield unless node.is_a?(Prism::CallNode) && node.name == :fill
+
+        keywords = node.arguments&.arguments&.last
+        keywords = nil unless keywords.is_a?(Prism::KeywordHashNode)
+        count = keywords && keywords.elements.find do |element|
+          element.is_a?(Prism::AssocNode) && element.key.is_a?(Prism::SymbolNode) && element.key.unescaped == "count"
+        end
+        return yield unless count && [Prism::IntegerNode, Prism::LocalVariableReadNode].any? { |kind| count.value.is_a?(kind) }
+
+        asked = value(count.value)
+        @stops_only_where = asked.is_a?(Integer) ? (asked.positive? ? nil : :never) : asked > 0 # rubocop:disable Style/NumericPredicate -- the game's test
+        yield
+      ensure
+        @stops_only_where = was
       end
 
       # +given+ as it is where +live+ and it is a number or a test the game works out that nothing wrote
