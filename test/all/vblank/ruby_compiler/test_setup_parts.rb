@@ -15,14 +15,14 @@ class SetupPartsBall
   def initialize = @x = 0
 end
 
-# Which part a place setup made belongs to, on the compiler (RubyCompiler::SetupParts): the part open
-# on the line of setup that made it, as on today's front end, where `start_over` puts back what each
-# `var` line below `part` declared and nothing above it. A place whose line cannot be told is
-# refused in a game that puts a part back.
+# Which part a place setup made belongs to, on the compiler (RubyCompiler::SetupParts): the part
+# open on the line of setup that made it, where `start_over` puts back what each `var` line
+# below `part` declared and nothing above it. A place whose line cannot be told is refused in a
+# game that puts a part back.
 #
-# There is no Ruby answer here: `part` and `start_over` are VBlank's verbs. The answer is the
-# rule `.claude/dsl/variables.md` gives (what a part holds is what is made from its line on), and
-# where today's front end builds the game too, its numbers.
+# There is no Ruby answer here: `part` and `start_over` are VBlank's verbs. The answer is the rule
+# `.claude/dsl/variables.md` gives (what a part holds is what is made from its line on), and each
+# case names the numbers that rule gives.
 class TestSetupParts < Minitest::Test
   include RubyAnswers
 
@@ -32,8 +32,8 @@ class TestSetupParts < Minitest::Test
     reads.map { |read| player[read] }
   end
 
-  # The case's numbers are +expected+ on each front end +on+ names.
-  private def puts_back(name, expected, reads, passes: 5, on: BOTH, &game)
+  # The case's numbers are +expected+, built on each front end +on+ names.
+  private def puts_back(name, expected, reads, passes: 5, on: COMPILER, &game)
     on.each { |front_end| assert_equal expected, numbers(passes, reads, front_end, &game), "#{name}, built #{front_end}" }
   end
 
@@ -64,9 +64,9 @@ class TestSetupParts < Minitest::Test
     end
   end
 
-  # `start_over` puts a variable back to what power-on gave it (`.claude/dsl/variables.md`, "What goes back is what
-  # power-on did"): for a local set twice in setup below the part line, the value setup left in it, 7. Today's front end
-  # puts back the first value, 0, which is its own fault, so the compiler alone is held to the rule here.
+  # back is what power-on did"): for a local set twice in setup below the part line, the value
+  # setup left in it, 7.
+  # left in it, 7.
   def test_a_local_set_twice_below_the_part_line_goes_back_to_what_setup_left
     puts_back("a below, set twice", [9], %i[a], on: COMPILER) do
       part :play
@@ -236,7 +236,7 @@ class TestSetupParts < Minitest::Test
     end
   end
 
-  # Today's front end does not keep a field of a plain object as a variable here, so the rule alone is the answer.
+  # A field of a plain object is not kept as a variable here, so the rule alone is the answer.
   def test_a_field_of_an_object_made_below_the_part_line_goes_back
     puts_back("ball below", [2], %i[m], on: COMPILER) do
       m = 0
@@ -269,7 +269,7 @@ class TestSetupParts < Minitest::Test
 
   # A Hash of variables that one line of the game block makes, in a block on that line, is made in the part open there.
   def test_a_hash_of_variables_a_block_on_one_line_makes_goes_back_below_the_part_line
-    puts_back("flags below", [1, 1, 1], %i[a b k], on: BOTH) do
+    puts_back("flags below", [1, 1, 1], %i[a b k]) do
       names = %i[a b]
       part :play
       flags = names.each_with_object({}) { |name, hash| hash[name] = var(name, 1) }
@@ -284,7 +284,7 @@ class TestSetupParts < Minitest::Test
   end
 
   def test_a_hash_of_variables_a_block_on_one_line_makes_stays_above_the_part_line
-    puts_back("flags above", [0, 0, 1], %i[a b k], on: BOTH) do
+    puts_back("flags above", [0, 0, 1], %i[a b k]) do
       names = %i[a b]
       flags = names.each_with_object({}) { |name, hash| hash[name] = var(name, 1) }
       part :play
@@ -309,5 +309,4 @@ class TestSetupParts < Minitest::Test
       end
     end
   end
-
 end

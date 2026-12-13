@@ -219,7 +219,7 @@ class TestSceneSetup < Minitest::Test
 
   # `in_scene` is gone: its line is refused, saying to write the scene as a class.
   def test_in_scene_is_refused_naming_the_scene_class
-    both_front_ends_refuse("in_scene above game_loop") do
+    refuses_in_scene("in_scene above game_loop") do
       in_scene(:one) { 1 }
       scene(:one) { 1 }
       game_loop { call :one }
@@ -227,7 +227,7 @@ class TestSceneSetup < Minitest::Test
   end
 
   def test_in_scene_in_game_code_is_refused_naming_the_scene_class
-    both_front_ends_refuse("in_scene in a scene") do
+    refuses_in_scene("in_scene in a scene") do
       mode = k = 0
       scene(:one) do
         in_scene(:one) { 1 }
@@ -242,11 +242,7 @@ class TestSceneSetup < Minitest::Test
     end
   end
 
-  private def both_front_ends_refuse(name, &game)
-    %i[rewritten compiled].each do |front_end|
-      # Only today's front end must say a scene class needs the compiler; the compiler builds the class.
-      words = front_end == :rewritten ? /plain_ruby: :compiled/ : /write the scene as a class/
-      refused("#{name}, #{front_end}", /`in_scene`.*not a verb any more.*#{words}.*VBlank::Scene/m, on: front_end, &game)
-    end
+  private def refuses_in_scene(name, &game)
+    refused(name, /`in_scene`.*not a verb any more.*write the scene as a class.*VBlank::Scene/m, on: :compiled, &game)
   end
 end
