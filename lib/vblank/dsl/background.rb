@@ -1329,7 +1329,7 @@ module VBlank
       # author's line: nothing has been recorded since this background was declared, so
       # this call is still on that line.
       def on_declaration_line?
-        !@declaration_tail.nil? && @builder.last_statement.equal?(@declaration_tail)
+        !@declaration_tail.nil? && @builder.last_statement?(@declaration_tail)
       end
 
       # ...and a turn that was part of the declaration leaves the declaration open, so a

@@ -1095,6 +1095,9 @@ module VBlank
       @container_stack.last.children.last
     end
 
+    # Is +statement+ the one recorded last in the open container?
+    def last_statement?(statement) = @container_stack.last.children.last.equal?(statement)
+
     # Remember this frame boundary, so the per-frame scroll writes can be inserted
     # just after it at finalize. Which backgrounds scroll isn't known yet — one may
     # be scrolled further down the loop body, or inside a scene built later — so the

@@ -49,14 +49,19 @@ module VBlank
       end
 
       # Is `self.size = n` run as Ruby on a handle that has a reader `size` answering a variable of
-      # the game and no writer? The library writes such a line where the game's own code would
-      # change the variable; run as Ruby, as in a scene's `initialize`, it is a line that changes a
-      # number there, and is refused as one is.
+      # the game, which needs no arguments (#asks_nothing?), and no writer? The library writes such
+      # a line where the game's own code would change the variable; run as Ruby, as in a scene's
+      # `initialize`, it is a line that changes a number there, and is refused as one is.
       def reader_written?(handle, name, arguments)
         return false unless arguments.size == 1 && name.end_with?("=")
 
         reader = name.to_s.delete_suffix("=").to_sym
-        handle.respond_to?(reader) && Calls.behind_setup_walker(handle.method(reader)).arity.zero?
+        handle.respond_to?(reader) && asks_nothing?(Calls.behind_setup_walker(handle.method(reader)))
+      end
+
+      # Does +reader+ answer when given no arguments (`scale` of a background has an optional size)?
+      def asks_nothing?(reader)
+        reader.parameters.all? { |kind, _name| %i[opt rest key keyrest block].include?(kind) }
       end
 
       # Stores +given+ in the variable the reader of +name+ answers.

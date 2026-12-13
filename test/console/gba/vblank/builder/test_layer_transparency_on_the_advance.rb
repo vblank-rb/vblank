@@ -190,7 +190,7 @@ class TestLayerTransparencyOnTheAdvance < Minitest::Test
 
   # A white pane over a red floor whose see-through amount walks from all the way
   # through (100) to solid (0), a step a frame.
-  private def clearing_program(amount = nil)
+  private def clearing_program(worked_out: false)
     tile = SOLID_TILE
     program do
       screen :tiled
@@ -201,7 +201,8 @@ class TestLayerTransparencyOnTheAdvance < Minitest::Test
       layers :deep, :glass
       layer(:deep) { background :floor, tiles: :backset, map: Array.new(20) { "#" * 30 } }
       clear = var :clear, 100
-      layer(:glass, transparency: amount ? instance_exec(clear, &amount) : clear) do
+      amount = worked_out ? 100 - (100 - clear) : clear
+      layer(:glass, transparency: amount) do
         background :pane, tiles: :frontset, map: Array.new(20) { "#" * 20 }
       end
       game_loop { clear.approach! 0, 10 }
@@ -290,7 +291,8 @@ class TestLayerTransparencyOnTheAdvance < Minitest::Test
       scene :room do
         layer(:ground) { background :floor, tiles: :floors, map: Array.new(20) { "d" * 30 } }
         layer(:mist, transparency: 50) { background :pane, tiles: :panes, map: Array.new(20) { "d" * 30 } }
-        layer(:walkers) { sprite :walker, at: [40, 40] }.x += 1
+        walker = layer(:walkers) { sprite :walker, at: [40, 40] }
+        walker.x = 40 + pass
         instance_exec(pass, &says) if says && rooms != :hall
       end
       if rooms
@@ -582,7 +584,7 @@ class TestLayerTransparencyOnTheAdvance < Minitest::Test
   # An amount is a value, not only a variable — so it can be worked out from the game's
   # own state on the spot. `100 - mist` is what an example actually writes.
   def test_the_amount_can_be_worked_out_on_the_spot
-    from_a_sum = clearing_program(->(clear) { 100 - (100 - clear) })
+    from_a_sum = clearing_program(worked_out: true)
 
     assert_equal walked(clearing_program, 8), walked(from_a_sum, 8)
   end
