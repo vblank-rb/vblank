@@ -766,7 +766,10 @@ end
   building, Ruby runs the rounds while building and every round is written out, `3.times { x += 1 }`
   adding 3 on every pass: a loop the game runs costs time on every round that written-out rounds do
   not, so the build never folds rounds into one loop to save room. Where a large count fills the cartridge,
-  write `repeat(n) { |i| ... }` instead: one loop that costs the room of one round. A loop with a
+  write `repeat(n) { |i| ... }` instead: one loop that costs the room of one round. **On
+  `plain_ruby: :compiled` a known count above 64 is that loop already** (`Loops::MOST_ROUNDS_WRITTEN_OUT`),
+  as the rounds after the sixty-fourth would otherwise fill the cartridge: a 100-round `times` is one
+  loop the game runs, with its count known, where 64 rounds or fewer are written out. A loop with a
   `break` or `next` is written out. A step
   the game works out and `map` of a range that ends at a game number are built (`test_loop_forms.rb`).
 - `.each`, `.map` and the rest on something written in the source (a literal, a constant, a range of

@@ -19,7 +19,7 @@ class TestSplitHints < Minitest::Test
       y = 0
       game_loop do
         if x == 99_999
-          2400.times { |n| x += 1 + (n.even? ? 5 : -5) }
+          40.times { 60.times { |n| x += 1 + (n.even? ? 5 : -5) } }
         end
         repeat(300) { y += 1 } # heavy statement
       end
@@ -65,7 +65,7 @@ class TestSplitHints < Minitest::Test
     builder = Builder.new
     builder.instance_eval do
       x = var :x, 0
-      game_loop { 2400.times { |n| x += 1 + (n.even? ? 5 : -5) } if x == 99_999 }
+      game_loop { 40.times { 60.times { |n| x += 1 + (n.even? ? 5 : -5) } } if x == 99_999 }
     end
     builder.finalize_program
     result = VBlank::Diagnostics::Profiler.run(assemble_rom(builder.program, name: "IDLE"), frames: 10, picture: false)
