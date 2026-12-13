@@ -1156,8 +1156,13 @@ module VBlank
       # Only a sprite the console draws (HardwareSprite) is set again.
       return unless sprite.respond_to?(:state_variable_prefix)
 
+      # A flipbook's beat (its picture and its counter) is kept running by the frame, not by the
+      # line: set again each pass, a sprite that changes picture every few passes never would.
+      beat = @animations.flat_map { |animation| [animation[:pose], animation[:tick]] }
       last = nil
-      @boot_inits.drop(booted).each { |start| last = record_statement(start.copy) if start.kind == :set }
+      @boot_inits.drop(booted).each do |start|
+        last = record_statement(start.copy) if start.kind == :set && !beat.include?(start.var)
+      end
       return unless last
 
       (@remade_sprites ||= []) << RemadeSprite.new(after: last, prefix: sprite.state_variable_prefix,
