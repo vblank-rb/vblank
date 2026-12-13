@@ -837,8 +837,19 @@ module VBlank
         when Prism::InstanceVariableTargetNode then write_field(target, @self, target.name, given)
         when Prism::CallTargetNode
           apply(target, settled(receiver, target), target.name, [given], {})
+        when Prism::MultiTargetNode then write_nested_targets(target, given)
         else refuse_not_built!(target, "`#{target.slice}` in a multiple assignment")
         end
+      end
+
+      # +given+, an Array known while building, taken apart into the targets of `(a, b)` inside a
+      # multiple assignment (`(a, b), c = pair, 3`); an item it lacks is nil, as in Ruby.
+      def write_nested_targets(target, given)
+        refuse_not_built!(target, "`#{target.slice}` in a multiple assignment") unless target.rest.nil? && target.rights.empty?
+
+        items = items_of_array(target, given)
+        target.lefts.each_with_index { |left, at| write_target(left, settled(items[at], left), nil) }
+        given
       end
 
       # ### A local first set under a played test to a known value

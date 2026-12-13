@@ -463,15 +463,17 @@ module VBlank
         return {} if parameters.nil?
 
         unless rest_parameter_is_built?(parameters.rest) && parameters.posts.empty? && parameters.keywords.all? { |each| KEYWORD_PARAMETERS.include?(each.class) } &&
-               keyword_rest_is_built?(parameters.keyword_rest) && (parameters.block.nil? || takes_block?(parameters.block)) && parameters.requireds.all?(Prism::RequiredParameterNode)
+               keyword_rest_is_built?(parameters.keyword_rest) && (parameters.block.nil? || takes_block?(parameters.block)) && parameters.requireds.all? { |each| each.is_a?(Prism::RequiredParameterNode) || plain_take_apart?(each) }
           refuse_not_built!(parameters, "A #{@found.node.is_a?(Prism::DefNode) ? 'method' : 'lambda'} that takes `#{parameters.slice}`")
         end
         most = parameters.rest ? Float::INFINITY : parameters.requireds.size + parameters.optionals.size
         refuse_arity!(node, arguments) unless arguments.size.between?(parameters.requireds.size, most)
         stop_on_keyword_mismatch!(node, parameters, keywords)
 
-        parameters.requireds.each_with_index { |each, at| note_handed_parameter_written(each.name, arguments[at]) }
-        locals = parameters.requireds.each_with_index.to_h { |each, at| [each.name, parameter(each.name, arguments[at], node)] }
+        parameters.requireds.each_with_index { |each, at| note_handed_parameter_written(each.name, arguments[at]) if each.is_a?(Prism::RequiredParameterNode) }
+        locals = parameters.requireds.each_with_index.flat_map do |each, at|
+          taken_apart(node, each.is_a?(Prism::RequiredParameterNode) ? each.name : each, arguments[at]).map { |name, given| [name, parameter(name, given, node)] }
+        end.to_h
         parameters.optionals.each_with_index do |optional, at|
           given = arguments[parameters.requireds.size + at]
           given = in_scope(locals) { value(optional.value) } if arguments.size <= parameters.requireds.size + at
