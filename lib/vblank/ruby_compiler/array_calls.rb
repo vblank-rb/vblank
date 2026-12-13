@@ -253,6 +253,7 @@ module VBlank
         in [:sum] then array_sum(node, receiver)
         in [:count | :index, nil] then nil_count_or_index(receiver, name)
         in [:max | :min] then array_extreme(node, receiver, name)
+        in [:minmax] then make_array(node, [array_extreme(node, receiver, :min), array_extreme(node, receiver, :max)])
         in [:sort] then sorted_copy(node, receiver)
         in [:uniq] then unique_copy(node, receiver)
         in [:min | :max, Integer | DSL::Value => count] then extremes_copy(node, receiver, name, count)
