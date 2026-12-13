@@ -690,10 +690,51 @@ module VBlank
         refuse_block_on_hash!(node) if walked.nil? && receiver.instance_of?(Hash)
         return played_range_map(node, receiver, block) if walked.nil? && receiver.is_a?(Walk::PlayedRange) && node.name == :map
         refuse_block_on_played_range!(node, receiver) if walked.nil? && receiver.is_a?(Walk::PlayedRange)
+        if walked.nil? && answered_while_building?(receiver, node.name)
+          return answered_while_building(node, receiver, block, arguments)
+        end
         refuse_not_built!(node, "A block given to `#{node.name}`") unless walked
 
         known_or_counted(node, block, walked, receiver)
       end
+      # The methods that pick, order or fold what an Array holds by a block, and change nothing.
+      ANSWERED_WHILE_BUILDING = %i[select filter find_all reject sort_by min_by max_by minmax_by group_by partition find
+                                   detect find_index index rindex filter_map inject reduce any? all?
+                                   none? one? take_while drop_while sort min max minmax uniq count tally_by
+                                   chunk_while slice_when].freeze
+
+      # Is +name+ of +receiver+, an Array or a Range written with plain values only (numbers, words,
+      # names, flags, and Arrays of those), a question Ruby can answer while the game is built,
+      # given a block?
+      def answered_while_building?(receiver, name)
+        return false unless ANSWERED_WHILE_BUILDING.include?(name)
+
+        receiver.instance_of?(Range) ? [receiver.begin, receiver.end].all?(Integer) : plain_items?(receiver)
+      end
+
+      # Is +value+ an Array holding plain values only, as deep as it goes?
+      def plain_items?(value)
+        return value.instance_of?(Array) && value.all? { |item| plain_items?(item) } if value.instance_of?(Array)
+
+        [Integer, Float, String, Symbol, TrueClass, FalseClass, NilClass].any? { |kind| value.instance_of?(kind) }
+      end
+
+      # +name+ of +receiver+ (#answered_while_building?) at +node+, given the game's block, answered
+      # by Ruby once while the game is built. The block is walked for each item Ruby asks it about.
+      # It may use nothing the game works out and record nothing, since Ruby cannot ask the console.
+      def answered_while_building(node, receiver, block, arguments)
+        mark = @builder.statement_mark
+        asking = WalkedBlock.new do |*given|
+          answer = in_scope(block_locals(block, given)) { block.body ? value(block.body) : nil }
+          if played?(answer) || @builder.recorded_since?(mark)
+            refuse_not_built!(node, "`#{node.name}` given a block that uses something the game works out,")
+          end
+          answer
+        end
+        made = Calls.apply(receiver, node.name, arguments, {}, &asking)
+        made.instance_of?(Array) ? make_array(node, made) : made
+      end
+
       # `(0...n).map { |i| ... }` of a Range that ends at a number the game works out: the Array of
       # what the block gave, made by a loop the game runs as `Array.new(n) { ... }` is, so its room
       # is what that Array's would be.
