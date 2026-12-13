@@ -1282,6 +1282,9 @@ module VBlank
         test/lowering/gba/vblank/ir/backends/gba/test_fast_code_placement.rb
         test/lowering/gba/vblank/ir/backends/gba/test_frame_placement_by_density_order.rb
         test/lowering/gba/vblank/ir/backends/gba/test_frame_placement_for_generated_routines.rb
+        test/lowering/gba/vblank/ir/backends/gba/test_quick_memory_numbers.rb
+        test/lowering/gba/vblank/ir/backends/gba/test_quick_memory_by_scene.rb
+        test/all/vblank/ruby_compiler/test_scene_named_by_var.rb
       ].freeze
 
       # Is the +block+ written in one of DIRECTORIES?

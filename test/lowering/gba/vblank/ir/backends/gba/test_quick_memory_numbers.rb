@@ -112,7 +112,7 @@ class TestQuickMemoryNumbers < Minitest::Test
       filler = var :filler, 0
       func(:work, fast: true) do
         first = PLAIN
-        600.times { |n| filler += ADDS_BY_ROUND[n] }
+        12.times { |round| 50.times { |step| filler += ADDS_BY_ROUND[(round * 50) + step] } }
         last = PLAIN
       end
       game_loop { call :work }
@@ -148,12 +148,13 @@ class TestQuickMemoryNumbers < Minitest::Test
       rest = var :rest, 0
       func(:work, fast: fast) do
         first = PLAIN
-        SHRINKING.times { |n| rest = SHRINKING_NUMBERS[n] }
+        5.times { |round| 52.times { |step| rest = SHRINKING_NUMBERS[(round * 52) + step] } }
       end
       game_loop { call :work }
     end
   end
 
+  # Five rounds of 52 written out, since a count above 64 would be one loop.
   SHRINKING = 260
 
   # The numbers the rounds of the two long routines use, read from a Ruby Array at the round.

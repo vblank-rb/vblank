@@ -28,9 +28,15 @@ class TestQuickMemoryByScene < Minitest::Test
       a = 0
       b = 0
       t = 0
-      where = 0
-      func(:title_work) { adds.times { |n| a += 1 + ALTERNATE[n % 2] } }
-      func(:play_work) { adds.times { |n| b += 1 + ALTERNATE[n % 2] } }
+      where = var :where, 0
+      func(:title_work) do
+        adds.div(50).times { 50.times { |step| a += 1 + ALTERNATE[step % 2] } }
+        (adds % 50).times { |step| a += 1 + ALTERNATE[step % 2] }
+      end
+      func(:play_work) do
+        adds.div(50).times { 50.times { |step| b += 1 + ALTERNATE[step % 2] } }
+        (adds % 50).times { |step| b += 1 + ALTERNATE[step % 2] }
+      end
       scene(:title) { call :title_work }
       scene(:play) { call :play_work }
       game_loop do
@@ -53,12 +59,18 @@ class TestQuickMemoryByScene < Minitest::Test
       a = 0
       b = 0
       t = 0
-      where = 0
+      where = var :where, 0
       count = 0
       piles = Array.new(variables) { |n| var :"pile_#{n}", n }
       func(:tally) { count += 1 }
-      func(:title_work) { adds.times { |n| a += 1 + ALTERNATE[n % 2] } }
-      func(:play_work) { adds.times { |n| b += 1 + ALTERNATE[n % 2] } }
+      func(:title_work) do
+        adds.div(50).times { 50.times { |step| a += 1 + ALTERNATE[step % 2] } }
+        (adds % 50).times { |step| a += 1 + ALTERNATE[step % 2] }
+      end
+      func(:play_work) do
+        adds.div(50).times { 50.times { |step| b += 1 + ALTERNATE[step % 2] } }
+        (adds % 50).times { |step| b += 1 + ALTERNATE[step % 2] }
+      end
       func(:title_note) do
         8.times { a += 2 }
         call :tally
@@ -95,9 +107,15 @@ class TestQuickMemoryByScene < Minitest::Test
       a = 0
       b = 0
       t = 0
-      where = var :where, :title
-      func(:title_work) { adds.times { |n| a += 1 + ALTERNATE[n % 2] } }
-      func(:play_work) { adds.times { |n| b += 1 + ALTERNATE[n % 2] } }
+      where = :title
+      func(:title_work) do
+        adds.div(50).times { 50.times { |step| a += 1 + ALTERNATE[step % 2] } }
+        (adds % 50).times { |step| a += 1 + ALTERNATE[step % 2] }
+      end
+      func(:play_work) do
+        adds.div(50).times { 50.times { |step| b += 1 + ALTERNATE[step % 2] } }
+        (adds % 50).times { |step| b += 1 + ALTERNATE[step % 2] }
+      end
       scene(:title) { call :title_work }
       scene(:play) { call :play_work }
       game_loop do
@@ -118,9 +136,15 @@ class TestQuickMemoryByScene < Minitest::Test
       a = 0
       b = 0
       t = 0
-      where = 0
-      func(:title_work) { adds.times { |n| a += 1 + ALTERNATE[n % 2] } }
-      func(:play_work) { adds.times { |n| b += 1 + ALTERNATE[n % 2] } }
+      where = var :where, 0
+      func(:title_work) do
+        adds.div(50).times { 50.times { |step| a += 1 + ALTERNATE[step % 2] } }
+        (adds % 50).times { |step| a += 1 + ALTERNATE[step % 2] }
+      end
+      func(:play_work) do
+        adds.div(50).times { 50.times { |step| b += 1 + ALTERNATE[step % 2] } }
+        (adds % 50).times { |step| b += 1 + ALTERNATE[step % 2] }
+      end
       scene(:title) { call :title_work }
       scene(:play) { call :play_work }
       game_loop do
@@ -144,9 +168,15 @@ class TestQuickMemoryByScene < Minitest::Test
       a = 0
       b = 0
       t = 0
-      where = 0
-      func(:title_work) { adds.times { |n| a += 1 + ALTERNATE[n % 2] } }
-      func(:play_work) { adds.times { |n| b += 1 + ALTERNATE[n % 2] } }
+      where = var :where, 0
+      func(:title_work) do
+        adds.div(50).times { 50.times { |step| a += 1 + ALTERNATE[step % 2] } }
+        (adds % 50).times { |step| a += 1 + ALTERNATE[step % 2] }
+      end
+      func(:play_work) do
+        adds.div(50).times { 50.times { |step| b += 1 + ALTERNATE[step % 2] } }
+        (adds % 50).times { |step| b += 1 + ALTERNATE[step % 2] }
+      end
       scene(:title) { call :title_work }
       scene(:play) { call :play_work }
       screens = {}
@@ -174,7 +204,10 @@ class TestQuickMemoryByScene < Minitest::Test
       hearts = var :hearts, 3
       where = var :where, logos ? 2 : 0
       files = save_data(:file, copies: 1, fast: true) { keep hearts }
-      func(:play_work, fast: true) { adds.times { |n| b += 1 + ALTERNATE[n % 2] } }
+      func(:play_work, fast: true) do
+        adds.div(50).times { 50.times { |step| b += 1 + ALTERNATE[step % 2] } }
+        (adds % 50).times { |step| b += 1 + ALTERNATE[step % 2] }
+      end
       scene(:logos) { where = 0 if pressed(:a) } if logos
       scene(:files) { files[0].save if pressed(:a) }
       scene(:play) { call :play_work }
@@ -198,10 +231,19 @@ class TestQuickMemoryByScene < Minitest::Test
     builder = Builder.new
     builder.instance_eval do
       x = 0
-      where = 0
-      func(:shared_work) { adds.times { |n| x += 1 + ALTERNATE[n % 2] } }
-      func(:title_work) { adds.times { |n| x += 2 + ALTERNATE[n % 2] } }
-      func(:play_work) { adds.times { |n| x += 3 + ALTERNATE[n % 2] } }
+      where = var :where, 0
+      func(:shared_work) do
+        adds.div(50).times { 50.times { |step| x += 1 + ALTERNATE[step % 2] } }
+        (adds % 50).times { |step| x += 1 + ALTERNATE[step % 2] }
+      end
+      func(:title_work) do
+        adds.div(50).times { 50.times { |step| x += 2 + ALTERNATE[step % 2] } }
+        (adds % 50).times { |step| x += 2 + ALTERNATE[step % 2] }
+      end
+      func(:play_work) do
+        adds.div(50).times { 50.times { |step| x += 3 + ALTERNATE[step % 2] } }
+        (adds % 50).times { |step| x += 3 + ALTERNATE[step % 2] }
+      end
       scene(:title) do
         call :shared_work
         call :title_work
@@ -225,6 +267,7 @@ class TestQuickMemoryByScene < Minitest::Test
   # play's alone. The game loop itself calls one more routine only while play is up. The game
   # walks by itself: the title until frame 3, play until frame 9, then the title again.
   private def two_screens_with_play_scenery(adds:)
+    field_map = Array.new(30) { |row| ("#.." * 24)[row % 3, 70] }
     builder = Builder.new
     builder.instance_eval do
       screen :tiled
@@ -235,13 +278,22 @@ class TestQuickMemoryByScene < Minitest::Test
       a = 0
       b = 0
       t = 0
-      where = 0
-      func(:title_work) { adds.times { |n| a += 1 + ALTERNATE[n % 2] } }
-      func(:play_work) { adds.times { |n| b += 1 + ALTERNATE[n % 2] } }
-      func(:play_extra) { (adds / 4).times { |n| b += 2 + ALTERNATE[n % 2] } }
+      where = var :where, 0
+      func(:title_work) do
+        adds.div(50).times { 50.times { |step| a += 1 + ALTERNATE[step % 2] } }
+        (adds % 50).times { |step| a += 1 + ALTERNATE[step % 2] }
+      end
+      func(:play_work) do
+        adds.div(50).times { 50.times { |step| b += 1 + ALTERNATE[step % 2] } }
+        (adds % 50).times { |step| b += 1 + ALTERNATE[step % 2] }
+      end
+      func(:play_extra) do
+        (adds / 4).div(50).times { 50.times { |step| b += 2 + ALTERNATE[step % 2] } }
+        ((adds / 4) % 50).times { |step| b += 2 + ALTERNATE[step % 2] }
+      end
       scene(:title) { call :title_work }
       scene :play do
-        ground = background :ground, tiles: :field, map: Array.new(30) { |row| ("#.." * 24)[row % 3, 70] }
+        ground = background :ground, tiles: :field, map: field_map
         sparks = pool :spark, x: 0, y: 0, capacity: 4, image: :dot
         sparks.spawn(x: 10, y: 10) if sparks.count == 0
         sparks.each { |spark| spark.x += 1 }
@@ -271,9 +323,15 @@ class TestQuickMemoryByScene < Minitest::Test
       b = 0
       c = 0
       t = 0
-      where = 0
-      func(:title_work) { work.times { |n| a += 1 + ALTERNATE[n % 2] } }
-      func(:play_work) { work.times { |n| b += 1 + ALTERNATE[n % 2] } }
+      where = var :where, 0
+      func(:title_work) do
+        work.div(50).times { 50.times { |step| a += 1 + ALTERNATE[step % 2] } }
+        (work % 50).times { |step| a += 1 + ALTERNATE[step % 2] }
+      end
+      func(:play_work) do
+        work.div(50).times { 50.times { |step| b += 1 + ALTERNATE[step % 2] } }
+        (work % 50).times { |step| b += 1 + ALTERNATE[step % 2] }
+      end
       scene(:title) { call :title_work }
       scene(:play) { call :play_work }
       game_loop do
@@ -281,7 +339,8 @@ class TestQuickMemoryByScene < Minitest::Test
         where = 1 if t == 3
         where = 0 if t == 9
         if where == 1
-          extra.times { |n| c += 1 + ALTERNATE[n % 2] }
+          extra.div(50).times { 50.times { |step| c += 1 + ALTERNATE[step % 2] } }
+          (extra % 50).times { |step| c += 1 + ALTERNATE[step % 2] }
         end
         call({ 0 => :title, 1 => :play }, number: :where)
       end
@@ -332,8 +391,14 @@ class TestQuickMemoryByScene < Minitest::Test
       b = var :b, 0
       c = 0
       where = var :where, 1
-      func(:title_work) { BIG.times { |n| a += 1 + ALTERNATE[n % 2] } }
-      func(:play_work) { BIG.times { |n| b += 1 + ALTERNATE[n % 2] } }
+      func(:title_work) do
+        BIG.div(50).times { 50.times { |step| a += 1 + ALTERNATE[step % 2] } }
+        (BIG % 50).times { |step| a += 1 + ALTERNATE[step % 2] }
+      end
+      func(:play_work) do
+        BIG.div(50).times { 50.times { |step| b += 1 + ALTERNATE[step % 2] } }
+        (BIG % 50).times { |step| b += 1 + ALTERNATE[step % 2] }
+      end
       scene(:title) { call :title_work }
       scene(:play) { call :play_work }
       game_loop do
@@ -358,9 +423,15 @@ class TestQuickMemoryByScene < Minitest::Test
       tiles :field, "#" => :grass
       a = var :a, 0
       b = 0
-      where = 0
-      func(:title_work) { BIG.times { |n| a += 1 + ALTERNATE[n % 2] } }
-      func(:play_work, fast: true) { adds.times { |n| b += 1 + ALTERNATE[n % 2] } }
+      where = var :where, 0
+      func(:title_work) do
+        BIG.div(50).times { 50.times { |step| a += 1 + ALTERNATE[step % 2] } }
+        (BIG % 50).times { |step| a += 1 + ALTERNATE[step % 2] }
+      end
+      func(:play_work, fast: true) do
+        adds.div(50).times { 50.times { |step| b += 1 + ALTERNATE[step % 2] } }
+        (adds % 50).times { |step| b += 1 + ALTERNATE[step % 2] }
+      end
       scene(:title) { call :title_work }
       scene :play do
         ground = background :ground, tiles: :field, map: Array.new(30) { "#" * 70 }
@@ -559,7 +630,7 @@ class TestQuickMemoryByScene < Minitest::Test
       b = 0
       spin = var :spin, 0
       hearts = var :hearts, 3
-      where = 0
+      where = var :where, 0
       heap = list :heap, capacity: pile, fast: true
       files = save_data(:file, copies: 1, fast: true) { keep hearts }
       song(:tune) do
@@ -568,12 +639,16 @@ class TestQuickMemoryByScene < Minitest::Test
         voice(:bass) { 8.times { note :C3, :quarter } }
       end
       play_song :tune
-      func(:play_work) { adds.times { |n| b += 1 + ALTERNATE[n % 2] } }
+      func(:play_work) do
+        adds.div(50).times { 50.times { |step| b += 1 + ALTERNATE[step % 2] } }
+        (adds % 50).times { |step| b += 1 + ALTERNATE[step % 2] }
+      end
       scene(:files) { files[0].save if pressed(:a) }
       scene(:play) { call :play_work }
       game_loop do
         heap.push 1
-        300.times { |n| spin += 1 + ALTERNATE[n % 2] }
+        300.div(50).times { 50.times { |step| spin += 1 + ALTERNATE[step % 2] } }
+        (300 % 50).times { |step| spin += 1 + ALTERNATE[step % 2] }
         where = 1 if pressed(:start)
         call({ 0 => :files, 1 => :play }, number: :where)
       end
