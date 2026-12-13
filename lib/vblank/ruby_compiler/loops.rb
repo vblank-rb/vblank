@@ -616,12 +616,14 @@ module VBlank
       # nothing the game plays, so an `each` that records anything (a count, a field) is refused.
       def collect_part_items(node, part)
         mark = @builder.statement_mark
-        collecting = own_block_at(node, :each).with(items: [])
+        collecting = own_block_at(node, :each).with(items: OwnBlocks::YieldedItems.new)
         catch(collecting.broken) { own_method_with_block(node, part, collecting, name: :each, given: [[], {}]) }
-        if @builder.recorded_since?(mark)
+        # A line of the `each` that was refused (it yields as the game plays) already says why, and
+        # what it left recorded is no write of the `each`'s own.
+        if @builder.recorded_since?(mark) && !collecting.items.refused
           refuse_not_built!(node, "`#{node.name}` of a part whose `each` changes something as it runs,")
         end
-        collecting.items
+        collecting.items.to_a
       end
 
       # `part.each_with_index { |item, at| ... }` at +node+: the part's own `each` walked with the

@@ -35,6 +35,13 @@ module VBlank
         def initialize(counter: nil, items: nil, **rest) = super
       end
 
+      # What a part's `each` yielded (#collect_part_items), and whether a yield was refused for
+      # happening as the game plays: that refusal says why, and the statements the walk went on to
+      # record after it are no write of the `each`'s own.
+      class YieldedItems < Array
+        attr_accessor :refused
+      end
+
       # The index `each_with_index` hands the block, counted as `each` yields.
       class Counter
         def initialize = @next = 0
@@ -87,6 +94,7 @@ module VBlank
       # one list of values.
       def collect_yielded(block, from, arguments, node)
         if from.played_depth > block.walk.played_depth
+          block.items.refused = true
           refuse_not_built!(node, "A part's `each` that yields as the game plays, given to a method of Enumerable,")
         end
         block.items << (arguments.one? ? arguments.first : arguments)

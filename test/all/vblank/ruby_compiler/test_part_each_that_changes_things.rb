@@ -22,6 +22,17 @@ class CountingFloors
   end
 end
 
+# A part whose `each` only reads an Array the game changes, and writes nothing itself.
+class PlayedFloors
+  include Enumerable
+
+  def initialize = @floors = [3, 8, 1, 9]
+
+  def raise_first(value) = @floors[0] = value
+
+  def each(&) = @floors.each(&)
+end
+
 # Ruby runs a method of Enumerable inside the part's `each` and stops `each` where the method is
 # done. A part whose `each` changes something is refused for those methods, not answered with the
 # `each` run to its end.
@@ -66,5 +77,23 @@ class TestPartEachThatChangesThings < Minitest::Test
       floors = CountingFloors.new
       game_loop { found = 1 if floors.include?(8) }
     end
+  end
+
+  def test_find_of_a_part_whose_each_only_reads_an_array_the_game_changes_says_it_yields_as_played
+    error = assert_raises(StandardError) do
+      built_program(:compiled) do
+        found = 0
+        count = 0
+        floors = PlayedFloors.new
+        game_loop do
+          count += 1
+          floors.raise_first(count * 10)
+          found = floors.find { |floor| floor > 5 }
+        end
+      end
+    end
+
+    assert_match(/yields as the game plays/, error.message)
+    refute_match(/changes something as it runs/, error.message)
   end
 end
