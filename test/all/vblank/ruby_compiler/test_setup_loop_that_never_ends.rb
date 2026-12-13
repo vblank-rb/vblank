@@ -1,0 +1,26 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+# Setup is real Ruby, and Ruby counts a test the game works out (`row < rows`, with `rows` a `var`)
+# as true. A `while` written on one in setup never ends, and each turn of it records a statement.
+# The build must stop with a plain message, not grow until the machine is out of memory.
+class TestSetupLoopThatNeverEnds < Minitest::Test
+  def test_a_setup_while_on_a_number_the_game_works_out_is_refused
+    error = assert_raises(VBlank::BuildError) do
+      VBlank.game("NEVERENDS", consoles: [game_console], plain_ruby: :compiled) do
+        rows = var :rows, 3
+        cells = var :cells, 0
+        row = var :row, 0
+        while row < rows
+          cells += 1
+          row += 1
+        end
+        game_loop { wait_vblank }
+      end.program(console: game_console)
+    end
+
+    assert_match(/never/, error.message)
+    assert_match(/game_loop/, error.message)
+  end
+end
