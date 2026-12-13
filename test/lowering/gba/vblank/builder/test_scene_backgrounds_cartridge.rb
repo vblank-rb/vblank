@@ -371,8 +371,8 @@ class TestSceneBackgroundsCartridge < Minitest::Test
         state = 1 if waiting == 0
       end
 
+      rows = Array.new(20) { Array.new(30) { |i| (i % 16).to_s(16) }.join }
       scene :play do
-        rows = Array.new(20) { "0123456789abcdef".chars.cycle.first(30).join }
         layer(:ground)  { background :ground,  tiles: :every, map: rows }
         layer(:scenery) { background :scenery, tiles: :every, map: rows }
         layer(:panel)   { background :panel,   tiles: :every, map: rows }
@@ -467,7 +467,11 @@ class TestSceneBackgroundsCartridge < Minitest::Test
       background :far, tiles: :far, map: ["s" * 30] * 20
       background :near, tiles: :near, map: ["b" * 30] * 20
       screen :tiled if screen_last
-      looping ? game_loop {} : halt
+      if looping
+        game_loop {}
+      else
+        halt
+      end
     end
   end
 
@@ -537,6 +541,7 @@ class TestSceneBackgroundsCartridge < Minitest::Test
       tiles :marks, "n" => :near_art, "f" => :far_art
       layers :sword
 
+      var :state, 0
       scene :title do
         sword = layer(:sword) do
           declared = background(:sword, tiles: :marks, map: map).scale(ZOOMED_IN)
@@ -547,7 +552,6 @@ class TestSceneBackgroundsCartridge < Minitest::Test
       end
 
       game_loop { call({ 0 => :title }, number: :state) }
-      var :state, 0
     end
   end
 
