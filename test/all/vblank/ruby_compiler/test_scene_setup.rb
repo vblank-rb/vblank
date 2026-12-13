@@ -212,8 +212,10 @@ class TestSceneSetup < Minitest::Test
       player.each_vblank { shown << player.sprites.map(&:x) }
       player.run(program, frames: 7)
 
-      # Pass 4 is the first the second scene runs, so its sprite is up from the picture after that pass on.
-      assert_equal [[10], [10], [10], [50], [50]], shown[2..6], "shortcuts off: #{shortcuts.off.inspect}"
+      # Pass 4 is the first the second scene runs, so its sprite is up from the picture after that
+      # pass on; where the framework draws sprites before the wait (the Color), from its own.
+      up = framework_drawing_lag.zero? ? [[10], [10], [50], [50], [50]] : [[10], [10], [10], [50], [50]]
+      assert_equal up, shown[2..6], "shortcuts off: #{shortcuts.off.inspect}"
     end
   end
 
