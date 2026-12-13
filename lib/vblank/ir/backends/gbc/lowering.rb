@@ -1090,6 +1090,37 @@ module VBlank
           def emit_value(operand) = value(operand)
           def emit_store(name) = store(name)
           def emit_increment(name) = add_in_place(kept_place_of(name), 1, kept_bytes(name) || 4)
+
+          # A `repeat` whose turn number nothing reads, with a count written in the program, is
+          # counted down: the number of turns left is set, one is taken away at the end of each
+          # turn, and the loop goes round again until it reaches nought. The processor sets its
+          # zero flag on that subtraction, so the test is one jump, where counting up is a compare
+          # of the two bytes with the count: about half the cost of a turn's end (the measure is
+          # in test_gbc_count_down_cost.rb). The turn number is written at the end, as the last
+          # turn's, which is what the interpreter holds (Reference#exec_repeat). A loop with a
+          # `break` or `next`, or one that names the turn number anywhere, counts up as before.
+          def emit_repeat(node)
+            turns = folded(node.count)
+            return super unless turns && turns >= 1 && counts_down?(node)
+
+            index = node.index
+            top = fresh_label("repeat")
+            statement(Build.set(index, Build.int(turns)))
+            place_label(top)
+            children_of(node).first.each { |child| statement(child) }
+            statement(Build.sub(index, Build.int(1)))
+            jump_if(Build.binop(:!=, Build.var_ref(index), Build.int(0)), top)
+            statement(Build.set(index, Build.int(turns - 1)))
+          end
+
+          # Whether +node+, a `repeat`, can count down: its turn number is its own variable that
+          # nothing reads, and no `break` or `next` or stop test cuts a turn short.
+          def counts_down?(node)
+            return false unless node.index && loop_form.counts_in_index?(node) && !LoopJumps.jumps_in?(node)
+            return false unless node.stop_when.kind == :int && node.stop_when.value.zero?
+
+            node.walk.none? { |each| each.kind == :var_ref && each.name == node.index }
+          end
           def loop_statements(node) = children_of(node).first
 
           def emit_store_zero(name)
