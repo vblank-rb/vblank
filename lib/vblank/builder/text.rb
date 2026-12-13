@@ -238,11 +238,6 @@ module VBlank
         colors = text_colors!(color, showing)
         chosen = IR::FontTable.of(@program).get(font) # fail early with a friendly error on an unknown font name
         refuse_missing_characters!(text, chosen, font)
-        if glyphs_as_pictures?(x, within, colors)
-          return draw_text_in_pictures(text, x, y, nil, font: glyph_picture_font(font, colors.first, text),
-                                                        within: nil, showing: nil)
-        end
-
         x = column_for(x, chosen.text_width(text), within, "draw_text")
         refuse_unwritten_row!(y, "draw_text")
 
@@ -311,12 +306,6 @@ module VBlank
 
         refuse_missing_color!("draw_number", color)
         chosen = IR::FontTable.of(@program).get(font)
-        if glyphs_as_pictures?(x, within, [color])
-          picture = glyph_picture_font(font, color, "0123456789")
-          return draw_number_in_pictures(value, x, y, nil, font: picture, digits: digits, within: nil,
-                                                           leading_zeros: leading_zeros, as_glyph_font: true)
-        end
-
         x = column_for(x, (digits * chosen.cell_w) - chosen.spacing, within, "draw_number")
         refuse_unwritten_row!(y, "draw_number")
 
@@ -462,13 +451,6 @@ module VBlank
       # how much room it is being placed in.
       def column_for(x, width, within, verb)
         return placed_column(x, width, within, verb) if ALIGNMENTS.include?(x)
-        if x.is_a?(DSL::Value) && TILE_HARDWARE_MODES.include?(@screen_mode)
-          raise ArgumentError,
-                "#{verb} on a tiled screen takes a left edge written in the program, or :left, :center or " \
-                ":right. Each letter is a sprite, and the build places it. " \
-                "You gave #{Messages::PlainWords.words_for_given(x)}. " \
-                "To fix this, write the column, or draw on a bitmap screen."
-        end
         unless x.is_a?(Integer)
           raise ArgumentError,
                 "#{verb} takes a left edge as a number written in the program, or as :left, :center or :right. " \

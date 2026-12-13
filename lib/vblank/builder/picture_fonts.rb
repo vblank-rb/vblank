@@ -23,42 +23,6 @@ module VBlank
 
       private
 
-      # Is a glyph font's text or number at +x+ drawn as pictures? That is so for a column the
-      # game works out, on a bitmap screen, in one colour: the words are not painted into the
-      # screen at a place settled while building, so each letter is a picture blitted at the column,
-      # as a font of the game's own pictures is.
-      def glyphs_as_pictures?(x, within, colors)
-        x.is_a?(DSL::Value) && within.nil? && colors.one? && !Text::TILE_HARDWARE_MODES.include?(@screen_mode)
-      end
-
-      # The font of pictures that stands in for glyph font +font+ in +color+ for the letters of
-      # +characters+: one picture for each letter and colour, see-through where the letter is not
-      # lit, declared the first time a line draws it. Its name is the font and colour.
-      def glyph_picture_font(font, color, characters)
-        glyphs = IR::FontTable.of(@program).get(font)
-        name = :"__letters_#{font}_#{color}"
-        held = @picture_fonts[name]
-        letters = (held ? held.characters : []) | characters.each_char.to_a
-        pictures = letters.to_h { |char| [char, declare_letter_picture(glyphs, font, color, char)] }
-        sizes = pictures.to_h { |char, picture| [char, @images[picture]] }
-        @picture_fonts[name] = Graphics::PictureFont.new(pictures: pictures, sizes: sizes, spacing: glyphs.spacing)
-        name
-      end
-
-      # The picture of +char+ in glyph font +font+, in +color+, declared once.
-      def declare_letter_picture(glyphs, font, color, char)
-        name = :"__letter_#{font}_#{color}_#{char.ord}"
-        return name if @images.key?(name)
-
-        rows = glyphs.glyph(char)
-        width = glyphs.glyph_width(char)
-        data = rows.flat_map do |row|
-          Array.new(width) { |at| (row >> (width - 1 - at)) & 1 == 1 ? color : :transparent }
-        end
-        image name, width: width, height: rows.size, data: data, transparent: true
-        name
-      end
-
       # Whether +name+ is a font of the game's own pictures.
       def picture_font?(name) = @picture_fonts.key?(name)
 
@@ -353,8 +317,7 @@ module VBlank
         picture_font = @picture_fonts[font]
         refuse_color_for_picture_font!("draw_text", font, color, showing)
         refuse_missing_characters!(text, picture_font, font)
-        draw_pictures_of(text, picture_column(x, picture_font.text_width(text), within, "draw_text"), y,
-                         picture_font)
+        draw_pictures_of(text, column_for(x, picture_font.text_width(text), within, "draw_text"), y, picture_font)
       end
 
       # Words at a column already worked out. On a bitmap screen each character is a blit; on a
@@ -406,13 +369,10 @@ module VBlank
       # digit is then drawn at as a picture is drawn at a worked-out column. A tiled screen places each
       # digit's sprite when the game is built, so it keeps the refusal, and so does a column given with
       # within:.
-      def number_column(x, width, within) = picture_column(x, width, within, "draw_number")
-
-      # The same for the words of a picture font, and for the verb +verb+ named in the refusal.
-      def picture_column(x, width, within, verb)
+      def number_column(x, width, within)
         return x if x.is_a?(DSL::Value) && !within && !Text::TILE_HARDWARE_MODES.include?(@screen_mode)
 
-        column_for(x, width, within, verb)
+        column_for(x, width, within, "draw_number")
       end
 
       # A fixed number, its unreached places noughts with +leading_zeros+, else +space+ (a picture,
