@@ -38,28 +38,26 @@ module VBlank
         @marked = {}
         @sets = {}
         @start_lines = start_lines_of_statements
-        @written_lines = lines_writing_again
         @line_after = line_after_each_line
-        @names_written_within_line = names_written_within_line
+        @shared_lines = lines_with_code_among_statements
+        @outer_names = locals_given_from_outside
+        @watched_names = @block.locals | @outer_names
+        @names_to_read = names_each_line_may_change
+        @seen = {}
       end
 
-      # A number a local of the game block was given, and where in the statements setup had recorded
-      # when it was (Builder#statement_mark). +final+ is whether it is what the local held when the
-      # line that wrote it ended; a number the local held between two statements of one line, which
-      # played code saw, is not final.
-      Assigned = Data.define(:number, :mark, :final)
+      # A number a local of the game block held, and where in the statements setup had recorded when
+      # it was seen to hold it (Builder#statement_mark).
+      Assigned = Data.define(:number, :mark)
 
-      # The sets of the game block's local +name+, in the order Ruby made them: one final for each
-      # line of the game block that writes it, and the numbers it held in between where a line holds
-      # statements that play code between two writes. Nil where it is not written on two lines or
-      # more of the block itself, or was ever given anything but a whole number. The number a local
-      # holds when setup ends is wrong for code setup played between two of the writes
-      # (Places#variable).
+      # The numbers the game block's local +name+ held as setup ran, in the order Ruby gave them:
+      # each change of the local seen at a line of the game block, or between two statements of a
+      # line that play code. Nil where it was given a number once or never, or anything but a whole
+      # number. The number a local holds when setup ends is wrong for code setup played between two
+      # of the changes (Places#variable).
       def sets_of(name)
         found = @sets[name]
-        return nil unless found && found.count(&:final) == @written_lines.fetch(name, []).uniq.size
-
-        found if found.all? { |each| each.number.is_a?(Integer) }
+        found if found && found.size > 1 && found.all? { |each| each.number.is_a?(Integer) }
       end
 
       # Line watches for the game block +setup+: for each line `name = call { ... }`, one on that line and one on the next line of
@@ -69,18 +67,34 @@ module VBlank
       # watched and #existed_before? says nil.
       def watching_lines(setup, marker)
         @marker = marker
+        @game_path = setup.source_location.first
         @rebinds = []
         @item_rebinds = []
         watches = watches_on_event_lines(setup, watches_by_line)
-        traces = watches.map do |lineno, (finishing, starting, setting, within)|
-          # A line with a block on it is seen again for each round of the block: its first sight
-          # is the one that notes the numbers set.
-          sets_left = setting.dup
-          trace = TracePoint.new(:line) do |point|
-            finish_and_start(finishing, starting, sets_left.shift(sets_left.size), within, point.binding)
+        # One trace for every line, which asks a table. A line is the game block's own only at the
+        # depth of its own frame: a block or lambda it holds runs when it is called, at a line of
+        # the game block that has nothing to do with the lines in it, and its frame is one deeper.
+        # Only the Fiber that runs setup is counted: an Enumerator stepped with `next`, or a Fiber,
+        # runs its block in another one, which may be left suspended and never come back. A block
+        # run at once on a line that holds two statements or more is asked as each round of it
+        # begins, with the line's own watch.
+        depth = 0
+        own_fiber = Fiber.current
+        traces = watches.empty? ? [] : [TracePoint.new(:line, :b_call, :b_return) do |point|
+          next unless Fiber.current.equal?(own_fiber)
+
+          case point.event
+          when :b_call then depth += 1
+          when :b_return then depth -= 1
+          else
+            if depth == 1
+              watch = watches.fetch(point.lineno, nil)
+              finish_and_start(*watch, point.lineno, point.binding) if watch
+            elsif @within_trace && point.lineno == @within_lineno
+              note_within_line
+            end
           end
-          trace.tap { |each| each.enable(target: setup, target_line: lineno) }
-        end
+        end.tap { |each| each.enable(target: setup) }]
         traces.push(*watch_rebinds(setup))
         traces.push(*watch_endless_number_loops(setup))
         yield
@@ -261,14 +275,18 @@ end
       # Setup is over. A statement that is the last of the game block has no next line to end its watch, so it ends here, with
       # +binding+ the game block's (nil if it never ran).
       def finish_watches(binding)
-        settle_rebinds
         stop_watching_within_line
+        observe_locals(binding, nil, @last_names) if binding && @marker
+        settle_rebinds
         @end_mark = @marker.call if @marker
-        @last_sets&.each { |name| note_set(name, binding) } if binding
         @marked.each_key { |name| finish_mark(name, binding) } if binding
         ObjectSpace.trace_object_allocations_stop if @tracing
         @tracing = false
         @marked.clear
+        # What setup held is let go with setup: the values last seen are the game's objects, and a
+        # class one made would be kept.
+        @seen.clear
+        @within_binding = nil
       end
 
       # Did the object the local +name+ holds exist before the line that set it ran? True or false; nil where that line was not
@@ -280,7 +298,10 @@ end
       attr_reader :end_mark
 
       # Is +key+ (Places::Key) a local of the game block itself?
-      def own_local?(key) = key.file == @file && key.scope_start == block_start
+      def own_local?(key) = key.file == @file && (key.scope_start == block_start || outer_local?(key))
+
+      # A local of the code around the game block that the game block gives a value.
+      private def outer_local?(key) = key.scope_start < block_start && @outer_names.include?(key.name)
 
       # Does the game block itself declare the local +name+ (and not the code around it)?
       def declares?(name) = @block.locals.include?(name)
@@ -327,15 +348,118 @@ end
       # The line each statement of the game block starts on, asked once for each.
       def start_lines_of_statements = @lines.map { |line| line.location.start_line }
 
-      # For each line that holds two statements or more, the names written on it that a watch keeps
-      # the numbers of. A statement that plays code between two writes of one line saw the number
-      # the first gave, and Ruby reports no line between them, so #note_within_line asks as each
-      # statement is recorded.
-      def names_written_within_line
+      # The lines that hold two statements or more with a call among them. A call can record code,
+      # and Ruby reports no line between two statements of a line, so #open_within_line asks as each
+      # statement is recorded; a line with no call among its statements records nothing between
+      # them.
+      def lines_with_code_among_statements
         sharing = @start_lines.tally.select { |_lineno, count| count > 1 }.keys
-        @written_lines.each_with_object(Hash.new { |hash, lineno| hash[lineno] = [] }) do |(name, linenos), found|
-          linenos.uniq.each { |lineno| found[lineno] << name if sharing.include?(lineno) }
+        calling = @lines.each_with_index.select { |line, _at| calls_inside?(line) }.map { |_line, at| @start_lines.fetch(at) }
+        sharing & calling
+      end
+
+      private def calls_inside?(node)
+        node.is_a?(Prism::CallNode) || node.compact_child_nodes.any? { |child| calls_inside?(child) }
+      end
+
+      # The nodes that give a local a value, as Prism names them: a write, an operator write, `||=`,
+      # `&&=`, and a target (multiple assignment, `for`, `rescue => name`, a pattern's name).
+      LOCAL_GIVING_NODES = Prism.constants.grep(/\ALocalVariable.*Node\z/).reject { |name| name == :LocalVariableReadNode }
+                                .map { |name| Prism.const_get(name) }.freeze
+      private_constant :LOCAL_GIVING_NODES
+
+      # Calls that reach a local by name or by string, which no tree shows.
+      REACHING_CALLS = %i[binding eval instance_eval class_eval module_eval local_variable_set].freeze
+      private_constant :REACHING_CALLS
+
+      # Calls that make a call by a name given as a value: `send(:binding)`, `method(name)`.
+      REFLECTING_CALLS = %i[send __send__ public_send method].freeze
+      private_constant :REFLECTING_CALLS
+
+      # The names of the locals that are read at the end of each line (#observe_locals), by the
+      # line's number. A local can change only where something gives it a value: a statement's own
+      # writes at any depth, a block or lambda of the game block that runs during it, a binding or
+      # a string of code, or a call made by a name asked at run time. So each line reads the names
+      # its statements write and those written inside blocks and lambdas, and all of them where a
+      # call reaches by name; reading every local after every line takes as long as lines times
+      # locals.
+      def names_each_line_may_change
+        everywhere = reaches_locals_by_name? ? @watched_names : names_given_inside_closures
+        @lines.each_with_index.with_object(Hash.new { |hash, lineno| hash[lineno] = [] }) do |(line, at), found|
+          names = everywhere_on_line?(line) ? @watched_names : (names_given_in(line) | everywhere) & @watched_names
+          found[@start_lines.fetch(at)] |= names
         end
+      end
+
+      private def everywhere_on_line?(line) = reaches_locals_by_name? || any_node?(line) { |node| reflecting_call?(node) }
+
+      # Is there a call anywhere in the game block that reaches a local by its name, and so can give
+      # one a value on any line, even later, by a binding it kept?
+      private def reaches_locals_by_name?
+        @reaches_locals_by_name = any_node?(@block.body) { |node| reaching_call?(node) } if @reaches_locals_by_name.nil?
+        @reaches_locals_by_name
+      end
+
+      private def reaching_call?(node)
+        return false unless node.is_a?(Prism::CallNode)
+        return true if REACHING_CALLS.include?(node.name)
+
+        REFLECTING_CALLS.include?(node.name) && named_reaching_call?(node)
+      end
+
+      # Is the first argument of +call+ a Symbol or String written there that names a reaching call?
+      private def named_reaching_call?(call)
+        first = call.arguments&.arguments&.first
+        (first.is_a?(Prism::SymbolNode) || first.is_a?(Prism::StringNode)) && REACHING_CALLS.include?(first.unescaped.to_sym)
+      end
+
+      private def reflecting_call?(node) = node.is_a?(Prism::CallNode) && REFLECTING_CALLS.include?(node.name)
+
+      private def any_node?(node, &test)
+        return false if node.nil?
+        return true if test.call(node)
+
+        node.compact_child_nodes.any? { |child| any_node?(child, &test) }
+      end
+
+      private def names_given_in(node)
+        return [] if node.nil?
+
+        found = []
+        queue = [node]
+        until queue.empty?
+          each = queue.shift
+          found << each.name if LOCAL_GIVING_NODES.any? { |kind| each.is_a?(kind) }
+          queue.concat(each.compact_child_nodes)
+        end
+        found.uniq
+      end
+
+      private def names_given_inside_closures
+        found = []
+        queue = [@block.body]
+        until queue.empty?
+          node = queue.shift
+          next unless node.is_a?(Prism::Node)
+
+          node.is_a?(Prism::BlockNode) || node.is_a?(Prism::LambdaNode) ? found.concat(names_given_in(node)) : queue.concat(node.compact_child_nodes)
+        end
+        found.uniq
+      end
+
+      # The locals of the code around the game block that the game block gives a value: a name it
+      # gives that neither it nor a block, lambda or definition inside it declares.
+      def locals_given_from_outside
+        declared = @block.locals.to_set
+        queue = [@block.body]
+        until queue.empty?
+          node = queue.shift
+          next unless node.is_a?(Prism::Node)
+
+          declared.merge(node.locals) if node.respond_to?(:locals)
+          queue.concat(node.compact_child_nodes)
+        end
+        names_given_in(@block.body) - declared.to_a
       end
 
       # The local each line of the game block that is `name = call { ... }` sets, by the line's number.
@@ -347,19 +471,19 @@ end
         end
       end
 
-      # For each line that matters, [the names whose watch ends there, the names whose watch starts there]: a marked line starts
-      # its name's watch, and the next statement of the game block ends it. One line can do both, and ends first, so the table
-      # a new watch clears is never one a watch before it still has to read.
+      # For each line of the game block: [the names whose watch ends there, the names whose watch
+      # starts there, the names to read between its statements where it holds two or more with a
+      # call, the names to read there for the line before]. A marked line starts a watch, and
+      # the next statement of the game block ends it. One line can do both, and ends first, so the
+      # table a new watch clears is never one a watch before it still has to read.
       def watches_by_line
         by_line = Hash.new { |hash, lineno| hash[lineno] = [[], [], [], []] }
-        @last_sets = []
-        @written_lines.each do |name, linenos|
-          linenos.uniq.each do |lineno|
-            following = @line_after.fetch(lineno)
-            following ? by_line[following][2] << name : @last_sets << name
-          end
+        @last_names = []
+        @line_after.each do |lineno, following|
+          by_line[lineno]
+          (following ? by_line[following][3] : @last_names).concat(@names_to_read.fetch(lineno))
         end
-        @names_written_within_line.each { |lineno, names| by_line[lineno][3].concat(names) }
+        @shared_lines.each { |lineno| by_line[lineno][2].concat(@names_to_read.fetch(lineno)) }
         # Ruby can tell where an object was allocated only on the main Ractor (see #watching_lines).
         (Ractor.current == Ractor.main ? @call_lines : {}).each do |lineno, name|
           by_line[lineno][1] << name
@@ -369,110 +493,81 @@ end
         by_line
       end
 
-      # Notes the number the local +name+ holds, which the line before just set.
-      def note_set(name, binding, mark = @marker.call, final: true)
-        (@sets[name] ||= []) << Assigned.new(number: binding.local_variable_get(name), mark: mark, final: final)
+      # Notes each of +names+ that holds another number than when it was last seen, at +mark+ (where
+      # setup had recorded so far, worked out when a local changed if not given). Whatever wrote it,
+      # a line of its own or a block or a branch, the local is read here and nowhere is the tree
+      # asked what writes it. A variable a line gave back (a handle) is the build's own and is not a
+      # number the game gave. With +inside+, a change is noted only while setup records into that
+      # container.
+      def observe_locals(binding, mark, names, inside: nil)
+        names.each do |name|
+          # A binding that is not the game block's own, such as the one setup ends with, may not
+          # hold a local.
+          next unless binding.local_variable_defined?(name)
+
+          value = binding.local_variable_get(name)
+          seen = @seen.fetch(name, NOT_SEEN)
+          next if value.equal?(seen) || (Integer === value && value == seen)
+
+          mark ||= @marker.call
+          next if inside && !mark.container.equal?(inside)
+
+          @seen[name] = value
+          next if nil.equal?(value) && seen.equal?(NOT_SEEN)
+          next if DSL::Value === value # the game's own object may not respond to is_a?
+
+          # Only a whole number is kept: anything else says the local was given more than numbers,
+          # and the object is not held.
+          (@sets[name] ||= []) << Assigned.new(number: Integer === value ? value : nil, mark: mark)
+        end
       end
 
+      NOT_SEEN = Object.new.freeze
+      private_constant :NOT_SEEN
+
       # A line that holds two statements or more is one line event. From it until the line after,
-      # each statement that records code finds the numbers of the line's names as the code before it
-      # left them: that statement saw those, and the number the line ends on is for what is recorded
-      # after it. A number found is kept only once something is recorded after it, which is when it
-      # differs from the line's final one.
-      def open_within_line(names, binding)
+      # each statement that records code finds the locals as the code before it left them: that
+      # statement saw those, and the numbers the line ends on are for what is recorded after it.
+      def open_within_line(binding, names, lineno)
         @within_binding = binding
+        @within_lineno = lineno
         @within_names = names
         @within_container = @marker.call.container
-        @within_pending = nil
-        @within_trace = TracePoint.new(:call, :c_call) { note_within_line }
+        @within_levels = [0]
+        @within_trace = TracePoint.new(:call, :c_call, :return, :c_return, :b_call, :b_return) { |point| note_call_from_game(point) }
         @within_trace.enable(target_thread: Thread.current)
       end
 
-      def note_within_line
-        mark = @marker.call
-        return unless mark.container.equal?(@within_container)
-
-        keep_pending_within_line(mark)
-        return if @within_pending
-
-        @within_pending = [mark, @within_names.select { |name| @within_binding.local_variable_defined?(name) }.to_h { |name| [name, @within_binding.local_variable_get(name)] }]
+      # Asked at each call the game's own code makes on the line, and at each round of a block it
+      # runs there, for the locals as they are now: one a statement of the line recorded after sees
+      # what the last look before it found. The compiler makes many calls of its own while it
+      # records a statement, and those are not asked: a call is the game's when it is made at the
+      # top of a frame of the game's file (the line itself, or a block of the game's), not inside
+      # another call.
+      def note_call_from_game(point)
+        case point.event
+        when :call, :c_call
+          note_within_line if @within_levels.last <= 0
+          @within_levels[-1] += 1
+        when :return, :c_return then @within_levels[-1] -= 1
+        when :b_call then @within_levels.push(point.path == @game_path ? 0 : 1)
+        else @within_levels.pop if @within_levels.size > 1 # the line's own handler returns after this one is enabled
+        end
       end
 
-      # Keeps the numbers found at +mark+'s predecessor as sets of their own, where code was
-      # recorded since.
-      def keep_pending_within_line(mark)
-        return unless @within_pending && !@within_pending.first.last.equal?(mark.last)
-
-        before, numbers = @within_pending
-        numbers.each { |name, number| (@sets[name] ||= []) << Assigned.new(number: number, mark: before, final: false) }
-        @within_pending = nil
-      end
+      def note_within_line = observe_locals(@within_binding, nil, @within_names, inside: @within_container)
 
       def stop_watching_within_line
-        return unless @within_trace
-
-        @within_trace.disable
+        @within_trace&.disable
         @within_trace = nil
-        keep_pending_within_line(@marker.call)
-        @within_pending = nil
       end
 
-      # The lines of the game block that write each local that two or more lines of the block itself
-      # write, by name: a line for each statement that writes it as `name = ...`, `name += ...`,
-      # `||=` or `&&=`, however deep in the statement's own branches (a modifier `if`, an `if` and
-      # `else`, a `case`).
-      def lines_writing_again
-        writes = Hash.new { |hash, name| hash[name] = [] }
-        @lines.each_with_index do |line, at|
-          names_written_by(line).each { |name| writes[name] << @start_lines.fetch(at) }
-        end
-        by_block = names_written_in_setup_blocks
-        writes.select { |name, linenos| linenos.size > 1 || (linenos.size == 1 && by_block.include?(name)) }
-      end
-
-      WRITE_KINDS = [Prism::LocalVariableWriteNode, Prism::LocalVariableOperatorWriteNode, Prism::LocalVariableOrWriteNode, Prism::LocalVariableAndWriteNode].freeze
-      private_constant :WRITE_KINDS
-
-      # What a block or a definition holds runs when it is called, not as the statement does.
-      NOT_RUN_WITH_STATEMENT = [Prism::BlockNode, Prism::LambdaNode, Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode].freeze
-      private_constant :NOT_RUN_WITH_STATEMENT
-
-      # The names of the locals +statement+ writes as it runs: its own write, and those in its
-      # branches.
-      private def names_written_by(statement)
-        found = []
-        queue = [statement]
-        until queue.empty?
-          node = queue.shift
-          next if NOT_RUN_WITH_STATEMENT.any? { |kind| node.is_a?(kind) }
-
-          found << node.name if WRITE_KINDS.any? { |kind| node.is_a?(kind) }
-          queue.concat(node.compact_child_nodes)
-        end
-        found.uniq
-      end
-
-      # The locals a block of a call with a receiver (`2.times { speed += 1 }`) writes, which Ruby
-      # runs as setup. A block of a game verb (`game_loop`, `repeat`) is game code and is left out.
-      private def names_written_in_setup_blocks
-        found = Set.new
-        queue = @lines.select { |line| line.is_a?(Prism::CallNode) && line.receiver && line.block }.map(&:block)
-        until queue.empty?
-          node = queue.shift
-          next unless node.is_a?(Prism::Node)
-
-          found << node.name if node.is_a?(Prism::LocalVariableWriteNode) || node.is_a?(Prism::LocalVariableOperatorWriteNode)
-          queue.concat(node.compact_child_nodes)
-        end
-        found
-      end
-
-      def finish_and_start(finishing, starting, setting, within, binding)
+      def finish_and_start(finishing, starting, shared, reading, lineno, binding)
         stop_watching_within_line
-        setting.each { |name| note_set(name, binding) }
+        observe_locals(binding, nil, reading)
         finishing.each { |name| finish_mark(name, binding) }
         starting.each { |name| start_mark(name) }
-        open_within_line(within, binding) unless within.empty?
+        open_within_line(binding, shared, lineno) unless shared.empty?
       end
 
       # Allocations from here are the line's: the ones made before are forgotten, and so their objects are told older.
