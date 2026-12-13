@@ -53,8 +53,10 @@ class TestDSLExpression < Minitest::Test
   def test_a_true_comparison_draws_and_a_false_one_does_not
     i = interpret do
       x = var :x, 5
-      pixel 10, 10, :red if x > 3  # 5 > 3 — draws
-      pixel 20, 20, :blue if x < 3 # 5 < 3 is false — skipped
+      game_loop do
+        pixel 10, 10, :red if x > 3  # 5 > 3 — draws
+        pixel 20, 20, :blue if x < 3 # 5 < 3 is false — skipped
+      end
     end
     assert_equal Color.resolve(:red), pixel_at(i, 10, 10)
     assert_equal UNDRAWN, pixel_at(i, 20, 20)
@@ -75,7 +77,9 @@ class TestDSLExpression < Minitest::Test
                   :<= => ->(l, r) { l <= r }, :== => ->(l, r) { l == r }, :!= => ->(l, r) { l != r } }
       i = interpret do
         x = var :x, a
-        pixel 1, 1, :red if compare.fetch(op).call(x, b)
+        game_loop do
+          pixel 1, 1, :red if compare.fetch(op).call(x, b)
+        end
       end
       expected = holds ? Color.resolve(:red) : UNDRAWN
       assert_equal expected, pixel_at(i, 1, 1), "#{a} #{op} #{b} should be #{holds}"
@@ -91,14 +95,24 @@ class TestDSLExpression < Minitest::Test
       proc do
         items = list :items, capacity: 4
         items.push 7
+        pass = 0
         hits = 0
-        game_loop { hits += 1 if (hits > 100) & (items[3] > 0) }
+        game_loop do
+          pass += 1
+          hits += 1 if (pass > 100) & (items[3] > 0)
+          halt if hits > 3
+        end
       end,
       proc do
         items = list :items, capacity: 4
         items.push 7
+        pass = 0
         hits = 0
-        game_loop { hits += 1 if (hits < 100) | (items[3] > 0) }
+        game_loop do
+          pass += 1
+          hits += 1 if (pass < 100) | (items[3] > 0)
+          halt if hits > 3
+        end
       end
     ]
     games.each do |game|
@@ -113,7 +127,9 @@ class TestDSLExpression < Minitest::Test
       interpret do
         c = var :c, 5
         y = var :y, y_start
-        pixel 2, 2, :red if y > c + 10 # threshold is c + 10 = 15
+        game_loop do
+          pixel 2, 2, :red if y > c + 10 # threshold is c + 10 = 15
+        end
       end
     end
     assert_equal Color.resolve(:red), pixel_at(draw.call(20), 2, 2), "20 > 15 draws"
@@ -173,8 +189,10 @@ class TestDSLExpression < Minitest::Test
   def test_abs_inside_a_comparison_leaves_the_variable_alone
     i = interpret do
       d = var :d, -3
-      pixel 1, 1, :red if d.abs <= 5
-      pixel 2, 2, :blue if d < 0
+      game_loop do
+        pixel 1, 1, :red if d.abs <= 5
+        pixel 2, 2, :blue if d < 0
+      end
     end
     assert_equal Color.resolve(:red), pixel_at(i, 1, 1), "3 is within 5"
     assert_equal Color.resolve(:blue), pixel_at(i, 2, 2), "d is still -3"
@@ -230,9 +248,11 @@ class TestDSLExpression < Minitest::Test
   def test_a_new_number_keeps_the_fraction
     i = interpret do
       d = var :d, -1.5
-      pixel 1, 1, :red if d.abs > 1.25
-      pixel 2, 2, :red if d.abs < 1.75
-      pixel 3, 3, :red if d.clamp(-1.0, 1.0) == -1.0
+      game_loop do
+        pixel 1, 1, :red if d.abs > 1.25
+        pixel 2, 2, :red if d.abs < 1.75
+        pixel 3, 3, :red if d.clamp(-1.0, 1.0) == -1.0
+      end
     end
 
     [1, 2, 3].each { |at| assert_equal Color.resolve(:red), pixel_at(i, at, at) }
@@ -294,22 +314,24 @@ class TestDSLExpression < Minitest::Test
     assert_equal UNDRAWN, pixel_at(i, 26, 20), "a floored -4 would land here"
   end
 
-  # By a written power of two, either side of nought and on either side of a half's edge. A shift alone
-  # rounds down, so it is the negative numbers that tell the two apart.
-  def test_dividing_by_a_written_power_of_two_truncates_toward_zero
+  # By a written power of two, either side of nought and on either side of a half's edge. Ruby's `/`
+  # rounds down, as a shift does, so the negative numbers show a build that truncates instead.
+  def test_dividing_by_a_written_power_of_two_rounds_down_as_ruby_does
     numbers = [-1, -2, -3, -4, -5, -7, -8, -9, -65_535, -65_536, -65_537, -1_000_000, 1, 7, 8, 65_537, 1_000_000]
     divisors = [1, 2, 4, 8, 16, 256, 65_536, 131_072]
     program = tree do
       screen :bitmap
       clear_screen :black
       wrong = var :wrong, 0
-      numbers.each do |written|
-        number = var :"number#{written.abs}#{written.negative? ? 'n' : 'p'}", written
-        divisors.each do |divisor|
-          wrong += 1 if number / divisor != written.fdiv(divisor).truncate
+      held = numbers.map { |written| [written, var(:"number#{written.abs}#{written.negative? ? 'n' : 'p'}", written)] }
+      game_loop do
+        held.each do |written, number|
+          divisors.each do |divisor|
+            wrong += 1 if number / divisor != written.div(divisor)
+          end
         end
+        halt
       end
-      halt
     end
     assert_equal 0, game_player.run(program, frames: 2)[:wrong]
   end
@@ -358,10 +380,12 @@ class TestDSLExpression < Minitest::Test
   def test_then_draws_when_true
     i = interpret do
       x = var :x, 9
-      if x > 5
-        pixel 10, 10, :red
-      else
-        pixel 20, 20, :blue
+      game_loop do
+        if x > 5
+          pixel 10, 10, :red
+        else
+          pixel 20, 20, :blue
+        end
       end
     end
     assert_equal Color.resolve(:red), pixel_at(i, 10, 10)
@@ -371,10 +395,12 @@ class TestDSLExpression < Minitest::Test
   def test_else_draws_when_false
     i = interpret do
       x = var :x, 1
-      if x > 5
-        pixel 10, 10, :red
-      else
-        pixel 20, 20, :blue
+      game_loop do
+        if x > 5
+          pixel 10, 10, :red
+        else
+          pixel 20, 20, :blue
+        end
       end
     end
     assert_equal Color.resolve(:blue), pixel_at(i, 20, 20)
@@ -386,8 +412,10 @@ class TestDSLExpression < Minitest::Test
   def test_and_needs_both_conditions
     i = interpret do
       x = var :x, 5
-      pixel 10, 10, :red if x > 1 && x < 9  # 5 is in range
-      pixel 20, 20, :blue if x > 1 && x > 9 # 5 is not > 9
+      game_loop do
+        pixel 10, 10, :red if x > 1 && x < 9  # 5 is in range
+        pixel 20, 20, :blue if x > 1 && x > 9 # 5 is not > 9
+      end
     end
     assert_equal Color.resolve(:red), pixel_at(i, 10, 10)
     assert_equal UNDRAWN, pixel_at(i, 20, 20)
@@ -396,8 +424,10 @@ class TestDSLExpression < Minitest::Test
   def test_or_needs_either_condition
     i = interpret do
       x = var :x, 5
-      pixel 10, 10, :red if x > 9 || x < 9  # 5 < 9
-      pixel 20, 20, :blue if x > 9 || x < 0 # 5 is neither
+      game_loop do
+        pixel 10, 10, :red if x > 9 || x < 9  # 5 < 9
+        pixel 20, 20, :blue if x > 9 || x < 0 # 5 is neither
+      end
     end
     assert_equal Color.resolve(:red), pixel_at(i, 10, 10)
     assert_equal UNDRAWN, pixel_at(i, 20, 20)
@@ -407,12 +437,16 @@ class TestDSLExpression < Minitest::Test
 
   def test_held_draws_only_while_the_button_is_down
     down = interpret(held: :up) do
-      pixel 10, 10, :red if held(:up)
+      game_loop do
+        pixel 10, 10, :red if held(:up)
+      end
     end
     assert_equal Color.resolve(:red), pixel_at(down, 10, 10)
 
     up = interpret do
-      pixel 10, 10, :red if held(:up)
+      game_loop do
+        pixel 10, 10, :red if held(:up)
+      end
     end
     assert_equal UNDRAWN, pixel_at(up, 10, 10)
   end
