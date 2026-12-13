@@ -333,6 +333,31 @@ module SceneBackgroundGames
       end
     end
   end
+
+  # The same, with the never-picked scene's background bent row by row. A bend stands from power-on
+  # wherever it is written, but this one bends a background on no screen, so it bends nothing.
+  private def a_bent_background_in_a_scene_never_picked
+    tile = SOLID_TILE
+    program do
+      screen :tiled
+      image(:red_art, "#" => :red) { tile }
+      image(:blue_art, "#" => :blue) { tile }
+      tiles :red_set, "#" => :red_art
+      tiles :blue_set, "#" => :blue_art
+      map = Array.new(20) { "#" * 30 }
+      background :field, tiles: :red_set, map: map
+      state = var :state, 0
+      play = scene NothingScene
+      never = scene BentBackgroundScene, :cover, :blue_set, map, 30, 3
+      game_loop do
+        if state == 0
+          play.update
+        else
+          never.update
+        end
+      end
+    end
+  end
 end
 
 # A scene owns the backgrounds declared inside it, the way it already owns the sprites
@@ -936,38 +961,6 @@ class TestSceneBackgrounds < Minitest::Test
 
     assert_equal RED, game_player.run(prog, frames: 4).screen.pixel(*MIDDLE)
     assert_backends_agree(prog, frames: [4], name: "SCNNEVER")
-  end
-
-  # The same, with the never-picked scene's background bent row by row. A bend stands from power-on
-  # wherever it is written, but this one bends a background on no screen, so it bends nothing.
-  private def a_bent_background_in_a_scene_never_picked
-    tile = SOLID_TILE
-    program do
-      screen :tiled
-      image(:red_art, "#" => :red) { tile }
-      image(:blue_art, "#" => :blue) { tile }
-      tiles :red_set, "#" => :red_art
-      tiles :blue_set, "#" => :blue_art
-      map = Array.new(20) { "#" * 30 }
-      background :field, tiles: :red_set, map: map
-      state = var :state, 0
-      play = scene NothingScene
-      never = scene BentBackgroundScene, :cover, :blue_set, map, 30, 3
-      game_loop do
-        if state == 0
-          play.update
-        else
-          never.update
-        end
-      end
-    end
-  end
-
-  def test_a_bend_of_a_background_in_a_scene_never_picked_bends_nothing
-    prog = a_bent_background_in_a_scene_never_picked
-
-    assert_equal RED, game_player.run(prog, frames: 4).screen.pixel(*MIDDLE)
-    assert_backends_agree(prog, frames: [4], name: "SCNBENT")
   end
 
   # One name declared in a scene the game picks and in one it never picks, in either order. The

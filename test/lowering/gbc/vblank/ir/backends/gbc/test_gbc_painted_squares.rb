@@ -94,7 +94,7 @@ class TestGBCPaintedSquares < Minitest::Test
         screen :bitmap
         game_loop do
           clear_screen :black
-          %i[red green blue yellow].combination(3).each_with_index do |colors, square|
+          [%i[red green blue], %i[red green yellow], %i[red blue yellow], %i[green blue yellow]].each_with_index do |colors, square|
             colors.each_with_index { |color, i| fill_rect (square * 8) + (i * 2), 0, 2, 8, color }
           end
         end

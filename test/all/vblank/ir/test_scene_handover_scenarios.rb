@@ -91,9 +91,14 @@ class TestSceneHandoverScenarios < Minitest::Test
   # Differential#console_frames_for). A row that ends on a tiled screen takes the tiled offset,
   # one frame more than the interpreter; one that ends on the bitmap screen takes two.
   #
+  # +framework_drawn+ is true where the probe reads what the framework draws (a scroll), which the
+  # Color shows the pass just ended and the Advance a pass late (framework_drawing_lag): the frame
+  # is then one earlier on the Color.
+  #
   # +broken+ is a Broken, for a scenario a backend gets wrong today and nobody has fixed yet.
-  Scenario = Data.define(:name, :program, :frames, :probe, :color, :console_frames, :broken) do
-    def initialize(name:, program:, frames:, probe:, color:, console_frames: nil, broken: nil) = super
+  Scenario = Data.define(:name, :program, :frames, :probe, :color, :console_frames, :framework_drawn, :broken) do
+    def initialize(name:, program:, frames:, probe:, color:, console_frames: nil, framework_drawn: false,
+                   broken: nil) = super
   end
 
   # What a broken scenario does today, pinned exactly, so the row fails if it gets better — the
@@ -235,7 +240,8 @@ class TestSceneHandoverScenarios < Minitest::Test
     Scenario.new(name: :bent_scrolled_room_put_back_by_the_game_scrolls_again,
                  program: :bent_scrolled_room_put_back_by_the_game, frames: SCENE_BACK + 1, probe: [0, 0], color: :blue),
     Scenario.new(name: :bent_scrolled_room_put_back_by_the_game_shows_from_its_corner,
-                 program: :bent_scrolled_room_put_back_by_the_game, frames: SCENE_BACK, probe: [0, 0], color: :red),
+                 program: :bent_scrolled_room_put_back_by_the_game, frames: SCENE_BACK, probe: [0, 0], color: :red,
+                 framework_drawn: true),
     # Row 1 is bent a pixel along, so its last red pixel at the corner shows the blue cell
     # beside it.
     Scenario.new(name: :bent_scrolled_room_back_keeps_its_bend, program: :bent_scrolled_room_with_a_sprite,
@@ -292,7 +298,8 @@ class TestSceneHandoverScenarios < Minitest::Test
   private def run_scenario(scenario)
     program = program_named(scenario.program)
     broken = scenario.broken
-    screen = game_player.run(program, frames: scenario.frames).screen
+    frames = scenario.framework_drawn ? scenario.frames - 1 + framework_drawing_lag : scenario.frames
+    screen = game_player.run(program, frames: frames).screen
     x, y = scenario.probe
     assert_equal color_value(broken&.interpreter_shows || scenario.color), screen.pixel(x, y),
                  probe_message(scenario)

@@ -16,8 +16,8 @@ class TestGBCRumble < Minitest::Test
     b.instance_eval do
       screen :tiled, backdrop: :black
       hits = saving ? save_var(:hits, 0) : var(:hits, 0)
-      hits += 0 if with_clock && clock.present?
       game_loop do
+        hits += 0 if with_clock && clock.present?
         if pressed(:a)
           rumble frames: 10, pattern: "##..#.#."
           hits += 1

@@ -23,29 +23,29 @@ class TestGBCVariableWidths < Minitest::Test
     rom.bytes.each_byte.count { |byte| !byte.zero? && byte != 0xFF } # what is not the cartridge's padding
   end
 
-  # The machine code of a routine holding +body+, with the variables a test of it uses.
-  private def listing_of(&body)
+  # The machine code of the game +written+, a routine :sums dumped and called from its loop.
+  private def listing_of(&written)
     out = StringIO.new
-    VBlank.build("WIDTHS", console: :gbc, out: out, err: StringIO.new) do
-      func(:sums) { instance_eval(&body) }
-      dump_func :sums
-      game_loop do
-        call :sums
-        wait_vblank
-      end
-    end
+    VBlank.build("WIDTHS", console: :gbc, out: out, err: StringIO.new, &written)
     out.string
   end
 
   def test_two_bytes_compare_with_no_four_byte_helper
     listed = listing_of do
-      a = var :a, 1, width: :byte
-      b = var :b, 2, width: :byte
-      c = var :c, 3, width: :half
-      d = var :d, 4, width: :half
-      n = var :n, 0
-      n = 1 if a != b
-      n = 2 if c == d
+      func(:sums) do
+        a = var :a, 1, width: :byte
+        b = var :b, 2, width: :byte
+        c = var :c, 3, width: :half
+        d = var :d, 4, width: :half
+        n = var :n, 0
+        n = 1 if a != b
+        n = 2 if c == d
+      end
+      dump_func :sums
+      game_loop do
+        call :sums
+        wait_vblank
+      end
     end
 
     refute_match(/rt_cmp32/, listed)
@@ -53,10 +53,17 @@ class TestGBCVariableWidths < Minitest::Test
 
   def test_turning_a_kept_variable_negative_calls_no_four_byte_helper
     listed = listing_of do
-      a = var :a, 1, width: :half
-      a = -a
-      b = var :b, 1, width: :byte
-      b.flip!
+      func(:sums) do
+        a = var :a, 1, width: :half
+        a = -a
+        b = var :b, 1, width: :byte
+        b.flip!
+      end
+      dump_func :sums
+      game_loop do
+        call :sums
+        wait_vblank
+      end
     end
 
     refute_match(/rt_neg32/, listed)
@@ -64,9 +71,16 @@ class TestGBCVariableWidths < Minitest::Test
 
   def test_a_product_kept_in_two_bytes_works_in_two_bytes
     listed = listing_of do
-      a = var :a, 1, width: :half
-      b = var :b, 2, width: :half
-      a = (a & 0xff) * b
+      func(:sums) do
+        a = var :a, 1, width: :half
+        b = var :b, 2, width: :half
+        a = (a & 0xff) * b
+      end
+      dump_func :sums
+      game_loop do
+        call :sums
+        wait_vblank
+      end
     end
 
     refute_match(/rt_mul32/, listed)
@@ -74,11 +88,18 @@ class TestGBCVariableWidths < Minitest::Test
 
   def test_a_list_at_a_kept_variable_and_a_number_adds_and_checks_in_two_bytes
     listed = listing_of do
-      slots = list :slots, capacity: 8, width: :byte
-      first = var :first, 1, width: :half
-      n = var :n, 0
-      n = slots[first + 3]
-      slots[first + 1] = 2
+      func(:sums) do
+        slots = list :slots, capacity: 8, width: :byte
+        first = var :first, 1, width: :half
+        n = var :n, 0
+        n = slots[first + 3]
+        slots[first + 1] = 2
+      end
+      dump_func :sums
+      game_loop do
+        call :sums
+        wait_vblank
+      end
     end
     fast_path = listed.split("list_index_out_of_range", 2).first
 

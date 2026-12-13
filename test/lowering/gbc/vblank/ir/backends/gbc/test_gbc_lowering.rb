@@ -86,7 +86,7 @@ class TestGBCLowering < Minitest::Test
   # of its list, a button held, and the sums and tests between them.
   def test_game_plays_as_the_interpreter_plays_it
     game = program do
-      state = 0
+      state = var :state, 0
       total = 0
       which = 0
       beats = 0
@@ -235,13 +235,15 @@ class TestGBCLowering < Minitest::Test
   # A game loop far bigger than a bank of the cartridge holds is cut into parts, each a routine of
   # its own called where its statements stood, and still plays as the interpreter plays it.
   def test_routine_bigger_than_bank_is_cut_into_parts
-    game = program do
-      total = 0
-      game_loop do
-        3000.times { |n| total += n % 7 }
-        total = 0 if total > 1_000_000
-      end
-    end
+    # Built as IR: a game's `3000.times` is one counted loop, and this wants 3000 statements.
+    build = VBlank::IR::Build
+    game = build.program(
+      build.set(:total, 0),
+      build.loop_(build.wait_vblank,
+                  *Array.new(3000) { |n| build.add(:total, n % 7) },
+                  build.if_(build.binop(:>, build.var_ref(:total), build.int(1_000_000)), build.set(:total, 0))),
+      console: :gbc
+    )
 
     built = GBC.new.build(game).built
     assert built.code.key?("main_part1"), "the game loop was cut"

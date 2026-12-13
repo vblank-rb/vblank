@@ -39,7 +39,15 @@ class TestGBCWorkMemory < Minitest::Test
       many = Array.new(900) { |n| var :"many_#{n}", 0 }
       spilled = 0
       game_loop do
-        many.each_slice(50) { |some| spilled += 1 if some.reduce(:+) == 0 }
+        # Each run of 50 variables is added up, and a run that adds to nothing is counted.
+        added = 0
+        many.each_with_index do |one, at|
+          added += one
+          if (at % 50) == 49
+            spilled += 1 if added == 0
+            added = 0
+          end
+        end
       end
     end
     b.finalize_program

@@ -371,30 +371,69 @@ class TestLayerGuardrails < Minitest::Test
 
   # Each of these paints into the picture at the moment it is called, so no ordering
   # applied later can reach back and change where it landed.
-  # Source rather than blocks, for the reason written above EFFECTS_IN_A_LAYER.
-  PAINTING = {
-    "pixel" => "pixel 10, 10, :red",
-    "fill_rect" => "fill_rect 0, 0, 10, 10, :red",
-    "draw_rect_at" => "draw_rect_at 0, 0, 10, 10, :red",
-    "clear_screen" => "clear_screen :red",
-    "blit" => "blit :red_guy, 4, 4",
-  }.freeze
-
-  PAINTING.each do |verb, body|
-    class_eval <<~TEST, __FILE__, __LINE__ + 1
-      def test_#{verb}_inside_a_layer_is_refused
-        error = assert_raises(ArgumentError) do
-          built do
-            screen :bitmap
-            layers :world
-            layer(:world) { #{body} }
-          end
-        end
-
-        assert_match(/`#{verb}` paints where you call it/, error.message)
-        assert_match(/To fix this/, error.message)
+  def test_pixel_inside_a_layer_is_refused
+    error = assert_raises(ArgumentError) do
+      built do
+        screen :bitmap
+        layers :world
+        layer(:world) { pixel 10, 10, :red }
       end
-    TEST
+    end
+
+    assert_match(/`pixel` paints where you call it/, error.message)
+    assert_match(/To fix this/, error.message)
+  end
+
+  def test_fill_rect_inside_a_layer_is_refused
+    error = assert_raises(ArgumentError) do
+      built do
+        screen :bitmap
+        layers :world
+        layer(:world) { fill_rect 0, 0, 10, 10, :red }
+      end
+    end
+
+    assert_match(/`fill_rect` paints where you call it/, error.message)
+    assert_match(/To fix this/, error.message)
+  end
+
+  def test_draw_rect_at_inside_a_layer_is_refused
+    error = assert_raises(ArgumentError) do
+      built do
+        screen :bitmap
+        layers :world
+        layer(:world) { draw_rect_at 0, 0, 10, 10, :red }
+      end
+    end
+
+    assert_match(/`draw_rect_at` paints where you call it/, error.message)
+    assert_match(/To fix this/, error.message)
+  end
+
+  def test_clear_screen_inside_a_layer_is_refused
+    error = assert_raises(ArgumentError) do
+      built do
+        screen :bitmap
+        layers :world
+        layer(:world) { clear_screen :red }
+      end
+    end
+
+    assert_match(/`clear_screen` paints where you call it/, error.message)
+    assert_match(/To fix this/, error.message)
+  end
+
+  def test_blit_inside_a_layer_is_refused
+    error = assert_raises(ArgumentError) do
+      built do
+        screen :bitmap
+        layers :world
+        layer(:world) { blit :red_guy, 4, 4 }
+      end
+    end
+
+    assert_match(/`blit` paints where you call it/, error.message)
+    assert_match(/To fix this/, error.message)
   end
 
   # Text is the one verb whose nature changes with the screen, so its error has to say

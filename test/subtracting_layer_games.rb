@@ -22,7 +22,7 @@ module SubtractingLayerGames
 
   # The arena, the walker and the light, the light seen through by +amounts+ (`shows:` and
   # `shows_behind:`, or `transparency:`) with what is behind it taken away.
-  private def lit_arena(**amounts)
+  private def lit_arena(transparency: nil, shows: nil, shows_behind: nil)
     arena = ARENA
     walker = WALKER
     light = LIGHT
@@ -38,7 +38,7 @@ module SubtractingLayerGames
       layers :arena, :walkers, :light
       layer(:arena) { background :floor, tiles: :sands, map: Array.new(32) { "#" * 32 } }
       layer(:walkers) { sprite :walker, at: [32, 64] }
-      layer(:light, subtract: true, **amounts) do
+      layer(:light, subtract: true, transparency: transparency, shows: shows, shows_behind: shows_behind) do
         background :lamp, tiles: :glows, map: Array.new(32) { ("#" * 16) + (" " * 16) }
       end
       game_loop { wait_vblank }
@@ -54,7 +54,7 @@ module SubtractingLayerGames
   # words are seen through by +title+ (added whole, or half of each) over the arena's sand, and the
   # lit arena, whose light takes what is behind it away. A press of A goes from the title to the
   # arena.
-  private def title_then_lit_arena(**title)
+  private def title_then_lit_arena(transparency: nil, shows: nil, shows_behind: nil)
     arena = ARENA
     walker = WALKER
     light = LIGHT
@@ -76,7 +76,7 @@ module SubtractingLayerGames
       where = var :where, 0
       scene :title do
         layer(:back) { background :title_floor, tiles: :sands, map: full }
-        layer(:words, **title) { background :name, tiles: :letters, map: half }
+        layer(:words, transparency: transparency, shows: shows, shows_behind: shows_behind) { background :name, tiles: :letters, map: half }
       end
       scene :arena do
         layer(:back) { background :floor, tiles: :sands, map: full }

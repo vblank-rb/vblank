@@ -48,20 +48,27 @@ class TestGBCJoinedTests < Minitest::Test
       a = var :a, 0, width: :byte
       b = var :b, 0, width: :half
       c = var :c, 0
-      hits = Array.new(8) { |n| var :"hit#{n}", 0 }
+      hit0 = var :hit0, 0
+      hit1 = var :hit1, 0
+      hit2 = var :hit2, 0
+      hit3 = var :hit3, 0
+      hit4 = var :hit4, 0
+      hit5 = var :hit5, 0
+      hit6 = var :hit6, 0
+      hit7 = var :hit7, 0
       game_loop do
         a += 1
         b += 3
         c += 7
-        hits[0] += 1 if a == 3 || b > 30
-        hits[1] += 1 if a < 5 && b != 9
-        hits[2] += 1 unless a == 3 || c > 70
-        hits[3] += 1 unless a < 5 && c != 14
-        hits[4] += 1 if (a == 1 || a == 2) && (b < 12 || c > 100)
-        hits[5] += 1 if (a == 1 && b == 3) || (a == 9 && c == 63)
-        hits[6] += 1 if a != 2 || b != 6 || c != 14
-        hits[7] = 0
-        hits[7] += 1 while (hits[7] < 3 || hits[7] == 3) && hits[7] < 4
+        hit0 += 1 if a == 3 || b > 30
+        hit1 += 1 if a < 5 && b != 9
+        hit2 += 1 unless a == 3 || c > 70
+        hit3 += 1 unless a < 5 && c != 14
+        hit4 += 1 if (a == 1 || a == 2) && (b < 12 || c > 100)
+        hit5 += 1 if (a == 1 && b == 3) || (a == 9 && c == 63)
+        hit6 += 1 if a != 2 || b != 6 || c != 14
+        hit7 = 0
+        hit7 += 1 while (hit7 < 3 || hit7 == 3) && hit7 < 4
       end
     end
   end

@@ -27,7 +27,7 @@ class TestGBCSettingUp < Minitest::Test
       game_loop do
         first = frames_since_power_on if passes == 0
         passes += 1
-        sum = many.first(2).sum + held.first(2).sum { |list| list[0] }
+        sum = many[0] + many[1] + held[0][0] + held[1][0]
       end
     end
     b.finalize_program

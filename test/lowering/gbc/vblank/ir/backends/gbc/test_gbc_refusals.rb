@@ -15,14 +15,14 @@ class TestGBCRefusals < Minitest::Test
   GBC = VBlank::IR::Backends::GBC
 
   def test_a_layer_seen_through_by_a_fixed_amount_is_refused_in_plain_words
-    error = assert_raises(GBC::LoweringError) { GBC.new.build(ghost_program { 40 }) }
+    error = assert_raises(GBC::LoweringError) { GBC.new.build(ghost_program(worked_out: false)) }
 
     assert_match(/`transparency:`/, error.message)
     assert_match(/cannot show one layer through another/, error.message)
   end
 
   def test_a_layer_seen_through_by_an_amount_worked_out_as_it_runs_is_refused_the_same_way
-    error = assert_raises(GBC::LoweringError) { GBC.new.build(ghost_program { var(:see, 40) }) }
+    error = assert_raises(GBC::LoweringError) { GBC.new.build(ghost_program(worked_out: true)) }
 
     assert_match(/cannot show one layer through another/, error.message)
   end
@@ -131,12 +131,14 @@ class TestGBCRefusals < Minitest::Test
 
   private
 
-  def ghost_program(&amount)
+  # The amount the ghosts layer is seen through: a plain 40, or a number the game keeps and changes.
+  def ghost_program(worked_out:)
     color_program do
       screen :tiled
       image(:ghost, "#" => :white) { "########\n" * 8 }
       layers :world, :ghosts
-      layer(:ghosts, transparency: instance_eval(&amount)) { sprite :ghost, at: [40, 40] }
+      see = var(:see, 40) if worked_out
+      layer(:ghosts, transparency: worked_out ? see : 40) { sprite :ghost, at: [40, 40] }
       game_loop { wait_vblank }
     end
   end

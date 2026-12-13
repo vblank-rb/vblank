@@ -166,7 +166,7 @@ class TestListMenuAndViewBlocks < Minitest::Test
     player = plays(3) do
       screen :tiled
       layers :back, :front
-      image(:brick, "#" => :orange) { "#" }
+      image(:brick, "#" => :orange) { Minitest::Test::SOLID_TILE }
       tiles(:ground, "#" => :brick)
       background(:floor, tiles: :ground, map: ["#"])
       count = 0

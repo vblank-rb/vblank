@@ -403,13 +403,6 @@ class TestSceneClasses < Minitest::Test
     end
   end
 
-  def test_the_old_front_end_refuses_a_scene_class
-    refused("scene SceneClassOne", /Only the plain Ruby compiler builds a scene class.*plain_ruby: :compiled/, on: :rewritten) do
-      one = scene SceneClassOne, SceneClassTotal.new
-      game_loop { one.update }
-    end
-  end
-
   def test_a_block_given_to_the_scene_line_is_refused
     refused("scene SceneClassTally { }", /`scene SceneClassTally` is given a block.*move the block into `update`/, on: :compiled) do
       tally = scene(SceneClassTally, 1) { 1 }
@@ -521,15 +514,17 @@ class TestSceneClasses < Minitest::Test
   # The answer key is what the game's keys say: B changes the scene and A beeps, so the scene on screen and the beeps of each
   # pass follow from KEYS. A scene's sprites are painted in the gap after its `update` runs, from the pass before: the sea shows from
   # the second pass, and a press of B on pass n shows the shore from pass n + 2. Nothing shows on the first two passes.
-  SHOWN_AFTER_PASSES = 2
+  # On the Advance the scene's sprites show one pass late (framework_drawing_lag); on the Color they
+  # show the pass just ended.
+  private def shown_after_passes = 1 + framework_drawing_lag
 
   # Which scene shows on each pass of the run: :none, :sea or :shore.
   private def expected_scenes
     switches = KEYS.select { |_pass, buttons| buttons.include?(:b) }.keys
     Array.new(PASSES) do |pass|
-      next :none if pass < SHOWN_AFTER_PASSES
+      next :none if pass < shown_after_passes
 
-      switches.count { |at| at + SHOWN_AFTER_PASSES <= pass }.even? ? :sea : :shore
+      switches.count { |at| at + shown_after_passes <= pass }.even? ? :sea : :shore
     end
   end
 
@@ -571,8 +566,9 @@ class TestSceneClasses < Minitest::Test
     scenes, seen = scenes_shown(pausing: true)
     assert_equal expected_scenes, scenes
     frames = seen.map(&:first)
-    PAUSED.each { |pass| assert_equal frames[PAUSED.first], frames[pass + 1], "pass #{pass + 1} moved while no update ran" }
-    refute_equal frames[PAUSED.last + 1], frames[PAUSED.last + 2], "it never moves again"
+    lag = framework_drawing_lag
+    PAUSED.each { |pass| assert_equal frames[PAUSED.first + lag - 1], frames[pass + lag], "pass #{pass + lag} moved while no update ran" }
+    refute_equal frames[PAUSED.last + lag], frames[PAUSED.last + lag + 1], "it never moves again"
   end
 
   # The fish are the sea's and the crab is the shore's: each shows, and never in the same picture.

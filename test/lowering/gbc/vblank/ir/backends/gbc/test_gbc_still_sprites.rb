@@ -83,7 +83,7 @@ class TestGBCStillSprites < Minitest::Test
         poses = %i[pose0 pose1 pose2]
         pieces = TestGBCStillSprites::PLACES.each_with_index.map do |(c, r), n|
           own = n.odd? ? turned : shades
-          sprite :"piece#{n}", at: [16 + (c * 8), 16 + (r * 8)], facing: poses.zip(own).to_h, shown: false
+          sprite :"piece#{n}", at: [16 + (c * 8), 16 + (r * 8)], facing: { pose0: own[0], pose1: own[1], pose2: own[2] }, shown: false
         end
         blink = table :blink, [0, 1, 0, 2]
         columns = table :columns, [16, 64]

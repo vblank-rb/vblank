@@ -45,6 +45,11 @@ class TestGBCPackSceneArrival < Minitest::Test
   SCREEN_CELLS = SCREEN_ROWS.each_with_index.map do |rows, screen|
     Array.new(ACROSS * rows) { |at| [(screen * SCREEN_TILES) + ((at * 7) % SCREEN_TILES), (at / ACROSS) % BANKS] }
   end
+  # Each screen's cells as the names of the pictures a game declares for them, a row of
+  # ACROSS to an Array.
+  BY_HAND_MAPS = SCREEN_CELLS.map do |cells|
+    cells.map { |tile, bank| :"tile #{tile} #{bank}" }.each_slice(ACROSS).to_a
+  end.freeze
   PALETTE = Array.new(BANKS * BANK_SIZE) { |at| ((at * 997) + 0x0421) & 0x7FFF }.freeze
   NOTHING_PRESSED = VBlank::Playthroughs::Tape.parse(<<~TAPE)
     vblank tape 1
@@ -202,8 +207,7 @@ class TestGBCPackSceneArrival < Minitest::Test
           when :pack
             background :"screen_#{screen}", tiles: pack[:video], map: pack[:"map_#{screen}"], colors: pack[:palette], across: ACROSS
           when :by_hand
-            map = SCREEN_CELLS[screen].map { |tile, bank| :"tile #{tile} #{bank}" }.each_slice(ACROSS).to_a
-            background :"screen_#{screen}", tiles: :"screen_#{screen}", map: map
+            background :"screen_#{screen}", tiles: :"screen_#{screen}", map: TestGBCPackSceneArrival::BY_HAND_MAPS[screen]
           end
         end
       end

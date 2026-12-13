@@ -172,7 +172,6 @@ module VBlank
         test/all/vblank/builder/test_fade_held_to_area.rb
         test/all/vblank/builder/test_each_pass.rb
         test/all/vblank/builder/test_draw_text_from_a_list.rb
-        test/all/vblank/builder/test_draw_rect_at_far_off.rb
         test/all/vblank/builder/test_draw_number.rb
         test/all/vblank/builder/test_csv_tilemap.rb
         test/all/vblank/builder/test_color_walk.rb
@@ -320,7 +319,6 @@ module VBlank
         test/all/vblank/builder/test_data_pack_vblank_layout.rb
         test/all/vblank/builder/test_tiled_background.rb
         test/all/vblank/builder/test_text_two_colors.rb
-        test/all/vblank/builder/test_scene_backgrounds.rb
         test/all/vblank/builder/test_layer_two_amounts.rb
         test/all/vblank/builder/test_picture_font.rb
         test/sprite_over_picture_games.rb
@@ -426,7 +424,54 @@ module VBlank
         test/lowering/gba/vblank/playthroughs
         test/lowering/gba/vblank/ir
         test/lowering/gba/vblank/dsl
-        test/all/vblank/ir
+        test/all/vblank/ir/test_backing_store.rb
+        test/all/vblank/ir/test_blit_pose.rb
+        test/all/vblank/ir/test_buttons.rb
+        test/all/vblank/ir/test_check_doc_comments.rb
+        test/all/vblank/ir/test_clock_calendar.rb
+        test/all/vblank/ir/test_computer_controls.rb
+        test/all/vblank/ir/test_constant_divisor.rb
+        test/all/vblank/ir/test_cross_backend_conformance.rb
+        test/all/vblank/ir/test_differential.rb
+        test/all/vblank/ir/test_fading.rb
+        test/all/vblank/ir/test_format_reading.rb
+        test/all/vblank/ir/test_frame_pairing.rb
+        test/all/vblank/ir/test_glyph_usage.rb
+        test/all/vblank/ir/test_guardrail_registry.rb
+        test/all/vblank/ir/test_handed_over_slots.rb
+        test/all/vblank/ir/test_ir_contracts.rb
+        test/all/vblank/ir/test_ir_dump.rb
+        test/all/vblank/ir/test_ir_guardrails.rb
+        test/all/vblank/ir/test_ir_int32.rb
+        test/all/vblank/ir/test_ir_modes.rb
+        test/all/vblank/ir/test_ir_node.rb
+        test/all/vblank/ir/test_ir_palette.rb
+        test/all/vblank/ir/test_ir_parity.rb
+        test/all/vblank/ir/test_ir_portability.rb
+        test/all/vblank/ir/test_ir_verifier.rb
+        test/all/vblank/ir/test_kind_coverage.rb
+        test/all/vblank/ir/test_known_sizes.rb
+        test/all/vblank/ir/test_large_tiled_maps.rb
+        test/all/vblank/ir/test_late_page_lines.rb
+        test/all/vblank/ir/test_layer_allocation.rb
+        test/all/vblank/ir/test_list_packing.rb
+        test/all/vblank/ir/test_liveness.rb
+        test/all/vblank/ir/test_per_scene_mode.rb
+        test/all/vblank/ir/test_picture_group_places.rb
+        test/all/vblank/ir/test_printer.rb
+        test/all/vblank/ir/test_program_names_a_console.rb
+        test/all/vblank/ir/test_reach.rb
+        test/all/vblank/ir/test_reach_variables.rb
+        test/all/vblank/ir/test_reading_by_name.rb
+        test/all/vblank/ir/test_remembered.rb
+        test/all/vblank/ir/test_save_image.rb
+        test/all/vblank/ir/test_scene_display_mode.rb
+        test/all/vblank/ir/test_scene_handover.rb
+        test/all/vblank/ir/test_shared_slots.rb
+        test/all/vblank/ir/test_stop.rb
+        test/all/vblank/ir/test_sums_with_written_numbers.rb
+        test/all/vblank/ir/test_unneeded_copies.rb
+        test/all/vblank/ir/test_whole_screen.rb
         test/console/gba/vblank/dsl
         test/sound_effect_recording_tests.rb
         test/lowering/gba/vblank/effects/packs
@@ -690,7 +735,6 @@ module VBlank
         test/all/vblank/ruby_compiler/test_unpacking_part_file_fields.rb
         test/all/vblank/ruby_compiler/test_unpacking_routine_shapes.rb
         test/all/vblank/ruby_compiler/test_unpacking_routines.rb
-        test/all/vblank/ruby_compiler/test_var_copies.rb
         test/all/vblank/ruby_compiler/test_var_in_hash_written_in_setup.rb
         test/all/vblank/ruby_compiler/test_var_line_in_a_routine.rb
         test/all/vblank/ruby_compiler/test_var_number_kept_in_a_field.rb
@@ -742,7 +786,6 @@ module VBlank
         test/all/vblank/ir/guardrails/test_ir_guardrail_exact_loop_not_made_yet.rb
         test/all/vblank/ir/guardrails/test_ir_guardrail_falling_note_not_made_yet.rb
         test/all/vblank/ir/guardrails/test_ir_guardrail_frame_from_cartridge.rb
-        test/all/vblank/ir/guardrails/test_ir_guardrail_handed_name_written.rb
         test/all/vblank/ir/guardrails/test_ir_guardrail_held_fade_cannot_share.rb
         test/all/vblank/ir/guardrails/test_ir_guardrail_hide_sprites_on_bitmap.rb
         test/all/vblank/ir/guardrails/test_ir_guardrail_interrupt_from_cartridge.rb
@@ -933,7 +976,6 @@ module VBlank
         test/all/vblank/builder/test_data_pack_pieces.rb
         test/all/vblank/cartridge/test_evaluated_game_memory.rb
         test/all/vblank/dsl/test_background_cell_blocks.rb
-        test/all/vblank/ruby_compiler/test_background_scale.rb
         test/all/vblank/ruby_compiler/test_block_given_in_a_pack_method.rb
         test/all/vblank/ruby_compiler/test_block_takers.rb
         test/all/vblank/ruby_compiler/test_data_to_h.rb
@@ -967,7 +1009,6 @@ module VBlank
         test/interpreter/vblank/ir/backends/reference/test_reference_wide_screen.rb
         test/interpreter/vblank/ir/backends/reference/test_save_memory_rules_interpreter.rb
         test/interpreter/vblank/ir/backends/reference/test_turned_background_row.rb
-        test/all/vblank/dsl/test_plain_ruby_answers.rb
         test/test_helper.rb
         test/ruby_answers.rb
         test/ractor_workers.rb
@@ -979,6 +1020,160 @@ module VBlank
         test/conformance_fixture.rb
         test/compiled_program.rb
         test/block_takers_unpacking.rb
+        test/console/gbc/examples
+        test/console/gbc/vblank/builder
+        test/console/gbc/vblank/console
+        test/console/gbc/vblank/dsl
+        test/console/gbc/vblank/effects/packs
+        test/console/gbc/vblank/ruby_compiler
+        test/console/gbc/vblank/testing
+        test/lowering/gbc/vblank/builder
+        test/lowering/gbc/vblank/diagnostics
+        test/lowering/gbc/vblank/ir/backends
+        test/lowering/gbc/vblank/ir/backends/gbc/test_clamp_end_cost.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_backdrop.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_banked_colors.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_banked_tables.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_bar_covers_sprites.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_bar_letters_cost.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_bent_rows.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_big_map_arrival.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_big_routines.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_build_once.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_button_read_cost.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_byte_lists.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_byte_paths.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_cell_places.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_checked_run.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_clips.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_clock.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_constant_division.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_effect_strikes_in_frame.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_equal_recordings.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_fade_pace.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_first_color_solid_cost.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_format_reading.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_full_lists.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_half_lists.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_indexes_in_banks.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_int32.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_joined_tests.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_kind_coverage.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_linker.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_list_made_first.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_list_read_cost.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_list_sort.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_list_widths.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_long_table_cost.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_loop_cost.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_lowering.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_main_volume.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_memory.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_music.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_narrow_variable_cost.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_narrow_variables.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_near_calls.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_noise_settings.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_note_fades.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_note_voices.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_pack_cell_shown_now.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_pack_layouts.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_pack_scene_arrival.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_paint.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_painted_squares.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_palette_changes_cost.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_palette_walk.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_picture_churn.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_picture_groups.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_pitch_slides.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_pool_bullets_cost.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_pool_five_walkers_cost.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_pool_layouts.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_pool_pace.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_pool_pair_check_cost.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_pool_walk_step_cost.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_power_on.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_profiler.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_proven_number_cost.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_refusals.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_ring_write_cost.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_routine_sizes.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_rumble.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_save_list_moves.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_save_snapshot_cost.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_saves.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_scene_pictures.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_setting_up.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_shared_copy_cost.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_song_start_colors.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_sprite_palettes.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_sprite_place_storage.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_sprite_tile_loads.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_sprites_moved.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_start_file.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_step_locals.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_suite.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_tile_pictures_see_through.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_tile_rooms.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_title_pass.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_told_cells_cost.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_tones.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_unsigned_place_cost.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_variable_widths.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_window_cells_cost.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_work_memory.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_worked_out_tile.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/examples
+        test/lowering/gbc/vblank/playthroughs
+        test/lowering/gbc/vblank/ruby_compiler
+        test/lowering/gbc/vblank/testing
+        test/called_routine_area_tests.rb
+        test/clock_tests.rb
+        test/main_volume_tests.rb
+        test/players_connected_tests.rb
+        test/pose_color_list_tests.rb
+        test/subtracting_layer_games.rb
+        test/color_screen_tests.rb
+        test/dark_fade_tests.rb
+        test/draw_order_cost_games.rb
+        test/sprite_count_cost_games.rb
+        test/film_start_tests.rb
+        test/list_reading_tests.rb
+        test/clamp_end_cost_games.rb
+        test/build_once_tests.rb
+        test/sound_comparison.rb
+        test/constant_division_games.rb
+        test/effect_strikes_heard.rb
+        test/equal_recording_games.rb
+        test/list_made_first_tests.rb
+        test/list_read_cost_games.rb
+        test/loop_cost_games.rb
+        test/narrow_variable_cost_games.rb
+        test/number_width_cost_games.rb
+        test/palette_walk_tests.rb
+        test/many_tiles.rb
+        test/power_on_profile_tests.rb
+        test/proven_number_cost_games.rb
+        test/save_list_move_tests.rb
+        test/save_snapshot_cost_games.rb
+        test/scene_sprite_pictures.rb
+        test/power_on_frame_games.rb
+        test/speakers.rb
+        test/unsigned_place_cost_games.rb
+        test/sprite_box_fields.rb
+        test/slow_pass_games.rb
+        test/probe_by_name_tests.rb
+        test/probe_snapshot_tests.rb
+        test/snapshot_pass_start_tests.rb
+        test/tape_snapshot_tests.rb
+        test/heard_alike_tests.rb
+        test/stand_in_clock_tests.rb
+        test/console/dos/vblank/ruby_compiler
+        test/all/vblank/builder/test_scene_backgrounds.rb
+        test/all/vblank/ir/guardrails/test_ir_guardrail_handed_name_written.rb
+        test/all/vblank/ir/test_scene_handover_scenarios.rb
+        test/all/vblank/ruby_compiler/test_scene_classes.rb
+        test/all/vblank/ruby_compiler/test_var_copies.rb
       ].freeze
 
       # Is the +block+ written in one of DIRECTORIES?

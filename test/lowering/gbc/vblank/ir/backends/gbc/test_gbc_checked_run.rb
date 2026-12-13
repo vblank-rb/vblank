@@ -83,7 +83,7 @@ class TestGBCCheckedRun < Minitest::Test
 
   def test_scenes_picked_by_a_variable_agree_with_the_interpreter
     run = checked(frames: 20) do
-      state = 0
+      state = var :state, 0
       ticks = 0
       scene(:title) { ticks += 1; state = 1 if ticks > 3 }
       scene(:play) { ticks += 10; if ticks > 50 then state = 0; ticks = 0 end }

@@ -12,7 +12,7 @@ class TestCompiledBlocks < Minitest::Test
   def test_a_state_changed_inside_scenes_picks_them_on_a_builder_made_by_hand
     builder = Builder.new
     builder.instance_eval do
-      screen :tiled
+      screen :bitmap
       state = 0
       step = 0
       ran_title = 0

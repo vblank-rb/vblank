@@ -34,14 +34,14 @@ class TestGBCTitlePass < Minitest::Test
           each.face pictures, showing: pose
           each.y = rows[pose]
         end
-        left += -1
+        left.decrease! 1
         if left == 0
           if step == steps.length - 1
-            step = 0
+            step.store! 0
           else
-            step += 1
+            step.increase! 1
           end
-          left = step_frames[step]
+          left.store! step_frames[step]
         end
       end
     end

@@ -6,7 +6,7 @@ require "test_helper"
 # that plays in a Ractor of its own can read it. The tests here play it in one, on every run.
 class TestGameInAConstant < Minitest::Test
   # A square that shows from the third pass on.
-  GAME = VBlank.game("SHARED", consoles: %i[gba], plain_ruby: :compiled) do
+  GAME = VBlank.game("SHARED", consoles: [VBlank::Testing.console], plain_ruby: :compiled) do
     screen :bitmap
     passes = 0
     game_loop do

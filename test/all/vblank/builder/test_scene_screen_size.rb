@@ -14,7 +14,7 @@ class TestSceneScreenSize < Minitest::Test
   # or the interpreter, which is the answer key for every build. A cartridge plays its console's.
   private def plays_computer_builds? = computer_run? || !VBlank::Testing.checked?
 
-  private def game(consoles = %i[gba], plain_ruby: :compiled, &block)
+  private def game(consoles = [VBlank::Testing.console], plain_ruby: :compiled, &block)
     VBlank.game("SCENESIZE", consoles: consoles, plain_ruby: plain_ruby, &block)
   end
 
@@ -52,13 +52,15 @@ class TestSceneScreenSize < Minitest::Test
   end
 
   def test_a_computer_build_lays_each_scene_out_on_its_own_size
-    answer = plays_computer_builds? ? { still: [320, 200], play: [240, 160] } : { still: [240, 160], play: [240, 160] }
+    own = described_game_console.screen_size
+    answer = plays_computer_builds? ? { still: [320, 200], play: [240, 160] } : { still: own, play: own }
 
     assert_equal answer, sizes_read(for_computer: plays_computer_builds?)
   end
 
   def test_a_console_lays_every_scene_out_on_its_own_screen
-    assert_equal({ still: [240, 160], play: [240, 160] }, sizes_read(for_computer: false))
+    own = described_game_console.screen_size
+    assert_equal({ still: own, play: own }, sizes_read(for_computer: false))
   end
 
   # A routine written inside a sized scene's block (`once_a_frame`, `each_pass`, a `func`) is built
