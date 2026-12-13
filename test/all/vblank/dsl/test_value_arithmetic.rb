@@ -23,10 +23,6 @@ class TestValueArithmetic < Minitest::Test
       minus_one = 0
       seven = 0
       over = 0
-      by_zero = 0
-      below_by_zero = 0
-      zero_by_zero = 0
-      left_by_zero = 0
       left_below = 0
       left_by_below = 0
       lowest_over = 0
@@ -42,10 +38,6 @@ class TestValueArithmetic < Minitest::Test
         minus_one = zero - 1
         over = zero + 32
         lowest = (zero - 2_147_483_647) - 1
-        by_zero = seven / zero
-        below_by_zero = (zero - seven) / zero
-        zero_by_zero = zero / zero
-        left_by_zero = seven % zero
         left_below = (zero - seven) % 3
         left_by_below = seven % (zero - 3)
         lowest_over = lowest / minus_one
@@ -59,8 +51,29 @@ class TestValueArithmetic < Minitest::Test
     end
   end
 
+  # Plain Ruby stops a game that divides by nought (the compiler builds ZeroDivisionError in), so
+  # the processor's own answer is reached with the program written as IR: the numbers are variables,
+  # worked out by the program, so no build can work the answer out for itself.
+  private def by_nought
+    build = VBlank::IR::Build
+    seven = build.var_ref(:seven)
+    zero = build.var_ref(:zero)
+    below = build.binop(:-, zero, seven)
+    game_player.run(
+      build.program(
+        build.set(:seven, build.int(7)),
+        build.set(:zero, build.binop(:-, seven, seven)),
+        build.set(:by_zero, build.binop(:/, seven, zero)),
+        build.set(:below_by_zero, build.binop(:/, below, zero)),
+        build.set(:zero_by_zero, build.binop(:/, zero, zero)),
+        build.set(:left_by_zero, build.binop(:%, seven, zero)),
+        build.halt
+      )
+    )
+  end
+
   def test_dividing_by_nought_gives_one_with_the_numerators_sign
-    run = edges
+    run = by_nought
 
     assert_equal [1, -1, 1], [run[:by_zero], run[:below_by_zero], run[:zero_by_zero]]
   end
@@ -68,7 +81,8 @@ class TestValueArithmetic < Minitest::Test
   def test_the_remainder_takes_the_divisors_sign_and_by_nought_is_the_number
     run = edges
 
-    assert_equal [7, 2, -2], [run[:left_by_zero], run[:left_below], run[:left_by_below]]
+    assert_equal [2, -2], [run[:left_below], run[:left_by_below]]
+    assert_equal 7, by_nought[:left_by_zero]
   end
 
   def test_the_lowest_number_over_minus_one_and_times_minus_one_wraps_to_itself
