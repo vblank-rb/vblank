@@ -84,6 +84,9 @@ class TestGameFileCache < Minitest::Test
 
   # A whole start in a child process: the first fills the folder, the second reads it and so writes
   # nothing (no entry is touched), and a folder that cannot be written changes nothing for the start.
+  # Starting the library reads no file through the rewrite now (the compiler reads it), so
+  # the child brings in a library file the library does not load itself, by the route a game's
+  # tests of the rewrite use, which is what the cache serves.
   def test_a_second_start_reads_the_entries_the_first_wrote
     in_temporary_folder do |dir|
       assert start_library(dir)
@@ -118,7 +121,8 @@ class TestGameFileCache < Minitest::Test
   def start_library(cache_dir)
     lib = File.expand_path("../../../../lib", __dir__)
     _out, err, status = Open3.capture3({ "VBLANK_CACHE_DIR" => cache_dir, "VBLANK_NO_CACHE" => nil },
-                                       RUBY, "-I", lib, "-e", 'require "vblank"; exit(VBlank::Builder.method_defined?(:sprite) ? 0 : 1)')
+                                       RUBY, "-I", lib, "-e", "require 'vblank'; VBlank.require_game_file(#{File.join(lib, 'vblank', 'live').inspect}); " \
+                                       "exit(VBlank::Builder.method_defined?(:sprite) ? 0 : 1)")
     warn err unless status.success?
     status.success?
   end
