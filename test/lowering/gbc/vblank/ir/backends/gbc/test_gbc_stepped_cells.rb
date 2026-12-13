@@ -72,6 +72,16 @@ class TestGBCSteppedCells < Minitest::Test
     assert_checked_and_stepped two_scenes_game, 0
   end
 
+  # A loop that stops itself (`stop_when:`) writes only the cells before it stops, so it is not one
+  # run of cells stored straight in.
+  def test_a_loop_with_a_stop_condition_leaves_the_stepped_way
+    assert_checked_and_stepped stop_when_game(64, 32), 0
+  end
+
+  def test_a_loop_with_a_stop_condition_and_a_stepped_width_leaves_the_stepped_way
+    assert_checked_and_stepped stop_when_game(60, 20), 0
+  end
+
   # A column that wraps past the map's width puts cells off the map, which are not written.
   def test_a_column_wrapping_past_the_maps_width_leaves_the_stepped_way
     assert_checked_and_stepped wide_wrap_game, 0
@@ -309,6 +319,28 @@ class TestGBCSteppedCells < Minitest::Test
       game_loop do
         passes += 1
         call({ 0 => :one, 1 => :two }, number: :which)
+      end
+    end
+    b.finalize_program
+    b.program
+  end
+
+  private def stop_when_game(turns, width)
+    b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
+    b.instance_eval do
+      screen :tiled
+      image(:red_art, "#" => :red) { "########\n" * 8 }
+      image(:green_art, "#" => :green) { "########\n" * 8 }
+      tiles :set, "#" => :red_art, "g" => :green_art
+      field = background :field, tiles: :set, map: Array.new(32) { "#" * 32 }
+      passes = var :passes, 0
+      game_loop do
+        passes += 1
+        if passes < 4
+          repeat(turns, stop_when: passes > 1) do |i|
+            field.set_tile i % width, i / width, "g"
+          end
+        end
       end
     end
     b.finalize_program

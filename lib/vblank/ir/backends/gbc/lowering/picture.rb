@@ -1531,6 +1531,9 @@ module VBlank
             # have. Any other loop changes each cell where its place is worked out.
             def stepped_cells_in(node, turns)
               return unless shadow_map? && node.count.kind == :int
+              # A loop that stops itself or jumps out writes only some of its cells.
+              return unless node.stop_when.kind == :int && node.stop_when.value.zero?
+              return if LoopJumps.jumps_in?(node)
 
               stepped = StepsBesideTurn.stepped_by(node)
               cells = node.children[0...-2] if stepped
