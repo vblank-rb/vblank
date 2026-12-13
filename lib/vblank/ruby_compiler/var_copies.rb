@@ -38,7 +38,9 @@ module VBlank
       # The changing +word+ was asked of +receiver+ at +place+. A number with no name of its own
       # (a field of a pool's thing) is no variable a `var` line made, so it takes none's number.
       def note_change(receiver, word, place)
-        @changes << Change.new(name: receiver.name, word: word, place: place) if receiver.is_a?(DSL::Value) && receiver.handle? && receiver.name
+        return unless receiver.is_a?(DSL::Value) && receiver.handle? && receiver.name && !routine_state?(receiver.name)
+
+        @changes << Change.new(name: receiver.name, word: word, place: place)
       end
 
       # Per-frame code used +value+, what setup left in the place +key+ (a local, a field or an item), which the
@@ -92,6 +94,12 @@ module VBlank
       end
 
       private
+
+      # Is +name+ a variable VBlank made to hold the state of one of its own routines, as the pen
+      # of words drawn at a column the game works out (DSL::ListText)? The library gives it a
+      # `var` line's number and changes it with `store!`. The game has no name for it, so no
+      # other name for it can lose the change.
+      def routine_state?(name) = Messages::MadeNames.read(name)&.first == :list_text_part
 
       # Is +name+ a variable that is an object to Ruby?
       def variable?(name) = !@own.include?(name) && !name.match?(MADE_BY_VBLANK)

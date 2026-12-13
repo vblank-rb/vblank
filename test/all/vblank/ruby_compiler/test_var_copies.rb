@@ -70,6 +70,22 @@ class TestVarCopies < Minitest::Test
     assert_equal 15, player[:seen]
   end
 
+  # A variable VBlank made for the state of one of its own routines (the pen of words drawn at a
+  # column the game works out) is given a `var` line's number and then changed by the library. No
+  # other name reaches it, so nothing is lost, and it is no refusal.
+  def test_a_variable_a_library_routine_made_for_its_own_state_may_be_stored
+    player = played_game(3, :compiled) do
+      screen :bitmap
+      left = var(:left, 5)
+      game_loop do
+        left.store!(left + 1)
+        draw_text "HI", left, 20, :white
+      end
+    end
+
+    assert_equal 8, player[:left]
+  end
+
   def test_a_word_asked_of_the_local_changes_the_variable
     games = {
       "a local" => proc { h = var(:hp, 5); game_loop { x = h; x.store!(7) } },
