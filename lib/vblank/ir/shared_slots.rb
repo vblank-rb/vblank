@@ -271,7 +271,7 @@ module VBlank
         # Does a `set` that does not read the variable come before +mention+ on every path to it?
         def set_before?(name, mention, mentions)
           mentions.any? { |other| other.position < mention.position && plain_set?(other.node) && later_line_of?(mention, other) } ||
-            mention.lists.any? { |list, at| list.children.first(at).any? { |line| sets_on_every_path?(line, name) } }
+            mention.lists.any? { |list, at| (0...at).any? { |index| sets_on_every_path?(list.children.fetch(index), name) } }
         end
 
         # Is +mention+ a line of a list +other+'s line is an earlier line of, or under such a later line?
@@ -283,7 +283,7 @@ module VBlank
         # Does +line+, a line of the program, set +name+ without reading it on every path through it: itself such a
         # `set`, or a test with an else whose two arms each do?
         def sets_on_every_path?(line, name)
-          return plain_set?(line) && line.var == name if line.kind == :set
+          return line.var == name && plain_set?(line) if line.kind == :set
           return false unless line.kind == :if && line.else
 
           [line.children, line.else.children].all? { |arm| arm.any? { |inner| sets_on_every_path?(inner, name) } }
