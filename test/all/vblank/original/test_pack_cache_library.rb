@@ -35,8 +35,8 @@ class TestPackCacheLibrary < Minitest::Test
     pack = VBlank::Builder.new.data_pack(from: original(folder), version: "1") do |slots|
       slots.tiles :walls, count: 2
       slots.numbers :heights, count: HEIGHTS.length, width: :byte, signed: false
-      slots.fill_from_copy(:walls) { |copy, into| copy.unpack_lz77 at: LZ77_AT, into: into[:walls] }
-      slots.fill_from_copy(:heights) { |copy, into| copy.unpack_rle at: RLE_AT, into: into[:heights] }
+      slots.fill_from_copy(:walls) { |copy, into| copy.copy_bytes at: TILES_AT, count: 64, into: into[:walls] }
+      slots.fill_from_copy(:heights) { |copy, into| copy.copy_bytes at: SPEEDS_AT, count: HEIGHTS.length, into: into[:heights] }
     end
     [pack.unpacking, pack.unpacking_parts]
   end

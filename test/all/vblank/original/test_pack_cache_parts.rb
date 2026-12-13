@@ -27,11 +27,11 @@ class TestPackCacheParts < Minitest::Test
       slots.numbers :heights, count: HEIGHTS.length, width: :byte, signed: false
       slots.numbers :sums, count: 8, width: :byte, signed: false
       slots.fill_from_copy :walls do |copy, into|
-        copy.unpack_lz77 at: LZ77_AT, into: into[:walls]
+        copy.copy_bytes at: TILES_AT, count: 64, into: into[:walls]
         into[:walls][0] = 0x55 if changed.include?(:walls)
       end
       slots.fill_from_copy :heights do |copy, into|
-        copy.unpack_rle at: RLE_AT, into: into[:heights]
+        copy.copy_bytes at: SPEEDS_AT, count: HEIGHTS.length, into: into[:heights]
         into[:heights][0] = 99 if changed.include?(:heights)
       end
       slots.fill_from_copy :sums do |_copy, into|
@@ -393,7 +393,7 @@ class TestPackCacheParts < Minitest::Test
     cell: ->(copy, into) { into[:cells].write_cell(0, tile: copy.byte(0)) },
     color: ->(copy, into) { into[:colors].write_color(0, red: copy.byte(0), green: 0, blue: 0) },
     copy_bytes: ->(copy, into) { copy.copy_bytes at: 0, count: 2, into: into[:written] },
-    unpack: ->(copy, into) { copy.unpack_lz77 at: LZ77_AT, into: into[:walls] }
+    unpack: ->(copy, into) { copy.copy_bytes at: TILES_AT, count: 64, into: into[:walls] }
   }.freeze
   SLOT_WRITTEN_BY = { byte: :written, half: :halves, cell: :cells, color: :colors, copy_bytes: :written, unpack: :walls }.freeze
 
@@ -425,8 +425,8 @@ class TestPackCacheParts < Minitest::Test
         builder.data_pack(from: original(folder), version: "1", cache: cache) do |slots|
           slots.tiles :walls, count: 2
           slots.numbers :heights, count: HEIGHTS.length, width: :byte, signed: false
-          slots.fill_from_copy(:walls) { |copy, into| copy.unpack_lz77 at: LZ77_AT, into: into[:walls] }
-          slots.fill_from_copy(:heights) { |copy, into| copy.unpack_rle at: RLE_AT, into: into[:heights] }
+          slots.fill_from_copy(:walls) { |copy, into| copy.copy_bytes at: TILES_AT, count: 64, into: into[:walls] }
+          slots.fill_from_copy(:heights) { |copy, into| copy.copy_bytes at: SPEEDS_AT, count: HEIGHTS.length, into: into[:heights] }
         end
         builder.made_data_pack_file
       end
@@ -450,11 +450,11 @@ class TestPackCacheParts < Minitest::Test
         slots.numbers :sums, count: 8, width: :byte, signed: false
         slots.fill_from_copy(:walls) do |copy, into|
           built[:walls] += 1
-          copy.unpack_lz77 at: LZ77_AT, into: into[:walls]
+          copy.copy_bytes at: TILES_AT, count: 64, into: into[:walls]
         end
         slots.fill_from_copy(:heights) do |copy, into|
           built[:heights] += 1
-          copy.unpack_rle at: RLE_AT, into: into[:heights]
+          copy.copy_bytes at: SPEEDS_AT, count: HEIGHTS.length, into: into[:heights]
         end
         slots.fill_from_copy(:sums) do |_copy, into|
           built[:sums] += 1
@@ -476,7 +476,7 @@ class TestPackCacheParts < Minitest::Test
         slots.numbers :heights, count: HEIGHTS.length, width: :byte, signed: false
         slots.fill_from_copy do |copy, into|
           built += 1
-          copy.unpack_rle at: RLE_AT, into: into[:heights]
+          copy.copy_bytes at: SPEEDS_AT, count: HEIGHTS.length, into: into[:heights]
         end
       end
       builder.finalize_program

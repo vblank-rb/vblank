@@ -29,8 +29,8 @@ class TestPackCacheDefaultFolder < Minitest::Test
         slots.numbers :heights, count: HEIGHTS.length, width: :byte, signed: false
         slots.fill_from_copy do |copy, into|
           built.count += 1
-          copy.unpack_lz77 at: LZ77_AT, into: into[:walls]
-          copy.unpack_rle at: RLE_AT, into: into[:heights]
+          copy.copy_bytes at: TILES_AT, count: 64, into: into[:walls]
+          copy.copy_bytes at: SPEEDS_AT, count: HEIGHTS.length, into: into[:heights]
         end
       end
       [pack[:palette], pack[:walls].tile(0), pack[:walls].tile(1), builder.table(:speeds, pack[:heights])]
