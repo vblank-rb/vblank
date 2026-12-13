@@ -109,7 +109,7 @@ class TestDataPackVBlankLayout < Minitest::Test
 
   # The bytes the unpacking writes into a slot of three colours of the computer original's pack,
   # in +layout+ (VBlank's own where none is named). The block is handed the pack's slots.
-  private def palette_file(layout: nil)
+  private def palette_file(layout: nil, &fill)
     made_up = ORIGINALS.find { |each| each.platform == :pc }
     Dir.mktmpdir do |folder|
       from = vblank_layout_original(folder, made_up)
@@ -118,7 +118,7 @@ class TestDataPackVBlankLayout < Minitest::Test
         data_pack(from: from, version: "1") do |slots|
           slots.colors :palette, count: 3, **(layout ? { layout: layout } : {})
           slots.numbers :acrosses, count: 1, width: :half, signed: false
-          slots.fill_from_copy { |_copy, filled| yield filled }
+          slots.fill_from_copy { |_copy, filled| fill.call(filled) } # rubocop:disable Performance/RedundantBlockCall
         end
       end
       VBlank::Original::Pack.from_bytes(b.made_data_pack_file).bytes_of(:palette)

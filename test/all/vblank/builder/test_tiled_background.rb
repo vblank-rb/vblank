@@ -66,17 +66,17 @@ class TestTiledBackground < Minitest::Test
   # same picture on a headless run — the difference is a race against the display.
   def test_declaring_a_background_twice_keeps_its_scroll_in_the_gap_between_frames
     b = Builder.new
-    b.instance_eval { screen :tiled }
-    solid_tile(b, :red_tile, :red)
-    map = Array.new(20) { "R" * 30 }
     b.instance_eval do
+      screen :tiled
+      image(:red_tile, "#" => :red) { "####\n####\n####\n####" }
+      map = Array.new(20) { "R" * 30 }
       tiles :set, "R" => :red_tile
       field = background :field, tiles: :set, map: map
+      background :field, tiles: :set, map: map # the same name again
       game_loop do
         wait_vblank
         field.scroll_by 1, 0
       end
-      background :field, tiles: :set, map: map # the same name again
     end
     b.finalize_program
 
@@ -114,30 +114,36 @@ class TestTiledBackground < Minitest::Test
 
   def test_a_map_character_not_in_the_tileset_is_a_friendly_error
     b = Builder.new
-    solid_tile(b, :red_tile, :red)
-    b.instance_eval { tiles :one, "R" => :red_tile }
     err = assert_raises(ArgumentError) do
-      b.instance_eval { background :oops, tiles: :one, map: "RX" } # X is unmapped
+      b.instance_eval do
+        image(:red_tile, "#" => :red) { "####\n####\n####\n####" }
+        tiles :one, "R" => :red_tile
+        background :oops, tiles: :one, map: "RX" # X is unmapped
+      end
     end
     assert_match(/not in tileset/, err.message)
   end
 
   def test_mismatched_tile_sizes_are_a_friendly_error
     b = Builder.new
-    solid_tile(b, :small, :red)                                   # 4x4
-    b.image(:big, "#" => :blue) { "########\n########" }          # 8x2
     err = assert_raises(ArgumentError) do
-      b.instance_eval { tiles :mixed, "s" => :small, "b" => :big }
+      b.instance_eval do
+        image(:small, "#" => :red) { "####\n####\n####\n####" }   # 4x4
+        image(:big, "#" => :blue) { "########\n########" }        # 8x2
+        tiles :mixed, "s" => :small, "b" => :big
+      end
     end
     assert_match(/same size/, err.message)
   end
 
   def test_a_ragged_map_is_a_friendly_error
     b = Builder.new
-    solid_tile(b, :red_tile, :red)
-    b.instance_eval { tiles :one, "R" => :red_tile }
     err = assert_raises(ArgumentError) do
-      b.instance_eval { background :ragged, tiles: :one, map: "RRR\nRR" } # rows 3 and 2 wide
+      b.instance_eval do
+        image(:red_tile, "#" => :red) { "####\n####\n####\n####" }
+        tiles :one, "R" => :red_tile
+        background :ragged, tiles: :one, map: "RRR\nRR" # rows 3 and 2 wide
+      end
     end
     assert_match(/same length/, err.message)
   end
@@ -146,11 +152,17 @@ class TestTiledBackground < Minitest::Test
   # on, so one written inside the game loop is in the wrong place, on either screen that has
   # layers — put up again on every pass, the two backends draw two different pictures.
   def test_a_background_declared_inside_the_game_loop_is_a_friendly_error
-    %i[tiled rotozoom].each do |screen_kind|
-      b = grass_builder(screen_kind)
+    [:tiled, :rotozoom].each do |screen_kind|
+      b = Builder.new
       err = assert_raises(ArgumentError, "on screen :#{screen_kind}") do
         b.instance_eval do
-          game_loop { background :meadow, tiles: :field, map: Array.new(16, "#" * 16) if held(:a) }
+          screen screen_kind
+          image(:grass, "#" => :green) { Array.new(8, "#" * 8).join("\n") }
+          tiles :field, "#" => :grass
+          meadow = Array.new(16) { "#" * 16 }
+          game_loop do
+            background :meadow, tiles: :field, map: meadow if held(:a)
+          end
         end
       end
       assert_match(/above your game_loop/, err.message)
@@ -161,15 +173,19 @@ class TestTiledBackground < Minitest::Test
   # The shape the mistake was found in: scenery from two areas, each map bigger than the
   # console's grid.
   def test_a_background_of_several_areas_inside_the_game_loop_is_a_friendly_error
-    b = grass_builder(:tiled)
-    b.image(:sand, "#" => :yellow) { Array.new(8, "#" * 8).join("\n") }
-    b.instance_eval { tiles :beach, "#" => :sand }
+    b = Builder.new
     err = assert_raises(ArgumentError) do
       b.instance_eval do
+        screen :tiled
+        image(:grass, "#" => :green) { Array.new(8, "#" * 8).join("\n") }
+        tiles :field, "#" => :grass
+        image(:sand, "#" => :yellow) { Array.new(8, "#" * 8).join("\n") }
+        tiles :beach, "#" => :sand
+        hill = Array.new(80) { "#" * 100 }
+        shore = Array.new(80) { "#" * 100 }
         game_loop do
           background :ground, tiles: { meadow: :field, coast: :beach },
-                              map: { meadow: { hill: Array.new(80, "#" * 100) },
-                                     coast: { shore: Array.new(80, "#" * 100) } }
+                              map: { meadow: { hill: hill }, coast: { shore: shore } }
         end
       end
     end
@@ -180,22 +196,16 @@ class TestTiledBackground < Minitest::Test
   # so painting one on every pass is what the program said and builds.
   def test_a_bitmap_background_inside_the_game_loop_builds
     b = Builder.new
-    b.instance_eval { screen :bitmap }
-    solid_tile(b, :red_tile, :red)
     b.instance_eval do
+      screen :bitmap
+      image(:red_tile, "#" => :red) { "####\n####\n####\n####" }
       tiles :checker, "R" => :red_tile
-      game_loop { background :board, tiles: :checker, map: ["RR"] }
+      game_loop do
+        background :board, tiles: :checker, map: ["RR"]
+      end
     end
     b.finalize_program
     assert_equal Color.resolve(:red), game_player.run(b.program, frames: 2).screen.pixel(4, 0)
-  end
-
-  private def grass_builder(screen_kind)
-    b = Builder.new
-    b.instance_eval { screen screen_kind }
-    b.image(:grass, "#" => :green) { Array.new(8, "#" * 8).join("\n") }
-    b.instance_eval { tiles :field, "#" => :grass }
-    b
   end
 
   # In tile mode the console's tile hardware only handles 8x8 tiles, so a tileset
