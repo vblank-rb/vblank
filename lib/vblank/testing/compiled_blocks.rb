@@ -403,6 +403,7 @@ module VBlank
         test/all/vblank/ir/guardrails/test_layer_guardrails.rb
         test/all/vblank/ir/guardrails/test_orphaned_expression.rb
         test/all/vblank/dsl/test_value_arithmetic.rb
+        test/all/vblank/dsl/test_save_data_keep_part.rb
         test/all/vblank/messages
         test/all/vblank/playthroughs
         test/all/vblank/testing
