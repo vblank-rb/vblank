@@ -413,13 +413,10 @@ module VBlank
       # as the code around it does. A block that WRITES such a local is still refused (#ready_locals_of!).
       def readable_in_block?(held) = held.is_a?(Kinds::Made) || block_given_to_method?(held) || plain_local?(held)
 
-      # Is +held+ a block or proc handed to the method this block is written in (its `&block` or a
-      # lambda it was given), which the method's own code and the blocks inside it may call? One
-      # made by the very code that made this block (`f = proc { }` in the pass, read by a block of
-      # the same pass) is another thing: it is read only by the walk that made it.
-      def block_given_to_method?(held)
-        held.is_a?(OwnBlock) && @running.is_a?(OwnBlock) && !held.walk.equal?(@running.walk)
-      end
+      # Is +held+ a block or proc, which a block given to a method may call? The block runs where
+      # the method calls it, while the local still holds that proc, and the proc's own walk reads
+      # and writes what it did where it was made, as a proc does in Ruby.
+      def block_given_to_method?(held) = held.is_a?(OwnBlock)
 
       # A local of the code around the block this walk is of.
       def refuse_outer_local!(node, name, depth, held)
