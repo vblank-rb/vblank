@@ -1178,6 +1178,7 @@ module VBlank
         test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_still_sprites.rb
         test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_sprite_lists.rb
         test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_number_width_cost.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_cells_in_the_blank.rb
         test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_cells_per_blank.rb
         test/all/vblank/builder/test_draw_rect_at_far_off.rb
         test/all/vblank/dsl/test_plain_ruby_answers.rb
