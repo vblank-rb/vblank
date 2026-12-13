@@ -37,6 +37,13 @@ module VBlank
         test/interpreter/vblank/ruby_compiler
         test/lowering/gba/examples
         test/lowering/gba/vblank/cartridge
+        test/all/examples
+        test/all/vblank/graphics
+        test/lowering/gba/vblank/effects/packs
+        test/lowering/gba/vblank/ir/backends/reference
+        test/lowering/gba/vblank/messages
+        test/lowering/gba/vblank/playthroughs
+        test/lowering/gba/vblank/testing
       ].freeze
 
       # Is the +block+ written in one of DIRECTORIES?
