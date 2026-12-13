@@ -251,6 +251,7 @@ module VBlank
         in [:first] then read_array_item(node, receiver, 0, :first)
         in [:last] then read_array_item(node, receiver, -1, :last)
         in [:sum] then array_sum(node, receiver)
+        in [:compact] if receiver.is_a?(MadeArrayRoom) && !receiver.changed? && !receiver.or_nil? then receiver
         in [:count | :index, nil] then nil_count_or_index(receiver, name)
         in [:max | :min] then array_extreme(node, receiver, name)
         in [:minmax] then make_array(node, [array_extreme(node, receiver, :min, :minmax), array_extreme(node, receiver, :max, :minmax)])
