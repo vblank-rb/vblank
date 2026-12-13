@@ -8,8 +8,8 @@ require "stringio"
 ColorCostSpark = Struct.new(:x, :y, :vy)
 
 # An Array of a game's objects that is added to, walked and taken out of every pass, on the Game Boy
-# Color, against what the old front end's pool took for the same game (examples/sparks.rb). The
-# compiler keeps the objects in a room and the Array as a list of their slots, whose slots are bytes
+# Color, against the cost the compiler was measured at. The compiler keeps the objects in a
+# room and the Array as a list of their slots, whose slots are bytes
 # (Console::Description#narrow_list_slots) and which a write along its ring finds in place
 # (Runtime::Lists#emit_narrow_slot).
 class TestObjectArrayCostOnTheColor < Minitest::Test
@@ -17,19 +17,16 @@ class TestObjectArrayCostOnTheColor < Minitest::Test
 
   private def answer_parts = [*super, "ColorCostSpark"]
 
-  # Measured: the compiler took 1.6 times the old front end's time a pass with a list of whole
-  # numbers and its writes through rt_list_set, and 1.13 times with the slots in bytes and the
-  # writes along the ring. The old front end's pool took OLD_FRAMES a pass: its last measure could
-  # not be repeated once the front end was gone, so it is the compiler's measure with the slots in
-  # bytes (2.23 frames) over that 1.13.
-  OLD_FRAMES = 1.98
-  BOUND = 1.16
+  # The frames a pass may stay awake for. Measured on 2026-12-13 with `rom.profile(settle: 300,
+  # frames: 300)` on this game built by the compiler for the Color: 2.23 frames. The budget is that
+  # measure with a little room, so a change that makes the pass dearer fails here. It guards
+  # against regression and is no claim about what the Color could do.
+  BUDGET_FRAMES = 2.3
 
-  def test_a_pass_costs_what_the_old_front_ends_pool_cost
-    old = OLD_FRAMES
-    new = awake_frames
+  def test_a_pass_stays_inside_the_measured_budget
+    awake = awake_frames
 
-    assert_operator new, :<, old * BOUND, "a pass takes #{new.round(2)} frames on the compiler and #{old.round(2)} on the old front end"
+    assert_operator awake, :<, BUDGET_FRAMES, "a pass takes #{awake.round(2)} frames on the Color"
   end
 
   private
