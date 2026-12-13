@@ -2096,12 +2096,23 @@ module VBlank
         when Struct then object.to_a
         when Module
           # The compiler reading the class-level parts setup made.
-          object.instance_variables.map { |name| [name, object.instance_variable_get(name)] } # rubocop:disable VBlank/ReachAround -- the compiler reading what setup made
+          object.instance_variables.filter_map { |name| module_part(object, name) }
         when Proc
           captured = Procs.binding_of(object) or return []
           captured.local_variables.map { |name| [name, captured.local_variable_get(name)] }
         else parts(object)
         end
+      end
+
+      # +name+ and its value in the Module +object+, or nil where Ruby will not hand the value to this
+      # Ractor: an unshareable instance variable of a class another Ractor made (a test class's own
+      # bookkeeping), which a game run here cannot read either.
+      def module_part(object, name)
+        # rubocop:disable VBlank/ReachAround -- the compiler reading what setup made
+        [name, object.instance_variable_get(name)]
+        # rubocop:enable VBlank/ReachAround
+      rescue Ractor::IsolationError
+        nil
       end
 
       # Each part in +held+ (#held_copy of +object+), with the step that reaches it.
