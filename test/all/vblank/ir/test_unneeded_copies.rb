@@ -87,6 +87,26 @@ class TestUnneededCopies < Minitest::Test
     end
   end
 
+  # Where nobody vouches for a list, a comparison of its item that is only asked whether it holds is
+  # asked later where the read is sure to run as the set does: in a line that follows in the same
+  # lines, or in the question of a test, and not in the lines a test holds, which may be skipped and
+  # with them the stop a read past the end makes. A number worked out from an item is kept.
+  def test_a_copy_of_a_list_s_comparison_is_left_out_where_it_is_read_surely
+    asked = ->(*after) { [list_new(:xs, 4, full_of: 5), set(:y, int(0)), set(:t, binop(:<, list_get(:xs, int(1)), int(9))), *after] }
+    sure = program(*asked.call(if_(binop(:!=, var_ref(:t), int(0)), set(:y, int(1)))), halt)
+    in_side = program(*asked.call(if_(binop(:>, int(1), int(0)), if_(binop(:!=, var_ref(:t), int(0)), set(:y, int(1))))), halt)
+    in_loop = program(*asked.call(repeat(int(2), :i, if_(binop(:!=, var_ref(:t), int(0)), set(:y, int(1))))), halt)
+    number = program(*item_copied, halt)
+
+    assert_empty VBlank::IR::UnneededCopies.drop_each!(sure, [:t], Set.new), "the copy was left out though nothing vouched for the list"
+    assert_equal [:t], VBlank::IR::UnneededCopies.drop_each!(sure, [:t], Set.new, lists_read_surely: true)
+    [in_side, in_loop, number].each do |tree|
+      assert_empty VBlank::IR::UnneededCopies.drop_each!(tree, [:t], Set.new, lists_read_surely: true)
+    end
+    assert_equal 1, game_player.run(sure)[:y]
+    assert_equal 1, game_player.run(in_side)[:y]
+  end
+
   # The line that changes the list works its numbers out first.
   def test_a_copy_of_a_list_s_item_read_by_the_line_that_changes_the_list_is_left_out
     tree = program(*item_copied(list_set(:xs, int(1), binop(:+, var_ref(:t), int(1))), read: false), set(:y, list_get(:xs, int(1))), halt)

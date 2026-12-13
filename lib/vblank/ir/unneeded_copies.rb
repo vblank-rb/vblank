@@ -59,30 +59,54 @@ module VBlank
       # Leave out each copy in +names+ that is not needed, in turn, as #drop! does, and answer the names
       # left out. The program is walked once for them all (Copies), not once for each: a big game makes
       # thousands of copies.
-      def drop_each!(program, names, outside, worked_out_once: false, &list_kept_to)
+      def drop_each!(program, names, outside, worked_out_once: false, lists_read_surely: false, &list_kept_to)
         return [] if outside.nil?
 
         copies = Copies.new(program, names)
-        names.select { |name| drop_copy!(copies, name, outside, worked_out_once, &list_kept_to) }
+        names.select { |name| drop_copy!(copies, name, outside, worked_out_once, lists_read_surely, &list_kept_to) }
       end
 
-      def drop_copy!(copies, name, outside, worked_out_once)
+      def drop_copy!(copies, name, outside, worked_out_once, lists_read_surely = false)
         set, reads = copies.writer_and_reads(name)
         worked_out_once ||= set && divides?(set.value)
         return false if set.nil? || (worked_out_once && reads > 1)
 
-        read = Unchanging.reads(set.value) { |list| block_given? && yield(list) }
+        unvouched = false
+        read = Unchanging.reads(set.value) do |list|
+          next true if block_given? && yield(list)
+
+          unvouched = lists_read_surely
+        end
         return false if read.nil? || [*read.variables, *read.lists].any? { |each_name| outside.include?(each_name) }
 
         container = copies.container(set)
         slots = slots_before_change(container, set, name, read, reads, (copies unless outside.include?(name)))
         return false unless slots && slots.length == reads
+        return false if unvouched && !slots.all? { |slot| sure_test?(container, set, slot) }
         return false if worked_out_once && slots.any? { |slot| in_loop?(slot.node, container) }
 
         slots.each { |slot| fill_slot(slot, set.value) }
         container.children.delete_if { |child| child.equal?(set) }
         copies.note_dropped(name, set.value, slots.length)
         true
+      end
+
+      # Is the read at +slot+ one that runs every time +set+ does? A list read past its end stops
+      # the game, so a copy of one is left out, where nobody vouches for the list, only where each
+      # read asks whether the comparison it copied holds (#test_of_test?), is in a line that
+      # follows +set+ in its own lines or in the question of a test there, never in the lines a
+      # test holds, which may not run, and is not in a loop (#drop_copy!), where it would be worked
+      # out on each round and the copy only once. The stop is then as sure to come as before, with
+      # no line between that changes anything it reads. Any other read may work the number out
+      # more than once as the lowering writes it, which costs more than the variable's.
+      def sure_test?(container, set, slot)
+        test_of_test?(slot, set.value) && read_surely?(container, set, slot) && !in_loop?(slot.node, container)
+      end
+
+      def read_surely?(container, set, slot)
+        container.children.drop_while { |child| !child.equal?(set) }.drop(1).any? do |statement|
+          statement.equal?(slot.node) || statement.operand_nodes.any? { |part| part.walk.any? { |inner| inner.equal?(slot.node) } }
+        end
       end
 
       # Does working out +node+ take a division, a remainder or a fraction's division by a number the program does not

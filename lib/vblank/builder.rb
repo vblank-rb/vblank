@@ -1793,7 +1793,7 @@ module VBlank
       drop_pass_local_starts(candidates)
       IR::UnneededCopies.drop_overwritten!(@program, candidates)
       outside = IR::UnneededCopies.names_outside_main_flow(@program)
-      IR::UnneededCopies.drop_each!(@program, candidates, outside).each { |name| forget_dropped_variable(name) }
+      IR::UnneededCopies.drop_each!(@program, candidates, outside, lists_read_surely: true).each { |name| forget_dropped_variable(name) }
       IR::UnneededCopies.drop_unread!(@program, candidates).each { |name| forget_dropped_variable(name) }
     end
 
