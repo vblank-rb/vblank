@@ -651,7 +651,7 @@ module VBlank
           variable = setup_variable(node, depth, name)
           if @played_depth.positive?
             variable.note_handle_written_in_branch(given, place(node)) if variable.is_a?(Kinds::NilVariable)
-            @builder.hide_sprite_until_made(given) if variable.or_nil? && given.respond_to?(:shown_variable)
+            @builder.hide_sprite_until_made(given) if variable.or_nil? && @builder.sprite_made_in_branch?(given)
           end
           return assigned(variable.write(given, place(node)), given)
         end
@@ -2083,6 +2083,7 @@ end
         answer = @routine && receiver.equal?(@builder) && !library_walk? ? @builder.rehearsed_handle([@routine, @found.file, node.location.start_offset], &applied) : applied.call
         @places.note_call(@builder.statement_mark.last, @routine) if calls_routine
         @builder.record_sprite_start_again(answer, booted) if name == :sprite && @routine && receiver.equal?(@builder)
+        @builder.note_sprite_made_in_branch(answer) if name == :sprite && receiver.equal?(@builder) && @played_depth.positive?
         # A verb that draws or records gives back the node it made, which VBlank's own code never
         # reads, but for the hooks a handle takes a node from and keeps (NODE_HANDING_VERBS).
         hands_node = node_of_number?(receiver, name) || NODE_HANDING_VERBS.include?(name)

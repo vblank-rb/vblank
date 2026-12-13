@@ -1189,6 +1189,16 @@ module VBlank
                                                    booted: @boot_inits.size)
     end
 
+    # A `sprite` line in a branch the game plays made +sprite+. An internal hook of
+    # RubyCompiler::Walk, not a verb.
+    def note_sprite_made_in_branch(sprite)
+      (@sprites_made_in_branch ||= {}.compare_by_identity)[sprite] = true
+    end
+
+    # Did a `sprite` line in a branch the game plays make +sprite+? Not a sprite made in setup and
+    # only handed on by the branch.
+    def sprite_made_in_branch?(sprite) = !!@sprites_made_in_branch&.key?(sprite)
+
     # A sprite handed to a name that is nil until a branch the game plays runs makes no sprite in
     # Ruby before then: it starts hidden, and the line shows it. An internal hook of
     # RubyCompiler::Walk, not a verb.
