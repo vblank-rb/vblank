@@ -45,7 +45,7 @@ module VBlank
 
       # The calls given a block that walk the Hash's pairs once each as the build goes
       # (#hash_block_walk).
-      HASH_BLOCK_WALKS = [:map, :sum, *HASH_FILTERS].freeze
+      HASH_BLOCK_WALKS = [:map, :sum, :each_with_index, *HASH_FILTERS].freeze
 
       # The kinds of key the game works out that a Hash is read at.
       WORKED_OUT_KEYS = %i[number state flag].freeze
@@ -249,6 +249,8 @@ module VBlank
         # `select`, `filter` and `reject` hand the key and the value as two; `map` and `sum` hand
         # the pair.
         one_name = !HASH_FILTERS.include?(node.name) && parameter_names(block, taking_apart: true).size == 1
+        return hash_walked_with_index(node, hash, block) if node.name == :each_with_index
+
         answers = hash.each_key.map do |key|
           given = one_name ? [make_array(node, [key, taken(hash_item(node, hash, key))])] : [key, hash_item(node, hash, key)]
           taken(in_scope(block_locals(block, given)) { block.body && value(block.body) })
@@ -257,6 +259,16 @@ module VBlank
         return make_array(node, answers) if node.name == :map
 
         answers.reduce(0) { |total, answer| apply(node, total, :+, [settled(answer, node)], {}) }
+      end
+
+      # `hash.each_with_index { |(key, value), at| ... }` at +node+: the block walked once for each
+      # pair, in the Hash's order, handed the pair and its place. Gives the Hash.
+      def hash_walked_with_index(node, hash, block)
+        hash.each_key.with_index do |key, at|
+          pair = make_array(node, [key, taken(hash_item(node, hash, key))])
+          in_scope(block_locals(block, [pair, at])) { block.body && value(block.body) }
+        end
+        hash
       end
 
       # +hash+ as `select`, `filter` or `reject` at +node+ keeps it, +answers+ being what the

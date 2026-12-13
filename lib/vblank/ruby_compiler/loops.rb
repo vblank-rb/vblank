@@ -822,9 +822,10 @@ module VBlank
       # walks that.
       def refuse_block_on_hash!(node)
         raise Refused.at(place(node), "A block given to `#{node.name}` of a Hash",
-                         why: "Game code walks a Hash with `each` and reads it with `[]` and `fetch`. It does not build a new Hash from a block.",
-                         fix: "To fix this, write the Hash the way the code needs it in a constant above the game verbs, " \
-                              "or walk it with `each`.")
+                         why: "Game code walks a Hash with `each`, `each_key`, `each_value`, `each_with_index`, " \
+                              "`map`, `sum`, `select` or `reject`. It reads the Hash with `[]` and `fetch`.",
+                         fix: "To fix this, walk the Hash with one of those, or write the Hash the way the code " \
+                              "needs it in a constant above the game verbs.")
       end
 
       # Is +node+ `items.each.with_index(n) { ... }`: `each` given no block, then walked with its
