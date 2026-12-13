@@ -79,57 +79,76 @@ class TestValueNumberQuestions < Minitest::Test
     assert_match(/holds a fraction/, error.message)
   end
 
-  # Ruby's `nonzero?` hands back the number or nil, and a game's number is never nil.
-  def test_nonzero_used_as_a_number_is_refused
-    error = assert_raises(VBlank::DSL::PlainRuby::Refused) do
-      game = VBlank::DSL::PlainRuby.rewrite(proc do
-        lives = 3
-        shown = 0
-        game_loop do
-          lives -= 1
-          shown = lives.nonzero? || 1
-        end
-      end)
-      Builder.new.instance_eval(&game)
-    end
-
-    assert_match(/uses `nonzero\?` as a number/, error.message)
-  end
-
-  # Given to a name, Ruby's `nonzero?` keeps the number; here it would keep a yes or no.
-  def test_nonzero_given_to_a_name_is_refused
-    error = assert_raises(VBlank::DSL::PlainRuby::Refused) do
-      game = VBlank::DSL::PlainRuby.rewrite(proc do
-        lives = 3
-        shown = 0
-        game_loop do
-          lives -= 1
-          shown = lives.nonzero?
-        end
-      end)
-      Builder.new.instance_eval(&game)
-    end
-
-    assert_match(/uses `nonzero\?` as a number/, error.message)
-  end
-
-  def test_another_number_question_is_refused
-    error = assert_raises(ArgumentError) do
-      Builder.new.instance_eval do
-        lives = var :lives, 3
-        game_loop { halt if lives.integer? }
+  # Ruby's `nonzero?` hands back the number or nil. Used as the left of `||`, it is the number when
+  # that is not nought and the other side when it is. From 3 down by one a pass: 2, 1, then nought
+  # (the other side, 1), then -1.
+  private def nonzero_or_one_game
+    builder = Builder.new
+    builder.instance_eval do
+      lives = 3
+      shown = 0
+      game_loop do
+        lives -= 1
+        shown = lives.nonzero? || 1
       end
     end
-
-    assert_match(/does not answer `integer\?`/, error.message)
+    builder.finalize_program
+    builder.program
   end
 
-  def test_a_question_no_number_has_is_still_ruby_s_own_error
-    assert_raises(NoMethodError) do
+  def test_nonzero_used_as_a_number_is_the_number_or_the_other_side
+    program = nonzero_or_one_game
+
+    assert_equal [2, 1, 1, -1], (1..4).map { |passes| game_player.run(program, frames: passes)[:shown] }
+  end
+
+# Given to a name, Ruby's `nonzero?` keeps the number or nil. From 3 down by one a pass the name
+# holds 2, 1, nil, -1: one pass of nil, and the numbers add to 2.
+def test_nonzero_given_to_a_name_is_the_number_or_nil
+  builder = Builder.new
+  builder.instance_eval do
+    lives = 3
+    shown = 0
+    nils = 0
+    total = 0
+    game_loop do
+      lives -= 1
+      shown = lives.nonzero?
+      nils += 1 if shown.nil?
+      total += shown if shown
+    end
+  end
+  builder.finalize_program
+  run = game_player.run(builder.program, frames: 4)
+
+  assert_equal [1, 2], [run[:nils], run[:total]]
+end
+
+  # A game's number is a whole number, so `integer?` is true on every pass.
+  def test_integer_question_is_true_of_a_game_number
+    program = Builder.new.then do |builder|
+      builder.instance_eval do
+        lives = var :lives, 3
+        asked = var :asked, 0
+        game_loop do
+          asked += 1 if lives.integer?
+        end
+      end
+      builder.finalize_program
+      builder.program
+    end
+
+    assert_equal 3, game_player.run(program, frames: 3)[:asked]
+  end
+
+  def test_a_question_no_number_has_is_refused
+    error = assert_raises(VBlank::RubyCompiler::Refused) do
       Builder.new.instance_eval do
         lives = var :lives, 3
         game_loop { halt if lives.shiny? }
       end
     end
+
+    assert_match(/shiny\?/, error.message)
   end
 end
