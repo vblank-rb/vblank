@@ -594,6 +594,21 @@ module VBlank
         object
       end
 
+      # Is +node+ `each_with_index` with a block, on a part the game wrote that includes
+      # Enumerable and has an `each` of its own?
+      def each_with_index_of_part?(node, receiver)
+        node.name == :each_with_index && node.arguments.nil? && receiver.is_a?(Enumerable) &&
+          !own_method(receiver, :each_with_index) && !own_method(receiver, :each).nil?
+      end
+
+      # `part.each_with_index { |item, at| ... }` at +node+: the part's own `each` walked with the
+      # game's block, handed the count after each value.
+      def each_with_index_of_part(node, receiver, block)
+        given = own_block_at(block, :each_with_index).with(counter: OwnBlocks::Counter.new)
+        catch(given.broken) { own_method_with_block(node, receiver, given, name: :each) }
+        receiver
+      end
+
       # The call at +node+, given a block, made on +receiver+, Taken.
       def iterate(node, receiver)
         block = node.block
@@ -611,6 +626,7 @@ module VBlank
         refuse_in_scene!(node) if receiver.equal?(@builder) && node.name == :in_scene && Calls.verb?(receiver, :in_scene)
         refuse_bend_in_game_code!(node) if receiver.is_a?(DSL::Background) && node.name == :scroll_each_row
         return made_method_with_block(node, settled(receiver, node), own_block_at(block, node.name)) if made_game_method?(settled(receiver, node), node.name)
+        return each_with_index_of_part(node, settled(receiver, node), block) if each_with_index_of_part?(node, settled(receiver, node))
         if own_method(settled(receiver, node), node.name)
           given = own_block_at(block, node.name)
           return catch(given.broken) { own_method_with_block(node, settled(receiver, node), given) }

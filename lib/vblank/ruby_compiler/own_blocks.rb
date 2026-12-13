@@ -26,7 +26,21 @@ module VBlank
       # around it, the name of the call it is written on (or of the local holding it), where that code was when it made
       # the call (a statement mark's container), the tag a `break` out of the block throws to that call, what it is
       # (:block, :proc or :lambda), and the scopes of the walk where it was made, whose locals it reads.
-      OwnBlock = Data.define(:node, :walk, :called, :container, :broken, :kind, :scopes)
+      # +counter+ is nil, or the Counter of an `each_with_index` that walks the `each` of a part:
+      # each value that `each` yields is handed to the block with the count so far.
+      OwnBlock = Data.define(:node, :walk, :called, :container, :broken, :kind, :scopes, :counter) do
+        def initialize(counter: nil, **rest) = super
+      end
+
+      # The index `each_with_index` hands the block, counted as `each` yields.
+      class Counter
+        def initialize = @next = 0
+
+        def take
+          @next += 1
+          @next - 1
+        end
+      end
 
       # The kinds of block a proc made on a line of per-frame code is, by the word that makes it.
       MADE_PROCS = { proc: :proc, lambda: :lambda }.freeze
@@ -39,6 +53,9 @@ module VBlank
 
       public
 
+      # How deep in tests and loops the game plays this walk is.
+      attr_reader :played_depth
+
       # Walks the method this walk was made for, given +block+ (an OwnBlock, a Proc setup made, or nil).
       def call_method_with_block(arguments, node, block, wanted:, keywords: {})
         @own_block = block
@@ -48,6 +65,7 @@ module VBlank
       # Walks +block+ (an OwnBlock), a block of the code this walk is of, run by a method's code (the walk +from+, at
       # +node+), given +arguments+, and gives its answer.
       def walk_own_block(block, from, arguments, node, wanted:)
+        arguments = counted_arguments(block, from, arguments, node)
         walk = Walk.new(@builder, @found.with(node: block.node), @binding, @places, @settings,
                         self_object: @self, calls_deep: from.calls_deep, repeating: from.repeating_depth,
                         routine: @routine, outer_live: from.live_locals? || live_locals?)
@@ -57,6 +75,18 @@ module VBlank
         made_in = block.scopes.size
         walk.enter_own_block(@scopes.first(made_in), @scope_starts.first(made_in), @scope_depths.first(made_in), @own_block, @played_depth, block)
         @builder.in_call_at(node.location.start_offset) { walk.call_own_block(arguments, node, wanted: wanted) }
+      end
+
+      # +arguments+ of a yield to +block+, with the index of an `each_with_index` after them. The
+      # count is the build's, so a yield the game plays more than once (under a loop or a test it
+      # works out) has none.
+      def counted_arguments(block, from, arguments, node)
+        return arguments unless block.counter
+
+        if from.played_depth > block.walk.played_depth
+          refuse_not_built!(node, "`each_with_index` on an `each` that yields as the game plays")
+        end
+        [*arguments, block.counter.take]
       end
 
       # This walk is of +running+, a block inside +scopes+, the locals around it, in a method given +own_block+.
@@ -126,8 +156,8 @@ module VBlank
       private
 
       # The call at +node+ of a method of the game's own on +receiver+, given the block +block+, or NOT_A_PART.
-      def own_method_with_block(node, receiver, block)
-        method = own_method(receiver, node.name) or return Methods::NOT_A_PART
+      def own_method_with_block(node, receiver, block, name: node.name)
+        method = own_method(receiver, name) or return Methods::NOT_A_PART
         return hidden_method_stop(node, receiver, method) if hidden_from?(node, receiver, method)
 
         arguments, keywords = arguments(node)
