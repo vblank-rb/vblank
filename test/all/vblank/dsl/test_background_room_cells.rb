@@ -238,8 +238,16 @@ class TestBackgroundRoomCells < Minitest::Test
   def test_set_cell_writes_a_pack_room_as_set_tile_does
     Dir.mktmpdir do |folder|
       from = areas_original(folder)
-      with_set_tile, = told_slot_areas_game_and_file(from) { |world| game_loop { world.set_tile 1, 0, 1 } }
-      with_set_cell, = told_slot_areas_game_and_file(from) { |world| game_loop { world.set_cell 1, 0, 1 } }
+      with_set_tile, = told_slot_areas_game_and_file(from) do |world|
+        game_loop do
+          world.set_tile 1, 0, 1
+        end
+      end
+      with_set_cell, = told_slot_areas_game_and_file(from) do |world|
+        game_loop do
+          world.set_cell 1, 0, 1
+        end
+      end
 
       assert_equal screen_at(with_set_cell, 3), screen_at(with_set_tile, 3)
     end

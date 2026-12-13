@@ -148,7 +148,11 @@ module PackBackgroundAreaGames
                                  map: AREAS.keys.to_h { |name| [name, pack[:"#{name}_map"]] },
                                  colors: AREAS.keys.to_h { |name| [name, pack[:"#{name}_colors"]] },
                                  across: across, set_cells: told
-      loop_body ? instance_exec(world, &loop_body) : PackBackgroundAreaGames.emit_written_places(self, world)
+      if loop_body
+        instance_exec(world, &loop_body)
+      else
+        PackBackgroundAreaGames.emit_written_places(self, world)
+      end
     end
     b.finalize_program
     [b.program, b.made_data_pack_file]
