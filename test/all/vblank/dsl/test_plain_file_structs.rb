@@ -4,7 +4,7 @@ require "test_helper"
 require "ruby_answers"
 require "fixtures/plain_file_structs"
 
-VBlank.require_game_file "../../../fixtures/plain_file_struct_parts", plain_ruby: :rewritten
+VBlank.require_game_file "../../../fixtures/plain_file_struct_parts"
 
 # Structs and Data classes written in a file loaded with plain `require`
 # (test/fixtures/plain_file_structs.rb), which no rewrite reads, held to Ruby's answers in game code
@@ -12,8 +12,6 @@ VBlank.require_game_file "../../../fixtures/plain_file_struct_parts", plain_ruby
 # method of that file, alone, in an Array, a Hash, another object, a block or a method's argument.
 class TestPlainFileStructs < Minitest::Test
   include RubyAnswers
-
-  FOLLOWED = VBlank::DSL::PlainRuby::InstanceVariables::FollowedFields
 
   def test_a_struct_made_from_a_changing_number_keeps_a_copy
     agrees("PlainFilePoint.new(score, 0), then score += 1", reads: %i[n], passes: 3) do
@@ -210,8 +208,6 @@ class TestPlainFileStructs < Minitest::Test
         m = base.x
       end
     end
-    refute_includes PlainFileChild.ancestors, FOLLOWED
-    refute_includes PlainFileBase.ancestors, FOLLOWED
   end
 
   # A frozen class is not changed, so it works as any other.
@@ -240,26 +236,16 @@ class TestPlainFileStructs < Minitest::Test
     end
   end
 
-  # Ruby's own Structs, a gem's and VBlank's are not the game's, and are never changed.
-  def test_only_a_class_of_the_games_own_source_is_followed
-    followed = VBlank::DSL::PlainRuby::InstanceVariables
-    assert followed.game_source_class?(PlainFilePoint)
-    refute followed.game_source_class?(Process::Tms), "Ruby's own, made in C"
-    refute followed.game_source_class?(VBlank::DSL::Background::AreaTiles), "VBlank's own"
-    refute followed.game_source_class?(Minitest::Expectation), "a gem's"
-  end
-
-  # Following an object leaves its class, and every other object of it, as the file wrote them.
-  def test_a_followed_objects_class_is_left_as_written
+  # A game that reads an object made by the file leaves its class, and every other object of it, as
+  # the file wrote them.
+  def test_a_made_objects_class_is_left_as_written
     agrees("PlainFilePoints.at(score)", reads: %i[n], passes: 1) do
       score = 0
       point = PlainFilePoints.at(score)
       n = 0
       game_loop { n = point.x }
     end
-    refute_includes PlainFileMadePoint.ancestors, FOLLOWED
     point = PlainFileMadePoint.new(1, 2)
-    refute_kind_of FOLLOWED, point
     point.x += 1
     assert_equal [2, 2], point.to_a
   end

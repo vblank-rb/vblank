@@ -180,8 +180,7 @@ class TestSavesKeepEverything < Minitest::Test
 
   # The game block names its own instance variables the same way, and marks them the same way.
   def test_working_variables_the_game_block_marks_unsaved_build
-    builder = Builder.new
-    builder.instance_eval(&VBlank::DSL::PlainRuby.rewrite(proc do
+    program = built_program(:compiled) do
       game_variables :hearts
       game_variables :flash, saved: false
       @hearts = 3
@@ -189,10 +188,9 @@ class TestSavesKeepEverything < Minitest::Test
       save_data(:file).keep(@hearts)
       saves_keep_everything
       game_loop { @flash += 1 }
-    end))
-    builder.finalize_program
+    end
     player = game_player
-    player.run(builder.program, frames: 2)
+    player.run(program, frames: 2)
 
     assert_equal [3, 2], [player[:hearts], player[:flash]]
   end
