@@ -23,11 +23,11 @@ class TestDefaultFontAtAWorkedOutColumnCost < Minitest::Test
 
   # What one word, and then nine more, may add to the cartridge. Measured: 2579 over an empty game,
   # and 408 for the nine.
-  ONE_WORD_BYTES = 2750
-  NINE_MORE_WORDS_BYTES = 600
+  ONE_WORD_BYTES = 2650
+  NINE_MORE_WORDS_BYTES = 420
 
   # A number adds its digits' routine to the font's tables (measured: 468 over the word's).
-  NUMBER_AFTER_WORDS_BYTES = 600
+  NUMBER_AFTER_WORDS_BYTES = 480
 
   private def bytes_of(&draw)
     builder = Builder.new
