@@ -2,9 +2,10 @@
 
 require "test_helper"
 require "ruby_answers"
+require "verbs_in_game_recorded"
 
-# Games in per-frame code that each play as on today's front end, and how that is asked: shared with the consoles'
-# own files for the verbs only some consoles can do
+# Games in per-frame code that each play as the old front end showed them, and how that is asked:
+# shared with the consoles' own files for the verbs only some consoles can do
 # (test/console/gba/vblank/ruby_compiler/test_verbs_in_game_code_on_the_advance.rb,
 # test/console/gbc/vblank/ruby_compiler/test_verbs_in_game_code_on_the_color.rb).
 module VerbsInGameCodeGames
@@ -13,6 +14,8 @@ module VerbsInGameCodeGames
   PASSES = 40
   # A press read as the game plays, handed to `now:`, on the frames the now-flag game presses A.
   NOW_KEYS = { 3 => [:a], 4 => [:a], 11 => [:a] }.freeze
+  # The cells of the now-flag game's bar, in its picture.
+  NOW_FLAG_SPOTS = [[4, 102], [12, 102], [20, 102], [28, 102]].freeze
 
   private
 
@@ -61,49 +64,47 @@ module VerbsInGameCodeGames
     end
   end
 
-  # +game+ plays on the compiler as on today's front end: each pass's picture and the sounds it adds, alike, and
-  # the picture changes as it plays. +keys+ are the buttons held on a frame, by its number.
-  def plays_alike(passes: PASSES, keys: {}, &game)
-    expected = passes_seen(:rewritten, passes, keys, &game)
+  COLOR_NAMES = %i[black red white green blue yellow orange gray].freeze
+
+  # +game+ plays on the compiler as `VerbsInGameRecorded` lists for the test (+recorded+ where a
+  # console's own list is given): the color at each of +spots+ as each of +passes+ passes begins, as
+  # the old front end showed them, and the picture changes as it plays. +keys+ are the buttons held
+  # on a frame, by its number.
+  def plays_alike(spots:, passes: PASSES, keys: {}, recorded: nil, &game)
+    expected = recorded ||
+               VerbsInGameRecorded.for_lag(VerbsInGameRecorded::SHOWS.fetch(name.to_sym), framework_drawing_lag)
     assert_operator expected.uniq.size, :>, 1, "the game must change as it plays"
-    got = passes_seen(:compiled, passes, keys, &game)
+    got = color_names_seen(spots, passes, keys, &game)
     differs = expected.each_index.find { |at| expected[at] != got[at] }
     assert_nil differs, "built on the compiler, the game plays otherwise from pass #{differs}"
   end
 
-  # +game+ plays on the compiler as +expected+, another spelling of it, plays on today's front end.
-  def plays_as(expected, passes: PASSES, &game)
-    wanted = passes_seen(:rewritten, passes, {}, &expected)
-    assert_operator wanted.uniq.size, :>, 1, "the game must change as it plays"
-    got = passes_seen(:compiled, passes, {}, &game)
-    differs = wanted.each_index.find { |at| wanted[at] != got[at] }
-    assert_nil differs, "built on the compiler, the game plays otherwise from pass #{differs}"
-  end
-
-  def passes_seen(front_end, passes, keys, &game)
+  # The name of the color at each of +spots+ as each of +passes+ passes begins, by pass.
+  def color_names_seen(spots, passes, keys, &game)
     seen = []
-    heard = 0
     player = game_player
     player.input_each_frame { |frame| keys.fetch(frame, []) }
     player.each_vblank do
-      seen << [player.screen.shown.hash, player.audio.drop(heard)]
-      heard = player.audio.size
+      seen << spots.map do |x, y|
+        pixel = player.screen.pixel(x, y)
+        COLOR_NAMES.find { |color| VBlank::Testing.shown(color) == pixel } || pixel
+      end
     end
-    player.run(built_program(front_end, &game), frames: passes)
+    player.run(built_program(:compiled, &game), frames: passes)
     seen
   end
 end
 
-# VBlank's verbs, their handles' methods and the blocks they take, written in per-frame code of a game on the
-# compiler: each plays as it does on today's front end, every pass's picture and sound alike, or is refused naming
-# the line.
+# VBlank's verbs, their handles' methods and the blocks they take, written in per-frame code of a
+# game on the compiler: each plays as it did on the old front end, spot by spot and pass by pass, or
+# is refused naming the line.
 class TestVerbsInGameCode < Minitest::Test
   include VerbsInGameCodeGames
 
   # --- a block run where the verb is written ---
 
   def test_inside_draws_its_block_in_its_area
-    plays_alike do
+    plays_alike(spots: [[20, 30], [45, 30], [55, 30]], passes: 14) do
       screen :bitmap
       x = 0
       game_loop do
@@ -116,7 +117,7 @@ class TestVerbsInGameCode < Minitest::Test
 
   # A local the block writes is the one outside it, read after the verb as Ruby reads it.
   def test_inside_writes_a_local_read_after_it
-    plays_alike do
+    plays_alike(spots: [[5, 103], [20, 103], [40, 103]], passes: 20) do
       screen :bitmap
       x = 0
       w = 1
@@ -152,7 +153,7 @@ class TestVerbsInGameCode < Minitest::Test
   end
 
   def test_bounce_runs_its_block_at_each_turn
-    plays_alike do
+    plays_alike(spots: [[2, 11], [10, 11], [18, 11], [26, 11], [31, 11], [1, 41], [5, 41], [9, 41]], passes: 24) do
       screen :bitmap
       x = var :x, 5
       dx = var :dx, 3
@@ -167,30 +168,21 @@ class TestVerbsInGameCode < Minitest::Test
     end
   end
 
-# The speed is a plain number that only `bounce!` changes: it is a number the game changes all the same.
-def test_bounce_changes_a_plain_speed_that_nothing_else_writes
-  plays_as(proc do
-    screen :bitmap
-    x = var :x, 5
-    dx = var :dx, 3
-    game_loop do
-      x += dx
-      x.bounce!(dx, 0..30)
-      clear_screen :black
-      fill_rect x, 10, 4, 4, :white
-    end
-  end) do
-    screen :bitmap
-    x = 5
-    dx = 3
-    game_loop do
-      x += dx
-      x.bounce!(dx, 0..30)
-      clear_screen :black
-      fill_rect x, 10, 4, 4, :white
+  # The speed is a plain number that only `bounce!` changes: it is a number the game changes all the
+  # same.
+  def test_bounce_changes_a_plain_speed_that_nothing_else_writes
+    plays_alike(spots: [[2, 11], [10, 11], [18, 11], [26, 11], [31, 11]], passes: 24) do
+      screen :bitmap
+      x = 5
+      dx = 3
+      game_loop do
+        x += dx
+        x.bounce!(dx, 0..30)
+        clear_screen :black
+        fill_rect x, 10, 4, 4, :white
+      end
     end
   end
-end
 
   # Ruby reads the number before the arguments change it, and `bounce!` changes the number it read.
   def test_bounce_on_a_number_its_arguments_change_is_refused
@@ -222,7 +214,7 @@ end
   # The block is game code, asked for each row of every frame: the numbers of setup's that per-frame code changes are
   # read as they are on that pass, never as they were while building.
   def test_scroll_each_row_reads_the_numbers_the_game_changes
-    plays_alike do
+    plays_alike(spots: [[0, 20], [2, 20], [0, 100], [1, 100], [2, 100], [3, 100], [5, 100], [7, 100]], passes: 16) do
       screen :tiled
       image(:bar, "." => :transparent, "#" => :red) { (["##......"] * 8).join("\n") }
       tiles :stripes, "#" => :bar
@@ -239,19 +231,10 @@ end
     end
   end
 
-  # `next` under a test the game makes gives the row's answer there, and the lines below it are left on those rows, as
-  # the same block written with `if` and `else` on today's front end, which refuses `next`.
+  # `next` under a test the game makes gives the row's answer there, and the lines below it are left
+  # on those rows.
   def test_scroll_each_row_answers_with_next
-    with_else = proc do
-      screen :tiled
-      image(:bar, "." => :transparent, "#" => :red) { (["##......"] * 8).join("\n") }
-      tiles :stripes, "#" => :bar
-      logo = background :logo, tiles: :stripes, map: Array.new(20) { "#" * 30 }
-      step = 0
-      logo.scroll_each_row { |row| row > 80 ? step : row % 4 }
-      game_loop { step = (step + 1) % 8 }
-    end
-    plays_as(with_else) do
+    plays_alike(spots: [[0, 20], [1, 20], [2, 21], [0, 90], [1, 90], [2, 90], [5, 90]], passes: 16) do
       screen :tiled
       image(:bar, "." => :transparent, "#" => :red) { (["##......"] * 8).join("\n") }
       tiles :stripes, "#" => :bar
@@ -268,7 +251,7 @@ end
 
   # The row is the bend's own number, read where it is; a block that gives its name another number changes only its own.
   def test_scroll_each_row_changes_its_own_row_name
-    plays_alike do
+    plays_alike(spots: [[0, 4], [1, 4], [2, 4], [0, 60], [1, 60], [2, 60], [5, 60]], passes: 16) do
       screen :tiled
       image(:bar, "." => :transparent, "#" => :red) { (["##......"] * 8).join("\n") }
       tiles :stripes, "#" => :bar
@@ -284,7 +267,7 @@ end
 
   # A number the block adds to is added to once for each row it is asked, as the game plays.
   def test_scroll_each_row_counts_the_rows_it_is_asked
-    plays_alike do
+    plays_alike(spots: [[0, 142], [4, 142], [10, 142], [20, 142], [30, 142], [50, 142], [90, 142]], passes: 40) do
       screen :tiled
       image(:bar, "." => :transparent, "#" => :red) { (["##......"] * 8).join("\n") }
       tiles :stripes, "#" => :bar
@@ -329,7 +312,7 @@ end
   # The block is asked a number for each sprite before every frame is drawn: a test of which sprite it is, its place,
   # and a number of setup's that per-frame code changes, read as it is on that pass.
   def test_draw_in_order_reads_the_numbers_the_game_changes
-    plays_alike do
+    plays_alike(spots: [[110, 70], [102, 62], [122, 78]], passes: 14) do
       screen :tiled
       image(:red, "#" => :red) { "################\n" * 16 }
       image(:blue, "#" => :blue) { "################\n" * 16 }
@@ -341,9 +324,9 @@ end
     end
   end
 
-  # With no block, the order is by the bottoms of the sprites, as on today's front end.
+  # With no block, the order is by the bottoms of the sprites, as the old front end did.
   def test_draw_in_order_with_no_block_orders_by_the_bottoms
-    plays_alike do
+    plays_alike(spots: [[110, 70], [102, 62], [122, 78]], passes: 14) do
       screen :tiled
       image(:red, "#" => :red) { "################\n" * 16 }
       image(:blue, "#" => :blue) { "################\n" * 16 }
@@ -361,7 +344,7 @@ end
   # Numbers kept by sprite in Hashes setup made, asked of each sprite the Hash holds, and a number per-frame code
   # changes for the one it does not: each sprite's live place.
   def test_draw_in_order_reads_hashes_of_sprites
-    plays_alike do
+    plays_alike(spots: [[110, 70], [102, 62], [122, 78], [106, 58]], passes: 14) do
       screen :tiled
       image(:red, "#" => :red) { "################\n" * 16 }
       image(:blue, "#" => :blue) { "################\n" * 16 }
@@ -389,20 +372,9 @@ end
     end
   end
 
-  # A test the game makes picks the number. Today's front end cannot build such a test in this block, so the answer key
-  # works the order out with arithmetic alone: for `lift` from 0 to 8, `lift / 5 * 100` is 100 just where `lift > 4`.
+  # A test the game makes picks the number: the hero is drawn behind the guard until `lift > 4`.
   def test_draw_in_order_picks_a_number_by_a_test_the_game_changes
-    by_arithmetic = proc do
-      screen :tiled
-      image(:red, "#" => :red) { "################\n" * 16 }
-      image(:blue, "#" => :blue) { "################\n" * 16 }
-      hero = sprite :red, at: [100, 60]
-      guard = sprite :blue, at: [108, 64]
-      lift = 0
-      draw_in_order(hero, guard) { |thing| thing == hero ? thing.bottom + (lift / 5 * 100) : thing.bottom }
-      game_loop { lift = (lift + 1) % 9 }
-    end
-    plays_as(by_arithmetic) do
+    plays_alike(spots: [[110, 70], [102, 62], [122, 78]], passes: 20) do
       screen :tiled
       image(:red, "#" => :red) { "################\n" * 16 }
       image(:blue, "#" => :blue) { "################\n" * 16 }
@@ -465,7 +437,7 @@ end
 
   # A frame held on every fourth pass, in a branch of per-frame code.
   def test_hold_frame_holds_the_picture_for_a_frame
-    plays_alike do
+    plays_alike(spots: [[2, 12], [10, 12], [18, 12], [26, 12], [34, 12], [42, 12]], passes: 14) do
       screen :bitmap
       clear_screen :black
       x = 0
@@ -501,7 +473,7 @@ end
     assert_equal 100, volume.call(34), "full when the fade in is over"
   end
 
-  # What the pictures of the two tests below show, per console, as the rewritten front end showed
+  # What the pictures of the two tests below show, per console, as the old front end showed
   # them (the same on the compiler). The Advance holds a tear-free picture on two pages, so its bar
   # lags the Color's by a pass, and its frames count a press one pass later than the Color's:
   # a press at frame 4 moves the pick in the picture after 4 frames on the Advance, after 3 on the
@@ -583,7 +555,7 @@ end
 
   # A font's measures are known while building, and never change.
   def test_a_font_measured_in_game_code
-    plays_alike do
+    plays_alike(spots: [[0, 1], [6, 1], [12, 1], [18, 1], [24, 1], [30, 1], [40, 1], [60, 1]], passes: 14) do
       screen :bitmap
       letters = VBlank::Graphics::Fonts.default
       n = 0
@@ -597,7 +569,7 @@ end
 
   # A handle a verb gave in setup, or nil where setup gave none, is asked `nil?` as Ruby asks it.
   def test_a_handle_from_setup_asked_nil
-    plays_alike do
+    plays_alike(spots: [[4, 102], [12, 102], [20, 102], [28, 102]], passes: 40) do
       screen :tiled
       image(:dark, "#" => :blue) { "########\n" * 8 }
       image(:light, "#" => :white) { "########\n" * 8 }

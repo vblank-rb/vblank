@@ -5,9 +5,10 @@ require "zlib"
 require "ruby_answers"
 require "all/vblank/ruby_compiler/test_verbs_in_game_code"
 
-# Verbs written in per-frame code of a game on the compiler that only some consoles can do, played as on today's
-# front end: the iris and the picture in blocks, which only the Advance shows, and a cell written at once
-# (`now:`), which the Color writes too (test/console/gbc/vblank/ruby_compiler/test_verbs_in_game_code_on_the_color.rb).
+# Verbs written in per-frame code of a game on the compiler that only some consoles can do, played
+# as the old front end showed them: the iris and the picture in blocks, which only the Advance
+# shows, and a cell written at once (`now:`), which the Color writes too
+# (test/console/gbc/vblank/ruby_compiler/test_verbs_in_game_code_on_the_color.rb).
 class TestVerbsInGameCodeOnTheAdvance < Minitest::Test
   include VerbsInGameCodeGames
 
@@ -46,7 +47,8 @@ class TestVerbsInGameCodeOnTheAdvance < Minitest::Test
   end
 
   def test_a_played_flag_handed_to_now_writes_the_cell
-    plays_alike(keys: NOW_KEYS, &now_flag_game)
+    plays_alike(spots: NOW_FLAG_SPOTS, keys: NOW_KEYS, recorded: VerbsInGameRecorded::NOW_FLAG_ADVANCE,
+                &now_flag_game)
   end
 
   private def pictures_seen(&game)
