@@ -64,8 +64,9 @@ module VBlank
             CELLS = "rt picture cells"
             CELLS_KEPT = 127
             FAR_CELLS_IN_USE = 0x80
-            # A painted screen has no cells to change, and every byte it keeps low stays out of the
-            # half of work memory its pictures take turns in (Paint).
+            # A game with a painted screen and no `set_tile` has no cells to change, and every byte
+            # it keeps low stays out of the half of work memory its pictures take turns in (Paint).
+            # A game that changes cells has the whole list, whichever scene paints.
             PAINTED_CELLS_ROOM = 32
             # In a game that asks for it, counted up to 1 while the game changes a cell to show on the
             # frame being drawn (`now: true`, #emit_background_cell). A byte, with room for a run of
