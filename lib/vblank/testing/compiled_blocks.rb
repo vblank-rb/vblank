@@ -345,6 +345,27 @@ module VBlank
         test/all/vblank/effects/packs
         test/all/vblank/ir/backends/reference
         test/all/vblank/live
+        test/all/vblank/cartridge/test_advance_build.rb
+        test/all/vblank/cartridge/test_build_record.rb
+        test/all/vblank/cartridge/test_build_reproducibility.rb
+        test/all/vblank/cartridge/test_cache_folder.rb
+        test/all/vblank/cartridge/test_game.rb
+        test/all/vblank/cartridge/test_game_code.rb
+        test/all/vblank/cartridge/test_game_consoles.rb
+        test/all/vblank/cartridge/test_game_register.rb
+        test/all/vblank/cartridge/test_game_starting_with.rb
+        test/all/vblank/cartridge/test_game_with_settings.rb
+        test/all/vblank/cartridge/test_gbc_rom.rb
+        test/all/vblank/cartridge/test_genesis_rom.rb
+        test/all/vblank/cartridge/test_options.rb
+        test/all/vblank/cartridge/test_ps1_exe.rb
+        test/all/vblank/cartridge/test_require_game_file.rb
+        test/all/vblank/cartridge/test_require_game_file_rewritten.rb
+        test/all/vblank/cartridge/test_rom_builder.rb
+        test/all/vblank/cartridge/test_rom_validator.rb
+        test/all/vblank/cartridge/test_snes_rom.rb
+        test/all/vblank/audio
+        test/all/vblank/original
         test/all/vblank/ir/guardrails/test_ir_guardrail_routine_never_called.rb
         test/all/vblank/ir/guardrails/test_black_shows_backdrop.rb
         test/all/vblank/ir/guardrails/test_console_answers.rb

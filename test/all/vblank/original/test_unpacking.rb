@@ -2,11 +2,13 @@
 
 require "test_helper"
 require "made_up_original"
+require "unpacking_builders"
 
 # The build plays a port's unpacking routine built as Ruby (Original::Unpacking#run_as_ruby), which
 # counts no steps, so a watchdog stops a routine that never waits for a frame.
 class TestUnpacking < Minitest::Test
   include MadeUpOriginal
+  include UnpackingBuilders
 
   PACK_AT_START = VBlank::Cartridge::Options.new(for_computer: true, pack_at_start: true)
   STUCK_AFTER_SECONDS = 0.5
@@ -15,11 +17,9 @@ class TestUnpacking < Minitest::Test
   # handed a blank copy.
   private def unpacking_of(folder, &routine)
     from = original(folder)
-    unpacking = Builder.new(options: PACK_AT_START).instance_eval do
-      data_pack(from: from, version: "1") do |slots|
-        slots.tiles :walls, count: 2
-        slots.fill_from_copy(&routine)
-      end
+    unpacking = unpacking_builder(options: PACK_AT_START).data_pack(from: from, version: "1") do |slots|
+      slots.tiles :walls, count: 2
+      slots.fill_from_copy(&routine)
     end.unpacking(release: VBlank::Original::Release.from("Test", { "sha1" => SHA1, "size" => COPY_SIZE }))
     unpacking.with(copy_bytes: "\0".b * COPY_SIZE)
   end
@@ -66,6 +66,7 @@ class TestUnpacking < Minitest::Test
 
   def test_a_long_routine_ending_in_a_loop_of_copy_reads_plays_in_a_ractor
     Dir.mktmpdir do |folder|
+      tile_count = TILE_BYTES.bytesize
       unpacking = unpacking_of(folder) do |copy, pack|
         LONG_ROUTINE_COPIES.times do |n|
           at = copy.word(0x10 + ((n * 4) % 0x100))
@@ -73,7 +74,7 @@ class TestUnpacking < Minitest::Test
           count = 12 if count > 12
           pack[:walls][n % 64] = count
         end
-        repeat(TILE_BYTES.bytesize) { |at| pack[:walls][at] = copy.byte(TILES_AT + at) }
+        repeat(tile_count) { |at| pack[:walls][at] = copy.byte(TILES_AT + at) }
       end
       # Handed over as a copy: the lowering keeps notes on the program as it reads it, so it cannot be frozen.
       walls = Ractor.new(unpacking.with(copy_bytes: COPY)) do |routine|
