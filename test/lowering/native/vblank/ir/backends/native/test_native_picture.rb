@@ -3,24 +3,26 @@
 require "test_helper"
 require "native_comparison"
 
+# The passes the game has run, counted by the game and read by the lake.
+
+NativePictureClock = Struct.new(:passes)
 # A lake whose water is bent by a block that counts each time it is asked for a row, in the
-# game's number :asked, and offsets the row by how many passes the lake has run. The water is
-# scrolled as well as bent, by rows that sit further across than the grid is wide and below nought.
+# game's number :asked, and offsets the row by how many passes the game has run, the shore's too.
+# The water is scrolled as well as bent, by rows that sit further across than the grid is wide and
+# below nought.
 class NativePictureLake < VBlank::Scene
-  def initialize
+  def initialize(clock)
     @asked = var(:asked, 0)
-    @passes = 0
+    @clock = clock
     water = background :water, tiles: :water, map: ["~ ~~ ~~~ ~~~~"] * 24
     water.scroll_each_row do |row|
       @asked += 1
-      ((row * 37) % 700) - 300 + @passes
+      ((row * 37) % 700) - 300 + @clock.passes
     end
     water.scroll_by(-5, 3)
   end
 
-  def update
-    @passes += 1
-  end
+  def update = nil
 end
 
 # A shore with scenery of its own and no bend.
@@ -2090,9 +2092,9 @@ class TestNativePicture < Minitest::Test
       tiles :ground, "#" => :turf
       tiles :water, "~" => :reed
       state = 0
-      n = 0
+      clock = NativePictureClock.new(0)
       ball = sprite :ball, at: [20, 60]
-      lake = scene NativePictureLake
+      lake = scene NativePictureLake, clock
       shore = scene NativePictureShore
       game_loop do
         if state == 0
@@ -2101,9 +2103,9 @@ class TestNativePicture < Minitest::Test
           shore.update
         end
         ball.move :right, by: 3
-        state = 1 if n == 3
-        state = 0 if n == 6
-        n += 1
+        state = 1 if clock.passes == 3
+        state = 0 if clock.passes == 6
+        clock.passes += 1
       end
     end
 

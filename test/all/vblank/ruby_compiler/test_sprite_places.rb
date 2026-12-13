@@ -117,4 +117,22 @@ class TestSpritePlaces < Minitest::Test
 
     assert_equal([8, 16, 106, 60], [player[near.x.name], player[near.y.name], player[far.x.name], player[far.y.name]])
   end
+
+  # The beat of a flipbook that the game changes is refused, and it is the second sprite of the
+  # line that has one: the call whose arguments are read is the one at that column, not the first
+  # of the line.
+  def test_the_beat_read_is_that_of_the_sprite_at_its_column
+    error = assert_raises(StandardError) do
+      played_game(2, :compiled) do
+        screen :tiled
+        image(:dot, "#" => :red) { (["########"] * 8).join("\n") }
+        image(:dim, "#" => :white) { (["########"] * 8).join("\n") }
+        speed = 6
+        _, = [sprite(:dot, at: [8, 16]), sprite(:dot, at: [100, 60], frames: %i[dot dim], rate: speed)]
+        game_loop { speed += 1 }
+      end
+    end
+
+    assert_match(/needs a positive rate/, error.message)
+  end
 end
