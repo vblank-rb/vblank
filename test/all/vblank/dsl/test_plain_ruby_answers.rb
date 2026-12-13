@@ -85,7 +85,7 @@ class TestPlainRubyAnswers < Minitest::Test
     "[1, 2].uniq { n + a }" => /A block given to `uniq` cannot run/,
     "[a, b].tally" => /`tally` makes a Hash of counts/,
     "[a, b].group_by" => /`group_by` on an Array of values the game works out/,
-    "[1, 2].group_by { n + a }" => /A block given to `group_by` cannot run/,
+    "[1, 2].group_by { n + a }" => /`group_by` given a block that gives a value the game works out/,
     "[a, b].rindex(7)" => /`rindex` on an Array of values the game works out/,
     "[a, b] - [7]" => /`-` on an Array of values the game works out/,
     "[a, b] & [7]" => /`&` on an Array of values the game works out/,
