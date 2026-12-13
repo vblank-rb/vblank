@@ -25,6 +25,7 @@ module VBlank
     # frames, so the picture never tears.
     class Background
       include BackgroundCellBlocks
+      include BackgroundListColors
 
       Build = IR::Build
 
@@ -1179,18 +1180,6 @@ module VBlank
           @builder.remember_background_draws_with(name, self)
           list_colors_for(name, at)
         end
-      end
-
-      # The colours of the list +name+, for the tiles drawn from the layer's list number +at+,
-      # checked against them.
-      def list_colors_for(name, at)
-        own = drawn_lists[at]
-        # Its tiles, and any given its colours themselves (Builder#lists_drawn_from).
-        drawn_from_it = @tile_pictures.select do |pose|
-          tile_list, tile_colors = @builder.list_drawn_from(pose)
-          tile_colors == own.last && (tile_list == own.first || tile_list.nil?)
-        end
-        @builder.colors_to_draw_with([name], poses: drawn_from_it, subject: error_subject).first
       end
 
       # What a call to draw_with named, as steps (see #recolors), or nil for the own colours.
