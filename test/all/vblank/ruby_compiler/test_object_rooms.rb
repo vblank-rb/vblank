@@ -14,8 +14,6 @@ end
 # A Struct the game changes after it is made.
 RoomedPoint = Struct.new(:x, :y)
 
-
-
 # A Struct that names the width of two of its fields, as an Array of it drawn as sprites would.
 RoomedNarrow = Struct.new(:count, :timer, :total) do
   narrow count: :byte, timer: :half
@@ -1356,10 +1354,11 @@ end
   end
 
   # A timer's handler runs between any two lines of the game, so it could take a slot the line it
-  # stopped was about to take. A handler written inside the game loop is refused outright (a timer's handler is
-  # declared in setup); one written in setup is refused where it uses a room (the test above).
+  # stopped was about to take. A handler written inside the game loop is registered once, as one
+  # written in setup is, and either is refused where it uses a room (the test above).
   def test_an_object_of_a_room_made_in_a_timer_s_handler_is_refused
-    refused("tick.on_tick { @ball = RoomedBall.new(1) }", /A block given to `on_tick`/, on: :compiled) do
+    refused("tick.on_tick { @ball = RoomedBall.new(1) }",
+            /`on_tick` block that uses the RoomedBall objects/, on: :compiled) do
       tick = timer :tick, per_second: 120
       @ball = RoomedBall.new(0)
       k = 0
