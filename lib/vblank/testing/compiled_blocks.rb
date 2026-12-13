@@ -1279,6 +1279,9 @@ module VBlank
         test/lowering/gba/vblank/ir/backends/gba/test_console_line_up.rb
         test/lowering/gba/vblank/ir/backends/gba/test_console_line_up_one_pass_off.rb
         test/lowering/gba/vblank/ir/backends/gba/test_fade_under_layer.rb
+        test/lowering/gba/vblank/ir/backends/gba/test_fast_code_placement.rb
+        test/lowering/gba/vblank/ir/backends/gba/test_frame_placement_by_density_order.rb
+        test/lowering/gba/vblank/ir/backends/gba/test_frame_placement_for_generated_routines.rb
       ].freeze
 
       # Is the +block+ written in one of DIRECTORIES?

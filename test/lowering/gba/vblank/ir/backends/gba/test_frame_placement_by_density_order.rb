@@ -9,6 +9,8 @@ class TestFramePlacementByDensityOrder < Minitest::Test
   # +mild+ is called first and is large for the little it repeats; +hot+ is called second and is a counted loop that
   # does far more work a byte. The ballast routine is kept in quick memory and takes room as it grows.
   private def program_with_two_routines(ballast: 0)
+    # Rounds of 50 written out beside the few left over: a count above 64 would be one loop.
+    ballast_rounds, ballast_rest = ballast.divmod(50)
     builder = Builder.new
     builder.instance_eval do
       screen :bitmap
@@ -17,7 +19,12 @@ class TestFramePlacementByDensityOrder < Minitest::Test
       other = 0
       cold = 0
       spare = 0
-      func(:ballast, fast: true) { ballast.times { |n| spare = spare ^ (n + 5) } } if ballast.positive?
+      if ballast.positive?
+        func(:ballast, fast: true) do
+          ballast_rounds.times { |round| 50.times { |step| spare = spare ^ ((round * 50) + step + 5) } }
+          ballast_rest.times { |step| spare = spare ^ ((ballast_rounds * 50) + step + 5) }
+        end
+      end
       func(:mild) do
         repeat(2) { 40.times { |n| other = (other ^ (n + 3)) + 1 } }
       end
@@ -31,7 +38,7 @@ class TestFramePlacementByDensityOrder < Minitest::Test
         call :hot
         call :ballast if ballast.positive? && pressed(:start)
         if pressed(:select)
-          600.times { |n| cold = cold ^ (n + 3) }
+          12.times { |round| 50.times { |step| cold = cold ^ ((round * 50) + step + 3) } }
         end
       end
     end

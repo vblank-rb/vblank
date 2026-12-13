@@ -697,7 +697,7 @@ class TestFastCodePlacement < Minitest::Test
       clear_screen :black
       list :big, capacity: 7000, fast: true # eats nearly all of the quick memory, and insists on it
       big = var :b, 0
-      func(:work, fast: true) { 400.times { |n| big += 1 + (n.even? ? 5 : -5) } }
+      func(:work, fast: true) { 8.times { 50.times { |step| big += 1 + (step.even? ? 5 : -5) } } }
       game_loop { wait_vblank; call :work }
     end
     builder.finalize_program
@@ -716,7 +716,7 @@ class TestFastCodePlacement < Minitest::Test
       clear_screen :black
       list :big, capacity: 7000, fast: true
       big = var :b, 0
-      func(:work, fast: true) { 400.times { |n| big += 1 + (n.even? ? 5 : -5) } }
+      func(:work, fast: true) { 8.times { 50.times { |step| big += 1 + (step.even? ? 5 : -5) } } }
       game_loop { wait_vblank; call :work }
     end
     builder.finalize_program
@@ -743,12 +743,12 @@ class TestFastCodePlacement < Minitest::Test
       a = 0
       q = 0
       t = 0
-      func(:warm) { 1950.times { |n| a += 1 + alternate[n % 2] } }
+      func(:warm) { 39.times { 50.times { |step| a += 1 + alternate[step % 2] } } }
       game_loop do
         t += 1
         ground.scroll_by 1, 0
         call :warm if t < 5
-        3500.times { |n| q += 1 + alternate[n % 2] } if t > 100
+        70.times { 50.times { |step| q += 1 + alternate[step % 2] } } if t > 100
       end
     end
     builder.finalize_program

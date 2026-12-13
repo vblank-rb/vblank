@@ -14,6 +14,8 @@ class TestFramePlacementForGeneratedRoutines < Minitest::Test
   # A game with +SPRITES+ sprites drawn in order of their bottoms, and a loop body with +cold_statements+ lines
   # behind a test that is never true. +filler+ takes that many bytes of the quick memory first.
   private def program_with_sorter(cold_statements: 600, filler: nil, scenes: false)
+    # Rounds of 50 written out, since a count above 64 would be one loop.
+    cold_rounds, cold_rest = cold_statements.divmod(50)
     builder = Builder.new
     builder.instance_eval do
       screen :tiled
@@ -32,7 +34,8 @@ class TestFramePlacementForGeneratedRoutines < Minitest::Test
         wait_vblank
         call({ 0 => :title, 1 => :play }, number: :where) if scenes
         if pressed(:select)
-          cold_statements.times { |n| cold = cold ^ (n + 3) }
+          cold_rounds.times { |round| 50.times { |step| cold = cold ^ ((round * 50) + step + 3) } }
+          cold_rest.times { |step| cold = cold ^ ((cold_rounds * 50) + step + 3) }
         end
       end
     end
