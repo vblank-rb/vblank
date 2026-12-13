@@ -168,7 +168,7 @@ class TestTintCartridge < Minitest::Test
     b = VBlank::Builder.new
     b.instance_eval do
       screen :bitmap, tear_free: tear_free
-      level = 90 # short of full, which fills its tables and walks no colors
+      level = var :level, 90 # short of full, which fills its tables and walks no colors
       colors.times { |i| pixel i, 0, i + 1 } # one pixel per color, painted once at boot
       game_loop do
         # The same two statements either way, so the loop itself cancels. One walks the

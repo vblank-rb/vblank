@@ -33,9 +33,10 @@ class TestTextPlacementCartridge < Minitest::Test
   # --- and it lands centred on the real thing ------------------------------------
 
   def test_centred_text_is_centred_on_hardware
+    test = self
     b = Builder.new
-    define_demo_font(b)
     b.instance_eval do
+      test.define_demo_font(self)
       screen :bitmap
       clear_screen :black
       draw_text "IM", :center, Y, :white, font: :vari
