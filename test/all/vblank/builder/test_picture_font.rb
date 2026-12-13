@@ -164,7 +164,15 @@ class TestPictureFont < Minitest::Test
   # --- a tiled screen: each character is a sprite showing its picture ---
 
   def test_on_a_tiled_screen_a_live_number_shows_its_numerals
-    prog = tiled_game { draw_number var(:score, 407), 20, 30, digits: 4, font: :numerals }
+    b = Builder.new
+    b.instance_eval do
+      screen :tiled
+      TestPictureFont.declare_numerals(self)
+      draw_number var(:score, 407), 20, 30, digits: 4, font: :numerals
+      game_loop { wait_vblank }
+    end
+    b.finalize_program
+    prog = b.program
     s = game_player.run(prog, frames: 3).screen
     assert_numeral(s, "4", 24, 30)
     assert_numeral(s, "0", 28, 30)
@@ -174,10 +182,16 @@ class TestPictureFont < Minitest::Test
   end
 
   def test_on_a_tiled_screen_words_and_a_space_show_their_numerals
-    prog = tiled_game(space: true) do
+    b = Builder.new
+    b.instance_eval do
+      screen :tiled
+      TestPictureFont.declare_numerals(self, space: true)
       draw_number var(:score, 6), 20, 30, digits: 2, font: :numerals
       draw_text "38", 20, 40, font: :numerals
+      game_loop { wait_vblank }
     end
+    b.finalize_program
+    prog = b.program
     s = game_player.run(prog, frames: 3).screen
     assert_numeral(s, " ", 20, 30)
     assert_numeral(s, "6", 24, 30)
@@ -210,22 +224,27 @@ class TestPictureFont < Minitest::Test
     bytes.freeze
   end
 
+  # The made-up original whose copy holds the ten numeral tiles, written into +folder+.
+  private def digit_copy_game(folder)
+    path = File.join(folder, "digits.gba")
+    File.binwrite(path, DIGIT_COPY)
+    VBlank::Original::Game.new(title: "Made Up Digits", setting: "MADE_UP_DIGITS", env: { "MADE_UP_DIGITS" => path },
+                               settings_file: File.join(folder, "digits.yml"),
+                               releases: { "Test" => { "sha1" => Digest::SHA1.hexdigest(DIGIT_COPY),
+                                                       "size" => DIGIT_COPY.bytesize } })
+  end
+
   # A game whose pack holds the ten numeral tiles, built on +mode+'s screen. The block is given
   # the pack and draws with it.
   private def digit_pack_game(folder, mode, &draw)
-    path = File.join(folder, "digits.gba")
-    File.binwrite(path, DIGIT_COPY)
-    game = VBlank::Original::Game.new(title: "Made Up Digits", setting: "MADE_UP_DIGITS", env: { "MADE_UP_DIGITS" => path },
-                                      settings_file: File.join(folder, "digits.yml"),
-                                      releases: { "Test" => { "sha1" => Digest::SHA1.hexdigest(DIGIT_COPY),
-                                                              "size" => DIGIT_COPY.bytesize } })
+    game = digit_copy_game(folder)
     b = Builder.new
-    b.screen mode
-    pack = b.data_pack(from: game, version: "1") do |slots|
-      slots.colors :palette, at: DIGIT_PALETTE_AT, count: 16
-      slots.tiles :digits, at: DIGIT_TILES_AT, count: 10
-    end
     b.instance_eval do
+      screen mode
+      pack = data_pack(from: game, version: "1") do |slots|
+        slots.colors :palette, at: DIGIT_PALETTE_AT, count: 16
+        slots.tiles :digits, at: DIGIT_TILES_AT, count: 10
+      end
       clear_screen :black if mode == :bitmap
       instance_exec(pack, &draw)
       game_loop { wait_vblank }
@@ -254,14 +273,24 @@ class TestPictureFont < Minitest::Test
 
   def test_on_a_tiled_screen_a_live_number_in_pack_pictures_shows_every_digit
     Dir.mktmpdir do |folder|
-      s = digit_pack_game(folder, :tiled) do |pack|
+      game = digit_copy_game(folder)
+      b = Builder.new
+      b.instance_eval do
+        screen :tiled
+        pack = data_pack(from: game, version: "1") do |slots|
+          slots.colors :palette, at: DIGIT_PALETTE_AT, count: 16
+          slots.tiles :digits, at: DIGIT_TILES_AT, count: 10
+        end
         pictures = ("0".."9").to_h do |digit|
           image :"pack_#{digit}", width: 8, height: 8, colors: pack[:palette], places: pack[:digits].tile(digit.to_i)
           [digit, :"pack_#{digit}"]
         end
         font :pack_digits, pictures: pictures
         draw_number var(:shown, 1_234_567_890), 24, 32, digits: 10, font: :pack_digits
+        game_loop { wait_vblank }
       end
+      b.finalize_program
+      s = game_player.run(b.program, frames: 3).screen
       [1, 2, 3, 4, 5, 6, 7, 8, 9, 0].each_with_index { |digit, at| assert_digit_tile(s, digit, 24 + (at * 8), 32) }
     end
   end
@@ -307,7 +336,15 @@ class TestPictureFont < Minitest::Test
   end
 
   def test_on_a_tiled_screen_leading_zeros_show_the_nought_picture
-    prog = tiled_game { draw_number var(:minutes, 7), 20, 30, digits: 3, font: :numerals, leading_zeros: true }
+    b = Builder.new
+    b.instance_eval do
+      screen :tiled
+      TestPictureFont.declare_numerals(self)
+      draw_number var(:minutes, 7), 20, 30, digits: 3, font: :numerals, leading_zeros: true
+      game_loop { wait_vblank }
+    end
+    b.finalize_program
+    prog = b.program
     s = game_player.run(prog, frames: 3).screen
     assert_numeral(s, "0", 20, 30)
     assert_numeral(s, "0", 24, 30)

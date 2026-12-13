@@ -16,6 +16,10 @@ module VBlank
       DIRECTORIES = %w[
         test/all
         test/all/tools
+        test/all/vblank/builder/test_text_two_colors.rb
+        test/all/vblank/builder/test_scene_backgrounds.rb
+        test/all/vblank/builder/test_layer_two_amounts.rb
+        test/all/vblank/builder/test_picture_font.rb
         test/sprite_over_picture_games.rb
         test/all/vblank/builder/test_text_with_numbers.rb
         test/all/vblank/builder/test_sprite_over_picture.rb

@@ -4,6 +4,38 @@ require "test_helper"
 require "differential"
 require "many_tiles"
 
+# A scene that is one background of +tiles+, its rows from +from_row+ down slid across by +slide+
+# as the screen is drawn (no bend where +slide+ is nil). A bend is written where the background is
+# made, in a scene class's `initialize`, since it is asked for each row and not when its line runs.
+class BentBackgroundScene < VBlank::Scene
+  def initialize(name, tiles, map, from_row, slide)
+    background(name, tiles: tiles, map: map).scroll_each_row { |row| row >= from_row ? slide : 0 } if slide
+    background(name, tiles: tiles, map: map) unless slide
+  end
+
+  def update = nil
+end
+
+# A scene with nothing in it.
+class NothingScene < VBlank::Scene
+  def initialize = nil
+
+  def update = nil
+end
+
+# The same, counting each row it is asked for in the game's number :rows.
+class CountingBendScene < VBlank::Scene
+  def initialize(map)
+    @rows = var(:rows, 0)
+    background(:one, tiles: :set, map: map).scroll_each_row do |row|
+      @rows += 1
+      row >= 30 ? 3 : 0
+    end
+  end
+
+  def update = nil
+end
+
 # The games these tests play, shared with the Advance's cartridge's tests
 # (test/lowering/gba/vblank/builder/test_scene_backgrounds_cartridge.rb).
 module SceneBackgroundGames
@@ -403,16 +435,20 @@ class TestSceneBackgrounds < Minitest::Test
       image(:stripes, "#" => :red, "." => :blue) { "####....\n" * 8 }
       tiles :set, "#" => :stripes
       map = Array.new(32) { "#" * 32 }
-      scene(:left) { background(:one, tiles: :set, map: map).scroll_each_row { |row| row >= 30 ? 3 : 0 } }
-      scene(:right) { background(:two, tiles: :set, map: map).scroll_each_row { |row| row >= 90 ? 5 : 0 } }
-      scene(:plain) { background :three, tiles: :set, map: map }
+      left = scene BentBackgroundScene, :one, :set, map, 30, 3
+      right = scene BentBackgroundScene, :two, :set, map, 90, 5
+      plain = scene BentBackgroundScene, :three, :set, map, 0, nil
       state = var :state, 0
       tick = var :tick, 0
       game_loop do
         tick += 1
         state = 1 if tick > 5
         state = 2 if tick > 10
-        call({ 0 => :left, 1 => :right, 2 => :plain }, number: :state)
+        case state
+        when 0 then left.update
+        when 1 then right.update
+        else plain.update
+        end
       end
     end
   end
@@ -423,17 +459,15 @@ class TestSceneBackgrounds < Minitest::Test
       image(:stripes, "#" => :red, "." => :blue) { "####....\n" * 8 }
       tiles :set, "#" => :stripes
       map = Array.new(32) { "#" * 32 }
-      rows = var :rows, 0
-      scene(:bent) do
-        background(:one, tiles: :set, map: map).scroll_each_row do |row|
-          rows += 1
-          row >= 30 ? 3 : 0
-        end
-      end
-      scene(:plain) { background :two, tiles: :set, map: map }
+      bent = scene CountingBendScene, map
+      plain = scene BentBackgroundScene, :two, :set, map, 0, nil
       state = var :state, 1
       game_loop do
-        call({ 0 => :bent, 1 => :plain }, number: :state)
+        if state == 0
+          bent.update
+        else
+          plain.update
+        end
       end
     end
   end
@@ -444,15 +478,19 @@ class TestSceneBackgrounds < Minitest::Test
       image(:stripes, "#" => :red, "." => :blue) { "####....\n" * 8 }
       tiles :set, "#" => :stripes
       map = Array.new(32) { "#" * 32 }
-      scene(:bent) { background(:logo, tiles: :set, map: map).scroll_each_row { |row| row >= 40 ? 4 : 0 } }
-      scene(:plain) { background :island, tiles: :set, map: map }
+      bent = scene BentBackgroundScene, :logo, :set, map, 40, 4
+      plain = scene BentBackgroundScene, :island, :set, map, 0, nil
       state = var :state, 0
       tick = var :tick, 0
       game_loop do
         tick += 1
         state = 1 if tick > SWITCH_AT
         state = 0 if tick > 8
-        call({ 0 => :bent, 1 => :plain }, number: :state)
+        if state == 0
+          bent.update
+        else
+          plain.update
+        end
       end
     end
   end
@@ -667,15 +705,32 @@ class TestSceneBackgrounds < Minitest::Test
     assert_match(/in a scene and also outside every scene/, message)
   end
 
+  # What bending one name in two scenes does: +first_slide+ and +second_slide+ are the two
+  # scenes' bends (nil for none).
+  private def refused_bent_name(first_slide:, second_slide:)
+    assert_raises(ArgumentError) do
+      program do
+        screen :tiled
+        image(:floor, "#" => :red) { SOLID_TILE }
+        tiles :world_tiles, "#" => :floor
+        state = var :state, 0
+        first = scene BentBackgroundScene, :world, :world_tiles, ["#" * 32], 0, first_slide
+        second = scene BentBackgroundScene, :world, :world_tiles, ["#" * 32], 0, second_slide
+        game_loop do
+          state = 1 - state
+          if state == 0
+            first.update
+          else
+            second.update
+          end
+        end
+      end
+    end.message
+  end
+
   def test_a_name_in_two_scenes_cannot_bend_its_rows_in_either_order
-    bent_first = refused_name do |map|
-      scene(:one) { background(:world, tiles: :world_tiles, map: map).scroll_each_row { |_row| 1 } }
-      scene(:two) { background :world, tiles: :world_tiles, map: map }
-    end
-    bent_last = refused_name do |map|
-      scene(:one) { background :world, tiles: :world_tiles, map: map }
-      scene(:two) { background(:world, tiles: :world_tiles, map: map).scroll_each_row { |_row| 1 } }
-    end
+    bent_first = refused_bent_name(first_slide: 1, second_slide: nil)
+    bent_last = refused_bent_name(first_slide: nil, second_slide: 1)
 
     [bent_first, bent_last].each { |message| assert_match(/two scenes and bends its rows/, message) }
   end
@@ -895,10 +950,16 @@ class TestSceneBackgrounds < Minitest::Test
       tiles :blue_set, "#" => :blue_art
       map = Array.new(20) { "#" * 30 }
       background :field, tiles: :red_set, map: map
-      var :state, 0
-      scene(:play) { nil }
-      scene(:never) { background(:cover, tiles: :blue_set, map: map).scroll_each_row { |row| row >= 30 ? 3 : 0 } }
-      game_loop { call({ 0 => :play }, number: :state) }
+      state = var :state, 0
+      play = scene NothingScene
+      never = scene BentBackgroundScene, :cover, :blue_set, map, 30, 3
+      game_loop do
+        if state == 0
+          play.update
+        else
+          never.update
+        end
+      end
     end
   end
 

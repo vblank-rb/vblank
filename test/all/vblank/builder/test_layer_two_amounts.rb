@@ -234,37 +234,57 @@ class TestLayerTwoAmounts < Minitest::Test
 
   # --- friendly errors ---
 
-  private def refused(**amounts)
-    assert_raises(ArgumentError) do
+  def test_one_amount_without_the_other_is_a_friendly_error
+    error = assert_raises(ArgumentError) do
       program do
         screen :tiled
         layers :glass
-        layer(:glass, **amounts) { nil }
+        layer(:glass, shows: 94) { nil }
       end
     end
-  end
-
-  def test_one_amount_without_the_other_is_a_friendly_error
-    error = refused(shows: 94)
 
     assert_match(/`shows:` but not `shows_behind:`/, error.message)
     assert_match(/give both/, error.message)
   end
 
   def test_two_amounts_beside_transparency_is_a_friendly_error
-    assert_match(/two ways to say one thing/, refused(transparency: 40, shows: 94, shows_behind: 63).message)
+    assert_match(/two ways to say one thing/, assert_raises(ArgumentError) do
+      program do
+        screen :tiled
+        layers :glass
+        layer(:glass, transparency: 40, shows: 94, shows_behind: 63) { nil }
+      end
+    end.message)
   end
 
   def test_subtracting_with_no_amounts_is_a_friendly_error
-    assert_match(/`subtract: true` but no amounts/, refused(subtract: true).message)
+    assert_match(/`subtract: true` but no amounts/, assert_raises(ArgumentError) do
+      program do
+        screen :tiled
+        layers :glass
+        layer(:glass, subtract: true) { nil }
+      end
+    end.message)
   end
 
   def test_subtracting_takes_true_or_false
-    assert_match(/takes `true` or `false`/, refused(transparency: 50, subtract: :yes).message)
+    assert_match(/takes `true` or `false`/, assert_raises(ArgumentError) do
+      program do
+        screen :tiled
+        layers :glass
+        layer(:glass, transparency: 50, subtract: :yes) { nil }
+      end
+    end.message)
   end
 
   def test_an_amount_past_100_is_a_friendly_error
-    assert_match(/shows_behind: 120` is outside 0 to 100/, refused(shows: 50, shows_behind: 120).message)
+    assert_match(/shows_behind: 120` is outside 0 to 100/, assert_raises(ArgumentError) do
+      program do
+        screen :tiled
+        layers :glass
+        layer(:glass, shows: 50, shows_behind: 120) { nil }
+      end
+    end.message)
   end
 
   # A layer whose own share rounds to nothing is drawn and cannot be seen — the warning
@@ -282,5 +302,4 @@ class TestLayerTwoAmounts < Minitest::Test
 
     assert_match(/shows 2 of itself\. That rounds to nothing/, err.string)
   end
-
 end

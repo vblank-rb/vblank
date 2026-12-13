@@ -23,19 +23,18 @@ module TextTwoColorsGames
   # rather than anything to do with two colours: a bitmap screen paints where you call
   # it, so the call goes in the loop; a tiled one declares its text once, above the loop,
   # and the console redraws it for you.
-  private def label(on:, showing: nil)
+  private def label(on:, plain_flag: false)
     build_program do
       screen on
       flag = var :flag, 0
-      pick = -> { showing ? showing.call(flag) : flag == 1 }
       if on == :bitmap
         game_loop do
           clear_screen :black
           flag = 1 if pressed(:a)
-          draw_text WORDS, X, Y, %i[gray white], showing: pick.call
+          draw_text WORDS, X, Y, %i[gray white], showing: (plain_flag ? flag : flag == 1)
         end
       else
-        draw_text WORDS, X, Y, %i[gray white], showing: pick.call
+        draw_text WORDS, X, Y, %i[gray white], showing: (plain_flag ? flag : flag == 1)
         game_loop { flag = 1 if pressed(:a) }
       end
     end
@@ -145,12 +144,8 @@ class TestTextTwoColors < Minitest::Test
   def test_the_long_way_round_really_does_cost_twice_as_much
     written_out = build_program do
       screen :tiled
-      flag = var :flag, 0
-      if flag == 1
-        draw_text WORDS, X, Y, :white
-      else
-        draw_text WORDS, X, Y, :gray
-      end
+      draw_text WORDS, X, Y, :white
+      draw_text WORDS, X, Y, :gray
       game_loop { }
     end
 
@@ -161,8 +156,8 @@ class TestTextTwoColors < Minitest::Test
   # ---- the test it takes ----
 
   def test_a_plain_value_is_read_as_a_flag_rather_than_a_test
-    dark = walk(label(on: :tiled, showing: ->(flag) { flag }), frames: 3)
-    lit = walk(label(on: :tiled, showing: ->(flag) { flag }), frames: 3, press: true)
+    dark = walk(label(on: :tiled, plain_flag: true), frames: 3)
+    lit = walk(label(on: :tiled, plain_flag: true), frames: 3, press: true)
 
     assert_equal DULL, words_color(dark), "zero takes the first colour"
     assert_equal BRIGHT, words_color(lit), "anything else takes the second"
