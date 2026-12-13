@@ -661,7 +661,7 @@ module VBlank
       # The calls that walk their block once for each item of an Array or a Range written out, and
       # give what the blocks gave: `map` an Array of them, `flat_map` an Array of what each block
       # gave, and `to_h` a Hash of the `[key, item]` pairs.
-      MAP_WALKS = %i[map flat_map to_h].freeze
+      MAP_WALKS = %i[map flat_map to_h group_by].freeze
 
       # Is +node+ `map`, `flat_map` or `to_h` with a block, on an Array or a Range that setup made
       # and the game does not change?
@@ -677,6 +677,8 @@ module VBlank
       def map_walk(node, receiver, block)
         jump = block.body && leaving_jump(block.body)
         refuse_not_built!(jump, "`#{jump.slice.split.first}` out of the block of `#{node.name}`") if jump
+        return group_walk(node, receiver, block) if node.name == :group_by
+
         count = receiver.size
         mark = @builder.statement_mark
         items = Array.new(count) do |at|
@@ -694,6 +696,23 @@ module VBlank
         when :to_h then hash_of_pairs(node, items)
         else make_array(node, items)
         end
+      end
+
+      # `items.group_by { |item| ... }` at +node+: the block walked once for each item, and the Hash
+      # of the items by what the block gave, the keys in the order each first came. What the block
+      # gives is a key the build works out, as the Hash `to_h` makes is. It records nothing, so
+      # there is no cost to the game in however many items it walks.
+      def group_walk(node, receiver, block)
+        mark = @builder.statement_mark
+        groups = {}
+        receiver.size.times do |at|
+          given = receiver.instance_of?(Range) ? receiver.begin + at : walked_item(node, receiver, at)
+          key = in_scope(block_locals(block, [given])) { block.body && value(block.body) }
+          worked_out = played?(key) || @builder.recorded_since?(mark)
+          refuse_not_built!(node, "`group_by` given a block that gives a value the game works out") if worked_out
+          (groups[key] ||= []) << taken(given)
+        end
+        groups.transform_values! { |items| make_array(node, items) }.tap { |made| @builder.note_hash_made_in_walk(made) }
       end
 
       # The items of the Arrays that the blocks of `flat_map` gave, joined.
