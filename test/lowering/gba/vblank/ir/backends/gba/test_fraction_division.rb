@@ -125,7 +125,7 @@ class TestFractionDivision < Minitest::Test
         # A number of its own for each divide, so the rounds differ and stay written out: rounds
         # alike are made one loop, whose own count and test would be counted as the divide's.
         outs = Array.new(count) { |n| var :"out#{n}", starts_as }
-        game_loop { count.times { |n| outs[n] = worked_out.call(a, b) } }
+        game_loop { count.times { |n| outs[n].store!(worked_out.call(a, b)) } }
       end
       backend = GBA.new
       rom = ROM.assemble(backend.lower(program), title: "#{title}#{count}", built: backend.build_record(program))
@@ -161,8 +161,8 @@ class TestFractionDivision < Minitest::Test
   def test_a_fraction_divide_made_whole_runs_only_the_whole_parts_steps
     require_emulator!
     as_a_fraction = instructions_per_divide(301.5, 3.0, "DIVFRAC")
-    wall_height = instructions_per_divide(301.5, 3.0, "DIVWALL", starts_as: 0) { |_a, b| (301.5 / b + 0.5).to_i }
-    rounded_down = instructions_per_divide(-301.5, 3.0, "DIVDOWN", starts_as: 0) { |a, b| (a / b).to_i }
+    wall_height = instructions_per_divide(301.5, 3.0, "DIVWALL", starts_as: 0) { |_a, b| (301.5 / b + 0.5).floor }
+    rounded_down = instructions_per_divide(-301.5, 3.0, "DIVDOWN", starts_as: 0) { |a, b| (a / b).floor }
 
     assert_operator wall_height, :<=, as_a_fraction - (16 * 3) + 20
     assert_operator rounded_down, :<=, as_a_fraction - (16 * 3) + 20
