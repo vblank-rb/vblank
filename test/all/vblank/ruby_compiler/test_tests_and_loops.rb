@@ -80,7 +80,7 @@ class TestTestsAndLoops < Minitest::Test
   end
 
   def test_a_local_of_the_pass_keeps_what_it_was_given
-    agrees("x = hp, then hp changes", reads: %i[seen hp], passes: 3, on: BOTH) do
+    agrees("x = hp, then hp changes", reads: %i[seen hp], passes: 3) do
       hp = 5
       seen = 0
       game_loop do
@@ -224,7 +224,7 @@ class TestTestsAndLoops < Minitest::Test
   end
 
   def test_and_or_and_not_on_tests
-    agrees("&&, || and !", reads: %i[m], passes: 6, on: BOTH) do
+    agrees("&&, || and !", reads: %i[m], passes: 6) do
       n = 0
       m = 0
       game_loop do
@@ -301,7 +301,7 @@ class TestTestsAndLoops < Minitest::Test
   # --- case ---
 
   def test_case_on_ranges_and_numbers
-    agrees("case n when 1, when 2..3, else", reads: %i[m], passes: 5, on: BOTH) do
+    agrees("case n when 1, when 2..3, else", reads: %i[m], passes: 5) do
       n = 0
       m = 0
       game_loop do
@@ -539,7 +539,7 @@ class TestTestsAndLoops < Minitest::Test
   end
 
   def test_a_known_while_is_gone_round_while_building
-    agrees("while i < 4 on known numbers", reads: %i[m], passes: 2, on: BOTH) do
+    agrees("while i < 4 on known numbers", reads: %i[m], passes: 2) do
       m = 0
       game_loop do
         i = 0
@@ -1190,19 +1190,17 @@ class TestTestsAndLoops < Minitest::Test
   # the count it changes is changed once. A copy of a read is made again each round (TestUnpackingRoutines), a
   # write of the game's is not. Ruby's answer: c is 1 and k is 5. (RubyAnswers' `repeat` takes no `stop_when:`.)
   def test_a_stop_when_that_changes_a_local_changes_it_once
-    BOTH.each do |front_end|
-      player = played_game(2, front_end) do
+    player = played_game(2, :compiled) do
+      c = 0
+      k = 0
+      game_loop do
         c = 0
         k = 0
-        game_loop do
-          c = 0
-          k = 0
-          repeat(5, stop_when: (c += 1) > 2) { k += 1 }
-        end
+        repeat(5, stop_when: (c += 1) > 2) { k += 1 }
       end
-
-      assert_equal [1, 5], [player[:c], player[:k]], "built #{front_end}"
     end
+
+    assert_equal [1, 5], [player[:c], player[:k]]
   end
 
   # The loop's test reads `hit`, which the body sets, so it is asked again before each round. Where every copy is kept

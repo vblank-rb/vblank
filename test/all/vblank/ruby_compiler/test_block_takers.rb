@@ -44,7 +44,7 @@ class TestBlockTakers < Minitest::Test
 
   # --- what is not built is refused ---
 
-  # Each block changes a number the old front end would change as the game plays.
+  # Each block changes a number the game changes as it plays.
   REFUSED = {
     "bounce!" => proc { x = var(:x, 1); v = var(:v, 1); n = 0; x.bounce!(v, 0..9) { n += 1 }; game_loop { n = 0 } },
   }.freeze
@@ -68,18 +68,16 @@ class TestBlockTakers < Minitest::Test
     end
   end
 
-  # The old front end raises the verb's own error for a block given to one that takes none, and so does the compiler,
-  # in setup and in game code.
+  # The compiler raises the verb's own error for a block given to one that takes none, in setup
+  # and in game code.
   def test_a_block_given_to_a_verb_that_takes_none_gets_the_verbs_own_error
     {
       "pressed in setup" => proc { n = 0; pressed(:a) { n += 1 }; game_loop { n = 0 } },
       "held in game code" => proc { n = 0; game_loop { held(:left) { n += 1 } } },
       "pulled in game code" => proc { n = 0; game_loop { pulled(:r2) { n += 1 } } }
     }.each do |name, game|
-      BOTH.each do |front_end|
-        error = assert_raises(ArgumentError, "#{name} built #{front_end}") { built_program(front_end, &game) }
-        assert_match(/takes no block/, error.message, "#{name} built #{front_end}")
-      end
+      error = assert_raises(ArgumentError, "#{name} built") { built_program(:compiled, &game) }
+      assert_match(/takes no block/, error.message, "#{name} built")
     end
   end
 

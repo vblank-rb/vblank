@@ -5,13 +5,13 @@ require "ruby_answers"
 
 # An `every` or `after` reached more than once in a pass keeps a count for each copy of the code that reaches it, not one for
 # the line. A `func` is one copy, so its timer is one however often it is called.
-# A repeat of a loop or a lambda called twice is a copy each, as on today's front end: so `[a, b].each { |part|
+# A repeat of a loop or a lambda called twice is a copy each,, as in Ruby: so `[a, b].each { |part|
 # every(30) { part.blink } }` blinks both parts.
 class TestTimersReachedTwice < Minitest::Test
   include RubyAnswers
 
   def test_every_in_a_counted_loop_counts_once_for_each_round
-    agrees("3.times { every(2) }", reads: %i[m], passes: 4, on: BOTH) do
+    agrees("3.times { every(2) }", reads: %i[m], passes: 4) do
       m = 0
       game_loop do
         3.times { every(2) { m += 1 } }
@@ -20,7 +20,7 @@ class TestTimersReachedTwice < Minitest::Test
   end
 
   def test_after_in_a_counted_loop_counts_once_for_each_round
-    agrees("3.times { after(2) }", reads: %i[m], passes: 4, on: BOTH) do
+    agrees("3.times { after(2) }", reads: %i[m], passes: 4) do
       m = 0
       game_loop do
         3.times { after(2) { m += 1 } }
@@ -29,7 +29,7 @@ class TestTimersReachedTwice < Minitest::Test
   end
 
   def test_every_in_a_func_called_twice_is_the_one_timer_the_func_has
-    agrees("func with every, called twice", reads: %i[m], passes: 5, on: BOTH) do
+    agrees("func with every, called twice", reads: %i[m], passes: 5) do
       m = 0
       func(:tick) { every(2) { m += 1 } }
       game_loop do
@@ -40,7 +40,7 @@ class TestTimersReachedTwice < Minitest::Test
   end
 
   def test_every_in_a_lambda_called_twice_has_a_count_for_each_call
-    agrees("lambda with every, called twice", reads: %i[m], passes: 5, on: BOTH) do
+    agrees("lambda with every, called twice", reads: %i[m], passes: 5) do
       m = 0
       tick = -> { every(2) { m += 1 } }
       game_loop do
