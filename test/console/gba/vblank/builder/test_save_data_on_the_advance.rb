@@ -95,7 +95,7 @@ module SaveDataOnTheAdvanceGames
           state[:speed] = 7
           settings_record[0].save
         end
-        copies.times { |n| shown[n] = files[n].peek(state[:hearts]) }
+        copies.times { |n| shown[n].store!(files[n].peek(state[:hearts])) }
         kept_speed = settings_record[0].peek(state[:speed])
       end
     end
