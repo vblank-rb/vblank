@@ -502,4 +502,38 @@ class TestPlainRubyAnswersMoved < Minitest::Test
 
     assert_equal [10, 10, 4], [player[:seen], player[:sided], player.list(:other).first]
   end
+
+  def test_the_spaceship_of_game_numbers_gives_minus_one_zero_or_one
+    player = played(frames: 2) do
+      a = 3
+      b = 7
+      before = 9
+      after = 9
+      same = 9
+      first = 0
+      game_loop do
+        a += 0
+        before = a <=> b
+        after = b <=> a
+        same = a <=> 3
+        first = [b, a].sort.first
+      end
+    end
+
+    assert_equal [-1, 1, 0, 3], [player[:before], player[:after], player[:same], player[:first]]
+  end
+
+  def test_shift_and_pop_answer_a_branch_and_leave_the_rest
+    player = played(frames: 1) do
+      queue = [5, 6, 7]
+      taken = 0
+      second = 0
+      game_loop do
+        taken = queue.empty? ? 0 : queue.shift
+        second = if queue.empty? then 0 else queue.pop end
+      end
+    end
+
+    assert_equal [5, 7, [6]], [player[:taken], player[:second], player.list(:queue)]
+  end
 end
