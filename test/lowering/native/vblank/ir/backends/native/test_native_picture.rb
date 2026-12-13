@@ -1327,13 +1327,11 @@ end
       fence = layer(:fence) { background :posts, tiles: :posts, map: ["#" * 32] * 32 }
       kite = layer(:actors) { sprite :kite, at: [226, 70] }
       n = 0
-      size = 1.0
       game_loop do
         ground.scroll_by 1, 2
         fence.scroll_by(-3, 0)
         kite.turn(-29)
-        size += 0.125
-        kite.scale size
+        kite.scale += 0.125
         kite.move :left, by: 6
         n += 1
       end

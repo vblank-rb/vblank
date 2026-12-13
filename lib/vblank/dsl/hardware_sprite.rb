@@ -437,6 +437,12 @@ module VBlank
         self
       end
 
+      # Sets the size, so `coin.scale += 0.1` reads as Ruby reads it: the size now plus a tenth.
+      def scale=(size)
+        scale(size)
+        size
+      end
+
       # The size variable as a handle. It carries a fraction, so `scale.approach! 2.0, 0.1`
       # and `scale * 2` mean what they read as.
       def scale_value # :nodoc:
