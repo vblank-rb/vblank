@@ -21,6 +21,22 @@ class TestKnownSizes < Minitest::Test
     Build.program(Build.list_new(:xs, 4), *others, Build.loop_(Build.wait_vblank, *main_flow))
   end
 
+  # The turn number of a counted loop is 0 or more inside it, so a divide that rounds down of the
+  # turn number is the plain divide there, and stays as it is where the lines of the loop write it.
+  def test_a_divide_of_the_turn_number_of_a_counted_loop_is_plain
+    rounded = ->(index) { Build.binop(:/, Build.binop(:-, Build.var_ref(index), Build.binop(:%, Build.var_ref(index), Build.int(20))), Build.int(20)) }
+    plain = game(Build.repeat(Build.int(84), :turn, Build.set(:row, rounded.call(:turn))))
+    written = game(Build.repeat(Build.int(84), :turn, Build.set(:turn, Build.int(-5)), Build.set(:row, rounded.call(:turn))))
+    [plain, written].each do |tree|
+      outside = VBlank::IR::UnneededCopies.names_outside_main_flow(tree)
+      VBlank::IR::KnownSizes.drop!(tree, outside, fraction_var: ->(_name) { false }, prove: ->(&proof) { proof.call },
+                                                  prove_floors: ->(&proof) { proof.call })
+    end
+
+    assert_equal [:/, :var_ref], [plain.walk.find { |node| node.kind == :set && node.var == :row }.value].map { |value| [value.op, value.lhs.kind] }.first
+    assert_equal :-, written.walk.find { |node| node.kind == :set && node.var == :row }.value.lhs.op
+  end
+
   def test_the_second_of_two_reads_of_an_end_needs_no_check
     tree = game(not_empty_check, not_empty_check)
 

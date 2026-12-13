@@ -271,7 +271,20 @@ module VBlank
           effects = effects_of(statement.children)
           known.forget(effects && Effects.new(variables: [*effects.variables, statement.index], lists: effects.lists))
           write_plain_divides(statement, known, except: %i[count]) if @context.prove_floors
-          lines(statement.children, known.dup)
+          inside = known.dup
+          note_turn_range(statement, inside, effects)
+          lines(statement.children, inside)
+        end
+
+        # Inside a counted loop of a count written in the program, whose lines never write the turn
+        # number, the turn number is from 0 up to the count less one.
+        def note_turn_range(statement, known, effects)
+          count = statement.count
+          index = statement.index
+          return unless effects && count.kind == :int && count.value.positive? && !effects.variables.include?(index)
+          return if !tracked?(index) || @context.fraction_var.call(index)
+
+          known.variables[index] = [0, count.value - 1]
         end
 
         # A line this does not follow: what it may write is forgotten, and the lines it holds are followed as routines of
