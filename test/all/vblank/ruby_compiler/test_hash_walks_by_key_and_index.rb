@@ -56,4 +56,31 @@ class TestHashWalksByKeyAndIndex < Minitest::Test
       end
     end
   end
+  def test_each_key_with_an_index_counted_from_a_number
+    agrees("each_key.with_index", reads: %i[total], passes: 3, on: COMPILER) do
+      total = 0
+      n = 0
+      prices = { apple: 3, pear: 5 }
+      game_loop do
+        n += 1
+        total = 0
+        prices.each_key.with_index(10) { |name, at| total += (prices[name] * at) + n }
+      end
+    end
+  end
+
+  def test_each_key_writing_a_hash_the_game_keeps
+    agrees("each_key writes", reads: %i[apple pear], passes: 3, on: COMPILER) do
+      apple = pear = 0
+      n = 0
+      prices = { apple: 3, pear: 5 }
+      shown = { apple: 0, pear: 0 }
+      game_loop do
+        n += 1
+        prices.each_key { |name| shown[name] = prices[name] + n }
+        apple = shown[:apple]
+        pear = shown[:pear]
+      end
+    end
+  end
 end

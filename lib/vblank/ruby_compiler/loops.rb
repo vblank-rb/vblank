@@ -833,7 +833,7 @@ module VBlank
       def with_index_call?(node)
         node.name == :with_index && node.receiver.respond_to?(:arguments) && node.receiver.arguments.nil? &&
           (enumerator_of?(node.receiver, :each) || enumerator_of?(node.receiver, :each_byte) ||
-           enumerator_of?(node.receiver, :each_char))
+           enumerator_of?(node.receiver, :each_char) || enumerator_of?(node.receiver, :each_key))
       end
 
       # Is +node+ `range.step(n).each { ... }` or `from.step(to, by).each { ... }`: the walk
@@ -867,6 +867,13 @@ module VBlank
             refuse_not_built!(node, "`#{node.receiver.name}` on #{Kinds::Variable.class_words(walked)}")
           end
           walked = (node.receiver.name == :each_byte ? walked.bytes : walked.chars).freeze
+        end
+        if node.receiver.name == :each_key
+          unless walked.instance_of?(Hash) && known_hash?(walked)
+            refuse_not_built!(node, "`each_key` on #{Kinds::Variable.class_words(walked)}")
+          end
+          refuse_gained_keys!(node, walked, "`each_key`")
+          walked = walked.keys.freeze
         end
         return walk_array(node, walked, :each_with_index, node.block, index_from: offset) if walked.is_a?(ArrayRoom)
 
