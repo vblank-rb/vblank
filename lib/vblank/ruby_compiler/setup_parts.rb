@@ -64,7 +64,7 @@ module VBlank
         @marker = marker
         @rebinds = []
         @item_rebinds = []
-        watches = watches_by_line
+        watches = watches_on_event_lines(setup, watches_by_line)
         traces = watches.map do |lineno, (finishing, starting, setting)|
           # A line with a block on it is seen again for each round of the block: its first sight
           # is the one that notes the numbers set.
@@ -79,6 +79,18 @@ module VBlank
         yield
       ensure
         traces&.each(&:disable)
+      end
+
+      # +watches+ moved to the lines of +setup+ where Ruby reports a line. A statement that starts
+      # on a line of its own holding no work, such as `declare = {` over a hash of lambdas, is
+      # reported at the line of its first element; a watch on the first line would never attach.
+      def watches_on_event_lines(setup, watches)
+        points = RubyVM::InstructionSequence.of(setup).trace_points
+        event_lines = points.filter_map { |line, event| line if event == :line }.sort
+        watches.each_with_object(Hash.new { |hash, lineno| hash[lineno] = [[], [], []] }) do |(lineno, found), moved|
+          at = event_lines.find { |event_line| event_line >= lineno } || lineno
+          found.each_with_index { |names, part| moved[at][part].concat(names) }
+        end
       end
 
       # Runs the block with the lines of +proc+, a Proc of the game's that setup runs
