@@ -578,13 +578,15 @@ module VBlank
         iterate(node, node.receiver ? taken(receiver_value(node, node.name)) : @self)
       end
 
-      # Is +node+ `tap` given a block, on an object the game made?
+      # Is +node+ `tap` given a block, on an object the game made or a number?
       def tap_of_object?(node, receiver)
-        node.name == :tap && receiver.is_a?(Kinds::Made) && core_method?(receiver, :tap, Kernel)
+        node.name == :tap && (receiver.is_a?(Kinds::Made) || receiver.is_a?(Numeric) || receiver.is_a?(DSL::Value)) &&
+          core_method?(receiver, :tap, Kernel)
       end
 
-      # `object.tap { |it| ... }` at +node+, on an object the game made: the block walked
-      # once, handed the object, which is the answer, so what it changes shows through every name.
+      # `object.tap { |it| ... }` at +node+, on an object the game made or a number: the block
+      # walked once, handed the object, which is the answer, so what it changes shows through every
+      # name.
       def tapped(node, object, block)
         refuse_not_built!(node, "`tap` given arguments") if node.arguments
         given = own_block_at(block, :tap)

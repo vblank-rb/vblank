@@ -327,4 +327,179 @@ class TestPlainRubyAnswersMoved < Minitest::Test
 
     assert_equal [-3, 3], [player[:low], player[:high]]
   end
+
+  # `tap` hands the number to the block and answers the number; the block's changes stay.
+  def test_tap_on_a_number_runs_its_block_once_inside_a_branch
+    counted = lambda do |written|
+      player = played(frames: written) do
+        hp = 5
+        seen = 0
+        game_loop do
+          n = 0
+          list = [1, 2, 3]
+          if hp > 3
+            0.tap { n += 10 }
+            list.each { |item| n += item }
+          end
+          seen = n
+          hp -= 3
+        end
+      end
+      player[:seen]
+    end
+
+    assert_equal [16, 0], [counted.call(1), counted.call(2)]
+  end
+
+  def test_tap_answers_the_number_it_was_given
+    player = played(frames: 1) do
+      got = 0
+      bumped = 0
+      game_loop do
+        got = 7.tap { |number| bumped = number + 1 }
+      end
+    end
+
+    assert_equal [7, 8], [player[:got], player[:bumped]]
+  end
+
+  # A name set from an item holds the number read then. A method that moves the place on
+  # afterward, with the place an Array of one number the game changes, leaves it.
+  class PlaceMover
+    def move_on(place) = place[0] += 1
+  end
+
+  def test_a_name_set_from_an_item_keeps_it_when_a_method_moves_the_place_on
+    player = played(frames: 2) do
+      def bump(place) = place[0] += 1
+      packed = [10, 20, 30]
+      at = [0]
+      seen = 0
+      game_loop do
+        at[0] = 0
+        flags = packed[at[0]]
+        bump(at)
+        seen = flags
+      end
+    end
+
+    assert_equal [10, 1], [player[:seen], player.list(:at).first]
+  end
+
+  def test_a_name_set_from_an_item_keeps_it_when_an_objects_method_moves_the_place_on
+    player = played(frames: 2) do
+      mover = PlaceMover.new
+      packed = [10, 20, 30]
+      at = [0]
+      seen = 0
+      game_loop do
+        at[0] = 0
+        flags = packed[at[0]]
+        mover.move_on(at)
+        seen = flags
+      end
+    end
+
+    assert_equal [10, 1], [player[:seen], player.list(:at).first]
+  end
+
+  # `f` set inside the line holds the 10 read before the call later in the line moves the place
+  # on, so the line adds 10, 0 and 10.
+  def test_a_name_set_inside_a_line_keeps_it_when_a_call_later_in_the_line_moves_the_place_on
+    player = played(frames: 2) do
+      def bump(place)
+        place[0] += 1
+        0
+      end
+      packed = [10, 20, 30]
+      at = [0]
+      total = 0
+      game_loop do
+        at[0] = 0
+        total = (f = packed[at[0]]) + bump(at) + f
+      end
+    end
+
+    assert_equal [20, 1], [player[:total], player.list(:at).first]
+  end
+
+  # A method that moves the place on before it reads its argument still reads the number the
+  # argument was set to.
+  def test_a_name_handed_to_a_method_keeps_its_number_when_the_method_moves_its_source_first
+    player = played(frames: 2) do
+      def bump_then_give(place, item)
+        place[0] += 1
+        item
+      end
+      packed = [10, 20, 30]
+      at = [0]
+      seen = 0
+      game_loop do
+        at[0] = 0
+        item = packed[at[0]]
+        seen = bump_then_give(at, item)
+      end
+    end
+
+    assert_equal [10, 1], [player[:seen], player.list(:at).first]
+  end
+
+  # `held` is set on one side of an `if` in the first round of a loop, before a call moves the
+  # place on; the second round reads it on the other side and gets the 10.
+  def test_a_name_set_on_one_round_keeps_its_number_on_the_other_side_of_an_if_next_round
+    player = played(frames: 2) do
+      def bump(place) = place[0] += 1
+      packed = [10, 20, 30]
+      at = [0]
+      seen = 0
+      game_loop do
+        at[0] = 0
+        round = 0
+        held = 0
+        while round < 2
+          if round == 0
+            held = packed[at[0]]
+            bump(at)
+          else
+            seen = held
+          end
+          round += 1
+        end
+      end
+    end
+
+    assert_equal 10, player[:seen]
+  end
+
+  # Calls that cannot move the place `flags` was read from leave it: a method that writes nothing,
+  # a routine that writes another name, an object's method handed another place, and a method that
+  # moves it on the other side of an `if` from the read.
+  def test_a_name_read_across_calls_that_cannot_change_it_keeps_its_number
+    player = played(frames: 2) do
+      def tile_of(code) = code + 1
+      def bump(place) = place[0] += 1
+      mover = PlaceMover.new
+      packed = [10, 20, 30]
+      at = [0]
+      other = [0]
+      seen = 0
+      sided = 0
+      func(:step_other) { other[0] += 1 }
+      game_loop do
+        flags = packed[at[0]]
+        tile_of(3)
+        call :step_other
+        mover.move_on(other)
+        seen = flags
+        held = packed[at[0]]
+        if other[0] > 100
+          bump(at)
+        else
+          sided = held
+        end
+      end
+    end
+
+    assert_equal [10, 10, 4], [player[:seen], player[:sided], player.list(:other).first]
+  end
 end
