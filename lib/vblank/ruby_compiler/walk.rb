@@ -431,7 +431,7 @@ module VBlank
         if slot.nil? && given.is_a?(DSL::Value) && given.handle? && node.is_a?(Prism::LocalVariableWriteNode) &&
            node.value.is_a?(Prism::CallNode) && node.value.receiver
           taken[name] = given.name
-        elsif slot && taken.key?(name)
+        elsif taken.key?(name)
           @builder.record_handed_name_write(name, taken.delete(name), source: place(node))
         end
       end
