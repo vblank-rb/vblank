@@ -792,7 +792,18 @@ module VBlank
           # A `var` given a Symbol holds a state name; its local is written with Symbols.
           if start.is_a?(DSL::Value) && start.handle?
             # The names its `var` line gave it are names it holds, as one a line writes later is.
-            start.names&.names&.each { |held| builder.state_names.note(start.name, held) }
+            start.names&.names&.each_with_index do |held, at|
+              builder.state_names.note(start.name, held)
+              # The `var` line numbered its names from 0, as the game's Symbols are numbered, so the
+              # number it starts at is the one the compiler gives its name. A Symbol numbered before
+              # it would put them out of step, and the game would start in another state than the
+              # one the line names.
+              next if builder.state_number(held, place) == at
+
+              raise Refused.not_built_yet(
+                place, "A `var` line that names states (`var :mode, :title`) after another Symbol is kept"
+              )
+            end
             return new(builder, start, start.names ? :state : Kinds.of(start))
           end
 
