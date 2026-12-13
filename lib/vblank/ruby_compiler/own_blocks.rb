@@ -172,11 +172,11 @@ module VBlank
       private
 
       # The call at +node+ of a method of the game's own on +receiver+, given the block +block+, or NOT_A_PART.
-      def own_method_with_block(node, receiver, block, name: node.name)
+      def own_method_with_block(node, receiver, block, name: node.name, given: nil)
         method = own_method(receiver, name) or return Methods::NOT_A_PART
         return hidden_method_stop(node, receiver, method) if hidden_from?(node, receiver, method)
 
-        arguments, keywords = arguments(node)
+        arguments, keywords = given || arguments(node)
         ready_locals_of!(node, block)
         in_called_walk(node, Source.method_tree(method, called_at: place(node), made_by: made_by_word(receiver, method)), nil, receiver, arguments, keywords) do |walk, given, given_keywords|
           walk.call_method_with_block(given, node, block, wanted: answer_wanted?(node, method), keywords: given_keywords)

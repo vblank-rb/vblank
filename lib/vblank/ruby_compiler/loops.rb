@@ -609,13 +609,18 @@ module VBlank
       end
 
       # The items the `each` of +part+ yields, as an Array: its `each` walked once, handed a block
-      # that collects what it yields. The methods of Enumerable are then asked of that Array, as
-      # Ruby asks them of what `each` yields. The `each` runs to its end before the block of the
-      # method runs, where Ruby interleaves them; the two differ only where the block changes what
-      # `each` reads.
+      # that collects what it yields. The methods of Enumerable are then asked of that Array.
+      #
+      # Ruby runs the method's block inside `each`, and stops `each` where the method is done
+      # (`find`, `first`, `any?`). Collecting first gives the same answer only where `each` writes
+      # nothing the game plays, so an `each` that records anything (a count, a field) is refused.
       def collect_part_items(node, part)
+        mark = @builder.statement_mark
         collecting = own_block_at(node, :each).with(items: [])
-        catch(collecting.broken) { own_method_with_block(node, part, collecting, name: :each) }
+        catch(collecting.broken) { own_method_with_block(node, part, collecting, name: :each, given: [[], {}]) }
+        if @builder.recorded_since?(mark)
+          refuse_not_built!(node, "`#{node.name}` of a part whose `each` changes something as it runs,")
+        end
         collecting.items
       end
 

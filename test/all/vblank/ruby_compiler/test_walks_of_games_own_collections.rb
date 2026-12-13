@@ -96,4 +96,14 @@ class TestWalksOfGamesOwnCollections < Minitest::Test
       game_loop { any = 1 if floors.any? { |floor| floor > 25 } }
     end
   end
+  def test_methods_of_enumerable_given_an_argument
+    agrees("include? count(x)", reads: %i[has many], passes: 2, on: COMPILER) do
+      has = many = 0
+      floors = YieldingFloorsStore.new(10, 20, 20)
+      game_loop do
+        has = 1 if floors.include?(20)
+        many = floors.count(20)
+      end
+    end
+  end
 end
