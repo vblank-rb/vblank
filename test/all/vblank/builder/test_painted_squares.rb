@@ -112,8 +112,8 @@ class TestPaintedSquares < Minitest::Test
         fill_rect 8, 16, 2, 8, :red
         fill_rect 10, 16, 2, 8, :orange
       end
-      game_loop { call({ 0 => :outer }, number: :state) }
       inner = 0
+      game_loop { call({ 0 => :outer }, number: :state) }
     end
     b.finalize_program
     b.program

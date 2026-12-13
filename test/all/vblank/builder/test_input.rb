@@ -23,8 +23,6 @@ module InputGames
     builder.instance_eval do
       screen :tiled, backdrop: :black
       presses = var :presses, 0
-      before_the_loop = var :before_the_loop, 0
-      before_the_loop = 1 if pressed(:start)
       game_loop { presses += 1 if pressed(:start) }
     end
     builder.finalize_program
@@ -99,7 +97,21 @@ class TestInput < Minitest::Test
   def test_a_button_held_from_power_on_is_one_press_on_both_backends
     program = counting_presses
     played = game_player.hold(:start).run(program, frames: 6)
-    assert_equal [1, 0], [played[:presses], played[:before_the_loop]]
+    assert_equal 1, played[:presses]
+  end
+
+  # A press asked about above the loop (setting up) has no frame to read: the compiler refuses it.
+  def test_a_press_asked_above_the_game_loop_is_refused
+    error = assert_raises(VBlank::RubyCompiler::Refused) do
+      Builder.new.instance_eval do
+        screen :tiled, backdrop: :black
+        before_the_loop = var :before_the_loop, 0
+        before_the_loop = 1 if pressed(:start)
+        game_loop { halt }
+      end
+    end
+
+    assert_match(/above the game loop/, error.message)
   end
 
   def test_any_button_is_held_and_pressed_on_both_backends

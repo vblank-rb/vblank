@@ -85,21 +85,29 @@ class TestTextWithNumbers < Minitest::Test
     assert_equal by_hand, turned
   end
 
-  # Text holding a number the game works out has no letters while building, so anything but
-  # drawing it is refused.
-  def test_text_with_a_game_number_used_as_a_string_is_refused
-    error = assert_raises(VBlank::DSL::PlainRuby::Refused) do
-      strip_after(1) do
-        screen :bitmap
-        hp = 3
-        game_loop do
-          hp += 1
-          label = "HP #{hp}"
-          draw_text label.upcase, 10, 10, :white
-        end
+  # Text holding a number the game works out, put through a String method, draws as the words
+  # with the number in them do: the compiler works the text out as the game plays.
+  def test_text_with_a_game_number_used_as_a_string_draws_as_the_words_do
+    worked = strip_after(3) do
+      screen :bitmap
+      hp = 3
+      game_loop do
+        clear_screen :black
+        hp += 1
+        label = "HP #{hp}"
+        draw_text label.upcase, 10, 10, :white
+      end
+    end
+    by_hand = strip_after(3) do
+      screen :bitmap
+      hp = 3
+      game_loop do
+        clear_screen :black
+        hp += 1
+        draw_text "HP #{hp}", 10, 10, :white
       end
     end
 
-    assert_match(/draw_text/, error.message)
+    assert_equal by_hand, worked
   end
 end
