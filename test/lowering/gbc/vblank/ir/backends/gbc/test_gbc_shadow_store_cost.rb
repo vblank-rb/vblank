@@ -44,9 +44,9 @@ class TestGBCShadowStoreCost < Minitest::Test
   # in the shadow's cost by the rows between them, whatever the fixed cost of a put-up is.
   #
   # The tall put-up is 16 rows and not more: measured every 4 rows from 4 to 24, each step of 4
-  # costs exactly 4 rows (1320 cycles) up to 16, and the steps past 16 read 3 cycles a row high
-  # and then 14 low, with the copy's own instructions unchanged. The tall put-up stays where the
-  # steps are exact.
+  # costs exactly 4 rows (1320 cycles) up to 16. The readings past 16 are short by a fraction of
+  # a put-up that falls in the measuring window, not a change in the copy, whose instructions
+  # are the same. The tall put-up stays where the steps are exact.
   ROW_CYCLES = 2 * 165
   TALL_ROWS = 16
   SHORT_ROWS = 8

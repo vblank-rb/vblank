@@ -87,9 +87,13 @@ class TestGBCCellPlaceCost < Minitest::Test
   # INC HL 2, LD A,L 1, AND A,31 2, CP A,size 2 and JR NZ 3 (2 on a row's last cell): 18, 359 a row
   # of 20. A row ends with two marks, each PUSH HL 4, an address 3 + 2 (or DEC HL 2), CALL 6, the
   # mark 45 and POP HL 3, then LD C 2, the test for the last row 6 and the step to the next row
-  # 3 + 2 + 4: 499. So 20 cells more, one more row, cost 499, which is 24.95 a cell. (Counts of 140
-  # and 180 read 4 to 6 cycles over with the same code, which is not explained; 100 and 120 are
-  # exact.) The pass is
+  # 3 + 2 + 4: 499. So 20 cells more, one more row, cost 499, which is 24.95 a cell. The test
+  # for the last row compares the low byte of HL first, and a row 8 rows before the last has the
+  # same low byte (a row is 32 bytes, so the low byte repeats every 8): that row falls through to
+  # LD A,H 1, CP A 2 and JR Z not taken 2 where the others took the first JR NZ (3 against 2
+  # not taken), 4 cycles more. 180 cells, 9 rows, has one such row. A count of 140 reads 6 cycles
+  # over what 499 a row gives, from the seventh row on, and that is not explained: no row before
+  # the last shares its low byte there. The pass is
   # read as the game loop's share of the frame it ran in and the runtime's rt_shadow_mark (the
   # profiler's own split by routine); the copies of the rows to video memory are other routines,
   # run in the frames after, and are not in it.
@@ -97,6 +101,14 @@ class TestGBCCellPlaceCost < Minitest::Test
   ROW_OF_20_CYCLES = 499
   ROWS_MORE = (CELLS_MORE - CELLS) / 20
   MARGIN_CYCLES_A_CELL = 0.1
+
+  # 160 cells, 8 rows, to 180, 9: the ninth row's test matches the first row's low byte, 4 cycles.
+  def test_a_row_ending_with_a_low_byte_an_earlier_row_has_costs_four_cycles_more
+    more = pass_cycles(cells_game(true, shadow: true, cells: 180))
+    fewer = pass_cycles(cells_game(true, shadow: true, cells: 160))
+
+    assert_in_delta ROW_OF_20_CYCLES + 4, more - fewer, MARGIN_CYCLES_A_CELL * 20
+  end
 
   def test_a_cell_of_a_stepped_loop_on_the_shadow_costs_the_stores_and_the_marks_of_its_row
     more = pass_cycles(cells_game(true, shadow: true, cells: CELLS_MORE))
