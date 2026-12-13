@@ -345,6 +345,10 @@ module VBlank
         test/all/vblank/effects/packs
         test/all/vblank/ir/backends/reference
         test/all/vblank/live
+        test/all/vblank/dsl/test_show_map.rb
+        test/all/vblank/dsl/test_viewer.rb
+        test/all/vblank/dsl/test_value_bit_tests.rb
+        test/all/vblank/dsl/test_dsl_expression.rb
         test/console/gba/vblank/builder/test_background_layers_on_the_advance.rb
         test/console/gba/vblank/builder/test_background_tile_sets_on_the_advance.rb
         test/console/gba/vblank/builder/test_bigger_pixels_camera_on_the_advance.rb
