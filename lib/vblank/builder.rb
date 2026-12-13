@@ -469,7 +469,12 @@ module VBlank
 
     # Records that the list +name+ is an Array the game makes again each time its line runs, so the
     # build warns that it is empty again every pass (IR::Guardrails::Checks::ListInLoop).
-    def note_array_made_each_pass(name) = @arrays_made_each_pass << name # :nodoc:
+    #
+    # An Array made under a test (`q = Array.new(3) if m == 1`) is made on the passes that pass the
+    # test, which is not every pass, so it is not noted.
+    def note_array_made_each_pass(name) # :nodoc:
+      @arrays_made_each_pass << name unless @container_stack.any? { |node| %i[if else].include?(node.kind) }
+    end
 
     # The names of the lists that are Arrays made as the game plays (#note_array_made_each_pass).
     def arrays_made_each_pass = @arrays_made_each_pass.dup.freeze # :nodoc:

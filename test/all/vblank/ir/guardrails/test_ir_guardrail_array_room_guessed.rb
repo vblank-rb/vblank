@@ -70,6 +70,22 @@ class TestIRGuardrailArrayRoomGuessed < Minitest::Test
     assert_match(/is made again, empty, every frame/, said)
   end
 
+  # Made on the passes that pass its test only, so it is not made again on every pass.
+  def test_an_array_made_under_a_test_in_the_loop_is_not_said_to_be_made_every_frame
+    said = build_warnings do
+      screen :bitmap
+      q = Array.new(capacity: 4)
+      m = 0
+      game_loop do
+        m += 1
+        q = Array.new(capacity: 4) if m == 1
+        q << 1 if q.size < 4
+      end
+    end
+
+    refute_match(/made again, empty, every frame/, said)
+  end
+
   def test_a_room_the_game_set_and_an_array_nothing_adds_to_say_nothing
     said = build_warnings do
       screen :bitmap
