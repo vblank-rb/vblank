@@ -16,6 +16,8 @@ module VBlank
       DIRECTORIES = %w[
         test/all
         test/all/tools
+        test/shell_screen_tests.rb
+        test/all/vblank/builder/test_shell_screens.rb
         test/all/vblank/builder/test_tiled_text.rb
         test/all/vblank/builder/test_scene_class_form.rb
         test/all/vblank/builder/test_text_missing_character.rb
@@ -322,9 +324,10 @@ module VBlank
       end
 
       def instance_exec(*given, &block)
-        return super unless test_block?(block)
+        # A block handed arguments is not settled: it would be built with nil for them.
+        return super unless given.empty? && test_block?(block)
 
-        super(*given, &settled(block))
+        super(&settled(block))
       end
 
       # +block+ as a game: built until the compiler knows each place it writes, as a game's is (a
