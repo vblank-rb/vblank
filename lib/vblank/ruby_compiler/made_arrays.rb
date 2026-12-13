@@ -144,6 +144,10 @@ module VBlank
         @kind = kind || (:number if or_nil?)
         @list = @absent = nil
         @slot_lists = []
+        @words = []
+        @handles = []
+        @words_consumed = false
+        @words_being_read = 0
         @made = []
         @pushes = []
         @full_stops = []
