@@ -1445,9 +1445,10 @@ module PackGames
 
     # A game of the poses :first (a frame of bank 1) and :second (a frame of bank 2), each given
     # the size of its two pieces, and whatever the block, run on the builder, declares.
-    private def poses_in_bank_colors(folder, options, &more)
+    # +each_pass+, where given, is run in each pass of the game loop: a pool's walk is game code of a pass.
+    private def poses_in_bank_colors(folder, options, each_pass: nil, &more)
       test = self
-      built_by(game_builder_of(folder, options: options) do |pack|
+      built_by(game_builder_of(folder, options: options, each_pass: each_pass) do |pack|
         test.declare_poses_for(self, pack, size: SIZE)
         instance_exec(pack, &more)
       end)
@@ -1507,12 +1508,13 @@ module PackGames
       # then follows recolor of that list.
       game(:pool_drawn_with_its_frames_list, passes: 5) do |folder, options|
         other = OTHER_LIST
-        poses_in_bank_colors(folder, options) do |_pack|
+        guards = nil
+        walk = proc { guards.each { |guard| guard.draw_with colors_name_of(:second) } }
+        poses_in_bank_colors(folder, options, each_pass: walk) do |_pack|
           colors :other, other
           guards = pool :guard, x: 0, y: 0, capacity: 2, image: :second
           guards.spawn x: 40, y: 40
           guards.spawn x: 80, y: 40
-          guards.each { |guard| guard.draw_with colors_name_of(:second) }
           recolor :palette_2, :other
         end
       end,

@@ -614,16 +614,20 @@ class TestPackBackgroundSetCell < Minitest::Test
         notes = hidden_variable_notes
         pass = var :pass, 0
         beat = timer :beat, per_second: 4
+        beat.on_tick { world.set_cell 2, 0, pass & 1 }
         game_loop do
           wait_vblank
           pass += 1
           world.set_cell 0, 0, pass & 1
           world.set_cell 1, 0, (pass + 1) & 1
-          beat.on_tick { world.set_cell 2, 0, pass & 1 }
         end
       end
 
-      assert_equal 2, notes.length
+      # One place for the handler's line and one the loop's two lines share. Each place comes with
+      # the copy of the number it is handed, which is not counted here.
+      places = notes.select { |note| note.why == :cell_number }
+
+      assert_equal [2, 2], [places.length, places.map(&:name).uniq.length]
     end
   end
 

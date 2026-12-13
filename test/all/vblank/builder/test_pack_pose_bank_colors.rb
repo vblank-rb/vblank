@@ -121,7 +121,8 @@ module PackPoseBankColorGames
   # The same game's builder, its program made, for a test of its pack's unpacking. +tiles+ are the
   # copy's two tiles, +tile_colors+ how many colours the slot of tiles reads each as, and +platform+
   # the console whose layout the copy keeps them in.
-  private def game_builder_of(folder, options: VBlank::Cartridge::Options.new, tiles: TILES, tile_colors: 16, platform: :genesis, &declares)
+  private def game_builder_of(folder, options: VBlank::Cartridge::Options.new, tiles: TILES, tile_colors: 16, platform: :genesis,
+                              each_pass: nil, &declares)
     from = original(folder, tiles: tiles, platform: platform)
     b = Builder.new(options: options)
     test = self
@@ -129,7 +130,10 @@ module PackPoseBankColorGames
       screen :tiled
       pack = test.declare_made_up_pack(self, from, tile_colors)
       instance_exec(pack, &declares)
-      game_loop { wait_vblank }
+      game_loop do
+        wait_vblank
+        instance_exec(&each_pass) if each_pass
+      end
     end
     b.finalize_program
     b
