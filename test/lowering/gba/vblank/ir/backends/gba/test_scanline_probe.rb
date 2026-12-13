@@ -16,19 +16,18 @@ class TestScanlineProbe < Minitest::Test
   # Wait for vblank, do +fills+ full-width fills (drawing work), then sample the
   # scanline and halt. Returns the sampled scanline read back from IWRAM on the emulator.
   private def scanline_after(fills)
-    builder = Builder.new
-    builder.extend(VBlank::Builder::Debug)
-    builder.instance_eval do
-      screen :bitmap
-      sample = var :sample, 0
-      wait_vblank
-      fills.times { |i| fill_rect 0, i % 100, 240, 1, :red }
-      sample = read_scanline
-      halt
-    end
-    builder.finalize_program
+    # Hand-built, since read_scanline is no verb of a game (only Builder::Debug has it).
+    red = VBlank::Graphics::Color.resolve(:red)
+    program = Build.program(
+      Build.screen(:bitmap),
+      Build.set(:sample, Build.int(0)),
+      Build.wait_vblank,
+      *Array.new(fills) { |i| Build.fill_rect(0, i % 100, 240, 1, red) },
+      Build.set(:sample, Build.read_scanline),
+      Build.halt
+    )
     backend = GBA.new
-    rom = ROM.assemble(backend.lower(builder.program), title: "SCANL", code: "BSCN", maker: "01")
+    rom = ROM.assemble(backend.lower(program), title: "SCANL", code: "BSCN", maker: "01")
     v = assert_emulator_loads_rom(rom, frames: 3, vars: backend.var_addresses)
     v.var(:sample)
   end

@@ -267,7 +267,10 @@ class TestAddressRegister < Minitest::Test
       xs = list :xs, capacity: 8
       func(:body) { xs[0] = xs[1] + xs[2] }
       k = 0
-      game_loop { call :body; k = xs[k & 7] }
+      game_loop do
+        call :body
+        k = xs[k & 7]
+      end
     end
     assert_equal 1, runs.length,
                  "four touches of one list, and its base is named once for the lot"
@@ -277,21 +280,22 @@ class TestAddressRegister < Minitest::Test
   # the address register — so with one register between them, every list touch and every
   # variable touch would take turns evicting each other.
   def test_a_collection_and_a_variable_do_not_push_each_other_out
-    program = lambda { |b|
-      b.instance_eval do
-        screen :bitmap
-        xs = list :xs, capacity: 8
-        a = 1
-        func(:body) { a = xs[0] + a; xs[1] = a }
-        k = 0
-        game_loop { call :body; k = xs[k & 7] }
+    program = proc do
+      screen :bitmap
+      xs = list :xs, capacity: 8
+      a = 1
+      func(:body) { a = xs[0] + a; xs[1] = a }
+      k = 0
+      game_loop do
+        call :body
+        k = xs[k & 7]
       end
-    }
-    runs = list_base_runs_in(:body) { program.call(self) }
+    end
+    runs = list_base_runs_in(:body, &program)
     assert_equal 1, runs.length, "the list's base survives the variable work between the two touches"
 
     gba = GBA.new
-    gba.lower(dsl_program { program.call(self) })
+    gba.lower(dsl_program(&program))
     bases = gba.code[gba.func_ranges.fetch(:body)].scan(BASE_LOAD).length
     assert_equal 1, bases, "and the variables' base survives the list work between ITS two touches"
   end
