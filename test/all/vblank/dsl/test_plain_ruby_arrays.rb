@@ -530,7 +530,7 @@ class TestPlainRubyArrays < Minitest::Test
 
   # Ruby sorts and compares with `<=>`, which needs its answer while building.
   def test_comparing_game_numbers_with_the_spaceship_is_refused
-    error = assert_raises(VBlank::DSL::PlainRuby::Refused) do
+    error = assert_raises(VBlank::RubyCompiler::Refused) do
       played(frames: 1) do
         a = 3
         b = 7
@@ -576,7 +576,7 @@ class TestPlainRubyArrays < Minitest::Test
 
   # Ruby's `clamp` and `max_by` ask `<=>` while building, which a game number cannot answer.
   def test_the_spaceship_asked_by_clamp_or_max_by_is_refused
-    clamped = assert_raises(VBlank::DSL::PlainRuby::Refused) do
+    clamped = assert_raises(VBlank::RubyCompiler::Refused) do
       played(frames: 1) do
         a = 3
         kept = 0
@@ -586,7 +586,7 @@ class TestPlainRubyArrays < Minitest::Test
         end
       end
     end
-    picked = assert_raises(VBlank::DSL::PlainRuby::Refused) do
+    picked = assert_raises(VBlank::RubyCompiler::Refused) do
       played(frames: 1) do
         a = 3
         kept = 0
@@ -604,7 +604,7 @@ class TestPlainRubyArrays < Minitest::Test
   # gem) is refused too: only making a Range gets an answer.
   def test_the_spaceship_asked_by_any_other_ruby_code_is_refused
     ordered = ->(x, y) { x <=> y } # written outside the game block, so never rewritten
-    error = assert_raises(VBlank::DSL::PlainRuby::Refused) do
+    error = assert_raises(VBlank::RubyCompiler::Refused) do
       played(frames: 1) do
         a = 3
         kept = 0

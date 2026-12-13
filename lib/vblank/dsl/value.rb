@@ -563,11 +563,15 @@ module VBlank
       # `<=>`, so two frames are read.
       #++
       def <=>(_other)
-        return 0 if caller_locations(1, 2).any? { |frame| frame.label == "Range#initialize" }
+        frames = caller_locations(1, 2)
+        return 0 if frames.any? { |frame| frame.label == "Range#initialize" }
 
-        raise PlainRuby::Refused, "`<=>` compares two numbers while the game is built, and this number is worked out " \
-                                  "as the game plays. To fix this, compare with `<`, `>` or `==`, or use `max` or " \
-                                  "`min`.#{at_dsl_line}"
+        asker = frames.find { |frame| frame.label != "Integer#<=>" }
+        return 0 if asker && RubyCompiler::Source.range_written_at?(asker.absolute_path, asker.lineno)
+
+        raise RubyCompiler::Refused, "`<=>` compares two numbers while the game is built, and this number is worked out " \
+                                      "as the game plays. To fix this, compare with `<`, `>` or `==`, or use `max` or " \
+                                    "`min`.#{at_dsl_line}"
       end
 
       # `self <=> other` as a number the game works out as it plays: 1, 0 or -1, as Ruby's.

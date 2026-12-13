@@ -248,6 +248,40 @@ module VBlank
         openings
       end
 
+      # Calls that ask their ends `<=>` for a reason of their own, so a Range on their line is not
+      # the only thing asking.
+      ASKS_ORDER = %i[<=> sort sort! sort_by sort_by! min max minmax min_by max_by clamp between? bsearch].freeze
+
+      # Is a Range written on line +lineno+ of +file+, with no call there that asks `<=>` itself?
+      # `0..span` asks its ends `<=>` with no frame of its own to tell it by (Value#<=>), so the
+      # line's tree says what asked. A line holding both is not told, and the answer is false.
+      def range_written_at?(file, lineno)
+        return false if file.nil? || !File.file?(file)
+
+        parsed = (Ractor.current[:ruby_compiler_range_lines] ||= {})
+        changed = changed_at(file)
+        kept = parsed[file]
+        return kept.last.include?(lineno) if kept&.first == changed
+
+        lines = range_lines(Prism.parse_file(file).value)
+        parsed[file] = [changed, lines]
+        lines.include?(lineno)
+      end
+
+      # The lines of a tree that hold a Range and no call of ASKS_ORDER.
+      def range_lines(program)
+        ranges = []
+        asking = []
+        queue = [program]
+        until queue.empty?
+          node = queue.shift
+          ranges << node.location.start_line if node.is_a?(Prism::RangeNode)
+          asking << node.location.start_line if node.is_a?(Prism::CallNode) && ASKS_ORDER.include?(node.name)
+          queue.concat(node.compact_child_nodes)
+        end
+        ranges - asking
+      end
+
       # Refuses game code in a file that says `using`: which method a call there reaches is for Ruby to say
       # where the call is written, and the compiler asks the object's class.
       def refuse_refinements!(file)
