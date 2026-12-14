@@ -51,6 +51,22 @@ module VBlank
       class Answer
         attr_accessor :given, :broke, :variable, :plain, :set_at_jump
 
+        # Does `next` of an enumerator that ran out leave the loop (StopIteration), so that it gives
+        # the enumerator's Array where no `break` gave a value?
+        attr_accessor :ends_by_stop
+
+        # What each `next` of an enumerator in the loop walked: how many calls of it, and how many
+        # items it has, by the Enumerator. +fresh_each_pass+ is false once one was made before the
+        # loop's pass, so that it may already be part way through.
+        attr_reader :next_calls
+        attr_accessor :fresh_each_pass, :broke_in_first_round
+
+        # Does a `break` that every round reaches come before the enumerators run out? Where it
+        # does, `next` never runs past the end, and the loop gives what `break` gave.
+        def stop_unreachable?
+          @broke_in_first_round && @fresh_each_pass && @next_calls.all? { |_, (calls, items)| calls <= items }
+        end
+
         # What the loop gives where no `break` leaves it (Otherwise), where something uses what it
         # gives.
         attr_accessor :otherwise
@@ -87,6 +103,9 @@ module VBlank
           @refusal = refusal
           @given = @variable = @set_at_jump = nil
           @broke = @plain = @in_test = @walks = false
+          @next_calls = {}.compare_by_identity
+          @fresh_each_pass = true
+          @broke_in_first_round = false
         end
       end
 
@@ -203,6 +222,7 @@ module VBlank
         else
           answer.variable = Kinds::Variable.made(@builder, :answer, given, place(node))
         end
+        frame.answer.broke_in_first_round ||= @played_depth == frame.depth + 1
         leave_round!(node, frame, :break)
       end
 
@@ -289,8 +309,22 @@ module VBlank
       def played_loop_answer(node, answer)
         return nil unless answer.variable
 
-        refuse_not_built!(node, "A loop whose `break` gives a value on one path and none on another") if answer.plain
+        if answer.plain && answer.ends_by_stop
+          refuse_stop_iteration_value!(node) unless answer.stop_unreachable?
+        elsif answer.plain
+          refuse_not_built!(node, "A loop whose `break` gives a value on one path and none on another")
+        end
         answer.variable.read
+      end
+
+      # A `loop do` at +node+ whose `break` gives a value, and that `next` of an enumerator can
+      # leave by running past the end: Ruby gives the Array the enumerator walked then.
+      def refuse_stop_iteration_value!(node)
+        raise Refused.at(place(node), "The value of this `loop do`, which is a number on some passes and an Array on others",
+                         why: "A `break` gives the loop a number. Where `next` runs past the end, Ruby gives the Array " \
+                              "the enumerator walked. A place in a game holds one kind.",
+                         fix: "To fix this, set a variable before the `break` and write `break` alone, " \
+                              "or ask the enumerator's size before `next`.")
       end
 
       # `enumerator.next` at +node+, where +enumerator+ is one setup made over an Array it wrote:
@@ -298,16 +332,25 @@ module VBlank
       # game's. Past the last item Ruby raises StopIteration: that leaves the `loop do` it is in,
       # and stops the game where it is in none.
       def enumerator_next(node, enumerator)
-        items = enumerator.size.nil? ? refuse_not_built!(node, "`next` on an Enumerator of unknown size") : enumerator.dup.to_a.freeze
+        size = enumerator.size
+        refuse_not_built!(node, "`next` on an Enumerator with no end (`cycle`)") if size == Float::INFINITY
+        items = size.nil? ? refuse_not_built!(node, "`next` on an Enumerator of unknown size") : enumerator.dup.to_a.freeze
         position = @builder.enumerator_position(enumerator)
         unless position
           position = @builder.var(@builder.reserve_free_variable_name(:enumerator_at), 0)
           @builder.note_variable_with_no_var_line(position.name)
           @builder.note_enumerator_position(enumerator, position)
+          # Made on each pass that reaches its line, an Enumerator starts at its first item there.
+          start_mark = @builder.paired_enumeration_mark(enumerator)
+          @builder.record_at(start_mark) { position.store!(0) } if start_mark
         end
         forever = @loops.reverse.find { |frame| frame.answer.forever }
         done = position >= items.size
         if forever
+          forever.answer.ends_by_stop = true
+          forever.answer.fresh_each_pass &&= !@builder.paired_enumeration_mark(enumerator).nil?
+          calls, = forever.answer.next_calls[enumerator]
+          forever.answer.next_calls[enumerator] = [calls.to_i + 1, items.size]
           done.open_branch
           @played_depth += 1
           begin

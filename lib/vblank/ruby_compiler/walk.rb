@@ -1993,7 +1993,7 @@ end
       # The items of +array+ paired with their places, which Ruby's Enumerator of `each_with_index`
       # gives in turn: noted as that Enumerator, for the `next` a game asks of it.
       def paired_items(array)
-        array.each_with_index.to_a.tap { |pairs| @builder.note_paired_enumeration(pairs) }
+        array.each_with_index.to_a.tap { |pairs| @builder.note_paired_enumeration(pairs, @builder.statement_mark) }
       end
 
       # Is +name+ the `next` of an Enumerator the game holds, or of the pairs that stand for one?
