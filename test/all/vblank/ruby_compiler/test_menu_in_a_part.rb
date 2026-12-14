@@ -17,6 +17,18 @@ class MenuPickPart
     @build.each_pass(name) { |_job| @steps += 1 }.start
   end
 
+  # A step taken once a frame, from power-on, counting in a field of the part.
+  def steps_once_a_frame
+    @steps = 0
+    @build.once_a_frame { @steps += 1 }
+  end
+
+  # A step taken on every tick of a timer the method makes, counting in a field of the part.
+  def steps_on_tick(name)
+    @steps = 0
+    @build.timer(name, per_second: 120).on_tick { @steps += 1 }
+  end
+
   # A row picked with A: 1 on the pass the press picks it, and 0 on the others.
   def picks_by_menu(name)
     picks = 0
@@ -83,5 +95,56 @@ class TestMenuInAPart < Minitest::Test
 
     assert_equal [0, 1, 0, 0], bare, "one on the pass the press picks the row, none on the others"
     assert_equal bare, picks_each_pass(bare: false)
+  end
+  # The steps after four passes of a step once a frame, written in the game or in a part method.
+  private def steps_once_a_frame_after_passes(bare:)
+    program = VBlank.game("FRAMES", consoles: [game_console], plain_ruby: :compiled) do
+      screen :bitmap
+      part = MenuPickPart.new(self)
+      steps = 0
+      if bare
+        once_a_frame { steps += 1 }
+      else
+        part.steps_once_a_frame
+      end
+      taken = 0
+      game_loop { taken = bare ? steps : part.steps }
+    end.program(console: game_console)
+    player = game_player
+    player.run(program, frames: 4)
+    player[:taken]
+  end
+
+  # The same for a timer's tick.
+  private def steps_on_tick_after_passes(bare:)
+    program = VBlank.game("TICKS", consoles: [game_console], plain_ruby: :compiled) do
+      screen :bitmap
+      part = MenuPickPart.new(self)
+      steps = 0
+      if bare
+        timer(:bare_timer, per_second: 120).on_tick { steps += 1 }
+      else
+        part.steps_on_tick(:part_timer)
+      end
+      taken = 0
+      game_loop { taken = bare ? steps : part.steps }
+    end.program(console: game_console)
+    player = game_player
+    player.run(program, frames: 4)
+    player[:taken]
+  end
+
+  def test_a_step_once_a_frame_in_a_parts_method_steps_as_the_bare_verb_does
+    bare = steps_once_a_frame_after_passes(bare: true)
+
+    assert_operator bare, :>, 1
+    assert_equal bare, steps_once_a_frame_after_passes(bare: false)
+  end
+
+  def test_a_step_on_a_timers_tick_in_a_parts_method_steps_as_the_bare_verb_does
+    bare = steps_on_tick_after_passes(bare: true)
+
+    assert_operator bare, :>, 1
+    assert_equal bare, steps_on_tick_after_passes(bare: false)
   end
 end

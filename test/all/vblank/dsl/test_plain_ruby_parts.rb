@@ -547,18 +547,6 @@ class TestPlainRubyParts < Minitest::Test
     assert_equal [0, 1], bare.uniq.sort, "one on a pass the beat falls on, none on the others"
   end
 
-  # The count a job started by the block has reached after a few passes.
-  private def steps_after_passes
-    builder = Builder.new
-    taken = builder.var(:taken, 0)
-    steps = yield(LoopCountPart.new(builder), builder)
-    builder.game_loop { taken.store!(steps) }
-    builder.finalize_program
-    player = game_player
-    player.run(builder.program, frames: 4)
-    player[:taken]
-  end
-
   def test_a_count_by_after_in_a_parts_method_counts_as_the_bare_verb_does
     bare = counts_each_pass(passes: 4) { |_part, _three| loop_count_by_bare_after }
 

@@ -100,21 +100,6 @@ class LoopCountPart
     @build.after(2) { count += 1 }
     count
   end
-
-  # A step taken once a frame, from power-on wherever it is written, so a game calls this while
-  # setting up.
-  def steps_once_a_frame
-    steps = 0
-    @build.once_a_frame { steps += 1 }
-    steps
-  end
-
-  # A step taken on every tick of a timer the method makes, also while setting up.
-  def steps_on_tick(name)
-    steps = 0
-    @build.timer(name, per_second: 120).on_tick { steps += 1 }
-    steps
-  end
 end
 
 # The beat and the job again, as methods of the game file's own with the verbs called bare: what
@@ -153,16 +138,4 @@ def loop_count_by_bare_after
   count = 0
   after(2) { count += 1 }
   count
-end
-
-def loop_steps_once_a_frame_bare
-  steps = 0
-  once_a_frame { steps += 1 }
-  steps
-end
-
-def loop_steps_on_tick_bare(name)
-  steps = 0
-  timer(name, per_second: 120).on_tick { steps += 1 }
-  steps
 end
