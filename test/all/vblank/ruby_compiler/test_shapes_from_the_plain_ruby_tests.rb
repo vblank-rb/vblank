@@ -202,4 +202,48 @@ class TestShapesFromThePlainRubyTests < Minitest::Test
       end
     end
   end
+  # The old tests refused these on a `list` or a name of one kind; on an Array and a name that
+  # holds either, they are Ruby.
+  def test_a_for_over_an_array_the_game_changes
+    agrees("for thing in things", reads: %i[total], passes: 3, on: COMPILER) do
+      things = [1, 2, 3]
+      total = 0
+      game_loop do
+        things << total
+        for thing in things
+          total += thing
+        end
+      end
+    end
+  end
+
+  def test_unshift_and_rotate_on_an_array_the_game_changes
+    agrees("xs.unshift, xs.rotate!", reads: %i[xs], passes: 4, on: COMPILER) do
+      xs = [1, 2, 3]
+      k = 0
+      game_loop do
+        xs.unshift(k)
+        xs.rotate!
+        xs.pop if xs.size > 5
+        k += 1
+      end
+    end
+  end
+
+  def test_true_or_false_then_a_number_from_another_name
+    agrees("ok = count", reads: %i[yes numbers total], passes: 4, on: COMPILER) do
+      ok = true
+      count = 0
+      yes = 0
+      numbers = 0
+      total = 0
+      game_loop do
+        ok = count + 4 if count == 1
+        yes += 1 if ok == true
+        numbers += 1 if ok != true
+        total += ok if ok != true
+        count += 1
+      end
+    end
+  end
 end
