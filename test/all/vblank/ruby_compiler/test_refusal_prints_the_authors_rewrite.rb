@@ -496,13 +496,8 @@ class RewriteIndexed
   def [](wanted) = @guards.select { |guard| guard.from >= wanted }
 end
 
-# Every fix the refusals print, played in Ruby beside the method it replaces while the game changes
-# what else it holds, pass by pass.
-class TestRefusalFixesAgreeInRuby < Minitest::Test
-  include RubyAnswers
-
-  runs_on_the_main_ractor!
-
+# Helpers that apply the code a refusal prints to a copy of a class and play it beside the original.
+module RewritePastedFixes
   # Plays +steps+ on a new original and a new fixed object, and asks that both answer the same after
   # each pass.
   def assert_same_each_pass(make_original, make_fixed, passes: 4, &observe)
@@ -538,6 +533,15 @@ class TestRefusalFixesAgreeInRuby < Minitest::Test
       layer
     end
   end
+end
+
+# Every fix the refusals print, played in Ruby beside the method it replaces while the game changes
+# what else it holds, pass by pass.
+class TestRefusalFixesAgreeInRuby < Minitest::Test
+  include RubyAnswers
+  include RewritePastedFixes
+
+  runs_on_the_main_ractor!
 
   def test_the_constants_fix_the_refusals_print_answers_as_the_methods_do
     messages = [
@@ -727,6 +731,223 @@ class TestRefusalFixesAgreeInRuby < Minitest::Test
     assert_includes words, "so no code is printed"
     refute_includes words, "@[]"
     refute_includes words, "[] ="
+  end
+
+  private def refusal_of(&game)
+    error = assert_raises(VBlank::RubyCompiler::Refused) { built_program(:compiled, &game) }
+    error.message
+  end
+end
+
+# Constants read through the nesting a method is written in.
+module RewriteNest
+  RULES = [RewriteKind.new(:dog, true), RewriteKind.new(:wall, false)].freeze
+
+  # A class nested in the module, so RULES is found by lexical scope.
+  class Nested
+    def kinds = RULES.select(&:shootable).map(&:name)
+
+    def rules = RULES
+
+    def path_rules = RewriteNest::RULES
+  end
+end
+
+# A class written with a compact path, which does not put RewriteNest in its nesting.
+class RewriteNest::Compact
+  OWN = [RewriteKind.new(:ss, true)].freeze
+
+  def own = OWN.select(&:shootable).map(&:name)
+
+  def outer_rules = (RULES rescue :unresolved) # rubocop:disable Style/RescueModifier
+
+  def nesting = Module.nesting
+end
+
+# A part whose helper takes fields of the part as arguments.
+class RewriteLayout
+  def initialize(art, across)
+    @art = art
+    @across = across
+  end
+
+  def layout(art, across: 0)
+    RewriteBar::FIELDS.each_cons(2).map do |before, after|
+      [before.name, after.name, art.rule_width + across]
+    end
+  end
+
+  def drawn = layout(@art, across: @across)
+
+  def moving = layout(@art, across: @across + 1)
+end
+
+# What a refusal reads for a method written inside a module, where a printed fix is needed more
+# than once, and what it does with arguments that are fields.
+class TestRefusalReadsConstantsAsRubyDoes < Minitest::Test
+  include RubyAnswers
+  include RewritePastedFixes
+
+  RefusalRewrite = VBlank::RubyCompiler::RefusalRewrite
+  runs_on_the_main_ractor!
+
+  def definition_named(name)
+    tree = Prism.parse_file(__FILE__).value
+    found = nil
+    RefusalRewrite.each_node(tree) do |node|
+      found ||= node if node.is_a?(Prism::DefNode) && node.name == name
+    end
+    found
+  end
+
+  def scopes_of(name) = RefusalRewrite.lexical_scopes(definition_named(name), __FILE__)
+
+  def test_a_class_nested_in_a_module_finds_the_modules_constants_as_ruby_does
+    scopes = scopes_of(:rules)
+
+    assert_equal [RewriteNest::Nested, RewriteNest], scopes
+    assert_same RewriteNest::RULES,
+                RefusalRewrite.resolve_constant("RULES", scopes, RewriteNest::Nested)
+    assert_same RewriteNest::RULES, RewriteNest::Nested.new.rules
+  end
+
+  def test_a_class_with_a_compact_path_does_not_find_the_outer_modules_constants_as_ruby_does
+    scopes = scopes_of(:outer_rules)
+
+    assert_equal [RewriteNest::Compact], scopes
+    assert_equal :unresolved, RewriteNest::Compact.new.outer_rules
+    assert_nil RefusalRewrite.resolve_constant("RULES", scopes, RewriteNest::Compact)
+    assert_same RewriteNest::Compact::OWN,
+                RefusalRewrite.resolve_constant("OWN", scopes, RewriteNest::Compact)
+  end
+
+  def test_a_constant_path_is_resolved_part_by_part
+    scopes = scopes_of(:path_rules)
+
+    assert_same RewriteNest::RULES,
+                RefusalRewrite.resolve_constant("RewriteNest::RULES", scopes, RewriteNest::Nested)
+    assert_nil RefusalRewrite.resolve_constant("RewriteNest::MISSING", scopes, RewriteNest::Nested)
+  end
+
+  def test_a_refusal_in_a_class_nested_in_a_module_prints_its_fix_and_does_not_crash
+    words = refusal_of do
+      screen :bitmap
+      part = RewriteNest::Nested.new
+      total = 0
+      game_loop { total = part.kinds.length }
+    end
+
+    assert_includes words, "KINDS = RULES.select(&:shootable).map(&:name).freeze"
+  end
+
+  def test_a_fault_in_the_printer_gives_way_to_the_refusal_outside_the_tests
+    definition = definition_named(:kinds)
+    refused = VBlank::RubyCompiler::Refused.not_built_yet("f.rb:1", "`select`")
+    error = refused.pointed_at(definition.body.body.first.receiver, __FILE__)
+    saved = ENV.delete(RefusalRewrite::RAISE_FAULTS)
+    begin
+      assert_nil RefusalRewrite.safe_fix_words(error, definition, RewriteNest::Nested.new, nil, nil)
+    ensure
+      ENV[RefusalRewrite::RAISE_FAULTS] = saved
+    end
+  end
+
+  def test_a_fault_in_the_printer_is_raised_in_the_tests
+    definition = definition_named(:kinds)
+    refused = VBlank::RubyCompiler::Refused.not_built_yet("f.rb:1", "`select`")
+    error = refused.pointed_at(definition.body.body.first.receiver, __FILE__)
+
+    assert_raises(NoMethodError) do
+      RefusalRewrite.safe_fix_words(error, definition, RewriteNest::Nested.new, nil, nil)
+    end
+  end
+
+  def test_arguments_that_are_fields_setup_sets_are_given_a_field_with_the_call
+    words = refusal_of do
+      screen :bitmap
+      part = RewriteLayout.new(RewriteArt.new(2), 5)
+      total = 0
+      game_loop { total = part.drawn.length }
+    end
+
+    assert_includes words, "@layout_answer = layout(@art, across: @across)"
+    assert_includes words, "attr_reader :layout_answer"
+    assert_includes words, "the fields it is given (`@art`, `@across`)"
+  end
+
+  def test_the_field_the_refusal_prints_for_arguments_that_are_fields_answers_as_the_call_does
+    words = refusal_of do
+      screen :bitmap
+      part = RewriteLayout.new(RewriteArt.new(2), 5)
+      total = 0
+      game_loop { total = part.drawn.length }
+    end
+    copy = pasted(RewriteLayout, words)
+    make = ->(klass) { -> { klass.new(RewriteArt.new(2), 5) } }
+    same = ->(part, _pass) { part.respond_to?(:layout_answer) ? part.layout_answer : part.drawn }
+    assert_same_each_pass(make.call(RewriteLayout), make.call(copy), &same)
+  end
+
+  def test_an_argument_built_from_a_field_is_given_no_code
+    words = refusal_of do
+      screen :bitmap
+      part = RewriteLayout.new(RewriteArt.new(2), 5)
+      total = 0
+      game_loop { total = part.moving.length }
+    end
+
+    refute_includes words, "@layout_answer"
+    assert_includes words, "depends on what it is given"
+  end
+
+  def test_two_helper_refusals_that_write_nothing_both_print_their_fix
+    messages = two_helper_refusals
+
+    assert_equal 2, messages.size
+    assert_includes messages.first, "@kinds = KINDS.select"
+    assert_includes messages.last, "@from_answer = from(2)"
+  end
+
+  def test_the_two_fixes_printed_together_answer_as_the_methods_do
+    copy = pasted(RewriteGuards, *two_helper_refusals)
+    guards = -> { [RewriteGuard.new(:dog, 3, true), RewriteGuard.new(:ss, 1, 0)] }
+    make = ->(klass) { -> { klass.new(guards.call) } }
+    assert_same_each_pass(make.call(RewriteGuards), make.call(copy)) do |part, pass|
+      [part.kinds, part.respond_to?(:from_answer) ? part.from_answer : part.from(2), pass]
+    end
+  end
+
+  def test_another_refusal_that_is_not_a_helper_holds_the_fix_back
+    error = assert_raises(VBlank::RubyCompiler::Refused) do
+      built_program(:compiled) do
+        screen :bitmap
+        part = RewriteGuards.new([RewriteGuard.new(:dog, 1, true)])
+        total = 0
+        game_loop do
+          REWRITE_LIVE_KINDS[0].alive = false
+          total = part.kinds.length
+        end
+      end
+    end
+
+    refute_includes error.message, "@kinds ="
+    assert_includes error.message, "fix the other refusal first and build again"
+  end
+
+  # The words of the two refusals a build with two helper calls gives, in the order of their lines.
+  def two_helper_refusals
+    error = assert_raises(VBlank::RubyCompiler::Refused) do
+      built_program(:compiled) do
+        screen :bitmap
+        part = RewriteGuards.new([RewriteGuard.new(:dog, 1, true)])
+        total = 0
+        game_loop do
+          total = part.kinds.length
+          total += part.from(2).length
+        end
+      end
+    end
+    error.message.split("\n\n").grep(/^\S+\.rb:\d+: `/)
   end
 
   private def refusal_of(&game)

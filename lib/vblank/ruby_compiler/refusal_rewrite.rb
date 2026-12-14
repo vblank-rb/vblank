@@ -42,15 +42,23 @@ module VBlank
 
       # What a method's body reads: the fields and constants it names, and why it is not a plain
       # function of them. Filled in as the tree is walked (RefusalRewrite.reads_of).
-      Reads = Struct.new(:fields, :constants, :unknown, :yields, :leaves, :makes_enumerator,
-                         :parameters_read, :parameters, keyword_init: true)
+      Reads = Struct.new(:fields, :constants, :constant_values, :unknown, :yields, :leaves,
+                         :makes_enumerator, :parameters_read, :parameters, keyword_init: true)
+
+      # A constant the method names, as written, and what Ruby finds for it where the method is
+      # written (RefusalRewrite.resolve_constant): +found+ is false where Ruby finds none.
+      NamedConstant = Data.define(:path, :value, :found)
+
+      # The environment variable that makes a fault inside the printer raise, where VBlank's own
+      # test helper sets it so a fault is seen. A game's build gives the refusal as it is instead.
+      RAISE_FAULTS = "VBLANK_RAISE_REFUSAL_FIXES"
 
       # A method name that is a plain identifier, which the printed code can use as a field or a
       # constant (not an operator such as `[]`).
       IDENTIFIER = /\A[a-z_][A-Za-z0-9_]*[?!]?\z/
 
       # The words of a refusal, and the same words with no code printed where it would print some.
-      Words = Data.define(:message, :message_without_code)
+      Words = Data.define(:message, :message_without_code, :writes_nothing)
 
       # What the fix says: its words, and whether it prints code.
       Advice = Data.define(:text, :prints_code)
@@ -62,6 +70,17 @@ module VBlank
         fix_words(error, definition, receiver, call_node, places)&.message
       end
 
+      # The Words for the same refusal, or nil where this fails: a fault in the printer never
+      # replaces the refusal, so the game's author reads the refusal as it is. Where the variable
+      # RAISE_FAULTS is set (VBlank's own tests) the fault is raised so that it is seen.
+      def self.safe_fix_words(error, definition, receiver, call_node, places)
+        fix_words(error, definition, receiver, call_node, places)
+      rescue StandardError
+        raise if ENV.key?(RAISE_FAULTS)
+
+        nil
+      end
+
       # The Words for the same refusal. Code is printed only where the places the game changes are
       # all known, and a build with another refusal has traced less of the game than that, so
       # +message_without_code+ is what a listing of several refusals prints in its place. It is nil
@@ -71,6 +90,7 @@ module VBlank
         return unless inside?(definition, error.node)
 
         reads = reads_of(definition)
+        name_constants(reads, definition, error.file, receiver)
         where = owner_name(receiver, definition)
         head = "#{File.basename(error.file)}:#{error.node.location.start_line}: " \
                "`#{error.verb}` in `#{where}` cannot run on the console.\n" \
@@ -78,7 +98,62 @@ module VBlank
                "and the console cannot build one while the game plays."
         advice = advice_message(definition, reads, receiver, call_node, places)
         without_code = advice.prints_code ? "#{head}\n#{another_refusal_message(definition)}" : nil
-        Words.new(message: "#{head}\n#{advice.text}", message_without_code: without_code)
+        Words.new(message: "#{head}\n#{advice.text}", message_without_code: without_code,
+                  writes_nothing: !reads.unknown)
+      end
+
+      # Sets what Ruby finds for each constant the method names, where the method is written. A
+      # constant Ruby finds none for is one the compiler cannot show the answer from.
+      def self.name_constants(reads, definition, file, receiver)
+        scopes = lexical_scopes(definition, file)
+        scope = scope_of(receiver)
+        reads.constant_values = reads.constants.map do |path|
+          value = resolve_constant(path, scopes, scope)
+          NamedConstant.new(path: path, value: value, found: !value.nil? || path == "nil")
+        end
+        reads.unknown = true unless reads.constant_values.all?(&:found)
+      end
+
+      # The classes and modules +definition+ is written inside, the innermost first, as Ruby's
+      # Module.nesting gives them there: `class A::B` puts only A::B in it, not A.
+      def self.lexical_scopes(definition, file)
+        names = enclosing_names(Prism.parse_file(file).value, definition.location.start_offset)
+        names.each_with_object([]) do |name, scopes|
+          inner = resolve_constant(name, scopes, Object)
+          break scopes unless inner.is_a?(Module)
+
+          scopes.unshift(inner)
+        end
+      end
+
+      # The paths of the classes and modules around +offset+ in +node+, the outermost first.
+      def self.enclosing_names(node, offset, names = [])
+        node.compact_child_nodes.each do |child|
+          next unless child.location.start_offset <= offset && offset < child.location.end_offset
+
+          names << child.constant_path.full_name if child.is_a?(Prism::ClassNode) ||
+                                                    child.is_a?(Prism::ModuleNode)
+          enclosing_names(child, offset, names)
+        end
+        names
+      end
+
+      # What Ruby finds for the constant +path+ (`A` or `A::B`) written in +scopes+ (innermost
+      # first): the first part is looked for in each scope's own constants, then in the ancestors
+      # of the innermost, then in Object; each later part in the one before. +scope+ stands in
+      # where the method is written outside any class. nil where Ruby finds none.
+      def self.resolve_constant(path, scopes, scope)
+        first, *rest = path.delete_prefix("::").split("::")
+        around = path.start_with?("::") ? [] : scopes
+        holder = around.find { |inner| inner.const_defined?(first, false) }
+        holder ||= [scopes.first || scope, Object].find { |inner| inner.const_defined?(first) }
+        return unless holder
+
+        rest.reduce(holder.const_get(first)) do |value, part|
+          return unless value.is_a?(Module) && value.const_defined?(part)
+
+          value.const_get(part)
+        end
       end
 
       def self.another_refusal_message(definition)
@@ -108,7 +183,7 @@ module VBlank
 
       def self.advice_message(definition, reads, receiver, call_node, places)
         name = definition.name
-        played = played_place(reads, receiver, places)
+        played = played_place(reads, receiver, places, call_node)
         if played
           return Advice.new(text: "No fixed answer exists: `#{name}` reads #{played}, " \
                                   "which the game changes as it plays.\n" \
@@ -118,8 +193,9 @@ module VBlank
         end
 
         given = call_node&.arguments&.arguments || []
-        unless printable?(definition, reads, receiver, given)
-          return Advice.new(text: plain_message(definition, given), prints_code: false)
+        plain = given.all? { |node| plain_argument?(node, call_node, receiver) }
+        unless printable?(definition, reads, receiver, given, plain)
+          return Advice.new(text: plain_message(definition, given, plain), prints_code: false)
         end
 
         Advice.new(text: printed_fix(definition, reads, receiver, given), prints_code: true)
@@ -127,10 +203,10 @@ module VBlank
 
       # Can the fix be printed as code? Only where nothing in the method but constants, fields setup
       # sets, and arguments written as plain values decides its answer.
-      def self.printable?(definition, reads, receiver, given)
+      def self.printable?(definition, reads, receiver, given, plain)
         return false unless IDENTIFIER.match?(definition.name)
         return false if reads.unknown || reads.leaves
-        return false unless given.all? { |node| LITERALS.include?(node.class) }
+        return false unless plain
         return false if given.empty? && reads.parameters_read
         return false if receiver.is_a?(Module) && !reads.fields.empty?
 
@@ -139,28 +215,58 @@ module VBlank
         reads.makes_enumerator && given.empty? && !receiver.is_a?(Module)
       end
 
-      # The first place the game changes that the fields and constants +reads+ names reach, as
-      # words, or nil.
-      def self.played_place(reads, receiver, places)
-        scope = scope_of(receiver)
-        unless receiver.is_a?(Module)
-          found = reads.fields.find { |field| places.played_field?(receiver, field) }
-          return "`#{found}`" if found
+      # An argument the call gives that is the same on every pass: a value written out, a field of
+      # the object the method is called on (where the call is on that object), or keywords of
+      # those.
+      def self.plain_argument?(node, call_node, receiver)
+        case node
+        when *LITERALS then true
+        when Prism::InstanceVariableReadNode then own_call?(call_node) && !receiver.is_a?(Module)
+        when Prism::KeywordHashNode
+          node.elements.all? do |element|
+            element.is_a?(Prism::AssocNode) && element.key.is_a?(Prism::SymbolNode) &&
+              plain_argument?(element.value, call_node, receiver)
+          end
+        else false
         end
+      end
 
-        roots = []
+      # Is +call_node+ a call on the object the code around it is written in?
+      def self.own_call?(call_node)
+        call_node && (call_node.receiver.nil? || call_node.receiver.is_a?(Prism::SelfNode))
+      end
+
+      # The fields the arguments +given+ name, in order.
+      def self.argument_fields(given)
+        fields = []
+        given.each { |node| each_node(node) { |inner| fields << inner.name if field_read?(inner) } }
+        fields.uniq
+      end
+
+      def self.field_read?(node) = node.is_a?(Prism::InstanceVariableReadNode)
+
+      # The first place the game changes that the fields and constants +reads+ names, and the
+      # fields the call's arguments name, reach, as words, or nil.
+      def self.played_place(reads, receiver, places, call_node)
+        fields = []
         unless receiver.is_a?(Module)
-          roots += reads.fields.map { |field| [Places.field_start(receiver, field), [field]] }
+          fields = reads.fields + argument_fields(call_node&.arguments&.arguments || [])
         end
-        roots += reads.constants.map { |name| [scope.const_get(name), [name]] }
+        found = fields.find { |field| places.played_field?(receiver, field) }
+        return "`#{found}`" if found
+
+        roots = fields.map { |field| [Places.field_start(receiver, field), [field]] }
+        reads.constant_values.each do |constant|
+          roots << [constant.value, [constant.path]] unless constant.value.is_a?(Module)
+        end
         return if roots.empty?
 
         places.played_in(places.reach(roots))&.gsub(/\.(\d+)/, '[\1]')
       end
 
-      def self.plain_message(definition, given)
+      def self.plain_message(definition, given, plain)
         name = definition.name
-        if !given.empty? && !given.all? { |node| LITERALS.include?(node.class) }
+        if !given.empty? && !plain
           shown = given.map(&:slice).join(", ")
           return "The answer of `#{name}` depends on what it is given (`#{shown}`).\n" \
                  "If the game changes that while it plays, no fixed answer exists.\n" \
@@ -175,7 +281,7 @@ module VBlank
         stem = definition.name.to_s.delete_suffix("?").delete_suffix("!")
         scope = scope_of(receiver)
         return iterator_fix(definition, stem) if reads.yields
-        if receiver.is_a?(Module) || reads.fields.empty?
+        if receiver.is_a?(Module) || (reads.fields.empty? && argument_fields(given).empty?)
           return constant_fix(definition, stem, scope, receiver, given)
         end
 
@@ -199,8 +305,17 @@ module VBlank
         predicate = name.to_s.end_with?("?", "!") && given.empty?
         reader = predicate ? "def #{name} = @#{stem}" : "attr_reader :#{field}"
         tail = !given.empty? ? "Then read `#{field}` here." : "Delete `def #{name}`."
-        "To fix this, set a field once, in `initialize` or where the fields it reads are set:\n" \
+        "To fix this, set a field once, in `initialize` or where the fields it reads" \
+          "#{given_fields_words(given)} are set:\n" \
           "  @#{field} = #{value}\n  #{reader}\n#{tail}"
+      end
+
+      # What the field fix adds to its first line where the call is given fields.
+      def self.given_fields_words(given)
+        fields = argument_fields(given)
+        return "" if fields.empty?
+
+        " and the fields it is given (#{fields.map { |field| "`#{field}`" }.join(', ')})"
       end
 
       # The call with the arguments the game gave it, as it is written.
@@ -239,20 +354,23 @@ module VBlank
 
       # What the body of +definition+ reads.
       def self.reads_of(definition)
-        reads = Reads.new(fields: [], constants: [], unknown: false, yields: false, leaves: false,
-                          makes_enumerator: false, parameters_read: false,
+        reads = Reads.new(fields: [], constants: [], constant_values: [], unknown: false,
+                          yields: false, leaves: false, makes_enumerator: false,
+                          parameters_read: false,
                           parameters: parameter_names(definition))
         each_node(definition.body || definition) { |node| note_read(node, reads) }
         reads.fields.uniq!
-        reads.constants.uniq!
+        reads.constants = reads.constants.uniq.reject do |path|
+          reads.constants.any? { |other| other.start_with?("#{path}::") }
+        end
         reads
       end
 
       def self.note_read(node, reads)
         case node
         when Prism::InstanceVariableReadNode then reads.fields << node.name
-        when Prism::ConstantReadNode then reads.constants << node.name
-        when Prism::ConstantPathNode then reads.unknown = true
+        when Prism::ConstantReadNode then reads.constants << node.name.to_s
+        when Prism::ConstantPathNode then note_constant_path(node, reads)
         when Prism::YieldNode then reads.yields = true
         when Prism::LocalVariableReadNode
           reads.parameters_read ||= reads.parameters.include?(node.name)
@@ -262,6 +380,12 @@ module VBlank
         when Prism::SelfNode, *WRITES then reads.unknown = true
         when Prism::CallNode then note_call(node, reads)
         end
+      end
+
+      def self.note_constant_path(node, reads)
+        reads.constants << node.full_name
+      rescue Prism::ConstantPathNode::DynamicPartsInConstantPathError
+        reads.unknown = true
       end
 
       # The names of the parameters of +definition+.

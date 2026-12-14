@@ -473,10 +473,12 @@ module VBlank
                             error.calls_named.zero? && found.node.is_a?(Prism::DefNode) &&
                             error.file == found.file
 
-        words = RefusalRewrite.fix_words(error, found.node, receiver, call_node, @places)
+        words = RefusalRewrite.safe_fix_words(error, found.node, receiver, call_node, @places)
         return error unless words
 
-        Refused.new(words.message).printing_no_code_as(words.message_without_code)
+        Refused.new(words.message).printing_no_code_as(
+          words.message_without_code, writes_nothing: words.writes_nothing
+        )
       end
 
       # The locals a method or lambda takes as +parameters+, given +arguments+ and +keywords+: its required

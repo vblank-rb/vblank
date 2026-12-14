@@ -30,6 +30,10 @@ VBlank::Testing::InRactors.share_constants_declared_in(__dir__)
 # to the user's cache folder. The tests of those two turn them on for the one build they check.
 ENV["VBLANK_PARALLEL"] ||= "0"
 
+# A fault inside the printer of a refusal's fix is re-raised in VBlank's own tests so it is seen;
+# in a game's build it gives way to the refusal (RubyCompiler::RefusalRewrite.safe_fix_words).
+ENV["VBLANK_RAISE_REFUSAL_FIXES"] ||= "1"
+
 # Several of VBlank's own tests watch an unpacking routine run, so none keeps packs unless the game names a folder
 # (Original::PackCache.default_folder).
 ENV["VBLANK_PACK_CACHE"] ||= "0"

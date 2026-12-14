@@ -39,11 +39,16 @@ module VBlank
       def not_built? = @not_built == true
 
       # Keeps +words+, the message to give where the build has other refusals too, in place of this
-      # one's code. Returns the refusal. Nil +words+ leaves it as it is.
-      def printing_no_code_as(words)
+      # one's code, and whether the helper writes nothing. Returns the refusal.
+      def printing_no_code_as(words, writes_nothing:)
         @words_without_code = words
+        @writes_nothing = writes_nothing
         self
       end
+
+      # Is this the refusal of a helper whose code writes nothing, so that its line cannot hide a
+      # place the game changes?
+      def writes_nothing? = @writes_nothing == true
 
       # This refusal as it reads in a listing of several: with no code where it has code to leave
       # out, else itself.

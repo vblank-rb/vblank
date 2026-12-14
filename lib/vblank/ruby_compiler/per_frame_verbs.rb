@@ -716,12 +716,20 @@ module VBlank
         errors = @ruby_compiler_kept_errors
         return if errors.empty?
 
-        # With another refusal, what the game changes is not all traced: a printed fix is held back.
-        if errors.size > 1
-          errors = errors.map { |kept| kept.is_a?(Refused) ? kept.without_code : kept }
-        end
+        errors = hold_back_printed_fixes(errors) if errors.size > 1
         Refused.listing(errors)
       end
+
+      # +errors+ with the code of each printed fix left out where another error is not a helper that
+      # writes nothing: that line may change a place the fix reads, and it was never traced.
+      def hold_back_printed_fixes(errors)
+        errors.map do |kept|
+          others = errors.reject { |other| other.equal?(kept) }
+          hidden = others.any? { |other| !(other.is_a?(Refused) && other.writes_nothing?) }
+          kept.is_a?(Refused) && hidden ? kept.without_code : kept
+        end
+      end
+      private :hold_back_printed_fixes
 
       # `instance_exec` and `instance_eval` of a Proc of the game's, run by setup: its lines are
       # watched as the game block's own are, so a `var` it gives a number again changes the
