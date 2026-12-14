@@ -16,7 +16,7 @@ module VBlank
       # draw_number bullets.count { |b| b.y < 80 }, 8, 24, :white
       # ```
       def count(*given, &block)
-        refuse_count_given_a_value!(given) unless given.empty?
+        refuse_count_argument!(given) unless given.empty?
         return Value.new(@builder, IR::Build.var_ref(count_var)) unless block
 
         RubyCompiler.refuse_game_block!(@builder, :count, block)
@@ -28,7 +28,7 @@ module VBlank
 
       private
 
-      def refuse_count_given_a_value!(given)
+      def refuse_count_argument!(given)
         raise ArgumentError, "`count` of pool :#{@name} was given #{given.map(&:inspect).join(', ')}. " \
                              "A pool's `count` takes no value. To fix this, write `count`, or " \
                              "`count { |thing| test }` to count the things the test holds for."
