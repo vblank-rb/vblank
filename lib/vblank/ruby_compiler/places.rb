@@ -1978,6 +1978,9 @@ module VBlank
         local = objects_by_local_name.find { |name, held| name != key.name && held.any?(&holds) }&.first
         return local.to_s if local
 
+        field = builder_fields_holding(&holds).first
+        return field.to_s if field
+
         reached = reach_uncached([*root_objects, *builder_parts.map { |name, part| [part, [:self, name]] }, *@made.map { |object, path| [object, path] }])
         reached.each do |object, found|
           each_part(object, found.held) do |step, part|

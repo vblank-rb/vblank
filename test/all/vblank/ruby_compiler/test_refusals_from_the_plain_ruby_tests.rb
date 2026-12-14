@@ -76,4 +76,12 @@ class TestRefusalsFromThePlainRubyTests < Minitest::Test
       game_loop { File.read("level.txt") }
     end
   end
+  def test_a_local_given_a_new_number_where_an_instance_variable_holds_the_var
+    refused("a, b = @a, @b; a += 1", /`a`, given a new number where `@a` holds the same `var` line's number/, on: :compiled) do
+      @a = var :from_a, 1
+      @b = var :from_b, 2
+      a, b = @a, @b
+      game_loop { a += 1 }
+    end
+  end
 end

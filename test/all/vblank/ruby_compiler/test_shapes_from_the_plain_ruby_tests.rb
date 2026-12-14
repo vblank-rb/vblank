@@ -448,20 +448,4 @@ class TestShapesFromThePlainRubyTests < Minitest::Test
       end
     end
   end
-
-  # `a += 1` on a local that names a var changes the var; `@a += b` on an instance variable that
-  # holds one leaves it, as Ruby rebinds @a to a new object.
-  def test_a_var_named_by_a_local_and_by_an_instance_variable
-    player = played_game(3) do
-      @a = var :from_a, 1
-      @b = var :from_b, 2
-      a, b = @a, @b
-      game_loop do
-        a += 1
-        @a += b
-      end
-    end
-
-    assert_equal [4, 2], [player[:from_a], player[:from_b]]
-  end
 end
