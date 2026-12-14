@@ -73,8 +73,12 @@ module VBlank
       # Does nothing else run between the first line of +span+ and its last? With no call and no wait between, no
       # routine and no frame runs while the variable is alive, so it is never alive with a variable of any other
       # routine, however the routines call each other, and the main flow's can share with them too.
+      # A span can end on the call or the wait itself: where the variable's lines take in a whole loop, the
+      # loop's last statement can be one, and the next turn reads the variable after it.
       def brief?(scan, span)
-        scan.breaks.none? { |stop| stop.group == span.group && stop.position > span.first && stop.position < span.last }
+        scan.breaks.none? do |stop|
+          stop.group == span.group && stop.position > span.first && stop.position <= span.last
+        end
       end
 
       # What the variables of +group+ take as the names they share: each one's name, by the name of the first

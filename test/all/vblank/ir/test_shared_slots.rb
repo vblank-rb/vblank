@@ -62,6 +62,19 @@ class TestSharedSlots < Minitest::Test
     assert_equal [5, 9, 7], [run[:a], run[:b], run[:c]]
   end
 
+  def test_a_copy_read_after_a_call_that_ends_its_loop_shares_with_no_copy_the_call_makes
+    tree = program(
+      func(:inner, set(:__kept_2, int(9)), set(:b, var_ref(:__kept_2))),
+      func(:outer, set(:__kept_1, int(5)),
+           repeat(int(3), :i, set(:a, var_ref(:__kept_1)), call(:inner))),
+      loop_(wait_vblank, call(:outer))
+    )
+
+    share_in_a_run(tree, %i[__kept_1 __kept_2])
+
+    assert_equal 5, VBlank::IR::Backends::Reference.new.run(tree, frames: 3)[:a]
+  end
+
   def test_a_routine_that_calls_itself_keeps_its_copy_whole_across_the_recursion
     tree = program(
       func(:down, set(:__kept_1, var_ref(:n)), set(:n, binop(:-, var_ref(:n), int(1))),
