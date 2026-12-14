@@ -1729,6 +1729,14 @@ module VBlank
     # Plain Ruby game code only (RubyCompiler::Loops#enumerator_next).
     def enumerator_position(enumerator) = (@enumerator_positions ||= {}.compare_by_identity)[enumerator]
 
+    # Notes +pairs+, the Array an `each_with_index` with no block gave for an Array the game wrote,
+    # as that Enumerator: Ruby's `next` is asked of it where the walk holds the Array of pairs.
+    # Plain Ruby game code only (RubyCompiler::Walk#apply_to_values).
+    def note_paired_enumeration(pairs) = (@paired_enumerations ||= {}.compare_by_identity)[pairs] = true
+
+    # Is +array+ one noted by #note_paired_enumeration?
+    def paired_enumeration?(array) = @paired_enumerations ? @paired_enumerations.key?(array) : false
+
     # Keeps +variable+ as the one that counts +enumerator+'s items (#enumerator_position).
     def note_enumerator_position(enumerator, variable) = (@enumerator_positions ||= {}.compare_by_identity)[enumerator] = variable
 

@@ -1860,7 +1860,7 @@ end
         return (0...receiver.size) if each_index_without_block?(node, receiver, name, arguments)
         # `each_with_index` with no block on an Array the game wrote is its items paired with their
         # places, which `to_h`, `map` and `each` then walk as they walk any Array of pairs.
-        return receiver.each_with_index.to_a if each_with_index_without_block?(node, receiver, name, arguments)
+        return paired_items(receiver) if each_with_index_without_block?(node, receiver, name, arguments)
         # `each_slice(n)` with no block on an Array the game wrote is its rows of n.
         return receiver.each_slice(arguments.first).to_a if each_slice_of_known?(node, receiver, name, arguments)
         # `to_h` with no block on an Array of pairs the game wrote is the Hash of them.
@@ -1883,7 +1883,7 @@ end
         return answer unless answer.equal?(NOT_A_PART)
         return no_method_stop(node, name) if receiver.nil? && !nil.respond_to?(name)
 
-        return enumerator_next(node, receiver) if receiver.is_a?(Enumerator) && name == :next && arguments.empty?
+        return enumerator_next(node, receiver) if enumerator_asked_next?(receiver, name, arguments)
         refuse_array_verb!(node, name) if receiver.is_a?(Array) || receiver.is_a?(ArrayRoom)
         refuse_not_built!(node, "`#{name}` on #{Kinds::Variable.class_written(receiver)}")
       end
@@ -1988,6 +1988,17 @@ end
       def each_slice_of_known?(node, receiver, name, arguments)
         name == :each_slice && receiver.instance_of?(Array) && arguments.one? && arguments.first.is_a?(Integer) &&
           arguments.first.positive? && node.is_a?(Prism::CallNode) && node.block.nil?
+      end
+
+      # The items of +array+ paired with their places, which Ruby's Enumerator of `each_with_index`
+      # gives in turn: noted as that Enumerator, for the `next` a game asks of it.
+      def paired_items(array)
+        array.each_with_index.to_a.tap { |pairs| @builder.note_paired_enumeration(pairs) }
+      end
+
+      # Is +name+ the `next` of an Enumerator the game holds, or of the pairs that stand for one?
+      def enumerator_asked_next?(receiver, name, arguments)
+        name == :next && arguments.empty? && (receiver.is_a?(Enumerator) || @builder.paired_enumeration?(receiver))
       end
 
       # Is this `each_with_index` of an Array the game wrote, given no block and no arguments?

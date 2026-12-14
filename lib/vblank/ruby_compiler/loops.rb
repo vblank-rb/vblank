@@ -324,7 +324,17 @@ module VBlank
         at = @builder.hidden_variable(:copy)
         at.store!(position)
         position.store!(position + 1)
-        apply(node, items, :[], [at], {})
+        return apply(node, items, :[], [at], {}) unless item_rows?(items)
+
+        # Rows of the same size, as `each_with_index` pairs an item with its place: a row of
+        # what each column holds at the place reached.
+        Array.new(items.first.size) { |column| apply(node, items.map { |row| row[column] }, :[], [at], {}) }
+      end
+
+      # Are +items+ rows of the same size, each of whole numbers or nil?
+      def item_rows?(items)
+        items.any? && items.all?(Array) && items.map(&:size).uniq.one? &&
+          items.all? { |row| row.all? { |cell| cell.nil? || cell.is_a?(Integer) } }
       end
 
       # Takes +frame+ off the loops open. By identity: two loops open at once can be equal Frames,
