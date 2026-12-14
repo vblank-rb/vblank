@@ -603,6 +603,11 @@ module VBlank
         # change with `store!`.
         return given if library_walk? && given.is_a?(DSL::Value) && given.handle?
 
+        # A method of the game that never gives its parameter another number is handed a `var`
+        # line's variable as Ruby hands it the object: `place.increase!(1)` changes it. A
+        # lambda's parameter, and one the method writes, is its own copy.
+        return given if var_line_handle_for_method?(given, name)
+
         site = @builder.variable_site(name, place(node))
         return Kinds::Variable.made(@builder, name, given, place(node)) if !copied_parameter?(given) || @builder.or_nil?(site)
 
@@ -614,6 +619,13 @@ module VBlank
         single = library_walk? && !parameter_written_in_method?(name)
         @builder.note_single_write(copy.name) if single
         Kinds::Variable.new(@builder, copy, Kinds.of(given), site: site).write(given, place(node))
+      end
+
+      # Is +given+ a variable a `var` line of the game made, handed to the parameter +name+ of a
+      # method the game wrote (a `def`) that never gives the parameter another number?
+      def var_line_handle_for_method?(given, name)
+        given.is_a?(DSL::Value) && given.handle? && given.name && @found.node.is_a?(Prism::DefNode) &&
+          @builder.var_copies.var_line?(given.name) && !parameter_written_in_method?(name)
       end
 
       # Does the method being walked write its parameter +name+ anywhere in its body? Then its copy

@@ -9,6 +9,12 @@ class VarCopyPart
 
   def initialize = @x = 0
   def set(number) = number.store!(9)
+
+  # Gives the parameter another number first, so what it changes after is its own copy.
+  def rewrite_then_set(number)
+    number += 1
+    number.store!(9)
+  end
 end
 
 # What keeps a part where no local of setup reaches it.
@@ -34,7 +40,7 @@ class TestVarCopies < Minitest::Test
 
   # Each changes `hp` or `mp` to Ruby, through another name for it.
   REFUSED = {
-    "a method's" => proc { h = var(:hp, 5); part = VarCopyPart.new; game_loop { part.set(h) } },
+    "a method's rewritten parameter" => proc { h = var(:hp, 5); part = VarCopyPart.new; game_loop { part.rewrite_then_set(h) } },
     "a lambda's" => proc { h = var(:hp, 5); set = ->(v) { v.store!(7) }; game_loop { set.call(h) } },
     "given after another number" => proc { h = var(:hp, 5); m = 0; game_loop { m += 1; x = 1 + m; x = h; x.store!(7) } },
     "a local of setup" => proc { h = var(:hp, 5); x = 0; game_loop { x = h; x.store!(7) } },
@@ -52,6 +58,57 @@ class TestVarCopies < Minitest::Test
     define_method(:"test_#{name.tr(" '", '__')}_is_refused") do
       refused(name, /`store!` on a place that takes the number of `[hm]p`/, on: :compiled, &game)
     end
+  end
+
+  # `increase!` and `decrease!` are changing words as `store!` is: a method that takes the
+  # variable and counts it on changes a copy, so the game is refused in the same words.
+  INCREASING = {
+    "a rewritten parameter's increase!" => proc { at = var(:at, 0); def bump(place); place += 1; place.increase!(1); end; game_loop { at.store!(0); bump(at) } },
+    "a lambda's decrease!" => proc { at = var(:at, 5); drop = ->(place) { place.decrease!(1) }; game_loop { drop.call(at) } },
+    "a local's increase!" => proc { at = var(:at, 0); game_loop { x = 0; x = at if x == 0; x.increase!(2) } }
+  }.freeze
+
+  INCREASING.each do |name, game|
+    define_method(:"test_#{name.tr(" '!", '___')}_is_refused") do
+      refused(name, /`(?:increase|decrease)!` on a place that takes the number of `at`/, on: :compiled, &game)
+    end
+  end
+
+  # A method of the game is handed a `var` line's variable as Ruby hands it the object, so a
+  # changing word it asks of its parameter changes the variable, and one asked of another
+  # variable's is that one's.
+  def test_a_method_changes_the_variable_it_is_handed
+    player = played_game(3, :compiled) do
+      def bump(place) = place.increase!(1)
+      at = var :at, 0
+      other = var :other, 10
+      part = VarCopyPart.new
+      done = var :done, 0
+      game_loop do
+        bump(at)
+        bump(other)
+        bump(other)
+        part.set(done)
+      end
+    end
+
+    assert_equal [3, 16, 9], [player[:at], player[:other], player[:done]]
+  end
+
+  # `number += 1` in the method gives its parameter another number, which is no change of the
+  # variable.
+  def test_a_method_that_gives_its_parameter_another_number_leaves_the_variable
+    player = played_game(2, :compiled) do
+      def next_after(number)
+        number += 1
+        number
+      end
+      at = var :at, 4
+      seen = var :seen, 0
+      game_loop { seen.store!(next_after(at)) }
+    end
+
+    assert_equal [4, 5], [player[:at], player[:seen]]
   end
 
   # A local of per-frame code given a `var` line's variable is another name for it, so a word
