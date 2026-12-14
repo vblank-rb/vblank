@@ -39,4 +39,41 @@ class TestRefusalsFromThePlainRubyTests < Minitest::Test
       end
     end
   end
+  def test_an_array_that_holds_vars_and_is_changed
+    refused("[var, var][0] = 7", /An Array that holds a number the game works out, and that the game changes/, on: :compiled) do
+      pair = [var(:first, 1), var(:second, 1)]
+      game_loop do
+        pair[0] = 7
+        pair[1] -= 1
+      end
+    end
+  end
+
+  def test_return_out_of_game_code
+    refused("game_loop { return }", /`return` out of a game block cannot run on the console/, on: :compiled) do
+      n = 0
+      game_loop do
+        return if n == 3
+
+        n += 1
+      end
+    end
+  end
+
+  def test_a_capacity_the_game_works_out
+    refused("Array.new(capacity: room)", /`capacity:` is the number :room/, on: :compiled) do
+      room = 4
+      game_loop do
+        room += 1
+        trail = Array.new(capacity: room)
+        trail << 1
+      end
+    end
+  end
+
+  def test_a_file_read_in_game_code
+    refused("File.read", /`File`/, on: :compiled) do
+      game_loop { File.read("level.txt") }
+    end
+  end
 end

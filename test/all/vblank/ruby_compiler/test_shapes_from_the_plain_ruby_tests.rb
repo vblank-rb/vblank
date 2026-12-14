@@ -304,4 +304,164 @@ class TestShapesFromThePlainRubyTests < Minitest::Test
       end
     end
   end
+  def test_one_number_given_to_two_names_at_once
+    agrees("x = y = 0", reads: %i[x y], passes: 3, on: COMPILER) do
+      x = y = 0
+      game_loop do
+        x += 1
+        y += 2
+      end
+    end
+  end
+
+  def test_a_name_for_an_object_given_another_object
+    agrees("marker = other", reads: %i[seen], passes: 3, on: COMPILER) do
+      marker = ShapesNudgedHero.new
+      other = ShapesNudgedHero.new
+      other.nudge
+      seen = 0
+      n = 0
+      game_loop do
+        n += 1
+        marker = other if n == 2
+        seen = marker.hero_x
+      end
+    end
+  end
+
+  def test_sort_with_a_block_that_compares_another_way
+    agrees("marks.sort! { (a <=> b) * 2 }", reads: %i[marks], passes: 2, on: COMPILER) do
+      marks = [3, 1, 4]
+      game_loop { marks.sort! { |a, b| (a <=> b) * 2 } }
+    end
+  end
+
+  def test_the_spaceship_asked_by_a_lambda_the_game_calls
+    agrees("ordered.call(a, 7)", reads: %i[kept], passes: 5, on: COMPILER) do
+      ordered = ->(x, y) { x <=> y }
+      a = 3
+      kept = 0
+      game_loop do
+        a += 1
+        kept = ordered.call(a, 7)
+      end
+    end
+  end
+
+  def test_find_on_numbers_the_game_works_out
+    agrees("[a, b].find { |n| n > 5 }", reads: %i[first], passes: 4, on: COMPILER) do
+      a = 3
+      b = 7
+      first = 0
+      game_loop do
+        a += 1
+        first = [a, b].find { |n| n > 5 }
+      end
+    end
+  end
+
+  def test_break_with_a_value_in_a_while_the_game_runs
+    agrees("got = while ... break 5", reads: %i[at got], passes: 3, on: COMPILER) do
+      n = 3
+      at = 0
+      got = 0
+      game_loop do
+        at = 0
+        got = while at < n
+          break 5 if at == 2
+
+          at += 1
+        end
+      end
+    end
+  end
+
+  def test_next_out_of_the_game_loop_ends_the_pass
+    agrees("next if n == 2", reads: %i[n seen], passes: 4, on: COMPILER) do
+      n = 0
+      seen = 0
+      game_loop do
+        n += 1
+        next if n == 2
+
+        seen += 1
+      end
+    end
+  end
+
+  def test_a_loop_reading_a_number_that_changes_each_pass
+    agrees("loop do total += steps.next", reads: %i[total most], passes: 6, on: COMPILER) do
+      most = 10
+      total = 0
+      steps = [3, 4, 5, 6].each
+      game_loop do
+        most += 1
+        total = 0
+        loop do
+          total += steps.next
+          break if total > most
+        end
+      end
+    end
+  end
+
+  def test_each_counting_form_over_a_long_range
+    agrees("upto, downto, step, each, for over 200 numbers", reads: %i[total], passes: 3, on: COMPILER) do
+      a = 1
+      total = 0
+      game_loop do
+        a += 1
+        total = 0
+        2.upto(201) { |i| total += i * a }
+        201.downto(2) { |i| total += i * a }
+        0.step(597, 3) { |i| total += i * a }
+        (0...200).each { |i| total += i * a }
+        for i in 0..199
+          total += i * a
+        end
+      end
+    end
+  end
+
+  # A `var` is not a Ruby value, so Ruby has no answer to check these against: they pin what the
+  # compiler does, which the old tests pinned for the rewrite. A `var` in a Hash is a place the
+  # game writes, and a frozen Hash stops the game as Ruby does.
+  def test_vars_held_in_a_hash_are_changed_where_they_stand
+    player = played_game(1) do
+      ball = { x: var(:x, 1), y: var(:y, 1) }
+      game_loop do
+        ball[:x] = 5
+        ball[:y] += 2
+      end
+    end
+
+    assert_equal [5, 3], [player[:x], player[:y]]
+  end
+
+  def test_a_change_to_a_frozen_hash_of_vars_stops_the_game
+    stops("frozen_ball[:x] = 5", /can't modify frozen Hash: .* \(FrozenError\)/, on: COMPILER) do
+      ball = { x: var(:x, 1), y: var(:y, 1) }.freeze
+      turn = 0
+      game_loop do
+        turn += 1
+        ball[:x] = 5 if turn == 2
+      end
+    end
+  end
+
+  # `a += 1` on a local that names a var changes the var; `@a += b` on an instance variable that
+  # holds one leaves it, as Ruby rebinds @a to a new object.
+  def test_a_var_named_by_a_local_and_by_an_instance_variable
+    player = played_game(3) do
+      @a = var :from_a, 1
+      @b = var :from_b, 2
+      a, b = @a, @b
+      game_loop do
+        a += 1
+        @a += b
+      end
+    end
+
+    assert_equal [4, 2], [player[:from_a], player[:from_b]]
+  end
 end
