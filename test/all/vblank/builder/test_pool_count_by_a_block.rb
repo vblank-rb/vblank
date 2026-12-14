@@ -38,4 +38,18 @@ class TestPoolCountByABlock < Minitest::Test
     assert_includes error.message, "#{File.basename(__FILE__)}:#{__LINE__ - 4}"
     assert_includes error.message, "`sum`"
   end
+
+  def test_count_given_a_value_says_what_to_write
+    error = assert_raises(ArgumentError) do
+      VBlank.game("POOLCOUNTARG", consoles: [game_console]) do
+        screen :bitmap
+        found = 0
+        guards = pool :guard, x: 0, capacity: 4
+        game_loop { found = guards.count(3) }
+      end.program(console: game_console)
+    end
+
+    assert_includes error.message, "takes no value"
+    assert_includes error.message, "count { |thing| test }"
+  end
 end
