@@ -318,7 +318,7 @@ class TestCollectionRows < Minitest::Test
   end
 
   def test_dup_of_an_array_of_numbers
-    refused("counts.dup", /`dup`/, on: :compiled) do
+    agrees("counts.dup", reads: %i[m], passes: 4, on: COMPILER) do
       counts = [5, 3, 9]
       m = 0
       game_loop do

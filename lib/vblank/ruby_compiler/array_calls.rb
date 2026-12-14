@@ -280,6 +280,7 @@ module VBlank
         in [:count | :index, nil] then nil_count_or_index(receiver, name)
         in [:max | :min] then array_extreme(node, receiver, name)
         in [:minmax] then make_array(node, [array_extreme(node, receiver, :min, :minmax), array_extreme(node, receiver, :max, :minmax)])
+        in [:dup] then taken(copy_of_room(node, receiver))
         in [:sort] then sorted_copy(node, receiver)
         in [:uniq] then unique_copy(node, receiver)
         in [:min | :max, Integer | DSL::Value => count] then extremes_copy(node, receiver, name, count)
@@ -500,6 +501,7 @@ module VBlank
         in [:fetch, Integer => at, otherwise] then fetch_known_place(array, at, otherwise)
         in [:fetch, DSL::Value => at, *otherwise] if otherwise.size < 2 then fetch_known_array(node, array, at, *otherwise)
         in [:values_at, *places] if places.all?(Integer) then array.values_at(*places)
+        in [:dup] if array.none? { |each| played?(each) } then make_array(node, array.dup)
         in [:reverse] then array.reverse
         in [:compact] if array.none? { |each| played?(each) } then array.compact
         in [:include? | :member?, DSL::Value | DSL::Condition | Kinds::State => value] then known_array_includes(node, array, name, value)

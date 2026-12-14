@@ -614,9 +614,9 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
-  # A copy of a named Array would hold its game variables too, where Ruby's copy is its own.
-  def test_copy_of_a_named_array_is_refused
-    refused("c = sizes.counts.dup; c[0] += 5", /`dup`\ on\ Array\ cannot\ run\ on\ the\ console\ yet/) do
+  # A copy of a named Array is its own, as Ruby's is: a change to it leaves the named Array alone.
+  def test_dup_of_a_named_array_is_its_own_copy
+    agrees("c = sizes.counts.dup; c[0] += 5", reads: %i[n]) do
       sizes = AnswerNamedSizes.new
       n = 0
       game_loop do
@@ -625,6 +625,9 @@ class TestPlainRubyAnswers < Minitest::Test
         n = sizes.counts[0]
       end
     end
+  end
+
+  def test_copy_of_a_named_array_is_refused
     refused("c = sizes.counts.clone; c[1] += 5", /`clone`\ on\ Array\ cannot\ run\ on\ the\ console\ yet/) do
       sizes = AnswerNamedSizes.new
       n = 0

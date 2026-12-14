@@ -418,7 +418,6 @@ class TestFrameArrays < Minitest::Test
     "an Array in a number's place" => [/holds whole numbers, then is given an Array/, proc { a = 0; q = 3; game_loop { a += 1; q = [1] if a > 2 } }],
     "a number in an Array's place" => [/holds an Array, then is given whole numbers/, proc { a = 0; q = [3]; game_loop { a += 1; q = 1 if a > 2 } }],
     "things" => [/then is given a FrameArrayBox/, proc { a = 0; b = FrameArrayBox.new(1, 2); game_loop { a += 1; q = []; q << b } }],
-    "a copy" => [/`dup` on an Array/, proc { a = 0; game_loop { a += 1; q = [1]; q << 2; r = q.dup; a += r.size } }],
     "insert" => [/`insert` on Array/, proc { a = 0; game_loop { a += 1; q = [1]; q.insert(0, 2) } }],
     "a constant's among several" => [/The Array of the constant `FRAME_ITEMS`, that no local of setup holds, in a place that holds several/, proc { a = 0; q = [1]; game_loop { a += 1; q = FRAME_ITEMS if a > 2; a += q.size } }],
     "a verb with a block given one" => [/An Array, handed to `repeat`/, proc { a = 0; game_loop { a += 1; q = [a]; q << 1; repeat(q) { a += 1 } } }],
@@ -427,6 +426,20 @@ class TestFrameArrays < Minitest::Test
     "more than its capacity" => [/`Array.new` makes 3 items, and `capacity: 2` is less/, proc { a = 0; game_loop { a += 1; q = Array.new(3, 0, capacity: 2); q << 1 } }],
     "a frozen one among several changed" => [/A change to an Array where it may be a frozen one/, proc { a = 0; q = [1].freeze; r = [2]; game_loop { a += 1; r = q if a > 2; r[0] += 1 } }]
   }.freeze
+
+  def test_a_copy_of_an_array_made_each_pass_is_its_own
+    agrees("q.dup", reads: %i[a b], passes: 4, on: COMPILER) do
+      a = b = 0
+      game_loop do
+        a += 1
+        q = [1]
+        q << 2
+        r = q.dup
+        r << a
+        b += q.size * 10 + r.size
+      end
+    end
+  end
 
   def test_equal_of_one_only_read_agrees
     agrees("[a] == [2]", reads: %i[a], passes: 4, on: COMPILER) do
