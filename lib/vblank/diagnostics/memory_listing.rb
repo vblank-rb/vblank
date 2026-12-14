@@ -16,9 +16,9 @@ module VBlank
     # +regions+ is the console's memories in the order a reader meets them. The Advance has two,
     # the quick memory (the 32K that holds the variables and the routines kept for speed) and the
     # roomy one (256K, with a wait on each read), named QUICK_MEMORY and ROOMY_MEMORY. The Color has
-    # its work memory, and the Super Nintendo the parts of its work memory and a Super FX chip's
-    # (IR::Backends::MemoryArea). On the Advance a number moved into the processor's own quick
-    # memory is not listed.
+    # its work memory, the Super Nintendo the parts of its work memory and a Super FX chip's, and
+    # the Sega Genesis its work memory (IR::Backends::MemoryArea). On the Advance a number moved
+    # into the processor's own quick memory is not listed.
     class MemoryListing
       # One value or block in a memory. +key+ is what two builds are matched by, the build's own
       # name for it; +name+ is what a game author knows it as, in words; +kind+ is :variable,
@@ -68,8 +68,8 @@ module VBlank
 
         placement = built.respond_to?(:placement) ? built.placement : nil
         unless placement.respond_to?(:claims)
-          raise ArgumentError, "This console's memory cannot be listed yet. The Game Boy Advance, the Game Boy Color " \
-                               "and the Super Nintendo can."
+          raise ArgumentError, "This console's memory cannot be listed yet. The Game Boy Advance, the Game Boy Color, " \
+                               "the Super Nintendo and the Sega Genesis can."
         end
 
         new(console: "gba", regions: AdvanceReading.new(built).regions)
@@ -450,21 +450,21 @@ module VBlank
         def regions_of(areas)
           areas.map do |area|
             Region.new(name: area.name, total: area.total, used: area.used, free: area.total - area.used,
-                       entries: entries_of(area.claims), overflow: area.overflow)
+                       entries: entries_of(area.claims, every_number_whole: area.every_number_whole), overflow: area.overflow)
           end
         end
 
         private
 
-        def entries_of(claims)
+        def entries_of(claims, every_number_whole: false)
           claims.group_by { |claim| [claim.kind, claim.subject, (claim.name unless claim.kind == :pool)] }
-                .map { |(kind, subject, name), group| entry_for(kind, subject, name, group.sum(&:bytes)) }
+                .map { |(kind, subject, name), group| entry_for(kind, subject, name, group.sum(&:bytes), every_number_whole) }
                 .sort_by { |entry| [-entry.bytes, entry.key] }
         end
 
-        def entry_for(kind, subject, name, bytes)
+        def entry_for(kind, subject, name, bytes, every_number_whole)
           case kind
-          when :variable then variable_entry(subject.to_s, bytes)
+          when :variable then variable_entry(subject.to_s, bytes, every_number_whole)
           when :chip_copy then chip_copy_entry(subject.to_s, bytes)
           when :list
             Entry.new(key: "list #{subject}", name: list_words(subject), kind: :list, bytes: bytes, reason: "a list: its count and its slots")
@@ -472,6 +472,16 @@ module VBlank
             Entry.new(key: "pool #{subject}", name: "pool :#{subject}", kind: :pool, bytes: bytes, reason: "every field of its things")
           else
             Entry.new(key: name, name: words_for(name), kind: :framework, bytes: bytes, reason: framework_reason(name))
+          end
+        end
+
+        def number_reason(bytes, every_number_whole)
+          return "4 bytes: this console's build keeps every number in four bytes" if every_number_whole && bytes == 4
+
+          case bytes
+          when 1 then "1 byte: declared narrow, or every value it holds was shown to fit in a byte"
+          when 2 then "2 bytes: declared narrow, or every value it holds was shown to fit in two bytes"
+          else "4 bytes: a whole number; nothing shows it can be smaller"
           end
         end
 
@@ -488,12 +498,8 @@ module VBlank
 
         def framework_reason(_name) = "kept by the build for what the game asks"
 
-        def variable_entry(variable, bytes)
-          reason = case bytes
-                   when 1 then "1 byte: declared narrow, or every value it holds was shown to fit in a byte"
-                   when 2 then "2 bytes: declared narrow, or every value it holds was shown to fit in two bytes"
-                   else "4 bytes: a whole number; nothing shows it can be smaller"
-                   end
+        def variable_entry(variable, bytes, every_number_whole)
+          reason = number_reason(bytes, every_number_whole)
           # A sprite's own numbers are the game's, as on the Advance, though the build names them.
           kind = Words.framework?(variable) && !Words.sprite_member?(variable, @program) ? :framework : :variable
           Entry.new(key: variable, name: Words.variable(variable, @program), kind: kind, bytes: bytes, reason: reason)

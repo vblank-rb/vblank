@@ -66,9 +66,15 @@ module VBlank
         # for a game that draws from none.
         # +slot_places+ is where each of a pool's lists keeps its slots, as its layout placed it
         # (Backends::PoolLayout::SlotPlace, Lowering#place_pools), by list. +routines+ is where each of the
-        # game's routines went (GameRoutine), for the sizes a profile tells.
+        # game's routines went (GameRoutine), for the sizes a profile tells. +work_memory+ is the
+        # allocator, for a listing of what it handed out (#memory_areas).
         Places = Data.define(:variables, :lists, :runtime, :source_program, :code, :sprite_picture_names, :bytes,
-                             :sound_entries, :sound_voicing, :recording_names, :video_tiles, :slot_places, :routines) do
+                             :sound_entries, :sound_voicing, :recording_names, :video_tiles, :slot_places, :routines,
+                             :work_memory) do
+          # What the memory was handed out as (Backends::MemoryArea), for a listing of it
+          # (Diagnostics::MemoryListing), worked out only when one is asked for.
+          def memory_areas = work_memory.areas
+
           # How many bytes each of the game's routines takes, biggest first.
           def routine_sizes = RoutineSize.summed(routines)
 
@@ -257,7 +263,7 @@ module VBlank
                              bytes: byte_counts(linked), sound_entries: lowering.sound_entries,
                              sound_voicing: lowering.sound_voicing, recording_names: lowering.recording_names,
                              video_tiles: lowering.video_tiles, slot_places: lowering.slot_places,
-                             routines: game_routines(lowering, linked))
+                             routines: game_routines(lowering, linked), work_memory: memory)
           saves = SaveLayout.named_by?(program)
           refuse_saves_past_2mb!(linked.image) if saves
           Cartridge::GenesisROM.new(linked.image, title: title, vectors: vectors(linked), built: built, saves: saves,

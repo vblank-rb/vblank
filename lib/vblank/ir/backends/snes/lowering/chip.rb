@@ -120,7 +120,7 @@ module VBlank
             # The claims of list +name+ for a memory listing: its own +bytes+, and the few of
             # +taken+ left unused to start it on a whole word.
             def claim_chip_list(name, taken, bytes)
-              owner = list_owner(name)
+              owner = ClaimOwner.of_list(name)
               @chip_list_claims << MemoryClaim.new(name: "the list #{name.inspect}", bytes: bytes, kind: owner.kind,
                                                    subject: owner.subject)
               return unless taken > bytes

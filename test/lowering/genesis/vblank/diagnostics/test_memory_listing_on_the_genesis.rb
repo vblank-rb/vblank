@@ -1,0 +1,110 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "stringio"
+require "memory_listing_tests"
+
+%w[tower wanderers].each { |name| ShareableConstants.require_file(VBlank.root.join("examples/#{name}").to_s) }
+
+# What a built Sega Genesis game keeps in its work memory, from what the build handed out there
+# (Diagnostics::MemoryListing): each number, list and pool by the game's name with the bytes it was
+# kept in, and totals that add up to the build's own figures.
+class TestMemoryListingOnTheGenesis < Minitest::Test
+  include MemoryListingTests
+
+  Listing = VBlank::Diagnostics::MemoryListing
+  Paint = VBlank::IR::Backends::Genesis::Runtime::Paint
+
+  def test_the_work_memory_is_listed_with_totals_that_add_up
+    listing = Listing.of(build(small_game(40)))
+
+    assert_equal "genesis", listing.console
+    assert_equal ["work memory"], listing.regions.map(&:name)
+    assert_totals_add_up(listing)
+  end
+
+  def test_each_number_is_named_with_its_bytes
+    entry = entries_of(Listing.of(build(small_game(0)))).find { |each| each.key == "counted" }
+
+    assert_equal [:variable, "counted", 4], [entry.kind, entry.name, entry.bytes]
+    assert_match(/every number in four bytes/, entry.reason)
+  end
+
+  # A painted screen's copy of its picture is taken from the top of the memory, down.
+  def test_what_is_taken_from_the_top_of_the_memory_is_listed_too
+    entry = entries_of(Listing.of(build(small_game(0)))).find { |each| each.key == Paint::SCREEN }
+
+    assert_equal ["the runtime's paint screen", Paint::SCREEN_BYTES], [entry&.name, entry&.bytes]
+  end
+
+  def test_a_pool_is_listed_as_the_one_pool
+    entries = entries_of(Listing.of(build(pool_game(:genesis))))
+    pool = entries.select { |entry| entry.name.start_with?("pool :") }
+
+    assert_equal [[:pool, "pool :sparks"]], pool.map { |entry| [entry.kind, entry.name] }
+  end
+
+  def test_no_name_the_build_made_up_reaches_the_author
+    [Tower::GAME, Wanderers::GAME].each do |game|
+      listing = Listing.of(game.build_rom(console: :genesis, out: nil, err: nil))
+
+      assert_totals_add_up(listing)
+      assert_empty entries_of(listing).map(&:name).grep(/__|\brt\b/), game.to_s
+      assert_equal entries_of(listing).size, entries_of(listing).map(&:key).uniq.size, "two entries with one key"
+    end
+  end
+
+  def test_every_example_is_listed_with_totals_that_add_up
+    assert_every_example_listed(:genesis)
+  end
+
+  def test_the_comparison_lists_exactly_the_array_added
+    before = Listing.of(build(small_game(0)))
+    after = Listing.of(build(small_game(40)))
+
+    changes = Listing::Comparison.new(before, after).changes
+
+    assert_equal ["list items"], changes.select { |change| change.change == :added }.map(&:key)
+    assert_equal [:added], changes.map(&:change).uniq
+  end
+
+  def test_a_game_refused_for_want_of_memory_is_listed_with_how_far_over_it_is
+    read = nil
+    error = assert_raises(VBlank::BuildError) do
+      full_game.build_rom(console: :genesis, out: StringIO.new, err: StringIO.new, profile: false,
+                          on_read: ->(evaluated) { read = evaluated.program })
+    end
+
+    listing = Listing.refused_by(error, read)
+
+    assert_equal "genesis", listing.console
+    assert_operator listing.regions.sum(&:overflow), :>, 0
+    assert_includes entries_of(listing).map(&:kind), :list, "the list that fit"
+  end
+
+  private def build(game) = game.build_rom(console: :genesis, out: StringIO.new, err: StringIO.new, profile: false)
+
+  private def small_game(items_capacity)
+    VBlank.game("MEMORY GENESIS", consoles: %i[gba genesis]) do
+      screen :bitmap
+      counted = 0
+      items = Array.new(capacity: items_capacity, width: :half) if items_capacity.positive?
+      game_loop do
+        counted += 1
+        items.push(counted & 15) if items_capacity.positive? && counted < 30
+      end
+    end
+  end
+
+  private def full_game
+    VBlank.game("MEMORY FULL", consoles: %i[genesis]) do
+      screen :bitmap
+      first = Array.new(capacity: 10_000, width: :word)
+      second = Array.new(capacity: 10_000, width: :word)
+      game_loop do
+        first.push(1) if first.size < 4
+        second.push(1) if second.size < 4
+      end
+    end
+  end
+end

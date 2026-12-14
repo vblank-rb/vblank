@@ -37,12 +37,18 @@ module VBlank
 
           # Raised when the game keeps more than there is room for. It is the game's to fix, so it
           # is a refusal like the lowering's others, said to the author in the same way.
-          class Full < LoweringError; end
+          class Full < LoweringError
+            include MemoryFull
+          end
+
+          # The memory a listing names, for a game's author.
+          AREA = "work memory"
 
           def initialize
             @next = FIRST
             @last = STACK_START
             @places = {}
+            @claims = []
           end
 
           # The distance of +address+ from where A5 points, which is what an instruction names.
@@ -50,11 +56,12 @@ module VBlank
 
           # +bytes+ of work RAM for +name+, and its address, counted up from the runtime's start. The
           # same name asked again is the same place.
-          def reserve(name, bytes)
+          def reserve(name, bytes, kind: :framework, subject: nil)
             @places.fetch(name) do
               size = even(bytes)
-              raise Full, full_message(name, size, @last - @next) if @next + size > @last
+              raise full_error(name, size, @next + size - @last) if @next + size > @last
 
+              claim(name, size, kind, subject)
               @places[name] = @next.tap { @next += size }
             end
           end
@@ -64,8 +71,9 @@ module VBlank
           def reserve_last(name, bytes)
             @places.fetch(name) do
               size = even(bytes)
-              raise Full, full_message(name, size, @last - @next) if @last - size < @next
+              raise full_error(name, size, @next - (@last - size)) if @last - size < @next
 
+              claim(name, size)
               @last -= size
               @places[name] = @last
             end
@@ -85,7 +93,23 @@ module VBlank
           # How many bytes of the first part are in use.
           def used = @next - FIRST
 
+          # All of work RAM but the stack, as the one memory a listing shows, with what was claimed
+          # in it (Backends::MemoryArea): what was counted up from the start and down from the
+          # stack. +short+ says how many bytes over it was, where it ran out.
+          def areas(short: {})
+            [MemoryArea.new(name: AREA, total: STACK_START - FIRST, used: used + (STACK_START - @last),
+                            claims: @claims.dup, overflow: short.fetch(AREA, 0), every_number_whole: true)]
+          end
+
           private
+
+          def claim(name, bytes, kind = :framework, subject = nil)
+            @claims << MemoryClaim.new(name: name, bytes: bytes, kind: kind, subject: subject)
+          end
+
+          def full_error(name, size, short_by)
+            Full.new(full_message(name, size, @last - @next), memory: self, short: { AREA => short_by })
+          end
 
           def even(bytes) = (bytes + 1) & ~1
 

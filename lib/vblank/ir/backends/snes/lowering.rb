@@ -712,21 +712,11 @@ module VBlank
           # or in it, a 16-bit one (#near_list?).
           def place_list(name, bytes)
             label = "the list #{name.inspect}"
-            owner = list_owner(name)
+            owner = ClaimOwner.of_list(name)
             return @memory.reserve_far(label, bytes, kind: owner.kind, subject: owner.subject) unless near_list?(name, bytes)
 
             @near_list_bytes += bytes
             @memory.reserve(label, bytes, kind: owner.kind, subject: owner.subject)
-          end
-
-          # What a memory listing counts the list +name+ as: the list, or the pool it keeps a field
-          # of, so a pool's fields are listed as the one pool.
-          def list_owner(name)
-            @pool_of_list ||= (@program.pools || []).flat_map do |pool|
-              pool.slot_lists.keys.map { |list| [list, pool.name] }
-            end.to_h
-            pool = @pool_of_list[name]
-            pool ? ClaimOwner.new(kind: :pool, subject: pool) : ClaimOwner.new(kind: :list, subject: name)
           end
 
           # Does list +name+ go in the first 8K? A small one that always holds its capacity

@@ -2,9 +2,7 @@
 
 require "test_helper"
 require "stringio"
-require "json"
-require "open3"
-require "rbconfig"
+require "memory_listing_tests"
 
 %w[hero pacman tower].each { |name| ShareableConstants.require_file(VBlank.root.join("examples/#{name}").to_s) }
 
@@ -12,49 +10,13 @@ require "rbconfig"
 # there (Diagnostics::MemoryListing): each number and list by the game's name with the bytes it was
 # kept in, and totals that add up to the build's own figures.
 class TestMemoryListingOnTheSuperNintendo < Minitest::Test
+  include MemoryListingTests
+
   Listing = VBlank::Diagnostics::MemoryListing
   MEMORIES = ["processor's quick memory", "quick memory", "roomy memory"].freeze
 
-  RUBY = RbConfig.ruby.freeze
-  ROOT = VBlank.root.to_s.freeze
-
-  # Builds every example that names the Super Nintendo and prints each memory's figures. It runs in
-  # a Ruby of its own, since an example declares its games as it is loaded, once in a process.
-  EVERY_EXAMPLE = <<~'RUBY'
-    require "vblank"
-    require "json"
-    require "stringio"
-    listed = Dir[File.join(ARGV.fetch(0), "examples/*.rb")].sort.flat_map do |path|
-      next [] unless File.read(path).match?(/VBlank\.game\b/)
-
-      VBlank.forget_registered_games!
-      load path
-      VBlank.registered_games.select { |game| game.consoles.include?(:snes) }.map do |game|
-        rom = game.build_rom(console: :snes, out: StringIO.new, err: StringIO.new, profile: false)
-        regions = VBlank::Diagnostics::MemoryListing.of(rom).regions.map do |region|
-          [region.name, region.total, region.used, region.free, region.entries.sum(&:bytes)]
-        end
-        { "example" => File.basename(path), "regions" => regions }
-      end
-    end
-    puts JSON.generate(listed)
-  RUBY
-
   def test_every_example_is_listed_with_totals_that_add_up
-    out, err, status = Open3.capture3(RUBY, "-I", File.join(ROOT, "lib"), "-e", EVERY_EXAMPLE, ROOT)
-    assert status.success?, err
-    listed = JSON.parse(out.lines.last)
-
-    named = Dir[File.join(ROOT, "examples/*.rb")].select { |path| File.read(path).match?(/consoles: %i\[[^\]]*\bsnes\b/) }
-    assert_equal named.map { |path| File.basename(path) }.sort, listed.map { |each| each["example"] }.uniq.sort
-    listed.each do |each|
-      each["regions"].each do |name, total, used, free, entries|
-        where = "#{each['example']}, #{name}"
-        assert_equal used, entries, where
-        assert_equal total, used + free, where
-        assert_operator free, :>=, 0, where
-      end
-    end
+    assert_every_example_listed(:snes)
   end
 
   def test_every_memory_is_listed_with_totals_that_add_up
@@ -82,6 +44,12 @@ class TestMemoryListingOnTheSuperNintendo < Minitest::Test
       assert_empty entries_of(listing).map(&:name).grep(/__|\brt\b/), game.to_s
       assert_equal entries_of(listing).size, entries_of(listing).map(&:key).uniq.size, "two entries with one key"
     end
+  end
+
+  def test_a_pool_is_listed_as_the_one_pool
+    pool = entries_of(Listing.of(build(pool_game(:snes)))).select { |entry| entry.name.start_with?("pool :") }
+
+    assert_equal [[:pool, "pool :sparks"]], pool.map { |entry| [entry.kind, entry.name] }
   end
 
   def test_the_comparison_lists_exactly_the_array_added
@@ -116,15 +84,6 @@ class TestMemoryListingOnTheSuperNintendo < Minitest::Test
     assert_equal "snes", listing.console
     assert_operator listing.regions.sum(&:overflow), :>, 0
     assert_includes entries_of(listing).map(&:kind), :list, "the list that fit"
-  end
-
-  private def entries_of(listing) = listing.regions.flat_map(&:entries)
-
-  private def assert_totals_add_up(listing)
-    listing.regions.each do |region|
-      assert_equal region.total, region.used + region.free, region.name
-      assert_equal region.used, region.entries.sum(&:bytes), region.name
-    end
   end
 
   private def build(game, variant: nil) = game.build_rom(console: :snes, variant: variant, out: StringIO.new, err: StringIO.new, profile: false)

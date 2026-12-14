@@ -304,12 +304,14 @@ module VBlank
             assign_background_layers unless painted?
             make_sprite_art
             (Reach.variables(@program) | loop_variables).each do |name|
-              @variables[name] = @memory.reserve("the variable #{name.inspect}", 4)
+              @variables[name] = @memory.reserve("the variable #{name.inspect}", 4, kind: :variable, subject: name)
             end
             @declared_lists.each_value do |node|
               width = LoweringPlan::SLOT_BYTES.fetch(node.width)
               capacity = @plan.most_list_capacity(node.name)
-              place = @memory.reserve("the list #{node.name.inspect}", Runtime::Lists::HEADER + (capacity * width))
+              owner = ClaimOwner.of_list(node.name)
+              place = @memory.reserve("the list #{node.name.inspect}", Runtime::Lists::HEADER + (capacity * width),
+                                      kind: owner.kind, subject: owner.subject)
               @lists[node.name] = [place, capacity, width, node.name.to_s]
             end
             place_pools
@@ -1369,7 +1371,8 @@ module VBlank
           # The areas of +placement+, a layout at one stride, reserved in one block for the pool +shape+.
           def reserve_pool_areas(shape, placement)
             even = ->(bytes) { (bytes + 1) & ~1 }
-            block = @memory.reserve("the pool #{shape.name.inspect}", placement.areas.values.sum(&even))
+            block = @memory.reserve("the pool #{shape.name.inspect}", placement.areas.values.sum(&even),
+                                    kind: :pool, subject: shape.name)
             @pool_blocks[shape.name] = block
             placement.areas.reduce(block) do |address, (area, bytes)|
               @pool_areas[area] = address

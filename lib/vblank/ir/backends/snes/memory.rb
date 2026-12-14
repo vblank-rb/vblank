@@ -52,17 +52,7 @@ module VBlank
           # Raised when the game keeps more than there is room for. It is the game's to fix, so it
           # is a refusal like the lowering's others, said to the author in the same way.
           class Full < LoweringError
-            # +memory+ is the memory as it was when a part of it ran out, nil where the refusal was
-            # not about one, and +short+ how many bytes over each part was.
-            def initialize(message = nil, memory: nil, short: {})
-              super(message)
-              @memory = memory
-              @short = short
-            end
-
-            # The memories as they were, so a listing of what was in them can be made; worked out
-            # only when a listing asks, since a build also raises this to try again.
-            def memory_areas = @memory&.areas(short: @short)
+            include MemoryFull
           end
 
           # The memories a listing names, for a game's author.
