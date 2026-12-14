@@ -118,6 +118,7 @@ SEARCH_FROM_CURSOR_AT = 16
         samples.each { |name, sample| note_field_start(name, sample, place) }
         note_learnt_fractions
         @pinned = {}.compare_by_identity
+        @made_by_setup = 0
         @pinned_at = {}.compare_by_identity
         @unheld = {}
         @made_on_sets = {}
@@ -353,14 +354,23 @@ SEARCH_FROM_CURSOR_AT = 16
         slot
       end
 
+      # +count+ objects of the class are made by setup in one Array, so a refusal for a room too
+      # small says how many, not only the one it ran out at.
+      def note_made_by_setup(count) = @made_by_setup = [@made_by_setup, count].max
+
       # The slot +start+, an object setup made, holds from power-on: its fields set before the game
       # starts. The same slot for every name that reaches it.
       def pinned_slot(start, place)
         @pinned.fetch(start) do
           if @pinned.size >= @capacity
-            raise Refused.at(place, "One more #{@kind.name} object that setup made, past the #{@capacity} its room holds,",
-                             why: "Each #{@kind.name} that setup made and the game reaches keeps a place in the room for all of the game.",
-                             fix: "To fix this, give the class a bigger room: `rooms: { #{@kind.name} => #{@capacity * 2} }` on `VBlank.game`.")
+            made = [@made_by_setup, @pinned.size + 1].max
+            name = @kind.name
+            what = "#{made} #{name} objects that setup made, more than the #{@capacity} its room holds,"
+            raise Refused.at(place, what,
+                             why: "Each #{name} that setup made and the game reaches keeps a place in " \
+                                  "the room for all of the game.",
+                             fix: "To fix this, give the class a bigger room: " \
+                                  "`rooms: { #{name} => #{made} }` on `VBlank.game`.")
           end
 
           slot = @pinned.size
