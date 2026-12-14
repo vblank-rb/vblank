@@ -758,8 +758,12 @@ module VBlank
           raise Refused.refusal_for_handle_method_on_number(e, VBlank::LIBRARY_FOLDER, @ruby_compiler_places) || e
         ensure
           @ruby_compiler_below_loop&.stop
-          @ruby_compiler_setup_parts.finish_watches(@ruby_compiler_setup_binding)
-          (@ruby_compiler_kept_traces || []).each(&:disable)
+          begin
+            @ruby_compiler_setup_parts.finish_watches(@ruby_compiler_setup_binding)
+          ensure
+            # Every trace is disabled even where finishing the watches raised.
+            (@ruby_compiler_kept_traces || []).each(&:disable)
+          end
         end
         @ruby_compiler_places.store_numbers_setup_left(@ruby_compiler_setup_binding) if @ruby_compiler_setup_binding
         claim_kept_places!
