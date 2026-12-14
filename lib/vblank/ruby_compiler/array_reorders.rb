@@ -58,6 +58,12 @@ module VBlank
         end
 
         stop_where(!inside) { "#{place(node)}: The Array `#{room.written}` has no item at this place, so `delete_at` gives nil in Ruby. #{NIL_ANSWER_FIX}" }
+        if room.mixed?
+          taken_out = copy_mixed_item(room.read(at))
+          remove_item(room, at)
+          return taken_out
+        end
+
         taken_out = @builder.hidden_variable(:taken, like: room.kind == :fraction ? 0.0 : nil)
         taken_out.store!(room.read_number(at))
         remove_item(room, at)

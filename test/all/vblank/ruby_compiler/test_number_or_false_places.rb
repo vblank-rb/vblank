@@ -137,6 +137,21 @@ class TestNumberOrFalsePlaces < Minitest::Test
     end
   end
 
+  def test_room_delete_at_gives_the_item
+    agrees("room delete_at item", reads: %i[t f s], passes: 5) do
+      xs = [1, true, false, 4, false, 9]
+      t = 0
+      f = 0
+      s = 0
+      game_loop do
+        gone = xs.delete_at(1)
+        t += 1 if gone
+        f += 1 if gone == false
+        s += gone if gone == 4 || gone == 9
+      end
+    end
+  end
+
   def test_and_then_arith
     agrees("and arith", reads: %i[s], passes: 4) do
       k = 0

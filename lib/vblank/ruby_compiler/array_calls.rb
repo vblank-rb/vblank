@@ -105,7 +105,7 @@ module VBlank
 
       # The verbs an Array of true or false and whole numbers (ArrayRoom#mixed?) answers: those that
       # read or write one item, and its size.
-      MIXED_ITEM_VERBS = %i[[] []= at first last fetch size length empty? << push append unshift prepend pop shift
+      MIXED_ITEM_VERBS = %i[[] []= at first last fetch size length empty? << push append unshift prepend pop shift delete_at
                            clear reverse! rotate!].freeze
 
       # The verbs that ask every item of an Array of true or false and whole numbers, each item
@@ -507,7 +507,7 @@ module VBlank
       # the game works out: its table, or its room where a line is found to change it.
       # +use+ says in a refusal how it is read.
       def array_to_read(node, array, use = READ_AT_PLACE)
-        unchanged = @builder.shortcuts.proved?(:array_tables) { changing_array_room(array, node).nil? }
+        unchanged = @builder.shortcuts.proved?(:array_tables) { changing_array_room(array, node).nil? } && !number_beside_flag_items?(array)
         return @builder.array_tables.of(array, written_array(node), place(node)) { kind_in_table(node, array, use) } if unchanged
 
         # With the shortcut off an Array no line changes is a list the game keeps, as one a line changes is. An Array no
@@ -517,6 +517,13 @@ module VBlank
       end
 
       READ_AT_PLACE = "read at a place the game works out"
+
+      # Does +array+ hold whole numbers and true or false, nil aside? A table holds one kind of
+      # item, so a read of such an Array is of its room, which keeps a kind beside each item
+      # (ArrayRoom#mixed?).
+      def number_beside_flag_items?(array)
+        array.compact.to_set { |item| Kinds.of(item) } == Set[:flag, :number]
+      end
 
       # How a message names the Array that the call at +node+ asks: as the line wrote it.
       def written_array(node) = (node.respond_to?(:receiver) && node.receiver ? node.receiver : node).slice.lines.first.strip
@@ -1221,6 +1228,14 @@ module VBlank
       # +item+, the true or false, whole number or nil an Array dropped from +from+ holds there, kept
       # in variables of its own with the byte beside it, before the Array drops it.
       def keep_mixed_item(room, item, from, site)
+        kept = copy_mixed_item(item)
+        room.drop(from)
+        kept
+      end
+
+      # +item+, a Mixed read of an Array's item, copied into variables of its own with the byte beside it,
+      # so that what the Array does to its items next leaves it as it was.
+      def copy_mixed_item(item)
         kept = @builder.hidden_variable(:taken)
         kept.store!(item.handle)
         tag = @builder.hidden_variable(:taken)
@@ -1228,7 +1243,6 @@ module VBlank
         # The numbers inside words made of numbers are list reads at the item's place, which the
         # drop moves on.
         slots = item.slots.map { |number| @builder.hidden_variable(:taken).tap { |held| held.store!(number) } }
-        room.drop(from)
         Kinds::Mixed.new(@builder, kept, tag, nilable: item.nilable?, words: item.words, source: item.source,
                                               symbol: item.symbol?, fraction: item.fraction?, slots: slots.freeze)
       end
