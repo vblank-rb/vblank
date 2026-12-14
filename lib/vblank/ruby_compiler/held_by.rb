@@ -36,6 +36,16 @@ module VBlank
         found
       end
 
+      # ### Constants are listed in the main Ractor only
+      #
+      # A Ractor that asks Ruby whether a constant is an autoload (`Module#autoload?`, `defined?`,
+      # `const_defined?`) while the main Ractor requires a file can crash Ruby with
+      # "[BUG] try to mark T_NONE" (Ruby bug 22622, open in 4.0 and 4.1). The bug needs an
+      # autoload that is not loaded yet. Only listing every constant of a module meets one, since
+      # Ruby's and the gems' are among them; asking about a constant a game wrote does not. So no
+      # other Ractor lists constants, or reads them. Nothing is lost: a Ractor can read only a
+      # shareable constant, which is frozen all the way down, and a frozen Array, Hash, String or
+      # Range is one a game cannot change, so none is older in a way that matters.
       # How many constants Object has. A constant made while the game builds changes it, which is
       # when the names from #game_constant_names are taken again.
       def self.object_constant_count = Module.instance_method(:constants).bind_call(Object, false).size
@@ -53,6 +63,8 @@ module VBlank
       # constant Ruby defines names `<internal:...>` or Ruby's own folder, and reading one of those
       # (`Gem::SpecificGemNotFoundException`) can print a deprecation warning.
       def self.game_constant_names
+        return [] unless Ractor.main?
+
         Module.instance_method(:constants).bind_call(Object, false).select do |name|
           path = Object.const_source_location(name)&.first
           next false unless game_file?(path)
@@ -68,6 +80,7 @@ module VBlank
         Kernel.global_variables.each do |name|
           next unless /\A\$[A-Za-z_]\w*\z/.match?(name) && !RUBY_GLOBALS.include?(name)
 
+          # `defined?` names a global, never a constant: no autoload is asked (22622).
           keep(found) { TOPLEVEL_BINDING.eval("defined?(#{name}) ? #{name} : nil") } # defined?: an unset global warns
         end
       end
@@ -88,7 +101,7 @@ module VBlank
         globals(found) if Ractor.main?
         binding.local_variables.each { |name| keep(found) { binding.local_variable_get(name) } }
         getter = Module.instance_method(:const_get)
-        constant_names.each do |name|
+        (Ractor.main? ? constant_names : []).each do |name|
           value = getter.bind_call(Object, name, false)
           Module === value ? found.update(containers_of(value)) : keep(found) { value }
         rescue Ractor::IsolationError, NameError
@@ -100,6 +113,8 @@ module VBlank
       # Adds the constants of the class or module +owner+ that are not still to be loaded, and that
       # Ruby did not define: reading one of its deprecated constants prints a warning.
       def self.constants_of(owner, found)
+        return unless Ractor.main?
+
         autoload = Module.instance_method(:autoload?)
         location = Module.instance_method(:const_source_location)
         getter = Module.instance_method(:const_get)

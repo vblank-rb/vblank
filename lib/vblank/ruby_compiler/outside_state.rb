@@ -257,7 +257,12 @@ module VBlank
 
       # Each constant written in one of the game's files, or in the file of setup or of a block around it, its full name
       # then its value, the classes and modules written there gone into.
+      #
+      # Listed in the main Ractor only, as HeldBy lists them (Ruby bug 22622): another Ractor reads
+      # only shareable constants, which a game cannot change.
       def constants_now
+        return [] unless Ractor.main?
+
         found = []
         modules = [Object]
         until modules.empty?
