@@ -1215,7 +1215,7 @@ module VBlank
       # (DSL::Value), else the text of what is known while building.
       def text_piece(part)
         written = part.is_a?(Prism::EmbeddedVariableNode) ? part.variable : part.statements
-        given = written && settled(value(written), part)
+        given = written && (inspected_number_in_text(written) || settled(value(written), part))
         # Ruby writes 3 as "3" and 3.0 as "3.0".
         @builder.note_kind_matters(@builder.promoted_sources(given)) if @builder.marked_any?
         return given if (given.is_a?(DSL::Value) && Kinds.of(given) == :number) || given.is_a?(PlayedText) || words?(given)
@@ -1459,6 +1459,38 @@ end
         answer.equal?(Methods::NOT_A_PART) ? refuse_not_built!(node, "A block given to `#{node.name}`") : answer
       end
 
+      # The number the game works out that `#{n.inspect}` writes, which is the one `#{n}` writes, or
+      # nil where the part is anything else.
+      def inspected_number_in_text(written)
+        single = written.is_a?(Prism::StatementsNode) && written.body.one?
+        call = single ? written.body.first : written
+        inspected = call.is_a?(Prism::CallNode) && call.name == :inspect && call.receiver
+        return nil unless inspected && call.arguments.nil?
+
+        number = settled(value(call.receiver), call)
+        return nil unless number.is_a?(DSL::Value) && played_handle_inspected?(number)
+
+        number if Kinds.of(number) == :number && !or_nil?(number)
+      end
+
+      # Is +receiver+ a value the game works out, whose own `inspect` words are the build's?
+      def played_handle_inspected?(receiver)
+        return true if receiver.is_a?(PlayedText) || receiver.is_a?(DSL::TextWithNumbers)
+
+        (receiver.is_a?(DSL::Value) || receiver.is_a?(DSL::Condition)) && played?(receiver)
+      end
+
+      # `inspect` of a value the game works out at +node+. For a whole number Ruby writes what
+      # `to_s` does. Any other kind has no text built here yet, and is refused, never answered with
+      # the handle's own words.
+      def inspect_of_worked_out(node, receiver)
+        number = Kinds.of(receiver) == :number && !or_nil?(receiver)
+        return apply(node, receiver, :to_s, [], {}) if number
+
+        what = Kinds::Variable.class_words(receiver)
+        refuse_not_built!(node, "`inspect` of #{what} the game works out")
+      end
+
       def changed_by_word?(receiver, name) = name.end_with?("!") && receiver.is_a?(DSL::Value) && receiver.handle?
 
       # The receiver of the call at +node+ is held against a whole number written out, or a local
@@ -1700,6 +1732,9 @@ end
         return library_call(node, receiver, name, arguments, keywords) if library_known_call?(receiver, name, arguments, keywords)
         return stand_in_call(node, receiver, name, arguments, keywords) if StandIns.answers?(receiver)
         Kinds::WordsVariable.refuse_unending!(place(node)) if string_appended_to_place?(node, receiver, name)
+        if name == :inspect && arguments.empty? && played_handle_inspected?(receiver)
+          return inspect_of_worked_out(node, receiver)
+        end
         return played_text_call(node, receiver, name, arguments, keywords) if played_text_asked?(receiver, name, arguments)
         return scene_update(node, receiver, arguments, keywords) if name == :update && @builder.scene_object_name(receiver)
 
@@ -2524,9 +2559,9 @@ end
         kind, words, numbers =
           case given
           in [] then [RuntimeError, "unhandled exception", []]
-          in [String | ^text => said] then [RuntimeError, *stop_words(said)]
+          in [String | ^text => said] then [RuntimeError, *stop_words(node, said)]
           in [Class => error] then [error, error.name, []]
-          in [Class => error, String | ^text => said] then [error, *stop_words(said)]
+          in [Class => error, String | ^text => said] then [error, *stop_words(node, said)]
           else refuse_not_built!(node, "`raise` given `#{node.arguments.slice}`")
           end
         @builder.stop_here!("#{place(node)}: #{words} (#{kind.name})", values: numbers)
@@ -2534,8 +2569,12 @@ end
 
       # The words of a stop and the numbers the game works out that are in them: each number is a
       # place in the words (IR::Nodes::Stop::PLACE), filled as the game stops.
-      def stop_words(text)
+      def stop_words(node, text)
         return [text, []] if text.is_a?(String)
+
+        unless text.parts.all? { |part| part.is_a?(String) || part.is_a?(DSL::Value) }
+          refuse_not_built!(node, "`raise` of words with text the game works out in them")
+        end
 
         numbers = text.parts.grep(DSL::Value).map { |each| DSL::Value.node_for(each) }
         [text.parts.map { |part| part.is_a?(String) ? part : IR::Nodes::Stop::PLACE }.join, numbers]
