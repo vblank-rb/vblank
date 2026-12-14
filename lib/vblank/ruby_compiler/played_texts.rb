@@ -179,7 +179,9 @@ module VBlank
         base = arguments.empty? ? 10 : arguments.first
         refuse_not_built!(node, "`to_s` of a number with a base other than 2, 8, 10 or 16") unless MOST_DIGITS.key?(base)
         text = make_played_text(node, [])
-        append_number(text, settled(number, node), base)
+        written = settled(number, node)
+        append_number(text, written, base)
+        text.pieces = base == 10 ? [written].freeze : nil
         text
       end
 

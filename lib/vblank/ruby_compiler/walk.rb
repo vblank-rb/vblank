@@ -1270,6 +1270,8 @@ module VBlank
         unless TEXT_PART_CLASSES.any? { |kind| given.instance_of?(kind) }
           what = played?(given) ? "#{Kinds::Variable.class_words(given)} the game works out" : Kinds::Variable.class_words(given)
           what = "a number that may be a whole number or a fraction" if given.is_a?(Kinds::Mixed) && given.fraction?
+          flag = played?(given) && Kinds.of(given) == :flag
+          what = "true or false, which the game works out," if flag
           refuse_symbol_of_played!(part, what) if @symbol_being_made
           refuse_not_built!(part, "A String with #{what} in it")
         end
@@ -1459,12 +1461,13 @@ end
         answer.equal?(Methods::NOT_A_PART) ? refuse_not_built!(node, "A block given to `#{node.name}`") : answer
       end
 
-      # The number the game works out that `#{n.inspect}` writes, which is the one `#{n}` writes, or
-      # nil where the part is anything else.
+      # The number the game works out that `#{n.inspect}` or `#{n.to_s}` writes, which is the one
+      # `#{n}` writes, or nil where the part is anything else.
       def inspected_number_in_text(written)
         single = written.is_a?(Prism::StatementsNode) && written.body.one?
         call = single ? written.body.first : written
-        inspected = call.is_a?(Prism::CallNode) && call.name == :inspect && call.receiver
+        text_call = call.is_a?(Prism::CallNode) && %i[inspect to_s].include?(call.name)
+        inspected = text_call && call.receiver
         return nil unless inspected && call.arguments.nil?
 
         number = settled(value(call.receiver), call)
@@ -2572,12 +2575,14 @@ end
       def stop_words(node, text)
         return [text, []] if text.is_a?(String)
 
-        unless text.parts.all? { |part| part.is_a?(String) || part.is_a?(DSL::Value) }
+        parts = text.parts.flat_map { |part| part.is_a?(PlayedText) ? part.pieces : [part] }
+        known = parts.all? { |part| part.is_a?(String) || part.is_a?(DSL::Value) }
+        unless known
           refuse_not_built!(node, "`raise` of words with text the game works out in them")
         end
 
-        numbers = text.parts.grep(DSL::Value).map { |each| DSL::Value.node_for(each) }
-        [text.parts.map { |part| part.is_a?(String) ? part : IR::Nodes::Stop::PLACE }.join, numbers]
+        numbers = parts.grep(DSL::Value).map { |each| DSL::Value.node_for(each) }
+        [parts.map { |part| part.is_a?(String) ? part : IR::Nodes::Stop::PLACE }.join, numbers]
       end
 
       # A method the receiver has not, called on it: Ruby's NoMethodError, a stop where the line

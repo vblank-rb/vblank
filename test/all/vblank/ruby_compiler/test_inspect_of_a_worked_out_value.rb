@@ -50,13 +50,45 @@ class TestInspectOfAWorkedOutValue < Minitest::Test
     end
   end
 
-  def test_a_raise_with_text_the_game_works_out_is_refused_not_written_blank
-    refused("raise with played text", /raise/, on: :compiled) do
+  def test_a_raise_with_the_text_of_a_number_writes_the_number
+    stops("raise with n.to_s", /x 4 \(RuntimeError\)/, passes: 5) do
+      n = 0
+      game_loop do
+        n += 1
+        raise "x #{n.to_s}" if n > 3
+      end
+    end
+  end
+
+  def test_a_raise_with_a_local_holding_the_text_of_a_number_writes_the_number
+    stops("raise with a local text", /x 4 \(RuntimeError\)/, passes: 5) do
       n = 0
       game_loop do
         n += 1
         text = n.to_s
-        raise "text is #{text}" if n > 3
+        raise "x #{text}" if n > 3
+      end
+    end
+  end
+
+  def test_a_raise_with_text_made_another_way_is_refused
+    refused("raise with other played text", /raise/, on: :compiled) do
+      n = 0
+      game_loop do
+        n += 1
+        text = n.to_s(2)
+        raise "x #{text}" if n > 3
+      end
+    end
+  end
+
+  def test_a_flag_in_a_string_is_refused_as_true_or_false
+    refused("flag in text", /true or false/, on: :compiled) do
+      n = 0
+      game_loop do
+        n += 1
+        flag = n > 1
+        raise "flag is #{flag}" if n > 3
       end
     end
   end
