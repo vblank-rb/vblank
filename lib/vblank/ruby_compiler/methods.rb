@@ -223,11 +223,12 @@ module VBlank
         begin
           answer = walk_method(node, receiver, method, arguments, keywords)
           left_out = @builder.kept_errors_since(mark)
-          return answer if left_out.empty?
+          return answer if left_out.empty? && !collection_made_in_routine?(answer)
 
           kept = kept_answer(node, receiver, method, arguments, keywords, left_out)
         rescue Refused => e
-          kept = kept_answer(node, receiver, method, arguments, keywords, [e])
+          causes = [e, *@builder.kept_errors_since(mark)]
+          kept = kept_answer(node, receiver, method, arguments, keywords, causes)
           raise if kept.equal?(NOT_KEPT)
         end
         return answer if kept.equal?(NOT_KEPT)
@@ -284,11 +285,10 @@ module VBlank
       # as if setup had set it. NOT_KEPT where the proof does not reach this call, or the answer is
       # not a value a setup field holds.
       def kept_answer(node, receiver, method, arguments, keywords, errors)
-        proved = errors.all? do |error|
-          proof = error.instance_of?(Refused) ? error.proof : nil
-          proof && proof.writes_nothing && error.calls_left[proof.level]&.call.equal?(node) &&
-            (proof.cut_short_head || objects_unplayed?(arguments))
-        end
+        proved = errors_proved?(node, receiver, method, arguments, errors) ||
+                 (@builder.walking_unpacking_routine? &&
+                  (errors.empty? || only_unbuilt_ruby?(errors)) &&
+                  call_unchanging?(node, receiver, method, arguments))
         return NOT_KEPT unless proved
         return NOT_KEPT if receiver.frozen? || !keywords.empty?
 
@@ -299,6 +299,53 @@ module VBlank
         return NOT_KEPT if hidden.nil?
 
         field(node, receiver, hidden)
+      end
+
+      # Is +answer+, what a call in a data pack's unpacking routine gave, a collection the walk made
+      # (an Array of values the walk holds, or of objects it made)? The routine runs once, over what
+      # is fixed when the game builds, so Ruby can work such a call out and the walk reads its
+      # answer.
+      def collection_made_in_routine?(answer)
+        return false unless @builder.walking_unpacking_routine?
+
+        answer.is_a?(Walk::PlayedArray) || answer.is_a?(ArrayRoom) || made_array?(answer) ||
+          (answer.instance_of?(Array) && answer.any? { |item| item.is_a?(Kinds::Made) })
+      end
+
+      # Are +errors+ all for Ruby the compiler does not build yet? A refusal of a library the game
+      # may not use is the game's to mend, and stays. One that only follows from a line left out
+      # before it is no cause of its own, and some other cause must be there.
+      def only_unbuilt_ruby?(errors)
+        causes = errors.reject { |error| error.is_a?(Refused::LeftOut) }
+        causes.any? && causes.all?(&:unbuilt_ruby?)
+      end
+
+      # Does the call at +node+ give the same answer each time: its method sets nothing and reads
+      # nothing the game changes, and the objects it is given are not changed either?
+      def call_unchanging?(node, receiver, method, arguments)
+        return false unless method.source_location && objects_unplayed?(arguments)
+
+        found = Source.method_tree(method, called_at: place(node))
+        RefusalRewrite.unchanging_call?(found.node, found.file, receiver, node, @places, @self)
+      end
+
+      # Is the call at +node+, which a refusal at its own first line gave a fix for, one that an
+      # unpacking routine may work out in Ruby? Outside a routine the fix stands as it was.
+      def level_zero_proved?(node, receiver, method, arguments)
+        !@builder.walking_unpacking_routine? || call_unchanging?(node, receiver, method, arguments)
+      end
+
+      # Is each of +errors+, the refusals the call at +node+ left out, one that has a proved fix at
+      # this very call? A refusal that only follows from a line left out before it is no cause of
+      # its own.
+      def errors_proved?(node, receiver, method, arguments, errors)
+        errors = errors.reject { |error| error.is_a?(Refused::LeftOut) }
+        errors.any? && errors.all? do |error|
+          proof = error.instance_of?(Refused) ? error.proof : nil
+          proof && proof.writes_nothing && error.calls_left[proof.level]&.call.equal?(node) &&
+            (proof.level.positive? || level_zero_proved?(node, receiver, method, arguments)) &&
+            (proof.cut_short_head || objects_unplayed?(arguments))
+        end
       end
 
       # Is +name+ a verb of one of the game's own packs (`uses`), a helper the game's file wrote at
@@ -557,7 +604,8 @@ module VBlank
                                           receiver: self_object, file: @found.file,
                                           caller_self: @self,
                                           definition_file: found.file))
-        fix = RefusalRewrite.safe_outer_fix(error, error.calls_left, @places)
+        fix = RefusalRewrite.safe_outer_fix(error, error.calls_left, @places,
+                                           in_routine: @builder.walking_unpacking_routine?)
         fix ? error.replaced_by(fix.words, error.calls_left, fix.level) : error
       end
 
@@ -579,7 +627,7 @@ module VBlank
                                       writes_nothing: words.writes_nothing,
                                       reads_fields: words.reads_fields,
                                       with_objects: words.with_objects
-        )
+        ).written_from(error)
       end
 
       # The locals a method or lambda takes as +parameters+, given +arguments+ and +keywords+: its required

@@ -1091,7 +1091,8 @@ module VBlank
         return error if outer.empty? || outer.any?(&:nil?)
 
         chain = error.calls_left + outer
-        fix = RefusalRewrite.safe_outer_fix(error, chain, @ruby_compiler_places)
+        fix = RefusalRewrite.safe_outer_fix(error, chain, @ruby_compiler_places,
+                                           in_routine: walking_unpacking_routine?)
         fix ? error.replaced_by(fix.words, chain, fix.level) : error
       end
 

@@ -38,6 +38,10 @@ module VBlank
       # Is this a refusal for Ruby the compiler does not build, with the line it refused?
       def not_built? = @not_built == true
 
+      # Is this refusal, or the refusal it was written again from (#replaced_by), for Ruby the
+      # compiler does not build?
+      def unbuilt_ruby? = not_built? || @written_from_unbuilt == true
+
       # The words a refusal with printed code gives where that code must be left out, and what is
       # known of the helper: +without_code+ for a listing of several refusals, +cut_short_head+ to
       # start the words for a walk that stopped before later code, +writes_nothing+ whether the
@@ -92,9 +96,16 @@ module VBlank
         replacement
       end
 
+      # Notes that this refusal is +error+ written again (#unbuilt_ruby? answers as +error+ did).
+      def written_from(error)
+        @written_from_unbuilt = error.unbuilt_ruby?
+        self
+      end
+
       # Takes the first line and the chain of calls of +from+, and the notes of +words+.
       def carry_over(from, words, chain)
         @first_cause = from.first_cause
+        @written_from_unbuilt = from.unbuilt_ruby?
         @named_before = chain.size
         chain.each { |left| left_call(left) }
         printing_no_code_as(words.message_without_code, cut_short_head: words.cut_short_head,
@@ -157,6 +168,7 @@ module VBlank
       # Takes the chain and the first line of +from+, with no code to print.
       def carry_over_plain(from)
         @first_cause = from.first_cause
+        @written_from_unbuilt = from.unbuilt_ruby?
         @proof = from.proof
         @named_before = from.named_before
         @reached_from = from.reached_from_places&.dup

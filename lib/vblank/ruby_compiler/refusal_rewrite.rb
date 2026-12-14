@@ -123,19 +123,60 @@ module VBlank
       # code the game plays, takes arguments that are the same on every pass, and reaches nothing
       # the game changes, in it or in the methods the refusal passed on its way out. Called at each
       # call out along the way, so the outermost call that qualifies has the last word.
-      def self.outer_fix(error, chain, places)
+      def self.outer_fix(error, chain, places, in_routine: false)
         return unless error.instance_of?(Refused)
 
         best = nil
         chain.each_with_index do |left, level|
           break unless level.zero? || unchanging_method?(chain[level - 1], places)
-          next if level.zero? || (error.prints_code? && error.fix_level == level)
+          next if level.zero? && !(in_routine && error.not_built? && !building_verb?(error))
+          next if error.prints_code? && error.fix_level == level
 
           words = words_at(error, chain, level, places)
           best = OuterFix.new(level: level, words: words) if words
         end
         best
       end
+
+      # Is +call_node+, a call of the method +definition+ (written in +file+) of +receiver+, one
+      # whose answer is the same each time? The method must set nothing, read nothing the game
+      # changes, and call only methods that set nothing. This asks of the call itself, whatever
+      # refusal is in the method's lines, so the build may work the answer out in Ruby
+      # (Methods#kept_answer).
+      def self.unchanging_call?(definition, file, receiver, call_node, places, caller_self)
+        return false unless definition.is_a?(Prism::DefNode)
+        return false if changes_rest_parameter?(definition)
+
+        reads = reads_of(definition)
+        name_constants(reads, definition, file, receiver)
+        return false if played_place(reads, receiver, places, call_node, caller_self)
+
+        keepable_with_objects?(definition, reads, receiver) &&
+          writes_nothing?(definition, reads, receiver, file)
+      end
+
+      ARRAY_CHANGING_CALLS = %i[
+        << push append concat pop shift unshift prepend insert delete delete_at clear replace fill
+      ].freeze
+
+      # Does +definition+ change the Array its rest parameter (`*names`) holds?
+      def self.changes_rest_parameter?(definition)
+        rest = definition.parameters&.rest
+        return false unless rest.is_a?(Prism::RestParameterNode) && rest.name
+
+        changes = false
+        each_node(definition.body) do |inner|
+          next unless inner.is_a?(Prism::CallNode) && ARRAY_CHANGING_CALLS.include?(inner.name)
+
+          receiver = inner.receiver
+          changes ||= receiver.is_a?(Prism::LocalVariableReadNode) && receiver.name == rest.name
+        end
+        changes
+      end
+
+      # Is +error+ a call of a verb that builds a collection? The first level's fix is then
+      # .fix_words'. Any other refusal for Ruby not built yet leaves its method to the levels here.
+      def self.building_verb?(error) = error.not_built? && BUILDING_VERBS.include?(error.verb)
 
       # The Words for +error+ printed at the call at +level+ of +chain+, or nil where that call
       # gives no code.
@@ -160,8 +201,8 @@ module VBlank
       end
 
       # The OuterFix for the same, or nil where this fails (see .safe_fix_words).
-      def self.safe_outer_fix(error, chain, places)
-        outer_fix(error, chain, places)
+      def self.safe_outer_fix(error, chain, places, in_routine: false)
+        outer_fix(error, chain, places, in_routine: in_routine)
       rescue StandardError
         raise if ENV.key?(RAISE_FAULTS)
 
