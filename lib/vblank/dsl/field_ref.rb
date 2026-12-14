@@ -92,16 +92,19 @@ module VBlank
 
       # --- mutation: write back into this instance's slot ---
 
-      # Each value on its way into the slot is checked against what the field holds.
-      def store!(value) # :nodoc:
+      # Puts +value+ in this field of this slot, and in no other. A value on its way into the
+      # slot is checked against what the field holds.
+      def store!(value)
         write(node_matching(value, "hold"))
       end
 
-      def increase!(amount) # :nodoc:
+      # Adds +amount+ to this field of this slot.
+      def increase!(amount)
         write(Build.binop(:+, read, node_matching(amount, "add")))
       end
 
-      def decrease!(amount) # :nodoc:
+      # Takes +amount+ from this field of this slot.
+      def decrease!(amount)
         write(Build.binop(:-, read, node_matching(amount, "subtract")))
       end
 

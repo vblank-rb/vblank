@@ -74,10 +74,15 @@ module VBlank
           end
 
           item = settled(value(element.value), element)
-          refuse_not_built!(element, "`#{node.slice}`") if item.is_a?(Kinds::Made) || (played?(item) && !library_handle?(item) && !held_as_variable?(item))
+          played_alone = played?(item) && !library_handle?(item) && !held_as_variable?(item)
+          refused = item.is_a?(Kinds::Made) || (played_alone && !field_handle?(item))
+          refuse_not_built!(element, "`#{node.slice}`") if refused
 
           made[key] = item
-        end.tap { |made| made_by_line(node, made, copied: made.each_value.any? { |item| held_as_variable?(item) }) }
+        end.tap do |made|
+          copied = made.each_value.any? { |item| held_as_variable?(item) && !field_handle?(item) }
+          made_by_line(node, made, copied: copied)
+        end
       end
 
       # `**other` written in the literal at +node+: its pairs go into +made+ as `merge` takes them.
@@ -146,7 +151,9 @@ module VBlank
         hash.each_key { |key| hash[key] = made_item_start(node, items.fetch(key)) }
         # An Array item is a room the literal made: it is not a variable, and a line that changes it
         # changes the room (ArrayRoom).
-        items.each { |key, item| write_hash_item(node, hash, key, item) unless kept_as_room?(item) }
+        items.each do |key, item|
+          write_hash_item(node, hash, key, item) unless kept_as_room?(item) || field_handle?(item)
+        end
         note_made_hash_items_scratch(node, hash, items)
         (played_present_keys(hash) - items.keys).each { |key| start_key_absent(node, hash, key) }
       end
@@ -159,7 +166,8 @@ module VBlank
       def note_made_hash_items_scratch(node, hash, items)
         dies = hash_dies_with_its_call?(node)
         items.each_key do |key|
-          next if kept_as_room?(items.fetch(key)) || !@places.played_field?(hash, key)
+          held = items.fetch(key)
+          next if kept_as_room?(held) || field_handle?(held) || !@places.played_field?(hash, key)
 
           item = @places.write_field(hash, key, place(node))
           if dies
@@ -231,7 +239,7 @@ module VBlank
       # it, or a number of its kind where the game works it out. A variable that started as the
       # game's own would be that variable, not a copy of it.
       def made_item_start(node, item)
-        return item if !played?(item) || kept_as_room?(item)
+        return item if !played?(item) || kept_as_room?(item) || field_handle?(item)
 
         case Kinds.of(item)
         when :number then 0
@@ -243,6 +251,29 @@ module VBlank
 
       # Is +item+ an Array the game keeps in a room of its own (ArrayRoom)?
       def kept_as_room?(item) = item.is_a?(ArrayRoom)
+
+      # Is +item+ the handle of a pool's field (`pool.field_ref`)? A Hash holds it as it is, and a
+      # read at its key reads the field. The item is never a variable of the Hash's own.
+      #
+      # In Ruby `hash[key] = given` puts +given+ in the Hash's entry and leaves what the entry held
+      # alone, as `handle = given` does for a local. The field is a place on the console, so the
+      # build cannot also keep that entry as a value of its own, and the write is refused
+      # (#refuse_write_over_field_handle!) rather than made to change the field, which Ruby does
+      # not.
+      def field_handle?(item) = item.is_a?(DSL::FieldRef)
+
+      # `hash[key] = given` where the key holds a field's handle, or +given+ is one.
+      def refuse_write_over_field_handle!(node, key)
+        what = "A write at `[#{key.inspect}]` of a Hash that holds the handle of a field"
+        raise Refused.at(place(node), what,
+                         why: "In Ruby this write replaces the entry of the Hash and leaves the " \
+                              "field as it was. The console cannot keep an entry that is " \
+                              "sometimes a handle and sometimes a value.",
+                         fix: "To change the field, call a method on what the Hash holds: " \
+                              "`hash[:left].store!(value)`, `.increase!(by)` or " \
+                              "`.decrease!(by)`. " \
+                              "To only read it, leave the Hash unwritten.")
+      end
 
       # Does Ruby find +key+ by its value alone, as the keys of a Hash the walk made are found?
       def key_found_by_value?(key) = VALUE_KEYS.any? { |kind| key.instance_of?(kind) } || library_value_key?(key)
@@ -578,14 +609,9 @@ module VBlank
       # `hash[key] = given`: the variable of the item at +key+ is given it. A key the Hash lacks would make it
       # longer, which a Hash the console keeps cannot.
       def write_hash_item(node, hash, key, given)
-        # A Hash made by `to_h` of pool field handles holds the slot's fields: a write to a key
-        # stores into the field, since a name could not hold the value.
-        held = hash.key?(key) && hash_made_in_walk?(hash) ? hash[key] : nil
+        held = hash.key?(key) ? hash[key] : nil
         held = held.value if held.is_a?(Order::Taken)
-        if held.is_a?(DSL::FieldRef)
-          held.store!(given)
-          return given
-        end
+        refuse_write_over_field_handle!(node, key) if field_handle?(held) || field_handle?(given)
 
         site = @builder.hash_made_site(hash)
         unless site && made_hash_kept?(site)
@@ -616,7 +642,12 @@ module VBlank
       # and its items are variables then. This build goes on, and is thrown away.
       def note_made_hash_written(node, hash, key, given, site)
         refuse_not_built!(node, "A Hash item at a key that is not a Symbol or a whole number, written") unless key.instance_of?(Symbol) || key.instance_of?(Integer)
-        unless hash.each_value.all? { |item| item.nil? || played?(item) || kept_as_room?(item) || [Numeric, Symbol, TrueClass, FalseClass].any? { |kind| item.is_a?(kind) } }
+        plain = [Numeric, Symbol, TrueClass, FalseClass]
+        holdable = lambda do |item|
+          item.nil? || played?(item) || kept_as_room?(item) || field_handle?(item) ||
+            plain.any? { |kind| item.is_a?(kind) }
+        end
+        unless hash.each_value.all?(&holdable)
           refuse_not_built!(node, "A Hash made as the game plays, written, holding more than numbers and names")
         end
         @places.note_found(Places::MadeHashKey.new(site: site))
