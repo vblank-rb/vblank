@@ -71,10 +71,12 @@ module VBlank
           other ||= places.other_place_holding(variable, key)
           next if other.nil?
 
-          raise Refused.at(place, "`#{written}`, given a new number where `#{other}` holds the same `var` line's number,",
-                           why: "A `var` line makes one number on the console, so `#{other}` would change too, and Ruby changes `#{written}` alone.",
-                           fix: "To fix this, keep the number as a plain number (`hp = 3`), or change it with a word such as `store!`, " \
-                                "which changes it under each name.")
+          given_to = other.start_with?("@draw_orders") ? "the `by:` of `draw_in_order`" : "`#{other}`"
+          raise Refused.at(place, "`#{written}`, given a new number where #{given_to} holds the same `var` line's number,",
+                           why: "In Ruby #{given_to} keeps the number `#{written}` had, and `#{written}` alone gets the new one. " \
+                                "A `var` line makes one number on the console, so both would change.",
+                           fix: "To fix this, change it with a word such as `store!`, which changes it under each name, " \
+                                "or keep the number as a plain number (`hp = 3`).")
         end
       end
 
