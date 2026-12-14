@@ -314,7 +314,6 @@ class TestOwnBlocks < Minitest::Test
     "an object of the pass the block gives another" => [/A block that writes `o`, given to `once_each`/, proc { part = OwnBlockPart.new; m = 0; game_loop { o = AnswerOwnBlock.new(m); m = part.once_each { o = AnswerOwnBlock.new(1); o.n } } }],
     "a write of an object of the pass" => [/`o`/, proc { part = OwnBlockPart.new; m = 0; game_loop { o = AnswerOwnBlock.new(m); part.once_each { o = AnswerOwnBlock.new(2) }; m += 1 } }],
     "an object the block gives" => [/that gives|cannot run/, proc { part = OwnBlockPart.new; m = 0; game_loop { o = part.once_each { AnswerOwnBlock.new(m) }; m += o.n } }],
-    "a block in a made object's method" => [/made as the game plays/, proc { part = OwnBlockPart.new; m = 0; game_loop { m += AnswerOwnBlock.new(m).run(part) } }],
     "keywords given to yield" => [/Keywords given to `yield`/, proc { part = OwnBlockPart.new; m = 0; game_loop { m += part.keyworded { 1 } } }],
     "keywords given to a named block" => [/Keywords given to `call`/, proc { part = OwnBlockPart.new; m = 0; game_loop { m += part.called_with { 1 } } }],
     "another question of a named block" => [/kept or handed on/, proc { part = OwnBlockPart.new; m = 0; game_loop { m += part.asked_size { 1 } } }],

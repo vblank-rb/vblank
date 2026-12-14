@@ -256,8 +256,6 @@ module VBlank
 
       # The block written at +node+, a call's BlockNode, to be given to a method.
       def own_block_at(node, called)
-        refuse_not_built!(node, "A block in a method of an object made as the game plays") if made?(@self)
-
         OwnBlock.new(node: node, walk: self, called: called, container: @builder.statement_mark.container, broken: Object.new,
                      kind: :block, scopes: @scopes.dup)
       end
