@@ -40,9 +40,13 @@ module VBlank
       # when the names from #game_constant_names are taken again.
       def self.object_constant_count = Module.instance_method(:constants).bind_call(Object, false).size
 
-      # Where Ruby's own files and its gems are: no constant defined there is the game's.
-      RUBY_FOLDER = File.dirname(RbConfig::CONFIG.fetch("rubylibdir")).freeze
+      # Where Ruby is installed, with its library and gems, and the binary a few of its constants
+      # (`Gem`, `RUBY_DESCRIPTION`) say they were defined in: none is the game's.
+      RUBY_FOLDER = RbConfig::CONFIG.fetch("prefix").freeze
       private_constant :RUBY_FOLDER
+
+      RUBY_BINARY = RbConfig.ruby.freeze
+      private_constant :RUBY_BINARY
 
       # The names of the constants of Object that a file the game wrote defines. The block is given
       # a file's path, and says whether the game wrote that file. Only a file that exists counts: a
@@ -101,7 +105,8 @@ module VBlank
         getter = Module.instance_method(:const_get)
         Module.instance_method(:constants).bind_call(owner, false).each do |name|
           next if autoload.bind_call(owner, name, false)
-          next unless game_file?(location.bind_call(owner, name, false)&.first)
+          file = location.bind_call(owner, name, false)&.first
+          next unless game_file?(file) && RubyCompiler.game_code_path?(file)
 
           keep(found) { getter.bind_call(owner, name, false) }
         end
@@ -109,7 +114,7 @@ module VBlank
 
       # Whether +path+ is a file outside Ruby's own folder, where a constant of the game is defined.
       # Ruby's own constants have no file, or a `<internal:...>` one.
-      def self.game_file?(path) = !path.nil? && path.start_with?("/") && !path.start_with?(RUBY_FOLDER)
+      def self.game_file?(path) = !path.nil? && path.start_with?("/") && !path.start_with?(RUBY_FOLDER) && path != RUBY_BINARY
       private_class_method :game_file?
       private_class_method :constants_of
 

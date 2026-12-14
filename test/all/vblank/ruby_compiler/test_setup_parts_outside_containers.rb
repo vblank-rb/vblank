@@ -208,6 +208,13 @@ class TestSetupPartsOutsideContainers < Minitest::Test
     refused("late constant", REFUSED_WORDS, on: :compiled, &game)
   end
 
+  # Ruby gives `Gem` and `RUBY_DESCRIPTION` the file of its own binary as their place.
+  def test_ruby_s_own_constants_are_not_game_constants
+    names = VBlank::RubyCompiler::HeldBy.game_constant_names { |file| VBlank::RubyCompiler.game_code_path?(file) }
+    assert_empty names & %i[Gem RUBY_DESCRIPTION RUBY_VERSION Mutex Process]
+    assert_includes names, :OutsideContainersList
+  end
+
   # What a watched line reads of Ruby's own constants says nothing, with deprecation warnings on.
   def test_a_watched_line_prints_no_warning
     warnings = StringIO.new
