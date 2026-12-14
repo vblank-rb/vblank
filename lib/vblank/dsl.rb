@@ -41,6 +41,7 @@ require_relative "dsl/save_list"  # What to save, kept before the record exists
 require_relative "dsl/random_numbers"      # The random-number stream, for a save_data record to keep
 require_relative "dsl/table"
 require_relative "dsl/field_ref"
+require_relative "dsl/pool_counting"  # How many things of a pool are live, or true of a block
 require_relative "dsl/pool"
 require_relative "dsl/struct_array"  # An Array of Structs game code changes, kept as a pool
 require_relative "dsl/direction"

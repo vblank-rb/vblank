@@ -1045,8 +1045,11 @@ module VBlank
 
       # The methods of handles whose block runs where the method is written, under the method's own
       # tests: `bounce!` runs it at each turn.
-      HANDLE_BLOCK_METHODS = Ractor.make_shareable({ DSL::Value => %i[bounce!], DSL::List => %i[each each_with_index], Effects::Packs::Menus::Items => %i[item],
-                                                 DSL::Timer => %i[on_tick] })
+      HANDLE_BLOCK_METHODS = Ractor.make_shareable({ DSL::Value => %i[bounce!],
+                                                     DSL::List => %i[each each_with_index],
+                                                     DSL::Pool => %i[count],
+                                                     Effects::Packs::Menus::Items => %i[item],
+                                                     DSL::Timer => %i[on_tick] })
 
       # Is +name+ on +receiver+ a verb that takes a block of per-frame code run where it is written?
       def block_verb?(receiver, name)
@@ -1196,9 +1199,17 @@ module VBlank
             walk.walk_block_played(block, given, repeat: node.name == :repeat && receiver.equal?(@builder),
                                                  every: node.name == :every && receiver.equal?(@builder),
                                                  read_where_used: node.name == :drawing_for_local_player,
-                                                 answer: node.name == :layer && !unused?(node))
+                                                 answer: block_gives_answer?(node, receiver))
           end
         end
+      end
+
+      # Does the verb at +node+ ask its block for an answer? `layer` takes the picture the block
+      # gives, and a pool's `count` takes the test the block holds for each thing.
+      def block_gives_answer?(node, receiver)
+        return !unused?(node) if node.name == :layer
+
+        node.name == :count && receiver.is_a?(DSL::Pool)
       end
 
       # Notes each local of setup that +block+ writes as one the game changes, as walking the block

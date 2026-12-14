@@ -37,6 +37,8 @@ module VBlank
     # rather than every slot. See #stacked_list for the drawing order.
     #++
     class Pool
+      include PoolCounting
+
       Build = IR::Build # :nodoc:
 
       # The slot number that means "no slot": the end of the chain, and an empty pool's
@@ -885,13 +887,6 @@ module VBlank
       # Whether +node+ reads current_var.
       def current_read?(node) = node.kind == :var_ref && node.name == current_var
       private :walk_statements, :outermost_walks, :retarget_current_reads, :retargeted_operand, :current_read?
-
-      # How many things are live right now, as a Value.
-      #
-      # ```ruby
-      # draw_number bullets.count, 8, 8, :white
-      # ```
-      def count = Value.new(@builder, Build.var_ref(count_var))
 
       # Whether the pool has no room for another thing, as a test to branch on with `if`.
       #

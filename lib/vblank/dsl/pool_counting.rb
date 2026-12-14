@@ -1,0 +1,42 @@
+# frozen_string_literal: true
+
+module VBlank
+  module DSL
+    # How many things of a Pool are live, or how many a block is true of. It is its own file, not
+    # pool.rb, because pool.rb is read as game code by the plain Ruby compiler, where the count a
+    # block asks for would not be built: this one runs as Ruby, handed the game's block walked.
+    module PoolCounting
+      # How many things are live right now, as a Value.
+      #
+      # Given a block, how many live things the block is true of, as Ruby's `count` counts. The
+      # block is handed each live thing, as `each` hands it.
+      #
+      # ```ruby
+      # draw_number bullets.count, 8, 8, :white
+      # draw_number bullets.count { |b| b.y < 80 }, 8, 24, :white
+      # ```
+      def count(&block)
+        return Value.new(@builder, IR::Build.var_ref(count_var)) unless block
+
+        counted = @builder.hidden_variable(:counted)
+        counted.store!(0)
+        each { |thing| increase_when_true(counted, block.call(thing)) }
+        counted
+      end
+
+      private
+
+      # Adds one to +counted+ where +verdict+, what the counting block gave, is true: a test the
+      # game works out is a branch, anything else is Ruby's own truth.
+      def increase_when_true(counted, verdict)
+        if verdict.is_a?(Condition)
+          verdict.open_branch
+          counted.increase!(1)
+          @builder.close_branch
+        elsif verdict
+          counted.increase!(1)
+        end
+      end
+    end
+  end
+end

@@ -23,7 +23,7 @@ stays for the lowering's own tests and for a reader following a build; a game ne
 | `sparks.delete_if { \|s\| ... }`, `reject!` | walks them, and removes those the test holds for |
 | `sparks.shift` | removes the oldest live thing |
 | `sparks.clear` | removes every thing |
-| `sparks.size`, `length`, `count`, `empty?`, `any?` | counts the live things |
+| `sparks.size`, `length`, `count`, `empty?`, `any?` | counts the live things; `count { |s| s.y < 80 }` counts those the block holds for |
 | `sparks.sort_by! { \|s\| s.y }`, `sort!` | puts the walk order in order of fields |
 | `sparks.min`, `max`, `minmax` | one walk each, by the Struct's own order |
 | `sparks.blocked_by(room)`, `sparks.put_in_layer :walking` | VBlank's words: the pool's own, told on `collision.md` and `layers.md` |
