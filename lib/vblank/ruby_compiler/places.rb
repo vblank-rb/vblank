@@ -1571,7 +1571,7 @@ module VBlank
 
         marks = DSL::GameVariables
         @builder.instance_variable_uses.note_part_variable(handle.name, object, name)
-        @builder.note_unsaved_variable(handle.name) if marked_unsaved?(object, name)
+        @builder.note_unsaved_variable(handle.name) if marked_unsaved?(object, name) || framework_object?(object)
         note_chosen_entry(handle, object, name)
         chosen = chosen_name(object, name) or return
         chooser = if object.is_a?(Builder)
@@ -1583,6 +1583,10 @@ module VBlank
         marks.refuse_chosen_name_taken!(name, chosen) if owner != chooser || (handle.name != chosen && @chosen_made.add?(chosen))
         @chosen_made << chosen
       end
+
+      # Is +object+ made by VBlank's own code, such as the picture `redraw_on_change` gives? What
+      # its fields hold is the framework's drawing work and never the game's state.
+      def framework_object?(object) = !object.is_a?(Builder) && object.class.name.to_s.start_with?("VBlank::")
 
       # +handle+ is the variable of the entry +name+ of +object+, a Hash: one named after the field's chosen name is
       # refused where another variable of the game has that name, as a field's own chosen name is.
