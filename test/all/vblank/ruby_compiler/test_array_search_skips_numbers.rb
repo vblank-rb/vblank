@@ -11,11 +11,10 @@ SearchBody = Struct.new(:x, :y)
 class SearchPlaces
   def initialize(places) = @places = places
   def parts_to_search(object) = @places.parts_to_search(object)
-
 end
 
-# Places that fails where an Array's parts are listed with #parts, which builds an [index, item] pair
-# for every item: the search must not list an Array that way.
+# Places that fails where an Array's parts are listed with #parts, which builds an [index, item]
+# pair for every item: the search must not list an Array that way.
 class SearchPlacesWithoutArrayPairs < VBlank::RubyCompiler::Places
   def parts(object) = object.is_a?(Array) ? raise("a pair was built for each item") : super
 end
