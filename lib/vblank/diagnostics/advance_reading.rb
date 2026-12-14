@@ -614,7 +614,6 @@ module VBlank
         @poses_copied.fetch(address, pose)
       end
 
-
       # The pose +pose+ (BuildRecord::PoseChoices#pose_from) worked out when the row being read
       # was written, or nil where nothing says (no such node, or no reading a frame ago).
       #
@@ -684,6 +683,13 @@ module VBlank
         @picked_poses ||= {}
         @picked_poses[@played] = pose_variables.to_h { |name| [name, raw_var(name)] }
         @picked_poses.delete_if { |frame, _| frame < @played - 1 }
+      end
+
+      # The poses read so far, to put back (#put_picked_poses_back) after a frame is taken back.
+      def picked_poses_mark = @picked_poses&.dup
+
+      def put_picked_poses_back(mark)
+        @picked_poses = mark
       end
 
       # What the cartridge writes to a room's pose when nothing is in it, read back as a number.

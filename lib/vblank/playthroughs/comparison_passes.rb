@@ -216,6 +216,25 @@ module VBlank
             read_after_frame!
           end
 
+          # Play the cartridge one frame, holding +crossing+ if that frame takes its count past
+          # +step+ and +keys+ if it does not. Only the frame that goes past the pass is where its
+          # game reads the buttons for the next pass, so that frame alone is given the press. Which
+          # frame that is shows only once it is played, so a frame played with +keys+ that went
+          # past +step+ is taken back (Verifier#try_frame) and played again holding +crossing+.
+          def step_giving_press_on_pass_end!(keys, crossing, step)
+            return step_and_read!(keys) if keys == crossing
+
+            counted = [@last, @laps, @current]
+            kept = @game.try_frame(keys: keys) do
+              read_after_frame!
+              @current <= step
+            end
+            return if kept
+
+            @last, @laps, @current = counted
+            step_and_read!(crossing)
+          end
+
           # +past+ marks that the first went past +wanted+ (each pass compared at its end), and the
           # second had to go past it too.
           def refuse_stood_still!(wanted, past: false)

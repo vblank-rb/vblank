@@ -24,11 +24,13 @@ module VBlank
       # The game sees only what the last frame that read them held, so the second is given that on a
       # frame that did not read them, and not the presses of the frames between. Compared at the end of
       # each pass, the first's frame the pass ended on is the next pass's first read, so the second
-      # is given its buttons from the time it shows the pass, and not on the frames before. Where the steps are frames
-      # whose picture changed, the game reads its buttons on the still frames too (a title screen
-      # waits for START on one), so the second is held the first's buttons of every frame since
-      # the step before, in order, one a frame: the last of them again if it takes more frames,
-      # and the rest never if it takes fewer.
+      # is given its buttons from the time it shows the pass, and not on the frames before: only on
+      # the frame its own count goes past the pass, which is where its game reads them for the next
+      # one, and never on the pass's other frames, even ones its game reads the buttons on. Where
+      # the steps are frames whose picture changed, the game reads its buttons on the still frames
+      # too (a title screen waits for START on one), so the second is held the first's buttons of
+      # every frame since the step before, in order, one a frame: the last of them again if it
+      # takes more frames, and the rest never if it takes fewer.
       #
       # A count of steps (Passes, StillFrames) answers `lined_up_on(first, second, part)` (one of
       # these; +part+ is the part of the screen looked at on every frame),
@@ -199,9 +201,13 @@ module VBlank
           until second_reached?(step)
             before = @second.current_step
             keys = catch_up_keys.shift
-            keys ||= crossing if @reads_on && @at_end && @second.current_step == step
+            catching_up = !keys.nil?
             keys ||= buttons.size > 1 ? buttons.shift : buttons.first
-            @second.step_and_read!(keys)
+            if crossing && !catching_up && @reads_on && @at_end && @second.current_step == step
+              @second.step_giving_press_on_pass_end!(keys, crossing, step)
+            else
+              @second.step_and_read!(keys)
+            end
             @second_frames += 1
             yield if block_given?
             refuse_second_past_from_power_on!(step) if before.nil?

@@ -142,6 +142,7 @@ module VBlank
         extend @reading
         @rendered = false
         @played = 0
+        @frames_taken_back = 0 # frames stepped and then put back (#try_frame): the emulator's count runs ahead by them
         @pixels = nil
         @sound = sound
         # Fail fast if this console's emulator isn't built. Only its own: a Genesis cartridge has no
@@ -175,6 +176,35 @@ module VBlank
         ensure_rendered!
         play(count, holding: keys)
         self
+      end
+
+      # Play one frame holding +keys+ and keep it if the block, run after it, answers true. If it
+      # answers false the frame is taken back: the console is put back as it was before the frame
+      # (a saved state, #load_state), and what the reader kept of the frame is cut off again, so
+      # nothing it answers afterwards shows a frame that never happened: the sound recorded
+      # (#audio_samples, #loudest_by_frame), the sound names, the poses read, the sprites kept and
+      # the count of frames played (#frames_played). The emulator's own work is not undone: the
+      # frame was stepped, and a profile of the work done still counts it.
+      #
+      # It is how a caller finds out which frame does something (here, which goes past a pass)
+      # when the buttons held on that frame depend on the answer.
+      #
+      # @return [true, false] whether the frame was kept
+      def try_frame(keys:)
+        ensure_rendered!
+        Dir.mktmpdir("try-frame") do |dir|
+          path = File.join(dir, "before.state")
+          before = FrameMark.new(played: @played, sound: @sound.mark, poses: picked_poses_mark,
+                                 sprites: @sprite_frames&.size, names: @sound_names&.mark,
+                                 passes: (pass_count_to_save if counts_passes_by_watching?))
+          save_state(path)
+          step(1, keys: keys)
+          return true if yield
+
+          load_state(path)
+          take_back_frame(before)
+          false
+        end
       end
 
       # How many frames the emulator has stepped this cartridge through since this reader opened
@@ -851,7 +881,7 @@ module VBlank
         song = playing && @played.positive? ? @probe.read32(playing) : 0
         @sound_names = SoundNames.new(player, from: [@played, 1].max, song: song)
         @sound_names.watched_addresses.each do |address|
-          @probe.watch(address) { |change| @sound_names.record(change, @probe.frames_run) }
+          @probe.watch(address) { |change| @sound_names.record(change, @probe.frames_run - @frames_taken_back) }
         end
       end
 
@@ -931,6 +961,22 @@ module VBlank
         raise ArgumentError, "This reader has played frames without counting the game's passes, so it cannot " \
                              "watch the sprites from here. To fix this, call `watch_sprites` before anything is " \
                              "read, or make the reader with `count_passes: true`."
+      end
+
+      # What a reader keeps of the frames it played, as it was before a frame that #try_frame
+      # may take back.
+      FrameMark = Data.define(:played, :sound, :poses, :sprites, :names, :passes)
+      private_constant :FrameMark
+
+      private def take_back_frame(mark)
+        @frames_taken_back += @played - mark.played
+        @played = mark.played
+        @sound.cut_back_to(mark.sound)
+        put_picked_poses_back(mark.poses)
+        @sprite_frames.pop(@sprite_frames.size - mark.sprites) if mark.sprites
+        @sound_names.put_back(mark.names) if mark.names
+        put_passes_back(mark.passes) if counts_passes_by_watching?
+        @pixels = nil
       end
 
       private def take_sound_writes
@@ -1396,6 +1442,8 @@ module VBlank
       # need it reads nothing.
       def picks_poses_each_frame? = false
       def keep_picked_poses = nil
+      def picked_poses_mark = nil
+      def put_picked_poses_back(_mark) = nil
 
       # The picture is the size the console draws, which the emulator knows: from the cartridge on the
       # Advance and the Color, and from the mode the program set its graphics chip to on the

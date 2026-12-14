@@ -58,6 +58,28 @@ module VBlank
         self
       end
 
+      # What a run's sound holds now, to cut back to (#cut_back_to) when the frames after it are
+      # taken back.
+      Mark = Data.define(:frames, :last_frame)
+
+      def mark = Mark.new(frames: @written_lengths.size + @recent.size, last_frame: @last_frame)
+
+      # Drop every frame kept after +mark+, and what was worked out from them, as if they were
+      # never played.
+      def cut_back_to(mark)
+        kept = mark.frames
+        if kept < @written_lengths.size
+          File.truncate(@file.path, @written_lengths.first(kept).sum)
+          @written_lengths = @written_lengths.first(kept)
+          @recent = []
+        else
+          @recent = @recent.first(kept - @written_lengths.size)
+        end
+        [@energies, @loudest, *@loudest_on_speaker&.values].each { |list| list.slice!(kept..) }
+        @last_frame = mark.last_frame
+        self
+      end
+
       # The sound of the frame played last, which a window plays as it shows that frame.
       def last_frame = @last_frame || "".b
 

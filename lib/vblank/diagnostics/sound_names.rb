@@ -68,6 +68,18 @@ module VBlank
         end
       end
 
+      # What has been seen so far, to put back (#put_back) when a frame is taken back.
+      Mark = Data.define(:started, :songs, :asked_on)
+
+      def mark = Mark.new(started: @started.transform_values(&:dup), songs: @songs.dup, asked_on: @asked_on.dup)
+
+      def put_back(mark)
+        @started.replace(mark.started.transform_values(&:dup))
+        @songs = mark.songs.dup
+        @asked_on = mark.asked_on.dup
+        self
+      end
+
       # Every frame from the first listed through +last+, as Frames.
       def frames(last)
         (@from..last).map do |frame|
