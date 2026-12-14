@@ -28,6 +28,29 @@ class TestShapesFromThePlainRubyTests < Minitest::Test
 
   private def answer_parts = [*super, "ShapesNudgedHero"]
 
+  # Ruby raises FrozenError where a frozen Hash is written: the game stops in Ruby's words.
+  def test_a_change_to_a_frozen_hash_stops_the_game
+    stops("frozen[:x] = 5", /can't modify frozen Hash: \{x: 1\} \(FrozenError\)/, on: COMPILER) do
+      frozen = { x: 1 }.freeze
+      turn = 0
+      game_loop do
+        turn += 1
+        frozen[:x] = 5 if turn == 2
+      end
+    end
+  end
+
+  def test_a_change_by_a_word_to_a_frozen_hash_stops_the_game
+    stops("frozen[:x] += 1", /can't modify frozen Hash: \{x: 1\} \(FrozenError\)/, on: COMPILER) do
+      frozen = { x: 1 }.freeze
+      turn = 0
+      game_loop do
+        turn += 1
+        frozen[:x] += 1 if turn == 2
+      end
+    end
+  end
+
   def test_a_name_given_nil_first_then_a_number_picks_the_number_or_the_other_side
     agrees("target || 7", reads: %i[first later], passes: 3, on: COMPILER) do
       target = nil

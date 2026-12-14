@@ -8,13 +8,6 @@ require "ruby_answers"
 class TestRefusalsFromThePlainRubyTests < Minitest::Test
   include RubyAnswers
 
-  def test_a_change_to_a_field_of_a_frozen_hash
-    refused("frozen[:x] += 1", /A change to a field of a frozen Hash cannot run on the console/, on: :compiled) do
-      frozen = { x: 1 }.freeze
-      game_loop { frozen[:x] += 1 }
-    end
-  end
-
   def test_a_number_given_nil_from_a_method
     refused("n = nothing", /A `var` line's number, then given nil/, on: :compiled) do
       def nothing = nil
