@@ -11,14 +11,14 @@ require "stringio"
 # another bank still gets its bank set.
 #
 # Here the game's chip code is big enough that the linker puts it in a bank of its own, away from
-# the chip's rectangles and pictures: one long routine run once at the start, and a short one run
-# twice a pass, both in the one section ChipCode makes. A pass runs the programs in turns:
+# the chip's rectangles and pictures: many routines each run once at the start, and a short one
+# run twice a pass, all in the one section ChipCode makes. A pass runs the programs in turns:
 # rectangles, the short routine, a rectangle and a picture placed by what it worked out, the
 # routine again, rectangles again.
 class TestSNESChipBanks < Minitest::Test
   SNES = VBlank::IR::Backends::SNES
   BALL = ["..####..", ".######.", "########", "########", "########", "########", ".######.", "..####.."].join("\n")
-  # Rounds of the long routine written out, more code than the first bank has room left for.
+  # Rounds run at the start, a routine each, more code than the first bank has room left for.
   ROUNDS = 250
   MULTIPLIERS = [75, 77, 81, 83, 89].freeze
   COLORS = %i[red yellow blue white magenta orange].freeze
@@ -32,8 +32,10 @@ class TestSNESChipBanks < Minitest::Test
       b = var :b, 2
       n = var :n, 0
 
-      func :scramble, on_chip: true do
-        TestSNESChipBanks::ROUNDS.times do |k|
+      # A routine a round, each made and called as the game is set up: that is what makes the
+      # chip's code long. A loop inside a routine is run by the game, and takes a few bytes.
+      TestSNESChipBanks::ROUNDS.times do |k|
+        func :"scramble#{k}", on_chip: true do
           a = ((a * TestSNESChipBanks::MULTIPLIERS[k % 5]) + 74) & 0xFFFF
           b = b ^ (a >> 3)
         end
@@ -44,7 +46,7 @@ class TestSNESChipBanks < Minitest::Test
         b = b ^ (a >> 3)
       end
 
-      call :scramble
+      TestSNESChipBanks::ROUNDS.times { |k| call :"scramble#{k}" }
       game_loop do
         clear_screen :black
         TestSNESChipBanks::ROW.each { |i| draw_rect_at (i * 20) + (n & 7), 8, 6, 6, TestSNESChipBanks::COLORS[i % 6] }
