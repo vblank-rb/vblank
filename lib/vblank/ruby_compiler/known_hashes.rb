@@ -336,7 +336,8 @@ module VBlank
       def hash_walked_with_index(node, hash, block)
         hash.each_key.with_index do |key, at|
           pair = make_array(node, [key, taken(hash_item(node, hash, key))])
-          in_scope(block_locals(block, [pair, at])) { block.body && value(block.body) }
+          # What the block gives is not used, so a last line that paints is no answer to keep.
+          in_scope(block_locals(block, [pair, at])) { block.body && statement(block.body) }
         end
         hash
       end
