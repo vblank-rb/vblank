@@ -154,7 +154,7 @@
       "data": 0
     },
     "hero@snes": {
-      "code": 53315,
+      "code": 52877,
       "data": 13831
     },
     "jukebox": {
@@ -338,7 +338,7 @@
       "data": 0
     },
     "snake@snes": {
-      "code": 27431,
+      "code": 27214,
       "data": 16690
     },
     "snake_buffered": {

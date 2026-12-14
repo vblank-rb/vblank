@@ -63,18 +63,28 @@ module VBlank
       # The main flow's variables given only to its own, and each routine's to those of a routine it is not nested with.
       def renames_across_routines(scan, &kind_of)
         nesting = Nesting.of(scan.program)
-        brief, kept = scan.spans.partition { |span| brief?(scan, span) }
-        spans = kept.group_by { |span| [span.group.nil?, yield(span.name)] }
-        within = spans.flat_map { |(main_flow, _), group| main_flow ? slots_of(group) : slots_across_routines(group, nesting) }.to_h
-        within.merge!(brief.group_by { |span| yield(span.name) }.values.flat_map { |group| slots_of(group) }.to_h)
-        within.merge(HandedOverSlots.renames(scan, nesting, &kind_of))
+        spans = span_renames(scan, scan.spans, nesting, &kind_of)
+        spans.merge(HandedOverSlots.renames(scan, nesting, &kind_of))
       end
 
-      # Does nothing else run between the first line of +span+ and its last? With no call and no wait between, no
-      # routine and no frame runs while the variable is alive, so it is never alive with a variable of any other
-      # routine, however the routines call each other, and the main flow's can share with them too.
-      # A span can end on the call or the wait itself: where the variable's lines take in a whole loop, the
-      # loop's last statement can be one, and the next turn reads the variable after it.
+      # The renames, by the name whose slot is taken, of those of +spans+, lines of +scan+'s
+      # program, that can share one (see #renames_across_routines).
+      def span_renames(scan, spans, nesting)
+        brief, kept = spans.partition { |span| brief?(scan, span) }
+        grouped = kept.group_by { |span| [span.group.nil?, yield(span.name)] }
+        within = grouped.flat_map do |(main_flow, _), group|
+          main_flow ? slots_of(group) : slots_across_routines(group, nesting)
+        end.to_h
+        briefs = brief.group_by { |span| yield(span.name) }.values
+        within.merge(briefs.flat_map { |group| slots_of(group) }.to_h)
+      end
+
+      # Does nothing else run between the first line of +span+ and its last? With no call and no
+      # wait between, no routine and no frame runs while the variable is alive, so it is never alive
+      # with a variable of any other routine, however the routines call each other, and the main
+      # flow's can share with them too. A span can end on the call or the wait itself: where the
+      # variable's lines take in a whole loop, the loop's last statement can be one, and the next
+      # turn reads the variable after it.
       def brief?(scan, span)
         scan.breaks.none? do |stop|
           stop.group == span.group && stop.position > span.first && stop.position <= span.last
@@ -160,14 +170,31 @@ module VBlank
 
       # One walk of a program in the order its lines run (an `if`'s test, then its lines, then its `else`'s).
       class Scan
-        def initialize(wanted)
+        # With +places_only+, the caller gives the variables one place without renaming them
+        # (IR::ScratchSlots), so more can share: a counter added to after its first set, and a
+        # `repeat`'s index, which the loop sets for its whole length and only its own lines read.
+        def initialize(wanted, places_only: false)
           @wanted = wanted
+          @places_only = places_only
           @count = 0
           @mentions = Hash.new { |all, name| all[name] = [] }
           @refused = Set.new
           @loop_lines = {}.compare_by_identity
+          @loop_groups = {}.compare_by_identity
           @breaks = []
         end
+
+        # A Span for each `repeat`, the lines of its loop and the routine it is in, named by its
+        # first line.
+        def loop_spans
+          @loop_groups.map do |node, group|
+            lines = @loop_lines.fetch(node)
+            Span.new(name: lines.first, first: lines.first, last: lines.last, group: group)
+          end
+        end
+
+        # The `repeat` nodes, by the first line of each, which names its Span (#loop_spans).
+        def loops_by_line = @loop_groups.keys.to_h { |node| [@loop_lines.fetch(node).first, node] }
 
         # The Break of each line that calls a routine (:call) or waits for the next frame (:wait), in the order the lines run.
         attr_reader :breaks
@@ -233,6 +260,7 @@ module VBlank
           node.children.each_with_index { |inner, at| visit_inner(node, inner, group, loops, [*lists, [node, at]]) }
           after.each { |inner| visit_inner(node, inner, group, loops, lists) }
           @loop_lines[node] = start..(@count - 1) if LOOP_KINDS.include?(node.kind)
+          @loop_groups[node] = group if node.kind == :repeat
         end
 
         # A line inside +parent+, refusing every variable it names where +parent+ holds lines and is not a kind
@@ -252,12 +280,20 @@ module VBlank
           names_of(node).each do |name|
             next unless @wanted.include?(name)
 
-            @refused << name unless (node.kind == :set && node.var == name) || (node.kind == :var_ref && node.name == name)
+            set = node.kind == :set && node.var == name
+            read = node.kind == :var_ref && node.name == name
+            @refused << name unless set || read || repeat_counting_in?(node, name) || added_to?(node, name)
             @mentions[name] << Mention.new(position: position, node: node, group: group, loops: loops, lists: lists)
           end
         end
 
         def names_of(node) = UnneededCopies.names_in(node)
+
+        # Is +node+ an add to +name+, one the scan treats as such (#initialize)?
+        def added_to?(node, name) = @places_only && node.kind == :add && node.var == name
+
+        # Does the `repeat` +node+ count its turns in +name+, as the scan asks (#initialize)?
+        def repeat_counting_in?(node, name) = @places_only && node.kind == :repeat && node.index == name
 
         # Is the first line to name the variable a `set` that does not read it, and every line that reads it after a
         # `set` that does not, either an earlier line of a list that holds the read or a test that sets it in both arms?
@@ -265,12 +301,27 @@ module VBlank
         # variable is alive over.
         def starts_with_plain_set?(name, mentions)
           first = mentions.min_by(&:position)
+          return index_read_inside?(name, first, mentions) if repeat_counting_in?(first.node, name)
           return false unless plain_set?(first.node) && first.lists.last
 
           mentions.all? { |mention| mention.equal?(first) || plain_set?(mention.node) || set_before?(name, mention, mentions) }
         end
 
         def plain_set?(node) = node.kind == :set && node.value.walk.none? { |inner| inner.kind == :var_ref && inner.name == node.var }
+
+        # Is every other line naming the loop's index +name+ a read inside the loop, +first+'s, and
+        # none in its count? A read after it would find what the loop left, or, where it made no
+        # turns, what was there before.
+        def index_read_inside?(name, first, mentions)
+          counts = first.node.count.walk
+          return false if counts.any? { |inner| inner.kind == :var_ref && inner.name == name }
+
+          mentions.all? do |mention|
+            next true if mention.equal?(first)
+
+            mention.node.kind == :var_ref && mention.loops.include?(first.node)
+          end
+        end
 
         # Does a `set` that does not read the variable come before +mention+ on every path to it?
         def set_before?(name, mention, mentions)
@@ -299,10 +350,16 @@ module VBlank
         # round left, so the variable is alive for the whole loop.
         def lines_of(mentions)
           first = mentions.min_by(&:position)
+          # A loop's index is alive for the whole of its loop, and every loop outside that one sets
+          # it afresh.
+          index = @places_only && first.node.kind == :repeat
           lines = mentions.flat_map do |mention|
-            widened = mention.loops.reject { |loop_node| loop_node.kind == :loop && first.loops.include?(loop_node) }
+            widened = mention.loops.reject do |loop_node|
+              (index || loop_node.kind == :loop) && first.loops.include?(loop_node)
+            end
             [mention.position, *widened.flat_map { |loop_node| @loop_lines.fetch(loop_node).minmax }]
           end
+          lines.concat(@loop_lines.fetch(first.node).minmax) if index
           lines.minmax
         end
       end

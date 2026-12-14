@@ -248,6 +248,9 @@ module VBlank
           # each routine's section, by its label, beside what that routine is to the author.
           attr_reader :variables, :lists, :frame_begins, :section_routines
 
+          # The variables whose place another of the build's own numbers has too (ScratchSlots).
+          attr_reader :sharing_variables
+
           # Where each list a pool's layout moved keeps its slots, by the list, as a SlotPlace counted
           # from the end of the list's header (CartridgeHeadlessRun#slot_place_of): the headless run
           # reads them there.
@@ -568,9 +571,9 @@ module VBlank
           # room held for those (#place_variables), any in what the variables left. Then in the first
           # 8K while that has more room than the runtime still asks for after the lowering
           # (NEAR_BYTES_LAST), and past it after that, as the variables named least do.
-          def keep_local(what, start: 0, every_turn: false)
+          def keep_local(what, start: 0, every_turn: false, label: nil)
             name = DerivedNames.local_number_name(@routine, what, @locals.length + 1)
-            label = "the game's number #{name}"
+            label ||= "the game's number #{name}"
             @locals[name] = if every_turn && @memory.direct_bytes_held >= 4
                               @memory.reserve_direct(label, 4, held: true)
                             elsif @memory.direct_bytes_left >= 4
@@ -583,6 +586,26 @@ module VBlank
             @starts << [@locals[name], start] unless start.zero?
             record_call_number(name, what)
             name
+          end
+
+          # The count and the limit of the loop +node+, in one place for every loop that can never
+          # be running at once with another (IR::ScratchSlots). A build with a routine on the Super
+          # FX shares none, since the chip works on copies of the numbers it is handed.
+          def keep_turn_number(node, what)
+            place = shared_loop_places[node]
+            return keep_local(what) if place.nil?
+
+            keep_local(what, label: "the game's number of a loop's #{what} #{place}")
+          end
+
+          def shared_loop_places
+            @shared_loop_places ||=
+              if @chip_board
+                {}
+              else
+                apart = @plan.routines_reentered_at_frame_boundary
+                ScratchSlots.loop_places(@program, apart_in: apart)
+              end
           end
 
           # The numbers each call of a routine keeps of its own (ControlFlow#call_numbers), put back
@@ -684,6 +707,9 @@ module VBlank
           # on every turn in place of the walk's variables, made only as the walk is lowered. Each
           # is ranked with the variable it stands in for, and room is held for it if it wins.
           def place_variables(names)
+            shared = shared_variable_places(names)
+            names -= shared.keys
+            @shared_weights = shared_weights(shared)
             chosen = direct_page_choices(names)
             direct = chosen.filter_map(&:variable)
             @memory.hold_direct_room(chosen.count { |choice| choice.variable.nil? } * 4)
@@ -700,7 +726,38 @@ module VBlank
                                    @memory.reserve(label, bytes, kind: :variable, subject: name)
                                  end
             end
+            shared.each { |name, holder| @variables[name] = @variables.fetch(holder) }
+            @sharing_variables = (shared.keys + shared.values).to_set
           end
+
+          # The build's own numbers among +names+ that share the place of another
+          # (IR::ScratchSlots), {name => the name whose place it takes}, those of the same size
+          # only. A number a console's loop reads as it ends a pass, after the lines that name it,
+          # keeps its own.
+          def shared_variable_places(names)
+            return {} if @chip_board
+
+            moved = @plan.game_loops.flat_map do |loop_node|
+              console = console_loop(loop_node)
+              console.placed + console.pass_end
+            end
+            apart = moved.flat_map { |write| write.walk.to_a }
+                         .flat_map { |node| UnneededCopies.names_in(node) }
+            ScratchSlots.variable_places(@program, names, apart: apart.to_set) do |name|
+              variable_bytes(name)
+            end
+          end
+
+          # How much the game names what shares each holder's place, besides the holder's own.
+          def shared_weights(shared)
+            use = @plan.variable_use
+            shared.each_with_object(Hash.new(0)) do |(name, holder), weights|
+              weights[holder] += use.weight(name)
+            end
+          end
+
+          # How much the game names what is kept in +name+'s place.
+          def weight_of(name) = @plan.variable_use.weight(name) + @shared_weights.fetch(name, 0)
 
           def variable_label(name) = "the variable #{name.inspect}"
 
@@ -752,7 +809,10 @@ module VBlank
           # not fit. Of equal weight, the first in +names+ first, and the walks' numbers after them.
           def direct_page_choices(names)
             use = @plan.variable_use
-            choices = names.map { |name| DirectPageChoice.new(variable: name, weight: use.weight(name), bytes: variable_bytes(name)) }
+            choices = names.map do |name|
+              DirectPageChoice.new(variable: name, weight: weight_of(name),
+                                   bytes: variable_bytes(name))
+            end
             choices.concat(walk_numbers_by_weight(use))
             room = @memory.direct_bytes_left
             ranked = choices.select { |choice| choice.weight.positive? }.each_with_index.sort_by { |choice, i| [-choice.weight, i] }
@@ -786,8 +846,7 @@ module VBlank
             return [] unless over.positive?
             raise @memory.near_full_error("the variable #{names.last.inspect}", 4) unless @memory.far_tables?
 
-            use = @plan.variable_use
-            (names - NEAR_ONLY).min_by(over) { |name| use.weight(name) }
+            (names - NEAR_ONLY).min_by(over) { |name| weight_of(name) }
           end
 
           # A routine of the game's, or the runtime's, called wherever it is.
@@ -832,7 +891,9 @@ module VBlank
             copied: [Memory, Art, PaintedArt, TextLayerArt],
             shared: [Integer, Symbol, String, NilClass, TrueClass, FalseClass, IR::Node, SceneHandover,
                      SpriteNames, Music, W65816, RoutineCuts::PartCall, LoweringPlan, ChipCode, Sound::ModeCall],
-            unchanged: %i[@cuts @cache @tile_memo @keyed_sorts @keys_by_place @half_variables @handed_over @shown_sorts @shown_sort_nodes @unsigned_lists @cancelled_steps]
+            unchanged: %i[@cuts @cache @tile_memo @keyed_sorts @keys_by_place @half_variables
+                          @handed_over @shown_sorts @shown_sort_nodes @unsigned_lists
+                          @cancelled_steps @sharing_variables @shared_weights @shared_loop_places]
           )
 
           # --- statements ---

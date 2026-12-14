@@ -55,6 +55,13 @@ module VBlank
         # added it.
         OWN_WAYS = Ractor.make_shareable(
           {
+            keep_turn_number: {
+              "SNES" => "A 65816 game has 128K of work RAM but only the first 8K reached by a " \
+                        "short address, and most of it goes to the runtime. " \
+                        "SNES::Lowering#keep_turn_number gives loops that cannot run at once " \
+                        "one place for their counts (IR::ScratchSlots), so a game of many loops " \
+                        "keeps few of them, on the direct page where there is room."
+            },
             with_counter_held: {
               "Genesis" => "A 68000 instruction that counts or compares in a data register is a third of the time of " \
                            "the same on a place in work RAM, and a body that reads its index reads it for a quarter. " \
@@ -189,8 +196,8 @@ module VBlank
           return if known && known <= 0
 
           in_index = loop_form.counts_in_index?(node)
-          counter = in_index ? node.index : keep_local(:index)
-          limit = known ? Build.int(known) : Build.var_ref(keep_local(:count))
+          counter = in_index ? node.index : keep_turn_number(node, :index)
+          limit = known ? Build.int(known) : Build.var_ref(keep_turn_number(node, :count))
           top = fresh_label("repeat")
           done = fresh_label("end_repeat")
           none = known ? nil : fresh_label("no_turns")
@@ -218,6 +225,10 @@ module VBlank
           end
           place_label(none) if none
         end
+
+        # A number the loop +node+ keeps of its own for its turns: +what+ is :index or :count
+        # (keep_local).
+        def keep_turn_number(_node, what) = keep_local(what)
 
         # A `while v < limit` ending `v += 1` that the build can prove is counted
         # (LoopForm#counted_while), lowered as a counted loop: the game's own variable is the count.

@@ -81,7 +81,8 @@ module VBlank
         Places = Data.define(:variables, :lists, :runtime, :source_program, :code, :routines, :sound_entries,
                              :sound_voicing, :recording_names, :sprite_picture_names, :sprite_pieces, :console_voice_bits,
                              :sound_memory, :slot_places, :half_variables, :unsigned_lists, :bytes,
-                             :sound_effect_voicing, :work_memory, :chip_memory) do
+                             :sound_effect_voicing, :work_memory, :chip_memory,
+                             :sharing_variables) do
           # What each memory was handed out as (Backends::MemoryArea), for a listing of them
           # (Diagnostics::MemoryListing), worked out only when one is asked for.
           def memory_areas = [*work_memory.areas, chip_memory&.area].compact
@@ -292,6 +293,7 @@ module VBlank
             GameRoutine.new(addresses: placed.address...(placed.address + placed.section.size), routine: routine)
           end
           built = Places.new(variables: lowering.variables, lists: lowering.lists,
+                             sharing_variables: lowering.sharing_variables,
                              runtime: memory.places.select { |name, _| name.start_with?("rt ") },
                              source_program: program, code: linked.places, routines: routines,
                              sound_entries: lowering.sound_entries, sound_voicing: lowering.sound_voicing,

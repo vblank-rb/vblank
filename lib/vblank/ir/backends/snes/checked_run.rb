@@ -27,6 +27,14 @@ module VBlank
           # (Runtime::Frame#emit_sleep_unless_in_blank).
           def cartridge_builder = SNES.new(sleeps_every_pass: true)
 
+          # A place two of the build's own numbers share holds only the one written last, so those
+          # are not held to the interpreter by name; what a game works out with them is
+          # (IR::ScratchSlots).
+          def moments_difference(interpreted)
+            uncompared = @uncompared | rom.built.sharing_variables
+            self.class.first_difference(interpreted, moments, uncompared: uncompared)
+          end
+
           def further_difference(program, before)
             difference = self.class.sounds_difference(@interpreter_sounds, audio_played)
             difference ||= dsp_difference(strikes: !IR::Tunes.effect_clock_step(program, program.described_console).nil?)
