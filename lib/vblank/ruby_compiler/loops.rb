@@ -794,6 +794,8 @@ module VBlank
         return group_walk(node, receiver, block) if node.name == :group_by
 
         count = receiver.size
+        return map_by_loop(node, receiver, block) if node.name == :map && count > MOST_ROUNDS_WRITTEN_OUT
+
         mark = @builder.statement_mark
         items = Array.new(count) do |at|
           given = receiver.instance_of?(Range) ? receiver.begin + at : walked_item(node, receiver, at)
@@ -803,13 +805,23 @@ module VBlank
         end
         # A table made by `to_h` or `flat_map` is read while building, so rounds that record nothing
         # cost the console nothing however many there are. The Array `map` gives is read in play.
-        too_long = count > MOST_ROUNDS_WRITTEN_OUT && (node.name == :map || @builder.recorded_since?(mark))
+        too_long = count > MOST_ROUNDS_WRITTEN_OUT && @builder.recorded_since?(mark)
         refuse_not_built!(node, "`#{node.name}` of more than #{MOST_ROUNDS_WRITTEN_OUT} items") if too_long
         case node.name
         when :flat_map then make_array(node, joined_items(node, items))
         when :to_h then hash_of_pairs(node, items)
         else make_array(node, items)
         end
+      end
+
+      # `items.map { |item| ... }` of more items than are written out: the Array of what the block
+      # gave, made by a loop the game runs as `Array.new(count) { ... }` is, each round handed the
+      # item read from the items the build knows.
+      def map_by_loop(node, receiver, block)
+        rounds = counted_walk(node, :each, receiver, [])
+        room = room_as_played(array_record(node, nil, ArraySettings::NONE), [])
+        fill_by_rounds(node, block, rounds, room)
+        taken(room)
       end
 
       # `items.group_by { |item| ... }` at +node+: the block walked once for each item, and the Hash
