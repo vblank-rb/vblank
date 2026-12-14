@@ -508,6 +508,7 @@ module VBlank
         @ruby_compiler_places_inside = {}
         @ruby_compiler_calls = [].freeze
         @ruby_compiler_call_places = [].freeze
+        @ruby_compiler_call_lefts = [].freeze
         @ruby_compiler_present = {}.compare_by_identity
         @ruby_compiler_asking_open = false
         @ruby_compiler_verb_error = nil
@@ -1045,15 +1046,14 @@ module VBlank
 
         e = rewriting.call(e) if rewriting
         # A keeper of a whole routine: what follows the refused call in it was not walked.
-        e = e.cut_short if rewriting.nil? && e.is_a?(Refused)
+        e = e.cut_short_routine if rewriting.nil? && e.is_a?(Refused)
 
         # Lines inside this one that were left out are refused whatever this line does, so their
         # errors stay.
         inside = @ruby_compiler_kept_errors.drop(mark.kept_errors)
         undo_to(mark)
         inside.each { |kept| keep_walk_error(kept) }
-        name_calls_of(e)
-        keep_walk_error(e)
+        keep_walk_error(name_calls_of(e))
         true
       end
 
@@ -1068,10 +1068,26 @@ module VBlank
 
       # The calls the walk is in that +error+ has not named yet, the innermost first, put in its
       # words. Those it passed on its way out of a call were named as it left (Walk#in_called_walk).
+      # Gives back the refusal with the fix of the outermost call that has one, where the calls it
+      # is in make it (RefusalRewrite.outer_fix).
       def name_calls_of(error)
-        return unless error.is_a?(Refused)
+        return error unless error.is_a?(Refused)
 
+        error = fixed_at_outer_call(error)
         @ruby_compiler_call_places.reverse.drop(error.calls_named).each { |called_at| error.reached_from(called_at) if called_at }
+        error
+      end
+
+      # +error+ as it reads with the fix of the outermost call the walk is in, where one prints code.
+      def fixed_at_outer_call(error)
+        return error unless error.calls_left.size == error.calls_named && @ruby_compiler_places
+
+        outer = @ruby_compiler_call_lefts.reverse.drop(error.calls_left.size)
+        return error if outer.empty? || outer.any?(&:nil?)
+
+        chain = error.calls_left + outer
+        fix = RefusalRewrite.safe_outer_fix(error, chain, @ruby_compiler_places)
+        fix ? error.replaced_by(fix.words, chain, fix.level) : error
       end
 
       def kept_error_key(error) = error.message[Refused::PLACE] || error.message
@@ -1196,15 +1212,19 @@ module VBlank
 
       # Runs the block, the walk of a method called at +place+ (an offset in its file).
       # +called_at+ is the call's file and line ("game.rb:42"), kept for the words of a refusal inside (#keeping_walk_error).
-      def in_call_at(place, called_at = nil)
+      # +left+ is the call as a Refused::Left, where the refusal may be given the fix of that call.
+      def in_call_at(place, called_at = nil, left = nil)
         outside = @ruby_compiler_calls
         outside_places = @ruby_compiler_call_places
+        outside_lefts = @ruby_compiler_call_lefts
         @ruby_compiler_calls = [*outside, place].freeze
         @ruby_compiler_call_places = [*outside_places, called_at].freeze
+        @ruby_compiler_call_lefts = [*outside_lefts, left].freeze
         yield
       ensure
         @ruby_compiler_calls = outside
         @ruby_compiler_call_places = outside_places
+        @ruby_compiler_call_lefts = outside_lefts
       end
 
       # What a variable the walk makes for +name+ at +place+ is known by from one build of the game

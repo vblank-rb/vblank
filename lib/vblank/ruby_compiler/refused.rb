@@ -38,56 +38,131 @@ module VBlank
       # Is this a refusal for Ruby the compiler does not build, with the line it refused?
       def not_built? = @not_built == true
 
-      # Keeps +words+, the message to give where the build has other refusals too, in place of this
-      # one's code, and whether the helper writes nothing. Returns the refusal.
-      def printing_no_code_as(words, cut_short:, writes_nothing:)
-        @words_without_code = words
-        @words_cut_short = cut_short
-        @writes_nothing = writes_nothing
+      # The words a refusal with printed code gives where that code must be left out, and what is
+      # known of the helper: +without_code+ for a listing of several refusals, +cut_short_head+ to
+      # start the words for a walk that stopped before later code, +writes_nothing+ whether the
+      # code reached writes nothing, and +level+ the index in #calls_left of the call the fix is
+      # printed at.
+      FixNotes = Data.define(:without_code, :cut_short_head, :writes_nothing, :level)
+
+      # A call the refusal left on its way out of a walk: +call+ (a Prism node) in the walk of
+      # +root+ (the node of the method or block it is written in, in +file+), of the method
+      # +definition+ (a Prism::DefNode, or nil) of +receiver+.
+      # +caller_self+ is the object whose code made the call.
+      Left = Data.define(:root, :call, :definition, :receiver, :file, :caller_self)
+
+      # Keeps the notes for a refusal that prints code. Returns the refusal.
+      def printing_no_code_as(without_code, cut_short_head:, writes_nothing:, level: 0)
+        @fix_notes = FixNotes.new(without_code: without_code, cut_short_head: cut_short_head,
+                                  writes_nothing: writes_nothing, level: level)
         self
       end
 
-      # Notes that the refusal left the call +call+ (a Prism node) of the walk of +root+ (the Prism
-      # node of the method or block it is written in), and so did not walk what follows it there.
-      def left_call(root, call)
-        (@calls_left ||= []) << [root, call]
+      # Notes that the refusal left +left+, a Left, and so did not walk what follows the call there.
+      def left_call(left)
+        (@calls_left ||= []) << left
         self
       end
 
-      # The calls the refusal left, as [root, call] pairs, the innermost first.
+      # The calls the refusal left, as Lefts, the innermost first.
       def calls_left = @calls_left || []
 
       # Does this refusal have code in its words?
-      def prints_code? = !@words_cut_short.nil?
+      def prints_code? = !@fix_notes&.cut_short_head.nil?
 
-      # This refusal as it reads where the walk was cut short after its call: with no code.
-      def cut_short
-        return self unless @words_cut_short
+      # The index in #calls_left of the call that the code is printed at.
+      def fix_level = @fix_notes&.level || 0
 
-        plain = Refused.new(@words_cut_short)
-        @reached_from&.each { |place| plain.reached_from(place) }
-        plain
+      # The first line of the refusal that began the chain: the line that cannot run.
+      def first_cause = @first_cause ||= message.lines.first.strip
+
+      # This refusal, but with +words+ (a RefusalRewrite::Words) in place of its own, printed at the
+      # call just left. The calls left so far count as named: the words name that call themselves.
+      def replaced_by(words, chain = calls_left, level = chain.size - 1)
+        replacement = Refused.new(words.message)
+        replacement.carry_over(self, words, chain.first(level + 1))
+        replacement
       end
 
-      # Is this the refusal of a helper whose code writes nothing, so that its line cannot hide a
-      # place the game changes?
-      def writes_nothing? = @writes_nothing == true
+      # Takes the first line and the chain of calls of +from+, and the notes of +words+.
+      def carry_over(from, words, chain)
+        @first_cause = from.first_cause
+        @named_before = chain.size
+        chain.each { |left| left_call(left) }
+        printing_no_code_as(words.message_without_code, cut_short_head: words.cut_short_head,
+                                                        writes_nothing: words.writes_nothing,
+                                                        level: chain.size - 1)
+      end
 
       # This refusal as it reads in a listing of several: with no code where it has code to leave
       # out, else itself.
       def without_code
-        return self unless @words_without_code
+        return self unless prints_code?
 
-        plain = Refused.new(@words_without_code)
-        @reached_from&.each { |place| plain.reached_from(place) }
+        with_words_of_own(@fix_notes.without_code)
+      end
+
+      # This refusal as it reads where the walk stopped at the call at +place+ ("game.rb:42", its
+      # text +call_text+) and did not walk +after_text+, which comes after it: with no code.
+      # +before_text+ is the line of the game that the call is in, which the call can be put ahead
+      # of, or nil where the call is not on a line of that game.
+      def cut_short(place:, call_text:, after_text:, before_text:)
+        return self unless prints_code?
+
+        advice = if before_text && before_text != call_text
+                   "To fix this, put `#{call_text}` on a line of its own before `#{before_text}`, " \
+                     "and build again to get the exact rewrite."
+                 else
+                   "To fix this, make the line that is refused above run first, since the build " \
+                     "stops there, and build again to get the exact rewrite."
+                 end
+        with_words_of_own("#{@fix_notes.cut_short_head}\n" \
+                          "At #{place} the build stopped at `#{call_text}` and did not walk " \
+                          "`#{after_text}`, which comes after it, so what the game changes there " \
+                          "is not known and no code is printed.\n#{advice}")
+      end
+
+      # This refusal as it reads where it stopped the walk of a whole routine: with no code.
+      def cut_short_routine
+        return self unless prints_code?
+
+        with_words_of_own("#{@fix_notes.cut_short_head}\n" \
+                          "The build stopped at this call and did not walk the rest of the " \
+                          "routine it is in, so what the game changes there is not known and no " \
+                          "code is printed.\n" \
+                          "To fix this, make the line that is refused above run, and build again " \
+                          "to get the exact rewrite.")
+      end
+
+      def with_words_of_own(words)
+        plain = Refused.new(words)
+        plain.carry_over_plain(self)
         plain
       end
+
+      # Takes the chain and the first line of +from+, with no code to print.
+      def carry_over_plain(from)
+        @first_cause = from.first_cause
+        @named_before = from.named_before
+        @reached_from = from.reached_from_places&.dup
+        from.calls_left.each { |left| left_call(left) }
+      end
+
+      # The places #reached_from has named, or nil.
+      def reached_from_places = @reached_from
+
+      # Is this the refusal of a helper whose code writes nothing, so that its line cannot hide a
+      # place the game changes?
+      def writes_nothing? = @fix_notes&.writes_nothing == true
 
       # The method called at the refused node, or nil where it is not a call.
       def verb = node.is_a?(Prism::CallNode) ? node.name : nil
 
       # How many calls #reached_from has named.
-      def calls_named = @reached_from&.length || 0
+      # How many calls were named before the first line of #reached_from.
+      def named_before = @named_before || 0
+
+      def calls_named = named_before + (@reached_from&.length || 0)
 
       def message
         return super if @reached_from.nil?

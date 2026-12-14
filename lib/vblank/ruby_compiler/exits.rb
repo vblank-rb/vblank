@@ -187,16 +187,28 @@ module VBlank
       end
 
       # +error+, or the refusal with no code in its words where the walk stopped before code of
-      # +line+, or of a method the error left, that may change a place the code reads.
+      # +line+, or of a method the error left, that may change a place the code reads. Only the
+      # calls from the one the code is printed at outward count: what comes after a call inside
+      # that method is part of the answer it gives.
       def cut_where_code_is_stale(error, line)
         return error unless error.is_a?(Refused) && error.prints_code?
 
-        left = error.calls_left
-        stale = left.each_with_index.any? do |(root, call), at|
-          own = at == left.size - 1 && root.equal?(@found.node)
-          RefusalRewrite.unwalked_may_change?(own ? line : root, call)
+        left = error.calls_left.drop(error.fix_level)
+        left.each_with_index do |inner, at|
+          own = at == left.size - 1 && RefusalUnwalked.same_node?(inner.root, @found.node)
+          change = RefusalUnwalked.first_change(own ? line : inner.root, inner.call)
+          scope = own ? line : inner.root
+          return cut_short_after(error, inner, change, scope) if change
         end
-        stale ? error.cut_short : error
+        error
+      end
+
+      def cut_short_after(error, inner, change, scope)
+        statement = RefusalUnwalked.statement_of(scope, inner.call)
+        place = "#{File.basename(inner.file)}:#{inner.call.location.start_line}"
+        error.cut_short(place: place, call_text: inner.call.slice.lines.first.strip,
+                        after_text: RefusalUnwalked.text_of(change),
+                        before_text: statement.slice.lines.first.strip)
       end
 
       # +line+ was left out: what reads a local it would have set first is left out too.

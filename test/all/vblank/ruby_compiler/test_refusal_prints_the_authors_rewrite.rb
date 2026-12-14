@@ -1155,3 +1155,296 @@ class TestRefusalWhereTheWalkWasCutShort < Minitest::Test
     error.message
   end
 end
+
+# A chain of three methods that ends in a String that grows, as an archive of recordings does.
+class RewriteChunks
+  def initialize(chunks)
+    @chunks = chunks
+    @index = [[0, 4], [2, 2]]
+  end
+
+  def gather(from, length)
+    bytes = +""
+    at = from
+    while bytes.bytesize < length && at < @chunks.length
+      bytes << @chunks[at]
+      at += 1
+    end
+    bytes[0, length]
+  end
+
+  def sound(index)
+    start, length = @index.fetch(index)
+    gather(start, length)
+  end
+end
+
+# The part that asks for a recording, and a part that asks it for how long one lasts.
+class RewriteTakes
+  def initialize(chunks) = @chunks = chunks
+
+  def recording(index) = @chunks.sound(index)
+
+  def frames(index) = recording(index).length
+end
+
+# The part the game asks for the wait.
+class RewriteCues
+  def initialize(takes) = @takes = takes
+
+  def done_frames = @takes.frames(1)
+end
+
+# The part whose method the game calls each pass.
+class RewriteLift
+  def initialize(cues) = @cues = cues
+
+  def wait_frames = @cues ? @cues.done_frames : 0
+end
+
+# A part that lays out fields from its art and width, by class methods.
+class RewritePlate
+  def self.layout(art, across: 10)
+    RewriteBar::FIELDS.each_cons(2).map do |before, after|
+      [before.name, after.name, art.rule_width + across]
+    end
+  end
+
+  def self.centred(field, wide, art, across: 10) = layout(art, across: across).length + wide
+
+  def initialize(art, across)
+    @art = art
+    @across = across
+  end
+
+  def column(field, wide) = RewritePlate.centred(field, wide, @art, across: @across)
+
+  def spans = self.class.layout(@art, across: @across)
+end
+
+# A level that makes its cells as an Enumerator, and a part that lists some of them once.
+class RewriteGrid
+  def initialize(width) = @width = width
+
+  def each_cell
+    return enum_for(:each_cell) unless block_given?
+
+    @width.times { |x| yield x }
+  end
+end
+
+# A part that keeps the cells it picks, the first time it is asked.
+class RewriteStairs
+  def initialize(grid) = @grid = grid
+
+  def secret_cars = @secret_cars ||= @grid.each_cell.select(&:even?)
+end
+
+# A part that keeps its list the first time it is asked, and forgets it when told.
+class RewriteForgetful
+  def initialize = @items = [RewriteGuard.new(:a, 1, true), RewriteGuard.new(:b, 1, true)]
+
+  def kinds = @kinds ||= @items.select(&:alive)
+
+  def forget = @kinds = nil
+end
+
+# A part that keeps its list the first time it is asked, with a writer the game clears it by.
+class RewriteClearable
+  attr_writer :shown
+
+  def initialize = @items = [RewriteGuard.new(:a, 1, true), RewriteGuard.new(:b, 1, true)]
+
+  def shown = @shown ||= @items.select(&:alive)
+end
+
+# A part that keeps its list under the same field name as RewriteForgetful, and clears nothing.
+class RewriteKeeper
+  def initialize = @items = [RewriteGuard.new(:a, 1, true), RewriteGuard.new(:b, 1, true)]
+
+  def kinds = @kinds ||= @items.select(&:alive)
+end
+
+# A part whose helper builds its list from a constant, with a chained call after the building one.
+class RewriteGuardNames
+  KINDS = [RewriteKind.new(:dog, true), RewriteKind.new(:ss, true)].freeze
+
+  def initialize(guards) = @guards = guards
+
+  def kinds = KINDS.select { |kind| @guards.any? { |guard| guard.kind == kind.name } }.map(&:name)
+end
+
+# The refusal is given at the outermost call that gives one answer, and a chained call after the
+# refused one inside that call is part of the answer.
+class TestRefusalFixAtTheOutermostCall < Minitest::Test
+  include RubyAnswers
+  include RewritePastedFixes
+
+  runs_on_the_main_ractor!
+
+  def lift_words
+    refusal_of do
+      screen :bitmap
+      lift = RewriteLift.new(RewriteCues.new(RewriteTakes.new(RewriteChunks.new(%w[ab cd ef gh]))))
+      total = 0
+      game_loop { total = lift.wait_frames }
+    end
+  end
+
+  def test_a_chain_that_ends_in_a_growing_string_is_fixed_at_the_call_the_game_makes
+    words = lift_words
+
+    assert_match(/\.rb:\d+: `wait_frames` in `RewriteLift#wait_frames` reaches a line/, words)
+    assert_includes words, "A String that grows as the game plays"
+    assert_includes words, "@wait_frames = @cues ? @cues.done_frames : 0"
+    assert_includes words, "Delete `def wait_frames`."
+  end
+
+  def test_the_field_printed_at_the_outermost_call_answers_as_the_chain_does
+    copy = pasted(RewriteLift, lift_words)
+    make = lambda do |klass|
+      -> { klass.new(RewriteCues.new(RewriteTakes.new(RewriteChunks.new(%w[ab cd ef gh])))) }
+    end
+    assert_same_each_pass(make.call(RewriteLift), make.call(copy)) do |lift, pass|
+      [lift.wait_frames, pass]
+    end
+  end
+
+  def test_arguments_that_are_fields_through_self_class_are_given_a_field_with_the_call
+    words = refusal_of do
+      screen :bitmap
+      plate = RewritePlate.new(RewriteArt.new(2), 5)
+      total = 0
+      game_loop { total = plate.spans.length }
+    end
+
+    assert_includes words, "@layout_answer = self.class.layout(@art, across: @across)"
+    assert_includes words, "attr_reader :layout_answer"
+  end
+
+  def test_the_field_printed_for_a_class_method_given_fields_answers_as_the_call_does
+    words = refusal_of do
+      screen :bitmap
+      plate = RewritePlate.new(RewriteArt.new(2), 5)
+      total = 0
+      game_loop { total = plate.spans.length }
+    end
+    copy = pasted(RewritePlate, words)
+    make = ->(klass) { -> { klass.new(RewriteArt.new(2), 5) } }
+    assert_same_each_pass(make.call(RewritePlate), make.call(copy)) do |plate, _pass|
+      plate.respond_to?(:layout_answer) ? plate.layout_answer : plate.spans
+    end
+  end
+
+  def test_a_method_the_game_gives_its_own_values_to_prints_no_code_for_the_class_method_it_calls
+    words = refusal_of do
+      screen :bitmap
+      plate = RewritePlate.new(RewriteArt.new(2), 5)
+      total = 0
+      game_loop do
+        total += 1
+        total = plate.column(RewriteBar::FIELDS[0], total)
+      end
+    end
+
+    refute_includes words, "@layout_answer"
+    assert_includes words, "depends on what it is given"
+  end
+
+  def test_a_method_that_keeps_its_first_answer_is_given_a_field_set_in_setup
+    words = refusal_of do
+      screen :bitmap
+      stairs = RewriteStairs.new(RewriteGrid.new(6))
+      total = 0
+      game_loop { total = stairs.secret_cars.length }
+    end
+
+    assert_includes words, "@secret_cars = @grid.each_cell.select(&:even?)"
+    assert_includes words, "Delete `def secret_cars`."
+  end
+
+  def test_the_field_printed_for_a_method_that_keeps_its_first_answer_answers_as_the_method_does
+    words = refusal_of do
+      screen :bitmap
+      stairs = RewriteStairs.new(RewriteGrid.new(6))
+      total = 0
+      game_loop { total = stairs.secret_cars.length }
+    end
+    copy = pasted(RewriteStairs, words)
+    make = ->(klass) { -> { klass.new(RewriteGrid.new(6)) } }
+    assert_same_each_pass(make.call(RewriteStairs), make.call(copy)) do |stairs, pass|
+      [stairs.secret_cars, pass]
+    end
+  end
+
+  def test_a_method_that_keeps_its_answer_in_a_field_the_game_clears_prints_no_fixed_answer
+    words = refusal_of do
+      screen :bitmap
+      part = RewriteForgetful.new
+      total = 0
+      game_loop do
+        part.forget
+        total = part.kinds.length
+      end
+    end
+
+    assert_includes words, "No fixed answer exists"
+    assert_includes words, "@kinds"
+    refute_includes words, "attr_reader"
+  end
+
+  def test_a_method_that_keeps_its_answer_in_a_field_with_a_writer_prints_no_fixed_answer
+    words = refusal_of do
+      screen :bitmap
+      part = RewriteClearable.new
+      total = 0
+      game_loop do
+        part.shown = nil
+        total = part.shown.length
+      end
+    end
+
+    assert_includes words, "No fixed answer exists"
+    refute_includes words, "attr_reader"
+  end
+
+  def test_a_memo_is_not_cleared_by_another_class_that_writes_a_field_of_the_same_name
+    words = refusal_of do
+      screen :bitmap
+      part = RewriteKeeper.new
+      total = 0
+      game_loop { total = part.kinds.length }
+    end
+
+    assert_includes words, "@kinds = @items.select(&:alive)"
+  end
+
+  def test_a_chained_call_inside_the_helper_after_the_refused_call_does_not_cut_the_fix_short
+    words = refusal_of do
+      screen :bitmap
+      names = RewriteGuardNames.new([RewriteGuard.new(:dog, 1, true)])
+      total = 0
+      game_loop { total = names&.kinds.length }
+    end
+
+    refute_includes words, "build stopped"
+    assert_includes words, "@kinds = KINDS.select"
+  end
+
+  def test_the_words_never_ask_for_what_is_already_so
+    words = refusal_of do
+      screen :bitmap
+      part = RewriteFloor.new
+      total = 0
+      game_loop { total = part.kinds.length + part.bump }
+    end
+
+    assert_includes words, "put `part.kinds` on a line of its own before `total = part.kinds.length"
+    refute_match(/line of its own[^`]*`[^`]*`[^`]*the call/, words)
+  end
+
+  private def refusal_of(&game)
+    error = assert_raises(VBlank::RubyCompiler::Refused) { built_program(:compiled, &game) }
+    error.message
+  end
+end

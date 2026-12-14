@@ -456,29 +456,43 @@ module VBlank
         walk.called_from(node, @found.file)
         # An object kept by value goes to the method with its fields read now, and its answer comes
         # back to be taken here (Order#carried).
-        answer = @builder.in_call_at(node.location.start_offset, place(node)) do
+        left = Refused::Left.new(root: @found.node, call: node, definition: found.node,
+                                 receiver: self_object, file: @found.file, caller_self: @self)
+        answer = @builder.in_call_at(node.location.start_offset, place(node), left) do
           yield walk, arguments.map { |given| carried(given) }, keywords.transform_values { |given| carried(given) }
         rescue Refused => e
-          raise with_rewrite(e, found, self_object, node).reached_from(place(node))
-                                                         .left_call(@found.node, node)
+          raise carry_refusal_out(e, found, self_object, node)
         end
         answer.is_a?(Kinds::Made) || answer.is_a?(PooledArray) ? taken(answer) : answer
+      end
+
+      # +error+, a refusal raised in the walk of the method +found+ (of +self_object+) that was
+      # called at +node+, on its way out to the walk that called it: named with that call, and given
+      # the fix of the outermost call that has one (RefusalRewrite.outer_words).
+      def carry_refusal_out(error, found, self_object, node)
+        error = with_rewrite(error, found, self_object, node, @self).reached_from(place(node))
+        error.left_call(Refused::Left.new(root: @found.node, call: node, definition: found.node,
+                                          receiver: self_object, file: @found.file,
+                                          caller_self: @self))
+        fix = RefusalRewrite.safe_outer_fix(error, error.calls_left, @places)
+        fix ? error.replaced_by(fix.words, error.calls_left, fix.level) : error
       end
 
       # +error+, or a refusal with the author's own fix in its words (RefusalRewrite), where +error+
       # was raised on a line of the method +found+ that builds a collection, and no call has been
       # named in it yet. +call_node+ is the call of the method. A refusal that is not for Ruby the
       # compiler does not build, such as one with a fix of its own, is kept as it is.
-      def with_rewrite(error, found, receiver, call_node)
+      def with_rewrite(error, found, receiver, call_node, caller_self = nil)
         return error unless error.instance_of?(Refused) && error.not_built? &&
                             error.calls_named.zero? && found.node.is_a?(Prism::DefNode) &&
                             error.file == found.file
 
-        words = RefusalRewrite.safe_fix_words(error, found.node, receiver, call_node, @places)
+        words = RefusalRewrite.safe_fix_words(error, found.node, receiver, call_node, @places,
+                                              caller_self)
         return error unless words
 
         Refused.new(words.message).printing_no_code_as(
-          words.message_without_code, cut_short: words.message_cut_short,
+          words.message_without_code, cut_short_head: words.cut_short_head,
                                       writes_nothing: words.writes_nothing
         )
       end
