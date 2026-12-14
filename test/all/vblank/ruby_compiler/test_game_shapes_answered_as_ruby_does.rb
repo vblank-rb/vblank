@@ -3,9 +3,9 @@
 require "test_helper"
 require "ruby_answers"
 
-# The shapes the old tests of the source rewrite (test_plain_ruby*.rb) held that the compiler builds
-# where the rewrite refused, or read the rewrite's own answer for. Each is played as Ruby and as a
-# game, and the game answers as Ruby does.
+# Shapes of game code the compiler builds, each played as Ruby and as a game: the game answers as
+# Ruby does. Nil places, jumps, sorts, loops, counting forms and frozen Hashes among them.
+
 # A part that reads a field into a local, moves the field on in a method, then uses the local.
 class ShapesNudgedHero
   def initialize
@@ -23,7 +23,7 @@ class ShapesNudgedHero
   end
 end
 
-class TestShapesFromThePlainRubyTests < Minitest::Test
+class TestGameShapesAnsweredAsRubyDoes < Minitest::Test
   include RubyAnswers
 
   private def answer_parts = [*super, "ShapesNudgedHero"]
@@ -244,8 +244,8 @@ class TestShapesFromThePlainRubyTests < Minitest::Test
       end
     end
   end
-  # The old tests refused these on a `list` or a name of one kind; on an Array and a name that
-  # holds either, they are Ruby.
+
+  # On an Array, and a name that holds either, these are Ruby.
   def test_a_for_over_an_array_the_game_changes
     agrees("for thing in things", reads: %i[total], passes: 3, on: COMPILER) do
       things = [1, 2, 3]
@@ -288,6 +288,7 @@ class TestShapesFromThePlainRubyTests < Minitest::Test
       end
     end
   end
+
   def test_a_name_set_from_a_field_keeps_it_when_a_method_moves_the_field_on
     agrees("x = @hero_x; nudge; @seen = x", reads: %i[seen hx], passes: 3, on: COMPILER) do
       hero = ShapesNudgedHero.new
@@ -304,6 +305,7 @@ class TestShapesFromThePlainRubyTests < Minitest::Test
       end
     end
   end
+
   def test_one_number_given_to_two_names_at_once
     agrees("x = y = 0", reads: %i[x y], passes: 3, on: COMPILER) do
       x = y = 0
@@ -448,6 +450,7 @@ class TestShapesFromThePlainRubyTests < Minitest::Test
       end
     end
   end
+
   # `@a += b` on an instance variable that holds a `var`, read back: Ruby gives @a another number.
   def test_a_number_added_to_an_instance_variable_that_holds_a_var_from_a_local
     agrees("@a += b, b a local", reads: %i[seen], passes: 3, on: COMPILER) do

@@ -3,9 +3,9 @@
 require "test_helper"
 require "ruby_answers"
 
-# What the old tests of the source rewrite (test_plain_ruby*.rb) asked refused, that the compiler
-# refuses in its own words, naming the line.
-class TestRefusalsFromThePlainRubyTests < Minitest::Test
+# Forms of game code the compiler refuses in its own words, naming the line: a jump out of game
+# code, a number given nil by a method, an Array of vars, a capacity the game works out.
+class TestFormsTheCompilerRefusesByName < Minitest::Test
   include RubyAnswers
 
   def test_a_number_given_nil_from_a_method
@@ -39,6 +39,7 @@ class TestRefusalsFromThePlainRubyTests < Minitest::Test
       end
     end
   end
+
   def test_an_array_that_holds_vars_and_is_changed
     refused("[var, var][0] = 7", /An Array that holds a number the game works out, and that the game changes/, on: :compiled) do
       pair = [var(:first, 1), var(:second, 1)]
@@ -76,6 +77,7 @@ class TestRefusalsFromThePlainRubyTests < Minitest::Test
       game_loop { File.read("level.txt") }
     end
   end
+
   def test_a_local_given_a_new_number_where_an_instance_variable_holds_the_var
     refused("a, b = @a, @b; a += 1", /`a`, given a new number where `@a` holds the same `var` line's number/, on: :compiled) do
       @a = var :from_a, 1
