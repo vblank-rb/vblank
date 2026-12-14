@@ -264,6 +264,48 @@ module VBlank
         made
       end
 
+      # `hash[key] ||= ...` at +node+ where the hash is one setup made and the key is a name or
+      # number setup knows: the right side runs once for that key, as setup code, and the hash
+      # keeps its answer, as a make-once keeps one in an instance variable (#make_once). Anything
+      # else is a test of the item and a write as the game plays (ArrayCalls#logical_write_item).
+      def make_once_item(node)
+        site = Site.new(file: @found.file, offset: node.location.start_offset)
+        # A line made as the game plays (it read a played value) is a test and a write, as in
+        # Ruby.
+        return logical_write_item(node) if @builder.once_played?(site)
+
+        hash, key = once_item_hash_and_key(node)
+        return logical_write_item(node) unless hash
+
+        kept = hash[key]
+        return kept if kept
+
+        written = node.value
+        source = "#{' ' * written.location.start_column}#{written.slice}"
+        made = run_as_setup(node, source, written.location.start_line, site, [])
+        # Ruby works the right side out again on the next pass.
+        return logical_write_item(node) unless made
+
+        hash[key] = made
+        @places.note_made(made, [*(@places.path_of(hash) || made_path(node)), :item, key])
+        made
+      end
+
+      # The Hash and the key of `hash[key] ||= ...` at +node+ when the line is a make-once of an
+      # item: both known to setup, the Hash neither frozen nor held by a place the game changes.
+      # Else nil.
+      def once_item_hash_and_key(node)
+        return nil if library_walk? || node.block || node.safe_navigation?
+        return nil unless node.arguments&.arguments&.one? && node.receiver
+
+        hash = taken(value(node.receiver))
+        return nil unless hash.instance_of?(Hash) && !hash.frozen?
+        return nil if @places.played_in(@places.reach([[hash, [:hash]]]))
+
+        key = taken(value(node.arguments.arguments.first))
+        [hash, key] if [Symbol, Integer, String].any? { |kind| key.is_a?(kind) }
+      end
+
       # Runs +source+ (Ruby, written at +line+ of the walk's file) as setup code: in the binding of
       # the game block, or of the part whose method the walk is in, with the pass's known locals in
       # it. Where the once at +site+ is one Ruby runs as the game plays (it reaches a played place,
