@@ -65,4 +65,21 @@ class TestRoomRefusalNamesHowManySetupMade < Minitest::Test
       end
     end.program(console: game_console)
   end
+
+  # With no `rooms:` at all, the first refusal already counts what both Arrays hold, since a
+  # game that goes round twice, 70 and then 140, is told the wrong number first.
+  def test_two_arrays_with_no_room_set_suggest_the_total_the_first_time
+    error = assert_raises(VBlank::RubyCompiler::Refused) do
+      VBlank.game("ROOMNONE", consoles: [game_console], plain_ruby: :compiled) do
+        screen :bitmap
+        first = Array.new(70) { |i| Cell.new(i, i) }
+        second = Array.new(70) { |i| Cell.new(i, i) }
+        total = 0
+        game_loop { total = first.map(&:x).length + second.map(&:x).length }
+      end.program(console: game_console)
+    end
+
+    assert_includes error.message, "140 #{Cell.name} objects"
+    assert_includes error.message, "rooms: { #{Cell.name} => 140 }"
+  end
 end

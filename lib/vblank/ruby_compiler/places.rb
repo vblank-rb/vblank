@@ -155,6 +155,14 @@ module VBlank
         end
       end
 
+      # The objects of class +kind+ that locals of the game blocks hold, or that Arrays held by
+      # those locals hold: what setup made of it, whatever the game reaches first.
+      def setup_objects_of(kind)
+        objects_by_local_name.each_value.flat_map do |held|
+          held.flat_map { |object| object.instance_of?(Array) ? object : [object] }
+        end.select { |object| object.instance_of?(kind) }
+      end
+
       # The items the Arrays of objects of the class named +kind_name+ have room for, as far as the builds before found.
       def objects_held(kind_name) = known_of(ObjectsHeldKey).select { |key| key.kind_name == kind_name }.sum(&:capacity)
 
