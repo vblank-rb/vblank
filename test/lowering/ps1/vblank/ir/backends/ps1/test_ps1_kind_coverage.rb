@@ -28,11 +28,9 @@ class TestPS1KindCoverage < Minitest::Test
                                 .map { |refusal| refusal.node.kind }.uniq
   end
 
+  # Read by the compiler, as a game is: some verbs (`spotlight`) work in no other.
   private def ps1_program(&game)
-    builder = Builder.new
-    builder.instance_eval(&game)
-    builder.finalize_program
-    builder.program.copy.tap { |program| program.console = :ps1 }
+    VBlank.game("PS1KIND", consoles: %i[ps1], &game).program(console: :ps1)
   end
 
   # A game of a field of stripes on a screen drawn from tiles, then +play+ each pass.
