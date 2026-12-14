@@ -41,7 +41,6 @@ class TestVarCopies < Minitest::Test
   # Each changes `hp` or `mp` to Ruby, through another name for it.
   REFUSED = {
     "a method's rewritten parameter" => proc { h = var(:hp, 5); part = VarCopyPart.new; game_loop { part.rewrite_then_set(h) } },
-    "a lambda's" => proc { h = var(:hp, 5); set = ->(v) { v.store!(7) }; game_loop { set.call(h) } },
     "given after another number" => proc { h = var(:hp, 5); m = 0; game_loop { m += 1; x = 1 + m; x = h; x.store!(7) } },
     "a local of setup" => proc { h = var(:hp, 5); x = 0; game_loop { x = h; x.store!(7) } },
     "one of two" => proc { h = var(:hp, 5); g = var(:mp, 5); m = 0; game_loop { m += 1; x = g; x = h if m > 2; x.store!(7) } },
@@ -66,7 +65,6 @@ class TestVarCopies < Minitest::Test
   # variable and counts it on changes a copy, so the game is refused in the same words.
   INCREASING = {
     "a rewritten parameter's increase!" => proc { at = var(:at, 0); def bump(place); place += 1; place.increase!(1); end; game_loop { at.store!(0); bump(at) } },
-    "a lambda's decrease!" => proc { at = var(:at, 5); drop = ->(place) { place.decrease!(1) }; game_loop { drop.call(at) } },
     "a parameter rewritten on one branch after the increase!" => proc {
       at = var(:at, 0)
       k = 0
@@ -127,6 +125,26 @@ class TestVarCopies < Minitest::Test
     end
 
     assert_equal [3, 16, 9], [player[:at], player[:other], player[:done]]
+  end
+
+  # A lambda takes the variable as Ruby hands it the object, as a method does, so the words it asks
+  # of its parameter change the variable.
+  def test_a_lambda_changes_the_variable_it_is_called_with
+    player = played_game(3, :compiled) do
+      set = ->(place) { place.store!(7) }
+      drop = ->(place) { place.decrease!(1) }
+      extra = ->(place) { place.increase!(2) if place == 0 }
+      hp = var :hp, 5
+      at = var :at, 5
+      mp = var :mp, 0
+      game_loop do
+        set.call(hp)
+        drop.call(at)
+        instance_exec(mp, &extra)
+      end
+    end
+
+    assert_equal [7, 2, 2], [player[:hp], player[:at], player[:mp]]
   end
 
   # A block is handed a `var` line's variable through `yield` as Ruby hands it the object, and a

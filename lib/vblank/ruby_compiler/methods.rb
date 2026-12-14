@@ -603,9 +603,9 @@ module VBlank
         # change with `store!`.
         return given if library_walk? && given.is_a?(DSL::Value) && given.handle?
 
-        # A method of the game that never gives its parameter another number is handed a `var`
-        # line's variable as Ruby hands it the object: `place.increase!(1)` changes it. A
-        # lambda's parameter, and one the method writes, is its own copy.
+        # A method, lambda or block of the game that never gives its parameter another number is
+        # handed a `var` line's variable as Ruby hands it the object: `place.increase!(1)` changes
+        # it. A parameter that is written is its own copy.
         return given if var_line_handle_for_parameter?(given, name, block)
 
         site = @builder.variable_site(name, place(node))
@@ -636,7 +636,7 @@ module VBlank
       # once for each method.
       def parameter_written?(name, block:)
         body_node = @found.node
-        return true unless body_node.is_a?(Prism::DefNode) || (block && body_node.is_a?(Prism::BlockNode))
+        return true unless [Prism::DefNode, Prism::LambdaNode].any? { |kind| body_node.is_a?(kind) } || (block && body_node.is_a?(Prism::BlockNode))
 
         (@method_local_writes ||= {}.compare_by_identity)[body_node] ||= local_writes_in(body_node.body)
         @method_local_writes[body_node].include?(name)
