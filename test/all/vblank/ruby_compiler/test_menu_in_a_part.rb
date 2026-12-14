@@ -29,6 +29,19 @@ class MenuPickPart
     @build.timer(name, per_second: 120).on_tick { @steps += 1 }
   end
 
+  # The same steps counted in a local of the method, which the method gives back.
+  def steps_once_a_frame_in_a_local
+    steps = 0
+    @build.once_a_frame { steps += 1 }
+    steps
+  end
+
+  def steps_on_tick_in_a_local(name)
+    steps = 0
+    @build.timer(name, per_second: 120).on_tick { steps += 1 }
+    steps
+  end
+
   # A row picked with A: 1 on the pass the press picks it, and 0 on the others.
   def picks_by_menu(name)
     picks = 0
@@ -146,5 +159,40 @@ class TestMenuInAPart < Minitest::Test
 
     assert_operator bare, :>, 1
     assert_equal bare, steps_on_tick_after_passes(bare: false)
+  end
+  # The steps after four passes of a count kept in a local of the part's method.
+  private def steps_in_a_local_after_passes(verb)
+    program = VBlank.game("LOCALS", consoles: [game_console], plain_ruby: :compiled) do
+      screen :bitmap
+      part = MenuPickPart.new(self)
+      steps = 0
+      if verb == :bare_frame
+        once_a_frame { steps += 1 }
+      elsif verb == :bare_tick
+        timer(:bare_timer, per_second: 120).on_tick { steps += 1 }
+      elsif verb == :part_frame
+        steps = part.steps_once_a_frame_in_a_local
+      else
+        steps = part.steps_on_tick_in_a_local(:part_timer)
+      end
+      taken = 0
+      game_loop { taken = steps }
+    end.program(console: game_console)
+    player = game_player
+    player.run(program, frames: 4)
+    player[:taken]
+  end
+
+  # A method gives back the number its local held as it ended, 0 here, and the steps the block
+  # takes later count in the method's own local: in Ruby the game's name keeps the 0. Written in
+  # the game, the same count is the game's own local, which the block steps.
+  def test_a_count_a_parts_method_gives_back_from_its_local_stays_what_it_was
+    assert_operator steps_in_a_local_after_passes(:bare_frame), :>, 1
+    assert_equal 0, steps_in_a_local_after_passes(:part_frame)
+  end
+
+  def test_a_count_a_parts_method_gives_back_from_a_timers_local_stays_what_it_was
+    assert_operator steps_in_a_local_after_passes(:bare_tick), :>, 1
+    assert_equal 0, steps_in_a_local_after_passes(:part_tick)
   end
 end

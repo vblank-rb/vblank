@@ -23,13 +23,19 @@ class ShapesNudgedHero
   end
 end
 
+# An object with a field the game changes through a name it swaps.
+class ShapesMarker
+  def initialize(x) = @x = x
+  attr_accessor :x
+end
+
 # A Struct a game freezes in setup.
 ShapesFrozenPoint = Struct.new(:x)
 
 class TestGameShapesAnsweredAsRubyDoes < Minitest::Test
   include RubyAnswers
 
-  private def answer_parts = [*super, "ShapesNudgedHero", "ShapesFrozenPoint"]
+  private def answer_parts = [*super, "ShapesNudgedHero", "ShapesFrozenPoint", "ShapesMarker"]
 
   # Ruby raises FrozenError where a frozen Hash is written: the game stops in Ruby's words.
   def test_a_change_to_a_frozen_hash_stops_the_game
@@ -535,6 +541,51 @@ class TestGameShapesAnsweredAsRubyDoes < Minitest::Test
       game_loop do
         @a += b
         seen = @a
+      end
+    end
+  end
+  def test_a_splat_of_objects_and_the_length_of_its_rest
+    agrees("marker, other, *rest = things", reads: %i[seen hx], passes: 3, on: COMPILER) do
+      things = [ShapesMarker.new(1), ShapesMarker.new(2), :extra]
+      marker, other, *rest = things
+      seen = 0
+      hx = 0
+      game_loop do
+        marker = other
+        marker.x = 5
+        seen = rest.length
+        hx = other.x
+      end
+    end
+  end
+
+  def test_nil_stored_into_an_array_slot
+    agrees("answers[pass] = nil", reads: %i[nils total], passes: 4, on: COMPILER) do
+      answers = [-1, -1, -1, -1]
+      pass = 0
+      nils = 0
+      total = 0
+      game_loop do
+        answers[pass] = nil if pass == 1
+        nils = 0
+        total = 0
+        4.times do |k|
+          nils += 1 if answers[k].nil?
+          total += answers[k] || 100
+        end
+        pass += 1
+      end
+    end
+  end
+
+  # Ruby adds a key a Hash of vars lacks, as for any Hash.
+  def test_a_key_a_hash_of_vars_lacks_is_added
+    agrees("ball[:hq] = 2", reads: %i[seen], passes: 3, on: COMPILER) do
+      ball = { hp: var(:hp, 5) }
+      seen = 0
+      game_loop do
+        ball[:hq] = 2
+        seen = ball[:hq]
       end
     end
   end
