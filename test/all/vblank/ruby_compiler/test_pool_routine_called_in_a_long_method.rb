@@ -165,6 +165,24 @@ class TestPoolRoutineCalledInALongMethod < Minitest::Test
         guards.func(:guard_try_dir) { |guard| guard.x += 1 }
         guards.func(:guard_select_dir) { |_guard| thinker.pick_direction }
         guards.spawn(x: 0)
+        game_loop do
+          guards.each { |_guard| call :guard_select_dir }
+          thinker.pick_direction
+        end
+      end.program(console: game_console)
+    end
+
+    assert_match(/outside a walk of `pool :guard`/, error.message)
+  end
+
+  def test_a_long_method_called_from_a_plain_routine_is_refused_too
+    error = assert_raises(ArgumentError) do
+      VBlank.game("PLAINOUT", consoles: [game_console], plain_ruby: :compiled) do
+        thinker = GuardThinker.new(build: self)
+        guards = pool :guard, x: 0, capacity: 2
+        guards.func(:guard_try_dir) { |guard| guard.x += 1 }
+        guards.func(:guard_select_dir) { |_guard| thinker.pick_direction }
+        guards.spawn(x: 0)
         func(:outside_a_walk) { thinker.pick_direction }
         game_loop do
           guards.each { |_guard| call :guard_select_dir }

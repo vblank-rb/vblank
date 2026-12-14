@@ -331,32 +331,21 @@ module VBlank
       def verify_instance_routines!
         return if instance_routines.empty?
 
-        walks = walk_containers
         @program.walk do |node|
           node.callees.each do |target|
             pool = instance_routines[target] or next
-            next if inside_walk?(node, walks[pool.name]) || instance_routines[enclosing_func(node)] == pool
+            next if inside_walk?(node, pool) || instance_routines[enclosing_func(node)] == pool
 
             raise ArgumentError, outside_walk_message(target, pool, node)
           end
         end
       end
 
-      # Where each pool's walks are in the tree: the statement that holds one walk's body. A
-      # call under one of those is inside that walk.
-      def walk_containers
-        containers = Hash.new { |all, name| all[name] = [] }
-        (@pool_walks || []).each do |pool, nodes|
-          nodes.each { |node| containers[pool.name] << node.parent if node.parent }
-        end
-        containers
-      end
-
-      def inside_walk?(node, containers)
-        return false if containers.nil? || containers.empty?
-
-        up = node
-        up = up.parent while up && !containers.include?(up)
+      # Is +node+ under a loop that is a walk of +pool+? The body of the loop is the walk; the
+      # statements beside it, in the same routine or game loop, are not.
+      def inside_walk?(node, pool)
+        up = node.parent
+        up = up.parent while up && !(up.kind == :repeat && up.pool_walk&.pool == pool.name)
         !up.nil?
       end
 
