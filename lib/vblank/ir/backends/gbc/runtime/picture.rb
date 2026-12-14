@@ -168,6 +168,16 @@ module VBlank
             # the controller cannot be asked which bank it showed; the pieces' bank is put back from
             # here after.
             PIECES_BANK = "rt picture pieces bank"
+            # In a game whose scenes number their lists in pages (Art::TooManySceneLists): what each
+            # of the eight holds, as a pair, its list's number then the page it came from, in place
+            # of the eight bytes at LENT; then the page of the list being asked for, the page the
+            # sprite being placed keeps its lists in (set before each is placed, Lowering::Picture
+            # #emit_lend_page), and the page of the list whose family is being looked up.
+            LENT_PAGES = "rt picture lent pages"
+            LENT_PAGES_BYTES = 16 + 3
+            LENT_ASKED_PAGE = 16
+            LENT_SPRITE_PAGE = 17
+            LENT_FAMILY_PAGE = 18
 
             # A status bar (`status_bar`), in a game that has one: the console's window, read from
             # the second grid. BAR is the row its top is at, the number of the grid in the window's
@@ -226,10 +236,11 @@ module VBlank
                 memory.reserve(BAR_JOB, 6)
               end
               memory.reserve(LENT, LENT_BYTES) if lends
-              if lends == :by_scene
+              if lends == :by_scene || lends == :paged
                 memory.reserve(LENT_TABLE, LENT_TABLE_BYTES)
                 memory.reserve(PIECES_BANK, 1)
               end
+              memory.reserve(LENT_PAGES, LENT_PAGES_BYTES) if lends == :paged
               PictureGroups.reserve(memory) if groups
               memory.reserve(SHADOW_PALETTES, 128)
               memory.reserve(PALETTES_CHANGED, 2)
@@ -273,7 +284,7 @@ module VBlank
             # lists that are lent come in families (Art#lent_family). +backdrop+ is the first screen's,
             # shown until the first frame, or nil where the first list holds it (Art#first_screen_backdrop).
             # +banked_colors+ means its backgrounds' colour tables are kept in banks (#emit_background_colors_far).
-            # +lends+ is :by_scene when each scene numbers its own lists, and +first_kept_list+ is then
+            # +lends+ is :by_scene when each scene numbers its own lists (:paged when in pages too), and +first_kept_list+ is then
             # the number, one up, of the first list every scene keeps (Art#first_kept_list).
             # +tall_pieces+ means the console draws every sprite piece 8×16 (Art#tall_pieces?).
             # +bar_maps+ means a status bar has several maps to show (#emit_bar_show).
@@ -295,8 +306,9 @@ module VBlank
               emit_sprites(asm, memory, lends: lends, tall_pieces: tall_pieces, over_picture: sprites_over_picture,
                                         index_in_bank: indexes_in_banks)
               emit_lend_colors(asm, memory, drawn_palettes, families: lent_families,
-                                                            first_kept: (first_kept_list if lends == :by_scene),
-                                                            kept_in_bank: indexes_in_banks) if lends
+                                                            first_kept: (first_kept_list if lends == :by_scene || lends == :paged),
+                                                            kept_in_bank: indexes_in_banks,
+                                                            paged: lends == :paged) if lends
               emit_background(asm, memory, bar: !bar_rows.nil?, grids_in_bank: indexes_in_banks, shadow: shadow_map,
                                   drops_cells: drops_cells)
               emit_bar(asm, memory, bar_rows, grids_in_bank: indexes_in_banks, shadow: shadow_map) if bar_rows
@@ -421,16 +433,36 @@ module VBlank
             #
             # +kept_in_bank+ means the lists every scene keeps, and their families, are in a bank of
             # their own as well (GBC#roomier_view), read as a scene's own are.
-            def emit_lend_colors(asm, memory, drawn_palettes, families: false, first_kept: nil, kept_in_bank: false)
+            #
+            # In a game whose scenes number their lists in pages (+paged+, Art::TooManySceneLists),
+            # a scene's own list is told by its page as well as its number: the page the sprite
+            # being placed keeps its lists in is written before it is placed (LENT_SPRITE_PAGE), and
+            # each of the eight holds the page its list came from (LENT_PAGES). A list every scene
+            # keeps is in no page, so is asked for as page nought.
+            def emit_lend_colors(asm, memory, drawn_palettes, families: false, first_kept: nil, kept_in_bank: false,
+                                 paged: false)
               lent = memory[LENT]
+              pages = paged ? memory[LENT_PAGES] : nil
+              holds = pages || lent # where the eight's lists are held: bytes, or pairs of number and page
               sprite_colors = drawn_palettes + 64
               asm.label("rt_lend_list")
-              asm.load(:hl, lent)
+              emit_lend_asked_page(asm, pages, first_kept) if paged
+              asm.load(:hl, holds)
               asm.load(:de, 0x0100) # D = the bit of the one being looked at, E = which it is
               asm.label("rt_lend_held")
               asm.load(:a, [:hli])
               asm.cp_a(:c)
-              asm.jump_relative(:z, "rt_lend_placed")
+              if paged
+                asm.jump_relative(:nz, "rt_lend_held_page_past")
+                # The same number: the same list only if it came from the same page.
+                asm.load(:a, [:hl])
+                asm.cp_a(:b)
+                asm.jump_relative(:z, "rt_lend_placed")
+                asm.label("rt_lend_held_page_past")
+                asm.inc(:hl)
+              else
+                asm.jump_relative(:z, "rt_lend_placed")
+              end
               asm.inc(:e)
               asm.sla(:d)
               asm.jump_relative(:nz, "rt_lend_held")
@@ -440,13 +472,14 @@ module VBlank
               asm.load(:a, [lent + 9])
               asm.or_a(:b)
               asm.load(:b, :a)
-              asm.load(:hl, lent)
+              asm.load(:hl, holds)
               asm.load(:de, 0x0100)
               asm.label("rt_lend_free")
               asm.load(:a, :b)
               asm.and_a(:d)
               asm.jump_relative(:z, "rt_lend_take")
               asm.inc(:hl)
+              asm.inc(:hl) if paged
               asm.inc(:e)
               asm.sla(:d)
               asm.jump_relative(:nz, "rt_lend_free")
@@ -469,6 +502,12 @@ module VBlank
               asm.jump_relative("rt_lend_answer")
               asm.label("rt_lend_take")
               asm.load([:hl], :c)
+              if paged
+                # The page this list came from is what the one taken now holds.
+                asm.inc(:hl)
+                asm.load(:a, [pages + LENT_ASKED_PAGE])
+                asm.load([:hl], :a)
+              end
               asm.load(:a, [lent + 10]) # the one taken owes its colours
               asm.or_a(:d)
               asm.load([lent + 10], :a)
@@ -513,22 +552,41 @@ module VBlank
               asm.load([lent + 8], :a)
               asm.label("rt_lend_answer")
               asm.ret
-              emit_lend_family(asm, lent, first_kept: first_kept) if families
-              emit_lend_tables(asm, memory, first_kept, kept_in_bank) if first_kept
+              emit_lend_family(asm, holds, first_kept: first_kept, paged: paged, lent: lent) if families
+              emit_lend_tables(asm, memory, first_kept, kept_in_bank, pages: pages) if first_kept
+            end
+
+            # The page of the list rt_lend_list is asked for, in B and in LENT_ASKED_PAGE: the page
+            # the sprite being placed keeps its lists in, or nought for a list every scene keeps (C,
+            # one up, from +first_kept+). Keeps C.
+            def emit_lend_asked_page(asm, pages, first_kept)
+              asm.load(:a, [pages + LENT_SPRITE_PAGE])
+              asm.load(:b, :a)
+              asm.load(:a, :c)
+              asm.cp_a(first_kept)
+              asm.jump_relative(:c, "rt_lend_asked_own")
+              asm.load(:b, 0)
+              asm.label("rt_lend_asked_own")
+              asm.load(:a, :b)
+              asm.load([pages + LENT_ASKED_PAGE], :a)
             end
 
             # rt_lend_family: C = a list, one up, that found none of the eight free. One that holds a
             # list of its family (Art#lent_family) and that nothing was placed in this pass is
             # its: NZ, with HL at it, E which it is and D its bit, as rt_lend_take takes them. Z for
             # none. A sprite stepping through its lists takes the one it wore the frame before.
-            def emit_lend_family(asm, lent, first_kept: nil)
+            def emit_lend_family(asm, holds, lent:, first_kept: nil, paged: false)
               asm.label("rt_lend_family")
+              if paged
+                asm.load(:a, [holds + LENT_ASKED_PAGE])
+                asm.load([holds + LENT_FAMILY_PAGE], :a)
+              end
               asm.load(:a, :c)
               asm.call("rt_lend_family_of")
               asm.and_a(:a)
               asm.ret(:z) # a list of no family
               asm.load(:b, :a)
-              asm.load(:hl, lent)
+              asm.load(:hl, holds)
               asm.load(:de, 0x0100)
               asm.label("rt_lend_family_slot")
               asm.load(:a, [lent + 8])
@@ -537,11 +595,20 @@ module VBlank
               asm.load(:a, [:hl])
               asm.and_a(:a)
               asm.jump_relative(:z, "rt_lend_family_next")
+              if paged
+                # The page of the list this one holds, which its family is looked up in.
+                asm.inc(:hl)
+                asm.load(:a, [:hl])
+                asm.load([holds + LENT_FAMILY_PAGE], :a)
+                asm.dec(:hl)
+                asm.load(:a, [:hl])
+              end
               asm.call("rt_lend_family_of")
               asm.cp_a(:b)
               asm.jump_relative(:z, "rt_lend_family_found")
               asm.label("rt_lend_family_next")
               asm.inc(:hl)
+              asm.inc(:hl) if paged
               asm.inc(:e)
               asm.sla(:d)
               asm.jump_relative(:nz, "rt_lend_family_slot")
@@ -582,14 +649,14 @@ module VBlank
             # eight that held a list of the scene before's own: that number means another list now.
             # Those are free again at once, since the scene before's sprites are not placed from here.
             # One holding a list every scene keeps stays as it is.
-            def emit_lend_tables(asm, memory, first_kept, kept_in_bank)
+            def emit_lend_tables(asm, memory, first_kept, kept_in_bank, pages: nil)
               lent = memory[LENT]
               table = memory[LENT_TABLE]
               asm.label("rt_lend_scene")
               asm.load(:de, table)
               asm.load(:b, LENT_TABLE_BYTES)
               asm.call("rt_copy_b")
-              asm.load(:hl, lent)
+              asm.load(:hl, pages || lent)
               asm.load(:d, 1) # the bit of the one being looked at
               asm.label("rt_lend_scene_next")
               asm.load(:a, [:hl])
@@ -609,6 +676,7 @@ module VBlank
               end
               asm.label("rt_lend_scene_kept")
               asm.inc(:hl)
+              asm.inc(:hl) if pages
               asm.sla(:d)
               asm.jump_relative(:nz, "rt_lend_scene_next")
               asm.ret
@@ -639,6 +707,7 @@ module VBlank
               asm.load(:a, [table + 1])
               asm.load(:d, :a)
               asm.add_hl(:de)
+              emit_add_page_stride(asm, pages + LENT_ASKED_PAGE, Art::PAGE_LISTS * 8, "rt_lend_colors_page") if pages
               asm.load(:a, [table + 4])
               asm.ret
 
@@ -664,6 +733,7 @@ module VBlank
               asm.load(:a, [table + 3])
               asm.load(:h, :a)
               asm.add_hl(:de)
+              emit_add_page_stride(asm, pages + LENT_FAMILY_PAGE, Art::PAGE_LISTS, "rt_lend_family_page") if pages
               asm.load(:a, [table + 4])
               asm.ret
 
@@ -690,6 +760,24 @@ module VBlank
 
               # rt_lend_copy(HL = from, DE = to, B = how many, A = the bank HL is in).
               KeptSprites.emit_in_bank(asm, "rt_lend_copy", "rt_copy_b")
+            end
+
+            # HL moved on by the page held at +page_at+ times +stride+ bytes: to where that page of
+            # a scene's lists begins. Keeps A and DE.
+            def emit_add_page_stride(asm, page_at, stride, label)
+              asm.push(:af)
+              asm.push(:de)
+              asm.load(:a, [page_at])
+              asm.load(:de, stride)
+              asm.label("#{label}_next")
+              asm.and_a(:a)
+              asm.jump_relative(:z, "#{label}_done")
+              asm.add_hl(:de)
+              asm.dec(:a)
+              asm.jump_relative("#{label}_next")
+              asm.label("#{label}_done")
+              asm.pop(:de)
+              asm.pop(:af)
             end
 
             # A = the bank +table+ of the lists every scene keeps is in: nought, the part always in

@@ -181,7 +181,8 @@ module VBlank
         #
         # - sprites that wear more lists of colours than the console holds: the lists borrow them as
         #   it runs (Art::TooManySpriteLists), and with more than a byte numbers, each scene numbers
-        #   its own (Art::TooManyLentLists);
+        #   its own (Art::TooManyLentLists), and with more than a byte numbers in one scene, that
+        #   scene's in pages (Art::TooManySceneLists);
         # - backgrounds that need more tiles than the console holds at once: each screen brings its
         #   own tiles in (Art::TooManyBackgroundTiles), and with more lists of colours than it holds,
         #   its own colours as well (Art::TooManyBackgroundLists); a screen whose own then run out
@@ -240,6 +241,7 @@ module VBlank
           when Art::TooManyRoomLists then settings.with_art(art: art.with(blank_first_held: true)) unless art.blank_first_held
           when Art::TooManySpriteLists then settings.with_art(art: art.with(lends: true)) unless art.lends
           when Art::TooManyLentLists then settings.with_art(art: art.with(lends: :by_scene)) unless art.lends == :by_scene
+          when Art::TooManySceneLists then settings.with_art(art: art.with(lends: :paged)) unless art.lends == :paged
           when Linker::FrameworkFillsView
             # Nothing else here shrinks the framework's own code, so go straight to what does.
             music = try.made.lowering.music

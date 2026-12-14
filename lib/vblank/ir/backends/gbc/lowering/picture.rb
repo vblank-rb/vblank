@@ -2495,6 +2495,8 @@ module VBlank
             def emit_sprite_placed_at_level(obj, level)
               there = at_level(obj, level)
               return if there.nil?
+
+              emit_lend_page(obj)
               return sprite_placement(obj, level) if there == true
 
               elsewhere = fresh("sprite_elsewhere")
@@ -2706,6 +2708,7 @@ module VBlank
             # +shown_known+ for a sprite its draw order's sort found showing on this pass
             # (ShownSort#found_showing_by_sort): its own code places it without asking again.
             def emit_placing_unless_unchanged(obj, shown_known: false)
+              emit_lend_page(obj)
               return sprite_placement(obj, shown_known: shown_known) unless keeps_unchanged_sprites? && kept_sprites.include?(obj.name)
 
               block = posed_sprite_block(obj)
@@ -3062,8 +3065,34 @@ module VBlank
                               attributes: sprite_attributes_word(obj, name, @art.lends? ? 0 : palette, level))
                 end
               end
-              @art.note_lists_worn(obj.name, rows.map(&:palette).uniq, scene: scene) if @art.lends?
+              worn = rows.map(&:palette).uniq
+              if @art.lists_paged? && scene
+                rows, worn = rows_in_pages(obj, scene, rows)
+              end
+              @art.note_lists_worn(obj.name, worn, scene: scene) if @art.lends?
               rows
+            end
+
+            # +rows+ of sprite +obj+ in a game that numbers a scene's lists in pages
+            # (Art#pages_for_sprite): each row's list named by its byte in the sprite's page, and
+            # the places the lists are kept at in the scene's table, which a family is told by.
+            def rows_in_pages(obj, scene, rows)
+              ordinals = rows.map { |row| row.palette - Art::PAGED_ORDINAL }.uniq
+              page, bytes = @art.pages_for_sprite(scene, obj.name, ordinals, obj.poses.first)
+              [rows.map { |row| row.with(palette: bytes.fetch(row.palette - Art::PAGED_ORDINAL)) },
+               ordinals.map { |ordinal| @art.paged_place(page, bytes.fetch(ordinal)) }]
+            end
+
+            # In a game that numbers a scene's lists in pages, the page the sprite about to be
+            # placed keeps its lists in is written where the lending reads it
+            # (Runtime::Picture::LENT_PAGES). A sprite in no scene wears only lists every scene
+            # keeps, which are in no page.
+            def emit_lend_page(obj)
+              return unless @art.lists_paged? && lists_scene(obj)
+
+              pose_rows(obj, sprite_level(obj))
+              @asm.load(:a, @art.page_of_sprite(obj.name))
+              @asm.load([@memory[Runtime::Picture::LENT_PAGES] + Runtime::Picture::LENT_SPRITE_PAGE], :a)
             end
 
             # The scene whose own lists sprite +obj+ wears, in a game whose scenes number their own

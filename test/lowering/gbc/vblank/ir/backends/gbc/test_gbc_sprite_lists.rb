@@ -68,10 +68,13 @@ class TestGBCSpriteLists < Minitest::Test
             end
           end
           ships = (0...sprites).map do |n|
-            lists = (0...steps).map do |step|
-              colors :"fade#{s}_#{n}_#{step}", [:transparent, VBlank::Graphics::Color.rgb(step % 32, (s * sprites) + n, step / 32),
-                                                VBlank::Graphics::Color.rgb(31 - (step % 32), s, n)]
-              :"fade#{s}_#{n}_#{step}"
+            # In runs of 64 at most, since the compiler writes a loop out only that far.
+            lists = [0, 64].flat_map do |from|
+              (from...[from + 64, steps].min).map do |step|
+                colors :"fade#{s}_#{n}_#{step}", [:transparent, VBlank::Graphics::Color.rgb(step % 32, (s * sprites) + n, step / 32),
+                                                  VBlank::Graphics::Color.rgb(31 - (step % 32), s, n)]
+                :"fade#{s}_#{n}_#{step}"
+              end
             end
             [sprite(:"ship#{s}_#{n}", at: [16 + (n * 16), 16 + (s * 16)], facing: { ship: :ship }), lists]
           end
@@ -123,14 +126,56 @@ class TestGBCSpriteLists < Minitest::Test
     assert_equal 0, result.lists_missed
   end
 
-  # A scene wearing more lists than a build numbers is refused, naming the scene.
-  def test_one_scene_wearing_more_lists_than_a_build_numbers_is_refused_naming_it
+  # Eight sprites of one scene each fading through 33 lists: 264 lists for the scene alone, more
+  # than the 254 a byte numbers. The scene's lists are then numbered in pages, each sprite's in one
+  # page, and the picture is the interpreter's after every pass, through every fade and every
+  # handover between the two scenes.
+  def test_one_scene_wearing_more_lists_than_a_byte_numbers_plays_as_the_interpreter_plays_it
+    game_player.run(TestGBCSpriteLists.fading_scenes(scenes: 2, sprites: 8, steps: 33).program(console: :gbc), frames: 110)
+  end
+
+  # The worst a scene can ask of the lending: all eight sprites take a list they have not worn on
+  # every pass, as the console's own fades write all eight sprite palettes on each of their frames
+  # (Pan Docs, "LCD Color Palettes"). The paged lending leaves the console asleep a little less than
+  # the same game under the cap, which the bound keeps from growing into a lending that is a list
+  # slow for every sprite.
+  def test_one_scene_wearing_more_lists_than_a_byte_numbers_fits_each_frame
+    rom = TestGBCSpriteLists.fading_scenes(scenes: 2, sprites: 8, steps: 33)
+                            .build_rom(console: :gbc, out: StringIO.new, err: StringIO.new, profile: false)
+    result = rom.profile(out: StringIO.new, frames: 100, settle: 10)
+
+    assert_equal result.frames, result.passes
+    assert_equal 0, result.lists_missed
+    assert_operator result.idle_share, :>, 0.5
+  end
+
+  # The tries a build made: the plain one, lending the lists, numbering them by scene, and a fourth
+  # numbering a scene's in pages. Each scene's sprites wear their steps and the ship's own colours
+  # once between them: 11 sprites of 23 steps are 254 lists, and 3 of 85 are 256. A scene at
+  # exactly 254 stops at the third try, so it builds as it did before pages.
+  def test_a_scene_of_254_lists_is_not_numbered_in_pages
+    assert_equal 3, tries_of(TestGBCSpriteLists.fading_scenes(scenes: 2, sprites: 11, steps: 23))
+  end
+
+  def test_a_scene_of_256_lists_is_numbered_in_pages
+    assert_equal 4, tries_of(TestGBCSpriteLists.fading_scenes(scenes: 2, sprites: 3, steps: 85))
+  end
+
+  # A sprite's lists are all in one page, so one wearing more than a page holds is refused, naming
+  # the picture it is drawn as. Its 127 steps and the ship's own colours are 128 lists.
+  def test_one_sprite_wearing_more_lists_than_a_page_holds_is_refused_naming_it
     error = assert_raises(VBlank::BuildError) do
-      TestGBCSpriteLists.fading_scenes(scenes: 2, sprites: 8, steps: 33).program(console: :gbc).then { |p| GBC.new.build(p) }
+      TestGBCSpriteLists.fading_scenes(scenes: 2, sprites: 2, steps: 127).program(console: :gbc).then { |p| GBC.new.build(p) }
     end
 
-    assert_match(/the scene :fading\d/, error.message)
-    assert_match(/254 lists of colours/, error.message)
+    assert_match(/the sprite drawn as :ship/, error.message)
+    assert_match(/127 lists/, error.message)
+  end
+
+  def tries_of(game)
+    gbc = GBC.new
+    gbc.build(game.program(console: :gbc))
+    gbc.tries
   end
 
   # Eight things in a pool, each drawn in a list of its own, seven standing still and the last
