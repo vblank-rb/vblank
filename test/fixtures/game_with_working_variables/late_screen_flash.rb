@@ -11,6 +11,10 @@ class LateScreenFlash
     @damage = 0
   end
 
+  def damage = @damage
+
+  def hurt = @damage += 1
+
   def start_bonus
     @bonus = 5
   end

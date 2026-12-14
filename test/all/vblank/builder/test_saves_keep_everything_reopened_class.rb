@@ -39,4 +39,29 @@ class TestSavesKeepEverythingReopenedClass < Minitest::Test
 
     assert_equal 5, player[:flash_bonus]
   end
+  # The field @damage has its first number before the class is reopened, and the mark is in time
+  # all the same: the variable is made where per-frame code first uses it. The class is shared
+  # by the tests, so this one never calls #start_bonus: @bonus is no variable here.
+  def test_a_mark_in_a_class_reopened_after_its_variable_has_its_first_number_is_kept
+    test = self
+    builder = Builder.new
+    builder.instance_eval do
+      hearts = var :hearts, 3
+      flash = LateScreenFlash.new
+      test.reopen_late_screen_flash("late_damage_mark")
+      seen = 5
+      func(:read_damage) do
+        flash.hurt
+        seen = flash.damage
+      end
+      save_data(:file) { keep hearts }
+      saves_keep_everything except: [:seen]
+      game_loop { call :read_damage }
+    end
+    builder.finalize_program
+    player = game_player
+    player.run(builder.program, frames: 2)
+
+    assert_equal 2, player[:seen]
+  end
 end
