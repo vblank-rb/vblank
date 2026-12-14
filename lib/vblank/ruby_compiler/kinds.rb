@@ -445,6 +445,17 @@ module VBlank
         # Does the place hold true or false at one time and a whole number at another (Mixed)?
         def mixed? = !@tag.nil?
 
+        # What a save record keeps for the place: its number, and the byte beside it that says
+        # what the number is, so a load gives back false and not 0. A place that also holds text
+        # keeps slots a record does not keep yet.
+        def kept_handles
+          return @handle unless mixed?
+          return [@handle, @tag] unless mixed_words?
+
+          raise Refused.not_built_yet("A `keep` line",
+                                      "A place that holds text beside true or false or a number, kept in a record,")
+        end
+
         # The place was given true or false and then a whole number, or the other way round: from
         # here it keeps a byte beside the number that says which it holds. Where it was not known to
         # from the start, the game is built again from the start knowing it, since code walked

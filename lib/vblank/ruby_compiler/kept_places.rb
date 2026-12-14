@@ -239,7 +239,7 @@ module VBlank
         def kept_handle(variable)
           return nil unless variable.instance_of?(Kinds::Variable) && !variable.or_nil?
 
-          variable.handle
+          variable.kept_handles
         end
       end
     end
