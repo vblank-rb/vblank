@@ -156,6 +156,28 @@ class TestTestTask < Minitest::Test
     assert_equal Gem.loaded_specs["minitest"].version.to_s, written
   end
 
+  # TEST names several files with commas between. Rake's own task does that from 13.4 alone:
+  # an older one looks for one file with the whole list as its name.
+  def test_a_run_plays_each_file_test_names
+    Dir.mktmpdir do |dir|
+      written = %w[one two].map { |name| File.join(dir, "#{name}_written") }
+      probes = %w[one two].zip(written).map do |name, record|
+        File.join(dir, "#{name}.rb").tap { |probe| File.write(probe, "File.write(#{record.inspect}, '#{name}')\n") }
+      end
+
+      with_environment("TEST" => probes.join(","), "TESTOPTS" => nil) do
+        capture_io do
+          Rake.with_application(Rake::Application.new) do
+            TestTask.new(:walking) { |t| t.test_files = [] }
+            Rake::Task[:walking].invoke
+          end
+        end
+      end
+
+      assert_equal %w[one two], written.map { |record| File.read(record) }
+    end
+  end
+
   # A game that holds its cartridge to something other than the interpreter, the retail original
   # it ports, says so in its run's heading.
   def test_a_run_given_a_heading_prints_it

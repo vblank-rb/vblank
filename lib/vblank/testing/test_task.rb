@@ -114,6 +114,13 @@ module VBlank
         super
       end
 
+      # The files the run loads: those TEST names, or the task's own. TEST may name several with
+      # commas between. Rake reads it that way from 13.4 alone, and a game's bundle may hold an
+      # older rake, which looks for one file with the whole list as its name.
+      def file_list
+        ENV["TEST"] ? Rake::FileList[ENV["TEST"].split(",")] : super
+      end
+
       # The test options as rake reads them (TESTOPTS, or the task's own), before this task takes
       # anything out.
       alias_method :given_options, :option_list
