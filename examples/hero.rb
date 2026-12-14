@@ -46,7 +46,8 @@
 # you back exactly where you saved — even after the console was switched off.
 # A walk you never saved is gone when the power goes, which is what a save file is for.
 #
-#     files = save_data :file, copies: 3 do keep px, py, mist, steps, random_numbers end
+#     walk = save_list        walk.keep mist          # listed where each thing is made
+#     files = save_data :file, copies: 3              walk.keep_in files
 #     files[slot].save        files[slot].load        files[n].peek(steps)
 #
 # The rows Continue, Copy to next and Erase are grey while the picked file is empty: a menu row can
@@ -240,6 +241,10 @@ module Hero
     # built for, and the one line says each console's best. (`mist` is still worked out and
     # saved on both, so a file means the same walk on either.)
     mist = 0
+    # What a walk's file holds. Each thing is put on the list where it is made, and the list is
+    # given to the files once they exist.
+    walk = save_list
+    walk.keep mist
     layer(:air, transparency: console.mixes_by_half ? 50 : 100 - mist) do
       background :fog, tiles: :weather, map: Array.new(32) { "#" * 32 }
     end
@@ -266,7 +271,9 @@ module Hero
     px = START_X
     py = START_Y
     steps = 0
-    files = save_data(:file, copies: 3) { keep px, py, mist, steps, random_numbers }
+    walk.keep px, py, steps, random_numbers
+    files = save_data(:file, copies: 3)
+    walk.keep_in files
 
     # This game saves in the middle of a walk, and such a save is right only while it keeps
     # everything the walk depends on. The quiet way it goes wrong is a variable added later
