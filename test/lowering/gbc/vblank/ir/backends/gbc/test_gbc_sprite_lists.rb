@@ -136,17 +136,26 @@ class TestGBCSpriteLists < Minitest::Test
 
   # The worst a scene can ask of the lending: all eight sprites take a list they have not worn on
   # every pass, as the console's own fades write all eight sprite palettes on each of their frames
-  # (Pan Docs, "LCD Color Palettes"). The paged lending leaves the console asleep a little less than
-  # the same game under the cap, which the bound keeps from growing into a lending that is a list
-  # slow for every sprite.
-  def test_one_scene_wearing_more_lists_than_a_byte_numbers_fits_each_frame
-    rom = TestGBCSpriteLists.fading_scenes(scenes: 2, sprites: 8, steps: 33)
-                            .build_rom(console: :gbc, out: StringIO.new, err: StringIO.new, profile: false)
+  # (Pan Docs, "LCD Color Palettes"). The copy of the eight lists' colours is a part of the frame
+  # that cannot be less; the lookup that finds each sprite a slot is held to a bound on how long
+  # the console is left asleep, which a lookup a few hundred cycles slower for every sprite fails.
+  def worst_case_idle_share(steps:)
+    rom = TestGBCSpriteLists.fading_scenes(scenes: 2, sprites: 8, steps: steps)
+          .build_rom(console: :gbc, out: StringIO.new, err: StringIO.new, profile: false)
     result = rom.profile(out: StringIO.new, frames: 100, settle: 10)
-
     assert_equal result.frames, result.passes
     assert_equal 0, result.lists_missed
-    assert_operator result.idle_share, :>, 0.5
+    result.idle_share
+  end
+
+  # 241 lists a scene: each scene numbers its own, in a byte.
+  def test_a_scene_fading_eight_sprites_leaves_the_console_asleep_for_most_of_each_frame
+    assert_operator worst_case_idle_share(steps: 30), :>, 0.62
+  end
+
+  # 265 lists a scene: in pages, which costs a little more.
+  def test_one_scene_wearing_more_lists_than_a_byte_numbers_fits_each_frame
+    assert_operator worst_case_idle_share(steps: 33), :>, 0.59
   end
 
   # The tries a build made: the plain one, lending the lists, numbering them by scene, and a fourth

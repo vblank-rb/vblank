@@ -178,6 +178,15 @@ module VBlank
             LENT_ASKED_PAGE = 16
             LENT_SPRITE_PAGE = 17
             LENT_FAMILY_PAGE = 18
+            # In a game whose lists come in families (Art#lent_family): the family of the list each
+            # of the eight holds, one up, nought where it is not yet known, so that a list that
+            # finds none of the eight free tells its family's holder by reading eight bytes rather
+            # than the cartridge; then the family of the list being asked for, one up, nought where
+            # it is not yet known. Kept in one page of memory, so that adding the slot to the low
+            # byte never carries.
+            LENT_FAMILIES = "rt picture lent families"
+            LENT_FAMILIES_BYTES = 8 + 1
+            LENT_ASKED_FAMILY = 8
 
             # A status bar (`status_bar`), in a game that has one: the console's window, read from
             # the second grid. BAR is the row its top is at, the number of the grid in the window's
@@ -236,6 +245,7 @@ module VBlank
                 memory.reserve(BAR_JOB, 6)
               end
               memory.reserve(LENT, LENT_BYTES) if lends
+              memory.reserve_in_page(LENT_FAMILIES, LENT_FAMILIES_BYTES) if lends
               if lends == :by_scene || lends == :paged
                 memory.reserve(LENT_TABLE, LENT_TABLE_BYTES)
                 memory.reserve(PIECES_BANK, 1)
@@ -444,34 +454,59 @@ module VBlank
               lent = memory[LENT]
               pages = paged ? memory[LENT_PAGES] : nil
               holds = pages || lent # where the eight's lists are held: bytes, or pairs of number and page
+              fams = families ? memory[LENT_FAMILIES] : nil
               sprite_colors = drawn_palettes + 64
               asm.label("rt_lend_list")
               emit_lend_asked_page(asm, pages, first_kept) if paged
+              # Is the list held already? The eight are looked at one after another, each with the
+              # answer it gives (D its bit, E which it is) ready at its own label.
               asm.load(:hl, holds)
-              asm.load(:de, 0x0100) # D = the bit of the one being looked at, E = which it is
-              asm.label("rt_lend_held")
-              asm.load(:a, [:hli])
-              asm.cp_a(:c)
-              if paged
-                asm.jump_relative(:nz, "rt_lend_held_page_past")
-                # The same number: the same list only if it came from the same page.
-                asm.load(:a, [:hl])
-                asm.cp_a(:b)
-                asm.jump_relative(:z, "rt_lend_placed")
-                asm.label("rt_lend_held_page_past")
-                asm.inc(:hl)
-              else
-                asm.jump_relative(:z, "rt_lend_placed")
+              8.times do |slot|
+                asm.load(:a, [:hli])
+                asm.cp_a(:c)
+                if paged
+                  asm.jump_relative(:nz, "rt_lend_held_#{slot}_past")
+                  # The same number: the same list only if it came from the same page.
+                  asm.load(:a, [:hl])
+                  asm.cp_a(:b)
+                  asm.jump_relative(:z, "rt_lend_held_#{slot}")
+                  asm.label("rt_lend_held_#{slot}_past")
+                  asm.inc(:hl)
+                else
+                  asm.jump_relative(:z, "rt_lend_held_#{slot}")
+                end
               end
-              asm.inc(:e)
-              asm.sla(:d)
-              asm.jump_relative(:nz, "rt_lend_held")
+              asm.jump_relative("rt_lend_not_held")
+              (1..7).reverse_each do |slot|
+                asm.label("rt_lend_held_#{slot}")
+                asm.load(:de, ((1 << slot) << 8) | slot)
+                asm.jump_relative("rt_lend_placed")
+              end
+              asm.label("rt_lend_held_0")
+              asm.load(:de, 0x0100)
+              # Held in slot E (bit D): placed in it again this pass.
+              asm.label("rt_lend_placed")
+              asm.load(:a, [lent + 8])
+              asm.or_a(:d)
+              asm.load([lent + 8], :a)
+              asm.label("rt_lend_answer")
+              asm.ret
+              asm.label("rt_lend_not_held")
               # B = the ones placed in this pass or the one before.
               asm.load(:a, [lent + 8])
               asm.load(:b, :a)
               asm.load(:a, [lent + 9])
               asm.or_a(:b)
               asm.load(:b, :a)
+              if families
+                asm.xor_a(:a) # the family of the list asked for is not yet known
+                asm.load([fams + LENT_ASKED_FAMILY], :a)
+                asm.load(:a, :b)
+              end
+              # All eight worn in this pass or the one before: none is free, which a fade of every
+              # sprite makes the usual answer, so the eight are not looked at one by one.
+              asm.inc(:a)
+              asm.jump_relative(:z, "rt_lend_none_free")
               asm.load(:hl, holds)
               asm.load(:de, 0x0100)
               asm.label("rt_lend_free")
@@ -483,6 +518,7 @@ module VBlank
               asm.inc(:e)
               asm.sla(:d)
               asm.jump_relative(:nz, "rt_lend_free")
+              asm.label("rt_lend_none_free")
               if families
                 asm.call("rt_lend_family")
                 asm.jump_relative(:nz, "rt_lend_take")
@@ -499,13 +535,22 @@ module VBlank
               asm.dec([:hl])
               asm.label("rt_lend_missed")
               asm.load(:e, 0)
-              asm.jump_relative("rt_lend_answer")
+              asm.jump("rt_lend_answer")
               asm.label("rt_lend_take")
               asm.load([:hl], :c)
               if paged
                 # The page this list came from is what the one taken now holds.
                 asm.inc(:hl)
                 asm.load(:a, [pages + LENT_ASKED_PAGE])
+                asm.load([:hl], :a)
+              end
+              if families
+                # What is known of the family of the list now held (LENT_FAMILIES).
+                asm.load(:a, :e)
+                asm.add_a(fams & 0xFF)
+                asm.load(:l, :a)
+                asm.load(:h, fams >> 8)
+                asm.load(:a, [fams + LENT_ASKED_FAMILY])
                 asm.load([:hl], :a)
               end
               asm.load(:a, [lent + 10]) # the one taken owes its colours
@@ -546,13 +591,8 @@ module VBlank
                 asm.call("rt_copy_b")
               end
               asm.pop(:de)
-              asm.label("rt_lend_placed")
-              asm.load(:a, [lent + 8])
-              asm.or_a(:d)
-              asm.load([lent + 8], :a)
-              asm.label("rt_lend_answer")
-              asm.ret
-              emit_lend_family(asm, holds, first_kept: first_kept, paged: paged, lent: lent) if families
+              asm.jump("rt_lend_placed")
+              emit_lend_family(asm, fams, first_kept: first_kept, paged: paged, lent: lent, holds: holds) if families
               emit_lend_tables(asm, memory, first_kept, kept_in_bank, pages: pages) if first_kept
             end
 
@@ -575,48 +615,89 @@ module VBlank
             # list of its family (Art#lent_family) and that nothing was placed in this pass is
             # its: NZ, with HL at it, E which it is and D its bit, as rt_lend_take takes them. Z for
             # none. A sprite stepping through its lists takes the one it wore the frame before.
-            def emit_lend_family(asm, holds, lent:, first_kept: nil, paged: false)
+            #
+            # The family of what each of the eight holds is kept (LENT_FAMILIES), read from the
+            # cartridge once, as a slot is asked about and not yet known, so a fade of many sprites
+            # reads one family for each list it asks for and not one for each of the eight besides.
+            def emit_lend_family(asm, fams, lent:, holds:, first_kept: nil, paged: false)
               asm.label("rt_lend_family")
               if paged
                 asm.load(:a, [holds + LENT_ASKED_PAGE])
                 asm.load([holds + LENT_FAMILY_PAGE], :a)
               end
               asm.load(:a, :c)
-              asm.call("rt_lend_family_of")
-              asm.and_a(:a)
+              asm.call(first_kept ? "rt_lend_family_of_asked" : "rt_lend_family_of")
+              asm.inc(:a)
+              asm.load([fams + LENT_ASKED_FAMILY], :a)
+              asm.dec(:a)
               asm.ret(:z) # a list of no family
-              asm.load(:b, :a)
-              asm.load(:hl, holds)
+              asm.load(:a, [fams + LENT_ASKED_FAMILY])
+              asm.load(:b, :a) # its family, one up
+              asm.load(:hl, fams)
               asm.load(:de, 0x0100)
               asm.label("rt_lend_family_slot")
               asm.load(:a, [lent + 8])
               asm.and_a(:d)
               asm.jump_relative(:nz, "rt_lend_family_next") # worn this pass
               asm.load(:a, [:hl])
+              asm.cp_a(:b)
+              asm.jump_relative(:z, "rt_lend_family_found")
               asm.and_a(:a)
-              asm.jump_relative(:z, "rt_lend_family_next")
-              if paged
-                # The page of the list this one holds, which its family is looked up in.
-                asm.inc(:hl)
-                asm.load(:a, [:hl])
-                asm.load([holds + LENT_FAMILY_PAGE], :a)
-                asm.dec(:hl)
-                asm.load(:a, [:hl])
-              end
-              asm.call("rt_lend_family_of")
+              asm.jump_relative(:nz, "rt_lend_family_next") # known, and another's
+              asm.call("rt_lend_slot_family")
               asm.cp_a(:b)
               asm.jump_relative(:z, "rt_lend_family_found")
               asm.label("rt_lend_family_next")
               asm.inc(:hl)
-              asm.inc(:hl) if paged
               asm.inc(:e)
               asm.sla(:d)
               asm.jump_relative(:nz, "rt_lend_family_slot")
               asm.xor_a(:a) # Z: none
               asm.ret
               asm.label("rt_lend_family_found")
+              asm.call("rt_lend_slot_place")
               asm.or_a(1) # NZ
               asm.ret
+
+              # rt_lend_slot_place: E = a slot: HL = where it holds its list.
+              asm.label("rt_lend_slot_place")
+              asm.load(:a, :e)
+              asm.add_a(:a) if paged
+              asm.add_a(holds & 0xFF)
+              asm.load(:l, :a)
+              asm.load(:a, holds >> 8)
+              asm.adc_a(0)
+              asm.load(:h, :a)
+              asm.ret
+
+              # rt_lend_slot_family: HL at slot E's family, not yet known: A = the family of the
+              # list it holds, one up, kept there. Keeps B, DE and HL.
+              asm.label("rt_lend_slot_family")
+              asm.push(:hl)
+              asm.call("rt_lend_slot_place")
+              if paged
+                asm.inc(:hl)
+                asm.load(:a, [:hl])
+                asm.load([holds + LENT_FAMILY_PAGE], :a)
+                asm.dec(:hl)
+              end
+              asm.load(:a, [:hl])
+              asm.call("rt_lend_family_of")
+              asm.inc(:a)
+              asm.pop(:hl)
+              asm.load([:hl], :a)
+              asm.ret
+
+              # A = a list, one up: A = its family (0 for none), for the list being asked for, which
+              # has nothing else to keep but C.
+              if first_kept
+                asm.label("rt_lend_family_of_asked")
+                asm.push(:bc)
+                asm.call("rt_lend_family_at")
+                asm.call("rt_lend_byte")
+                asm.pop(:bc)
+                asm.ret
+              end
 
               # A = a list, one up: A = its family (0 for none). Keeps BC, DE and HL.
               asm.label("rt_lend_family_of")
