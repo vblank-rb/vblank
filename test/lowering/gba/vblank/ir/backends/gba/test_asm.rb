@@ -469,6 +469,35 @@ class TestASM < Minitest::Test
     assert_equal 0, (inst >> 20) & 1  # store, not load
   end
 
+  def test_a_conditional_halfword_store_is_the_store_under_that_condition
+    always = unpack(A.store_halfword(2, 4))
+    unless_equal = unpack(A.store_halfword_cond(:ne, 2, 4))
+
+    assert_equal 1, unless_equal >> 28
+    assert_equal always & 0x0FFF_FFFF, unless_equal & 0x0FFF_FFFF
+  end
+
+  def test_load_halfword_post_loads_then_moves_the_base_on
+    inst = unpack(A.load_halfword_post(3, 5, 2))
+
+    assert_equal 3, rd(inst)
+    assert_equal 5, rn(inst)
+    assert_equal 1, (inst >> 20) & 1       # a load
+    assert_equal 0, (inst >> 24) & 1       # post-indexed
+    assert_equal 2, inst & 0xF             # the step
+    assert_equal 0xB, (inst >> 4) & 0xF    # a halfword
+  end
+
+  def test_ldr_post_loads_a_word_then_moves_the_base_on
+    inst = unpack(A.ldr_post(3, 5, 4))
+
+    assert_equal 0xE495_3004, inst
+  end
+
+  def test_a_halfword_store_at_a_distance_in_a_register
+    assert_equal 0xE183_20B8, unpack(A.store_halfword_reg(2, 3, 8))
+  end
+
   # A halfword instruction splits its offset across two nibbles — the high one up at bits
   # 11-8, the low one at 3-0 — with the encoding's own bits in between. Getting that wrong
   # writes to the wrong address, so the split is worth asserting directly.

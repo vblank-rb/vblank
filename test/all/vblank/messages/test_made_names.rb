@@ -67,6 +67,7 @@ class TestMadeNames < Minitest::Test
     viewer_part: { viewer: :eye, part: :ahead_z },
     viewer_sines: {},
     picked_cells: { number: 2 },
+    blit_routine: { form: "see_through" },
     object_room_search: { part: :freed, room: :ball_room },
   }.freeze
 

@@ -90,6 +90,8 @@ module VBlank
                               words: ->(_) { PLACES_WORDS }),
         save_jobs: Kind.new(spelling: "__save__jobs_%{piece}", parts: { piece: PLAIN },
                             words: ->(_) { "keeping the save_data saves in line" }),
+        blit_routine: Kind.new(spelling: "__blit_%{form}", parts: { form: "[a-z_0-9]+" },
+                               words: ->(_) { "drawing a picture with blit" }),
         text_points_routine: Kind.new(spelling: "__text_points_direct", parts: {}, words: ->(_) { "drawing a long line of big letters" }),
         buffered_text_points_routine: Kind.new(spelling: "__text_points_buffered", parts: {},
                                                words: ->(_) { "drawing a long line of big letters" }),

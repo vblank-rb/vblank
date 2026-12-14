@@ -2,7 +2,7 @@
   "version": 1,
   "examples": {
     "animate": {
-      "code": 48252,
+      "code": 11376,
       "data": 0
     },
     "animate@gbc": {
@@ -86,7 +86,7 @@
       "data": 2574
     },
     "floating_digits": {
-      "code": 11656,
+      "code": 4688,
       "data": 0
     },
     "floating_digits@snes": {
@@ -230,7 +230,7 @@
       "data": 7330
     },
     "panorama": {
-      "code": 156488,
+      "code": 130192,
       "data": 0
     },
     "parallax": {
@@ -358,7 +358,7 @@
       "data": 597
     },
     "sprite_mover": {
-      "code": 12956,
+      "code": 8960,
       "data": 0
     },
     "sprite_mover@gbc": {

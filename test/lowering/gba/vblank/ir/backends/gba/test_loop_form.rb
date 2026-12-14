@@ -177,6 +177,27 @@ class TestLoopForm < Minitest::Test
     assert_equal 7, read_var(rom, :passes)
   end
 
+  # ...and a background painted on a screen with no tile layers is stamped picture by picture
+  # through the same routine a blit calls.
+  def test_a_loop_around_a_painted_background_counts_right_on_the_console
+    rom = VBlank.build("LOOPBG", console: :gba, code: "BLBG", maker: "01", err: StringIO.new, out: StringIO.new) do
+      screen :bitmap, tear_free: true
+      image(:dot, "#" => :red, "." => :blue) { "#.\n.#" }
+      tiles :set, "#" => :dot
+      passes = 0
+      b = self
+      game_loop do
+        passes = 0
+        b.repeat(7) do
+          b.background :board, tiles: :set, map: ["##"]
+          passes += 1
+        end
+      end
+    end
+
+    assert_equal 7, read_var(rom, :passes)
+  end
+
   # A blocker hidden down a branch still blocks. The body of a loop is a tree, and a call can
   # sit anywhere in it — under an `if`, or under its `else`, which an IR node keeps somewhere
   # different from the rest of its body. Missing one is not a wrong price, it is a wrong

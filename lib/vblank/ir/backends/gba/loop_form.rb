@@ -51,7 +51,9 @@ module VBlank
           # background's scroll write and map change are here for a map bigger than the grid,
           # whose cells around the view are brought in using them (see MapStreaming); this list
           # is read before anything knows which backgrounds those are.
-          USES_HIGH_REGISTERS = %i[blit blit_pose play_sample stop_sample sample
+          # A background painted on a screen with no tile layers is here whatever its map: its
+          # cells are stamped through the routines a blit calls.
+          USES_HIGH_REGISTERS = %i[blit blit_pose background play_sample stop_sample sample
                                    draw_column_at draw_digit scroll_background show_map].freeze
 
           # A value kind that reaches the console's own routines, which own the registers while

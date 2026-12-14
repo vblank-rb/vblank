@@ -502,6 +502,19 @@ module VBlank
             [0xE4800000 | (rn << 16) | (rd << 12) | offset].pack("V")
           end
 
+          # LDR rd, [rn], #offset - the word load, post-indexed the same way, so a list is stepped
+          # through with no add of its own.
+          def ldr_post(rd, rn, offset)
+            raise ArgumentError, "word load offset #{offset} is outside 0..4095" unless (0..0xFFF).cover?(offset)
+
+            [0xE4900000 | (rn << 16) | (rd << 12) | offset].pack("V")
+          end
+
+          # STRH src, [rn, rm] - the halfword store at a distance held in another register.
+          def store_halfword_reg(src, rn, rm)
+            [0xE18000B0 | (rn << 16) | (src << 12) | rm].pack("V")
+          end
+
           # LDRSB rd, [rn] — load a byte and sign-extend it (so 0x80..0xFF read as -128..-1)
           # into the whole register, versus the zero-extending LDRB. The general way to read a
           # signed 8-bit value. (Signed loads use the extra load/store encoding, hence the
@@ -568,6 +581,20 @@ module VBlank
           def store_halfword(src, addr_reg)
             # STRH src, [addr_reg, #0]
             [0xE1C000B0 | (addr_reg << 16) | (src << 12)].pack("V")
+          end
+
+          # STRH{cond} src, [addr_reg] - the store made only when the condition holds, so skipping
+          # one halfword costs no jump.
+          def store_halfword_cond(cond, src, addr_reg)
+            [(resolve_cond(cond) << 28) | 0x01C000B0 | (addr_reg << 16) | (src << 12)].pack("V")
+          end
+
+          # LDRH rd, [rn], #offset - load the halfword, then move rn on by +offset+ (post-indexed),
+          # the load counterpart of {store_halfword_post}.
+          def load_halfword_post(rd, rn, offset)
+            raise ArgumentError, "halfword load offset #{offset} is outside 0..255" unless (0..255).cover?(offset)
+
+            [0xE0D000B0 | (rn << 16) | (rd << 12) | ((offset & 0xF0) << 4) | (offset & 0x0F)].pack("V")
           end
 
           # STRH src, [addr_reg, #offset] — the same store a fixed distance further on, so a

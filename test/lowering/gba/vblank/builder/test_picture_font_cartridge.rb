@@ -51,18 +51,20 @@ class TestPictureFontCartridge < Minitest::Test
     end
   end
 
-  # A digit place draws one of ten pictures, which is a test and a copy for each. Written out at
-  # every place that is most of a cartridge's code, so the font's places call one routine that
-  # does it, written once: the first number costs about one place written out, and each further
-  # number less than a number in the built-in font.
+  # A digit place draws one of ten pictures. The font's places call one routine that does it,
+  # written once, so the first number costs one blit that picks among ten pictures and, at each
+  # of its five places, only working the digit out and a call. Each further number costs less
+  # than a number in the built-in font.
+  MOST_BYTES_FOR_A_PLACE = 200
+
   def test_a_number_in_numerals_draws_its_places_through_one_routine
     none = emitted
     first = emitted(&numbers(1)) - none
     second = emitted(&numbers(2)) - emitted(&numbers(1))
     built_in = emitted(&numbers(1, color: :white)) - none
-    one_place = emitted { |game, score| game.blit NUMERALS, 20, 30, showing: score } - none
+    one_blit = emitted { |game, score| game.blit NUMERALS, 20, 30, showing: score } - none
 
-    assert_operator first, :<, 2 * one_place, "five places, one routine"
+    assert_operator first, :<, one_blit + (5 * MOST_BYTES_FOR_A_PLACE), "five places, one routine"
     assert_operator second, :<, built_in, "a second number in the numerals"
   end
 end

@@ -35,6 +35,7 @@ require_relative "gba/framebuffer"
 require_relative "gba/scene_entry"
 require_relative "gba/glyph_rows_stamp" # one letter of a font held in a table, a row of bits at a time
 require_relative "gba/drawing"
+require_relative "gba/blit_routines" # One copy routine that every `blit` calls
 require_relative "gba/quick_memory_plan" # what goes in the quick memory, worked out from plain numbers
 require_relative "gba/top_of_quick_memory" # what the build holds back at its top: the stack, the divide routines
 require_relative "gba/interrupt_copies" # which code run from an interrupt can copy, so the game's copies are held
@@ -323,11 +324,12 @@ module VBlank
         end
 
         # The routines that are the frame's own work, written once and called, by name: the ones
-        # that bring a big map's view along (see #prepare_map_view_routines), and the light's rows
-        # (Raster::LIGHT_ROWS_ROUTINE). Read by the placement, which keeps them beside the frame's
-        # own routine; its copy, read off the measuring pass, is Placement#routines_placed_with_frame.
-        def map_view_routines
-          own = @map_view_routines || []
+        # that bring a big map's view along (see #prepare_map_view_routines), the light's rows
+        # (Raster::LIGHT_ROWS_ROUTINE) and the ones a `blit` calls (BlitRoutines). Read by the
+        # placement, which keeps them beside the frame's own routine; its copy, read off the
+        # measuring pass, is Placement#routines_placed_with_frame.
+        def frame_helper_routines
+          own = (@map_view_routines || []) + @blit_routines.routine_names
           @raster.light_rows_routine? ? own + [Raster::LIGHT_ROWS_ROUTINE] : own
         end
 
@@ -523,6 +525,10 @@ module VBlank
                                  uploads: @uploads, sprite_drawing: @sprite_drawing,
                                  background_drawing: @background_drawing, lists: @lists,
                                  placement: self, frames: @frames)
+          @blit_routines = BlitRoutines.new(emitter: @emit, primitives: @primitives, lowering: @lowering,
+                                            framebuffer: @framebuffer, placement: self, functions: @functions,
+                                            buffered: @buffered)
+          @drawing.blit_routines = @blit_routines
           @audio.drawing = @drawing
           @palette_tint.uploads = @uploads
           @palette_tint.effects = @effects
@@ -1113,6 +1119,8 @@ module VBlank
           @drawing.layout = layout
           @buffered.layout = layout
           @effects.layout = layout
+          @blit_routines.layout = layout
+          @blit_routines.prepare(program, modes: @modes, each_stamp: ->(node) { @drawing.background_stamps(node) })
           @sprite_drawing.layout = layout
           @sprite_drawing.hides_sprites = program.walk.any? { |node| node.kind == :hide_sprites }
           counts_from_power_on = @uses_vblank && program.walk.any? do |node|
@@ -1763,15 +1771,11 @@ module VBlank
               @bitmaps[node.name] = ScreenLayout.tile_pose_picture(program, node)
             when :bitmap
               @bitmaps[node.name] = Assets::Image.of(node)
-              # An opaque bitmap streams from ROM via DMA, so embed its pixels. A
-              # transparent one is drawn pixel-by-pixel with its colors baked into
-              # the code (letting transparent pixels be skipped), so it needs no
-              # ROM copy.
-              # ...and a see-through one is normally drawn pixel by pixel with its colors baked
-              # into the code, so it needs no copy — unless a stretched column reads it, which
-              # walks the picture as it runs and so needs it there. A scaled sprite in a
-              # first-person view is exactly that case.
-              # So does a picture a face of a place is filled with (see Faces).
+              # An opaque bitmap streams from ROM via DMA, so embed its pixels. A see-through one
+              # is embedded here only when something walks its pixels as it runs: a stretched
+              # column, such as a scaled sprite in a first-person view, or a face of a place filled
+              # with it (see Faces). A blit of one embeds them itself, under the same name, so they
+              # are in the cartridge once (see BlitRoutines).
               if !node.transparent || @stretched_columns.reads?(node.name) || filled.include?(node.name)
                 @emit.data_blobs[node.name] = node.pixels
               end

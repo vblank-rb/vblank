@@ -1105,7 +1105,7 @@ module VBlank
           # one at a time and put together.
           #
           # Must only be asked of a tile #stamp_by_pairs? accepts. A tile whose pixels all draw, in
-          # whole pairs of the screen's, is blitted whole instead (#emit_blit_buffered).
+          # whole pairs of the screen's, is blitted whole instead (BlitRoutines).
           def emit_stamp_tile_buffered(node, see_through)
             x = @primitives.const_int(node.x)
             y = @primitives.const_int(node.y)
@@ -1183,172 +1183,13 @@ module VBlank
               (@framebuffer.clip_left...@framebuffer.clip_right).cover?(screen_column)
           end
 
-          # Draw a whole picture on the hidden page.
-          #
-          # The picture is shipped a second time as one number a pixel (see
-          # GBA#prepare_indexed_bitmaps), so a row of it is already the bytes the screen
-          # wants and a row copy is a straight run of memory — the same shape the
-          # direct-color blit has, with a byte a pixel instead of two.
-          #
-          # What makes it a straight copy is that everything lines up in pairs. Video
-          # memory here takes two pixels at a time and will not take one, so the copying
-          # engine moves 16-bit units and every end of the run has to fall on one: the
-          # column the picture starts at, the picture's own width, and therefore the part
-          # of each row that survives clipping. An even column and an even width give all
-          # three, which is why both are asked for rather than worked around.
-          def emit_blit_buffered(node, bmp)
-            refuse_see_through_blit!(node.name) if @layout.indexed_bitmaps[node.name]
-            refuse_odd_blit_column!(node) unless Parity.even?(node.x)
-            refuse_odd_blit_width!(node.name, bmp) unless bmp.width.even?
-
-            emit_blit_rows_buffered(node, bmp)
-          end
-
-          # Registers held for the whole picture: r6 the picture's numbers in the
-          # cartridge, r7 its left column, r8 its top row. The rest are worked out afresh
-          # each row, exactly as the direct-color engine does — a picture is a handful of
-          # rows, not the hundreds a per-column renderer walks, so there is nothing here
-          # worth hoisting.
+          # What a stamp of a tile holds: r6 the tile's pixels, r3 the hidden page, r5 and r10 where
+          # a row of it is read from and written to. A whole picture is drawn by a routine of its
+          # own (BlitRoutines), which asks here for the refusals below.
           BLIT_SRC = 6
-          BLIT_X = 7
-          BLIT_Y = 8
-          BLIT_ROW_Y = 9
-          BLIT_UNITS = 4
           BLIT_FROM = 5
           BLIT_TO = 3
           BLIT_LEFT = 10
-          BLIT_RIGHT = 11
-
-          # One clipped row copy per row of the picture, unrolled. A row above or below
-          # the area is dropped whole; a row hanging off a side is narrowed to the part
-          # that shows, so nothing is ever written past the end of a line and onto the
-          # start of the next one.
-          def emit_blit_rows_buffered(node, bmp)
-            @lowering.value(node.x)
-            @emitter.emit(ASM.mov_reg(BLIT_X, ACC))
-            @lowering.value(node.y)
-            @emitter.emit(ASM.mov_reg(BLIT_Y, ACC))
-            @emitter.emit_load_data_address(BLIT_SRC, @framebuffer.indexed_blob(node.name))
-
-            bmp.height.times { |row| emit_blit_row_buffered(bmp, row) }
-          end
-
-          #
-          # ## A row, from the picture to the page
-          #
-          #   picture row (bytes):     [ ..cut.. | shown part, r4 pixels | ..cut.. ]
-          #   copied by the engine:                r5 ---------------------> r3
-          #   hidden page, line r9:    [          ...      r3 ........ ]
-          #
-          # Each row goes through the same five steps below: is the line on the page, which part
-          # of the row is left after the sides, the odd single pixels at an area's edge, the two
-          # addresses, and the copy.
-          def emit_blit_row_buffered(bmp, row)
-            skip = @emitter.gensym
-            @primitives.emit_add_const(BLIT_ROW_Y, BLIT_Y, row, SPARE)
-            @emitter.emit(ASM.cmp_imm(BLIT_ROW_Y, @framebuffer.clip_top))
-            @emitter.emit_branch(:bcond, skip, cond: :lt)
-            @emitter.emit(ASM.cmp_imm(BLIT_ROW_Y, @framebuffer.clip_bottom))
-            @emitter.emit_branch(:bcond, skip, cond: :ge)
-
-            emit_blit_row_span(bmp, skip)
-            emit_blit_row_odd_ends(bmp, row, skip)
-            emit_blit_row_addresses(bmp, row)
-            emit_blit_row_copy
-            @emitter.place_label(skip)
-          end
-
-          # What is left of this row after the sides: r10 its first column, r11 one past
-          # its last, r4 how many pixels that is. A row entirely off to one side leaves.
-          def emit_blit_row_span(bmp, skip)
-            @emitter.emit(ASM.mov_reg(BLIT_LEFT, BLIT_X))
-            @emitter.emit(ASM.cmp_imm(BLIT_X, @framebuffer.clip_left))
-            keep_left = @emitter.gensym
-            @emitter.emit_branch(:bcond, keep_left, cond: :ge)
-            @emitter.emit_number(BLIT_LEFT, @framebuffer.clip_left)
-            @emitter.place_label(keep_left)
-
-            @primitives.emit_add_const(BLIT_RIGHT, BLIT_X, bmp.width, SPARE)
-            @emitter.emit(ASM.cmp_imm(BLIT_RIGHT, @framebuffer.clip_right))
-            keep_right = @emitter.gensym
-            @emitter.emit_branch(:bcond, keep_right, cond: :le)
-            @emitter.emit_number(BLIT_RIGHT, @framebuffer.clip_right)
-            @emitter.place_label(keep_right)
-
-            @emitter.emit(ASM.sub_reg(BLIT_UNITS, BLIT_RIGHT, BLIT_LEFT))
-            @emitter.emit(ASM.cmp_imm(BLIT_UNITS, 0))
-            @emitter.emit_branch(:bcond, skip, cond: :le)
-          end
-
-          # The ends of a row cut by an area with an odd edge. The picture starts on an even
-          # column and is an even number of pixels wide, so only an area's edge can cut a row
-          # halfway through a pair. A pixel left alone at either end is written on its own — read
-          # the pair, change that half, write it back — and the row is narrowed past it, so the
-          # copy between moves whole pairs. Without this the copy dropped those pixels, and a row
-          # cut down to the one pixel asked the copy engine for no pairs, which it reads as its
-          # biggest count: it wrote over all of video memory. The edges are settled while
-          # building, so an area with even edges, and the whole screen, emit none of this.
-          def emit_blit_row_odd_ends(bmp, row, skip)
-            left_odd = @framebuffer.clip_left.odd?
-            right_odd = @framebuffer.clip_right.odd?
-            return unless left_odd || right_odd
-
-            emit_blit_row_end_pixel(bmp, row, BLIT_LEFT, high: true, after: -> { @emitter.emit(ASM.add_imm(BLIT_LEFT, BLIT_LEFT, 1)) }) if left_odd
-            emit_blit_row_end_pixel(bmp, row, BLIT_RIGHT, high: false, before: -> { @emitter.emit(ASM.sub_imm(BLIT_RIGHT, BLIT_RIGHT, 1)) }) if right_odd
-            @emitter.emit(ASM.sub_reg(BLIT_UNITS, BLIT_RIGHT, BLIT_LEFT))
-            @emitter.emit(ASM.cmp_imm(BLIT_UNITS, 0))
-            @emitter.emit_branch(:bcond, skip, cond: :le)
-          end
-
-          # One end of the row written alone when the end in +column+ is odd. The left end's
-          # first pixel is then the right half of its pair (+high+); the right end, one past the
-          # last pixel, leaves that last pixel as the left half of its own. +before+ and +after+
-          # move the end past the pixel, so +column+ names that pixel's column while it is written.
-          def emit_blit_row_end_pixel(bmp, row, column, high:, before: nil, after: nil)
-            whole = @emitter.gensym
-            @emitter.emit(ASM.tst_imm(column, 1))
-            @emitter.emit_branch(:bcond, whole, cond: :eq)
-            before&.call
-            @emitter.emit(ASM.sub_reg(ACC, column, BLIT_X))         # how far into the picture's row
-            @primitives.emit_add_const(ACC, ACC, row * bmp.width, SPARE)
-            @emitter.emit(ASM.ldrb_reg(ACC, BLIT_SRC, ACC))         # r0 = its colour slot
-            @emitter.emit_number(SPARE, SCREEN_WIDTH)
-            @emitter.emit(ASM.mul(TMP, BLIT_ROW_Y, SPARE))
-            @emitter.emit(ASM.add_reg(TMP, TMP, column))
-            @primitives.load_var(SPARE, BACKBUF)
-            @emitter.emit(ASM.add_reg(TMP, TMP, SPARE))
-            @emitter.emit(ASM.bic_imm(TMP, TMP, 1)) if high         # the pair it is the right half of
-            @emitter.emit(ASM.load_halfword(SPARE, TMP))
-            emit_splice_index_reg(SPARE, ACC, high)
-            @emitter.emit(ASM.store_halfword(SPARE, TMP))
-            after&.call
-            @emitter.place_label(whole)
-          end
-
-          # Where the row is read from (r5) and written to (r3). Both are byte addresses
-          # and both are even: the picture's width is even so a row starts on a pair, and
-          # the column is even so what the sides cut off is a whole number of pairs.
-          def emit_blit_row_addresses(bmp, row)
-            @emitter.emit(ASM.sub_reg(BLIT_FROM, BLIT_LEFT, BLIT_X))     # how much of the row the left edge ate
-            @primitives.emit_add_const(BLIT_FROM, BLIT_FROM, row * bmp.width, SPARE)
-            @emitter.emit(ASM.add_reg(BLIT_FROM, BLIT_SRC, BLIT_FROM))
-
-            @emitter.emit_number(SPARE, SCREEN_WIDTH)
-            @emitter.emit(ASM.mul(BLIT_TO, BLIT_ROW_Y, SPARE)) # a byte a pixel, so this is already bytes
-            @emitter.emit(ASM.add_reg(BLIT_TO, BLIT_TO, BLIT_LEFT))
-            @primitives.load_var(SPARE, BACKBUF)
-            @emitter.emit(ASM.add_reg(BLIT_TO, BLIT_TO, SPARE))
-          end
-
-          # Hand the row to the copying engine: two pixels a unit, source and destination
-          # both stepping forward.
-          def emit_blit_row_copy
-            @emitter.emit(ASM.lsr_imm(BLIT_UNITS, BLIT_UNITS, 1))
-            @emitter.emit_number(SPARE, DMA_ENABLE)
-            @emitter.emit(ASM.orr_reg(BLIT_UNITS, BLIT_UNITS, SPARE))
-            @primitives.emit_start_copy_engine(from: in_register(BLIT_FROM), to: in_register(BLIT_TO),
-                                   control: in_register(BLIT_UNITS))
-          end
 
           # Why the screen wants pairs, said the same way in every one of these three. It is
           # the one fact behind all of them, and a person who reads it once has read it.

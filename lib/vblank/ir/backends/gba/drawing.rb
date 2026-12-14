@@ -102,6 +102,9 @@ module VBlank
           # (see PictureGroupCopying); a scene taking over puts its own sets down.
           attr_writer :picture_group_copying
 
+          # What a `blit` calls (BlitRoutines), made once the scenes' modes are settled.
+          attr_writer :blit_routines
+
           # Mark no scene's scenery or sprite pictures as up (see SceneEntry#emit_clear_used_markers).
           def emit_clear_used_scene_markers = @scene_entry.emit_clear_markers_at_power_on
 
@@ -1695,29 +1698,13 @@ module VBlank
             @emitter.place_label(row_skip)
           end
 
-          # Draw a defined bitmap at a runtime (x, y). An opaque bitmap streams from
-          # ROM by DMA; one with transparency is drawn pixel-by-pixel so its
-          # transparent pixels can be skipped. Either way the draw is clipped to the
-          # screen at run time — a bitmap pushed partway off an edge draws only its
-          # visible part, with nothing written past the framebuffer.
-          def emit_blit(node)
-            bmp = @layout.bitmaps.fetch(node.name) do
-              raise LoweringError, "blit of undefined image #{node.name.inspect}"
-            end
-            emit_blit_of(node, bmp)
-          end
+          # Draw a defined bitmap at a runtime (x, y), clipped to the screen at run time, by a call
+          # to the one routine for its kind of picture (see BlitRoutines).
+          def emit_blit(node) = @blit_routines.emit_blit(node, fetch_blit_picture(node.name))
 
-          def emit_blit_of(node, bmp)
-            return @buffered.emit_blit_buffered(node, bmp) if @lowering.mode == :buffered
-
-            bmp.transparent ? emit_blit_transparent(node, bmp) : emit_blit_opaque(node, bmp)
-          end
-
-          # Opaque bitmap: stream each row straight from the cartridge into VRAM by
-          # DMA — a run-time-positioned rectangle copy from a ROM buffer onto the
-          # screen. The shared row engine below does the clipping.
-          def emit_blit_opaque(node, bmp)
-            emit_rect_row_dma(node.x, node.y, bmp.width, bmp.height, node.name, vram: :dest)
+          # The picture a blit draws, by name.
+          def fetch_blit_picture(name)
+            @layout.bitmaps.fetch(name) { raise LoweringError, "blit of undefined image #{name.inspect}" }
           end
 
           # Draw a tiled background. In tile mode the console draws the whole layer
@@ -1762,36 +1749,40 @@ module VBlank
           end
 
           # Bitmap-mode background: no tile hardware, so stamp each non-empty cell with
-          # the shared blit path — a positioned copy of the tile image onto the screen. A tile's
-          # see-through pixels are the tile's own rule, which a blit does not know, so they are
-          # marked first (Image#with_tile_see_through_marked).
+          # the shared blit path, a positioned copy of the tile image onto the screen.
           def emit_background_blits(node)
-            tiles = node.tiles
-            tile_w = node.tile_w
-            tile_h = node.tile_h
-            node.map.each_with_index do |row, r|
-              row.each_with_index do |index, c|
-                next if index.nil?
-
-                picture = @layout.bitmaps.fetch(tiles[index]) do
-                  raise LoweringError, "blit of undefined image #{tiles[index].inspect}"
-                end
-                stamp = Build.blit(tiles[index], c * tile_w, r * tile_h)
-                marked = picture.with_tile_see_through_marked
-                if @lowering.mode == :buffered && @buffered.stamp_by_pairs?(stamp, marked)
-                  @buffered.emit_stamp_tile_buffered(stamp, marked)
-                else
-                  emit_blit_of(stamp, marked)
-                end
+            background_stamps(node).each do |stamp, marked|
+              if @lowering.mode == :buffered && @buffered.stamp_by_pairs?(stamp, marked)
+                @buffered.emit_stamp_tile_buffered(stamp, marked)
+              else
+                @blit_routines.emit_blit(stamp, marked)
               end
             end
           end
 
-          # Draw whichever pose a run-time index selects. The image can't be chosen at
-          # build time, so this expands to one guarded blit per pose — exactly one of
-          # which draws — the same shape as a run-time digit. Each guard reuses the
-          # shared blit path, so a pose honors clipping and transparency like any image.
+          # Each cell a bitmap background stamps, as the blit that stamps it and the tile's picture.
+          # A tile's see-through pixels are the tile's own rule, which a blit does not know, so they
+          # are marked first (Image#with_tile_see_through_marked). Asked while preparing too, for
+          # which of the blit's routines a game needs (BlitRoutines#prepare).
+          def background_stamps(node)
+            tiles = node.tiles
+            node.map.each_with_index.flat_map do |row, r|
+              row.each_with_index.filter_map do |index, c|
+                next if index.nil?
+
+                picture = fetch_blit_picture(tiles[index])
+                [Build.blit(tiles[index], c * node.tile_w, r * node.tile_h), picture.with_tile_see_through_marked]
+              end
+            end
+          end
+
+          # Draw whichever pose a run-time index selects. Poses one routine can draw alike are one
+          # call, with the picture read from a table by the index; others are one guarded blit a
+          # pose, exactly one of which draws.
           def emit_blit_pose(node)
+            pictures = node.poses.map { |name| [name, fetch_blit_picture(name)] }
+            return if @blit_routines.emit_table_blit(node, pictures)
+
             node.poses.each_with_index do |name, k|
               @lowering.statement(Build.if_(Build.binop(:==, node.index, Build.int(k)),
                                        Build.blit(name, node.x, node.y)))
@@ -1824,11 +1815,11 @@ module VBlank
 
           # Copy the rows of a run-time-positioned width×height rectangle between the
           # screen (VRAM) and a row-major linear buffer, one 16-bit DMA per row,
-          # clipping each row to the screen. This is the shared engine under blitting
-          # an image and under a sprite's save/restore of what it covers.
+          # clipping each row to the screen. This is the engine under a sprite's
+          # save/restore of what it covers; a blit is BlitRoutines'.
           #
-          # +vram:+ picks the direction. `:dest` streams the buffer onto the screen —
-          # a blit, or a sprite putting back the pixels it had covered. `:src` reads
+          # +vram:+ picks the direction. `:dest` streams the buffer onto the screen,
+          # a sprite putting back the pixels it had covered. `:src` reads
           # the screen into the buffer — a sprite capturing what it is about to cover.
           # Everything else about a row is identical either way, which is the whole
           # reason this is one method.
@@ -1931,77 +1922,6 @@ module VBlank
               @primitives.emit_start_copy_engine(from: Primitives::InRegister.new(sad), to: Primitives::InRegister.new(dad), control: Primitives::InRegister.new(4))
 
               @emitter.place_label(skip)
-            end
-          end
-
-          # Transparent bitmap: the art is known at build time, so unroll it. Emit a
-          # store only for each NON-transparent pixel — with its color baked in, at
-          # the run-time-computed destination — and simply skip transparent ones, so
-          # the background shows through.
-          #
-          # Each store is guarded by a run-time screen-bounds check (x/y are runtime
-          # values), so a lit pixel pushed off an edge is dropped rather than written
-          # off the framebuffer — the same per-pixel clipping the interpreter does.
-          # The row's off-top/off-bottom test is hoisted out of the pixel loop.
-          #
-          # r2/r3 hold x/y across the blit; r4/r6 are the per-row screen_y and row
-          # base; r7/r8 are per-pixel scratch.
-          #
-          # ## What is written
-          #
-          # The picture's art is read now, while the game is built, so none of it is read as the
-          # game runs. For each row there is a guard on the row, then for each lit pixel a guard on
-          # its column and a store of its colour:
-          #
-          #   row 0:  [row guard] [px 0: guard, store] [px 3: guard, store] ...   (px 1, 2 see-through)
-          #   row 1:  [row guard] ...
-          #
-          # A store to video memory is the pixel itself, so a see-through pixel costs nothing: no
-          # code is written for it and the screen keeps what it showed.
-          def emit_blit_transparent(node, bmp)
-            width = bmp.width
-            colors = bmp.pixels.unpack("v*")
-
-            x_reg = 2
-            y_reg = 3
-            @lowering.value(node.x)
-            @emitter.emit(ASM.mov_reg(x_reg, ACC))
-            @lowering.value(node.y)
-            @emitter.emit(ASM.mov_reg(y_reg, ACC))
-
-            bmp.height.times do |row|
-              lit = width.times.reject { |col| colors[(row * width) + col] == bmp.transparent }
-              next if lit.empty? # a fully transparent row draws nothing
-
-              skip_row = @emitter.gensym
-              @primitives.emit_add_const(4, y_reg, row, 5)          # r4 = screen_y
-              @emitter.emit(ASM.cmp_imm(4, 0))
-              @emitter.emit_branch(:bcond, skip_row, cond: :lt)
-              @emitter.emit(ASM.cmp_imm(4, @layout.shown_rows))
-              @emitter.emit_branch(:bcond, skip_row, cond: :ge)
-              @emitter.emit_number(5, SCREEN_WIDTH)
-              @emitter.emit(ASM.mul(6, 4, 5))                    # r6 = screen_y * width (row base, in pixels)
-
-              lit.each do |col|
-                color = colors[(row * width) + col]
-                skip_px = @emitter.gensym
-
-                @primitives.emit_add_const(7, x_reg, col, 8)        # r7 = screen_x
-                @emitter.emit(ASM.cmp_imm(7, 0))
-                @emitter.emit_branch(:bcond, skip_px, cond: :lt)
-                @emitter.emit(ASM.cmp_imm(7, @layout.shown_columns))
-                @emitter.emit_branch(:bcond, skip_px, cond: :ge)
-
-                @emitter.emit(ASM.add_reg(7, 6, 7))              # r7 = row_base + screen_x (pixels from the start)
-                @emitter.emit(ASM.lsl_imm(7, 7, 1))              # * 2 bytes/pixel
-                @emitter.emit_number(8, VRAM_START)
-                @emitter.emit(ASM.add_reg(7, 7, 8))              # VRAM address
-                @emitter.emit_number(8, color)
-                @emitter.emit(ASM.store_halfword(8, 7))          # the store is the pixel
-
-                @emitter.place_label(skip_px)
-              end
-              @emitter.place_label(skip_row)
             end
           end
 

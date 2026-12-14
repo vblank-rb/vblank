@@ -510,7 +510,7 @@ module VBlank
             # layer's amounts) are nowhere in the program, so the probe is the one that knows
             # them.
             @scene_routines = probe.routines_for_scenes
-            @routines_placed_with_frame = probe.map_view_routines
+            @routines_placed_with_frame = probe.frame_helper_routines
             @crossing_targets = crossing_call_targets(program, probe.generated_calls_by_routine, probe.scene_loop_blocks)
             crossings = @crossing_targets.transform_values(&:size).tap { |counts| counts.default = 0 }
             loads = probe.number_loads_by_routine
@@ -1408,8 +1408,8 @@ module VBlank
           def scene_routines = @scene_routines || {}
 
           # The routines that are the frame's own work, written once and called: the one that
-          # brings each big map's view along (see GBA#prepare_map_view_routines). Empty until
-          # the measuring pass has run.
+          # brings each big map's view along (see GBA#prepare_map_view_routines), the light's
+          # rows and a blit's (BlitRoutines). Empty until the measuring pass has run.
           def routines_placed_with_frame = @routines_placed_with_frame || []
 
           # The frame's own routines go right after the frame's, whatever they measured.
@@ -1602,7 +1602,6 @@ module VBlank
 
             body.walk.any? { |node| !NO_WORK_KINDS.include?(node.kind) }
           end
-
 
           # Walk out along the calls from the code a frame runs, taking each routine with
           # everything it goes on to call before moving to the next.
