@@ -57,7 +57,7 @@ module VBlank
 
       def var(what)
         @variables ||= {}
-        @variables[what] ||= @builder.var(part(what), 0)
+        @variables[what] ||= @builder.declare_variable(part(what), 0)
       end
 
       def routine
@@ -109,7 +109,7 @@ module VBlank
             builder.repeat(letters) do
               if figure + first + always > 0
                 code = ZERO_CODE + figure - ((figure / 10) * 10)
-                wide = widths[code]
+                wide.store! widths[code]
                 builder.call(glyph)
               end
               figure = figure / 10

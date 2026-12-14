@@ -78,6 +78,13 @@ module VBlank
       # first appear (see DSL::NameSet). A narrow width is kept by IR::KeptWidths.
       #++
       def var(name, value, width: :word)
+        refuse_name_made_by_vblank!(name)
+        declare_variable(name, value, width)
+      end
+
+      # A variable VBlank makes for one of its own routines (DSL::ListText), which a game's `var`
+      # refuses to name.
+      def declare_variable(name, value, width = :word) # :nodoc:
         if [true, false].include?(value)
           remember_boolean_variable(name)
           value = value ? 1 : 0
@@ -96,6 +103,15 @@ module VBlank
         end
         add_part_member(:var, name)
         value_handle_for(name)
+      end
+
+      # Names VBlank makes for the words it draws at a column the game works out belong to VBlank. A
+      # game that named a variable the same would share the library's place.
+      def refuse_name_made_by_vblank!(name)
+        return unless Messages::MadeNames.read(name)&.first == :list_text_part
+
+        raise ArgumentError, "The name :#{name} belongs to VBlank. VBlank makes names that start with two " \
+                             "underscores for its own use. To fix this, pick another name."
       end
 
       # Note +name+ as kept at +width+, refusing a width that is not one and a start it cannot hold.
@@ -142,7 +158,7 @@ module VBlank
         lists = @fraction_lists.to_a + fields
         @program.fraction_lists = lists unless lists.empty?
       end
-      private :keep_narrow, :refuse_number_too_wide!, :finalize_kept_widths, :finalize_fractions
+      private :keep_narrow, :refuse_name_made_by_vblank!, :refuse_number_too_wide!, :finalize_kept_widths, :finalize_fractions
 
       # A variable started with `true` or `false` holds a yes or no, kept as 1 or 0. It is the one
       # kind a game can test on its own, `if alive`, as a Ruby value can be.
@@ -186,7 +202,6 @@ module VBlank
         end
         value_handle_for(name)
       end
-
 
       # Add to a variable: var += operand.
       # Operand can be an immediate (Integer) or another variable (Symbol).

@@ -31,7 +31,7 @@ class TestVariables < Minitest::Test
   def test_var_then_set_is_one_variable
     builder = build_with_builder do
       ball_x = var :ball_x, 100
-      ball_x = 200
+      ball_x.store! 200
     end
 
     assert_equal [:ball_x], builder.variables
@@ -167,5 +167,14 @@ class TestVariables < Minitest::Test
     i = game_player.run(builder.program, frames: 5)
     assert_operator i[:ticks], :>, 1,
                     "var's initializer runs once at boot, so the counter accumulates rather than resetting to 0 each frame"
+  end
+
+  # A variable VBlank makes for words drawn at a column the game works out has a name of VBlank's.
+  # A game that used it would share the library's place, and the compiler would let it change it.
+  def test_a_game_cannot_name_a_variable_after_a_part_of_words_drawn_at_a_column
+    error = assert_raises(ArgumentError) { VBlank::Builder.new.instance_eval { var :__list_text_1__pen, 3 } }
+
+    assert_includes error.message, "__list_text_1__pen"
+    assert_includes error.message, "VBlank"
   end
 end
