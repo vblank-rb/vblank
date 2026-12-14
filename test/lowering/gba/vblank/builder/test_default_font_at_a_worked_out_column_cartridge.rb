@@ -57,4 +57,14 @@ class TestDefaultFontAtAWorkedOutColumnCartridge < Minitest::Test
 
     assert rows.flatten.uniq.size > 1, "nothing was drawn at the worked-out column"
   end
+  def test_words_at_a_worked_out_column_and_row_match_the_same_words_written
+    worked = program_drawing do
+      left = var(:left, 40)
+      top = var(:top, 40)
+      draw_text "HELLO 42", left, top, :white
+    end
+    written = program_drawing { draw_text "HELLO 42", 40, 40, :white }
+
+    assert_equal picture_of(written, "LTRX")[1], picture_of(worked, "LTRY")[1]
+  end
 end

@@ -46,10 +46,12 @@ class TestLetteringAtADriftingColumn < Minitest::Test
       plain = DriftingLettering.new(build: self, art: nil, ink: INK)
       art = DriftingLettering.new(build: self, art: :present, ink: INK)
       left = 0
+      top = 0
       score = 47
       game_loop do
         left = drift
-        instance_exec(plain, art, left, score, &draw)
+        top = 40
+        instance_exec(plain, art, left, score, top, &draw)
       end
     end
   end
@@ -81,5 +83,53 @@ class TestLetteringAtADriftingColumn < Minitest::Test
 
     assert_equal cells(written), cells(drifted)
     assert_operator cells(drifted).uniq.size, :>, 1, "nothing was drawn"
+  end
+  def test_words_drawn_where_the_row_is_worked_out_too_land_where_written_ones_put_them
+    drifted = built(40) { |plain, _art, left, _score, top| plain.write("HI YOU", left, top) }
+    written = built(40) { |plain, _art, _left, _score, _top| plain.write("HI YOU", 40, 40) }
+
+    assert_equal cells(written), cells(drifted)
+    assert_operator cells(drifted).uniq.size, :>, 1, "nothing was drawn"
+  end
+
+  def test_words_drawn_at_a_written_column_and_a_worked_out_row_land_where_written_ones_put_them
+    drifted = built(40) { |plain, _art, _left, _score, top| plain.write("HI YOU", 40, top) }
+    written = built(40) { |plain, _art, _left, _score, _top| plain.write("HI YOU", 40, 40) }
+
+    assert_equal cells(written), cells(drifted)
+  end
+
+  def test_figures_with_a_worked_out_row_land_where_written_ones_put_them
+    drifted = built(40) do |plain, art, left, score, top|
+      plain.figure(score, left, top, digits: 3)
+      art.figure(score, left + 30, top, digits: 3)
+    end
+    written = built(40) do |plain, art, _left, score, _top|
+      plain.figure(score, 40, 40, digits: 3)
+      art.figure(score, 70, 40, digits: 3)
+    end
+
+    assert_equal cells(written), cells(drifted)
+    assert_operator cells(drifted).uniq.size, :>, 1, "nothing was drawn"
+  end
+
+  # One lettering class called with written places and worked-out ones in one game.
+  def test_written_and_worked_out_places_in_one_build
+    mixed = built(40) do |plain, _art, left, score, top|
+      plain.write("HI", left, top)
+      plain.write("YOU", 40, 60)
+      plain.write("NOW", 80, top + 10)
+      plain.figure(score, 16, top, digits: 3)
+      plain.figure(score, left + 20, 70, digits: 3)
+    end
+    written = built(40) do |plain, _art, _left, score, _top|
+      plain.write("HI", 40, 40)
+      plain.write("YOU", 40, 60)
+      plain.write("NOW", 80, 50)
+      plain.figure(score, 16, 40, digits: 3)
+      plain.figure(score, 60, 70, digits: 3)
+    end
+
+    assert_equal cells(written), cells(mixed)
   end
 end

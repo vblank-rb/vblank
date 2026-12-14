@@ -301,7 +301,9 @@ class TestTextPlacement < Minitest::Test
   end
 
   def test_a_variable_for_the_top_edge_is_named
-    err = assert_raises(ArgumentError) { bitmap_screen { top = var(:top, 3); draw_text "IM", 8, top, :white } }
+    err = assert_raises(ArgumentError) do
+      Builder.new.instance_eval { screen :tiled; top = var(:top, 3); draw_text "IM", 8, top, :white }
+    end
 
     assert_match(/draw_text/, err.message)
     assert_match(/`top`/, err.message)
@@ -352,5 +354,33 @@ class TestTextPlacement < Minitest::Test
     end
 
     assert_match(/String/, err.message)
+  end
+  # On a tiled screen the row is settled while building too. When the column and the row both drift,
+  # the refusal names the row, which is what a game has to write first.
+  def test_a_tiled_screen_names_the_row_when_the_column_and_the_row_are_worked_out
+    error = assert_raises(ArgumentError) do
+      Builder.new.instance_eval do
+        screen :tiled
+        left = var(:left, 3)
+        top = var(:top, 5)
+        draw_text "IM", left, top, :white
+      end
+    end
+
+    assert_match(/top edge/, error.message)
+    assert_match(/`top`/, error.message)
+  end
+
+  def test_a_tiled_screen_names_the_row_of_a_number_when_both_are_worked_out
+    error = assert_raises(ArgumentError) do
+      Builder.new.instance_eval do
+        screen :tiled
+        left = var(:left, 3)
+        top = var(:top, 5)
+        draw_number 7, left, top, :white
+      end
+    end
+
+    assert_match(/top edge/, error.message)
   end
 end

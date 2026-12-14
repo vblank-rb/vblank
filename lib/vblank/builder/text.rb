@@ -242,8 +242,8 @@ module VBlank
           return draw_text_at_worked_out_column(text, x, y, colors.first, font)
         end
 
-        x = column_for(x, chosen.text_width(text), within, "draw_text")
         refuse_unwritten_row!(y, "draw_text")
+        x = column_for(x, chosen.text_width(text), within, "draw_text")
 
         # A tiled screen has no framebuffer to paint into, so text is drawn as little
         # sprite glyphs the console composites each frame — declared once, like a
@@ -314,8 +314,8 @@ module VBlank
           return draw_number_at_worked_out_column(value, x, y, color, digits, font, leading_zeros)
         end
 
-        x = column_for(x, (digits * chosen.cell_w) - chosen.spacing, within, "draw_number")
         refuse_unwritten_row!(y, "draw_number")
+        x = column_for(x, (digits * chosen.cell_w) - chosen.spacing, within, "draw_number")
 
         # On a tiled screen, a number is drawn as sprite glyphs, declared once and
         # left to update itself each frame (see #draw_number_tiled).
@@ -542,11 +542,12 @@ module VBlank
         text.draw(x, y, start, letters)
       end
 
-      # Is this line of the built-in font's letters at a column the game works out, on a painted
-      # screen, in one colour? Its letters are then read from the font's tables as the game runs
-      # (DSL::ListText), not painted into the code at a place settled while building.
+      # Is this line of the built-in font's letters at a column or a row the game works out, on a
+      # painted screen, in one colour? Its letters are then read from the font's tables as the game
+      # runs (DSL::ListText), not painted into the code at a place settled while building.
       def column_worked_out?(x, y, within, colors, showing)
-        x.is_a?(DSL::Value) && y.is_a?(Integer) && within.nil? && showing.nil? && colors.one? &&
+        [x, y].all? { |edge| edge.is_a?(Integer) || edge.is_a?(DSL::Value) } &&
+          [x, y].any?(DSL::Value) && within.nil? && showing.nil? && colors.one? &&
           !TILE_HARDWARE_MODES.include?(@screen_mode)
       end
 

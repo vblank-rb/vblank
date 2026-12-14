@@ -219,14 +219,12 @@ class TestDrawNumber < Minitest::Test
   end
 
   def test_draw_number_given_a_variable_for_its_top_edge_names_it
-    %i[bitmap tiled].each do |kind|
-      err = assert_raises(ArgumentError) do
-        tree { screen kind; top = var(:top, 3); draw_number 5, 8, top, :white }
-      end
-      assert_match(/draw_number/, err.message, "on a #{kind} screen")
-      assert_match(/`top`/, err.message, "on a #{kind} screen")
-      refute_match(/#</, err.message, "the message prints no Ruby object")
+    err = assert_raises(ArgumentError) do
+      tree { screen :tiled; top = var(:top, 3); draw_number 5, 8, top, :white }
     end
+    assert_match(/draw_number/, err.message)
+    assert_match(/`top`/, err.message)
+    refute_match(/#</, err.message, "the message prints no Ruby object")
   end
 
   def test_draw_number_given_a_variable_for_its_digits_names_it

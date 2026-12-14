@@ -76,4 +76,22 @@ class TestDefaultFontAtAWorkedOutColumnCost < Minitest::Test
     assert_equal 14_632, bytes_of { WORDS.each_with_index { |word, at| draw_text word, 10, 10 + (at * 10), :white } }
     assert_equal 1226, bytes_of { count = var(:count, 4); draw_number count, 10, 10, :white, digits: 4 }
   end
+  # A row the game works out is stored where a written one is, so it adds one store: measured
+  # 2026-12-13, 8 bytes for the word (2915 against 2907) and 8 for the number (3148 against 3140).
+  ROW_BYTES = 8
+
+  def test_a_worked_out_row_adds_a_store_and_no_routine
+    column = bytes_of { left = var(:left, 4); draw_text "HELLO WORLD", left, 40, :white }
+    both = bytes_of { left = var(:left, 4); top = var(:top, 4); draw_text "HELLO WORLD", left, top, :white }
+    number = bytes_of { left = var(:left, 4); count = var(:count, 4); draw_number count, left, 10, :white, digits: 4 }
+    number_both = bytes_of do
+      left = var(:left, 4)
+      top = var(:top, 4)
+      count = var(:count, 4)
+      draw_number count, left, top, :white, digits: 4
+    end
+
+    assert_operator both - column, :<=, ROW_BYTES
+    assert_operator number_both - number, :<=, ROW_BYTES
+  end
 end
