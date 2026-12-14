@@ -1588,7 +1588,8 @@ module VBlank
       # name would read the other.
       def note_field_marks(variable, object, name)
         handle = variable.handle
-        return if object.is_a?(Module) || handle.nil?
+        return if object.is_a?(Module)
+        return (@fields_awaiting_marks ||= []) << [variable, object, name] if handle.nil?
 
         marks = DSL::GameVariables
         @builder.instance_variable_uses.note_part_variable(handle.name, object, name)
@@ -1603,6 +1604,14 @@ module VBlank
         owner = (@chosen_owners[chosen] ||= chooser)
         marks.refuse_chosen_name_taken!(name, chosen) if owner != chooser || (handle.name != chosen && @chosen_made.add?(chosen))
         @chosen_made << chosen
+      end
+
+      # The marks of the fields whose place held nothing but nil when it was made and has a
+      # variable now, which is the one a save would keep.
+      public def note_marks_of_fields_given_a_variable
+        waiting, @fields_awaiting_marks = (@fields_awaiting_marks || []).partition { |variable, _, _| variable.handle.nil? }
+        (@fields_awaiting_marks || []).each { |variable, object, name| note_field_marks(variable, object, name) }
+        @fields_awaiting_marks = waiting
       end
 
       # Is +object+ made by VBlank's own code, such as the picture `redraw_on_change` gives? What

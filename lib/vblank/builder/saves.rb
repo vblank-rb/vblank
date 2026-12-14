@@ -248,6 +248,7 @@ module VBlank
       # laid out.
       def check_saves_keep_everything!
         left_out = @saves_keep_everything or return
+        compiled_places&.note_marks_of_fields_given_a_variable if RubyCompiler.compiling?(self)
         unless @saves&.records?
           raise ArgumentError, "saves_keep_everything checks what the save_data records keep, but this game " \
                                "declares no save_data record. To fix this, declare one with save_data, or " \
@@ -313,7 +314,7 @@ module VBlank
       def declared_state
         state = {}
         @variables.each do |name|
-          next if scratch?(name) || set_each_pass?(name) || unsaved_variable?(name)
+          next if scratch?(name) || set_each_pass?(name) || unsaved_variable?(name) || unsaved_nil_flag?(name)
           next if persisted?(name)
 
           state[name] = variable_words(name)
@@ -333,6 +334,13 @@ module VBlank
       def variable_words(name)
         source = made_variable_source(name)
         source ? "the variable :#{name} (made at #{source})" : "the variable :#{name}"
+      end
+
+      # Is +name+ the variable beside a number that says whether it is nil (`<name>_is_nil`), of a
+      # number marked `saved: false`? It is scratch as the number is.
+      def unsaved_nil_flag?(name)
+        base = name.to_s.delete_suffix("_is_nil")
+        base != name.to_s && unsaved_variable?(base.to_sym)
       end
 
       def scratch?(name) = name.start_with?("_")
