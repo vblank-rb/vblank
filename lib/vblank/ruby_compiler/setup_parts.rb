@@ -646,30 +646,30 @@ end
       # held when the method began (HeldBy), is noted too: it was made before the method.
       def watch_constructors(binding)
         @born = {}.compare_by_identity
-        @game_constant_names ||= HeldBy.game_constant_names { |path| RubyCompiler.game_code_path?(path) }
+        # Taken again when a constant was made since: setup can define one after an earlier line.
+        constant_count = HeldBy.object_constant_count
+        if constant_count != @object_constant_count
+          @object_constant_count = constant_count
+          @game_constant_names = HeldBy.game_constant_names { |file| RubyCompiler.game_code_path?(file) }
+        end
         # The Arrays, Hashes, Strings and Ranges the line could reach before it began.
         @before = HeldBy.reachable_before(binding, @game_constant_names)
         @held = {}.compare_by_identity
         @held_at_call = {}.compare_by_identity
         @held_by_thread = HeldBy.thread_locals
-        # Two traces, because the one for C methods fires far more often and must do the least.
-        @constructor_trace = TracePoint.new(:c_call, :c_return) do |point|
-          case point.method_id
-          when :initialize, :initialize_copy, :initialize_dup, :initialize_clone
-            @born[point.self] = true if point.event == :c_call
-          when :allocate, :dup, :clone, :load, :restore
-            @born[point.return_value] = true if point.event == :c_return
-          end
-        end
-        @method_trace = TracePoint.new(:call, :return) do |point|
-          if point.event == :call
+        @constructor_trace = TracePoint.new(:c_call, :c_return, :call, :return) do |point|
+          case point.event
+          when :c_call
+            @born[point.self] = true if INITIALIZERS.include?(point.method_id)
+          when :c_return
+            @born[point.return_value] = true if CONSTRUCTORS.include?(point.method_id)
+          when :call
             note_called(point)
           else
             note_returned(point)
           end
         end
         @constructor_trace.enable(target_thread: Thread.current)
-        @method_trace.enable(target_thread: Thread.current)
       end
 
       # A method of the line began: note an object Ruby is initializing, and what the method's
@@ -692,8 +692,7 @@ end
 
       def stop_watching_constructors
         @constructor_trace&.disable
-        @method_trace&.disable
-        @constructor_trace = @method_trace = nil
+        @constructor_trace = nil
       end
 
       # Is +object+ one Ruby has no allocation of: nil, true, false, a number or a Symbol?

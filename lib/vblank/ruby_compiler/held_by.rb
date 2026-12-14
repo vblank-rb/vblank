@@ -36,12 +36,24 @@ module VBlank
         found
       end
 
+      # How many constants Object has. A constant made while the game builds changes it, which is
+      # when the names from #game_constant_names are taken again.
+      def self.object_constant_count = Module.instance_method(:constants).bind_call(Object, false).size
+
+      # Where Ruby's own files and its gems are: no constant defined there is the game's.
+      RUBY_FOLDER = File.dirname(RbConfig::CONFIG.fetch("rubylibdir")).freeze
+      private_constant :RUBY_FOLDER
+
       # The names of the constants of Object that a file the game wrote defines. The block is given
-      # a file's path, and says whether the game wrote that file.
+      # a file's path, and says whether the game wrote that file. Only a file that exists counts: a
+      # constant Ruby defines names `<internal:...>` or Ruby's own folder, and reading one of those
+      # (`Gem::SpecificGemNotFoundException`) can print a deprecation warning.
       def self.game_constant_names
         Module.instance_method(:constants).bind_call(Object, false).select do |name|
           path = Object.const_source_location(name)&.first
-          !path.nil? && yield(path) && !Module.instance_method(:autoload?).bind_call(Object, name, false)
+          next false unless game_file?(path)
+
+          yield(path) && File.file?(path) && !Module.instance_method(:autoload?).bind_call(Object, name, false)
         end
       end
 
@@ -52,14 +64,14 @@ module VBlank
         Kernel.global_variables.each do |name|
           next unless /\A\$[A-Za-z_]\w*\z/.match?(name) && !RUBY_GLOBALS.include?(name)
 
-          keep(found) { TOPLEVEL_BINDING.eval(name.to_s) }
+          keep(found) { TOPLEVEL_BINDING.eval("defined?(#{name}) ? #{name} : nil") } # defined?: an unset global warns
         end
       end
       private_class_method :globals
 
       # The globals named like a user's but made by Ruby.
       RUBY_GLOBALS = %i[$FILENAME $PROGRAM_NAME $stdin $stdout $stderr $LOAD_PATH $LOADED_FEATURES $DEBUG
-                        $VERBOSE $FILENAME $SAFE $KCODE $ARGV].freeze
+                        $VERBOSE $SAFE $KCODE $ARGV].freeze
       private_constant :RUBY_GLOBALS
 
       # What a line can reach before it runs, from outside the line: the globals, the locals of
@@ -71,8 +83,9 @@ module VBlank
         found = {}.compare_by_identity
         globals(found) if Ractor.main?
         binding.local_variables.each { |name| keep(found) { binding.local_variable_get(name) } }
+        getter = Module.instance_method(:const_get)
         constant_names.each do |name|
-          value = Module.instance_method(:const_get).bind_call(Object, name, false)
+          value = getter.bind_call(Object, name, false)
           Module === value ? found.update(containers_of(value)) : keep(found) { value }
         rescue Ractor::IsolationError, NameError
           next
@@ -80,14 +93,24 @@ module VBlank
         found
       end
 
-      # Adds the constants of the class or module +owner+ that are not still to be loaded.
+      # Adds the constants of the class or module +owner+ that are not still to be loaded, and that
+      # Ruby did not define: reading one of its deprecated constants prints a warning.
       def self.constants_of(owner, found)
+        autoload = Module.instance_method(:autoload?)
+        location = Module.instance_method(:const_source_location)
+        getter = Module.instance_method(:const_get)
         Module.instance_method(:constants).bind_call(owner, false).each do |name|
-          next if Module.instance_method(:autoload?).bind_call(owner, name, false)
+          next if autoload.bind_call(owner, name, false)
+          next unless game_file?(location.bind_call(owner, name, false)&.first)
 
-          keep(found) { Module.instance_method(:const_get).bind_call(owner, name, false) }
+          keep(found) { getter.bind_call(owner, name, false) }
         end
       end
+
+      # Whether +path+ is a file outside Ruby's own folder, where a constant of the game is defined.
+      # Ruby's own constants have no file, or a `<internal:...>` one.
+      def self.game_file?(path) = !path.nil? && path.start_with?("/") && !path.start_with?(RUBY_FOLDER)
+      private_class_method :game_file?
       private_class_method :constants_of
 
       # Adds the value the block reads to +found+ if it is one of the kinds. A Ractor may not read
