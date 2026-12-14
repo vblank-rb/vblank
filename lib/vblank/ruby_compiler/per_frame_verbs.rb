@@ -810,7 +810,7 @@ module VBlank
         start = index_of_mark(children, mark) + 1
         return unless at_least_statements?(children, start, HOIST_AT_STATEMENTS)
 
-        body = take_statements_since(mark)
+        body = keep_open_area(take_statements_since(mark))
         own = (@variables.to_a.drop(variables_before) & (@pass_locals || [])) | reused
         shape = shape_of(body, own)
         name = @ruby_compiler_hoisted_shapes[shape]
@@ -833,6 +833,22 @@ module VBlank
         pool = instance_routines[@building_routine] or return
         calls = body.flat_map { |statement| statement.walk.flat_map(&:callees) }
         instance_routines[name] = pool if calls.any? { |callee| instance_routines[callee].equal?(pool) }
+      end
+
+      # +body+ held to the area of the `inside` block the call is written in, on a console that
+      # bakes an area into the code it writes (Console::Description#area_clips_called_routines). A
+      # routine is built apart from the call, so an area round the call cannot reach its drawing,
+      # and the interpreter, which clips whatever runs while an area is open, would show another
+      # picture. The routine names the area itself, so it clips the same wherever it is called,
+      # and a call written outside any area gets a routine that does not. The area is in the
+      # routine's shape (#shape_of), so two calls under different areas are two routines. The
+      # other consoles keep the area in memory while the game runs, which the routine reads as it
+      # is, so they get the body as written.
+      def keep_open_area(body)
+        area = @inside_area
+        return body if area.nil? || @console.area_clips_called_routines
+
+        [IR::Build.inside(*area, *body)]
       end
 
       # Do +children+ from index +start+ on hold +limit+ statements or more, counting those inside
