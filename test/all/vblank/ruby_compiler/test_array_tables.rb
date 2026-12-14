@@ -695,9 +695,7 @@ class TestArrayTables < Minitest::Test
   REFUSED = {
     "Arrays" => [/An Array that holds an Array, read at a place/, proc { a = 0; b = 0; xs = [[1], [2]]; game_loop { a += 1; b = xs[a & 1][0] } }],
     "a long walk of objects" => [/70 TableBox objects that setup made, more than the 8 its room holds/, proc { b = 0; xs = Array.new(70) { TableBox.new(1) }; game_loop { xs.each { |x| b += x.items } } }],
-    "a long walk of two kinds" => [/An Array that holds whole numbers and Symbols, walked as the game plays/, proc { b = 0; xs = [1, :a] * 40; game_loop { xs.each { |x| b += 1 if x == :a } } }],
     "whole numbers and fractions" => [/An Array that holds whole numbers and fractions, read at a place/, proc { a = 0; b = 0; xs = [1, 2.5]; game_loop { a += 1; b = 1 if xs[a & 1] > 1 } }],
-    "numbers and Symbols" => [/An Array that holds whole numbers and Symbols, read at a place/, proc { a = 0; b = 0; xs = [1, :a]; game_loop { a += 1; b = 1 if xs[a & 1] == :a } }],
     "a number too big" => [/An Array that holds 4294967296, a number past the biggest the console keeps,/, proc { a = 0; b = 0; xs = [1, 2**32]; game_loop { a += 1; b = xs[a & 1] } }],
     "no number" => [/An Array that holds Infinity/, proc { a = 0; b = 0; xs = [1.5, Float::INFINITY]; game_loop { a += 1; b = 1 if xs[a & 1] > 1.0 } }],
     "a fraction for a place" => [/An Array's place that is a fraction/, proc { f = 0.0; b = 0; xs = [1, 2]; game_loop { f += 0.5; b = xs[f] } }],

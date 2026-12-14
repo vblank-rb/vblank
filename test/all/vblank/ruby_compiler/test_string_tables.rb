@@ -96,13 +96,4 @@ class TestStringTables < Minitest::Test
       game_loop { xs.each { |x| b += x.size } }
     end
   end
-
-  def test_a_table_of_strings_and_numbers_is_refused
-    refused("[\"a\", 1][n & 1]", /An Array that holds a String/) do
-      n = 0
-      b = 0
-      xs = ["a", 1]
-      game_loop { n += 1; b = 1 if xs[n & 1] == 1 }
-    end
-  end
 end

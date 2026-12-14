@@ -29,6 +29,11 @@ module VBlank
         end
       end
 
+      # The kinds one place or one Array may hold together, a byte beside each number saying which
+      # it holds (Mixed): true or false, whole numbers, Strings and Symbols (+:flag+, +:number+,
+      # +:words+, +:state+).
+      MIXABLE_KINDS = Set[:flag, :number, :words, :state].freeze
+
       # A value the game works out as it plays: a number, a test or a state (DSL::Value,
       # DSL::Condition, State), one that may be nil (OrNil), or one of several objects (Choice).
       def self.played?(value)

@@ -304,7 +304,7 @@ class TestFlagThenNumber < Minitest::Test
   end
 
   def test_a_verb_that_would_read_every_item_of_such_an_array_is_refused
-    refused("answers.sort", /`sort` on an Array that holds true or false, then whole numbers/) do
+    refused("answers.sort", /`sort` on an Array that holds whole numbers and true or false/) do
       answers = [0, 0]
       hp = 3
       total = 0

@@ -110,7 +110,7 @@ module VBlank
 
       # The verbs that ask every item of an Array of true or false and whole numbers, each item
       # read with the byte beside it (MixedCalls).
-      MIXED_WHOLE_VERBS = %i[sum include? member? index == != eql?].freeze
+      MIXED_WHOLE_VERBS = %i[sum include? member? index count == != eql?].freeze
 
       # +name+ asked of +room+, an Array that holds true or false, whole numbers and perhaps nil, or
       # Strings: a walk of its items, each read as a Mixed or picked String value, so each item is
@@ -120,6 +120,7 @@ module VBlank
         in [:sum] if room.mixed? then mixed_array_sum(node, room)
         in [:include? | :member?, value] then mixed_array_includes(node, room, value)
         in [:index, value] then mixed_array_index(node, room, value)
+        in [:count, value] then mixed_array_count(node, room, value)
         in [:== | :!= | :eql?, other] if array_question_about?(other) then mixed_arrays_equal(node, room, other, name)
         in [:== | :eql?, _] then false
         in [:!=, _] then true
@@ -153,6 +154,20 @@ module VBlank
           @builder.close_branch
         end
         found == 1
+      end
+
+      # How many items of +room+ are equal to +value+, each asked `==` as Ruby asks it.
+      def mixed_array_count(node, room, value)
+        return 0 if room.empty_for_good?
+
+        counted = @builder.hidden_variable(:copy)
+        counted.store!(0)
+        @builder.repeat(room.size) do |at|
+          truth(apply(node, room.read(at), :==, [value], {})).open_branch
+          counted.store!(counted + 1)
+          @builder.close_branch
+        end
+        counted
       end
 
       # The place of the first item of +room+ equal to +value+, or nil.
@@ -202,7 +217,17 @@ module VBlank
       # +name+ is no verb an Array of true or false and whole numbers answers: it would read the number of
       # every item as it is, and not the byte beside it that says what it is.
       def refuse_mixed_array_verb!(node, room, name)
-        refuse_not_built!(node, "`#{name}` on an Array that holds true or false, then whole numbers (`#{room.written}`),")
+        refuse_not_built!(node, "`#{name}` on an Array that holds #{mixed_kinds_words(room)} (`#{room.written}`),")
+      end
+
+      # What an Array that holds more than one kind of item holds, in words.
+      def mixed_kinds_words(room)
+        kinds = ["whole numbers"]
+        kinds << "true or false" if room.mixed_flags?
+        kinds << "Symbols" if room.mixed_symbol?
+        kinds << "Strings" if room.mixed_words?
+        kinds << "nil" if room.mixed_nil?
+        kinds.size > 2 ? "#{kinds[0..-2].join(', ')} and #{kinds.last}" : kinds.join(" and ")
       end
 
       # +name+ is no verb an Array of Strings answers: it would read the number of every item.
@@ -507,7 +532,7 @@ module VBlank
       # the game works out: its table, or its room where a line is found to change it.
       # +use+ says in a refusal how it is read.
       def array_to_read(node, array, use = READ_AT_PLACE)
-        unchanged = @builder.shortcuts.proved?(:array_tables) { changing_array_room(array, node).nil? } && !number_beside_flag_items?(array)
+        unchanged = @builder.shortcuts.proved?(:array_tables) { changing_array_room(array, node).nil? } && !items_of_mixed_kinds?(array)
         return @builder.array_tables.of(array, written_array(node), place(node)) { kind_in_table(node, array, use) } if unchanged
 
         # With the shortcut off an Array no line changes is a list the game keeps, as one a line changes is. An Array no
@@ -518,11 +543,12 @@ module VBlank
 
       READ_AT_PLACE = "read at a place the game works out"
 
-      # Does +array+ hold whole numbers and true or false, nil aside? A table holds one kind of
-      # item, so a read of such an Array is of its room, which keeps a kind beside each item
-      # (ArrayRoom#mixed?).
-      def number_beside_flag_items?(array)
-        array.compact.to_set { |item| Kinds.of(item) } == Set[:flag, :number]
+      # Does +array+ hold whole numbers beside true or false, Strings or Symbols, nil aside? A table
+      # holds one kind of item, so a read of such an Array is of its room, which keeps a kind beside
+      # each item (ArrayRoom#mixed?).
+      def items_of_mixed_kinds?(array)
+        kinds = array.compact.to_set { |item| ArrayRoom.kind_of_item(item) }
+        kinds.size > 1 && kinds <= Kinds::MIXABLE_KINDS
       end
 
       # How a message names the Array that the call at +node+ asks: as the line wrote it.

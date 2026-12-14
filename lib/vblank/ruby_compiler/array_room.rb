@@ -189,6 +189,9 @@ end
         own | @builder.fed_sources(@site)
       end
 
+      # May an item be true or false beside a whole number (Kinds::Mixed)?
+      def mixed_flags? = @builder.mixed?(@site)
+
       # May an item be a Symbol beside true or false or a whole number (Kinds::Mixed with symbol)?
       def mixed_symbol? = @builder.mixed_symbol?(@site)
 

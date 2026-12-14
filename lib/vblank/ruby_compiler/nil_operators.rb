@@ -277,12 +277,13 @@ module VBlank
       # +given+ goes into the place of the answer of +chain+, which holds values of +kinds+.
       def note_joined_kind(chain, kinds, given)
         kinds << joined_kind(given)
-        refuse_two_kinds!(chain.node, kinds.compact.uniq) if kinds.compact.uniq.size > 1 && !number_beside_flag?(kinds)
+        refuse_two_kinds!(chain.node, kinds.compact.uniq) if kinds.compact.uniq.size > 1 && !kinds_share_one_place?(kinds)
       end
 
-      # Are +kinds+ a whole number and true or false? The place of the answer keeps a byte beside
-      # the number that says which it holds (Kinds::Variable#become_mixed!), as a local does.
-      def number_beside_flag?(kinds) = kinds.compact.to_set <= Set[:flag, :number, :mixed]
+      # Are +kinds+ kinds one place may hold together (Kinds::MIXABLE_KINDS, or a place that already
+      # does, +:mixed+)? The place of the answer keeps a byte beside the number that says which it
+      # holds (Kinds::Variable#become_mixed!), as a local does.
+      def kinds_share_one_place?(kinds) = kinds.compact.to_set <= (Kinds::MIXABLE_KINDS | Set[:mixed])
 
       # `a && b || c` and `a&.b || c`, where `b` is never nil or false: one branch on `a`, with no
       # test of what `b` gives. NOT_JOINED, with everything it did taken back, where that is not how

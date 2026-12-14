@@ -48,8 +48,10 @@ def objects?(array) = array.any? { |item| Kinds::MadeVariable.keepable?(item) }
         kind = array.first.class
         other = array.find { |item| !item.instance_of?(kind) || !Kinds::MadeVariable.keepable?(item) }
         if other
-          refuse_not_built!(node, "An Array that holds #{Kinds::Variable.kind_words(kind)} and #{Kinds::Variable.class_words(other)}, " \
-                                  "#{ArrayCalls::READ_AT_PLACE},")
+          classes = array.map { |item| Kinds::Variable.class_words(item) }.uniq.first(2)
+          raise Refused.at(place(node), "An Array that holds #{classes.join(' and ')}, #{ArrayCalls::READ_AT_PLACE},",
+                           why: "A read at a place the game works out takes every item from the one room of its class.",
+                           fix: "To fix this, keep the items of each class in an Array of their own.")
         end
         refuse_not_built!(node, "An Array of objects of a class with no name, #{ArrayCalls::READ_AT_PLACE},") if kind.name.nil?
         ObjectArrayRoom.refuse_drawn!(kind, place(node))
