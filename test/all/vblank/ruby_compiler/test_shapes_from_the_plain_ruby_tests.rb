@@ -1,0 +1,205 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "ruby_answers"
+
+# The shapes the old tests of the source rewrite (test_plain_ruby*.rb) held that the compiler builds
+# where the rewrite refused, or read the rewrite's own answer for. Each is played as Ruby and as a
+# game, and the game answers as Ruby does.
+class TestShapesFromThePlainRubyTests < Minitest::Test
+  include RubyAnswers
+
+  def test_a_name_given_nil_first_then_a_number_picks_the_number_or_the_other_side
+    agrees("target || 7", reads: %i[first later], passes: 3, on: COMPILER) do
+      target = nil
+      first = 0
+      later = 0
+      passes = 0
+      game_loop do
+        passes += 1
+        first = target || 7 if passes == 1
+        target = 3
+        later = target || 7
+      end
+    end
+  end
+
+  def test_nil_is_falsy_and_answers_nil_before_a_number_arrives
+    agrees("if target, unless target, target.nil?", reads: %i[truthy unless_ran is_nil], passes: 2, on: COMPILER) do
+      target = nil
+      truthy = 0
+      unless_ran = 0
+      is_nil = 0
+      game_loop do
+        truthy = 1 if target
+        unless_ran = 1 unless target
+        is_nil = 1 if target.nil?
+        target = 0 if truthy == 5
+      end
+    end
+  end
+
+  def test_a_name_compared_with_nil_answers_as_nil_does
+    agrees("target == nil, nil != target", reads: %i[empty held], passes: 5, on: COMPILER) do
+      target = nil
+      passes = 0
+      empty = 0
+      held = 0
+      game_loop do
+        passes += 1
+        target = 5 if passes == 3
+        empty = target == nil ? 1 : 0
+        held = nil != target ? 1 : 0
+      end
+    end
+  end
+
+  def test_shift_and_pop_hand_back_the_item_they_drop_as_the_answer_of_a_branch
+    agrees("queue.empty? ? 0 : queue.shift", reads: %i[taken second], passes: 1, on: COMPILER) do
+      queue = [5, 6, 7]
+      taken = 0
+      second = 0
+      game_loop do
+        taken = queue.empty? ? 0 : queue.shift
+        second = if queue.empty?
+                   0
+                 else
+                   queue.pop
+                 end
+      end
+    end
+  end
+
+  def test_sort_with_a_block_sort_by_and_reverse_put_an_array_in_order
+    agrees("sort!, sort! { }, sort_by!, sort!.reverse!", reads: %i[up down by_key turned], passes: 2,
+           on: COMPILER) do
+      up = [7, 3, 9, 3, 1]
+      down = [7, 3, 9, 3, 1]
+      by_key = [7, 3, 9, 3, 1]
+      turned = [7, 3, 9, 3, 1]
+      game_loop do
+        up.sort!
+        down.sort! { |a, b| b <=> a }
+        by_key.sort_by! { |n| -n }
+        turned.sort!.reverse!
+      end
+    end
+  end
+
+  def test_begin_end_while_above_the_loop_runs_its_body_first
+    agrees("begin ... end while count > 5", reads: %i[total], passes: 2, on: COMPILER) do
+      count = 0
+      begin
+        count += 1
+      end while count > 5
+      total = count
+      game_loop { total += 0 }
+    end
+  end
+
+  def test_case_in_with_a_pattern_on_a_number
+    agrees("case hp in Integer => left if left > 3", reads: %i[hp seen], passes: 5, on: COMPILER) do
+      hp = 5
+      seen = 0
+      game_loop do
+        case hp
+        in Integer => left if left > 3 then seen += 1
+        else seen += 10
+        end
+        hp -= 1
+      end
+    end
+  end
+
+  def test_case_when_a_class_a_number_is_never
+    agrees("case hp when String", reads: %i[hp seen], passes: 3, on: COMPILER) do
+      hp = 5
+      seen = 0
+      game_loop do
+        case hp
+        when String then seen += 1
+        end
+        hp -= 1
+      end
+    end
+  end
+
+  def test_a_picked_symbol_and_an_if_with_no_else
+    agrees("x = n == 0 ? :left : :right; y = if n == 0 then 1 end", reads: %i[n lefts ones], passes: 4,
+           on: COMPILER) do
+      n = 0
+      lefts = 0
+      ones = 0
+      game_loop do
+        x = n == 0 ? :left : :right
+        y = if n == 0 then 1 end
+        lefts += 1 if x == :left
+        ones += y if y
+        n += 1
+      end
+    end
+  end
+
+  def test_next_after_or_on_a_test
+    agrees("(hp > 0) || next", reads: %i[hp passes], passes: 5, on: COMPILER) do
+      hp = 3
+      passes = 0
+      game_loop do
+        passes += 1
+        (hp > 0) || next
+        hp -= 1
+      end
+    end
+  end
+
+  def test_a_range_to_a_number_the_game_works_out
+    agrees("(0...n).map { total += i }", reads: %i[n total], passes: 4, on: COMPILER) do
+      n = 3
+      total = 0
+      game_loop do
+        (0...n).map { |i| total += i }
+        n += 1
+      end
+    end
+  end
+
+  def test_a_step_the_game_works_out
+    agrees("0.step(10, by)", reads: %i[by total], passes: 4, on: COMPILER) do
+      by = 1
+      total = 0
+      game_loop do
+        0.step(10, by) { |i| total += i }
+        by += 1
+      end
+    end
+  end
+
+  def test_break_under_a_test_of_a_number_in_a_counted_loop
+    agrees("3.times { break if hp > k }", reads: %i[hp seen], passes: 5, on: COMPILER) do
+      hp = 3
+      seen = 0
+      game_loop do
+        hp -= 1
+        3.times do |k|
+          break if hp > k
+
+          seen += 1
+        end
+      end
+    end
+  end
+
+  def test_a_flag_left_nil_that_one_routine_tests_and_another_sets
+    agrees("@open nil then true", reads: %i[seen], passes: 4, on: COMPILER) do
+      seen = 0
+      passes = 0
+      func(:check_door) { seen += 1 if @open }
+      func(:open_door) { @open = true }
+      game_loop do
+        passes += 1
+        call :check_door
+        call :open_door if passes == 2
+      end
+    end
+  end
+end
