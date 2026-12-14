@@ -20,6 +20,21 @@ module VBlank
       # and its slot then. A write on the side sets it there, and it is unset again after.
       UnsetLocal = Data.define(:scope, :name, :slot)
 
+      # The two tests `receiver&.name` is as an `if`'s test, handled as `receiver && receiver.name`
+      # is (#safe_call_tests): +present+ asks whether the receiver is there, +call+ asks the call on
+      # it. The receiver is worked out once, by +present+, and kept in +shared+ for +call+.
+      SafeCallPresent = Data.define(:node, :shared) do
+        def compact_child_nodes = []
+      end
+      # +compared+ is the `== 12` the safe call is compared with, where the test is `receiver&.name == 12`: where
+      # the receiver is nil that is false, so it is one more test on the call's answer.
+      SafeCallRest = Data.define(:node, :shared, :compared) do
+        def compact_child_nodes = [node.arguments, node.block, compared].compact
+      end
+
+      # The receiver of a safe call, kept between its two tests.
+      SafeCallShared = Struct.new(:receiver)
+
       # The subject of a `case` written with none, whose each `when` is a test of its own.
       NO_SUBJECT = Object.new.freeze
 
@@ -70,6 +85,8 @@ module VBlank
         when Prism::ParenthesesNode
           return test_of(node.body.body.first) if node.body.is_a?(Prism::StatementsNode) && node.body.body.one?
         when Prism::AndNode, Prism::OrNode then return joined_in_test(node)
+        when SafeCallPresent then return safe_call_present_test(node)
+        when SafeCallRest then return safe_call_rest_test(node)
         when Prism::CallNode
           return not_of(node, test: true) if node.name == :! && node.receiver && node.arguments.nil? && !node.safe_navigation?
           return safe_call(node, test: true) if node.safe_navigation? && node.block.nil? && !node.receiver.is_a?(Prism::SelfNode) && !Walk::REFLECTION.include?(node.name)
@@ -97,7 +114,7 @@ module VBlank
       # `if` or `unless` at +node+ on +predicate+: +met+ runs where the test holds, +other+ where it
       # does not. +wanted+ when the branch's value is used.
       def branch(node, predicate, met, other, wanted:)
-        tests = joined_tests(predicate)
+        tests = joined_tests(predicate).flat_map { |each| safe_call_tests(each) || [each] }
         return branch_on_all(node, tests, met, other, wanted: wanted) if tests.drop(1).any? { |test| acts?(test) }
 
         test = test_of_branch(predicate, tests)
@@ -126,6 +143,52 @@ module VBlank
         end
         @builder.undo_to(mark)
         NilOperators::NOT_JOINED
+      end
+
+      # `receiver&.name` of a receiver the line only reads (a local or a field) as the two tests it
+      # is, or nil where +node+ is no such call. A branch whose second test reads a list item is a
+      # branch inside a branch, as `receiver && receiver.name` is, and not an answer kept in a
+      # variable of the game's and tested again.
+      def safe_call_tests(node)
+        compared = node if node.is_a?(Prism::CallNode) && node.name == :== && node.arguments&.arguments&.one? &&
+                           node.arguments.arguments.first.is_a?(Prism::IntegerNode)
+        call = compared ? node.receiver : node
+        return unless call.is_a?(Prism::CallNode) && call.safe_navigation? && call.block.nil?
+        return if call.receiver.is_a?(Prism::SelfNode) || Walk::REFLECTION.include?(call.name)
+        return unless call.receiver.is_a?(Prism::InstanceVariableReadNode) || call.receiver.is_a?(Prism::LocalVariableReadNode)
+
+        shared = SafeCallShared.new
+        [SafeCallPresent.new(node: call, shared:), SafeCallRest.new(node: call, shared:, compared:)]
+      end
+
+      # Whether the receiver of +part+'s safe call is there: false where it is nil, and true where
+      # it never is.
+      def safe_call_present_test(part)
+        receiver = value(part.node.receiver)
+        part.shared.receiver = receiver
+        return false if receiver.nil?
+        return words_truth(receiver) if receiver.is_a?(Kinds::Words) && receiver.strings.include?(nil)
+        return present_test(receiver) if or_nil?(receiver)
+
+        note_nil_asked(receiver)
+        true
+      end
+
+      # The call of +part+'s safe call on its receiver, as a test, where the receiver is there.
+      def safe_call_rest_test(part)
+        node = part.node
+        receiver = part.shared.receiver
+        if receiver.is_a?(Kinds::Words) && receiver.strings.include?(nil)
+          strings = receiver.strings.compact
+          return false if strings.empty?
+
+          return truth(call_on(node, receiver.with(strings: strings.freeze)))
+        end
+
+        given = call_on(node, taken(or_nil?(receiver) ? taken_held(receiver) : receiver))
+        refuse_own_not!(node, given) if @negated && or_nil?(receiver)
+        given = apply(part.compared, given, :==, [value(part.compared.arguments.arguments.first)], {}) if part.compared
+        truth(given)
       end
 
       # The tests +node+ joins by `&&`, in order: itself alone where it joins none.

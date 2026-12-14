@@ -487,9 +487,12 @@ module VBlank
         present = present_test(receiver)
         call = -> { call_on(node, taken(taken_held(receiver))) }
         if test && [node.arguments, node.block].compact.none? { |each| acts?(each) }
-          return test_where(node, present, false, slot_tested: receiver.slots?) { |_in_branch| call.call.tap { |given| refuse_own_not!(node, given) if @negated } }
+          return test_where(node, present, false, slot_tested: receiver.slots?, by_branch: true) { |_in_branch| call.call.tap { |given| refuse_own_not!(node, given) if @negated } }
         end
 
+        # An `if` that joins tests is a branch inside a branch where one of them is a branch as
+        # this is (Branches#test_of_branch).
+        @joined_by_branch = true
         answer = played_branch(spot_of(node.call_operator_loc), present, [node.arguments, node.block], wanted: !unused?(node)) do |holds|
           call.call.tap { |given| discard_answer(node, given) } if holds
         end

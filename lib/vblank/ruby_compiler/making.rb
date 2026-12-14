@@ -601,7 +601,7 @@ module VBlank
       # block is asked on every path where it records nothing, which nothing can tell, and
       # otherwise again, handed true, on the side of a branch the game takes. So is one that reads a
       # list, where +slot_tested+: +test+ says whether the place it reads there is one at all.
-      def test_where(node, test, otherwise, slot_tested: false)
+      def test_where(node, test, otherwise, slot_tested: false, by_branch: false)
         return test ? truth(yield(false)) : otherwise unless test.is_a?(DSL::Condition)
 
         mark = @builder.undo_mark
@@ -614,6 +614,7 @@ module VBlank
           nil # it stops the game, where the test holds alone
         end
         @builder.undo_to(mark)
+        @joined_by_branch = true if by_branch
         truth(played_branch(node, test, [], wanted: true, answer_name: :test_answer) { |holds| holds ? truth(yield(true)) : otherwise })
       end
 
