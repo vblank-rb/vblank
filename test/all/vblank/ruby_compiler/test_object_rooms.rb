@@ -1242,7 +1242,7 @@ end
   # Each ball setup made that per-frame code reaches keeps a slot for all of the game, so nine of
   # them do not fit a room of eight.
   def test_more_setup_objects_than_the_room_holds_is_refused_naming_the_setting
-    refused("nine balls setup made, each moved", /rooms: \{ RoomedBall => 16 \}/, on: :compiled) do
+    refused("nine balls setup made, each moved", /rooms: \{ RoomedBall => 9 \}/, on: :compiled) do
       b1 = RoomedBall.new(1)
       b2 = RoomedBall.new(2)
       b3 = RoomedBall.new(3)
