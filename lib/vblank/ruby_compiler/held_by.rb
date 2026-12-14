@@ -9,8 +9,8 @@ module VBlank
       # The kinds of value a literal makes with no call to see.
       LITERAL_KINDS = [Array, Hash, String, Range].freeze
 
-      # The Arrays, Hashes, Strings and Ranges +owner+ holds in an instance variable, a constant or
-      # a thread-local, as a table by identity. It reads instance variables from outside the
+      # The Arrays, Hashes, Strings and Ranges +owner+ holds in an instance variable, or a
+      # constant, as a table by identity. It reads instance variables from outside the
       # object, which is the point: what the method keeps for itself is what the line did not make.
       #
       # Kernel's and Module's own methods do the reading, never the owner's: the game may write
@@ -23,9 +23,59 @@ module VBlank
           end
         end
         constants_of(owner, found) if Module === owner
+        found
+      end
+
+      # The Arrays, Hashes, Strings and Ranges the running thread holds in its thread-locals.
+      def self.thread_locals
+        found = {}.compare_by_identity
         thread = Thread.current
         Thread.instance_method(:keys).bind_call(thread).each do |key|
           keep(found) { Thread.instance_method(:[]).bind_call(thread, key) }
+        end
+        found
+      end
+
+      # The names of the constants of Object that a file the game wrote defines. The block is given
+      # a file's path, and says whether the game wrote that file.
+      def self.game_constant_names
+        Module.instance_method(:constants).bind_call(Object, false).select do |name|
+          path = Object.const_source_location(name)&.first
+          !path.nil? && yield(path) && !Module.instance_method(:autoload?).bind_call(Object, name, false)
+        end
+      end
+
+      # The globals a game or a library made with a name of its own. Ruby's own globals are left
+      # alone: some do work when read (`$FILENAME` opens the first file named on the command line).
+      # Only the main Ractor may read a global.
+      def self.globals(found)
+        Kernel.global_variables.each do |name|
+          next unless /\A\$[A-Za-z_]\w*\z/.match?(name) && !RUBY_GLOBALS.include?(name)
+
+          keep(found) { TOPLEVEL_BINDING.eval(name.to_s) }
+        end
+      end
+      private_class_method :globals
+
+      # The globals named like a user's but made by Ruby.
+      RUBY_GLOBALS = %i[$FILENAME $PROGRAM_NAME $stdin $stdout $stderr $LOAD_PATH $LOADED_FEATURES $DEBUG
+                        $VERBOSE $FILENAME $SAFE $KCODE $ARGV].freeze
+      private_constant :RUBY_GLOBALS
+
+      # What a line can reach before it runs, from outside the line: the globals, the locals of
+      # +binding+ (the game block's, and the code around it), and what the +constant_names+ hold, and
+      # the classes among them keep in a constant or a class-level variable, kept to the Arrays,
+      # Hashes, Strings and Ranges. Only those values are noted, as a table by identity: nothing
+      # they hold is walked, so a long Array costs no more than a short one.
+      def self.reachable_before(binding, constant_names)
+        found = {}.compare_by_identity
+        globals(found) if Ractor.main?
+        binding.local_variables.each { |name| keep(found) { binding.local_variable_get(name) } }
+        constant_names.each do |name|
+          value = Module.instance_method(:const_get).bind_call(Object, name, false)
+          Module === value ? found.update(containers_of(value)) : keep(found) { value }
+        rescue Ractor::IsolationError, NameError
+          next
         end
         found
       end
@@ -45,7 +95,7 @@ module VBlank
       def self.keep(found)
         value = yield
         found[value] = true if LITERAL_KINDS.any? { |kind| kind === value }
-      rescue Ractor::IsolationError
+      rescue Ractor::IsolationError, NameError
         nil
       end
       private_class_method :keep

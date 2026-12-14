@@ -286,7 +286,7 @@ end
         @marked.clear
         @born = nil
         @held = nil
-        @held_at_call = nil
+        @held_at_call = @held_by_thread = @before = nil
         # What setup held is let go with setup: the values last seen are the game's objects, and a
         # class one made would be kept.
         @seen.clear
@@ -582,15 +582,15 @@ end
         stop_watching_within_line
         observe_locals(binding, nil, reading)
         finishing.each { |name| finish_mark(name, binding) }
-        starting.each { |name| start_mark(name) }
+        starting.each { |name| start_mark(name, binding) }
         open_within_line(binding, shared, lineno) unless shared.empty?
       end
 
       # Allocations from here are the line's: the ones made before are forgotten, and so their objects are told older.
-      def start_mark(name)
+      def start_mark(name, binding)
         return if @marked.key?(name) || @older.key?(name)
 
-        watch_constructors if @marked.empty?
+        watch_constructors(binding) if @marked.empty?
         @marked[name] = true
       end
 
@@ -607,12 +607,13 @@ end
       # Did the object exist before the marked line ran? False for a number, nil, true, false or a
       # Symbol, and for an object a constructor the line called made (see #watch_constructors).
       # True for any other object of a class Ruby cannot make without a constructor, and for an
-      # Array, Hash, String or Range that a method of the line gave back from what it holds. Nil
+      # Array, Hash, String or Range that a method of the line gave back from what it held, or that
+      # the line could reach before it ran (HeldBy.reachable_before). Nil
       # for the rest of those four, which a literal makes with no call to see, so the build asks
       # what the game block's other locals reach instead (Places#older_object_in_game_block?).
       def older_than_line?(object)
         return false if special_object?(object) || @born&.key?(object)
-        return true if @held&.key?(object)
+        return true if @held&.key?(object) || @before&.key?(object)
 
         LITERAL_KINDS.none? { |kind| object.is_a?(kind) } ? true : nil
       end
@@ -623,6 +624,9 @@ end
       # The methods that hand back an object made at that moment.
       CONSTRUCTORS = %i[allocate dup clone load restore].freeze
       private_constant :CONSTRUCTORS
+
+      NOTHING_HELD = {}.freeze
+      private_constant :NOTHING_HELD
 
       # The methods Ruby runs on an object it has just made, with that object as the receiver.
       INITIALIZERS = %i[initialize initialize_copy initialize_dup initialize_clone].freeze
@@ -640,40 +644,56 @@ end
       #
       # An Array, Hash, String or Range a method of the line returns, that the method's object
       # held when the method began (HeldBy), is noted too: it was made before the method.
-      def watch_constructors
+      def watch_constructors(binding)
         @born = {}.compare_by_identity
+        @game_constant_names ||= HeldBy.game_constant_names { |path| RubyCompiler.game_code_path?(path) }
+        # The Arrays, Hashes, Strings and Ranges the line could reach before it began.
+        @before = HeldBy.reachable_before(binding, @game_constant_names)
         @held = {}.compare_by_identity
         @held_at_call = {}.compare_by_identity
-        @constructor_trace = TracePoint.new(:call, :c_call, :return, :c_return) do |point|
-          case point.event
-          when :call then note_called(point)
-          when :c_call then @born[point.self] = true if INITIALIZERS.include?(point.method_id)
-          else note_returned(point)
+        @held_by_thread = HeldBy.thread_locals
+        # Two traces, because the one for C methods fires far more often and must do the least.
+        @constructor_trace = TracePoint.new(:c_call, :c_return) do |point|
+          case point.method_id
+          when :initialize, :initialize_copy, :initialize_dup, :initialize_clone
+            @born[point.self] = true if point.event == :c_call
+          when :allocate, :dup, :clone, :load, :restore
+            @born[point.return_value] = true if point.event == :c_return
+          end
+        end
+        @method_trace = TracePoint.new(:call, :return) do |point|
+          if point.event == :call
+            note_called(point)
+          else
+            note_returned(point)
           end
         end
         @constructor_trace.enable(target_thread: Thread.current)
+        @method_trace.enable(target_thread: Thread.current)
       end
 
       # A method of the line began: note an object Ruby is initializing, and what the method's
       # object holds before the method runs (once for each object, at its first method).
       def note_called(point)
-        @born[point.self] = true if INITIALIZERS.include?(point.method_id)
-        @held_at_call[point.self] ||= HeldBy.containers_of(point.self)
+        owner = point.self
+        @born[owner] = true if INITIALIZERS.include?(point.method_id)
+        # An object the line made held nothing before the line, so it is not looked at.
+        @held_at_call[owner] ||= @born.key?(owner) ? NOTHING_HELD : HeldBy.containers_of(owner)
       end
 
       # A method of the line returned: note an object Ruby's own constructor made, or a container
-      # a method gave back from what its object holds.
+      # it gave back from what its object, or the thread, held before it began.
       def note_returned(point)
-        if point.event == :return && !point.path.start_with?("<internal:")
-          @held[point.return_value] = true if @held_at_call[point.self]&.key?(point.return_value)
-        elsif CONSTRUCTORS.include?(point.method_id)
-          @born[point.return_value] = true
-        end
+        value = point.return_value
+        # Some of Ruby's own constructors, `Marshal.load` one, are written in Ruby.
+        @born[value] = true if CONSTRUCTORS.include?(point.method_id) && point.path.start_with?("<internal:")
+        @held[value] = true if @held_at_call[point.self]&.key?(value) || @held_by_thread.key?(value)
       end
 
       def stop_watching_constructors
         @constructor_trace&.disable
-        @constructor_trace = nil
+        @method_trace&.disable
+        @constructor_trace = @method_trace = nil
       end
 
       # Is +object+ one Ruby has no allocation of: nil, true, false, a number or a Symbol?
