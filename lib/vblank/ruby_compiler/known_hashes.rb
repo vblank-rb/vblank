@@ -147,7 +147,19 @@ module VBlank
         # An Array item is a room the literal made: it is not a variable, and a line that changes it
         # changes the room (ArrayRoom).
         items.each { |key, item| write_hash_item(node, hash, key, item) unless kept_as_room?(item) }
+        note_made_hash_items_scratch(node, hash, items)
         (played_present_keys(hash) - items.keys).each { |key| start_key_absent(node, hash, key) }
+      end
+
+      # The item variables of a Hash a literal made are set again each time the line runs, so a load
+      # has nothing to put back in them: they are scratch, as a local of the pass is, and
+      # `saves_keep_everything` passes them over.
+      def note_made_hash_items_scratch(node, hash, items)
+        items.each_key do |key|
+          next if kept_as_room?(items.fetch(key)) || !@places.played_field?(hash, key)
+
+          @places.write_field(hash, key, place(node)).note_set_each_pass
+        end
       end
 
       # The key a game adds to the Hash made at +node+ starts each pass as no key: its flag false,
