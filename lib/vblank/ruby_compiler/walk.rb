@@ -120,6 +120,8 @@ module VBlank
         @answered = nil
         @call_node = nil
         @caller_file = nil
+        @caller_root = nil
+        @caller_self = nil
         @returns = false
         @next_answers = false
         @locals_left_out = {}.compare_by_identity
@@ -343,10 +345,13 @@ module VBlank
       def repeating_depth = @repeating + @loops.count(&:played)
       protected :repeating_depth
 
-      # Marks +node+, the call or `yield` that made this walk, as written in +file+.
-      def called_from(node, file)
+      # Marks +node+, the call or `yield` that made this walk, as written in +file+, in the code
+      # +root+ (a Prism node) of the object +caller_self+, where the walk that made it knows them.
+      def called_from(node, file, root = nil, caller_self = nil)
         @call_node = node
         @caller_file = file
+        @caller_root = root
+        @caller_self = caller_self
       end
 
       # The file the code this walk is of is written in.

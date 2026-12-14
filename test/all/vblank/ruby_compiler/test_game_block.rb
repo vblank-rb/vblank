@@ -178,7 +178,7 @@ class TestGameBlock < Minitest::Test
 
     error = assert_raises(Refused) { game.program }
     assert_match(/cannot run on the console yet/, error.message)
-    assert_match(/plain_ruby: :rewritten/, error.message)
+    assert_match(/write that part of the game another way/, error.message)
   end
 
   # Each reaches a method or a place by a name given as a value. None runs while building.

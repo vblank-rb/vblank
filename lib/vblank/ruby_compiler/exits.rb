@@ -178,7 +178,9 @@ module VBlank
         return statement(line) if library_walk? || @exit.nil? || !@loops.all?(&:played) || !@builder.lines_left_out?
 
         rewriting = lambda do |error|
-          cut_where_code_is_stale(with_rewrite(error, @found, @self, @call_node), line)
+          cut_where_code_is_stale(
+            with_rewrite(error, @found, @self, @call_node, @caller_self, @caller_root), line
+          )
         end
         left_out = @builder.keeping_walk_error(passing: Refused::TooDeep, rewriting: rewriting) do
           statement(line)
@@ -196,8 +198,14 @@ module VBlank
         left = error.calls_left.drop(error.fix_level)
         left.each_with_index do |inner, at|
           own = at == left.size - 1 && RefusalUnwalked.same_node?(inner.root, @found.node)
-          change = RefusalUnwalked.first_change(own ? line : inner.root, inner.call)
+          next if RefusalRewrite.quiet_root?(inner.caller_self, inner.root, inner.file)
+
           scope = own ? line : inner.root
+          risky = RefusalUnwalked.risky_nodes(scope, inner.call, fix_reads: error.fix_reads)
+          next if RefusalRewrite.quiet_later?(inner.caller_self, risky, error.fix_reads, inner.root,
+                                              inner.file)
+
+          change = risky.first
           return cut_short_after(error, inner, change, scope) if change
         end
         error
@@ -208,7 +216,8 @@ module VBlank
         place = "#{File.basename(inner.file)}:#{inner.call.location.start_line}"
         error.cut_short(place: place, call_text: inner.call.slice.lines.first.strip,
                         after_text: RefusalUnwalked.text_of(change),
-                        before_text: statement.slice.lines.first.strip)
+                        before_text: statement.slice.lines.first.strip,
+                        hoistable: RefusalUnwalked.hoistable?(scope, inner.call))
       end
 
       # +line+ was left out: what reads a local it would have set first is left out too.

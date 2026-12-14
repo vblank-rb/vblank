@@ -47,7 +47,9 @@ module VBlank
       # value, a method that keeps its first answer.
       Reads = Struct.new(:fields, :constants, :constant_values, :unknown, :writes, :yields,
                          :leaves, :makes_enumerator, :parameters_read, :parameters, :memo,
-                         :memo_value, :memo_cleared, keyword_init: true)
+                         :memo_value, :memo_cleared, :receiver_calls, :value_fields, :uses_self,
+                         :own_calls, :class_calls, :written_fields, :writes_elsewhere,
+                         keyword_init: true)
 
       # A constant the method names, as written, and what Ruby finds for it where the method is
       # written (RefusalRewrite.resolve_constant): +found+ is false where Ruby finds none.
@@ -62,7 +64,8 @@ module VBlank
       IDENTIFIER = /\A[a-z_][A-Za-z0-9_]*[?!]?\z/
 
       # The words of a refusal, and the same words with no code printed where it would print some.
-      Words = Data.define(:message, :message_without_code, :cut_short_head, :writes_nothing)
+      Words = Data.define(:message, :message_without_code, :cut_short_head, :writes_nothing,
+                          :reads_fields)
 
       # The words of the fix at the call at +level+ of the calls a refusal came through.
       OuterFix = Data.define(:level, :words)
@@ -80,8 +83,9 @@ module VBlank
       # The Words for the same refusal, or nil where this fails: a fault in the printer never
       # replaces the refusal, so the game's author reads the refusal as it is. Where the variable
       # RAISE_FAULTS is set (VBlank's own tests) the fault is raised so that it is seen.
-      def self.safe_fix_words(error, definition, receiver, call_node, places, caller_self = nil)
-        fix_words(error, definition, receiver, call_node, places, caller_self)
+      def self.safe_fix_words(error, definition, receiver, call_node, places, caller_self = nil,
+                              caller_root = nil)
+        fix_words(error, definition, receiver, call_node, places, caller_self, caller_root)
       rescue StandardError
         raise if ENV.key?(RAISE_FAULTS)
 
@@ -92,7 +96,8 @@ module VBlank
       # all known, and a build with another refusal has traced less of the game than that, so
       # +message_without_code+ is what a listing of several refusals prints in its place. It is nil
       # where the message prints no code either way.
-      def self.fix_words(error, definition, receiver, call_node, places, caller_self = nil)
+      def self.fix_words(error, definition, receiver, call_node, places, caller_self = nil,
+                         caller_root = nil)
         return unless error.not_built? && BUILDING_VERBS.include?(error.verb)
         return unless inside?(definition, error.node)
 
@@ -103,11 +108,13 @@ module VBlank
                "`#{error.verb}` in `#{where}` cannot run on the console.\n" \
                "It builds a new collection each time `#{definition.name}` is called, " \
                "and the console cannot build one while the game plays."
-        advice = advice_message(definition, reads, receiver, call_node, places, caller_self)
+        advice = advice_message(definition, reads, receiver, call_node, places, caller_self,
+                                caller_root)
         without_code = advice.prints_code ? "#{head}\n#{another_refusal_message(definition)}" : nil
         Words.new(message: "#{head}\n#{advice.text}", message_without_code: without_code,
                   cut_short_head: advice.prints_code ? head : nil,
-                  writes_nothing: !reads.unknown)
+                  writes_nothing: writes_nothing?(definition, reads, receiver, error.file),
+                  reads_fields: reads.fields | [reads.memo].compact)
       end
 
       # The Words for +error+ at the call just left, the last of its calls_left: the call is
@@ -136,16 +143,17 @@ module VBlank
         return unless left.definition.is_a?(Prism::DefNode)
 
         reads = reads_of(left.definition)
-        name_constants(reads, left.definition, left.file, left.receiver)
+        name_constants(reads, left.definition, left.definition_file, left.receiver)
         advice = advice_message(left.definition, reads, left.receiver, left.call, places,
-                                left.caller_self)
+                                left.caller_self, left.root)
         return unless advice.prints_code
 
         outer_head = outer_head_message(error, left)
         Words.new(message: "#{outer_head}\n#{advice.text}",
                   message_without_code: "#{outer_head}\n#{another_refusal_message(left.definition)}",
                   cut_short_head: outer_head,
-                  writes_nothing: !reads.unknown &&
+                  reads_fields: reads.fields | [reads.memo].compact,
+                  writes_nothing: writes_nothing?(left.definition, reads, left.receiver, left.definition_file) &&
                                   chain.first(level).none? { |inner| writes_in?(inner) })
       end
 
@@ -173,7 +181,7 @@ module VBlank
         return false unless inner.definition.is_a?(Prism::DefNode) && !writes_in?(inner)
 
         reads = reads_of(inner.definition)
-        name_constants(reads, inner.definition, inner.file, inner.receiver)
+        name_constants(reads, inner.definition, inner.definition_file, inner.receiver)
         played_place(reads, inner.receiver, places, nil).nil?
       end
 
@@ -314,7 +322,8 @@ module VBlank
         end
       end
 
-      def self.advice_message(definition, reads, receiver, call_node, places, caller_self = nil)
+      def self.advice_message(definition, reads, receiver, call_node, places, caller_self = nil,
+                              caller_root = nil)
         name = definition.name
         caller_self ||= receiver
         played = played_place(reads, receiver, places, call_node, caller_self)
@@ -330,7 +339,9 @@ module VBlank
         plain = call_node&.block.nil? &&
                 given.all? { |node| plain_argument?(node, call_node, caller_self) }
         unless printable?(definition, reads, receiver, given, plain)
-          return Advice.new(text: plain_message(definition, given, plain), prints_code: false)
+          loop_text = loop_around(call_node, caller_root, given)
+          return Advice.new(text: plain_message(definition, given, plain, loop_text),
+                            prints_code: false)
         end
 
         Advice.new(text: printed_fix(definition, reads, receiver, given, call_node),
@@ -342,6 +353,10 @@ module VBlank
       def self.printable?(definition, reads, receiver, given, plain)
         return false unless IDENTIFIER.match?(definition.name)
         return false if reads.unknown || reads.leaves
+        return false unless own_quiet?(receiver, reads, {}, 0)
+        # A constant is made where the class is written, before its methods can be called.
+        return false if (reads.own_calls.any? || reads.class_calls.any?) &&
+                        (receiver.is_a?(Module) || reads.fields.empty?)
         return false if reads.memo && reads.memo.to_s != "@#{definition.name}"
         return false unless plain
         return false if given.empty? && reads.parameters_read
@@ -389,6 +404,195 @@ module VBlank
 
       def self.field_read?(node) = node.is_a?(Prism::InstanceVariableReadNode)
 
+      # What the method +name+ of +object+ reads of its own fields, and of the objects it calls
+      # on, as [owner, field, value] where value says the field is read as a value (and not only
+      # as the receiver of a call), or nil where the methods cannot be followed (a method with no
+      # source in Ruby, one with a block or `send`, or a chain too long). +seen+ holds the methods
+      # already followed.
+      def self.called_reads(object, name, seen, depth)
+        return if depth > CALL_DEPTH || object.nil?
+        return [] if built_in?(object)
+
+        key = [object.__id__, name]
+        return [] if seen[key]
+
+        seen[key] = true
+        found = method_source(object, name)
+        return unless found
+        return [] if found == :built_in
+        return [[object, found, true]] if found.is_a?(Symbol)
+
+        reads = reads_of(found)
+        pairs = reads.value_fields.map { |field| [object, field, true] }
+        reads.receiver_calls.each do |field, called|
+          target = Places.field_start(object, field)
+          pairs << [object, field, built_in?(target)]
+          next if built_in?(target)
+
+          inner = called_reads(target, called, seen, depth + 1) or return
+          pairs.concat(inner)
+        end
+        own_calls(found).each do |called|
+          inner = called_reads(object, called, seen, depth + 1) or return
+          pairs.concat(inner)
+        end
+        pairs
+      end
+
+      # Does the method +definition+ of +receiver+ write nothing of the game, in itself and in the
+      # methods of the game it calls, as far as they can be followed? Where one cannot be, false.
+      def self.writes_nothing?(definition, reads, receiver, file)
+        return !reads.unknown unless receiver && !receiver.is_a?(Module)
+
+        quiet_method?(receiver, definition, reads, file, {}, 0)
+      end
+
+      # Do +nodes+, code of +root+ (a method of +object+, written in +file+) that the walk did not
+      # reach, write no field that the fix reads (+fix_reads+), and nothing outside fields?
+      def self.quiet_later?(object, nodes, fix_reads, root, file)
+        return false unless object && root
+
+        reads = Reads.new(fields: [], constants: [], constant_values: [], unknown: false,
+                          writes: false, yields: false, leaves: false, makes_enumerator: false,
+                          parameters_read: false, parameters: [], receiver_calls: [],
+                          value_fields: [], own_calls: [], class_calls: [], written_fields: [],
+                          writes_elsewhere: false)
+        nodes.each do |node|
+          each_node(node) do |inner|
+            note_read(inner, reads)
+            note_later_call(inner, reads)
+          end
+          note_field_uses(node, reads)
+        end
+        return false if reads.uses_self || reads.writes_elsewhere
+        return false if reads.written_fields.intersect?(fix_reads)
+
+        name_constants(reads, root, file, object)
+        return false unless reads.constant_values.all?(&:found)
+
+        seen = {}
+        reads.receiver_calls.all? do |field, called|
+          target = Places.field_start(object, field)
+          built_in?(target) || quiet_call?(target, called, seen, 1)
+        end && own_quiet?(object, reads, seen, 0)
+      rescue StandardError
+        raise if ENV.key?(RAISE_FAULTS)
+
+        false
+      end
+
+      # Notes what a call in code the walk did not reach does: a setter writes the field it is named
+      # for, an index write writes somewhere that cannot be named, and a call on something else is
+      # let through only where it is an operator or a core read; any other method may write.
+      def self.note_later_call(node, reads)
+        return unless node.is_a?(Prism::CallNode) && node.receiver
+
+        name = node.name
+        if name == :[]=
+          reads.writes_elsewhere = true
+        elsif name.end_with?("=") && !%i[== != <= >= ===].include?(name)
+          reads.written_fields << :"@#{name.to_s.chomp('=')}"
+        elsif !(RefusalUnwalked::OPERATORS.include?(name) || LATER_READS.include?(name))
+          reads.writes_elsewhere = true
+        end
+      end
+
+      # Core methods on a number, a String or an Array that read.
+      LATER_READS = %i[to_i to_f to_s to_a to_h to_sym abs round floor ceil min max sum zero?
+                       positive? negative? nil? length size count empty? any? first last include?
+                       [] fetch dig].freeze
+
+      # Does the whole of +root+, a method of +object+ written in +file+, write nothing of the
+      # game? Code after a call in such a method cannot change what a fix reads.
+      def self.quiet_root?(object, root, file)
+        return false unless root.is_a?(Prism::DefNode) && object
+
+        quiet_method?(object, root, reads_of(root), file, {}, 0)
+      rescue StandardError
+        raise if ENV.key?(RAISE_FAULTS)
+
+        false
+      end
+
+      def self.quiet_method?(object, definition, reads, file, seen, depth)
+        return false if depth > CALL_DEPTH || reads.writes || reads.uses_self
+
+        name_constants(reads, definition, file, object)
+        return false unless reads.constant_values.all?(&:found)
+
+        reads.receiver_calls.all? do |field, called|
+          target = Places.field_start(object, field)
+          built_in?(target) || quiet_call?(target, called, seen, depth + 1)
+        end && own_quiet?(object, reads, seen, depth)
+      end
+
+      # Do the methods of +object+ that the method with +reads+ calls with no receiver, and on
+      # `self.class`, write nothing, as far as they can be followed?
+      def self.own_quiet?(object, reads, seen, depth)
+        reads.own_calls.uniq.all? { |called| quiet_call?(object, called, seen, depth + 1, own: true) } &&
+          reads.class_calls.uniq.all? do |called|
+            object.is_a?(Module) ? false : quiet_call?(object.class, called, seen, depth + 1, own: true)
+          end
+      end
+
+      def self.quiet_call?(object, name, seen, depth, own: false)
+        return true if !own && (built_in?(object) || object.nil?)
+        return false if own && object.nil?
+        return true if seen[[object.__id__, name]]
+
+        seen[[object.__id__, name]] = true
+        found = method_source(object, name) or return false
+        return !own if found == :built_in
+        return true if found.is_a?(Symbol)
+
+        holder = object.is_a?(Module) ? object.singleton_class : object.class
+        file = holder.instance_method(name).source_location.first
+        quiet_method?(object, found, reads_of(found), file, seen, depth)
+      end
+
+      def self.built_in?(object) = BUILT_IN.any? { |kind| object.is_a?(kind) }
+
+      CALL_DEPTH = 8
+      BUILT_IN = [Numeric, String, Symbol, Array, Hash, Range, NilClass, TrueClass,
+                  FalseClass].freeze
+
+      # The DefNode of the method +name+ of +object+ (found by where Ruby says it is written), or
+      # the field name as a Symbol where it is an `attr_reader` of one, or nil.
+      def self.method_source(object, name)
+        holder = object.is_a?(Module) ? object.singleton_class : object.class
+        location = holder.instance_method(name).source_location or return :built_in
+        path, line = location
+        return unless File.file?(path)
+
+        tree = Prism.parse_file(path).value
+        found = nil
+        each_node(tree) do |node|
+          found ||= node if node.is_a?(Prism::DefNode) && node.name == name &&
+                            node.location.start_line == line
+          if node.is_a?(Prism::CallNode) && %i[attr_reader attr_accessor].include?(node.name) &&
+             node.location.start_line == line && node.arguments&.arguments&.any? do |arg|
+               arg.is_a?(Prism::SymbolNode) && arg.unescaped == name.to_s
+             end
+            found ||= :"@#{name}"
+          end
+        end
+        found
+      rescue NameError
+        nil
+      end
+
+      # The names of the methods of the same object that +definition+ calls with no receiver.
+      def self.own_calls(definition)
+        names = []
+        each_node(definition.body || definition) do |node|
+          next unless node.is_a?(Prism::CallNode) && node.receiver.nil?
+          next if OWN_CALLS.include?(node.name) || BUILDING_VERBS.include?(node.name)
+
+          names << node.name
+        end
+        names.uniq
+      end
+
       # The first place the game changes that the fields and constants +reads+ names, and the
       # fields the call's arguments name (fields of +caller_self+), reach, as words, or nil.
       def self.played_place(reads, receiver, places, call_node, caller_self = receiver)
@@ -399,7 +603,38 @@ module VBlank
           found = reads.fields.find { |field| places.played_field?(receiver, field) }
           return "`#{found}`" if found
 
-          roots += reads.fields.map { |field| [Places.field_start(receiver, field), [field]] }
+          roots += reads.value_fields.map { |field| [Places.field_start(receiver, field), [field]] }
+          reads.receiver_calls.each do |field, name|
+            target = Places.field_start(receiver, field)
+            reach = built_in?(target) ? nil : called_reads(target, name, {}, 0)
+            if reach.nil?
+              roots << [Places.field_start(receiver, field), [field]]
+              next
+            end
+            found = reach.find { |owner, field_name, _| places.played_field?(owner, field_name) }
+            return "`#{field}.#{found[1]}`" if found
+
+            roots += reach.select(&:last).map do |owner, field_name, _|
+              [Places.field_start(owner, field_name), [field_name]]
+            end
+          end
+        end
+        own_targets = reads.own_calls.uniq.map { |name| [receiver, name] }
+        unless receiver.is_a?(Module)
+          own_targets += reads.class_calls.uniq.map { |name| [receiver.class, name] }
+        end
+        own_targets.each do |object, name|
+          reach = called_reads(object, name, {}, 0)
+          if reach.nil?
+            roots += reads.value_fields.map { |field| [Places.field_start(receiver, field), [field]] }
+            next
+          end
+          found = reach.find { |owner, field_name, _| places.played_field?(owner, field_name) }
+          return "`#{found[1]}`" if found
+
+          roots += reach.select(&:last).map do |owner, field_name, _|
+            [Places.field_start(owner, field_name), [field_name]]
+          end
         end
         given_fields = argument_fields(call_node&.arguments&.arguments || [])
         found = given_fields.find { |field| places.played_field?(caller_self, field) }
@@ -414,8 +649,37 @@ module VBlank
         places.played_in(places.reach(roots))&.gsub(/\.(\d+)/, '[\1]')
       end
 
-      def self.plain_message(definition, given, plain)
+      # The call with a block that gives +given+ a name it is called with, as written on its first
+      # line (`@floors.flat_map { |floor| rooms.always_joined(floor) }`), or nil where none does.
+      def self.loop_around(call_node, caller_root, given)
+        return unless call_node && caller_root
+
+        path = RefusalUnwalked.path_to(caller_root, call_node) or return
+        names = given.flat_map do |node|
+          found = []
+          each_node(node) { |inner| found << inner.name if inner.is_a?(Prism::LocalVariableReadNode) }
+          found
+        end
+        path.each_cons(2).reverse_each do |owner, block|
+          next unless owner.is_a?(Prism::CallNode) && block.is_a?(Prism::BlockNode)
+
+          parameters = block.parameters&.parameters
+          given_names = parameters ? (parameters.requireds + parameters.optionals).filter_map do |one|
+            one.name if one.respond_to?(:name)
+          end : []
+          return owner.slice.lines.first.strip if (given_names & names).any?
+        end
+        nil
+      end
+
+      def self.plain_message(definition, given, plain, loop_text = nil)
         name = definition.name
+        if loop_text
+          return "`#{name}` is called inside a loop, `#{loop_text}`, with a name the loop gives.\n" \
+                 "If what the loop goes over never changes while the game plays, work out the whole " \
+                 "loop once in setup and keep its answer in a field, then read the field here.\n" \
+                 "If it does change, no fixed answer exists."
+        end
         if !given.empty? && !plain
           shown = given.map(&:slice).join(", ")
           return "The answer of `#{name}` depends on what it is given (`#{shown}`).\n" \
@@ -524,16 +788,61 @@ module VBlank
       def self.reads_of(definition)
         reads = Reads.new(fields: [], constants: [], constant_values: [], unknown: false,
                           writes: false, yields: false, leaves: false, makes_enumerator: false,
-                          parameters_read: false, parameters: parameter_names(definition))
+                          parameters_read: false, parameters: parameter_names(definition),
+                          receiver_calls: [], value_fields: [], own_calls: [], class_calls: [],
+                          written_fields: [], writes_elsewhere: false)
         memo = memo_of(definition)
         reads.memo = memo&.name
         reads.memo_value = memo&.value
-        each_node(memo&.value || definition.body || definition) { |node| note_read(node, reads) }
+        body = memo&.value || definition.body || definition
+        class_receivers = []
+        each_node(body) do |node|
+          next unless node.is_a?(Prism::CallNode) && self_class?(node.receiver)
+
+          class_receivers << node.receiver.receiver
+          reads.class_calls << node.name
+        end
+        each_node(body) do |node|
+          next if class_receivers.any? { _1.equal?(node) }
+
+          note_read(node, reads)
+        end
+        note_field_uses(body, reads)
         reads.fields.uniq!
         reads.constants = reads.constants.uniq.reject do |path|
           reads.constants.any? { |other| other.start_with?("#{path}::") }
         end
         reads
+      end
+
+      # Which fields are read only as the receiver of a call (`@sounds.level_done_frames`), and
+      # which of the calls those are: the answer then depends on what that method reads of the
+      # object, and not on all the object holds (see .called_reads).
+      def self.note_field_uses(body, reads)
+        receivers = []
+        each_node(body) do |node|
+          next unless node.is_a?(Prism::CallNode) && field_read?(node.receiver)
+
+          receivers << node.receiver
+          reads.receiver_calls << [node.receiver.name, node.name]
+        end
+        reads.receiver_calls.uniq!
+        # A field only tested for being set (`@sounds ? ... : 0`) is not read as a value.
+        tested = []
+        each_node(body) do |node|
+          case node
+          when Prism::IfNode, Prism::UnlessNode, Prism::WhileNode, Prism::UntilNode
+            tested << node.predicate
+          when Prism::AndNode, Prism::OrNode then tested << node.left
+          end
+        end
+        each_node(body) do |node|
+          next unless field_read?(node)
+          next if (receivers + tested).any? { _1.equal?(node) }
+
+          reads.value_fields << node.name
+        end
+        reads.value_fields.uniq!
       end
 
       def self.note_read(node, reads)
@@ -547,8 +856,14 @@ module VBlank
         when Prism::ReturnNode then reads.leaves = true unless returns_enumerator?(node)
         when Prism::NextNode, Prism::BreakNode, Prism::RedoNode, Prism::RetryNode
           reads.leaves = true
-        when Prism::SelfNode then reads.unknown = true
-        when *WRITES then reads.unknown = reads.writes = true
+        when Prism::SelfNode then reads.unknown = reads.uses_self = true
+        when *WRITES
+          reads.unknown = reads.writes = true
+          if node.respond_to?(:name) && node.name.to_s.start_with?("@") && !node.name.to_s.start_with?("@@")
+            reads.written_fields << node.name
+          else
+            reads.writes_elsewhere = true
+          end
         when Prism::CallNode then note_call(node, reads)
         end
       end
@@ -582,13 +897,20 @@ module VBlank
         value.is_a?(Prism::CallNode) && value.receiver.nil? && MAKES_ENUMERATOR.include?(value.name)
       end
 
+      # Is +node+ `self.class`?
+      def self.self_class?(node)
+        node.is_a?(Prism::CallNode) && node.name == :class && node.receiver.is_a?(Prism::SelfNode)
+      end
+
+      # A call with no receiver on a method of the same object is followed (see .quiet_call?) and
+      # not taken as unknown at once.
       def self.note_call(node, reads)
         return unless node.receiver.nil?
 
         reads.makes_enumerator = true if MAKES_ENUMERATOR.include?(node.name)
         return if OWN_CALLS.include?(node.name) || BUILDING_VERBS.include?(node.name)
 
-        reads.unknown = true
+        reads.own_calls << node.name
       end
     end
   end

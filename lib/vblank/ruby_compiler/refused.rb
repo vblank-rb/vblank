@@ -43,18 +43,22 @@ module VBlank
       # start the words for a walk that stopped before later code, +writes_nothing+ whether the
       # code reached writes nothing, and +level+ the index in #calls_left of the call the fix is
       # printed at.
-      FixNotes = Data.define(:without_code, :cut_short_head, :writes_nothing, :level)
+      FixNotes = Data.define(:without_code, :cut_short_head, :writes_nothing, :level, :reads_fields)
 
       # A call the refusal left on its way out of a walk: +call+ (a Prism node) in the walk of
       # +root+ (the node of the method or block it is written in, in +file+), of the method
       # +definition+ (a Prism::DefNode, or nil) of +receiver+.
-      # +caller_self+ is the object whose code made the call.
-      Left = Data.define(:root, :call, :definition, :receiver, :file, :caller_self)
+      # +caller_self+ is the object whose code made the call, and +definition_file+ the file
+      # +definition+ is written in (+file+ is the one the call is written in).
+      Left = Data.define(:root, :call, :definition, :receiver, :file, :caller_self,
+                         :definition_file)
 
       # Keeps the notes for a refusal that prints code. Returns the refusal.
-      def printing_no_code_as(without_code, cut_short_head:, writes_nothing:, level: 0)
+      def printing_no_code_as(without_code, cut_short_head:, writes_nothing:, level: 0,
+                              reads_fields: [])
         @fix_notes = FixNotes.new(without_code: without_code, cut_short_head: cut_short_head,
-                                  writes_nothing: writes_nothing, level: level)
+                                  writes_nothing: writes_nothing, level: level,
+                                  reads_fields: reads_fields)
         self
       end
 
@@ -72,6 +76,9 @@ module VBlank
 
       # The index in #calls_left of the call that the code is printed at.
       def fix_level = @fix_notes&.level || 0
+
+      # The fields the printed fix reads.
+      def fix_reads = @fix_notes&.reads_fields || []
 
       # The first line of the refusal that began the chain: the line that cannot run.
       def first_cause = @first_cause ||= message.lines.first.strip
@@ -91,7 +98,8 @@ module VBlank
         chain.each { |left| left_call(left) }
         printing_no_code_as(words.message_without_code, cut_short_head: words.cut_short_head,
                                                         writes_nothing: words.writes_nothing,
-                                                        level: chain.size - 1)
+                                                        level: chain.size - 1,
+                                                        reads_fields: words.reads_fields)
       end
 
       # This refusal as it reads in a listing of several: with no code where it has code to leave
@@ -106,10 +114,14 @@ module VBlank
       # text +call_text+) and did not walk +after_text+, which comes after it: with no code.
       # +before_text+ is the line of the game that the call is in, which the call can be put ahead
       # of, or nil where the call is not on a line of that game.
-      def cut_short(place:, call_text:, after_text:, before_text:)
+      def cut_short(place:, call_text:, after_text:, before_text:, hoistable: true)
         return self unless prints_code?
 
-        advice = if before_text && before_text != call_text
+        advice = if !hoistable
+                   "The call is inside `#{before_text}`, where it may not run, so it cannot be " \
+                     "moved onto a line of its own. Fix the refused line named first, and build " \
+                     "again to get the exact rewrite."
+                 elsif before_text && before_text != call_text
                    "To fix this, put `#{call_text}` on a line of its own before `#{before_text}`, " \
                      "and build again to get the exact rewrite."
                  else
@@ -211,7 +223,7 @@ module VBlank
       def self.not_built_yet(place, what)
         new("#{place}: #{what} cannot run on the console yet.\n" \
             "The plain Ruby compiler builds only part of Ruby so far, and this is not in that part.\n" \
-            "To fix this, build the game with `plain_ruby: :rewritten` on `VBlank.game`.")
+            "To fix this, write that part of the game another way, with what the compiler builds.")
       end
 
       # An object of the class +kind+, met at +place+, which answers `equal?` in its own way. The compiler tells objects

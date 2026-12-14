@@ -453,11 +453,12 @@ module VBlank
         walk = Walk.new(@builder, found, binding, @places, @settings,
                         self_object: self_object, calls_deep: @calls_deep + 1, repeating: repeating_depth,
                         routine: @routine, outer_live: live_locals?, known_fields: @known_fields)
-        walk.called_from(node, @found.file)
+        walk.called_from(node, @found.file, @found.node, @self)
         # An object kept by value goes to the method with its fields read now, and its answer comes
         # back to be taken here (Order#carried).
         left = Refused::Left.new(root: @found.node, call: node, definition: found.node,
-                                 receiver: self_object, file: @found.file, caller_self: @self)
+                                 receiver: self_object, file: @found.file, caller_self: @self,
+                                 definition_file: found.file)
         answer = @builder.in_call_at(node.location.start_offset, place(node), left) do
           yield walk, arguments.map { |given| carried(given) }, keywords.transform_values { |given| carried(given) }
         rescue Refused => e
@@ -470,10 +471,11 @@ module VBlank
       # called at +node+, on its way out to the walk that called it: named with that call, and given
       # the fix of the outermost call that has one (RefusalRewrite.outer_words).
       def carry_refusal_out(error, found, self_object, node)
-        error = with_rewrite(error, found, self_object, node, @self).reached_from(place(node))
+        error = with_rewrite(error, found, self_object, node, @self, @found.node).reached_from(place(node))
         error.left_call(Refused::Left.new(root: @found.node, call: node, definition: found.node,
                                           receiver: self_object, file: @found.file,
-                                          caller_self: @self))
+                                          caller_self: @self,
+                                          definition_file: found.file))
         fix = RefusalRewrite.safe_outer_fix(error, error.calls_left, @places)
         fix ? error.replaced_by(fix.words, error.calls_left, fix.level) : error
       end
@@ -482,18 +484,19 @@ module VBlank
       # was raised on a line of the method +found+ that builds a collection, and no call has been
       # named in it yet. +call_node+ is the call of the method. A refusal that is not for Ruby the
       # compiler does not build, such as one with a fix of its own, is kept as it is.
-      def with_rewrite(error, found, receiver, call_node, caller_self = nil)
+      def with_rewrite(error, found, receiver, call_node, caller_self = nil, caller_root = nil)
         return error unless error.instance_of?(Refused) && error.not_built? &&
                             error.calls_named.zero? && found.node.is_a?(Prism::DefNode) &&
                             error.file == found.file
 
         words = RefusalRewrite.safe_fix_words(error, found.node, receiver, call_node, @places,
-                                              caller_self)
+                                              caller_self, caller_root)
         return error unless words
 
         Refused.new(words.message).printing_no_code_as(
           words.message_without_code, cut_short_head: words.cut_short_head,
-                                      writes_nothing: words.writes_nothing
+                                      writes_nothing: words.writes_nothing,
+                                      reads_fields: words.reads_fields
         )
       end
 

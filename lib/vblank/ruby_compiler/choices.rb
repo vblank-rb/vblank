@@ -324,8 +324,10 @@ module VBlank
         key = @places.part_key(object)
         unless key
           raise Refused.at(place, "#{Kinds::Variable.class_words(object).sub(/\Aa/, 'A')} in a place that holds one of several objects",
-                           why: "No local or instance variable of setup reaches this object, so the build cannot name it.",
-                           fix: "To fix this, keep the object in an instance variable or a local of its own above the game loop.")
+                           why: "No field or local that setup sets reaches this object, so the build cannot name it. " \
+                                "A field first made while the game plays, such as `(@memo ||= {})`, is not set in setup.",
+                           fix: "To fix this, set the field in `initialize` (`@memo = {}`) and not on first use, " \
+                                "or keep the object in a local above the game loop.")
         end
         APart.new(key: key)
       end

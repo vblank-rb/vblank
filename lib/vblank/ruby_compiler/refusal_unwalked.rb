@@ -36,21 +36,67 @@ module VBlank
                     Prism::ParametersNode, Prism::RequiredParameterNode, Prism::DefNode,
                     Prism::BeginNode, Prism::ReturnNode, Prism::NextNode, Prism::BreakNode,
                     Prism::IntegerNode, Prism::FloatNode, Prism::SymbolNode, Prism::NilNode,
-                    Prism::TrueNode, Prism::FalseNode, Prism::StringNode].freeze
+                    Prism::TrueNode, Prism::FalseNode, Prism::StringNode, Prism::CaseNode,
+                    Prism::WhenNode].freeze
 
       # The first node after +call+, inside +scope+ (a Prism node), that could change a place the
       # game plays, or nil where none could. Only the answer of +call+ asked for in the same line
       # (`.length`), reads, and changes to locals are shown to change nothing. A node that
       # encloses +call+ and runs after it is judged too, so it can be the answer: a chained
       # `.select { ... }` comes after the call it is chained on.
-      def self.first_change(scope, call)
+      def self.first_change(scope, call, fix_reads: [])
+        risky_nodes(scope, call, fix_reads: fix_reads).first
+      end
+
+      # Every node that could change a place the game plays: first the enclosing ones, then those
+      # that run after (see #first_change). The scope itself where +call+ is not in it.
+      def self.risky_nodes(scope, call, fix_reads: [])
         path = path_to(scope, call)
-        return scope unless path
+        return [scope] unless path
 
         after = nodes_after(scope, call, path)
-        risky_ancestor = path.each_cons(2).find { |node, below| !safe_ancestor?(node, below) }
-        risky_ancestor&.first || after.find { |node| !SAFE_AFTER.include?(node.class) }
+        enclosing = path.each_cons(2).filter_map do |node, below|
+          node unless safe_ancestor?(node, below, fix_reads)
+        end
+        enclosing + after.reject { |node| safe_after?(node, fix_reads) }
       end
+
+      # Is +node+ a write to a field that the printed fix does not read (+fix_reads+)? What it
+      # writes cannot change that fix's answer.
+      def self.writes_other_field?(node, fix_reads)
+        WRITE_NODES.include?(node.class) && !fix_reads.include?(node.name)
+      end
+
+      def self.safe_after?(node, fix_reads)
+        SAFE_AFTER.include?(node.class) || writes_other_field?(node, fix_reads)
+      end
+
+      # Is +call+ in a place of +scope+ that always runs when its statement does? Not inside an
+      # operand of `&&`, `||`, `?:`, `||=`, a condition or a branch, a `case`, a block or a loop,
+      # which may run it not at all, or more than once: putting it on a line of its own there
+      # would change what runs.
+      def self.hoistable?(scope, call)
+        path = path_to(scope, call) or return true
+        statements = path.rindex { |node| node.is_a?(Prism::StatementsNode) } || 0
+        path.drop(statements + 1).each_cons(2).none? do |node, below|
+          NOT_ALWAYS_RUN.include?(node.class) || (node.is_a?(Prism::CallNode) && node.safe_navigation? &&
+                                                  node.receiver.equal?(below) == false)
+        end
+      end
+
+      # The nodes that run what is inside them not at all, or a number of times.
+      NOT_ALWAYS_RUN = [Prism::AndNode, Prism::OrNode, Prism::IfNode, Prism::UnlessNode,
+                        Prism::CaseNode, Prism::WhenNode, Prism::WhileNode, Prism::UntilNode,
+                        Prism::BlockNode, Prism::LambdaNode, Prism::ForNode, Prism::RescueNode,
+                        Prism::RescueModifierNode, Prism::InstanceVariableOrWriteNode,
+                        Prism::InstanceVariableAndWriteNode, Prism::LocalVariableOrWriteNode,
+                        Prism::LocalVariableAndWriteNode, Prism::ConstantOrWriteNode,
+                        Prism::GlobalVariableOrWriteNode, Prism::ClassVariableOrWriteNode].freeze
+
+      # The writes to one named field.
+      WRITE_NODES = [Prism::InstanceVariableWriteNode, Prism::InstanceVariableOrWriteNode,
+                     Prism::InstanceVariableAndWriteNode,
+                     Prism::InstanceVariableOperatorWriteNode].freeze
 
       # The statement of +scope+ that +call+ is in: the line of a block or method that holds it,
       # which the call can be put ahead of.
@@ -73,11 +119,37 @@ module VBlank
       def self.nodes_after(scope, call, path)
         call_end = call.location.end_offset
         after = []
+        skipped = other_branches(path)
         RefusalRewrite.each_node(scope) do |node|
-          after << node if node.location.start_offset >= call_end && !path.include?(node)
+          next unless node.location.start_offset >= call_end && !path.include?(node)
+
+          after << node unless skipped.any? { |branch| inside?(node, branch) }
         end
         path.each_cons(2) { |node, below| after.concat(nodes_after_condition(node, below)) }
         after
+      end
+
+      # The branches of the conditionals on +path+ that the call is not in: they do not run once
+      # a branch with the call has been chosen.
+      def self.other_branches(path)
+        found = []
+        path.each_cons(2) do |node, below|
+          branches = case node
+                     when Prism::IfNode
+                       node.predicate.equal?(below) ? [] : [node.statements, node.subsequent].compact
+                     when Prism::UnlessNode
+                       node.predicate.equal?(below) ? [] : [node.statements, node.else_clause].compact
+                     when Prism::CaseNode then [*node.conditions, node.else_clause].compact
+                     else []
+                     end
+          found.concat(branches.reject { |branch| branch.equal?(below) })
+        end
+        found
+      end
+
+      def self.inside?(node, branch)
+        branch.location.start_offset <= node.location.start_offset &&
+          node.location.end_offset <= branch.location.end_offset
       end
 
       # The nodes from +scope+ down to +call+, which is the last, or nil where +call+ is not in it.
@@ -116,13 +188,13 @@ module VBlank
 
       # Does +node+, which has +below+ (its child on the way to the refused call) in it, change
       # nothing after the call is answered?
-      def self.safe_ancestor?(node, below)
+      def self.safe_ancestor?(node, below, fix_reads = [])
         case node
         when Prism::CallNode
           return true if node.block.equal?(below)
 
           chained_read?(node, below)
-        else SAFE_AFTER.include?(node.class)
+        else safe_after?(node, fix_reads)
         end
       end
 

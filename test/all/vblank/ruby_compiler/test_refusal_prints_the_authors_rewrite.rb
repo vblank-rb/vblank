@@ -870,9 +870,8 @@ class TestRefusalReadsConstantsAsRubyDoes < Minitest::Test
       game_loop { total = part.drawn.length }
     end
 
-    assert_includes words, "@layout_answer = layout(@art, across: @across)"
-    assert_includes words, "attr_reader :layout_answer"
-    assert_includes words, "the fields it is given (`@art`, `@across`)"
+    assert_includes words, "@drawn = layout(@art, across: @across)"
+    assert_includes words, "attr_reader :drawn"
   end
 
   def test_the_field_the_refusal_prints_for_arguments_that_are_fields_answers_as_the_call_does
@@ -884,11 +883,10 @@ class TestRefusalReadsConstantsAsRubyDoes < Minitest::Test
     end
     copy = pasted(RewriteLayout, words)
     make = ->(klass) { -> { klass.new(RewriteArt.new(2), 5) } }
-    same = ->(part, _pass) { part.respond_to?(:layout_answer) ? part.layout_answer : part.drawn }
-    assert_same_each_pass(make.call(RewriteLayout), make.call(copy), &same)
+    assert_same_each_pass(make.call(RewriteLayout), make.call(copy)) { |part, _pass| part.drawn }
   end
 
-  def test_an_argument_built_from_a_field_is_given_no_code
+  def test_an_argument_the_method_builds_from_a_field_is_part_of_the_field_it_prints
     words = refusal_of do
       screen :bitmap
       part = RewriteLayout.new(RewriteArt.new(2), 5)
@@ -896,7 +894,21 @@ class TestRefusalReadsConstantsAsRubyDoes < Minitest::Test
       game_loop { total = part.moving.length }
     end
 
-    refute_includes words, "@layout_answer"
+    assert_includes words, "@moving = layout(@art, across: @across + 1)"
+  end
+
+  def test_an_argument_the_game_works_out_is_given_no_code
+    words = refusal_of do
+      screen :bitmap
+      part = RewriteLayout.new(RewriteArt.new(2), 5)
+      total = 1
+      game_loop do
+        total += 1
+        total = part.layout(RewriteArt.new(2), across: total).length
+      end
+    end
+
+    refute_includes words, "attr_reader"
     assert_includes words, "depends on what it is given"
   end
 
@@ -1318,8 +1330,8 @@ class TestRefusalFixAtTheOutermostCall < Minitest::Test
       game_loop { total = plate.spans.length }
     end
 
-    assert_includes words, "@layout_answer = self.class.layout(@art, across: @across)"
-    assert_includes words, "attr_reader :layout_answer"
+    assert_includes words, "@spans = self.class.layout(@art, across: @across)"
+    assert_includes words, "attr_reader :spans"
   end
 
   def test_the_field_printed_for_a_class_method_given_fields_answers_as_the_call_does
@@ -1332,7 +1344,7 @@ class TestRefusalFixAtTheOutermostCall < Minitest::Test
     copy = pasted(RewritePlate, words)
     make = ->(klass) { -> { klass.new(RewriteArt.new(2), 5) } }
     assert_same_each_pass(make.call(RewritePlate), make.call(copy)) do |plate, _pass|
-      plate.respond_to?(:layout_answer) ? plate.layout_answer : plate.spans
+      plate.spans
     end
   end
 
@@ -1446,5 +1458,36 @@ class TestRefusalFixAtTheOutermostCall < Minitest::Test
   private def refusal_of(&game)
     error = assert_raises(VBlank::RubyCompiler::Refused) { built_program(:compiled, &game) }
     error.message
+  end
+end
+
+# A Hash first made while the game plays, in one of several objects of a class.
+class RewriteLazyMemo
+  def initialize(number) = @number = number
+
+  def table(slot) = (@declared ||= {})[slot] ||= [slot, @number]
+end
+
+# The words of a refusal never advise the old source rewrite, and name the fix for a lazy field.
+class TestRefusalWordsForAFieldMadeOnFirstUse < Minitest::Test
+  include RubyAnswers
+
+  runs_on_the_main_ractor!
+
+  def test_the_words_name_setting_the_field_in_initialize
+    error = assert_raises(VBlank::RubyCompiler::Refused) do
+      built_program(:compiled) do
+        screen :bitmap
+        parts = [RewriteLazyMemo.new(1), RewriteLazyMemo.new(2)]
+        n = 0
+        game_loop do
+          n = (n + 1) % 2
+          parts[n].table(:a)
+        end
+      end
+    end
+
+    refute_includes error.message, "rewritten"
+    refute_includes error.message, "an object in an instance variable"
   end
 end
