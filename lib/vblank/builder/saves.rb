@@ -313,7 +313,10 @@ module VBlank
       def declared_state
         state = {}
         @variables.each do |name|
-          state[name] = "the variable :#{name}" unless scratch?(name) || set_each_pass?(name) || unsaved_variable?(name) || persisted?(name)
+          next if scratch?(name) || set_each_pass?(name) || unsaved_variable?(name)
+          next if persisted?(name)
+
+          state[name] = variable_words(name)
         end
         # A list the plain Ruby compiler makes for an Array of setup is a statement run at power-on, not yet in the program.
         [@program, *@boot_inits].each do |tree|
@@ -324,6 +327,12 @@ module VBlank
         declared_pools.each { |pool| state[pool.name] = "the pool :#{pool.name}" unless scratch?(pool.name) }
         state[:random_numbers] = "the random numbers (:random_numbers)" if @prng_used
         state
+      end
+
+      # "the variable :x", with the line that made it where the compiler named it by that line.
+      def variable_words(name)
+        source = made_variable_source(name)
+        source ? "the variable :#{name} (made at #{source})" : "the variable :#{name}"
       end
 
       def scratch?(name) = name.start_with?("_")

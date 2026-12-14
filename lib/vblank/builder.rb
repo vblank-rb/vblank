@@ -1788,6 +1788,12 @@ module VBlank
 
     def unsaved_variable?(name) = @unsaved_variables.include?(name)
 
+    # The file and line that made a variable the plain Ruby compiler named by its line (a Hash a
+    # literal made), so a message that names the variable says where it came from.
+    def note_made_variable_source(name, source) = (@made_variable_sources ||= {})[name] = source
+
+    def made_variable_source(name) = @made_variable_sources&.fetch(name, nil)
+
     # A hidden variable that keeps the number a Struct's field was given
     # (PlainRuby::InstanceVariables#own_field_variable), noted so that #drop_unneeded_field_copies
     # can leave it out once the whole game is known.

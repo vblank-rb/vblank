@@ -151,15 +151,73 @@ module VBlank
         (played_present_keys(hash) - items.keys).each { |key| start_key_absent(node, hash, key) }
       end
 
-      # The item variables of a Hash a literal made are set again each time the line runs, so a load
-      # has nothing to put back in them: they are scratch, as a local of the pass is, and
-      # `saves_keep_everything` passes them over.
+      # The item variables of a Hash made at +node+. Where the Hash lives no longer than the call
+      # that made it, they are set again each time the line runs, so a load has nothing to put
+      # back: they are scratch, as a local of the pass is, and `saves_keep_everything` passes them
+      # over. Where it may live on (a field holds it, a call is handed it), they are state, and a
+      # message that names one says which line made the Hash.
       def note_made_hash_items_scratch(node, hash, items)
+        dies = hash_dies_with_its_call?(node)
         items.each_key do |key|
           next if kept_as_room?(items.fetch(key)) || !@places.played_field?(hash, key)
 
-          @places.write_field(hash, key, place(node)).note_set_each_pass
+          item = @places.write_field(hash, key, place(node))
+          if dies
+            item.note_set_each_pass
+          else
+            @builder.note_made_variable_source(item.handle.name, place(node).to_s)
+          end
         end
+      end
+
+      # Is the Hash the literal at +node+ makes a local of its method that nothing but `[]` and
+      # `[]=` reads, so that it is gone when the method returns? A Hash held by a field, a setup
+      # local, a call's argument or the method's answer may live on.
+      def hash_dies_with_its_call?(node)
+        method = @found.node
+        return false unless method.is_a?(Prism::DefNode)
+
+        writer = parent_of(method, node)
+        return false unless writer.is_a?(Prism::LocalVariableWriteNode) && writer.value.equal?(node)
+
+        only_indexed_uses?(method, writer.name, writer, nil)
+      end
+
+      # The node of the tree under +root+ that has +target+ as a child, or nil.
+      def parent_of(root, target)
+        root.compact_child_nodes.each do |child|
+          return root if child.equal?(target)
+
+          found = parent_of(child, target)
+          return found if found
+        end
+        nil
+      end
+
+      INDEX_WRITES = [Prism::IndexOperatorWriteNode, Prism::IndexOrWriteNode,
+                      Prism::IndexAndWriteNode].freeze
+      LOCAL_REWRITES = [Prism::LocalVariableWriteNode, Prism::LocalVariableOperatorWriteNode,
+                        Prism::LocalVariableOrWriteNode, Prism::LocalVariableAndWriteNode,
+                        Prism::LocalVariableTargetNode].freeze
+
+      # Is every use under +node+ of the local +name+ a `name[...]` or `name[...] = ...`, and +own+
+      # its only write?
+      def only_indexed_uses?(node, name, own, parent)
+        case node
+        when Prism::LocalVariableReadNode
+          return false if node.name == name && !indexed_receiver?(parent, node)
+        when *LOCAL_REWRITES
+          return false if node.name == name && !node.equal?(own)
+        end
+        node.compact_child_nodes.all? { |child| only_indexed_uses?(child, name, own, node) }
+      end
+
+      def indexed_receiver?(parent, read)
+        return false unless parent.respond_to?(:receiver) && parent.receiver.equal?(read)
+
+        return true if INDEX_WRITES.any? { |kind| parent.is_a?(kind) }
+
+        parent.is_a?(Prism::CallNode) && %i[[] []=].include?(parent.name)
       end
 
       # The key a game adds to the Hash made at +node+ starts each pass as no key: its flag false,
