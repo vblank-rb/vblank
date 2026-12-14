@@ -74,7 +74,7 @@ module VBlank
         when :ceildiv then whole?(receiver, arguments) ? ceildiv(builder, receiver, arguments.first, place) : NONE
         when :sqrt then receiver.equal?(Integer) && whole_argument?(arguments) ? integer_sqrt(builder, arguments.first, place) : NONE
         when :divmod then raise Refused.not_built_yet(place, "`#{name}` on a number the game works out")
-        when :<=> then arguments.size == 1 ? order(receiver, arguments.first) : NONE
+        when :<=> then arguments.size == 1 ? order(builder, receiver, arguments.first) : NONE
         when :clamp then clamp_call(builder, receiver, arguments, place, in_library)
         when :anybits?, :allbits?, :nobits?
           whole?(receiver, arguments) && receiver.is_a?(DSL::Value) ? bits_test(receiver, name, arguments.first) : NONE
@@ -188,12 +188,36 @@ module VBlank
       end
 
       # Ruby's `<=>` of two numbers, one or both played: 1, 0 or -1 as a played number. A known
-      # number on the left is the played one's answer turned round.
-      def order(one, other)
-        return nil unless [one, other].all? { |given| given.is_a?(Numeric) || given.is_a?(DSL::Value) }
+      # number on the left is the played one's answer turned round. Where one side is a place that
+      # holds a number or something else (Kinds::Mixed) the answer is nil where it holds something
+      # else, as Ruby's is, and so it is a number that may be nil. A side that is no number at all
+      # gives nil; one the compiler cannot read the kind of is not answered.
+      def order(builder, one, other)
+        return mixed_order(builder, one, other) if [one, other].any?(Kinds::Mixed)
+        return nil if [one, other].any? { |given| given.nil? || given.is_a?(Symbol) || given.is_a?(String) || given.is_a?(Kinds::State) || given.is_a?(DSL::Condition) || true.equal?(given) || false.equal?(given) }
+        return NONE unless [one, other].all? { |given| given.is_a?(Numeric) || given.is_a?(DSL::Value) }
         return one.sign_against(other) if one.is_a?(DSL::Value)
 
         -other.sign_against(one)
+      end
+
+      # `<=>` where +one+ or +other+ is a Mixed place: nil unless it holds a whole number now.
+      def mixed_order(builder, one, other)
+        mixed, plain = one.is_a?(Kinds::Mixed) ? [one, other] : [other, one]
+        raise Refused.not_built_yet(nil, "`<=>` of a place that may hold a fraction") if mixed.fraction?
+
+        return nil if [plain.nil?, plain.is_a?(Symbol), plain.is_a?(String), plain.is_a?(Kinds::State)].any?
+        return NONE unless plain.is_a?(Numeric) || plain.is_a?(DSL::Value)
+
+        found = builder.hidden_variable(:copy)
+        absent = builder.hidden_variable(:copy)
+        found.store!(0)
+        absent.store!(1)
+        mixed.number_test.open_branch
+        found.store!(one.is_a?(Kinds::Mixed) ? order(builder, mixed.number, plain) : order(builder, plain, mixed.number))
+        absent.store!(0)
+        builder.close_branch
+        Kinds::OrNil.new(:number, found, absent: absent)
       end
 
       # The bigger (+name+ :max) or smaller (:min) of two whole numbers, one or both played: the

@@ -413,8 +413,15 @@ module RubyAnswers
     else
       return yield if block_given? && player.respond_to?(:var?) && !player.var?(read)
 
-      player[read]
+      nil_in_game?(player, read) ? nil : player[read]
     end
+  end
+
+  # Does the game hold nil in the place +read+? A number that may be nil has a variable beside it
+  # (`<name>_is_nil`) that holds 1 where the place holds nil, and the number itself is then 0.
+  private def nil_in_game?(player, read)
+    flag = :"#{read}_is_nil"
+    player.respond_to?(:var?) && player.var?(flag) && player[flag] == 1
   end
 
   # +answer+, kept whatever a later pass changes in it.
