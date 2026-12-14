@@ -41,6 +41,34 @@ class OlderObjectsOwnNew
   def self.new(*) = super
 end
 
+# A Struct, for an object `new` makes through a `new` of the class's own.
+OlderObjectsStruct = Struct.new(:x)
+
+# An object that holds a few balls, and hands one back.
+class OlderObjectsLevel
+  def initialize = @balls = Array.new(2) { OlderObjectsBall.new }
+
+  def first = @balls.first
+end
+
+# An object that records the file each read of its instance variables came from.
+class OlderObjectsReadsSpy
+  def self.reads = Thread.current[:older_objects_reads] ||= []
+
+  def initialize = @list = [0, 0]
+
+  def instance_variables = (self.class.reads << caller_locations(1, 1).first.path; super)
+
+  def instance_variable_get(name) = (self.class.reads << caller_locations(1, 1).first.path; super)
+
+  def list = @list
+end
+
+# An object with no methods of Kernel, which a build asking it for its variables would raise on.
+class OlderObjectsBare < BasicObject
+  def list = [0, 0]
+end
+
 # Which part an object a call with a block gave belongs to, when the object is older than the line (SetupParts#existed_before?).
 class TestSetupPartsOlderObjects < Minitest::Test
   include RubyAnswers
@@ -230,5 +258,74 @@ class TestSetupPartsOlderObjects < Minitest::Test
     refused("one line", REFUSED_WORDS, on: :compiled) do
       t = 0; part :play; ball = [1].map { OlderObjectsSharedNew.new }.find { true }; game_loop { ball.x += 1; t = ball.x; start_over :play if ball.x == 3 }
     end
+  end
+  # The shapes below are written over several lines, as a game is.
+  def test_an_object_made_by_tap_on_the_line_is_made_again_by_start_over
+    assert_equal [1, 2, 3, 1, 2, 3], values_by_pass {
+      t = 0
+      part :play
+      ball = OlderObjectsBall.new.tap { |each| each.x = 0 }
+      game_loop do
+        ball.x += 1
+        t = ball.x
+        start_over :play if ball.x == 3
+      end
+    }
+  end
+
+  def test_a_struct_a_block_makes_on_the_line_is_made_again_by_start_over
+    assert_equal [1, 2, 3, 1, 2, 3], values_by_pass {
+      t = 0
+      part :play
+      ball = [1].map { OlderObjectsStruct.new(0) }.find { true }
+      game_loop do
+        ball.x += 1
+        t = ball.x
+        start_over :play if ball.x == 3
+      end
+    }
+  end
+
+  def test_an_object_holding_balls_made_on_the_line_is_made_again_by_start_over
+    assert_equal [1, 2, 3, 1, 2, 3], values_by_pass {
+      t = 0
+      part :play
+      level = OlderObjectsLevel.new.tap { |each| each }
+      game_loop do
+        level.first.x += 1
+        t = level.first.x
+        start_over :play if level.first.x == 3
+      end
+    }
+  end
+
+  # The build looks at what a method's object holds with Ruby's own methods, never the game's.
+  def test_the_build_never_calls_a_read_of_instance_variables_the_game_wrote
+    OlderObjectsReadsSpy.reads.clear
+    played = values_by_pass {
+      t = 0
+      part :play
+      spy = OlderObjectsReadsSpy.new
+      list = [spy.list].find { true }
+      game_loop do
+        list[0] += 1
+        t = list[0]
+      end
+    }
+    assert_equal [1, 2, 3, 4, 5, 6], played
+    assert_empty OlderObjectsReadsSpy.reads.grep(/held_by\.rb/)
+  end
+
+  def test_a_method_of_an_object_with_no_kernel_methods_is_a_line_without_error
+    assert_equal [1, 2, 3, 1, 2, 3], values_by_pass {
+      t = 0
+      part :play
+      list = [OlderObjectsBare.new.list].find { true }
+      game_loop do
+        list[0] += 1
+        t = list[0]
+        start_over :play if list[0] == 3
+      end
+    }
   end
 end

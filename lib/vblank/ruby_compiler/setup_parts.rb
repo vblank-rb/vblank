@@ -286,6 +286,7 @@ end
         @marked.clear
         @born = nil
         @held = nil
+        @held_at_call = nil
         # What setup held is let go with setup: the values last seen are the game's objects, and a
         # class one made would be kept.
         @seen.clear
@@ -616,7 +617,7 @@ end
         LITERAL_KINDS.none? { |kind| object.is_a?(kind) } ? true : nil
       end
 
-      LITERAL_KINDS = [Array, Hash, String, Range].freeze
+      LITERAL_KINDS = HeldBy::LITERAL_KINDS
       private_constant :LITERAL_KINDS
 
       # The methods that hand back an object made at that moment.
@@ -638,25 +639,33 @@ end
       # made before is no constructor, and an object it hands back is told older.
       #
       # An Array, Hash, String or Range a method of the line returns, that the method's object
-      # holds, is noted too (HeldBy): it was made before the line.
+      # held when the method began (HeldBy), is noted too: it was made before the method.
       def watch_constructors
         @born = {}.compare_by_identity
         @held = {}.compare_by_identity
+        @held_at_call = {}.compare_by_identity
         @constructor_trace = TracePoint.new(:call, :c_call, :return, :c_return) do |point|
           case point.event
-          when :call, :c_call then @born[point.self] = true if INITIALIZERS.include?(point.method_id)
+          when :call then note_called(point)
+          when :c_call then @born[point.self] = true if INITIALIZERS.include?(point.method_id)
           else note_returned(point)
           end
         end
         @constructor_trace.enable(target_thread: Thread.current)
       end
 
+      # A method of the line began: note an object Ruby is initializing, and what the method's
+      # object holds before the method runs (once for each object, at its first method).
+      def note_called(point)
+        @born[point.self] = true if INITIALIZERS.include?(point.method_id)
+        @held_at_call[point.self] ||= HeldBy.containers_of(point.self)
+      end
+
       # A method of the line returned: note an object Ruby's own constructor made, or a container
       # a method gave back from what its object holds.
       def note_returned(point)
         if point.event == :return && !point.path.start_with?("<internal:")
-          value = point.return_value
-          @held[value] = true if LITERAL_KINDS.any? { |kind| value.is_a?(kind) } && HeldBy.holds?(point.self, value)
+          @held[point.return_value] = true if @held_at_call[point.self]&.key?(point.return_value)
         elsif CONSTRUCTORS.include?(point.method_id)
           @born[point.return_value] = true
         end
