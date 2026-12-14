@@ -151,4 +151,52 @@ class TestIRParity < Minitest::Test
     refute Parity.even?(var_ref(:x)), "not proved even is not the same as proved odd"
     refute Parity.even?(int(41))
   end
+
+  # Taking the odd one out of a number leaves it even: `x - (x % 2)` and `x & -2` are the two
+  # ways a game rounds a column down to a pair.
+  def test_a_number_rounded_down_to_a_pair_is_even
+    column = var_ref(:column)
+    assert_even binop(:-, column, binop(:%, column, int(2)))
+    assert_even binop(:&, column, int(-2))
+    assert_even binop(:&, int(-2), column)
+  end
+
+  # The near misses: another number taken off, another number remaindered, or a mask that keeps
+  # the lowest bit.
+  def test_a_number_rounded_wrongly_is_unknown
+    column = var_ref(:column)
+    assert_unknown binop(:-, column, binop(:%, var_ref(:other), int(2)))
+    assert_unknown binop(:-, column, binop(:%, column, int(3)))
+    assert_unknown binop(:-, binop(:%, column, int(2)), column)
+    assert_unknown binop(:&, column, int(-3))
+    assert_unknown binop(:&, column, int(1))
+  end
+
+  # A number the compiler kept in a variable of its own is even where everything stored in it is.
+  def test_a_kept_variable_is_even_where_each_store_into_it_is
+    reading = var_ref(:__kept_1)
+    program(set(:__kept_1, binop(:*, var_ref(:pairs), int(2))),
+            set(:__kept_1, int(40)),
+            blit(:letter, reading, int(0)))
+
+    assert_even reading
+  end
+
+  # The near misses: one odd store, one unknown store, a variable that stores itself, a name the
+  # game chose, and a variable nothing stores in.
+  def test_a_kept_variable_is_unknown_where_any_store_into_it_may_be_odd
+    odd = var_ref(:__kept_1)
+    unknown = var_ref(:__kept_2)
+    counter = var_ref(:__kept_3)
+    named = var_ref(:column)
+    unset = var_ref(:__kept_4)
+    program(set(:__kept_1, int(40)), set(:__kept_1, int(41)),
+            set(:__kept_2, var_ref(:margin)),
+            set(:__kept_3, binop(:+, counter, int(2))), set(:column, int(40)),
+            blit(:letter, odd, int(0)), blit(:letter, unknown, int(0)),
+            blit(:letter, counter, int(0)), blit(:letter, named, int(0)),
+            blit(:letter, unset, int(0)))
+
+    [odd, unknown, counter, named, unset].each { |value| assert_unknown value }
+  end
 end

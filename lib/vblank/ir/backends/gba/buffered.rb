@@ -1205,7 +1205,8 @@ module VBlank
 
           def refuse_odd_blit_column!(node)
             column = @primitives.const_int(node.x)
-            found = column ? "This picture starts at column #{column}." : "The game works this column out as it runs."
+            found = column ? "The picture :#{node.name} starts at column #{column}." :
+                             "The game works out the column of the picture :#{node.name} as it runs."
             fix = column ? "Move the picture one pixel." : "Work the column out as an even number. Multiply it by 2."
             raise LoweringError,
                   "On the tear-free screen (`tear_free: true`), a picture must start at an even " \

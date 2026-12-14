@@ -1829,6 +1829,13 @@ module VBlank
       hidden_variable(:parameter, like: like).tap { |copy| (@field_copies ||= []) << copy.name }
     end
 
+    # Notes that the parameter copy +name+ holds a number proved even, which it is given once
+    # and the method never changes: a column read from it is a pair of pixels (IR::Parity).
+    def note_even_copy(name) = (@even_copies ||= Set.new) << name
+
+    # The parameter copies noted even, for IR::Parity.even?.
+    def even_copies = @even_copies ||= Set.new
+
     # A hidden variable that keeps the number a local of game code was given, on the plain Ruby
     # compiler (RubyCompiler::Kinds::Variable.made), noted as a parameter's copy is: left out where it
     # is written once and read before the number it copied can change.

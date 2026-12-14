@@ -411,7 +411,7 @@ module VBlank
       end
 
       # Is +column+, a written number or a number the game works out, even whatever the game works out?
-      def column_proved_even?(column) = column.is_a?(Integer) ? column.even? : IR::Parity.even?(column.node)
+      def column_proved_even?(column) = column.is_a?(Integer) ? column.even? : IR::Parity.even?(column.node, kept_even: even_copies)
 
       # The routine that draws one of +poses+ by DIGIT_SHOWN at DIGIT_COLUMN, DIGIT_ROW, declared
       # the first time a number in +font+ needs it. A number drawn inside an area gets a routine of

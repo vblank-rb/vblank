@@ -198,6 +198,22 @@ module VBlank
       # This tree's own table. Read it through #fonts, which starts from the top whatever
       # node you are holding.
       def font_table = @font_table ||= FontTable.of(self)
+
+      # The values every `set` of a kept variable (Build::KEPT_VARIABLE_PREFIX) gives, by the
+      # variable's name, for the whole program: what Parity asks of a column the game kept in one.
+      # Read it through #root, as with #fonts.
+      def kept_variable_sets
+        return @kept_variable_sets if @kept_variable_sets
+
+        sets = walk.each_with_object(Hash.new { |found, name| found[name] = [] }) do |node, found|
+          next unless node.kind == :set && node.var.to_s.start_with?(Build::KEPT_VARIABLE_PREFIX)
+
+          found[node.var.to_sym] << node.value
+        end
+        # Kept only once the program is written: before that, statements are still being added.
+        @written ? @kept_variable_sets = sets : sets
+      end
+
       def category = self.class.category || :unknown
       def value? = category == :value
       def control? = category == :control
