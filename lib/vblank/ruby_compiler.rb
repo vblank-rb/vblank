@@ -38,6 +38,8 @@ require_relative "ruby_compiler/unpacking_handles" # What an unpacking routine m
 require_relative "ruby_compiler/reading_verbs"    # The verbs that go on reading a number setup hands them
 require_relative "ruby_compiler/kept_places"      # The places of the plain numbers a save record keeps
 require_relative "ruby_compiler/initialize_watch"  # The traces that tell which objects setup made
+require_relative "ruby_compiler/memo_slots"        # What a scene's initialize put in a slot a helper keeps
+require_relative "ruby_compiler/self_registration"  # Whether an object's class stores self in its own initialize
 require_relative "ruby_compiler/loop_places"      # What a `repeat`'s number is known to be, where its block reads an Array
 require_relative "ruby_compiler/per_frame_verbs"  # The builder of a game built on the compiler
 require_relative "ruby_compiler/calls"            # A call per-frame code makes, run for real

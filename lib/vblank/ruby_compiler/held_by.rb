@@ -73,18 +73,65 @@ module VBlank
         end
       end
 
+      # Every class and module a file the game wrote defines, found through the constants of
+      # Object and then those nested in each (`Game::Art::Cache`), none twice. The block is
+      # given a file's path, as for #game_constant_names. Only the main Ractor lists constants
+      # (see above).
+      def self.game_modules(&game_file)
+        return [] unless Ractor.main?
+
+        found = {}.compare_by_identity
+        waiting = game_constant_names(&game_file).filter_map { |name| module_named(Object, name) }
+        until waiting.empty?
+          owner = waiting.shift
+          next if found.key?(owner)
+
+          found[owner] = true
+          Module.instance_method(:constants).bind_call(owner, false).each do |name|
+            nested = module_named(owner, name)
+            file = owner.const_source_location(name)&.first
+            waiting << nested if nested && game_file?(file) && game_file.call(file)
+          end
+        end
+        found.keys
+      end
+
+      # The class or module +owner+ holds in the constant +name+, or nil for anything else or an
+      # autoload that is not loaded yet (22622, above).
+      def self.module_named(owner, name)
+        return nil if Module.instance_method(:autoload?).bind_call(owner, name, false)
+
+        value = Module.instance_method(:const_get).bind_call(owner, name, false)
+        value if Module === value
+      rescue Ractor::IsolationError, NameError
+        nil
+      end
+      private_class_method :module_named
+
       # The globals a game or a library made with a name of its own. Ruby's own globals are left
       # alone: some do work when read (`$FILENAME` opens the first file named on the command line).
       # Only the main Ractor may read a global.
       def self.globals(found)
-        Kernel.global_variables.each do |name|
-          next unless /\A\$[A-Za-z_]\w*\z/.match?(name) && !RUBY_GLOBALS.include?(name)
-
-          # `defined?` names a global, never a constant: no autoload is asked (22622).
-          keep(found) { TOPLEVEL_BINDING.eval("defined?(#{name}) ? #{name} : nil") } # defined?: an unset global warns
-        end
+        global_names.each { |name| keep(found) { global_value(name) } }
       end
       private_class_method :globals
+
+      # The names of the globals a game or a library made, as #globals leaves them.
+      def self.global_names
+        Kernel.global_variables.select { |name| /\A\$[A-Za-z_]\w*\z/.match?(name) && !RUBY_GLOBALS.include?(name) }
+      end
+
+      # What the global +name+ holds, nil where it is not set. `defined?` names a global, never a
+      # constant: no autoload is asked (22622). An unset global warns when it is read, and
+      # `defined?` does not.
+      #
+      # Asked of a binding of this file's own, never TOPLEVEL_BINDING: a game written as the main
+      # script has that one among the locals around its block, and an `eval` run on it would look
+      # like a change the game made to them (OutsideState).
+      def self.global_value(name) = GLOBAL_READER.eval("defined?(#{name}) ? #{name} : nil")
+
+      GLOBAL_READER = Object.new.instance_eval { binding }
+      private_constant :GLOBAL_READER
 
       # The globals named like a user's but made by Ruby.
       RUBY_GLOBALS = %i[$FILENAME $PROGRAM_NAME $stdin $stdout $stderr $LOAD_PATH $LOADED_FEATURES $DEBUG
@@ -92,8 +139,8 @@ module VBlank
       private_constant :RUBY_GLOBALS
 
       # What a line can reach before it runs, from outside the line: the globals, the locals of
-      # +binding+ (the game block's, and the code around it), and what the +constant_names+ hold, and
-      # the classes among them keep in a constant or a class-level variable, kept to the Arrays,
+      # +binding+ (the game block's, and the code around it), and what the +constant_names+ hold,
+      # and the classes among them keep in a constant or a class-level variable, kept to the Arrays,
       # Hashes, Strings and Ranges. Only those values are noted, as a table by identity: nothing
       # they hold is walked, so a long Array costs no more than a short one.
       def self.reachable_before(binding, constant_names)

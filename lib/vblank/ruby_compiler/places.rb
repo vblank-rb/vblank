@@ -1223,8 +1223,16 @@ module VBlank
         root = owning_root(object)
         return root_part_owners(root, place, array: false) if root
 
-        @builder.note_unplaced_part(place, SetupParts::Unknown.new(words: "where setup makes a field the game changes (`#{name}`)",
-                                                                   fix: "To fix this, keep the object in one local of the game block."))
+        kept_in = slot_keeping(object)
+        words = "where setup makes a field the game changes (`#{name}`)"
+        words += ", of an object kept in #{kept_in}" if kept_in
+        fix = if kept_in
+                "To fix this, make the object in setup, in a local of the game block, or do not change its fields. " \
+                  "`start_over` cannot tell whether making the scene again gives a new object or hands back the one kept there."
+              else
+                "To fix this, keep the object in one local of the game block."
+              end
+        @builder.note_unplaced_part(place, SetupParts::Unknown.new(words: words, fix: fix))
         []
       end
 
@@ -1299,7 +1307,7 @@ module VBlank
         @rivals_started ||= {}.compare_by_identity
         rivals = [*@builder.scene_object_given.values.flatten,
                   *rival_locals(owned.roots, owned.index),
-                  *class_state_objects(owned.roots),
+                  *class_state_objects(owned.roots), *objects_kept_by_scenes,
                   *builder_parts.map { |_name, part| part }, *@made.map(&:first),
                   *@block_selves.reject { |each| owned.index[each].is_a?(OwningRoot) }]
         rivals.reject! { |each| @rivals_started.key?(each) }
@@ -1380,6 +1388,35 @@ module VBlank
         made.key?(captured.receiver) || (root.scene && captured.receiver.equal?(root.scene))
       end
 
+      # What the scenes' `initialize` made that a slot outside them still holds and that the
+      # object's class did not store itself into (MemoSlots, SelfRegistration): it may be a memo
+      # a helper keeps, which making the scene again in Ruby hands back, so `start_over` cannot
+      # put it back and it is no part of the scene.
+      def objects_kept_by_scenes = @builder.scene_object_kept.values.flatten.map(&:object)
+
+      # The slot that keeps +object+, or what it is reached from, as a person would name it, or nil
+      # where none does. Asked where a refusal is written, so the walk is paid only then.
+      def slot_keeping(object)
+        @builder.scene_object_kept.each_value do |gains|
+          gains.each { |gain| return gain.words if reached_from?(gain.object, object) }
+        end
+        nil
+      end
+
+      def reached_from?(start, target)
+        seen = {}.compare_by_identity
+        queue = [start]
+        until queue.empty?
+          each = queue.shift
+          next if seen.key?(each) || unchanging?(each) || each.is_a?(Module)
+          return true if Places.same?(each, target)
+
+          seen[each] = true
+          each_part(each, held_copy(each, copy: false)) { |_step, part| queue << part unless unchanging?(part) }
+        end
+        false
+      end
+
       # What the classes of the roots (and of what they reach) hold in their own fields and class variables, which every
       # object of the class shares. Only the roots' own classes are looked at.
       def class_state_objects(roots)
@@ -1423,7 +1460,7 @@ module VBlank
         roots
       end
       private :owning_root, :owned_index, :index_owned_roots, :rival_reached, :reach_from_rivals, :index_owned_by, :owning_roots,
-              :rival_locals, :class_state_objects, :made_by?
+              :rival_locals, :class_state_objects, :objects_kept_by_scenes, :slot_keeping, :reached_from?, :made_by?
 
       # The parts +root+ (an OwningRoot) belongs to: its scene's, or those of the line of the game block that makes it.
       def root_part_owners(root, place, array:)

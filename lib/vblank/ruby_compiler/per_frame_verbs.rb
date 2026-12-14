@@ -98,8 +98,12 @@ module VBlank
         @ruby_compiler_scene_ran ||= hidden_variable(:scene_ran)
         owners = [name, *part_owners_here].uniq
         initialized = []
+        slots_before = MemoSlots.now(game_modules_with_slots)
         made = in_scene_of_class(scene_class, name) { recording_initialized(initialized) { scene_class.new_in_game(self, *given, **given_keywords) } }
         scene_object_made[made] = initialized
+        slots_after = MemoSlots.now(game_modules_with_slots)
+        scene_object_kept[made] = unsure_whether_kept(slots_before, slots_after, initialized)
+        note_arrays_appended_by_scene(slots_after.appended_since(slots_before))
         @ruby_compiler_places.note_block_self(made)
         scene_objects[made] = name
         scene_object_owners[made] = owners
@@ -135,6 +139,41 @@ module VBlank
       # did. An object it reaches that is not among them was made elsewhere (a class's field, a
       # default argument), so it is not the scene's to put back (Places#index_owning_roots).
       def scene_object_made = @ruby_compiler_scene_object_made ||= {}.compare_by_identity
+
+      # What a scene's `initialize` put in a slot that outlives the scene (MemoSlots), by the
+      # scene object: what a helper keeps for itself, which making the scene again in Ruby hands
+      # back, and that `start_over` does not put back.
+      def scene_object_kept = @ruby_compiler_scene_object_kept ||= {}.compare_by_identity
+
+      # What a scene's `initialize` made that a slot outside the scene still holds, unless the
+      # object's class stored `self` into every such slot in its own `initialize`
+      # (SelfRegistration).
+      # Of what is left, `start_over` cannot tell whether making the scene again gives a new object
+      # or hands back the one kept there. The class's `initialize` is read only where a slot that
+      # changed reaches something the scene made.
+      def unsure_whether_kept(slots_before, slots_after, initialized)
+        made = {}.compare_by_identity
+        initialized.each { |object| made[object] = true }
+        slots_after.reaching(made, slots_before).reject do |gain|
+          SelfRegistration.registered_in_all?(gain.object, gain.slots)
+        end
+      end
+
+      # Notes that an Array a class keeps grew while a scene's `initialize` ran. Ruby adds an entry
+      # each time the scene is made, and the console does not, so a `start_over` is refused here.
+      def note_arrays_appended_by_scene(listed)
+        place = Messages::AuthorSource.author_file_and_line
+        listed.each do |each|
+          words = "where a scene's setup adds to an Array a class keeps (#{each.words}), which Ruby does again each time the scene is made"
+          note_unplaced_part(place, SetupParts::Unknown.new(words: words, fix: "To fix this, make the list in the scene, or add to it outside `initialize`."))
+        end
+      end
+
+      # The classes and modules of the game, whose variables and constants MemoSlots reads. Found
+      # once for a build: a class the game makes while it builds is not among them.
+      def game_modules_with_slots
+        @ruby_compiler_game_modules ||= HeldBy.game_modules { |file| RubyCompiler.game_code_path?(file) }
+      end
 
       # Every object whose `initialize` ran while the game's block did, scenes' included: what a
       # line of the game block made, as against what a class's field or a constant held before the

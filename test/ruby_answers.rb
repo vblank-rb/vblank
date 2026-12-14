@@ -143,7 +143,7 @@ module RubyAnswers
       @created_into = created
       made = name.new_in_game(self, *given, **settings)
       @created_into = outer
-      (@scene_roots ||= {}.compare_by_identity)[made] = Root.new(created: created, handed: given + settings.values)
+      (@scene_roots ||= {}.compare_by_identity)[made] = Root.new(created: created, kind: name, given: given, settings: settings)
       (@part_scenes ||= Hash.new { |parts, part| parts[part] = [] })[@part_open] << made if @part_open
       made
     end
@@ -154,11 +154,19 @@ module RubyAnswers
       @created_into = (@part_created ||= Hash.new { |parts, part| parts[part] = [] })[name]
     end
 
-    # VBlank's `start_over` of a scene object, or of a part, which puts back what it made: the instance variables of
-    # each object its `initialize` made, and the Arrays only those hold, as they were when setup ended. An object that
-    # something else reaches, or that the game handed in, is left alone.
+    # VBlank's `start_over` of a scene object, or of a part. A scene is made again as Ruby makes
+    # it: its class's `new`, given what the `scene` line gave. Whatever the scene's `initialize`
+    # hands back, a memo's object or an entry in a class's list, is then what Ruby says it is,
+    # with nothing looked for. The scene object the game holds takes the new object's place: it
+    # holds what the new one holds.
+    #
+    # A part also puts back what the game's block made in it: the instance variables of each object
+    # made, and the Arrays only those hold, as they were when setup ended. An object that something
+    # else reaches, or that the game handed in, is left alone.
     def start_over(*names)
-      owned = names.flat_map { |name| name.is_a?(Symbol) ? owned_by_part(name) : owned_by_scene(name) }
+      names.each { |name| remake_scene(name) unless name.is_a?(Symbol) }
+      names.grep(Symbol).each { |name| @part_scenes&.fetch(name, nil)&.each { |scene| remake_scene(scene) } }
+      owned = names.grep(Symbol).flat_map { |name| owned_by_part(name) }
       owned.each do |object|
         state = @starts.fetch(object)
         state.fetch(:ivars).each { |ivar, value| object.instance_variable_set(ivar, value) } # rubocop:disable VBlank/ReachAround -- putting back whatever the object held
@@ -167,18 +175,79 @@ module RubyAnswers
       end
     end
 
-    # What a scene made (+created+: the objects whose `initialize` ran while it was made) and what the game handed it.
-    Root = Data.define(:created, :handed)
+    # What a scene made (+created+: the objects whose
+    # `initialize` ran while it was made), its class (+kind+) and what the `scene` line gave it,
+    # which makes it again.
+    Root = Data.define(:created, :kind, :given, :settings) do
+      def handed = given + settings.values
+    end
+
+    # Makes +scene+ again, as Ruby does: its class's `new`, given what the `scene` line gave.
+    # Whatever `initialize` hands back (a memo's object) or adds to (a class's list) is then what
+    # Ruby says it is, with nothing looked for.
+    #
+    # The scene object and the helpers it holds keep their identity, as `start_over` keeps them on
+    # the console, where a part of the game that holds one sees it put back. So each takes what the
+    # new one holds (#take_over).
+    private def remake_scene(scene)
+      root = @scene_roots.fetch(scene)
+      # A routine the new scene declares (`game.func`) is the old one's, which the old objects run.
+      funcs = @funcs.dup
+      fresh = root.kind.new_in_game(self, *root.given, **root.settings)
+      @funcs = funcs
+      take_over(scene, fresh, {}.compare_by_identity)
+    end
+
+    # Gives +old+ what +fresh+ holds, variable by variable. An object that is the same in both is
+    # left as it is, which is a memo handed back. Two objects of one kind are one object whose
+    # variables are put back, the same way down; any other value is replaced.
+    #
+    # Old and new objects are paired by position: the variable they are held in, or the place in
+    # an Array. That keeps each object's identity, as `start_over` does on the console, and it
+    # breaks where the scene points two of its variables at one object and the game moved one of
+    # them, since the new objects pair by variable and not by what the old ones were. The build
+    # refuses the shapes where the identity would matter, so no case plays them.
+    private def take_over(old, fresh, seen)
+      return if old.equal?(fresh) || seen.key?(old)
+
+      seen[old] = true
+      case old
+      when Array then old.replace(fresh.each_with_index.map { |now, at| at < old.size ? settled_value(old[at], now, seen) : now })
+      when Struct then old.each_pair { |member, was| old[member] = settled_value(was, fresh[member], seen) }
+      end
+      (old.instance_variables - fresh.instance_variables).each { |ivar| old.remove_instance_variable(ivar) }
+      fresh.instance_variables.each do |ivar|
+        old.instance_variable_set(ivar, settled_value(old.instance_variable_get(ivar), fresh.instance_variable_get(ivar), seen)) # rubocop:disable VBlank/ReachAround -- putting back whatever the object held
+      end
+    end
+
+    # What +old+ holds once the new +fresh+ is taken in: +old+ itself where the two are objects of
+    # one kind, and +fresh+ else. A block written on the same line is the old one, which runs on the
+    # old objects.
+    private def settled_value(old, fresh, seen)
+      return old if old.is_a?(Proc) && fresh.is_a?(Proc) && old.source_location == fresh.source_location
+      return fresh unless mergeable?(old, fresh)
+
+      take_over(old, fresh, seen)
+      old
+    end
+
+    private def mergeable?(old, fresh)
+      !old.equal?(fresh) && old.class.equal?(fresh.class) && !old.frozen? &&
+        !(old.is_a?(Module) || old.is_a?(Proc) || old.is_a?(Hash) || old.is_a?(String) || old.is_a?(Numeric) || old.is_a?(Symbol))
+    end
 
     # The end of setup: what every object a root made holds is kept, for the roots to be put back to.
     private def keep_starts
       roots = [*(@scene_roots || {}).values.map(&:created), *(@part_created || {}).values]
       @owned = {}.compare_by_identity
       @starts = {}.compare_by_identity
-      roots.each do |created|
+      (@part_created || {}).values.each do |created|
         others = reached(roots.reject { |each| each.equal?(created) }.flatten)
         handed = reached((@scene_roots || {}).values.select { |root| root.created.equal?(created) }.flat_map(&:handed))
-        mine = reached(created).reject { |object| object.frozen? || others.any? { |each| each.equal?(object) } || handed.any? { |each| each.equal?(object) } }
+        mine = reached(created).reject do |object|
+          object.frozen? || others.any? { |each| each.equal?(object) } || handed.any? { |each| each.equal?(object) }
+        end
         mine = mine.select { |object| created.any? { |each| each.equal?(object) } || object.is_a?(Array) }
         @owned[created] = mine
         mine.each { |object| @starts[object] = state_of(object) }
@@ -192,10 +261,8 @@ module RubyAnswers
       state
     end
 
-    private def owned_by_scene(scene) = @owned.fetch(@scene_roots.fetch(scene).created)
-
     private def owned_by_part(name)
-      [*(@part_created&.key?(name) ? @owned.fetch(@part_created.fetch(name)) : []), *(@part_scenes&.key?(name) ? @part_scenes.fetch(name).flat_map { |scene| owned_by_scene(scene) } : [])]
+      @part_created&.key?(name) ? @owned.fetch(@part_created.fetch(name)) : []
     end
 
     # Every object of the game's own that +roots+ reach through instance variables, Struct members
