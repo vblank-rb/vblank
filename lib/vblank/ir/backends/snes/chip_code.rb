@@ -44,7 +44,7 @@ module VBlank
 
           STATEMENT_KINDS = %i[
             set add sub copy if repeat call negate abs negate_abs clamp list_set list_push list_drop list_fill
-            list_copy draw_column_at
+            list_copy draw_column_at stop
           ].freeze
 
           def emit_statement(node)
@@ -66,6 +66,7 @@ module VBlank
             when :list_fill then emit_list_fill(node)
             when :list_copy then emit_list_copy(node)
             when :draw_column_at then emit_draw_column_at(node)
+            when :stop then emit_stop(node)
             else raise LoweringError, "the chip has no writer for #{node.kind.inspect}"
             end
           end
@@ -163,6 +164,7 @@ module VBlank
             @far_branches = {} # a branch's number, for each that a short branch cannot reach
             @routines.each { |name| named_in(routines_from(name)).each { |variable| place_of(variable, variable_copy: true) } }
             paint_places if @routines.any? { |name| paints?(name) }
+            place_of(:stop_message, bytes: 2) if @routines.any? { |name| stops?(name) }
             return unless @routines.any? { |name| faults?(name) }
 
             place_of(:fault_list, bytes: 2)
@@ -176,6 +178,13 @@ module VBlank
 
           # Whether it can stop the game the second way or the third, so the console has to ask which.
           def faults_at_ends?(name) = statements_of(routines_from(name)).any? { |node| ENDS_LIST_KINDS.include?(node.kind) }
+
+          # Whether a run of +name+ can stop the game with a message (IR stop).
+          def stops?(name) = statements_of(routines_from(name)).any? { |node| node.kind == :stop }
+
+          # Where the chip leaves which message stopped the game: the message's number and one more,
+          # so that nought is no stop.
+          def stop_place = @places.fetch(:stop_message)
 
           # Whether a run of +name+ paints the screen (draw_column_at), so the console hands the chip
           # what it keeps of the painted screen and takes back what the chip changed of it.
@@ -553,6 +562,18 @@ module VBlank
           def emit_clamp(node)
             value(Build.clamped(Build.var_ref(node.var), node.min, node.max))
             store(node.var)
+          end
+
+          # --- stopping ---
+
+          # Reference#exec_stop. The chip cannot stop the game, so it leaves the message's number
+          # for the console (Lowering::Chip#emit_chip_stop_check) and stops where it stands, however
+          # deep in its calls. The interpreter fills a message with numbers its line held. A
+          # cartridge keeps only which message it was, so the chip does not work those numbers out.
+          def emit_stop(node)
+            load_half(@plan.stop_number(node) + 1, 0)
+            @gsu.sm(stop_place, 0)
+            @gsu.stop
           end
 
           # --- a picture's column ---

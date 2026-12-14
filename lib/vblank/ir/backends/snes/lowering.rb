@@ -1612,33 +1612,35 @@ module VBlank
           # A full pool told to stop (Reference#exec_stop_full): its capacity and its name's number
           # into FAULT, no list, for the reader to word as the interpreter does (CartridgeFaults::STOP_FULL).
           def emit_stop_full(node)
-            fault = @memory[Runtime::Frame::FAULT]
-            [[Runtime::Frame::FAULT_LIST, 0], [Runtime::Frame::FAULT_FIRST, node.capacity],
-             [Runtime::Frame::FAULT_SECOND, @plan.stop_full_number(node)]].each do |at, number|
-              [[number & 0xFFFF, at], [number >> 16, at + 2]].each do |half, place|
-                next @asm.stz(@asm.abs(fault + place)) if half.zero?
-
-                @asm.lda(half)
-                @asm.sta(@asm.abs(fault + place))
-              end
-            end
+            emit_fault_number(Runtime::Frame::FAULT_LIST, 0)
+            emit_fault_number(Runtime::Frame::FAULT_FIRST, node.capacity)
+            emit_fault_number(Runtime::Frame::FAULT_SECOND, @plan.stop_full_number(node))
             @asm.lda(Runtime::Frame::STOP_FULL)
             @asm.jml(@asm.long("rt_fault"))
+          end
+
+          # The 32-bit +number+ into the word +at+ of FAULT, a half at a time.
+          def emit_fault_number(at, number)
+            fault = @memory[Runtime::Frame::FAULT]
+            [[number & 0xFFFF, at], [number >> 16, at + 2]].each do |half, place|
+              next @asm.stz(@asm.abs(fault + place)) if half.zero?
+
+              @asm.lda(half)
+              @asm.sta(@asm.abs(fault + place))
+            end
           end
 
           # The game stops with a message (Reference#exec_stop): no list, and the message's number
           # into FAULT for the reader to word as the interpreter does (CartridgeFaults::STOPPED).
           def emit_stop(node)
-            fault = @memory[Runtime::Frame::FAULT]
-            [[Runtime::Frame::FAULT_LIST, 0], [Runtime::Frame::FAULT_FIRST, @plan.stop_number(node)],
-             [Runtime::Frame::FAULT_SECOND, 0]].each do |at, number|
-              [[number & 0xFFFF, at], [number >> 16, at + 2]].each do |half, place|
-                next @asm.stz(@asm.abs(fault + place)) if half.zero?
+            emit_fault_number(Runtime::Frame::FAULT_FIRST, @plan.stop_number(node))
+            emit_stopped_fault
+          end
 
-                @asm.lda(half)
-                @asm.sta(@asm.abs(fault + place))
-              end
-            end
+          # The game stops on the message whose number is in FAULT already.
+          def emit_stopped_fault
+            emit_fault_number(Runtime::Frame::FAULT_LIST, 0)
+            emit_fault_number(Runtime::Frame::FAULT_SECOND, 0)
             @asm.lda(Runtime::Frame::STOPPED)
             @asm.jml(@asm.long("rt_fault"))
           end

@@ -404,6 +404,47 @@ class TestSNESOnChip < Minitest::Test
     assert_match(/index 2 is out of range for list :cells/, error.message)
   end
 
+  # The words the cartridge itself stops +game+ with, played with no interpreter beside it: a
+  # checked run would pass on the interpreter's stop alone.
+  private def cartridge_stop_words(game)
+    assert_raises(VBlank::IR::ProgramError) { SNES::HeadlessRun.new.run(superfx_program(game), frames: 8) }.message
+  end
+
+  # A `raise` in a loop, in a routine that the chip's routine calls, stops the game in the words
+  # of the `raise` that ran, not those of the one before it.
+  def test_a_raise_in_a_routine_called_on_the_chip_stops_the_game
+    game = superfx_game("CHIP RAISE") do
+      at = var :at, 0
+      func(:check, on_chip: true) do
+        repeat(2) do
+          raise "the walk went back" if at < 0
+          raise "the walk left the map" if at == 3
+        end
+      end
+      func(:walk, on_chip: true) { call :check }
+      game_loop do
+        at += 1
+        call :walk
+      end
+    end
+
+    assert_match(/the walk left the map/, cartridge_stop_words(game))
+  end
+
+  def test_a_fraction_divided_by_nought_on_the_chip_stops_the_game
+    game = superfx_game("CHIP NOUGHT") do
+      at = var :at, 2
+      got = var :got, 0
+      func(:share, on_chip: true) { got = (96 / (at + 0.0)).to_i }
+      game_loop do
+        call :share
+        at -= 1
+      end
+    end
+
+    assert_match(/divides a fraction by 0/, cartridge_stop_words(game))
+  end
+
   # Items added at the back on the chip until each list is full, then taken from the back until it
   # is empty, over and over: narrow slots keep their low bits and read back with their sign, and
   # the 65816 reads what the chip left.

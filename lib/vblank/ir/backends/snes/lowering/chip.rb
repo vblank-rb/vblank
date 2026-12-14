@@ -222,12 +222,11 @@ module VBlank
 
             def emit_chip_run(name)
               faults = @chip_code.faults?(name)
+              stops = @chip_code.stops?(name)
               # The chip paints what nothing writes down: a clear deferred is made first (RepeatLog).
               call_routine("rt_paint_at_once") if @chip_code.paints?(name)
-              if faults
-                @asm.lda(0)
-                @asm.sta(@asm.long(chip_ram_address(@chip_code.fault_list_place)))
-              end
+              emit_chip_word_cleared(@chip_code.fault_list_place) if faults
+              emit_chip_word_cleared(@chip_code.stop_place) if stops
               @chip_code.variables_sent(name).product(HALVES).each do |(variable, at), half|
                 @asm.lda(at_place(place_of(variable) + half))
                 @asm.sta(@asm.long(chip_ram_address(at) + half))
@@ -243,6 +242,27 @@ module VBlank
               end
               emit_paint_taken_from_chip if paints
               emit_chip_fault_check(name) if faults
+              emit_chip_stop_check if stops
+            end
+
+            # A stop the chip reached (IR stop) stops the game here, as one the console reaches does
+            # (Lowering#emit_stop).
+            def emit_chip_stop_check
+              fine = fresh("chip_no_stop")
+              @asm.lda(@asm.long(chip_ram_address(@chip_code.stop_place)))
+              @asm.beq(fine)
+              @asm.dec
+              number = @memory[Runtime::Frame::FAULT] + Runtime::Frame::FAULT_FIRST
+              @asm.sta(@asm.abs(number))
+              @asm.stz(@asm.abs(number + 2))
+              emit_stopped_fault
+              @asm.label(fine)
+            end
+
+            # The 16-bit word at +at+ of the chip's RAM made nought before a run.
+            def emit_chip_word_cleared(at)
+              @asm.lda(0)
+              @asm.sta(@asm.long(chip_ram_address(at)))
             end
 
             # A run that paints plots (Runtime::ChipColumns), so the chip is told how the picture it
