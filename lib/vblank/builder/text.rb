@@ -236,7 +236,7 @@ module VBlank
 
         refuse_missing_color!("draw_text", color)
         colors = text_colors!(color, showing)
-        chosen = IR::FontTable.of(@program).get(font) # fail early with a friendly error on an unknown font name
+        chosen = font_table.get(font) # fail early with a friendly error on an unknown font name
         refuse_missing_characters!(text, chosen, font)
         if column_worked_out?(x, y, within, colors, showing)
           return draw_text_at_worked_out_column(text, x, y, colors.first, font)
@@ -309,7 +309,7 @@ module VBlank
         end
 
         refuse_missing_color!("draw_number", color)
-        chosen = IR::FontTable.of(@program).get(font)
+        chosen = font_table.get(font)
         if column_worked_out?(x, y, within, [color], nil)
           return draw_number_at_worked_out_column(value, x, y, color, digits, font, leading_zeros)
         end
@@ -365,7 +365,7 @@ module VBlank
       def draw_text_with_numbers(text, x, y, color, font:, within:, digits:)
         refuse_text_with_numbers!("a pair of colours") if color.is_a?(Array)
         refuse_text_with_numbers!("a font made of pictures") if picture_font?(font) || lettering_font?(font)
-        chosen = IR::FontTable.of(@program).get(font)
+        chosen = font_table.get(font)
         widths = text.parts.map { |part| part.is_a?(String) ? chosen.text_width(part) : (digits * chosen.cell_w) - chosen.spacing }
         at = column_for(x, widths.sum + (chosen.spacing * (widths.length - 1)), within, "draw_text")
         text.parts.zip(widths).each do |part, width|
@@ -385,7 +385,7 @@ module VBlank
       end
 
       # The font a name means: a font of the game's own pictures, else a font of glyphs.
-      def font_named(name) = @picture_fonts[name] || @lettering_fonts[name]&.metrics || IR::FontTable.of(@program).get(name)
+      def font_named(name) = @picture_fonts[name] || @lettering_fonts[name]&.metrics || font_table.get(name)
 
       def refuse_missing_color!(verb, color)
         return unless color.nil?
@@ -414,7 +414,13 @@ module VBlank
       def declare_font(name, font)
         refuse_font_name_taken!(name)
         record(Build.font(name, font))
+        font_table.add(name, font)
       end
+
+      # Which font a name means in the program being written. Found once, on the first ask, and
+      # then kept current by #declare_font, the only place that puts a font in the tree, so a
+      # text line does not walk the whole tree to look its font up.
+      def font_table = @font_table ||= IR::FontTable.of(@program)
 
       # The colours the text can be drawn in, always as a list. One colour needs nothing
       # to choose between; two need a test, so a pair without `showing:` is refused
@@ -533,7 +539,7 @@ module VBlank
                                "and one color with no showing:, because the words are not known until the game runs."
         end
 
-        IR::FontTable.of(@program).get(font) # fail early with a friendly error on an unknown font name
+        font_table.get(font) # fail early with a friendly error on an unknown font name
         start = from || 0
         letters = length || (list.length - start)
         @list_texts ||= {}
@@ -596,7 +602,7 @@ module VBlank
       # column step is the chosen font's cell width, so a narrower font packs tighter.
       def draw_fixed_number(number, x, y, color, digits, font, leading_zeros)
         text = leading_zeros ? number.to_s.rjust(digits, "0") : number.to_s
-        col = [digits - text.length, 0].max * IR::FontTable.of(@program).get(font).cell_w
+        col = [digits - text.length, 0].max * font_table.get(font).cell_w
         record(Build.draw_text(text, x + col, y, color, font: font))
       end
 
@@ -621,7 +627,7 @@ module VBlank
         started = step_variable(:number_started).name unless leading_zeros
         store!(started, 0) unless leading_zeros
 
-        cell = IR::FontTable.of(@program).get(font).cell_w
+        cell = font_table.get(font).cell_w
         digits.times do |i|
           place = 10**(digits - 1 - i)
           store!(digit, digit_at(source, place))
@@ -725,7 +731,7 @@ module VBlank
       # not there, so a test is what this takes: a test is 0 or 1, and a pair has a
       # 0 and a 1.
       def draw_text_tiled(text, x, y, colors, font, showing)
-        f = IR::FontTable.of(@program).get(font)
+        f = font_table.get(font)
         pose = colors.length == 1 ? Build.int(0) : glyph_color_pose(showing)
         f.each_glyph_x(text) do |ch, dx|
           next if f.glyph_pixels(ch).zero? # a space, or a character the font lacks: nothing to draw
@@ -750,7 +756,7 @@ module VBlank
       # showing the matching glyph for its place in the value — recomputed every frame
       # from the variable, with leading zeros left blank so it reads naturally.
       def draw_number_tiled(value, x, y, color, digits, font, leading_zeros)
-        cell = IR::FontTable.of(@program).get(font).cell_w
+        cell = font_table.get(font).cell_w
         fixed = DSL::Value.fixed_number(value)
         if fixed
           text = leading_zeros ? fixed.to_s.rjust(digits, "0") : fixed.to_s
@@ -823,7 +829,7 @@ module VBlank
       # digit reused across columns (or a repeated letter) is built once.
       def glyph_image(font_name, char, color)
         @glyph_images[[font_name, char, color]] ||= begin
-          font = IR::FontTable.of(@program).get(font_name)
+          font = font_table.get(font_name)
           fits_glyph_tile!(font_name, font)
           data = Array.new(HUD_GLYPH_PX * HUD_GLYPH_PX, Images::TRANSPARENT_PIXEL)
           font.each_pixel(char.to_s) { |dx, dy| data[(dy * HUD_GLYPH_PX) + dx] = color }

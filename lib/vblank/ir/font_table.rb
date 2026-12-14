@@ -41,6 +41,12 @@ module VBlank
         raise ArgumentError, "unknown font #{name.inspect} — the fonts are #{names.join(', ')}"
       end
 
+      # Note a font declared after this table was made, by the builder that put its node in the
+      # tree.
+      def add(name, font)
+        @declared[name] = font
+      end
+
       # Every name this program can draw with: its own first, then the ones that ship.
       def names = @declared.keys + Graphics::Fonts.names
 

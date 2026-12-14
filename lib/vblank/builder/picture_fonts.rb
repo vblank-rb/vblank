@@ -76,7 +76,7 @@ module VBlank
       # One name is one font, of whichever kind: a second `font :hud` is a mistake, and what it
       # would draw with is the first one, which reads as the art being wrong.
       def refuse_font_name_taken!(name)
-        return unless picture_font?(name) || lettering_font?(name) || IR::FontTable.of(@program).declared?(name)
+        return unless picture_font?(name) || lettering_font?(name) || font_table.declared?(name)
 
         raise ArgumentError,
               "font :#{name} is declared twice. Each font needs its own name. To fix this, rename one of them."

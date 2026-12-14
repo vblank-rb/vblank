@@ -104,7 +104,7 @@ module VBlank
       def refuse_unusable_shell_screen!(look, declared)
         where = "shell_screen (#{declared.source})"
         refuse_shell_screen_font_of_pictures!(look.font, where)
-        font = IR::FontTable.of(@program).get(look.font)
+        font = font_table.get(look.font)
         words = [look.title, look.needs, *look.lines.map(&:words)]
         words.each { |each_words| refuse_shell_screen_words!(each_words, font, look.font, where) }
         refuse_shell_screen_not_fitting!(look, font, where)

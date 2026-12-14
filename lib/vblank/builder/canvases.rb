@@ -98,7 +98,7 @@ module VBlank
 
       # The font named +font+.
       # Asked by a `canvas` while it builds its words; documented on `canvas`.
-      def canvas_font(font) = IR::FontTable.of(@program).get(font)  # :nodoc:
+      def canvas_font(font) = font_table.get(font)  # :nodoc:
 
       # A declared picture's size, [width, height].
       # Asked by a `canvas` while it builds its words; documented on `canvas`.
