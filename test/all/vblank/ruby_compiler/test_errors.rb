@@ -210,11 +210,9 @@ class TestErrors < Minitest::Test
     end
   end
 
-  # Ruby asks the class's const_missing, which the compiler does not follow where it walks the
-  # method. A method that reads only what setup holds is run while the game builds (SetupHelpers),
-  # and Ruby's answer is the game's.
-  def test_a_name_a_class_answers_itself_gives_ruby_s_answer
-    agrees("const_missing", reads: %i[m], passes: 2, on: COMPILER) do
+  # Ruby asks the class's const_missing, which the compiler does not follow: refused, never stopped.
+  def test_a_name_a_class_answers_itself_is_refused
+    refused("const_missing", /`ANSWERED` is not part of your game/, on: :compiled) do
       n = 0
       m = 0
       reader = ErrorsAnsweringReader.new

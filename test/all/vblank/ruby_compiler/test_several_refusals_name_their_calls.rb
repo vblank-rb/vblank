@@ -5,10 +5,8 @@ require "ruby_answers"
 
 # A part with two methods whose lines the compiler does not build, each called from the game.
 class SeveralRefusalsPart
-  def initialize = @n = 0
-  def tick = @n += 1
-  def first(text) = text.squeeze.size + @n
-  def second(text) = text.squeeze.size + 1 + @n
+  def first(text) = text.squeeze.size
+  def second(text) = text.squeeze.size + 1
 
   def outer(text) = first(text)
 
@@ -18,14 +16,8 @@ class SeveralRefusalsPart
   end
 
   def inside_block(text)
-    each_twice { |n| return text.squeeze.size + n + @n }
+    each_twice { |n| return text.squeeze.size + n }
   end
-end
-
-# The same method without the field a game changes: setup fixes its answer, so it is run while
-# building.
-class SeveralFixedPart
-  def first(text) = text.squeeze.size
 end
 
 # A build refused on several lines names, for each, the lines of the game that called its method.
@@ -38,7 +30,6 @@ class TestSeveralRefusalsNameTheirCalls < Minitest::Test
         part = SeveralRefusalsPart.new
         m = 0
         game_loop do
-          part.tick
           m += part.outer("aab")
           m += part.second("cc")
         end
@@ -59,7 +50,6 @@ class TestSeveralRefusalsNameTheirCalls < Minitest::Test
           m += part.outer("aab")
         end
         game_loop do
-          part.tick
           m += part.inside_block("cc")
           call :title
         end
@@ -68,14 +58,5 @@ class TestSeveralRefusalsNameTheirCalls < Minitest::Test
 
     assert_match(/\A2 lines of game code cannot run on the console\./, error.message)
     assert_equal 2, error.message.scan(/^Called from /).size, error.message
-  end
-
-  def test_text_squeeze_size_of_a_literal_is_run_while_building_and_agrees_with_ruby
-    agrees("squeeze.size", reads: %i[m], passes: 3, on: COMPILER) do
-      screen :bitmap
-      part = SeveralFixedPart.new
-      m = 0
-      game_loop { m += part.first("aab") }
-    end
   end
 end

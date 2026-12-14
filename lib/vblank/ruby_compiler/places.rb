@@ -879,9 +879,6 @@ module VBlank
         end
       end
 
-      # Does the game change a field of +object+ itself as it plays, one this build knows of?
-      def played_field_of?(object) = played_fields.any? { |held, _name| held.equal?(object) }
-
       # BasicObject's `equal?`, which a game's class cannot answer another way, found once.
       IDENTITY_TEST = Ractor.make_shareable(BasicObject.instance_method(:equal?)) # rubocop:disable VBlank/ReachAround -- which object it is, whatever the game's class says
 

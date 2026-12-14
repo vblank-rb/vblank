@@ -31,7 +31,6 @@ module VBlank
       include Procs
       include OwnBlocks
       include Once
-      include SetupHelpers
       include Order
       include Exits
       include Making

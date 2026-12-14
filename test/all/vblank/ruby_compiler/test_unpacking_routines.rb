@@ -154,7 +154,6 @@ module PortFacts
 
   def self.linked_pieces = FACTS.of(:art, :linked_pieces)
   def self.renumbered = FACTS.of(:art, :by_name).transform_keys { |name| name.to_s }
-  def self.renumbered_for(_copy) = FACTS.of(:art, :by_name).transform_keys { |name| name.to_s }
 end
 
 # A data pack's unpacking routine (`slots.fill_from_copy`) in a game on the compiler: walked from its tree as a
@@ -575,27 +574,6 @@ class TestUnpackingRoutines < Minitest::Test
     end
   end
 
-  # A method of the port that builds a new Hash from its facts, given nothing a game changes, is
-  # run while the game builds, as Ruby runs it.
-  def test_a_method_that_builds_a_hash_from_the_facts_is_run_while_building
-    Dir.mktmpdir do |folder|
-      from = original(folder)
-      _packs, player = packs_and_player do
-        pack = data_pack(from: from, version: "1") do |slots|
-          slots.numbers :out, count: 8, width: :byte, signed: false
-          slots.fill_from_copy do |_copy, given|
-            PortFacts.renumbered.each { |_name, linked| given[:out][0] = linked }
-          end
-        end
-        out = table :out, pack[:out]
-        total = 0
-        game_loop { total = out[0] }
-      end
-
-      assert_equal 1, player[:total]
-    end
-  end
-
   # A block that builds a new Hash from the facts is not built: the refusal says to keep the Hash in a constant.
   def test_a_block_that_builds_a_hash_from_the_facts_is_refused_with_what_to_write
     Dir.mktmpdir do |folder|
@@ -603,9 +581,7 @@ class TestUnpackingRoutines < Minitest::Test
       refused("transform_keys of the facts", /`transform_keys` of a Hash.*constant above the game verbs/m, on: :compiled) do
         pack = data_pack(from: from, version: "1") do |slots|
           slots.numbers :out, count: 8, width: :byte, signed: false
-          slots.fill_from_copy do |copy, given|
-            PortFacts.renumbered_for(copy).each { |_name, linked| given[:out][0] = linked }
-          end
+          slots.fill_from_copy { |_copy, given| PortFacts.renumbered.each { |_name, linked| given[:out][0] = linked } }
         end
         out = table :out, pack[:out]
         game_loop { out[0] }
