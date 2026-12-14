@@ -22,4 +22,19 @@ class TestSaveDataKeepingATableReadSaysWhatToWrite < Minitest::Test
     assert_includes error.message, "var"
     assert_includes error.message, "#{File.basename(__FILE__)}:#{__LINE__ - 8}"
   end
+
+  # A word with "table" in it is no table read: the advice stays the plain one.
+  def test_a_symbol_with_table_in_it_gets_the_plain_advice
+    error = assert_raises(ArgumentError) do
+      VBlank.game("KEEPSYM", consoles: [game_console], plain_ruby: :compiled) do
+        screen :bitmap
+        hearts = 3
+        save_data(:game) { keep :stable }
+        game_loop { hearts += 1 }
+      end.program(console: game_console)
+    end
+
+    assert_includes error.message, "give it one of those"
+    refute_includes error.message, "from the table"
+  end
 end

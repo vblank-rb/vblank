@@ -861,7 +861,8 @@ module VBlank
         when DSL::Value
           return Kept.new(kind: :var, name: thing.name, at: 0, width: :word, count: 1) if thing.name
 
-          refuse_non_state_keep!(record, worked_out_words(thing))
+          table = thing.node.kind == :table_get
+          refuse_non_state_keep!(record, worked_out_words(table), table_read: table)
         else
           refuse_non_state_keep!(record, thing.inspect)
         end
@@ -869,16 +870,15 @@ module VBlank
 
       # A table read has a place to go back to, a table, but the record needs a number of its own
       # to write into the save and to restore, so the fix is a `var` set from the table.
-      def worked_out_words(value)
-        return "a number worked out from other things" unless value.node.kind == :table_get
+      def worked_out_words(table_read)
+        return "a number worked out from other things" unless table_read
 
         "a number read from a table as the game runs"
       end
 
-      def refuse_non_state_keep!(record, what)
+      def refuse_non_state_keep!(record, what, table_read: false)
         subject = record ? "save_data :#{record}" : "A save_list"
-        fix = "give it one of those"
-        fix = "set a `var` from the table, then keep the `var`" if what.include?("table")
+        fix = table_read ? "set a `var` from the table, then keep the `var`" : "give it one of those"
         raise ArgumentError, "#{subject} was asked to keep #{what}. A record keeps the game's " \
                              "own state: a number the game changes, an Array the game changes, or an Array " \
                              "of Structs. To fix this, #{fix}." \
