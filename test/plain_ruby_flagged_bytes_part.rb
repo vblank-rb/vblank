@@ -42,10 +42,10 @@ end
 
 # The same lines written in the routine's own block: a game whose loop unpacks the table into the
 # list `unpacked` once, then waits.
-def flagged_bytes_game(build)
-  packed = build.table :packed, FlaggedBytes::PACKED, width: :byte
-  out = build.list :unpacked, capacity: FlaggedBytes::UNPACKED_COUNT, full_of: 0
-  build.game_loop do
+def flagged_bytes_game
+  packed = table :packed, FlaggedBytes::PACKED, width: :byte
+  out = list :unpacked, capacity: FlaggedBytes::UNPACKED_COUNT, full_of: 0
+  game_loop do
     at = 0
     put = 0
     while packed[at] != FlaggedBytes::END_BYTE
@@ -58,17 +58,17 @@ def flagged_bytes_game(build)
         put += 1
       end
     end
-    build.halt
+    halt
   end
 end
 
 # The same game, its loop calling #unpack_flagged_bytes.
-def flagged_bytes_game_by_method(build)
-  packed = build.table :packed, FlaggedBytes::PACKED, width: :byte
-  out = build.list :unpacked, capacity: FlaggedBytes::UNPACKED_COUNT, full_of: 0
-  build.game_loop do
+def flagged_bytes_game_by_method
+  packed = table :packed, FlaggedBytes::PACKED, width: :byte
+  out = list :unpacked, capacity: FlaggedBytes::UNPACKED_COUNT, full_of: 0
+  game_loop do
     unpack_flagged_bytes(packed, out)
-    build.halt
+    halt
   end
 end
 
@@ -113,23 +113,23 @@ def step_flagged_place_on(place) = place.increase!(1)
 # The first flags byte read into a local, then the place moved on before the local is used: by
 # #step_flagged_place_on, a method, into :by_method, and by the routine :step_flagged_place, which a
 # `call` runs, into :by_routine. Each holds FlaggedBytes::PACKED's first byte.
-def flagged_byte_held_across_calls_game(build)
-  packed = build.table :packed, FlaggedBytes::PACKED, width: :byte
-  at = build.var :at, 0
-  by_method = build.var :by_method, 0
-  by_routine = build.var :by_routine, 0
+def flagged_byte_held_across_calls_game
+  packed = table :packed, FlaggedBytes::PACKED, width: :byte
+  at = var :at, 0
+  by_method = var :by_method, 0
+  by_routine = var :by_routine, 0
   place = 0
-  build.func(:step_flagged_place) { place += 1 }
-  build.game_loop do
+  func(:step_flagged_place) { place += 1 }
+  game_loop do
     at.store!(0)
     flags = packed[at]
     step_flagged_place_on(at)
     by_method = flags
     place = 0
     first = packed[place]
-    build.call :step_flagged_place
+    call :step_flagged_place
     by_routine = first
-    build.halt
+    halt
   end
 end
 

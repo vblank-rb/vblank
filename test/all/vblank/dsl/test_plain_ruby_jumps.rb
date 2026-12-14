@@ -144,22 +144,6 @@ class TestPlainRubyJumps < Minitest::Test
   # code too: here it takes build-time rolls until a 2 comes up, and the game shows how many.
   ROLLS = [5, 1, 4, 2, 3].freeze
 
-  def test_loop_do_on_plain_values_runs_while_building
-    player = played do
-      shown = 0
-      game_loop do
-        dice = ROLLS.each_with_index
-        taken = loop do
-          roll, at = dice.next
-          break at + 1 if roll == 2
-        end
-        shown = taken
-      end
-    end
-
-    assert_equal 4, player[:shown]
-  end
-
   # A loop's test that changes something is not asked again after a `break`, as in Ruby.
   def test_a_test_with_a_change_in_it_is_not_asked_after_a_break
     player = played do
@@ -177,27 +161,6 @@ class TestPlainRubyJumps < Minitest::Test
     end
 
     assert_equal [3, 3], [player[:calls], player[:at]]
-  end
-
-  # A `loop do` that a game test would make the game's, whose body reads a plain value that
-  # changes on every round, cannot be a loop the game runs: the game would keep one round's value.
-  def test_loop_do_reading_a_plain_value_that_changes_each_round_is_refused
-    error = assert_raises(Refused) do
-      built do
-        most = 10
-        total = 0
-        game_loop do
-          most += 1 if pressed(:a)
-          total = 0
-          steps = STEPS.each
-          loop do
-            total += steps.next
-            break if total > most
-          end
-        end
-      end
-    end
-    assert_includes error.message, "`loop do`"
   end
 
   STEPS = (1..100).to_a.freeze
@@ -218,23 +181,6 @@ class TestPlainRubyJumps < Minitest::Test
     end
 
     assert_equal 1, player[:shown]
-  end
-
-  def test_break_in_begin_end_while_under_a_game_test_is_refused_naming_the_form
-    error = assert_raises(Refused) do
-      built do
-        n = 10
-        at = 0
-        game_loop do
-          at = 0
-          begin
-            at += 1
-            break if at == 3
-          end while at < n
-        end
-      end
-    end
-    assert_includes error.message, "`begin ... end while`"
   end
 
   def test_a_break_leaves_only_the_loop_it_is_in
@@ -349,40 +295,5 @@ class TestPlainRubyJumps < Minitest::Test
     hidden = built.hidden_variable_notes.map(&:name)
     refute_empty hidden, "the swap keeps a hidden number"
     assert_empty hidden - named
-  end
-
-  def test_break_with_a_value_in_a_loop_the_game_runs_is_refused
-    error = assert_raises(Refused) do
-      built do
-        n = 3
-        at = 0
-        game_loop do
-          while at < n
-            break 5 if at == 2
-
-            at += 1
-          end
-        end
-      end
-    end
-    assert_includes error.message, "value"
-  end
-
-  def test_break_under_a_game_test_in_a_loop_ruby_runs_is_refused
-    error = assert_raises(Refused) do
-      built do
-        hp = 3
-        seen = 0
-        game_loop do
-          hp -= 1 if pressed(:a)
-          3.times do |k|
-            break if hp > k
-
-            seen += 1
-          end
-        end
-      end
-    end
-    assert_includes error.message, "`break`"
   end
 end

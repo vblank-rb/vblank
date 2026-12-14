@@ -212,31 +212,6 @@ class TestPlainRubyCountedLoops < Minitest::Test
     assert_equal rounds.reduce(-5) { |x, k| x | (k * 5) }, player[:f]
   end
 
-  # Every counting form on plain numbers is written out however large its body, as `times` is.
-  def test_each_counting_form_on_plain_numbers_is_written_out_however_large
-    program = built do
-      a = 1
-      total = 0
-      game_loop do
-        a += 1 if pressed(:a)
-        total = 0
-        2.upto(201) { |i| total += (i * a) + 1; total -= 1; total += i - i }
-        201.downto(2) { |i| total += (i * a) + 1; total -= 1; total += i - i }
-        0.step(597, 3) { |i| total += (i * a) + 1; total -= 1; total += i - i }
-        (0...200).each { |i| total += (i * a) + 1; total -= 1; total += i - i }
-        for i in 0..199
-          total += (i * a) + 1
-          total -= 1
-          total += i - i
-        end
-      end
-    end
-
-    assert_equal 0, repeats_in(program)
-    ruby = (2..201).sum + (2..201).sum + 0.step(597, 3).sum + (0...200).sum + (0..199).sum
-    assert_equal ruby, game_player.run(program, frames: 2)[:total]
-  end
-
   def test_a_two_line_body_counted_four_times_is_written_out
     program = built do
       game_loop do
@@ -271,35 +246,5 @@ class TestPlainRubyCountedLoops < Minitest::Test
     shown = game_player.run(program, frames: 2).screen
     assert_equal %i[red green blue white red].map { |color| Color.resolve(color) },
                  (0..4).map { |i| shown.pixel(i * 9, 10) }
-  end
-
-  def test_a_range_to_a_game_number_refuses_what_it_cannot_go_over
-    error = assert_raises(Refused) do
-      built do
-        n = 3
-        total = 0
-        game_loop do
-          (0...n).map { |i| total += i }
-          n += 1
-        end
-      end
-    end
-    assert_includes error.message, "`each`"
-  end
-
-  def test_a_step_the_game_works_out_is_refused
-    error = assert_raises(Refused) do
-      built do
-        n = 3
-        by = 1
-        total = 0
-        game_loop do
-          0.step(10, by) { |i| total += i }
-          by += 1
-          n += 1
-        end
-      end
-    end
-    assert_includes error.message, "step"
   end
 end

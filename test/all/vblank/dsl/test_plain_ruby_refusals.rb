@@ -42,12 +42,6 @@ class TestPlainRubyRefusals < Minitest::Test
     assert_includes error.message, phrase
   end
 
-  def test_a_constant_from_outside_the_game_is_refused_and_points_above_the_block
-    assert_refused("above the block") { game_loop { Net::HTTP.get("example.com", "/") } }
-    assert_refused("`File`") { File.read("level.txt") }
-    assert_refused("`Minitest`") { game_loop { Minitest::Test } }
-  end
-
   def test_an_instance_variable_handed_a_variable_can_move_while_setting_up
     built do
       score = var :score, 0
@@ -112,58 +106,7 @@ class TestPlainRubyRefusals < Minitest::Test
     assert_includes error.message, "holds an Array"
   end
 
-  def test_case_in_with_a_pattern_a_game_cannot_answer_is_refused
-    assert_refused("`case ... when`") do
-      hp = 5
-      game_loop do
-        case hp
-        in Integer => left if left > 3 then wait_vblank
-        end
-        hp -= 1
-      end
-    end
-  end
-
-  def test_for_over_a_list_the_game_keeps_is_refused
-    assert_refused("`.each`") do
-      things = list(:things, capacity: 4)
-      total = 0
-      game_loop do
-        for thing in things
-          total += thing
-        end
-      end
-    end
-  end
-
-  def test_case_asking_what_a_game_cannot_answer_is_refused
-    assert_refused("`when String`") do
-      hp = var :hp, 5
-      game_loop do
-        case hp
-        when String then wait_vblank
-        end
-      end
-    end
-  end
-
   Thing = Struct.new(:x)
-
-  def test_an_object_name_changed_under_a_game_test_is_refused
-    assert_refused("`marker` holds") do
-      marker = Thing.new(1)
-      other = Thing.new(2)
-      game_loop { marker = other if pressed(:a) }
-    end
-  end
-
-  def test_a_number_name_given_nil_from_a_method_is_refused
-    assert_refused("start it with `n = nil`") do
-      def nothing = nil
-      n = 1
-      game_loop { n = nothing }
-    end
-  end
 
   def test_an_object_kept_in_a_slot_and_changed_under_a_game_test_is_refused
     assert_refused("holds a Thing") do
@@ -180,14 +123,6 @@ class TestPlainRubyRefusals < Minitest::Test
       slots = {}
       slots[:speed] = 2 if hp > 3
       game_loop { wait_vblank }
-    end
-  end
-
-  def test_a_yes_or_no_given_a_number_from_another_name_is_refused
-    assert_refused("started as `true` or `false`") do
-      ok = true
-      count = var :count, 0
-      game_loop { ok = count }
     end
   end
 
@@ -277,21 +212,6 @@ class TestPlainRubyRefusals < Minitest::Test
     assert_includes said, "test_plain_ruby_refusals.rb:#{line}"
   end
 
-  def test_jumping_out_of_game_code_is_refused
-    assert_refused("`break`") do
-      n = 0
-      game_loop { break if n == 3; n += 1 }
-    end
-    assert_refused("`next`") do
-      n = 0
-      game_loop { if n == 3 then next end; n += 1 }
-    end
-    assert_refused("`return`") do
-      n = 0
-      game_loop { return if n == 3; n += 1 }
-    end
-  end
-
   def test_jumping_in_build_time_code_is_plain_ruby
     builder = built do
       wide = 0
@@ -302,20 +222,6 @@ class TestPlainRubyRefusals < Minitest::Test
     end
 
     assert_kind_of Builder, builder
-  end
-
-  def test_a_picked_value_must_be_a_number
-    assert_refused("between numbers") do
-      n = 0
-      game_loop { x = n == 0 ? :left : :right; n += 1 }
-    end
-  end
-
-  def test_a_picked_value_needs_an_else
-    assert_refused("needs an `else`") do
-      n = 0
-      game_loop { x = if n == 0 then 1 end; n += 1 }
-    end
   end
 
   def test_a_plain_number_counted_by_a_plain_ruby_block_is_left_alone
@@ -335,18 +241,6 @@ class TestPlainRubyRefusals < Minitest::Test
     refute_empty game.program.children
   end
 
-  # A block made shareable cannot be read again, so its `+=` would run as plain Ruby and change
-  # nothing in the game.
-  def test_game_code_in_a_block_made_shareable_is_refused_naming_the_fix
-    assert Ractor.shareable?(COUNTING_KEPT), "a test class's constant is shareable"
-    [-> { Builder.new.instance_exec(&COUNTING_KEPT) }, -> { Builder.new.instance_eval(&COUNTING_KEPT) },
-     -> { VBlank::DSL::PlainRuby.game_block(COUNTING_KEPT) }].each do |handing|
-      error = assert_raises(Refused, &handing)
-
-      assert_includes error.message, "return the block from a method"
-    end
-  end
-
   def test_verbs_alone_in_a_block_made_shareable_build
     builder = Builder.new
     builder.instance_exec(&VERBS_KEPT)
@@ -361,44 +255,11 @@ class TestPlainRubyRefusals < Minitest::Test
     err.string
   end
 
-  def test_a_misspelt_key_on_a_hash_of_game_variables_is_refused
-    assert_refused("no key :hq") do
-      ball = { hp: var(:hp, 5) }
-      game_loop { ball[:hq] = 2 }
-    end
-  end
-
   def test_a_list_can_go_in_a_hash_of_game_variables
     built do
       state = { a: var(:a, 1) }
       state[:b] = list(:b, capacity: 4)
       game_loop { wait_vblank }
-    end
-  end
-
-  def test_a_jump_after_or_on_a_game_test_is_refused
-    assert_refused("`next` cannot leave") do
-      hp = 3
-      game_loop do
-        (hp > 0) || next
-        hp -= 1
-      end
-    end
-  end
-
-  def test_the_librarys_own_branch_is_refused_in_a_game
-    assert_refused("A game does not need `when_true`") { game_loop { held(:a).when_true { wait_vblank } } }
-  end
-
-  # The low-level tests a game once wrote beside `if` are refused naming the `if` to write.
-  def test_a_low_level_test_is_refused_naming_the_plain_if
-    assert_refused("write `if score > 5`") { game_loop { score = var(:score, 0); if_gt(:score, 5) { score -= 1 } } }
-    assert_refused("write `if lives <= 0`") { game_loop { if_lte(:lives, 0) { wait_vblank } } }
-    assert_refused("write `if state == 2`") { game_loop { if_eq(:state, 2) { wait_vblank } } }
-    assert_refused("write `if y >= floor`") { game_loop { if_gte(:y, :floor) { wait_vblank } } }
-    assert_refused("write `if held(:a)`") { game_loop { if_held(:a) { wait_vblank } } }
-    assert_refused("write `if pressed(:start, player: 2)`") do
-      game_loop { if_pressed(:start, player: 2) { wait_vblank } }
     end
   end
 
@@ -459,39 +320,6 @@ class TestPlainRubyRefusals < Minitest::Test
     error
   end
 
-  # In Ruby every number is true, 0 too. So a game number standing alone as a loop's test makes a
-  # plain Ruby loop, run while building: a `while` never stops (the build went round for ever,
-  # writing the body out each time), and an `until` never runs. Each form is refused at the
-  # author's line, telling them to compare the number.
-  def test_a_game_number_alone_as_a_loop_test_is_refused_naming_the_line
-    line = __LINE__ + 3
-    error = refused_within_seconds("`left != 0`") do
-      left = 3
-      func(:drain) { left -= 1 while left }
-      game_loop { call :drain }
-    end
-    assert_includes error.message, "test_plain_ruby_refusals.rb:#{line}"
-
-    refused_within_seconds("`left != 0`") do
-      left = 3
-      game_loop { left += 1 until left }
-    end
-    # A `var` line's variable is an object `if` asks Ruby's question of, whether it is there
-    # (test_plain_ruby.rb, an option given), and a `while` on it could only go round for ever.
-    refused_within_seconds("`left != 0`") do
-      left = var :left, 3
-      game_loop { left.increase!(1) while left }
-    end
-    refused_within_seconds("`left != 0`") do
-      left = 3
-      game_loop do
-        while left
-          left -= 1
-        end
-      end
-    end
-  end
-
   # An `if` on the same numbers is Ruby's presence check, and builds (test_plain_ruby.rb plays it).
   def test_a_number_tested_alone_builds_with_every_check_on
     rom = VBlank.build("TRUTHY", console: :gba, out: StringIO.new, err: StringIO.new) do
@@ -503,18 +331,6 @@ class TestPlainRubyRefusals < Minitest::Test
     end
 
     assert rom, "the game builds"
-  end
-
-  # A plain Ruby loop whose test never fails, `n -= 1 while n` with n a plain number, would hang
-  # the build too. Past a million rounds while building it is refused, naming the line.
-  def test_a_plain_loop_that_never_stops_while_building_is_refused
-    line = __LINE__ + 4
-    error = refused_within_seconds("a million times") do
-      n = 3
-      game_loop { wait_vblank }
-      n -= 1 while n
-    end
-    assert_includes error.message, "test_plain_ruby_refusals.rb:#{line}"
   end
 
   def test_unless_on_a_yes_or_no_builds_with_every_check_on

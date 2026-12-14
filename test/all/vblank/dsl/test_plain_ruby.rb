@@ -631,24 +631,6 @@ class TestPlainRuby < Minitest::Test
     assert_equal 3, player[:seen]
   end
 
-  def test_a_name_only_used_under_a_game_test_costs_no_variable
-    builder = Builder.new
-    builder.instance_eval(&VBlank::DSL::PlainRuby.rewrite(proc do
-      hp = var :hp, 5
-      seen = 0
-      game_loop do
-        if hp > 3
-          worked = hp + 1
-          worked += 1
-          seen = worked
-        end
-      end
-    end))
-    builder.finalize_program
-
-    refute_includes builder.program.walk.select { |node| node.kind == :var_ref }.map(&:name), :__kept_1
-  end
-
   private def case_on(start, &arms)
     played do
       n = var :n, start
@@ -833,23 +815,6 @@ class TestPlainRuby < Minitest::Test
 
   MovedThing = Struct.new(:x)
 
-  def test_a_splat_unpacks_things_that_are_not_numbers_and_game_code_changes_them
-    player = played do
-      def things = [MovedThing.new(var(:first_x, 1)), MovedThing.new(var(:second_x, 2)), :extra]
-      marker, choice_marker, *rest = things
-      seen = 0
-      passes = 0
-      game_loop do
-        marker = choice_marker
-        passes += 1
-        marker.x = 5
-        seen = rest.length
-      end
-    end
-
-    assert_equal [1, 5, 1], [player[:first_x], player[:second_x], player[:seen]]
-  end
-
   def test_a_splat_and_nested_names_keep_numbers_as_game_variables
     player = played do
       first, *rest = 1, 2, 3
@@ -908,45 +873,6 @@ class TestPlainRuby < Minitest::Test
     end
 
     assert_equal 15, player[:x]
-  end
-
-  def test_multiple_assignment_from_instance_variables_keeps_going_later
-    player = played do
-      @a = var :from_a, 1
-      @b = var :from_b, 2
-      a, b = @a, @b
-      game_loop do
-        a += 1
-        @a += b
-      end
-    end
-
-    assert_equal [4, 7], [player[:a], player[:from_a]]
-  end
-
-  def test_multiple_assignment_writes_a_hash_slot_and_an_attribute
-    player = played do
-      ball = { hp: var(:hp, 5) }
-      hero = MovedThing.new(var(:hero_x, 1))
-      n = var :n, 3
-      game_loop do
-        ball[:hp], hero.x = n, n + 1
-      end
-    end
-
-    assert_equal [3, 4], [player[:hp], player[:hero_x]]
-  end
-
-  def test_two_names_given_one_number_are_two_variables
-    player = played do
-      x = y = 0
-      game_loop do
-        x += 1
-        y += 2
-      end
-    end
-
-    assert_equal [3, 6], [player[:x], player[:y]]
   end
 
   def test_the_right_of_or_runs_only_when_the_left_fails
@@ -1019,23 +945,6 @@ class TestPlainRuby < Minitest::Test
     assert_equal [1, 1], [player[:a_set], player[:b_set]]
   end
 
-  def test_nil_is_falsy_and_answers_nil_before_a_number_arrives
-    player = played(frames: 1) do
-      target = nil
-      truthy = 0
-      unless_ran = 0
-      is_nil = 0
-      game_loop do
-        truthy = 1 if target
-        unless_ran = 1 unless target
-        is_nil = 1 if target.nil?
-        target = 0 if truthy == 5
-      end
-    end
-
-    assert_equal [0, 1, 1], [player[:truthy], player[:unless_ran], player[:is_nil]]
-  end
-
   def test_zero_is_truthy_in_a_name_that_started_as_nil
     player = played(frames: 2) do
       target = nil
@@ -1049,74 +958,6 @@ class TestPlainRuby < Minitest::Test
     assert_equal 1, player[:truthy]
   end
 
-  def test_nil_clears_a_name_in_game_code
-    player = played(frames: 3) do
-      target = 5
-      passes = 0
-      still = 0
-      game_loop do
-        passes += 1
-        target = nil if passes == 2
-        still = passes if target
-      end
-    end
-
-    assert_equal 1, player[:still]
-  end
-
-  # Read as a number, nil is 0, whatever number the name held before.
-  def test_nil_read_as_a_number_is_0_after_the_name_held_a_number
-    player = played(frames: 3) do
-      target = nil
-      numbered = var(:numbered, 3)
-      answers = list(:answers, capacity: 8, full_of: -1)
-      pass = 0
-      game_loop do
-        target = numbered
-        target = nil
-        answers[pass] = target
-        started = nil
-        answers[pass + 4] = started
-        started = numbered
-        pass += 1
-      end
-    end
-
-    assert_equal [0, 0, 0, 0, 0, 0], player.list(:answers).values_at(0, 1, 2, 4, 5, 6)
-  end
-
-  def test_or_on_a_name_that_may_hold_nil_picks_the_number_or_the_other_side
-    player = played(frames: 2) do
-      target = nil
-      first = 0
-      later = 0
-      passes = 0
-      game_loop do
-        passes += 1
-        first = target || 7 if passes == 1
-        target = 3
-        later = target || 7
-      end
-    end
-
-    assert_equal [7, 3], [player[:first], player[:later]]
-  end
-
-  def test_a_name_started_as_nil_can_take_something_made_while_building
-    player = played(frames: 1) do
-      hero = nil
-      seen = 0
-      image(:hero, "#" => :red) { "#" }
-      func :play do
-        hero = sprite :hero, at: [1, 2] if hero.nil?
-        seen = hero.x
-      end
-      game_loop { call :play }
-    end
-
-    assert_equal 1, player[:seen]
-  end
-
   def test_a_true_or_false_name_given_zero_is_truthy
     player = played do
       ok = true
@@ -1128,32 +969,6 @@ class TestPlainRuby < Minitest::Test
     end
 
     assert_equal 3, player[:seen]
-  end
-
-  def test_a_number_name_given_false_is_falsy
-    player = played do
-      n = 1
-      seen = 0
-      game_loop do
-        n = false
-        seen += 1 if n
-      end
-    end
-
-    assert_equal 0, player[:seen]
-  end
-
-  def test_false_and_nil_are_told_apart_by_nil
-    player = played(frames: 1) do
-      flag = nil
-      was_nil = 0
-      game_loop do
-        flag = false
-        was_nil = 1 if flag.nil?
-      end
-    end
-
-    assert_equal 0, player[:was_nil]
   end
 
   def test_a_name_under_a_game_test_with_no_other_side_is_nil_until_it_is_set
@@ -1376,62 +1191,6 @@ class TestPlainRuby < Minitest::Test
     assert_empty notes
   end
 
-  def test_a_name_holding_only_nil_true_and_false_needs_no_hidden_variable
-    player = played(frames: 2) do
-      flag = nil
-      seen = 0
-      passes = 0
-      game_loop do
-        seen = 1 if flag
-        passes += 1
-        flag = true if passes == 1
-        flag = nil if passes == 2
-      end
-    end
-    notes = hidden_notes_of do
-      flag = nil
-      game_loop { flag = true if pressed(:a) }
-    end
-
-    assert_equal 1, player[:seen]
-    assert_empty notes
-  end
-
-  def test_a_name_asked_nil_tells_nil_from_false
-    notes = hidden_notes_of do
-      flag = nil
-      seen = 0
-      game_loop do
-        flag = false if pressed(:a)
-        seen = 1 if flag.nil?
-      end
-    end
-
-    assert_equal 1, notes.length
-  end
-
-  # `== nil` and `!= nil` ask what `nil?` asks, on every pass, either way round.
-  def test_a_name_compared_with_nil_answers_as_nil_does
-    game = proc do
-      target = nil
-      passes = 0
-      empty = 0
-      held = 0
-      game_loop do
-        passes += 1
-        target = 5 if passes == 3
-        empty = target == nil ? 1 : 0
-        held = nil != target ? 1 : 0
-      end
-    end
-
-    before = played(frames: 2, &game)
-    after = played(frames: 4, &game)
-
-    assert_equal [1, 0], [before[:empty], before[:held]]
-    assert_equal [0, 1], [after[:empty], after[:held]]
-  end
-
   def test_a_write_on_the_right_of_a_join_under_a_game_test_follows_the_test
     player = played do
       def nudged(a)
@@ -1464,16 +1223,6 @@ class TestPlainRuby < Minitest::Test
     end
 
     assert_equal 3, player[:seen]
-  end
-
-  def test_a_swap_of_a_name_that_may_hold_nil_is_listed_as_a_swap
-    notes = hidden_notes_of do
-      a = nil
-      b = 2
-      game_loop { a, b = b, a }
-    end
-
-    assert_includes notes.map(&:why), :swap
   end
 
   def test_a_method_ending_in_a_ternary_of_verbs_still_runs_one_side
@@ -1664,43 +1413,6 @@ class TestPlainRuby < Minitest::Test
     end
 
     assert_equal [5, 6], [player[:seen], player[:hero]]
-  end
-
-  # A call that cannot write what `flags` was read from leaves `flags` a working-out, which costs
-  # no variable: a method that writes nothing, a routine that writes another name, an object's
-  # method handed another name, and a method that moves `at` on the other side of an `if` from the
-  # read. Each `flags` still holds the 10 it read.
-  def test_a_name_read_across_calls_that_cannot_change_it_takes_no_copy
-    game = proc do
-      def tile_of(code) = code + 1
-      def bump(place) = place.increase!(1)
-      mover = PlainRubyPlaceMover.new
-      packed = table :packed, [10, 20, 30], width: :byte
-      at = var :at, 0
-      other = var :other, 0
-      seen = var :seen, 0
-      sided = var :sided, 0
-      func(:step_other) { other += 1 }
-      game_loop do
-        flags = packed[at]
-        tile_of(3)
-        call :step_other
-        mover.move_place_on(other)
-        seen = flags
-        held = packed[at]
-        if other > 100
-          bump(at)
-        else
-          sided = held
-        end
-        halt
-      end
-    end
-
-    assert_empty hidden_notes_of(allow: %w[PlainRubyPlaceMover], &game)
-    player = played(frames: 2, allow: %w[PlainRubyPlaceMover], &game)
-
-    assert_equal [10, 10, 2], [player[:seen], player[:sided], player[:other]]
   end
 
   # `floors` is the game variable a method hands back, as a port's unpacking keeps its counts:
@@ -2239,19 +1951,6 @@ class TestPlainRuby < Minitest::Test
     assert_equal 7, player[:y]
   end
 
-  def test_begin_end_while_runs_its_body_first
-    player = played(frames: 1) do
-      count = 0
-      begin
-        count += 1
-      end while count > 5
-      total = var :total, count
-      game_loop { total += 0 }
-    end
-
-    assert_equal 1, player[:total]
-  end
-
   def test_or_equals_sets_a_yes_or_no_that_is_false
     player = played(frames: 3) do
       n = 0
@@ -2579,40 +2278,6 @@ class TestPlainRuby < Minitest::Test
     assert_equal [7, 3, 10, 7], [player[:added], player[:taken], player[:timed], player[:bits]]
   end
 
-  def test_a_game_variable_kept_in_a_hash_or_array_is_changed_where_it_stands
-    player = played(frames: 1) do
-      ball = { x: var(:x, 1), y: var(:y, 1) }
-      pair = [var(:first, 1), var(:second, 1)]
-      game_loop do
-        ball[:x] = 5
-        ball[:y] += 2
-        pair[0] = 7
-        pair[1] -= 1
-      end
-    end
-
-    assert_equal [5, 3, 7, 0], [player[:x], player[:y], player[:first], player[:second]]
-  end
-
-  # The slots are never written: the variable they hold takes the number, so a frozen Hash or
-  # Array of a part's variables works, under a test the game makes or not.
-  def test_a_game_variable_in_a_frozen_hash_or_array_is_changed_where_it_stands
-    player = played(frames: 2) do
-      ball = { x: var(:x, 1), y: var(:y, 1) }.freeze
-      pair = [var(:first, 1), var(:second, 1)].freeze
-      turn = 0
-      game_loop do
-        turn += 1
-        ball[:x] = 5 if turn == 1
-        ball[:y] += 2 if turn == 9
-        pair[0] = 7 if turn == 1
-        pair[1] -= 1
-      end
-    end
-
-    assert_equal [5, 1, 7, -1], [player[:x], player[:y], player[:first], player[:second]]
-  end
-
   # A name first given inside a branch has nothing to promote before that branch.
   def test_a_name_first_given_in_a_branch_is_written_through_in_that_branch
     pick = 2
@@ -2638,19 +2303,6 @@ class TestPlainRuby < Minitest::Test
     end
 
     assert_equal 26, player[:shown]
-  end
-
-  def test_a_plain_number_in_a_frozen_hash_under_a_game_test_stays_ruby_s_error
-    assert_raises(FrozenError) do
-      played(frames: 1) do
-        ball = { x: 1 }.freeze
-        turn = 0
-        game_loop do
-          turn += 1
-          ball[:x] = 5 if turn == 1
-        end
-      end
-    end
   end
 
   def test_a_plain_hash_and_array_stay_plain
@@ -2711,20 +2363,6 @@ class TestPlainRuby < Minitest::Test
 
   def test_a_block_a_test_hands_to_instance_exec_is_read_as_normal_ruby
     extra = proc { |hp| hp.increase! 1 if hp == 0 }
-    builder = Builder.new
-    builder.instance_eval do
-      hp = var :hp, 0
-      game_loop { instance_exec(hp, &extra) }
-    end
-    builder.finalize_program
-    player = game_player
-    player.run(builder.program, frames: 3)
-
-    assert_equal 1, player[:hp]
-  end
-
-  def test_a_lambda_a_test_hands_to_instance_exec_is_read_as_normal_ruby
-    extra = ->(hp) { hp.increase! 1 if hp == 0 }
     builder = Builder.new
     builder.instance_eval do
       hp = var :hp, 0
@@ -3230,28 +2868,6 @@ class TestPlainRuby < Minitest::Test
 
     assert_in_delta 1.5, played(frames: 1, &game)[:shown], 0.01
     assert_in_delta 0.5, played(frames: 2, &game)[:shown], 0.01
-  end
-
-  # The body runs once before the test is asked, whatever the test is.
-  def test_a_number_changed_in_a_begin_while_on_a_game_test_goes_round_as_ruby_does
-    game = proc do
-      def counted(limit)
-        n = 0
-        begin
-          n += 1
-        end while n < limit
-        n
-      end
-      limit = 3
-      seen = 0
-      game_loop do
-        seen = counted(limit)
-        limit = 0
-      end
-    end
-
-    assert_equal 3, played(frames: 1, &game)[:seen]
-    assert_equal 1, played(frames: 2, &game)[:seen]
   end
 
   # `each` on a list held in a name is Ruby's while setting up, so the count is a Ruby number

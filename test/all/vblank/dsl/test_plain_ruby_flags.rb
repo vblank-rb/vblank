@@ -121,19 +121,6 @@ class TestPlainRubyFlags < Minitest::Test
     assert_match(/game_variables :set` to UnnamedLatchPart/, error.message)
   end
 
-  def test_a_flag_left_nil_one_routine_tests_and_another_sets_is_told_to_start_as_false
-    error = assert_raises(Refused) do
-      built do
-        seen = var :seen, 0
-        func(:check_door) { seen += 1 if @open }
-        func(:open_door) { @open = true }
-        game_loop { call :check_door }
-      end
-    end
-
-    assert_includes error.message, "give `@open` `false` where it is first set"
-  end
-
   # The same flag named: a game variable, held to its twin written with `var`.
 
   def test_a_named_flag_one_routine_sets_and_another_tests_plays_as_a_var

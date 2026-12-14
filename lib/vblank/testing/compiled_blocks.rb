@@ -1203,6 +1203,13 @@ module VBlank
         test/all/vblank/test_builder_ir.rb
         test/all/vblank/dsl/test_plain_ruby_answers_moved.rb
         test/all/vblank/ruby_compiler/test_refused_forms_from_the_old_tests.rb
+        test/all/vblank/dsl/test_plain_ruby.rb
+        test/all/vblank/dsl/test_plain_ruby_arrays.rb
+        test/all/vblank/dsl/test_plain_ruby_jumps.rb
+        test/all/vblank/dsl/test_plain_ruby_refusals.rb
+        test/all/vblank/dsl/test_plain_ruby_parts.rb
+        test/all/vblank/dsl/test_plain_ruby_counted_loops.rb
+        test/all/vblank/dsl/test_plain_ruby_flags.rb
       ].freeze
 
       # Is the +block+ written in one of DIRECTORIES?

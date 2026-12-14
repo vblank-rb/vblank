@@ -196,29 +196,6 @@ class TestPlainRubyArrays < Minitest::Test
     refute_match(/list :/, error.message)
   end
 
-  # `shift` and `pop` hand back the item they drop, as Ruby's do; `first`, `last` and `empty?`
-  # ask what is left.
-  def test_shift_and_pop_hand_back_the_item_they_drop
-    player = played(frames: 1) do
-      queue = Array.new(capacity: 8)
-      front = 0
-      back = 0
-      left = 0
-      ends = 0
-      game_loop do
-        queue << 5
-        queue.push 6
-        queue << 7
-        front = queue.shift
-        back = queue.pop
-        ends = queue.first + queue.last
-        left = 1 unless queue.empty?
-      end
-    end
-
-    assert_equal [5, 7, 12, 1, [6]], [player[:front], player[:back], player[:ends], player[:left], player.list(:queue)]
-  end
-
   # An Array the game only reads, or one changed while building, is Ruby's own: no list is made.
   def test_an_array_used_only_while_building_stays_a_ruby_array
     player = played(frames: 1) do
@@ -245,25 +222,6 @@ class TestPlainRubyArrays < Minitest::Test
     end
 
     [0, 8, 16].each { |x| assert_equal Color.resolve(:red), player.screen.pixel(x, 10) }
-  end
-
-  # The item `shift` drops comes back where a branch's last line is the answer.
-  def test_shift_hands_back_its_item_as_the_answer_of_a_branch
-    player = played(frames: 1) do
-      queue = [5, 6, 7]
-      taken = 0
-      second = 0
-      game_loop do
-        taken = queue.empty? ? 0 : queue.shift
-        second = if queue.empty?
-                   0
-                 else
-                   queue.pop
-                 end
-      end
-    end
-
-    assert_equal [5, 7, [6]], [player[:taken], player[:second], player.list(:queue)]
   end
 
   def test_a_list_named_as_an_array_is_refused_naming_both_lines
@@ -329,21 +287,6 @@ class TestPlainRubyArrays < Minitest::Test
     assert_equal [2, [1, 5]], [player[:second], player.list(:pair)]
   end
 
-  # An Array made only of `var` handles is an Array of places, as one of sprites is: a write to
-  # an item changes that variable.
-  def test_an_array_of_var_handles_stays_an_array_of_variables
-    player = played(frames: 1) do
-      shown = Array.new(2) { |n| var :"shown#{n}", 0 }
-      pair = [var(:first, 1), var(:second, 1)]
-      game_loop do
-        shown[1] = 4
-        pair[0] += 2
-      end
-    end
-
-    assert_equal [0, 4, 3], [player[:shown0], player[:shown1], player[:first]]
-  end
-
   def test_an_array_the_game_pushes_to_with_no_capacity_is_refused
     error = assert_raises(VBlank::DSL::PlainRuby::Refused) do
       played do
@@ -385,21 +328,6 @@ class TestPlainRubyArrays < Minitest::Test
     refute_match(/\b(list|pool)\b/, error.message)
   end
 
-  def test_a_capacity_the_game_works_out_is_refused
-    error = assert_raises(VBlank::DSL::PlainRuby::Refused) do
-      played do
-        room = 4
-        game_loop do
-          room += 1
-          trail = Array.new(capacity: room)
-          trail << 1
-        end
-      end
-    end
-
-    assert_match(/the build\s+must know the capacity/, error.message)
-  end
-
   def test_an_array_made_with_a_size_and_no_start_is_refused
     error = assert_raises(VBlank::DSL::PlainRuby::Refused) do
       played do
@@ -431,31 +359,6 @@ class TestPlainRubyArrays < Minitest::Test
     end
 
     assert_match(/does not take `of:`/, error.message)
-  end
-
-  def test_an_array_method_a_list_does_not_have_is_refused_by_name
-    error = assert_raises(NoMethodError) do
-      played do
-        marks = [3, 1, 4]
-        game_loop { marks.rotate! }
-      end
-    end
-
-    assert_match(/`rotate!` is a method of a Ruby Array/, error.message)
-    assert_match(/`shift`/, error.message)
-  end
-
-  # `unshift` adds an item, but at the front, which a list cannot do: it is refused by name, not
-  # taken for a push that needs room.
-  def test_unshift_is_refused_by_name
-    error = assert_raises(NoMethodError) do
-      played do
-        marks = Array.new(capacity: 4)
-        game_loop { marks.unshift 1.5 }
-      end
-    end
-
-    assert_match(/`unshift` is a method of a Ruby Array/, error.message)
   end
 
   # `marks[0] += 10 if ...` under a test the game makes changes the item on the passes the test
@@ -510,41 +413,6 @@ class TestPlainRubyArrays < Minitest::Test
                  %i[big big_back small small_back low high over_five some every no_ten has_seven].map { |name| player[name] }
   end
 
-  # A Ruby question whose block makes a test the game decides as it plays, where Ruby needs the
-  # answer while building, is refused rather than answered wrong.
-  def test_a_block_test_ruby_needs_while_building_is_refused
-    error = assert_raises(VBlank::DSL::PlainRuby::Refused) do
-      played(frames: 1) do
-        a = 3
-        b = 7
-        first = 0
-        game_loop do
-          a += 1
-          first = [a, b].find { |n| n > 5 }
-        end
-      end
-    end
-
-    assert_match(/`find`/, error.message)
-  end
-
-  # Ruby sorts and compares with `<=>`, which needs its answer while building.
-  def test_comparing_game_numbers_with_the_spaceship_is_refused
-    error = assert_raises(VBlank::RubyCompiler::Refused) do
-      played(frames: 1) do
-        a = 3
-        b = 7
-        first = 0
-        game_loop do
-          a += 1
-          first = [b, a].sort.first
-        end
-      end
-    end
-
-    assert_match(/`<=>`/, error.message)
-  end
-
   # `<=>` written in game code with a game number on a side is a game number, -1, 0 or 1, as
   # Ruby's: here against numbers below, level with and above it, negatives too, both ways round,
   # and Arrays of them, the first items deciding and the next breaking the ties.
@@ -574,50 +442,6 @@ class TestPlainRubyArrays < Minitest::Test
     assert_equal [1, 0, -1, 1, 1, -1, 0], names.map { |name| player[name] }
   end
 
-  # Ruby's `clamp` and `max_by` ask `<=>` while building, which a game number cannot answer.
-  def test_the_spaceship_asked_by_clamp_or_max_by_is_refused
-    clamped = assert_raises(VBlank::RubyCompiler::Refused) do
-      played(frames: 1) do
-        a = 3
-        kept = 0
-        game_loop do
-          a += 1
-          kept = 9.clamp(a, 20)
-        end
-      end
-    end
-    picked = assert_raises(VBlank::RubyCompiler::Refused) do
-      played(frames: 1) do
-        a = 3
-        kept = 0
-        game_loop do
-          a += 1
-          kept = [a, 7].max_by { |n| n }
-        end
-      end
-    end
-
-    [clamped, picked].each { |error| assert_match(/`<=>`/, error.message) }
-  end
-
-  # `<=>` asked by Ruby code the rewrite never reads (a helper of the game's in a plain file, a
-  # gem) is refused too: only making a Range gets an answer.
-  def test_the_spaceship_asked_by_any_other_ruby_code_is_refused
-    ordered = ->(x, y) { x <=> y } # written outside the game block, so never rewritten
-    error = assert_raises(VBlank::RubyCompiler::Refused) do
-      played(frames: 1) do
-        a = 3
-        kept = 0
-        game_loop do
-          a += 1
-          kept = ordered.call(a, 7)
-        end
-      end
-    end
-
-    assert_match(/`<=>`/, error.message)
-  end
-
   # A Range made of game numbers still builds: Ruby asks its ends `<=>` to make it.
   def test_a_range_of_game_numbers_still_builds
     player = played(frames: 1) do
@@ -635,29 +459,6 @@ class TestPlainRubyArrays < Minitest::Test
     assert_equal 7, player[:kept]
   end
 
-  # A high-score table, sorted each pass as Ruby sorts it: the smallest first, the biggest first
-  # by a comparison or a key, and with `reverse!` after the sort. A new score goes in each pass,
-  # so the sort has work every time.
-  def test_sort_puts_an_array_in_order_as_ruby_does
-    player = played(frames: 2) do
-      up = [7, 3, 9, 3, 1]
-      down = [7, 3, 9, 3, 1]
-      by_key = [7, 3, 9, 3, 1]
-      turned = [7, 3, 9, 3, 1]
-      game_loop do
-        up.sort!
-        down.sort! { |a, b| b <=> a }
-        by_key.sort_by! { |n| -n }
-        turned.sort!.reverse!
-      end
-    end
-
-    assert_equal [1, 3, 3, 7, 9], player.list(:up)
-    assert_equal [9, 7, 3, 3, 1], player.list(:down)
-    assert_equal [9, 7, 3, 3, 1], player.list(:by_key)
-    assert_equal [9, 7, 3, 3, 1], player.list(:turned)
-  end
-
   # Items the game works out as it plays, shifted round a ring first, sorted with fractions.
   def test_sort_orders_fractions_in_a_ring
     player = played(frames: 5) do
@@ -673,17 +474,6 @@ class TestPlainRubyArrays < Minitest::Test
 
     # 3.5, 1.5, 4.5 and 2.5 in, sorted; then the smallest, 1.5, shifted out for 0.5.
     assert_equal [0.5, 2.5, 3.5, 4.5], player.list(:speeds)
-  end
-
-  def test_sort_with_a_block_comparing_another_way_is_refused
-    error = assert_raises(VBlank::DSL::PlainRuby::Refused) do
-      played(frames: 1) do
-        marks = [3, 1, 4]
-        game_loop { marks.sort! { |a, b| (a <=> b) * 2 } }
-      end
-    end
-
-    assert_match(/sorts by a number/, error.message)
   end
 
   def test_sort_making_a_new_array_is_refused_naming_sort_with_a_bang

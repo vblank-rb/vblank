@@ -6,8 +6,27 @@ require "ruby_answers"
 # The shapes the old tests of the source rewrite (test_plain_ruby*.rb) held that the compiler builds
 # where the rewrite refused, or read the rewrite's own answer for. Each is played as Ruby and as a
 # game, and the game answers as Ruby does.
+# A part that reads a field into a local, moves the field on in a method, then uses the local.
+class ShapesNudgedHero
+  def initialize
+    @hero_x = 3
+    @seen = 0
+  end
+  attr_reader :hero_x, :seen
+
+  def nudge = @hero_x += 1
+
+  def step
+    x = @hero_x
+    nudge
+    @seen = x
+  end
+end
+
 class TestShapesFromThePlainRubyTests < Minitest::Test
   include RubyAnswers
+
+  private def answer_parts = [*super, "ShapesNudgedHero"]
 
   def test_a_name_given_nil_first_then_a_number_picks_the_number_or_the_other_side
     agrees("target || 7", reads: %i[first later], passes: 3, on: COMPILER) do
@@ -243,6 +262,22 @@ class TestShapesFromThePlainRubyTests < Minitest::Test
         numbers += 1 if ok != true
         total += ok if ok != true
         count += 1
+      end
+    end
+  end
+  def test_a_name_set_from_a_field_keeps_it_when_a_method_moves_the_field_on
+    agrees("x = @hero_x; nudge; @seen = x", reads: %i[seen hx], passes: 3, on: COMPILER) do
+      hero = ShapesNudgedHero.new
+      done = 0
+      seen = 0
+      hx = 0
+      game_loop do
+        if done == 0
+          hero.step
+          done = 1
+        end
+        seen = hero.seen
+        hx = hero.hero_x
       end
     end
   end

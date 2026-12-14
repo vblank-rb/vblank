@@ -37,11 +37,11 @@ class NameListPlay
   end
 end
 
-def name_list_game(build)
-  NameListPlay.new(build)
+def name_list_game
+  NameListPlay.new(self)
   mode = :name_list_play
-  build.game_loop do
+  game_loop do
     mode = :name_list_play
-    build.call mode
+    call mode
   end
 end

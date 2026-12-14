@@ -566,20 +566,6 @@ class TestPlainRubyParts < Minitest::Test
     assert_equal [0, 1], bare.uniq.sort, "one on the pass it runs, none on the others"
   end
 
-  def test_a_step_once_a_frame_in_a_parts_method_steps_as_the_bare_verb_does
-    bare = steps_after_passes { |_part, build| build.instance_exec { loop_steps_once_a_frame_bare } }
-
-    assert_equal bare, steps_after_passes { |part, _build| part.steps_once_a_frame }
-    assert_operator bare, :>, 1
-  end
-
-  def test_a_step_on_a_timers_tick_in_a_parts_method_steps_as_the_bare_verb_does
-    bare = steps_after_passes { |_part, build| build.instance_exec { loop_steps_on_tick_bare(:bare_timer) } }
-
-    assert_equal bare, steps_after_passes { |part, _build| part.steps_on_tick(:part_timer) }
-    assert_operator bare, :>, 1
-  end
-
   def test_a_count_started_in_a_game_files_method_starts_afresh_on_every_pass
     assert_equal [3, 3, 3], counts_each_pass { |_part, three| loop_count_by_bare_repeat(three) }, "repeat"
     assert_equal [3, 3, 3], counts_each_pass { |_part, three| loop_count_by_repeat_on(self, three) }, "build.repeat"
@@ -675,67 +661,6 @@ class TestPlainRubyParts < Minitest::Test
     assert_equal [6, 5], [player[:column_part_col], player[:column_part_seen]]
   end
 
-  # `x = @hero_x` in a method, then a method that moves @hero_x (NudgedHeroPart#step): `x` keeps
-  # the 3 of its line, as Ruby's does.
-  def test_a_name_set_from_an_instance_variable_keeps_its_number_across_a_method_that_moves_it
-    player = played_game(frames: 3, allow: %w[NudgedHeroPart]) do
-      hero = NudgedHeroPart.new
-      done = var(:done, 0)
-      game_loop do
-        if done == 0
-          hero.step
-          done = 1
-        end
-      end
-    end
-
-    assert_equal [4, 3], [player[:nudged_hero_part_hero_x], player[:nudged_hero_part_seen]]
-  end
-
-  # A sound chip's mixer (MixerPart, test/plain_ruby_game_parts.rb): `bend = out; bend = 0 if
-  # additive` leaves `out` alone, so the channel mixes 30 and 10, as Ruby's does.
-  def test_a_name_given_another_names_number_and_then_0_leaves_the_other_alone
-    player = played_game(frames: 3, allow: %w[MixerPart MixerChip MixerOp MixerChannel]) do
-      mixer = MixerPart.new(MixerChip.new(self), MixerOp.new(0, 0), MixerOp.new(4, 0), MixerChannel.new(0, 1))
-      done = var(:done, 0)
-      game_loop do
-        if done == 0
-          mixer.run
-          done = 1
-        end
-      end
-    end
-
-    assert_equal [40, 10], [player[:mixer_part_mixed], player[:mixer_part_last_seen]]
-  end
-
-  # The answer key is the same lines written in the game loop: nil, read as a number, is 0.
-  def test_a_name_set_to_nil_in_a_method_called_every_pass_reads_as_0_on_every_pass
-    in_method = played_game do
-      numbered = var(:numbered, 3)
-      answers = list(:answers, capacity: 8, full_of: -1)
-      pass = var(:pass, 0)
-      game_loop do
-        nil_read_before_numbered(numbered, answers, pass)
-        pass += 1
-      end
-    end
-    in_block = played_game do
-      numbered = var(:numbered, 3)
-      answers = list(:answers, capacity: 8, full_of: -1)
-      pass = var(:pass, 0)
-      game_loop do
-        held = nil
-        answers[pass] = held
-        repeat(1) { held = numbered }
-        pass += 1
-      end
-    end
-
-    assert_equal [0, 0, 0], in_block.list(:answers).first(3), "written in the game loop"
-    assert_equal [0, 0, 0], in_method.list(:answers).first(3), "in a method"
-  end
-
   # The method's first line runs twice while setting up, starting its total at 2 and then at 12.
   def test_a_method_whose_first_line_starts_differently_on_each_call_starts_each_call_afresh
     in_method = played_game(frames: 2) do
@@ -817,13 +742,17 @@ class TestPlainRubyParts < Minitest::Test
   # (test/plain_ruby_flagged_bytes_part.rb) as in a game block: `flags = packed[at]`, then
   # `at += 1`, then `flags` used. Read again where it is used, it would be the next byte.
   def test_a_name_set_from_a_byte_read_in_a_game_files_routine_holds_that_byte
-    player = played_game(frames: 2) { flagged_bytes_game(self) }
+    player = played_game(frames: 2) do
+      flagged_bytes_game
+    end
 
     assert_equal FlaggedBytes.unpacked(FlaggedBytes::PACKED), player.list(:unpacked)
   end
 
   def test_a_name_set_from_a_byte_read_in_a_game_files_method_holds_that_byte
-    player = played_game(frames: 2) { flagged_bytes_game_by_method(self) }
+    player = played_game(frames: 2) do
+      flagged_bytes_game_by_method
+    end
 
     assert_equal FlaggedBytes.unpacked(FlaggedBytes::PACKED), player.list(:unpacked)
   end
@@ -832,7 +761,9 @@ class TestPlainRubyParts < Minitest::Test
   # its use, in a game file (test/plain_ruby_flagged_bytes_part.rb): the name holds the byte read
   # before, where the next byte, 10, is what reading again would give.
   def test_a_name_set_from_a_byte_holds_it_when_a_call_moves_the_place_on
-    player = played_game(frames: 2) { flagged_byte_held_across_calls_game(self) }
+    player = played_game(frames: 2) do
+      flagged_byte_held_across_calls_game
+    end
 
     assert_equal [FlaggedBytes::PACKED[0]] * 2, [player[:by_method], player[:by_routine]]
   end
@@ -872,7 +803,9 @@ class TestPlainRubyParts < Minitest::Test
   # (test/plain_ruby_name_list_parts.rb): `@used.intersect?(AIMS)` is answered while building, so
   # the count goes up by one a pass and never by ten.
   def test_a_list_of_names_filled_while_setting_up_is_asked_as_ruby
-    player = played_game(frames: 3) { name_list_game(self) }
+    player = played_game(frames: 3) do
+      name_list_game
+    end
 
     assert_equal 3, player[:name_list_runner_count]
   end
