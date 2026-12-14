@@ -47,4 +47,17 @@ class TestPoolEachGivenASymbolBlock < Minitest::Test
 
     assert_equal 2, run[:left]
   end
+
+  def test_each_with_no_block_is_refused_naming_its_line
+    error = assert_raises(VBlank::RubyCompiler::Refused) do
+      VBlank.game("NOBLOCK", consoles: [game_console], plain_ruby: :compiled) do
+        guards = pool :guard, x: 0, capacity: 2
+        guards.each
+        game_loop { wait_vblank }
+      end.program(console: game_console)
+    end
+
+    assert_includes error.message, "#{File.basename(__FILE__)}:#{__LINE__ - 5}"
+    assert_includes error.message, "block"
+  end
 end

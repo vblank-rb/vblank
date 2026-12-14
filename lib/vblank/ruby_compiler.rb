@@ -645,6 +645,16 @@ module VBlank
       raise Refused.at(place, "A block given to `#{name}`", why: "A `list` reads this block one time, while the game builds, to find which way to sort. It does not run the block as the game plays.", fix: fix)
     end
 
+    # Refuses +name+ called with no block in +builder+'s game, where the game is on the compiler.
+    # Ruby answers an Enumerator, which a console cannot keep.
+    def refuse_missing_block!(builder, name)
+      return unless compiling?(builder)
+
+      raise Refused.at(Messages::AuthorSource.author_file_and_line, "`#{name}` with no block",
+                       why: "Ruby gives an Enumerator for that, which the console cannot keep.",
+                       fix: "To fix this, give `#{name}` a block that does the work for each thing.")
+    end
+
     # Is +block+ VBlank's own? The library records its game code by hand, except in the files it
     # writes as game code (LIBRARY_GAME_FILES), whose blocks are walked as a game's are.
     def library_block?(block)

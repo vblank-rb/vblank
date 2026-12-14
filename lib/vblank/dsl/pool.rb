@@ -674,6 +674,7 @@ module VBlank
       #++
       def each(newest_first: false, reach_pushed: false, &block)
         RubyCompiler.refuse_game_block!(@builder, :each, block)
+        RubyCompiler.refuse_missing_block!(@builder, :each) if block.nil?
         refuse_unknown_walk_order!(newest_first)
         pool = self
         active = List.new(@builder, active_list)
