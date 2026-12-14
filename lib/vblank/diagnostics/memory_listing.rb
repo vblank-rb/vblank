@@ -8,14 +8,17 @@ module VBlank
     # gave it, how many bytes it takes, where it lives and why it takes that many. The totals of a
     # memory are the build's own figures (what it is told it has used, and has free), because the
     # listing is read from the claims the build made when it handed the memory out
-    # (IR::Backends::GBA::Memory#claims), never worked out again from the program.
+    # (IR::Backends::GBA::Memory#claims, IR::Backends::MemoryClaim), never worked out again from
+    # the program.
     #
     # Worked out only when asked for: a build does nothing more for it.
     #
     # +regions+ is the console's memories in the order a reader meets them. The Advance has two,
     # the quick memory (the 32K that holds the variables and the routines kept for speed) and the
     # roomy one (256K, with a wait on each read), named QUICK_MEMORY and ROOMY_MEMORY. The Color has
-    # its work memory. A number moved into the processor's own quick memory is not listed.
+    # its work memory, and the Super Nintendo the parts of its work memory and a Super FX chip's
+    # (IR::Backends::MemoryArea). On the Advance a number moved into the processor's own quick
+    # memory is not listed.
     class MemoryListing
       # One value or block in a memory. +key+ is what two builds are matched by, the build's own
       # name for it; +name+ is what a game author knows it as, in words; +kind+ is :variable,
@@ -61,10 +64,12 @@ module VBlank
       def self.of(rom)
         built = rom.built
         return new(console: "gbc", regions: ColorReading.new(built).regions) if built.respond_to?(:work_claims)
+        return of_areas(built.memory_areas, built.source_program) if built.respond_to?(:memory_areas)
 
         placement = built.respond_to?(:placement) ? built.placement : nil
         unless placement.respond_to?(:claims)
-          raise ArgumentError, "This console's memory cannot be listed yet. The Game Boy Advance and the Game Boy Color can."
+          raise ArgumentError, "This console's memory cannot be listed yet. The Game Boy Advance, the Game Boy Color " \
+                               "and the Super Nintendo can."
         end
 
         new(console: "gba", regions: AdvanceReading.new(built).regions)
@@ -78,8 +83,16 @@ module VBlank
         full = [error, error.cause].find { |raised| raised.is_a?(IR::Backends::GBC::Memory::Full) }
         return of_laid_out_memory(full, program) if full&.memory
 
+        areas = [error, error.cause].filter_map { |raised| raised.memory_areas if raised.respond_to?(:memory_areas) }.first
+        return of_areas(areas, program) if areas && program
+
         checked = [error, error.cause].any?(VBlank::StoppedByChecks)
         checked && program ? of_counted_memory(program) : nil
+      end
+
+      # The listing of the memories +areas+ (IR::Backends::MemoryArea) a build of +program+ left.
+      def self.of_areas(areas, program)
+        new(console: program.described_console.name.to_s, regions: ClaimedReading.new(program).regions_of(areas))
       end
 
       def self.of_laid_out_memory(full, program)
@@ -158,7 +171,6 @@ module VBlank
         end
       end
 
-
       private def render_listed_only(region, out, limit)
         out.puts "#{MemoryListing.capitalized(region.name)}: #{region.entries.size} of them, #{MemoryListing.bytes_in_words(region.used)} of code"
         out.puts
@@ -224,8 +236,13 @@ module VBlank
           made = Messages::MadeNames.read(key) or return nil
 
           kind, parts = made
-          "#{kind.to_s.tr('_', ' ')} #{parts.values.join(' ')}".strip
+          words = "#{kind.to_s.tr('_', ' ')} #{parts.values.join(' ')}".strip
+          # A part that is itself a name the build made up is no words for an author.
+          words unless holds_made_name?(words)
         end
+
+        # Is part of +text+ a name the build made up, which no author wrote?
+        def holds_made_name?(text) = text.include?("__")
 
         # A number of a sprite the build keeps for it (`__obj3_frame_tick`): named for the sprite,
         # found from its place, since the sprite's own readings do not name every number it keeps.
@@ -256,7 +273,7 @@ module VBlank
                                "__bg_" => "a number kept for a background" }.freeze
 
         def plain(key)
-          return key.to_s unless key.to_s.start_with?("__", "_picked")
+          return key.to_s unless key.to_s.start_with?("_picked") || holds_made_name?(key.to_s)
 
           FRAMEWORK_PREFIXES.each { |prefix, words| return words if key.to_s.start_with?(prefix) }
           "a number the build keeps for a verb of the game"
@@ -421,14 +438,84 @@ module VBlank
         end
       end
 
+      # A memory's claims read as entries, for every console whose allocator keeps them: each has
+      # a kind (:variable, :list, :pool or :framework) and a subject, given by whoever asked for the
+      # place, and a name and its bytes.
+      class ClaimedReading
+        def initialize(program)
+          @program = program
+        end
+
+        # A region for each of +areas+ (IR::Backends::MemoryArea).
+        def regions_of(areas)
+          areas.map do |area|
+            Region.new(name: area.name, total: area.total, used: area.used, free: area.total - area.used,
+                       entries: entries_of(area.claims), overflow: area.overflow)
+          end
+        end
+
+        private
+
+        def entries_of(claims)
+          claims.group_by { |claim| [claim.kind, claim.subject, (claim.name unless claim.kind == :pool)] }
+                .map { |(kind, subject, name), group| entry_for(kind, subject, name, group.sum(&:bytes)) }
+                .sort_by { |entry| [-entry.bytes, entry.key] }
+        end
+
+        def entry_for(kind, subject, name, bytes)
+          case kind
+          when :variable then variable_entry(subject.to_s, bytes)
+          when :chip_copy then chip_copy_entry(subject.to_s, bytes)
+          when :list
+            Entry.new(key: "list #{subject}", name: list_words(subject), kind: :list, bytes: bytes, reason: "a list: its count and its slots")
+          when :pool
+            Entry.new(key: "pool #{subject}", name: "pool :#{subject}", kind: :pool, bytes: bytes, reason: "every field of its things")
+          else
+            Entry.new(key: name, name: words_for(name), kind: :framework, bytes: bytes, reason: framework_reason(name))
+          end
+        end
+
+        def chip_copy_entry(variable, bytes)
+          Entry.new(key: "chip copy #{variable}", name: "the chip's copy of #{Words.variable(variable, @program)}", kind: :framework,
+                    bytes: bytes, reason: "the chip works on a copy of this number while it runs")
+        end
+
+        # A list the build made up and has no words for is not named as the build names it.
+        def list_words(subject)
+          words = Messages::MadeNames.collection_words(subject.to_sym)
+          Words.holds_made_name?(words) ? "a list the build keeps for a verb of the game" : words
+        end
+
+        def framework_reason(_name) = "kept by the build for what the game asks"
+
+        def variable_entry(variable, bytes)
+          reason = case bytes
+                   when 1 then "1 byte: declared narrow, or every value it holds was shown to fit in a byte"
+                   when 2 then "2 bytes: declared narrow, or every value it holds was shown to fit in two bytes"
+                   else "4 bytes: a whole number; nothing shows it can be smaller"
+                   end
+          # A sprite's own numbers are the game's, as on the Advance, though the build names them.
+          kind = Words.framework?(variable) && !Words.sprite_member?(variable, @program) ? :framework : :variable
+          Entry.new(key: variable, name: Words.variable(variable, @program), kind: kind, bytes: bytes, reason: reason)
+        end
+
+        def words_for(name)
+          return "the runtime's #{name.delete_prefix('rt ')}" if name.start_with?("rt ")
+          return "a sprite's last placing" if name.match?(/\Athe sprite .*'s last placing\z/)
+          return "a number the build keeps for a routine" if name.start_with?("the game's number ")
+
+          Words.holds_made_name?(name) ? "a number the build keeps for a verb of the game" : name
+        end
+      end
+
       # The Color's work memory, read from what the build reserved in it (GBC::Memory#claims).
-      class ColorReading
+      class ColorReading < ClaimedReading
         WORK_MEMORY = "work memory"
         PROCESSOR_MEMORY = "processor's quick memory"
 
         def initialize(built)
+          super(built.source_program)
           @built = built
-          @program = built.source_program
         end
 
         def regions
@@ -443,39 +530,8 @@ module VBlank
 
         private
 
-        def entries_of(claims)
-          claims.group_by { |claim| [claim.kind, claim.subject, claim.name] }
-                .map { |(kind, subject, name), group| entry_for(kind, subject, name, group.sum(&:bytes)) }
-                .sort_by { |entry| [-entry.bytes, entry.key] }
-        end
-
-        def entry_for(kind, subject, name, bytes)
-          case kind
-          when :variable then variable_entry(subject.to_s, bytes)
-          when :list
-            Entry.new(key: "list #{subject}", name: Messages::MadeNames.collection_words(subject.to_sym), kind: :list, bytes: bytes,
-                      reason: "a list: its count and its slots")
-          else
-            reason = name == IR::Backends::GBC::Memory::PAGE_SKIP ? "a table must start on a page of its own" : "kept by the build for what the game asks"
-            Entry.new(key: name, name: words_for(name), kind: :framework, bytes: bytes, reason: reason)
-          end
-        end
-
-        def variable_entry(variable, bytes)
-          reason = case bytes
-                   when 1 then "1 byte: declared narrow, or every value it holds was shown to fit in a byte"
-                   when 2 then "2 bytes: declared narrow, or every value it holds was shown to fit in two bytes"
-                   else "4 bytes: a whole number; nothing shows it can be smaller"
-                   end
-          Entry.new(key: variable, name: Words.variable(variable, @program), kind: Words.framework?(variable) ? :framework : :variable, bytes: bytes, reason: reason)
-        end
-
-        def words_for(name)
-          return "the runtime's #{name.delete_prefix('rt ')}" if name.start_with?("rt ")
-          return "a sprite's last placing" if name.match?(/\Athe sprite .*'s last placing\z/)
-          return "a number the build keeps for a routine" if name.start_with?("the game's number ")
-
-          name.include?("__") ? "a number the build keeps for a verb of the game" : name
+        def framework_reason(name)
+          name == IR::Backends::GBC::Memory::PAGE_SKIP ? "a table must start on a page of its own" : super
         end
       end
 

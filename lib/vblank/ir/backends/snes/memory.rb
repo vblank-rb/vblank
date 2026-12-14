@@ -51,7 +51,28 @@ module VBlank
 
           # Raised when the game keeps more than there is room for. It is the game's to fix, so it
           # is a refusal like the lowering's others, said to the author in the same way.
-          class Full < LoweringError; end
+          class Full < LoweringError
+            # +memory+ is the memory as it was when a part of it ran out, nil where the refusal was
+            # not about one, and +short+ how many bytes over each part was.
+            def initialize(message = nil, memory: nil, short: {})
+              super(message)
+              @memory = memory
+              @short = short
+            end
+
+            # The memories as they were, so a listing of what was in them can be made; worked out
+            # only when a listing asks, since a build also raises this to try again.
+            def memory_areas = @memory&.areas(short: @short)
+          end
+
+          # The memories a listing names, for a game's author.
+          DIRECT_AREA = "processor's quick memory" # The direct page of the game's code
+          NEAR_AREA = "quick memory"               # The first 8K, past the direct pages
+          FAR_AREA = "roomy memory"                # The rest of the 128K
+
+          REGISTERS_CLAIM = "the working numbers every routine uses"
+          SCRATCH_CLAIM = "what the runtime keeps here for its routines"
+          SKIP_CLAIM = "bytes left unused to keep a list inside one 64K part of the memory"
 
           # Raised when the first 8K is what is full. A build can then try again with the runtime's
           # tables far (+far_tables+), and that is only a refusal when it was already trying that.
@@ -69,14 +90,17 @@ module VBlank
             @direct_held = 0
             @far_end = FAR_END
             @places = {}
+            @claims = { DIRECT_AREA => [], NEAR_AREA => [], FAR_AREA => [] }
+            claim(DIRECT_AREA, REGISTERS_CLAIM, SCRATCH)
           end
 
           # +bytes+ of the first 8K for +name+, and its address. The same name asked again is the
           # same place.
-          def reserve(name, bytes)
+          def reserve(name, bytes, kind: :framework, subject: nil)
             @places.fetch(name) do
-              raise near_full(name, bytes) if @next + bytes > LOW_END
+              raise near_full_error(name, bytes) if @next + bytes > LOW_END
 
+              claim(NEAR_AREA, name, bytes, kind, subject)
               @places[name] = @next.tap { @next += bytes }
             end
           end
@@ -103,12 +127,13 @@ module VBlank
           #
           # By the time this is said to the author, everything that can go further on has gone:
           # what is left in the first 8K is the runtime's state, most of it the sound effects'.
-          def near_full(name, bytes)
+          def near_full_error(name, bytes)
             NearFull.new(
               "This game keeps more than the first 8K of a Super Nintendo's work RAM holds. " \
               "#{name.sub(/\A./, &:upcase)} needs #{bytes} bytes there, and #{[LOW_END - @next, 0].max} are left. " \
               "Variables and lists can go into the rest of the work RAM, but the state of the sound effects cannot. " \
-              "Each sound effect uses #{Runtime::Effects::STATE_BYTES} bytes of this part. To fix this, use fewer sound effects."
+              "Each sound effect uses #{Runtime::Effects::STATE_BYTES} bytes of this part. To fix this, use fewer sound effects.",
+              memory: self, short: { NEAR_AREA => @next + bytes - LOW_END }
             )
           end
 
@@ -117,13 +142,15 @@ module VBlank
 
           # +bytes+ of the rest of work RAM for +name+, and its 24-bit address. A place never
           # straddles the edge of a 64K bank, so a 16-bit index from its start stays inside it.
-          def reserve_far(name, bytes)
+          def reserve_far(name, bytes, kind: :framework, subject: nil)
             @places.fetch(name) do
-              @next_far = (@next_far & 0xFF0000) + 0x10000 if (@next_far & 0xFFFF) + bytes > 0x10000
-              raise Full, full_message(name, bytes, @far_end - @next_far, "its work RAM") if
-                @next_far + bytes > @far_end
+              start = (@next_far & 0xFFFF) + bytes > 0x10000 ? (@next_far & 0xFF0000) + 0x10000 : @next_far
+              raise far_full_error(name, bytes, @far_end - start, start + bytes - @far_end) if start + bytes > @far_end
 
-              @places[name] = @next_far.tap { @next_far += bytes }
+              claim(FAR_AREA, SKIP_CLAIM, start - @next_far) if start > @next_far
+              claim(FAR_AREA, name, bytes, kind, subject)
+              @next_far = start + bytes
+              @places[name] = start
             end
           end
 
@@ -146,9 +173,11 @@ module VBlank
           def reserve_last_bank(name, bytes)
             @places.fetch(name) do
               @far_end = LAST_BANK
-              raise Full, full_message(name, bytes, FAR_END - @next_last, "its work RAM") if
-                @next_far > LAST_BANK || @next_last + bytes > FAR_END
+              if @next_far > LAST_BANK || @next_last + bytes > FAR_END
+                raise far_full_error(name, bytes, FAR_END - @next_last, @next_last + bytes - FAR_END)
+              end
 
+              claim(FAR_AREA, name, bytes)
               @places[name] = @next_last.tap { @next_last += bytes }
             end
           end
@@ -160,9 +189,10 @@ module VBlank
           end
 
           # +bytes+ of the runtime's scratch on the direct page, and its address there.
-          def scratch(bytes)
+          def scratch(bytes, name = SCRATCH_CLAIM)
             raise Full, "the runtime's direct page is full" if @next_scratch + bytes > @direct_low
 
+            claim(DIRECT_AREA, name, bytes)
             @next_scratch.tap { @next_scratch += bytes }
           end
 
@@ -197,7 +227,7 @@ module VBlank
           # +bytes+ of the direct page for +name+, and its address there: an address below $100,
           # which is the same byte whether it is named on the direct page or by a 16-bit address.
           # With +held+, from the room held for it (#hold_direct_room).
-          def reserve_direct(name, bytes, held: false)
+          def reserve_direct(name, bytes, held: false, kind: :framework, subject: nil)
             @places.fetch(name) do
               if held
                 raise Full, "the direct page holds no room for #{name}" if bytes > @direct_held
@@ -206,6 +236,7 @@ module VBlank
               elsif bytes > direct_bytes_left
                 raise Full, "the direct page has no room for #{name}"
               end
+              claim(DIRECT_AREA, name, bytes, kind, subject)
               @direct_low -= bytes
               @places[name] = @direct_low
             end
@@ -218,7 +249,7 @@ module VBlank
           # #scratch kept for +name+, so it is asked for and read back by name like any other place:
           # a pointer an instruction reads through, which must be on the direct page.
           def reserve_scratch(name, bytes)
-            @places.fetch(name) { @places[name] = scratch(bytes) }
+            @places.fetch(name) { @places[name] = scratch(bytes, name) }
           end
 
           # The address +name+ was given.
@@ -232,6 +263,21 @@ module VBlank
           # How many bytes of the first 8K are in use.
           def used = @next - FIRST
 
+          # Every memory work RAM is handed out as, with what was claimed in each
+          # (Backends::MemoryArea). The two direct pages and the stack are not in the first 8K's
+          # figures: the game's own direct page is a memory of its own here, and the interrupt's
+          # page and the stack are never handed out. +short+ says how many bytes over each memory
+          # that ran out was.
+          def areas(short: {})
+            direct = SCRATCH + (@next_scratch - SCRATCH) + (SCRATCH_END - @direct_low)
+            far = (@next_far - FAR_FIRST) + (@next_last - LAST_BANK)
+            [[DIRECT_AREA, SCRATCH_END, direct], [NEAR_AREA, LOW_END - FIRST, used], [FAR_AREA, FAR_END - FAR_FIRST, far]]
+              .map do |name, total, taken|
+                MemoryArea.new(name: name, total: total, used: taken, claims: @claims.fetch(name).dup,
+                               overflow: [short.fetch(name, 0), 0].max)
+              end
+          end
+
           # The work RAM anything was placed in, as ranges of long addresses: the first 8K whole (the
           # direct pages, the runtime, the variables and the stack), the far places after it, and the
           # last bank's, where any were asked for. Asked once everything has its place.
@@ -242,6 +288,14 @@ module VBlank
           end
 
           private
+
+          def claim(area, name, bytes, kind = :framework, subject = nil)
+            @claims.fetch(area) << MemoryClaim.new(name: name, bytes: bytes, kind: kind, subject: subject)
+          end
+
+          def far_full_error(name, bytes, left, short_by)
+            Full.new(full_message(name, bytes, left, "its work RAM"), memory: self, short: { FAR_AREA => short_by })
+          end
 
           def full_message(name, bytes, left, part)
             "This game keeps more than a Super Nintendo's work RAM holds. #{name.sub(/\A./, &:upcase)} needs " \

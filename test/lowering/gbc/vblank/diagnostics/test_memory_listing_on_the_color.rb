@@ -53,6 +53,35 @@ class TestMemoryListingOnTheColor < Minitest::Test
     assert_equal [:added], changes.map(&:change).uniq
   end
 
+  def test_a_sprites_numbers_count_as_the_games
+    work = Listing.of(build(sprite_and_save_game)).region("work memory")
+    x = work.entries.find { |entry| entry.name == "sprite :hero, its x" }
+
+    assert_equal :variable, x&.kind
+  end
+
+  # A save keeps numbers of its own while it works, named after the build's own record of places.
+  def test_a_saves_working_numbers_are_told_in_plain_words
+    entries = Listing.of(build(sprite_and_save_game)).regions.flat_map(&:entries)
+
+    assert_empty entries.map(&:name).grep(/__/)
+    assert_includes entries.map(&:name), "a number the build keeps for a verb of the game"
+  end
+
+  private def sprite_and_save_game
+    VBlank.game("MEMORY SAVES", consoles: %i[gbc]) do
+      image(:ship, "#" => :blue) { (["#" * 8] * 8).join("\n") }
+      hero = sprite :hero, image: :ship, at: [10, 20]
+      hearts = 3
+      files = save_data(:file, copies: 3) { keep hearts }
+      game_loop do
+        hero.x += 1
+        files[0].save if pressed(:a)
+        files[0].load if pressed(:b)
+      end
+    end
+  end
+
   private def build(game) = game.build_rom(console: :gbc, out: StringIO.new, err: StringIO.new, profile: false)
 
   private def small_game(items_capacity)

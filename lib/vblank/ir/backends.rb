@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "backends/derived_names"
+require_relative "backends/memory_claims"    # What each allocator handed out, for a memory listing
 require_relative "backends/clamp_ends"
 require_relative "backends/fade_steps"
 require_relative "backends/palette_walk"

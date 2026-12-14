@@ -688,11 +688,17 @@ module VBlank
             direct = chosen.filter_map(&:variable)
             @memory.hold_direct_room(chosen.count { |choice| choice.variable.nil? } * 4)
             far = variables_kept_far(names - direct)
-            direct.each { |name| @variables[name] = @memory.reserve_direct(variable_label(name), variable_bytes(name)) }
+            direct.each do |name|
+              @variables[name] = @memory.reserve_direct(variable_label(name), variable_bytes(name), kind: :variable, subject: name)
+            end
             (names - direct).each do |name|
               label = variable_label(name)
               bytes = variable_bytes(name)
-              @variables[name] = far.include?(name) ? @memory.reserve_far(label, bytes) : @memory.reserve(label, bytes)
+              @variables[name] = if far.include?(name)
+                                   @memory.reserve_far(label, bytes, kind: :variable, subject: name)
+                                 else
+                                   @memory.reserve(label, bytes, kind: :variable, subject: name)
+                                 end
             end
           end
 
@@ -706,10 +712,21 @@ module VBlank
           # or in it, a 16-bit one (#near_list?).
           def place_list(name, bytes)
             label = "the list #{name.inspect}"
-            return @memory.reserve_far(label, bytes) unless near_list?(name, bytes)
+            owner = list_owner(name)
+            return @memory.reserve_far(label, bytes, kind: owner.kind, subject: owner.subject) unless near_list?(name, bytes)
 
             @near_list_bytes += bytes
-            @memory.reserve(label, bytes)
+            @memory.reserve(label, bytes, kind: owner.kind, subject: owner.subject)
+          end
+
+          # What a memory listing counts the list +name+ as: the list, or the pool it keeps a field
+          # of, so a pool's fields are listed as the one pool.
+          def list_owner(name)
+            @pool_of_list ||= (@program.pools || []).flat_map do |pool|
+              pool.slot_lists.keys.map { |list| [list, pool.name] }
+            end.to_h
+            pool = @pool_of_list[name]
+            pool ? ClaimOwner.new(kind: :pool, subject: pool) : ClaimOwner.new(kind: :list, subject: name)
           end
 
           # Does list +name+ go in the first 8K? A small one that always holds its capacity
@@ -777,7 +794,7 @@ module VBlank
           def variables_kept_far(names)
             over = ((names.length * 4) - (@memory.near_bytes_left - NEAR_BYTES_KEPT)).ceildiv(4)
             return [] unless over.positive?
-            raise @memory.near_full("the variable #{names.last.inspect}", 4) unless @memory.far_tables?
+            raise @memory.near_full_error("the variable #{names.last.inspect}", 4) unless @memory.far_tables?
 
             use = @plan.variable_use
             (names - NEAR_ONLY).min_by(over) { |name| use.weight(name) }
@@ -1965,17 +1982,22 @@ module VBlank
               placement = PoolLayout.chosen(shape, CONSOLE, PoolLayout.steps_on(@program, shape)).place(shape)
               next if placement.layout == :lists || shape.slot_lists.keys.any? { |list| chip_list_place(list) }
 
-              (@pool_areas ||= {}).merge!(placement.areas)
+              (@pool_areas ||= {}).merge!(placement.areas.to_h { |area, bytes| [area, PoolArea.new(pool: declared.name, bytes: bytes)] })
               places.merge!(placement.slots)
             end
           end
+
+          # The room one of a pool's areas takes, and whose it is.
+          PoolArea = Data.define(:pool, :bytes)
 
           # Each pool's slot lists placed by the layout the pool is kept in (Backends::PoolLayout):
           # a list kept as :lists has its slots after its header, where #sections reserved them; one
           # kept in another layout has them in an area of the pool's, reserved here, at the layout's
           # stride.
           def place_pool_slots(strided)
-            areas = (@pool_areas || {}).to_h { |area, bytes| [area, @memory.reserve_far("the pool area #{area.inspect}", bytes)] }
+            areas = (@pool_areas || {}).to_h do |area, kept|
+              [area, @memory.reserve_far("the pool area #{area.inspect}", kept.bytes, kind: :pool, subject: kept.pool)]
+            end
             strided.each do |list, place|
               next unless @lists.key?(list)
 

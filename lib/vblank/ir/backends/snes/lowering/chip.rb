@@ -103,6 +103,7 @@ module VBlank
             # chip. Refused when they leave no room.
             def place_chip_lists
               @chip_lists = {}
+              @chip_list_claims = []
               @chip_numbers_end = ChipCode::NUMBERS_END
               kept = chip_numbers_kept
               chip_list_names.each do |name|
@@ -110,9 +111,48 @@ module VBlank
                 width = LoweringPlan::SLOT_BYTES.fetch(node.width)
                 at = (@chip_numbers_end - Runtime::Lists::HEADER - (node.capacity * width)) & ~3
                 refuse_chip_lists_too_big!(name) if at < ChipCode::FIRST_NUMBER + kept
+                claim_chip_list(name, @chip_numbers_end - at, Runtime::Lists::HEADER + (node.capacity * width))
                 @chip_numbers_end = at
                 @chip_lists[name] = ChipCode::ListPlace.new(at: at, width: width, ring: front_dropped_lists.include?(name))
               end
+            end
+
+            # The claims of list +name+ for a memory listing: its own +bytes+, and the few of
+            # +taken+ left unused to start it on a whole word.
+            def claim_chip_list(name, taken, bytes)
+              owner = list_owner(name)
+              @chip_list_claims << MemoryClaim.new(name: "the list #{name.inspect}", bytes: bytes, kind: owner.kind,
+                                                   subject: owner.subject)
+              return unless taken > bytes
+
+              @chip_list_claims << MemoryClaim.new(name: "bytes left unused to start a list on a whole word",
+                                                   bytes: taken - bytes, kind: :framework, subject: nil)
+            end
+
+            # The Super FX chip's RAM as the build handed it out: the lists the chip reaches from
+            # the top, the numbers it keeps from the bottom, and the painted screen's copy under
+            # those where the game paints. Each +bytes+ is the allocator's own cursor, and each
+            # claim what was asked for, so a listing's totals check one against the other.
+            ChipMemory = Data.define(:list_claims, :list_bytes, :number_claims, :number_bytes, :painted_copy_bytes) do
+              def area
+                claims = list_claims + number_claims
+                if painted_copy_bytes.positive?
+                  claims += [MemoryClaim.new(name: "the painted screen's copy, and what the chip's painting hands back",
+                                             bytes: painted_copy_bytes, kind: :framework, subject: nil)]
+                end
+                MemoryArea.new(name: "chip's memory", total: ChipCode::NUMBERS_END - ChipCode::FIRST_NUMBER + painted_copy_bytes,
+                               used: list_bytes + number_bytes + painted_copy_bytes, claims: claims)
+              end
+            end
+
+            # nil for a game with nothing on a chip.
+            public def chip_memory
+              return nil unless @chip_code
+
+              painted = @memory.reserved?(Runtime::Paint::GENERATIONS)
+              ChipMemory.new(list_claims: @chip_list_claims, list_bytes: ChipCode::NUMBERS_END - @chip_numbers_end,
+                             number_claims: @chip_code.number_claims, number_bytes: @chip_code.number_bytes,
+                             painted_copy_bytes: painted ? ChipCode::FIRST_NUMBER : 0)
             end
 
             # Room the lists leave for the numbers a run copies in and keeps for itself.

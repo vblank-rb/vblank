@@ -159,8 +159,9 @@ module VBlank
             @numbers_end = numbers_end
             @places = {} # a name, or [what, a statement's identity], -> its word in the chip's RAM
             @next_place = FIRST_NUMBER
+            @number_claims = []
             @far_branches = {} # a branch's number, for each that a short branch cannot reach
-            @routines.each { |name| named_in(routines_from(name)).each { |variable| place_of(variable) } }
+            @routines.each { |name| named_in(routines_from(name)).each { |variable| place_of(variable, variable_copy: true) } }
             paint_places if @routines.any? { |name| paints?(name) }
             return unless @routines.any? { |name| faults?(name) }
 
@@ -280,10 +281,26 @@ module VBlank
             end
           end
 
+          # What the chip's numbers take of its RAM, for a memory listing (Backends::MemoryClaim),
+          # and how far up the block they reach.
+          public def number_claims = @number_claims
+
+          public def number_bytes = @next_place - FIRST_NUMBER
+
+          # A game's variable is copied into the chip's RAM for a run; anything else is the chip
+          # code's own working number.
+          def number_claim(key, bytes, variable_copy)
+            unless variable_copy
+              return MemoryClaim.new(name: "what the chip keeps for its routines", bytes: bytes, kind: :framework, subject: nil)
+            end
+
+            MemoryClaim.new(name: "the chip's copy of #{key.inspect}", bytes: bytes, kind: :chip_copy, subject: key)
+          end
+
           # --- the chip's RAM ---
 
           # The word of the chip's RAM for +key+, 4 bytes unless +bytes+ names another size.
-          def place_of(key, bytes: 4)
+          def place_of(key, bytes: 4, variable_copy: false)
             @places.fetch(key) do
               if @next_place + bytes > @numbers_end
                 refuse_no_room_to_paint! if @placing_paint
@@ -292,6 +309,7 @@ module VBlank
                                      "numbers. To fix this, use fewer variables in those routines, fewer sums inside " \
                                      "sums, or smaller lists."
               end
+              @number_claims << number_claim(key, bytes, variable_copy)
               @places[key] = @next_place
               @next_place += bytes
               @places[key]
