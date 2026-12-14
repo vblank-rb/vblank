@@ -473,7 +473,7 @@ module VBlank
       def own_block_locals(arguments, node)
         names = parameter_names(@found.node)
         refuse_not_built!(node, "An Array taken apart into a block's names") if names.size > 1 && arguments.size == 1 && array?(arguments.first)
-        names.each_with_index.to_h { |name, at| [name, parameter(name, arguments[at], node)] }
+        names.each_with_index.to_h { |name, at| [name, parameter(name, arguments[at], node, block: true)] }
       end
 
       # A method's `&block` parameter, or a proc made as the game plays (+block+), read at +node+, where the read is none of those a block can answer.

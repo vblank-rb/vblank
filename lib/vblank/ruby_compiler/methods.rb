@@ -590,7 +590,7 @@ module VBlank
       # copied into a variable of the method's own. A parameter is a local of the method, never
       # the caller's place: `a += a` in the method leaves the caller's `k` as it was, and so does
       # anything the method changes while it reads `a`.
-      def parameter(name, given, node)
+      def parameter(name, given, node, block: false)
         return taken(given).tap(&:escape!) if given.is_a?(Kinds::Made)
         return taken(given) if given.is_a?(PooledArray)
         # A variable of a format routine's own is handed on as the variable, as it is held in a local (UnpackingHandles).
@@ -606,7 +606,7 @@ module VBlank
         # A method of the game that never gives its parameter another number is handed a `var`
         # line's variable as Ruby hands it the object: `place.increase!(1)` changes it. A
         # lambda's parameter, and one the method writes, is its own copy.
-        return given if var_line_handle_for_method?(given, name)
+        return given if var_line_handle_for_method?(given, name, block)
 
         site = @builder.variable_site(name, place(node))
         return Kinds::Variable.made(@builder, name, given, place(node)) if !copied_parameter?(given) || @builder.or_nil?(site)
@@ -622,10 +622,21 @@ module VBlank
       end
 
       # Is +given+ a variable a `var` line of the game made, handed to the parameter +name+ of a
-      # method the game wrote (a `def`) that never gives the parameter another number?
-      def var_line_handle_for_method?(given, name)
-        given.is_a?(DSL::Value) && given.handle? && given.name && @found.node.is_a?(Prism::DefNode) &&
-          @builder.var_copies.var_line?(given.name) && !parameter_written_in_method?(name)
+      # method the game wrote (a `def`), or of a block the game wrote (+block+), that never gives
+      # the parameter another number?
+      def var_line_handle_for_method?(given, name, block)
+        given.is_a?(DSL::Value) && given.handle? && given.name &&
+          @builder.var_copies.var_line?(given.name) &&
+          parameter_never_written?(name, block)
+      end
+
+      # Does the method or block being walked leave its parameter +name+ as it was given?
+      def parameter_never_written?(name, block)
+        body_node = @found.node
+        return false unless body_node.is_a?(Prism::DefNode) || (block && body_node.is_a?(Prism::BlockNode))
+
+        (@method_local_writes ||= {}.compare_by_identity)[body_node] ||= local_writes_in(body_node.body)
+        !@method_local_writes[body_node].include?(name)
       end
 
       # Does the method being walked write its parameter +name+ anywhere in its body? Then its copy

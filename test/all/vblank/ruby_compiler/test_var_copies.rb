@@ -95,6 +95,26 @@ class TestVarCopies < Minitest::Test
     assert_equal [3, 16, 9], [player[:at], player[:other], player[:done]]
   end
 
+  # A block is handed a `var` line's variable through `yield` as Ruby hands it the object, and a
+  # block that gives its parameter another number changes nothing outside.
+  def test_a_block_changes_the_variable_yield_hands_it
+    player = played_game(3, :compiled) do
+      def each_of(first, second)
+        yield first
+        yield second
+      end
+      at = var :at, 0
+      other = var :other, 10
+      copy = var :copy, 0
+      game_loop do
+        each_of(at, other) { |place| place.increase!(1) }
+        each_of(at, other) { |place| place += 1; copy.store!(place) }
+      end
+    end
+
+    assert_equal [3, 13, 14], [player[:at], player[:other], player[:copy]]
+  end
+
   # `number += 1` in the method gives its parameter another number, which is no change of the
   # variable.
   def test_a_method_that_gives_its_parameter_another_number_leaves_the_variable

@@ -87,7 +87,7 @@ module VBlank
         elsif names.size > 1 && arguments.size == 1 && array?(arguments.first)
           refuse_not_built!(node, "An Array taken apart into the names of a proc")
         end
-        names.each_with_index.to_h { |name, at| [name, parameter(name, arguments[at], node)] }
+        names.each_with_index.to_h { |name, at| [name, parameter(name, arguments[at], node, block: true)] }
       end
     end
   end
