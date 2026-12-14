@@ -84,7 +84,7 @@ module VBlank
 
         # A build may go on past the refusal, to find more (RubyCompiler::PerFrameVerbs#keeping_walk_error).
         @save_data_keeping.fetch(name).reject! { |each| plain.any? { |kept| kept.equal?(each) } }
-        refuse_non_state_keep!(name, plain.first.value.inspect)
+        refuse_unplaced_keep!(name, plain.first.value)
       end
 
       # What +things+ handed to a `keep` stand for, in order: an Array of Structs as the pool it
@@ -94,8 +94,13 @@ module VBlank
       private def kept_entries(record, things)
         things.each_with_index.map do |thing, at|
           thing = thing.pool if thing.is_a?(DSL::StructArray)
-          plain = plain_value?(thing) && !thing.is_a?(KeptPart) && !pool_part?(thing)
-          plain ? KeptPlace.new(record: record, value: thing, at: at, count: things.size) : thing
+          held = plain_value?(thing) || table_read_without_name?(thing)
+          plain = held && !thing.is_a?(KeptPart) && !pool_part?(thing)
+          next thing unless plain
+
+          # A table read's line is noted now: a refusal comes after setup, past the line's stack.
+          line = table_read_without_name?(thing) ? Messages::AuthorSource.at_author_line : nil
+          KeptPlace.new(record: record, value: thing, at: at, count: things.size, line: line)
         end
       end
 
@@ -122,7 +127,7 @@ module VBlank
         return if plain.empty? || @port.read_kept_places.call(plain)
 
         list.release(plain)
-        refuse_non_state_keep!(nil, plain.first.value.inspect)
+        refuse_unplaced_keep!(nil, plain.first.value)
       end
 
       # Gives record +name+ what +list+ (a DSL::SaveList) holds, in the order it was kept, after
@@ -139,7 +144,24 @@ module VBlank
       # Ruby handed over as the number it holds. Where the builder can read from the line which
       # place it was read from (RubyCompiler::KeptPlaces), it stands in the record until then
       # (#replace_kept_place); +at+ is where it was among the +count+ things handed over.
-      KeptPlace = Data.define(:record, :value, :at, :count)  # :nodoc:
+      KeptPlace = Data.define(:record, :value, :at, :count, :line)  # :nodoc:
+
+      # Is +thing+ a number read from a table that no variable holds, as a field setup started from
+      # a table read is until a build has made it a variable? Where the place is read from the
+      # line, it is kept as that place's.
+      private def table_read_without_name?(thing)
+        thing.is_a?(DSL::Value) && thing.name.nil? && thing.node.kind == :table_get
+      end
+
+      # A kept value the builder found no place for: refused in the words that fit what it is.
+      private def refuse_unplaced_keep!(record, value, line: nil)
+        if table_read_without_name?(value)
+          words = worked_out_words(table_read: true)
+          return refuse_non_state_keep!(record, words, table_read: true, line: line)
+        end
+
+        refuse_non_state_keep!(record, value.inspect)
+      end
 
       # Is +thing+ none of what a record keeps: a variable's handle, a list or the random numbers?
       private def plain_value?(thing) = [DSL::RandomNumbers, DSL::List, DSL::Value].none? { |kind| thing.is_a?(kind) }
@@ -149,7 +171,7 @@ module VBlank
       # nil: the value was read from no place.
       def replace_kept_place(kept, handle)
         record = kept.record.is_a?(DSL::SaveList) ? kept.record.record_name : kept.record
-        refuse_non_state_keep!(record, kept.value.inspect) unless handle
+        refuse_unplaced_keep!(record, kept.value, line: kept.line) unless handle
         # A list never given to a record keeps nothing.
         return if record.nil?
 
@@ -862,7 +884,7 @@ module VBlank
           return Kept.new(kind: :var, name: thing.name, at: 0, width: :word, count: 1) if thing.name
 
           table = thing.node.kind == :table_get
-          refuse_non_state_keep!(record, worked_out_words(table), table_read: table)
+          refuse_non_state_keep!(record, worked_out_words(table_read: table), table_read: table)
         else
           refuse_non_state_keep!(record, thing.inspect)
         end
@@ -870,19 +892,19 @@ module VBlank
 
       # A table read has a place to go back to, a table, but the record needs a number of its own
       # to write into the save and to restore, so the fix is a `var` set from the table.
-      def worked_out_words(table_read)
+      def worked_out_words(table_read:)
         return "a number worked out from other things" unless table_read
 
         "a number read from a table as the game runs"
       end
 
-      def refuse_non_state_keep!(record, what, table_read: false)
+      def refuse_non_state_keep!(record, what, table_read: false, line: nil)
         subject = record ? "save_data :#{record}" : "A save_list"
         fix = table_read ? "set a `var` from the table, then keep the `var`" : "give it one of those"
         raise ArgumentError, "#{subject} was asked to keep #{what}. A record keeps the game's " \
                              "own state: a number the game changes, an Array the game changes, or an Array " \
                              "of Structs. To fix this, #{fix}." \
-                             "#{Messages::AuthorSource.at_author_line}"
+                             "#{line || Messages::AuthorSource.at_author_line}"
       end
 
       # --- what the handles call ---
