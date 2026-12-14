@@ -453,7 +453,7 @@ class TestRefusals < Minitest::Test
     stops("protected", /protected method 'guarded' called for an instance of RefusedMadeP \(NoMethodError\)/, passes: 4, on: COMPILER) { m = 0; pr = RefusedMadeP.new(1); o = RefusedMadeOuter.new; game_loop { m += 1; m += o.ask(pr) if m > 2 } }
     agrees("comparable clamp", reads: %i[m], passes: 3) { m = 0; a = RefusedMadeRank.new(1); game_loop { m += 1; a.n = m; b = a.clamp(a, a); m += 1 } }
     stops("comparable nil", /comparison of RefusedMadeCNil with RefusedMadeRank failed \(ArgumentError\)/, passes: 4, on: COMPILER) { m = 0; a = RefusedMadeCNil.new(1); b = RefusedMadeRank.new(3); game_loop { m += 1; a.n = m; m += 2 if a == b;  m += 1 if m > 2 && a < b;} }
-    refused("frozen struct member", /A change to a field of a frozen RefusedMadePt/, on: :compiled) { m = 0; a = RefusedMadePt.new(1, 2).freeze; game_loop { m += 1; a.x = m } }
+    stops("frozen struct member", /can't modify frozen RefusedMadePt: #<struct RefusedMadePt x=1, y=2> \(FrozenError\)/, passes: 2, on: COMPILER) { m = 0; a = RefusedMadePt.new(1, 2).freeze; game_loop { m += 1; a.x = m if m == 2 } }
     agrees("rest", reads: %i[m], passes: 3) { m = 0; a = RefusedMadeP.new(1); game_loop { m += 1; m += a.rest(1, m) } }
     refused("none given 1", /`none` given 1 arguments, which it does not take,/, on: :compiled) { m = 0; a = RefusedMadeP.new(1); game_loop { m += 1; m += a.none(1) } }
     refused("go given 0", /`go` given 0 arguments, which it does not take,/, on: :compiled) { m = 0; a = RefusedMadeP.new(1); game_loop { m += 1; m += a.go } }

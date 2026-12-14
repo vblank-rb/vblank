@@ -394,7 +394,7 @@ module VBlank
         member = member_named(method)
         return field(node, receiver, member, receiver: receiver_read?(node)) unless method.original_name.end_with?("=")
 
-        refuse_not_built!(node, "A change to a field of a frozen #{receiver.class}") if receiver.frozen?
+        stop_on_frozen!(node, receiver)
         write_field(node, receiver, member, arguments.first)
       end
 
@@ -722,7 +722,7 @@ module VBlank
         object = slot_of_setup_object(object, node) if room_object?(object)
         return write_made_field(node, object, name, given) if object.is_a?(Kinds::Made)
 
-        refuse_frozen!(node, object)
+        stop_on_frozen!(node, object)
         refuse_routine_change_outside!(node, object) if @builder.walking_unpacking_routine? && !object.equal?(@builder)
         answer = assigned(@places.write_field(object, name, place(node)).write(given, place(node)), given)
         note_known_field(object, name, given, node)
@@ -772,8 +772,12 @@ module VBlank
       # before it is read from its variable after.
       def forget_known_fields! = @known_fields.forget_all!
 
-      def refuse_frozen!(node, object)
-        refuse_not_built!(node, "A change to a field of a frozen #{object.class}") if object.frozen? && !object.equal?(@builder) && !made?(object)
+      # A write to a field of a frozen object stops the game in Ruby's words (FrozenError), as a
+      # write to a frozen Array does.
+      def stop_on_frozen!(node, object)
+        return unless object.frozen? && !object.equal?(@builder) && !made?(object)
+
+        @builder.stop_here!("#{place(node)}: can't modify frozen #{object.class}: #{object.inspect} (FrozenError)")
       end
 
       def instance_variable(node) = field(node, @self, node.name, receiver: receiver_read?(node))
@@ -853,7 +857,7 @@ module VBlank
       end
 
       def write_builder_note(node, given)
-        refuse_frozen!(node, @self)
+        stop_on_frozen!(node, @self)
         Places.set_field(@self, node.name, given)
         given
       end
@@ -868,7 +872,7 @@ module VBlank
         now = taken(narrowed(field(node, @self, node.name)))
         given = value(node.value)
         now = settled(now, node)
-        refuse_frozen!(node, @self)
+        stop_on_frozen!(node, @self)
         variable = @self.is_a?(Kinds::Made) ? made_field_variable(@self, node.name) : @places.write_field(@self, node.name, place(node))
         # A field that holds a handle has no number to count up: the write below decides what it may
         # do.

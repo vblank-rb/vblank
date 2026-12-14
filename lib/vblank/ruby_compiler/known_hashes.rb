@@ -524,16 +524,10 @@ module VBlank
         hash
       end
 
-      # A write to a frozen Hash stops the game in Ruby's words (FrozenError), as a write to a
-      # frozen Array does.
-      def stop_on_frozen_hash!(node, hash)
-        @builder.stop_here!("#{place(node)}: can't modify frozen Hash: #{hash.inspect} (FrozenError)") if hash.frozen?
-      end
-
       def refuse_hash_item_unwritable!(node, hash, key)
         refuse_not_built!(node, "A Hash item at a key that is not a Symbol or a whole number, written") unless key.instance_of?(Symbol) || key.instance_of?(Integer)
         refuse_not_built!(node, "A Hash that no local of setup holds, written") if @places.path_of(hash).nil?
-        stop_on_frozen_hash!(node, hash)
+        stop_on_frozen!(node, hash)
       end
 
       # --- a key the game works out, in a Hash the game changes ---
@@ -630,7 +624,7 @@ module VBlank
 
         refuse_not_built!(node, "A Hash item at a key that is not a Symbol or a whole number, written") unless key.instance_of?(Symbol) || key.instance_of?(Integer)
         refuse_not_built!(node, "A Hash that no local of setup holds, written") if @places.path_of(hash).nil?
-        stop_on_frozen_hash!(node, hash)
+        stop_on_frozen!(node, hash)
         @places.note_found(Places::HashReadded.new(path: @places.path_of(hash), key: key)) if @places.deleted?(hash, key)
         mark_key_present(node, hash, key) if !hash.key?(key) || @places.played_field?(hash, Places::HashPresent.new(key))
         assigned(@places.write_field(hash, key, place(node)).write(given, place(node)), given)

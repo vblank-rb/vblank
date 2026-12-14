@@ -23,10 +23,13 @@ class ShapesNudgedHero
   end
 end
 
+# A Struct a game freezes in setup.
+ShapesFrozenPoint = Struct.new(:x)
+
 class TestGameShapesAnsweredAsRubyDoes < Minitest::Test
   include RubyAnswers
 
-  private def answer_parts = [*super, "ShapesNudgedHero"]
+  private def answer_parts = [*super, "ShapesNudgedHero", "ShapesFrozenPoint"]
 
   # Ruby raises FrozenError where a frozen Hash is written: the game stops in Ruby's words.
   def test_a_change_to_a_frozen_hash_stops_the_game
@@ -36,6 +39,53 @@ class TestGameShapesAnsweredAsRubyDoes < Minitest::Test
       game_loop do
         turn += 1
         frozen[:x] = 5 if turn == 2
+      end
+    end
+  end
+
+  # The stop comes on the pass that reaches the write, not before and not never.
+  def test_a_write_to_a_frozen_hash_on_a_pass_never_reached_plays_on
+    agrees("frozen[:x] = 5 if turn == 99", reads: %i[turn], passes: 3, on: COMPILER) do
+      frozen = { x: 1 }.freeze
+      turn = 0
+      game_loop do
+        turn += 1
+        frozen[:x] = 5 if turn == 99
+      end
+    end
+  end
+
+  def test_a_write_to_a_frozen_hash_does_not_stop_the_pass_before_it
+    player = played_game(1) do
+      frozen = { x: 1 }.freeze
+      turn = 0
+      game_loop do
+        turn += 1
+        frozen[:x] = 5 if turn == 2
+      end
+    end
+
+    assert_equal 1, player[:turn]
+  end
+
+  def test_a_change_to_a_frozen_struct_stops_the_game
+    stops("point.x = 4", /can't modify frozen ShapesFrozenPoint: #<struct ShapesFrozenPoint x=1> \(FrozenError\)/, on: COMPILER) do
+      point = ShapesFrozenPoint.new(1).freeze
+      turn = 0
+      game_loop do
+        turn += 1
+        point.x = 4 if turn == 2
+      end
+    end
+  end
+
+  def test_a_frozen_struct_written_on_a_pass_never_reached_plays_on
+    agrees("point.x = 4 if turn == 99", reads: %i[turn], passes: 3, on: COMPILER) do
+      point = ShapesFrozenPoint.new(1).freeze
+      turn = 0
+      game_loop do
+        turn += 1
+        point.x = 4 if turn == 99
       end
     end
   end

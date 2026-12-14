@@ -777,13 +777,13 @@ class TestChoices < Minitest::Test
     end
   end
 
-  def test_a_change_to_a_frozen_part_is_refused
-    refused("@n += 1 on a frozen part", /A change to a field of a frozen ChoiceMenu/, on: :compiled) do
+  def test_a_change_to_a_frozen_part_stops_the_game
+    stops("@n += 1 on a frozen part", /can't modify frozen ChoiceMenu: .* \(FrozenError\)/, passes: 2, on: COMPILER) do
       @menu = ChoiceMenu.new(self).freeze
       k = 0
       game_loop do
         k += 1
-        @menu.step(1)
+        @menu.step(1) if k == 2
       end
     end
   end
