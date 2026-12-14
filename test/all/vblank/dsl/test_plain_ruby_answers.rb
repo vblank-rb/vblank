@@ -82,7 +82,7 @@ class TestPlainRubyAnswers < Minitest::Test
 
   # What the compiler says of each it does not build: its refusal, naming the line and the call.
   EQUALITY_REFUSALS = {
-    "[1, 2].uniq { n + a }" => /A block given to `uniq` cannot run/,
+    "[1, 2].uniq { n + a }" => /`uniq` given a block that uses something the game works out, cannot run/,
     "[a, b].tally" => /`tally` makes a Hash of counts/,
     "[a, b].group_by" => /`group_by` on an Array of values the game works out/,
     "[1, 2].group_by { n + a }" => /`group_by` given a block that gives a value the game works out/,
@@ -720,7 +720,7 @@ class TestPlainRubyAnswers < Minitest::Test
         n = sizes.counts[0]
       end
     end
-    refused("c = sizes.counts.sort_by { 0 }; c[0] += 5", /A block given to `sort_by` cannot run on the console yet/) do
+    agrees("c = sizes.counts.sort_by { 0 }; c[0] += 5", reads: %i[n]) do
       sizes = AnswerNamedSizes.new
       n = 0
       game_loop do
@@ -1111,8 +1111,8 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
-  def test_a_copy_from_a_method_named_as_a_reader_changed_at_a_worked_out_index_is_refused
-    refused("c.counts[at] += 1, counts a copy", /`dup`\ on\ Array\ cannot\ run\ on\ the\ console\ yet/) do
+  def test_a_copy_from_a_method_named_as_a_reader_changed_at_a_worked_out_index_agrees
+    agrees("c.counts[at] += 1, counts a copy", reads: %i[at n]) do
       copied = AnswerCopiedTallies.new(0)
       at = 0
       n = 0
@@ -1124,8 +1124,8 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
-  def test_a_copy_of_fractions_from_a_method_named_as_a_reader_is_refused
-    refused("c.counts[at] += 1, counts a copy of fractions", /`dup`\ on\ Array\ cannot\ run\ on\ the\ console\ yet/) do
+  def test_a_copy_of_fractions_from_a_method_named_as_a_reader_agrees
+    agrees("c.counts[at] += 1, counts a copy of fractions", reads: %i[at n]) do
       copied = AnswerCopiedTallies.new(0.5)
       at = 0
       n = 0
@@ -2224,8 +2224,8 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
-  def test_a_local_summed_through_a_helper_that_yields_is_refused
-    refused("each_point { sum += ... }, in a method", /`&`\ given\ to\ `each`\ cannot\ run\ on\ the\ console\ yet/) do
+  def test_a_local_summed_through_a_helper_that_yields_agrees
+    agrees("each_point { sum += ... }, in a method", reads: %i[m]) do
       filled = AnswerFilled.new
       m = 0
       game_loop { m = filled.total_x_by_helper }
@@ -2465,7 +2465,7 @@ class TestPlainRubyAnswers < Minitest::Test
   # object the once did not make, makes the once run as the game plays (OnceAllowList), and a block
   # cannot be handed on while the game plays: refused, with where else to make the part.
   def test_an_object_kept_with_or_equals_hands_another_a_block_as_it_is_made
-    refused("@hooked ||= AnswerHooked.new(hooks)", /A block in a method of an object made as the game plays.*hands `after` a block.*scene class's `initialize`/m) do
+    refused("@hooked ||= AnswerHooked.new(hooks)", /`asked`, a method's block, kept or handed on as a value.*hands `after` a block.*scene class's `initialize`/m) do
       hooks = AnswerHooks.new
       m = 0
       game_loop do

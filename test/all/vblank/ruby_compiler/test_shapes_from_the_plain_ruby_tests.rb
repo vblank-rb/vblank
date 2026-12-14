@@ -448,4 +448,41 @@ class TestShapesFromThePlainRubyTests < Minitest::Test
       end
     end
   end
+  # `@a += b` on an instance variable that holds a `var`, read back: Ruby gives @a another number.
+  def test_a_number_added_to_an_instance_variable_that_holds_a_var_from_a_local
+    agrees("@a += b, b a local", reads: %i[seen], passes: 3, on: COMPILER) do
+      @a = var :from_a, 1
+      b = var :from_b, 2
+      seen = 0
+      game_loop do
+        @a += b
+        seen = @a
+      end
+    end
+  end
+
+  def test_a_number_added_to_an_instance_variable_that_holds_a_var_from_another_instance_variable
+    agrees("@a += @b", reads: %i[seen], passes: 3, on: COMPILER) do
+      @a = var :from_a, 1
+      @b = var :from_b, 2
+      seen = 0
+      game_loop do
+        @a += @b
+        seen = @a
+      end
+    end
+  end
+
+  def test_a_number_added_to_an_instance_variable_from_a_copy_made_by_multiple_assignment
+    agrees("a, b = @a, @b; @a += b", reads: %i[seen], passes: 3, on: COMPILER) do
+      @a = var :from_a, 1
+      @b = var :from_b, 2
+      _a, b = @a, @b
+      seen = 0
+      game_loop do
+        @a += b
+        seen = @a
+      end
+    end
+  end
 end
