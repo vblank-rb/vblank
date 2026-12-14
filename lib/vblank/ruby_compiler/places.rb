@@ -2281,8 +2281,24 @@ module VBlank
         end
       end
 
+      # What #parts lists, less the parts a path search never queues: a number, symbol, string, nil
+      # or boolean has no parts and is never asked for. An Array of room tiles holds thousands,
+      # so they are passed over without a [index, item] pair made for each.
+      def parts_to_search(object)
+        return parts(object) unless object.is_a?(Array)
+
+        found = []
+        object.each_with_index do |item, at|
+          case item
+          when Numeric, Symbol, String, NilClass, TrueClass, FalseClass then nil
+          else found << [at, item]
+          end
+        end
+        found
+      end
+
       # Asked by test_places_part_at_step.rb, which holds #part_at_step to what #parts lists.
-      public :parts, :part_at_step
+      public :parts, :part_at_step, :parts_to_search
 
       private
 

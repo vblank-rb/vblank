@@ -16,7 +16,7 @@ module VBlank
       Entry = Data.define(:object, :parent, :step)
 
       # +starts+ is [object, path] for each place the search begins; +later_starts+ are those it begins from only where
-      # +starts+ lead to nothing more. +places+ lists an object's parts (Places#parts).
+      # +starts+ lead to nothing more. +places+ lists an object's parts (Places#parts_to_search).
       def initialize(places, starts, later_starts)
         @places = places
         @phases = [starts, later_starts].map { |each| each.map { |object, path| Entry.new(object, nil, path) } }
@@ -60,7 +60,7 @@ module VBlank
       end
 
       def queue_parts_of(entry)
-        @places.parts(entry.object).each do |step, part|
+        @places.parts_to_search(entry.object).each do |step, part|
           # A number, symbol, string or nil has no parts of its own, and a path is asked for a part or an Array only. Arrays
           # of room tiles hold thousands of them, so they are never queued.
           case part
