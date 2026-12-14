@@ -53,6 +53,8 @@ VBlank/ReachAround:
     # The plain Ruby compiler runs the verb, handle method or pure core method a game's per-frame
     # code calls, named by the Symbol in the game's tree, the way Ruby applies it.
     - "lib/vblank/ruby_compiler/calls.rb"
+    # Reads what a setup line's method keeps for itself, from outside the object, to tell it from what the line made.
+    - "lib/vblank/ruby_compiler/held_by.rb"
     # Saves and puts back everything a lowering holds, whatever a later change adds to it.
     - "lib/vblank/ir/backends/lowering_state.rb"
     # Its subject is game code calling `send`, which the rewriter refuses.

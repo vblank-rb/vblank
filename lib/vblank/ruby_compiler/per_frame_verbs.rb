@@ -1584,7 +1584,11 @@ module VBlank
         # An unpacking (UnpackingBlock) runs no setup and puts no part back.
         return [] unless @ruby_compiler_setup_parts
 
-        found = @ruby_compiler_setup_parts.own_local?(key) ? @ruby_compiler_setup_parts.owners(key.name, @ruby_compiler_part_calls) : nil
+        own = @ruby_compiler_setup_parts.own_local?(key)
+        found = own ? @ruby_compiler_setup_parts.owners(key.name, @ruby_compiler_part_calls) : nil
+        # A list a line gave back from what a method holds was made before it, in another part.
+        older = own && @ruby_compiler_setup_parts.existed_before?(key.name, setup_binding)
+        found = @ruby_compiler_setup_parts.older_object_unknown(key.name) if found.is_a?(Array) && older
         return found if found.is_a?(Array)
 
         found ||= SetupParts::Unknown.new(words: "where setup makes `#{key.name}` inside a block",
@@ -1599,7 +1603,7 @@ module VBlank
       # Range, which a literal makes with no call to see, an object another local of the game block
       # reaches is older (Places#older_object_in_game_block?).
       def setup_object_older?(name)
-        found = @ruby_compiler_setup_parts.existed_before?(name)
+        found = @ruby_compiler_setup_parts.existed_before?(name, @ruby_compiler_setup_binding)
         found.nil? ? @ruby_compiler_places.older_object_in_game_block?(name) : found
       end
 

@@ -285,6 +285,7 @@ end
         end
         @marked.clear
         @born = nil
+        @held = nil
         # What setup held is let go with setup: the values last seen are the game's objects, and a
         # class one made would be kept.
         @seen.clear
@@ -294,7 +295,14 @@ end
       # Did the object the local +name+ holds exist before the line that set it ran? True or false; nil where that line was not
       # watched (it never ran as a line of the game block) or made an Array, Hash, String or Range
       # (#older_than_line?).
-      def existed_before?(name) = @older[name]
+      #
+      # Where the line is still being watched, as when one line holds the call and the statements
+      # after it, the answer is read from +binding+ (the game block's) as it stands now.
+      def existed_before?(name, binding = nil)
+        return @older[name] if @older.key?(name)
+
+        older_than_line?(binding.local_variable_get(name)) if binding && @marked.key?(name)
+      end
 
       # Where in the statements setup had recorded, when it ended (Builder#statement_mark), or nil
       # where it was not watched.
@@ -333,6 +341,11 @@ end
         return found unless found.is_a?(Array)
         return found if writes_of(@block.body, name, 0) == 1 && @lines.any? { |line| made_on_line?(line, name, &older) }
 
+        older_object_unknown(name)
+      end
+
+      # Why the part of the object in +name+ cannot be told: the line that gave it did not make it.
+      def older_object_unknown(name)
         Unknown.new(words: "where setup makes a field the game changes, of the object in `#{name}`",
                     fix: "To fix this, make the object with `#{name} = #{name.capitalize}.new` on a line of the game block, and set `#{name}` nowhere else.")
       end
@@ -591,12 +604,14 @@ end
       end
 
       # Did the object exist before the marked line ran? False for a number, nil, true, false or a
-      # Symbol, and for an object a call of the line made (see #watch_constructors). True for any
-      # other object of a class Ruby cannot make without one of those calls. Nil for an Array, Hash,
-      # String or Range, which a literal makes with no call to see, so the build asks what the game
-      # block's other locals reach instead (Places#older_object_in_game_block?).
+      # Symbol, and for an object a constructor the line called made (see #watch_constructors).
+      # True for any other object of a class Ruby cannot make without a constructor, and for an
+      # Array, Hash, String or Range that a method of the line gave back from what it holds. Nil
+      # for the rest of those four, which a literal makes with no call to see, so the build asks
+      # what the game block's other locals reach instead (Places#older_object_in_game_block?).
       def older_than_line?(object)
         return false if special_object?(object) || @born&.key?(object)
+        return true if @held&.key?(object)
 
         LITERAL_KINDS.none? { |kind| object.is_a?(kind) } ? true : nil
       end
@@ -605,19 +620,46 @@ end
       private_constant :LITERAL_KINDS
 
       # The methods that hand back an object made at that moment.
-      CONSTRUCTORS = %i[new allocate dup clone].freeze
+      CONSTRUCTORS = %i[allocate dup clone load restore].freeze
       private_constant :CONSTRUCTORS
 
-      # From here to the end of the last marked line, notes each object that `new`, `allocate`,
-      # `dup` or `clone` returns, on this thread only: the objects the line made. Setup may run in
-      # any Ractor, and the trace belongs to the thread (ObjectSpace's allocation tracing is one
-      # table for the whole process, so Ractors building at once corrupted it).
+      # The methods Ruby runs on an object it has just made, with that object as the receiver.
+      INITIALIZERS = %i[initialize initialize_copy initialize_dup initialize_clone].freeze
+      private_constant :INITIALIZERS
+
+      # From here to the end of the last marked line, notes each object the line makes, on this
+      # thread only. Setup may run in any Ractor, and the trace belongs to the thread
+      # (ObjectSpace's allocation tracing is one table for the whole process, so Ractors building
+      # at once corrupted it).
+      #
+      # An object is made when Ruby's own `allocate`, `dup` or `clone` returns it, or when
+      # `initialize` (or a copy's `initialize_copy`) runs on it: `Kind.new` runs `initialize` with
+      # no call of `new` to see. A `new` or `clone` the game wrote that hands back a shared object
+      # made before is no constructor, and an object it hands back is told older.
+      #
+      # An Array, Hash, String or Range a method of the line returns, that the method's object
+      # holds, is noted too (HeldBy): it was made before the line.
       def watch_constructors
         @born = {}.compare_by_identity
-        @constructor_trace = TracePoint.new(:c_return, :return) do |point|
-          @born[point.return_value] = true if CONSTRUCTORS.include?(point.method_id)
+        @held = {}.compare_by_identity
+        @constructor_trace = TracePoint.new(:call, :c_call, :return, :c_return) do |point|
+          case point.event
+          when :call, :c_call then @born[point.self] = true if INITIALIZERS.include?(point.method_id)
+          else note_returned(point)
+          end
         end
         @constructor_trace.enable(target_thread: Thread.current)
+      end
+
+      # A method of the line returned: note an object Ruby's own constructor made, or a container
+      # a method gave back from what its object holds.
+      def note_returned(point)
+        if point.event == :return && !point.path.start_with?("<internal:")
+          value = point.return_value
+          @held[value] = true if LITERAL_KINDS.any? { |kind| value.is_a?(kind) } && HeldBy.holds?(point.self, value)
+        elsif CONSTRUCTORS.include?(point.method_id)
+          @born[point.return_value] = true
+        end
       end
 
       def stop_watching_constructors
