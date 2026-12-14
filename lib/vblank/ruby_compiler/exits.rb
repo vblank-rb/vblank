@@ -177,7 +177,10 @@ module VBlank
       def line_statement(line)
         return statement(line) if library_walk? || @exit.nil? || !@loops.all?(&:played) || !@builder.lines_left_out?
 
-        left_out = @builder.keeping_walk_error(passing: Refused::TooDeep) { statement(line) }
+        rewriting = ->(error) { with_rewrite(error, @found, @self, @call_node) }
+        left_out = @builder.keeping_walk_error(passing: Refused::TooDeep, rewriting: rewriting) do
+          statement(line)
+        end
         note_locals_left_out(line) if left_out
       end
 

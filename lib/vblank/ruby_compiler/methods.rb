@@ -459,9 +459,24 @@ module VBlank
         answer = @builder.in_call_at(node.location.start_offset, place(node)) do
           yield walk, arguments.map { |given| carried(given) }, keywords.transform_values { |given| carried(given) }
         rescue Refused => e
-          raise e.reached_from(place(node))
+          raise with_rewrite(e, found, self_object, node).reached_from(place(node))
         end
         answer.is_a?(Kinds::Made) || answer.is_a?(PooledArray) ? taken(answer) : answer
+      end
+
+      # +error+, or a refusal with the author's own fix in its words (RefusalRewrite), where +error+
+      # was raised on a line of the method +found+ that builds a collection, and no call has been
+      # named in it yet. +call_node+ is the call of the method. A refusal that is not for Ruby the
+      # compiler does not build, such as one with a fix of its own, is kept as it is.
+      def with_rewrite(error, found, receiver, call_node)
+        return error unless error.instance_of?(Refused) && error.not_built? &&
+                            error.calls_named.zero? && found.node.is_a?(Prism::DefNode) &&
+                            error.file == found.file
+
+        words = RefusalRewrite.fix_words(error, found.node, receiver, call_node, @places)
+        return error unless words
+
+        Refused.new(words.message).printing_no_code_as(words.message_without_code)
       end
 
       # The locals a method or lambda takes as +parameters+, given +arguments+ and +keywords+: its required

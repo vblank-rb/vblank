@@ -4,6 +4,7 @@ require "monitor"
 
 require_relative "ruby_compiler/shortcuts"        # The shortcuts the compiler takes, each with an off switch
 require_relative "ruby_compiler/refused"          # The one compiler error
+require_relative "ruby_compiler/refusal_rewrite"  # The fix a refusal prints
 require_relative "ruby_compiler/node_table"       # What each kind of Prism node is in per-frame code and in setup
 require_relative "ruby_compiler/source"           # A block's tree, found from where Ruby says it was written
 require_relative "ruby_compiler/setup_notice"      # Where a setup that runs for long is, said every ten seconds

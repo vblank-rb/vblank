@@ -330,7 +330,10 @@ module VBlank
       # directory, so a report can read the line the author wrote there.
       def author_source(node) = "#{node.equal?(@call_node) ? @caller_file : @found.file}:#{node.location.start_line}"
 
-      def refuse_not_built!(node, what) = raise(Refused.not_built_yet(place(node), what))
+      def refuse_not_built!(node, what)
+        file = node.equal?(@call_node) ? @caller_file : @found.file
+        raise Refused.not_built_yet(place(node), what).pointed_at(node, file)
+      end
 
       # Is +object+ a value that lives on the console?
       def played?(object) = Kinds.played?(object)

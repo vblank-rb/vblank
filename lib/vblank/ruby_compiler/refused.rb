@@ -22,6 +22,42 @@ module VBlank
         self
       end
 
+      # The call that was refused, a Prism node of the file +file+ (full path), set where the
+      # refusal is for Ruby the compiler does not build.
+      attr_reader :node, :file
+
+      # Names which line was refused: +node+, a node of the file +file+, for a Ruby construct the
+      # compiler does not build. Returns the refusal.
+      def pointed_at(node, file)
+        @node = node
+        @file = file
+        @not_built = true
+        self
+      end
+
+      # Is this a refusal for Ruby the compiler does not build, with the line it refused?
+      def not_built? = @not_built == true
+
+      # Keeps +words+, the message to give where the build has other refusals too, in place of this
+      # one's code. Returns the refusal. Nil +words+ leaves it as it is.
+      def printing_no_code_as(words)
+        @words_without_code = words
+        self
+      end
+
+      # This refusal as it reads in a listing of several: with no code where it has code to leave
+      # out, else itself.
+      def without_code
+        return self unless @words_without_code
+
+        plain = Refused.new(@words_without_code)
+        @reached_from&.each { |place| plain.reached_from(place) }
+        plain
+      end
+
+      # The method called at the refused node, or nil where it is not a call.
+      def verb = node.is_a?(Prism::CallNode) ? node.name : nil
+
       # How many calls #reached_from has named.
       def calls_named = @reached_from&.length || 0
 

@@ -712,7 +712,16 @@ module VBlank
       # The first error kept after +count+ of them, or nil where there is none.
       def kept_error_after(count) = @ruby_compiler_kept_errors[count]
 
-      def kept_error = @ruby_compiler_kept_errors.empty? ? nil : Refused.listing(@ruby_compiler_kept_errors)
+      def kept_error
+        errors = @ruby_compiler_kept_errors
+        return if errors.empty?
+
+        # With another refusal, what the game changes is not all traced: a printed fix is held back.
+        if errors.size > 1
+          errors = errors.map { |kept| kept.is_a?(Refused) ? kept.without_code : kept }
+        end
+        Refused.listing(errors)
+      end
 
       # `instance_exec` and `instance_eval` of a Proc of the game's, run by setup: its lines are
       # watched as the game block's own are, so a `var` it gives a number again changes the
@@ -1016,14 +1025,17 @@ module VBlank
       # called twice) is kept once. A refusal that only follows from a line left out before it
       # (Refused::LeftOut) is not kept: the line it names is fine. Where +passing+ is given, an
       # error of that class is not kept here but goes on to the walk around (a call too deep, which
-      # a line walked alone would walk again at every depth).
-      def keeping_walk_error(passing: nil)
+      # a line walked alone would walk again at every depth). +rewriting+ may give the error other
+      # words before it is kept (RefusalRewrite).
+      def keeping_walk_error(passing: nil, rewriting: nil)
         mark = undo_mark
         yield
         false
       rescue StandardError => e
         raise unless e.is_a?(Refused) || verb_error?(e)
         raise if passing && e.is_a?(passing)
+
+        e = rewriting.call(e) if rewriting
 
         # Lines inside this one that were left out are refused whatever this line does, so their
         # errors stay.
