@@ -28,8 +28,11 @@ module VBlank
       # only a guess at the cost: whether to cut is still decided by what it measures now, by the
       # one rule (#fits?), so a routine that fits this try is made whole as any other.
       class RoutineCuts
-        # A call of a part cut off a routine, standing where its statements stood.
-        PartCall = Data.define(:label)
+        # A call of a part cut off a routine, standing where its statements stood: the part's
+        # label, and the statements it holds, for a lowering that asks what the call leads to.
+        PartCall = Data.define(:label, :statements) do
+          def initialize(label:, statements: []) = super
+        end
 
         # The cuts of +lowering+, a try of the build +cache+ is for. The lowering's class sets how
         # big a routine and a part may come to (MOST_ROUTINE_BYTES, MOST_PART_BYTES), how many bytes
@@ -121,7 +124,7 @@ module VBlank
 
             part = "#{base}_part#{parts.length + 1}"
             parts << [part, run]
-            kept << PartCall.new(part)
+            kept << PartCall.new(part, run)
             run = []
             run_bytes = 0
           end

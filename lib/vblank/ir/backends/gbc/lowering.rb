@@ -349,7 +349,9 @@ module VBlank
             end
             timers = timer_sections
             bend_routine = bend_sections
-            main = routines_fitting(MAIN, [*clock_at_power_on, *@program.children], routine: "the game loop")
+            power_on = clock_at_power_on
+            @run_once = run_once_statements([*power_on, *@program.children])
+            main = routines_fitting(MAIN, [*power_on, *@program.children], routine: "the game loop")
             # The routines the drawing asked for as the rest was made, and then the data last of
             # all, since the routines are what find the tables in it.
             columns = column_sections
@@ -854,10 +856,64 @@ module VBlank
           # --- statements ---
 
           def statement(node)
-            return call_routine(node.label) if node.is_a?(RoutineCuts::PartCall)
+            return call_part(node) if node.is_a?(RoutineCuts::PartCall)
             return statement_measured(node) if @measuring
 
-            emit_statement(node)
+            weigh_run_once(node) { weigh_calls_under(node) { emit_statement(node) } }
+          end
+
+          # The call of a part cut off a routine. A part holding only statements that run once
+          # (#run_once_statements) is called once.
+          def call_part(part)
+            return call_routine(part.label) unless !@measuring && part.statements.all? { |node| @run_once&.include?(node) }
+
+            @asm.weigh_calls(RUN_ONCE_CALL_WEIGHT) { call_routine(part.label) }
+          end
+
+          # What runs once, as the game starts, weighs far below anything a pass runs, however
+          # many loops it sits in: 8 to the power of any nesting a game writes stays under it.
+          RUN_ONCE_CALL_WEIGHT = 2.0**-60
+
+          # The statements of the game's top level that no pass of the game runs again: those
+          # that neither hold a game loop nor wait for a frame, in them or in a routine they
+          # call. Compared by identity, since two statements alike are two statements.
+          def run_once_statements(top)
+            every_pass = {}
+            once = top.reject { |node| !node.is_a?(RoutineCuts::PartCall) && runs_every_pass?(node, every_pass) }
+            Set.new.compare_by_identity.merge(once)
+          end
+
+          # Whether a game loop or a wait for a frame is in +node+, or in a routine it calls.
+          # +routines+ keeps each routine's answer by its name, so each is looked through once.
+          def runs_every_pass?(node, routines)
+            held = Reach.statements_under(node)
+            return true if held.any? { |statement| statement.kind == :loop || statement.kind == :wait_vblank }
+
+            Reach.routines_named(held).any? do |name|
+              routines.fetch(name) do
+                routines[name] = false # a routine that calls itself is refused before this
+                routines[name] = @funcs.key?(name) && runs_every_pass?(@funcs.fetch(name), routines)
+              end
+            end
+          end
+
+          def weigh_run_once(node, &)
+            return yield unless @run_once&.include?(node)
+
+            @asm.weigh_calls(RUN_ONCE_CALL_WEIGHT, &)
+          end
+
+          # How often the calls inside a statement are made, against those beside it: many times for
+          # one a loop goes round, half as often for one a test or a choice between scenes guards.
+          # What the linker places together goes by it (CallClusters).
+          TESTED_CALL_WEIGHT = 0.5
+
+          def weigh_calls_under(node, &)
+            case node.kind
+            when :loop, :repeat then @asm.weigh_calls(VariableUse::LOOP_WEIGHT, &)
+            when :if, :case then @asm.weigh_calls(TESTED_CALL_WEIGHT, &)
+            else yield
+            end
           end
 
           # What a statement being measured has taken so far: where its code starts, and the numbers

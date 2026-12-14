@@ -13,7 +13,12 @@ module VBlank
       module Sections
         # A place named in an instruction, filled in once everything is placed. Which +kind+s there
         # are is the assembler's own: each names what it fills in (an address, a distance, a bank).
-        Fixup = Data.define(:offset, :kind, :label, :plus)
+        # +weight+ is how often a call named here is made for each run of the code holding it,
+        # as far as the program shows it, for a linker that places busy callers and callees
+        # together.
+        Fixup = Data.define(:offset, :kind, :label, :plus, :weight) do
+          def initialize(offset:, kind:, label:, plus:, weight: 1.0) = super
+        end
 
         # A named run of bytes, with the labels it defines and the holes it leaves. +home+ gives where
         # it must go, in the words of the console's linker. +holds+ is what of the GAME's it keeps (a

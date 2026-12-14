@@ -89,6 +89,17 @@ module VBlank
             @bytes = +"".b
             @labels = {}
             @fixups = []
+            @call_weight = 1.0
+          end
+
+          # The block's code, whose calls (#call_banked) are made +factor+ times as often as the
+          # code around it: more inside a loop, less under a test.
+          def weigh_calls(factor)
+            before = @call_weight
+            @call_weight *= factor
+            yield
+          ensure
+            @call_weight = before
           end
 
           # Where the next byte goes, counted from the start of this section.
@@ -306,7 +317,7 @@ module VBlank
             call(FAR_CALL)
             data_bank_of(label)
             data_words(label)
-            @fixups << Fixup.new(offset: at, kind: :call_in_view, label: label.to_s, plus: 0)
+            @fixups << Fixup.new(offset: at, kind: :call_in_view, label: label.to_s, plus: 0, weight: @call_weight)
           end
 
           # The runtime's far call (Runtime::Calls) that #call_banked writes.

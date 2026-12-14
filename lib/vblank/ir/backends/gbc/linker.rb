@@ -108,8 +108,10 @@ module VBlank
             placed
           end
 
-          # First fit, in the order the sections came (Sections::Banks), from bank 1: each goes in
-          # the first bank with room for it, a section kept with another's label going in that one's
+          # Banks from 1 (Sections::Banks). The routines that call each other often go first, a
+          # group to a bank (CallClusters), the busiest group first, so adding code that runs seldom
+          # cannot move them apart. Then first fit, in the order the sections came: each goes in the
+          # first bank with room for it, a section kept with another's label going in that one's
           # bank. A routine that calls, or is called by, routines already placed tries their banks
           # first, the bank with the most calls between them first (#call_banks), so that as many
           # calls as fit are plain CALLs (SM83#call_banked) rather than calls through bank 0.
@@ -117,28 +119,55 @@ module VBlank
             banks = Sections::Banks.new(first: 1, room: ->(_) { BANK_SIZE })
             label_bank = {}
             placed.each { |p| p.section.labels.each_key { |l| label_bank[l] = p.bank } }
+            banked.each { |section| refuse_bigger_than_bank!(section) if section.size > BANK_SIZE }
             callers = callers_by_label(banked)
             section_bank = {}
+            placed_names = place_clusters(placed, banked, banks, callers, label_bank, section_bank)
             banked.each do |section|
-              size = section.size
-              refuse_bigger_than_bank!(section) if size > BANK_SIZE
+              next if placed_names.include?(section.name)
 
+              size = section.size
               align = section.home == :aligned16 ? 16 : 1
               used = nil
               if section.home.is_a?(String)
                 bank = label_bank.fetch(section.home) { raise Error, "section #{section.name} keeps with #{section.home}, which is not placed yet" }
               else
-                bank = call_banks(section, callers, label_bank, section_bank).find { |near| used = banks.take(near, size, align: align) }
+                bank = call_banks([section], callers, label_bank, section_bank).find { |near| used = banks.take(near, size, align: align) }
                 bank ||= banks.first_fit(size, align: align)
               end
               refuse_too_many_banks!(banked) if bank >= @most_banks
               used ||= banks.take(bank, size, align: align)
               raise Error, "section #{section.name} does not fit in bank #{bank} beside what is there" unless used
 
-              placed << Placed.new(section: section, bank: bank, address: BANKED_START + used)
-              section_bank[section.name] = bank
-              section.labels.each_key { |l| label_bank[l] = bank }
+              add_to_bank(placed, section, bank, used, label_bank, section_bank)
             end
+          end
+
+          # Each group of routines that call each other often (CallClusters) put whole in one bank,
+          # the busiest group first; returns the names of the sections so placed.
+          def place_clusters(placed, banked, banks, callers, label_bank, section_bank)
+            routines = banked.select { |section| section.home == :banked }
+            CallClusters.new(routines, bank_size: BANK_SIZE).clusters.flat_map do |cluster|
+              size = cluster.sections.sum(&:size)
+              used = nil
+              bank = call_banks(cluster.sections, callers, label_bank, section_bank).find { |near| used = banks.take(near, size) }
+              bank ||= banks.first_fit(size)
+              refuse_too_many_banks!(banked) if bank >= @most_banks
+              used ||= banks.take(bank, size)
+              cluster.sections.map do |section|
+                add_to_bank(placed, section, bank, used, label_bank, section_bank)
+                used += section.size
+                section.name
+              end
+            end.to_set
+          end
+
+          # +section+ is at +used+ bytes into bank +bank+: put in +placed+, and its bank kept by its
+          # name and by each label it defines, for the sections placed after it to look up.
+          def add_to_bank(placed, section, bank, used, label_bank, section_bank)
+            placed << Placed.new(section: section, bank: bank, address: BANKED_START + used)
+            section_bank[section.name] = bank
+            section.labels.each_key { |l| label_bank[l] = bank }
           end
 
           # For each label a call names (SM83#call_banked), the sections that call it and how many
@@ -151,18 +180,20 @@ module VBlank
             callers
           end
 
-          # The banks already holding routines +section+ calls or is called by, the most calls first:
-          # where it would make the most plain calls, if it fits there.
-          def call_banks(section, callers, label_bank, section_bank)
+          # The banks already holding routines +sections+ call or are called by, the most calls
+          # first: where they would make the most plain calls, if they fit there.
+          def call_banks(sections, callers, label_bank, section_bank)
             calls = Hash.new(0)
-            section.fixups.each do |fixup|
-              bank = label_bank[fixup.label] if fixup.kind == :call_in_view
-              calls[bank] += 1 if bank&.positive?
-            end
-            section.labels.each_key do |label|
-              callers.fetch(label, {}).each do |caller, count|
-                bank = section_bank[caller]
-                calls[bank] += count if bank
+            sections.each do |section|
+              section.fixups.each do |fixup|
+                bank = label_bank[fixup.label] if fixup.kind == :call_in_view
+                calls[bank] += 1 if bank&.positive?
+              end
+              section.labels.each_key do |label|
+                callers.fetch(label, {}).each do |caller, count|
+                  bank = section_bank[caller]
+                  calls[bank] += count if bank
+                end
               end
             end
             calls.sort_by { |bank, count| [-count, bank] }.map(&:first)

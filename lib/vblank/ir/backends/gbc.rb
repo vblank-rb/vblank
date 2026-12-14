@@ -14,6 +14,7 @@ module VBlank
 end
 
 require_relative "gbc/sm83"
+require_relative "gbc/call_clusters"
 require_relative "gbc/linker"
 require_relative "gbc/memory"
 require_relative "gbc/runtime"
