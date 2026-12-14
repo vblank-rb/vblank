@@ -757,19 +757,30 @@ module VBlank
         rescue NoMethodError => e
           raise Refused.refusal_for_handle_method_on_number(e, VBlank::LIBRARY_FOLDER, @ruby_compiler_places) || e
         ensure
-          @ruby_compiler_below_loop&.stop
-          begin
-            @ruby_compiler_setup_parts.finish_watches(@ruby_compiler_setup_binding)
-          ensure
-            # Every trace is disabled even where finishing the watches raised.
-            (@ruby_compiler_kept_traces || []).each(&:disable)
-          end
+          stop_setup_watches
         end
         @ruby_compiler_places.store_numbers_setup_left(@ruby_compiler_setup_binding) if @ruby_compiler_setup_binding
         claim_kept_places!
         refuse_changed_shown_arguments!
         refuse_tested_shows!
         @ruby_compiler_in_setup = false
+      end
+
+      # Ends everything setup started watching: the walk below `game_loop`, the line watches and the
+      # kept traces. Each ends even where an earlier one raised. An error raised here shows only
+      # where setup raised none, so the game sees the error setup raised first.
+      def stop_setup_watches
+        failures = []
+        [
+          -> { @ruby_compiler_below_loop&.stop },
+          -> { @ruby_compiler_setup_parts.finish_watches(@ruby_compiler_setup_binding) },
+          -> { (@ruby_compiler_kept_traces || []).each(&:disable) }
+        ].each do |stop|
+          stop.call
+        rescue StandardError => e
+          failures << e
+        end
+        raise failures.first if $!.nil? && !failures.empty?
       end
 
       # May +error+ have been raised, as the game was finished, for a line whose walk was stopped?

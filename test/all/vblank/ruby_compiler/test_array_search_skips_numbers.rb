@@ -11,6 +11,13 @@ SearchBody = Struct.new(:x, :y)
 class SearchPlaces
   def initialize(places) = @places = places
   def parts_to_search(object) = @places.parts_to_search(object)
+
+end
+
+# Places that fails where an Array's parts are listed with #parts, which builds an [index, item] pair
+# for every item: the search must not list an Array that way.
+class SearchPlacesWithoutArrayPairs < VBlank::RubyCompiler::Places
+  def parts(object) = object.is_a?(Array) ? raise("a pair was built for each item") : super
 end
 
 # An Array of room tiles' size.
@@ -43,7 +50,7 @@ class TestArraySearchSkipsNumbers < Minitest::Test
   # lists what the search queues: for 20,000 numbers nothing, and for a mixed Array only the
   # Structs, at their index.
   def test_the_search_lists_no_part_for_a_number
-    places = VBlank::RubyCompiler::Places.new(
+    places = SearchPlacesWithoutArrayPairs.new(
       VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gba)), Set.new
     )
     body = SearchBody.new(1, 2)

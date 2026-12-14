@@ -275,13 +275,17 @@ end
       # Setup is over. A statement that is the last of the game block has no next line to end its watch, so it ends here, with
       # +binding+ the game block's (nil if it never ran).
       def finish_watches(binding)
-        stop_watching_within_line
-        observe_locals(binding, nil, @last_names) if binding && @marker
-        settle_rebinds
-        @end_mark = @marker.call if @marker
-        @marked.each_key { |name| finish_mark(name, binding) } if binding
-        ObjectSpace.trace_object_allocations_stop if @tracing
-        @tracing = false
+        begin
+          stop_watching_within_line
+          observe_locals(binding, nil, @last_names) if binding && @marker
+          settle_rebinds
+          @end_mark = @marker.call if @marker
+          @marked.each_key { |name| finish_mark(name, binding) } if binding
+        ensure
+          # Allocation tracing is process-wide: it ends even where a step above raised.
+          ObjectSpace.trace_object_allocations_stop if @tracing
+          @tracing = false
+        end
         @marked.clear
         # What setup held is let go with setup: the values last seen are the game's objects, and a
         # class one made would be kept.
