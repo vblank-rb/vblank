@@ -14,9 +14,6 @@ end
 class TestSetupPartsOlderObjects < Minitest::Test
   include RubyAnswers
 
-  # Setup asks Ruby which objects exist (ObjectSpace.each_object), and a Ractor sees only the shareable ones.
-  runs_on_the_main_ractor!
-
   # A call given a block that returns an object an earlier local reaches did not make it on that line: it keeps the part it was
   # made in, so it is refused in words, never taken for the line's own.
   def test_a_call_with_a_block_that_gives_back_an_older_object_is_refused

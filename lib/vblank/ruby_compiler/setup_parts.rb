@@ -61,10 +61,9 @@ module VBlank
       end
 
       # Line watches for the game block +setup+: for each line `name = call { ... }`, one on that line and one on the next line of
-      # the game block, so the build pays for the one statement and for no other line. Setup runs as Ruby, so this asks Ruby when
-      # an object was allocated and never who reaches it: an object only a constant or a method's local holds is older too.
-      # Ruby can tell only on the main Ractor (ObjectSpace's allocation tracing is not for the others); elsewhere nothing is
-      # watched and #existed_before? says nil.
+      # the game block, so the build pays for the one statement and for no other line. Setup runs as
+      # Ruby, so this asks which calls of the line made the object (#watch_constructors) and never
+      # who reaches it: an object only a constant or a method's local holds is older too.
       def watching_lines(setup, marker)
         @marker = marker
         @game_path = setup.source_location.first
@@ -282,11 +281,10 @@ end
           @end_mark = @marker.call if @marker
           @marked.each_key { |name| finish_mark(name, binding) } if binding
         ensure
-          # Allocation tracing is process-wide: it ends even where a step above raised.
-          ObjectSpace.trace_object_allocations_stop if @tracing
-          @tracing = false
+          stop_watching_constructors
         end
         @marked.clear
+        @born = nil
         # What setup held is let go with setup: the values last seen are the game's objects, and a
         # class one made would be kept.
         @seen.clear
@@ -294,7 +292,8 @@ end
       end
 
       # Did the object the local +name+ holds exist before the line that set it ran? True or false; nil where that line was not
-      # watched (setup is not on the main Ractor, or the line never ran as a line of the game block).
+      # watched (it never ran as a line of the game block) or made an Array, Hash, String or Range
+      # (#older_than_line?).
       def existed_before?(name) = @older[name]
 
       # Where in the statements setup had recorded, when it ended (Builder#statement_mark), or nil
@@ -488,8 +487,7 @@ end
           (following ? by_line[following][3] : @last_names).concat(@names_to_read.fetch(lineno))
         end
         @shared_lines.each { |lineno| by_line[lineno][2].concat(@names_to_read.fetch(lineno)) }
-        # Ruby can tell where an object was allocated only on the main Ractor (see #watching_lines).
-        (Ractor.current == Ractor.main ? @call_lines : {}).each do |lineno, name|
+        @call_lines.each do |lineno, name|
           by_line[lineno][1] << name
           following = @line_after.fetch(lineno)
           by_line[following].first << name if following
@@ -578,23 +576,53 @@ end
       def start_mark(name)
         return if @marked.key?(name) || @older.key?(name)
 
-        require "objspace"
-        ObjectSpace.trace_object_allocations_clear
-        ObjectSpace.trace_object_allocations_start unless @tracing
-        @tracing = true
+        watch_constructors if @marked.empty?
         @marked[name] = true
       end
 
-      # The local +name+ holds its object, made on the line if Ruby knows where it was allocated, older if not.
+      # The local +name+ holds its object, made on the line if a constructor the line called
+      # returned it, older if not.
       def finish_mark(name, binding)
         return unless @marked.delete(name)
 
         object = binding.local_variable_get(name)
-        @older[name] = !special_object?(object) && ObjectSpace.allocation_sourcefile(object).nil?
-        return unless @marked.empty?
+        @older[name] = older_than_line?(object)
+        stop_watching_constructors if @marked.empty?
+      end
 
-        ObjectSpace.trace_object_allocations_stop
-        @tracing = false
+      # Did the object exist before the marked line ran? False for a number, nil, true, false or a
+      # Symbol, and for an object a call of the line made (see #watch_constructors). True for any
+      # other object of a class Ruby cannot make without one of those calls. Nil for an Array, Hash,
+      # String or Range, which a literal makes with no call to see, so the build asks what the game
+      # block's other locals reach instead (Places#older_object_in_game_block?).
+      def older_than_line?(object)
+        return false if special_object?(object) || @born&.key?(object)
+
+        LITERAL_KINDS.none? { |kind| object.is_a?(kind) } ? true : nil
+      end
+
+      LITERAL_KINDS = [Array, Hash, String, Range].freeze
+      private_constant :LITERAL_KINDS
+
+      # The methods that hand back an object made at that moment.
+      CONSTRUCTORS = %i[new allocate dup clone].freeze
+      private_constant :CONSTRUCTORS
+
+      # From here to the end of the last marked line, notes each object that `new`, `allocate`,
+      # `dup` or `clone` returns, on this thread only: the objects the line made. Setup may run in
+      # any Ractor, and the trace belongs to the thread (ObjectSpace's allocation tracing is one
+      # table for the whole process, so Ractors building at once corrupted it).
+      def watch_constructors
+        @born = {}.compare_by_identity
+        @constructor_trace = TracePoint.new(:c_return, :return) do |point|
+          @born[point.return_value] = true if CONSTRUCTORS.include?(point.method_id)
+        end
+        @constructor_trace.enable(target_thread: Thread.current)
+      end
+
+      def stop_watching_constructors
+        @constructor_trace&.disable
+        @constructor_trace = nil
       end
 
       # Is +object+ one Ruby has no allocation of: nil, true, false, a number or a Symbol?

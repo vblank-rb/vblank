@@ -1595,9 +1595,9 @@ module VBlank
 
       # Did the object the game block's local +name+ holds exist before the line that set it ran?
       # Then it was made before, and keeps its owner. SetupParts#existed_before? answers from
-      # whether Ruby saw the object allocated on that line; where it cannot (setup is not on the
-      # main Ractor) an object another local of the game block reaches is older
-      # (Places#older_object_in_game_block?).
+      # whether a constructor the line called returned the object; for an Array, Hash, String or
+      # Range, which a literal makes with no call to see, an object another local of the game block
+      # reaches is older (Places#older_object_in_game_block?).
       def setup_object_older?(name)
         found = @ruby_compiler_setup_parts.existed_before?(name)
         found.nil? ? @ruby_compiler_places.older_object_in_game_block?(name) : found
