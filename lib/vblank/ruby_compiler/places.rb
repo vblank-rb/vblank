@@ -1516,6 +1516,16 @@ module VBlank
 
       # Which part's field holds +hash+, and the name `game_variables` gave that field, or nil.
       def hash_field_chosen(hash)
+        held = hash_field_holding(hash) or return nil
+
+        chosen = chosen_name(held.owner, held.field) or return nil
+        HashFieldName.new(owner: held.owner, field: held.field, name: chosen)
+      end
+
+      HashFieldHolding = Data.define(:owner, :field)
+
+      # The part and the field that hold +hash+, or nil where no part's field does.
+      def hash_field_holding(hash)
         return nil unless hash.instance_of?(Hash)
 
         path = path_of(hash) or return nil
@@ -1524,8 +1534,7 @@ module VBlank
         owner = object_at(path[0...-1])
         return nil if owner.nil? || owner.is_a?(Module) || owner.is_a?(Hash)
 
-        chosen = chosen_name(owner, path.last) or return nil
-        HashFieldName.new(owner: owner, field: path.last, name: chosen)
+        HashFieldHolding.new(owner: owner, field: path.last)
       end
 
       # The label a `game_variables` line files +object+'s field +name+ under: an instance variable's own, and for a
@@ -1565,13 +1574,18 @@ module VBlank
         entry = chosen_entry_label(object, name) or return
 
         field = hash_field_chosen(object)
-        DSL::GameVariables.refuse_chosen_name_taken!("#{field.field}[#{name.inspect}]", entry) if handle.name != entry && @chosen_made.add?(entry)
+        chooser = "#{field.owner.class.name} #{field.field}"
+        owner = (@chosen_owners[entry] ||= chooser)
+        taken = owner != chooser || (handle.name != entry && @chosen_made.add?(entry))
+        DSL::GameVariables.refuse_chosen_name_taken!("#{field.field}[#{name.inspect}]", entry) if taken
         @chosen_made << entry
       end
 
       # Does a `game_variables` line mark +object+'s field +name+ `saved: false`?
       def marked_unsaved?(object, name)
         return @builder.game_variable_marks.unsaved?(name) if object.is_a?(Builder)
+        held = hash_field_holding(object)
+        return marked_unsaved?(held.owner, held.field) if held
 
         DSL::GameVariables.unsaved_names_of(object.class).include?(mark_label(object, name))
       end
