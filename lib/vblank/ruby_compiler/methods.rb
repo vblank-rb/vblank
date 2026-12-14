@@ -606,7 +606,7 @@ module VBlank
         # A method of the game that never gives its parameter another number is handed a `var`
         # line's variable as Ruby hands it the object: `place.increase!(1)` changes it. A
         # lambda's parameter, and one the method writes, is its own copy.
-        return given if var_line_handle_for_method?(given, name, block)
+        return given if var_line_handle_for_parameter?(given, name, block)
 
         site = @builder.variable_site(name, place(node))
         return Kinds::Variable.made(@builder, name, given, place(node)) if !copied_parameter?(given) || @builder.or_nil?(site)
@@ -616,7 +616,7 @@ module VBlank
         # works out, which its reads test again, so it is left out the same way: a method called
         # thousands of times with one would otherwise keep a variable for each call.
         copy = @builder.parameter_copy_variable(like: given.is_a?(DSL::Value) ? given : nil)
-        single = library_walk? && !parameter_written_in_method?(name)
+        single = library_walk? && !parameter_written?(name, block: false)
         @builder.note_single_write(copy.name) if single
         Kinds::Variable.new(@builder, copy, Kinds.of(given), site: site).write(given, place(node))
       end
@@ -624,30 +624,22 @@ module VBlank
       # Is +given+ a variable a `var` line of the game made, handed to the parameter +name+ of a
       # method the game wrote (a `def`), or of a block the game wrote (+block+), that never gives
       # the parameter another number?
-      def var_line_handle_for_method?(given, name, block)
+      def var_line_handle_for_parameter?(given, name, block)
         given.is_a?(DSL::Value) && given.handle? && given.name &&
           @builder.var_copies.var_line?(given.name) &&
-          parameter_never_written?(name, block)
+          !parameter_written?(name, block: block)
       end
 
-      # Does the method or block being walked leave its parameter +name+ as it was given?
-      def parameter_never_written?(name, block)
+      # Does the method being walked, or the block (+block+) it is, write its parameter +name+
+      # anywhere in its body? Then its copy is written more than once, and is not noted as written
+      # once (Builder#note_single_write). A walk of anything else is taken to write it. Worked out
+      # once for each method.
+      def parameter_written?(name, block:)
         body_node = @found.node
-        return false unless body_node.is_a?(Prism::DefNode) || (block && body_node.is_a?(Prism::BlockNode))
+        return true unless body_node.is_a?(Prism::DefNode) || (block && body_node.is_a?(Prism::BlockNode))
 
         (@method_local_writes ||= {}.compare_by_identity)[body_node] ||= local_writes_in(body_node.body)
-        !@method_local_writes[body_node].include?(name)
-      end
-
-      # Does the method being walked write its parameter +name+ anywhere in its body? Then its copy
-      # is written more than once, and is not noted as written once (Builder#note_single_write).
-      # A walk that is not of a method is taken to write it. Worked out once for each method.
-      def parameter_written_in_method?(name)
-        method = @found.node
-        return true unless method.is_a?(Prism::DefNode)
-
-        (@method_local_writes ||= {}.compare_by_identity)[method] ||= local_writes_in(method.body)
-        @method_local_writes[method].include?(name)
+        @method_local_writes[body_node].include?(name)
       end
 
       LOCAL_WRITE_NODES = [Prism::LocalVariableWriteNode, Prism::LocalVariableOperatorWriteNode,
