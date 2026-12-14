@@ -18,6 +18,7 @@ module VBlank
       def count(&block)
         return Value.new(@builder, IR::Build.var_ref(count_var)) unless block
 
+        RubyCompiler.refuse_game_block!(@builder, :count, block)
         counted = @builder.hidden_variable(:counted)
         counted.store!(0)
         each { |thing| increase_when_true(counted, block.call(thing)) }

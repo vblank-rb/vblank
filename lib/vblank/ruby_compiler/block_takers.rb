@@ -36,7 +36,10 @@ module VBlank
       # shape's are asked for each row's answer as the game plays (PerFrameVerbs#game_answer_block). A data pack's
       # `fill_from_copy` keeps its block, the unpacking's routine, which is walked as the unpacking is built
       # (PerFrameVerbs#walk_unpacking_routine).
-      HANDLES_GAME_CODE = { "Value" => %i[bounce!], "Background" => %i[scroll_each_row], "Timer" => %i[on_tick], "Pool" => %i[each func], "List" => %i[each each_with_index], "Items" => %i[item], "Spotlight" => %i[shape],
+      HANDLES_GAME_CODE = { "Value" => %i[bounce!], "Background" => %i[scroll_each_row],
+                            "Timer" => %i[on_tick], "Pool" => %i[each func], "PoolCounting" => %i[count],
+                            "List" => %i[each each_with_index], "Items" => %i[item],
+                            "Spotlight" => %i[shape],
                             "PackSlots" => %i[fill_from_copy] }.transform_values(&:freeze).freeze
 
       # The methods of handles whose block is game code that the compiler does not build: each refuses the game's
