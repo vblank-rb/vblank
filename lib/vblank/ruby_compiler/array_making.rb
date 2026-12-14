@@ -126,12 +126,25 @@ module VBlank
         in [:take, Integer => count] if count >= 0 then make_array(node, items.take(count))
         in [:sum] if items.all? { |item| ArrayRoom::KINDS.key?(Kinds.of(item.is_a?(Order::Taken) ? item.value : item)) }
           items.reduce(0) { |total, item| apply(node, total, :+, [settled(item, node)], {}) }
+        in [:reduce | :inject, Symbol => operator] then fold_items(node, items, operator)
+        in [:reduce | :inject, start, Symbol => operator] then fold_items(node, items, operator, start)
         in [:== | :eql? | :!=, Walk::PlayedArray | Array => other] if number_items_of?(array) && number_items_of?(other)
           same = equal_written_items(node, items, compared_items_of(other), name)
           name == :!= ? !same : same
         in [:<=>, Walk::PlayedArray | Array => other] then array_order(node, items, other.is_a?(Walk::PlayedArray) ? other.items : other)
         else ArrayCalls::NOT_ANSWERED
         end
+      end
+
+      # `items.reduce(operator)` or, given a +start+, `items.reduce(start, operator)`: the items
+      # folded one at a time with the operator, as Ruby folds them. An Array with no items and no
+      # start gives nil, as Ruby's does.
+      def fold_items(node, items, operator, *start)
+        settled_items = items.map { |item| settled(item, node) }
+        settled_items = [*start, *settled_items]
+        return nil if settled_items.empty?
+
+        settled_items.reduce { |total, item| apply(node, total, operator, [item], {}) }
       end
 
       # `items <=> others`, two Arrays of items, as Ruby orders them: the first pair of items that
