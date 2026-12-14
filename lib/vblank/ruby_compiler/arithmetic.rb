@@ -75,7 +75,7 @@ module VBlank
         when :sqrt then receiver.equal?(Integer) && whole_argument?(arguments) ? integer_sqrt(builder, arguments.first, place) : NONE
         when :divmod then raise Refused.not_built_yet(place, "`#{name}` on a number the game works out")
         when :<=> then arguments.size == 1 ? order(receiver, arguments.first) : NONE
-        when :clamp then receiver.is_a?(DSL::Value) ? clamp(builder, receiver, arguments, place, in_library) : NONE
+        when :clamp then clamp_call(builder, receiver, arguments, place, in_library)
         when :anybits?, :allbits?, :nobits?
           whole?(receiver, arguments) && receiver.is_a?(DSL::Value) ? bits_test(receiver, name, arguments.first) : NONE
         else NONE
@@ -142,6 +142,17 @@ module VBlank
       # Does +name+ round as the game set rather than as Ruby's own does on known numbers? Only `/`
       # and `%`: `div` and `modulo` are Ruby's floor division whatever the game set, as in Ruby.
       def rounds_toward_zero?(settings, name) = settings.division == :toward_zero && %i[/ %].include?(name)
+
+      # `receiver.clamp(...)`: the number the game works out, or a whole number known while
+      # building held to ends one of which the game works out (`9.clamp(low, 20)`), which is that
+      # number as the game's own.
+      def clamp_call(builder, receiver, arguments, place, in_library)
+        return clamp(builder, receiver, arguments, place, in_library) if receiver.is_a?(DSL::Value)
+        return NONE unless receiver.is_a?(Integer) && arguments.any? { |each| number?(each) }
+
+        known = DSL::Value.new(builder, IR::Build.int(receiver))
+        clamp(builder, known, arguments, place, in_library)
+      end
 
       # `number.clamp(lo, hi)`, `clamp(lo..hi)`, or a Range of one end (`clamp(..top)`): one held
       # number, the missing end the farthest a whole number reaches, so the lowering's test of
