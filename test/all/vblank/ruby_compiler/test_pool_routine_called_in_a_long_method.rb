@@ -62,6 +62,60 @@ class GuardThinker
   end
 end
 
+# A long method that calls no routine of any pool, which two pools' routines both call.
+class SharedThinker
+  game_variables :tries, saved: false
+
+  def initialize = @tries = 0
+
+  attr_reader :tries
+
+  def long
+    @tries += 1
+    @tries += 1
+    @tries += 1
+    @tries += 1
+    @tries += 1
+    @tries += 1
+    @tries += 1
+    @tries += 1
+    @tries += 1
+    @tries += 1
+    @tries += 1
+    @tries += 1
+    @tries += 1
+    @tries += 1
+    @tries += 1
+    @tries += 1
+    @tries += 1
+    @tries += 1
+    @tries += 1
+    @tries += 1
+    @tries += 1
+    @tries += 1
+    @tries += 1
+    @tries += 1
+    @tries += 1
+    @tries += 1
+    @tries += 1
+    @tries += 1
+    @tries += 1
+    @tries += 1
+    @tries += 1
+    @tries += 1
+    @tries += 1
+    @tries += 1
+    @tries += 1
+    @tries += 1
+    @tries += 1
+    @tries += 1
+    @tries += 1
+    @tries += 1
+    @tries += 1
+    @tries += 1
+  end
+end
+
 # A routine of a pool called from a long method, that is called from another routine of the pool.
 class TestPoolRoutineCalledInALongMethod < Minitest::Test
   def test_a_long_method_called_by_a_pool_routine_may_call_another
@@ -80,5 +134,44 @@ class TestPoolRoutineCalledInALongMethod < Minitest::Test
     run = game_player.run(built.program(console: game_console), frames: 2)
 
     assert_equal 4, run[:tried]
+  end
+
+  def test_two_pools_may_call_the_same_long_method
+    built = VBlank.game("TWOPOOLS", consoles: [game_console], plain_ruby: :compiled) do
+      shared = SharedThinker.new
+      total = 0
+      guards = pool :guard, x: 0, capacity: 2
+      dogs = pool :dog, x: 0, capacity: 2
+      guards.func(:guard_think) { |_guard| shared.long }
+      dogs.func(:dog_think) { |_dog| shared.long }
+      guards.spawn(x: 0)
+      dogs.spawn(x: 0)
+      game_loop do
+        guards.each { |_guard| call :guard_think }
+        dogs.each { |_dog| call :dog_think }
+        total = shared.tries
+      end
+    end
+    run = game_player.run(built.program(console: game_console), frames: 1)
+
+    assert_equal 84, run[:total]
+  end
+
+  def test_a_long_method_that_calls_a_pool_routine_is_still_refused_outside_a_walk
+    error = assert_raises(ArgumentError) do
+      VBlank.game("OUTSIDE", consoles: [game_console], plain_ruby: :compiled) do
+        thinker = GuardThinker.new(build: self)
+        guards = pool :guard, x: 0, capacity: 2
+        guards.func(:guard_try_dir) { |guard| guard.x += 1 }
+        guards.func(:guard_select_dir) { |_guard| thinker.pick_direction }
+        guards.spawn(x: 0)
+        game_loop do
+          guards.each { |_guard| call :guard_select_dir }
+          thinker.pick_direction
+        end
+      end.program(console: game_console)
+    end
+
+    assert_match(/outside a walk of `pool :guard`/, error.message)
   end
 end
