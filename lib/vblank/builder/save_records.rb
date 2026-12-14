@@ -861,17 +861,27 @@ module VBlank
         when DSL::Value
           return Kept.new(kind: :var, name: thing.name, at: 0, width: :word, count: 1) if thing.name
 
-          refuse_non_state_keep!(record, "a number worked out from other things")
+          refuse_non_state_keep!(record, worked_out_words(thing))
         else
           refuse_non_state_keep!(record, thing.inspect)
         end
       end
 
+      # A table read has a place to go back to, a table, but the record needs a number of its own
+      # to write into the save and to restore, so the fix is a `var` set from the table.
+      def worked_out_words(value)
+        return "a number worked out from other things" unless value.node.kind == :table_get
+
+        "a number read from a table as the game runs"
+      end
+
       def refuse_non_state_keep!(record, what)
         subject = record ? "save_data :#{record}" : "A save_list"
+        fix = "give it one of those"
+        fix = "set a `var` from the table, then keep the `var`" if what.include?("table")
         raise ArgumentError, "#{subject} was asked to keep #{what}. A record keeps the game's " \
                              "own state: a number the game changes, an Array the game changes, or an Array " \
-                             "of Structs. To fix this, give it one of those." \
+                             "of Structs. To fix this, #{fix}." \
                              "#{Messages::AuthorSource.at_author_line}"
       end
 
@@ -1027,7 +1037,7 @@ module VBlank
       # Whether one of this record's jobs is still in hand — running, or waiting its turn.
       def save_data_saving(layout) = @jobs.saving(layout)
 
-      private :kept_item_for, :refuse_non_state_keep!, :save_data_state_node
+      private :kept_item_for, :worked_out_words, :refuse_non_state_keep!, :save_data_state_node
     end
 
     # What `keep` inside a `save_data` block means: the same as the handle's own `keep`.
