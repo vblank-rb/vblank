@@ -277,8 +277,12 @@ module VBlank
       # +given+ goes into the place of the answer of +chain+, which holds values of +kinds+.
       def note_joined_kind(chain, kinds, given)
         kinds << joined_kind(given)
-        refuse_two_kinds!(chain.node, kinds.compact.uniq) if kinds.compact.uniq.size > 1
+        refuse_two_kinds!(chain.node, kinds.compact.uniq) if kinds.compact.uniq.size > 1 && !number_beside_flag?(kinds)
       end
+
+      # Are +kinds+ a whole number and true or false? The place of the answer keeps a byte beside
+      # the number that says which it holds (Kinds::Variable#become_mixed!), as a local does.
+      def number_beside_flag?(kinds) = kinds.compact.to_set <= Set[:flag, :number, :mixed]
 
       # `a && b || c` and `a&.b || c`, where `b` is never nil or false: one branch on `a`, with no
       # test of what `b` gives. NOT_JOINED, with everything it did taken back, where that is not how
@@ -374,6 +378,7 @@ module VBlank
         return :array if @builder.made_arrays.array?(given)
         return given.kind if or_nil?(given)
         return :words if Kinds::WordsVariable.holds?(given)
+        return :mixed if given.is_a?(Kinds::Mixed)
 
         Kinds.of(given) || Kinds::Variable.class_written(given)
       end

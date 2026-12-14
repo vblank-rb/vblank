@@ -1465,10 +1465,24 @@ class TestTestsAndLoops < Minitest::Test
     end
   end
 
-  def test_a_number_on_the_right_of_a_test_the_game_keeps_is_refused
-    { "||" => proc { a = 0; b = 0; game_loop { a += 1; x = a > 2 || a; b += x == true ? 10 : 1 } },
-      "&&" => proc { a = 0; b = 0; game_loop { a += 1; x = a > 2 && a; b += 1 if x } } }.each do |operator, game|
-      refused(operator, /#{Regexp.escape(operator)} a` that gives .*(?:whole numbers|true or false) on others, kept for its value,/, on: :compiled, &game)
+  def test_a_number_on_the_right_of_a_test_the_game_keeps
+    agrees("x = a > 2 || a", reads: %i[b], passes: 5, on: COMPILER) do
+      a = 0
+      b = 0
+      game_loop do
+        a += 1
+        x = a > 2 || a
+        b += x == true ? 10 : 1
+      end
+    end
+    agrees("x = a > 2 && a", reads: %i[b], passes: 5, on: COMPILER) do
+      a = 0
+      b = 0
+      game_loop do
+        a += 1
+        x = a > 2 && a
+        b += 1 if x
+      end
     end
   end
 

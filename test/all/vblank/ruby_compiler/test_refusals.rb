@@ -546,7 +546,7 @@ class TestRefusals < Minitest::Test
   end
 
   def test_more_of_arrays_and_objects
-    refused("5.clamp(m)", /`clamp` on Integer/, on: :compiled) { m = 0; game_loop { m += 1; m = 5.clamp(m, 9) } }
+    agrees("5.clamp(m, 9)", reads: %i[m], passes: 5, on: COMPILER) { m = 0; game_loop { m += 1; m = 5.clamp(m, 9) } }
     stops("clamp excl", /cannot clamp with an exclusive range \(ArgumentError\)/, passes: 4, on: COMPILER) { m = 0; n = 0; game_loop { m += 1; n = m.clamp(1...3) if m > 2 } }
     stops("sum nils", /nil can't be coerced into Integer \(TypeError\)/, passes: 6, on: COMPILER) { m = 0; n = 0; xs = [1, nil]; game_loop { m += 1; xs[1] = nil if m == 3; xs[1] = 2 if m == 1; n += xs.sum } }
     refused("empty xs[0] = nil", /A write to an Array at a place it has no item in, which makes it longer,/, on: :compiled) { m = 0; xs = []; game_loop { m += 1; xs.clear; xs[0] = nil if m > 1 } }
@@ -556,7 +556,7 @@ class TestRefusals < Minitest::Test
     refused("n = once obj", /A RefusedSecondHold that a `once` makes as the game plays, kept in a second place,/, on: :compiled) { m = 0; n = 1; game_loop { m += 1; x = once { RefusedSecondHold.new(m) }; x.x += 1; n = x if m > 2 } }
     refused("begin until", /`begin \.\.\. end until` with a jump in it/, on: :compiled) { m = 0; game_loop { begin m += 1; break if m > 1 end until m > 3 } }
     refused("once holding once obj", /A RefusedSecondHold that a `once` makes as the game plays, kept in a second place,/, on: :compiled) { m = 0; game_loop { m += 1; x = once { RefusedSecondHold.new(m) }; x.x += 1; y = once { RefusedSecondPt.new(x, m) }; m += y.y; m = m % 40 } }
-    refused("chain && of chain", /`\(n \|\| \(m \+= 1; m\)\) && 2` that gives whole numbers on some passes and true or false on oth/, on: :compiled) { m = 0; n = nil; game_loop { m += 1; n = m if m == 2; n = nil if m == 3; z = (n || (m += 1; m)) && 2; m += z } }
+    agrees("chain && of chain", reads: %i[m], passes: 5, on: COMPILER) { m = 0; n = nil; game_loop { m += 1; n = m if m == 2; n = nil if m == 3; z = (n || (m += 1; m)) && 2; m += z } }
   end
 
   def test_blocks_that_run_between_lines_and_more

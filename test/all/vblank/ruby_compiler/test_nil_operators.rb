@@ -855,8 +855,8 @@ class TestNilOperators < Minitest::Test
     end
   end
 
-  def test_two_kinds_in_one_answer_are_refused
-    refused("n || false kept", /whole numbers on some passes and true or false on others/, on: :compiled) do
+  def test_a_number_or_nil_beside_a_flag_in_one_answer
+    agrees("n || false kept", reads: %i[m], passes: 6, on: COMPILER) do
       n = nil
       k = 0
       m = 0
@@ -867,7 +867,7 @@ class TestNilOperators < Minitest::Test
         m += 1 if x
       end
     end
-    refused("flag && k kept", /true or false on/, on: :compiled) do
+    agrees("flag && k kept", reads: %i[m], passes: 5, on: COMPILER) do
       k = 0
       m = 0
       game_loop do
