@@ -118,7 +118,7 @@ SEARCH_FROM_CURSOR_AT = 16
         samples.each { |name, sample| note_field_start(name, sample, place) }
         note_learnt_fractions
         @pinned = {}.compare_by_identity
-        @made_by_setup = 0
+        @made_by_setup = {}.compare_by_identity
         @pinned_at = {}.compare_by_identity
         @unheld = {}
         @made_on_sets = {}
@@ -354,16 +354,17 @@ SEARCH_FROM_CURSOR_AT = 16
         slot
       end
 
-      # +count+ objects of the class are made by setup in one Array, so a refusal for a room too
-      # small says how many, not only the one it ran out at.
-      def note_made_by_setup(count) = @made_by_setup = [@made_by_setup, count].max
+      # +objects+, the items of an Array that setup made, are added to those setup made so far, each
+      # counted once however many Arrays hold it, so a refusal for a room too small says how many
+      # the room must hold, not only the one it ran out at.
+      def note_made_by_setup(objects) = objects.each { |object| @made_by_setup[object] = true }
 
       # The slot +start+, an object setup made, holds from power-on: its fields set before the game
       # starts. The same slot for every name that reaches it.
       def pinned_slot(start, place)
         @pinned.fetch(start) do
           if @pinned.size >= @capacity
-            made = [@made_by_setup, @pinned.size + 1].max
+            made = [@made_by_setup.size, @pinned.size + 1].max
             name = @kind.name
             what = "#{made} #{name} objects that setup made, more than the #{@capacity} its room holds,"
             raise Refused.at(place, what,

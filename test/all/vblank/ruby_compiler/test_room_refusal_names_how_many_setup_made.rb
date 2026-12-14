@@ -30,4 +30,39 @@ class TestRoomRefusalNamesHowManySetupMade < Minitest::Test
       end
     end.program(console: game_console)
   end
+
+  # Two Arrays of 70, one Array each, need a room of 140; the suggestion is that, not 70 then 71.
+  def test_two_arrays_of_setup_objects_are_added_up
+    error = assert_raises(VBlank::RubyCompiler::Refused) { build_two_arrays(70) }
+
+    assert_includes error.message, "140 #{Cell.name} objects"
+    assert_includes error.message, "rooms: { #{Cell.name} => 140 }"
+    assert build_two_arrays(140)
+  end
+
+  # An object in both Arrays is one object, counted once: a room of 70 holds them.
+  def test_an_object_in_two_arrays_is_counted_once
+    assert build_two_arrays(70, shared: true)
+  end
+
+  # Two Arrays that hold the same 70 objects in a room of 69 are refused naming 70, not 140.
+  def test_the_total_counts_a_shared_object_once
+    error = assert_raises(VBlank::RubyCompiler::Refused) { build_two_arrays(69, shared: true) }
+
+    assert_includes error.message, "70 #{Cell.name} objects"
+  end
+
+  private def build_two_arrays(room, shared: false)
+    VBlank.game("ROOMTWO", consoles: [game_console], plain_ruby: :compiled, rooms: { Cell => room }) do
+      screen :bitmap
+      first = Array.new(70) { |i| Cell.new(i, i) }
+      second = shared ? first : Array.new(70) { |i| Cell.new(i, i) }
+      total = 0
+      game_loop do
+        total = 0
+        first.each { |cell| total += cell.x }
+        second.each { |cell| total += cell.y }
+      end
+    end.program(console: game_console)
+  end
 end

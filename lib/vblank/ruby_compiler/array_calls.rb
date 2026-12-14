@@ -591,12 +591,23 @@ module VBlank
 
       # The item of +array+, a known Array, on round +at+ of a walk of it.
       def walked_item(node, array, at)
-        return array.fetch(at).tap { |item| note_item_used(item, array) } unless played?(at)
+        unless played?(at)
+          note_setup_objects(node, array) if at.zero? || at == array.size - 1
+          return array.fetch(at).tap { |item| note_item_used(item, array) }
+        end
         return nil if array.all?(nil)
         return walked_record(node, array, at) if record_array?(array) && !changing_array_room(array, node)
         return objects_kept(node, array).read(at) if objects?(array)
 
         array_to_read(node, array, "walked as the game plays because it is long or because the game decides where the walk ends").read(at)
+      end
+
+      # +array+, walked from an end, holds objects of a class kept in a room: the room is told which
+      # objects setup made, so a refusal for a room too small counts all of them.
+      def note_setup_objects(node, array)
+        return unless array.instance_of?(Array) && room_object?(array.first)
+
+        @builder.object_room_holding(array.first, place(node)).note_made_by_setup(array)
       end
 
       # Is +value+, which the game works out, an item of +array+, an Array it only reads? Its items are known, so the

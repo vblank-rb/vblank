@@ -126,7 +126,7 @@ module VBlank
       # Each object setup left in the Array has its slot from power-on, one of whose holders is the Array.
       def start_numbers
         @start_numbers ||= begin
-          object_room.note_made_by_setup(@array.uniq(&:__id__).size)
+          object_room.note_made_by_setup(@array)
           @array.map { |item| object_room.counted_start_slot(item, @place) }
         end
       end
@@ -187,7 +187,7 @@ module VBlank
         @array = array
         @object_room = object_room
         @written = written
-        object_room.note_made_by_setup(array.uniq(&:__id__).size)
+        object_room.note_made_by_setup(array)
         numbers = array.map { |item| object_room.held_start_slot(item, place) }
         @first_slot = numbers.each_cons(2).all? { |one, other| other == one + 1 } ? numbers.first : nil
         @table = @first_slot ? nil : builder.array_tables.of(numbers, written, place) { :number }
