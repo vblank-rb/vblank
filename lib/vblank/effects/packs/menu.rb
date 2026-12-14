@@ -120,6 +120,7 @@ module VBlank
           # @param showing [Value, Symbol, nil] which of several labels is on screen
           def item(label, enabled: true, color: nil, picked: nil, showing: nil, &action)
             labels = row_labels!(label, showing)
+            refuse_showing_that_is_no_variable!(showing)
             unless [true, false].include?(enabled) || enabled.is_a?(DSL::Condition) || enabled.is_a?(DSL::Value)
               raise ArgumentError,
                     "`enabled:` says whether a row can be picked: true, false, or a test the " \
@@ -133,6 +134,18 @@ module VBlank
           end
 
           private
+
+          # Refuses a `showing:` that is no variable or name, at the line of the row where
+          # the author wrote it. The same check runs again when
+          # the menu is made (menu_showing_value!).
+          def refuse_showing_that_is_no_variable!(showing)
+            return if showing.nil? || showing.is_a?(Symbol) || showing.is_a?(DSL::Value)
+
+            raise ArgumentError,
+                  "#{Messages::AuthorSource.author_file_and_line}: `showing:` takes the variable that " \
+                  "says which words the row shows. Give a variable, like `showing: music` or " \
+                  "`showing: :music`. Got #{showing.inspect}."
+          end
 
           # What the row can say, always as a list. One thing needs nothing to choose
           # between; several do, so a list without `showing:` is refused rather than

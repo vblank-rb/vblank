@@ -337,7 +337,7 @@ module VBlank
             pool = instance_routines[target] or next
             next if inside_walk?(node, walks[pool.name]) || instance_routines[enclosing_func(node)] == pool
 
-            raise ArgumentError, outside_walk_message(target, pool)
+            raise ArgumentError, outside_walk_message(target, pool, node)
           end
         end
       end
@@ -367,8 +367,15 @@ module VBlank
         up&.name
       end
 
-      def outside_walk_message(target, pool)
-        "`call :#{target}` is outside a walk of `pool :#{pool.name}`. The routine :#{target} " \
+      # The game line that wrote +node+, as "hero.rb:42: ", or nothing where the node has none.
+      def source_prefix(node)
+        up = node
+        up = up.parent while up && up.source.nil?
+        up ? "#{up.source[%r{[^/]+\.rb:\d+}] || up.source}: " : ""
+      end
+
+      def outside_walk_message(target, pool, node)
+        "#{source_prefix(node)}`call :#{target}` is outside a walk of `pool :#{pool.name}`. The routine :#{target} " \
           "works on one instance, and a walk is what says which instance that is. To fix this, " \
           "call it inside `#{pool.name}s.each { |#{pool.name}| ... }`. Or call it from another " \
           "routine of `pool :#{pool.name}`."
