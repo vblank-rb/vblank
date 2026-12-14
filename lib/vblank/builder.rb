@@ -221,6 +221,7 @@ module VBlank
       @kept_buttons = []
       @variables_with_no_var_line = []
       @unsaved_variables = Set.new # named `game_variables ..., saved: false` (Builder::SaveData)
+      @nil_flag_numbers = {} # the variable the compiler made beside a number that may be nil => that number's name
       @set_each_pass = Set.new # a local of per-frame code, on the plain Ruby compiler (Builder::SaveData)
       @game_variable_marks = DSL::GameVariables::BlockMarks.new
       @instance_variable_uses = DSL::PlainRuby::InstanceVariables::Uses.new(@game_variable_marks)
@@ -1800,6 +1801,13 @@ module VBlank
     def note_unsaved_variable(name) = @unsaved_variables << name
 
     def unsaved_variable?(name) = @unsaved_variables.include?(name)
+
+    # The compiler made +flag+, a variable that is 1 where the number +number+ holds nil.
+    def note_nil_flag(flag, number) = @nil_flag_numbers[flag] = number
+
+    # Is +name+ a variable the compiler made beside a number marked `saved: false`, that says
+    # whether the number is nil? A game's own variable with a like name is not.
+    def unsaved_nil_flag?(name) = @nil_flag_numbers.key?(name) && unsaved_variable?(@nil_flag_numbers.fetch(name))
 
     # The file and line that made a variable the plain Ruby compiler named by its line (a Hash a
     # literal made), so a message that names the variable says where it came from.

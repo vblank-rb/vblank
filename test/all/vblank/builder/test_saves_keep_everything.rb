@@ -328,6 +328,63 @@ class TestSavesKeepEverything < Minitest::Test
     assert_equal [3, 4], [player[:flash_damage], player[:flash_bonus]]
   end
 
+  # An unsaved number that may be nil has a variable beside it that says whether it is. The
+  # compiler made that one, so a save passes it over, whatever name it took.
+  def test_the_nil_flag_the_compiler_makes_beside_an_unsaved_number_is_scratch
+    player = played_game(2, :compiled) do
+      game_variables :hearts
+      game_variables :flash, saved: false
+      @hearts = 3
+      @flash = nil
+      save_data(:file).keep(@hearts)
+      saves_keep_everything
+      game_loop { @flash = 1 }
+    end
+
+    assert_equal [3, 1], [player[:hearts], player[:flash]]
+  end
+
+  # The game's own variable with the name a flag would take is the game's: a save must keep it,
+  # and the flag the compiler makes beside the number then takes another name, passed over as well.
+  def test_a_variable_of_the_game_named_like_a_nil_flag_is_still_asked_for
+    message = refused do
+      game_variables :hearts
+      game_variables :flash, saved: false
+      @hearts = 3
+      @flash = nil
+      flash_is_nil = var :flash_is_nil, 0
+      save_data(:file).keep(@hearts)
+      saves_keep_everything
+      game_loop do
+        @flash = 1
+        flash_is_nil += 1
+      end
+    end
+
+    assert_match(/no save_data record keeps the variable :flash_is_nil/, message)
+    refute_match(/:flash_is_nil_/, message)
+  end
+
+  def test_a_variable_of_the_game_named_like_a_nil_flag_is_kept_by_a_record
+    player = played_game(2, :compiled) do
+      game_variables :hearts
+      game_variables :flash, saved: false
+      @hearts = 3
+      @flash = nil
+      flash_is_nil = var :flash_is_nil, 0
+      file = save_data(:file)
+      file.keep(@hearts)
+      file.keep(flash_is_nil)
+      saves_keep_everything
+      game_loop do
+        @flash = 1
+        flash_is_nil += 1
+      end
+    end
+
+    assert_equal 2, player[:flash_is_nil]
+  end
+
   def test_saying_it_twice_is_a_friendly_error
     message = refused do
       hearts = var :hearts, 3

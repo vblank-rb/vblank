@@ -701,6 +701,7 @@ module VBlank
         def self.absent_variable(builder, name, start, local: nil)
           builder.var(builder.reserve_free_variable_name(:"#{name}_is_nil"), start, width: :byte).tap do |made|
             builder.note_hidden_variable(made.name, :truth, source: builder.setup_nil_source(local))
+            builder.note_nil_flag(made.name, name)
           end
         end
 

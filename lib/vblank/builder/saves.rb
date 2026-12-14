@@ -336,13 +336,6 @@ module VBlank
         source ? "the variable :#{name} (made at #{source})" : "the variable :#{name}"
       end
 
-      # Is +name+ the variable beside a number that says whether it is nil (`<name>_is_nil`), of a
-      # number marked `saved: false`? It is scratch as the number is.
-      def unsaved_nil_flag?(name)
-        base = name.to_s.delete_suffix("_is_nil")
-        base != name.to_s && unsaved_variable?(base.to_sym)
-      end
-
       def scratch?(name) = name.start_with?("_")
 
       # A variable set again on every pass before it is read: a local of per-frame code, on the plain Ruby compiler
