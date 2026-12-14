@@ -697,7 +697,7 @@ module VBlank
             # one.
             if active[slot] == 1
               record_current_slot(slot)
-              yield(Instance.new(pool, slot))
+              block.call(Instance.new(pool, slot))
             end
             step_past_pushed(at, ahead, last) if reach_pushed && !newest_first && @pushed_in_walk
           end

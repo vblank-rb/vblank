@@ -634,6 +634,9 @@ module VBlank
       # A verb of the library written as game code, called above the game's loop, runs as Ruby and
       # says so there.
       return if builder.outside_frame? && builder.respond_to?(name, true) && Calls.walked_library_method?(builder.method(name))
+      # A block made from a Symbol (`each(&:remove)`) is one call on what the verb hands it.
+      # It has no code of its own to run once, so it records what the call does.
+      return if block.source_location.nil?
 
       file, line = block.source_location
       place = file ? "#{File.basename(file)}:#{line}" : Messages::AuthorSource.author_file_and_line
