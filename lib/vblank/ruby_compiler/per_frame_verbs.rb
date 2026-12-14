@@ -824,15 +824,26 @@ module VBlank
         record(IR::Build.call(name))
       end
 
-      # A routine hoisted out of a routine of a pool, whose lines call another routine of that pool,
-      # is a routine of the pool too: it works on the instance the pool is walking, as the routine
-      # it was taken from does. Without this, the call in it would be read as a call outside any
-      # walk (Builder::Composition#verify_instance_routines!). A hoisted routine that calls none is
-      # nobody's, since another pool, or the game's loop, may call the same one.
+      # A routine hoisted out of lines that call a routine of a pool is a routine of the pool too:
+      # it works on the instance the pool is walking, as the lines it was taken from do. Those
+      # lines are in a routine of the pool, or in a walk of the pool inside a plain routine, where
+      # only the routine called says which pool. Without this, the call in it would be read as a
+      # call outside any walk (Builder::Composition#verify_instance_routines!). A hoisted routine
+      # that calls none is nobody's, since another pool, or the game's loop, may call the same one.
       def register_pool_routine(name, body)
-        pool = instance_routines[@building_routine] or return
         calls = body.flat_map { |statement| statement.walk.flat_map(&:callees) }
-        instance_routines[name] = pool if calls.any? { |callee| instance_routines[callee].equal?(pool) }
+        pool = instance_routines[@building_routine]
+        pool ||= single_pool_called(calls)
+        return unless pool
+
+        calls_pool = calls.any? { |callee| instance_routines[callee].equal?(pool) }
+        instance_routines[name] = pool if calls_pool
+      end
+
+      # The pool whose routines +calls+ name, or nil where they name none or those of two pools.
+      def single_pool_called(calls)
+        pools = calls.filter_map { |callee| instance_routines[callee] }.uniq
+        pools.first if pools.one?
       end
 
       # +body+ held to the area of the `inside` block the call is written in, on a console that
