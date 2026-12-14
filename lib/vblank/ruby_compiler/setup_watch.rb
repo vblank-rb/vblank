@@ -50,9 +50,24 @@ module VBlank
       READ_NO_FIELD = %i[class nil? is_a? kind_of? instance_of? === == != ! equal? eql? hash object_id __id__ respond_to? frozen?
                          itself initialize singleton_class respond_to_missing? method_missing].freeze
 
+      # Ruby's own methods that change or ask what no part holds: the screen, files, the clock's
+      # sleep, the process.
+      EFFECTS = %i[puts print p pp warn printf putc sleep exit exit! abort system exec spawn fork
+                   srand require require_relative load gets readline readlines select trap
+                   at_exit].freeze
+
+      # Constants whose methods change or ask what no part holds.
+      EFFECT_CONSTANTS = %i[File Dir IO Kernel Process FileUtils STDOUT STDERR STDIN Signal Thread
+                            Ractor].freeze
+
       # +places+ are the build's (Places), and +place+ is where the once is. The fields make-onces set that it
-      # reads, each [object, name], go in +read+.
-      def initialize(places, place, read)
+      # reads, each [object, name], go in +read+. With +pure+, a method or block entered also
+      # refuses (Once::ReachesPlayed) to name a global or class variable or to ask what EFFECTS and
+      # EFFECT_CONSTANTS do: a call run only for its answer (SetupHelpers) must leave nothing behind
+      # but what its parts hold.
+      def initialize(places, place, read, pure: false)
+        @pure = pure
+        @played_names = pure ? played_names_by_object(places) : nil
         @places = places
         @place = place
         @read = read
@@ -96,7 +111,8 @@ module VBlank
       # asks a verb what the game works out.
       def watching(&)
         # Ruby's own methods are many, so they are watched only where one may read a watched field.
-        events = @watched.empty? ? %i[call b_call return c_return] : %i[call b_call return c_call c_return]
+        events = %i[call b_call return c_call c_return]
+        events -= [:c_call] if @watched.empty? && !@pure
         TracePoint.new(*events) { |point| refuse_played_event!(point) }.enable(target_thread: Thread.current, &)
       end
 
@@ -105,7 +121,8 @@ module VBlank
       def refuse_played_event!(point)
         note_made_here!(point)
         return if point.event == :c_return
-        return refuse_watched_read!(point) if point.event == :c_call
+        return refuse_watched_read!(point) if point.event == :c_call && !@pure
+        return refuse_played_read!(point) if point.event == :c_call
         return if NOT_THE_GAMES.any? { |folder| point.path.start_with?(folder) } && point.event != :return
 
         point.event == :return ? refuse_played_verb_answer!(point) : refuse_played_frame!(point)
@@ -114,6 +131,7 @@ module VBlank
       # A method or block of the game's: what its tree reads, held to the build's played places.
       def refuse_played_frame!(point)
         reads = frame_reads(point) or return
+        refuse_effects!(point) if @pure
         receiver = point.self
         reached = reads.locals.find { |name| @places.played_local_named?(point.path, name) }
         reached ||= reads.fields.find { |name| @places.played_field?(receiver, name) }
@@ -130,6 +148,69 @@ module VBlank
         @places.note_once_reach(reached, @place)
         found = @places.played_in(reached, fresh: @made_here)
         raise Once::ReachesPlayed, "reaches #{found}, which the game changes as it plays" if found
+      end
+
+      # The fields the game changes as it plays, by object: each object's names (`:@hp`, or a member
+      # `:hp`).
+      def played_names_by_object(places)
+        found = {}.compare_by_identity
+        places.played_fields.each { |object, name| (found[object] ||= []) << name }
+        found
+      end
+
+      # Ruby's own methods that read every field of an object at once.
+      READ_EVERY_FIELD = %i[[] to_a to_h deconstruct deconstruct_keys each each_pair values
+                            values_at dig select filter hash eql? == inspect to_s dup clone
+                            marshal_dump].freeze
+
+      # A pure run asks a method of Ruby's own (an `attr_reader`, a Struct's member) of an object
+      # whose field of that name the game changes, or one that reads them all: the run reads what
+      # the game plays, on any object.
+      def refuse_played_read!(point)
+        names = @played_names[point.self] or return
+        read = point.method_id
+        named = names.include?(read) || names.include?(:"@#{read}")
+        return unless named || READ_EVERY_FIELD.include?(read)
+
+        raise Once::ReachesPlayed,
+              "reads `#{read}`, a field of an object that the game changes as it plays"
+      end
+
+      # A method or block of a pure run that names a global or class variable, or asks what is
+      # outside the game's parts.
+      def refuse_effects!(point)
+        reads = frame_reads(point)
+        raise Once::ReachesPlayed, "reaches places by a name given as a value" if reads.by_name
+
+        shared = reads.looked_up.find { |name| name.start_with?("$", "@@") }
+        raise Once::ReachesPlayed, "names `#{shared}`, a global or class variable" if shared
+
+        effect = frame_effect(point)
+        return unless effect
+
+        raise Once::ReachesPlayed, "asks `#{effect}`, which changes or asks what no part holds"
+      end
+
+      # The first call in the tree entered at +point+ that EFFECTS or EFFECT_CONSTANTS name, or nil.
+      def frame_effect(point)
+        @effects ||= {}
+        @effects.fetch([point.path, point.lineno]) do |key|
+          openings = Source.openings_by_line(point.path).fetch(point.lineno, [])
+          @effects[key] = openings.filter_map { |opening| SetupWatch.effect_in(opening.node) }.first
+        end
+      end
+
+      # The name of the first call in +node+ that EFFECTS or EFFECT_CONSTANTS name, or nil.
+      def self.effect_in(node)
+        if node.is_a?(Prism::CallNode)
+          return node.name if node.receiver.nil? && EFFECTS.include?(node.name)
+          receiver = node.receiver
+          effect_constant = receiver.is_a?(Prism::ConstantReadNode) &&
+                            EFFECT_CONSTANTS.include?(receiver.name)
+          return receiver.name if effect_constant
+        end
+        node.compact_child_nodes.each { |child| (found = effect_in(child)) && (return found) }
+        nil
       end
 
       def note_made_here!(point)
@@ -151,12 +232,20 @@ module VBlank
 
       # The once reads +object+'s field +name+.
       def note_read!(object, name)
+        # A pure run leaves no note behind: where it reads a field a make-once sets, it is not run.
+        return refuse_unmade_read!(object, name) if @pure
         return @places.note_field_use(object, name, @place) unless @places.setup_made?(object, name)
 
         @read << [object, name]
         return unless @places.unmade_here?(object, name)
 
         @places.share_make_once(object, name, @place, Places::UNMADE_READ)
+        raise Once::ReachesPlayed, "reads `#{name}`, which the game sets as it plays"
+      end
+
+      def refuse_unmade_read!(object, name)
+        return unless @places.setup_made?(object, name) && @places.unmade_here?(object, name)
+
         raise Once::ReachesPlayed, "reads `#{name}`, which the game sets as it plays"
       end
 

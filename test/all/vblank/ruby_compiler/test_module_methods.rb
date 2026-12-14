@@ -208,17 +208,17 @@ class TestModuleMethods < Minitest::Test
   end
 
   # The refusal names the game's line that called the method, not the library's line that defines it.
-  def test_vblank_s_own_called_by_a_game_method_is_refused_at_the_game_s_line
-    line = FunctionsAskingTheLibrary::RED_LINE
-    refused("VBlank's", /test_module_methods\.rb:#{line}: `from_hex`, a method of VBlank's own,/, on: :compiled) do
+  # A game method that asks the library only for an answer is run while the game builds, as Ruby
+  # runs it (SetupHelpers), so what the library gives is what the game has.
+  def test_vblank_s_own_called_by_a_game_method_gives_ruby_s_answer
+    agrees("VBlank's", reads: %i[m], passes: 2, on: COMPILER) do
       m = 0
       game_loop { m += FunctionsAskingTheLibrary.red }
     end
   end
 
-  def test_a_method_ruby_s_library_made_is_refused_at_the_game_s_line
-    line = __LINE__ + 4
-    refused("Ruby's", /test_module_methods\.rb:#{line}: `size`, a method made by Ruby's `forwardable`,/, on: :compiled) do
+  def test_a_method_ruby_s_library_made_gives_ruby_s_answer
+    agrees("Ruby's", reads: %i[m], passes: 2, on: COMPILER) do
       m = 0
       kept = FunctionsDelegating.new
       game_loop { m += kept.size }

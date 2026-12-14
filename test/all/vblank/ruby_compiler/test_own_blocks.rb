@@ -3,6 +3,12 @@
 require "test_helper"
 require "ruby_answers"
 
+# A block read from a field and handed on, in a method no game line changes.
+class OwnBlockFixedHolder
+  def initialize = @add = proc { |x| x }
+  def walk = [1].each(&@add).size
+end
+
 # Methods that take a block, and use it every way one can be used.
 class OwnBlockPart
   attr_reader :n
@@ -112,8 +118,9 @@ end
 
 # A part that hands Ruby's `each` a block it keeps.
 class OwnBlockHolder
-  def initialize = @add = proc { |x| x }
-  def walk = [1].each(&@add).size
+  def initialize = (@add = proc { |x| x }; @n = 0)
+  def walk = [1].each(&@add).size + @n
+  def tick = @n += 1
 end
 # A part whose method hands a Symbol naming its own protected method, and one naming a public one.
 class OwnBlockPoker
@@ -330,7 +337,9 @@ class TestOwnBlocks < Minitest::Test
     "a Symbol to a walk that hands two values" => [/`&:step` given to `each_with_index`/, proc { parts = [OwnBlockPart.new]; m = 0; game_loop { m += 1; parts.each_with_index(&:step) } }],
     "a Symbol to a walk of Hash pairs" => [/`&:step` given to `each`/, proc { by = { OwnBlockPart.new => 1 }; m = 0; game_loop { m += 1; by.each(&:step) } }],
     "a Symbol to each given an argument" => [/`&:step` given to `count`/, proc { parts = [OwnBlockPart.new]; m = 0; game_loop { m += parts.count(1, &:step) } }],
-    "a block read from a field" => [/`&@add`/, proc { part = OwnBlockHolder.new; m = 0; game_loop { m += part.walk } }],
+    "a block read from a field" => [
+      /`&@add`/, proc { part = OwnBlockHolder.new; m = 0; game_loop { part.tick; m += part.walk } }
+    ],
     "no block handed on" => [/`&nil`|`&none`/, proc { m = 0; none = nil; game_loop { m += 1; [1].each(&none) } }],
     "a Symbol to a walk of a String" => [/`&:upcase` given to `each_char`/, proc { m = 0; game_loop { m += 1; "ab".each_char(&:upcase) } }],
     "a Symbol to what may be nil" => [/`&:succ` given to `each`/, proc { m = 0; game_loop { m += 1; xs = m > 2 ? [1, 2] : nil; xs.each(&:succ) } }],
@@ -380,5 +389,16 @@ module OwnBlockReturner
   def self.when_over(part, limit)
     part.once_each { return 3 if limit > 2 }
     4
+  end
+
+  # A method that hands on a block read from a field has setup's answer, so it is run
+  # while building.
+  def test_a_block_read_from_a_field_in_a_method_nothing_changes_agrees_with_ruby
+    agrees("&@add", reads: %i[m], passes: 3, on: COMPILER) do
+      screen :bitmap
+      part = OwnBlockFixedHolder.new
+      m = 0
+      game_loop { m += part.walk }
+    end
   end
 end

@@ -217,6 +217,9 @@ module VBlank
 
         return assign_by_method(node, receiver, method, arguments) if assigning?(node, method)
 
+        fixed = fixed_helper_answer(node, receiver, method, arguments, keywords)
+        return fixed unless fixed.equal?(SetupHelpers::NOT_FIXED)
+
         walk_method(node, receiver, method, arguments, keywords)
       end
 

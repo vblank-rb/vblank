@@ -737,7 +737,7 @@ class TestMethods < Minitest::Test
     end
   end
 
-  def test_a_method_made_by_define_method_is_built_and_one_made_by_forwardable_is_refused
+  def test_a_method_made_by_define_method_is_built_and_one_made_by_forwardable_is_run_while_building
     # `made` is one. Ruby is not asked: a test's Ractor cannot call a class's `define_method`.
     played = played_game(3, :compiled) do
       made = CompiledMadeMethods.new
@@ -746,11 +746,15 @@ class TestMethods < Minitest::Test
     end
 
     assert_equal 3, played[:m]
-    refused("def_delegator", /made by Ruby's `forwardable`/, on: :compiled) do
+    # One made by `forwardable` is run while the game builds, since it reads only what setup holds
+    # (SetupHelpers).
+    forwarded = played_game(3, :compiled) do
       made = CompiledMadeMethods.new
       m = 0
       game_loop { m += made.items_size }
     end
+
+    assert_equal 6, forwarded[:m]
   end
 
   def test_a_comparable_order_of_nil_on_a_played_test_stops_the_game

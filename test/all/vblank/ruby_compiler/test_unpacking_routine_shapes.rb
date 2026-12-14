@@ -239,6 +239,25 @@ end
     end
   end
 
+  # Given only numbers, a method that pushes onto its rest is run while the game
+  # builds: Ruby's own answer.
+  def test_a_push_to_a_rest_given_only_numbers_is_run_while_building
+    Dir.mktmpdir do |folder|
+      from = original(folder)
+      _packs, player = packs_and_player do
+        pack = data_pack(from: from, version: "1") do |slots|
+          slots.numbers :out, count: 8, width: :byte, signed: false
+          slots.fill_from_copy { |_copy, given| given[:out][0] = UnpackingShapes.pushed(1, 2) }
+        end
+        out = table :out, pack[:out]
+        total = 0
+        game_loop { total = out[0] }
+      end
+
+      assert_equal 2, player[:total]
+    end
+  end
+
   # What a method's `*rest` holds is its own Array, which a line cannot change.
   def test_a_change_to_a_rest_parameter_is_refused_naming_the_parameter
     Dir.mktmpdir do |folder|
@@ -246,7 +265,7 @@ end
       refused("push to a rest", /`\*names`, a method's rest parameter/, on: :compiled) do
         pack = data_pack(from: from, version: "1") do |slots|
           slots.numbers :out, count: 8, width: :byte, signed: false
-          slots.fill_from_copy { |_copy, given| given[:out][0] = UnpackingShapes.pushed(1, 2) }
+          slots.fill_from_copy { |copy, given| given[:out][0] = UnpackingShapes.pushed(copy, 2) }
         end
         out = table :out, pack[:out]
         total = 0

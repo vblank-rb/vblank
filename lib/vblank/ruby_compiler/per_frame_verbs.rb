@@ -478,6 +478,7 @@ module VBlank
         @ruby_compiler_played_onces = played_onces
         @ruby_compiler_changing_sites = changing_sites
         @ruby_compiler_once = {}
+        @ruby_compiler_fixed_helpers = {}
         @ruby_compiler_pool_rooms = {}
         @ruby_compiler_routine_calls = []
         @ruby_compiler_room_classes = room_classes
@@ -1789,6 +1790,12 @@ module VBlank
 
       # The answer of the once at +key+, made by the block the first time, nil kept too.
       def made_once(key) = @ruby_compiler_once.fetch(key) { @ruby_compiler_once[key] = yield }
+
+      # The answer of the call at +key+ that is run while building, made by the block the first
+      # time, NOT_FIXED kept too.
+      def cached_helper_answer(key)
+        @ruby_compiler_fixed_helpers.fetch(key) { @ruby_compiler_fixed_helpers[key] = yield }
+      end
 
       # Is the once at +site+ (Once::Site) made as the game plays in this build?
       def once_played?(site) = @ruby_compiler_played_onces.include?(site)
