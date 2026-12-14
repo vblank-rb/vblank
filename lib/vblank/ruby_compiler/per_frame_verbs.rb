@@ -804,7 +804,7 @@ module VBlank
           @ruby_compiler_hoisted[name] = own
           @ruby_compiler_hoisted_shapes[shape] ||= name
           @container_stack.first.add_child(IR::Build.func(name, *body))
-          keep_a_pool_routine(name, body)
+          register_pool_routine(name, body)
         end
         record(IR::Build.call(name))
       end
@@ -814,7 +814,7 @@ module VBlank
       # it was taken from does. Without this, the call in it would be read as a call outside any
       # walk (Builder::Composition#verify_instance_routines!). A hoisted routine that calls none is
       # nobody's, since another pool, or the game's loop, may call the same one.
-      def keep_a_pool_routine(name, body)
+      def register_pool_routine(name, body)
         pool = instance_routines[@building_routine] or return
         calls = body.flat_map { |statement| statement.walk.flat_map(&:callees) }
         instance_routines[name] = pool if calls.any? { |callee| instance_routines[callee].equal?(pool) }
