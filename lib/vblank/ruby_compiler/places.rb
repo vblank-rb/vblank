@@ -162,16 +162,16 @@ module VBlank
       def setup_objects_of(kind)
         held = objects_by_local_name.each_value.flat_map(&:itself)
         roots = held.map { |object| [object, []] }
-        reach_uncached(roots, copy: false) { |object| not_a_setup_object_holder?(object) }
+        reach_uncached(roots, copy: false) { |object| skip_for_setup_count?(object) }
           .keys.select { |object| object.instance_of?(kind) }
       end
 
-      def not_a_setup_object_holder?(object)
+      def skip_for_setup_count?(object)
         return true if object.class.name.to_s.start_with?("VBlank::")
 
         object.instance_of?(Array) && !object.empty? && unchanging?(object.first)
       end
-      private :not_a_setup_object_holder?
+      private :skip_for_setup_count?
 
       # The items the Arrays of objects of the class named +kind_name+ have room for, as far as the builds before found.
       def objects_held(kind_name) = known_of(ObjectsHeldKey).select { |key| key.kind_name == kind_name }.sum(&:capacity)
