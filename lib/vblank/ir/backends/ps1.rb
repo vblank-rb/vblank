@@ -64,20 +64,25 @@ module VBlank
       # Everything else a game draws or plays is refused by name until it is made
       # (Lowering::NOT_LOWERED_YET).
       class PS1
-        # Where a running program keeps what a reader wants, which nothing in its bytes shows: every variable
-        # by the game's name (its address in RAM), every list ([its address, its capacity, the bytes a
-        # slot, its name]), where the runtime keeps how the run stands (Runtime::Frame's names), where
-        # every label of the code went, and the program it was built from. +bytes+ gives what the program's
-        # sections come to (ByteCounts), and +routines+ where each of the game's routines went
-        # (GameRoutine), for a profile naming where a frame's time went. +sound_entries+ is every entry
-        # of the interpreter's sound log by the number the program's own log keeps it as (empty for a game
-        # that makes no sound), and +sound_voicing+ what the writes for those entries are worked out with
-        # (SPUWrites::Voicing: the loops in the sound chip's memory, and the songs' parts), or nil.
-        # +recording_names+ is the game's recordings by the number a place playing one keeps.
-        # +slot_places+ is where each of a pool's lists keeps its slots, as its layout placed it
-        # (Backends::PoolLayout::SlotPlace, Lowering#place_pools), by list.
+        # Where a running program keeps what a reader wants, which nothing in its bytes shows: every
+        # variable by the game's name (its address in RAM), every list ([its address, its capacity,
+        # the bytes a slot, its name]), where the runtime keeps how the run stands (Runtime::Frame's
+        # names), where every label of the code went, and the program it was built from. +bytes+
+        # gives what the program's sections come to (ByteCounts), and +routines+ where each of the
+        # game's routines went (GameRoutine), for a profile naming where a frame's time went.
+        # +sound_entries+ is every entry of the interpreter's sound log by the number the program's
+        # own log keeps it as (empty for a game that makes no sound), and +sound_voicing+ what the
+        # writes for those entries are worked out with (SPUWrites::Voicing: the loops in the sound
+        # chip's memory, and the songs' parts), or nil. +recording_names+ is the game's recordings
+        # by the number a place playing one keeps. +slot_places+ is where each of a pool's lists
+        # keeps its slots, as its layout placed it (Backends::PoolLayout::SlotPlace,
+        # Lowering#place_pools), by list. +work_memory+ is where the game's values were given their
+        # places (Memory), for a listing of them.
         Places = Data.define(:variables, :lists, :runtime, :source_program, :code, :bytes, :routines, :sound_entries,
-                             :sound_voicing, :recording_names, :slot_places) do
+                             :sound_voicing, :recording_names, :slot_places, :work_memory) do
+          # The memories and what was claimed in them, worked out only when a listing asks.
+          def memory_areas = work_memory.areas
+
           # How many bytes each of the game's routines takes, biggest first.
           def routine_sizes = RoutineSize.summed(routines)
 
@@ -156,13 +161,13 @@ module VBlank
                                              count_at: (lowering.variables.fetch(IR::Frames::COUNT) if counted), disc: rooms.any?)
           # Everything has its place by now, so the program goes where the places end (Memory#program_at).
           late = Runtime.late_sections(memory, faces: lowering.fills_faces?)
-          linked = Linker.new(runtime + game + late, origin: memory.program_at, room: memory.program_room, kept: memory.used).link
+          linked = Linker.new(runtime + game + late, memory: memory).link
           built = Places.new(variables: lowering.variables, lists: lowering.lists.transform_values(&:to_a),
                              runtime: memory.places.select { |name, _| name.start_with?("rt ") },
                              source_program: program, code: linked.places, bytes: byte_counts(linked),
                              routines: game_routines(lowering, linked), sound_entries: lowering.sound_entries,
                              sound_voicing: (lowering.sound_voicing if lowering.sound?), recording_names: lowering.recording_names,
-                             slot_places: lowering.slot_places)
+                             slot_places: lowering.slot_places, work_memory: memory)
           Cartridge::PS1EXE.new(linked.image, title: title, entry: linked.address_of("rt_boot"), load_at: memory.program_at,
                                               built: built, disc_data: (rooms.disc_data if rooms.any?))
         end

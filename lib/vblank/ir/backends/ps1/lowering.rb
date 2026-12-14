@@ -251,9 +251,12 @@ module VBlank
             named, unnamed = variables_most_read_first.partition { |name| given.include?(name) }
             held = face_numbers_bytes
             named.each do |name|
-              @variables[name] = @memory.reserve_scratchpad("the variable #{name.inspect}", 4, leaving: held)
+              @variables[name] = @memory.reserve_scratchpad("the variable #{name.inspect}", 4, leaving: held,
+                                                                                            kind: :variable, subject: name)
             end
-            unnamed.each { |name| @variables[name] = @memory.reserve("the variable #{name.inspect}", 4) }
+            unnamed.each do |name|
+              @variables[name] = @memory.reserve("the variable #{name.inspect}", 4, kind: :variable, subject: name)
+            end
             @declared_lists.each_value do |node|
               width = LoweringPlan::SLOT_BYTES.fetch(node.width)
               capacity = @plan.most_list_capacity(node.name)
@@ -1135,7 +1138,8 @@ module VBlank
           # The areas of +placement+, a layout at one stride, reserved in one block for the pool +shape+.
           def reserve_pool_areas(shape, placement)
             words = ->(bytes) { (bytes + 3) & ~3 }
-            block = @memory.reserve("the pool #{shape.name.inspect}", placement.areas.values.sum(&words))
+            block = @memory.reserve("the pool #{shape.name.inspect}", placement.areas.values.sum(&words),
+                                    kind: :pool, subject: shape.name)
             @pool_blocks[shape.name] = block
             placement.areas.reduce(block) do |address, (area, bytes)|
               @pool_areas[area] = address
@@ -1211,13 +1215,14 @@ module VBlank
           # and writes and its making names: the scratchpad cannot be reached by DMA.
           def place_list(name, bytes)
             label = "the list #{name.inspect}"
+            owner = ClaimOwner.of_list(name)
             @scratchpad_list_bytes ||= 0
             unless scratchpad_lists.include?(name) && @scratchpad_list_bytes + bytes <= SCRATCHPAD_LIST_BYTES
-              return @memory.reserve(label, bytes)
+              return @memory.reserve(label, bytes, kind: owner.kind, subject: owner.subject)
             end
 
             @scratchpad_list_bytes += bytes
-            @memory.reserve_scratchpad(label, bytes, leaving: face_numbers_bytes)
+            @memory.reserve_scratchpad(label, bytes, leaving: face_numbers_bytes, kind: owner.kind, subject: owner.subject)
           end
 
           # The lists the program names only where it makes them and where it reads or writes a slot

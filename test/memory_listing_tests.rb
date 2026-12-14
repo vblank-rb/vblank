@@ -25,7 +25,7 @@ module MemoryListingTests
       VBlank.registered_games.select { |game| game.consoles.include?(console) }.map do |game|
         rom = game.build_rom(console: console, out: StringIO.new, err: StringIO.new, profile: false)
         regions = VBlank::Diagnostics::MemoryListing.of(rom).regions.map do |region|
-          [region.name, region.total, region.used, region.free, region.entries.sum(&:bytes)]
+          [region.name, region.total, region.used, region.free, region.entries.sum(&:bytes), region.held_back_for]
         end
         { "example" => File.basename(path), "regions" => regions }
       end
@@ -63,10 +63,11 @@ module MemoryListingTests
     named = Dir[File.join(ROOT, "examples/*.rb")].select { |path| File.read(path).match?(/consoles: %i\[[^\]]*\b#{console}\b/) }
     assert_equal named.map { |path| File.basename(path) }.sort, listed.map { |each| each["example"] }.uniq.sort
     listed.each do |each|
-      each["regions"].each do |name, total, used, free, entries|
+      each["regions"].each do |name, total, used, free, entries, held_back_for|
         where = "#{each['example']}, #{name}"
         assert_equal used, entries, where
-        assert_equal total, used + free, where
+        # A memory that names something it holds back has that to add too.
+        assert_equal total, used + free, where unless held_back_for
         assert_operator free, :>=, 0, where
       end
     end

@@ -62,22 +62,37 @@ module VBlank
 
           # Raised when the game keeps more than there is room for. It is the game's to fix, so it is a
           # refusal like the lowering's others, said to the author in the same way.
-          class Full < LoweringError; end
+          class Full < LoweringError
+            include MemoryFull
+          end
+
+          # The memories a listing names, for a game's author. The scratchpad is the quick one, as
+          # the quick memory of the other consoles is.
+          MAIN_AREA = "main memory"
+          QUICK_AREA = "quick memory"
+
+          # A listing's line for the room in main memory that neither is free nor holds a value. The
+          # gap is what is left before the program starts, on a block of its own (#program_at).
+          PROGRAM_LINE = "held back for the program's code and tables, and the gap before them, not for the game's values"
 
           def initialize
             @next = FIRST
             @last = LAST
             @next_scratchpad = SCRATCHPAD_FIRST
             @places = {}
+            @claims = []
+            @scratchpad_claims = []
+            @program_bytes = 0
           end
 
           # +bytes+ of RAM for +name+, and its address, counted up from the region's start. The same
           # name asked again is the same place.
-          def reserve(name, bytes)
+          def reserve(name, bytes, kind: :framework, subject: nil)
             @places.fetch(name) do
               size = (bytes + 3) & ~3
-              raise Full, full_message(name, size, @last - @next) if @next + size > @last
+              raise full_error(name, size, @next + size - @last) if @next + size > @last
 
+              @claims << MemoryClaim.new(name: name, bytes: size, kind: kind, subject: subject)
               @places[name] = @next.tap { @next += size }
             end
           end
@@ -89,8 +104,9 @@ module VBlank
           def reserve_top(name, bytes)
             @places.fetch(name) do
               size = (bytes + 3) & ~3
-              raise Full, full_message(name, size, @last - @next) if @last - size < @next
+              raise full_error(name, size, @next - (@last - size)) if @last - size < @next
 
+              @claims << MemoryClaim.new(name: name, bytes: size, kind: :framework, subject: nil)
               @places[name] = (@last -= size)
             end
           end
@@ -99,13 +115,34 @@ module VBlank
           # has not. +leaving+ bytes at its end are left for what is placed later (a routine's own
           # numbers the code reads most, Lowering#face_numbers_bytes): asked with +leaving+, a place
           # that would reach into them goes in the region instead.
-          def reserve_scratchpad(name, bytes, leaving: 0)
+          def reserve_scratchpad(name, bytes, leaving: 0, kind: :framework, subject: nil)
             @places.fetch(name) do
               size = (bytes + 3) & ~3
-              next reserve(name, bytes) if @next_scratchpad + size > SCRATCHPAD_LAST - leaving
+              next reserve(name, bytes, kind: kind, subject: subject) if @next_scratchpad + size > SCRATCHPAD_LAST - leaving
 
+              @scratchpad_claims << MemoryClaim.new(name: name, bytes: size, kind: kind, subject: subject)
               @places[name] = @next_scratchpad.tap { @next_scratchpad += size }
             end
+          end
+
+          # Records how many bytes the program takes of the main memory it shares with the game's
+          # values, which the Linker learns once it is written, for a listing to tell what is free.
+          def record_program_size(bytes)
+            @program_bytes = bytes
+          end
+
+          # The two memories as they are (Backends::MemoryArea): main memory, with what was counted
+          # up from its start and down from the stack, and the program's own bytes
+          # (#record_program_size) as held back from what is free; and the scratchpad. +short+ says
+          # how many bytes over each was, where it ran out.
+          def areas(short: {})
+            total = LAST - FIRST
+            values = used + (LAST - @last)
+            program = @program_bytes.zero? ? 0 : [program_at - @next + @program_bytes, total - values].min
+            [MemoryArea.new(name: MAIN_AREA, total: total, used: values, claims: @claims.dup, held_back: program,
+                            held_back_for: PROGRAM_LINE, held_back_needs: @program_bytes, overflow: short.fetch(MAIN_AREA, 0), every_number_whole: true),
+             MemoryArea.new(name: QUICK_AREA, total: SCRATCHPAD_LAST - SCRATCHPAD_FIRST, used: scratchpad_used,
+                            claims: @scratchpad_claims.dup, every_number_whole: true)]
           end
 
           # How many bytes of the scratchpad are in use, which the runtime clears at power-on as it clears
@@ -144,6 +181,10 @@ module VBlank
           end
 
           private
+
+          def full_error(name, size, short_by)
+            Full.new(full_message(name, size, @last - @next), memory: self, short: { MAIN_AREA => short_by })
+          end
 
           def full_message(name, bytes, left)
             "This game keeps more than the PlayStation build has room for. #{name.sub(/\A./, &:upcase)} needs " \

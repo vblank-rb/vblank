@@ -16,9 +16,10 @@ module VBlank
     # +regions+ is the console's memories in the order a reader meets them. The Advance has two,
     # the quick memory (the 32K that holds the variables and the routines kept for speed) and the
     # roomy one (256K, with a wait on each read), named QUICK_MEMORY and ROOMY_MEMORY. The Color has
-    # its work memory, the Super Nintendo the parts of its work memory and a Super FX chip's, and
-    # the Sega Genesis its work memory (IR::Backends::MemoryArea). On the Advance a number moved
-    # into the processor's own quick memory is not listed.
+    # its work memory, the Super Nintendo the parts of its work memory and a Super FX chip's, the
+    # Sega Genesis its work memory, and the PlayStation its main memory and its quick memory, the
+    # scratchpad (IR::Backends::MemoryArea). On the Advance a number moved into the processor's own
+    # quick memory is not listed.
     class MemoryListing
       # One value or block in a memory. +key+ is what two builds are matched by, the build's own
       # name for it; +name+ is what a game author knows it as, in words; +kind+ is :variable,
@@ -31,17 +32,24 @@ module VBlank
       # +overflow+ is how many bytes a game needs that the memory does not have, for a game the build refused
       # (MemoryListing.refused_by); 0 for one that was built.
       #
+      # +held_back_for+ is the line printed for the bytes that are neither used nor free
+      # (#held_back), nil where the build names nothing and HELD_BACK_LINE is printed.
+      # +held_back_needs+ is how many bytes what they are held for takes in all: more than
+      # #held_back only in a game refused for want of room for it.
+      #
       # +listed_only+ marks a list that is not a memory: the routines run from the cartridge, with the
       # bytes of code each is. It has no free figure, and its totals are only what its entries add up to.
-      Region = Data.define(:name, :total, :used, :free, :entries, :listed_only, :overflow) do
-        def initialize(listed_only: false, overflow: 0, **rest) = super
+      Region = Data.define(:name, :total, :used, :free, :entries, :listed_only, :overflow, :held_back_for, :held_back_needs) do
+        def initialize(listed_only: false, overflow: 0, held_back_for: nil, held_back_needs: 0, **rest) = super
 
         # The bytes each kind of entry takes here.
         def bytes_by_kind = entries.group_by(&:kind).transform_values { |each_kind| each_kind.sum(&:bytes) }
 
-        # What the console has here that is neither used nor free: held back at the top of the memory.
+        # What the console has here that is neither used nor free.
         def held_back = total - used - free
       end
+
+      HELD_BACK_LINE = "held back for the console and the build, not for the game"
 
       # The two memories of the Advance, by the names a build report calls them.
       QUICK_MEMORY = "quick memory"
@@ -69,7 +77,7 @@ module VBlank
         placement = built.respond_to?(:placement) ? built.placement : nil
         unless placement.respond_to?(:claims)
           raise ArgumentError, "This console's memory cannot be listed yet. The Game Boy Advance, the Game Boy Color, " \
-                               "the Super Nintendo and the Sega Genesis can."
+                               "the Super Nintendo, the Sega Genesis and the PlayStation can."
         end
 
         new(console: "gba", regions: AdvanceReading.new(built).regions)
@@ -157,7 +165,7 @@ module VBlank
                                                                               total: MemoryListing.bytes_in_words(region.total),
                                                                               free: MemoryListing.bytes_in_words(region.free))
           out.puts format("  OVER BY %s: the game needs more than this memory has, so the build was refused.", MemoryListing.bytes_in_words(region.overflow)) if region.overflow.positive?
-          out.puts format("  %-10s held back for the console and the build, not for the game", MemoryListing.bytes_in_words(region.held_back)) if region.held_back.positive?
+          render_held_back(region, out)
           region.bytes_by_kind.sort_by { |_kind, bytes| -bytes }.each do |kind, bytes|
             out.puts format("  %-10s %s", MemoryListing.bytes_in_words(bytes), KIND_WORDS.fetch(kind))
           end
@@ -169,6 +177,17 @@ module VBlank
           out.puts "  and #{region.entries.size - shown.size} more" if shown.size < region.entries.size
           out.puts
         end
+      end
+
+      private def render_held_back(region, out)
+        return unless region.held_back.positive?
+
+        held = MemoryListing.bytes_in_words(region.held_back)
+        line = region.held_back_for || HELD_BACK_LINE
+        if region.held_back_needs > region.held_back
+          line = "#{line}: the program takes #{MemoryListing.bytes_in_words(region.held_back_needs)}, and only #{held} was left for it"
+        end
+        out.puts format("  %-10s %s", held, line)
       end
 
       private def render_listed_only(region, out, limit)
@@ -449,8 +468,9 @@ module VBlank
         # A region for each of +areas+ (IR::Backends::MemoryArea).
         def regions_of(areas)
           areas.map do |area|
-            Region.new(name: area.name, total: area.total, used: area.used, free: area.total - area.used,
-                       entries: entries_of(area.claims, every_number_whole: area.every_number_whole), overflow: area.overflow)
+            Region.new(name: area.name, total: area.total, used: area.used, free: area.total - area.used - area.held_back,
+                       entries: entries_of(area.claims, every_number_whole: area.every_number_whole), overflow: area.overflow,
+                       held_back_for: area.held_back_for, held_back_needs: area.held_back_needs)
           end
         end
 

@@ -13,9 +13,6 @@ module VBlank
         # in the same 256 megabytes, which is all of RAM, so what is placed where only matters to a
         # branch.
         class Linker
-          # Where a program with nothing kept before it is loaded.
-          ORIGIN = Console::PS1Hardware::EXE_AT
-
           Linked = Data.define(:image, :places, :sections) do
             def address_of(label) = places.fetch(label.to_s)
           end
@@ -24,19 +21,23 @@ module VBlank
 
           # Raised when the game is more than RAM has room for. It names the game's parts by what they
           # are, never by the sections they went in.
-          class TooBig < LoweringError; end
+          class TooBig < LoweringError
+            include MemoryFull
+          end
 
           Placed = Data.define(:section, :address)
 
           DOES_NOT_FIT = "This game does not fit in the PlayStation's memory."
 
-          # +origin+ is where the program is loaded, and +room+ how many bytes it may take from there:
-          # the rest of RAM is the stack's, and below +origin+ what the game keeps, +kept+ bytes of it.
-          def initialize(sections, origin: ORIGIN, room: Console::PS1Hardware::PROGRAM_END - origin, kept: 0)
+          # +memory+ is where the game's values are (PS1::Memory): the program is loaded straight
+          # after them and may take the rest of RAM up to the stack. With none named, nothing is
+          # kept there and the program starts at the first byte a program owns.
+          def initialize(sections, memory: Memory.new)
             @sections = sections
-            @origin = origin
-            @room = room
-            @kept = kept
+            @memory = memory
+            @origin = memory.program_at
+            @room = memory.program_room
+            @kept = memory.used
           end
 
           def link
@@ -49,6 +50,7 @@ module VBlank
 
           def place_sections
             total = @sections.sum(&:size)
+            @memory.record_program_size(total)
             refuse_too_big!(total) if total > @room
             address = @origin
             @sections.map do |section|
@@ -69,10 +71,12 @@ module VBlank
                   else
                     Sections.biggest(@sections).fix
                   end
-            raise TooBig, "#{DOES_NOT_FIT} What the game keeps in memory (its variables and lists) takes #{@kept} bytes, " \
-                          "and its program takes #{total} bytes. The two share #{shared} bytes, so that is " \
-                          "#{total + @kept - shared} bytes too many. Of what goes in the program, " \
-                          "#{Sections.taken_words(@sections)}. To fix this, #{fix}."
+            over = total + @kept - shared
+            message = "#{DOES_NOT_FIT} What the game keeps in memory (its variables and lists) takes #{@kept} bytes, " \
+                      "and its program takes #{total} bytes. The two share #{shared} bytes, so that is " \
+                      "#{over} bytes too many. Of what goes in the program, " \
+                      "#{Sections.taken_words(@sections)}. To fix this, #{fix}."
+            raise TooBig.new(message, memory: @memory, short: { Memory::MAIN_AREA => over })
           end
 
           def label_places(placed)

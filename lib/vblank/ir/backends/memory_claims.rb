@@ -44,9 +44,12 @@ module VBlank
       # bytes there are for the build to hand out, the bytes it did hand out, and the claims that
       # add up to them. +overflow+ is how many bytes short the memory was, in a build that stopped
       # for want of it. +every_number_whole+ says the build keeps each variable in four bytes,
-      # whatever it holds.
-      MemoryArea = Data.define(:name, :total, :used, :claims, :overflow, :every_number_whole) do
-        def initialize(overflow: 0, every_number_whole: false, **rest) = super
+      # whatever it holds. +held_back+ is the bytes that are neither used nor free, +held_back_for+
+      # a listing's line for them, and +held_back_needs+ how many bytes what they are held for takes
+      # in all, which is more than +held_back+ in a build refused for want of room for it.
+      MemoryArea = Data.define(:name, :total, :used, :claims, :overflow, :every_number_whole, :held_back, :held_back_for,
+                               :held_back_needs) do
+        def initialize(overflow: 0, every_number_whole: false, held_back: 0, held_back_for: nil, held_back_needs: 0, **rest) = super
       end
     end
   end

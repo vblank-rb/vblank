@@ -1259,8 +1259,8 @@ module VBlank
       --top N lists only the N biggest values of each memory. --console names the
       console of a game for more than one. This works for the Game Boy Advance's
       quick and roomy memories, the Game Boy Color's work memory, the Super
-      Nintendo's work memory and Super FX chip memory, and the Sega Genesis's
-      work memory.
+      Nintendo's work memory and Super FX chip memory, the Sega Genesis's work
+      memory, and the PlayStation's main and quick memories.
         #{SET}
     TEXT
     option :console, banner: "NAME", enum: CONSOLES
