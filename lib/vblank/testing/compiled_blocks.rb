@@ -1178,6 +1178,16 @@ module VBlank
         test/all/vblank/ruby_compiler/test_var_copies.rb
         test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_still_sprites.rb
         test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_sprite_lists.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_turn_steps_cost.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_shadow_store_cost.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_shadow_rows.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_shadow_map_switch.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_shadow_map.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_scene_change_drops_queued_cells.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_painted_and_tiled_cells.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_half_divide_cost.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_count_down_cost.rb
+        test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_cell_place_cost.rb
         test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_number_width_cost.rb
         test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_cells_in_the_blank.rb
         test/lowering/gbc/vblank/ir/backends/gbc/test_gbc_cells_per_blank.rb
