@@ -836,8 +836,31 @@ module VBlank
         pool ||= single_pool_called(calls)
         return unless pool
 
-        calls_pool = calls.any? { |callee| instance_routines[callee].equal?(pool) }
-        instance_routines[name] = pool if calls_pool
+        instance_routines[name] = pool if calls_pool_outside_its_walk?(body, pool)
+      end
+
+      # Does +body+ call a routine of +pool+ somewhere that is not inside a walk of +pool+ that
+      # +body+ holds itself? A call inside its own walk is told which instance by that walk, so
+      # the routine is plain; a call beside it needs the routine to be the pool's.
+      def calls_pool_outside_its_walk?(body, pool)
+        body.any? do |statement|
+          statement.walk.any? do |node|
+            node.callees.any? { |callee| instance_routines[callee].equal?(pool) } &&
+              !inside_own_walk?(node, pool, body)
+          end
+        end
+      end
+
+      # Is +node+ under a walk of +pool+ within +body+, not counting what is above +body+?
+      def inside_own_walk?(node, pool, body)
+        up = node.parent
+        while up
+          return true if up.kind == :repeat && up.pool_walk&.pool == pool.name
+          break if body.any? { |statement| statement.equal?(up) }
+
+          up = up.parent
+        end
+        false
       end
 
       # The pool whose routines +calls+ name, or nil where they name none or those of two pools.
