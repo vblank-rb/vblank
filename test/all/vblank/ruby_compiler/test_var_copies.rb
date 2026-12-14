@@ -60,11 +60,45 @@ class TestVarCopies < Minitest::Test
     end
   end
 
+  # A place that takes one of several variables, so that a changing word follows the one it holds,
+  # is not built: the three games that swap between variables are refused here by name.
   # `increase!` and `decrease!` are changing words as `store!` is: a method that takes the
   # variable and counts it on changes a copy, so the game is refused in the same words.
   INCREASING = {
     "a rewritten parameter's increase!" => proc { at = var(:at, 0); def bump(place); place += 1; place.increase!(1); end; game_loop { at.store!(0); bump(at) } },
     "a lambda's decrease!" => proc { at = var(:at, 5); drop = ->(place) { place.decrease!(1) }; game_loop { drop.call(at) } },
+    "a parameter rewritten on one branch after the increase!" => proc {
+      at = var(:at, 0)
+      k = 0
+      def bump(place, number)
+        place.increase!(1)
+        place = 50 if number.odd?
+        place
+      end
+      game_loop { bump(at, k); k += 1 }
+    },
+    "a parameter rewritten on one branch before the increase!" => proc {
+      at = var(:at, 0)
+      other = var(:other, 10)
+      k = 0
+      def bump(place, alt, number)
+        place = alt if number.odd?
+        place.increase!(1)
+      end
+      game_loop { bump(at, other, k); k += 1 }
+    },
+    "a field given the variable as the game plays" => proc {
+      at = var(:at, 0)
+      other = var(:other, 0)
+      k = 0
+      holder = VarCopyPart.new
+      holder.x = at
+      game_loop do
+        holder.x = other if k == 2
+        holder.x.increase!(1)
+        k += 1
+      end
+    },
     "a local's increase!" => proc { at = var(:at, 0); game_loop { x = 0; x = at if x == 0; x.increase!(2) } }
   }.freeze
 
