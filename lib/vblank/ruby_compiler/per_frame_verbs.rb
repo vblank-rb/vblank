@@ -2056,8 +2056,10 @@ module VBlank
       # are made then.
       def record_blit_by_name(handle, x, y, place)
         stop = DSL::Condition.new(self, IR::Build.int(0)).open_branch
-        record_stop("#{place}: `blit` names no picture of the game. To fix this, give the game an `image` of that name, " \
-                    "or give the Symbol the name of one it has.")
+        made = @ruby_compiler_made_names.find { |each| each.state.name == handle.name }
+        held = made ? ":#{made.before}#{IR::Nodes::Stop::PLACE}#{made.after}" : "the Symbol"
+        record_stop("#{place}: `blit` names no picture of the game: #{held}. To fix this, give the game an `image` of " \
+                    "that name, or give the Symbol the name of one it has.", values: made ? [made.number.node] : [])
         close_branch
         body = DSL::Condition.new(self, IR::Build.int(1)).open_branch
         close_branch

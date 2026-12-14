@@ -14,9 +14,12 @@ class LetterLine
 
   def initialize(build:)
     @b = build
-    @widths = (65..160).select { |code| code != 32 }.to_h do |code|
-      @b.image LetterPictures.name_of(code), "#" => (code.odd? ? :red : :green) do
-        "####\n" * 3
+    # Code 999 is a key that has no picture.
+    @widths = [*65..160, 999].to_h do |code|
+      if code < 999
+        @b.image LetterPictures.name_of(code), "#" => (code.odd? ? :red : :green) do
+          "####\n" * 3
+        end
       end
       [code, 4]
     end
@@ -70,5 +73,21 @@ class TestBlitInEachKeyOfASetupHash < Minitest::Test
 
     # The first letter is red at column 10, the second green at column 14, nothing further on.
     assert_equal [red, green, 0], got
+  end
+
+  def test_a_code_with_no_picture_stops_the_game_naming_the_picture
+    built = VBlank.game("NOPICTURE", consoles: [game_console], plain_ruby: :compiled) do
+      screen :bitmap
+      line = LetterLine.new(build: self)
+      game_loop do
+        line.start_at 10, 20
+        line.draw 999
+      end
+    end
+    error = assert_raises(VBlank::IR::ProgramError, VBlank::BuildError) do
+      game_player.run(built.program(console: game_console), frames: 2)
+    end
+
+    assert_match(/:letter_999/, error.message)
   end
 end
