@@ -100,7 +100,7 @@ SEARCH_FROM_CURSOR_AT = 16
       # A room for +kind+ holding +capacity+ objects, whose fields are those of +samples+ (name to
       # a value of the field's kind), set aside before the game starts. +pass+ is the game's pass
       # number (PerFrameVerbs#room_pass_number). +place+ is the line that needed it.
-      def initialize(builder, kind, capacity, samples, pass, place)
+      def initialize(builder, kind, capacity, samples, pass, place, setup_objects: nil)
         Refused.own_identity!(kind, place) if Kinds.own_identity?(kind)
         named = DSL::GameVariables.chosen_names_of(kind).keys.first
         # Its objects' fields are items of lists, which have no names of their own.
@@ -119,6 +119,7 @@ SEARCH_FROM_CURSOR_AT = 16
         note_learnt_fractions
         @pinned = {}.compare_by_identity
         @made_by_setup = {}.compare_by_identity
+        @setup_objects = setup_objects
         @pinned_at = {}.compare_by_identity
         @unheld = {}
         @made_on_sets = {}
@@ -364,6 +365,8 @@ SEARCH_FROM_CURSOR_AT = 16
       def pinned_slot(start, place)
         @pinned.fetch(start) do
           if @pinned.size >= @capacity
+            note_made_by_setup(@setup_objects.call) if @setup_objects
+            @setup_objects = nil
             made = [@made_by_setup.size, @pinned.size + 1].max
             name = @kind.name
             what = "#{made} #{name} objects that setup made, more than the #{@capacity} its room holds,"

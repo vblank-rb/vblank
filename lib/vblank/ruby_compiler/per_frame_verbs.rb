@@ -1460,10 +1460,11 @@ module VBlank
           # hold, since an object taken out keeps its slot until the pass ends, so a pass that takes
           # every one out and adds as many needs both.
           size = @ruby_compiler_settings.rooms.fetch(kind.name) { ObjectRoom::DEFAULT_SLOTS + (2 * @ruby_compiler_places.objects_held(kind.name)) }
-          room = ObjectRoom.new(self, kind, size, samples, room_pass_number(place), place)
-          # Every object setup made of the class is counted now, before the game reaches the first,
-          # so a room too small is refused with the whole number it needs.
-          room.note_made_by_setup(@ruby_compiler_places.setup_objects_of(kind))
+          # What setup made of the class is counted only if the room turns out too small, for the
+          # words of that refusal (ObjectRoom#pinned_slot), so a game that fits pays nothing.
+          setup_objects = -> { @ruby_compiler_places.setup_objects_of(kind) }
+          room = ObjectRoom.new(self, kind, size, samples, room_pass_number(place), place,
+                                setup_objects: setup_objects)
           @ruby_compiler_rooms[kind] = room
         end
       end
