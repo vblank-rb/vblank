@@ -337,7 +337,10 @@ itself and with other work. So a check that something is quick enough counts wor
 change, with a budget set from a measured baseline and the reason written beside it:
 
 - on a console, the emulator's cycles, scanlines or frames (`costs.md`);
-- in a runtime on the computer, the objects a pass makes (`GC.stat(:total_allocated_objects)`), calls
+- in a runtime on the computer, the objects a pass makes (`GC.stat(:total_allocated_objects)`; it
+  counts the whole process, so in a test the Ractor pool plays beside others it is not load-proof:
+  count what the code under test lists or calls instead, or run the count in a Ruby of its own as
+  `test_noise_rung_cost.rb` does), calls
   into its routines (`LiveGame#count_calls`, which wraps them on that game alone, so a real game pays
   nothing), pixels written, or the shape of what the build prints (`test_ruby_unpacking_pace.rb`);
 - in the desktop window's pacing, `--counted-clock`, a clock moved only by the waits it asks for.

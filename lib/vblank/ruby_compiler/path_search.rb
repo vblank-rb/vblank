@@ -60,14 +60,7 @@ module VBlank
       end
 
       def queue_parts_of(entry)
-        @places.parts_to_search(entry.object).each do |step, part|
-          # A number, symbol, string or nil has no parts of its own, and a path is asked for a part or an Array only. Arrays
-          # of room tiles hold thousands of them, so they are never queued.
-          case part
-          when Numeric, Symbol, String, NilClass, TrueClass, FalseClass then nil
-          else @queue << Entry.new(part, entry, step)
-          end
-        end
+        @places.parts_to_search(entry.object).each { |step, part| @queue << Entry.new(part, entry, step) }
       end
 
       # The path of +entry+: its start's, then the step of each entry below it. Made when asked, not for each entry popped.

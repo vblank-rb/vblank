@@ -2282,18 +2282,14 @@ module VBlank
       end
 
       # What #parts lists, less the parts a path search never queues: a number, symbol, string, nil
-      # or boolean has no parts and is never asked for. An Array of room tiles holds thousands,
-      # so they are passed over without a [index, item] pair made for each.
+      # or boolean has no parts of its own, and a path is asked for a part or an Array only. An
+      # Array of room tiles holds thousands of them, so they are passed over without a [index, item]
+      # pair made for each.
       def parts_to_search(object)
-        return parts(object) unless object.is_a?(Array)
+        return parts(object).reject { |_step, part| scalar_part?(part) } unless object.is_a?(Array)
 
         found = []
-        object.each_with_index do |item, at|
-          case item
-          when Numeric, Symbol, String, NilClass, TrueClass, FalseClass then nil
-          else found << [at, item]
-          end
-        end
+        object.each_with_index { |item, at| found << [at, item] unless scalar_part?(item) }
         found
       end
 
@@ -2301,6 +2297,13 @@ module VBlank
       public :parts, :part_at_step, :parts_to_search
 
       private
+
+      def scalar_part?(part)
+        case part
+        when Numeric, Symbol, String, NilClass, TrueClass, FalseClass then true
+        else false
+        end
+      end
 
       def variable(key, binding, place)
         refuse_second_run!(key, binding, place)
