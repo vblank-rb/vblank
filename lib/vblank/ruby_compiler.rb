@@ -426,6 +426,11 @@ module VBlank
       block.rebuilt_with(known: block.known | written)
     end
 
+    # Does the build work out a call that is the same on every pass once, in Ruby, instead of
+    # refusing it (Methods#kept_answer)? A test of the words a refusal prints sets
+    # `Ractor.current[:ruby_compiler_keeping_calls]` to false, to see the refusal.
+    def keeping_calls? = Ractor.current[:ruby_compiler_keeping_calls] != false
+
     # Builds +block+ by yielding, and gives the block to build the game with again from the start
     # where a once was found to be made as the game plays (Once::MadeAsPlayed), a making site's
     # objects to change after they are made (Making::ChangedAfterMade) or a class's to need a room

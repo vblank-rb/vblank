@@ -43,7 +43,8 @@ module VBlank
       # start the words for a walk that stopped before later code, +writes_nothing+ whether the
       # code reached writes nothing, and +level+ the index in #calls_left of the call the fix is
       # printed at.
-      FixNotes = Data.define(:without_code, :cut_short_head, :writes_nothing, :level, :reads_fields)
+      FixNotes = Data.define(:without_code, :cut_short_head, :writes_nothing, :level, :reads_fields,
+                             :with_objects)
 
       # A call the refusal left on its way out of a walk: +call+ (a Prism node) in the walk of
       # +root+ (the node of the method or block it is written in, in +file+), of the method
@@ -55,10 +56,10 @@ module VBlank
 
       # Keeps the notes for a refusal that prints code. Returns the refusal.
       def printing_no_code_as(without_code, cut_short_head:, writes_nothing:, level: 0,
-                              reads_fields: [])
+                              reads_fields: [], with_objects: false)
         @fix_notes = FixNotes.new(without_code: without_code, cut_short_head: cut_short_head,
                                   writes_nothing: writes_nothing, level: level,
-                                  reads_fields: reads_fields)
+                                  reads_fields: reads_fields, with_objects: with_objects)
         self
       end
 
@@ -99,7 +100,8 @@ module VBlank
         printing_no_code_as(words.message_without_code, cut_short_head: words.cut_short_head,
                                                         writes_nothing: words.writes_nothing,
                                                         level: chain.size - 1,
-                                                        reads_fields: words.reads_fields)
+                                                        reads_fields: words.reads_fields,
+                                                        with_objects: words.with_objects)
       end
 
       # This refusal as it reads in a listing of several: with no code where it has code to leave
@@ -155,9 +157,18 @@ module VBlank
       # Takes the chain and the first line of +from+, with no code to print.
       def carry_over_plain(from)
         @first_cause = from.first_cause
+        @proof = from.proof
         @named_before = from.named_before
         @reached_from = from.reached_from_places&.dup
         from.calls_left.each { |left| left_call(left) }
+      end
+
+      # none to print. A fix proved correct stays proved where the words no longer print it, which
+      # is what lets the build work the call out itself (Methods#kept_answer).
+      # lets the build work the call out itself (Methods#kept_answer).
+      def proof
+        notes = @proof || @fix_notes
+        notes if notes&.cut_short_head || notes&.with_objects
       end
 
       # The places #reached_from has named, or nil.

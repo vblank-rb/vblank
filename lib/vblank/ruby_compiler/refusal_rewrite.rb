@@ -65,13 +65,13 @@ module VBlank
 
       # The words of a refusal, and the same words with no code printed where it would print some.
       Words = Data.define(:message, :message_without_code, :cut_short_head, :writes_nothing,
-                          :reads_fields)
+                          :reads_fields, :with_objects)
 
       # The words of the fix at the call at +level+ of the calls a refusal came through.
       OuterFix = Data.define(:level, :words)
 
       # What the fix says: its words, and whether it prints code.
-      Advice = Data.define(:text, :prints_code)
+      Advice = Data.define(:text, :prints_code, :with_objects)
 
       # The words for +error+, a refusal of a line (Refused#node) of the method +definition+ (a
       # Prism::DefNode) called on +receiver+ at +call_node+, or nil where the refused line is not a
@@ -114,7 +114,8 @@ module VBlank
         Words.new(message: "#{head}\n#{advice.text}", message_without_code: without_code,
                   cut_short_head: advice.prints_code ? head : nil,
                   writes_nothing: writes_nothing?(definition, reads, receiver, error.file),
-                  reads_fields: reads.fields | [reads.memo].compact)
+                  reads_fields: reads.fields | [reads.memo].compact,
+                  with_objects: advice.with_objects)
       end
 
       # The Words for +error+ at the call just left, the last of its calls_left: the call is
@@ -153,6 +154,7 @@ module VBlank
                   message_without_code: "#{outer_head}\n#{another_refusal_message(left.definition)}",
                   cut_short_head: outer_head,
                   reads_fields: reads.fields | [reads.memo].compact,
+                  with_objects: advice.with_objects,
                   writes_nothing: writes_nothing?(left.definition, reads, left.receiver, left.definition_file) &&
                                   chain.first(level).none? { |inner| writes_in?(inner) })
       end
@@ -332,7 +334,7 @@ module VBlank
                                   "which the game changes as it plays.\n" \
                                   "To fix this, work the answer out on each pass with a loop, " \
                                   "or keep the list, and change it where the game changes " \
-                                  "what it reads.", prints_code: false)
+                                  "what it reads.", prints_code: false, with_objects: false)
         end
 
         given = call_node&.arguments&.arguments || []
@@ -340,12 +342,23 @@ module VBlank
                 given.all? { |node| plain_argument?(node, call_node, caller_self) }
         unless printable?(definition, reads, receiver, given, plain)
           loop_text = loop_around(call_node, caller_root, given)
+          with_objects = !plain && call_node&.block.nil? &&
+                         given.all? { |node| node.is_a?(Prism::LocalVariableReadNode) } &&
+                         keepable_with_objects?(definition, reads, receiver)
           return Advice.new(text: plain_message(definition, given, plain, loop_text),
-                            prints_code: false)
+                            prints_code: false, with_objects: with_objects ? true : false)
         end
 
         Advice.new(text: printed_fix(definition, reads, receiver, given, call_node),
-                   prints_code: true)
+                   prints_code: true, with_objects: false)
+      end
+
+      # Can the build work the call out itself where the objects it is given are not played? The
+      # method must set nothing, call only methods that set nothing, and have no memo but its own.
+      def self.keepable_with_objects?(definition, reads, receiver)
+        IDENTIFIER.match?(definition.name) && !reads.unknown && !reads.leaves && !reads.yields &&
+          !reads.writes && !reads.memo_cleared && own_quiet?(receiver, reads, {}, 0) &&
+          (reads.memo.nil? || reads.memo.to_s == "@#{definition.name}")
       end
 
       # Can the fix be printed as code? Only where nothing in the method but constants, fields setup
@@ -356,7 +369,7 @@ module VBlank
         return false unless own_quiet?(receiver, reads, {}, 0)
         # A constant is made where the class is written, before its methods can be called.
         return false if (reads.own_calls.any? || reads.class_calls.any?) &&
-                        (receiver.is_a?(Module) || reads.fields.empty?)
+                        (receiver.is_a?(Module) || !reads_fields_through_calls?(receiver, reads))
         return false if reads.memo && reads.memo.to_s != "@#{definition.name}"
         return false unless plain
         return false if given.empty? && reads.parameters_read
@@ -365,6 +378,17 @@ module VBlank
         return true unless reads.yields
 
         reads.makes_enumerator && given.empty? && !receiver.is_a?(Module)
+      end
+
+      # Does the method read a field of +receiver+, itself or in a method of the same object it
+      # calls? A fix that holds the answer in a field needs one: the fields are what it waits on.
+      def self.reads_fields_through_calls?(receiver, reads)
+        return true unless reads.fields.empty?
+
+        reads.own_calls.uniq.any? do |called|
+          reach = called_reads(receiver, called, {}, 0)
+          reach&.any? { |owner, _field, _value| owner.equal?(receiver) }
+        end
       end
 
       # An argument the call gives that is the same on every pass: a value written out, a field of
@@ -697,7 +721,7 @@ module VBlank
 
         if given.empty?
           return field_fix(definition, stem, given, reads, call_node) unless
-            receiver.is_a?(Module) || reads.fields.empty?
+            receiver.is_a?(Module) || !reads_fields_through_calls?(receiver, reads)
 
           return constant_fix(definition, stem, scope_of(receiver), receiver, given)
         end

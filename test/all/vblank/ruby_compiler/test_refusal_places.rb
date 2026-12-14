@@ -22,7 +22,7 @@ class TestRefusalPlaces < Minitest::Test
   def test_a_refusal_inside_a_called_method_names_the_line_that_called_it
     line = __LINE__ + 2
     error = assert_raises(VBlank::RubyCompiler::Refused) do
-      built_program(:compiled) { part = PartInAnotherFile.new; m = 0; game_loop { m = part.reads_it_through_another_method } }
+      built_program(:compiled) { part = PartInAnotherFile.new; m = 0; game_loop { m = part.reads_it_given(m) } }
     end
 
     assert_match(/part_in_another_file\.rb:\d+/, error.message)

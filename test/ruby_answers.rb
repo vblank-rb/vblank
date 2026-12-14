@@ -19,6 +19,20 @@
 # Included by test/all/vblank/dsl/test_plain_ruby_answers.rb, which holds the cases.
 require "object_array_reading"
 
+# These tests are about the words a refusal prints for a call the compiler would otherwise keep
+# (VBlank::RubyCompiler.keeping_calls?), so they build with that off.
+module KeptCallsOff
+  def setup
+    Ractor.current[:ruby_compiler_keeping_calls] = false
+    super
+  end
+
+  def teardown
+    Ractor.current[:ruby_compiler_keeping_calls] = nil
+    super
+  end
+end
+
 module RubyAnswers
   include ObjectArrayReading
 

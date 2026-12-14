@@ -1090,6 +1090,10 @@ module VBlank
         fix ? error.replaced_by(fix.words, chain, fix.level) : error
       end
 
+      # The refusals kept since +mark+ (an UndoMark), for the lines of a call that were left out.
+      def kept_errors_since(mark) = @ruby_compiler_kept_errors.drop(mark.kept_errors)
+      public :kept_errors_since
+
       def kept_error_key(error) = error.message[Refused::PLACE] || error.message
       private :keep_walk_error, :kept_error_key, :name_calls_of
 

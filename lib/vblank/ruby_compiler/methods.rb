@@ -217,7 +217,89 @@ module VBlank
 
         return assign_by_method(node, receiver, method, arguments) if assigning?(node, method)
 
-        walk_method(node, receiver, method, arguments, keywords)
+        return walk_method(node, receiver, method, arguments, keywords) unless keepable_call?(node, receiver, arguments)
+
+        mark = @builder.undo_mark
+        begin
+          answer = walk_method(node, receiver, method, arguments, keywords)
+          left_out = @builder.kept_errors_since(mark)
+          return answer if left_out.empty?
+
+          kept = kept_answer(node, receiver, method, arguments, keywords, left_out)
+        rescue Refused => e
+          kept = kept_answer(node, receiver, method, arguments, keywords, [e])
+          raise if kept.equal?(NOT_KEPT)
+        end
+        return answer if kept.equal?(NOT_KEPT)
+
+        @builder.undo_to(mark)
+        kept
+      end
+
+      NOT_KEPT = Object.new.freeze
+
+      # The kinds of Ruby value a setup field can hold that a kept call may answer.
+      KEPT_VALUES = [Integer, Float, Symbol, String, NilClass, TrueClass, FalseClass].freeze
+
+      # Is the call at +node+ one that can be kept: on an object setup made, no block, and every
+      # argument a plain value?
+      def keepable_call?(node, receiver, arguments)
+        RubyCompiler.keeping_calls? && node.is_a?(Prism::CallNode) && node.block.nil? &&
+          !receiver.is_a?(Kinds::Made) &&
+          !receiver.equal?(@builder) && arguments.all? { |given| kept_argument?(given) }
+      end
+
+      # An argument a kept call can take: a plain value, or an object setup made (a part of the
+      # game, not a value the game works out), which kept_answer then checks the game never changes.
+      def kept_argument?(value)
+        plain_kept_value?(value) ||
+          !(value.is_a?(DSL::Value) || value.is_a?(Kinds::Made) || value.is_a?(Proc) ||
+            value.is_a?(Module) || played?(value))
+      end
+
+      def plain_kept_value?(value)
+        KEPT_VALUES.any? { |kind| value.is_a?(kind) } ||
+          (value.instance_of?(Array) && value.all? { |item| plain_kept_value?(item) })
+      end
+
+      # Can a setup field hold +answer+? Plain values, and Arrays, Hashes, Structs and Data of them.
+      def holdable_answer?(answer)
+        return true if plain_kept_value?(answer)
+        return answer.to_a.all? { |item| holdable_answer?(item) } if answer.is_a?(Struct)
+        return answer.to_h.values.all? { |item| holdable_answer?(item) } if answer.is_a?(Data)
+        return answer.all? { |key, item| holdable_answer?(key) && holdable_answer?(item) } if answer.is_a?(Hash)
+
+        answer.is_a?(Array) && answer.all? { |item| holdable_answer?(item) }
+      end
+
+      # Do the objects among +arguments+ reach nothing the game changes?
+      def objects_unplayed?(arguments)
+        roots = arguments.reject { |given| plain_kept_value?(given) }.map { |given| [given, [:argument]] }
+        @places.played_in(@places.reach(roots)).nil?
+      end
+
+      # What the call gives, worked out now, in Ruby, where the refusal +error+ has a proved fix at
+      # this very call (RefusalRewrite): the call is the same on every pass and reaches nothing
+      # the game changes. The answer is kept in a field of its own on +receiver+ and read from it,
+      # as if setup had set it. NOT_KEPT where the proof does not reach this call, or the answer is
+      # not a value a setup field holds.
+      def kept_answer(node, receiver, method, arguments, keywords, errors)
+        proved = errors.all? do |error|
+          proof = error.instance_of?(Refused) ? error.proof : nil
+          proof && proof.writes_nothing && error.calls_left[proof.level]&.call.equal?(node) &&
+            (proof.cut_short_head || objects_unplayed?(arguments))
+        end
+        return NOT_KEPT unless proved
+        return NOT_KEPT if receiver.frozen? || !keywords.empty?
+
+        hidden = :"@__kept_#{method.name.to_s.delete_suffix('?').delete_suffix('!')}_#{arguments.hash.abs}"
+        unless receiver.instance_variable_defined?(hidden) # rubocop:disable VBlank/ReachAround -- keeping what the call gave
+          answer = Calls.apply(receiver, method.name, arguments, keywords)
+          return NOT_KEPT unless holdable_answer?(answer)
+
+          receiver.instance_variable_set(hidden, answer) # rubocop:disable VBlank/ReachAround -- keeping what the call gave
+        end
+        field(node, receiver, hidden)
       end
 
       # Is +name+ a verb of one of the game's own packs (`uses`), a helper the game's file wrote at
@@ -496,7 +578,8 @@ module VBlank
         Refused.new(words.message).printing_no_code_as(
           words.message_without_code, cut_short_head: words.cut_short_head,
                                       writes_nothing: words.writes_nothing,
-                                      reads_fields: words.reads_fields
+                                      reads_fields: words.reads_fields,
+                                      with_objects: words.with_objects
         )
       end
 
@@ -650,6 +733,8 @@ module VBlank
         # thousands of times with one would otherwise keep a variable for each call.
         copy = @builder.parameter_copy_variable(like: given.is_a?(DSL::Value) ? given : nil)
         single = library_walk? && !parameter_written?(name, block: false)
+        @builder.note_even_copy(copy.name) if given.is_a?(DSL::Value) && IR::Parity.even?(given.node) &&
+                                              !parameter_written?(name, block: block)
         @builder.note_single_write(copy.name) if single
         Kinds::Variable.new(@builder, copy, Kinds.of(given), site: site).write(given, place(node))
       end

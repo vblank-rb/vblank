@@ -158,6 +158,7 @@ end
 # the compiler can show the fix is right, and with the plain reason where it cannot.
 class TestRefusalPrintsTheAuthorsRewrite < Minitest::Test
   include RubyAnswers
+  include KeptCallsOff
 
   COMPILER = RubyAnswers::COMPILER
   RefusalRewrite = VBlank::RubyCompiler::RefusalRewrite
@@ -539,6 +540,7 @@ end
 # what else it holds, pass by pass.
 class TestRefusalFixesAgreeInRuby < Minitest::Test
   include RubyAnswers
+  include KeptCallsOff
   include RewritePastedFixes
 
   runs_on_the_main_ractor!
@@ -786,6 +788,7 @@ end
 # than once, and what it does with arguments that are fields.
 class TestRefusalReadsConstantsAsRubyDoes < Minitest::Test
   include RubyAnswers
+  include KeptCallsOff
   include RewritePastedFixes
 
   RefusalRewrite = VBlank::RubyCompiler::RefusalRewrite
@@ -1015,6 +1018,7 @@ end
 # What a refusal does where the walk stopped at the refused call and did not reach what follows it.
 class TestRefusalWhereTheWalkWasCutShort < Minitest::Test
   include RubyAnswers
+  include KeptCallsOff
 
   runs_on_the_main_ractor!
 
@@ -1290,6 +1294,7 @@ end
 # refused one inside that call is part of the answer.
 class TestRefusalFixAtTheOutermostCall < Minitest::Test
   include RubyAnswers
+  include KeptCallsOff
   include RewritePastedFixes
 
   runs_on_the_main_ractor!
@@ -1461,14 +1466,18 @@ class TestRefusalFixAtTheOutermostCall < Minitest::Test
   end
 end
 
-# A Hash first made while the game plays, in one of several objects of a class.
-class RewriteLazyMemo
+# Two kinds of part, one of them held by a constant that setup reads through no field of its own.
+class RewriteChosenKept
   def initialize(number) = @number = number
-
-  def table(slot) = (@declared ||= {})[slot] ||= [slot, @number]
+  attr_reader :number
 end
 
-# The words of a refusal never advise the old source rewrite, and name the fix for a lazy field.
+class RewriteChosenHeld
+  LIST = [RewriteChosenKept.new(3)].freeze
+end
+
+# The words of a refusal never advise the old source rewrite, and name the fix for an object no
+# field or local of setup holds, such as a Hash a method makes on first use.
 class TestRefusalWordsForAFieldMadeOnFirstUse < Minitest::Test
   include RubyAnswers
 
@@ -1478,15 +1487,17 @@ class TestRefusalWordsForAFieldMadeOnFirstUse < Minitest::Test
     error = assert_raises(VBlank::RubyCompiler::Refused) do
       built_program(:compiled) do
         screen :bitmap
-        parts = [RewriteLazyMemo.new(1), RewriteLazyMemo.new(2)]
-        n = 0
+        m = 0
+        @c = RewriteChosenKept.new(1)
         game_loop do
-          n = (n + 1) % 2
-          parts[n].table(:a)
+          m += 1
+          @c = m > 2 ? RewriteChosenHeld::LIST.first : RewriteChosenKept.new(1)
+          m += @c.number
         end
       end
     end
 
+    assert_includes error.message, "set the field in `initialize`"
     refute_includes error.message, "rewritten"
     refute_includes error.message, "an object in an instance variable"
   end

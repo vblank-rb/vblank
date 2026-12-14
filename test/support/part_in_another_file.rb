@@ -12,5 +12,6 @@ class PartInAnotherFile
   # Reads a library the game may not use, so a refusal of it is in this file, a call away from the game's line.
   def reads_the_environment = ENV.fetch("HOME", "").size + @n
 
-  def reads_it_through_another_method = reads_the_environment
+  # The same, given a number the game works out, so what it gives is not the same on every pass.
+  def reads_it_given(given) = reads_the_environment + given
 end
