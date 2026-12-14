@@ -126,7 +126,13 @@ module VBlank
           member, *rest = left
           if rest.empty?
             given = yield(member.is_a?(Kinds::Template) ? template_text(node, member, words.slots) : member)
-            wanted ? answer = keep_answer(spot, answer, given, :words_answer) : unused_until_asked(given)
+            # A place that can hold one String only has one answer. An object or a handle (a file
+            # of the copy) is kept as it is: no variable holds it.
+            if wanted
+              answer = held_as_it_is?(words, given) ? given : keep_answer(spot, answer, given, :words_answer)
+            else
+              unused_until_asked(given)
+            end
             next
           end
           played_branch(spot, holds_words_test(node, words, member), [], wanted: false) do |holds|
@@ -135,8 +141,13 @@ module VBlank
         end
         words.source.while_read { sides.call(words.strings) }
         answer.note_derived_from(words.source) if answer.is_a?(Kinds::WordsVariable)
+        return answer if wanted && held_as_it_is?(words, answer)
+
         wanted ? answer&.read : nil
       end
+
+      # Is +given+, the one answer of +words+, an object a place holds as it is?
+      def held_as_it_is?(words, given) = words.strings.one? && Kinds::FixedField.holds?(given)
     end
   end
 end
