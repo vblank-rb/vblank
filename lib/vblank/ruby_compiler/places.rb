@@ -898,7 +898,7 @@ module VBlank
       def self.field_set?(object, name)
         return true if (object.is_a?(Struct) || object.is_a?(Data)) && !name.start_with?("@")
 
-        object.instance_variable_defined?(name) # rubocop:disable VBlank/ReachAround -- the compiler reading what setup made
+        Kernel.instance_method(:instance_variable_defined?).bind_call(object, name)
       end
 
       # +object+'s instance variable +name+ taken away again, as it was before a once set it.
@@ -1055,7 +1055,8 @@ module VBlank
         return members_of(object).fetch(name) if object.is_a?(Data) && !name.start_with?("@")
 
         # The compiler reads the field Ruby holds, as the walk reads every setup object.
-        object.instance_variable_get(name) # rubocop:disable VBlank/ReachAround -- the compiler reading what setup made
+        # Ruby's own method, since an object's class may answer `instance_variable_get` its own way.
+        Kernel.instance_method(:instance_variable_get).bind_call(object, name)
       end
 
       # A Data's members and what each holds, by Data's own `to_h`, which the Data's class cannot

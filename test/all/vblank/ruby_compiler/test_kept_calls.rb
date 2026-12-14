@@ -48,6 +48,56 @@ end
 
 class KeptRooms
   def pairs_of(level) = level.walls.map { |wall| [wall, wall + 1] }.select { |pair| pair.length == 2 }
+
+  def singles_of(level) = level.walls.each_cons(1).map { |(wall)| [wall, wall + 1] }
+end
+
+# A part with three methods named alike, each building a different collection.
+class KeptForms
+  def initialize = @list = [1, 2, 3]
+
+  def pairs = @list.each_cons(1).map { |(v)| [v, v + 1] }
+
+  def pairs? = @list.each_cons(2).map { |(a, b)| [a, b] }
+
+  def pairs! = [[0, 0]] + @list.each_cons(1).map { |(v)| [v, v * 100] }
+end
+
+# A level whose `hash` is built from an id, so two levels with one id hash alike.
+class KeptSameHash < KeptLevel
+  def initialize(id, walls)
+    super(walls)
+    @id = id
+  end
+
+  def hash = @id.hash
+end
+
+# A part whose class answers `instance_variable_get` and `instance_variable_set` its own way,
+# which Ruby never asks when it runs the game.
+class KeptOwnAccessors
+  def initialize = @list = [1, 2, 3]
+
+  def pairs = @list.each_cons(1).map { |(v)| [v, v + 1] }
+
+  def instance_variable_get(name) = name.to_s.start_with?("@__") ? [[9, 9]] * 7 : super
+
+  def instance_variable_set(name, value) = super(name, name.to_s.start_with?("@__") ? [[8, 8]] : value)
+end
+
+# A part a game keeps in a constant, which a test sets and builds a game on twice.
+class KeptConfig
+  attr_writer :list
+
+  def initialize = @list = [1, 2, 3]
+
+  def pairs = @list.each_cons(1).map { |(v)| [v, v + 1] }
+end
+
+# Where the part is kept between builds: a class holds it, since a constant of a test file is
+# frozen.
+class KeptConfigHolder
+  def self.config = @config ||= KeptConfig.new
 end
 
 # The calls whose answer is the same each pass, built once in Ruby and read as a setup field.
@@ -172,5 +222,70 @@ class TestKeptCalls < Minitest::Test
     end
 
     assert_includes error.message, "pairs_of"
+  end
+
+  # Three methods of one object named alike (`m`, `m?`, `m!`) each keep an answer of their own.
+  def test_a_method_and_its_question_and_bang_forms_keep_their_own_answers
+    agrees("kept m m? m!", reads: %i[plain asked banged], passes: 2) do
+      screen :bitmap
+      part = KeptForms.new
+      plain = 0
+      asked = 0
+      banged = 0
+      game_loop do
+        plain = part.pairs.length
+        asked = part.pairs?.length
+        banged = part.pairs!.length
+      end
+    end
+  end
+
+  # Two levels of a class whose `hash` is built from an id, equal for both, each answer its own.
+  def test_two_arguments_with_the_same_hash_keep_their_own_answers
+    agrees("kept equal hash", reads: %i[first second], passes: 2) do
+      screen :bitmap
+      rooms = KeptRooms.new
+      one = KeptSameHash.new(1, [1, 2, 3])
+      other = KeptSameHash.new(1, [5])
+      first = 0
+      second = 0
+      game_loop do
+        first = rooms.singles_of(one).length
+        second = rooms.singles_of(other).length
+      end
+    end
+  end
+
+  # A part held in a constant is built again by the next game in the process: it is as setup left
+  # it, not as the first build's call saw it.
+  def test_a_part_in_a_constant_gives_each_build_its_own_answer
+    sizes = [[1, 2, 3], [7]].map do |list|
+      program = built_program(:compiled, &kept_config_game(list))
+      VBlank::IR::Backends::Reference.new.run(program, frames: 2)[:size]
+    end
+
+    assert_equal [3, 1], sizes
+  end
+
+# The compiler keeps and reads its answers by Ruby's own methods, never a part's.
+def test_a_part_that_answers_instance_variable_get_and_set_its_own_way
+  agrees("kept own accessors", reads: %i[size], passes: 2) do
+    screen :bitmap
+    part = KeptOwnAccessors.new
+    size = 0
+    game_loop { size = part.pairs.length }
+  end
+end
+
+  private
+
+  def kept_config_game(list)
+    proc do
+      screen :bitmap
+      config = KeptConfigHolder.config
+      config.list = list
+      size = 0
+      game_loop { size = config.pairs.length }
+    end
   end
 end

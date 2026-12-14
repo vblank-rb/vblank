@@ -521,6 +521,7 @@ module VBlank
         @ruby_compiler_free_locals = {} # variables of finished calls free to hold a local again, by #local_copy_key
         @ruby_compiler_hash_items = {}.compare_by_identity
         @ruby_compiler_var_copies = VarCopies.new
+        @ruby_compiler_kept_calls = KeptCalls.new
         @ruby_compiler_scene_case_fault = nil
         walk_library_verbs_called_in_setup
       end
@@ -700,6 +701,10 @@ module VBlank
 
       # The places that take a variable's number.
       def var_copies = @ruby_compiler_var_copies
+
+      # The answers this build kept for calls it worked out in Ruby (KeptCalls).
+      def kept_calls = @ruby_compiler_kept_calls
+      public :kept_calls
 
       # The errors that stopped the walks of lines of per-frame code, kept while the rest of the
       # game is walked, as one (Refused.listing), or nil where there are none. The words of each

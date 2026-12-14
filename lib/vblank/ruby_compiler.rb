@@ -48,6 +48,7 @@ require_relative "ruby_compiler/loops"            # The loops of per-frame code
 require_relative "ruby_compiler/held_by"          # Whether an object keeps another, for SetupParts
 require_relative "ruby_compiler/setup_parts"      # Which part a local of setup belongs to
 require_relative "ruby_compiler/methods"          # The methods of the game's own objects
+require_relative "ruby_compiler/kept_calls"       # The answers a build kept for calls worked out
 require_relative "ruby_compiler/var_copies"       # The places that take a `var` line's number
 require_relative "ruby_compiler/past_numbers"     # A known number past what the number beside it can hold
 require_relative "ruby_compiler/fractions"        # A whole number and a fraction worked out together
@@ -162,7 +163,14 @@ module VBlank
       # holds the builder, the builder holds this block, and the block holds the token the entry is
       # found by: a WeakKeyMap does not let go of an entry whose value reaches its key, so without
       # this each game built in a process stays in memory with its parse trees and its program.
-      def release_builder = GameBlock.kept(@token).builder = nil
+      #
+      # What the build kept on the game's objects (KeptCalls) is taken off them here, so no build
+      # sees another's.
+      def release_builder
+        kept = GameBlock.kept(@token)
+        kept.builder&.kept_calls&.remove_fields
+        kept.builder = nil
+      end
 
       # Where each Ractor keeps what the builds in it write, by the token of the block that is built (+token+, made with
       # the block). A game kept in a constant is made shareable (Cartridge::Game#initialize), so its block is frozen and

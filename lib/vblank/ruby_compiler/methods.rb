@@ -292,13 +292,12 @@ module VBlank
         return NOT_KEPT unless proved
         return NOT_KEPT if receiver.frozen? || !keywords.empty?
 
-        hidden = :"@__kept_#{method.name.to_s.delete_suffix('?').delete_suffix('!')}_#{arguments.hash.abs}"
-        unless receiver.instance_variable_defined?(hidden) # rubocop:disable VBlank/ReachAround -- keeping what the call gave
+        hidden = @builder.kept_calls.field_for(receiver, method.name, arguments) do
           answer = Calls.apply(receiver, method.name, arguments, keywords)
-          return NOT_KEPT unless holdable_answer?(answer)
-
-          receiver.instance_variable_set(hidden, answer) # rubocop:disable VBlank/ReachAround -- keeping what the call gave
+          holdable_answer?(answer) ? answer : NOT_KEPT
         end
+        return NOT_KEPT if hidden.nil?
+
         field(node, receiver, hidden)
       end
 

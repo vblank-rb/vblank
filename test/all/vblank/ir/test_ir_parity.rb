@@ -172,6 +172,14 @@ class TestIRParity < Minitest::Test
     assert_unknown binop(:&, column, int(1))
   end
 
+  # A read that can move between its two uses in one expression (the scanline, the clock) is not the
+  # same number twice, so `x - (x % 2)` over it is not shown even.
+  def test_a_number_read_twice_from_a_moving_source_is_not_shown_even
+    scanline = read_scanline
+
+    assert_unknown binop(:-, scanline, binop(:%, scanline, int(2)))
+  end
+
   # A number the compiler kept in a variable of its own is even where everything stored in it is.
   def test_a_kept_variable_is_even_where_each_store_into_it_is
     reading = var_ref(:__kept_1)

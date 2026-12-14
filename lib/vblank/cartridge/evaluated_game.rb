@@ -81,7 +81,7 @@ module VBlank
         seeded = block.rebuilt_with(known: kept.known.to_set.freeze, room_classes: kept.room_classes.to_set.freeze)
         @block = seeded
         again = RubyCompiler.build_onces_known(seeded) { run_block(seeded, make) }
-        return say_seed_rejected("a once or a changing object needed another round") if again
+        return reject_seed(seeded, "a once or a changing object needed another round") if again
 
         learnt = RubyCompiler.next_build(seeded, @builder)
         unneeded = RubyCompiler::KnownSeed.unfound_in(@builder, seeded.known) - kept.unneeded
@@ -90,9 +90,17 @@ module VBlank
           return true
         end
 
-        say_seed_rejected("#{learnt ? (learnt.known - seeded.known).size : 0} places added, #{unneeded.size} not needed")
+        added = learnt ? (learnt.known - seeded.known).size : 0
+        reject_seed(seeded, "#{added} places added, #{unneeded.size} not needed")
       rescue StandardError => e
-        say_seed_rejected("the round stopped with #{e.class}")
+        reject_seed(seeded, "the round stopped with #{e.class}")
+      end
+
+      # Says the seed was not used and lets go of the seeded round's builder, taking off the game's
+      # objects what the round kept on them (RubyCompiler::KeptCalls). Gives false.
+      private def reject_seed(seeded, why)
+        seeded&.release_builder if seeded.is_a?(RubyCompiler::GameBlock)
+        say_seed_rejected(why)
       end
 
       # Says, at the info level, that a kept seed was not used, and why. Gives false.

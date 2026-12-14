@@ -94,12 +94,18 @@ module VBlank
         :odd if lhs == :odd && rhs == :odd
       end
 
-      # Is +node+ `x - (x % 2)`? The remainder is the odd one out of x, so taking it off leaves a
-      # whole number of pairs, for any x.
+      # Is +node+ `x - (x % 2)`, where x is a variable or a number? The remainder is the odd one
+      # out of x, so taking it off leaves a whole number of pairs, for any x. Only a variable or a
+      # number reads the same twice: a scanline, a timer or the clock can move between two reads.
       def self.remainder_taken_off?(node)
         rest = node.rhs
-        rest.is_a?(Node) && rest.kind == :binop && rest.op == :% && known_integer(rest.rhs) == 2 &&
-          same_expression?(node.lhs, rest.lhs)
+        read_twice_the_same?(node.lhs) && rest.is_a?(Node) && rest.kind == :binop &&
+          rest.op == :% && known_integer(rest.rhs) == 2 && same_expression?(node.lhs, rest.lhs)
+      end
+
+      # Is +value+ a number or a variable, which two reads in one expression give the same answer?
+      def self.read_twice_the_same?(value)
+        value.is_a?(Integer) || (value.is_a?(Node) && %i[int var_ref].include?(value.kind))
       end
 
       # The Integer written for +value+ (a number or an `int` node), or nil.
@@ -118,7 +124,8 @@ module VBlank
       end
 
       private_class_method :of_node, :of_binop, :sum_parity, :product_parity,
-                           :remainder_taken_off?, :same_expression?, :known_integer,
+                           :remainder_taken_off?, :read_twice_the_same?, :same_expression?,
+                           :known_integer,
                            :of_kept_variable
     end
   end
