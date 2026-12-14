@@ -965,6 +965,22 @@ module VBlank
                   .path_to(read.object) ? true : false
       end
 
+      # The field of +object+ that the call `object.reader` reads, where setup made the object: a
+      # Struct's member of that name, or the instance variable a reader of that name stands for.
+      # Nil where there is none.
+      def field_read_by(object, reader)
+        return nil if object.is_a?(Module) || scalar_part?(object)
+        return nil if object.class.name.to_s.start_with?("VBlank::")
+        return reader if object.is_a?(Struct) && object.members.include?(reader)
+
+        field = :"@#{reader}"
+        return nil if object.is_a?(Struct)
+
+        # rubocop:disable VBlank/ReachAround -- the field a reader names
+        field if object.instance_variable_defined?(field)
+        # rubocop:enable VBlank/ReachAround
+      end
+
       # The variable a write of +object+'s field +name+ goes into.
       def write_field(object, name, place)
         needs_no_copy!(object, place, @value_starts.fetch(object)) if @value_starts.key?(object)

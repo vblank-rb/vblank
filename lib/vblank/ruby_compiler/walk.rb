@@ -1235,11 +1235,25 @@ module VBlank
 
         settings.elements.each do |element|
           next unless element.is_a?(Prism::AssocNode) && element.key.is_a?(Prism::SymbolNode) && names.include?(element.key.unescaped.to_sym)
-          next unless element.value.is_a?(Prism::InstanceVariableReadNode)
+          found = variable_setting_field(element.value)
+          next unless found
 
           forget_known_fields!
-          @places.write_field(@self, element.value.name, place(element.value))
+          @places.write_field(found.first, found.last, place(element.value))
         end
+      end
+
+      # The object and the field name that +read+, a setting's value, reads: `@in_game` of the part
+      # this walk is in, or `@settings.sound` and any longer chain of readers, a field of the object
+      # the chain before it reaches. Nil where the value is anything else.
+      def variable_setting_field(read)
+        return [@self, read.name] if read.is_a?(Prism::InstanceVariableReadNode)
+        return nil unless read.is_a?(Prism::CallNode) && read.receiver
+        return nil unless read.arguments.nil? && read.block.nil?
+
+        holder = settled(value(read.receiver), read)
+        field = @places.field_read_by(holder, read.name)
+        [holder, field] if field
       end
 
       # One part of a String: its own words, a String written beside it (a line continued with a
