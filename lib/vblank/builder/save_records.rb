@@ -871,7 +871,8 @@ module VBlank
         subject = record ? "save_data :#{record}" : "A save_list"
         raise ArgumentError, "#{subject} was asked to keep #{what}. A record keeps the game's " \
                              "own state: a number the game changes, an Array the game changes, or an Array " \
-                             "of Structs. To fix this, give it one of those."
+                             "of Structs. To fix this, give it one of those." \
+                             "#{Messages::AuthorSource.at_author_line}"
       end
 
       # --- what the handles call ---
