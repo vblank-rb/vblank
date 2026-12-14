@@ -171,8 +171,12 @@ class TestArraysCost < Minitest::Test
         game_loop do
           k += 1
           xs[2] = k
-          m += 1 if k - 1 >= 0 && k - 1 < 3 && xs[k - 1] == 3
-          m += 2 if k - 2 >= 0 && k - 2 < 3 && xs[k - 2] == 3 && reads > 1
+          if k - 1 >= 0 && k - 1 < 3
+            m += 1 if xs[k - 1] == 3
+          end
+          if k - 2 >= 0 && k - 2 < 3
+            m += 2 if xs[k - 2] == 3 && reads > 1
+          end
         end
       end
     end

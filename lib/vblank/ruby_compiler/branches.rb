@@ -749,6 +749,8 @@ module VBlank
         unless acts?(written) || (made?(@self) && @self.building?)
           joined = asked_open(left, either: either) do
             right = yield
+            next NilOperators::NOT_JOINED if reads_list_item_not_known_inside?(right)
+
             either ? either_test(left, right) : both_tests(left, right)
           end
           return joined unless joined.equal?(NilOperators::NOT_JOINED)

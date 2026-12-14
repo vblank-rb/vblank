@@ -617,8 +617,27 @@ module VBlank
         truth(played_branch(node, test, [], wanted: true, answer_name: :test_answer) { |holds| holds ? truth(yield(true)) : otherwise })
       end
 
-      # Does working +test+ out read an item of a list?
-      def reads_list?(test) = test.is_a?(DSL::Condition) && test.node.walk.any? { |part| part.kind == :list_get }
+      # Does working +test+ out read an item of a list? With a block, only a read the block is true
+      # of, and +test+ may be a number the game works out as well as a test.
+      def reads_list?(test)
+        unless block_given?
+          return test.is_a?(DSL::Condition) && test.node.walk.any? { |part| part.kind == :list_get }
+        end
+
+        test.respond_to?(:node) && test.node.walk.any? { |part| part.kind == :list_get && yield(part) }
+      end
+
+      # Does working +given+ out read an item of a list that the build does not know is inside the
+      # list? A joined test works its right side out whenever its left is false, and an item read
+      # past a list's end stops the game, where Ruby skips the right side once the left has decided.
+      def reads_list_item_not_known_inside?(given) = reads_list?(given) { |read| !list_item_known_inside?(read) }
+
+      # Is +read+, a read of a list's item, at a place the build knows is inside the list: a number
+      # written in the program that is below the list's capacity?
+      def list_item_known_inside?(read)
+        made = @builder.declared_list_node(read.name)
+        read.index.kind == :int && !made.nil? && read.index.value.between?(0, made.capacity - 1)
+      end
 
       # Is +one+, a member of a Struct or Data, `==` (or +relation+ `eql?`) to +other+, the other's, as
       # Ruby's Struct asks: the one object, or equal by the member's own method? Ruby's own `===` asks

@@ -148,7 +148,12 @@ module VBlank
       def joined_without_branch(chain, left, test)
         return NOT_JOINED if chain.rest.any? { |each| acts?(each) } || (made?(@self) && @self.building?)
 
-        asked_open(test, either: chain.either?) { joined_tests_value(chain, left, test, joined_rest(chain)) }
+        asked_open(test, either: chain.either?) do
+          right = joined_rest(chain)
+          next NOT_JOINED if reads_list_item_not_known_inside?(right)
+
+          joined_tests_value(chain, left, test, right)
+        end
       end
 
       # Raised out of a chain's right side that wants a branch, inside another's being walked on

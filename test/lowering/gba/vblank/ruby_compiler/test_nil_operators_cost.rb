@@ -32,8 +32,8 @@ class TestNilOperatorsCost < Minitest::Test
   def test_a_safe_call_costs_what_the_test_by_hand_costs
     assert_costs_no_more :safe, "@target&.move(1) emits more than xs[cur] = xs[cur] + 1 if cur != NONE"
     assert_costs_no_more :safe_or, "@target&.x || 0 emits more than cur != NONE ? xs[cur] : 0"
-    assert_costs_no_more :safe_test, "if @target&.far? emits more than if cur != NONE && xs[cur] > 12"
-    assert_costs_no_more :safe_equal, "if @target&.x == 12 emits more than if cur != NONE && xs[cur] == 12"
+    assert_costs_no_more :safe_test, "if @target&.far? emits more than `if cur != NONE` around `xs[cur] > 12`"
+    assert_costs_no_more :safe_equal, "if @target&.x == 12 emits more than `if cur != NONE` around `xs[cur] == 12`"
   end
 
   def test_a_write_where_nil_or_not_costs_the_test_by_hand_and_the_store_that_says_it_is_there
@@ -104,8 +104,12 @@ class TestNilOperatorsCost < Minitest::Test
         m += 7 if work == :and_test && n != NONE && n > 3
         xs[cur] = xs[cur] + 1 if work == :safe && cur != NONE
         m += cur != NONE ? xs[cur] : 0 if work == :safe_or
-        m += 7 if work == :safe_test && cur != NONE && xs[cur] > 12
-        m += 7 if work == :safe_equal && cur != NONE && xs[cur] == 12
+        if work == :safe_test && cur != NONE
+          m += 7 if xs[cur] > 12
+        end
+        if work == :safe_equal && cur != NONE
+          m += 7 if xs[cur] == 12
+        end
       end
     end
   end
