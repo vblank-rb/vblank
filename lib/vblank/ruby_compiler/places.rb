@@ -1445,7 +1445,7 @@ module VBlank
       # field and nothing else can tell. Where another place holds the handle too, Ruby's field is a place of its own,
       # which changes without changing the other, and starting it from that variable is not built yet.
       def field_variable(key, object, name, place)
-        label = chosen_name(object, name) || place_label([*key.path, name])
+        label = chosen_name(object, name) || chosen_entry_label(object, name) || place_label([*key.path, name])
         start = Places.field_start(object, name)
         return @variables[key] if @variables.key?(key)
 
@@ -1503,6 +1503,31 @@ module VBlank
         DSL::GameVariables.chosen_names_of(object.class)[mark_label(object, name)]
       end
 
+      # The variable name of the entry +name+ of +hash+, a Hash that a part's field holds, or nil.
+      # It is made where `game_variables` named that field: `game_variables ratios: :tally_ratios`
+      # names the entry at `:kill` `tally_ratios_kill`.
+      def chosen_entry_label(hash, name)
+        field = hash_field_chosen(hash) or return nil
+
+        place_label([field.name, name])
+      end
+
+      HashFieldName = Data.define(:owner, :field, :name)
+
+      # Which part's field holds +hash+, and the name `game_variables` gave that field, or nil.
+      def hash_field_chosen(hash)
+        return nil unless hash.instance_of?(Hash)
+
+        path = path_of(hash) or return nil
+        return nil if path.size < 2 || !path.last.is_a?(Symbol)
+
+        owner = object_at(path[0...-1])
+        return nil if owner.nil? || owner.is_a?(Module) || owner.is_a?(Hash)
+
+        chosen = chosen_name(owner, path.last) or return nil
+        HashFieldName.new(owner: owner, field: path.last, name: chosen)
+      end
+
       # The label a `game_variables` line files +object+'s field +name+ under: an instance variable's own, and for a
       # Struct's or Data's member (no `@` in its name) the instance variable label it would have.
       def mark_label(object, name)
@@ -1522,6 +1547,7 @@ module VBlank
         marks = DSL::GameVariables
         @builder.instance_variable_uses.note_part_variable(handle.name, object, name)
         @builder.note_unsaved_variable(handle.name) if marked_unsaved?(object, name)
+        note_chosen_entry(handle, object, name)
         chosen = chosen_name(object, name) or return
         chooser = if object.is_a?(Builder)
                     GAME_BLOCK_WORDS
@@ -1531,6 +1557,16 @@ module VBlank
         owner = (@chosen_owners[chosen] ||= chooser)
         marks.refuse_chosen_name_taken!(name, chosen) if owner != chooser || (handle.name != chosen && @chosen_made.add?(chosen))
         @chosen_made << chosen
+      end
+
+      # +handle+ is the variable of the entry +name+ of +object+, a Hash: one named after the field's chosen name is
+      # refused where another variable of the game has that name, as a field's own chosen name is.
+      def note_chosen_entry(handle, object, name)
+        entry = chosen_entry_label(object, name) or return
+
+        field = hash_field_chosen(object)
+        DSL::GameVariables.refuse_chosen_name_taken!("#{field.field}[#{name.inspect}]", entry) if handle.name != entry && @chosen_made.add?(entry)
+        @chosen_made << entry
       end
 
       # Does a `game_variables` line mark +object+'s field +name+ `saved: false`?

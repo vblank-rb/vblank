@@ -212,6 +212,10 @@ instance variables.
   `tilt_wait` (a second Tilt's as `tilt_wait_2`, and a second one's Hash slot as
   `cave_light_state_0_2`). Names with and without one mix on one line: `game_variables :seed,
   states: :cave_light_state`. A subclass can give its parent's instance variable another name.
+  A name given to an instance variable that holds a Hash names each entry too, by its key: `game_variables
+  ratios: :tally_ratios` names `@ratios[:kill]` `tally_ratios_kill`, however the part is reached. A
+  name another variable already has is refused, naming the entry. Worked example:
+  `test/all/vblank/ruby_compiler/test_chosen_name_of_a_hash_field.rb`.
   Refused: two instance variables of one class given one name, one given two names in one class,
   a name another variable of the game has already, and a `var` line after the part, naming the
   variable the part made (in either order the two would be one variable). On the plain Ruby

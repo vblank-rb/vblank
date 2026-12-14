@@ -142,7 +142,7 @@ end
 
 An instance variable handed another place's number (`@held = cursor.selection`, an argument, a slot `@states[0]`, or a local) holds that number, as in Ruby. If game code gives it another number (`@held = 5`, `@held += 1`), it keeps a number of its own, and the other place keeps its number. To change the other place, change it there: `cursor.selection = 5`. An instance variable that game code only reads reads the other place's number as it is at that time. A changing verb on what it holds (`@place.increase!(1)`) changes the other place, as in Ruby.
 
-The number is named after the class and the instance variable: `lamp_lit` for `@lit` of a `Lamp`, and `score` for the game block's own `@score`. In the class body, `game_variables busy: :lamp_wait` gives the number a name of your own, and `game_variables :damage, saved: false` keeps numbers out of a save.
+The number is named after the class and the instance variable: `lamp_lit` for `@lit` of a `Lamp`, and `score` for the game block's own `@score`. In the class body, `game_variables busy: :lamp_wait` gives the number a name of your own, and `game_variables :damage, saved: false` keeps numbers out of a save. Given to a Hash, the name starts each entry's: `game_variables ratios: :tally_ratios` makes `@ratios[:kill]` `tally_ratios_kill`.
 
 Limits: see [Refused › Parts and instance variables](#parts-and-instance-variables) and [Builds, but surprises you](#builds-but-surprises-you).
 
