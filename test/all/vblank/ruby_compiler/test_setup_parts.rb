@@ -207,6 +207,63 @@ class TestSetupParts < Minitest::Test
     end
   end
 
+  # A settled test places the line as a plain one: `b` is made below the part line.
+  def test_a_local_made_under_a_settled_test_below_the_part_line_goes_back
+    puts_back("b under a settled test", [2], %i[b]) do
+      ready = true
+      part :play
+      b = 0 if ready
+      game_loop do
+        b += 1
+        start_over :play if b == 3
+      end
+    end
+  end
+
+  # The near miss: the same settled test, with `b` made above or below the part line.
+  def test_a_local_made_under_a_settled_true_test_above_the_part_line_stays
+    puts_back("settled true above part", [5], %i[b]) do
+      on = true
+      b = 0 if on
+      part :play
+      b = 0
+      game_loop do
+        b += 1
+        start_over :play if b == 3
+      end
+    end
+  end
+
+  def test_a_local_under_a_settled_false_test_above_the_part_line_goes_back
+    puts_back("settled false above part", [2], %i[b]) do
+      off = false
+      b = 0 if off
+      part :play
+      b = 0
+      game_loop do
+        b += 1
+        start_over :play if b == 3
+      end
+    end
+  end
+
+  def test_keep_part_of_a_local_made_under_a_settled_test
+    puts_back("b under a settled test, kept", [3, 3], %i[a b]) do
+      ready = true
+      part :play
+      a = 0
+      b = 0 if ready
+      files = save_data(:game) { keep part: :play }
+      game_loop do
+        a += 1
+        b += 1
+        files[0].save if a == 2
+        files[0].load if a == 4
+      end
+    end
+  end
+
+  # `ready` changes as the game plays, so the test is not settled while the game is built.
   def test_a_local_made_under_a_test_of_setup_is_refused
     refused("b made under a test", /`start_over` or `keep part:` in a game where setup makes `b` inside a block or a test/, on: :compiled) do
       ready = true
@@ -214,6 +271,7 @@ class TestSetupParts < Minitest::Test
       b = 0 if ready
       game_loop do
         b += 1
+        ready = false if b == 2
         start_over :play if b == 3
       end
     end
@@ -231,6 +289,7 @@ class TestSetupParts < Minitest::Test
       game_loop do
         a += 1
         b += 1
+        ready = false if b == 2
         files[0].save if b == 3
       end
     end

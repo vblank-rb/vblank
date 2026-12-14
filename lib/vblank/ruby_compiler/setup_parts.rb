@@ -325,7 +325,8 @@ end
 
       # The parts the game block's local +name+ belongs to, an Array, or an Unknown. +part_calls+ is how
       # many times setup ran `part`.
-      def owners(name, part_calls)
+      def owners(name, part_calls, binding = nil)
+        @setup_binding ||= binding
         unless part_calls == @part_lines && @named_parts
           return Unknown.new(words: "where `part` is not a line of the game block that names its part",
                              fix: "To fix this, write each `part :name` line in the game block itself, not in a method or a block.")
@@ -337,10 +338,10 @@ end
       # The parts the object the game block's local +name+ holds belongs to, an Array, or an Unknown: those of the local,
       # where the one line that ever sets it is `name = Kind.new(...)`, so the object is made on that line and the local
       # holds no other. Today's front end makes the object's fields there, in the part open on that line.
-      def made_owners(name, part_calls, &older)
-        found = owners(name, part_calls)
+      def made_owners(name, part_calls, binding = nil, &older)
+        found = owners(name, part_calls, binding)
         return found unless found.is_a?(Array)
-        return found if writes_of(@block.body, name, 0) == 1 && @lines.any? { |line| made_on_line?(line, name, &older) }
+        return found if placed_writes_of(name) == 1 && placed_lines.any? { |line| made_on_line?(line, name, &older) }
 
         older_object_unknown(name)
       end
@@ -720,7 +721,7 @@ end
 
       def find_owners(name)
         open = nil
-        @lines.each do |line|
+        placed_lines.each do |line|
           if writes?(line, name, 0)
             return [open].compact if assigns?(line, name)
 
@@ -731,6 +732,109 @@ end
         end
         Unknown.new(words: "where setup never gives `#{name}` a value on a line of the game block",
                     fix: "To fix this, give `#{name}` its first value on a line of its own in the game block.")
+      end
+
+      # The lines of the game block as setup placed them: a line `x = ... if guard`, or an `if`
+      # block, whose guard is settled while the game is built (#settled_guard) is replaced by the
+      # lines of the branch taken, so the line the branch makes is placed as a plain line of the
+      # game block. The branch not taken never ran, so what it makes does not exist. A guard that
+      # is not settled stays one line, whose writes are refused as a part setup
+      # cannot place.
+      def placed_lines
+        @placed_lines ||= @lines.flat_map { |line| lines_after_guard(line) }
+      end
+
+      def lines_after_guard(line)
+        return [line] unless line.is_a?(Prism::IfNode) || line.is_a?(Prism::UnlessNode)
+
+        taken = settled_guard(line.predicate)
+        return [line] if taken.nil?
+
+        # An `unless` runs its statements where the test is false; an `if` goes on to `else`.
+        taken = !taken if line.is_a?(Prism::UnlessNode)
+        other = line.is_a?(Prism::UnlessNode) ? line.else_clause : line.subsequent
+        branch = taken ? line.statements : other
+        return [] if branch.nil?
+
+        case branch
+        when Prism::StatementsNode then branch.body.flat_map { |inner| lines_after_guard(inner) }
+        when Prism::ElseNode then branch.statements.nil? ? [] : branch.statements.body.flat_map { |inner| lines_after_guard(inner) }
+        else lines_after_guard(branch)
+        end
+      end
+
+      # Writes of the game block's local +name+ on the lines setup placed.
+      def placed_writes_of(name) = placed_lines.sum { |line| writes_of(line, name, 0) }
+
+      # Is the test +node+ true or false, as it is known while the game is built: `feature?(:x)`,
+      # `built_for?(:gbc)`, a constant or a local of the game block holding true or false that is
+      # set once, `true`, `false`, and `!`, `&&` and `||` of those? Nil where it is not known, as it
+      # reads anything the game changes while playing.
+      def settled_guard(node)
+        case node
+        when Prism::TrueNode then true
+        when Prism::FalseNode then false
+        when Prism::ParenthesesNode then node.body.is_a?(Prism::StatementsNode) && node.body.body.size == 1 ? settled_guard(node.body.body.first) : nil
+        when Prism::AndNode then settled_all([node.left, node.right], true)
+        when Prism::OrNode then settled_all([node.left, node.right], false)
+        when Prism::CallNode then settled_call(node)
+        when Prism::ConstantReadNode then settled_boolean { @setup_binding.eval(node.name.to_s) }
+        when Prism::LocalVariableReadNode then settled_local(node)
+        end
+      end
+
+      # And (+neutral+ true) or Or (+neutral+ false) of the guards +nodes+, where each is settled.
+      def settled_all(nodes, neutral)
+        values = nodes.map { |each| settled_guard(each) }
+        return nil if values.any?(&:nil?)
+
+        neutral ? values.all? : values.any?
+      end
+
+      def settled_local(node)
+        return nil unless node.depth.zero? && @block.locals.include?(node.name) && @setup_binding
+        return nil unless @setup_binding.local_variable_defined?(node.name) && @lines.sum { |line| writes_of(line, node.name, 0) } == 1
+
+        settled_boolean { @setup_binding.local_variable_get(node.name) }
+      end
+
+      def settled_call(node)
+        return nil unless @setup_binding
+        if node.receiver
+          return nil unless node.name == :!
+
+          return negated(settled_guard(node.receiver))
+        end
+
+        asked = node.arguments&.arguments || []
+        symbols = asked.take_while { |each| each.is_a?(Prism::SymbolNode) }.map { |each| each.unescaped.to_sym }
+        return nil unless symbols.size == 1 || (asked.size == symbols.size + 1 && symbols.size == 1 && variant_keyword(asked.last))
+
+        host = @setup_binding.receiver
+        case node.name
+        when :feature? then asked.size == 1 ? settled_boolean { host.feature?(symbols.first) } : nil
+        when :built_for?
+          variant = asked.size == 1 ? nil : variant_keyword(asked.last)
+          settled_boolean { variant ? host.built_for?(symbols.first, variant: variant) : host.built_for?(symbols.first) }
+        end
+      end
+
+      # The Symbol of `variant: :name`, where +node+ is that and nothing else.
+      def variant_keyword(node)
+        return nil unless node.is_a?(Prism::KeywordHashNode) && node.elements.size == 1
+
+        pair = node.elements.first
+        pair.value.unescaped.to_sym if pair.is_a?(Prism::AssocNode) && pair.key.is_a?(Prism::SymbolNode) && pair.key.unescaped == "variant" && pair.value.is_a?(Prism::SymbolNode)
+      end
+
+      def negated(value) = value.nil? ? nil : !value
+
+      # The block's answer where it is true or false, nil for anything else or a failed lookup.
+      def settled_boolean
+        value = yield
+        value if value == true || value == false
+      rescue NameError, NoMethodError
+        nil
       end
 
       # Is +line+ a call of `part`, with a block or without?

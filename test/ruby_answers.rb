@@ -50,8 +50,9 @@ module RubyAnswers
   # where it was written, which is where the names a case reads are found.
   class Stage
     # Runs the block as each pass ends, where it is given one.
-    def initialize(passes, &at_pass_end)
+    def initialize(passes, features_built: [], &at_pass_end)
       @passes = passes
+      @features_built = features_built
       @at_pass_end = at_pass_end
       @funcs = {}
       # Each object made while a scene or a part is made, found by its `initialize` running.
@@ -81,6 +82,8 @@ module RubyAnswers
     # What +name+ holds now.
     def read(name) = @body.binding.local_variable_get(name)
 
+    # Whether this build has the feature, as the case named them (RubyAnswers#with_features).
+    def feature?(name) = @features_built.include?(name)
     def pressed(*) = false
     def held(*) = false
     def screen(*, **) = nil
@@ -335,14 +338,14 @@ module RubyAnswers
 
   # Ruby's answers for +reads+ after +passes+ passes, once the last has ended.
   private def ruby_answers(passes, reads, &game)
-    stage = run_as_ruby(Stage.new(passes), &game)
+    stage = run_as_ruby(Stage.new(passes, features_built: @answer_features_built || []), &game)
     reads.to_h { |read| [read, as_it_is_now(stage.read(read))] }
   end
 
   # The same as each pass ends.
   private def ruby_answers_by_pass(passes, reads, &game)
     [].tap do |answers|
-      run_as_ruby(Stage.new(passes) { |stage| answers << reads.to_h { |read| [read, as_it_is_now(stage.read(read))] } }, &game)
+      run_as_ruby(Stage.new(passes, features_built: @answer_features_built || []) { |stage| answers << reads.to_h { |read| [read, as_it_is_now(stage.read(read))] } }, &game)
     end
   end
 
@@ -363,11 +366,26 @@ module RubyAnswers
     stage
   end
 
+  # The features the case's game declares are +declared+, and +built+ of them are on in this
+  # build. The
+  # case asks `feature?` as Ruby (Stage) and as a game (Cartridge::Options) with the same answer.
+  private def with_features(declared, built)
+    @answer_features = declared
+    @answer_features_built = built
+  end
+
+  # How the case's game is built: with the features it was given (#with_features), if any.
+  private def answer_options
+    return VBlank::Cartridge::Options.new unless @answer_features
+
+    VBlank::Cartridge::Options.new(features: @answer_features.to_h { |name| [name, []] }, features_built: @answer_features_built)
+  end
+
   # Built as a game is built (Cartridge::EvaluatedGame), which may build it again where game code
   # read an instance variable before changing it, and asked every check a build asks (EvaluatedGame#checks):
   # a case a test player plays and a real game file's build stops on would otherwise pass.
   private def built_program(front_end = :compiled, rooms: {}, shortcuts: nil, &game)
-    evaluated = VBlank::Cartridge::EvaluatedGame.new(game_block_for(front_end, game, rooms: rooms, shortcuts: shortcuts))
+    evaluated = VBlank::Cartridge::EvaluatedGame.new(game_block_for(front_end, game, rooms: rooms, shortcuts: shortcuts), options: answer_options)
     program = evaluated.program
     errors = VBlank::IR::ProgramChecks.findings_for!(program, checks: evaluated.checks).errors
     raise VBlank::BuildError, errors.map(&:message).join("\n") unless errors.empty?

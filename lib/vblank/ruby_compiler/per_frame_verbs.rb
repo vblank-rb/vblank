@@ -1607,7 +1607,7 @@ module VBlank
         return [] unless @ruby_compiler_setup_parts
 
         own = @ruby_compiler_setup_parts.own_local?(key)
-        found = own ? @ruby_compiler_setup_parts.owners(key.name, @ruby_compiler_part_calls) : nil
+        found = own ? @ruby_compiler_setup_parts.owners(key.name, @ruby_compiler_part_calls, setup_binding) : nil
         # A list a line gave back from what a method holds was made before it, in another part.
         older = own && @ruby_compiler_setup_parts.existed_before?(key.name, setup_binding)
         found = @ruby_compiler_setup_parts.older_object_unknown(key.name) if found.is_a?(Array) && older
@@ -1653,7 +1653,7 @@ module VBlank
       def setup_made_part_owners(name, place)
         return [] unless @ruby_compiler_setup_parts
 
-        found = @ruby_compiler_setup_parts.made_owners(name, @ruby_compiler_part_calls) { |local| setup_object_older?(local) }
+        found = @ruby_compiler_setup_parts.made_owners(name, @ruby_compiler_part_calls, @ruby_compiler_setup_binding) { |local| setup_object_older?(local) }
         return found if found.is_a?(Array)
 
         note_unplaced_part(place, found)
@@ -1663,7 +1663,7 @@ module VBlank
       # What SetupParts#made_owners finds for the game block's local +name+: the parts, an Array, or
       # why not (an Unknown), with nothing noted.
       def made_part_owners_found(name)
-        @ruby_compiler_setup_parts ? @ruby_compiler_setup_parts.made_owners(name, @ruby_compiler_part_calls) { |local| setup_object_older?(local) } : []
+        @ruby_compiler_setup_parts ? @ruby_compiler_setup_parts.made_owners(name, @ruby_compiler_part_calls, @ruby_compiler_setup_binding) { |local| setup_object_older?(local) } : []
       end
 
       # A place the game changes, at +place+, whose part cannot be told, and why
