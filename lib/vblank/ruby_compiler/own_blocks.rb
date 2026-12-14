@@ -61,9 +61,9 @@ module VBlank
       # What a method asks of a `&block` parameter.
       ASKED_OF_BLOCK = %i[call === [] yield nil? !].freeze
 
-      # The words of an Array or Hash that keep what they are given. A block given to one is kept
+      # The methods of an Array or Hash that store what they are given. A block given to one is kept
       # as a value, not handed to a method that runs it.
-      KEEPING_WORDS = %i[<< push append unshift prepend insert []= store fill].freeze
+      STORING_METHODS = %i[<< push append unshift prepend insert []= store fill].freeze
 
       public
 
@@ -494,7 +494,9 @@ module VBlank
         case node
         when Prism::CallNode
           found[node.receiver] = true if ASKED_OF_BLOCK.include?(node.name)
-          handed_arguments(node).each { |argument| found[argument] = true } unless KEEPING_WORDS.include?(node.name)
+          unless STORING_METHODS.include?(node.name)
+            handed_arguments(node).each { |argument| found[argument] = true }
+          end
           found[node.block.expression] = true if node.block.is_a?(Prism::BlockArgumentNode) && node.block.expression
         when Prism::IfNode, Prism::UnlessNode then tested_reads(node.predicate, found)
         end
