@@ -1350,9 +1350,15 @@ module VBlank
         end
       end
 
-      # Did +root+'s `initialize` make +object+? A scene's does when the object's own `initialize` ran meanwhile, or when
-      # it is an Array, Hash or String, which have none to see and which only class state (#class_state_objects) can
-      # share. A local of the game block's is judged by what ran during the whole block.
+      # Did +root+'s `initialize` make +object+? A scene's does when the object's own `initialize`
+      # ran meanwhile (a Struct's, written in C, is seen by InitializeWatch). An Array, Hash or
+      # String has none to see, so one is the root's whenever only the root reaches it, and only
+      # class state (#class_state_objects) can share it.
+      #
+      # A block has none either: it is the root's where its `self` is an object the root made. A
+      # routine that calls a block (`func(name) { action.call }`) holds it as a local, and that
+      # local only carried the block in (#rival_locals). A local of the game block's is judged by
+      # what ran during the whole block.
       #
       # +made_sets+ keeps, for each scene (and nil for the game block), what it made as a set told by identity, so asking
       # of every object the walks reach is one lookup each and not a scan of everything made.
@@ -1362,7 +1368,15 @@ module VBlank
         made = made_sets[root.scene] ||= {}.compare_by_identity.tap do |told|
           (root.scene ? @builder.scene_object_made.fetch(root.scene, []) : @builder.setup_initialized).each { |each| told[each] = true }
         end
-        made.key?(object)
+        return made.key?(object) unless object.is_a?(Proc)
+
+        # A block has no `initialize`: it was made where its `self` ran, so it is the root's where
+        # that is an object the root made. A block made when a file loaded has the top level or a
+        # class for its `self`.
+        captured = Procs.binding_of(object)
+        return false if captured.nil?
+
+        made.key?(captured.receiver) || (root.scene && captured.receiver.equal?(root.scene))
       end
 
       # What the classes of the roots (and of what they reach) hold in their own fields and class variables, which every

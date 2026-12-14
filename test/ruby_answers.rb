@@ -149,6 +149,7 @@ module RubyAnswers
         state = @starts.fetch(object)
         state.fetch(:ivars).each { |ivar, value| object.instance_variable_set(ivar, value) } # rubocop:disable VBlank/ReachAround -- putting back whatever the object held
         object.replace(state.fetch(:items)) if state.key?(:items)
+        object.each_pair.map(&:first).zip(state.fetch(:members)) { |member, value| object[member] = value } if state.key?(:members)
       end
     end
 
@@ -173,6 +174,7 @@ module RubyAnswers
     private def state_of(object)
       state = { ivars: object.instance_variables.to_h { |ivar| [ivar, object.instance_variable_get(ivar)] } } # rubocop:disable VBlank/ReachAround -- keeping whatever the object held
       state[:items] = object.dup if object.is_a?(Array)
+      state[:members] = object.to_a if object.is_a?(Struct)
       state
     end
 
@@ -182,7 +184,10 @@ module RubyAnswers
       [*(@part_created&.key?(name) ? @owned.fetch(@part_created.fetch(name)) : []), *(@part_scenes&.key?(name) ? @part_scenes.fetch(name).flat_map { |scene| owned_by_scene(scene) } : [])]
     end
 
-    # Every object of the game's own that +roots+ reach through instance variables and Arrays, each once.
+    # Every object of the game's own that +roots+ reach through instance variables, Struct members
+    # and Arrays, each once. It stops at a Proc and a Hash, so what a kept block closed over is not
+    # put back here: a game whose helper is reached only through blocks is refused by the build, so
+    # no case plays it.
     private def reached(roots)
       found = []
       queue = roots.dup
@@ -198,6 +203,7 @@ module RubyAnswers
         else
           found << object
           queue.concat(object.instance_variables.map { |each| object.instance_variable_get(each) }) # rubocop:disable VBlank/ReachAround -- following whatever the scene holds
+          queue.concat(object.to_a) if object.is_a?(Struct)
         end
       end
       found

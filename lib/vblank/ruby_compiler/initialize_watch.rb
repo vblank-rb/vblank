@@ -57,8 +57,10 @@ module VBlank
       # Runs the block with +initialized+ added to by each object whose traced `initialize` runs meanwhile.
       def recording(initialized)
         @recordings.push(initialized)
+        older_structs = structs_now
         yield
       ensure
+        note_structs_made_since(initialized, older_structs) if older_structs
         @recordings.delete_at(@recordings.rindex { |each| each.equal?(initialized) })
         # Outside a build nothing else ends the traces, so the last recording does.
         end_build if @recordings.empty? && Ractor.current[Source::THIS_BUILD].nil?
@@ -89,6 +91,20 @@ module VBlank
       end
 
       private
+
+      # A Struct's `initialize` is Ruby's own, written in C, so the traces on `initialize` written
+      # in Ruby never see it run, and a trace on every C call would cost in step with the calls
+      # (see this class's own comment). The Structs there are before a recording are noted instead,
+      # and those there are after it, that were not before, were made while it ran.
+      def note_structs_made_since(initialized, older)
+        structs_now.each_key { |each| initialized << each unless older.key?(each) }
+      end
+
+      def structs_now
+        found = {}.compare_by_identity
+        ObjectSpace.each_object(Struct) { |each| found[each] = true }
+        found
+      end
 
       def note(object)
         return if Module === object
