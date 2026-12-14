@@ -460,6 +460,7 @@ module VBlank
           yield walk, arguments.map { |given| carried(given) }, keywords.transform_values { |given| carried(given) }
         rescue Refused => e
           raise with_rewrite(e, found, self_object, node).reached_from(place(node))
+                                                         .left_call(@found.node, node)
         end
         answer.is_a?(Kinds::Made) || answer.is_a?(PooledArray) ? taken(answer) : answer
       end
@@ -477,7 +478,8 @@ module VBlank
         return error unless words
 
         Refused.new(words.message).printing_no_code_as(
-          words.message_without_code, writes_nothing: words.writes_nothing
+          words.message_without_code, cut_short: words.message_cut_short,
+                                      writes_nothing: words.writes_nothing
         )
       end
 

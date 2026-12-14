@@ -955,3 +955,203 @@ class TestRefusalReadsConstantsAsRubyDoes < Minitest::Test
     error.message
   end
 end
+
+# A part whose helper gives the part itself back, and so a chained call can change it.
+class RewriteTapped
+  def initialize
+    @guards = [RewriteGuard.new(:a, 1, true), RewriteGuard.new(:b, 2, true)]
+    @floor = 1
+  end
+
+  def me = tap { @guards.select { |guard| guard.from <= @floor } }
+
+  def bump
+    @floor += 1
+    0
+  end
+
+  def floor = @floor
+end
+
+# A part whose helper reads a field that another of its methods changes.
+class RewriteFloor
+  def initialize
+    @guards = [RewriteGuard.new(:a, 1, true), RewriteGuard.new(:b, 2, true)]
+    @floor = 1
+  end
+
+  def kinds = @guards.select { |guard| guard.from <= @floor }.map(&:kind)
+
+  def bump
+    @floor += 1
+    0
+  end
+
+  def frame_same = kinds.length + bump
+end
+
+# The same part, with the fix its refusal prints pasted in.
+class RewriteFloorPasted < RewriteFloor
+  def initialize
+    super
+    @kinds = @guards.select { |guard| guard.from <= @floor }.map(&:kind)
+  end
+
+  attr_reader :kinds
+end
+
+# What a refusal does where the walk stopped at the refused call and did not reach what follows it.
+class TestRefusalWhereTheWalkWasCutShort < Minitest::Test
+  include RubyAnswers
+
+  runs_on_the_main_ractor!
+
+  def test_the_pasted_fix_is_wrong_where_a_write_follows_in_the_same_statement
+    original = RewriteFloor.new
+    pasted = RewriteFloorPasted.new
+    answers = Array.new(3) { [original.kinds.length + original.bump, pasted.kinds.length + pasted.bump] }
+
+    assert_equal [[1, 1], [2, 1], [2, 1]], answers
+  end
+
+  def test_a_write_after_the_call_in_the_same_statement_leaves_no_code
+    words = refusal_of do
+      screen :bitmap
+      part = RewriteFloor.new
+      total = 0
+      game_loop { total = part.kinds.length + part.bump }
+    end
+
+    assert_cut_short words
+  end
+
+  def test_a_write_in_the_body_of_a_condition_that_calls_it_leaves_no_code
+    words = refusal_of do
+      screen :bitmap
+      part = RewriteFloor.new
+      total = 0
+      game_loop do
+        part.bump if part.kinds.length > 0
+        total = 1
+      end
+    end
+
+    assert_cut_short words
+  end
+
+  def test_a_write_in_an_if_after_a_condition_that_calls_it_leaves_no_code
+    words = refusal_of do
+      screen :bitmap
+      part = RewriteFloor.new
+      total = 0
+      game_loop do
+        if part.kinds.length > 0
+          part.bump
+        end
+        total = 1
+      end
+    end
+
+    assert_cut_short words
+  end
+
+  def test_a_write_later_in_a_block_that_repeats_leaves_no_code
+    words = refusal_of do
+      screen :bitmap
+      part = RewriteFloor.new
+      total = 0
+      game_loop do
+        2.times do
+          total = part.kinds.length
+          part.bump
+        end
+      end
+    end
+
+    assert_cut_short words
+  end
+
+  def test_a_write_later_in_a_while_leaves_no_code
+    words = refusal_of do
+      screen :bitmap
+      part = RewriteFloor.new
+      total = 0
+      game_loop do
+        round = 0
+        while round < 2
+          total = part.kinds.length
+          part.bump
+          round += 1
+        end
+      end
+    end
+
+    assert_cut_short words
+  end
+
+  def test_a_write_after_the_call_in_a_method_the_game_calls_leaves_no_code
+    words = refusal_of do
+      screen :bitmap
+      part = RewriteFloor.new
+      total = 0
+      game_loop { total = part.frame_same }
+    end
+
+    assert_cut_short words
+  end
+
+  def test_a_chained_call_on_a_game_object_the_helper_gives_back_leaves_no_code
+    words = refusal_of do
+      screen :bitmap
+      part = RewriteTapped.new
+      total = 0
+      game_loop { total = part.me.bump }
+    end
+
+    assert_includes words, "on a line of its own"
+    refute_includes words, "@me ="
+  end
+
+  def test_a_chained_read_with_no_block_still_prints_code
+    words = refusal_of do
+      screen :bitmap
+      part = RewriteGuards.new([RewriteGuard.new(:dog, 1, true)])
+      total = 0
+      game_loop { total = part.kinds.first }
+    end
+
+    refute_includes words, "on a line of its own"
+  end
+
+  def test_a_write_before_the_call_in_the_same_statement_is_traced
+    words = refusal_of do
+      screen :bitmap
+      part = RewriteFloor.new
+      total = 0
+      game_loop { total = part.bump + part.kinds.length }
+    end
+
+    assert_includes words, "No fixed answer exists"
+  end
+
+  def test_only_what_the_result_is_asked_after_the_call_still_prints_code
+    words = refusal_of do
+      screen :bitmap
+      part = RewriteGuards.new([RewriteGuard.new(:dog, 1, true)])
+      total = 0
+      game_loop { total = part.kinds.length + 1 }
+    end
+
+    assert_includes words, "@kinds = KINDS.select"
+  end
+
+  private def assert_cut_short(words)
+    refute_includes words, "@kinds ="
+    assert_includes words, "on a line of its own"
+  end
+
+  private def refusal_of(&game)
+    error = assert_raises(VBlank::RubyCompiler::Refused) { built_program(:compiled, &game) }
+    error.message
+  end
+end

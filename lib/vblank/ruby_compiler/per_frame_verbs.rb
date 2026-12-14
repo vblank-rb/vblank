@@ -1044,6 +1044,8 @@ module VBlank
         raise if passing && e.is_a?(passing)
 
         e = rewriting.call(e) if rewriting
+        # A keeper of a whole routine: what follows the refused call in it was not walked.
+        e = e.cut_short if rewriting.nil? && e.is_a?(Refused)
 
         # Lines inside this one that were left out are refused whatever this line does, so their
         # errors stay.

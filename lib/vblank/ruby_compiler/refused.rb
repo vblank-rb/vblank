@@ -40,10 +40,33 @@ module VBlank
 
       # Keeps +words+, the message to give where the build has other refusals too, in place of this
       # one's code, and whether the helper writes nothing. Returns the refusal.
-      def printing_no_code_as(words, writes_nothing:)
+      def printing_no_code_as(words, cut_short:, writes_nothing:)
         @words_without_code = words
+        @words_cut_short = cut_short
         @writes_nothing = writes_nothing
         self
+      end
+
+      # Notes that the refusal left the call +call+ (a Prism node) of the walk of +root+ (the Prism
+      # node of the method or block it is written in), and so did not walk what follows it there.
+      def left_call(root, call)
+        (@calls_left ||= []) << [root, call]
+        self
+      end
+
+      # The calls the refusal left, as [root, call] pairs, the innermost first.
+      def calls_left = @calls_left || []
+
+      # Does this refusal have code in its words?
+      def prints_code? = !@words_cut_short.nil?
+
+      # This refusal as it reads where the walk was cut short after its call: with no code.
+      def cut_short
+        return self unless @words_cut_short
+
+        plain = Refused.new(@words_cut_short)
+        @reached_from&.each { |place| plain.reached_from(place) }
+        plain
       end
 
       # Is this the refusal of a helper whose code writes nothing, so that its line cannot hide a

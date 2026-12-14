@@ -58,7 +58,7 @@ module VBlank
       IDENTIFIER = /\A[a-z_][A-Za-z0-9_]*[?!]?\z/
 
       # The words of a refusal, and the same words with no code printed where it would print some.
-      Words = Data.define(:message, :message_without_code, :writes_nothing)
+      Words = Data.define(:message, :message_without_code, :message_cut_short, :writes_nothing)
 
       # What the fix says: its words, and whether it prints code.
       Advice = Data.define(:text, :prints_code)
@@ -98,8 +98,9 @@ module VBlank
                "and the console cannot build one while the game plays."
         advice = advice_message(definition, reads, receiver, call_node, places)
         without_code = advice.prints_code ? "#{head}\n#{another_refusal_message(definition)}" : nil
+        cut_short = advice.prints_code ? "#{head}\n#{cut_short_message(definition)}" : nil
         Words.new(message: "#{head}\n#{advice.text}", message_without_code: without_code,
-                  writes_nothing: !reads.unknown)
+                  message_cut_short: cut_short, writes_nothing: !reads.unknown)
       end
 
       # Sets what Ruby finds for each constant the method names, where the method is written. A
@@ -154,6 +155,109 @@ module VBlank
 
           value.const_get(part)
         end
+      end
+
+      def self.cut_short_message(definition)
+        "The build stopped at this call and did not walk what comes after it, so what the game " \
+          "changes there is not known and no code is printed for `#{definition.name}`.\n" \
+          "To fix this, put the call on a line of its own, and build again to get the exact " \
+          "rewrite."
+      end
+
+      # Nodes that change nothing the game keeps, and whose children are judged on their own.
+      SAFE_AFTER = [Prism::StatementsNode, Prism::ParenthesesNode, Prism::ArgumentsNode,
+                    Prism::LocalVariableReadNode, Prism::LocalVariableWriteNode,
+                    Prism::LocalVariableTargetNode, Prism::LocalVariableOperatorWriteNode,
+                    Prism::LocalVariableOrWriteNode, Prism::LocalVariableAndWriteNode,
+                    Prism::InstanceVariableReadNode, Prism::ConstantReadNode,
+                    Prism::ConstantPathNode, Prism::SelfNode, Prism::ArrayNode,
+                    Prism::KeywordHashNode, Prism::AssocNode, Prism::RangeNode, Prism::IfNode,
+                    Prism::UnlessNode, Prism::ElseNode, Prism::WhileNode, Prism::UntilNode,
+                    Prism::AndNode, Prism::OrNode, Prism::BlockNode, Prism::BlockParametersNode,
+                    Prism::ParametersNode, Prism::RequiredParameterNode, Prism::DefNode,
+                    Prism::BeginNode, Prism::ReturnNode, Prism::NextNode, Prism::BreakNode,
+                    *LITERALS].freeze
+
+      # The calls on a result that read it and change nothing, where no block is given.
+      CHAINED_READS = %i[length size count empty? any? first last include? [] fetch dig to_a].freeze
+
+      # The chained reads that answer a number or a flag, which an operator can then be applied to.
+      COUNTING_READS = %i[length size count empty? any? include?].freeze
+
+      # The operators on a number or a flag, which change nothing.
+      OPERATORS = %i[+ - * / % == != < > <= >= !].freeze
+
+      # The node classes of a conditional or loop, whose condition runs before the rest of it. The
+      # rest may come before the condition in the source (`bump if kinds.any?`).
+      CONDITIONALS = [Prism::IfNode, Prism::UnlessNode, Prism::WhileNode, Prism::UntilNode].freeze
+
+      # Did the walk skip code after +call+, inside +scope+ (a Prism node), that could change a
+      # place the game plays? The walk stops at a refused call, so what comes after it in the same
+      # line was never walked. Only the answer of +call+ asked for in the same line (`.length`),
+      # reads, and changes to locals are shown to change nothing.
+      def self.unwalked_may_change?(scope, call)
+        path = path_to(scope, call)
+        return true unless path
+
+        call_end = call.location.end_offset
+        after = []
+        each_node(scope) do |node|
+          after << node if node.location.start_offset >= call_end && !path.include?(node)
+        end
+        path.each_with_index do |node, at|
+          after.concat(nodes_after_condition(node, path[at + 1] || call))
+        end
+        path.each_with_index.any? { |node, at| !safe_ancestor?(node, path[at + 1] || call) } ||
+          after.any? { |node| !SAFE_AFTER.include?(node.class) }
+      end
+
+      # The nodes from +scope+ down to +call+, not counting +call+, or nil where +call+ is not in
+      # it.
+      def self.path_to(scope, call)
+        return [] if scope.equal?(call)
+        return unless scope.location.start_offset <= call.location.start_offset &&
+                      call.location.end_offset <= scope.location.end_offset
+
+        scope.compact_child_nodes.each do |child|
+          below = path_to(child, call)
+          return [scope, *below] if below
+        end
+        nil
+      end
+
+      # The nodes of +node+, a conditional or loop that has +next_node+ as its condition, that run
+      # after the condition.
+      def self.nodes_after_condition(node, next_node)
+        return [] unless CONDITIONALS.include?(node.class) && node.predicate.equal?(next_node)
+
+        found = []
+        node.compact_child_nodes.each do |child|
+          each_node(child) { |inner| found << inner } unless child.equal?(next_node)
+        end
+        found
+      end
+
+      # Does +node+, which has +below+ (its child on the way to the refused call) in it, change
+      # nothing after the call is answered?
+      def self.safe_ancestor?(node, below)
+        case node
+        when Prism::CallNode
+          return true if node.block.equal?(below)
+
+          chained_read?(node, below)
+        else SAFE_AFTER.include?(node.class)
+        end
+      end
+
+      # Is +node+ a call on +below+, the answer of the refused call or of a read chained on it, that
+      # changes nothing? Only reads on a short list, and an operator on a number or a flag, are
+      # shown to: any other call may be a method of a game object the helper gives back.
+      def self.chained_read?(node, below)
+        return false unless node.receiver.equal?(below) && node.block.nil?
+        return true if CHAINED_READS.include?(node.name)
+
+        OPERATORS.include?(node.name) && below.is_a?(Prism::CallNode) &&
+          COUNTING_READS.include?(below.name)
       end
 
       def self.another_refusal_message(definition)

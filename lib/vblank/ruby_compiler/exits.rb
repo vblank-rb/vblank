@@ -177,11 +177,26 @@ module VBlank
       def line_statement(line)
         return statement(line) if library_walk? || @exit.nil? || !@loops.all?(&:played) || !@builder.lines_left_out?
 
-        rewriting = ->(error) { with_rewrite(error, @found, @self, @call_node) }
+        rewriting = lambda do |error|
+          cut_where_code_is_stale(with_rewrite(error, @found, @self, @call_node), line)
+        end
         left_out = @builder.keeping_walk_error(passing: Refused::TooDeep, rewriting: rewriting) do
           statement(line)
         end
         note_locals_left_out(line) if left_out
+      end
+
+      # +error+, or the refusal with no code in its words where the walk stopped before code of
+      # +line+, or of a method the error left, that may change a place the code reads.
+      def cut_where_code_is_stale(error, line)
+        return error unless error.is_a?(Refused) && error.prints_code?
+
+        left = error.calls_left
+        stale = left.each_with_index.any? do |(root, call), at|
+          own = at == left.size - 1 && root.equal?(@found.node)
+          RefusalRewrite.unwalked_may_change?(own ? line : root, call)
+        end
+        stale ? error.cut_short : error
       end
 
       # +line+ was left out: what reads a local it would have set first is left out too.
