@@ -5,31 +5,28 @@ require "stringio"
 require "title_tune_games"
 
 # What a Genesis game's songs take in the cartridge, and what its player spends a frame on them. The
-# tune is the shape of a retail title tune: two square parts, a noise part and five FM parts, each
-# looping on its own, about 1,300 notes in all (TitleTuneGames).
+# tune has the shape of a long title tune: two square parts, a noise part and five FM parts, each
+# looping on its own, with more than a thousand notes in all (TitleTuneGames).
 #
-# A Genesis sound driver keeps a note in a few bytes (the SMPS format: a byte for a pitch, a byte
-# for how long, a command only where something changes), and a note of ours is its frame, the frame
-# its rest comes on and which kind of note it is, a kind being the chip writes and the volume that
-# notes of one pitch and instrument share. The bound below is what this table measured, with room
-# over it for a change that adds nothing to the size.
+# A note is a few bytes: its frame, and which kind of note it is (the chip writes and volume that
+# notes of one pitch and instrument share, kept once). Each bound below is what the table measured
+# when it was set, with room over it for a change that adds nothing to the size; the commit that set
+# it has the figures.
 class TestGenesisSongSize < Minitest::Test
   include TitleTuneGames
 
   Genesis = VBlank::IR::Backends::Genesis
   Score = VBlank::Audio::Score
 
-  RESTLESS_BOUND = 5_500
-  RECORDED_BOUND = 27_500
+  RESTLESS_BOUND = 5_000
+  RECORDED_BOUND = 19_500
 
   # What the whole cartridge's data sections come to for the tune, the song table being nearly all
   # of it.
   private def data_bytes(score = title_score) = Genesis.new.build(title_tune_game(score)).built.bytes.fetch(:data)
 
-  def test_a_title_tune_of_a_thousand_notes_takes_less_than_two_thirds_of_what_a_note_of_twelve_bytes_did
-    # With each note twelve bytes and each of its groups named by a place, the tune's table was
-    # 30,098 bytes.
-    assert_operator data_bytes, :<, 20_000
+  def test_a_title_tune_of_more_than_a_thousand_notes_keeps_each_note_in_a_few_bytes
+    assert_operator data_bytes, :<, 16_500
   end
 
   def test_the_tune_plays_as_the_interpreter_does
@@ -150,10 +147,9 @@ class TestGenesisSongSize < Minitest::Test
     Genesis::CheckedRun.new.run(program, frames: 400)
   end
 
-  # The player's work for the tune, read from where Genesis Plus GX says the time went. Before notes
-  # were kinds the tightest frame of this tune had 211 lines of 262 spare, and it was idle nine
-  # frames in ten. Reading a note now copies its kind into the player's own note, which a few moves
-  # do, so neither may fall by much.
+  # The player's work for the tune, read from where Genesis Plus GX says the time went: it copies
+  # the kind of a note that is due into the note it reads, which a few moves do, so the tightest
+  # frame must keep as many lines spare as before kinds and the player must be idle as often.
   def test_the_player_leaves_as_much_of_the_frame_spare_as_it_did
     score = title_score
     game = VBlank.game "TITLE", consoles: %i[gba genesis] do

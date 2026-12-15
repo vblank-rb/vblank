@@ -129,26 +129,40 @@ module VBlank
         SLIDE_END = 0xFFFF # Ends a slide's record (#slide_record)
         LEVEL_VOLUMES = (IR::Tunes::FULL_LEVEL + 1) * 2 # A recorded note's voice volumes, after its log groups (#recorded_level_record)
         SLIDING_CHANNEL = 1 # The one voice that slides, a song's first square part
-        # A song part's note is a kind and a few words of its own (#kind_notes?). A kind is what
-        # notes of one pitch and loudness share: the words of a note after its frame, which are the
-        # places of its two groups, its volume as written, whether it sounds, and in a game that
-        # needs them, the words that follow (NOTE_SWELL on). Kinds are in the table from KINDS_AT,
-        # right after its first words, each one #kind_bytes long. A note's own words are described
-        # by SongTable.kind_entry. The frame is first, and a player finds each of the others at the
-        # offset the entry gives it.
+        # A song part's note is a kind and a few parts of its own (#kind_notes?). A kind is what
+        # notes of one pitch and loudness share: the words of a note from NOTE_HEAD on, in the order
+        # of the note's own words, so a kind's word is the note's word at NOTE_HEAD more than its
+        # offset in the kind (#kind_words). Kinds are in the table from KINDS_AT, right after its
+        # first words, each one
+        # #kind_bytes long. A note's own parts are where SongTable.kind_entry says: the frame is first,
+        # and a player finds each of the others at the offset the entry gives it.
         KINDS_AT = HEADER_WORDS * 2
-        KindEntry = Data.define(:end_at, :kind_at, :place_at, :end_place_at, :bytes)
+        KindEntry = Data.define(:end_at, :kind_at, :place_at, :end_place_at, :bytes, :narrow)
 
-        # Where the words of a song part's note are, when notes are kept as kinds. +ends+ is a game
+        # What a narrow note's duration byte holds for a note that is not followed by a rest of its
+        # own, and the most it can hold for one that is.
+        NARROW_NEVER_ENDS = 0xFF
+        NARROW_LONGEST = 0xFE
+        NARROW_KINDS = 0x100
+
+        # Where the parts of a song part's note are, when notes are kept as kinds. +ends+ is a game
         # whose notes keep the frame their rest comes on (note_ends_in?), +places+ one that keeps
-        # the place of a note past its frame (note_places_in_table?). An offset is nil for a word
-        # that note does not have. The builder (#kind_note_words) and a player read this one table.
-        def self.kind_entry(ends:, places:)
-          kind_at = ends ? 4 : 2
-          place_at = places ? kind_at + 2 : nil
-          end_place_at = places && ends ? kind_at + 4 : nil
-          KindEntry.new(end_at: ends ? 2 : nil, kind_at: kind_at, place_at: place_at, end_place_at: end_place_at,
-                        bytes: kind_at + 2 + (place_at ? 2 : 0) + (end_place_at ? 2 : 0))
+        # the place of a note past its frame (note_places_in_table?). A part is nil where a note
+        # does not have it. The frame is a word at the start. In a wide note every other part is a
+        # word (the frame of its rest, the kind's number and the places, which sit in the high
+        # byte). In a narrow note (+narrow+, which #narrow_notes? says a table can have) each is a
+        # byte: how many frames after the note its rest comes (NARROW_NEVER_ENDS for none), the
+        # kind's number, and the places. The builder (#kind_note_words) and a player read this one
+        # table.
+        def self.kind_entry(ends:, places:, narrow:)
+          unit = narrow ? 1 : 2
+          end_at = ends ? 2 : nil
+          kind_at = 2 + (ends ? unit : 0)
+          place_at = places ? kind_at + unit : nil
+          end_place_at = places && ends ? kind_at + (2 * unit) : nil
+          used = [end_at, kind_at, place_at, end_place_at].compact.max + unit
+          KindEntry.new(end_at: end_at, kind_at: kind_at, place_at: place_at, end_place_at: end_place_at,
+                        bytes: used + (used.odd? ? 1 : 0), narrow: narrow)
         end
 
         COMMAND_FIRST = 2
@@ -359,6 +373,8 @@ module VBlank
           end
           effects = @effect_names.map { |name| effect_layout(song_named(name), voicing, &number_of) }
           @kinds = kind_notes? ? kinds_of(tunes) : []
+          @kind_numbers = @kinds.each_with_index.to_h
+          @narrow_notes = kind_notes? && narrow_notes_fit?(tunes)
 
           table = Array.new(HEADER_WORDS + (@kinds.size * kind_bytes / 2), 0)
           places = {}
@@ -409,6 +425,11 @@ module VBlank
 
         # Whether the game sets its music volume (Music.follows_level?).
         def follows_level? = @follows_level
+
+        # Whether the notes can each be a few bytes (SongTable.kind_entry): there are no more kinds
+        # than a byte counts and every note's rest comes within what a byte holds. Known once the
+        # table's kinds are.
+        def narrow_notes? = @narrow_notes
 
         # The section the table is kept in, labelled "music_data".
         def section(words)
@@ -548,7 +569,7 @@ module VBlank
         # kinds.
         def song_note_words(note, places) = kind_notes? ? kind_note_words(note) : note_words(note, places)
 
-        def kind_entry = self.class.kind_entry(ends: @note_ends, places: note_places_in_table?)
+        def kind_entry = self.class.kind_entry(ends: @note_ends, places: note_places_in_table?, narrow: @narrow_notes)
 
         # How long that is in bytes.
         def song_note_bytes = kind_notes? ? kind_entry.bytes : note_bytes
@@ -578,15 +599,30 @@ module VBlank
            pitches ? places.fetch(pitches) : 0, shapes ? places.fetch(shapes) : 0].first(kind_bytes / 2)
         end
 
-        # The words of a note kept as a kind, where SongTable.kind_entry says each is.
+        # Whether +kinds+ and the notes of +tunes+ fit in a narrow note.
+        def narrow_notes_fit?(tunes)
+          return false if @kinds.size > NARROW_KINDS
+
+          tunes.all? do |_song, _stop, parts|
+            parts.all? do |part|
+              [*part[:lists].flatten(1), *[part[:rest]].compact].all? { |note| !note[11] || (note[11] - note[0]).between?(0, NARROW_LONGEST) }
+            end
+          end
+        end
+
+        # The words of a note kept as a kind, where SongTable.kind_entry says each part is.
         def kind_note_words(note)
           entry = kind_entry
-          words = [note[0]]
-          words << (note[11] || NOTE_NEVER_ENDS) if entry.end_at
-          words << @kinds.index(kind_of(note))
-          words << (note[10].to_i << 8) if entry.place_at
-          words << (note[12].to_i << 8) if entry.end_place_at
-          words
+          bytes = Array.new(entry.bytes, 0)
+          put = lambda do |at, value|
+            entry.narrow ? bytes[at] = value : bytes[at, 2] = [value >> 8, value & 0xFF]
+          end
+          bytes[0, 2] = [note[0] >> 8, note[0] & 0xFF]
+          put.call(entry.end_at, entry.narrow ? (note[11] ? note[11] - note[0] : NARROW_NEVER_ENDS) : (note[11] || NOTE_NEVER_ENDS)) if entry.end_at
+          put.call(entry.kind_at, @kind_numbers.fetch(kind_of(note)))
+          put.call(entry.place_at, entry.narrow ? note[10].to_i : note[10].to_i << 8) if entry.place_at
+          put.call(entry.end_place_at, entry.narrow ? note[12].to_i : note[12].to_i << 8) if entry.end_place_at
+          bytes.each_slice(2).map { |high, low| (high << 8) | low }
         end
 
         # A note's words: its frame, its two groups' places, its volume as written, whether it sounds.
@@ -675,7 +711,7 @@ module VBlank
             end
           end
           layout = { lists: lists, holds: IR::Tunes.part_kind(part) != :noise, channel: channel, own_loop: part.own_loop }
-          if @note_ends
+          if @note_ends && !self.class.recorded?(channel)
             layout[:lists], layout[:rest] = without_rests([passes.first, passes.again], lists)
           end
           return layout if !follows_level? || self.class.recorded?(channel) # a recorded note's are its own (#recorded_level_record)

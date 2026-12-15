@@ -68,21 +68,41 @@ module VBlank
           def note_places_in_table? = @exact_loops || @part_exact
 
           # Songs' notes are kept as kinds (SongTable#kind_notes?), which Runtime::Music reads.
+          #
+          # ### Why notes are a few bytes
+          # A sound driver on a Genesis cartridge keeps a song as a stream of small commands, with
+          # what a note means to the chip looked up in the driver, not written for each note.
+          # Here the chip writes of a pitch are kept once, in a kind's groups, and a note names its
+          # kind, so the song is a short entry for each note. The 68000 player finds an entry by its
+          # number and copies the kind of the one that is due into the note it reads.
+          #
+          # ### What a Z80 player would read
+          # No Z80 player reads songs yet. One that did would see the table through the Z80's bank
+          # window, which is 32 KB of the 68000's address space at a time and moved by writing the
+          # bank register (plutiedev describes the Z80 and its bank register). A place in the table
+          # is then a bank and a 15-bit offset, not a pointer to hold across banks. The table's
+          # words are big-endian and the Z80 reads bytes, so a word costs a swap. The narrow
+          # entry (SongTable.kind_entry) is bytes but for its frame, and finds a kind by its number
+          # times its length from a fixed place, which is arithmetic inside one bank.
           def kind_notes? = true
 
-          # Whether every part of every song keeps its rests as a note's own end: each list has a rest only after a sounding
-          # note, none after another rest or at its start, and every rest of a part is the same but for its frame, so the
-          # part keeps one rest and each note says when to play it. A part that plays a recording keeps its rests as they are.
+          # Whether the parts of every song that sound on the console's own voices keep their rests
+          # as a note's own end: each list has a rest only after a sounding note, none after another
+          # rest or at its start, and every rest of a part is the same but for its frame, so the
+          # part keeps one rest and each note says when to play it. A part that plays a recording
+          # keeps its rests as notes, as they are, and its notes say they have no rest of their own.
           def self.note_ends?(program)
             songs = IR::Tunes.declared_songs(program)
             return false unless songs.any? && songs.all? do |song|
               IR::Tunes.loop_passes(song).each_with_index.all? do |passes, number|
-                IR::Tunes.part_kind(song.voices.fetch(number)) != :recorded && rests_follow_notes?(passes)
+                recorded_part?(song, number) || rests_follow_notes?(passes)
               end
             end
 
             bytes_saved(program, songs) >= NOTE_ENDS_WORTH
           end
+
+          def self.recorded_part?(song, number) = IR::Tunes.part_kind(song.voices.fetch(number)) == :recorded
 
           # How many bytes of table a game's songs must lose for the player's code for ending notes to pay for itself.
           NOTE_ENDS_WORTH = 400
@@ -93,7 +113,9 @@ module VBlank
             base = short_notes?(program) ? NOTE_SHORT_BYTES : NOTE_BYTES
             gained = exact_loops?(program) || part_exact_loops?(program) ? 4 : 2
             songs.sum do |song|
-              IR::Tunes.loop_passes(song).sum do |passes|
+              IR::Tunes.loop_passes(song).each_with_index.sum do |passes, number|
+                next 0 if recorded_part?(song, number)
+
                 [passes.first, passes.again].sum do |events|
                   rests = events.count { |event| event[1].zero? }
                   (rests * base) - ((events.size - rests) * gained)

@@ -179,7 +179,7 @@ module VBlank
             # +effects+ how many sound effects the game has; +recorded+ for a game with a part that plays a
             # recording.
             def emit(asm, memory, level_at: nil, effects: 0, recorded: false, effect_clock_step: nil, effect_tempo_step: nil,
-                     count_at_song_start: nil, tune_tempo_steps: nil)
+                     count_at_song_start: nil, tune_tempo_steps: nil, narrow_notes: false)
               at = ->(name, plus = 0) { asm.disp(5, memory.displacement(name) + plus) }
               sharing = effects.positive?
               emit_game_side(asm, at)
@@ -192,7 +192,7 @@ module VBlank
                 emit_tempo_step_routine(asm, at, tune_tempo_steps ? :tune : effect_tempo_step)
                 emit_tune_tempo_steps(asm, tune_tempo_steps) if tune_tempo_steps
               end
-              emit_song_frame(asm, at, memory, level_at, sharing, recorded)
+              emit_song_frame(asm, at, memory, level_at, sharing, recorded, kind_entry(memory, narrow_notes))
               emit_level(asm, at, memory, level_at, recorded) if level_at
               Effects.emit(asm, memory, level_at, recorded: recorded) if sharing
               emit_group(asm, falls: memory.reserved?(Sound::FALL_STEPS))
@@ -214,8 +214,7 @@ module VBlank
 
             # Where the words of a song part's note are in the table (SongTable.kind_entry), and how
             # long the note is.
-            def kind_entry(memory) = SongTable.kind_entry(ends: note_ends?(memory), places: note_places?(memory))
-            def song_note_bytes(memory) = kind_entry(memory).bytes
+            def kind_entry(memory, narrow) = SongTable.kind_entry(ends: note_ends?(memory), places: note_places?(memory), narrow: narrow)
             def kind_bytes(memory) = note_base_bytes(memory) - 2
             def takes_voices?(memory) = memory.reserved?(TAKEN)
             def wobbles?(memory) = memory.reserved?(WOBBLES)
@@ -1084,7 +1083,7 @@ module VBlank
 
             # rt_music_song_frame: each part's note whose frame has come, then the frame on
             # (Reference::Player#play_song_frame and #advance_song_frame).
-            def emit_song_frame(asm, at, memory, level_at, sharing, recorded)
+            def emit_song_frame(asm, at, memory, level_at, sharing, recorded, entry)
               m = Genesis::Music
               asm.label("rt_music_song_frame")
               asm.movea(:l, at.call(SONG), asm.a(0))
@@ -1125,15 +1124,14 @@ module VBlank
               asm.cmp(:w, asm.d(2), asm.d(0))
               asm.branch(:cc, note_ends?(memory) ? "rt_music_part_idle" : "rt_music_part_next")
               # The next note: its frame, and where its groups are.
-              asm.mulu(asm.imm(song_note_bytes(memory)), asm.d(0))
+              asm.mulu(asm.imm(entry.bytes), asm.d(0))
               asm.and(:l, asm.imm(0xFFFF), asm.d(3))
               asm.add(:l, asm.d(3), asm.d(0))
               asm.lea(asm.abs_l("music_data"), asm.a(0))
               asm.lea(asm.idx(0, 0, 0), asm.a(1))
               asm.move(:w, asm.disp(1, m::NOTE_FRAME), asm.d(0))
               if note_places?(memory) # a note of the loop with a place falls a frame later where it and the count add up past a frame
-                asm.move(:w, asm.disp(1, kind_entry(memory).place_at), asm.d(1))
-                asm.and(:w, asm.imm(0xFF00), asm.d(1))
+                emit_entry_place(asm, entry, entry.place_at, 1)
                 if part_exact?(memory) # ...by the count of the part's own loop
                   asm.move(:w, at.call(PART), asm.d(2))
                   asm.add(:w, asm.d(2), asm.d(2))
@@ -1162,7 +1160,7 @@ module VBlank
               end
               asm.branch(:ne, note_ends?(memory) ? "rt_music_part_idle" : "rt_music_part_next")
               asm.label("rt_music_part_play")
-              emit_copy_kind_into_note(asm, at, memory)
+              emit_copy_kind_into_note(asm, at, memory, entry)
               asm.move(:l, asm.a(1), at.call(NOTE))
               if recorded # a part that plays a recording: its note in Recordings' place
                 asm.movea(:l, at.call(ENTRY), asm.a(0))
@@ -1251,26 +1249,72 @@ module VBlank
             # left pointing at. It is a few moves for each note, once, as the note is due, where the
             # table keeps the chip writes of a pitch once for every note that shares them. A sound
             # effect's notes (Effects) are whole notes of their own and are read as they were.
-            def emit_copy_kind_into_note(asm, at, memory)
+            def emit_copy_kind_into_note(asm, at, memory, entry)
               m = Genesis::Music
-              entry = kind_entry(memory)
               base = note_base_bytes(memory)
               asm.move(:l, asm.a(2), asm.pre(M68000::SP))
               asm.lea(at.call(NOTE_COPY), asm.a(2))
               asm.move(:w, asm.ind(1), asm.disp(2, m::NOTE_FRAME))
-              asm.move(:w, asm.disp(1, entry.end_at), asm.disp(2, base)) if entry.end_at
-              asm.move(:w, asm.disp(1, entry.kind_at), asm.d(0))
+              emit_entry_end(asm, entry, base) if entry.end_at
+              emit_entry_number(asm, entry, entry.kind_at, 0)
               asm.mulu(asm.imm(kind_bytes(memory)), asm.d(0))
               asm.lea(asm.abs_l("music_data", m::KINDS_AT), asm.a(0))
               asm.lea(asm.idx(0, 0, 0), asm.a(0))
-              (kind_bytes(memory) / 2).times { |word| asm.move(:w, asm.disp(0, word * 2), asm.disp(2, 2 + (word * 2))) }
+              (kind_bytes(memory) / 2).times { |word| asm.move(:w, asm.disp(0, word * 2), asm.disp(2, m::NOTE_HEAD + (word * 2))) }
               if entry.place_at
-                asm.move(:w, asm.disp(1, entry.place_at), asm.d(0))
+                emit_entry_place(asm, entry, entry.place_at, 0)
                 asm.or(:w, asm.d(0), asm.disp(2, m::NOTE_SOUNDS))
               end
-              asm.move(:w, asm.disp(1, entry.end_place_at), asm.disp(2, base + 2)) if entry.end_place_at
+              if entry.end_place_at
+                emit_entry_place(asm, entry, entry.end_place_at, 0)
+                asm.move(:w, asm.d(0), asm.disp(2, base + 2))
+              end
               asm.movea(:l, asm.a(2), asm.a(1))
               asm.movea(:l, asm.post(M68000::SP), asm.a(2))
+            end
+
+            # D<register> = the number at +at+ of the note at A1: a word, or a byte counted up from
+            # nought.
+            def emit_entry_number(asm, entry, at, register)
+              if entry.narrow
+                asm.moveq(0, asm.d(register))
+                asm.move(:b, asm.disp(1, at), asm.d(register))
+              else
+                asm.move(:w, asm.disp(1, at), asm.d(register))
+              end
+            end
+
+            # D<register> = a place of the note at A1 as the note's volume word keeps it: in its
+            # high byte.
+            def emit_entry_place(asm, entry, at, register)
+              emit_entry_number(asm, entry, at, register)
+              if entry.narrow
+                asm.lsl(:w, 8, asm.d(register))
+              else
+                asm.and(:w, asm.imm(0xFF00), asm.d(register))
+              end
+            end
+
+            # The frame the note's rest comes on, into the copy's word at +base+: a wide note has
+            # it, and a narrow one has how many frames after its own frame it is, or
+            # NARROW_NEVER_ENDS.
+            def emit_entry_end(asm, entry, base)
+              unless entry.narrow
+                asm.move(:w, asm.disp(1, entry.end_at), asm.disp(2, base))
+                return
+              end
+
+              m = Genesis::Music
+              asm.moveq(0, asm.d(0))
+              asm.move(:b, asm.disp(1, entry.end_at), asm.d(0))
+              asm.cmp(:w, asm.imm(SongTable::NARROW_NEVER_ENDS), asm.d(0))
+              asm.branch(:ne, "rt_music_copy_end_counted")
+              asm.move(:w, asm.imm(m::NOTE_NEVER_ENDS), asm.d(0))
+              asm.bra("rt_music_copy_end_kept")
+              asm.label("rt_music_copy_end_counted")
+              asm.add(:w, asm.ind(1), asm.d(0))
+              asm.label("rt_music_copy_end_kept")
+              asm.move(:w, asm.d(0), asm.disp(2, base))
             end
 
             # rt_music_part_idle: no note of the part is due this frame. The part's sounding note ends here if its frame is the one

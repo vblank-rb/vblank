@@ -46,14 +46,14 @@ module VBlank
 
             # What the plays and the recordings are to the author, for a cartridge too full for them.
             PLAYS = M68000::Holding.new(what: "the game's recordings", fix: "play fewer different recordings, or shorter ones")
-            
+
             # Whether +program+ plays recordings, of its own or as a song's part, and so carries their count and
             # the sound processor's program (Runtime::Recordings).
             def self.samples?(program)
               program.walk.any? { |node| node.kind == :play_sample } ||
                 program.walk.any? { |node| node.kind == :song && node.voices.any? { |part| IR::Tunes.part_kind(part) == :recorded } }
             end
-            
+
             # The table of the game's plays, one row each (Runtime::Recordings), labelled "recording_plays", and
             # each recording it plays, as the bytes the DAC takes: from nought to 255, the middle quiet.
             def recordings_sections
@@ -85,13 +85,13 @@ module VBlank
               asm.data_bytes(@samples.fetch(name).bytes.unpack("c*").map { |sample| sample + 128 })
               asm.section
             end
-            
+
             # The recordings' names, by the number a place playing one keeps (Runtime::Recordings).
             def recording_names = @samples.keys
-            
+
             # Whether a song has a part that plays a recording.
             def recorded_parts? = @music.recorded_parts?
-            
+
             # The row a note of a recorded part plays (Reference::Mixer#start_music_note): recording +name+ read at
             # +frequency+, from its start, back to where it holds from at its end. Nothing is logged as it comes
             # round. A Genesis plays a recording all or nothing, so a loudness is the log's alone, and a shape
@@ -112,16 +112,16 @@ module VBlank
                 raise NotMadeYet.new("The song part that plays #{name.inspect} has a shape (`envelope:`). The Genesis build does not make " \
                                      "that yet.", part: "recordings with a shape")
               end
-            
+
               side = keeps_side ? Runtime::Recordings::SIDE_KEPT : SPEAKER_BITS_BY_SIDE.fetch(Audio::Pan.side_of(pan))
               play_row(name, frequency, info.loop_length, Runtime::Recordings::NOT_LOGGED, side: side)
             end
 
             # The speakers' bits of the sixth FM voice for each side Audio::Pan.side_of names (nil both).
             SPEAKER_BITS_BY_SIDE = { nil => ChipWrites::BOTH_SPEAKERS, left: ChipWrites::LEFT_SPEAKER, right: ChipWrites::RIGHT_SPEAKER }.freeze
-            
+
             def declared_sample(name) = @samples.fetch(name) { raise LoweringError, "the instrument #{name.inspect} is not declared" }
-            
+
             # Every entry of the sound log the cartridge can write, by the number it writes.
             def sound_entries = @sound_entries.dup
 
@@ -135,6 +135,10 @@ module VBlank
               @music.section(words)
             end
 
+            # Whether the songs' notes in the section #music_section made are narrow
+            # (SongTable.kind_entry).
+            def narrow_song_notes? = @music.narrow_notes?
+
             private
 
             def prepare_sound
@@ -147,7 +151,7 @@ module VBlank
               # A game with a recorded note off the middle names each play's side (Runtime::Recordings::SIDES).
               @sides = IR::Tunes.recorded_pans?(@program)
             end
-            
+
             # The row of a play of +name+ at +frequency+, going +back+ at its end and logging +logged+ as it comes
             # round: how fast it is read as the interpreter works it out (IR::Mixing.step), and how far that goes
             # in a frame, and the speakers it plays from, both for the game's own. Its number.
@@ -160,7 +164,7 @@ module VBlank
               @plays << row unless @plays.include?(row)
               @plays.index(row)
             end
-            
+
             # Reference#exec_play_sample (Reference::Mixer#start).
             def emit_play_sample(node)
               info = Assets::Sample.of(declared_sample(node.name))
@@ -169,7 +173,7 @@ module VBlank
               row = play_row(node.name, frequency, back, sound_entry_number([:sample, node.name]))
               runtime_call("rt_recordings_play", [Build.int(row)])
             end
-            
+
             # Reference#exec_stop_sample (Reference::Mixer#stop): the recording's place freed, or the place.
             def emit_stop_sample(node)
               name = node.name ? @samples.keys.index(node.name) : Runtime::Recordings::ALL
