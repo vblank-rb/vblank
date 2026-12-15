@@ -363,6 +363,7 @@ module VBlank
 
         slot = @builder.hidden_variable(:copy)
         slot.store!(item.slot_number)
+        slot_copies[slot.name] = room.object_room
         Kinds::Made.in_room(room.object_room, slot)
       end
 

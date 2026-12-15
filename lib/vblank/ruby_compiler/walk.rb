@@ -543,8 +543,15 @@ module VBlank
         copy = @builder.hidden_variable(:copy)
         @builder.note_item_copy(copy.name)
         copy.store!(given.slot_number)
+        slot_copies[copy.name] = given.room
         Kinds::Made.in_room(given.room, copy).tap { |made| made.source = given.source }
       end
+
+      # The room whose slot each copy made by #slot_local or #slot_held holds, by the copy's name.
+      # The copy is a variable of the build's own, set once as the round begins and written nowhere
+      # else, so what it holds is a slot of that room for the whole round, whatever the round does
+      # to the Array.
+      def slot_copies = @slot_copies ||= {}
 
       # What a read of an Array's item is, alone.
       ITEM_READS = %i[table_get list_get].freeze

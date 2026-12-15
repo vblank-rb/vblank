@@ -642,10 +642,21 @@ module VBlank
       # written in the program that is below the list's capacity, or a pool's field read at a slot
       # of that pool (the thing a walk is on), which is always inside its field's list?
       def list_item_known_inside?(read)
-        return true if pool_field_at_own_slot?(read)
+        return true if pool_field_at_own_slot?(read) || room_field_at_slot_copy?(read)
 
         made = @builder.declared_list_node(read.name)
         read.index.kind == :int && !made.nil? && read.index.value.between?(0, made.capacity - 1)
+      end
+
+      # Is +read+ a read of a field of an object room, at a copy of one of that room's slots
+      # (#slot_copies)? Every slot of a room is inside its field lists, and a thing the round takes
+      # out of an Array leaves the slot a copy holds as it was, so removing items cannot put the
+      # read past a list's end.
+      def room_field_at_slot_copy?(read)
+        return false unless read.index.kind == :var_ref
+
+        room = slot_copies[read.index.name]
+        !room.nil? && room.list?(read.name)
       end
 
       # Is +read+ a read of a pool's field, at a variable that only ever holds a slot of that pool?

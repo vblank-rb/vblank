@@ -152,11 +152,10 @@ class TestJoinedTestsAsBranches < Minitest::Test
     end
   end
 
-  # A walk of things whose test joins two of their fields, played against Ruby. The fields of an
-  # Array of Structs are read at a copy of the walk's place that the build does not know is inside
-  # the list, so these walks keep the branch form; they hold the answers, not the joined test.
+  # Walks of an Array of objects, whose fields are read at a copy of the walk's place: the test is
+  # still one condition. Played against Ruby, and the built game holds the joined test.
   def test_reject_bang_by_a_joined_or
-    agrees("reject! of x == 4 || y == 2", reads: %i[left], passes: 4, on: COMPILER) do
+    game = proc do
       things = Array.new(capacity: 6)
       started = left = 0
       game_loop do
@@ -168,10 +167,12 @@ class TestJoinedTestsAsBranches < Minitest::Test
         left = things.size
       end
     end
+    agrees("reject! of x == 4 || y == 2", reads: %i[left], passes: 4, on: COMPILER, &game)
+    assert_joined_without_a_kept_answer built_program(:compiled, &game), :or
   end
 
   def test_walk_after_delete_at_by_a_joined_or
-    agrees("walk after delete_at(0) of x == 1 || y == 2", reads: %i[seen], passes: 4, on: COMPILER) do
+    game = proc do
       things = Array.new(capacity: 6)
       started = seen = 0
       game_loop do
@@ -183,10 +184,12 @@ class TestJoinedTestsAsBranches < Minitest::Test
         things.delete_at(0) unless things.empty?
       end
     end
+    agrees("walk after delete_at(0) of x == 1 || y == 2", reads: %i[seen], passes: 4, on: COMPILER, &game)
+    assert_joined_without_a_kept_answer built_program(:compiled, &game), :or
   end
 
   def test_walk_after_delete_at_by_a_joined_and
-    agrees("walk after delete_at(0) of x > 0 && y == 2", reads: %i[seen], passes: 4, on: COMPILER) do
+    game = proc do
       things = Array.new(capacity: 6)
       started = seen = 0
       game_loop do
@@ -198,6 +201,31 @@ class TestJoinedTestsAsBranches < Minitest::Test
         things.delete_at(0) unless things.empty?
       end
     end
+    agrees("walk after delete_at(0) of x > 0 && y == 2", reads: %i[seen], passes: 4, on: COMPILER, &game)
+    assert_joined_without_a_kept_answer built_program(:compiled, &game), :and
+  end
+
+  # The walk removes items of the Array it is on before it reads the fields of the thing it holds:
+  # the thing's slot is still one of its room's, so the joined test reads inside the field lists
+  # and answers as Ruby does.
+  def test_a_joined_or_read_after_the_walk_removed_items
+    game = proc do
+      things = Array.new(capacity: 6)
+      started = seen = 0
+      game_loop do
+        if started == 0
+          [[0, 1], [1, 2], [2, 0], [3, 2], [4, 1]].each { |x, y| things << JoinedProbeThing.new(x, y) }
+          started = 1
+        end
+        things.each do |t|
+          things.delete_at(0) unless things.empty?
+          seen += 1 if t.x == 1 || t.y == 2
+        end
+        things << JoinedProbeThing.new(1, 0) if things.size < 2
+      end
+    end
+    agrees("fields read after delete_at in the walk", reads: %i[seen], passes: 5, on: COMPILER, &game)
+    assert_joined_without_a_kept_answer built_program(:compiled, &game), :or
   end
 
   # The cost: no answer kept in a variable, and no more nodes than the two tests written as an `if`
@@ -293,6 +321,14 @@ class TestJoinedTestsAsBranches < Minitest::Test
   end
 
   private
+
+  # The program joins two tests as one +operator+ (`:or` or `:and`) and keeps no answer for it.
+  def assert_joined_without_a_kept_answer(program, operator)
+    parts = program.walk.to_a
+    refute(parts.any? { |part| part.kind == :set && part.var.to_s.include?("joined_test") })
+    joins = parts.select { |part| part.kind == :binop && part.op == operator }
+    assert(joins.any? { |join| join.walk.any? { |part| part.kind == :list_get && part.name.to_s.end_with?("_x", "_y") } })
+  end
 
   def step_routine(program) = program.walk.to_a.find { |node| node.kind == :func && node.name == :step }
 
