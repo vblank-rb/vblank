@@ -35,6 +35,14 @@ Each construct looks at what it is given:
   in the game, taken or not on each pass.
 - **A test on a plain value** (`if console == :gbc`, `if screen_width > 200`) is decided while
   building: one side is in the game and the other is not.
+- **A test on a game value above the loop is refused.** Setup runs as Ruby, which takes any object as
+  true. A comparison leaves a `Condition` that `RubyCompiler.refuse_game_value_tests_in_setup!` finds
+  (`if over == 1`). A bare handle (`if ship.x`, `if flag`) leaves none, so `SetupParts#watch_bare_value_tests`
+  traces the line: it looks only at a statement of the game block alone on its lines whose first
+  evaluated part is the test (the line trace fires as a line starts, so a test that may never be
+  reached is left to Ruby), reads a local, an instance variable, a Struct or Data member or a sprite's
+  `x` and `y` and calls nothing else, and refuses a `DSL::Value`. A test nested in a body, after
+  `||`, or on a line with another statement is missed.
 
 So the same `if` can be either, and that is the point: build-time choices cost nothing as the game
 plays.

@@ -1374,6 +1374,41 @@ end
 
 </details>
 
+<details>
+<summary>Don't: <code>if ship.x</code> above the game loop, on a number the game works out. Do: test it in the loop</summary>
+
+The code above the game loop runs as Ruby, once, while the game builds. Ruby takes every value as true, and it does not know what the game will hold later. So a test on a number the game works out (a sprite's `x`, a part's field, a game variable), with no comparison, would always build its first side. VBlank stops the build instead. A test with a comparison is stopped too, and a test on a plain Ruby value (a Symbol, `nil`, a number written in the code) is Ruby's own and builds. A test that stands on a line with other code before it, or inside another test, is left to Ruby.
+
+Refused:
+
+```ruby
+screen :bitmap
+image(:dot, "#" => :white) { "#" }
+ship = sprite(:dot, at: [4, 4])
+ship.hide if ship.x
+game_loop do
+end
+```
+
+VBlank says:
+
+```
+A test on a value the game works out cannot run above the game loop. Ruby takes it as true, so the first side of the test would always be built. To fix this, move the test into the `game_loop` or a `scene`.
+```
+
+Write instead:
+
+```ruby
+screen :bitmap
+image(:dot, "#" => :white) { "#" }
+ship = sprite(:dot, at: [4, 4])
+game_loop do
+  ship.hide if ship.x > 2
+end
+```
+
+</details>
+
 ### Loops and leaving a block
 
 ### Arrays

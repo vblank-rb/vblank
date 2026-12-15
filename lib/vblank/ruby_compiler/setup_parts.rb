@@ -96,6 +96,7 @@ module VBlank
         end.tap { |each| each.enable(target: setup) }]
         traces.push(*watch_rebinds(setup))
         traces.push(*watch_endless_number_loops(setup))
+        traces.push(*watch_bare_value_tests(setup))
         traces.push(watch_srand_on_receiver) if writes_srand?
         yield
       ensure
@@ -158,6 +159,123 @@ module VBlank
       ensure
         settle_rebinds
         traces&.each(&:disable)
+      end
+
+      # A test with no comparison on a game value, the first thing a statement of the game block
+      # itself evaluates above the loop (`if flag`, `x if flag`, `unless`, `while`,
+      # `until`, a ternary, `!flag`, the left of `&&` or `||`, alone or as the value of an
+      # assignment or the first argument of a call), where the value is a handle: a `var`, or the
+      # field of a part or of a sprite that holds one. Ruby takes every object as true and has no
+      # hook for it, so the first side would always be built and no Condition is left behind to show
+      # it (RubyCompiler.refuse_game_value_tests_in_setup!).
+      #
+      # The line trace fires as Ruby starts a line, not as a test runs. So only a test that
+      # nothing on its line comes before is looked at: a statement alone on its lines, whose first
+      # evaluated part is the test. A test nested in another one's body, on the right of `||`, or
+      # after another statement on the line may never be reached, and is left to Ruby: a refusal
+      # never stops a game that builds right. Such a test (`flag = var(:flag, 0); x if flag`) is
+      # missed, as is one in a block or method.
+      #
+      # A plain Ruby value (a Symbol, nil, a number the game computed) is Ruby's to test and is left
+      # alone. The check reads a local, an instance variable, a member of a Struct or a Data, or a
+      # sprite's `x` or `y`, and never calls any other method, which could record a statement.
+      private def watch_bare_value_tests(setup)
+        bare_test_lines.filter_map do |lineno, test|
+          trace = nil
+          # Looked at on the first event of the line only: a later one (from a block on the line)
+          # may see a name the statement has changed since.
+          trace = TracePoint.new(:line) do |point|
+            trace.disable
+            next unless game_value_held_by?(test, point.binding)
+
+            raise Refused, "#{File.basename(@file)}:#{lineno}: A test on a value the game works out cannot run above the " \
+                           "game loop. Ruby takes it as true, so the first side of the test would always be built. " \
+                           "To fix this, move the test into the `game_loop` or a `scene`."
+          end
+          trace.enable(target: setup, target_line: lineno)
+          trace
+        rescue ArgumentError
+          nil
+        end
+      end
+
+      # [line, node] for each statement of the game block that is alone on its lines and whose first
+      # evaluated part is a test with no comparison on a name or a field (#first_tested_node).
+      private def bare_test_lines
+        @lines.each_with_index.filter_map do |statement, at|
+          before = @lines[at - 1] if at.positive?
+          after = @lines[at + 1]
+          alone = (before.nil? || before.location.end_line < statement.location.start_line) &&
+                  (after.nil? || after.location.start_line > statement.location.end_line)
+          tested = first_tested_node(statement) if alone
+          [statement.location.start_line, tested] if tested && tested.location.start_line == statement.location.start_line
+        end
+      end
+
+      # The name or field that +node+ tests before it evaluates anything else, or nil: the test of
+      # an `if`, `unless`, `while` or `until` (the body of `begin ... end while` runs first), the
+      # left of `&&` or `||`, what `!` is given, and the same one step inside an assignment,
+      # parentheses or the first argument of a call with no receiver.
+      private def first_tested_node(node)
+        case node
+        when Prism::LocalVariableWriteNode, Prism::InstanceVariableWriteNode then first_tested_node(node.value)
+        when Prism::ParenthesesNode then first_tested_node(node.body.body.first) if node.body.is_a?(Prism::StatementsNode)
+        when Prism::WhileNode, Prism::UntilNode then tested_name(node.predicate) unless node.begin_modifier?
+        when Prism::IfNode, Prism::UnlessNode then tested_name(node.predicate)
+        when Prism::AndNode, Prism::OrNode then tested_name(node.left)
+        when Prism::CallNode then first_tested_in_call(node)
+        end
+      end
+
+      private def first_tested_in_call(node)
+        return tested_name(node.receiver) if node.name == :! && node.arguments.nil?
+
+        first = node.arguments&.arguments&.first
+        first_tested_node(first) if node.receiver.nil? && first && !first.is_a?(Prism::KeywordHashNode)
+      end
+
+      # +node+ as a test: the name or field it is, through `!` and the left of `&&` or `||`, or nil.
+      private def tested_name(node)
+        case node
+        when Prism::AndNode, Prism::OrNode then tested_name(node.left)
+        when Prism::CallNode then node.name == :! && node.arguments.nil? ? tested_name(node.receiver) : (node if bare_name?(node))
+        else node if bare_name?(node)
+        end
+      end
+
+      private def bare_name?(node)
+        return true if node.is_a?(Prism::LocalVariableReadNode) || node.is_a?(Prism::InstanceVariableReadNode)
+
+        node.is_a?(Prism::CallNode) && node.receiver.is_a?(Prism::LocalVariableReadNode) && node.arguments.nil? &&
+          node.block.nil? && !node.name.end_with?("?", "!", "=")
+      end
+
+      # Does +test+ (a local, an instance variable, or a field of a local) hold a game value in
+      # +binding+?
+      private def game_value_held_by?(test, binding)
+        case test
+        when Prism::LocalVariableReadNode
+          binding.local_variable_defined?(test.name) && binding.local_variable_get(test.name).is_a?(DSL::Value)
+        when Prism::InstanceVariableReadNode
+          binding.eval(test.slice).is_a?(DSL::Value)
+        else
+          holder = binding.local_variable_get(test.receiver.name) if binding.local_variable_defined?(test.receiver.name)
+          field_of(holder, test.name).is_a?(DSL::Value)
+        end
+      end
+
+      # What +holder+ holds in the field +name+, read without calling any method that could record a
+      # statement: a member of a Struct or a Data, or a sprite's `x` or `y`. Nil for anything else.
+      private def field_of(holder, name)
+        case holder
+        when Struct then holder[name] if holder.members.include?(name)
+        when Data then holder.to_h[name]
+        when DSL::Sprite
+          case name
+          when :x then holder.x
+          when :y then holder.y
+          end
+        end
       end
 
 # A `while` on one local that holds a number, with nothing in its body that can leave it or give
