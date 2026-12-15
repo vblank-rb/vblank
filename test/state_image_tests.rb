@@ -20,14 +20,22 @@ module StateImageTests
   FRAMES_ON = 120   # how many frames the run read from it plays on
   SPEAKERS = %i[left right].freeze
 
+# The game +game+ as the program this run plays, built as a game file is, for the console and the
+# variant the run is of.
+private def state_program(title, frame_sync: :auto, &game)
+  variant = VBlank::Testing.variant
+  variants = variant ? { game_console => variant } : {}
+  VBlank.game(title, consoles: [game_console], variants: variants, frame_sync: frame_sync, &game)
+       .program(console: game_console)
+end
+
   # A game of every kind of state the image holds so far: variables, a list shifted round its ring,
   # a pool whose things come and go, random numbers, a timer and its handler, a press and a hold, a routine that waits for a frame
   # two calls deep, and save memory. It paints its whole picture every pass from those numbers, so
   # its picture says where it stands. It places its own waits (frame_sync: :manual), so the one in
   # spin is a frame of its own and not caught up with the loop's.
   private def state_game
-    builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: game_console, variant: VBlank::Testing.variant, frame_sync: :manual))
-    builder.instance_eval do
+    state_program("STATE1", frame_sync: :manual) do
       screen :bitmap
       best = save_var :best, 0
       x = var :x, 0
@@ -66,8 +74,6 @@ module StateImageTests
         wait_vblank
       end
     end
-    builder.finalize_program
-    builder.program
   end
 
   # The buttons held on frame +frame+ counted from power-on: A pressed now and then, B held for a while.
@@ -109,8 +115,7 @@ module StateImageTests
   # square is drawn held inside an area that a frame ends within, and a sprite walks over the
   # squares, putting back the patch it covered each time it moves.
   private def kept_picture_game(tear_free:)
-    builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: game_console, variant: VBlank::Testing.variant, frame_sync: :manual))
-    builder.instance_eval do
+    state_program("STATE2", frame_sync: :manual) do
       screen :bitmap, tear_free: tear_free
       image(:block, "#" => :green) { "####\n####\n####\n####" }
       x = var :x, 0
@@ -128,8 +133,6 @@ module StateImageTests
         end
       end
     end
-    builder.finalize_program
-    builder.program
   end
 
   [false, true].each do |tear_free|
@@ -147,8 +150,7 @@ module StateImageTests
   # frames after the state the picture shows one the game set before it, which only the state's
   # copy of the drawing features brings back.
   private def effects_game(tear_free:)
-    builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: game_console, variant: VBlank::Testing.variant, frame_sync: :manual))
-    builder.instance_eval do
+    state_program("STATE3", frame_sync: :manual) do
       screen :bitmap, tear_free: tear_free
       n = var :n, 0
       x = var :x, 0
@@ -170,8 +172,6 @@ module StateImageTests
         wait_vblank
       end
     end
-    builder.finalize_program
-    builder.program
   end
 
   [false, true].each do |tear_free|
@@ -198,8 +198,7 @@ module StateImageTests
   private def scenery_game
     tile = Minitest::Test::SOLID_TILE
     boxed = game_console == :gba
-    builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: game_console, variant: VBlank::Testing.variant, frame_sync: :manual))
-    builder.instance_eval do
+    state_program("STATE4", frame_sync: :manual) do
       screen :tiled
       image(:red_t, "#" => :red) { tile }
       image(:blue_t, "#" => :blue) { tile }
@@ -231,8 +230,6 @@ module StateImageTests
         wait_vblank
       end
     end
-    builder.finalize_program
-    builder.program
   end
 
   def test_scenery_scrolled_and_changed_comes_back_from_the_state
@@ -253,8 +250,7 @@ module StateImageTests
   private def rare_scenery_game
     tile = Minitest::Test::SOLID_TILE
     halves = Array.new(64) { |i| (i % 8) < 4 ? :red : :green }
-    builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: game_console, variant: VBlank::Testing.variant, frame_sync: :manual))
-    builder.instance_eval do
+    state_program("STATE5", frame_sync: :manual) do
       screen :tiled
       image :bars, width: 8, height: 8, data: halves, colors: %i[transparent red green]
       image :plain, width: 8, height: 8, data: Array.new(64, :green), colors: %i[transparent red green]
@@ -280,8 +276,6 @@ module StateImageTests
         repeat(5) { wait_vblank }
       end
     end
-    builder.finalize_program
-    builder.program
   end
 
   # A background that turns now and then, on a screen that turns its scenery. The game hands its
@@ -289,8 +283,7 @@ module StateImageTests
   # copy of the turn is needed.
   private def turned_scenery_game
     tile = Minitest::Test::SOLID_TILE
-    builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: game_console, variant: VBlank::Testing.variant, frame_sync: :manual))
-    builder.instance_eval do
+    state_program("STATE6", frame_sync: :manual) do
       screen :rotozoom
       image(:red_t, "#" => :red) { tile }
       image(:white_t, "#" => :white) { tile }
@@ -303,8 +296,6 @@ module StateImageTests
         repeat(5) { wait_vblank }
       end
     end
-    builder.finalize_program
-    builder.program
   end
 
   def test_recoloured_held_and_status_bar_scenery_comes_back_from_the_state
@@ -349,8 +340,7 @@ module StateImageTests
   # sprites and the badge's picture as the pass left them.
   private def sprites_game
     tile = Minitest::Test::SOLID_TILE
-    builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: game_console, variant: VBlank::Testing.variant, frame_sync: :manual))
-    builder.instance_eval do
+    state_program("STATE7", frame_sync: :manual) do
       screen :tiled
       image(:sea_t, "#" => :blue) { tile }
       image(:ship, "#" => :white) { tile }
@@ -376,8 +366,6 @@ module StateImageTests
         end
       end
     end
-    builder.finalize_program
-    builder.program
   end
 
   def test_sprites_the_framework_draws_come_back_from_the_state
@@ -399,8 +387,7 @@ module StateImageTests
   # driver's interrupt, set again where the tune starts, which counts the state keeps as well.
   private def sounding_game(on_timer: false, interrupts: false)
     mixes = VBlank::Console.described(game_console).recordings_at_once.positive?
-    builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: game_console, variant: VBlank::Testing.variant, frame_sync: :manual))
-    builder.instance_eval do
+    state_program("STATE8", frame_sync: :manual) do
       screen :bitmap
       enable_sound
       song :tune do
@@ -442,8 +429,6 @@ module StateImageTests
         wait_vblank
       end
     end
-    builder.finalize_program
-    builder.program
   end
 
   # The sound a run makes: each speaker's samples, the mixer's slices and the sound log, as it
@@ -517,8 +502,7 @@ module StateImageTests
   # come while the handler is stopped, part way through the timers, so the state holds where that walk is.
   # The handler draws a square where its turn has got to, and the game a square that moves.
   private def waiting_handler_game
-    builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: game_console))
-    builder.instance_eval do
+    state_program("STATE9") do
       screen :bitmap
       depth = var :depth, 0
       turns = var :turns, 0
@@ -545,8 +529,6 @@ module StateImageTests
         wait_vblank
       end
     end
-    builder.finalize_program
-    builder.program
   end
 
   # Each frame the run shows, by its number, with its numbers and its picture as stored: a frame a
@@ -609,14 +591,11 @@ module StateImageTests
 
   # A small game with no save memory, of a variable that counts.
   private def counting_game
-    builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: game_console, variant: VBlank::Testing.variant))
-    builder.instance_eval do
+    state_program("STATE10") do
       screen :bitmap
       other_x = var :other_x, 0
       game_loop { other_x += 1 }
     end
-    builder.finalize_program
-    builder.program
   end
 
   def test_a_game_with_no_save_memory_keeps_no_save_fields
