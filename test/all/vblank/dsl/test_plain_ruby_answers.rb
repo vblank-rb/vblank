@@ -69,6 +69,22 @@ class TestPlainRubyAnswers < Minitest::Test
     end
   end
 
+  # A number set again by a block that setup runs (`2.times { speed += 1 }`) is the number the block
+  # left, and a line between the two sets keeps the number it read before the block ran.
+  def test_a_setup_number_set_again_inside_a_block_setup_runs
+    agrees("speed += 1 inside 2.times above the loop", reads: %i[m s], passes: 3) do
+      speed = 1
+      shown = var :shown, speed * 2
+      2.times { speed += 1 }
+      m = s = 0
+      game_loop do
+        speed += 1
+        m = speed
+        s = shown
+      end
+    end
+  end
+
   # Ruby asks these by eql? and hash, or by ==, item by item, while building. A number the game
   # works out has neither answer then, so each is refused where an item, an argument or a block's
   # answer is one.
