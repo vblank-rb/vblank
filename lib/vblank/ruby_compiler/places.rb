@@ -2504,11 +2504,13 @@ module VBlank
         # A block setup ran set it again after its last line. With nothing played since then the
         # number the block left is that line's number: no played statement saw it between. Where a
         # statement was played, it saw the line's number, and the block's number is stored where
-        # setup ends. Where setup's end is not known yet, the number cannot be placed.
+        # setup ends.
         return [*sets[0...-1], sets.last.with(number: start)] unless played_after?(sets.last.mark)
 
+        # Where setup has not ended yet, the line that stores the number has no place to stand. No
+        # game has reached this, so it is told to the author rather than guessed.
         ended = @builder.setup_end_mark
-        refuse_set_by_code_setup_ran!(key, place) if ended.nil?
+        refuse_set_before_setup_ended!(key, place) if ended.nil?
         [*sets, sets.last.with(number: start, mark: before_game_loop(ended))]
       end
 
@@ -2525,16 +2527,11 @@ module VBlank
         children.drop(at + 1).any? { |statement| !%i[loop func].include?(statement.kind) }
       end
 
-      # Refuses a local that setup set on two lines with a statement between them, and then set
-      # again some other way (in a block setup ran): the number it held while that statement
-      # played is not known.
-      def refuse_set_by_code_setup_ran!(key, place)
-        raise Refused.at(place, "`#{key.name}`, set again inside a block that setup runs,",
-                         why: "A statement that setup plays comes between two lines that set `#{key.name}`. " \
-                              "Ruby gives that statement the number from the line before it. " \
-                              "The build cannot tell which number that is.",
-                         fix: "To fix this, set `#{key.name}` on its own lines in the game block, " \
-                              "or use a new local for each number.")
+      # Refuses a local that a block set again while setup still ran, after a statement it played.
+      def refuse_set_before_setup_ended!(key, place)
+        raise Refused.not_built_with_fix(place, "`#{key.name}`, set again inside a block that setup runs after a played statement,",
+                                         why: "The build cannot tell where setup ends yet, so it cannot store the number there.",
+                                         fix: "To fix this, set `#{key.name}` on its own lines in the game block.")
       end
 
       private def marks_differ?(one, other)
