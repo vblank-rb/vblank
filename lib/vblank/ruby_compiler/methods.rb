@@ -343,8 +343,16 @@ module VBlank
           holdable_answer?(answer) ? answer : NOT_KEPT
         end
         return NOT_KEPT if hidden.nil?
+        return held_answer(node, hidden.value) if hidden.is_a?(KeptCalls::Held)
 
         field(node, receiver, hidden)
+      end
+
+      # +answer+, which the kept calls table holds (KeptCalls::Held), reached by the line at +node+
+      # as an object setup made.
+      def held_answer(node, answer)
+        @places.note_made(answer, [:kept_answer, place(node).to_s])
+        answer
       end
 
       # Is +answer+, what a call in a data pack's unpacking routine gave, a collection the walk made

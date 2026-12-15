@@ -22,9 +22,14 @@ module VBlank
         @count = 0
       end
 
+      # An answer kept by this table, where the receiver is a class or module another Ractor made:
+      # Ruby allows no instance variable to be set on one, so the answer is read from here.
+      Held = Data.define(:value)
+
       # The name of the variable of +receiver+ that holds the answer of +method_name+ given
-      # +arguments+. The block works the answer out the first time the call is asked; where it
-      # gives NOT_KEPT, this gives nil. The answer is set on +receiver+ by this method.
+      # +arguments+, or a Held where +receiver+ cannot take one. The block works the answer out the
+      # first time the call is asked; where it gives NOT_KEPT, this gives nil. The answer is set on
+      # +receiver+ by this method.
       def field_for(receiver, method_name, arguments)
         entry = Entry.new(method_name, arguments.map { |given| key_of(given) })
         table = (@fields[receiver] ||= {})
@@ -34,14 +39,18 @@ module VBlank
         return nil if answer.equal?(NOT_KEPT)
 
         name = next_name(receiver)
-        Kernel.instance_method(:instance_variable_set).bind_call(receiver, name, answer)
-        table[entry] = name
+        begin
+          Kernel.instance_method(:instance_variable_set).bind_call(receiver, name, answer)
+          table[entry] = name
+        rescue Ractor::IsolationError
+          table[entry] = Held.new(answer)
+        end
       end
 
       # Takes every variable this table set off the objects that hold them.
       def remove_fields
         @fields.each do |receiver, table|
-          table.each_value { |name| remove_field(receiver, name) }
+          table.each_value { |name| remove_field(receiver, name) if name.is_a?(Symbol) }
         end
         @fields.clear
       end
