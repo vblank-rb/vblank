@@ -173,6 +173,9 @@ module VBlank
         beyond = passes_beyond_counted_frame_before(program)
         if console_frames.nil? && line_up(program).shows_pass_before_last
           console, passes, played = console_picture_past_pass(program, frames, name, keys)
+        elsif waits_inside_passes?(program)
+          console, = console_picture(program, played, name, keys)
+          passes = nil
         elsif beyond
           console, passes, counted = console_picture_with_earlier_count(program, played, name, keys)
         else
@@ -245,6 +248,21 @@ module VBlank
         return 0 if screens.all? { |screen| screen.mode == :bitmap && screen.buffered }
 
         1 if screens.all? { |screen| screen.mode == :tiled }
+      end
+
+      # Does the game wait for the screen itself, inside its loop (a `wait_vblank` in a `repeat`,
+      # an `if` or a routine), so that a pass takes several frames on the interpreter as well as on
+      # the console? The interpreter's frames then are the console's, one for one, and not the
+      # passes the console counted. A game whose pass was four waits was measured on the Advance:
+      # on every frame from the first to the fourteenth no pixel differed when the interpreter's
+      # frame +n+ was paired with the console's +n+ plus its set-up frames, and the pairing by
+      # passes did not agree. Only a program with a game loop is asked, since only it counts
+      # passes. The loop's own wait stands straight in the loop, and one before the loop straight
+      # in the program, so a wait anywhere else is the game's.
+      def waits_inside_passes?(program)
+        nodes = program.walk.to_a
+        nodes.any? { |node| node.kind == :loop } &&
+          nodes.any? { |node| node.kind == :wait_vblank && !%i[loop program].include?(node.parent&.kind) }
       end
 
       # The console's picture after +console_frames+ frames, the passes it had counted by then, and
@@ -502,7 +520,6 @@ module VBlank
 
       # The kit of the console +program+ is built for: the Advance's for one that names none.
       def console_kit(program) = Console.for(program.described_console.name)
-
     end
   end
 end

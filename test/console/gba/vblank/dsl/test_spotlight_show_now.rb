@@ -145,6 +145,18 @@ class TestSpotlightShowNow < Minitest::Test
     assert_backends_agree(loop_waiting_under_a_shaped_light, frames: 2..8, name: "WAITLOOP")
   end
 
+  # The frames above are paired one for one with the console's (Pictures#waits_inside_passes?).
+  # That pairing cannot slip a frame unseen where the interpreter's picture is a different one on
+  # every frame: a console a frame off would then differ on every frame it was read.
+  def test_the_waiting_loop_shows_a_different_picture_on_every_frame
+    program = loop_waiting_under_a_shaped_light
+    pictures = (1..14).map { |frame| VBlank::IR::Backends::Reference.new.run(program, frames: frame).screen.shown }
+
+    pictures.each_cons(2).with_index(1) do |(earlier, later), frame|
+      refute_equal earlier, later, "frames #{frame} and #{frame + 1} show the same picture"
+    end
+  end
+
   # A scene that sees through a layer has the light off. The scene after it shows the light now
   # on its first pass, and every backend shows it on the same picture; a scene the light is off
   # in shows nothing however often it asks.
