@@ -223,7 +223,7 @@ class TestSavesKeepEverything < Minitest::Test
   # saves_keep_everything that cannot say why.
   def test_a_mark_after_the_game_block_variable_has_its_first_number_is_refused
     builder = Builder.new
-    error = assert_raises(VBlank::DSL::PlainRuby::Refused) do
+    error = assert_raises(VBlank::DSL::Refused) do
       builder.instance_eval(&VBlank::DSL::PlainRuby.rewrite(proc do
         game_variables :flash
         @flash = 0
@@ -240,7 +240,7 @@ class TestSavesKeepEverything < Minitest::Test
 
   def test_a_mark_naming_no_variable_is_refused
     builder = Builder.new
-    error = assert_raises(VBlank::DSL::PlainRuby::Refused) do
+    error = assert_raises(VBlank::DSL::Refused) do
       builder.instance_eval(&VBlank::DSL::PlainRuby.rewrite(proc { game_variables saved: false }))
     end
 
@@ -249,7 +249,7 @@ class TestSavesKeepEverything < Minitest::Test
 
   def test_a_line_naming_no_variable_is_refused
     builder = Builder.new
-    error = assert_raises(VBlank::DSL::PlainRuby::Refused) do
+    error = assert_raises(VBlank::DSL::Refused) do
       builder.instance_eval(&VBlank::DSL::PlainRuby.rewrite(proc { game_variables }))
     end
 

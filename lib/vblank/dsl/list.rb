@@ -505,7 +505,7 @@ module VBlank
       def refuse_list_compared!(other)
         return unless other.is_a?(List)
 
-        raise PlainRuby::Refused, "This line compares two Arrays the game keeps with `==` or `eql?`. VBlank " \
+        raise DSL::Refused, "This line compares two Arrays the game keeps with `==` or `eql?`. VBlank " \
                                   "cannot compare two of them. To fix this, compare the items one at a time, " \
                                   "like `(a[0] == b[0]) & (a[1] == b[1])`.#{Messages::AuthorSource.at_author_line}"
       end

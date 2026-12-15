@@ -91,7 +91,7 @@ module VBlank
       end
 
       def when_true(*) # :nodoc:
-        raise PlainRuby::Refused, ChangingWord.old_verb_refusal(:when_true, at: Messages::AuthorSource.at_author_line)
+        raise DSL::Refused, ChangingWord.old_verb_refusal(:when_true, at: Messages::AuthorSource.at_author_line)
       end
 
       # Every Ruby object has `then`, which would run the block while the game is built and

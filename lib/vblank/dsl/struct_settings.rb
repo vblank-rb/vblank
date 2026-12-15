@@ -102,9 +102,31 @@ module VBlank
       # The narrow fields +kind+ sets, as `pool`'s `widths:`.
       def widths_of(kind) = drawing_of(kind, constant: WIDTHS_CONSTANT)
 
+      # The directions a thing faces and the pictures for each, those `drawn_as` leaves out made by
+      # turning their opposite's: facing left is facing right mirrored, facing down is facing up
+      # turned upside down, and the other way round. The build turns each picture, so a direction
+      # left out costs no art.
+      def turned_facing(builder, facing)
+        turns = { left: [:right, :mirror], right: [:left, :mirror], down: [:up, :upside_down], up: [:down, :upside_down] }
+        turned = turns.filter_map do |direction, (opposite, turn)|
+          next if facing.key?(direction) || !facing.key?(opposite)
+
+          [direction, turned_pictures(builder, facing[opposite], turn)]
+        end
+        facing.merge(turned.to_h)
+      end
+
+      # +pictures+, a picture's name or a list of them, each turned by +turn+, Builder#mirror or
+      # Builder#upside_down.
+      def turned_pictures(builder, pictures, turn)
+        return pictures.map { |picture| turned_pictures(builder, picture, turn) } if pictures.is_a?(Array)
+
+        turn == :mirror ? builder.mirror(pictures) : builder.upside_down(pictures)
+      end
+
       # Stop the build with +message+ and the line of the game that asked.
       def refuse_game_code!(message)
-        raise PlainRuby::Refused, "#{message}#{Messages::AuthorSource.at_author_line}"
+        Refused.refuse_at_author_line!(message)
       end
 
       def refuse_unknown_drawing!(settings)

@@ -288,7 +288,7 @@ class TestPlainRubyArrays < Minitest::Test
   end
 
   def test_an_array_the_game_pushes_to_with_no_capacity_is_refused
-    error = assert_raises(VBlank::DSL::PlainRuby::Refused) do
+    error = assert_raises(VBlank::DSL::Refused) do
       played do
         trail = []
         game_loop { trail << 1 }
@@ -300,7 +300,7 @@ class TestPlainRubyArrays < Minitest::Test
   end
 
   def test_a_full_array_the_game_pushes_to_with_no_capacity_is_refused
-    error = assert_raises(VBlank::DSL::PlainRuby::Refused) do
+    error = assert_raises(VBlank::DSL::Refused) do
       played do
         trail = Array.new(4, 0)
         game_loop { trail.push 1 }
@@ -329,7 +329,7 @@ class TestPlainRubyArrays < Minitest::Test
   end
 
   def test_an_array_made_with_a_size_and_no_start_is_refused
-    error = assert_raises(VBlank::DSL::PlainRuby::Refused) do
+    error = assert_raises(VBlank::DSL::Refused) do
       played do
         slots = Array.new(8)
         game_loop { slots[0] = 1 }
@@ -340,7 +340,7 @@ class TestPlainRubyArrays < Minitest::Test
   end
 
   def test_an_array_of_arrays_the_game_changes_is_refused
-    error = assert_raises(VBlank::DSL::PlainRuby::Refused) do
+    error = assert_raises(VBlank::DSL::Refused) do
       played do
         rows = [[0, 0], [0, 0]]
         game_loop { rows[0] = 1 }
@@ -351,7 +351,7 @@ class TestPlainRubyArrays < Minitest::Test
   end
 
   def test_a_setting_a_list_does_not_take_is_refused
-    error = assert_raises(VBlank::DSL::PlainRuby::Refused) do
+    error = assert_raises(VBlank::DSL::Refused) do
       played do
         trail = Array.new(capacity: 4, of: 0)
         game_loop { trail << 1 }
@@ -477,7 +477,7 @@ class TestPlainRubyArrays < Minitest::Test
   end
 
   def test_sort_making_a_new_array_is_refused_naming_sort_with_a_bang
-    error = assert_raises(VBlank::DSL::PlainRuby::Refused) do
+    error = assert_raises(VBlank::DSL::Refused) do
       played(frames: 1) do
         marks = [3, 1, 4]
         game_loop do

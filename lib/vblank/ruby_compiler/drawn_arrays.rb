@@ -39,7 +39,7 @@ module VBlank
         made = lambda do
           builder.record_at_boot do
             # Facing left is facing right mirrored, as the old front end's Array of Structs turns it.
-            drawing = drawing.merge(facing: DSL::StructArray.turned_facing(builder, drawing[:facing])) if drawing[:facing]
+            drawing = drawing.merge(facing: DSL::StructSettings.turned_facing(builder, drawing[:facing])) if drawing[:facing]
             builder.declare_pool(name, fields, capacity: capacity, on_full: :stop, widths: widths, struct_fields: true, **drawing)
           end
         end

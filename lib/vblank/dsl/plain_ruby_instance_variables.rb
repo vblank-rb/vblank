@@ -191,7 +191,7 @@ module VBlank
             refuse_chosen_name_taken!(label, name)
           end
           uses.note_made_for(name, owner, label)
-          uses.note_part_variable(free, owner, label)
+          builder.part_variables.note(free, owner, label)
           free
         end
 
@@ -1880,7 +1880,6 @@ module VBlank
             @unsaved_by_class = {}
             @chosen_by_class = {}
             @makers_by_name = {}
-            @part_variables = {}
             @first_numbers = {}
             @uses = {}.compare_by_identity
             @flags = {}.compare_by_identity
@@ -2125,34 +2124,6 @@ module VBlank
           def made_for?(name, owner, label) = @makers_by_name[name] == maker(owner, label)
 
           def note_made_for(name, owner, label) = @makers_by_name[name] ||= maker(owner, label)
-
-          # The variable named +name+ is made for +owner+'s +label+ (#free_name_for).
-          def note_part_variable(name, owner, label) = @part_variables[name] = PartVariable.new(owner, label)
-
-          # One game variable made for an instance variable, for `rom.profile`
-          # (Diagnostics::InstanceVariableNumbers): its name, the instance variable, and whose it is.
-          PartVariableNote = Data.define(:name, :label, :part)
-
-          def part_variable_notes
-            @part_variables.map do |name, made|
-              part = made.owner.is_a?(Builder) ? "the game block" : made.owner.class.name || "a part"
-              PartVariableNote.new(name: name, label: made.label, part: part)
-            end
-          end
-
-          # A `var` or `save_var` line names +name+, which a variable of the build has already. One
-          # made for an instance variable is that part's, and the line would share it with no word
-          # (the other order, a part choosing a name a `var` line took, is refused at the part).
-          def refuse_var_on_part_variable!(name)
-            made = @part_variables[name]
-            return unless made
-
-            part = made.owner.is_a?(Builder) ? "the game block" : made.owner.class.name || "a part"
-            raise Refused, "This `var` line makes the variable :#{name}. The game has a variable with that name " \
-                           "already: `#{made.label}` of #{part}. One name is one variable, so this line " \
-                           "changes `#{made.label}` too. To fix this, give this `var` a name of its own." \
-                           "#{Messages::AuthorSource.at_author_line}"
-          end
 
           def named?(owner, label)
             return @block_marks.named?(label) if owner.is_a?(Builder)

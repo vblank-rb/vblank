@@ -8,11 +8,14 @@ require_relative "dsl/whole"               # A plain whole number, and what one 
 require_relative "dsl/fraction"            # A number with a fractional part, kept in the low bits
 require_relative "dsl/name_set"            # The names a variable or pool field can hold
 require_relative "dsl/scale"
+require_relative "dsl/refused"            # Something a game's code cannot do, said in plain words
+require_relative "dsl/part_variables"     # The game variables made for instance variables of a part
 require_relative "dsl/changing_word"
 require_relative "dsl/value"
 require_relative "dsl/condition"
 require_relative "dsl/text_with_numbers" # Words with a game number in them, for draw_text
 require_relative "dsl/branch"
+require_relative "dsl/game_test"          # A test the game makes as it plays, asked by library files
 require_relative "dsl/plain_ruby"          # A game block in normal Ruby, read with Prism and rewritten
 require_relative "dsl/plain_ruby_call_changes" # What a call of game code in that block can change
 require_relative "dsl/plain_ruby_arrays"   # Which Arrays in that block are game lists, and the list each makes

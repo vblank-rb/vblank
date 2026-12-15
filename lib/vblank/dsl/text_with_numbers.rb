@@ -58,7 +58,7 @@ module VBlank
       private
 
       def refuse_as_string!(name)
-        PlainRuby::Steps.refuse_game_code!("This text holds a number the game works out as it plays, so its letters " \
+        Refused.refuse_at_author_line!("This text holds a number the game works out as it plays, so its letters " \
                                            "are not known while the game is built, and it does not answer " \
                                            "`#{name}`. A game can only draw it: `draw_text #{inspect}, 8, 8, :white`.")
       end

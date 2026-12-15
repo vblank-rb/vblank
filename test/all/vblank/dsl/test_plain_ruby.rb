@@ -3030,7 +3030,7 @@ class TestPlainRuby < Minitest::Test
   end
 
   def test_two_named_instance_variables_given_one_variable_name_are_refused
-    error = assert_raises(VBlank::DSL::PlainRuby::Refused) do
+    error = assert_raises(VBlank::DSL::Refused) do
       played { game_variables score: :points, best: :points }
     end
 
@@ -3038,7 +3038,7 @@ class TestPlainRuby < Minitest::Test
   end
 
   def test_saved_given_something_but_true_or_false_is_refused
-    error = assert_raises(VBlank::DSL::PlainRuby::Refused) do
+    error = assert_raises(VBlank::DSL::Refused) do
       played { game_variables :score, saved: :points }
     end
 

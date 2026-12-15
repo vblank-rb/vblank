@@ -11,7 +11,7 @@ require "fixtures/game_behind_a_part/game"
 class TestPlainRubyRefusals < Minitest::Test
   OWN_NUMBER = 7
 
-  Refused = VBlank::DSL::PlainRuby::Refused
+  Refused = VBlank::DSL::Refused
 
   # The Ruby running the suite, read once: a test in a Ractor cannot ask for it.
   RUBY = RbConfig.ruby

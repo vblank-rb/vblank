@@ -13,7 +13,7 @@ class TestPlainRubyPartRefusals < Minitest::Test
   # fixtures' modules, which a test in a Ractor cannot do.
   runs_on_the_main_ractor!
 
-  Refused = VBlank::DSL::PlainRuby::Refused
+  Refused = VBlank::DSL::Refused
 
   private def bring_in(name) = VBlank.require_game_file("../../../fixtures/game_parts_refused/#{name}", plain_ruby: :rewritten)
 

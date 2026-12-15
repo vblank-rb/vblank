@@ -6,7 +6,7 @@ require "test_helper"
 # counting loop over a game number, `for` and `loop do`: each does what Ruby says. The answer
 # key is Ruby itself, the same lines run on Integers.
 class TestPlainRubyJumps < Minitest::Test
-  Refused = VBlank::DSL::PlainRuby::Refused
+  Refused = VBlank::DSL::Refused
 
   private def built(&block)
     builder = Builder.new

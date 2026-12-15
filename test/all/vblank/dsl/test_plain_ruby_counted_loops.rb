@@ -6,7 +6,7 @@ require "test_helper"
 # number the game keeps: each is a loop the game runs as it plays, going round as many times as
 # Ruby's would. The answer key is Ruby itself, the same lines run on Integers.
 class TestPlainRubyCountedLoops < Minitest::Test
-  Refused = VBlank::DSL::PlainRuby::Refused
+  Refused = VBlank::DSL::Refused
 
   private def built(&block)
     builder = Builder.new

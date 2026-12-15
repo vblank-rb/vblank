@@ -20,9 +20,6 @@ module VBlank
     # never moved into a block. So the locals it sets outlive it and every line keeps its
     # number, which is what makes an error name the author's own line.
     module PlainRuby # :nodoc: all
-      # Something a game block cannot do, said in plain words before the game is built.
-      class Refused < BuildError; end
-
       # What opens a scope of its own, whose jumps and locals stay in it.
       OWN_SCOPES = [Prism::BlockNode, Prism::LambdaNode, Prism::DefNode].freeze
 

@@ -58,7 +58,7 @@ class TestChosenNameOfAHashField < Minitest::Test
   end
 
   def test_an_entry_named_like_another_variable_is_refused
-    error = assert_raises(VBlank::DSL::PlainRuby::Refused) do
+    error = assert_raises(VBlank::DSL::Refused) do
       VBlank.game("CLASH", consoles: [game_console], plain_ruby: :compiled) do
         screen :bitmap
         var :tally_ratios_kill, 0
@@ -71,7 +71,7 @@ class TestChosenNameOfAHashField < Minitest::Test
   end
 
   def test_a_local_made_before_the_entry_is_refused
-    assert_raises(VBlank::DSL::PlainRuby::Refused) do
+    assert_raises(VBlank::DSL::Refused) do
       VBlank.game("CLASHB", consoles: [game_console], plain_ruby: :compiled) do
         screen :bitmap
         tally_ratios_kill = 0
@@ -85,7 +85,7 @@ class TestChosenNameOfAHashField < Minitest::Test
   end
 
   def test_a_local_made_after_the_entry_is_refused
-    assert_raises(VBlank::DSL::PlainRuby::Refused) do
+    assert_raises(VBlank::DSL::Refused) do
       VBlank.game("CLASHC", consoles: [game_console], plain_ruby: :compiled) do
         screen :bitmap
         summary = FloorEndRatios.new
@@ -99,7 +99,7 @@ class TestChosenNameOfAHashField < Minitest::Test
   end
 
   def test_two_hashes_whose_entries_make_one_name_are_refused
-    error = assert_raises(VBlank::DSL::PlainRuby::Refused) do
+    error = assert_raises(VBlank::DSL::Refused) do
       VBlank.game("CLASHD", consoles: [game_console], plain_ruby: :compiled) do
         screen :bitmap
         keys = FloorEndKeys.new

@@ -100,7 +100,7 @@ class TestPlainRubyParts < Minitest::Test
   # `@busy = 1` in a method a routine calls, tested above it: nothing in the source shows the method
   # is game code, so the build stops at the change, naming the fix.
   def test_an_unnamed_instance_variable_a_method_sets_outright_after_game_code_tests_it_is_refused
-    error = assert_raises(VBlank::DSL::PlainRuby::Refused) { played(UnnamedTiltPart, :unnamed_tilt_handle) }
+    error = assert_raises(VBlank::DSL::Refused) { played(UnnamedTiltPart, :unnamed_tilt_handle) }
 
     assert_match(/`@busy` is changed while the game plays.*\(changed at plain_ruby_game_parts\.rb:\d+\)/m, error.message)
     assert_match(/game_variables :busy` to UnnamedTiltPart/, error.message)
@@ -295,7 +295,7 @@ class TestPlainRubyParts < Minitest::Test
   def test_a_var_line_after_a_part_chose_its_name_is_refused
     builder = Builder.new
     ChoosingNamePart.new
-    error = assert_raises(VBlank::DSL::PlainRuby::Refused) { builder.var(:chosen_by_a_part, 0) }
+    error = assert_raises(VBlank::DSL::Refused) { builder.var(:chosen_by_a_part, 0) }
 
     assert_match(/:chosen_by_a_part.*`@held` of ChoosingNamePart/m, error.message)
   end
@@ -326,7 +326,7 @@ class TestPlainRubyParts < Minitest::Test
   end
 
   def test_a_name_of_the_games_own_that_another_variable_has_is_refused
-    error = assert_raises(VBlank::DSL::PlainRuby::Refused) do
+    error = assert_raises(VBlank::DSL::Refused) do
       builder = Builder.new
       builder.var(:lit_held, 0)
       OwnNamedLightsPart.new(builder)
@@ -368,7 +368,7 @@ class TestPlainRubyParts < Minitest::Test
 
   # A named Hash has no list to be, so a key the game works out is still refused.
   def test_a_named_hash_of_numbers_at_a_key_the_game_works_out_is_refused
-    error = assert_raises(VBlank::DSL::PlainRuby::Refused) { played(CountsByKeyPart, :counts_by_key_tick) }
+    error = assert_raises(VBlank::DSL::Refused) { played(CountsByKeyPart, :counts_by_key_tick) }
 
     assert_match(/worked out as the game plays/, error.message)
   end
@@ -395,7 +395,7 @@ class TestPlainRubyParts < Minitest::Test
   end
 
   def test_game_variables_in_a_method_of_a_module_is_refused
-    error = assert_raises(VBlank::DSL::PlainRuby::Refused) { NamedInMethod.name_them }
+    error = assert_raises(VBlank::DSL::Refused) { NamedInMethod.name_them }
 
     assert_match(/`game_variables`.*body/, error.message)
   end
@@ -419,7 +419,7 @@ class TestPlainRubyParts < Minitest::Test
   end
 
   def test_a_named_instance_variable_read_while_it_holds_nil_is_refused
-    error = assert_raises(VBlank::DSL::PlainRuby::Refused) { played(UnsetNamedPart, :unset_named_tick) }
+    error = assert_raises(VBlank::DSL::Refused) { played(UnsetNamedPart, :unset_named_tick) }
 
     assert_match(/`@aim` is a game variable, and it holds `nil`/, error.message)
   end
@@ -466,7 +466,7 @@ class TestPlainRubyParts < Minitest::Test
   end
 
   def test_named_value_holding_nil_given_number_under_game_test_is_refused
-    error = assert_raises(VBlank::DSL::PlainRuby::Refused) do
+    error = assert_raises(VBlank::DSL::Refused) do
       secret_lift_program(SecretLiftNeverStartedPart, secret_floor: false)
     end
 
@@ -772,7 +772,7 @@ class TestPlainRubyParts < Minitest::Test
 
   # The same push from the scene's own code runs on every pass in Ruby, and the game cannot.
   def test_a_push_into_another_parts_array_from_code_run_every_pass_is_refused
-    error = assert_raises(VBlank::DSL::PlainRuby::Refused) do
+    error = assert_raises(VBlank::DSL::Refused) do
       played_game do
         hook_play_each_pass_game(self)
       end

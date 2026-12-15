@@ -111,7 +111,7 @@ module VBlank
       end
 
       def refuse_unknown_order!(kind_name)
-        PlainRuby::Steps.refuse_game_code!("The `<=>` of #{kind_name} does not compare its fields one by one, so the " \
+        Refused.refuse_at_author_line!("The `<=>` of #{kind_name} does not compare its fields one by one, so the " \
                                            "game cannot sort by it. To fix this, compare one field with the other " \
                                            "thing's same field, `y <=> other.y`, or `other.y <=> y` for the biggest " \
                                            "first. For ties, compare Arrays of fields: " \
@@ -147,7 +147,7 @@ module VBlank
       end
 
       def refuse_unknown_key!
-        PlainRuby::Steps.refuse_game_code!("`sort_by!` sorts by one number. This block gives something else. To fix " \
+        Refused.refuse_at_author_line!("`sort_by!` sorts by one number. This block gives something else. To fix " \
                                            "this, give the number to sort by, `{ |s| s.y }`, or minus it for the " \
                                            "biggest first, `{ |s| -s.y }`. An Array of Structs also takes an Array " \
                                            "of fields, where each field after the first breaks the ties: " \
@@ -164,19 +164,19 @@ module VBlank
         return false if answer == Compared.new(left: :first, right: :second)
         return true if answer == Compared.new(left: :second, right: :first)
 
-        PlainRuby::Steps.refuse_game_code!("A game sorts by a number, the smallest or the biggest first. This block " \
+        Refused.refuse_at_author_line!("A game sorts by a number, the smallest or the biggest first. This block " \
                                            "compares in another way. To fix this, write `sort!`, " \
                                            "`sort! { |a, b| b <=> a }` for the biggest first, or `sort_by!` with " \
                                            "the number to sort by.")
       end
 
       def refuse_new_array!(local, verb)
-        PlainRuby::Steps.refuse_game_code!("`#{verb}` makes a new Array, and a console keeps no room for one. To fix " \
+        Refused.refuse_at_author_line!("`#{verb}` makes a new Array, and a console keeps no room for one. To fix " \
                                            "this, sort `#{local}` in place with `#{verb}!`.")
       end
 
       def refuse_reverse_not_after_sort!(local)
-        PlainRuby::Steps.refuse_game_code!("`reverse!` on `#{local}` works only right after `sort!` or `sort_by!`, " \
+        Refused.refuse_at_author_line!("`reverse!` on `#{local}` works only right after `sort!` or `sort_by!`, " \
                                            "where it puts the biggest first. To fix this, write it there, or sort " \
                                            "with `sort! { |a, b| b <=> a }`.")
       end

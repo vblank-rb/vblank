@@ -1623,11 +1623,6 @@ module VBlank
         given
       end
 
-      # The module a library file asks whether a value is a test the game plays. Named by its text:
-      # the compiler stands on pieces of its own (TestNoOldFrontEndPieces), and the file that asks
-      # (dsl/status_bar.rb) is written against the old front end's.
-      GAME_TEST_ASKED_OF = "VBlank::DSL::PlainRuby::Steps"
-
       # Is the call at +node+ `Ractor.make_shareable(thing)` in a file of the library written as
       # game code? Such a file seals what it keeps at build time (a walk's shape, on its loop) so
       # a build can run in a Ractor. The thing is its own answer here: the game runs one thing at
@@ -1638,8 +1633,7 @@ module VBlank
       end
 
       def game_test_asked?(receiver, name, arguments)
-        library_walk? && name == :game_test? && arguments.size == 1 && receiver.is_a?(Module) &&
-          receiver.name == GAME_TEST_ASKED_OF
+        library_walk? && name == :game_test? && arguments.size == 1 && receiver.equal?(DSL::GameTest)
       end
 
       def bar_top_written(receiver, given)

@@ -9,7 +9,7 @@ VBlank.require_game_file "../../../plain_ruby_game_parts", plain_ruby: :rewritte
 # what the game does as it plays, changed where the source cannot show it, is refused naming
 # `game_variables`. The parts are in test/plain_ruby_game_parts.rb.
 class TestPlainRubyFlags < Minitest::Test
-  Refused = VBlank::DSL::PlainRuby::Refused
+  Refused = VBlank::DSL::Refused
 
   private def played(part, *routines, frames: 3)
     builder = Builder.new

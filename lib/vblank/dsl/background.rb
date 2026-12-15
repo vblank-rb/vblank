@@ -179,7 +179,7 @@ module VBlank
       #++
       def set_tile(col, row, tile, now: nil)
         refuse_on_bitmap_screen!("set_tile", instead: "Draw over the spot with `blit`")
-        return emit_both_now_sides(now) { |flag| set_tile(col, row, tile, now: flag) } if PlainRuby::Steps.game_test?(now)
+        return emit_both_now_sides(now) { |flag| set_tile(col, row, tile, now: flag) } if GameTest.game_test?(now)
 
         refuse_now_not_flag!("set_tile", now)
         return set_cell(col, row, tile, now: now ? true : false) if (@pack_cells || @area_pack_cells) && !@tile_index.key?(tile)
@@ -228,9 +228,9 @@ module VBlank
         return yield if map_count == 1 # the only map is always the one showing
 
         tests = if maps.one?
-                  [PlainRuby::Steps::GameTest.new(showing == maps.first)]
+                  [GameTest.new(showing == maps.first)]
                 else
-                  [PlainRuby::Steps::GameTest.new(showing >= maps.first), PlainRuby::Steps::GameTest.new(showing < maps.end)]
+                  [GameTest.new(showing >= maps.first), GameTest.new(showing < maps.end)]
                 end
         tests.each(&:open_yes_side)
         yield
@@ -265,9 +265,9 @@ module VBlank
           return set_tile_picked(col, row, kept, keys, now: now)
         end
 
-        in_range = PlainRuby::Steps::GameTest.new(number >= 0)
+        in_range = GameTest.new(number >= 0)
         in_range.open_yes_side
-        below_end = PlainRuby::Steps::GameTest.new(number < keys.length)
+        below_end = GameTest.new(number < keys.length)
         below_end.open_yes_side
         set_tile_between(col, row, number, keys, now)
         below_end.close_side(nil)
@@ -293,7 +293,7 @@ module VBlank
         return set_tile(col, row, keys.first, now: now) if keys.one?
 
         lower, upper = keys.each_slice(keys.length.ceildiv(2)).to_a
-        which = PlainRuby::Steps::GameTest.new(number < first + lower.length)
+        which = GameTest.new(number < first + lower.length)
         which.open_yes_side
         set_tile_between(col, row, number, lower, now, first: first)
         which.close_side(nil)
@@ -358,7 +358,7 @@ module VBlank
                 "background :#{@name} was not told any cells that set_cell can write. To fix this, draw it from the " \
                 "data pack and name the cells in `set_cells:`, or use set_tile with a key of its tileset."
         end
-        return emit_both_now_sides(now) { |flag| set_cell(col, row, word, now: flag) } if PlainRuby::Steps.game_test?(now)
+        return emit_both_now_sides(now) { |flag| set_cell(col, row, word, now: flag) } if GameTest.game_test?(now)
 
         refuse_now_not_flag!("set_cell", now)
         @pack_cells.write(self, col, row, word, now: now || nil)
@@ -369,7 +369,7 @@ module VBlank
       # area the game has asked to show tells it, one test of the map showing for each area told the
       # cell. A number written in the game that no area was told is refused, as on one area.
       def set_cell_by_area(col, row, word, now) # :nodoc:
-        return emit_both_now_sides(now) { |flag| set_cell_by_area(col, row, word, flag) } if PlainRuby::Steps.game_test?(now)
+        return emit_both_now_sides(now) { |flag| set_cell_by_area(col, row, word, flag) } if GameTest.game_test?(now)
 
         refuse_now_not_flag!("set_cell", now)
 
@@ -384,7 +384,7 @@ module VBlank
         end
 
         told.each do |cells, area|
-          test = PlainRuby::Steps::GameTest.new(showing == area)
+          test = GameTest.new(showing == area)
           test.open_yes_side
           cells.write(self, col, row, word, now: now || nil)
           test.close_side(nil)
@@ -396,7 +396,7 @@ module VBlank
       # there: the block writes the cell once on each side of it, now where the test holds and in the
       # gap between frames where it does not, as an `if` written around the two writes would.
       private def emit_both_now_sides(now) # :nodoc:
-        test = PlainRuby::Steps::GameTest.new(PlainRuby::Steps.as_condition(now))
+        test = GameTest.new(GameTest.as_condition(now))
         test.open_yes_side
         yield true
         test.close_side(nil)

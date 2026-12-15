@@ -33,7 +33,7 @@ module VBlank
       %i[held pressed].each do |test|
         class_eval <<~REFUSAL, __FILE__, __LINE__ + 1
           def if_#{test}(button = nil, player: 1, **, &)
-            raise DSL::PlainRuby::Refused, button_test_message(:#{test}, button, player)
+            raise DSL::Refused, button_test_message(:#{test}, button, player)
           end
           private :if_#{test}
         REFUSAL

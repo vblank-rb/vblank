@@ -87,12 +87,12 @@ module VBlank
 
       def refuse_naming_nothing!(saved)
         if saved
-          raise PlainRuby::Refused, "`game_variables` names no instance variable, so it does nothing. To fix this, name " \
+          raise DSL::Refused, "`game_variables` names no instance variable, so it does nothing. To fix this, name " \
                                     "the variables on the same line, like `game_variables :busy`, or delete the line." \
                                     "#{Messages::AuthorSource.at_author_line}"
         end
 
-        raise PlainRuby::Refused, "`game_variables saved: false` names no instance variable, so it marks nothing. To fix " \
+        raise DSL::Refused, "`game_variables saved: false` names no instance variable, so it marks nothing. To fix " \
                                   "this, name the variables on the same line, like `game_variables :busy, saved: false`." \
                                   "#{Messages::AuthorSource.at_author_line}"
       end
@@ -116,7 +116,7 @@ module VBlank
       def refuse_saved_not_true_or_false!(saved)
         return if [true, false].include?(saved)
 
-        raise PlainRuby::Refused, "`game_variables` takes `saved: false` or `saved: true`, and it was given " \
+        raise DSL::Refused, "`game_variables` takes `saved: false` or `saved: true`, and it was given " \
                                   "`saved: #{saved.inspect}`. If a save never keeps these variables, write `saved: " \
                                   "false`. To give `@saved` a name of its own, write `game_variables({ saved: " \
                                   "#{saved.inspect} })`.#{Messages::AuthorSource.at_author_line}"
@@ -128,7 +128,7 @@ module VBlank
         word = variable_name.to_s if variable_name.is_a?(Symbol) || variable_name.is_a?(String)
         return word.to_sym if word&.match?(/\A[a-z_][a-z0-9_]*\z/)
 
-        raise PlainRuby::Refused, "`game_variables` gives `#{label}` the variable name #{variable_name.inspect}. A variable " \
+        raise DSL::Refused, "`game_variables` gives `#{label}` the variable name #{variable_name.inspect}. A variable " \
                                   "name is a word of small letters, digits and `_`. To fix this, give a name like " \
                                   "`#{label.to_s.delete_prefix('@')}: :lit_state`." \
                                   "#{Messages::AuthorSource.at_author_line}"
@@ -156,7 +156,7 @@ module VBlank
       end
 
       def refuse_two_names!(label, before, now)
-        raise PlainRuby::Refused, "`game_variables` gives `#{label}` the variable name :#{now}, and an earlier line gave it " \
+        raise DSL::Refused, "`game_variables` gives `#{label}` the variable name :#{now}, and an earlier line gave it " \
                                   ":#{before}. To fix this, give it one name.#{Messages::AuthorSource.at_author_line}"
       end
 
@@ -164,7 +164,7 @@ module VBlank
         chosen.group_by { |_, name| name }.each do |name, pairs|
           next if pairs.length < 2
 
-          raise PlainRuby::Refused, "`game_variables` gives #{pairs.map { |label, _| "`#{label}`" }.join(' and ')} the same " \
+          raise DSL::Refused, "`game_variables` gives #{pairs.map { |label, _| "`#{label}`" }.join(' and ')} the same " \
                                     "variable name, :#{name}. To fix this, give each one a name of its own." \
                                     "#{Messages::AuthorSource.at_author_line}"
         end
@@ -182,7 +182,7 @@ module VBlank
       def unsaved_names_of(holder) = names_in_module(holder, constant: UNSAVED_NAMES_CONSTANT)
 
       def refuse_chosen_name_taken!(label, name)
-        raise PlainRuby::Refused, "`game_variables` gives `#{label}` the variable name :#{name}, and another variable of the " \
+        raise DSL::Refused, "`game_variables` gives `#{label}` the variable name :#{name}, and another variable of the " \
                                   "game has that name. To fix this, give `#{label}` a name that no other variable has." \
                                   "#{Messages::AuthorSource.at_author_line}"
       end
@@ -190,7 +190,7 @@ module VBlank
       # `:busy` as `:@busy`.
       def instance_variable_label(name)
         unless name.is_a?(Symbol) || name.is_a?(String)
-          raise PlainRuby::Refused, "`game_variables` takes the names of instance variables, like `game_variables :busy`. " \
+          raise DSL::Refused, "`game_variables` takes the names of instance variables, like `game_variables :busy`. " \
                                     "It was given #{name.inspect}.#{Messages::AuthorSource.at_author_line}"
         end
 
@@ -221,9 +221,17 @@ module VBlank
         end
       end
 
+      # +held+ in words: a String as it is written, any other object as "a Kind".
+      def object_words(held)
+        return held.inspect if held.is_a?(String)
+
+        kind = held.class.name.split("::").last
+        "#{kind.match?(/\A[AEIOU]/) ? 'an' : 'a'} #{kind}"
+      end
+
       def refuse_named_outside_class!(owner)
-        raise PlainRuby::Refused, "`game_variables` names the instance variables of a class, so it goes in the class's body. " \
-                                  "Here it is called on #{PlainRuby::Writes.object_words(owner)}. To fix this, move it to " \
+        raise DSL::Refused, "`game_variables` names the instance variables of a class, so it goes in the class's body. " \
+                                  "Here it is called on #{object_words(owner)}. To fix this, move it to " \
                                   "the line after `class`.#{Messages::AuthorSource.at_author_line}"
       end
     end

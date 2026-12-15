@@ -224,6 +224,7 @@ module VBlank
       @nil_flag_numbers = {} # the variable the compiler made beside a number that may be nil => that number's name
       @set_each_pass = Set.new # a local of per-frame code, on the plain Ruby compiler (Builder::SaveData)
       @game_variable_marks = DSL::GameVariables::BlockMarks.new
+      @part_variables = DSL::PartVariables.new
       @instance_variable_uses = DSL::PlainRuby::InstanceVariables::Uses.new(@game_variable_marks)
       @boolean_variables = {}   # the variables started with `true` or `false`
       @timer_seq = 0           # counts every/after timers, to name each one's hidden counter var
@@ -2209,14 +2210,14 @@ module VBlank
 
     def refuse_array_in_repeated_part!(name, keeper)
       if keeper
-        raise DSL::PlainRuby::Refused,
+        raise DSL::Refused,
               "This line makes a new object and keeps it in a `#{keeper}`, and its `initialize` makes the Array " \
               "`#{name}`. But the `#{keeper}` is made in code that runs every frame, so in Ruby a new `#{keeper}` " \
               "is made on every pass, and it makes and fills a new Array. To fix this, make the `#{keeper}` " \
               "above the game loop, or keep it in an instance variable too, like `@part ||= #{keeper}.new(...)`." \
               "#{Messages::AuthorSource.at_author_line}"
       end
-      raise DSL::PlainRuby::Refused,
+      raise DSL::Refused,
             "This line makes a new object in code that runs every frame, and its `initialize` makes the Array " \
             "`#{name}`. In Ruby each new object makes and fills its Array again. To fix this, make the object " \
             "above the game loop, or keep it in an instance variable, like `@part ||= Part.new(...)`, so it is " \
@@ -2289,6 +2290,9 @@ module VBlank
     # The instance variables the game names as game variables, and what game code did to the
     # others (DSL::PlainRuby::InstanceVariables::Uses).
     attr_reader :instance_variable_uses
+
+    # The game variables made for part instance variables, which a `var` line may not name again.
+    attr_reader :part_variables
 
     # What the game block's own `game_variables` lines name and mark: the names they give and the marks
     # `saved: false` sets (DSL::GameVariables::BlockMarks), read by both front ends.

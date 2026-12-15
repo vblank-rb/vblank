@@ -490,7 +490,7 @@ module VBlank
       LOW_LEVEL_TEST_OPERATORS.each_key do |word|
         class_eval <<~REFUSAL, __FILE__, __LINE__ + 1
           def #{word}(var_name = nil, operand = nil, *, &)
-            raise DSL::PlainRuby::Refused, low_level_test_message(:#{word}, var_name, operand)
+            raise DSL::Refused, low_level_test_message(:#{word}, var_name, operand)
           end
           private :#{word}
         REFUSAL

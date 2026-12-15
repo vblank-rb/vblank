@@ -142,14 +142,14 @@ module VBlank
 
       def write_place_between(background, col, row, kept, places, now)
         if places.one?
-          same = PlainRuby::Steps::GameTest.new(kept == places.first)
+          same = GameTest.new(kept == places.first)
           same.open_yes_side
           write_tiles(background, col, row, place_tiles.fetch(places.first), now)
           return same.close_side(nil)
         end
 
         lower, upper = places.each_slice(places.length.ceildiv(2)).to_a
-        which = PlainRuby::Steps::GameTest.new(kept < upper.first)
+        which = GameTest.new(kept < upper.first)
         which.open_yes_side
         write_place_between(background, col, row, kept, lower, now)
         which.close_side(nil)
@@ -197,7 +197,7 @@ module VBlank
         return write_from_run(background, col, row, kept, runs.first, now) if runs.one?
 
         lower, upper = runs.each_slice(runs.length.ceildiv(2)).to_a
-        which = PlainRuby::Steps::GameTest.new(kept < upper.first.first)
+        which = GameTest.new(kept < upper.first.first)
         which.open_yes_side
         write_run_between(background, col, row, kept, lower, now)
         which.close_side(nil)
@@ -219,7 +219,7 @@ module VBlank
         return write_if_equal(background, col, row, kept, words.first, now) if words.one?
 
         lower, upper = words.each_slice(words.length.ceildiv(2)).to_a
-        which = PlainRuby::Steps::GameTest.new(kept < upper.first)
+        which = GameTest.new(kept < upper.first)
         which.open_yes_side
         write_between(background, col, row, kept, lower, now)
         which.close_side(nil)
@@ -229,7 +229,7 @@ module VBlank
       end
 
       def write_if_equal(background, col, row, kept, word, now)
-        same = PlainRuby::Steps::GameTest.new(kept == word)
+        same = GameTest.new(kept == word)
         same.open_yes_side
         write_tiles(background, col, row, tiles_by_word.fetch(word), now)
         same.close_side(nil)

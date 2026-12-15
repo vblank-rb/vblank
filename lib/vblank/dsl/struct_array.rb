@@ -64,7 +64,7 @@ module VBlank
         drawing = StructSettings.drawing_of(kind)
         layer = drawing[:layer]
         drawing = drawing.except(:layer)
-        drawing = drawing.merge(facing: StructArray.turned_facing(builder, drawing[:facing])) if drawing[:facing]
+        drawing = drawing.merge(facing: StructSettings.turned_facing(builder, drawing[:facing])) if drawing[:facing]
         fields = kind.members.to_h { |member| [member, fraction_field?(member, declaration) ? 0.0 : 0] }
         name = builder.plain_array_list_name(*PlainRuby::Arrays.list_name_and_owner(owner, declaration))
         builder.record_collection_from_array(name, @local)
@@ -119,7 +119,7 @@ module VBlank
       # the walk's block, so the build says so first. A shift the build cannot see in the walk, in
       # a routine the walk calls, is still stopped as the game plays.
       private def refuse_push_after_shift_in_walk!
-        PlainRuby::Steps.refuse_game_code!("This line adds to `#{@local}` inside a walk of it, after a `shift` in " \
+        Refused.refuse_at_author_line!("This line adds to `#{@local}` inside a walk of it, after a `shift` in " \
                                            "the same walk. An item taken out inside a walk gives its place back " \
                                            "only when the walk ends, so a full `#{@local}` has no room for this " \
                                            "item. To fix this, add the new item after the walk.")
@@ -288,14 +288,14 @@ module VBlank
       end
 
       private def refuse_order_doing_something!
-        PlainRuby::Steps.refuse_game_code!("The `<=>` of #{kind_name}, or the block that compares its things, does more " \
+        Refused.refuse_at_author_line!("The `<=>` of #{kind_name}, or the block that compares its things, does more " \
                                            "than compare: it changes something. The game reads the order once, while " \
                                            "it builds, so the change would not happen on each comparison as in Ruby. " \
                                            "To fix this, compare fields only, and make the change outside.")
       end
 
       private def refuse_count!(verb, count)
-        PlainRuby::Steps.refuse_game_code!("`#{verb}(#{count})` gives an Array of things, and the game keeps no room " \
+        Refused.refuse_at_author_line!("`#{verb}(#{count})` gives an Array of things, and the game keeps no room " \
                                            "for a new Array. To fix this, sort `#{@local}` with `sort!` and walk the " \
                                            "first #{count} with `each_with_index`.")
       end
@@ -330,7 +330,7 @@ module VBlank
         refuse_other_array!(min)
         refuse_other_array!(max)
         unless min.equal?(max)
-          PlainRuby::Steps.refuse_game_code!("`clamp` on two different things stops Ruby with an error when the first " \
+          Refused.refuse_at_author_line!("`clamp` on two different things stops Ruby with an error when the first " \
                                              "comes after the second, and the game cannot know that while it builds. " \
                                              "To fix this, test the order yourself with `<` and `>`, and pick the " \
                                              "thing in each case.")
@@ -347,7 +347,7 @@ module VBlank
       def refuse_other_array!(other) # :nodoc:
         return if other.is_a?(Thing) && other.struct_array.equal?(self)
 
-        PlainRuby::Steps.refuse_game_code!("This line compares a thing of `#{@local}` with #{other.is_a?(Thing) ? 'a thing of another Array' : 'something that is not one of its things'}. " \
+        Refused.refuse_at_author_line!("This line compares a thing of `#{@local}` with #{other.is_a?(Thing) ? 'a thing of another Array' : 'something that is not one of its things'}. " \
                                            "The game compares things of one Array only. To fix this, compare their " \
                                            "fields: `a.y < b.y`.")
       end
@@ -375,18 +375,18 @@ module VBlank
 
       private def refuse_order_question_in_walk!
         if @walks_open.positive?
-          PlainRuby::Steps.refuse_game_code!("This line asks `#{@local}` for its smallest or biggest thing while a " \
+          Refused.refuse_at_author_line!("This line asks `#{@local}` for its smallest or biggest thing while a " \
                                              "walk of it is under way. To fix this, ask after the walk ends.")
         end
         return unless @builder.building_callable_routine?
 
-        PlainRuby::Steps.refuse_game_code!("This line asks `#{@local}` for its smallest or biggest thing in a routine. " \
+        Refused.refuse_at_author_line!("This line asks `#{@local}` for its smallest or biggest thing in a routine. " \
                                            "A walk of `#{@local}` can call the routine, and then the walk would lose " \
                                            "its place. To fix this, ask outside the routine, after the walk ends.")
       end
 
       private def refuse_no_order!
-        PlainRuby::Steps.refuse_game_code!("`#{@local}` holds #{kind_name} things, which have no order of their own. " \
+        Refused.refuse_at_author_line!("`#{@local}` holds #{kind_name} things, which have no order of their own. " \
                                            "To fix this, sort by one of their fields with `sort_by!`: " \
                                            "`#{@local}.sort_by! { |s| s.y }`, or give #{kind_name} a `<=>` that " \
                                            "compares its fields.")
@@ -445,7 +445,7 @@ module VBlank
       def method_missing(name, *, &) # :nodoc:
         return super unless [].respond_to?(name)
 
-        PlainRuby::Steps.refuse_game_code!("`#{@local}` is an Array of #{kind_name} that game code changes, so the " \
+        Refused.refuse_at_author_line!("`#{@local}` is an Array of #{kind_name} that game code changes, so the " \
                                            "game keeps it in a fixed number of slots. It does not answer `#{name}`. " \
                                            "It answers #{VERBS.map { |verb| "`#{verb}`" }.join(', ')}.")
       end
@@ -470,13 +470,13 @@ module VBlank
       # relink the chain the walk is following, and slots the walk took out but has not freed.
       def refuse_sort_in_walk!
         if @walks_open.positive?
-          PlainRuby::Steps.refuse_game_code!("This line sorts `#{@local}` while a walk of it is under way, and the " \
+          Refused.refuse_at_author_line!("This line sorts `#{@local}` while a walk of it is under way, and the " \
                                              "walk would lose its place. To fix this, sort `#{@local}` after the " \
                                              "walk ends.")
         end
         return unless @builder.building_callable_routine?
 
-        PlainRuby::Steps.refuse_game_code!("This line sorts `#{@local}` in a routine. A walk of `#{@local}` can call " \
+        Refused.refuse_at_author_line!("This line sorts `#{@local}` in a routine. A walk of `#{@local}` can call " \
                                            "the routine, and then the walk would lose its place. To fix this, sort " \
                                            "`#{@local}` outside the routine, after the walk ends.")
       end
@@ -514,28 +514,6 @@ module VBlank
         walked
       end
 
-      # The directions a thing faces and the pictures for each, those `drawn_as` leaves out made by
-      # turning their opposite's: facing left is facing right mirrored, facing down is facing up
-      # turned upside down, and the other way round. The build turns each picture, so a direction
-      # left out costs no art.
-      def self.turned_facing(builder, facing)
-        turns = { left: [:right, :mirror], right: [:left, :mirror], down: [:up, :upside_down], up: [:down, :upside_down] }
-        turned = turns.filter_map do |direction, (opposite, turn)|
-          next if facing.key?(direction) || !facing.key?(opposite)
-
-          [direction, turned_pictures(builder, facing[opposite], turn)]
-        end
-        facing.merge(turned.to_h)
-      end
-
-      # +pictures+, a picture's name or a list of them, each turned by +turn+, Builder#mirror or
-      # Builder#upside_down.
-      def self.turned_pictures(builder, pictures, turn)
-        return pictures.map { |picture| turned_pictures(builder, picture, turn) } if pictures.is_a?(Array)
-
-        turn == :mirror ? builder.mirror(pictures) : builder.upside_down(pictures)
-      end
-
       # The thing +instance+ is, as an object of the game's Struct.
       def walked(instance)
         thing = @walked.allocate
@@ -553,13 +531,13 @@ module VBlank
       def refuse_other_thing!(thing)
         return if thing.is_a?(@kind)
 
-        PlainRuby::Steps.refuse_game_code!("`#{@local}` keeps things made with `#{kind_name}.new`, and this line " \
+        Refused.refuse_at_author_line!("`#{@local}` keeps things made with `#{kind_name}.new`, and this line " \
                                            "puts #{thing.inspect} into it. To fix this, put a " \
                                            "`#{kind_name}.new(...)` into it.")
       end
 
       def refuse_field_with_no_value!(member)
-        PlainRuby::Steps.refuse_game_code!("This line puts a #{kind_name} into `#{@local}` with no value for " \
+        Refused.refuse_at_author_line!("This line puts a #{kind_name} into `#{@local}` with no value for " \
                                            "`#{member}`. A field the game keeps must hold a number. To fix this, " \
                                            "give `#{member}` a number in `#{kind_name}.new(...)`.")
       end
@@ -593,21 +571,21 @@ module VBlank
 
           kind = classes.find { |each_kind| !(each_kind.is_a?(Class) && each_kind < Struct) }
           fix = kind.is_a?(Class) && kind < Data ? "A `Data` thing cannot change its fields. Make it with `Struct.new`." : "Make it with `Struct.new`."
-          PlainRuby::Steps.refuse_game_code!("`#{local}` holds things made from #{kind.inspect}, which is not a Struct. " \
+          Refused.refuse_at_author_line!("`#{local}` holds things made from #{kind.inspect}, which is not a Struct. " \
                                              "An Array of things that game code changes holds Structs. To fix this: #{fix}")
         end
 
         def refuse_many_kinds!(local, classes)
           return if classes.one?
 
-          PlainRuby::Steps.refuse_game_code!("`#{local}` holds things of #{classes.length} kinds: " \
+          Refused.refuse_at_author_line!("`#{local}` holds things of #{classes.length} kinds: " \
                                              "#{classes.map(&:inspect).join(', ')}. An Array of things that game " \
                                              "code changes holds one kind. To fix this, keep each kind in an Array " \
                                              "of its own.")
         end
 
         def refuse_start!(local)
-          PlainRuby::Steps.refuse_game_code!("`#{local}` is an Array of Structs, and `Array.new` gives it a size or " \
+          Refused.refuse_at_author_line!("`#{local}` is an Array of Structs, and `Array.new` gives it a size or " \
                                              "a start. It starts empty. To fix this, write `Array.new(capacity: 8)`, " \
                                              "then put each thing in with `<<`.")
         end
@@ -616,7 +594,7 @@ module VBlank
           unknown = settings.keys - SETTINGS
           return if unknown.empty?
 
-          PlainRuby::Steps.refuse_game_code!("`Array.new` for `#{local}` does not take `#{unknown.first}:`. For an " \
+          Refused.refuse_at_author_line!("`Array.new` for `#{local}` does not take `#{unknown.first}:`. For an " \
                                              "Array of Structs it takes `capacity:` and `fast:`. A Struct's look and " \
                                              "its narrow fields go in its block: `drawn_as` and `narrow`.")
         end
@@ -624,7 +602,7 @@ module VBlank
         def refuse_no_capacity!(local, capacity)
           return if capacity.is_a?(Integer) && capacity.positive?
 
-          PlainRuby::Steps.refuse_game_code!("`#{local}` is an Array of Structs that game code changes. A console " \
+          Refused.refuse_at_author_line!("`#{local}` is an Array of Structs that game code changes. A console " \
                                              "keeps a fixed number of things, so the build must know how many. To fix this, write `#{local} = " \
                                              "Array.new(capacity: 8)` with a whole number or a constant.")
         end

@@ -227,7 +227,7 @@ module VBlank
       def hidden_variable_notes = @builder.hidden_variable_notes
 
       # The game variables kept in instance variables (see Diagnostics::InstanceVariableNumbers).
-      def instance_variable_numbers = @builder.instance_variable_uses.part_variable_notes
+      def instance_variable_numbers = @builder.part_variables.notes
 
       def variables_with_no_var_line = @builder.variables_with_no_var_line
 
