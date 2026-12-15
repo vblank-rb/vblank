@@ -217,6 +217,10 @@ module VBlank
 
         return assign_by_method(node, receiver, method, arguments) if assigning?(node, method)
 
+        if receiver.is_a?(Kinds::Made)
+          worked = worked_out_on_made(node, receiver, method, arguments, keywords)
+          return worked unless worked.equal?(NOT_KEPT)
+        end
         return walk_method(node, receiver, method, arguments, keywords) unless keepable_call?(node, receiver, arguments)
 
         mark = @builder.undo_mark
@@ -238,6 +242,48 @@ module VBlank
       end
 
       NOT_KEPT = Object.new.freeze
+
+      # The answer of +method+ called on +made+, an object the unpacking routine made, worked out in
+      # Ruby now, or NOT_KEPT. The routine runs once, so a method that sets nothing, and reads only
+      # constants and fields that hold plain values, gives the same answer each time. Ruby runs it
+      # on a stand-in object of the same class holding just those fields.
+      def worked_out_on_made(node, made, method, arguments, keywords)
+        return NOT_KEPT unless @builder.walking_unpacking_routine? && node.is_a?(Prism::CallNode)
+        return NOT_KEPT unless node.block.nil? && keywords.empty?
+        return NOT_KEPT if made.building? || made.in_room?
+        return NOT_KEPT unless arguments.all? { |given| plain_kept_value?(given) }
+
+        stand_in = stand_in_for(made)
+        found = Source.method_tree(method, called_at: place(node)) if method.source_location
+        return NOT_KEPT unless found && fields_plain?(found.node, stand_in)
+        return NOT_KEPT unless call_unchanging?(node, stand_in, method, arguments)
+
+        answer = Calls.apply(stand_in, method.name, arguments, keywords)
+        holdable_answer?(answer) ? answer : NOT_KEPT
+      rescue StandardError
+        NOT_KEPT # Ruby cannot run it on the stand-in, so the walk meets whatever it meets
+      end
+
+      # An object of +made+'s class holding the fields of +made+ that are plain values.
+      def stand_in_for(made)
+        stand_in = made.kind.allocate
+        made.fields.each do |name, held|
+          next unless name.start_with?("@") && plain_kept_value?(held)
+
+          Kernel.instance_method(:instance_variable_set).bind_call(stand_in, name, held)
+        end
+        stand_in
+      end
+
+      # Does the method at +definition+ read only fields that +stand_in+ holds?
+      def fields_plain?(definition, stand_in)
+        return false unless definition.is_a?(Prism::DefNode)
+
+        held = Kernel.instance_method(:instance_variable_defined?)
+        reads = RefusalRewrite.reads_of(definition)
+        read = RefusalRewrite.fields_read_through_calls(stand_in, reads)
+        !read.nil? && read.all? { |name| held.bind_call(stand_in, name) }
+      end
 
       # The kinds of Ruby value a setup field can hold that a kept call may answer.
       KEPT_VALUES = [Integer, Float, Symbol, String, NilClass, TrueClass, FalseClass].freeze

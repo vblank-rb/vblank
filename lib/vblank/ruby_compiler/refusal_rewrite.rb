@@ -432,6 +432,17 @@ module VBlank
         end
       end
 
+      # The fields of +receiver+ the method reads, itself or in a method of the same object it
+      # calls.
+      def self.fields_read_through_calls(receiver, reads)
+        fields = reads.fields.dup
+        reads.own_calls.uniq.each do |called|
+          reach = called_reads(receiver, called, {}, 0) or return nil
+          reach.each { |owner, field, _value| fields << field if owner.equal?(receiver) }
+        end
+        fields.uniq
+      end
+
       # An argument the call gives that is the same on every pass: a value written out, a field of
       # the object the method is called on (where the call is on that object), or keywords of
       # those.

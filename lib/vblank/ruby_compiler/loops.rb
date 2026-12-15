@@ -847,7 +847,10 @@ module VBlank
         return group_walk(node, receiver, block) if node.name == :group_by
 
         count = receiver.size
-        return map_by_loop(node, receiver, block) if node.name == :map && count > MOST_ROUNDS_WRITTEN_OUT
+        if node.name == :map && count > MOST_ROUNDS_WRITTEN_OUT
+          worked = map_worked_out(node, receiver, block) if @builder.walking_unpacking_routine?
+          return worked || map_by_loop(node, receiver, block)
+        end
 
         mark = @builder.statement_mark
         items = Array.new(count) do |at|
@@ -865,6 +868,28 @@ module VBlank
         when :to_h then hash_of_pairs(node, items)
         else make_array(node, items)
         end
+      end
+
+      # `items.map { |item| ... }` of more items than are written out, in an unpacking routine: the
+      # block walked once for each item all the same, since the routine runs once and a block that
+      # records nothing costs the console nothing however many items it walks. Nil, with the walk
+      # taken back, where the block records something or cannot be walked.
+      def map_worked_out(node, receiver, block)
+        undo = @builder.undo_mark
+        recorded = @builder.statement_mark
+        items = receiver.each_index.map do |at|
+          given = walked_item(node, receiver, at)
+          item = in_scope(block_locals(block, [given])) { block.body && value(block.body) }
+          refuse_array_item!(node, item, distinct: true, making: "`map`")
+          taken(item)
+        end
+        return make_array(node, items) unless @builder.recorded_since?(recorded)
+
+        @builder.undo_to(undo)
+        nil
+      rescue Refused
+        @builder.undo_to(undo)
+        nil
       end
 
       # `items.map { |item| ... }` of more items than are written out: the Array of what the block
