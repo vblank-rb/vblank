@@ -62,6 +62,15 @@ module VBlank
                         "one place for their counts (IR::ScratchSlots), so a game of many loops " \
                         "keeps few of them, on the direct page where there is room."
             },
+            emit_repeat: {
+              "GBC" => "The Color's processor notices when a subtraction gives nought. So where nothing reads a " \
+                       "repeat's turn number, the turns left are counted down, and each turn ends with a subtraction " \
+                       "and one jump, where counting up compares each byte of the count with the end (measured in " \
+                       "test_gbc_count_down_cost.rb). A repeat that only sets a grid of background tiles moves one " \
+                       "tile at a time through the copy of the map the game keeps in its own memory, without working " \
+                       "out each tile's address from its column and row. GBC::Lowering#emit_repeat hands every other " \
+                       "repeat to the shared writer."
+            },
             with_counter_held: {
               "Genesis" => "A 68000 instruction that counts or compares in a data register is a third of the time of " \
                            "the same on a place in work RAM, and a body that reads its index reads it for a quarter. " \

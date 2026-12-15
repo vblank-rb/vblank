@@ -231,7 +231,8 @@ class TestControlFlow < Minitest::Test
     assert_equal [[:label, "loop1"], [:statement, :set, :a], [:jump, "loop1"]], written
   end
 
-  # The four lowerings write these kinds here and nowhere else.
+  # The four lowerings write these kinds here and nowhere else, save one that
+  # ControlFlow::OWN_WAYS names with its reason.
   def test_every_cartridge_lowering_writes_its_loops_and_tests_here
     backends = VBlank::IR::Backends
     [backends::GBC, backends::SNES, backends::Genesis, backends::PS1].each do |console|
@@ -239,7 +240,10 @@ class TestControlFlow < Minitest::Test
 
       assert_includes lowering.ancestors, backends::ControlFlow, console.name
       assert_empty backends::ControlFlow::STATEMENT_KINDS - lowering::STATEMENT_KINDS, console.name
+      name = console.name.split("::").last
       %i[emit_if emit_loop emit_repeat emit_beat emit_case].each do |writer|
+        next if backends::ControlFlow::OWN_WAYS.fetch(writer, {}).key?(name)
+
         assert_equal backends::ControlFlow, lowering.instance_method(writer).owner, "#{console.name}##{writer}"
       end
     end
