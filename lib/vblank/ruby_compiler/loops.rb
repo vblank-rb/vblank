@@ -1629,10 +1629,12 @@ module VBlank
           answer.variable ? answer.variable.read : settled(kept, node)
         end
         return played.call if played?(count)
+        return rounds_of_one(node, block, rounds, receiver) if rounds_of_one?(block, count)
 
         long = count > MOST_ROUNDS_WRITTEN_OUT && !array_of_handles?(receiver) && !only_images?(block) &&
                !makes_sprites?(block) && !hash_of_variables?(receiver) &&
-               !(reads_walked_item?(node, block) && items_hold_arrays?(node, receiver))
+               !(reads_walked_item?(node, block) && items_hold_arrays?(node, receiver)) &&
+               !slot_named_by_round?(block, count)
         # A long walk that records nothing is written out: each round is worked out while building
         # (a count over records setup made, asked of constants), so the game runs none of it.
         # The first round that records a line takes the walk back, and the game runs a loop.
@@ -1647,6 +1649,83 @@ module VBlank
           end
           raise PlayedJump, @loops.last if long && worked_out_by_game_since?(written)
         end
+      end
+
+      # Does the block of a walk of +count+ rounds, in an unpacking routine, name a slot of the data
+      # pack by something from the round (`@pack[:"cell_#{at}"]`)? A loop the game runs cannot,
+      # since which slot a line writes is part of the program, so the walk is written out. Read
+      # from the block's tree before the walk starts: a loop compiled and taken back would leave
+      # the Arrays its lines change as ones the game changes.
+      def slot_named_by_round?(block, count)
+        return false unless count <= MOST_ROUNDS_WRITTEN_OUT_WHOLE && @builder.walking_unpacking_routine?
+        return false unless block.is_a?(Prism::BlockNode) && block.body && block.parameters
+
+        slot_named_in?(block.body, names_in(block.parameters))
+      end
+
+      # Is a slot looked up in +node+ by a name made from one of +names+, the locals that hold
+      # something of the round?
+      def slot_named_in?(node, names)
+        if node.is_a?(Prism::CallNode) && slot_lookup?(node) &&
+           node.arguments.arguments.any? { |given| reads_any?(given, names) }
+          return true
+        end
+
+        node.compact_child_nodes.any? { |child| slot_named_in?(child, names) }
+      end
+
+      def slot_lookup?(node)
+        return false unless node.name == :[] && node.arguments&.arguments&.size == 1
+
+        case node.receiver
+        when Prism::InstanceVariableReadNode then value(node.receiver).is_a?(Original::UnpackingSlots)
+        when Prism::LocalVariableReadNode
+          @scopes.any? { |scope| scope[node.receiver.name]&.value.is_a?(Original::UnpackingSlots) }
+        else false
+        end
+      end
+
+      # Is the walk of +count+ rounds whose block is +block+ one that names a slot by its round and
+      # has a `next` and no `break`? A test the game makes can decide the `next`, which a round
+      # written out cannot do by itself.
+      def rounds_of_one?(block, count)
+        count > MOST_ROUNDS_WRITTEN_OUT && slot_named_by_round?(block, count) &&
+          jump_in?(block.body, Prism::NextNode) && !jump_in?(block.body, Prism::BreakNode)
+      end
+
+      def jump_in?(node, kind) = node.is_a?(kind) || node.compact_child_nodes.any? { |child| jump_in?(child, kind) }
+
+      # Writes out the walk of +rounds+ at +node+ with each round, its item and number known, as a
+      # loop the game goes round once, so a `next` in it ends that round. Gives +receiver+, as the
+      # walk does.
+      def rounds_of_one(node, block, rounds, receiver)
+        kept = taken(receiver)
+        promote_written!(node, block)
+        rounds.count.times do |at|
+          @builder.repeat(1) do |_once|
+            in_played_loop(Answer.new(refusal: NO_LOOP_VALUE), runs_once: true) do
+              gated_round(rounds, at) { in_scope(block_locals(block, round_values(block, rounds, at))) { statement(block.body) } }
+            end
+          end
+        end
+        settled(kept, node)
+      end
+
+      # The names of the locals that +parameters+, a block's or a method's, declare.
+      def names_in(parameters)
+        return [:it] if parameters.is_a?(Prism::ItParametersNode)
+
+        found = []
+        found << parameters.name if parameters.respond_to?(:name) && parameters.name
+        parameters.compact_child_nodes.each { |child| found.concat(names_in(child)) }
+        found
+      end
+
+      def reads_any?(node, names)
+        return true if node.is_a?(Prism::LocalVariableReadNode) && names.include?(node.name)
+        return true if node.is_a?(Prism::ItLocalVariableReadNode)
+
+        node.compact_child_nodes.any? { |child| reads_any?(child, names) }
       end
 
       # Is +receiver+ an Array with an Array among its items, or a Hash with an Array among its keys

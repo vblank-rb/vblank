@@ -796,7 +796,10 @@ end
   `repeat(n) { |i| ... }` makes that loop at any count. On the compiler, a walk of more than 64 items
   that hold Arrays (`[[x, y], ...]`, a Hash with `[x, y]` keys) is written out up to 4096 rounds, since
   the loop would read them from a table and a table holds no Array (`Loops#items_hold_arrays?`); with a
-  `break` or `next` the game decides it is refused. A loop with a
+  `break` or `next` the game decides it is refused. In a data pack's unpacking routine, a walk of more
+  than 64 rounds whose block names a slot by the round (`pack[:"voice_#{at}"]`, written in the block
+  itself) is written out too, up to 4096 rounds, and with a `next` each round is a loop of one, so a
+  `next` the game decides ends that round (`Loops#slot_named_by_round?`). A loop with a
   `break` or `next` is written out. A step
   the game works out and `map` of a range that ends at a game number are built (`test_loop_forms.rb`).
 - `.each`, `.map` and the rest on something written in the source (a literal, a constant, a range of
