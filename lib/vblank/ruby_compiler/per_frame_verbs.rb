@@ -1191,12 +1191,26 @@ module VBlank
       end
 
       # +value+ with each Symbol of +names+ (the variables a call made) put as `own_0`, `own_1`, in
-      # the order each is first met. A Hash and an Array are copied, and counted by the names
-      # given a number so far, which is kept in +names+ under no Symbol a game writes: `nil`.
+      # the order each is first met, and counted by the names given a number so far, which is kept
+      # in +names+ under no Symbol a game writes: `nil`. A Hash or Array that holds no name to put
+      # is given back as it is, and one that holds some is copied with them put: a copy of all of
+      # it was most of what this cost.
       def renamed_in(value, names)
         case value
-        when Hash then value.transform_values { |each_value| renamed_in(each_value, names) }
-        when Array then value.map { |each_value| renamed_in(each_value, names) }
+        when Hash
+          changed = nil
+          value.each do |key, each_value|
+            renamed = renamed_in(each_value, names)
+            (changed ||= value.dup)[key] = renamed unless renamed.equal?(each_value)
+          end
+          changed || value
+        when Array
+          changed = nil
+          value.each_with_index do |each_value, at|
+            renamed = renamed_in(each_value, names)
+            (changed ||= value.dup)[at] = renamed unless renamed.equal?(each_value)
+          end
+          changed || value
         when Symbol
           return value unless names.key?(value)
 
