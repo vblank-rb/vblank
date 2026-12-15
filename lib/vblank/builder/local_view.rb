@@ -144,6 +144,10 @@ module VBlank
       # Raises when the player number is used anywhere but in a view: once the whole game is built,
       # since a number kept in a Ruby variable can be used a long way from the block that made it.
       def refuse_local_player_outside_views!
+        # A program that never asks for the player number has nothing to look for. Most games ask
+        # for none, and the search below makes arrays for every node it passes.
+        return unless @program.walk.any? { |node| node.kind == :local_player }
+
         views = @view_statements.to_set(&:object_id)
         outside = outside_of_views(@program, views).first
         return unless outside

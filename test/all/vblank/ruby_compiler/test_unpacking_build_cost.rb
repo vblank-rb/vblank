@@ -39,6 +39,28 @@ class TestUnpackingBuildCost < Minitest::Test
     exit!(0)
   SCRIPT
 
+  # Builds the routine once to warm what is made once, then again, and prints the objects the second
+  # build made.
+  COUNT_OBJECTS_MADE = <<~SCRIPT
+    require "vblank"
+    require "vblank/testing"
+    require "vblank/testing/in_ractors"
+    require "unpacking_cost_routine"
+    UnpackingCostRoutine::Build.new.unpacking
+    GC.start
+    GC.disable
+    before = GC.stat(:total_allocated_objects)
+    UnpackingCostRoutine::Build.new.unpacking
+    puts GC.stat(:total_allocated_objects) - before
+    $stdout.flush
+    exit!(0)
+  SCRIPT
+
+  # The objects a build of the routine makes. Measured at 363,000 when every build searched the
+  # whole program for the player number of a machine that no game line asks for, and 336,400 when
+  # it does not; the budget leaves room for a little more than that.
+  OBJECTS_MADE_AT_MOST = 345_000
+
   # The Hashes a routine made of its own keeps alive until the build ends. Measured at 508 each when
   # the build kept the whole tree of what the routine holds (to tell a second call that builds the
   # same code from a new one), and 46 when it keeps a digest of it.
@@ -54,5 +76,12 @@ class TestUnpackingBuildCost < Minitest::Test
     kept_each = (alive.last - alive.first) / (alive.length - 1)
 
     assert_operator kept_each, :<=, HASHES_KEPT_PER_ROUTINE_AT_MOST
+  end
+
+  def test_a_build_makes_no_more_objects_than_its_work_needs
+    output, status = Open3.capture2e(RUBY, "-I", LIB, "-I", TESTS, "-e", COUNT_OBJECTS_MADE)
+
+    assert_predicate status, :success?, output
+    assert_operator output.lines.last.to_i, :<=, OBJECTS_MADE_AT_MOST
   end
 end
