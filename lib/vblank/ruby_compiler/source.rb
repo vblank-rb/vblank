@@ -259,10 +259,46 @@ module VBlank
         kept = files[file]
         return kept.last if kept&.first == changed
 
-        program = Prism.parse_file(file).value
+        program = parsed_program(file)
         openings = collect_openings(program, [], [], Hash.new { |all, line| all[line] = [] })
         files[file] = [changed, using_line(program), openings]
         openings
+      end
+
+      # The tree of +file+, parsed once per Ractor and again when the file changed since. Every
+      # question about a file's tree goes through here, so a build that asks many of one file
+      # reads it from the disk and parses it once.
+      def parsed_program(file)
+        programs = (Ractor.current[:ruby_compiler_parsed_programs] ||= {})
+        changed = changed_at(file)
+        kept = programs[file]
+        return kept.last if kept&.first == changed
+
+        program = Prism.parse_file(file).value
+        programs[file] = [changed, program]
+        program
+      end
+
+      # The `attr_reader` and `attr_accessor` calls of +file+ by the line they start on, in tree
+      # order: Ruby gives such a method the line of the call that made it.
+      def attribute_calls_by_line(file)
+        found = (Ractor.current[:ruby_compiler_attribute_calls] ||= {})
+        changed = changed_at(file)
+        kept = found[file]
+        return kept.last if kept&.first == changed
+
+        calls = Hash.new { |all, line| all[line] = [] }
+        queue = [parsed_program(file)]
+        until queue.empty?
+          node = queue.pop
+          if node.is_a?(Prism::CallNode) && %i[attr_reader attr_accessor].include?(node.name)
+            calls[node.location.start_line] << node
+          end
+          queue.concat(node.compact_child_nodes.reverse)
+        end
+        calls.default_proc = nil
+        found[file] = [changed, calls]
+        calls
       end
 
       # Calls that ask their ends `<=>` for a reason of their own, so a Range on their line is not
@@ -280,7 +316,7 @@ module VBlank
         kept = parsed[file]
         return kept.last.include?(lineno) if kept&.first == changed
 
-        lines = range_lines(Prism.parse_file(file).value)
+        lines = range_lines(parsed_program(file))
         parsed[file] = [changed, lines]
         lines.include?(lineno)
       end

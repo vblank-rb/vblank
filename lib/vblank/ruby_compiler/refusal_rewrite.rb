@@ -308,7 +308,7 @@ module VBlank
                       inside.location.end_offset == definition.location.end_offset)
           node.compact_child_nodes.each { |child| walk.call(child, inside) }
         end
-        walk.call(Prism.parse_file(path).value, nil)
+        walk.call(Source.parsed_program(path), nil)
         found
       end
 
@@ -321,7 +321,7 @@ module VBlank
       # The classes and modules +definition+ is written inside, the innermost first, as Ruby's
       # Module.nesting gives them there: `class A::B` puts only A::B in it, not A.
       def self.lexical_scopes(definition, file)
-        names = enclosing_names(Prism.parse_file(file).value, definition.location.start_offset)
+        names = enclosing_names(Source.parsed_program(file), definition.location.start_offset)
         names.each_with_object([]) do |name, scopes|
           inner = resolve_constant(name, scopes, Object)
           break scopes unless inner.is_a?(Module)
@@ -660,19 +660,16 @@ module VBlank
         path, line = location
         return unless File.file?(path)
 
-        tree = Prism.parse_file(path).value
-        found = nil
-        each_node(tree) do |node|
-          found ||= node if node.is_a?(Prism::DefNode) && node.name == name &&
-                            node.location.start_line == line
-          if node.is_a?(Prism::CallNode) && %i[attr_reader attr_accessor].include?(node.name) &&
-             node.location.start_line == line && node.arguments&.arguments&.any? do |arg|
-               arg.is_a?(Prism::SymbolNode) && arg.unescaped == name.to_s
-             end
-            found ||= :"@#{name}"
-          end
+        # Only what starts on the line Ruby gives is looked at, from what the file's one parse
+        # holds.
+        defined = Source.openings_by_line(path).fetch(line, []).map(&:node)
+                        .find { |node| node.is_a?(Prism::DefNode) && node.name == name }
+        return defined if defined
+
+        made_by_attribute = Source.attribute_calls_by_line(path).fetch(line, []).any? do |call|
+          call.arguments&.arguments&.any? { |arg| arg.is_a?(Prism::SymbolNode) && arg.unescaped == name.to_s }
         end
-        found
+        :"@#{name}" if made_by_attribute
       rescue NameError
         nil
       end

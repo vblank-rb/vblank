@@ -682,7 +682,10 @@ module VBlank
     end
 
     def declared_list_node(name)
-      (@program.walk.to_a + @boot_inits).find { |node| node.kind == :list_new && node.name == name }
+      declares = ->(node) { node.kind == :list_new && node.name == name }
+      # Stops at the first match: a list is declared near the start, and the whole tree is walked
+      # only for a name that is no list.
+      @program.walk.find(&declares) || @boot_inits.find(&declares)
     end
 
     def refuse_unfit_table_copy!(list, made, table, count, at)
