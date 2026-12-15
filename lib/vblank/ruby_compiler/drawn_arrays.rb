@@ -40,7 +40,7 @@ module VBlank
           builder.record_at_boot do
             # Facing left is facing right mirrored, as the old front end's Array of Structs turns it.
             drawing = drawing.merge(facing: DSL::StructArray.turned_facing(builder, drawing[:facing])) if drawing[:facing]
-            builder.declare_pool(name, fields, capacity: capacity, on_full: :stop, widths: widths, struct_fields: true, mixed_places: @room.tag_fields_of_drawn_places, **drawing)
+            builder.declare_pool(name, fields, capacity: capacity, on_full: :stop, widths: widths, struct_fields: true, **drawing)
           end
         end
         # A block of VBlank's own, which records itself (RubyCompiler.records_itself?).
@@ -129,6 +129,15 @@ module VBlank
       # (Kinds::Mixed)?
       def mixed?(name) = @mixed.include?(name)
 
+      # Is the field +name+ one a thing is drawn at (x and y) that holds whole numbers beside
+      # fractions? The pool keeps it as a fraction, so the picture, the box and the moves of a
+      # thing all read its whole part as they do for any fraction, and the byte beside it says
+      # which kind the game gave.
+      def mixed_place?(name) = mixed?(name) && %i[x y].include?(name)
+
+      # Does the pool's list of the field +name+ hold fractions?
+      def holds_fraction?(name) = (@fractions.include?(name) && !mixed?(name)) || mixed_place?(name)
+
       # The pool's field that holds the byte beside the field +name+, which keeps each number as
       # given.
       def tag_field(name)
@@ -141,15 +150,10 @@ module VBlank
       # Struct's own, and a byte beside each that keeps whole numbers and fractions as given (a
       # whole number to start with).
       def declared_fields
-        own = @kind.members.to_h { |member| [member, field_kinds.fetch(member) == :fraction ? 0.0 : 0] }
+        own = @kind.members.to_h { |member| [member, holds_fraction?(member) ? 0.0 : 0] }
         tags = @kind.members.select { |member| mixed?(member) }.to_h { |member| [tag_field(member), Kinds::Mixed::NUMBER] }
         own.merge(tags)
       end
-
-      # The byte beside each of the places a thing is drawn at (x and y) that keeps whole numbers
-      # and fractions as given, which the pool reads to draw at the whole part of a fraction
-      # (DSL::Pool).
-      def tag_fields_of_drawn_places = %i[x y].select { |member| mixed?(member) }.to_h { |member| [member, [tag_field(member), Kinds::Mixed::FRACTION]] }
 
       # The width of the bytes beside the fields that keep each number as given.
       def tag_widths = @kind.members.select { |member| mixed?(member) }.to_h { |member| [tag_field(member), :byte] }
@@ -210,9 +214,11 @@ module VBlank
                          fix: "To fix this, take `narrow #{name}:` off the Struct, or give `#{name}` one kind of number each time.")
       end
 
-      # +value+, a whole number or a fraction or a place that holds either, as the field +name+ that keeps each as given
-      # holds it: the number, a fraction's raw number.
+      # +value+, a whole number or a fraction or a place that holds either, as the field +name+ that
+      # keeps each as given holds it: the number as given, a fraction's raw number; for a place a
+      # thing is drawn at, the fraction the pool keeps it as (#mixed_place?).
       private def mixed_number(name, value, place)
+        return fixed_place_number(value, place) if mixed_place?(name)
         return value.handle if value.is_a?(Kinds::Mixed) && value.fraction? && !value.nilable? && !value.words? && !value.symbol?
         return DSL::Fraction.scale(value, DSL::Fraction::DEFAULT_BITS) if value.is_a?(Float)
 
@@ -227,6 +233,41 @@ module VBlank
 
         raise Refused.not_built_yet(place, "A field `#{name}` of #{kind_words} drawn as a sprite that holds whole numbers and fractions, then is given " \
                                            "#{Kinds::Variable::KIND_WORDS.fetch(Kinds.of(value)) { Kinds::Variable.class_words(value) }},")
+      end
+
+      # +value+, a whole number or a fraction or a place that holds either, as a fraction of the pool's own
+      # number of bits, which is what the list of a place a thing is drawn at holds.
+      private def fixed_place_number(value, place)
+        bits = DSL::Fraction::DEFAULT_BITS
+        if value.is_a?(Kinds::Mixed) && value.fraction? && !value.nilable? && !value.words? && !value.symbol?
+          return fixed_from_mixed(value, bits)
+        end
+        return value if value.is_a?(Float) || value.is_a?(Integer)
+
+        if value.is_a?(DSL::Value) && value.fraction?
+          return value if value.fraction_bits == bits
+
+          raise Refused.not_built_yet(place, "A fraction of #{value.fraction_bits} bits beside a whole number in one place,")
+        end
+        return whole_as_fixed(value, bits) if Kinds.of(value) == :number && !value.nil? && !Kinds::Variable.object?(value)
+
+        raise Refused.not_built_yet(place, "A field of #{kind_words} drawn as a sprite that holds whole numbers and fractions, then is given " \
+                                           "#{Kinds::Variable::KIND_WORDS.fetch(Kinds.of(value)) { Kinds::Variable.class_words(value) }},")
+      end
+
+      # The whole number +value+ as the fraction of +bits+ bits that has its value.
+      private def whole_as_fixed(value, bits)
+        DSL::Value.new(@builder, IR::Build.binop(:*, DSL::Value.node_for(value), IR::Build.int(1 << bits)), fraction_bits: bits)
+      end
+
+      # +mixed+, a place that holds a whole number or a fraction's raw number as its byte says, as a fraction.
+      private def fixed_from_mixed(mixed, bits)
+        fixed = @builder.hidden_variable(:drawn_place, like: 0.0)
+        (mixed.tag == Kinds::Mixed::FRACTION).record_branch do
+          fixed.store!(DSL::Value.new(@builder, mixed.handle.node, fraction_bits: bits))
+        end
+        (mixed.tag != Kinds::Mixed::FRACTION).record_branch { fixed.store!(whole_as_fixed(mixed.handle, bits)) }
+        fixed
       end
 
       # The byte beside a field that keeps each number as given, for +value+ written into it.
@@ -275,6 +316,7 @@ module VBlank
       private def read_mixed(name, slot)
         slot = stepped(:slot, slot)
         number, tag = held_by(slot) ? kept_mixed_read(held_by(slot), name, slot) : mixed_lists_read(name, slot)
+        number = number_of_fixed(number, tag) if mixed_place?(name)
         number.discard!
         tag.discard!
         Kinds::Mixed.new(@builder, number, tag, fraction: true)
@@ -283,6 +325,17 @@ module VBlank
       private def mixed_lists_read(name, slot)
         node = DSL::Value.node_for(slot)
         [@pool.field_ref_at_node(name, node), @pool.field_ref_at_node(tag_field(name), node)]
+      end
+
+      # +fixed+, what the pool keeps of a place a thing is drawn at, as the number the game gave: the
+      # whole number a whole one was kept as, or the fraction's raw number, as the byte +tag+ says.
+      private def number_of_fixed(fixed, tag)
+        number = @builder.hidden_variable(:drawn_place_number)
+        (tag == Kinds::Mixed::FRACTION).record_branch { number.store!(DSL::Value.new(@builder, fixed.node)) }
+        (tag != Kinds::Mixed::FRACTION).record_branch do
+          number.store!(DSL::Value.new(@builder, IR::Build.shift_right(fixed.node, DSL::Fraction::DEFAULT_BITS)))
+        end
+        number
       end
 
       # +number+, a slot's number read more than once, kept in a variable where it is worked out.
@@ -346,7 +399,7 @@ module VBlank
       private def make_removed_room
         rows = @builder.compiled_places.pool_removed_rows(@pool.name)
         @removed_room = pool_members.to_h do |member|
-          fraction = field_kinds.fetch(member, nil) == :fraction
+          fraction = holds_fraction?(member)
           list = nil
           @builder.record_at_boot do
             list = @builder.declare_list(@pool.part_name(:"gone_#{member}"), capacity: rows, holds: (0.0 if fraction),
@@ -392,7 +445,7 @@ module VBlank
       # Field +name+ of the thing the place +slot+ holds: its copy where the thing was taken out,
       # and the pool's list where it was not.
       private def kept_field_read(room, name, slot)
-        answer = @builder.hidden_variable(:kept_field, like: (0.0 if field_kinds.fetch(name, nil) == :fraction))
+        answer = @builder.hidden_variable(:kept_field, like: (0.0 if holds_fraction?(name)))
         (slot >= @pool.capacity).record_branch { answer.store!(room.fetch(name)[slot - @pool.capacity]) }
         (slot < @pool.capacity).record_branch { answer.store!(@pool.field_ref_at_node(name, DSL::Value.node_for(slot))) }
         answer

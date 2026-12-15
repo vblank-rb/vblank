@@ -61,12 +61,9 @@ module VBlank
       #   [x, y, w, h] relative to an instance's top-left, from the image (nil = no size)
       # @param on_full [Symbol] what spawn does when there's no free slot — :drop (ignore
       #   it, a safe no-op), :recycle_oldest (reuse the longest-lived instance) or :stop (stop the game)
-      # @param mixed_places [Hash{Symbol=>Array}] for x or y kept as a whole number or as a
-      #   fraction's raw number as each thing was given it: the field of the byte beside it that
-      #   says which, and what the byte holds for a fraction (RubyCompiler::PoolRoom)
       # @param art [Builder::Composition::PoolArt, nil] what the instances look like — the
       #   pictures they can show and how a slot picks one (nil for a pure-data pool)
-      def initialize(builder, name, fields, capacity, image: nil, hitbox: nil, on_full: :drop, art: nil, mixed_places: {})
+      def initialize(builder, name, fields, capacity, image: nil, hitbox: nil, on_full: :drop, art: nil)
         @builder = builder
         @name = name
         @fields = fields
@@ -75,7 +72,6 @@ module VBlank
         @hitbox = hitbox
         @on_full = on_full
         @art = art
-        @mixed_places = mixed_places
         @fast = nil
         # A field declared with a NAME — `state: :idle` — holds one of a set of them, exactly as
         # a variable declared with one does, and each instance keeps its own. The set belongs to
@@ -281,7 +277,9 @@ module VBlank
       # during a walk that a save was made in the middle of — and is passed over.
       def stacking_nodes # :nodoc:
         at = -> { Build.var_ref(stacking_cursor_var) }
-        copies = stacked_parts.flat_map { |part| copy_into_stack(part, at) }
+        copies = stacked_parts.map do |part|
+          Build.list_set(stacked_list(part), Build.var_ref(stacked_var), part_of_slot(part, at))
+        end
         live = Build.binop(:==, Build.list_get(active_list, at.call), Build.int(1))
         [Build.set(stacked_var, Build.int(0)),
          Build.set(stacking_cursor_var, Build.var_ref(head_var)),
@@ -289,21 +287,6 @@ module VBlank
                       Build.if_(live, *copies, Build.add(stacked_var, Build.int(1))),
                       Build.set(stacking_cursor_var, Build.list_get(next_list, at.call)),
                       stop_when: Build.binop(:==, at.call, Build.int(NONE)))]
-      end
-
-      # The statements that copy one part of the thing in the slot +at+ gives into the entry being
-      # made. A place that keeps each number as it was given is the whole number, or the whole part
-      # of a fraction's raw number where the byte beside it says it is one.
-      private def copy_into_stack(part, at)
-        entry = Build.var_ref(stacked_var)
-        tag_field, fraction_tag = @mixed_places[part]
-        return [Build.list_set(stacked_list(part), entry, part_of_slot(part, at))] unless tag_field
-
-        read = Build.list_get(field_list(part), at.call)
-        fraction = Build.binop(:==, Build.list_get(field_list(tag_field), at.call), Build.int(fraction_tag))
-        [Build.list_set(stacked_list(part), entry, read),
-         Build.if_(fraction, Build.list_set(stacked_list(part), Build.var_ref(stacked_var),
-                                            Build.shift_right(Build.list_get(field_list(part), at.call), Fraction::DEFAULT_BITS)))]
       end
 
       # One part of the thing in the slot +at+ gives, read from the pool's own lists. +at+ is

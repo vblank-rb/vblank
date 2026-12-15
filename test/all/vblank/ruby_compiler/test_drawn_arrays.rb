@@ -700,6 +700,79 @@ class TestDrawnArrays < Minitest::Test
     end
   end
 
+  # The verbs a thing has read a place that holds whole numbers beside fractions by its whole part,
+  # as they do for one that only holds fractions: its edges, its box against a sprite's, and its
+  # moves.
+  def test_a_thing_whose_x_holds_a_whole_number_then_a_fraction_keeps_its_edges
+    columns = columns_of_floater_after(6) do |floaters, n|
+      floaters << DrawnFloater.new(100, 40.0, 0.0) if floaters.empty? && n == 1
+      floaters.each { |floater| floater.x = 100.5 if n == 2 }
+      floaters.delete_if(&:off_screen?)
+    end
+    assert_equal 100, columns.first, "the floater is still on the screen, at its whole part"
+  end
+
+  def test_a_thing_whose_x_holds_a_whole_number_then_a_fraction_moves_by_whole_steps
+    columns = columns_of_floater_after(6) do |floaters, n|
+      floaters << DrawnFloater.new(10, 40.0, 0.0) if floaters.empty?
+      floaters.each do |floater|
+        floater.x = 100.5 if n == 2
+        floater.move :right, by: 4 if n == 3
+      end
+    end
+    assert_equal 104, columns.first
+  end
+
+  def test_a_thing_whose_x_holds_a_whole_number_then_a_fraction_clamps_to_the_screen
+    columns = columns_of_floater_after(6) do |floaters, n|
+      floaters << DrawnFloater.new(10, 40.0, 0.0) if floaters.empty?
+      floaters.each do |floater|
+        floater.x = 300.5 if n == 2
+        floater.clamp_to_screen
+      end
+    end
+    assert_equal 232, columns.first
+  end
+
+  # A sprite's box against a thing's whose x was a whole number and then a fraction answers as it
+  # does where x only ever held fractions.
+  def test_a_sprite_asks_its_box_against_a_thing_whose_x_holds_a_whole_number_then_a_fraction
+    hits_for = lambda do |first|
+      program = built_program(:compiled) do
+        post = TestDrawnArrays.drawn_screen(self)
+        walkers = Array.new(capacity: 2)
+        hits = 0
+        n = 0
+        game_loop do
+          n += 1
+          walkers << DrawnWalker.new(first, 130, 0) if walkers.empty?
+          walkers.each { |walker| walker.x = 60.5 if n == 2 }
+          walkers.each { |walker| hits += 1 if post.overlaps?(walker) }
+        end
+      end
+      game_player.run(program, frames: 6)[:hits]
+    end
+    assert_operator hits_for.call(200.0), :>, 0
+    assert_equal hits_for.call(200.0), hits_for.call(200)
+  end
+
+  # The first columns of the white floater after +frames+, which +block+ plays with the Array and
+  # the pass.
+  def columns_of_floater_after(frames, &block)
+    program = built_program(:compiled) do
+      TestDrawnArrays.drawn_screen(self)
+      floaters = Array.new(capacity: 2)
+      n = 0
+      game_loop do
+        n += 1
+        block.call(floaters, n)
+      end
+    end
+    screen = game_player.run(program, frames: frames).screen
+    white = VBlank::Graphics::Color.resolve(:white)
+    (0...240).select { |x| screen.pixel(x, 44) == white }
+  end
+
   # A place below nought with a fraction is drawn in the pixel it falls in: -0.5 is in the pixel at -1, so an 8-row
   # picture shows its rows down to 6, not 7.
   def test_a_thing_at_a_fraction_below_nought_is_drawn_in_the_pixel_it_falls_in

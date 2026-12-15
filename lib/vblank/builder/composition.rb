@@ -122,7 +122,7 @@ module VBlank
       # field through the field's own handle, never as a method of Pool::Instance, so a field may
       # share a name with one of those too (`index`, `left`), as a Struct member may in Ruby.
       def declare_pool(name, fields, capacity:, image: nil, facing: nil, frames: nil, rate: nil,  # :nodoc:
-                       on_full: :drop, widths: {}, fast: nil, layout: nil, struct_fields: false, mixed_places: {})
+                       on_full: :drop, widths: {}, fast: nil, layout: nil, struct_fields: false)
         validate_pool!(name, capacity, fields, struct_fields: struct_fields)
         validate_on_full!(name, on_full)
         validate_pool_widths!(name, fields, widths)
@@ -132,7 +132,7 @@ module VBlank
         refuse_field_spelled_as_pool_word!(name, facing: facing, frames: frames, rate: rate, fast: fast)
         art = pool_art!(name, image: image, facing: facing, frames: frames, rate: rate, fields: fields)
         handle = DSL::Pool.new(self, name, fields, capacity, image: image, hitbox: art&.hitbox, on_full: on_full,
-                                                        art: art, mixed_places: mixed_places)
+                                                        art: art)
         note_made_in_part(name) # what a part's `initialize` puts in goes in once (Builder#once_for_part)
         # A pool too big to share the quick memory is kept out of it, as though the game had
         # set `fast: false` — unless it set `fast: true`, which is then a friendly error.
