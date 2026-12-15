@@ -261,6 +261,75 @@ class SceneKeptSelfNever < VBlank::Scene
   def value = @held.n
 end
 
+# A class that stores itself into the very place a memo fills: a second way into the same place
+# makes the store no proof that the object was made there.
+class KeptSameSlot
+  attr_accessor :n
+
+  def initialize
+    @n = 0
+    Thread.current[:kept_same] = self
+  end
+end
+
+class KeptByNameMemo
+  @by_name = {}
+
+  class << self
+    attr_reader :by_name
+  end
+
+  attr_accessor :n
+
+  def self.named(name) = by_name[name] ||= new(name)
+  def self.forget = @by_name.clear
+
+  def initialize(name)
+    @n = 0
+    KeptByNameMemo.by_name[name] = self
+  end
+end
+
+class KeptGlobalSelf
+  attr_accessor :n
+
+  def self.current = $kept_cur ||= new
+
+  def initialize
+    @n = 0
+    $kept_cur = self
+  end
+end
+
+# A memo filled inside a Hash a slot holds, which the slot itself does not show as changed.
+module KeptNestedMemo
+  def self.count = Thread.current[:kept_cache][:inner][:t] ||= KeptCount.new
+end
+
+class SceneKeptSameSlot < VBlank::Scene
+  def initialize = @held = Thread.current[:kept_same] ||= KeptSameSlot.new
+  def update = @held.n += 1
+  def value = @held.n
+end
+
+class SceneKeptByNameMemo < VBlank::Scene
+  def initialize = @held = KeptByNameMemo.named(:boss)
+  def update = @held.n += 1
+  def value = @held.n
+end
+
+class SceneKeptGlobalSelf < VBlank::Scene
+  def initialize = @held = KeptGlobalSelf.current
+  def update = @held.n += 1
+  def value = @held.n
+end
+
+class SceneKeptNestedHash < VBlank::Scene
+  def initialize = @held = KeptNestedMemo.count
+  def update = @held.n += 1
+  def value = @held.n
+end
+
 # A helper the game reads and never changes, which the class keeps as a memo.
 class KeptTable
   attr_reader :rows
@@ -738,6 +807,79 @@ class TestStartOverKeptInAClass < Minitest::Test
   def test_a_memo_whose_class_stores_self_under_a_condition_that_never_holds_is_refused
     assert_equal 4, ruby_answers(4, %i[m], &SELF_NEVER_GAME).fetch(:m)
     refused("self under a condition", /of an object kept in the thread's `:kept_self_never`/, on: :compiled, &SELF_NEVER_GAME)
+  end
+
+  SAME_SLOT_GAME = proc do
+    Thread.current[:kept_same] = nil
+    k = m = 0
+    part :play
+    owner = scene SceneKeptSameSlot
+    game_loop do
+      k += 1
+      owner.update
+      start_over :play if k == 4
+      m = owner.value
+    end
+  end
+
+  BY_NAME_MEMO_GAME = proc do
+    KeptByNameMemo.forget
+    k = m = 0
+    part :play
+    owner = scene SceneKeptByNameMemo
+    game_loop do
+      k += 1
+      owner.update
+      start_over :play if k == 4
+      m = owner.value
+    end
+  end
+
+  GLOBAL_SELF_GAME = proc do
+    $kept_cur = nil
+    k = m = 0
+    part :play
+    owner = scene SceneKeptGlobalSelf
+    game_loop do
+      k += 1
+      owner.update
+      start_over :play if k == 4
+      m = owner.value
+    end
+  end
+
+  NESTED_MEMO_GAME = proc do
+    Thread.current[:kept_cache] = { inner: {} }
+    k = m = 0
+    part :play
+    owner = scene SceneKeptNestedHash
+    game_loop do
+      k += 1
+      owner.update
+      start_over :play if k == 4
+      m = owner.value
+    end
+  end
+
+  # The same place filled by a memo and stored into by the object's own `initialize`.
+  def test_a_class_that_stores_itself_into_the_place_a_memo_fills_is_refused
+    assert_equal 4, ruby_answers(4, %i[m], &SAME_SLOT_GAME).fetch(:m)
+    refused("self into the memo's slot", /of an object kept in the thread's `:kept_same`/, on: :compiled, &SAME_SLOT_GAME)
+  end
+
+  def test_a_memo_filled_in_a_container_the_slot_holds_unchanged_is_refused
+    assert_equal 4, ruby_answers(4, %i[m], &NESTED_MEMO_GAME).fetch(:m)
+    refused("memo in a nested Hash", /of an object kept in the thread's `:kept_cache`/, on: :compiled, &NESTED_MEMO_GAME)
+  end
+
+  def test_a_name_filled_by_a_memo_and_stored_by_the_object_is_refused
+    assert_equal 4, ruby_answers(4, %i[m], &BY_NAME_MEMO_GAME).fetch(:m)
+    refused("name filled and stored", /of an object kept in `KeptByNameMemo`'s `@by_name`/, on: :compiled, &BY_NAME_MEMO_GAME)
+  end
+
+  def test_a_global_filled_by_a_memo_and_stored_by_the_object_is_refused
+    assert_equal 4, ruby_answers(4, %i[m], &GLOBAL_SELF_GAME).fetch(:m)
+    refused("global filled and stored", /of an object kept in `\$kept_cur`/, on: :compiled, &GLOBAL_SELF_GAME)
   end
 
   # A memo the game only reads is the same object whichever way it is made, and needs no refusal.

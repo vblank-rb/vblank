@@ -189,4 +189,16 @@ class TestStartOverCost < Minitest::Test
   ensure
     CostBigTable.send(:remove_const, :MORE) if CostBigTable.const_defined?(:MORE, false) # rubocop:disable VBlank/ReachAround -- put back what the test set
   end
+
+  # A container a game can still change is opened one level down, for the containers in it and
+  # never for a row's fields: fifty inner Hashes are fifty more things looked at in each snapshot
+  # (and the Array holding them one more).
+  def test_a_container_the_game_can_change_is_opened_one_level_down
+    before = CostSpy.counting { agrees("flat", reads: %i[m], passes: 9, on: COMPILER, &GAME) }
+    Thread.current[:cost_nested] = Array.new(50) { {} }
+    after = CostSpy.counting { agrees("nested", reads: %i[m], passes: 9, on: COMPILER, &GAME) }
+    assert_equal 51 * after[:snapshots], after[:looked_at] - before[:looked_at]
+  ensure
+    Thread.current[:cost_nested] = nil
   end
+end

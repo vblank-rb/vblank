@@ -74,6 +74,7 @@ module VBlank
       def initialize
         @held = {}
         @sizes = {}
+        @inner = {}
         @arrays = {}.compare_by_identity
       end
 
@@ -127,10 +128,15 @@ module VBlank
       # How many entries the Array or Hash in +slot+ had, nil where it held neither.
       def entries_in(slot) = @sizes[slot]
 
+      # Which Arrays and Hashes the container in +slot+ held, and how many entries each had: a pair
+      # of an identity and a size for each, nil where the slot held no container.
+      def containers_in(slot) = @inner[slot]
+
       private
 
       def changed_since?(earlier, slot, value)
-        (!value.nil? && !earlier.held_in(slot).equal?(value)) || earlier.entries_in(slot) != @sizes[slot]
+        (!value.nil? && !earlier.held_in(slot).equal?(value)) ||
+          earlier.entries_in(slot) != @sizes[slot] || earlier.containers_in(slot) != @inner[slot]
       end
 
       # Remembers how many entries +value+ has, and the Arrays it is or holds: for a Hash its
@@ -141,13 +147,34 @@ module VBlank
         if array?(value)
           @sizes[slot] = Array.instance_method(:size).bind_call(value)
           remember_array(slot, value)
+          note_containers_in(slot, value)
         elsif hash?(value)
           @sizes[slot] = Hash.instance_method(:size).bind_call(value)
           # A Hash that cannot change has no Array of its own to grow.
           members(value).each { |member| remember_array(slot, member) if array?(member) } unless value.frozen?
+          note_containers_in(slot, value)
         else
           fields_of(value).each { |field| remember_array(slot, field) if array?(field) }
         end
+      end
+
+      # Remembers each Array and Hash +container+ holds (one level down, the containers and never
+      # a row's fields) by identity and size, so a memo filled inside one is seen where the slot
+      # itself holds the same object. A container that cannot change is not opened: the table a
+      # game keeps frozen costs nothing, however many rows it has.
+      def note_containers_in(slot, container)
+        return if container.frozen?
+
+        inner = members(container).filter_map do |member|
+          next unless array?(member) || hash?(member)
+
+          [looked_at(member).__id__, entries_of(member)]
+        end
+        @inner[slot] = inner
+      end
+
+      def entries_of(container)
+        (array?(container) ? Array : Hash).instance_method(:size).bind_call(container)
       end
 
       def remember_array(slot, array)

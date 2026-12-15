@@ -63,11 +63,36 @@ module VBlank
           holder.nil? || holder_named?(Module.instance_method(:name).bind_call(slot.holder).to_s)
         end
 
+        # Do this and +other+ name the same place, as far as either says?
+        public def same_place?(other)
+          kind == other.kind && name == other.name && (holder.nil? || other.holder.nil? || holder == other.holder)
+        end
+
         def holder_named?(full_name) = full_name == holder || full_name.end_with?("::#{holder}")
       end
 
       STORING_CALLS = %i[[]= << push store].freeze
       private_constant :STORING_CALLS
+
+      # Keeps the name of the class or module a visitor is inside, from `class`/`module` lines, so a
+      # reader written with no receiver (`by_name`) is told as the class's own.
+      module Nesting
+        def visit_class_node(node) = nested_in(node) { super }
+        def visit_module_node(node) = nested_in(node) { super }
+
+        private
+
+        # The nesting as written (`Game::Art::Cache`), "" at the top of a file.
+        def enclosing_name = (@nesting ||= []).join("::")
+
+        def nested_in(node)
+          (@nesting ||= []) << node.constant_path.slice
+          yield
+        ensure
+          @nesting.pop
+        end
+      end
+      private_constant :Nesting
 
       # Whether every slot of +slots+ is a place the `initialize` that runs when +object+ is made
       # stores `self` into, always. False where it is not written in Ruby or not found.
@@ -76,18 +101,21 @@ module VBlank
         slots.all? { |slot| targets.any? { |target| target.into?(slot) } }
       end
 
-      # The Targets the `initialize` of +object+'s class always stores `self` into.
+      # The Targets the `initialize` of +object+'s class always stores `self` into, less any the
+      # file also fills when empty (`Thread.current[:t] ||= Thing.new`, `by_name[k] ||= ...`) or
+      # sets under a test: a memo fills the same place, and only it may hand back an object.
       def self.stores_of(object)
         kind = Kernel.instance_method(:class).bind_call(object)
         file, line = kind.instance_method(:initialize).source_location
         return [] unless file
 
-        of_file(file).fetch(line, [])
+        found = of_file(file)
+        found.stores.fetch(line, []).reject { |target| found.fills.any? { |fill| target.same_place?(fill) } }
       rescue TypeError, NameError, SystemCallError
         []
       end
 
-      # The Targets of each `def initialize` of +path+, by the line it starts on.
+      # What +path+ holds (Found).
       def self.of_file(path)
         files = (Ractor.current[:self_registration_files] ||= {})
         stamp = File.stat(path).then { |stat| [stat.mtime, stat.size] }
@@ -102,29 +130,101 @@ module VBlank
       # Reads +path+ with Prism. Counted by the cost tests, which count the files read.
       def self.read(path)
         stores = {}
-        Prism.parse_file(path).value.accept(Initializes.new(stores))
-        stores
+        fills = []
+        tree = Prism.parse_file(path).value
+        tree.accept(Initializes.new(stores))
+        tree.accept(Fills.new(fills))
+        Found.new(stores: stores, fills: fills)
       end
+
+      # What a file holds: the Targets each `def initialize` always stores `self` into, by the line
+      # it starts on, and the Targets the file fills when they are empty or under a test, anywhere.
+      Found = Data.define(:stores, :fills)
+      private_constant :Found
 
       # Collects the Targets of every `def initialize`, by its line.
       class Initializes < Prism::Visitor
+        include Nesting
+
         def initialize(stores)
           super()
           @stores = stores
         end
 
         def visit_def_node(node)
-          @stores[node.location.start_line] = Stores.of_body(node.body) if node.name == :initialize && node.body
+          @stores[node.location.start_line] = Stores.of_body(node.body, enclosing_name) if node.name == :initialize && node.body
           super
         end
       end
       private_constant :Initializes
 
+      # Names the place a store goes into from the receiver of the call that stores.
+      module Naming
+        private
+
+        # What the receiver of a storing call names, nil where it cannot be told.
+        # What a store into +receiver+ names, nil where it cannot be told. +arguments+ are the
+        # call's: the key of `Thread.current[key] = ...` is the first of them.
+        def store_place(receiver, arguments)
+          return thread_key(arguments&.arguments&.first) if thread?(receiver)
+
+          place_named_by(receiver)
+        end
+
+        def place_named_by(receiver)
+          case receiver
+          when Prism::GlobalVariableReadNode then Target.new(kind: :global, holder: nil, name: receiver.name.to_s)
+          when Prism::ClassVariableReadNode then Target.new(kind: :class_variable, holder: nil, name: receiver.name.to_s)
+          when Prism::ConstantReadNode, Prism::ConstantPathNode
+            Target.new(kind: :member, holder: nil, name: constant_tail(receiver))
+          when Prism::CallNode then call_place(receiver)
+          end
+        end
+
+        def call_place(call)
+          if call.name == :[] && thread?(call.receiver)
+            thread_key(call.arguments&.arguments&.first)
+          elsif call.arguments.nil?
+            Target.new(kind: :member, holder: reader_holder(call.receiver), name: call.name.to_s)
+          end
+        end
+
+        # The class a reader is read from: the constant written, the class the line is in for a
+        # reader with no receiver or `self.`, nil where it is some other expression (`self.class`,
+        # a local).
+        def reader_holder(receiver)
+          return enclosing_name.then { |name| name unless name.empty? } if receiver.nil? || receiver.is_a?(Prism::SelfNode)
+
+          constant_text(receiver)
+        end
+
+        def thread?(node)
+          node.is_a?(Prism::CallNode) && node.name == :current && constant_text(node.receiver) == "Thread"
+        end
+
+        def thread_key(key)
+          Target.new(kind: :thread, holder: nil, name: key.unescaped) if key.is_a?(Prism::SymbolNode) || key.is_a?(Prism::StringNode)
+        end
+
+        def constant_text(node)
+          return unless node.is_a?(Prism::ConstantReadNode) || node.is_a?(Prism::ConstantPathNode)
+
+          node.full_name
+        rescue Prism::ConstantPathNode::DynamicPartsInConstantPathError, Prism::ConstantPathNode::MissingNodesInConstantPathError
+          nil
+        end
+
+        def constant_tail(node) = constant_text(node)&.split("::")&.last || node.name.to_s
+      end
+      private_constant :Naming
+
       # Finds the stores of `self` in one method body that always run, and stops at a `def` inside.
       class Stores < Prism::Visitor
+        include Naming
+
         # The Targets of the body's statements, up to the first one that may leave the method.
-        def self.of_body(body)
-          stores = new
+        def self.of_body(body, enclosing)
+          stores = new(enclosing)
           statements = body.is_a?(Prism::StatementsNode) ? body.body : [body]
           statements.each do |statement|
             statement.accept(stores)
@@ -135,8 +235,9 @@ module VBlank
 
         attr_reader :targets
 
-        def initialize
-          super
+        def initialize(enclosing)
+          super()
+          @enclosing = enclosing
           @targets = []
           @maybe = 0
         end
@@ -169,7 +270,7 @@ module VBlank
         end
 
         def visit_call_node(node)
-          note(call_target(node)) if STORING_CALLS.include?(node.name) && stores_self?(node)
+          note(store_place(node.receiver, node.arguments)) if STORING_CALLS.include?(node.name) && stores_self?(node)
           super
         end
 
@@ -185,6 +286,8 @@ module VBlank
 
         private
 
+        def enclosing_name = @enclosing
+
         def maybe
           @maybe += 1
           yield
@@ -198,52 +301,56 @@ module VBlank
           given = node.arguments&.arguments || []
           %i[[]= store].include?(node.name) ? given.last.is_a?(Prism::SelfNode) : given.any?(Prism::SelfNode)
         end
-
-        # What the receiver of a storing call names, nil where it cannot be told.
-        def call_target(node)
-          receiver = node.receiver
-          return thread_key(receiver, node.arguments&.arguments&.first) if node.name == :[]= && thread?(receiver)
-
-          place_named_by(receiver)
-        end
-
-        def place_named_by(receiver)
-          case receiver
-          when Prism::GlobalVariableReadNode then Target.new(kind: :global, holder: nil, name: receiver.name.to_s)
-          when Prism::ClassVariableReadNode then Target.new(kind: :class_variable, holder: nil, name: receiver.name.to_s)
-          when Prism::ConstantReadNode, Prism::ConstantPathNode
-            Target.new(kind: :member, holder: nil, name: constant_tail(receiver))
-          when Prism::CallNode then call_place(receiver)
-          end
-        end
-
-        def call_place(call)
-          if call.name == :[] && thread?(call.receiver)
-            thread_key(call.receiver, call.arguments&.arguments&.first)
-          elsif call.receiver && call.arguments.nil?
-            Target.new(kind: :member, holder: constant_text(call.receiver), name: call.name.to_s)
-          end
-        end
-
-        def thread?(node)
-          node.is_a?(Prism::CallNode) && node.name == :current && constant_text(node.receiver) == "Thread"
-        end
-
-        def thread_key(_receiver, key)
-          Target.new(kind: :thread, holder: nil, name: key.unescaped) if key.is_a?(Prism::SymbolNode) || key.is_a?(Prism::StringNode)
-        end
-
-        def constant_text(node)
-          return unless node.is_a?(Prism::ConstantReadNode) || node.is_a?(Prism::ConstantPathNode)
-
-          node.full_name
-        rescue Prism::ConstantPathNode::DynamicPartsInConstantPathError, Prism::ConstantPathNode::MissingNodesInConstantPathError
-          nil
-        end
-
-        def constant_tail(node) = constant_text(node)&.split("::")&.last || node.name.to_s
       end
       private_constant :Stores
+
+      # Collects the Targets of a whole file that a line fills only when they are empty (`||=` of
+      # a global, a class variable, an index), and the Targets `[]=` sets under an `if` or `unless`.
+      class Fills < Prism::Visitor
+        include Nesting
+        include Naming
+
+        def initialize(fills)
+          super()
+          @fills = fills
+          @under_test = 0
+        end
+
+        def visit_global_variable_or_write_node(node)
+          @fills << Target.new(kind: :global, holder: nil, name: node.name.to_s)
+          super
+        end
+
+        def visit_class_variable_or_write_node(node)
+          @fills << Target.new(kind: :class_variable, holder: nil, name: node.name.to_s)
+          super
+        end
+
+        def visit_index_or_write_node(node)
+          note(store_place(node.receiver, node.arguments))
+          super
+        end
+
+        def visit_call_node(node)
+          note(store_place(node.receiver, node.arguments)) if node.name == :[]= && @under_test.positive?
+          super
+        end
+
+        def visit_if_node(node) = under_test { super }
+        def visit_unless_node(node) = under_test { super }
+
+        private
+
+        def under_test
+          @under_test += 1
+          yield
+        ensure
+          @under_test -= 1
+        end
+
+        def note(target) = (@fills << target if target)
+      end
+      private_constant :Fills
 
       # Looks for a `return` in a statement, not inside a `def` of its own.
       class Leaves < Prism::Visitor
