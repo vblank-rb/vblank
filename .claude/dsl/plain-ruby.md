@@ -203,6 +203,10 @@ instance variables.
   (`@loads ||= Loads.fill(queue)`, `Builder#keeping_part`): Ruby runs it once, so its changes are
   made once. A right side that gives back nil or false runs again on the next pass in Ruby, so its
   change is refused after it runs (`InstanceVariables.refuse_unkept_changes!`).
+  A `once` that changes an object it did not make while it fills an Array or hands a block to another
+  object runs as the game plays, and is refused by its own words (`Once#changing_once_message`): Ruby
+  runs it on the first pass that reaches it, and the build cannot keep that order of changes. The fix it
+  prints: make the part in a scene class's `initialize`, or above `game_loop`.
   A plain number of any object (an instance variable or a Struct's field) read or changed there is
   set-up too, as above the game loop (`InstanceVariables.recording_every_pass?`, `#kept_run?`): a
   counter that only a kept part's `initialize` bumps (`@drains += 1` in a queue made above the

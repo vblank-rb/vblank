@@ -381,7 +381,7 @@ class TestPlainRubyAnswers < Minitest::Test
   # planner, an object the once did not make, so the once runs as the game plays (OnceAllowList) and
   # the buffer is one the game makes every pass: refused, with where else to make the part.
   def test_a_planner_kept_with_or_equals_from_a_routine
-    refused("@plan ||= plan, making an AnswerTileBuffer", /holds an Array made in per-frame code.*changes `@planned` of an object it did not make.*scene class's `initialize`/m) do
+    refused("@plan ||= plan, making an AnswerTileBuffer", /A `once` or `\|\|=` that changes an object it did not make, and fills an Array, is not built.*changes `@planned`.*To fix this, make the part in a scene class's `initialize`, or above `game_loop`, and fill the Array there/m) do
       bonus = AnswerKeptOncePlanner.new(self)
       n = 0
       func(:answer_once_frame) { bonus.step }
@@ -2468,7 +2468,7 @@ class TestPlainRubyAnswers < Minitest::Test
   # object the once did not make, makes the once run as the game plays (OnceAllowList), and a block
   # cannot be handed on while the game plays: refused, with where else to make the part.
   def test_an_object_kept_with_or_equals_hands_another_a_block_as_it_is_made
-    refused("@hooked ||= AnswerHooked.new(hooks)", /`asked`, a method's block, kept or handed on as a value.*hands `after` a block.*scene class's `initialize`/m) do
+    refused("@hooked ||= AnswerHooked.new(hooks)", /A `once` or `\|\|=` that changes an object it did not make, and hands a block to another object, is not built.*hands `after` a block.*To fix this, make the part in a scene class's `initialize`, or above `game_loop`, and hand the block there/m) do
       hooks = AnswerHooks.new
       m = 0
       game_loop do
@@ -2485,7 +2485,6 @@ class TestPlainRubyAnswers < Minitest::Test
       hooks = AnswerHooks.new
       m = 0
       game_loop do
-        @hooked ||= AnswerHooked.new(hooks)
         hooks.after { m += 1 }
       end
     end

@@ -651,7 +651,35 @@ module VBlank
         note = @builder.played_once_note(site)
         raise e unless note
 
+        shape = changing_once_shape(e)
+        raise e.exception(changing_once_message(e, note, shape)) if shape
+
         raise e.exception("#{e.message}\nThis line is in a `once` that runs while the game plays, because it #{note.reason}. #{PLAYED_ONCE_ADVICE}")
+      end
+
+      # What a refusal in a once that changes an object it did not make was about: an Array the once
+      # makes and the game then changes (:fills_array), or a block it hands on (:hands_block). Nil
+      # for any other refusal.
+      def changing_once_shape(refusal)
+        case refusal.message
+        when /holds an Array made in per-frame code that the game changes/ then :fills_array
+        when /a method's block, kept or handed on as a value/ then :hands_block
+        end
+      end
+
+      # The refusal of a `once` or `||=` that changes an object it did not make while it fills an
+      # Array or hands a block to another object. Ruby runs it on the first pass that reaches it,
+      # and the game would run it earlier, so a line that reads that object first would see other
+      # values than in Ruby.
+      def changing_once_message(refusal, note, shape)
+        place = refusal.message[/\A[^:]+:\d+/]
+        does = shape == :fills_array ? "fills an Array" : "hands a block to another object"
+        "#{place}: A `once` or `||=` that changes an object it did not make, and #{does}, is not built.\n" \
+          "The `once` runs while the game plays, because it #{note.reason}. " \
+          "Ruby runs it on the first pass that reaches it, and a line before it can read that object first. " \
+          "The game cannot keep that order of changes.\n" \
+          "To fix this, make the part in a scene class's `initialize`, or above `game_loop`, " \
+          "and #{shape == :fills_array ? 'fill the Array' : 'hand the block'} there."
       end
 
       def leaving_jump(node)
