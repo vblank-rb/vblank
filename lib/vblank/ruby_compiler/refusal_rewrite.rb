@@ -145,7 +145,7 @@ module VBlank
       # (Methods#kept_answer).
       def self.unchanging_call?(definition, file, receiver, call_node, places, caller_self)
         return false unless definition.is_a?(Prism::DefNode)
-        return false if changes_a_parameter?(definition)
+        return false if changes_any_parameter?(definition)
 
         reads = reads_of(definition)
         name_constants(reads, definition, file, receiver)
@@ -165,7 +165,7 @@ module VBlank
       # Does the method +definition+ change what a parameter holds: add to or remove from the Array
       # it is given, or set an item of it (`slot[1] = 4`)? Such a method writes through its
       # arguments.
-      def self.changes_a_parameter?(definition)
+      def self.changes_any_parameter?(definition)
         names = parameter_names_of(definition)
         return false if names.empty?
 
