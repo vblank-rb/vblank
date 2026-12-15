@@ -163,6 +163,98 @@ module MaskedFourByteItems
   end
 end
 
+# Formats of the port's own whose routines hold their own variable in a Hash or a Struct, store
+# to it, and write three bytes: read through the container, read as itself, and again after a store
+# through the container. Ruby gives 5, 5, 12, since the container holds the variable itself.
+module HashHeldVariable
+  extend VBlank::Original::Packing::Format
+  unpacks :hash_held_variable
+
+  def self.routine(block)
+    v = block.variable(:v)
+    v.store!(0)
+    box = { v: v }
+    v.store!(5)
+    block.expect_size(3)
+    block.write(box[:v])
+    block.write(v)
+    box[:v].store!(12)
+    block.write(v)
+  end
+end
+
+module FetchedHeldVariable
+  extend VBlank::Original::Packing::Format
+  unpacks :fetched_held_variable
+
+  def self.routine(block)
+    v = block.variable(:v)
+    v.store!(0)
+    box = { v: v }
+    v.store!(5)
+    block.expect_size(3)
+    block.write(box.fetch(:v))
+    block.write(v)
+    box.fetch(:v).store!(12)
+    block.write(v)
+  end
+end
+
+module ValuesHeldVariable
+  extend VBlank::Original::Packing::Format
+  unpacks :values_held_variable
+
+  def self.routine(block)
+    v = block.variable(:v)
+    v.store!(0)
+    box = { v: v }
+    v.store!(5)
+    block.expect_size(3)
+    block.write(box.values.first)
+    block.write(v)
+    box.values.first.store!(12)
+    block.write(v)
+  end
+end
+
+module PairHeldVariable
+  extend VBlank::Original::Packing::Format
+  unpacks :pair_held_variable
+
+  def self.routine(block)
+    v = block.variable(:v)
+    w = block.variable(:w)
+    v.store!(0)
+    w.store!(0)
+    box = { pair: [v, w] }
+    v.store!(5)
+    block.expect_size(3)
+    block.write(box[:pair][0])
+    block.write(v)
+    box[:pair][0].store!(12)
+    block.write(v)
+  end
+end
+
+StructHoldingVariable = Struct.new(:v)
+
+module StructHeldVariable
+  extend VBlank::Original::Packing::Format
+  unpacks :struct_held_variable
+
+  def self.routine(block)
+    v = block.variable(:v)
+    v.store!(0)
+    box = StructHoldingVariable.new(v)
+    v.store!(5)
+    block.expect_size(3)
+    block.write(box.v)
+    block.write(v)
+    box.v.store!(12)
+    block.write(v)
+  end
+end
+
 # A method a routine calls, which the routine's walk reads from its tree.
 module Doubling
   def self.doubled(byte) = byte * 2
@@ -311,6 +403,126 @@ class TestUnpackingRoutines < Minitest::Test
       assert_equal 1, player[:first]
       assert_equal 3, player[:fifteenth], "the first item again, clear bits repeat it"
       assert_equal 8, player[:last], "the second item, where the last bit is set"
+    end
+  end
+
+  # A Hash holds the routine's variable as Ruby does: a store through either name changes both.
+  def test_a_variable_held_in_a_hash_is_the_variable_itself
+    Dir.mktmpdir do |folder|
+      from = copy_of(folder, [0].pack("C*"))
+      _packs, player = packs_and_player do
+        pack = data_pack(from: from, version: "1", formats: [HashHeldVariable]) do |slots|
+          slots.numbers :out, count: 3, width: :byte, signed: false
+          slots.fill_from_copy { |copy, given| copy.unpack_hash_held_variable at: 0, into: given[:out] }
+        end
+        out = table :out, pack[:out]
+        first = 0
+        second = 0
+        third = 0
+        game_loop do
+          first = out[0]
+          second = out[1]
+          third = out[2]
+        end
+      end
+
+      assert_equal [5, 5, 12], [player[:first], player[:second], player[:third]]
+    end
+  end
+
+  # `fetch` gives back the variable the Hash holds, not a copy of it.
+  def test_a_variable_fetched_from_a_hash_is_the_variable_itself
+    Dir.mktmpdir do |folder|
+      from = copy_of(folder, [0].pack("C*"))
+      _packs, player = packs_and_player do
+        pack = data_pack(from: from, version: "1", formats: [FetchedHeldVariable]) do |slots|
+          slots.numbers :out, count: 3, width: :byte, signed: false
+          slots.fill_from_copy { |copy, given| copy.unpack_fetched_held_variable at: 0, into: given[:out] }
+        end
+        out = table :out, pack[:out]
+        first = 0
+        second = 0
+        third = 0
+        game_loop do
+          first = out[0]
+          second = out[1]
+          third = out[2]
+        end
+      end
+
+      assert_equal [5, 5, 12], [player[:first], player[:second], player[:third]]
+    end
+  end
+
+  # `values` hands back the variables the Hash holds, not copies of them.
+  def test_a_variable_read_through_values_of_a_hash_is_the_variable_itself
+    Dir.mktmpdir do |folder|
+      from = copy_of(folder, [0].pack("C*"))
+      _packs, player = packs_and_player do
+        pack = data_pack(from: from, version: "1", formats: [ValuesHeldVariable]) do |slots|
+          slots.numbers :out, count: 3, width: :byte, signed: false
+          slots.fill_from_copy { |copy, given| copy.unpack_values_held_variable at: 0, into: given[:out] }
+        end
+        out = table :out, pack[:out]
+        first = 0
+        second = 0
+        third = 0
+        game_loop do
+          first = out[0]
+          second = out[1]
+          third = out[2]
+        end
+      end
+
+      assert_equal [5, 5, 12], [player[:first], player[:second], player[:third]]
+    end
+  end
+
+  # An Array inside a Hash holds the variables themselves.
+  def test_a_variable_held_in_an_array_inside_a_hash_is_the_variable_itself
+    Dir.mktmpdir do |folder|
+      from = copy_of(folder, [0].pack("C*"))
+      _packs, player = packs_and_player do
+        pack = data_pack(from: from, version: "1", formats: [PairHeldVariable]) do |slots|
+          slots.numbers :out, count: 3, width: :byte, signed: false
+          slots.fill_from_copy { |copy, given| copy.unpack_pair_held_variable at: 0, into: given[:out] }
+        end
+        out = table :out, pack[:out]
+        first = 0
+        second = 0
+        third = 0
+        game_loop do
+          first = out[0]
+          second = out[1]
+          third = out[2]
+        end
+      end
+
+      assert_equal [5, 5, 12], [player[:first], player[:second], player[:third]]
+    end
+  end
+
+  # A Struct field holds the variable itself.
+  def test_a_variable_held_in_a_struct_is_the_variable_itself
+    Dir.mktmpdir do |folder|
+      from = copy_of(folder, [0].pack("C*"))
+      _packs, player = packs_and_player do
+        pack = data_pack(from: from, version: "1", formats: [StructHeldVariable]) do |slots|
+          slots.numbers :out, count: 3, width: :byte, signed: false
+          slots.fill_from_copy { |copy, given| copy.unpack_struct_held_variable at: 0, into: given[:out] }
+        end
+        out = table :out, pack[:out]
+        first = 0
+        second = 0
+        third = 0
+        game_loop do
+          first = out[0]
+          second = out[1]
+          third = out[2]
+        end
+      end
+
+      assert_equal [5, 5, 12], [player[:first], player[:second], player[:third]]
     end
   end
 

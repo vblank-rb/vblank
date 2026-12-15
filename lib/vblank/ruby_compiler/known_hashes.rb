@@ -82,9 +82,10 @@ module VBlank
             refuse_not_built!(element.key, "A Hash key worked out by the game")
           end
 
-          item = settled(value(element.value), element)
+          item = value(element.value)
+          item = settled(item, element) unless routine_variable?(item)
           played_alone = played?(item) && !library_handle?(item) && !held_as_variable?(item)
-          refused = item.is_a?(Kinds::Made) || (played_alone && !field_handle?(item))
+          refused = item.is_a?(Kinds::Made) || (played_alone && !field_handle?(item) && !routine_variable?(item))
           refuse_not_built!(element, "`#{node.slice}`") if refused
 
           made[key] = item
@@ -108,7 +109,7 @@ module VBlank
 
       # Is +item+ a number, a fraction or true or false that the game works out, which a Hash made
       # as the game plays keeps in a variable of its own?
-      def held_as_variable?(item) = played?(item) && !library_handle?(item) && %i[number fraction flag].include?(Kinds.of(item))
+      def held_as_variable?(item) = played?(item) && !library_handle?(item) && !routine_variable?(item) && %i[number fraction flag].include?(Kinds.of(item))
 
       # +hash+, what the line at +node+ made, a literal or a copy of another Hash: noted as the
       # walk's own. Where the game was found to write it, or it holds numbers the game works out
@@ -161,7 +162,7 @@ module VBlank
         # An Array item is a room the literal made: it is not a variable, and a line that changes it
         # changes the room (ArrayRoom).
         items.each do |key, item|
-          write_hash_item(node, hash, key, item) unless kept_as_room?(item) || field_handle?(item)
+          write_hash_item(node, hash, key, item) unless kept_as_object?(item)
         end
         note_made_hash_items_scratch(node, hash, items)
         (played_present_keys(hash) - items.keys).each { |key| start_key_absent(node, hash, key) }
@@ -176,7 +177,7 @@ module VBlank
         dies = hash_dies_with_its_call?(node)
         items.each_key do |key|
           held = items.fetch(key)
-          next if kept_as_room?(held) || field_handle?(held) || !@places.played_field?(hash, key)
+          next if kept_as_object?(held) || !@places.played_field?(hash, key)
 
           item = @places.write_field(hash, key, place(node))
           if dies
@@ -248,7 +249,7 @@ module VBlank
       # it, or a number of its kind where the game works it out. A variable that started as the
       # game's own would be that variable, not a copy of it.
       def made_item_start(node, item)
-        return item if !played?(item) || kept_as_room?(item) || field_handle?(item)
+        return item if !played?(item) || kept_as_object?(item)
 
         case Kinds.of(item)
         when :number then 0
@@ -270,6 +271,14 @@ module VBlank
       # (#refuse_write_over_field_handle!) rather than made to change the field, which Ruby does
       # not.
       def field_handle?(item) = item.is_a?(DSL::FieldRef)
+
+      # Does a Hash hold +item+ as the object it is, never as a variable of the Hash's own: an Array
+      # room, a pool field's handle, or a format routine's own variable (`block.variable`)? Ruby's
+      # Hash holds the variable object, so a store to it shows at the key, and a store through the
+      # key changes the variable.
+      def kept_as_object?(item) = kept_as_room?(item) || field_handle?(item) || routine_variable?(item)
+
+      def routine_variable?(item) = UnpackingHandles.routine_variable?(item)
 
       # `hash[key] = given` where the key holds a field's handle, or +given+ is one.
       def refuse_write_over_field_handle!(node, key)
@@ -655,7 +664,7 @@ module VBlank
         refuse_not_built!(node, "A Hash item at a key that is not a Symbol or a whole number, written") unless key.instance_of?(Symbol) || key.instance_of?(Integer)
         plain = [Numeric, Symbol, TrueClass, FalseClass]
         holdable = lambda do |item|
-          item.nil? || played?(item) || kept_as_room?(item) || field_handle?(item) ||
+          item.nil? || played?(item) || kept_as_object?(item) ||
             plain.any? { |kind| item.is_a?(kind) }
         end
         unless hash.each_value.all?(&holdable)
