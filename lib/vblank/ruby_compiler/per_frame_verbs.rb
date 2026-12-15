@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "digest"
+
 module VBlank
   module RubyCompiler
     # A block the walk hands a verb, which walks a block of per-frame code inside the walk's own
@@ -1004,7 +1006,7 @@ module VBlank
 
         body = keep_open_area(take_statements_since(mark))
         own = (@variables.to_a.drop(variables_before) & (@pass_locals || [])) | reused
-        shape = shape_of(body, own)
+        shape = shape_key(shape_of(body, own))
         name = @ruby_compiler_hoisted_shapes[shape]
         if name.nil? || answer_names_any?(answer, own) || routine_writes_held_local?(name)
           name = :"#{hint}_#{@ruby_compiler_hoisted.size + 1}"
@@ -1175,6 +1177,17 @@ module VBlank
       def shape_of(body, own)
         names = own.to_h { |name| [name, nil] }
         renamed_in(body.map(&:to_h), names)
+      end
+
+      # What +shape+ (#shape_of) is kept under: a digest of it, which stands for it in the table of
+      # routines made. A shape is a tree of Hashes and Arrays as big as the statements it was read
+      # from, and the table keeps one for every routine for the whole build, so a big port's build
+      # held millions of them live, and every collection of garbage had to walk them. A shape that
+      # holds what cannot be written out (a Proc) is kept itself, as before.
+      def shape_key(shape)
+        Digest::SHA256.digest(Marshal.dump(shape))
+      rescue TypeError
+        shape
       end
 
       # +value+ with each Symbol of +names+ (the variables a call made) put as `own_0`, `own_1`, in
