@@ -1221,6 +1221,8 @@ module VBlank
         test/all/vblank/dsl/test_plain_ruby_counted_loops.rb
         test/all/vblank/dsl/test_plain_ruby_flags.rb
         test/all/vblank/builder/test_saves_keep_everything_reopened_class.rb
+        test/runtime_sounds.rb
+        test/runtime_feature_games.rb
       ].freeze
 
       # Is the +block+ written in one of DIRECTORIES?
