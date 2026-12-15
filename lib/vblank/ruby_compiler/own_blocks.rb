@@ -328,7 +328,12 @@ module VBlank
       # What `&block` at +node+, a call's last argument, hands on: an OwnBlock, a Proc setup made, or nil.
       def block_handed_on(node)
         given = node.expression ? value(node.expression) : @own_block
-        return given if given.nil? || given.is_a?(OwnBlock) || (given.instance_of?(Proc) && !RubyVM::InstructionSequence.of(given).nil?)
+        return given if given.nil? || given.is_a?(OwnBlock)
+
+        if given.instance_of?(Proc)
+          refuse_method_proc!(node) if !symbol_proc_name(given) && Procs.made_from_method?(given)
+          return given unless RubyVM::InstructionSequence.of(given).nil?
+        end
 
         refuse_not_built!(node, "`#{node.slice}`")
       end
@@ -387,9 +392,10 @@ module VBlank
         !block_handed_on(argument).nil?
       end
 
-      # Is +held+ a Method, or a Proc made of a method or a Symbol, which Procs#walk_proc calls?
+      # Is +held+ a Method, or a Proc made of a method or a Symbol, which Procs#walk_proc calls or
+      # refuses in its own words?
       def method_value?(held)
-        held.instance_of?(Method) || (held.instance_of?(Proc) && RubyVM::InstructionSequence.of(held).nil?)
+        held.instance_of?(Method) || (held.instance_of?(Proc) && Procs.made_from_method?(held))
       end
 
       # The locals of the code around that +block+, written here, writes are variables from here on: the method may run

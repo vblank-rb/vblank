@@ -5,7 +5,7 @@ require "ruby_answers"
 
 # rubocop:disable VBlank/ReachAround -- a Method of a game's object is what these cases are about
 
-# A part whose methods a game hands on as values: `part.method(:add)`, its Proc, a block made of it.
+# A part whose methods a game hands on as values: `part.method(:add)`, a block made of it.
 class MethodValuePart
   attr_reader :total
 
@@ -22,7 +22,7 @@ class MethodValuePart
   private def hidden_step = 7
 end
 
-# Methods that a Proc made of one cannot be told apart by their line, an alias of one, and a reader.
+# Methods of each kind a Proc can be made of, and a lambda that is made of none.
 class MethodValueLines
   attr_reader :shown
 
@@ -31,6 +31,9 @@ class MethodValueLines
   def single(x) = x + 7
   alias_method :alias_of_single, :single
   def two_items(item, extra = 5) = item + extra
+  define_method(:solo) { |x| x + 9 }
+
+  def adder = ->(x) { x + 2 }
 
   def initialize
     @shown = 1
@@ -115,18 +118,6 @@ class TestMethodsAsValues < Minitest::Test
     end
   end
 
-  def test_a_proc_made_from_a_method
-    agrees("part.method(:twice).to_proc", reads: %i[n], passes: 3) do
-      part = MethodValuePart.new
-      twice = part.method(:twice).to_proc
-      m = n = 0
-      game_loop do
-        m += 1
-        n = twice.call(m) + twice.(m)
-      end
-    end
-  end
-
   def test_a_method_handed_on_as_a_block_by_its_local
     agrees("each(&add)", reads: %i[n], passes: 3) do
       part = MethodValuePart.new
@@ -152,19 +143,6 @@ class TestMethodsAsValues < Minitest::Test
     end
   end
 
-  def test_a_proc_from_a_method_handed_on_as_a_block
-    agrees("each(&add)", reads: %i[n], passes: 3) do
-      part = MethodValuePart.new
-      add = part.method(:add).to_proc
-      m = n = 0
-      game_loop do
-        m += 1
-        [m, 3].each(&add)
-        n = part.total
-      end
-    end
-  end
-
   # Ruby's Method keeps the object it was made of, so a field that changes while the walk goes on
   # does not move it.
   def test_a_method_made_of_a_field_keeps_its_object_while_the_walk_goes_on
@@ -179,39 +157,55 @@ class TestMethodsAsValues < Minitest::Test
     end
   end
 
-  def test_a_proc_made_from_an_alias_of_a_method
-    agrees("part.method(:alias_of_single).to_proc", reads: %i[n], passes: 3) do
-      part = MethodValueLines.new
-      plus = part.method(:alias_of_single).to_proc
+  # A Proc made of a method is refused whatever the method is: a `def`, an alias, one of two on a
+  # line, one `define_method` made, a reader, or one of Ruby's own.
+  PROC_MADE_FROM_METHOD =
+    /A Proc made from a method, or by `curry` or `>>`, is not built yet.*block that calls the method: `\{ \|v\| part\.add\(v\) \}`/m
+
+  %i[single alias_of_single other second solo shown].each do |name|
+    define_method(:"test_a_proc_made_from_#{name}_is_refused") do
+      refused("part.method(:#{name}).to_proc", PROC_MADE_FROM_METHOD, on: :compiled) do
+        part = MethodValueLines.new
+        made = part.method(name).to_proc
+        n = 0
+        game_loop { n = made.call(n) }
+      end
+    end
+  end
+
+  def test_a_proc_made_from_a_method_handed_on_as_a_block_is_refused
+    refused("each(&add)", PROC_MADE_FROM_METHOD, on: :compiled) do
+      part = MethodValuePart.new
+      add = part.method(:add).to_proc
+      n = 0
+      game_loop { [n, 3].each(&add) }
+    end
+  end
+
+  def test_a_proc_made_of_two_lambdas_is_refused
+    refused("add >> add", PROC_MADE_FROM_METHOD, on: :compiled) do
+      add = ->(v) { v + 1 }
+      twice = add >> add
+      n = 0
+      game_loop { n = twice.call(n) }
+    end
+  end
+
+  def test_a_proc_made_from_one_of_rubys_own_methods_is_refused
+    refused("1.method(:+).to_proc", PROC_MADE_FROM_METHOD, on: :compiled) do
+      plus = 1.method(:+).to_proc
       n = 0
       game_loop { n = plus.call(n) }
     end
   end
 
-  def test_methods_written_on_one_line_are_refused_as_a_proc
-    refused("part.method(:other).to_proc", /A Proc made from one of several methods written on one line.*To fix this/m, on: :compiled) do
-      part = MethodValueLines.new
-      plus = part.method(:other).to_proc
+  # A lambda the game wrote is no method's Proc, even with no local around it where it was written
+  # and a `self` whose methods `define_method` made.
+  def test_a_lambda_held_by_a_local_still_builds
+    agrees("add = MethodValueLines.new.adder", reads: %i[n], passes: 3) do
+      add = MethodValueLines.new.adder
       n = 0
-      game_loop { n = plus.call(n) }
-    end
-  end
-
-  def test_made_methods_written_on_one_line_are_refused_as_a_proc
-    refused("part.method(:second).to_proc", /A Proc made from one of several methods written on one line/, on: :compiled) do
-      part = MethodValueLines.new
-      plus = part.method(:second).to_proc
-      n = 0
-      game_loop { n = plus.call(n) }
-    end
-  end
-
-  def test_a_proc_made_from_a_reader_is_refused
-    refused("part.method(:shown).to_proc", /A Proc made from a reader, a writer or one of Ruby's own methods.*call `part.method\(:add\)`/m, on: :compiled) do
-      part = MethodValueLines.new
-      read = part.method(:shown).to_proc
-      n = 0
-      game_loop { n += read.call }
+      game_loop { n = add.call(n) }
     end
   end
 
@@ -220,15 +214,6 @@ class TestMethodsAsValues < Minitest::Test
       part = MethodValueLines.new
       n = 0
       game_loop { [3, 4].each_with_index(&part.method(:two_items)); n += 1 }
-    end
-  end
-
-  # A Proc made of one of Ruby's own methods holds no object of the game's to call.
-  def test_a_proc_made_from_one_of_rubys_own_methods_is_refused
-    refused("1.method(:+).to_proc", /A Proc made from a reader, a writer or one of Ruby's own methods.*To fix this/m, on: :compiled) do
-      plus = 1.method(:+).to_proc
-      n = 0
-      game_loop { n = plus.call(n) }
     end
   end
 end

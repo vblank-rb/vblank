@@ -904,9 +904,9 @@ end
 </details>
 
 <details>
-<summary><code>part.method(:add)</code>, its Proc, and <code>&amp;part.method(:add)</code></summary>
+<summary><code>part.method(:add)</code> and <code>&amp;part.method(:add)</code></summary>
 
-A Method of a game's object that is made above the game loop is Ruby's own: `call`, `.()` and `[]` call the method it names, even a private one, and so does the Proc `to_proc` makes of it. `each(&part.method(:add))`, written inline, hands it on as a block, and the Method keeps the object `part` was when the block was made. A Method made in code the game plays (`m = part.method(:add)` in the game loop) is refused. So is a Proc made of a reader, a writer, one of Ruby's own methods, or one of several methods written on one line, and a Method handed to a walk that gives its block more than one item (`each_with_index(&part.method(:add))`): call the method, or write a block.
+A Method of a game's object that is made above the game loop is Ruby's own: `call`, `.()` and `[]` call the method it names, even a private one. `each(&add)`, with `add` holding the Method, and `each(&part.method(:add))`, written inline, hand it on as a block, and the Method keeps the object `part` was when the block was made. A Method made in code the game plays (`m = part.method(:add)` in the game loop) is refused. So is every Proc made from a method (`part.method(:add).to_proc`): write the block instead, `{ |v| part.add(v) }`. So is a Method handed to a walk that gives its block more than one item (`each_with_index(&part.method(:add))`): call the method, or write a block.
 
 ```ruby
 Counter = Struct.new(:total) do
