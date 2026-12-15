@@ -82,7 +82,65 @@ class TestUnpackingPartsHoistedRoutines < Minitest::Test
           slots.numbers :first, count: 44, width: :byte, signed: false
           slots.numbers :second, count: 44, width: :byte, signed: false
           slots.fill_from_copy(:first) { |copy, into| HoistedParts::LongLoad.new(copy, into[:first], 0).fill }
-          slots.fill_from_copy(:second) { |copy, into| HoistedParts::LongLoad.new(copy, into[:second], 1).fill }
+          slots.fill_from_copy(:second) { |copy, into| HoistedParts::LongLoad.new(copy, into[:first], 0).fill }
+        end
+        pack.unpacking_parts
+        first = table :first, pack[:first]
+        seen = 0
+        game_loop { seen = first[0] }
+      end
+      built = VBlank::Cartridge::EvaluatedGame.new(game_block_for(:compiled, game))
+
+      assert_kind_of String, built.made_data_pack_file
+    end
+  end
+end
+
+# Locals of a method a part calls, held in variables the next call of any method reuses.
+module LocalsAcrossParts
+  class Reader
+    def initialize(copy, into)
+      @copy = copy
+      @into = into
+    end
+
+    def one(at, slot)
+      low = @copy.byte(at)
+      high = @copy.byte(at + 1)
+      @into[slot] = low + high
+    end
+
+    def two(at, slot)
+      first = @copy.byte(at)
+      second = @copy.byte(at + 1)
+      third = @copy.byte(at + 2)
+      @into[slot] = first + second + third
+    end
+  end
+end
+
+class TestUnpackingPartsLocalsAcrossParts < Minitest::Test
+  include RubyAnswers
+  include MadeUpOriginal
+
+  def test_parts_whose_calls_hold_locals_are_no_parts_built_apart
+    Dir.mktmpdir do |folder|
+      from = original(folder)
+      game = proc do
+        pack = data_pack(from: from, version: "1") do |slots|
+          slots.numbers :first, count: 4, width: :byte, signed: false
+          slots.numbers :second, count: 4, width: :byte, signed: false
+          slots.fill_from_copy(:first) do |copy, into|
+            reader = LocalsAcrossParts::Reader.new(copy, into[:first])
+            reader.two(0, 0)
+            reader.one(0, 1)
+          end
+          slots.fill_from_copy(:second) do |copy, into|
+            reader = LocalsAcrossParts::Reader.new(copy, into[:second])
+            reader.one(0, 0)
+            reader.two(0, 1)
+            reader.one(1, 2)
+          end
         end
         pack.unpacking_parts
         first = table :first, pack[:first]

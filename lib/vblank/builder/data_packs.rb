@@ -689,6 +689,7 @@ module VBlank
           # (#refuse_places_shared_by_parts!).
           recorded = part_programs || (Original::PartPrograms.new if RubyCompiler.compiling?(maker))
           routines.each do |routine|
+            maker.forget_reusable_call_results if RubyCompiler.compiling?(maker)
             slot_uses[routine.part] ||= Original::SlotUses.new if routine.pieced?
             pack.record_uses_in(slot_uses[routine.part])
             made_before = maker.variables

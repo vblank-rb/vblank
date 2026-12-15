@@ -960,6 +960,14 @@ module VBlank
         [answer, made]
       end
 
+      # Forgets what an earlier part of an unpacking left to reuse: the variables free to hold a
+      # local (#free_call_locals) and the routines a call may call in place of building its own
+      # (#hoist_into_routine). A part starts with none, as it does when it is built alone.
+      def forget_reusable_call_results
+        @ruby_compiler_free_locals.clear
+        @ruby_compiler_hoisted_shapes.clear
+      end
+
       # The variables +made+ (from #keeping_call_locals), which no +answer+ names, are free for a
       # later call to hold its locals in. An answer that is not a plain number or word and not a
       # value frees none: it may hold them in ways this does not look.
