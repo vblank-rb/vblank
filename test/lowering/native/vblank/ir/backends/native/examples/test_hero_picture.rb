@@ -40,13 +40,16 @@ class TestHeroPicture < Minitest::Test
   end
 
   # The same walk saved, the console switched off and on, and the file continued: the hero is
-  # back where the save left them, out of the bytes the game as C wrote.
+  # back where the save left them, out of the bytes the game as C wrote. The program is built as
+  # the first console the game names, as above, so it is played as C itself and not by the run's
+  # player, which takes only a program built for the run's console.
   def test_a_walk_saved_as_c_continues_where_it_was_saved
     store = SaveImage.new
-    saved = CheckedPlayer.new(save: store).input_each_frame { |frame| RUN.fetch(frame, []) }.run(program, frames: 82)
+    saved = Native::CheckedRun.new(save: store).input_each_frame { |frame| RUN.fetch(frame, []) }
+                              .run(program, frames: 82)
 
-    continued = CheckedPlayer.new(save: store).input_each_frame { |frame| [1, 3].include?(frame) ? [:a] : [] }
-                                .run(program, frames: 8)
+    continued = Native::CheckedRun.new(save: store).input_each_frame { |frame| [1, 3].include?(frame) ? [:a] : [] }
+                                  .run(program, frames: 8)
 
     assert_operator saved[:steps], :>, 20
     assert_equal [saved[:px], saved[:py], saved[:steps]], [continued[:px], continued[:py], continued[:steps]]
