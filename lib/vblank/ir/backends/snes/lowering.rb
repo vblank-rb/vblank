@@ -2667,6 +2667,7 @@ module VBlank
             return emit_low_half_of_slot(node, bits) if node.is_a?(Node) && node.kind == :list_get && !front_dropped_lists.include?(node.name)
             return if depth < MOST_LOW_HALF_DEPTH && emit_low_half_of_narrow_step(node, bits, depth)
             return if emit_byte_product_into_a(node)
+            return emit_comparison_into_a(node) if node.is_a?(Node) && node.kind == :binop && COMPARISONS.include?(node.op)
 
             unless sum_in_halves?(node) && depth < MOST_LOW_HALF_DEPTH
               value(node)
@@ -4429,6 +4430,14 @@ module VBlank
 
           # A comparison as a 1 when it holds and a 0 when it does not.
           def value_of_comparison(node)
+            emit_comparison_into_a(node)
+            @asm.sta(@asm.direct(R0))
+            @asm.stz(@asm.direct(R0 + 2))
+          end
+
+          # A = 1 where the comparison holds and 0 where it does not: the low half of its number,
+          # which is all a variable kept in two bytes takes of it.
+          def emit_comparison_into_a(node)
             fails = fresh("fails")
             done = fresh("compared")
             @asm.branch_long(compare(node), fails)
@@ -4437,8 +4446,6 @@ module VBlank
             @asm.label(fails)
             @asm.lda(0)
             @asm.label(done)
-            @asm.sta(@asm.direct(R0))
-            @asm.stz(@asm.direct(R0 + 2))
           end
 
           # `and` and `or` work both sides out, as the interpreter does, and give a 1 or a 0.
