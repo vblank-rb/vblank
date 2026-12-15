@@ -687,11 +687,12 @@ end
 def rg_read_tile_places(list, which, planes, places, into)
   if planes.positive?
     first = which * planes * 8
+    list_length = rg_list_length(list) # asked once, not once a pixel and plane
     RG_RUN_TILE_PIXELS.times do |pixel|
       place = 0
       planes.times do |plane|
         index = first + ((plane / 2) * 16) + ((pixel / RG_RUN_TILE_SIDE) * 2) + (plane % 2)
-        byte = index < rg_list_length(list) ? rg_list_get(list, index) & 0xFF : 0
+        byte = index < list_length ? rg_list_get(list, index) & 0xFF : 0
         place |= ((byte >> (7 - (pixel % RG_RUN_TILE_SIDE))) & 1) << plane
       end
       places[into + pixel] = place
@@ -1022,11 +1023,25 @@ end
 
 # rg_screen.c's rg_screen_framed: the picture as the window shows it, the whole screen. Where the
 # game's screen is shown in a border, the border with the picture as shown over its middle.
+#
+# ### A picture that has not changed
+#
+# Putting the picture's rows into the frame makes a slice of each, which is an Array a row, and a
+# slice shares the picture's storage until the collector frees it, so the next write to the picture
+# copies all of it first. A Ruby loop a pixel makes neither but is several times slower, and one
+# Array#values_at over the picture and the border takes more memory than the slices. So a frame
+# whose picture is the one the last frame was made from (a compare in C, far cheaper than the rows)
+# is handed back as it was, and only a picture that changed is put into the frame again.
 def rg_screen_framed
   return rg_framed_scene_screen(rg_screen_shown) unless rg_screen_bordered?
 
-  framed = (@rg_framed ||= @rg_game_border_pixels.dup)
   game = rg_screen_shown
+  framed = (@rg_framed ||= @rg_game_border_pixels.dup)
+  return framed if @rg_framed_of&.==(game)
+
+  # Copied in rather than kept as it is, which would share the picture's storage (see
+  # rg_row_has_mixed_cell?).
+  (@rg_framed_of ||= Array.new(RG_SCREEN_CELLS, 0))[0, RG_SCREEN_CELLS] = game
   RG_SCREEN_HEIGHT.times do |y|
     framed[((y + RG_GAME_TOP) * RG_WHOLE_WIDTH) + RG_GAME_LEFT, RG_SCREEN_WIDTH] = game[y * RG_SCREEN_WIDTH, RG_SCREEN_WIDTH]
   end
@@ -1035,10 +1050,19 @@ end
 
 # rg_screen.c's rg_screen_framed for a scene's smaller screen: the top left of +picture+, at its own
 # size in the middle of the window and black round it. The picture as it is where it is all shown.
+# A picture that has not changed since the last frame gives the frame it did (see rg_screen_framed).
 def rg_framed_scene_screen(picture)
   return picture if @rg_shown_width >= RG_SCREEN_WIDTH && @rg_shown_height >= RG_SCREEN_HEIGHT
 
   framed = (@rg_scene_framed ||= Array.new(RG_SCREEN_WIDTH * RG_SCREEN_HEIGHT, 0))
+  last = (@rg_scene_framed_of ||= Array.new(RG_SCREEN_CELLS, 0))
+  same_size = @rg_scene_framed_width == @rg_shown_width &&
+              @rg_scene_framed_height == @rg_shown_height
+  return framed if same_size && last == picture
+
+  last[0, RG_SCREEN_CELLS] = picture
+  @rg_scene_framed_width = @rg_shown_width
+  @rg_scene_framed_height = @rg_shown_height
   framed.fill(0)
   left = (RG_SCREEN_WIDTH - @rg_shown_width) / 2
   top = (RG_SCREEN_HEIGHT - @rg_shown_height) / 2
