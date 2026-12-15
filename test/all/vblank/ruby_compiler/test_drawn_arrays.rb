@@ -659,6 +659,47 @@ class TestDrawnArrays < Minitest::Test
     assert_includes 10..20, rows.first, "the floater's top"
   end
 
+  # A place given a whole number and a fraction is drawn at its whole part, the pixel a fraction
+  # falls in.
+  def test_a_thing_whose_place_holds_a_whole_number_then_a_fraction_is_drawn_at_its_whole_part
+    [[20.5, 10], [10, 20.5]].each do |first, later|
+      program = built_program(:compiled) do
+        TestDrawnArrays.drawn_screen(self)
+        floaters = Array.new(capacity: 1)
+        n = 0
+        game_loop do
+          n += 1
+          floaters << DrawnFloater.new(40, first, 1) if floaters.empty?
+          floaters.each { |floater| floater.y = later if n == 2 }
+        end
+      end
+      screen = game_player.run(program, frames: 6).screen
+      white = VBlank::Graphics::Color.resolve(:white)
+      rows = (0...160).select { |y| screen.pixel(44, y) == white }
+      assert_equal later.floor, rows.first, "a thing at #{later} after #{first} is drawn at its whole part"
+    end
+  end
+
+  # The same where the place is the sideways one.
+  def test_a_thing_whose_x_holds_a_whole_number_then_a_fraction_is_drawn_at_its_whole_part
+    [[20.5, 30], [30, 20.5]].each do |first, later|
+      program = built_program(:compiled) do
+        TestDrawnArrays.drawn_screen(self)
+        floaters = Array.new(capacity: 1)
+        n = 0
+        game_loop do
+          n += 1
+          floaters << DrawnFloater.new(first, 40, 1) if floaters.empty?
+          floaters.each { |floater| floater.x = later if n == 2 }
+        end
+      end
+      screen = game_player.run(program, frames: 6).screen
+      white = VBlank::Graphics::Color.resolve(:white)
+      columns = (0...240).select { |x| screen.pixel(x, 44) == white }
+      assert_equal later.floor, columns.first, "a thing at x #{later} after #{first} is drawn at its whole part"
+    end
+  end
+
   # A place below nought with a fraction is drawn in the pixel it falls in: -0.5 is in the pixel at -1, so an 8-row
   # picture shows its rows down to 6, not 7.
   def test_a_thing_at_a_fraction_below_nought_is_drawn_in_the_pixel_it_falls_in
@@ -724,9 +765,6 @@ class TestDrawnArrays < Minitest::Test
   end
 
   REFUSED = {
-    # The picture is drawn from the pool's own x and y, which keep one kind of number.
-    "a whole number given to the x of a drawn thing that holds fractions" => [/The field `x` of a DrawnFloater drawn as a sprite, given whole numbers beside fractions/,
-                                                                              proc { |_post| floaters = Array.new(capacity: 2); game_loop { floaters << DrawnFloater.new(1.5, 2.0, 0.5) if floaters.empty?; floaters.each { |floater| floater.x = 2 } } }],
     "a whole number beside a fraction in a narrowed field of a drawn thing" => [/The field `sink` of a DrawnNarrowFloater drawn as a sprite, given whole numbers beside fractions/,
                                                                                  proc { |_post| floaters = Array.new(capacity: 2); n = 0; game_loop { n += 1; floaters << DrawnNarrowFloater.new(1, 2, 1) if floaters.empty?; floaters.each { |floater| floater.sink = n.odd? ? 1 : 1.5 } } }],
     "a thing kept past the pass, in a choice among objects" => [/A DrawnDrop of an Array drawn as sprites, kept in a place that lasts past the pass/,

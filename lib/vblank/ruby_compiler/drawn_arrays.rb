@@ -40,7 +40,7 @@ module VBlank
           builder.record_at_boot do
             # Facing left is facing right mirrored, as the old front end's Array of Structs turns it.
             drawing = drawing.merge(facing: DSL::StructArray.turned_facing(builder, drawing[:facing])) if drawing[:facing]
-            builder.declare_pool(name, fields, capacity: capacity, on_full: :stop, widths: widths, struct_fields: true, **drawing)
+            builder.declare_pool(name, fields, capacity: capacity, on_full: :stop, widths: widths, struct_fields: true, mixed_places: @room.tag_fields_of_drawn_places, **drawing)
           end
         end
         # A block of VBlank's own, which records itself (RubyCompiler.records_itself?).
@@ -146,6 +146,11 @@ module VBlank
         own.merge(tags)
       end
 
+      # The byte beside each of the places a thing is drawn at (x and y) that keeps whole numbers
+      # and fractions as given, which the pool reads to draw at the whole part of a fraction
+      # (DSL::Pool).
+      def tag_fields_of_drawn_places = %i[x y].select { |member| mixed?(member) }.to_h { |member| [member, [tag_field(member), Kinds::Mixed::FRACTION]] }
+
       # The width of the bytes beside the fields that keep each number as given.
       def tag_widths = @kind.members.select { |member| mixed?(member) }.to_h { |member| [tag_field(member), :byte] }
 
@@ -196,14 +201,8 @@ module VBlank
         value.is_a?(Kinds::Mixed) && value.fraction? && !value.nilable? && !value.words? && !value.symbol?
       end
 
-      # A thing is drawn at its x and y, each read as the list holds it, so these keep one kind of
-      # number. A field narrowed to a byte or a half cannot hold a fraction's raw number either.
+      # A field narrowed to a byte or a half cannot hold a fraction's raw number.
       private def refuse_mixed_where_it_cannot_be!(name, place)
-        if %i[x y].include?(name)
-          raise Refused.at(place, "The field `#{name}` of #{kind_words} drawn as a sprite, given whole numbers beside fractions,",
-                           why: "The picture is drawn at `x` and `y` as the pool keeps them, which is one kind of number.",
-                           fix: "To fix this, give `#{name}` fractions each time (`.to_f`), or whole numbers each time (`.to_i`).")
-        end
         return unless DSL::StructSettings.widths_of(@kind).key?(name)
 
         raise Refused.at(place, "The field `#{name}` of #{kind_words} drawn as a sprite, given whole numbers beside fractions,",
