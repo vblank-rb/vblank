@@ -41,7 +41,7 @@ module VBlank
         definition = @found.node
         body, ensured = body_and_ensure(definition)
         @answer_wanted = wanted
-        @answer_lines = wanted ? nil : answer_lines(body)
+        @answer_lines = wanted ? nil : answer_lines_of(body)
         @self = taken(@self) if @self.is_a?(Kinds::Made)
         # An object being made is the same object in every walk its `initialize` reaches: its
         # fields come in read, and are taken by this walk, and go back read.
@@ -107,6 +107,16 @@ module VBlank
 
       # What +node+, a line that gives the method's answer, gives: nil where nothing reads the answer.
       def answer_line(node) = @answer_wanted ? value(node) : statement(node)
+
+      # The lines of +body+ that give its answer (#answer_lines), worked out once for a body in a
+      # build and for whether a `next` gives an answer (@next_answers), which is all it reads
+      # besides the body. The table is never changed after, as every walk of the body shares it.
+      def answer_lines_of(body)
+        return answer_lines(body) if body.nil?
+
+        by_next = Source.remembered(:answer_lines, body) { {} }
+        by_next.fetch(@next_answers ? true : false) { by_next[@next_answers ? true : false] = answer_lines(body).freeze }
+      end
 
       # The lines under +node+, a method's body, that give its answer: its last, each side's last where
       # that is a test, and what each `return` gives.

@@ -326,8 +326,31 @@ module VBlank
 
       # Can +node+, a line, leave the method or block from inside an expression: by `return`, or by a
       # `next` of the block's own?
+      #
+      # The answer is worked out once for a node in a build, and for each way the question can be
+      # asked of it. It reads the node, `inside`, `in_loop` and whether a `next` leaves
+      # (#next_leaves?), nothing else, so those are the key. A walk asks again for every line it
+      # reads, and a method body is read at every call of the method.
       def leaves_in_expression?(node, inside: false, in_loop: false)
-        return true if inside && (node.is_a?(Prism::ReturnNode) || (node.is_a?(Prism::NextNode) && !in_loop && (@next_answers || @exit.kind == :block)))
+        leaves = next_leaves?
+        asked = Source.remembered(:leaves_in_expression, node) { Array.new(LEAVES_ASKED) }
+        at = (inside ? 1 : 0) + (in_loop ? 2 : 0) + (leaves ? 4 : 0)
+        known = asked[at]
+        return known unless known.nil?
+
+        asked[at] = leaves_in_expression_now?(node, inside, in_loop, leaves)
+      end
+
+      # The ways #leaves_in_expression? is asked of a node: `inside`, `in_loop` and a `next` that
+      # leaves, each true or false.
+      LEAVES_ASKED = 8
+
+      # Does a `next` leave? It does where the block gives its own answer, or the walk is of a
+      # block.
+      def next_leaves? = (@next_answers || @exit&.kind == :block) ? true : false
+
+      def leaves_in_expression_now?(node, inside, in_loop, leaves)
+        return true if inside && (node.is_a?(Prism::ReturnNode) || (node.is_a?(Prism::NextNode) && !in_loop && leaves))
         return false if node.is_a?(Prism::DefNode) || node.is_a?(Prism::LambdaNode)
 
         each_place(node, inside) do |child, child_inside, loops, _test|
