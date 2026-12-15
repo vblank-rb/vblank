@@ -268,6 +268,8 @@ module VBlank
       def stand_in_for(made)
         stand_in = made.kind.allocate
         made.fields.each do |name, held|
+          # A field kept as it is (the release's name) holds one value until a line sets another.
+          held = held.read if held.is_a?(Kinds::FixedField) && plain_kept_value?(held.read)
           next unless name.start_with?("@") && plain_kept_value?(held)
 
           Kernel.instance_method(:instance_variable_set).bind_call(stand_in, name, held)

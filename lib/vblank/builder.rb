@@ -1924,6 +1924,11 @@ module VBlank
     # slot's `piece(number)` asks for this very value and refuses a copy of it.
     attr_accessor :unpacking_piece
 
+    # The name of the release a data pack's unpacking is built for (a String), handed to every part.
+    # It is one name for the whole build, so a field that holds it is kept as it is until a line
+    # sets another.
+    attr_accessor :unpacking_release_name
+
     # The copies and the locals the plain Ruby compiler kept that are never alive together, given one variable between them
     # (IR::SharedSlots), the variables given up forgotten.
     def share_pass_local_slots

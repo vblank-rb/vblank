@@ -859,7 +859,9 @@ module VBlank
       def fixed_field_value?(value)
         return false unless @builder.walking_unpacking_routine?
 
-        Kinds::FixedField.holds?(value) || (!value.nil? && value.equal?(@builder.unpacking_piece))
+        return true if Kinds::FixedField.holds?(value)
+
+        !value.nil? && [@builder.unpacking_piece, @builder.unpacking_release_name].any? { |held| value.equal?(held) }
       end
 
       def refuse_new_field!(node, made, name, read: false)

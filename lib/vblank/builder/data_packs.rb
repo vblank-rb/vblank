@@ -688,6 +688,7 @@ module VBlank
           # On the compiler each part's program is recorded, so a place of setup two parts use is refused
           # (#refuse_places_shared_by_parts!).
           recorded = part_programs || (Original::PartPrograms.new if RubyCompiler.compiling?(maker))
+          maker.unpacking_release_name = release.name
           routines.each do |routine|
             maker.forget_reusable_call_results if RubyCompiler.compiling?(maker)
             slot_uses[routine.part] ||= Original::SlotUses.new if routine.pieced?

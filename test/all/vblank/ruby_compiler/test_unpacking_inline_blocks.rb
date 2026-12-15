@@ -14,7 +14,7 @@ module InlineBlocks
   Chunk = Data.define(:chunk, :kind, :at)
   GLYPH_AT = { 1 => 10, 2 => 20, 3 => 30 }.freeze
   SIZES = { a: [2, 3], b: [4, 5] }.freeze
-  NAMES = { "1" => { a: 7, b: 8 } }.freeze
+  NAMES = { "Test" => { a: 7, b: 8 }, "Other" => { a: 70 } }.freeze
   FONT_WIDTHS = [{ 1 => 4, 3 => 6 }, { 2 => 5 }].freeze
   COUNT = 2
   MANY = (0...100).to_a.freeze
@@ -73,6 +73,7 @@ module InlineBlocks
       @b = builder
       @release = release
       @pack = pack
+      @rounds = 0
     end
 
     def map_in_table
@@ -101,6 +102,15 @@ module InlineBlocks
       @pack[:out][2] = columns[:chunk][2]
       @pack[:out][3] = columns[:at][3]
       @pack[:out][4] = jobs.length
+    end
+
+    # The part's own field changes after it is made, so its object is kept in variables and its
+    # `@release` is a field of those, which the release's table is still read by.
+    def counted_chunks
+      @rounds += 1
+      jobs = chunks
+      @pack[:out][0] = jobs.length + @rounds
+      @pack[:out][1] = jobs[1].chunk
     end
 
     def widths_by_code
@@ -147,6 +157,10 @@ class TestUnpackingInlineBlocks < Minitest::Test
     assert_equal [8, 0, 5], routine_gives(3, :columns_of_chunks, first: 2)
   end
 
+  def test_a_table_read_by_the_release_in_an_object_the_part_changes
+    assert_equal [6, 7], routine_gives(2, :counted_chunks)
+  end
+
   def test_a_map_of_more_items_than_a_game_walks_each_round_of_handed_to_table
     assert_equal [198, 2], routine_gives(2, :many_in_table)
   end
@@ -173,11 +187,12 @@ class TestUnpackingInlineBlocks < Minitest::Test
         pack = data_pack(from: from, version: "1") do |slots|
           slots.numbers :out, count: 8, width: :word, signed: false
           slots.numbers :spare, count: InlineBlocks::Part.places, width: :byte, signed: false
-          slots.fill_from_copy do |_copy, given|
-            part = InlineBlocks::Part.new(self, "1", given)
+          slots.fill_from_copy do |_copy, given, release|
+            part = InlineBlocks::Part.new(self, release, given)
             case part_method
             when :map_in_table then part.map_in_table
             when :columns_of_chunks then part.columns_of_chunks
+            when :counted_chunks then part.counted_chunks
             when :table_of_a_method then part.table_of_a_method
             when :pieces_by_name then part.pieces_by_name
             when :many_in_table then part.many_in_table
