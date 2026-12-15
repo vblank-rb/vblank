@@ -43,6 +43,7 @@ Each construct looks at what it is given:
   reached is left to Ruby), reads a local, an instance variable, a Struct or Data member or a sprite's
   `x` and `y` and calls nothing else, and refuses a `DSL::Value`. A test nested in a body, after
   `||`, or on a line with another statement is missed.
+- **A Range with no end or no start is refused where the walk starts** (`Loops#played_range_walk`).
 
 So the same `if` can be either, and that is the point: build-time choices cost nothing as the game
 plays.

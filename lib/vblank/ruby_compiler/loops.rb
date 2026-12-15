@@ -1550,6 +1550,10 @@ module VBlank
 
       def played_range_walk(node, range, with_index: false)
         range = settled_range(range, node)
+        if range.low.nil?
+          raise Refused, "#{place(node)}: A walk of a Range with no start. Ruby cannot walk a Range with no start either.\nTo fix this, give the Range a start."
+        end
+        refuse_not_built!(node, "A walk of a Range with no end") if range.high.nil?
         to = range.exclusive ? apply(node, range.high, :-, [1], {}) : range.high
         rounds = span(node, range.low, to, 1)
         return rounds unless with_index

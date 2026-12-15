@@ -1411,6 +1411,45 @@ end
 
 ### Loops and leaving a block
 
+<details>
+<summary>Don't: walk a Range with no end, <code>(n..).each</code>. Do: give it an end</summary>
+
+Ruby ends the walk with `break`. The compiler does not build a walk of a Range with no end yet. A Range with no start, `(..n).each`, is refused the same way, and Ruby itself stops a game that walks one.
+
+Refused:
+
+```ruby
+screen :bitmap
+n = 0
+total = 0
+game_loop do
+  (n..).each { |i| break if i > n + 3 }
+  n += 1
+end
+```
+
+VBlank says:
+
+```
+A walk of a Range with no end cannot run on the console yet.
+The plain Ruby compiler builds only part of Ruby so far, and this is not in that part.
+To fix this, write that part of the game another way, with what the compiler builds.
+```
+
+Write instead:
+
+```ruby
+screen :bitmap
+n = 0
+total = 0
+game_loop do
+  (n..n + 3).each { |i| total += i }
+  n += 1
+end
+```
+
+</details>
+
 ### Arrays
 
 <details>
