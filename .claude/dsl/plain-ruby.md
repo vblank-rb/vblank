@@ -599,6 +599,9 @@ end
   too (`CoreEffects::ARRAY_OF_WORDS`). `uniq` with a block or `&:name` works on an Array of objects or Data too, where
   the game does not change the Array and the block gives numbers, words or symbols known while building
   (`Loops#uniq_walk`, `test_uniq_by_a_block.rb`): the answer is a new Array of the first item of each key.
+- **`VBlank::Original.copies_hidden?` is for the code above the game verbs.** It answers for the build that is
+  running, so per-frame code and an unpacking routine that reach it are refused, saying to read the value the code
+  needs above the unpacking routine and keep it in a constant (`Source.refuse_shell_question!`).
 - **`Array(x)` of a value known while building** is Ruby's: nil is no items, an Array is itself, and a word, number,
   symbol, `true` or `false` is the one item (`Walk#array_made_of`). A Hash, a Struct, a Range or a value the game works
   out is refused as not built yet.

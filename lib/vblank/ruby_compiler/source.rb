@@ -93,6 +93,7 @@ module VBlank
         file, line = method.source_location
         place = "#{File.basename(file)}:#{line}"
         if file.start_with?(VBlank::LIBRARY_FOLDER) && !RubyCompiler.library_game_method?(method)
+          refuse_shell_question!(method, called_at || place)
           raise Refused.not_built_yet(called_at || place, "`#{method.name}`, a method of VBlank's own,")
         end
         if file.start_with?(RUBY_LIBRARY)
@@ -116,6 +117,19 @@ module VBlank
 
         Found.new(node: found.node, file: file, nesting: found.nesting.filter_map { |path| module_named(path) },
                   scopes: found.scopes)
+      end
+
+      # Refuses `Original.copies_hidden?` asked at +place+ by code that runs as the game plays. Its
+      # answer is about the build that is running (Original.without_copies), and game code and an
+      # unpacking's routine run after it, a shell's routine on the player's own machine, so the
+      # build's answer worked into them would be the wrong one.
+      def refuse_shell_question!(method, place)
+        return unless method.owner.equal?(Original.singleton_class) && method.name == :copies_hidden?
+
+        raise Refused.at(place, "`VBlank::Original.copies_hidden?`",
+                         why: "It says whether this build is a shell's, and this code runs after the build.",
+                         fix: "To fix this, do not branch on whether this build is a shell's here. Read the value you " \
+                              "need above the unpacking routine, keep it in a constant, and read that here.")
       end
 
       # The tree of +method+, made by `define_method` from a block written in a class body: the
