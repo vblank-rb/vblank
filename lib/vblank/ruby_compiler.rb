@@ -64,6 +64,7 @@ require_relative "ruby_compiler/array_walks"      # The walks of an Array that a
 require_relative "ruby_compiler/clamps"           # `clamp` of a thing that orders itself, written out as lines
 require_relative "ruby_compiler/setup_watch"      # What a once run while building is watched for
 require_relative "ruby_compiler/outside_reach"    # What a game's setup can reach outside its build, read from its code
+require_relative "ruby_compiler/unseen_hook"      # The calls of one object, told to a watch without tracing every call
 require_relative "ruby_compiler/outside_state"    # What the game keeps outside its build, put back before each rebuild
 require_relative "ruby_compiler/changing_numbers" # Numbers setup hands on that the game changes later
 require_relative "ruby_compiler/known_seed"        # The places a settled build knew, kept for the next build

@@ -231,6 +231,63 @@ class TestOutsideState < Minitest::Test
     end
   end
 
+  # Each method that walks a stepped range a number at a time is a move, as `next` is.
+  def test_each_walking_method_of_a_stepped_range_is_refused
+    alone do
+      { "peek" => -> { OutsideCount.held.peek }, "next_values" => -> { OutsideCount.held.next_values.size },
+        "rewind" => -> { OutsideCount.held.rewind && 1 }, "peek_values" => -> { OutsideCount.held.peek_values.size } }.each do |name, walk|
+        reset
+        OutsideCount.held = (10..90).step(5)
+        refused("a stepped range, #{name}", /`OutsideCount`'s `@held`, changed while the game builds/, on: :compiled, &game_reading(&walk))
+      end
+    end
+  end
+
+  # A stepped range and another object whose state no method shows are both kept: the one read is
+  # left alone and the other moved on is refused, whichever is asked.
+  def test_a_stepped_range_beside_an_enumerator_is_read_and_the_enumerator_moved_on_refused
+    alone do
+      OutsideCount.items = [(10..90).step(5), [1, 2].each]
+      read_range = -> { OutsideCount.items.first.sum }
+      agrees_from_the_start("a stepped range read beside an Enumerator", also: -> { OutsideCount.items = [(10..90).step(5), [1, 2].each] },
+                            &game_reading(&read_range))
+      reset
+      OutsideCount.items = [(10..90).step(5), [1, 2].each]
+      refused("the Enumerator moved on", /changed while the game builds/, on: :compiled, &game_reading { OutsideCount.items.last.next })
+    end
+  end
+
+  # Every kind of object whose state no Ruby method shows is watched as an Enumerator part way
+  # through is: asked something that can move it, it is refused, and asked only what reads it, or
+  # nothing, the game builds. A frozen one cannot take a hook of its own, and is found by tracing
+  # the calls instead (Ruby itself stops a move of it).
+  def test_each_kind_of_object_whose_state_is_not_shown_is_refused_when_moved
+    alone do
+      {
+        "a Fiber" => [-> { Fiber.new { 1 } }, -> { OutsideCount.held.resume }],
+        "a lazy Enumerator" => [-> { (1..3).lazy.map { |each| each * 2 } }, -> { OutsideCount.held.next }],
+        "a chained Enumerator" => [-> { [1].each + [2].each }, -> { OutsideCount.held.rewind && 1 }],
+        "a plain Enumerator peeked" => [-> { [1, 2].each }, -> { OutsideCount.held.peek }]
+      }.each do |name, (make, move)|
+        reset
+        OutsideCount.held = make.call
+        refused(name, /`OutsideCount`'s `@held`, changed while the game builds/, on: :compiled, &game_reading(&move))
+        reset
+        agrees_from_the_start("#{name} read", also: -> { OutsideCount.held = make.call },
+                                              &game_reading { OutsideCount.held.respond_to?(:next) ? 4 : OutsideCount.held.inspect.size })
+      end
+    end
+  end
+
+  # A frozen Enumerator cannot take a hook of its own, so setup is traced call by call while it is
+  # kept, and it is still left alone where setup only reads it.
+  def test_a_frozen_enumerator_read_in_setup_builds
+    alone do
+      agrees_from_the_start("a frozen Enumerator read", also: -> { OutsideCount.held = [1, 2].each.freeze },
+                                                        &game_reading { OutsideCount.held.inspect.size })
+    end
+  end
+
   # A local around the game's block is outside it too: in a game's file, a local of the file.
   def test_a_local_around_the_game_s_block_is_changed_once
     alone do

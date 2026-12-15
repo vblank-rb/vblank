@@ -54,7 +54,7 @@ module VBlank
       Unseen = Data.define(:object)
 
       # The methods that only read an object, which setup may ask of one whose state no Ruby method shows.
-      READING = %i[inspect to_s == != ! eql? equal? hash class frozen? respond_to? is_a? kind_of? instance_of? nil? object_id
+      READING = %i[inspect to_s == != ! eql? equal? hash class frozen? respond_to? respond_to_missing? is_a? kind_of? instance_of? nil? object_id
                    __id__].freeze
 
       # The methods that walk an Enumerator one value at a time, keeping a position inside it.
@@ -83,13 +83,26 @@ module VBlank
         @touched = {}.compare_by_identity
       end
 
-      # Runs the block, setup, noting each object whose state no Ruby method shows that a method other than a reading one
-      # (READING) is asked of while it runs: only one of those can have changed. One the game keeps, or only reads, is
-      # left alone.
+# Runs the block, setup, noting each object whose state no Ruby method shows that a method other
+# than a reading one (READING) is asked of while it runs: only one of those can have changed. One
+# the game keeps, or only reads, is left alone.
+#
+# Each of those objects reports its own calls (UnseenHook). Where one cannot be hooked, a frozen
+# Enumerator for one, a trace of every call in the thread finds them instead, and costs a Ruby block
+# for each call the game makes.
       def watching_unseen(&)
         return yield if @unseen.empty?
 
+        hooked = @unseen.each_key.map { |object| UnseenHook.install(object) { |name| moves?(object, name) } }
+        return watching_hooked(&) if hooked.all?
+
         TracePoint.new(:call, :c_call) { |point| @unseen.key?(point.self) && moves?(point.self, point.method_id) && @touched.store(point.self, true) }.enable(&)
+      end
+
+# Runs the block, setup, with the hooks on each object whose state no Ruby method shows (UnseenHook)
+# reaching the watch that notes it.
+      private def watching_hooked(&)
+        UnseenHook.watching(->(object, _name) { @touched.store(object, true) if @unseen.key?(object) }, &)
       end
 
       # Does asking +method_id+ of +object+, one whose state no Ruby method shows, change it? Any
