@@ -1903,8 +1903,9 @@ module VBlank
       drop_pass_local_starts(candidates)
       IR::UnneededCopies.drop_overwritten!(@program, candidates)
       outside = IR::UnneededCopies.names_outside_main_flow(@program)
-      IR::UnneededCopies.drop_each!(@program, candidates, outside, lists_read_surely: true).each { |name| forget_dropped_variable(name) }
-      IR::UnneededCopies.drop_unread!(@program, candidates).each { |name| forget_dropped_variable(name) }
+      dropped = IR::UnneededCopies.drop_each!(@program, candidates, outside, lists_read_surely: true)
+      forget_dropped_variables(dropped)
+      forget_dropped_variables(IR::UnneededCopies.drop_unread!(@program, candidates))
     end
 
     # Checks of an Array's size that the lines before them have answered, left out (IR::KnownSizes). The plain Ruby compiler
@@ -1941,7 +1942,11 @@ module VBlank
       return if kept.empty?
 
       outside = IR::UnneededCopies.names_outside_main_flow(@program)
-      IR::SharedSlots.share!(@program, kept, outside, across_routines: share_slots_across_routines) { |name| [@fraction_vars[name], @kept_widths[name]] }.each { |name| forget_dropped_variable(name) }
+      dropped = IR::SharedSlots.share!(@program, kept, outside,
+                                       across_routines: share_slots_across_routines) do |name|
+        [@fraction_vars[name], @kept_widths[name]]
+      end
+      forget_dropped_variables(dropped)
     end
 
     # The sets before the game starts of +names+, pass locals, taken out of the program.
@@ -1974,7 +1979,7 @@ module VBlank
 
       outside = IR::UnneededCopies.names_outside_main_flow(@program)
       dropped = IR::UnneededCopies.drop_each!(@program, @item_copies, outside, worked_out_once: true, &list_kept_to)
-      dropped.each { |name| forget_dropped_variable(name) }
+      forget_dropped_variables(dropped)
     end
 
     # A hidden variable an instance variable keeps of its own, holding the number of the variable
@@ -1989,20 +1994,14 @@ module VBlank
     def drop_unwritten_handed_copies
       return if @handed_copies.nil?
 
-      IR::UnneededCopies.drop_unwritten!(@program, @handed_copies).each { |name| forget_dropped_variable(name) }
+      forget_dropped_variables(IR::UnneededCopies.drop_unwritten!(@program, @handed_copies))
     end
 
-    # A variable a pass left out of the program, forgotten everywhere the builder keeps it: its name, its note
-    # where it is hidden, and its place among the unique names and the fractions, which the program is handed.
-    def forget_dropped_variable(name)
-      forget_hidden_variable(name) || forget_variable_name(name)
-      @unique_names.delete(name)
-      @fraction_vars.delete(name)
-      @kept_widths.delete(name)
-    end
-
-    # #forget_dropped_variable for each of +names+, with one pass over the hidden variables' notes
-    # in place of one for each name.
+    # The variables +names+, which a pass left out of the program, forgotten everywhere the builder
+    # keeps them: their names, their notes where they are hidden, and their place among the unique
+    # names and the fractions, which the program is handed. One pass over the hidden notes
+    # serves all of them: a pass drops thousands of names in a big program, and one for each
+    # was most of what it cost.
     def forget_dropped_variables(names)
       dropped = names.to_set
       @hidden_variable_notes.reject! { |note| dropped.include?(note.name) }
