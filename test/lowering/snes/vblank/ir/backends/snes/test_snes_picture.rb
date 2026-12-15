@@ -1233,7 +1233,7 @@ class TestSNESPicture < Minitest::Test
       tiles :air_tiles, "o" => :mist
       layers :world, :air
       layer(:world) { background :world, tiles: :world_tiles, map: Array.new(32) { "#" * 32 } }
-      mist = 0
+      mist = var :mist, 0
       transparency = amount == :game ? 100 - mist : amount
       layer(:air, transparency: transparency) { background :air, tiles: :air_tiles, map: ["oo"] }
       game_loop { mist += 1 }
