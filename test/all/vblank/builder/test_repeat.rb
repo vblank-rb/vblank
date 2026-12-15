@@ -162,6 +162,24 @@ class TestRepeat < Minitest::Test
     assert_equal 9, run[:last]
   end
 
+  # A repeat whose turns wait for the screen is part way through when a picture is shown, and
+  # every build holds its turn number there as the interpreter does.
+  def test_a_repeat_that_waits_for_the_screen_keeps_its_turn_number
+    builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(frame_sync: :manual))
+    builder.instance_eval do
+      screen :bitmap
+      n = var :n, 0
+      repeat(3) do
+        n += 1
+        wait_vblank
+      end
+      halt
+    end
+    builder.finalize_program
+
+    assert_equal 3, game_player.run(builder.program, frames: 6)[:n]
+  end
+
   private def logic_program(&block)
     builder = VBlank::Builder.new
     builder.instance_eval(&block)

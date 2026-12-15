@@ -77,6 +77,11 @@ module VBlank
         # again while it is part way through.
         def counts_in_index?(node) = !node.index.nil? && @statements_naming[node.index] == 1 && !@kept_apart.include?(node)
 
+        # Can a turn of +node+, a loop, reach a frame boundary? The checked run compares every
+        # variable there, its turn number among them, so a lowering keeping that number another way
+        # asks first.
+        def turn_can_wait?(node) = @waits.call(Reach.statements_from(*node.children))
+
         # The CountedWhile +node+ is, or nil. It is one where:
         #
         # - it is a `while`: a repeat of WHILE_TURNS turns whose index only it names, stopping when

@@ -1154,7 +1154,8 @@ module VBlank
           # of the two bytes with the count: about half the cost of a turn's end (the measure is
           # in test_gbc_count_down_cost.rb). The turn number is written at the end, as the last
           # turn's, which is what the interpreter holds (Reference#exec_repeat). A loop with a
-          # `break` or `next`, or one that names the turn number anywhere, counts up as before.
+          # `break` or `next`, or one that names the turn number anywhere, counts up as before, and
+          # so does one that waits for the screen, where the number is compared part way through.
           def emit_repeat(node)
             turns = folded(node.count)
             return super unless turns && turns >= 1
@@ -1182,10 +1183,12 @@ module VBlank
           end
 
           # Whether +node+, a `repeat`, can count down: its turn number is its own variable that
-          # nothing reads, and no `break` or `next` or stop test cuts a turn short.
+          # nothing reads, no turn waits for the screen, and no `break`, `next` or stop test cuts a
+          # turn short.
           def counts_down?(node)
             return false unless node.index && loop_form.counts_in_index?(node) && !LoopJumps.jumps_in?(node)
             return false unless node.stop_when.kind == :int && node.stop_when.value.zero?
+            return false if loop_form.turn_can_wait?(node)
 
             node.walk.none? { |each| each.kind == :var_ref && each.name == node.index }
           end
