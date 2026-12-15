@@ -998,9 +998,28 @@ module VBlank
       # Is +node+ `items.each.with_index(n) { ... }`: `each` given no block, then walked with its
       # index counted from n?
       def with_index_call?(node)
-        node.name == :with_index && node.receiver.respond_to?(:arguments) && node.receiver.arguments.nil? &&
-          (enumerator_of?(node.receiver, :each) || enumerator_of?(node.receiver, :each_byte) ||
-           enumerator_of?(node.receiver, :each_char) || enumerator_of?(node.receiver, :each_key))
+        return false unless node.name == :with_index && node.receiver.respond_to?(:arguments)
+        return slices_enumerator?(node.receiver) if node.receiver.arguments
+
+        enumerator_of?(node.receiver, :each) || enumerator_of?(node.receiver, :each_byte) ||
+          enumerator_of?(node.receiver, :each_char) || enumerator_of?(node.receiver, :each_key)
+      end
+
+      # Is +node+ `items.each_slice(n)`, given no block, so that `with_index` walks its slices?
+      def slices_enumerator?(node)
+        enumerator_of?(node, :each_slice) && node.arguments.arguments.one?
+      end
+
+      # The slices of +walked+, an Array the build knows, that `each_slice(n)` at +node+ cuts it
+      # into, each as the Array Ruby hands the block. The last may be shorter, as in Ruby.
+      def slices_of(node, walked)
+        per = value(node.arguments.arguments.first)
+        refuse_not_built!(node, "`each_slice` given #{per.inspect}") unless per.is_a?(Integer) && per.positive?
+        unless walked.instance_of?(Array)
+          refuse_not_built!(node, "`each_slice.with_index` on #{Kinds::Variable.class_words(walked)}")
+        end
+
+        walked.each_slice(per).map(&:freeze).freeze
       end
 
       # Is +node+ `range.step(n).each { ... }` or `from.step(to, by).each { ... }`: the walk
@@ -1035,6 +1054,7 @@ module VBlank
           end
           walked = (node.receiver.name == :each_byte ? walked.bytes : walked.chars).freeze
         end
+        walked = slices_of(node.receiver, walked) if node.receiver.name == :each_slice
         if node.receiver.name == :each_key
           unless walked.instance_of?(Hash) && known_hash?(walked)
             refuse_not_built!(node, "`each_key` on #{Kinds::Variable.class_words(walked)}")
