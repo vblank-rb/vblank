@@ -372,14 +372,21 @@ module VBlank
         answers[question] = yield
       end
 
-      # What a dumped node holds: everything but what #cached holds. That is worked out for the build in
-      # this process (a lowering plan, a table of ranges), may hold what Marshal cannot dump (a Hash whose
-      # default is a block), and is asked again by whoever loads the node.
+      # What a dumped node holds: everything but what #cached holds, and the values
+      # #kept_variable_sets keeps. That is worked out for the build in this process (a lowering
+      # plan, a table of ranges), may hold what Marshal cannot dump (a Hash whose default is a
+      # block), and is asked again by whoever loads the node.
       #
       # Reaching around the object is the point here: Marshal's hooks save and restore whatever variables the
       # node holds, which no list of its own names could keep up with.
       # rubocop:disable VBlank/ReachAround
-      def marshal_dump = instance_variables.reject { |name| name == :@cache }.to_h { |name| [name, instance_variable_get(name)] }
+      def marshal_dump
+        instance_variables.reject { |name| WORKED_OUT_VARIABLES.include?(name) }
+                          .to_h { |name| [name, instance_variable_get(name)] }
+      end
+
+      # The variables of a node that hold what is worked out again where it is loaded.
+      WORKED_OUT_VARIABLES = %i[@cache @kept_variable_sets].freeze
 
       def marshal_load(variables)
         variables.each { |name, value| instance_variable_set(name, value) }

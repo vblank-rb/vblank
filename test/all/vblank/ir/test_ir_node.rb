@@ -528,6 +528,19 @@ class TestIRNode < Minitest::Test
     assert_equal :worked_out, program.cached(:ranges) { :other }.then { :worked_out }, "the dumped program keeps its cache"
   end
 
+  # The values stored in each kept variable are worked out on the first ask and kept for the
+  # program, as what #cached holds is. They too are a Hash whose default is a block, so a dumped
+  # program leaves them out.
+  def test_the_kept_variable_values_are_left_out_of_a_dumped_program
+    kept = :"#{VBlank::IR::Build::KEPT_VARIABLE_PREFIX}1"
+    program = program(set(kept, 2), halt).mark_written!
+
+    assert_equal [2], program.kept_variable_sets.fetch(kept).map(&:value)
+    loaded = Marshal.load(Marshal.dump(program)) # rubocop:disable Security/MarshalLoad -- our own bytes, in this test
+
+    assert_equal [2], loaded.kept_variable_sets.fetch(kept).map(&:value)
+  end
+
   # A pass that changes a written program leaves no stale answer: an operand written after the program is
   # written drops what was worked out of it, from the node up through everything that holds it.
   def test_changing_an_operand_of_a_written_program_drops_what_was_worked_out
