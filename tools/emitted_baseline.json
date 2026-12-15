@@ -146,7 +146,7 @@
       "data": 44
     },
     "grid_cursor@snes": {
-      "code": 15314,
+      "code": 14720,
       "data": 555
     },
     "hero": {
@@ -154,7 +154,7 @@
       "data": 0
     },
     "hero@snes": {
-      "code": 52553,
+      "code": 52547,
       "data": 13831
     },
     "jukebox": {
@@ -282,7 +282,7 @@
       "data": 0
     },
     "raycaster@snes": {
-      "code": 16719,
+      "code": 16699,
       "data": 2667
     },
     "rotozoom_bg": {
@@ -430,7 +430,7 @@
       "data": 9664
     },
     "wanderers@snes": {
-      "code": 9996,
+      "code": 9988,
       "data": 3297
     }
   }
