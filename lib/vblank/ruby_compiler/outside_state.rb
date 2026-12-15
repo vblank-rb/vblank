@@ -83,37 +83,70 @@ module VBlank
         @touched = {}.compare_by_identity
       end
 
-# Runs the block, setup, noting each object whose state no Ruby method shows that a method other
-# than a reading one (READING) is asked of while it runs: only one of those can have changed. One
-# the game keeps, or only reads, is left alone.
-#
-# Each of those objects reports its own calls (UnseenHook). Where one cannot be hooked, a frozen
-# Enumerator for one, a trace of every call in the thread finds them instead, and costs a Ruby block
-# for each call the game makes.
+      # Runs the block, setup, noting each object whose state no Ruby method shows that a method
+      # other than a reading one (READING) is asked of while it runs: only one of those can have
+      # changed. One the game keeps, or only reads, is left alone.
+      #
+      # Each of those objects reports its own calls (UnseenHook), and the hooks are taken off when
+      # setup ends. A trace of every call in the thread finds them instead where a hook would miss a
+      # call: an object that cannot be hooked, or a Proc made from a method that the game keeps
+      # outside (such a call skips the lookup a hook is found by). The trace costs a Ruby block for
+      # each call the game makes, a few tens of millions in a big game's setup.
       def watching_unseen(&)
         return yield if @unseen.empty?
 
-        hooked = @unseen.each_key.map { |object| UnseenHook.install(object) { |name| moves?(object, name) } }
-        return watching_hooked(&) if hooked.all?
+        hooks = @unseen.each_key.map { |object| UnseenHook.hook(object) { |name| moves?(object, name) } }
+        return trace_every_call(hooks, &) if hooks.any?(nil) || method_procs_held?
 
+        watching_hooked(hooks, &)
+      end
+
+      # Runs the block, setup, with the hooks on each object whose state no Ruby method shows
+      # (UnseenHook) reaching the watch that notes it. An object whose class got a method meanwhile
+      # is noted too, since a call of that method reaches no hook. The hooks are taken off at the
+      # end.
+      private def watching_hooked(hooks, &)
+        UnseenHook.watching(->(object, name) { @touched.store(object, true) if @unseen.key?(object) && moves?(object, name) }, &)
+        hooks.each { |hook| @touched.store(hook.object, true) if hook.methods_added? }
+      ensure
+        hooks.each(&:release)
+      end
+
+      # Runs the block, setup, with a trace of every call in the thread noting the objects whose
+      # state no Ruby method shows that a method moves.
+      private def trace_every_call(hooks, &)
+        hooks.compact.each(&:release)
         TracePoint.new(:call, :c_call) { |point| @unseen.key?(point.self) && moves?(point.self, point.method_id) && @touched.store(point.self, true) }.enable(&)
       end
 
-# Runs the block, setup, with the hooks on each object whose state no Ruby method shows (UnseenHook)
-# reaching the watch that notes it.
-      private def watching_hooked(&)
-        UnseenHook.watching(->(object, _name) { @touched.store(object, true) if @unseen.key?(object) }, &)
+      # Does the game keep outside its build a Proc made from a method, or a Symbol? Its source is
+      # no line of Ruby, and calling it asks the method without the lookup that finds a hook.
+      private def method_procs_held?
+        @seen.any? { |each| each.object.is_a?(Proc) && each.object.source_location.nil? }
       end
 
       # Does asking +method_id+ of +object+, one whose state no Ruby method shows, change it? Any
       # method but a reading one may. A stepped range
       # (`(0..9).step(2)`, an ArithmeticSequence) keeps no position of its own: `each`,
       # `min_by` and `sum` start from its first number every time, and only the Enumerator methods
-      # that walk it one number at a time (`next`, `peek` and their kin, `rewind`) move it.
+      # that walk it one number at a time (`next`, `peek` and their kin, `rewind`) move it. A method
+      # made by `alias` is the method it was made from.
       def moves?(object, method_id)
-        return false if READING.include?(method_id)
+        original = original_name(object, method_id)
+        return false if READING.include?(original)
 
-        !(Enumerator::ArithmeticSequence === object) || WALKING.include?(method_id) # rubocop:disable Style/CaseEquality -- the object's kind, whatever its class says
+        !(Enumerator::ArithmeticSequence === object) || WALKING.include?(original) # rubocop:disable Style/CaseEquality -- the object's kind, whatever its class says
+      end
+
+      # The name +method_id+ was first written with: `next` for an `alias take_next next`.
+      private def original_name(object, method_id)
+        # An object with no Kernel has no singleton class to ask. That one finds a method the object
+        # made for itself, and one an `alias` of its class gave.
+        return method_id unless Kernel === object # rubocop:disable Style/CaseEquality
+
+        Kernel.instance_method(:singleton_class).bind_call(object).instance_method(method_id).original_name
+      rescue NameError, TypeError
+        method_id
       end
 
       # Puts back what changed outside the game since its first build started, before a later build runs setup, and
@@ -268,6 +301,9 @@ module VBlank
       # Binding too, and no line of the block reads or sets it, so putting it back would undo what
       # the method did with it since.
       def self.locals_of(block)
+        # A block made from a method has no line of Ruby of its own, and no local to put back.
+        return [] if block.source_location.nil?
+
         held = block.binding
         named = local_names_in(block)
         held.local_variables.select { |name| named.nil? || named.include?(name) }.flat_map { |name| [name, held.local_variable_get(name)] }

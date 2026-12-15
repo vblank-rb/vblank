@@ -279,6 +279,38 @@ class TestOutsideState < Minitest::Test
     end
   end
 
+  # A call that skips the lookup a hook is found by moves the object all the same: an alias of the
+  # method, the method asked of its class (`bind_call`), and a Method made before setup.
+  def test_a_call_that_skips_the_lookup_of_a_hooked_method_is_refused
+    alone do
+      aliased = lambda do
+        (10..90).step(5).tap { |range| range.singleton_class.alias_method(:take_next, :next) }
+      end
+      {
+        "an alias of next" => [aliased, -> { OutsideCount.held.take_next }],
+        "bind_call" => [-> { [1, 2].each }, -> { Enumerator.instance_method(:next).bind_call(OutsideCount.held) }],
+        "a Method made before setup" => [-> { [1, 2].each }, -> { OutsideCount.step.call }]
+      }.each do |name, (make, move)|
+        reset
+        OutsideCount.held = make.call
+        OutsideCount.step = Enumerator.instance_method(:next).bind(OutsideCount.held)
+        refused(name, /`OutsideCount`'s `@held`, changed while the game builds/, on: :compiled, &game_reading(&move))
+      end
+    end
+  end
+
+  # A Proc made from a method, kept outside the build, calls without the lookup a hook is found by,
+  # so setup is traced call by call while one is kept.
+  def test_a_proc_made_from_a_method_and_kept_outside_is_refused_when_it_moves_the_object
+    alone do
+      reset
+      OutsideCount.held = [1, 2].each
+      OutsideCount.step = Enumerator.instance_method(:next).bind(OutsideCount.held).to_proc
+      refused("a Proc from a method", /`OutsideCount`'s `@held`, changed while the game builds/, on: :compiled,
+                                      &game_reading { OutsideCount.step.call })
+    end
+  end
+
   # A frozen Enumerator cannot take a hook of its own, so setup is traced call by call while it is
   # kept, and it is still left alone where setup only reads it.
   def test_a_frozen_enumerator_read_in_setup_builds
