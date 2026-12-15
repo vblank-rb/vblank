@@ -65,7 +65,9 @@ module InlineBlocks
       strips + labels + [rule]
     end
 
-    def self.piece(name) = pieces.find { |piece| piece.name == name } || raise(ArgumentError, "no #{name}")
+    def self.piece(name)
+      pieces.find { |piece| piece.name == name } || raise(ArgumentError, "no #{name}")
+    end
 
     def self.places = letters.sum { |letter| letter.at + 1 }
 
@@ -78,7 +80,8 @@ module InlineBlocks
 
     def map_in_table
       letters = self.class.letters
-      from = @b.table(:inline_from, letters.map { |letter| GLYPH_AT.fetch(letter.code) }, width: :word)
+      starts = letters.map { |letter| GLYPH_AT.fetch(letter.code) }
+      from = @b.table(:inline_from, starts, width: :word)
       to = @b.table(:inline_to, letters.map(&:at), width: :word)
       @pack[:out][0] = from[1]
       @pack[:out][1] = to[1]
@@ -97,7 +100,8 @@ module InlineBlocks
     def columns_of_chunks
       jobs = chunks
       columns = Chunk.members.to_h do |field|
-        [field, @b.table(:"inline_job_#{field}", jobs.map { |job| job.to_h.fetch(field) }, width: :word)]
+        values = jobs.map { |job| job.to_h.fetch(field) }
+        [field, @b.table(:"inline_job_#{field}", values, width: :word)]
       end
       @pack[:out][2] = columns[:chunk][2]
       @pack[:out][3] = columns[:at][3]
@@ -138,7 +142,8 @@ module InlineBlocks
       FONT_WIDTHS.each_with_index do |widths, n|
         codes = @b.table(:"inline_font_#{n}_code", widths.keys, width: :half)
         sizes = @b.table(:"inline_font_#{n}_width", widths.values, width: :byte)
-        starts = @b.table(:"inline_font_#{n}_at", widths.keys.map { |code| GLYPH_AT.fetch(code) }, width: :word)
+        places = widths.keys.map { |code| GLYPH_AT.fetch(code) }
+        starts = @b.table(:"inline_font_#{n}_at", places, width: :word)
         @pack[:out][6 + n] = codes[widths.length - 1] + sizes[0] + starts[0]
       end
     end

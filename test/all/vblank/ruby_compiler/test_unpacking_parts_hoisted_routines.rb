@@ -77,21 +77,28 @@ class TestUnpackingPartsHoistedRoutines < Minitest::Test
   def test_two_parts_calling_one_long_method_are_no_parts_built_apart
     Dir.mktmpdir do |folder|
       from = original(folder)
-      game = proc do
+      player = played_game(2, :compiled) do
         pack = data_pack(from: from, version: "1") do |slots|
           slots.numbers :first, count: 44, width: :byte, signed: false
           slots.numbers :second, count: 44, width: :byte, signed: false
-          slots.fill_from_copy(:first) { |copy, into| HoistedParts::LongLoad.new(copy, into[:first], 0).fill }
-          slots.fill_from_copy(:second) { |copy, into| HoistedParts::LongLoad.new(copy, into[:first], 0).fill }
+          slots.fill_from_copy(:first) do |copy, into|
+            HoistedParts::LongLoad.new(copy, into[:first], 0).fill
+          end
+          slots.fill_from_copy(:second) do |copy, into|
+            HoistedParts::LongLoad.new(copy, into[:second], 0).fill
+          end
         end
         pack.unpacking_parts
         first = table :first, pack[:first]
-        seen = 0
-        game_loop { seen = first[0] }
+        second = table :second, pack[:second]
+        n0 = n1 = 0
+        game_loop do
+          n0 = first[40]
+          n1 = second[40]
+        end
       end
-      built = VBlank::Cartridge::EvaluatedGame.new(game_block_for(:compiled, game))
 
-      assert_kind_of String, built.made_data_pack_file
+      assert_equal [COPY.getbyte(40), COPY.getbyte(40)], [player[:n0], player[:n1]]
     end
   end
 end
@@ -126,10 +133,10 @@ class TestUnpackingPartsLocalsAcrossParts < Minitest::Test
   def test_parts_whose_calls_hold_locals_are_no_parts_built_apart
     Dir.mktmpdir do |folder|
       from = original(folder)
-      game = proc do
+      player = played_game(2, :compiled) do
         pack = data_pack(from: from, version: "1") do |slots|
-          slots.numbers :first, count: 4, width: :byte, signed: false
-          slots.numbers :second, count: 4, width: :byte, signed: false
+          slots.numbers :first, count: 4, width: :half, signed: false
+          slots.numbers :second, count: 4, width: :half, signed: false
           slots.fill_from_copy(:first) do |copy, into|
             reader = LocalsAcrossParts::Reader.new(copy, into[:first])
             reader.two(0, 0)
@@ -144,12 +151,20 @@ class TestUnpackingPartsLocalsAcrossParts < Minitest::Test
         end
         pack.unpacking_parts
         first = table :first, pack[:first]
-        seen = 0
-        game_loop { seen = first[0] }
+        second = table :second, pack[:second]
+        n0 = n1 = n2 = n3 = 0
+        game_loop do
+          n0 = first[0]
+          n1 = second[1]
+          n2 = second[2]
+          n3 = first[1]
+        end
       end
-      built = VBlank::Cartridge::EvaluatedGame.new(game_block_for(:compiled, game))
+      bytes = COPY.bytes
+      expected = [bytes[0, 3].sum, bytes[1] + bytes[2], bytes[0, 2].sum]
 
-      assert_kind_of String, built.made_data_pack_file
+      assert_equal expected, [player[:n0], player[:n2], player[:n3]]
+      assert_equal bytes[0, 3].sum, player[:n1]
     end
   end
 end
@@ -157,7 +172,7 @@ end
 # One line makes the object of every part, as a game's loop over its part classes does. One
 # part's object changes after it is made, and that must not change how another part is made.
 module OneLineManyParts
-  KNOWN = { "1" => 1 }.freeze
+  KNOWN = { "Test" => 1 }.freeze
 
   class Changing
     def initialize(copy, into, release)
@@ -197,7 +212,7 @@ class TestUnpackingOneLineManyParts < Minitest::Test
   def test_parts_made_by_one_line_are_no_parts_built_apart
     Dir.mktmpdir do |folder|
       from = original(folder)
-      game = proc do
+      player = played_game(2, :compiled) do
         pack = data_pack(from: from, version: "1") do |slots|
           slots.numbers :first, count: 4, width: :byte, signed: false
           slots.numbers :second, count: 4, width: :byte, signed: false
@@ -209,12 +224,15 @@ class TestUnpackingOneLineManyParts < Minitest::Test
         end
         pack.unpacking_parts
         first = table :first, pack[:first]
-        seen = 0
-        game_loop { seen = first[0] }
+        second = table :second, pack[:second]
+        n0 = n1 = 0
+        game_loop do
+          n0 = first[0]
+          n1 = second[0]
+        end
       end
-      built = VBlank::Cartridge::EvaluatedGame.new(game_block_for(:compiled, game))
 
-      assert_kind_of String, built.made_data_pack_file
+      assert_equal [COPY.getbyte(1), COPY.getbyte(0)], [player[:n0], player[:n1]]
     end
   end
 end

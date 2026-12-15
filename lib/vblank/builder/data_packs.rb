@@ -727,6 +727,7 @@ module VBlank
           end
           building.enter(nil)
           maker.unpacking_piece = nil
+          maker.unpacking_release_name = nil
           pack.record_uses_in(nil)
           refuse_pieced_slot_shared!(slots, routines, slot_uses) unless piece
           refuse_frames_of_pieced_slot!(frames)

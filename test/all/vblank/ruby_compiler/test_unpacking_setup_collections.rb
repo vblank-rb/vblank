@@ -71,7 +71,8 @@ class TestUnpackingSetupCollections < Minitest::Test
 
   def packs_and_player(&game)
     packs = %i[compiled].to_h do |front_end|
-      [front_end, VBlank::Cartridge::EvaluatedGame.new(game_block_for(front_end, game)).made_data_pack_file]
+      built = VBlank::Cartridge::EvaluatedGame.new(game_block_for(front_end, game))
+      [front_end, built.made_data_pack_file]
     end
     [packs, played_game(2, :compiled, &game)]
   end

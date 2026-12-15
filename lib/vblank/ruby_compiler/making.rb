@@ -861,7 +861,8 @@ module VBlank
 
         return true if Kinds::FixedField.holds?(value)
 
-        !value.nil? && [@builder.unpacking_piece, @builder.unpacking_release_name].any? { |held| value.equal?(held) }
+        held = [@builder.unpacking_piece, @builder.unpacking_release_name]
+        !value.nil? && held.any? { |one| value.equal?(one) }
       end
 
       def refuse_new_field!(node, made, name, read: false)

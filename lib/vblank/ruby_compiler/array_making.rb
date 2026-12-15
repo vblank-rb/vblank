@@ -127,7 +127,8 @@ module VBlank
         in [:sum] if items.all? { |item| ArrayRoom::KINDS.key?(Kinds.of(item.is_a?(Order::Taken) ? item.value : item)) }
           items.reduce(0) { |total, item| apply(node, total, :+, [settled(item, node)], {}) }
         in [:reduce | :inject, Symbol => operator] then fold_items(node, items, operator)
-        in [:reduce | :inject, start, Symbol => operator] then fold_items(node, items, operator, start)
+        in [:reduce | :inject, start, Symbol => operator]
+          fold_items(node, items, operator, start)
         in [:== | :eql? | :!=, Walk::PlayedArray | Array => other] if number_items_of?(array) && number_items_of?(other)
           same = equal_written_items(node, items, compared_items_of(other), name)
           name == :!= ? !same : same

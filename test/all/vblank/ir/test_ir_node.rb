@@ -536,7 +536,9 @@ class TestIRNode < Minitest::Test
     program = program(set(kept, 2), halt).mark_written!
 
     assert_equal [2], program.kept_variable_sets.fetch(kept).map(&:value)
-    loaded = Marshal.load(Marshal.dump(program)) # rubocop:disable Security/MarshalLoad -- our own bytes, in this test
+    # rubocop:disable Security/MarshalLoad -- our own bytes, in this test
+    loaded = Marshal.load(Marshal.dump(program))
+    # rubocop:enable Security/MarshalLoad
 
     assert_equal [2], loaded.kept_variable_sets.fetch(kept).map(&:value)
   end
