@@ -2138,21 +2138,7 @@ module VBlank
 
               table = @cell_tables[words] ||= "cells #{@cell_tables.length + 1}"
               emit_cell_noted(node, bg) do |outside|
-                value(node.picked_by)
-                unless node.picks_from.zero?
-                  @asm.sec
-                  @asm.lda(@asm.direct(R0))
-                  @asm.sbc(node.picks_from & 0xFFFF)
-                  @asm.sta(@asm.direct(R0))
-                  @asm.lda(@asm.direct(R0 + 2))
-                  @asm.sbc((node.picks_from >> 16) & 0xFFFF)
-                  @asm.sta(@asm.direct(R0 + 2))
-                end
-                @asm.lda(@asm.direct(R0 + 2))
-                @asm.branch_long(:bne, outside)
-                @asm.lda(@asm.direct(R0))
-                @asm.cmp(words.length)
-                @asm.branch_long(:bcs, outside)
+                emit_picked_word_index(node, words.length, outside)
                 @asm.asl # two bytes a word
                 @asm.tax
                 @asm.lda(@asm.long_x(table))
@@ -2162,6 +2148,39 @@ module VBlank
                 end
                 nil
               end
+            end
+
+            # A = the index of the picked tile's word in its table of +count+ words, or a jump to
+            # +outside+ for a number that picks none. A number the build proves stays from nought to
+            # 32767 is all in its low half, so only that half is worked out, and one before the
+            # first is far past the last, read with no sign. Any other number is worked out whole,
+            # and its top half must be nought.
+            def emit_picked_word_index(node, count, outside)
+              from = node.picks_from
+              if (0..0x7FFF).cover?(from) && proven_within?(node.picked_by, 0..0x7FFF)
+                emit_low_half(node.picked_by, 16)
+                unless from.zero?
+                  @asm.sec
+                  @asm.sbc(from)
+                end
+                return if proven_within?(node.picked_by, from..(from + count - 1))
+              else
+                value(node.picked_by)
+                unless from.zero?
+                  @asm.sec
+                  @asm.lda(@asm.direct(R0))
+                  @asm.sbc(from & 0xFFFF)
+                  @asm.sta(@asm.direct(R0))
+                  @asm.lda(@asm.direct(R0 + 2))
+                  @asm.sbc((from >> 16) & 0xFFFF)
+                  @asm.sta(@asm.direct(R0 + 2))
+                end
+                @asm.lda(@asm.direct(R0 + 2))
+                @asm.branch_long(:bne, outside)
+                @asm.lda(@asm.direct(R0))
+              end
+              @asm.cmp(count)
+              @asm.branch_long(:bcs, outside)
             end
 
             # A blast changes twenty cells a step, so this is written for what it is. A number from
