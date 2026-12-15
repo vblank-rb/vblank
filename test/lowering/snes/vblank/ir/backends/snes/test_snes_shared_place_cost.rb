@@ -11,23 +11,11 @@ require "shared_place_cost_games"
 # and Flags"; SNESdev wiki, "Direct page"). The bytes are pinned: a regression back to a place for
 # each is a cost. The numbers are the interpreter's on every pass.
 class TestSNESSharedPlaceCost < Minitest::Test
-  def test_the_loop_numbers_of_routines_that_never_run_at_once_share_their_places
-    bytes = SharedPlaceCostGames.in_between_bytes(SharedPlaceCostGames.sibling_loops(:snes), :snes)
+  include SharedPlaceCostTests
 
-    assert_operator bytes, :<=, 24, "#{bytes} bytes kept for seven loops' numbers"
-  end
+  private def console = :snes
 
-  def test_the_compilers_copies_of_routines_that_never_run_at_once_share_their_places
-    bytes = SharedPlaceCostGames.in_between_bytes(SharedPlaceCostGames.compiled_temporaries(:snes), :snes)
+  private def most_loop_bytes = 24
 
-    assert_operator bytes, :<=, 8, "#{bytes} bytes kept for the copies"
-  end
-
-  def test_the_sibling_loops_are_the_interpreters_on_every_pass
-    game_player.run(SharedPlaceCostGames.sibling_loops(:snes).program(console: :snes), frames: 10)
-  end
-
-  def test_the_compiled_temporaries_are_the_interpreters_on_every_pass
-    game_player.run(SharedPlaceCostGames.compiled_temporaries(:snes).program(console: :snes), frames: 10)
-  end
+  private def most_copy_bytes = 8
 end

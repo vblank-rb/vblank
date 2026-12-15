@@ -8,9 +8,9 @@ module VBlank
       #
       # Mixed into a lowering beside ControlFlow, and after it, so that #keep_turn_number is this
       # one. The lowering keeps its own variables and loop numbers where its console keeps them: it
-      # asks #shared_variable_places which names need no place of their own, then, with the others
-      # placed, gives each of those the place of its holder (#alias_shared_places). Its
-      # #keep_local takes a +label:+, and numbers kept with the same label have one place.
+      # places its variables inside #place_with_sharing, which says which names need a place of
+      # their own. Its #keep_local takes a +label:+, and numbers kept with the same label have one
+      # place.
       #
       # A place two numbers share holds only the one written last, so the checked run of such a
       # lowering leaves their names out of its comparison (Compared).
@@ -42,18 +42,14 @@ module VBlank
             end
         end
 
-        # The build's own numbers among +names+ that share the place of another, {name => the name
-        # whose place it takes}, only names the block answers alike, the bytes a place takes. A
-        # number read as a pass ends, after the lines that name it, keeps its own.
-        def shared_variable_places(names, &bytes)
-          return {} unless shares_places?
-
-          ScratchSlots.variable_places(@program, names, apart: @plan.names_read_at_pass_end, &bytes)
-        end
-
-        # Each name of +shared+ (#shared_variable_places) given the place of its holder, which
-        # must have one by now.
-        def alias_shared_places(shared)
+        # The block places a variable for each name it is handed, those of +names+ that need a
+        # place of their own, told as {name => the name whose place it takes} which of the build's
+        # own numbers take another's. Each of those is then given its holder's place. Only names
+        # +bytes_of+ answers alike share, the bytes a place takes. A number read as a pass ends,
+        # after the lines that name it, keeps its own.
+        def place_with_sharing(names, bytes_of)
+          shared = shares_places? ? ScratchSlots.variable_places(@program, names, apart: @plan.names_read_at_pass_end, &bytes_of) : {}
+          yield names.reject { |name| shared.key?(name) }, shared
           shared.each { |name, holder| @variables[name] = @variables.fetch(holder) }
           @sharing_variables = (shared.keys + shared.values).to_set
         end

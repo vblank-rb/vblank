@@ -24,6 +24,7 @@ module VBlank
         # are mixed, with what, at which shares, stays its own.
         class CheckedRun < HeadlessRun
           include CartridgeCheck
+          include SharedPlaces::Compared
 
           def initialize(save: SaveImage.new)
             super

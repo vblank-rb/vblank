@@ -685,26 +685,25 @@ module VBlank
           # on every turn in place of the walk's variables, made only as the walk is lowered. Each
           # is ranked with the variable it stands in for, and room is held for it if it wins.
           def place_variables(names)
-            shared = shared_variable_places(names) { |name| variable_bytes(name) }
-            names -= shared.keys
-            @shared_weights = shared_weights(shared)
-            chosen = direct_page_choices(names)
-            direct = chosen.filter_map(&:variable)
-            @memory.hold_direct_room(chosen.count { |choice| choice.variable.nil? } * 4)
-            far = variables_kept_far(names - direct)
-            direct.each do |name|
-              @variables[name] = @memory.reserve_direct(variable_label(name), variable_bytes(name), kind: :variable, subject: name)
+            place_with_sharing(names, ->(name) { variable_bytes(name) }) do |own, shared|
+              @shared_weights = shared_weights(shared)
+              chosen = direct_page_choices(own)
+              direct = chosen.filter_map(&:variable)
+              @memory.hold_direct_room(chosen.count { |choice| choice.variable.nil? } * 4)
+              far = variables_kept_far(own - direct)
+              direct.each do |name|
+                @variables[name] = @memory.reserve_direct(variable_label(name), variable_bytes(name), kind: :variable, subject: name)
+              end
+              (own - direct).each do |name|
+                label = variable_label(name)
+                bytes = variable_bytes(name)
+                @variables[name] = if far.include?(name)
+                                     @memory.reserve_far(label, bytes, kind: :variable, subject: name)
+                                   else
+                                     @memory.reserve(label, bytes, kind: :variable, subject: name)
+                                   end
+              end
             end
-            (names - direct).each do |name|
-              label = variable_label(name)
-              bytes = variable_bytes(name)
-              @variables[name] = if far.include?(name)
-                                   @memory.reserve_far(label, bytes, kind: :variable, subject: name)
-                                 else
-                                   @memory.reserve(label, bytes, kind: :variable, subject: name)
-                                 end
-            end
-            alias_shared_places(shared)
           end
 
           # A build with a routine on the Super FX shares no places (SharedPlaces), since the chip

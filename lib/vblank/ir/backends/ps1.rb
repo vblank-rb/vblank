@@ -77,9 +77,10 @@ module VBlank
         # by the number a place playing one keeps. +slot_places+ is where each of a pool's lists
         # keeps its slots, as its layout placed it (Backends::PoolLayout::SlotPlace,
         # Lowering#place_pools), by list. +work_memory+ is where the game's values were given their
-        # places (Memory), for a listing of them.
+        # places (Memory), for a listing of them. +sharing_variables+ are the variables whose place
+        # another of the build's own numbers has too (SharedPlaces).
         Places = Data.define(:variables, :lists, :runtime, :source_program, :code, :bytes, :routines, :sound_entries,
-                             :sound_voicing, :recording_names, :slot_places, :work_memory) do
+                             :sound_voicing, :recording_names, :slot_places, :work_memory, :sharing_variables) do
           # The memories and what was claimed in them, worked out only when a listing asks.
           def memory_areas = work_memory.areas
 
@@ -167,7 +168,8 @@ module VBlank
                              source_program: program, code: linked.places, bytes: byte_counts(linked),
                              routines: game_routines(lowering, linked), sound_entries: lowering.sound_entries,
                              sound_voicing: (lowering.sound_voicing if lowering.sound?), recording_names: lowering.recording_names,
-                             slot_places: lowering.slot_places, work_memory: memory)
+                             slot_places: lowering.slot_places, work_memory: memory,
+                             sharing_variables: lowering.sharing_variables)
           Cartridge::PS1EXE.new(linked.image, title: title, entry: linked.address_of("rt_boot"), load_at: memory.program_at,
                                               built: built, disc_data: (rooms.disc_data if rooms.any?))
         end

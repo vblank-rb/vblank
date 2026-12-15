@@ -343,11 +343,11 @@ module VBlank
           # Every variable a place in work RAM, a long each. The build's own numbers that are never
           # needed at the same moment have one place between them (SharedPlaces).
           def place_variables(names)
-            shared = shared_variable_places(names) { 4 }
-            names.reject { |name| shared.key?(name) }.each do |name|
-              @variables[name] = @memory.reserve("the variable #{name.inspect}", 4, kind: :variable, subject: name)
+            place_with_sharing(names, ->(_name) { 4 }) do |own, _shared|
+              own.each do |name|
+                @variables[name] = @memory.reserve("the variable #{name.inspect}", 4, kind: :variable, subject: name)
+              end
             end
-            alias_shared_places(shared)
           end
 
           # The assembler a run of statements is measured in (MeasuredOnCopies#bytes_of).

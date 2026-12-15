@@ -12,23 +12,11 @@ require "shared_place_cost_games"
 # pinned: a regression back to a place for each is a cost. The numbers are the interpreter's on
 # every pass.
 class TestGenesisSharedPlaceCost < Minitest::Test
-  def test_the_loop_numbers_of_routines_that_never_run_at_once_share_their_places
-    bytes = SharedPlaceCostGames.in_between_bytes(SharedPlaceCostGames.sibling_loops(:genesis), :genesis)
+  include SharedPlaceCostTests
 
-    assert_operator bytes, :<=, 16, "#{bytes} bytes kept for seven loops' numbers"
-  end
+  private def console = :genesis
 
-  def test_the_compilers_copies_of_routines_that_never_run_at_once_share_their_places
-    bytes = SharedPlaceCostGames.in_between_bytes(SharedPlaceCostGames.compiled_temporaries(:genesis), :genesis)
+  private def most_loop_bytes = 16
 
-    assert_operator bytes, :<=, 12, "#{bytes} bytes kept for the copies"
-  end
-
-  def test_the_sibling_loops_are_the_interpreters_on_every_pass
-    game_player.run(SharedPlaceCostGames.sibling_loops(:genesis).program(console: :genesis), frames: 10)
-  end
-
-  def test_the_compiled_temporaries_are_the_interpreters_on_every_pass
-    game_player.run(SharedPlaceCostGames.compiled_temporaries(:genesis).program(console: :genesis), frames: 10)
-  end
+  private def most_copy_bytes = 12
 end

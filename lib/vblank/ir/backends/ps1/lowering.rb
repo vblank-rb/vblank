@@ -21,12 +21,14 @@ module VBlank
         # from one statement to the next, but a variable read by the very instruction after the store
         # that set it (#emit_load_variable), so a statement never has to know what came before it.
         #
-        # Where things live. The game's variables, and each routine's own numbers — a loop's count, a
-        # `case`'s reading — are places fixed while the program is built, in the scratchpad while it has
-        # room and in the game's region of RAM after (Memory), so a routine cannot call itself, and a
-        # program in which one can is refused. Every place is named as a distance from fp (the
-        # scratchpad) or gp (the region). Every routine is called with JAL and keeps its return address
-        # on the stack, since it may call others.
+        # Where things live. The game's variables, and each routine's own numbers — a loop's count,
+        # a `case`'s reading — are places fixed while the program is built, in the scratchpad while
+        # it has room and in the game's region of RAM after (Memory), so a routine cannot call
+        # itself, and a program in which one can is refused. Every place is named as a distance from
+        # fp (the scratchpad) or gp (the region). The numbers the build keeps for a moment, a loop's
+        # count or a hidden copy, have one place between those never needed at the same time
+        # (SharedPlaces), so more of them fit in the scratchpad. Every routine is called with JAL
+        # and keeps its return address on the stack, since it may call others.
         #
         # It makes the kinds in its two tables, and refuses by name a program that reaches one it does
         # not make yet (NOT_LOWERED_YET), and one a PlayStation cannot do at all in the words its
@@ -39,6 +41,7 @@ module VBlank
           end
 
           include ControlFlow
+          include SharedPlaces
           include ListPacking::Loops
           include DrawOrderWalk
           include SceneryWrites
@@ -247,16 +250,7 @@ module VBlank
             refuse_unmade_parts!
             refuse_unmade_picture!
             assign_planes
-            given = names_in_steps
-            named, unnamed = variables_most_read_first.partition { |name| given.include?(name) }
-            held = face_numbers_bytes
-            named.each do |name|
-              @variables[name] = @memory.reserve_scratchpad("the variable #{name.inspect}", 4, leaving: held,
-                                                                                            kind: :variable, subject: name)
-            end
-            unnamed.each do |name|
-              @variables[name] = @memory.reserve("the variable #{name.inspect}", 4, kind: :variable, subject: name)
-            end
+            place_variables(Reach.variables(@program) | loop_variables)
             @declared_lists.each_value do |node|
               width = LoweringPlan::SLOT_BYTES.fetch(node.width)
               capacity = @plan.most_list_capacity(node.name)
@@ -332,14 +326,33 @@ module VBlank
           # The variables the game loops keep of their own, in the console's order (IR::Frames::ConsoleLoop).
           def loop_variables = @plan.game_loops.flat_map { |node| console_loop(node).variables }
 
-          # Every variable the program keeps, those its code reads in the most places first, so the
-          # scratchpad (Memory#reserve_scratchpad) goes to the ones read most. Read in more places is not
-          # read more often, but the numbers a drawing's or a loop's every step reads are read all
-          # through it, and a variable set once and shown is read in one.
-          def variables_most_read_first
+          # A place for each of +names+, a word: in the scratchpad for the ones the code reads most,
+          # and in main RAM once that is full. The build's own numbers that are never needed at the
+          # same moment have one place between them (SharedPlaces), which counts for the reads of
+          # all of them.
+          def place_variables(names)
+            place_with_sharing(names, ->(_name) { 4 }) do |own, shared|
+              given = names_in_steps
+              named, unnamed = most_read_first(own, shared).partition { |name| given.include?(name) }
+              held = face_numbers_bytes
+              named.each do |name|
+                @variables[name] = @memory.reserve_scratchpad("the variable #{name.inspect}", 4, leaving: held,
+                                                                                              kind: :variable, subject: name)
+              end
+              unnamed.each do |name|
+                @variables[name] = @memory.reserve("the variable #{name.inspect}", 4, kind: :variable, subject: name)
+              end
+            end
+          end
+
+          # +names+, those the code reads in the most places first, a name's count taking in the reads
+          # of what +shared+ puts in its place. Read in more places is not read more often, but the
+          # numbers a drawing's or a loop's every step reads are read all through it, and a variable
+          # set once and shown is read in one.
+          def most_read_first(names, shared)
             reads = Hash.new(0)
-            @program.walk.each { |node| reads[node.name] += 1 if node.kind == :var_ref }
-            (Reach.variables(@program) | loop_variables).each_with_index.sort_by { |name, at| [-reads[name], at] }.map(&:first)
+            @program.walk.each { |node| reads[shared.fetch(node.name, node.name)] += 1 if node.kind == :var_ref }
+            names.each_with_index.sort_by { |name, at| [-reads[name], at] }.map(&:first)
           end
 
           # The scratchpad the variables and lists leave for the numbers a place's face drawing keeps of
@@ -349,17 +362,23 @@ module VBlank
           # leave them in main RAM, which has no cache. The routine is written before the game's other
           # routines keep any number of their own, so it takes this room first.
           def face_numbers_bytes
-            @face_numbers_bytes ||= @program.walk.sum do |node|
-              next 0 unless node.kind == :func && face_drawing_routine?(node.name)
-
-              node.walk.sum { |step| step.kind == :repeat ? repeat_numbers_bytes(step) : 0 }
+            @face_numbers_bytes ||= begin
+              routines = @program.walk.select { |node| node.kind == :func && face_drawing_routine?(node.name) }
+              loops = routines.flat_map { |routine| routine.walk.select { |step| step.kind == :repeat } }
+              loops.flat_map { |step| repeat_number_places(step) }.uniq.size * 4
             end
           end
 
-          # The bytes of its own a repeat keeps (ControlFlow#emit_repeat): its turn, unless the loop
-          # counts in the game's own variable, and its count, unless that is written in the program.
-          def repeat_numbers_bytes(node)
-            (loop_form.counts_in_index?(node) ? 0 : 4) + (folded(node.count) ? 0 : 4)
+          # A name for each place of its own a repeat keeps (ControlFlow#emit_repeat): its turn,
+          # unless the loop counts in the game's own variable, and its count, unless that is written
+          # in the program. Loops that share their places (SharedPlaces) give the same names.
+          def repeat_number_places(node)
+            place = shared_loop_places[node]
+            owner = place ? [:shared, place] : [:own, node.object_id]
+            whats = []
+            whats << :index unless loop_form.counts_in_index?(node)
+            whats << :count unless folded(node.count)
+            whats.map { |what| [owner, what] }
           end
 
           def face_drawing_routine?(name)
@@ -465,11 +484,12 @@ module VBlank
             "#{@routine}.#{what}##{@labels}"
           end
 
-          # A number of the routine's own, kept in RAM, by a name of its own that a value can read as a
-          # variable. +start+ is what it holds from power-on.
-          def keep_local(what, start: 0)
+          # A number of the routine's own, kept in RAM, by a name of its own that a value can read
+          # as a variable. +start+ is what it holds from power-on. Numbers given the same +label+
+          # are kept in one place.
+          def keep_local(what, start: 0, label: nil)
             name = DerivedNames.local_number_name(@routine, what, @locals.length + 1)
-            @locals[name] = @memory.reserve_scratchpad("the game's number #{name}", 4)
+            @locals[name] = @memory.reserve_scratchpad(label || "the game's number #{name}", 4)
             @starts << [@locals[name], start] unless start.zero?
             record_call_number(name, what)
             name

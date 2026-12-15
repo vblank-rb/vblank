@@ -63,7 +63,11 @@ module VBlank
                         "keeps few of them, on the direct page where there is room.",
               "Genesis" => "A Genesis has 64K of work RAM and a game keeps a long for every number " \
                            "it wants. SharedPlaces#keep_turn_number gives loops that cannot " \
-                           "run at once one place for their counts (IR::ScratchSlots)."
+                           "run at once one place for their counts (IR::ScratchSlots).",
+              "PS1" => "A PlayStation has 1K of scratchpad, read in one cycle, and main RAM with no data " \
+                       "cache, several cycles a load. SharedPlaces#keep_turn_number gives loops that " \
+                       "cannot run at once one place for their counts (IR::ScratchSlots), so more of " \
+                       "them are in the scratchpad."
             },
             emit_repeat: {
               "GBC" => "The Color's processor notices when a subtraction gives nought. So where nothing reads a " \
