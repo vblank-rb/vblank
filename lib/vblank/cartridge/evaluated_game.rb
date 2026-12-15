@@ -42,29 +42,31 @@ module VBlank
         # place its per-frame code writes that the build did not know of (RubyCompiler.next_build),
         # or a once the game makes as it plays (RubyCompiler.build_onces_known). A game on today's
         # front end is built once.
-        RubyCompiler.serializing_build(block) do
-          seed = RubyCompiler::KnownSeed.new(block, options) if block.is_a?(RubyCompiler::GameBlock) && RubyCompiler::KnownSeed.enabled?
-          kept = seed&.read
-          outcome = if kept.nil? then :none
-                    elsif !kept.worth_trying? then :left_alone
-                    else seeded_round_settles?(block, make, kept) ? :accepted : :rejected
-                    end
-          if outcome == :accepted
-            seed.note_accepted(kept)
-          else
-            loop do
-              @block = block
-              again = RubyCompiler.build_onces_known(block) { run_block(block, make) }
-              round = block
-              block = again || RubyCompiler.next_build(round, @builder)
-              round.release_builder if round.is_a?(RubyCompiler::GameBlock)
-              break unless block
+        Original::RoutineBuild.keeping_packs_for_one_build do
+          RubyCompiler.serializing_build(block) do
+            seed = RubyCompiler::KnownSeed.new(block, options) if block.is_a?(RubyCompiler::GameBlock) && RubyCompiler::KnownSeed.enabled?
+            kept = seed&.read
+            outcome = if kept.nil? then :none
+                      elsif !kept.worth_trying? then :left_alone
+                      else seeded_round_settles?(block, make, kept) ? :accepted : :rejected
+                      end
+            if outcome == :accepted
+              seed.note_accepted(kept)
+            else
+              loop do
+                @block = block
+                again = RubyCompiler.build_onces_known(block) { run_block(block, make) }
+                round = block
+                block = again || RubyCompiler.next_build(round, @builder)
+                round.release_builder if round.is_a?(RubyCompiler::GameBlock)
+                break unless block
+              end
+              seed&.write(@block, kept, outcome, unneeded: RubyCompiler::KnownSeed.unfound_in(@builder, @block.known))
             end
-            seed&.write(@block, kept, outcome, unneeded: RubyCompiler::KnownSeed.unfound_in(@builder, @block.known))
+            @block.take_back_constants! if @block.is_a?(RubyCompiler::GameBlock)
+          ensure
+            @block.release_builder if @block.is_a?(RubyCompiler::GameBlock)
           end
-          @block.take_back_constants! if @block.is_a?(RubyCompiler::GameBlock)
-        ensure
-          @block.release_builder if @block.is_a?(RubyCompiler::GameBlock)
         end
         # Nothing changes the tree after this, so every pass that reads it can read an index
         # rather than walking it again (see IR::Node#mark_written!).

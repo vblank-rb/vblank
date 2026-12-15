@@ -31,6 +31,13 @@ module VBlank
       MOST_KEPT = 4
       # Where each Ractor counts the routines it built (see .builds_made).
       MADE = :vblank_routine_builds_made
+      # Where each Ractor counts the packs it played a routine to write (see .packs_played).
+      PLAYED = :vblank_routine_packs_played
+      # Where each Ractor keeps the packs of the build in progress (.keeping_packs_for_one_build).
+      PACKS = :vblank_routine_packs_this_build
+
+      # A pack a routine wrote, and the files the routine was built from.
+      KeptPack = Data.define(:pack, :files)
 
       # One routine built: it, its three records and its files.
       Built = Data.define(:unpacking, :names, :uses, :programs, :files)
@@ -48,6 +55,26 @@ module VBlank
 
       # +source+ is the declaration as text (RoutineDeclaration#source), as it was declared.
       attr_reader :declaration, :source, :copy_bytes
+
+      # The pack this routine wrote earlier in this game build for +asked+ (what the pack depends
+      # on besides the routine: its copy's SHA-1, the build version and the cache), or the one the
+      # block gives, kept for the rounds after.
+      #
+      # A routine is a program of its own, built from its source and the copy alone (the key
+      # RoutineBuild keeps it by), so the pack it writes is the same in every round of a build, and
+      # what a round learns of the game's places never reaches it. A pack that came from the pack
+      # cache without the routine being built is not kept: reading it is the cheap way already.
+      # What is kept is checked against the files the routine was built from, as a kept routine is.
+      def pack_kept(asked)
+        table = Ractor.current[PACKS] or return yield
+
+        entry = table[[key, asked]]
+        return entry.pack if entry&.files&.unchanged?
+
+        pack = yield
+        table[[key, asked]] = KeptPack.new(pack: pack, files: @built.files) if @built
+        pack
+      end
 
       # The routine (an Unpacking).
       def unpacking = built.unpacking
@@ -72,6 +99,29 @@ module VBlank
       # the pack cache's tests, which cannot count builds from inside a routine: a routine's code
       # may not change anything outside it.
       def self.builds_made = Ractor.current[MADE] || 0
+
+      # Runs the block as one game build, however many rounds it takes (a game on the plain Ruby
+      # compiler is built again from the start until no round finds more). Within it, a routine
+      # that was played to write its pack is not played again by a later round: see #pack_kept.
+      # Nothing is kept after it, so a later build of the game plays the routine again. A build
+      # inside it is part of it.
+      def self.keeping_packs_for_one_build
+        return yield if Ractor.current[PACKS]
+
+        Ractor.current[PACKS] = {}
+        begin
+          yield
+        ensure
+          Ractor.current[PACKS] = nil
+        end
+      end
+
+      # How many times this Ractor has played a routine to write its pack (not read it from the
+      # pack cache, nor from the pack kept for this game build) since it started. Asked by tests.
+      def self.packs_played = Ractor.current[PLAYED] || 0
+
+      # Says a routine was played to write a pack (Builder::DataPacks#unpacked_pack).
+      def self.note_pack_played = Ractor.current[PLAYED] = packs_played + 1
 
       private
 

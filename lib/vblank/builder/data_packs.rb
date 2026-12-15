@@ -961,7 +961,15 @@ module VBlank
       # routine in parts is built, whole and each part alone, before the cache is asked, since each
       # part's key is made from its program built alone.
       def unpacked_pack(whole, cache, sha1:, build_version:, make_parts:, declared_in: nil)
+        whole.pack_kept([cache, declared_in, sha1, build_version]) do
+          pack_written_by(whole, cache, sha1: sha1, build_version: build_version, make_parts: make_parts, declared_in: declared_in)
+        end
+      end
+
+      # #unpacked_pack, played or read from the cache now.
+      def pack_written_by(whole, cache, sha1:, build_version:, make_parts:, declared_in:)
         play = lambda do |path, played = nil, _part_names = nil|
+          Original::RoutineBuild.note_pack_played
           play_unpacking(played || whole.unpacking, path, sha1: sha1, build_version: build_version)
         end
         cache = Original::PackCache.default_folder(from: declared_in) if cache.nil?
