@@ -76,7 +76,7 @@ module WrittenExamples
 
   # What is wrong with +example+, or nil.
   private def example_problem(example, folder)
-    before = Object.constants
+    before = constants_of_object
     work = not_built_yet(example)
     build_and_play(example, folder)
     return "builds, and the page says it is refused" if example.lead == "Refused:" && work.nil?
@@ -103,12 +103,27 @@ module WrittenExamples
     "is refused saying #{error.message.inspect}, not #{example.quoted.inspect}" unless error.message.include?(example.quoted.to_s)
   end
 
-  # Takes away the constants an example set on Object, so the next that names the same Struct makes
-  # its own. Reaching around Object's privacy is the point: a Struct an example names is the
-  # example's, and no one else's to keep.
+  # Every constant of Object with its value, as a snapshot to put back (see
+  # #forget_constants_since).
+  private def constants_of_object
+    Object.constants.each_with_object({}) do |name, found|
+      found[name] = Object.const_get(name) unless Object.autoload?(name)
+    end
+  end
+
+  # Puts Object's constants back as +before+ had them. An example that makes a Struct sets a
+  # constant on Object: the next that names the same Struct makes its own, and one that names a
+  # Struct another file made gets that file's back afterwards. Reaching around Object's privacy is
+  # the point: a constant an example sets is the example's, and no one else's to keep.
   private def forget_constants_since(before)
-    (Object.constants - before).each do |name|
+    (Object.constants - before.keys).each do |name|
       Object.send(:remove_const, name) # rubocop:disable VBlank/ReachAround -- see above
+    end
+    before.each do |name, value|
+      next if Object.autoload?(name) || (Object.const_defined?(name) && Object.const_get(name).equal?(value))
+
+      Object.send(:remove_const, name) if Object.const_defined?(name) # rubocop:disable VBlank/ReachAround -- see above
+      Object.const_set(name, value)
     end
   end
 
@@ -153,6 +168,18 @@ class TestPlainRubyGuide < Minitest::Test
     NOT_BUILT_YET.each_key do |pattern|
       assert_equal 1, codes.count { |code| code.match?(pattern) }, "#{pattern.inspect} must match one Refused example"
     end
+  end
+
+  # A constant an example sets again, as another file's Struct has the same name, has the file's
+  # value back once the example is done, so a test run after it still finds its own.
+  def test_a_constant_an_example_sets_again_has_its_value_back
+    example = Example.new(code: "GUIDE_RESTORE_PROBE = :set_by_example\ngame_loop { }\n", line: 1, lead: nil, quoted: nil)
+    Object.const_set(:GUIDE_RESTORE_PROBE, :original)
+    Dir.mktmpdir { |folder| example_problem(example, folder) }
+
+    assert_equal :original, Object.const_get(:GUIDE_RESTORE_PROBE)
+  ensure
+    Object.send(:remove_const, :GUIDE_RESTORE_PROBE) if Object.const_defined?(:GUIDE_RESTORE_PROBE) # rubocop:disable VBlank/ReachAround -- the probe is this test's own
   end
 
   def test_every_example_builds_and_every_refusal_says_what_the_guide_quotes
