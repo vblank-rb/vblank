@@ -64,7 +64,7 @@ module VBlank
             TICKS = 32
             START = 36
             KIND = 38
-    PARA = 40
+            PARA = 40
 
             SONG = 0
             EFFECT = 1

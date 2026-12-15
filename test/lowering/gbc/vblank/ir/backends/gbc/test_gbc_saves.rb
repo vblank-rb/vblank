@@ -31,30 +31,30 @@ class TestGBCSaves < Minitest::Test
 
 # Saves asked for one after another on one copy in a pass. Each snapshot goes into the half its own
 # save will write, so the one before it is finished first and no half is written twice.
-CRAMMED = VBlank.game("CRAMMED", consoles: %i[gba gbc]) do
-  hearts = var :hearts, 1
-  first = var :first, 0
-  second = var :second, 0
-  files = save_data(:files, copies: 2) { keep hearts }
-  pass = var :pass, 0
-  game_loop do
-    pass += 1
-    if pass == 3
-      files[0].save
-      hearts = 2
-      files[0].save
-      files.copy 0, to: 1
-      hearts = 3
-      files[1].save
-      hearts = 4
-      files[0].save
+  CRAMMED = VBlank.game("CRAMMED", consoles: %i[gba gbc]) do
+    hearts = var :hearts, 1
+    first = var :first, 0
+    second = var :second, 0
+    files = save_data(:files, copies: 2) { keep hearts }
+    pass = var :pass, 0
+    game_loop do
+      pass += 1
+      if pass == 3
+        files[0].save
+        hearts = 2
+        files[0].save
+        files.copy 0, to: 1
+        hearts = 3
+        files[1].save
+        hearts = 4
+        files[0].save
+      end
+      first = files[0].peek(hearts)
+      second = files[1].peek(hearts)
     end
-    first = files[0].peek(hearts)
-    second = files[1].peek(hearts)
   end
-end
 
-private def counting_up = COUNTING_UP.program(console: :gbc)
+  private def counting_up = COUNTING_UP.program(console: :gbc)
 
   def test_a_save_var_comes_back_after_the_power_goes_off
     store = SaveImage.new

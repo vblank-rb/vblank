@@ -254,11 +254,11 @@ module VBlank
         site = @builder.variable_site([:object_copy, node.location.end_offset].freeze, place(node))
         @builder.made_object_copies.fetch(site) do
           settings = ArraySettings::Given.new(capacity: room.capacity, width: :word, fast: nil)
-      label = :"copy_on_line_#{place(node).to_s[/\d+\z/]}"
-      @builder.made_object_copies[site] = ObjectArrayRoom.new(
-        @builder, [], object_kind: room.object_room.kind, label: label, written: node.slice.lines.first.strip,
-                      settings: settings, learnt: nil, sized: true, place: place(node), site: [:array_item, site].freeze
-      )
+          label = :"copy_on_line_#{place(node).to_s[/\d+\z/]}"
+          @builder.made_object_copies[site] = ObjectArrayRoom.new(
+            @builder, [], object_kind: room.object_room.kind, label: label, written: node.slice.lines.first.strip,
+                          settings: settings, learnt: nil, sized: true, place: place(node), site: [:array_item, site].freeze
+          )
         end
       end
 

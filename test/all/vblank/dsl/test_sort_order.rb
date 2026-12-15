@@ -185,21 +185,21 @@ class TestSortOrder < Minitest::Test
 
 # `min(n)` and `max(n)` of things make a new Array of the n smallest or biggest by `<=>`, the
 # smallest first for `min` and the biggest first for `max`, and all of them where there are fewer.
-def test_min_or_max_of_a_count_of_things_answers_as_ruby_does
-  agrees("spots.min(2) and spots.max(2) of things", reads: %i[low high many first_x], passes: 5) do
-    spots = Array.new(capacity: 6)
-    low = high = many = first_x = 0
-    n = 0
-    game_loop do
-      n += 1
-      spots << AnswerLow.new(n, (n * 7) % 11) if spots.size < 5
-      low = spots.min(2).last.x
-      high = spots.max(2).first.x
-      many = spots.min(9).size
-      first_x = spots.first.x
+  def test_min_or_max_of_a_count_of_things_answers_as_ruby_does
+    agrees("spots.min(2) and spots.max(2) of things", reads: %i[low high many first_x], passes: 5) do
+      spots = Array.new(capacity: 6)
+      low = high = many = first_x = 0
+      n = 0
+      game_loop do
+        n += 1
+        spots << AnswerLow.new(n, (n * 7) % 11) if spots.size < 5
+        low = spots.min(2).last.x
+        high = spots.max(2).first.x
+        many = spots.min(9).size
+        first_x = spots.first.x
+      end
     end
   end
-end
 
   # The count is a number the game works out, and the copy held the things a pass before: the Array
   # they came from changes between passes, and the copy keeps what it held when it was made.

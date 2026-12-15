@@ -28,18 +28,18 @@ end
 class TestKeywordRest < Minitest::Test
   include RubyAnswers
 
-def test_arguments_past_the_named_ones_the_game_works_out_are_its_rest
-  agrees("*items given played numbers", reads: %i[total count last], passes: 3, on: COMPILER) do
-    part = AnswerRestPart.new
-    step = total = count = last = 0
-    game_loop do
-      step += 1
-      total = part.total(1, step, step * 2, 4)
-      count = part.count_of(step, 7)
-      last = part.last_of(3, step)
+  def test_arguments_past_the_named_ones_the_game_works_out_are_its_rest
+    agrees("*items given played numbers", reads: %i[total count last], passes: 3, on: COMPILER) do
+      part = AnswerRestPart.new
+      step = total = count = last = 0
+      game_loop do
+        step += 1
+        total = part.total(1, step, step * 2, 4)
+        count = part.count_of(step, 7)
+        last = part.last_of(3, step)
+      end
     end
   end
-end
 
   def test_keywords_a_method_does_not_name_are_its_keyword_rest
     agrees("**amounts", reads: %i[total], passes: 3, on: COMPILER) do

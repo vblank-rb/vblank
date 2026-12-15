@@ -452,7 +452,7 @@ class TestRecolor < Minitest::Test
         colors :slot, SLOT
         colors :warm, WARM
         colors :cold, COLD
-          recolor :ghost, :warm
+        recolor :ghost, :warm
       end
     end.message)
   end
@@ -465,7 +465,7 @@ class TestRecolor < Minitest::Test
         colors :slot, SLOT
         colors :warm, WARM
         colors :cold, COLD
-          recolor :slot, :ghost
+        recolor :slot, :ghost
       end
     end.message
 
@@ -500,7 +500,7 @@ class TestRecolor < Minitest::Test
         colors :slot, SLOT
         colors :warm, WARM
         colors :cold, COLD
-          recolor :slot, [:warm, :cold]
+        recolor :slot, [:warm, :cold]
       end
     end.message)
   end
@@ -513,7 +513,7 @@ class TestRecolor < Minitest::Test
         colors :slot, SLOT
         colors :warm, WARM
         colors :cold, COLD
-          recolor :slot, :warm, showing: 1
+        recolor :slot, :warm, showing: 1
       end
     end.message)
   end

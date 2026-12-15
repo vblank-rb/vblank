@@ -93,10 +93,10 @@ module PacmanPort
 # The slots of the score's letters and digits, by the asset's build name. The cartridge drew them
 # as sprites from bank HUD_BANK of its sprite palette; digit_tiles holds a blank, then 0 to 9.
 # Every asset the cartridge packs is unpacked, so the routine is tried on each of them.
-UNDRAWN_SLOTS = Ractor.make_shareable(
-    { score_s_tile: "__obj_tiles___hud8", score_c_tile: "__obj_tiles___hud9", score_o_tile: "__obj_tiles___hud10",
-      score_r_tile: "__obj_tiles___hud11", score_e_tile: "__obj_tiles___hud12", digit_tiles: "__obj_tiles___hud13" }
-  )
+  UNDRAWN_SLOTS = Ractor.make_shareable(
+      { score_s_tile: "__obj_tiles___hud8", score_c_tile: "__obj_tiles___hud9", score_o_tile: "__obj_tiles___hud10",
+        score_r_tile: "__obj_tiles___hud11", score_e_tile: "__obj_tiles___hud12", digit_tiles: "__obj_tiles___hud13" }
+    )
 
   # Each slot of the pack and the asset of the cartridge it is unpacked from, by the asset's build name.
   SLOT_ASSETS = Ractor.make_shareable(
@@ -177,24 +177,24 @@ UNDRAWN_SLOTS = Ractor.make_shareable(
       caught = 0
 
 # --- the score: the letters and digits are the cartridge's own glyph tiles ---
-hud_colors = pack[:sprite_palette].bank(HUD_BANK)
-score_letters = { "S" => :score_s_tile, "C" => :score_c_tile, "O" => :score_o_tile,
-                  "R" => :score_r_tile, "E" => :score_e_tile }
-score_letters.each do |letter, slot|
-  image :"hud_#{letter}", width: 8, height: 8, colors: hud_colors, places: pack[slot].tile(0)
-end
-image :hud_blank, width: 8, height: 8, colors: hud_colors, places: pack[:digit_tiles].tile(0)
-("0".."9").each do |digit|
-  image :"hud_#{digit}", width: 8, height: 8, colors: hud_colors, places: pack[:digit_tiles].tile(digit.to_i + 1)
-end
-font :score_font, spacing: HUD_GLYPH_ADVANCE - 8,
-                  pictures: (score_letters.keys + ("0".."9").to_a).to_h { |c| [c, :"hud_#{c}"] }.merge(" " => :hud_blank)
-score_label_width = ("SCORE".length * HUD_GLYPH_ADVANCE) - (HUD_GLYPH_ADVANCE - 8)
+      hud_colors = pack[:sprite_palette].bank(HUD_BANK)
+      score_letters = { "S" => :score_s_tile, "C" => :score_c_tile, "O" => :score_o_tile,
+                        "R" => :score_r_tile, "E" => :score_e_tile }
+      score_letters.each do |letter, slot|
+        image :"hud_#{letter}", width: 8, height: 8, colors: hud_colors, places: pack[slot].tile(0)
+      end
+      image :hud_blank, width: 8, height: 8, colors: hud_colors, places: pack[:digit_tiles].tile(0)
+      ("0".."9").each do |digit|
+        image :"hud_#{digit}", width: 8, height: 8, colors: hud_colors, places: pack[:digit_tiles].tile(digit.to_i + 1)
+      end
+      font :score_font, spacing: HUD_GLYPH_ADVANCE - 8,
+                        pictures: (score_letters.keys + ("0".."9").to_a).to_h { |c| [c, :"hud_#{c}"] }.merge(" " => :hud_blank)
+      score_label_width = ("SCORE".length * HUD_GLYPH_ADVANCE) - (HUD_GLYPH_ADVANCE - 8)
 
-layer :ui do
-  draw_text "SCORE", HUD_X, 4, font: :score_font
-  draw_number :eaten, HUD_X + SCORE_LABEL_WIDTH + HUD_GAP, 4, digits: 3, font: :score_font
-end
+      layer :ui do
+        draw_text "SCORE", HUD_X, 4, font: :score_font
+        draw_number :eaten, HUD_X + SCORE_LABEL_WIDTH + HUD_GAP, 4, digits: 3, font: :score_font
+      end
 
       game_loop do
         pac.move :left,  by: SPEED if held(:left)

@@ -114,13 +114,13 @@ class TestGenesisFMPatchesFromThePack < Minitest::Test
       assert_equal PATCHES.length, loaded.uniq.size, "both patches are loaded"
     end
   end
-def test_a_patch_with_a_setting_out_of_range_is_a_friendly_error
-  Dir.mktmpdir do |folder|
-    broken = PATCHES.map { |patch| patch.merge(algorithm: 9) }
-    error = assert_raises(ArgumentError) { game(from: original(folder, patches: broken)) }
+  def test_a_patch_with_a_setting_out_of_range_is_a_friendly_error
+    Dir.mktmpdir do |folder|
+      broken = PATCHES.map { |patch| patch.merge(algorithm: 9) }
+      error = assert_raises(ArgumentError) { game(from: original(folder, patches: broken)) }
 
-    assert_match(/FM patch/, error.message)
-    assert_match(/algorithm/, error.message)
+      assert_match(/FM patch/, error.message)
+      assert_match(/algorithm/, error.message)
+    end
   end
-end
 end

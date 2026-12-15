@@ -110,15 +110,15 @@ class TestGenesisBackgroundColors < Minitest::Test
   def test_lists_too_long_to_share_a_palette_are_refused_in_words
     error = assert_raises(VBlank::IR::Backends::NotMadeYet) do
       Genesis.new.build(compiled_program(options: OPTIONS) do
-      screen :tiled
-      image :bar, width: 8, height: 8, data: BAR, colors: OWN
-      FIVE.zip(FIVE_COLORS).each_with_index do |(name, color), n|
-        colors name, [:transparent, *Array.new(8, color)]
-        colors :"alt#{n}", [:transparent, *Array.new(8, :red)]
-        image :"tile#{n}", width: 8, height: 8, data: Array.new(64) { color }, colors: name
-      end
-      tiles :wall, **FIVE.each_index.to_h { |n| [(97 + n).chr, :"tile#{n}"] }
-      rays = background :rays, tiles: :wall, map: Array.new(20) { "abcde" * 6 }
+        screen :tiled
+        image :bar, width: 8, height: 8, data: BAR, colors: OWN
+        FIVE.zip(FIVE_COLORS).each_with_index do |(name, color), n|
+          colors name, [:transparent, *Array.new(8, color)]
+          colors :"alt#{n}", [:transparent, *Array.new(8, :red)]
+          image :"tile#{n}", width: 8, height: 8, data: Array.new(64) { color }, colors: name
+        end
+        tiles :wall, **FIVE.each_index.to_h { |n| [(97 + n).chr, :"tile#{n}"] }
+        rays = background :rays, tiles: :wall, map: Array.new(20) { "abcde" * 6 }
         rays.draw_with(FIVE.each_with_index.to_h { |name, n| [name, [:"alt#{n}"]] }, showing: 0)
         game_loop { nil }
       end)

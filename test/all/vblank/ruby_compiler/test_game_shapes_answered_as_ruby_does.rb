@@ -426,10 +426,10 @@ class TestGameShapesAnsweredAsRubyDoes < Minitest::Test
       game_loop do
         at = 0
         got = while at < n
-          break 5 if at == 2
+                break 5 if at == 2
 
-          at += 1
-        end
+                at += 1
+              end
       end
     end
   end

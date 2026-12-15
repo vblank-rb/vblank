@@ -11,7 +11,7 @@ module VBlank
 
       # Does +array+, one setup made that the game has not changed so far, hold the game's objects, which a read at a
       # place the game works out finds in their room?
-def objects?(array) = array.any? { |item| Kinds::MadeVariable.keepable?(item) }
+      def objects?(array) = array.any? { |item| Kinds::MadeVariable.keepable?(item) }
 
       # Does +array+ hold only handles setup made (sprites, backgrounds), at least two, and nil?
       def handles?(array)

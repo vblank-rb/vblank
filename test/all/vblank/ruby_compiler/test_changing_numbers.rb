@@ -42,8 +42,6 @@ class ChangingCounter
   def initialize(start) = @start = start
 end
 
-
-
 # A part whose `initialize` calls a method that hands a menu's choice on.
 class ChangingTracker
   def initialize(menu)
@@ -172,24 +170,24 @@ class TestChangingNumbers < Minitest::Test
         fill_rect 0, 0, 4, 4, :white if @ball.selection > 4
       end
     end
-    
+
     refute_match(/`@steps\.first`/, said)
   end
 
-def test_a_hand_over_inside_a_block_of_per_frame_code_says_nothing
-  said = build_warnings do
-    screen :bitmap
-    @menu = ChangingMenu.new
-    @start = 0
-    game_loop do
-      @menu.move(1)
-      @start = ChangingCounter.new(@menu.selection).start
-      fill_rect 0, 0, 4, 4, :white if @start > 2
+  def test_a_hand_over_inside_a_block_of_per_frame_code_says_nothing
+    said = build_warnings do
+      screen :bitmap
+      @menu = ChangingMenu.new
+      @start = 0
+      game_loop do
+        @menu.move(1)
+        @start = ChangingCounter.new(@menu.selection).start
+        fill_rect 0, 0, 4, 4, :white if @start > 2
+      end
     end
-  end
 
-  refute_match(/`@menu\.selection`/, said)
-end
+    refute_match(/`@menu\.selection`/, said)
+  end
 
   def test_a_number_the_game_never_changes_says_nothing
     said = build_warnings do

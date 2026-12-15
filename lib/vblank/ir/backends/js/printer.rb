@@ -428,7 +428,7 @@ module VBlank
             when Statements::Comment then comment(depth, item.text)
             when Statements::Steps then print_steps(depth, item)
             when Statements::Goto then line(depth, "#{item.counter.text} = #{integer(item.step)};")
-                              leave(depth, :goto, "continue;")
+                                       leave(depth, :goto, "continue;")
             when Statements::Pause then line(depth, "#{item.counter.text} = #{integer(item.step)}; return 1;")
             when Statements::Finish then line(depth, "#{item.counter.text} = 0; return 0;")
             when Statements::Resume then line(depth, "if (#{routine_call(item.call)}) return 1;")

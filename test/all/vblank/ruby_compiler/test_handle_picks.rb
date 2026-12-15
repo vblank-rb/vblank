@@ -110,7 +110,7 @@ class TestHandlePicks < Minitest::Test
     end
   end
 
-def test_an_array_slot_given_one_of_two_sprites
+  def test_an_array_slot_given_one_of_two_sprites
     agrees("bodies[0] = turn.odd? ? left : right", reads: %i[turn lx rx], passes: 6) do
       screen :tiled
       image(:dot, "#" => :white) { "#{'#' * 8}\n" * 8 }

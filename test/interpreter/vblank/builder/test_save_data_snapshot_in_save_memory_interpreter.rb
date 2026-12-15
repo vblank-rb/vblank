@@ -70,22 +70,22 @@ class TestSaveDataSnapshotInSaveMemoryInterpreter < Minitest::Test
 
 # An erase writes the half's sequence and kind and its checksum last. Cut in between, the copy reads
 # as it did before the erase (the newer save) or as erased, never as the save before it.
-def test_an_erase_cut_off_at_any_point_never_brings_back_the_save_before_the_last
-  before = SaveImage.new
-  play(before, pressing: { 2 => :b, 6 => :a }, frames: 16)
-  assert_equal 99, play(before.dup, frames: 3)[:shown]
+  def test_an_erase_cut_off_at_any_point_never_brings_back_the_save_before_the_last
+    before = SaveImage.new
+    play(before, pressing: { 2 => :b, 6 => :a }, frames: 16)
+    assert_equal 99, play(before.dup, frames: 3)[:shown]
 
-  (0..80).each do |cut|
-    store = before.dup
-    play(store.cut_power_after(cut), pressing: { 2 => :start }, frames: 12)
-    back = play(store, frames: 3)
+    (0..80).each do |cut|
+      store = before.dup
+      play(store.cut_power_after(cut), pressing: { 2 => :start }, frames: 12)
+      back = play(store, frames: 3)
 
-    assert_includes [1, 2], back[:state], "cut after #{cut} writes"
-    assert_equal 99, back[:shown], "cut after #{cut} writes" if back[:state] == 2
+      assert_includes [1, 2], back[:state], "cut after #{cut} writes"
+      assert_equal 99, back[:shown], "cut after #{cut} writes" if back[:state] == 2
+    end
   end
-end
 
-def test_a_first_save_cut_off_early_leaves_the_copy_as_it_was
+  def test_a_first_save_cut_off_early_leaves_the_copy_as_it_was
     store = SaveImage.new
     play(store, frames: 4)
     play(store.cut_power_after(2), pressing: { 2 => :a })

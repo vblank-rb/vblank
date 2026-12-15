@@ -39,12 +39,12 @@ module MadeUpOriginal
 
   # A 16x16 picture as its places, row by row: see-through in a slanting pattern, and the rest in
 # eleven colours, so a turned copy of it differs from it at every row and column.
-SPRITE_PLACES = (0...16).flat_map { |y| (0...16).map { |x| ((x * 3) + (y * 5)) % 6 == 0 ? 0 : 1 + ((x + (2 * y)) % 11) } }.freeze
+  SPRITE_PLACES = (0...16).flat_map { |y| (0...16).map { |x| ((x * 3) + (y * 5)) % 6 == 0 ? 0 : 1 + ((x + (2 * y)) % 11) } }.freeze
 
 # The picture as the original keeps it: four tiles, left to right and top to bottom, each two pixels a byte.
-SPRITE_BYTES = [0, 1, 2, 3].flat_map do |tile|
-  (0...64).map { |at| SPRITE_PLACES[((((tile / 2) * 8) + (at / 8)) * 16) + ((tile % 2) * 8) + (at % 8)] }
-end.each_slice(2).map { |left, right| left | (right << 4) }.pack("C*").freeze
+  SPRITE_BYTES = [0, 1, 2, 3].flat_map do |tile|
+    (0...64).map { |at| SPRITE_PLACES[((((tile / 2) * 8) + (at / 8)) * 16) + ((tile % 2) * 8) + (at % 8)] }
+  end.each_slice(2).map { |left, right| left | (right << 4) }.pack("C*").freeze
 
 # The tiles as the original keeps them: two pixels a byte, the left one in the low half.
   TILE_BYTES = TILE_PLACES.flatten.each_slice(2).map { |left, right| left | (right << 4) }.pack("C*").freeze

@@ -324,7 +324,7 @@ module VBlank
               writes << [:fm, at.call(OPERATOR_SHAPE), operator.ssg_eg]
             end
             writes << [:fm, LFO, LFO_ON | instrument.lfo_speed] unless instrument.lfo_speed.nil?
-    writes << [:fm, fm_register(ALGORITHM, voice), (instrument.feedback << 3) | instrument.algorithm]
+            writes << [:fm, fm_register(ALGORITHM, voice), (instrument.feedback << 3) | instrument.algorithm]
           end
 
           # How far down +volume+ (0 to 15) takes an operator, in the chip's steps of 0.75 decibel: none for the

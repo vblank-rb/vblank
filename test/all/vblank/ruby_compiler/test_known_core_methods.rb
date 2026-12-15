@@ -95,20 +95,20 @@ class TestKnownCoreMethods < Minitest::Test
 
 # `Array(x)` of what is known while building: nil is no items, an Array is itself, one word or number is the
 # one item.
-def test_array_made_of_known_values
-  agrees("known Array()", reads: %i[none many one word], passes: 2, on: COMPILER) do
-    none = 0
-    many = 0
-    one = 0
-    word = 0
-    game_loop do
-      none += Array(nil).size
-      many += Array([4, 5, 6]).sum
-      one += Array(7).first
-      Array("ab").each { |each| word += each.size }
+  def test_array_made_of_known_values
+    agrees("known Array()", reads: %i[none many one word], passes: 2, on: COMPILER) do
+      none = 0
+      many = 0
+      one = 0
+      word = 0
+      game_loop do
+        none += Array(nil).size
+        many += Array([4, 5, 6]).sum
+        one += Array(7).first
+        Array("ab").each { |each| word += each.size }
+      end
     end
   end
-end
 
   def test_a_range
     agrees("known Range", reads: %i[m n k], on: COMPILER) do

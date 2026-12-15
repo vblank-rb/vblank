@@ -1464,16 +1464,16 @@ module VBlank
 # one word, number, symbol or true or false is the one item, as Ruby's Kernel#Array answers. What
 # the game works out, or an object that makes its own Array (a Hash, a Struct, a Range), is not
 # built yet.
-def array_made_of(node)
-  given, keywords = arguments(node)
-  refuse_not_built!(node, "`Array` of anything but one value") unless given.size == 1 && keywords.empty?
-  only = given.first
-  return [] if only.nil?
-  return only if only.instance_of?(Array)
-  return [only] if only.is_a?(Numeric) || [String, Symbol, TrueClass, FalseClass].any? { |kind| only.instance_of?(kind) }
+      def array_made_of(node)
+        given, keywords = arguments(node)
+        refuse_not_built!(node, "`Array` of anything but one value") unless given.size == 1 && keywords.empty?
+        only = given.first
+        return [] if only.nil?
+        return only if only.instance_of?(Array)
+        return [only] if only.is_a?(Numeric) || [String, Symbol, TrueClass, FalseClass].any? { |kind| only.instance_of?(kind) }
 
-  refuse_not_built!(node, "`Array` of #{played?(only) ? 'a value the game works out' : Kinds::Variable.class_words(only)}")
-end
+        refuse_not_built!(node, "`Array` of #{played?(only) ? 'a value the game works out' : Kinds::Variable.class_words(only)}")
+      end
 
       # The call at +node+, whose last argument is `&block`.
       def call_handing_block_on(node)

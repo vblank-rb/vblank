@@ -136,17 +136,17 @@ module SnapshotPassStartTests
 # Passes compared on the first frame each shows (the default): a slow pass is seen half done there,
 # so the first slow pass after the start differs, and its frame is counted from power-on on both
 # cartridges, as on a run that played from the start.
-def test_passes_compared_at_their_starts_and_frames_counted_from_power_on
-  quick = stepping_box(console: console)
-  slow = stepping_box(console: console, slow: true)
+  def test_passes_compared_at_their_starts_and_frames_counted_from_power_on
+    quick = stepping_box(console: console)
+    slow = stepping_box(console: console, slow: true)
 
-  drift = tape.compare(quick, slow, starting_after: FRAMES_BEFORE, by_passes: :passes, readings: { x: :x }).drift
+    drift = tape.compare(quick, slow, starting_after: FRAMES_BEFORE, by_passes: :passes, readings: { x: :x }).drift
 
-  assert_equal 0, drift.pass % 4, "a slow pass is every fourth"
-  assert_operator drift.pass, :>, FRAMES_BEFORE - 10
-  assert_operator drift.frame, :>, FRAMES_BEFORE
-  assert_operator drift.second_frame, :>, FRAMES_BEFORE
-end
+    assert_equal 0, drift.pass % 4, "a slow pass is every fourth"
+    assert_operator drift.pass, :>, FRAMES_BEFORE - 10
+    assert_operator drift.frame, :>, FRAMES_BEFORE
+    assert_operator drift.second_frame, :>, FRAMES_BEFORE
+  end
 
   # The shape of a port's tests of an original: the first (the original) is led in to the frame
   # before the start, the second (the port) for a few frames fewer, so it ends behind the first's pass

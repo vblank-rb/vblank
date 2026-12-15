@@ -218,7 +218,7 @@ class TestObjectRooms < Minitest::Test
         m += @shot.count * 100 + @shot.timer + @shot.total
       end
     end
-end
+  end
 
   # An object a place holds as it is made sets no made-on number (ObjectRoom#hold!), so one let go of
   # in the same pass, which a local still reads, must still keep its slot from the objects made after it.

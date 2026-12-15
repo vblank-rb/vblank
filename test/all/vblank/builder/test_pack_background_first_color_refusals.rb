@@ -14,13 +14,13 @@ class TestPackBackgroundFirstColorRefusals < Minitest::Test
     b = VBlank::Builder.new
     assert_raises(ArgumentError) do
       b.instance_eval do
-      screen :tiled
-      pack = data_pack from: from, version: "1" do |slots|
-        slots.tiles :video, at: TILES_AT, count: 4, colors: 16
-        slots.numbers :map, at: MAP_AT, count: words.length, width: :half, signed: false
-        slots.colors :palette, at: COLORS_AT, count: 32
-      end
-      background :world, tiles: pack[:video], map: pack[:map], colors: pack[:palette], across: 2, **settings
+        screen :tiled
+        pack = data_pack from: from, version: "1" do |slots|
+          slots.tiles :video, at: TILES_AT, count: 4, colors: 16
+          slots.numbers :map, at: MAP_AT, count: words.length, width: :half, signed: false
+          slots.colors :palette, at: COLORS_AT, count: 32
+        end
+        background :world, tiles: pack[:video], map: pack[:map], colors: pack[:palette], across: 2, **settings
       end
     end
   end

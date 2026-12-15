@@ -3433,7 +3433,7 @@ module VBlank
             else
               GameBoySound.noise_note(frequency: frequency, volume: volume,
                                           decay: part.decay, metallic: metallic, fade: fade, clock: clock)
-            end)
+                                        end)
           end
 
           # A part's volume, 0..15 like the square voices', as the mix's 0..512.

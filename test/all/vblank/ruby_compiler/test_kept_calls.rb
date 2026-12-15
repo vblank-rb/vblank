@@ -268,14 +268,14 @@ class TestKeptCalls < Minitest::Test
   end
 
 # The compiler keeps and reads its answers by Ruby's own methods, never a part's.
-def test_a_part_that_answers_instance_variable_get_and_set_its_own_way
-  agrees("kept own accessors", reads: %i[size], passes: 2) do
-    screen :bitmap
-    part = KeptOwnAccessors.new
-    size = 0
-    game_loop { size = part.pairs.length }
+  def test_a_part_that_answers_instance_variable_get_and_set_its_own_way
+    agrees("kept own accessors", reads: %i[size], passes: 2) do
+      screen :bitmap
+      part = KeptOwnAccessors.new
+      size = 0
+      game_loop { size = part.pairs.length }
+    end
   end
-end
 
   private
 

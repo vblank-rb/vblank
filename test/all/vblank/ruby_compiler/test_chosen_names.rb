@@ -62,17 +62,17 @@ class TestChosenNames < Minitest::Test
     assert_equal 5, player[:part_speed]
   end
 
-def test_a_field_of_a_struct_takes_the_name_its_block_gives_it
-  player = played_game(2, :compiled) do
-    kept = ChosenNameStruct.new(0, 0)
-    game_loop do
-      kept.level += 1
-      kept.tally += 3
+  def test_a_field_of_a_struct_takes_the_name_its_block_gives_it
+    player = played_game(2, :compiled) do
+      kept = ChosenNameStruct.new(0, 0)
+      game_loop do
+        kept.level += 1
+        kept.tally += 3
+      end
     end
-  end
 
-  assert_equal [2, 6], %i[struct_level struct_tally].map { |name| player[name] }
-end
+    assert_equal [2, 6], %i[struct_level struct_tally].map { |name| player[name] }
+  end
 
   def test_a_second_object_of_the_class_takes_the_next_name
     player = played_game(2, :compiled) do

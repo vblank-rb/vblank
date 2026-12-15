@@ -993,35 +993,35 @@ class TestDrawnArrays < Minitest::Test
 
 # +game+ built on the compiler shows, on each of +frames+ frames, the picture the old front end showed
 # (OLD_FRONT_END_PICTURES, by the test's name).
-def same_as_old_front_end(frames, &game)
-  program = built_program(:compiled) do
-    post = TestDrawnArrays.drawn_screen(self)
-    instance_exec(post, &game)
+  def same_as_old_front_end(frames, &game)
+    program = built_program(:compiled) do
+      post = TestDrawnArrays.drawn_screen(self)
+      instance_exec(post, &game)
+    end
+    screens = []
+    player = game_player
+    player.each_vblank { screens << picture_checksum(player.screen) }
+    player.run(program, frames: frames)
+    # The things move, so a picture that stays the same on every frame shows none of them.
+    assert_operator screens.uniq.size, :>, 1, "the picture never changes"
+    assert_pictures_as_on_the_advance OLD_FRONT_END_PICTURES.fetch(name.to_sym), screens,
+                                      "the compiler's picture differs from the old front end's"
   end
-  screens = []
-  player = game_player
-  player.each_vblank { screens << picture_checksum(player.screen) }
-  player.run(program, frames: frames)
-  # The things move, so a picture that stays the same on every frame shows none of them.
-  assert_operator screens.uniq.size, :>, 1, "the picture never changes"
-  assert_pictures_as_on_the_advance OLD_FRONT_END_PICTURES.fetch(name.to_sym), screens,
-                                    "the compiler's picture differs from the old front end's"
-end
 
 # The part of a picture every console shows, its top left 160 by 144 (the Color's screen), as a
 # number.
-def picture_checksum(screen)
-  Zlib.crc32((0...144).map { |y| (0...160).map { |x| screen.pixel(x, y) }.join(",") }.join(";"))
-end
+  def picture_checksum(screen)
+    Zlib.crc32((0...144).map { |y| (0...160).map { |x| screen.pixel(x, y) }.join(",") }.join(";"))
+  end
 
 # +seen+, a checksum of each frame this console showed, is +expected+, the Advance's. A console that
 # places its sprites before the wait (no framework_drawing_lag) shows each pass a frame sooner, so
 # the Advance's second frame is not one of its own.
-def assert_pictures_as_on_the_advance(expected, seen, message = nil)
-  sooner = 1 - framework_drawing_lag
-  as_here = [expected.first, *expected.drop(1 + sooner)]
-  assert_equal as_here, seen.first(as_here.size), message
-end
+  def assert_pictures_as_on_the_advance(expected, seen, message = nil)
+    sooner = 1 - framework_drawing_lag
+    as_here = [expected.first, *expected.drop(1 + sooner)]
+    assert_equal as_here, seen.first(as_here.size), message
+  end
 
   # The picture on each of 8 frames of +game+ built on the compiler, on a tiled screen with a post and a drop to draw.
   private def scene_screens(&game)

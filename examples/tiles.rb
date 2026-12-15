@@ -43,8 +43,8 @@ module Tiles
 
   # Four 8x8 tiles, hand-drawn like any other image. A second character in each
   # gives a little texture so a wall of them doesn't look flat.
-  image :wall, "#" => :gray, "." => rgb(10, 10, 10) do
-    <<~ART
+    image :wall, "#" => :gray, "." => rgb(10, 10, 10) do
+      <<~ART
       .######.
       ########
       ########
@@ -54,10 +54,10 @@ module Tiles
       ########
       .######.
     ART
-  end
+    end
 
-  image :floor, "." => rgb(5, 5, 8), "o" => rgb(9, 9, 12) do
-    <<~ART
+    image :floor, "." => rgb(5, 5, 8), "o" => rgb(9, 9, 12) do
+      <<~ART
       ........
       ...o....
       ........
@@ -67,10 +67,10 @@ module Tiles
       ........
       ....o...
     ART
-  end
+    end
 
-  image :water, "~" => :blue, "=" => rgb(12, 12, 31) do
-    <<~ART
+    image :water, "~" => :blue, "=" => rgb(12, 12, 31) do
+      <<~ART
       ~~~~~~~~
       ~~==~~~~
       ~~~~~~~~
@@ -80,10 +80,10 @@ module Tiles
       ~~~==~~~
       ~~~~~~~~
     ART
-  end
+    end
 
-  image :grass, "," => :green, "'" => rgb(0, 20, 0) do
-    <<~ART
+    image :grass, "," => :green, "'" => rgb(0, 20, 0) do
+      <<~ART
       ,,,,,,,,
       ,,',,,,'
       ,,,,,,,,
@@ -93,10 +93,10 @@ module Tiles
       ,,',,,,,
       ,,,,,,',
     ART
-  end
+    end
 
   # The tileset: which character in a map means which tile.
-  tiles :dungeon, "#" => :wall, "." => :floor, "~" => :water, "," => :grass
+    tiles :dungeon, "#" => :wall, "." => :floor, "~" => :water, "," => :grass
 
   # Three rooms, each drawn as characters. Read the first top-down: a walled room with
   # a pool of water and a patch of grass. Each character becomes its 8x8 tile.
@@ -105,8 +105,8 @@ module Tiles
   # game can walk between rather than one picture. The first is the one showing when the
   # game starts, and they must all be the same size, because they take turns in one grid
   # of cells.
-  room = background :room, tiles: :dungeon, map: {
-    hall: <<~MAP,
+    room = background :room, tiles: :dungeon, map: {
+      hall: <<~MAP,
       ########################
       #......................#
       #..~~~~~..........,,,..#
@@ -125,7 +125,7 @@ module Tiles
       #......................#
       ########################
     MAP
-    cavern: <<~MAP,
+      cavern: <<~MAP,
       ########################
       ##....................##
       #......................#
@@ -144,7 +144,7 @@ module Tiles
       ##....................##
       ########################
     MAP
-    meadow: <<~MAP,
+      meadow: <<~MAP,
       ########################
       #,,,,,,,,,,,,,,,,,,,,,,#
       #,,,,,,,,,,,,,,,,,,,,,,#
@@ -163,7 +163,7 @@ module Tiles
       #,,,,,,,,,,,,,,,,,,,,,,#
       ########################
     MAP
-  }
+    }
 
     # The inner chamber's doorway: one cell of the wall along its bottom edge. A is the
     # door opening and B is it shutting, each one cell becoming a different tile — the

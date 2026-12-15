@@ -45,14 +45,14 @@ class TestLocalSetAgainAfterPlayedLine < Minitest::Test
     assert_equal expected, seen
   end
 
-private def positions_by_pass(&game)
-  program = VBlank.game("SETAGAIN", consoles: [game_console], plain_ruby: :compiled, &game).program(console: game_console)
-  run = game_player
-  seen = []
-  run.each_vblank { seen << run[:pos] }
-  run.run(program, frames: PASSES)
-  seen
-end
+  private def positions_by_pass(&game)
+    program = VBlank.game("SETAGAIN", consoles: [game_console], plain_ruby: :compiled, &game).program(console: game_console)
+    run = game_player
+    seen = []
+    run.each_vblank { seen << run[:pos] }
+    run.run(program, frames: PASSES)
+    seen
+  end
 
   # Setup is Ruby, so what a statement that plays code sees is what Ruby holds when the statement
   # runs: the statements on one line run one after the other, as the lines do. Each case is played
@@ -229,7 +229,7 @@ end
       pos = 100
       speed = 2
       other = 0
-          func(:move) { pos += speed }
+      func(:move) { pos += speed }
       speed, other = 3, 0
       repeat(3) { call :move }
       speed = 4
@@ -261,7 +261,7 @@ end
       speed = 2
       func(:move) { pos += speed }
       speed = 1
-        2.times { speed += 1 }
+      2.times { speed += 1 }
       repeat(3) { call :move }
       speed = 5
       game_loop { call :move }

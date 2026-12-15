@@ -104,25 +104,25 @@ class TestValueNumberQuestions < Minitest::Test
 
 # Given to a name, Ruby's `nonzero?` keeps the number or nil. From 3 down by one a pass the name
 # holds 2, 1, nil, -1: one pass of nil, and the numbers add to 2.
-def test_nonzero_given_to_a_name_is_the_number_or_nil
-  builder = Builder.new
-  builder.instance_eval do
-    lives = 3
-    shown = 0
-    nils = 0
-    total = 0
-    game_loop do
-      lives -= 1
-      shown = lives.nonzero?
-      nils += 1 if shown.nil?
-      total += shown if shown
+  def test_nonzero_given_to_a_name_is_the_number_or_nil
+    builder = Builder.new
+    builder.instance_eval do
+      lives = 3
+      shown = 0
+      nils = 0
+      total = 0
+      game_loop do
+        lives -= 1
+        shown = lives.nonzero?
+        nils += 1 if shown.nil?
+        total += shown if shown
+      end
     end
-  end
-  builder.finalize_program
-  run = game_player.run(builder.program, frames: 4)
+    builder.finalize_program
+    run = game_player.run(builder.program, frames: 4)
 
-  assert_equal [1, 2], [run[:nils], run[:total]]
-end
+    assert_equal [1, 2], [run[:nils], run[:total]]
+  end
 
   # A game's number is a whole number, so `integer?` is true on every pass.
   def test_integer_question_is_true_of_a_game_number

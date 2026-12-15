@@ -180,7 +180,7 @@ class TestDrawTextFromAList < Minitest::Test
       program = compiled("ALL") do
         screen :bitmap
         line = Array.new(capacity: 160)
-      (-8...152).each { |code| line << code }
+        (-8...152).each { |code| line << code }
         game_loop do
           clear_screen :black
           line[0] = line[0] # a list is an Array the game changes

@@ -51,17 +51,17 @@ class TestProcs < Minitest::Test
 
   # One shared between Ractors has no binding, and one of a Symbol no code.
 # A Proc made from a Symbol asks the Symbol's method of its first argument, given the rest.
-def test_a_proc_made_from_a_symbol_asks_the_method_of_its_first_argument
-  agrees("add = :+.to_proc; add.call(m, 3); :succ.to_proc", reads: %i[m n], passes: 4, on: COMPILER) do
-    m = n = 0
-    add = :+.to_proc
-    next_of = :succ.to_proc
-    game_loop do
-      m = add.call(m, 3)
-      n = next_of.call(m)
+  def test_a_proc_made_from_a_symbol_asks_the_method_of_its_first_argument
+    agrees("add = :+.to_proc; add.call(m, 3); :succ.to_proc", reads: %i[m n], passes: 4, on: COMPILER) do
+      m = n = 0
+      add = :+.to_proc
+      next_of = :succ.to_proc
+      game_loop do
+        m = add.call(m, 3)
+        n = next_of.call(m)
+      end
     end
   end
-end
 
   def test_a_proc_with_no_binding
     refused("a shareable block called", /A Proc made to be shared between Ractors/, on: :compiled) do

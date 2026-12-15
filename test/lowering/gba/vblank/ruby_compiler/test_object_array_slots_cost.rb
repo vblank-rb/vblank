@@ -51,37 +51,37 @@ class TestObjectArraySlotsCost < Minitest::Test
   end
 
 # A block that works on the item under another name, and one that never reads it.
-def test_delete_if_through_another_name_for_the_item
-  agrees("delete_if where the block changes the item through a copy", reads: %i[kept total], passes: 6, on: COMPILER) do
-    spots = Array.new(capacity: 8)
-    kept = 0
-    total = 0
-    game_loop do
-      spots << SlotsCostSpot.new(kept, 1) if spots.size < 8
-      spots.delete_if do |s|
-        t = s
-        t.y += 1
-        s.y > 3
+  def test_delete_if_through_another_name_for_the_item
+    agrees("delete_if where the block changes the item through a copy", reads: %i[kept total], passes: 6, on: COMPILER) do
+      spots = Array.new(capacity: 8)
+      kept = 0
+      total = 0
+      game_loop do
+        spots << SlotsCostSpot.new(kept, 1) if spots.size < 8
+        spots.delete_if do |s|
+          t = s
+          t.y += 1
+          s.y > 3
+        end
+        kept = spots.size
+        total = spots.sum { |s| s.y }
       end
-      kept = spots.size
-      total = spots.sum { |s| s.y }
     end
   end
-end
 
-def test_delete_if_that_never_reads_the_item
-  agrees("delete_if whose block asks nothing of the item", reads: %i[kept], passes: 6, on: COMPILER) do
-    spots = Array.new(capacity: 8)
-    kept = 0
-    tick = 0
-    game_loop do
-      tick += 1
-      spots << SlotsCostSpot.new(tick, 1) if spots.size < 8
-      spots.delete_if { |_s| tick.odd? }
-      kept = spots.size
+  def test_delete_if_that_never_reads_the_item
+    agrees("delete_if whose block asks nothing of the item", reads: %i[kept], passes: 6, on: COMPILER) do
+      spots = Array.new(capacity: 8)
+      kept = 0
+      tick = 0
+      game_loop do
+        tick += 1
+        spots << SlotsCostSpot.new(tick, 1) if spots.size < 8
+        spots.delete_if { |_s| tick.odd? }
+        kept = spots.size
+      end
     end
   end
-end
 
   private
 

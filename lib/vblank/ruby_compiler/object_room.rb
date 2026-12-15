@@ -88,7 +88,7 @@ module VBlank
 # The room size from which a search for a free slot starts where the last one ended. A bigger room is searched
 # every time an object is made, and a lone search from slot 0 passes every slot held below the free one, which
 # is most of the room where objects are let go of about as they were made (a shower, a queue of bullets).
-SEARCH_FROM_CURSOR_AT = 16
+      SEARCH_FROM_CURSOR_AT = 16
 
 # A stop where every slot is held: the branch it is in, the variable the search for a slot
       # set, and the line that makes the object.
@@ -951,16 +951,16 @@ SEARCH_FROM_CURSOR_AT = 16
 
 # The width of the list that keeps the field +name+, of kind +kind+: what a Struct's `narrow` names for a field
 # holding a number, as it does for a field of a pool (DSL::StructSettings), and else the kind's own.
-def width_of_field(name, kind)
-  # A field that holds true or false and a whole number keeps the number's width, whichever it
-  # started as.
-  kind = :number if kind == :flag && mixed?(name)
-  # A String's number is kept whole, whatever the field is narrowed to.
-  narrowed = kind == :number && !mixed_words?(name) ? DSL::StructSettings.widths_of(@kind)[name] : nil
-  return @builder.words_width if kind == :words
+      def width_of_field(name, kind)
+        # A field that holds true or false and a whole number keeps the number's width, whichever it
+        # started as.
+        kind = :number if kind == :flag && mixed?(name)
+        # A String's number is kept whole, whatever the field is narrowed to.
+        narrowed = kind == :number && !mixed_words?(name) ? DSL::StructSettings.widths_of(@kind)[name] : nil
+        return @builder.words_width if kind == :words
 
-  narrowed || WIDTHS.fetch(kind)
-end
+        narrowed || WIDTHS.fetch(kind)
+      end
 
       # +value+, an object of the room the field +name+ holds numbers of, or nil, written into the field of
       # the object in slot +slot+: one more holder of it, and one fewer of what the field held. The new

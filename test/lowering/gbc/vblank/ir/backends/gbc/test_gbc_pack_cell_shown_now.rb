@@ -171,7 +171,7 @@ class TestGBCPackCellShownNow < Minitest::Test
     end
   end
 
-def test_a_told_cell_written_now_plays_as_the_interpreter_plays_it
+  def test_a_told_cell_written_now_plays_as_the_interpreter_plays_it
     Dir.mktmpdir do |folder|
       [pack_game(folder, now: true), pack_game(folder, now: true, by_place: true)].each do |program|
         game_player.input_each_frame { |frame| frame == 5 ? [:down] : [] }.run(program, frames: 10)

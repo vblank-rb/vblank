@@ -201,16 +201,16 @@ class TestPackCache < Minitest::Test
   def test_a_build_with_no_cache_keeps_nothing
     Dir.mktmpdir do |folder|
       picture(game_program(lambda do |builder|
-        pack = builder.data_pack(from: original(folder), version: "1") do |slots|
-          slots.colors :palette, at: PALETTE_AT, count: 16
-          slots.tiles :walls, count: 2
-          slots.numbers :heights, count: HEIGHTS.length, width: :byte, signed: false
-          slots.fill_from_copy do |copy, into|
-            copy.copy_bytes at: TILES_AT, count: 64, into: into[:walls]
-            copy.copy_bytes at: SPEEDS_AT, count: HEIGHTS.length, into: into[:heights]
-          end
-        end
-        [pack[:palette], pack[:walls].tile(0), pack[:walls].tile(1), builder.table(:speeds, pack[:heights])]
+  pack = builder.data_pack(from: original(folder), version: "1") do |slots|
+    slots.colors :palette, at: PALETTE_AT, count: 16
+    slots.tiles :walls, count: 2
+    slots.numbers :heights, count: HEIGHTS.length, width: :byte, signed: false
+    slots.fill_from_copy do |copy, into|
+      copy.copy_bytes at: TILES_AT, count: 64, into: into[:walls]
+      copy.copy_bytes at: SPEEDS_AT, count: HEIGHTS.length, into: into[:heights]
+    end
+  end
+  [pack[:palette], pack[:walls].tile(0), pack[:walls].tile(1), builder.table(:speeds, pack[:heights])]
 end))
 
       assert_empty Dir.glob(File.join(folder, "**", "*.pack"))

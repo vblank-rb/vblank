@@ -660,30 +660,30 @@ class TestMenu < Minitest::Test
   end
 
 # The most sprites the run's console draws at once; a long menu is sized from it.
-private def sprite_limit = VBlank::Console.described(game_console).sprites
+  private def sprite_limit = VBlank::Console.described(game_console).sprites
 
 # A row lights up by changing colour, not by being drawn twice, so it costs one
 # sprite per character and not two. That is the difference between a menu
 # fitting and not fitting, so it is worth pinning as a number.
-def test_a_tiled_row_costs_one_sprite_per_character_not_two
-  rows = sprite_limit / 14
-  program = long_menu(rows_of: rows)
-  characters = rows * "LONGOPTION0".length
-  cursors = rows
+  def test_a_tiled_row_costs_one_sprite_per_character_not_two
+    rows = sprite_limit / 14
+    program = long_menu(rows_of: rows)
+    characters = rows * "LONGOPTION0".length
+    cursors = rows
 
-  assert_equal characters + cursors, sprites_in(program),
-               "one sprite for each character, plus a cursor for each row"
-end
+    assert_equal characters + cursors, sprites_in(program),
+                 "one sprite for each character, plus a cursor for each row"
+  end
 
 # A console draws only so many sprites at once, so a long enough menu runs out. That is the
 # one place the two screens really differ, so it gets a friendly error naming the
 # count rather than a bare failure from the lowering with anonymous sprites in it.
-def test_a_tiled_menu_too_big_for_the_sprite_table_is_a_friendly_error
-  error = assert_raises(ArgumentError) { long_menu(rows_of: (sprite_limit / 10) + 1) }
+  def test_a_tiled_menu_too_big_for_the_sprite_table_is_a_friendly_error
+    error = assert_raises(ArgumentError) { long_menu(rows_of: (sprite_limit / 10) + 1) }
 
-  assert_match(/at most #{sprite_limit} at once/, error.message)
-  assert_match(/screen :bitmap/, error.message)
-end
+    assert_match(/at most #{sprite_limit} at once/, error.message)
+    assert_match(/screen :bitmap/, error.message)
+  end
 
   def test_the_same_menu_costs_no_sprites_at_all_on_a_bitmap_screen
     assert_equal 0, sprites_in(long_menu(rows_of: (sprite_limit / 10) + 1, on: :bitmap)),

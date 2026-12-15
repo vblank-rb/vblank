@@ -127,9 +127,9 @@ class TestLoopForms < Minitest::Test
         round += 1
         at = 0
         found = while at < round
-          at += 1
-          break at * 10 if at > 3
-        end
+                  at += 1
+                  break at * 10 if at > 3
+                end
         got = found.nil? ? -1 : found
       end
     end

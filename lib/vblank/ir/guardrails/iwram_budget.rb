@@ -178,40 +178,42 @@ module VBlank
           end
 
           def detect(program)            console = program.described_console
-            kit = Console.for(console.name)
-            users = contributors(program, console, kit)
-            narrowed = false
-            pinned = users.reject(&:movable).sum(&:bytes)
-            total = users.sum(&:bytes)
-            if console.roomier_memory? && pinned > console.free_work_memory_bytes
-              return pinned_overflow_findings(users, pinned, console)
-            end
+                                         kit = Console.for(console.name)
+                                         users = contributors(program, console, kit)
+                                         narrowed = false
+                                         pinned = users.reject(&:movable).sum(&:bytes)
+                                         total = users.sum(&:bytes)
+                                         if console.roomier_memory? && pinned > console.free_work_memory_bytes
+                                           return pinned_overflow_findings(users, pinned, console)
+                                         end
 
-            reserved = kit.roomier_memory_reserved(program)
-            roomier = console.roomier_memory_bytes - reserved.sum(&:bytes)
-            if kit.cold_collections_kept_roomier?
-              cold = users.select { |user| user.cold_bytes.positive? }.sort_by { |user| -user.cold_bytes }
-              cold_bytes = cold.sum(&:cold_bytes)
-              return cold_overflow_findings(cold, cold_bytes, roomier, reserved, console) if cold_bytes > roomier
-            end
-            work_reserved = console.roomier_memory? ? [] : kit.work_memory_reserved(program)
-            free = console.free_work_memory_bytes - work_reserved.sum(&:bytes)
-            if total > free + roomier && kit.narrows_variables?
-              # The whole words are too many, and this console keeps some numbers narrower: count them as it does.
-              users = contributors(program, console, kit, narrowed: true)
-              narrowed = true
-              pinned = users.reject(&:movable).sum(&:bytes)
-              total = users.sum(&:bytes)
-            end
-            return list_placement_findings(program, console, kit, pinned, free) if total <= free + roomier
+                                         reserved = kit.roomier_memory_reserved(program)
+                                         roomier = console.roomier_memory_bytes - reserved.sum(&:bytes)
+                                         if kit.cold_collections_kept_roomier?
+                                           cold = users.select { |user| user.cold_bytes.positive? }.sort_by { |user| -user.cold_bytes }
+                                           cold_bytes = cold.sum(&:cold_bytes)
+                                           return cold_overflow_findings(cold, cold_bytes, roomier, reserved, console) if cold_bytes > roomier
+                                         end
+                                         work_reserved = console.roomier_memory? ? [] : kit.work_memory_reserved(program)
+                                         free = console.free_work_memory_bytes - work_reserved.sum(&:bytes)
+                                         if total > free + roomier && kit.narrows_variables?
+                                           # The whole words are too many, and this console
+                                           # keeps some numbers narrower: count them as it
+                                           # does.
+                                           users = contributors(program, console, kit, narrowed: true)
+                                           narrowed = true
+                                           pinned = users.reject(&:movable).sum(&:bytes)
+                                           total = users.sum(&:bytes)
+                                         end
+                                         return list_placement_findings(program, console, kit, pinned, free) if total <= free + roomier
 
             # Blame the biggest user, which is the capacity to shrink. The plain
             # variable count and the sprites' save-buffers are sums over the whole
             # program with no one declaration behind them, so a program whose biggest
             # user is one of those blames the program itself.
-            copy_bytes = ->(names) { narrowed ? kit.variable_bytes(program, names) : names.size * WORD }
-            [Finding.new(check: NAME, severity: :error, message: message(total, users, reserved, console, work_reserved, copy_bytes),
-                         node: users.first.node || :program)]
+                                         copy_bytes = ->(names) { narrowed ? kit.variable_bytes(program, names) : names.size * WORD }
+                                         [Finding.new(check: NAME, severity: :error, message: message(total, users, reserved, console, work_reserved, copy_bytes),
+                                                      node: users.first.node || :program)]
           end
 
           # The things that can only be in the quick memory are over it on their own, and
