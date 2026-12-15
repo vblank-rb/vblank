@@ -135,8 +135,9 @@ module VBlank
           @mentions = Hash.new(0)
           @routines = {}
           program.walk do |node|
-            count(node, 1)
-            note_routine_mentions(node)
+            names = UnneededCopies.names_in(node).uniq
+            count(node, 1, names)
+            note_routine_mentions(node, names)
             node.children.each { |child| @containers[child] ||= node if wanted_set?(child) }
           end
         end
@@ -165,22 +166,23 @@ module VBlank
         #++
         def note_dropped(name, working_out, filled)
           [@sets, @reads, @others].each { |counts| counts.delete(name) }
-          working_out.walk { |node| count(node, filled - 1) }
+          working_out.walk { |node| count(node, filled - 1, UnneededCopies.names_in(node).uniq) }
         end
 
         private
 
         # A func is told apart from the nodes that name it, so each name counts the nodes outside the func that hold it.
-        def note_routine_mentions(node)
+        def note_routine_mentions(node, names)
           return @routines[node.name] = node if node.kind == :func
 
-          UnneededCopies.names_in(node).uniq.each { |each_name| @mentions[each_name] += 1 }
+          names.each { |each_name| @mentions[each_name] += 1 }
         end
 
         def wanted_set?(node) = node.kind == :set && @wanted.include?(node.var)
 
-        def count(node, times)
-          UnneededCopies.names_in(node).uniq.each do |name|
+        # +names+ is each name +node+'s operands hold, once.
+        def count(node, times, names)
+          names.each do |name|
             next unless @wanted.include?(name)
 
             if node.kind == :var_ref && node.name == name then @reads[name] += times
