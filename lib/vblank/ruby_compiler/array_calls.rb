@@ -240,6 +240,14 @@ module VBlank
         refuse_not_built!(node, "`#{name}` on an Array of sprites or backgrounds that the game changes (`#{room.written}`),")
       end
 
+      # `sum`, `min`, `max` or `minmax`, given nothing, of an Array setup made that holds numbers
+      # the game works out (`Array.new(4) { |n| var :"x#{n}", n }`): its items are read as a
+      # written-out Array's are.
+      def whole_array_of_played_asked?(receiver, name, arguments, keywords)
+        receiver.instance_of?(Array) && %i[sum min max minmax].include?(name) && arguments.empty? && keywords.empty? &&
+          receiver.any? { |item| played?(item) }
+      end
+
       # +name+ asked of +receiver+, an Array, or NOT_ANSWERED.
       def array_call(node, receiver, name, arguments, keywords)
         return receiver if name == :put_in_layer && unfilled_drawn_array?(receiver)
@@ -262,6 +270,7 @@ module VBlank
         return walk_written_out(node, receiver, arguments) if written_out_walk?(receiver, name, arguments, keywords, block: false)
         return extremes_of_objects(node, receiver) if name == :minmax && ordered_objects?(receiver, arguments, keywords)
         return walk_written_out(node, receiver, arguments) if %i[min max].include?(name) && ordered_objects?(receiver, arguments, keywords)
+        return played_array_call(node, Walk::PlayedArray.new(items: receiver.map { |item| taken(item) }.freeze), name, arguments) if whole_array_of_played_asked?(receiver, name, arguments, keywords)
         return known_array_call(node, receiver, name, arguments, keywords).tap { |item| note_item_used(item, receiver) } unless receiver.is_a?(ArrayRoom)
 
         refuse_array_call!(node, name, receiver) unless keywords.empty?
