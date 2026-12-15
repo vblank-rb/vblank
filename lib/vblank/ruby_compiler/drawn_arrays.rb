@@ -130,9 +130,10 @@ module VBlank
       def mixed?(name) = @mixed.include?(name)
 
       # Is the field +name+ one a thing is drawn at (x and y) that holds whole numbers beside
-      # fractions? The pool keeps it as a fraction, so the picture, the box and the moves of a
-      # thing all read its whole part as they do for any fraction, and the byte beside it says
-      # which kind the game gave.
+      # fractions? The pool keeps it as a fraction, so the picture, the box and the moves of a thing
+      # all read its whole part as they do for any fraction, and the byte beside it says which kind
+      # the game gave. Like every fraction, it holds numbers from -32768 up to 32768 (16 bits of
+      # whole number), which a whole number there is held to as well.
       def mixed_place?(name) = mixed?(name) && %i[x y].include?(name)
 
       # Does the pool's list of the field +name+ hold fractions?
