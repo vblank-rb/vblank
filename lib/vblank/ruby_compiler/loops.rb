@@ -1106,7 +1106,7 @@ module VBlank
       # written in per-frame code (a scene's block) declare a routine of the game, built after the
       # block that wrote it: its block is walked as game code, in the scene's own screen size.
       BLOCK_VERBS = %i[every after repeat inside layer menu drawing_for_local_player func scene once_a_frame
-                       each_pass].freeze
+                       each_pass draw_in_order].freeze
 
       # Is +name+ a `game_loop` written in per-frame code? That is a loop of its own, which the game
       # goes into and never leaves, as in setup. Where it is written is not asked here: a loop in a
@@ -1119,7 +1119,7 @@ module VBlank
       # Does +name+ on +receiver+ declare a routine, walked after the block that wrote it?
       def routine_verb?(receiver, name) = receiver.equal?(@builder) && ROUTINE_VERBS.include?(name)
 
-      ROUTINE_VERBS = %i[func scene once_a_frame each_pass].freeze
+      ROUTINE_VERBS = %i[func scene once_a_frame each_pass draw_in_order].freeze
 
       # The methods of handles whose block runs where the method is written, under the method's own
       # tests: `bounce!` runs it at each turn.
@@ -1286,6 +1286,7 @@ module VBlank
       # gives, and a pool's `count` takes the test the block holds for each thing.
       def block_gives_answer?(node, receiver)
         return !unused?(node) if node.name == :layer
+        return true if node.name == :draw_in_order && receiver.equal?(@builder)
 
         node.name == :count && receiver.is_a?(DSL::Pool)
       end
