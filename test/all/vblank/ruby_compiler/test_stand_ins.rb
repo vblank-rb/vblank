@@ -148,6 +148,14 @@ class TestStandIns < Minitest::Test
     end
   end
 
+  def test_srand_in_setup_is_refused_and_points_at_the_seed_verbs
+    refused("srand", /`srand` cannot seed.*To fix this.*seed 5/m, on: :compiled) do
+      srand(5)
+      drawn = 0
+      game_loop { drawn = 1 }
+    end
+  end
+
   # --- Time, Date and DateTime: the console's clock ---
 
   def test_an_hour_asked_of_a_date_is_refused

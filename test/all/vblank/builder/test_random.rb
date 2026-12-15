@@ -295,6 +295,28 @@ class TestRandom < Minitest::Test
     assert_match(/empty/, err.message)
   end
 
+  # Ruby's `srand` seeds Ruby's generator, and the game's `rand` draws from the game's own
+  # generator, so `srand(5)` then `rand` would give numbers Ruby does not give. It is refused.
+  def test_srand_in_a_game_is_refused_and_points_at_seed
+    err = assert_raises(ArgumentError) { tree { srand(5) } }
+    assert_match(/`srand`/, err.message)
+    assert_match(/`seed 5`/, err.message)
+    assert_match(/Random\.new/, err.message)
+    assert_match(/test_random\.rb:\d+/, err.message)
+  end
+
+  def test_seed_then_rand_still_draws_as_before
+    first = interpret do
+      seed 5
+      roll :a, 0..999
+    end
+    again = interpret do
+      seed 5
+      roll :a, 0..999
+    end
+    assert_equal again[:a], first[:a]
+  end
+
   # A bignum bound would wrap through the console's 32-bit numbers to something
   # bogus (worst case a zero width, i.e. a divide-by-zero in the reduction).
   def test_roll_rejects_a_bound_too_big_for_32_bits

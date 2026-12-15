@@ -2791,7 +2791,7 @@ module VBlank
               count = folded(node.rhs)
               return false unless count && %i[<< >> * %].include?(node.op)
               return emit_low_half_shifted_down(node.lhs, count, depth) if node.op == :>>
-              return emit_low_half_of_power_of_two_step(node, count, bits, depth) if %i[* %].include?(node.op)
+              return emit_low_half_of_power_step(node, count, bits, depth) if %i[* %].include?(node.op)
 
               emit_low_half_shifted_up(node.lhs, count, bits, depth)
             else false
@@ -2801,7 +2801,7 @@ module VBlank
           # A = the low +bits+ of `x * 2**n`, which is the low half of x shifted up n places, or of
           # `x % 2**n` where x is proven never below nought, which is the low n bits of x. Any other
           # number is false, and is worked out whole.
-          def emit_low_half_of_power_of_two_step(node, number, bits, depth)
+          def emit_low_half_of_power_step(node, number, bits, depth)
             return false unless number.is_a?(Integer) && number.positive? && (number & (number - 1)).zero?
 
             places = number.bit_length - 1

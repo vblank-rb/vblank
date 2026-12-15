@@ -164,6 +164,22 @@ module VBlank
         DSL::Condition.new(self, Build.chance(Build.var_ref(draw), percent))
       end
 
+      # Refuses Ruby's `srand` in a game, and says what to write instead.
+      #
+      # `srand` seeds Ruby's generator. The game's `rand` draws from the game's own generator, which
+      # only `seed` sets, so `srand(5)` then `rand` would give numbers that Ruby does not give.
+      def srand(*args)
+        value = args.first.is_a?(Integer) ? args.first : 5
+        path, line = author_frame
+        where = path ? "#{File.basename(path)}:#{line}: " : ""
+        raise ArgumentError,
+              "#{where}`srand` cannot seed the random numbers of a game. It seeds Ruby's own generator, " \
+              "and the `rand` of a game draws from the game's generator. The numbers would not be the ones " \
+              "Ruby gives. To fix this, write `seed #{value}` for the numbers of the game, or " \
+              "`Random.new(#{value})` and its `rand`. For a table made in setup, write " \
+              "`shuffle(random: Random.new(#{value}))`."
+      end
+
       # Starts the stream at +seed+ as the game powers on, which is where a `Random` made in setup starts (the plain
       # Ruby compiler's stand-in for it). It is `seed` written before the game runs, with nothing drawn before it.
       def start_random_numbers_at(seed)  # :nodoc:
