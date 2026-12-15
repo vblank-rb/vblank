@@ -689,6 +689,23 @@ class TestSNESPaint < Minitest::Test
     assert_equal [1] * 4, (3..6).map { |pass| run.frames_took(pass) }
   end
 
+  # Places worked out from a counted loop's number, a remainder and a product of powers of two of
+  # it, are painted where the interpreter paints them, in a run of the loop long enough that the
+  # places pass 255 and the remainder turns over.
+  def test_paintings_placed_by_a_loops_number_are_where_the_interpreter_puts_them
+    run = checked(frames: 4) do
+      screen :bitmap
+      n = 0
+      game_loop do
+        clear_screen :black
+        120.times { |t| fill_rect ((t % 16) * 16) + (n % 3), (t / 16) * 16, 6, 6, :green }
+        n += 1
+      end
+    end
+
+    assert_equal 4, run[:n]
+  end
+
   # A pass that draws the last pass's paintings and then stops short, or goes on past them, or
   # differs halfway: the clear held back while they matched is made, and what matched is taken
   # into its tiles as if written down.

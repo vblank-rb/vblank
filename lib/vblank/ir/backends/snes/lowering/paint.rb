@@ -641,7 +641,11 @@ module VBlank
             # and on a pass the same as the last, half the words compared (Runtime::Paint#emit_fill_small).
             def emit_fill_call(args)
               known = args.map { |arg| folded(arg) }
-              return runtime_call("rt_paint_fill", args) unless known.all? { |number| number&.between?(0, 0xFFFF) }
+              unless known.all? { |number| number&.between?(0, 0xFFFF) }
+                return emit_small_fill_call(args) if args.all? { |arg| proven_in_unsigned_half?(arg) }
+
+                return runtime_call("rt_paint_fill", args)
+              end
 
               known.each_with_index do |number, i|
                 at = @asm.direct(Memory.register(i))
@@ -651,6 +655,42 @@ module VBlank
                 @asm.sta(at)
               end
               call_routine("rt_paint_fill_small")
+            end
+
+            # rt_paint_fill_small given +args+, each proven from nought to 65535
+            # (#proven_in_unsigned_half?): only the low half of each is worked out, kept on the
+            # stack until all are, since working one out may use the registers the others go in.
+            def emit_small_fill_call(args)
+              folded_args = args.map { |arg| folded(arg) }
+              worked = args.each_index.reject { |i| folded_args[i] }
+              worked.each do |i|
+                emit_low_half(args[i], 16)
+                @asm.pha
+              end
+              worked.reverse_each do |i|
+                @asm.pla
+                @asm.sta(@asm.direct(Memory.register(i)))
+              end
+              folded_args.each_with_index do |number, i|
+                next unless number
+
+                at = @asm.direct(Memory.register(i))
+                next @asm.stz(at) if number.zero?
+
+                @asm.lda(number)
+                @asm.sta(at)
+              end
+              call_routine("rt_paint_fill_small")
+            end
+
+            # Is +arg+, a number or a node, proven to stay from nought to 65535 where the game works
+            # it out, as a place or a size that comes from a counted loop's number does? Its high
+            # half is then nought, which rt_paint_fill_small leaves out of what it compares.
+            def proven_in_unsigned_half?(arg)
+              return folded(arg)&.between?(0, 0xFFFF) || false unless arg.is_a?(Node) && folded(arg).nil?
+
+              range = proven_range(arg)
+              !range.nil? && !range.begin.nil? && !range.end.nil? && range.begin >= 0 && range.end <= 0xFFFF
             end
 
             # Reference#exec_inside: painting held to the rectangle while the children run, and the
