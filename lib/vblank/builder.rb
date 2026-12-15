@@ -681,11 +681,12 @@ module VBlank
                            "#{made.capacity} items. Give a run that ends inside that room, or give a bigger capacity."
     end
 
+    # The node that declares the list +name+, or nil. A declaration is a statement, which an operand
+    # never holds (an operand holds a value), so only the statements are looked through, not the
+    # value nodes under each. It stops at the first match.
     def declared_list_node(name)
       declares = ->(node) { node.kind == :list_new && node.name == name }
-      # Stops at the first match: a list is declared near the start, and the whole tree is walked
-      # only for a name that is no list.
-      @program.walk.find(&declares) || @boot_inits.find(&declares)
+      @program.each.find(&declares) || @boot_inits.find(&declares)
     end
 
     def refuse_unfit_table_copy!(list, made, table, count, at)
