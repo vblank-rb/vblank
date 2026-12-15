@@ -127,6 +127,10 @@ module VBlank
             FM_MARK = "rt music fm"
             # Reserved in a game whose notes are Genesis::Music::NOTE_SHORT_BYTES long; it holds nothing.
             SHORT_NOTES = "rt music short notes"
+
+            # Where the song note that is due is copied to (see emit_copy_kind_into_note): in the
+            # layout a note has elsewhere, so the rest of the player reads it where it always did.
+            NOTE_COPY = "rt music note copy"
             CONSOLE_PARTS = Genesis::Music::CONSOLE_PARTS
 
             module_function
@@ -160,6 +164,7 @@ module VBlank
               [SONG, ENTRY, NOTE].each { |name| memory.reserve(name, 4) }
               memory.reserve(CURSORS, parts * 2)
               memory.reserve(ENDS, parts * 2) if note_ends
+              memory.reserve(NOTE_COPY, note_bytes(memory))
               Effects.reserve(memory, effects) if effects.positive?
               return unless follows_level
 
@@ -206,6 +211,12 @@ module VBlank
             def note_bytes(memory) = note_base_bytes(memory) + (note_ends?(memory) ? (note_places?(memory) ? 4 : 2) : 0)
             def note_base_bytes(memory) = memory.reserved?(SHORT_NOTES) ? Genesis::Music::NOTE_SHORT_BYTES : Genesis::Music::NOTE_BYTES
             def note_ends?(memory) = memory.reserved?(ENDS)
+
+            # Where the words of a song part's note are in the table (SongTable.kind_entry), and how
+            # long the note is.
+            def kind_entry(memory) = SongTable.kind_entry(ends: note_ends?(memory), places: note_places?(memory))
+            def song_note_bytes(memory) = kind_entry(memory).bytes
+            def kind_bytes(memory) = note_base_bytes(memory) - 2
             def takes_voices?(memory) = memory.reserved?(TAKEN)
             def wobbles?(memory) = memory.reserved?(WOBBLES)
             def plays_fm_voices?(memory) = memory.reserved?(FM_MARK)
@@ -1114,14 +1125,14 @@ module VBlank
               asm.cmp(:w, asm.d(2), asm.d(0))
               asm.branch(:cc, note_ends?(memory) ? "rt_music_part_idle" : "rt_music_part_next")
               # The next note: its frame, and where its groups are.
-              asm.mulu(asm.imm(note_bytes(memory)), asm.d(0))
+              asm.mulu(asm.imm(song_note_bytes(memory)), asm.d(0))
               asm.and(:l, asm.imm(0xFFFF), asm.d(3))
               asm.add(:l, asm.d(3), asm.d(0))
               asm.lea(asm.abs_l("music_data"), asm.a(0))
               asm.lea(asm.idx(0, 0, 0), asm.a(1))
               asm.move(:w, asm.disp(1, m::NOTE_FRAME), asm.d(0))
               if note_places?(memory) # a note of the loop with a place falls a frame later where it and the count add up past a frame
-                asm.move(:w, asm.disp(1, m::NOTE_SOUNDS), asm.d(1))
+                asm.move(:w, asm.disp(1, kind_entry(memory).place_at), asm.d(1))
                 asm.and(:w, asm.imm(0xFF00), asm.d(1))
                 if part_exact?(memory) # ...by the count of the part's own loop
                   asm.move(:w, at.call(PART), asm.d(2))
@@ -1151,6 +1162,7 @@ module VBlank
               end
               asm.branch(:ne, note_ends?(memory) ? "rt_music_part_idle" : "rt_music_part_next")
               asm.label("rt_music_part_play")
+              emit_copy_kind_into_note(asm, at, memory)
               asm.move(:l, asm.a(1), at.call(NOTE))
               if recorded # a part that plays a recording: its note in Recordings' place
                 asm.movea(:l, at.call(ENTRY), asm.a(0))
@@ -1232,6 +1244,33 @@ module VBlank
               asm.jsr(asm.abs_l("rt_music_from_the_top"))
               asm.label("rt_music_song_frame_done")
               asm.rts
+            end
+
+            # A1 = the note of a part's list that is due, then the note as the rest of the player
+            # reads one: the kind's words and the note's own put together in NOTE_COPY, which A1 is
+            # left pointing at. It is a few moves for each note, once, as the note is due, where the
+            # table keeps the chip writes of a pitch once for every note that shares them. A sound
+            # effect's notes (Effects) are whole notes of their own and are read as they were.
+            def emit_copy_kind_into_note(asm, at, memory)
+              m = Genesis::Music
+              entry = kind_entry(memory)
+              base = note_base_bytes(memory)
+              asm.move(:l, asm.a(2), asm.pre(M68000::SP))
+              asm.lea(at.call(NOTE_COPY), asm.a(2))
+              asm.move(:w, asm.ind(1), asm.disp(2, m::NOTE_FRAME))
+              asm.move(:w, asm.disp(1, entry.end_at), asm.disp(2, base)) if entry.end_at
+              asm.move(:w, asm.disp(1, entry.kind_at), asm.d(0))
+              asm.mulu(asm.imm(kind_bytes(memory)), asm.d(0))
+              asm.lea(asm.abs_l("music_data", m::KINDS_AT), asm.a(0))
+              asm.lea(asm.idx(0, 0, 0), asm.a(0))
+              (kind_bytes(memory) / 2).times { |word| asm.move(:w, asm.disp(0, word * 2), asm.disp(2, 2 + (word * 2))) }
+              if entry.place_at
+                asm.move(:w, asm.disp(1, entry.place_at), asm.d(0))
+                asm.or(:w, asm.d(0), asm.disp(2, m::NOTE_SOUNDS))
+              end
+              asm.move(:w, asm.disp(1, entry.end_place_at), asm.disp(2, base + 2)) if entry.end_place_at
+              asm.movea(:l, asm.a(2), asm.a(1))
+              asm.movea(:l, asm.post(M68000::SP), asm.a(2))
             end
 
             # rt_music_part_idle: no note of the part is due this frame. The part's sounding note ends here if its frame is the one

@@ -67,6 +67,9 @@ module VBlank
 
           def note_places_in_table? = @exact_loops || @part_exact
 
+          # Songs' notes are kept as kinds (SongTable#kind_notes?), which Runtime::Music reads.
+          def kind_notes? = true
+
           # Whether every part of every song keeps its rests as a note's own end: each list has a rest only after a sounding
           # note, none after another rest or at its start, and every rest of a part is the same but for its frame, so the
           # part keeps one rest and each note says when to play it. A part that plays a recording keeps its rests as they are.
