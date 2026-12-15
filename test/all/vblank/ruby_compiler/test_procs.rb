@@ -545,7 +545,6 @@ class TestProcs < Minitest::Test
     "break" => [/`break` out of a game block/, proc { m = 0; add = -> { m += 1; break if m > 2 }; game_loop { add.call } }],
     "an Array taken apart" => [/An Array taken apart into the names of a proc/, proc { m = 0; add = proc { |a, b| m += a + b }; game_loop { add.call([1, 2]) } }],
     "itself" => [/A method that calls itself/, proc { m = 0; add = nil; add = -> { m += 1; add.call }; game_loop { add.call } }],
-    "of a method" => [/A Proc made from a method/, proc { m = 0; add = ProcPart.new.method(:add_twice).to_proc; game_loop { m += 1; add.call(m) } }], # rubocop:disable VBlank/ReachAround -- what is refused
     "a library" => [/A Proc of VBlank's own/, proc { m = 0; own = VBlank::Messages::MadeNames::DIGIT_WORDS; game_loop { m += 1; own.call(m) } }],
     "another of its methods" => [/`curry` on Proc/, proc { m = 0; add = ->(a) { m += a }; game_loop { add.curry } }]
   }.freeze

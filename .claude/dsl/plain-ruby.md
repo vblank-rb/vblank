@@ -920,7 +920,7 @@ game saying so (`test_hash_delete_and_worked_out_keys.rb`).
 | `.then` on a test | `if` |
 | a number worked out and not kept (`hp + 1` alone, `hp.abs` alone) | `hp += 1`; `hp.abs!` |
 | a constant from outside the game, or `system`, `eval`, `require`, `send` and the like (a method of the game's own class of that name, `def spawn`, is the game's and runs) | work it out above the block into a constant; `allow:` a library that is safe |
-| `instance_variable_get`, `instance_variable_set`, `method(:name)` | call the method by its name |
+| `instance_variable_get`, `instance_variable_set`, and `method(:name)` on `plain_ruby: :rewritten` (`plain_ruby: :compiled` builds a Method made above the game loop (`call`, its `to_proc`) and `&part.method(:name)` written inline; a Method made in per-frame code is refused, and so is a Proc of a reader, a writer or one of several methods on one line; `Procs#call_method_value`) | call the method by its name |
 | game code in a file loaded with `require_relative` | `VBlank.require_game_file` |
 
 ## Random, Time and Date on the plain Ruby compiler

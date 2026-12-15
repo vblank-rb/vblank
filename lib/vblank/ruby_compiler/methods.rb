@@ -498,6 +498,7 @@ module VBlank
       # other than `self`, or protected, called from outside its class? The call a Symbol stands for reaches a
       # public method alone (HandedBlocks.symbol_call?).
       def hidden_from?(node, receiver, method)
+        return false if method_value_call?(node)
         return !method.owner.public_instance_methods(false).include?(method.name) if HandedBlocks.symbol_call?(node)
 
         written = node.respond_to?(:receiver) ? node.receiver : nil

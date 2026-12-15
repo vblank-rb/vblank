@@ -347,10 +347,24 @@ module VBlank
       def handed_block_call(node, receiver)
         argument = node.block
         unless node.arguments.nil? && one_value_walk?(settled(receiver, node), node.name) && handed_block?(argument)
+          refuse_method_handed_to_walk!(node, argument) if HandedBlocks.method_expression?(argument.expression)
           refuse_not_built!(node, "`#{argument.slice}` given to `#{node.name}`")
         end
 
-        iterate(HandedBlocks.call_node(node), receiver)
+        held = HandedBlocks.held_receiver(argument.expression)
+        return iterate(HandedBlocks.call_node(node), receiver) unless held
+
+        # Ruby's Method keeps the object it was made of, wherever the walk's own code sends `part`
+        # next.
+        in_scope(HandedBlocks::HELD_RECEIVER => value(held)) { iterate(HandedBlocks.call_node(node), receiver) }
+      end
+
+      # The refusal of a Method (`&part.method(:name)`) handed to a walk that hands its block more
+      # than one value, or takes other arguments, in words of its own.
+      def refuse_method_handed_to_walk!(node, argument)
+        raise Refused.not_built_with_fix(place(node), "`#{argument.slice}` given to `#{node.name}`",
+                                         why: "A Method takes the items as its arguments, and `#{node.name}` does not hand the block one item at a time.",
+                                         fix: "To fix this, write a block: `#{node.name} { |item| part.#{HandedBlocks.method_name_of(argument.expression)}(item) }`.")
       end
 
       # Does +name+ on +receiver+ hand its block one value each round?
@@ -366,10 +380,16 @@ module VBlank
       # Is +argument+ `&:name`, or `&local` where the local holds a block?
       def handed_block?(argument)
         return !@own_block.nil? if argument.expression.nil?
-        return true if argument.expression.is_a?(Prism::SymbolNode)
+        return true if argument.expression.is_a?(Prism::SymbolNode) || HandedBlocks.method_expression?(argument.expression)
         return false unless argument.expression.is_a?(Prism::LocalVariableReadNode)
+        return true if method_value?(value(argument.expression))
 
         !block_handed_on(argument).nil?
+      end
+
+      # Is +held+ a Method, or a Proc made of a method or a Symbol, which Procs#walk_proc calls?
+      def method_value?(held)
+        held.instance_of?(Method) || (held.instance_of?(Proc) && RubyVM::InstructionSequence.of(held).nil?)
       end
 
       # The locals of the code around that +block+, written here, writes are variables from here on: the method may run

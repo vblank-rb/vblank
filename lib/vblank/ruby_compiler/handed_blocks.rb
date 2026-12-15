@@ -20,6 +20,13 @@ module VBlank
       # What a Symbol stands for, and what a block handed on does.
       SYMBOL_BLOCK = "_ { |handed_item| handed_item.handed_name }"
       HANDED_BLOCK = "_ { |handed_item| handed_block.call(handed_item) }"
+      # What `&method(:name)` stands for: the call of that method of `self`, written out.
+      METHOD_BLOCK = "_ { |handed_item| handed_item.handed_name(handed_item) }"
+      # What `&part.method(:name)` stands for: the call of that method of the object `part` was when
+      # the block was made, which the walk holds in a local of its own (HELD_RECEIVER), as Ruby's
+      # Method holds it.
+      HELD_RECEIVER = :handed_receiver
+      HELD_METHOD_BLOCK = "handed_receiver = nil; _ { |handed_item| handed_receiver.handed_name(handed_item) }"
       # What a bare `&` stands for: the block the method itself was given.
       FORWARDED_BLOCK = "_ { |handed_item| yield handed_item }"
 
@@ -38,12 +45,38 @@ module VBlank
       def block_node(argument)
         expression = argument.expression
         return relocated(template(FORWARDED_BLOCK), argument.location) if expression.nil?
+        return method_block(argument, expression) if method_expression?(expression)
         return relocated(template(SYMBOL_BLOCK), argument.location).then { |block| named(block, expression.unescaped.to_sym) } if expression.is_a?(Prism::SymbolNode)
 
         relocated(template(HANDED_BLOCK), argument.location).then { |block| reading(block, expression) }
       end
 
-      def template(source) = Prism.parse(source).value.statements.body.first.block
+      # Is +expression+ `method(:name)` or `part.method(:name)`, where
+      # `part` is a local, a field or `self`? A Method made so is the call of that method of that
+      # object.
+      def method_expression?(expression)
+        return false unless expression.is_a?(Prism::CallNode) && expression.name == :method && expression.block.nil?
+
+        names = expression.arguments&.arguments
+        return false unless names&.size == 1 && names.first.is_a?(Prism::SymbolNode)
+
+        [NilClass, Prism::SelfNode, Prism::LocalVariableReadNode, Prism::InstanceVariableReadNode].any? { |kind| expression.receiver.is_a?(kind) }
+      end
+
+      # The name of the method `&part.method(:name)` hands on.
+      def method_name_of(expression) = expression.arguments.arguments.first.unescaped.to_sym
+
+      # The block of the last statement of +source+, which is a call given a block.
+      def template(source) = Prism.parse(source).value.statements.body.last.block
+
+      # The read of the object in `part.method(:name)`: the block made of it must hold that object
+      # as it was when the block was made (a local or a field). Nil for `method(:name)` and
+      # `self.method(:name)`.
+      def held_receiver(expression)
+        return nil unless method_expression?(expression)
+
+        expression.receiver unless expression.receiver.nil? || expression.receiver.is_a?(Prism::SelfNode)
+      end
 
       # +node+ and the nodes under it, each standing at +location+.
       #
@@ -72,6 +105,22 @@ module VBlank
       # Is +node+ the call a Symbol stands for? Ruby's Symbol#to_proc calls it from outside the object, wherever the
       # Symbol is written, so it reaches only a public method (Methods#hidden_from?).
       def symbol_call?(node) = (Ractor.current[:vblank_ruby_compiler_symbol_calls] ||= ObjectSpace::WeakMap.new).key?(node)
+
+      # The block `&method(:name)` or `&part.method(:name)` at +argument+ stands for, calling that
+      # method of `self`, or of the object held in the local of HELD_RECEIVER. Ruby's Method reaches
+      # a private method too, so the call is marked (#method_call?).
+      def method_block(argument, expression)
+        held = held_receiver(expression)
+        block = relocated(template(held ? HELD_METHOD_BLOCK : METHOD_BLOCK), argument.location)
+        call = block.body.body.first
+        call = call.copy(receiver: expression.receiver, name: method_name_of(expression)) unless held
+        call = call.copy(name: method_name_of(expression)) if held
+        (Ractor.current[:vblank_ruby_compiler_method_calls] ||= ObjectSpace::WeakMap.new)[call] = true
+        block.copy(body: block.body.copy(body: [call]))
+      end
+
+      # Is +node+ the call a `method(:name)` stands for?
+      def method_call?(node) = (Ractor.current[:vblank_ruby_compiler_method_calls] ||= ObjectSpace::WeakMap.new).key?(node)
 
       # +block+, the handed block, calling what +expression+, a local, holds: read one scope deeper.
       def reading(block, expression)

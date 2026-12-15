@@ -21,7 +21,7 @@ module VBlank
       end
 
       # Is +name+ on +receiver+ a call of a Proc?
-      def proc_call?(receiver, name) = receiver.instance_of?(Proc) && CALLS.include?(name)
+      def proc_call?(receiver, name) = (receiver.instance_of?(Proc) || receiver.instance_of?(Method)) && CALLS.include?(name)
 
       # Walks the body of +block+, the Proc this walk was made for, given +arguments+, and gives its
       # answer, or nil where it is not +wanted+ (#call_method).
@@ -49,12 +49,14 @@ module VBlank
       # The call of +block+ at +node+, in a walk of its own. +self_object+ is its
       # `self` where it is not the one of where the Proc was made (`instance_exec`).
       def walk_proc(node, block, arguments, keywords, self_object: nil)
+        return call_method_value(node, block.receiver, block.name, arguments, keywords) if block.instance_of?(Method)
+
         refuse_not_built!(node, "Keywords given to `#{call_word(node)}` of a proc") unless keywords.empty? || block.lambda?
         # One made from a method or a Symbol has no code of its own: no iseq, or, from Ruby 4.1,
         # the line of a `def`.
         made_from_method = RubyVM::InstructionSequence.of(block).nil? || !Source.written_as_block?(block)
         return call_symbol_proc(node, block, arguments, keywords) if made_from_method && symbol_proc_name(block)
-        refuse_not_built!(node, "A Proc made from a method") if made_from_method
+        return call_method_proc(node, block, arguments, keywords) if made_from_method
         refuse_not_built!(node, "A Proc of VBlank's own") if block.source_location.first.start_with?(VBlank::LIBRARY_FOLDER)
 
         binding = Procs.binding_of(block) or refuse_not_built!(node, "A Proc made to be shared between Ractors")
@@ -73,6 +75,55 @@ module VBlank
         refuse_not_built!(node, "A Proc made from a Symbol, given no receiver,") if arguments.empty?
 
         apply(node, settled(arguments.first, node), symbol_proc_name(block), arguments.drop(1), keywords)
+      end
+
+      # `method.call(*arguments)` of a Method (`part.method(:add)`): the method of its object,
+      # called as Ruby calls it, which reaches a private method too.
+      def call_method_value(node, receiver, name, arguments, keywords)
+        held = @method_value_call
+        @method_value_call = node
+        apply(node, receiver, name, arguments, keywords)
+      ensure
+        @method_value_call = held
+      end
+
+      # Is +node+ the call of a Method or of a Proc made of one, which reaches the private methods
+      # of its object?
+      def method_value_call?(node) = @method_value_call.equal?(node) || HandedBlocks.method_call?(node)
+
+      # `proc.call(*arguments)` of a Proc made of a method (`part.method(:add).to_proc`): the Proc
+      # keeps the object it was made of as its `self`, and the method it stands for is the one
+      # written on the line it gives. Where that does not name one method, the call is refused.
+      def call_method_proc(node, block, arguments, keywords)
+        receiver = Procs.binding_of(block)&.receiver
+        found = receiver.nil? || block.source_location.nil? ? [] : methods_made_into_proc(receiver, block)
+        refuse_method_proc!(node, block, found) unless !found.empty? && found.all? { |method| method == found.first }
+
+        call_method_value(node, receiver, found.first.name, arguments, keywords)
+      end
+
+      # The methods of +receiver+ that +block+ may be made of: those written on the line the Proc
+      # gives, taking the same parameters. Aliases of one method are equal to each other.
+      def methods_made_into_proc(receiver, block)
+        names = [*receiver.methods, *receiver.private_methods].uniq
+        methods = names.map { |name| receiver.method(name) }
+        methods.select { |method| method.source_location == block.source_location && method.parameters == block.parameters }
+      end
+
+      # The refusal of a Proc made of a method that the build cannot tell which, in words of its
+      # own.
+      def refuse_method_proc!(node, block, found)
+        what = if block.source_location.nil?
+                 "A Proc made from a reader, a writer or one of Ruby's own methods"
+               elsif found.empty?
+                 "A Proc made from a method the build cannot find"
+               else
+                 "A Proc made from one of several methods written on one line"
+               end
+        raise Refused.not_built_with_fix(place(node), what,
+                                         why: "The build cannot tell which method the Proc calls.",
+                                         fix: "To fix this, call the method itself (`part.add(by)`), call `part.method(:add)` " \
+                                              "without `to_proc`, or write a block: `->(by) { part.add(by) }`.")
       end
 
       # The locals of +block+'s body, given +arguments+.
