@@ -1116,7 +1116,8 @@ module VBlank
       # The game variable a write of the local +key+ goes into.
       def write(key, binding, place)
         @written << key
-        @builder.var_copies.note_assigned(binding.local_variable_get(key.name), key, key.name.to_s, place)
+        @builder.var_copies.note_assigned(binding.local_variable_get(key.name), key, key.name.to_s, place,
+                                                 @builder.walking_body)
         variable(key, binding, place)
       end
 

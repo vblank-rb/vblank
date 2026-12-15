@@ -328,6 +328,52 @@ class TestVarCopies < Minitest::Test
     assert_equal 2, player[:hp]
   end
 
+  # A local the pass makes after it assigned the variable holds the number the variable has by then,
+  # so nothing is kept under two names: Ruby and the console agree.
+  def test_a_pass_local_made_after_the_variable_was_assigned
+    agrees("left = h, after h = 0", reads: %i[h m], passes: 8, on: COMPILER) do
+      h = var(:h, 5)
+      m = 0
+      game_loop do
+        h = 0 if m == 2
+        left = h
+        m += 1 if left == h
+      end
+    end
+  end
+
+  # The same where the local is made in a block of the pass, and the assignment is in a routine's
+  # own body.
+  def test_a_block_local_made_after_the_variable_was_assigned_in_a_routine
+    agrees("left = h in an each, after h = 0 in a func", reads: %i[h m], passes: 8, on: COMPILER) do
+      h = var(:h, 5)
+      m = 0
+      func(:tick) do
+        h = 0 if m == 2
+        [1, 2].each do |k|
+          left = k == 1 ? h : 3
+          m += 1 if left == h
+        end
+      end
+      game_loop { call :tick }
+    end
+  end
+
+  # The variable assigned again after the local was made leaves the local behind: refused, as when
+  # it is assigned only once.
+  def test_a_pass_local_made_after_one_assignment_and_left_behind_by_another_is_refused
+    refused("a copy left behind by a second assignment", /, given a new number where `left` holds the same `var` line's number/, on: :compiled) do
+      h = var(:hp, 5)
+      m = 0
+      game_loop do
+        h = 1
+        left = h
+        h = 9
+        m = left
+      end
+    end
+  end
+
   # But a read of the copy after the variable was assigned still sees the variable's new number.
   def test_a_pass_local_read_after_the_variable_is_assigned_is_refused
     refused("a copy read late", /, given a new number where `left` holds the same `var` line's number/, on: :compiled) do

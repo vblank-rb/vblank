@@ -27,6 +27,8 @@ module VBlank
         @changes = []
         @names = Hash.new { |all, variable| all[variable] = {} }
         @assigned = {}
+        @assigned_in = Hash.new { |all, variable| all[variable] = Set.new.compare_by_identity }
+        @made_after_assignment = Hash.new { |all, variable| all[variable] = {} }
       end
 
       # Is +name+ a variable that a `var` line of the game made, which is an object to Ruby?
@@ -49,19 +51,40 @@ module VBlank
         @names[value.name][key] = written if value.is_a?(DSL::Value) && value.handle?
       end
 
+      # The local +key+ of the pass was made by +body+ (the walk of one routine or of the loop) as
+      # another name for +value+'s variable. A local made after +body+ assigned the variable holds
+      # the number it has by then, so it is kept only to see whether a later assignment of the same
+      # body leaves it behind (#note_assigned).
+      def note_made_as_name(value, key, written, body)
+        return note_used(value, key, written) unless value.is_a?(DSL::Value) && value.handle? && @assigned_in[value.name].include?(body)
+
+        @made_after_assignment[value.name][key] = written
+      end
+
       # The place +key+ stopped holding +value+'s number: it was given another. Where the variable
       # has been assigned already, the place was read after that and the note stays, so the refusal
       # below still fires; where not, nothing can have read a changed number through the place.
       def note_released(value, key)
-        @names[value.name].delete(key) if value.is_a?(DSL::Value) && value.handle? && !@assigned.key?(value.name)
+        return unless value.is_a?(DSL::Value) && value.handle?
+
+        @made_after_assignment[value.name].delete(key)
+        @names[value.name].delete(key) unless @assigned.key?(value.name)
       end
 
-      # Per-frame code assigned, at +place+, the place +key+ that setup left +value+ in.
-      def note_assigned(value, key, written, place)
+      # +body+, per-frame code, assigned, at +place+, the place +key+ that setup left +value+ in. A local that
+      # +body+ made before this line, as another name for the variable, now holds the number the variable had.
+      def note_assigned(value, key, written, place, body)
         return unless value.is_a?(DSL::Value) && value.handle?
 
         note_used(value, key, written)
         @assigned[value.name] ||= [key, written, place]
+        @assigned_in[value.name] << body
+        left_behind = @made_after_assignment[value.name]
+        return if left_behind.empty?
+
+        left_behind.each { |each_key, each_written| note_used(value, each_key, each_written) }
+        left_behind.clear
+        @assigned[value.name] = [key, written, place]
       end
 
       # Refuses a `var` line's number that is assigned through one name and kept under another.

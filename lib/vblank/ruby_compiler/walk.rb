@@ -793,7 +793,7 @@ module VBlank
       # A new number given to the variable by a name of setup's is refused, since Ruby gives that
       # name the number alone (VarCopies#refuse_two_names!).
       def keep_variable_alias(node, scope, name, given)
-        @builder.var_copies.note_used(given, [:pass_local, scope.__id__, name], name.to_s)
+        @builder.var_copies.note_made_as_name(given, [:pass_local, scope.__id__, name], name.to_s, self)
         scope[name] = Slot.new(value: given, depth: @played_depth)
         @alias_slots[scope[name]] = place(node)
         given
