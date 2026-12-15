@@ -52,7 +52,7 @@ class TestMenuOnTheAdvance < Minitest::Test
   end
 
   private def build_program(&block)
-    VBlank.game("MENU", consoles: %i[gba], plain_ruby: :compiled, &block).checked_program(err: nil, console: :gba)
+    VBlank.game("MENU", consoles: %i[gba], &block).checked_program(err: nil, console: :gba)
   end
 
   # Run a program, feeding it a fresh set of held buttons each frame.

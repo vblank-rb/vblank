@@ -31,7 +31,7 @@ class TestCheckedPlayer < Minitest::Test
   # far from its cause. The Advance's run is the answer key and plays any.
   def test_a_game_built_for_another_console_is_refused_naming_the_test
     other = game_console == :gba ? :gbc : :gba
-    program = VBlank.game("OTHER", consoles: [other], plain_ruby: :compiled) do
+    program = VBlank.game("OTHER", consoles: [other]) do
       screen :bitmap
       game_loop { wait_vblank }
     end.program(console: other)

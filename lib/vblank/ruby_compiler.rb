@@ -101,17 +101,15 @@ require_relative "ruby_compiler/stand_ins"        # Random, Time and Date in per
 require_relative "ruby_compiler/walk"             # Per-frame code compiled from its tree
 
 module VBlank
-  # The compiler from plain Ruby to the IR, which a game opts in to with `plain_ruby: :compiled`
-  # on `VBlank.game`. Setup code runs as real Ruby, once, while the game is built; per-frame code
-  # (the blocks of the game verbs, and what they reach) is compiled from its Prism tree, with the
-  # real objects setup made in hand. A place per-frame code writes lives on the console, and
-  # anything else stays Ruby. No answer comes from how a line is spelled or how its file was
-  # loaded. docs/plain-ruby-compiler.md is its overview, and docs/plain-ruby-compiler/ has the
-  # design it is built to.
+  # The compiler from plain Ruby to the IR, the one way a game's code is read. Setup code runs as
+  # real Ruby, once, while the game is built; per-frame code (the blocks of the game verbs, and what
+  # they reach) is compiled from its Prism tree, with the real objects setup made in hand. A place
+  # per-frame code writes lives on the console, and anything else stays Ruby. No answer comes from
+  # how a line is spelled or how its file was loaded. docs/plain-ruby-compiler.md is its overview,
+  # and docs/plain-ruby-compiler/ has the design it is built to.
   #
-  # It sits beside today's front end, DSL::PlainRuby, behind one seam: VBlank.build asks either one
-  # for the game's block and gets back a block that records the game on a builder, so the checks
-  # and every lowering see the same kind of block either way.
+  # VBlank.build asks it for the game's block and gets back a block that records the game on a
+  # builder, so the checks and every lowering see the same kind of block.
   module RubyCompiler
     # How a game's whole numbers can divide (Settings).
     DIVISIONS = %i[floor toward_zero].freeze
@@ -292,73 +290,23 @@ module VBlank
       block&.release_builder
     end
 
-    # Is the unpacking of +builder+'s game, whose routines are +routines+ (DSL::PackSlots::Routine), built on the
-    # compiler? It is where the game is, unless every routine is in a file today's front end read
-    # (`VBlank.require_game_file`): such a routine is built by that, so a game can move to the compiler with its
-    # unpacking left as it is. Routines read both ways are refused, since one program holds them all. VBlank's own
-    # routines are read either way.
+    # Is the unpacking of +builder+'s game, whose routines are +routines+ (DSL::PackSlots::Routine),
+    # built on the compiler? It is wherever the game is.
     #
-    # A builder that is not on the compiler (a game's test makes one with `Builder.new`) builds the unpacking on the
-    # compiler where a format given to it (+formats+) has its routine in a game file loaded as Ruby loads it
-    # (#compiled_game_format?). Run unrewritten, such a routine tests a value with Ruby's `if`, which a value answers
-    # as true each time.
+    # A builder that is not on the compiler (a game's test makes one with `Builder.new`) builds the
+    # unpacking on the compiler where a format given to it (+formats+) has its routine in a game
+    # file loaded as Ruby loads it (#compiled_game_format?). Run unwalked, such a routine tests a
+    # value with Ruby's `if`, which a value answers as true each time.
     def unpacking_compiled?(builder, routines, formats)
-      return !routines.empty? && formats.any? { |format| compiled_game_format?(format) } unless compiling?(builder)
+      return true if compiling?(builder)
 
-      games = routines.reject { |each| library_block?(each.block) }
-      rewritten, compiled = games.partition { |each| rewritten_file?(each.block.source_location&.first) }
-      return true if rewritten.empty?
-      return false if compiled.empty?
-
-      refuse_unpacking_read_both_ways!(rewritten.first, compiled.first)
+      !routines.empty? && formats.any? { |format| compiled_game_format?(format) }
     end
 
-    # Refuses an unpacking whose routine +rewritten+ is in a file today's front end read, and whose routine +compiled+ is
-    # not.
-    def refuse_unpacking_read_both_ways!(rewritten, compiled)
-      raise Refused, "#{routine_place(compiled)}: This routine of the data pack's unpacking is game code the compiler " \
-                     "reads, and the routine at #{routine_place(rewritten)} is in a file that `VBlank.require_game_file` " \
-                     "loaded. The unpacking is one program, so its routines must be read one way. To fix this, load " \
-                     "that file with `require_relative`."
-    end
-
-    # Runs the block, the build of an unpacking whose +routines+ today's front end read, in a game on the compiler whose
-    # files are in +folder+. Code of the game's own files that the routines run is refused, naming its line: it is not
-    # rewritten, so Ruby would run it once, as the unpacking is built, and a test in it would be decided then. A block
-    # the game hands such a routine is that code.
-    def refusing_unread_game_code(folder, routines)
-      return yield if folder.nil?
-
-      inside = "#{folder}/"
-      routine = routines.find { |each| !library_block?(each.block) }
-      trace = TracePoint.new(:call, :b_call) do |point|
-        path = point.path
-        next unless path.start_with?(inside) && game_code_path?(path)
-
-        trace.disable
-        raise Refused, unread_game_code_message("#{File.basename(path)}:#{point.lineno}", routine)
-      end
-      trace.enable { yield }
-    end
-
-    # Is +path+ a file of the game's own that the compiler reads: not VBlank's, not Ruby's or a gem's, and not one
-    # today's front end read?
+    # Is +path+ a file of the game's own that the compiler reads: not VBlank's, not Ruby's or a
+    # gem's?
     def game_code_path?(path)
-      !path.start_with?(VBlank::LIBRARY_FOLDER, Source::RUBY_LIBRARY) && !path.include?("/gems/") &&
-        !rewritten_file?(path)
-    end
-
-    def unread_game_code_message(place, routine)
-      "#{place}: The data pack's unpacking runs this code. The unpacking at #{routine_place(routine)} is in a file " \
-        "that `VBlank.require_game_file` loaded, so it runs this code as Ruby, one time, while the game builds. A test " \
-        "in this code is not made as the unpacking runs. To fix this, load the file of the unpacking with " \
-        "`require_relative`."
-    end
-
-    # Where +routine+'s block is written, as a refusal names it.
-    def routine_place(routine)
-      file, line = routine.block.source_location
-      "#{File.basename(file)}:#{line}"
+      !path.start_with?(VBlank::LIBRARY_FOLDER, Source::RUBY_LIBRARY) && !path.include?("/gems/")
     end
 
     # Runs the block, the build of +block+, a game's block, while no other thread of this Ractor builds a game on the
@@ -541,8 +489,8 @@ module VBlank
       builder.compiled_places&.put_back_once_fields if compiling?(builder)
     end
 
-    # Is +builder+ building a game on the compiler? A test's game blocks are read by today's front
-    # end (Testing::RewrittenBlocks), and a game on the compiler's are not.
+    # Is +builder+ building a game on the compiler? A test's game blocks are built on the
+    # compiler too (Testing::CompiledBlocks).
     def compiling?(builder) = builder.is_a?(PerFrameVerbs)
 
     # Stops a game that tested a value the game works out in the code above its loop, which runs as
@@ -690,13 +638,9 @@ module VBlank
       file.to_s.start_with?(VBlank::LIBRARY_FOLDER) && !library_game_line?(file, line)
     end
 
-    # Is the file at +path+ one today's front end read (`VBlank.require_game_file`)? Its code is rewritten already, so
-    # it records its game code when it runs, as VBlank's own does, and its trees on disk are not the code Ruby holds.
-    def rewritten_file?(path) = DSL::GameFileLoaders.rewritten?(path)
-
-    # Does +block+ record its game code itself when it runs: VBlank's own, or written in a file today's front end read?
-    # A verb runs it as it is.
-    def records_itself?(block) = library_block?(block) || rewritten_file?(block.source_location&.first)
+    # Does +block+ record its game code itself when it runs, as VBlank's own does? A verb runs it as
+    # it is.
+    def records_itself?(block) = library_block?(block)
 
     # The folder of the game files +formats+ are in, whose constants an unpacking on a bare builder may use: the folder
     # the game's own file is in, for a game that keeps its files together.
@@ -723,15 +667,14 @@ module VBlank
     end
 
     # Is +method+, a format's routine (Original::Packing::Format), walked from its tree in an
-    # unpacking on the compiler? Not where it records its game code itself: a port's in a file
-    # today's front end read. A format of VBlank's own written as game code (LIBRARY_GAME_FILES)
+    # unpacking on the compiler? A format of VBlank's own written as game code (LIBRARY_GAME_FILES)
     # is walked, since run as Ruby its tests on what the game works out would all read as true.
     def walked_format_routine?(method)
       path = method.source_location&.first
       return false if path.nil?
       return library_game_method?(method) if path.start_with?(VBlank::LIBRARY_FOLDER)
 
-      !rewritten_file?(path)
+      true
     end
 
     # The words a game with no file is refused in.

@@ -11,7 +11,7 @@ module PoolPosesGames
   # (60, 20) where +two+ is true. A guard at 20 faces left and one at 60 faces right every
   # frame where +turning+ is true. The pool takes +pool_opts+.
   private def guards_program(two: false, turning: false, **pool_opts)
-    game = VBlank.game("GUARDS", consoles: [game_console], plain_ruby: :compiled) do
+    game = VBlank.game("GUARDS", consoles: [game_console]) do
       screen :tiled
       image(:left1, "#" => :red) { "########\n" * 8 }
       image(:left2, "#" => :blue) { "########\n" * 8 }
@@ -36,7 +36,7 @@ module PoolPosesGames
   # scene's body is built after the game loop that runs it, and the pool steps its frames
   # all the same.
   private def scene_pool_program
-    game = VBlank.game("POOLSCENE", consoles: [game_console], plain_ruby: :compiled) do
+    game = VBlank.game("POOLSCENE", consoles: [game_console]) do
       screen :tiled
       image(:left1, "#" => :red) { "########\n" * 8 }
       image(:left2, "#" => :blue) { "########\n" * 8 }
@@ -97,7 +97,7 @@ class TestPoolPoses < Minitest::Test
   # A slot reused by a later spawn must not still be facing whatever the last instance in it
   # was facing — which is the bug a per-slot field invites and the reason spawn resets it.
   def test_a_reused_slot_starts_facing_the_first_direction_again
-    game = VBlank.game("REUSEDSLOT", consoles: [game_console], plain_ruby: :compiled) do
+    game = VBlank.game("REUSEDSLOT", consoles: [game_console]) do
       screen :tiled
       image(:left1, "#" => :red) { "########\n" * 8 }
       image(:right1, "#" => :green) { "########\n" * 8 }
@@ -157,7 +157,7 @@ class TestPoolPoses < Minitest::Test
   # Instances spawned at different moments sit at different points in the same cycle, which
   # is what stops a pool of them pulsing as one.
   def test_instances_spawned_at_different_moments_are_out_of_step
-    game = VBlank.game("OUTOFSTEP", consoles: [game_console], plain_ruby: :compiled) do
+    game = VBlank.game("OUTOFSTEP", consoles: [game_console]) do
       screen :tiled
       image(:left1, "#" => :red) { "########\n" * 8 }
       image(:left2, "#" => :blue) { "########\n" * 8 }
@@ -192,7 +192,7 @@ class TestPoolPoses < Minitest::Test
 
   def test_facing_a_direction_the_pool_does_not_have_is_a_friendly_error
     error = assert_raises(ArgumentError) do
-      game = VBlank.game("FACEUP", consoles: [game_console], plain_ruby: :compiled) do
+      game = VBlank.game("FACEUP", consoles: [game_console]) do
         screen :tiled
         image(:left1, "#" => :red) { "########\n" * 8 }
         image(:right1, "#" => :green) { "########\n" * 8 }

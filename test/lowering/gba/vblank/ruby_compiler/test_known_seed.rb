@@ -17,7 +17,7 @@ SeedBall = Struct.new(:x)
 module SeedShared
   RUNS_FILE = File.join(Dir.tmpdir, "known-seed-shared-#{Process.pid}")
 
-  GAME = VBlank.game("SHARED", consoles: %i[gba], plain_ruby: :compiled) do
+  GAME = VBlank.game("SHARED", consoles: %i[gba]) do
     File.write(RUNS_FILE, "x", mode: "a")
     screen :bitmap
     ball = SeedBall.new(0)
@@ -60,7 +60,7 @@ class TestKnownSeed < Minitest::Test
   # A number setup makes that per-frame code changes: the first build does not know it is played, so a second is needed.
   private def game_counting_runs
     runs_file = @runs_file
-    VBlank.game("SEEDED", consoles: %i[gba], plain_ruby: :compiled) do
+    VBlank.game("SEEDED", consoles: %i[gba]) do
       File.write(runs_file, "x", mode: "a")
       screen :bitmap
       ball = SeedBall.new(0)

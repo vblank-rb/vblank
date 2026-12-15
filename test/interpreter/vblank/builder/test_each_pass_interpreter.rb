@@ -8,7 +8,7 @@ require "test_helper"
 class TestEachPassInterpreter < Minitest::Test
   # A pass that takes three frames takes one step, where `once_a_frame` would take three.
   def test_a_slow_pass_takes_one_step
-    program = VBlank.game("SLOW", consoles: %i[gba], plain_ruby: :compiled) do
+    program = VBlank.game("SLOW", consoles: %i[gba]) do
       screen :bitmap
       steps = 0
       job = each_pass { steps += 1 }

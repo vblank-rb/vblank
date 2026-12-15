@@ -65,7 +65,7 @@ module PartGames
   end
 
   private def built(&block)
-    VBlank.game("PARTS", consoles: [game_console], plain_ruby: :compiled, &block)
+    VBlank.game("PARTS", consoles: [game_console], &block)
           .program(console: game_console, variant: VBlank::Testing.variant)
   end
 

@@ -9,7 +9,7 @@ class TestMadeArrayOfWords < Minitest::Test
   KEYS = %w[a b c].freeze
 
   private def build_made_words_game(in_scene:)
-    VBlank.game("MADEWORDS", consoles: [game_console], plain_ruby: :compiled) do
+    VBlank.game("MADEWORDS", consoles: [game_console]) do
       screen :bitmap
       n = var :n, 0
       var :s, 0

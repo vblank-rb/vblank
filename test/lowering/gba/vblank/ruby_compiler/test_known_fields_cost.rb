@@ -62,7 +62,7 @@ class TestKnownFieldsCost < Minitest::Test
   end
 
   def emitted_size(&game)
-    built = VBlank.game("COST", consoles: %i[gba], plain_ruby: :compiled) do
+    built = VBlank.game("COST", consoles: %i[gba]) do
       screen :tiled
       image(:dark, "#" => :blue) { "########\n" * 8 }
       image(:light, "#" => :white) { "########\n" * 8 }

@@ -17,7 +17,7 @@ class TestRedrawOnChange < Minitest::Test
   # The bar is drawn over a field that is not repainted, which is what makes a
   # missed page visible: the old bar stays there.
   private def counter_program(tear_free:, bump_on_frame: 2)
-    VBlank.game("COUNTER", consoles: [game_console], plain_ruby: :compiled) do
+    VBlank.game("COUNTER", consoles: [game_console]) do
       if tear_free
         screen :bitmap, tear_free: true
       else
@@ -92,7 +92,7 @@ class TestRedrawOnChange < Minitest::Test
   # picture rather than the tree: the field the routine paints over is left alone,
   # so something drawn on top of it after the last change survives.
   def test_a_frame_with_no_change_does_not_repaint
-    prog = VBlank.game("NOREPAINT", consoles: [game_console], plain_ruby: :compiled) do
+    prog = VBlank.game("NOREPAINT", consoles: [game_console]) do
       screen :bitmap
       clear_screen :black
       n = var :n, 0
@@ -115,7 +115,7 @@ class TestRedrawOnChange < Minitest::Test
 
   def test_declaring_the_same_picture_twice_is_a_friendly_error
     error = assert_raises(ArgumentError) do
-      VBlank.game("ERRORS", consoles: [game_console], plain_ruby: :compiled) do
+      VBlank.game("ERRORS", consoles: [game_console]) do
         screen :bitmap
         redraw_on_change(:bar) { fill_rect 0, 0, 10, 10, :red }
         redraw_on_change(:bar) { fill_rect 0, 0, 10, 10, :blue }
@@ -126,7 +126,7 @@ class TestRedrawOnChange < Minitest::Test
 
   def test_a_picture_with_no_block_is_a_friendly_error
     error = assert_raises(ArgumentError) do
-      VBlank.game("ERRORS", consoles: [game_console], plain_ruby: :compiled) do
+      VBlank.game("ERRORS", consoles: [game_console]) do
         screen :bitmap
         redraw_on_change(:bar)
       end.program(console: game_console)
@@ -136,7 +136,7 @@ class TestRedrawOnChange < Minitest::Test
 
   def test_a_picture_with_no_name_is_a_friendly_error
     error = assert_raises(ArgumentError) do
-      VBlank.game("ERRORS", consoles: [game_console], plain_ruby: :compiled) do
+      VBlank.game("ERRORS", consoles: [game_console]) do
         screen :bitmap
         redraw_on_change("bar") { fill_rect 0, 0, 10, 10, :red }
       end.program(console: game_console)
@@ -147,7 +147,7 @@ class TestRedrawOnChange < Minitest::Test
   # The verb's old name is gone, and a game that still calls it is told the new one.
   def test_a_game_that_calls_the_old_name_is_told_the_new_one
     error = assert_raises(ArgumentError) do
-      VBlank.game("ERRORS", consoles: [game_console], plain_ruby: :compiled) do
+      VBlank.game("ERRORS", consoles: [game_console]) do
         screen :bitmap
         keep_showing(:bar) { fill_rect 0, 0, 10, 10, :red }
       end.program(console: game_console)
@@ -158,7 +158,7 @@ class TestRedrawOnChange < Minitest::Test
   # Declared and told when it changes, but never drawn — the half-written shape,
   # where the picture simply never appears.
   def test_a_picture_that_is_never_drawn_is_a_friendly_warning
-    prog = VBlank.game("NEVER", consoles: [game_console], plain_ruby: :compiled) do
+    prog = VBlank.game("NEVER", consoles: [game_console]) do
       screen :bitmap
       clear_screen :black
       bar = redraw_on_change(:bar) { fill_rect 0, 0, 240, 40, :red }

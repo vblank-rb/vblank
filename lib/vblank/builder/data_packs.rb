@@ -640,11 +640,7 @@ module VBlank
                                                                     built_names: built_names, piece: piece,
                                                                     part_programs: part_programs)
         end
-        unless @unpacking_compiled
-          return build.call(nil) unless RubyCompiler.compiling?(self)
-
-          return RubyCompiler.refusing_unread_game_code(game_folder, routines) { build.call(nil) }
-        end
+        return build.call(nil) unless @unpacking_compiled
 
         RubyCompiler.unpacking_built(self, reading.formats) do |start|
           slot_uses.each_value(&:clear)

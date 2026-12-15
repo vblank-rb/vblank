@@ -40,7 +40,7 @@ class TestWalkThatAddsCost < Minitest::Test
   private
 
   def built(label, &body)
-    VBlank.build("WALK#{label.upcase}", console: :gba, plain_ruby: :compiled, out: StringIO.new, err: StringIO.new) do
+    VBlank.build("WALK#{label.upcase}", console: :gba, out: StringIO.new, err: StringIO.new) do
       TestDrawnArrays.drawn_screen(self)
       spots = Array.new(capacity: 8)
       n = 0
@@ -57,7 +57,7 @@ class TestWalkThatAddsCost < Minitest::Test
   # The walk's body moves each thing; where +adds+, it may also add one more, which this game never does (the test
   # `spot.x < 0` fails for every thing), so the same things are walked and only the way the walk is stepped differs.
   def profiled(adds:)
-    rom = VBlank.build("WALKADD", console: :gba, plain_ruby: :compiled, out: StringIO.new, err: StringIO.new) do
+    rom = VBlank.build("WALKADD", console: :gba, out: StringIO.new, err: StringIO.new) do
       TestDrawnArrays.drawn_screen(self)
       spots = Array.new(capacity: 24)
       n = 0

@@ -75,7 +75,7 @@ class TestSpriteUpsideDownStorage < Minitest::Test
   private def turning_program(poses, &turn)
     canvas = CANVAS
     clear = CLEAR
-    VBlank.game("TURNING", consoles: [game_console], plain_ruby: :compiled) do
+    VBlank.game("TURNING", consoles: [game_console]) do
       screen :tiled
       names = poses.each_with_index.map do |data, k|
         image :"pose#{k}", width: canvas, height: canvas, data: data, transparent: clear

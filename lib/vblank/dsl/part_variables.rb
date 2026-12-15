@@ -5,11 +5,11 @@ module VBlank
     # The game variables the build made for instance variables of a part or of the game block, by
     # the name each was given. A `var` line that names one of them is refused, since one name is one
     # variable. `rom.profile` lists them (Diagnostics::InstanceVariableNumbers).
-    class PartVariables
+    class PartVariables # :nodoc:
       # One game variable made for an instance variable: its name, the variable, and whose it is.
-      Note = Data.define(:name, :label, :part)
+      Note = Data.define(:name, :label, :part) # :nodoc:
 
-      Made = Data.define(:owner, :label)
+      Made = Data.define(:owner, :label) # :nodoc:
       private_constant :Made
 
       def initialize

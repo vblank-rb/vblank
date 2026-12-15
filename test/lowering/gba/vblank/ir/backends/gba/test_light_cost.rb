@@ -10,7 +10,7 @@ require "test_helper"
 class TestLightCost < Minitest::Test
   # A white room, with +light+ run before the loop and +each+ inside it.
   private def room(light: nil, each: nil)
-    VBlank.build("LIGHTCOST", console: :gba, plain_ruby: :compiled, out: StringIO.new, err: StringIO.new) do
+    VBlank.build("LIGHTCOST", console: :gba, out: StringIO.new, err: StringIO.new) do
       screen :tiled
       image(:white_tile, "#" => :white) { (["#" * 8] * 8).join("\n") }
       tiles :set, "#" => :white_tile
@@ -22,7 +22,7 @@ class TestLightCost < Minitest::Test
 
   # A white room whose loop would call `iris_out` on a variable that never says so.
   private def room_with_iris_never_called
-    VBlank.build("LIGHTCOST", console: :gba, plain_ruby: :compiled, out: StringIO.new, err: StringIO.new) do
+    VBlank.build("LIGHTCOST", console: :gba, out: StringIO.new, err: StringIO.new) do
       screen :tiled
       image(:white_tile, "#" => :white) { (["#" * 8] * 8).join("\n") }
       tiles :set, "#" => :white_tile
@@ -108,7 +108,7 @@ class TestLightCost < Minitest::Test
   # In a scene that sees through a layer the light is switched off, and costs nothing there.
   def test_a_light_switched_off_in_a_scene_costs_next_to_nothing
     with_title = lambda do |iris|
-      VBlank.build("LIGHTOFF", console: :gba, plain_ruby: :compiled, out: StringIO.new, err: StringIO.new) do
+      VBlank.build("LIGHTOFF", console: :gba, out: StringIO.new, err: StringIO.new) do
         screen :tiled
         layers :ground, :water
         image(:white_tile, "#" => :white) { (["#" * 8] * 8).join("\n") }

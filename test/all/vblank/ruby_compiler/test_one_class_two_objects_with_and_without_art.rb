@@ -39,7 +39,7 @@ end
 # Two objects of one class, one with art and one without, never merge what they know.
 class TestOneClassTwoObjectsWithAndWithoutArt < Minitest::Test
   private def played(passes, &game)
-    built = VBlank.game("TWOART", consoles: [game_console], plain_ruby: :compiled, &game)
+    built = VBlank.game("TWOART", consoles: [game_console], &game)
     game_player.run(built.program(console: game_console), frames: passes)
   end
 

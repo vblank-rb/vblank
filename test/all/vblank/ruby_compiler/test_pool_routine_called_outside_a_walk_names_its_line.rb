@@ -7,7 +7,7 @@ require "test_helper"
 class TestPoolRoutineCalledOutsideAWalkNamesItsLine < Minitest::Test
   def test_the_error_names_the_game_file_and_line_of_the_call
     error = assert_raises(ArgumentError) do
-      VBlank.game("OUTSIDE", consoles: [game_console], plain_ruby: :compiled) do
+      VBlank.game("OUTSIDE", consoles: [game_console]) do
         screen :bitmap
         guards = pool :guard, x: 0, capacity: 2
         guards.func(:try_dir) { |guard| guard.x += 1 }
@@ -23,7 +23,7 @@ class TestPoolRoutineCalledOutsideAWalkNamesItsLine < Minitest::Test
 
   def test_a_call_in_the_game_loop_beside_a_walk_is_refused
     error = assert_raises(ArgumentError) do
-      VBlank.game("BESIDE", consoles: [game_console], plain_ruby: :compiled) do
+      VBlank.game("BESIDE", consoles: [game_console]) do
         screen :bitmap
         guards = pool :guard, x: 0, capacity: 2
         guards.func(:try_dir) { |guard| guard.x += 1 }
@@ -40,7 +40,7 @@ class TestPoolRoutineCalledOutsideAWalkNamesItsLine < Minitest::Test
 
   def test_a_call_in_a_scene_beside_a_walk_is_refused
     assert_raises(ArgumentError) do
-      VBlank.game("SCENEOUT", consoles: [game_console], plain_ruby: :compiled) do
+      VBlank.game("SCENEOUT", consoles: [game_console]) do
         screen :bitmap
         guards = pool :guard, x: 0, capacity: 2
         guards.func(:try_dir) { |guard| guard.x += 1 }

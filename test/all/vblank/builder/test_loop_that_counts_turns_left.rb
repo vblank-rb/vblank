@@ -12,7 +12,7 @@ class TestLoopThatCountsTurnsLeft < Minitest::Test
 
   def test_a_loop_that_never_reads_its_turn_number_runs_every_turn
     [1, 2, 127, 128, 300].each do |turns|
-      game = VBlank.game("TURNS #{turns}", consoles: [game_console], plain_ruby: :compiled) do
+      game = VBlank.game("TURNS #{turns}", consoles: [game_console]) do
         screen :bitmap
         total = var :total, 0
         game_loop do
@@ -27,7 +27,7 @@ class TestLoopThatCountsTurnsLeft < Minitest::Test
   end
 
   def test_loops_inside_each_other_run_every_turn_of_each
-    game = VBlank.game("TURNS NESTED", consoles: [game_console], plain_ruby: :compiled) do
+    game = VBlank.game("TURNS NESTED", consoles: [game_console]) do
       screen :bitmap
       total = var :total, 0
       game_loop do
@@ -44,7 +44,7 @@ class TestLoopThatCountsTurnsLeft < Minitest::Test
   end
 
   def test_a_loop_with_a_next_or_a_break_runs_the_turns_it_should
-    game = VBlank.game("TURNS JUMPS", consoles: [game_console], plain_ruby: :compiled) do
+    game = VBlank.game("TURNS JUMPS", consoles: [game_console]) do
       screen :bitmap
       total = var :total, 0
       game_loop do

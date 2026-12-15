@@ -116,7 +116,7 @@ class TestScratchSlots < Minitest::Test
   # Every loop has a count of its own, so a place shared with a loop running at the same moment
   # gives a wrong total. The loops of the two scenes never run at once, so theirs can be shared.
   def test_loops_across_calls_and_a_scene_switch_play_as_the_interpreter_does
-    game = VBlank.game("LOOPS", consoles: [game_console], plain_ruby: :rewritten) do
+    game = VBlank.game("LOOPS", consoles: [game_console]) do
       screen :bitmap
       total = var :total, 0
       mode = var :mode, :first
@@ -148,7 +148,7 @@ class TestScratchSlots < Minitest::Test
 
   # Numbers taken from lists are held across calls of methods that take numbers of their own.
   def test_the_compilers_copies_kept_across_calls_play_as_the_interpreter_does
-    game = VBlank.game("COPIES", consoles: [game_console], plain_ruby: :compiled) do
+    game = VBlank.game("COPIES", consoles: [game_console]) do
       screen :bitmap
       @queue = [3, 9, 4, 1, 7, 2, 8, 5]
       @stack = [13, 19, 14, 11, 17, 12, 18, 15]
@@ -198,22 +198,22 @@ class TestScratchSlots < Minitest::Test
   # its own. The builder hands those writes only the game's own variables, so this one is written
   # by hand. Sharing its place would scroll the background to 40 instead of 8.
   def test_a_number_read_where_the_pass_ends_shares_no_place
-    game = VBlank.game("PASSEND", consoles: [game_console], plain_ruby: :rewritten) do
-      screen :tiled
-      image(:floor, "#" => :blue) { (["#" * 8] * 8).join("\n") }
-      tiles :set, "#" => :floor
-      background :field, tiles: :set, map: Array.new(32) { " #".ljust(32) }
-      total = var :total, 0
-      game_loop do
-        wait_vblank
-        record Build.set(:__kept_1, Build.int(8))
-        record Build.scroll_background(:field, x: Build.var_ref(:__kept_1), y: Build.int(0))
-        record Build.set(:__kept_2, Build.int(40))
-        record Build.set(:total, Build.var_ref(:__kept_2))
-      end
+    build = VBlank::Builder.new
+    build.screen :tiled
+    build.image(:floor, "#" => :blue) { (["#" * 8] * 8).join("\n") }
+    build.tiles :set, "#" => :floor
+    build.background :field, tiles: :set, map: Array.new(32) { " #".ljust(32) }
+    build.var :total, 0
+    build.game_loop do
+      build.wait_vblank
+      build.record_statement Build.set(:__kept_1, Build.int(8))
+      build.record_statement Build.scroll_background(:field, x: Build.var_ref(:__kept_1), y: Build.int(0))
+      build.record_statement Build.set(:__kept_2, Build.int(40))
+      build.record_statement Build.set(:total, Build.var_ref(:__kept_2))
     end
+    build.finalize_program
 
-    program = program_of(game)
+    program = build.program
 
     assert_some_copies_share(program)
     game_player.run(program, frames: 4)
@@ -222,7 +222,7 @@ class TestScratchSlots < Minitest::Test
   # The handler runs at a frame boundary, and the loop set up before the game loop waits for one in
   # the middle of its turns, so the two loops are running at once though neither calls the other.
   def test_a_timers_handler_with_a_loop_leaves_the_games_loops_alone
-    game = VBlank.game("TICKS", consoles: [game_console], plain_ruby: :rewritten) do
+    game = VBlank.game("TICKS", consoles: [game_console]) do
       screen :bitmap
       ticked = var :ticked, 0
       total = var :total, 0

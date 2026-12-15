@@ -63,7 +63,7 @@ class TestHardwareSpriteRotationOnTheAdvance < Minitest::Test
   # turn(100) each of five frames: 100, 200, 300, 400->40, 140. The angle stays in
   # 0..359 the whole way (the wrap after each turn), landing on 140.
   def test_turning_accumulates_and_wraps_into_range
-    prog = VBlank.game("TURNWRAP", consoles: [game_console], plain_ruby: :compiled) do
+    prog = VBlank.game("TURNWRAP", consoles: [game_console]) do
       screen :tiled
       image(:floor, "#" => :blue) { (["########"] * 8).join("\n") }
       image(:disc, "R" => :red, "G" => :green) { DISC_ART }

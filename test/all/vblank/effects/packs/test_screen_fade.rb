@@ -25,7 +25,7 @@ module ScreenFadeGames
   BLACK = 0
 
   private def program(&block)
-    VBlank.game("FADES", consoles: [game_console], plain_ruby: :compiled, &block)
+    VBlank.game("FADES", consoles: [game_console], &block)
          .program(console: game_console)
   end
 

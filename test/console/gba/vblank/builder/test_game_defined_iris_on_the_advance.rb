@@ -73,7 +73,7 @@ class TestGameDefinedIrisOnTheAdvance < Minitest::Test
   OPENS = 45
 
   private def game
-    VBlank.game("COPIEDIRIS", consoles: %i[gba], plain_ruby: :compiled) do
+    VBlank.game("COPIEDIRIS", consoles: %i[gba]) do
       uses CopiedIris
       screen :tiled
       set_up_copied_iris

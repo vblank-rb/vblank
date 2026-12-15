@@ -19,7 +19,7 @@ class TestWalkedFilesGuard < Minitest::Test
   VBlank::RubyCompiler.singleton_class.prepend(PixelBoundsNotWalked)
 
   private def two_sprites_asking_overlap
-    VBlank.game("HALFMOVED", consoles: %i[gba], plain_ruby: :compiled) do
+    VBlank.game("HALFMOVED", consoles: %i[gba]) do
       screen :bitmap
       image(:dot, "#" => :white) { "####\n" * 4 }
       hit = 0

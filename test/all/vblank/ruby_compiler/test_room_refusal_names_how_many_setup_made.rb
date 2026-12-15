@@ -20,7 +20,7 @@ class TestRoomRefusalNamesHowManySetupMade < Minitest::Test
 
   private def build_with_room(room)
     settings = room ? { rooms: { Cell => room } } : {}
-    VBlank.game("ROOMWORDS", consoles: [game_console], plain_ruby: :compiled, **settings) do
+    VBlank.game("ROOMWORDS", consoles: [game_console], **settings) do
       screen :bitmap
       cells = Array.new(70) { |i| Cell.new(i, i) }
       total = 0
@@ -53,7 +53,7 @@ class TestRoomRefusalNamesHowManySetupMade < Minitest::Test
   end
 
   private def build_two_arrays(room, shared: false)
-    VBlank.game("ROOMTWO", consoles: [game_console], plain_ruby: :compiled, rooms: { Cell => room }) do
+    VBlank.game("ROOMTWO", consoles: [game_console], rooms: { Cell => room }) do
       screen :bitmap
       first = Array.new(70) { |i| Cell.new(i, i) }
       second = shared ? first : Array.new(70) { |i| Cell.new(i, i) }
@@ -70,7 +70,7 @@ class TestRoomRefusalNamesHowManySetupMade < Minitest::Test
   # game that goes round twice, 70 and then 140, is told the wrong number first.
   def test_two_arrays_with_no_room_set_suggest_the_total_the_first_time
     error = assert_raises(VBlank::RubyCompiler::Refused) do
-      VBlank.game("ROOMNONE", consoles: [game_console], plain_ruby: :compiled) do
+      VBlank.game("ROOMNONE", consoles: [game_console]) do
         screen :bitmap
         first = Array.new(70) { |i| Cell.new(i, i) }
         second = Array.new(70) { |i| Cell.new(i, i) }

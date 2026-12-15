@@ -461,7 +461,6 @@ class TestMakeOnce < Minitest::Test
   end
 
   def test_a_case_that_calls_scenes_and_is_no_dispatch_says_why
-
     skip_when_shortcut_is_off(:array_tables, "it holds a refusal that rests on a table")
     refused("else", /This `case` cannot run a scene, because it has an `else`/, on: :compiled) do
       st = 0
@@ -509,7 +508,7 @@ class TestMakeOnce < Minitest::Test
       def initialize(game) = @game = game
       def steps = 4
     end
-    game = VBlank.game("NIL", consoles: %i[gba], plain_ruby: :compiled) do
+    game = VBlank.game("NIL", consoles: %i[gba]) do
       screen :bitmap
       k = 0
       m = 0

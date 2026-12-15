@@ -9,7 +9,7 @@ require "test_helper"
 class TestSetupLoopThatNeverEnds < Minitest::Test
   def test_a_setup_while_on_a_number_the_game_works_out_is_refused
     error = assert_raises(VBlank::RubyCompiler::Refused) do
-      VBlank.game("NEVERENDS", consoles: [game_console], plain_ruby: :compiled) do
+      VBlank.game("NEVERENDS", consoles: [game_console]) do
         rows = var :rows, 3
         cells = var :cells, 0
         row = var :row, 0

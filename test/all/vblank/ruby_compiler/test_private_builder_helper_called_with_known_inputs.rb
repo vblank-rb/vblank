@@ -6,7 +6,7 @@ require "test_helper"
 # building, runs as Ruby does: its own friendly error is the game's.
 class TestPrivateBuilderHelperCalledWithKnownInputs < Minitest::Test
   private def build(&block)
-    game = VBlank.game("HELPERS", consoles: %i[gba], plain_ruby: :compiled, &block)
+    game = VBlank.game("HELPERS", consoles: %i[gba], &block)
     game.checked_program(err: nil, console: :gba)
   end
 

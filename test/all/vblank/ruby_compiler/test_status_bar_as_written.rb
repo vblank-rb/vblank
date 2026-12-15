@@ -6,7 +6,7 @@ require "test_helper"
 # reader that answers the bar's number and the bar has no writer of that name).
 class TestStatusBarAsWritten < Minitest::Test
   private def bar_tops(frames)
-    program = VBlank.game("BARTOPS", consoles: [game_console], plain_ruby: :compiled) do
+    program = VBlank.game("BARTOPS", consoles: [game_console]) do
       screen :tiled
       image(:red_art, "#" => :red) { Minitest::Test::SOLID_TILE }
       image(:green_art, "#" => :green) { Minitest::Test::SOLID_TILE }

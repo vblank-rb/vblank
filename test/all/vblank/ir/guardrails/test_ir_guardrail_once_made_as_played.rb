@@ -9,7 +9,7 @@ require "stringio"
 class TestIRGuardrailOnceMadeAsPlayed < Minitest::Test
   private def build_warnings(&game)
     err = StringIO.new
-    VBlank.build("ONCES", console: :gba, plain_ruby: :compiled, out: StringIO.new, err: err, &game)
+    VBlank.build("ONCES", console: :gba, out: StringIO.new, err: err, &game)
     err.string
   end
 

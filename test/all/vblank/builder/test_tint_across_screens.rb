@@ -14,7 +14,7 @@ class TestTintAcrossScreens < Minitest::Test
   include TintedHandover
 
   private def program(&body)
-    VBlank.game("FADES", consoles: [game_console], plain_ruby: :compiled, &body)
+    VBlank.game("FADES", consoles: [game_console], &body)
          .program(console: game_console)
   end
 

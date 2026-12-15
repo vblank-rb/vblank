@@ -6,7 +6,7 @@ require "test_helper"
 # written-out block `things.each { |thing| thing.name }` does.
 class TestPoolEachSymbolBlock < Minitest::Test
   private def played(passes, &game)
-    built = VBlank.game("EACHSYMBOL", consoles: [game_console], plain_ruby: :compiled, &game)
+    built = VBlank.game("EACHSYMBOL", consoles: [game_console], &game)
     game_player.run(built.program(console: game_console), frames: passes)
   end
 

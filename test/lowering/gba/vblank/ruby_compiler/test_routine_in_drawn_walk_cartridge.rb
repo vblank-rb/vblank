@@ -35,7 +35,7 @@ end
 # given the thing the walk is on, so every thing is reached and not only the first.
 class TestRoutineInDrawnWalkCartridge < Minitest::Test
   def test_every_thing_is_handed_to_the_routine_the_walk_calls
-    rom = VBlank.build("WALKROUTINE", console: :gba, plain_ruby: :compiled, out: StringIO.new, err: StringIO.new) do
+    rom = VBlank.build("WALKROUTINE", console: :gba, out: StringIO.new, err: StringIO.new) do
       screen :tiled
       image :box, "#" => :red do
         (["#" * 8] * 8).join("\n")

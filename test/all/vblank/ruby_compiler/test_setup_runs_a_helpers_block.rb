@@ -6,7 +6,7 @@ require "test_helper"
 # line's number is what the game block's own lines do, so `x += 100` starts the variable at 200.
 class TestSetupRunsAHelpersBlock < Minitest::Test
   private def started(&helper)
-    game = VBlank.game("HELPER", consoles: [game_console], plain_ruby: :compiled) do
+    game = VBlank.game("HELPER", consoles: [game_console]) do
       screen :bitmap
       instance_exec(&helper)
       game_loop { halt }
@@ -28,7 +28,7 @@ class TestSetupRunsAHelpersBlock < Minitest::Test
       y = var :y, 5
       y = 9
     end
-    game = VBlank.game("HELPER2", consoles: [game_console], plain_ruby: :compiled) do
+    game = VBlank.game("HELPER2", consoles: [game_console]) do
       screen :bitmap
       instance_eval(&helper)
       game_loop { halt }

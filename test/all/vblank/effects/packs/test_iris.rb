@@ -9,7 +9,7 @@ require "test_helper"
 # on both backends alike — and a lantern the game had given back as it was.
 class TestIris < Minitest::Test
   private def program(&block)
-    VBlank.game("FADES", consoles: %i[gba], plain_ruby: :compiled, &block)
+    VBlank.game("FADES", consoles: %i[gba], &block)
          .program(console: :gba)
   end
 
@@ -42,7 +42,7 @@ class TestIris < Minitest::Test
   def test_an_iris_out_never_brought_back_is_a_warning
     out = StringIO.new
     err = StringIO.new
-    VBlank.build("IRIS", console: :gba, plain_ruby: :compiled, out: out, err: err) do
+    VBlank.build("IRIS", console: :gba, out: out, err: err) do
       screen :tiled
       image(:white_tile, "#" => :white) { (["#" * 8] * 8).join("\n") }
       tiles :set, "#" => :white_tile

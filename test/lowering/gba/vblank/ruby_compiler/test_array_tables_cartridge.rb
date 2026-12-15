@@ -7,7 +7,7 @@ require "stringio"
 # item, places at both ends and past them, and a walk, against the interpreter's answer.
 class TestArrayTablesCartridge < Minitest::Test
   def test_a_cartridge_reads_what_the_interpreter_does
-    rom = VBlank.build("TABLES", console: :gba, plain_ruby: :compiled, out: StringIO.new, err: StringIO.new) do
+    rom = VBlank.build("TABLES", console: :gba, out: StringIO.new, err: StringIO.new) do
       screen :bitmap
       bytes = [0, 255, 128, 7, 9]
       signed = [-128, 127, -1]

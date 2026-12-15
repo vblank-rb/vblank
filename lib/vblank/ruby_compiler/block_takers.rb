@@ -50,12 +50,12 @@ module VBlank
         "List" => %i[sort! sort_by!]
       }.transform_values(&:freeze).freeze
 
-      # The methods of handles that run no block of a game's: they raise an error that says so, belong to the library (a `Branch` comes only from `record_branch`, and its `else` refuses a game's block), or
-      # are of a class only today's front end makes.
+      # The methods of handles that run no block of a game's: they raise an error that says so,
+      # belong to the library (a `Branch` comes only from `record_branch`, and its `else` refuses a
+      # game's block).
       HANDLES_TAKING_NONE = {
         "Value" => %i[method_missing], "List" => %i[method_missing], "TextWithNumbers" => %i[method_missing], "Condition" => %i[record_branch then], "Branch" => %i[else],
-        "Background" => %i[with_map_showing_in], "PassJob" => %i[with_step_being_built], "Pool" => %i[explain_kinds_with build_routine_body],
-        "StructArray" => %i[max min method_missing each sort! sort_by! delete_if reject! count any? minmax each_with_index reverse_each]
+        "Background" => %i[with_map_showing_in], "PassJob" => %i[with_step_being_built], "Pool" => %i[explain_kinds_with build_routine_body]
       }.transform_values(&:freeze).freeze
 
       # The methods of effect packs whose block is game code the compiler builds: `redraw_on_change` hands it to `func`,

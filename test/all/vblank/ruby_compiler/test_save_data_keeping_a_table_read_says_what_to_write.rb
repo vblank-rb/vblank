@@ -7,7 +7,7 @@ require "test_helper"
 class TestSaveDataKeepingATableReadSaysWhatToWrite < Minitest::Test
   def test_the_error_says_a_table_read_and_names_the_line
     error = assert_raises(ArgumentError) do
-      VBlank.game("KEEPTAB", consoles: [game_console], plain_ruby: :compiled) do
+      VBlank.game("KEEPTAB", consoles: [game_console]) do
         screen :bitmap
         totals = table :totals, [4, 9, 2]
         floor = var :floor, 1
@@ -26,7 +26,7 @@ class TestSaveDataKeepingATableReadSaysWhatToWrite < Minitest::Test
   # A word with "table" in it is no table read: the advice stays the plain one.
   def test_a_symbol_with_table_in_it_gets_the_plain_advice
     error = assert_raises(ArgumentError) do
-      VBlank.game("KEEPSYM", consoles: [game_console], plain_ruby: :compiled) do
+      VBlank.game("KEEPSYM", consoles: [game_console]) do
         screen :bitmap
         hearts = 3
         save_data(:game) { keep :stable }

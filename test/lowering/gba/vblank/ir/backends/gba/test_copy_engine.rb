@@ -216,7 +216,7 @@ class TestCopyEngine < Minitest::Test
   end
 
   def test_a_direct_colour_screen_builds_only_the_first
-    program = VBlank.game("COPYENGINE", consoles: %i[gba], plain_ruby: :compiled) do
+    program = VBlank.game("COPYENGINE", consoles: %i[gba]) do
       screen :bitmap
       image :dot, width: 8, height: 8, data: Array.new(64, :red)
       x = var :x, 10

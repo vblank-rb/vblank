@@ -318,7 +318,7 @@ class TestKnownCoreMethods < Minitest::Test
 
   # A String is a keyword's name in an image's letters.
   def test_a_keyword_named_by_a_string
-    game = VBlank.game("LETTERS", consoles: %i[gba], plain_ruby: :compiled) do
+    game = VBlank.game("LETTERS", consoles: %i[gba]) do
       screen :bitmap
       game_loop do
         tiles :backdrop, "#" => :dark

@@ -32,7 +32,7 @@ class TestLoopPlacesCost < Minitest::Test
   private
 
   def emitted_size(&game)
-    built = VBlank.game("COST", consoles: %i[gba], plain_ruby: :compiled, &game)
+    built = VBlank.game("COST", consoles: %i[gba], &game)
     VBlank::IR::Backends::GBA.new.lower(built.program).bytesize
   end
 end

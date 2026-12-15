@@ -5,7 +5,7 @@ module VBlank
     # What a list's colours are for the tiles of one background, worked out once for each list and
     # each place it is drawn in. Kept out of the files the compiler reads as game code: the work is
     # the build's own and runs as plain Ruby, never once for each `draw_with` the game writes.
-    module BackgroundListColors
+    module BackgroundListColors # :nodoc:
       private
 
       # The colours of the list +name+, for the tiles drawn from the layer's list number +at+,

@@ -114,7 +114,7 @@ module Hero
     end.join
   end
 
-  GAME = VBlank.game("HERO", consoles: %i[gba snes], plain_ruby: :compiled) do
+  GAME = VBlank.game("HERO", consoles: %i[gba snes]) do
     screen :tiled # tile mode: a scrolling background for the world + a hardware sprite on top
 
     # Pixels the hero walks per frame while a direction is held. A setting rather than a

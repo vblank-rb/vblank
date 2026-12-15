@@ -1335,7 +1335,7 @@ module VBlank
 
         raise ArgumentError,
               "#{@name}.turns_around takes numbers you write, not a value the game works out. " \
-              "You gave #{axis} = #{value.inspect}. The point a picture turns around is settled " \
+              "You gave #{axis} a number the game works out. The point a picture turns around is settled " \
               "when you write the program. To fix this, write #{axis} as a whole number of pixels."
       end
 

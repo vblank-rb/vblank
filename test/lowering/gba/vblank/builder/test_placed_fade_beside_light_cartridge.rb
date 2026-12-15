@@ -20,7 +20,7 @@ class TestPlacedFadeBesideLightCartridge < Minitest::Test
   # fade, the red sprite does not. The lit scene closes a circle round the middle of the room
   # (+outside+ is the light's), and the title takes over again after it.
   private def kept_sprite_game(outside: :darkened)
-    VBlank.game("KEPT", consoles: %i[gba], plain_ruby: :compiled) do
+    VBlank.game("KEPT", consoles: %i[gba]) do
       screen :tiled
       layers :ground, :water
       image(:white_tile, "#" => :white) { (["#" * 8] * 8).join("\n") }

@@ -434,7 +434,7 @@ class TestRoomyMemory < Minitest::Test
   # things spawned, walked, removed when they reach the edge and drawn oldest in front, and a
   # list pushed and shifted whose length is a bar's width.
   private def roomy_counters_program
-    VBlank.game("ROOMYCOUNTERS", consoles: %i[gba], plain_ruby: :compiled) do
+    VBlank.game("ROOMYCOUNTERS", consoles: %i[gba]) do
       screen :tiled
       image(:dot, "#" => :white) { "########\n" * 8 }
       image(:bar, "#" => :green) { "########\n" * 8 }

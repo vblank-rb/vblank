@@ -18,7 +18,7 @@ class TestSpriteOffScreenOnTheAdvance < Minitest::Test
   end
 
   private def program(&block)
-    VBlank.game("OFFSCREEN", consoles: [game_console], plain_ruby: :compiled, &block)
+    VBlank.game("OFFSCREEN", consoles: [game_console], &block)
           .program(console: game_console, variant: VBlank::Testing.variant)
   end
 

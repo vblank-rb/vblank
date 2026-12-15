@@ -14,7 +14,7 @@ class TestFractionTruncateCost < Minitest::Test
 
   private def pass_of(&body)
     require_emulator!
-    rom = VBlank.game("TRUNCATE COST", consoles: %i[gba], plain_ruby: :compiled, &body)
+    rom = VBlank.game("TRUNCATE COST", consoles: %i[gba], &body)
                 .build_rom(out: StringIO.new, err: StringIO.new, profile: false)
     Dir.mktmpdir do |dir|
       path = File.join(dir, "truncate.gba")

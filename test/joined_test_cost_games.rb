@@ -80,12 +80,12 @@ module JoinedTestCostGames
   end
 
   def self.cartridge_bytes(console, form)
-    size_of(VBlank.build("JOINED COST", console: console, plain_ruby: :compiled, out: StringIO.new, err: StringIO.new, &FORMS.fetch(form)))
+    size_of(VBlank.build("JOINED COST", console: console, out: StringIO.new, err: StringIO.new, &FORMS.fetch(form)))
   end
 
   # The game as a program, for the run that checks it against the interpreter.
   def self.program(console, form)
-    VBlank.game("JOINED COST", consoles: [console], plain_ruby: :compiled, &FORMS.fetch(form)).program(console: console)
+    VBlank.game("JOINED COST", consoles: [console], &FORMS.fetch(form)).program(console: console)
   end
 
   def assert_joined_costs_no_more_than_nested(console)

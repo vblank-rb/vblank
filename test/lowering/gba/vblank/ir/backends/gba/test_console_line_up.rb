@@ -51,7 +51,7 @@ class TestConsoleLineUp < Minitest::Test
       game_loop { bg.scroll_by 1, 0 }
     end
 
-    turning = VBlank.game("TURNING", consoles: %i[gba], plain_ruby: :compiled) do
+    turning = VBlank.game("TURNING", consoles: %i[gba]) do
       screen :rotozoom
       image(:brick, "#" => :red) { SOLID_TILE }
       image(:floor, "#" => :blue) { SOLID_TILE }

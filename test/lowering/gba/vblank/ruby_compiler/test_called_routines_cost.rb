@@ -20,7 +20,7 @@ class TestCalledRoutinesCost < Minitest::Test
   LOOP_BYTES_AT_MOST = 400
 
   private def loop_bytes
-    game = VBlank.game "CALLEDLOOP", consoles: %i[gba], plain_ruby: :compiled do
+    game = VBlank.game "CALLEDLOOP", consoles: %i[gba] do
       screen :bitmap
       parts = [CalledRoutinePart.new(1), CalledRoutinePart.new(2), CalledRoutinePart.new(3), CalledRoutinePart.new(4)]
       m = 0
@@ -36,7 +36,7 @@ class TestCalledRoutinesCost < Minitest::Test
 
   # One part updated from three places, with the same number each time: one routine, not three.
   private def routines_of_one_part_called_three_times
-    game = VBlank.game "CALLEDTHRICE", consoles: %i[gba], plain_ruby: :compiled do
+    game = VBlank.game "CALLEDTHRICE", consoles: %i[gba] do
       screen :bitmap
       part = CalledRoutinePart.new(1)
       m = 0
@@ -77,7 +77,7 @@ class TestCalledRoutinesCost < Minitest::Test
     loop_lines = (1..450).map { |k| "      q = (q * 3 + #{k}) & 0xFFFF" }.join("\n")
     File.write(LOOP_FIRST_SOURCE, <<~GAME)
       #{parts.join}
-      VBlank.game "LOOPFIRST", consoles: %i[gba], plain_ruby: :compiled do
+      VBlank.game "LOOPFIRST", consoles: %i[gba] do
         screen :bitmap
         warm = [LoopFirstWarmA.new, LoopFirstWarmB.new, LoopFirstWarmC.new]
         t = 0

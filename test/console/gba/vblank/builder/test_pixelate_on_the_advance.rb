@@ -41,7 +41,7 @@ class TestPixelateOnTheAdvance < Minitest::Test
   # The same game, built as a compiled game: a sprite turned or resized above the loop is walked,
   # and a raw Builder cannot play that.
   private def compiled_program(&block)
-    VBlank.game("PIXELATE", consoles: [game_console], plain_ruby: :compiled, &block)
+    VBlank.game("PIXELATE", consoles: [game_console], &block)
           .program(console: game_console, variant: VBlank::Testing.variant)
   end
 

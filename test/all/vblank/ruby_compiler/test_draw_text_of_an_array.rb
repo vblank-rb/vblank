@@ -13,7 +13,7 @@ class TestDrawTextOfAnArray < Minitest::Test
   end
 
   private def name_game(codes)
-    VBlank.game("ARRTEXT", consoles: [game_console], plain_ruby: :compiled) do
+    VBlank.game("ARRTEXT", consoles: [game_console]) do
       screen :bitmap
       name = Array.new(capacity: 8)
       codes.each { |code| name << code }

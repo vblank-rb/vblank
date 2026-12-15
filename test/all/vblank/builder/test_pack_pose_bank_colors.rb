@@ -144,7 +144,7 @@ module PackPoseBankColorGames
   private def compiled_game_of(folder, tiles: TILES, tile_colors: 16, platform: :genesis, &declares)
     from = original(folder, tiles: tiles, platform: platform)
     test = self
-    VBlank.game("POSEBANKS", consoles: [game_console], plain_ruby: :compiled) do
+    VBlank.game("POSEBANKS", consoles: [game_console]) do
       screen :tiled
       pack = test.declare_made_up_pack(self, from, tile_colors)
       instance_exec(pack, &declares)

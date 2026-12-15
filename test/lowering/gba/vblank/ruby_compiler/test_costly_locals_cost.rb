@@ -9,7 +9,7 @@ require "tmpdir"
 # (IR::UnneededCopies leaves a copy out only where working it out again costs about what reading it does.)
 class TestCostlyLocalsCost < Minitest::Test
   private def whole_game(steps)
-    VBlank.game "COSTLYLOCAL", consoles: %i[gba], plain_ruby: :compiled do
+    VBlank.game "COSTLYLOCAL", consoles: %i[gba] do
       screen :bitmap
       across = 7
       down = 40
@@ -26,7 +26,7 @@ class TestCostlyLocalsCost < Minitest::Test
 
   # A fraction divided by a fraction, the dearest division there is.
   private def fraction_game(steps)
-    VBlank.game "COSTLYFRACTION", consoles: %i[gba], plain_ruby: :compiled do
+    VBlank.game "COSTLYFRACTION", consoles: %i[gba] do
       screen :bitmap
       height = 40.0
       distance = 3.0

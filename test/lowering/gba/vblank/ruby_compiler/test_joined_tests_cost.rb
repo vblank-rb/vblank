@@ -40,10 +40,10 @@ class TestJoinedTestsCost < Minitest::Test
       end
     end
 
-    assert_operator emitted_size(:compiled, &joined), :<=, emitted_size(:compiled, &nested)
+    assert_operator emitted_size(&joined), :<=, emitted_size(&nested)
   end
 
-  def test_an_if_with_no_else_costs_no_more_than_the_old_front_end_emitted
+  def test_an_if_with_no_else_costs_no_more_than_a_fixed_size
     game = proc do
       screen :bitmap
       n = 0
@@ -55,14 +55,14 @@ class TestJoinedTestsCost < Minitest::Test
       end
     end
 
-    # The old front end emitted 508 bytes for this game.
-    assert_operator emitted_size(:compiled, &game), :<=, 508
+    # 508 bytes, what the source rewrite emitted for this game.
+    assert_operator emitted_size(&game), :<=, 508
   end
 
   private
 
-  def emitted_size(front_end, &game)
-    built = VBlank.game("COST", consoles: %i[gba], plain_ruby: front_end, &game)
+  def emitted_size(&game)
+    built = VBlank.game("COST", consoles: %i[gba], &game)
     VBlank::IR::Backends::GBA.new.lower(built.program).bytesize
   end
 end

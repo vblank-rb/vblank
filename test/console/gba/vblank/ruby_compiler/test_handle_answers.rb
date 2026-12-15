@@ -17,7 +17,7 @@ end
 
 class TestHandleAnswers < Minitest::Test
   private def readings(frames)
-    program = VBlank.game("HANDLES", consoles: %i[gba], plain_ruby: :compiled) do
+    program = VBlank.game("HANDLES", consoles: %i[gba]) do
       uses LightKeeper
       screen :tiled
       turn = 0

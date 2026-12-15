@@ -7,7 +7,7 @@ require "test_helper"
 class TestSetupTestOnGameValue < Minitest::Test
   def test_an_if_on_a_game_value_above_the_loop_is_refused_naming_its_line
     error = assert_raises(VBlank::RubyCompiler::Refused) do
-      VBlank.game("SETUPIF", consoles: [game_console], plain_ruby: :compiled) do
+      VBlank.game("SETUPIF", consoles: [game_console]) do
         screen :bitmap
         over = var :over, 0
         if over == 1
@@ -24,7 +24,7 @@ class TestSetupTestOnGameValue < Minitest::Test
   end
 
   def test_a_test_on_a_plain_number_above_the_loop_still_works
-    game = VBlank.game("SETUPNUMBER", consoles: [game_console], plain_ruby: :compiled) do
+    game = VBlank.game("SETUPNUMBER", consoles: [game_console]) do
       screen :bitmap
       lives = 3
       if lives > 2

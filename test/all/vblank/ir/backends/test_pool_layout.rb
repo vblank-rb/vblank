@@ -9,7 +9,7 @@ class TestPoolLayout < Minitest::Test
   PoolLayout = VBlank::IR::Backends::PoolLayout
 
   private def program_with_pool(layout: nil)
-    game = VBlank.game("POOLLAYOUT", consoles: %i[gba], plain_ruby: :compiled) do
+    game = VBlank.game("POOLLAYOUT", consoles: %i[gba]) do
       screen :bitmap
       guards = pool :guard, x: 0, hp: 0, capacity: 6, widths: { hp: :byte }, layout: layout
       game_loop do

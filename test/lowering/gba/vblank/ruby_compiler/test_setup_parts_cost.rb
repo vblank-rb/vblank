@@ -91,14 +91,14 @@ class TestSetupPartsCost < Minitest::Test
 
   private def shared_line_game_text(count)
     lines = Array.new(count) { |at| "  v#{at} = #{at}\n" }.join
-    "VBlank.game(\"WATCHED\", consoles: %i[gba], plain_ruby: :compiled) do\n  screen :bitmap\n  pos = 0\n#{lines}" \
+    "VBlank.game(\"WATCHED\", consoles: %i[gba]) do\n  screen :bitmap\n  pos = 0\n#{lines}" \
       "  func(:mv) { pos += 1 }\n  q = 1; call :mv; call :mv; call :mv; q = q.send(:+, 1)\n" \
       "  game_loop do\n    fill_rect pos, 10, 4, 4, :red\n  end\nend\n"
   end
 
   private def game_text(count)
     lines = Array.new(count) { |at| "  v#{at} = #{at}\n  v#{at} += 1\n" }.join
-    "VBlank.game(\"WATCHED\", consoles: %i[gba], plain_ruby: :compiled) do\n  screen :bitmap\n  clear_screen :black\n" \
+    "VBlank.game(\"WATCHED\", consoles: %i[gba]) do\n  screen :bitmap\n  clear_screen :black\n" \
       "#{lines}  game_loop do\n    fill_rect v0, 10, 4, 4, :red\n  end\nend\n"
   end
 end

@@ -6,8 +6,8 @@ require "json"
 require "open3"
 require "rbconfig"
 
-# Each example names `plain_ruby: :compiled` and builds and plays on the plain Ruby compiler. An example is written
-# once, as plain Ruby would write it, so the old front end is not asked to read it.
+# Each example builds and plays on the plain Ruby compiler. An example is written once, as plain
+# Ruby would write it.
 #
 # Every frame's picture and the sounds it adds are played over one tape of 50 frames, as the first console an example
 # names, and the build must not stop. What an example then shows is the business of its own tests; the examples were
@@ -62,8 +62,6 @@ class TestExamplesOnTheCompiler < Minitest::Test
 
   EXAMPLES.each do |example|
     define_method(:"test_#{example}") do
-      assert_includes VBlank.root.join("examples/#{example}.rb").read, "plain_ruby: :compiled",
-                      "#{example} must name plain_ruby: :compiled"
       assert_nil self.class.stopped(example), "#{example} does not build on the compiler."
     end
   end

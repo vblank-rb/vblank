@@ -9,7 +9,7 @@ class TestSpriteHideAndShow < Minitest::Test
   BLOCK = "####\n####\n####\n####"
 
   private def game(mode, hide_on:, show_on:, frames:)
-    VBlank.game("HIDESHOW", consoles: [game_console], plain_ruby: :compiled) do
+    VBlank.game("HIDESHOW", consoles: [game_console]) do
       screen mode
       image(:box, "#" => :red) { BLOCK }
       clear_screen :white if mode == :bitmap

@@ -30,7 +30,7 @@ class TestHardwareSpriteRotation < Minitest::Test
   # The console has 32 rotation groups, so at most 32 sprites can turn at once. The
   # 33rd is a friendly build error, not a silently-wrong sprite.
   def test_more_than_32_turning_sprites_is_a_friendly_error
-    program = VBlank.game("TURNING33", consoles: [game_console], plain_ruby: :compiled) do
+    program = VBlank.game("TURNING33", consoles: [game_console]) do
       screen :tiled
       image(:floor, "#" => :blue) { (["########"] * 8).join("\n") }
       tiles :ground, "#" => :floor

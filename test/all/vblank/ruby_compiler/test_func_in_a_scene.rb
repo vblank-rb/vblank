@@ -5,7 +5,7 @@ require "test_helper"
 # A `func` written inside a scene's body is the scene's own routine: the scene calls it by name.
 class TestFuncInAScene < Minitest::Test
   def test_a_func_written_in_a_scene_runs_when_the_scene_calls_it
-    game = VBlank.game("SCENEFUNC", consoles: [game_console], plain_ruby: :compiled) do
+    game = VBlank.game("SCENEFUNC", consoles: [game_console]) do
       screen :tiled, backdrop: :black
       mode = var :mode, :level
       tally = var :tally, 0

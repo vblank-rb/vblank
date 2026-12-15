@@ -158,7 +158,7 @@ class TestSheetImport < Minitest::Test
     # A slow rate keeps the sprite on its first frame (red) for the whole short run,
     # so the imported frame is what's on screen.
     program = with_default_adapter(two_tile_fake) do
-      VBlank.game("SHEETFRAMES", consoles: [game_console], plain_ruby: :compiled) do
+      VBlank.game("SHEETFRAMES", consoles: [game_console]) do
         screen :bitmap
         clear_screen :black
         hero = sprite :hero, at: [10, 10], frames_from: "/sheet/walk.png", tile: 8, rate: 1000

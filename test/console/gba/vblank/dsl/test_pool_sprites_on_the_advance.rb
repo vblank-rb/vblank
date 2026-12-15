@@ -12,7 +12,7 @@ class TestPoolSpritesOnTheAdvance < Minitest::Test
   # clamp_to_screen pins an instance on screen using its sprite size — one spawned off
   # the bottom-right corner is pulled back and drawn at the edge.
   def test_clamp_to_screen_works_on_an_instance
-    game = VBlank.game("CLAMPING", consoles: %i[gba], plain_ruby: :compiled) do
+    game = VBlank.game("CLAMPING", consoles: %i[gba]) do
       screen :tiled
       image(:ufo, "#" => :green) { "########\n" * 8 }
       enemies = pool :enemy, x: 0, y: 0, capacity: 8, image: :ufo

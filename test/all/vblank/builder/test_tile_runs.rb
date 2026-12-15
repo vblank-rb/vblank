@@ -310,7 +310,7 @@ class TestTileRuns < Minitest::Test
 
   # A scene class's parts: the list a sprite's picture is painted from, declared in its `initialize` too.
   def test_a_painted_sprite_whose_list_a_scene_class_declares
-    program = VBlank.game("TAGS", consoles: [game_console], plain_ruby: :compiled) do
+    program = VBlank.game("TAGS", consoles: [game_console]) do
       screen :tiled
       colors :ink, [:transparent, :white]
       shown = scene TagScene

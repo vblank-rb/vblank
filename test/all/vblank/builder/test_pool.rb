@@ -20,7 +20,7 @@ class TestPool < Minitest::Test
   # (x, y). Proves spawn, each, per-instance field reads, and that fields stay paired
   # (each instance draws at its own x AND y, never a crossed pair).
   def test_spawn_and_each_draw_each_live_instance_at_its_own_fields
-    game = VBlank.game("POOLTEST", consoles: [game_console], plain_ruby: :compiled) do
+    game = VBlank.game("POOLTEST", consoles: [game_console]) do
       screen :bitmap
       bullets = pool :bullet, x: 0, y: 0, capacity: 8
       bullets.spawn x: 10, y: 12
@@ -44,7 +44,7 @@ class TestPool < Minitest::Test
   # A row handle's field is a mutable Value: b.y += 1 moves it, b.y.clamp! pins it (the
   # read-modify-write path through a scratch var). The instance settles at the clamp.
   def test_a_field_is_mutable_per_instance
-    game = VBlank.game("POOLTEST", consoles: [game_console], plain_ruby: :compiled) do
+    game = VBlank.game("POOLTEST", consoles: [game_console]) do
       screen :bitmap
       movers = pool :mover, x: 0, y: 0, capacity: 4
       movers.spawn x: 50, y: 10
@@ -67,7 +67,7 @@ class TestPool < Minitest::Test
   # remove retires the current instance during each: it stops drawing next frame and
   # the live count drops. Other instances are untouched.
   def test_remove_retires_one_instance
-    game = VBlank.game("POOLTEST", consoles: [game_console], plain_ruby: :compiled) do
+    game = VBlank.game("POOLTEST", consoles: [game_console]) do
       screen :bitmap
       things = pool :thing, x: 0, y: 0, capacity: 8
       things.spawn x: 10, y: 40
@@ -93,7 +93,7 @@ class TestPool < Minitest::Test
   # spawn on a full pool is a safe no-op: the count never exceeds capacity and nothing
   # is corrupted.
   def test_spawn_on_a_full_pool_is_a_safe_no_op
-    game = VBlank.game("POOLTEST", consoles: [game_console], plain_ruby: :compiled) do
+    game = VBlank.game("POOLTEST", consoles: [game_console]) do
       screen :bitmap
       p = pool :p, x: 0, capacity: 3
       5.times { p.spawn x: 1 } # two more than it can hold
@@ -109,7 +109,7 @@ class TestPool < Minitest::Test
   # after the loop with field_ref — proving the slot round-trips to the right instance,
   # not just any one of them.
   def test_index_remembers_which_instance_won_a_comparison
-    game = VBlank.game("POOLTEST", consoles: [game_console], plain_ruby: :compiled) do
+    game = VBlank.game("POOLTEST", consoles: [game_console]) do
       screen :bitmap
       found = -1
       things = pool :thing, x: 0, y: 0, tag: 0, capacity: 8
@@ -134,7 +134,7 @@ class TestPool < Minitest::Test
   # outside on each side, and the two ends of a half word, 65535 apart either way, whose 16-bit
   # difference alone would look near. Each pair's test sets its own bit.
   def test_half_word_fields_tested_for_how_far_apart
-    game = VBlank.game("POOLTEST", consoles: [game_console], plain_ruby: :compiled) do
+    game = VBlank.game("POOLTEST", consoles: [game_console]) do
       near = 0
       pairs = pool :pair, a: 0, b: 0, bit: 0, capacity: 8, widths: { a: :half, b: :half }
       [[20, 5, 1], [21, 5, 2], [5, 20, 4], [5, 21, 8], [32_767, -32_768, 16], [-32_768, 32_767, 32],
@@ -180,7 +180,7 @@ class TestPool < Minitest::Test
   # Each walk's loop says it is one: the thing it is on, the next, the last, and the links it
   # follows, the other way round for a walk newest first.
   def test_each_walk_is_marked_on_its_loop
-    game = VBlank.game("POOLWALKS", consoles: [game_console], plain_ruby: :compiled) do
+    game = VBlank.game("POOLWALKS", consoles: [game_console]) do
       screen :bitmap
       things = pool :thing, x: 0, capacity: 4
       game_loop do

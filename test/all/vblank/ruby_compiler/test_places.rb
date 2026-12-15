@@ -14,8 +14,8 @@ class TestCompilerPlaces < Minitest::Test
   CONSOLES = %i[gba gbc snes genesis ps1 dos].freeze
 
   # A local written by a routine and only read by the loop, which calls the routine first.
-  def self.read_elsewhere(plain_ruby)
-    VBlank.game("READELSE", consoles: CONSOLES, plain_ruby: plain_ruby) do
+  def self.read_elsewhere
+    VBlank.game("READELSE", consoles: CONSOLES) do
       screen :bitmap
       ticks = 0
       game_loop do
@@ -31,7 +31,7 @@ class TestCompilerPlaces < Minitest::Test
   private def played(game, frames) = game_player.run(game.program(console: game_console), frames: frames)
 
   def test_a_local_one_block_writes_is_read_as_the_game_has_it_in_another
-    compiled = played(TestCompilerPlaces.read_elsewhere(:compiled), 6)
+    compiled = played(TestCompilerPlaces.read_elsewhere, 6)
 
     assert_equal 6, compiled[:ticks]
     assert_equal shown(:white), compiled.screen.pixel(1, 1)
@@ -39,7 +39,7 @@ class TestCompilerPlaces < Minitest::Test
 
   # Ruby has three places named hp: the game block's, and one block parameter for each round.
   def test_a_block_parameter_that_shadows_a_local_is_refused_for_now
-    game = VBlank.game("SHADOW", consoles: %i[gba], plain_ruby: :compiled) do
+    game = VBlank.game("SHADOW", consoles: %i[gba]) do
       screen :bitmap
       hp = 10
       [100, 200].each do |hp|
@@ -59,7 +59,7 @@ class TestCompilerPlaces < Minitest::Test
 
   # Each round of a setup loop has a part of its own, held by a local of one name.
   def test_parts_held_by_a_local_of_each_round_of_a_setup_loop_are_kept_apart
-    game = VBlank.game("ROUNDS", consoles: CONSOLES, plain_ruby: :compiled) do
+    game = VBlank.game("ROUNDS", consoles: CONSOLES) do
       screen :bitmap
       a = 0
       b = 0
@@ -82,7 +82,7 @@ class TestCompilerPlaces < Minitest::Test
 
   # Ruby keeps one n for each call of the lambda.
   def test_a_local_captured_by_two_calls_of_a_lambda_is_refused_for_now
-    game = VBlank.game("TWICE", consoles: %i[gba], plain_ruby: :compiled) do
+    game = VBlank.game("TWICE", consoles: %i[gba]) do
       screen :bitmap
       make = lambda do |name, start|
         n = start
@@ -102,7 +102,7 @@ class TestCompilerPlaces < Minitest::Test
 
   # A block parameter shadows nothing when it is the only local of its name, and runs once.
   def test_a_local_of_a_setup_block_that_runs_once_is_its_own_place
-    game = VBlank.game("INNER", consoles: CONSOLES, plain_ruby: :compiled) do
+    game = VBlank.game("INNER", consoles: CONSOLES) do
       screen :bitmap
       hp = 10
       [100].each do |hp|
@@ -122,7 +122,7 @@ class TestCompilerPlaces < Minitest::Test
   # `lives` holds the variable its `var` line made, and `score` is a local of its own, whose
   # variable takes another name.
   def test_a_local_holding_a_var_handle_is_that_variable
-    game = VBlank.game("CLASH", consoles: CONSOLES, plain_ruby: :compiled) do
+    game = VBlank.game("CLASH", consoles: CONSOLES) do
       screen :bitmap
       lives = var :score, 3
       score = 0
@@ -138,7 +138,7 @@ class TestCompilerPlaces < Minitest::Test
   end
 
   def test_a_local_holding_a_string_the_game_changes_is_refused_for_now
-    game = VBlank.game("LABEL", consoles: %i[gba], plain_ruby: :compiled) do
+    game = VBlank.game("LABEL", consoles: %i[gba]) do
       screen :bitmap
       label = "a"
       game_loop { label += "b" }
@@ -150,7 +150,7 @@ class TestCompilerPlaces < Minitest::Test
 
   # The refusal names the class the game wrote, never one of the compiler's own.
   def test_a_method_a_played_range_lacks_is_refused_naming_a_range
-    game = VBlank.game("RANGE", consoles: %i[gba], plain_ruby: :compiled) do
+    game = VBlank.game("RANGE", consoles: %i[gba]) do
       screen :bitmap
       lo = 0
       m = 0

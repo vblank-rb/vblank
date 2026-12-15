@@ -14,7 +14,7 @@ end
 # number in pictures at it.
 class TestEvenColumnThroughAParameter < Minitest::Test
   private def build(column_odd:)
-    VBlank.build("EVENCOLUMN", console: :gba, plain_ruby: :compiled) do
+    VBlank.build("EVENCOLUMN", console: :gba) do
       screen :bitmap, tear_free: true
       font :numerals, pictures: ("0".."9").to_h { |d|
         image :"num_#{d}", width: 4, height: 6, data: Array.new(24, :red)

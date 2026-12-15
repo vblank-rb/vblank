@@ -37,7 +37,7 @@ class TestLetteringAtADriftingColumn < Minitest::Test
   INK = 0x7fff
 
   private def built(drift, &draw)
-    VBlank.game("DRIFTTEXT", consoles: [game_console], plain_ruby: :compiled) do
+    VBlank.game("DRIFTTEXT", consoles: [game_console]) do
       screen :bitmap, tear_free: true
       font :numerals, pictures: ("0".."9").to_h { |d|
         image :"num_#{d}", width: 4, height: 6, data: Array.new(24, :red)

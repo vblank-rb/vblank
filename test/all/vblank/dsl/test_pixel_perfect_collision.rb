@@ -31,7 +31,7 @@ class TestPixelPerfectCollision < Minitest::Test
 
   # Do two corner-shapes at these spots register a hit? Returns the :hit flag.
   private def collided?(a_at, b_at, hitbox: nil)
-    game = VBlank.game("CORNERHIT", consoles: [game_console], plain_ruby: :compiled) do
+    game = VBlank.game("CORNERHIT", consoles: [game_console]) do
       screen :bitmap
       clear_screen :black
       image(:corners, "." => :transparent, "#" => :white) { CORNERS }
@@ -68,7 +68,7 @@ class TestPixelPerfectCollision < Minitest::Test
   # A Box has no pixels, so a sprite-vs-box test stays a plain box overlap — the sprite's
   # whole footprint counts, even the see-through middle.
   def test_sprite_versus_box_is_a_plain_box_test
-    game = VBlank.game("BOXHIT", consoles: [game_console], plain_ruby: :compiled) do
+    game = VBlank.game("BOXHIT", consoles: [game_console]) do
       screen :bitmap
       clear_screen :black
       image(:corners, "." => :transparent, "#" => :white) { CORNERS }
@@ -89,7 +89,7 @@ class TestPixelPerfectCollision < Minitest::Test
   # wide pose reaches a bar its narrow pose can't.
   def test_collision_follows_the_current_animation_frame
     hit_when = lambda do |dir|
-      game = VBlank.game("POSEHIT", consoles: [game_console], plain_ruby: :compiled) do
+      game = VBlank.game("POSEHIT", consoles: [game_console]) do
         screen :bitmap
         clear_screen :black
         image(:wide,   "." => :transparent, "#" => :white) { "########\n########" } # solid to x7

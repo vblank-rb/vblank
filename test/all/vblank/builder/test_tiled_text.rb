@@ -177,7 +177,7 @@ class TestTiledText < Minitest::Test
 
   # A game block built as a game is, on the compiler.
   private def plain_ruby_program(&game)
-    VBlank::Cartridge::EvaluatedGame.new(VBlank.game_block(game, plain_ruby: :compiled)).program
+    VBlank::Cartridge::EvaluatedGame.new(VBlank.game_block(game)).program
   end
 
   # --- text declared under a condition: a blinking prompt ---

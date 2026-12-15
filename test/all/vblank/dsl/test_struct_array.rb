@@ -18,7 +18,7 @@ class TestStructArray < Minitest::Test
   STRUCT_PARTS = %w[Spark Drop Coin Stone FlockPart HatcheryPart KeptTally HandedPush Arrow BackTile FrontTile
                     LayeredGuard Flag PlainDrop PlainMover PlainSpeeds PlainBlockMover].freeze
 
-  private def game_of(&) = VBlank.game("STRUCTS", consoles: [game_console], plain_ruby: :compiled, allow: STRUCT_PARTS, &)
+  private def game_of(&) = VBlank.game("STRUCTS", consoles: [game_console], allow: STRUCT_PARTS, &)
 
   # The tree the game plays as on this run's console, as a game file's is built for it.
   private def program_of(game) = game.program(console: game_console, for_computer: computer_run?, variant: VBlank::Testing.variant)

@@ -7,7 +7,7 @@ require "test_helper"
 # `<=>` of the game's own on such a number is refused in the compiler's words.
 class TestRangeOfGameNumbersInSetup < Minitest::Test
   def test_a_literal_range_with_a_game_number_end_builds
-    game = VBlank.game("RANGEOK", consoles: [game_console], plain_ruby: :compiled) do
+    game = VBlank.game("RANGEOK", consoles: [game_console]) do
       screen :bitmap
       span = var :span, 3
       reach = 0..span
@@ -23,7 +23,7 @@ class TestRangeOfGameNumbersInSetup < Minitest::Test
 
   def test_a_comparison_of_game_numbers_in_setup_is_refused_by_the_compiler
     error = assert_raises(VBlank::RubyCompiler::Refused) do
-      VBlank.game("RANGENO", consoles: [game_console], plain_ruby: :compiled) do
+      VBlank.game("RANGENO", consoles: [game_console]) do
         screen :bitmap
         a = var :a, 3
         b = var :b, 4

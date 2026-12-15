@@ -185,8 +185,8 @@ module VBlank
       private def refuse_scene_class!(name)
         return unless name.is_a?(Class) && name <= DSL::Scene
 
-        raise ArgumentError, "`scene #{name}` names a scene class. Only the plain Ruby compiler builds a scene class. " \
-                             "To fix this, build the game with `plain_ruby: :compiled` on `VBlank.game`, or write " \
+        raise ArgumentError, "`scene #{name}` names a scene class. This builder cannot build a scene class. " \
+                             "To fix this, build the game with `VBlank.game`, or write " \
                              "the scene as a `scene :name do ... end` block.#{Messages::AuthorSource.at_author_line}"
       end
 

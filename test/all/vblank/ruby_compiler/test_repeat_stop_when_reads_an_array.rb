@@ -7,7 +7,7 @@ require "test_helper"
 # does, and not the one at the line where the `repeat` starts.
 class TestRepeatStopWhenReadsAnArray < Minitest::Test
   private def played(&game)
-    program = VBlank.game("STOPARR", consoles: [game_console], plain_ruby: :compiled, &game).program(console: game_console)
+    program = VBlank.game("STOPARR", consoles: [game_console], &game).program(console: game_console)
     run = game_player
     run.run(program, frames: 3)
     run

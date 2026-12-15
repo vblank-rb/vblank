@@ -163,7 +163,7 @@ class TestSprite < Minitest::Test
 
   def test_move_by_direction_steps_the_right_way
     # Press left then up-right; the sprite should end up moved accordingly, in pixels.
-    prog = VBlank.game("DIRMOVE", consoles: [game_console], plain_ruby: :compiled) do
+    prog = VBlank.game("DIRMOVE", consoles: [game_console]) do
       screen :bitmap
       image(:block, "#" => :red) { "####\n####\n####\n####" }
       clear_screen FIELD

@@ -6,7 +6,7 @@ require "test_helper"
 # on the Advance's cartridge (test/lowering/gba/vblank/effects/packs/test_follow_camera_cartridge.rb).
 module FollowCameraGames
   private def program(&block)
-    VBlank.game("FOLLOW", consoles: [game_console], plain_ruby: :compiled, &block)
+    VBlank.game("FOLLOW", consoles: [game_console], &block)
          .program(console: game_console)
   end
 

@@ -421,7 +421,7 @@ class TestIRBackendReferenceHardware < Minitest::Test
   # The screen of #a_screen with a background that turns and changes size every frame, built as a
   # compiled game: `rotate!` and `scale` are library code only the compiler reads.
   private def a_turning_screen
-    VBlank.game("TURNING", consoles: %i[gba], plain_ruby: :compiled) do
+    VBlank.game("TURNING", consoles: %i[gba]) do
       screen :tiled
       layers :back, :front
       image(:brick, "#" => :red, "." => :blue) { (["#." * 4, ".#" * 4] * 4).join("\n") }

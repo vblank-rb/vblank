@@ -8,7 +8,7 @@ class TestSceneSpriteAnimation < Minitest::Test
   include SharedConstants
 
   private def blinker(mode, run, in_scene:)
-    VBlank.game("SCENEBLINK", consoles: [game_console], plain_ruby: :compiled) do
+    VBlank.game("SCENEBLINK", consoles: [game_console]) do
       screen mode
       if mode == :tiled
         image(:field, "#" => :white) { SOLID_TILE }

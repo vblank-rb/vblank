@@ -70,7 +70,7 @@ class TestGameDefinedIrisCartridge < Minitest::Test
   OPENS = 45
 
   private def game
-    VBlank.game("OWNIRIS", consoles: %i[gba], plain_ruby: :compiled) do
+    VBlank.game("OWNIRIS", consoles: %i[gba]) do
       uses CopiedIris
       screen :tiled
       set_up_copied_iris

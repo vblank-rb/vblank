@@ -28,7 +28,7 @@ class TestSurveyCompiledScenes < Minitest::Test
   Profiler = VBlank::Diagnostics::Profiler
 
   private def rom
-    game = VBlank.game "CSURVEY", consoles: %i[gba], plain_ruby: :compiled do
+    game = VBlank.game "CSURVEY", consoles: %i[gba] do
       screen :bitmap
       mode = 0
       k = 0
@@ -60,7 +60,7 @@ class TestSurveyCompiledScenes < Minitest::Test
   # The screens are classes the game loop runs with `update` where a variable of the game says which is up: the
   # compiled game holds no `case` of its own on that variable.
   private def rom_of_screen_classes(number_first: false)
-    game = VBlank.game "CSURVEYB", consoles: %i[gba], plain_ruby: :compiled do
+    game = VBlank.game "CSURVEYB", consoles: %i[gba] do
       screen :bitmap
       total = SurveyTotal.new
       screens = { 0 => scene(SurveyScreen, total, 1), 1 => scene(SurveyScreen, total, 2), 2 => scene(SurveyScreen, total, 3) }

@@ -22,7 +22,7 @@ module TintedHandover
   def tinted_handover(from, to, amount: 50, ground: :green, toward: :red, after_tint: nil)
     tile = Minitest::Test::SOLID_TILE
     screens = [from, to]
-    VBlank.game("TINTED", consoles: [game_console], plain_ruby: :compiled) do
+    VBlank.game("TINTED", consoles: [game_console]) do
       TintedHandover.say_screen(self, from)
       image(:ground, "#" => ground) { tile }
       tiles :grass, "#" => :ground

@@ -27,7 +27,7 @@ class TestAnswerBlocksCost < Minitest::Test
 
   # The bytes of a game that puts two sprites in an order by a number per-frame code changes.
   def order_size
-    built = VBlank.game("COST", consoles: %i[gba], plain_ruby: :compiled) do
+    built = VBlank.game("COST", consoles: %i[gba]) do
       screen :tiled
       image(:red, "#" => :red) { "################\n" * 16 }
       hero = sprite :red, at: [100, 60]
@@ -41,7 +41,7 @@ class TestAnswerBlocksCost < Minitest::Test
 
   # The bytes of a tiled game whose background bends by a number per-frame code changes.
   def bend_size
-    built = VBlank.game("COST", consoles: %i[gba], plain_ruby: :compiled) do
+    built = VBlank.game("COST", consoles: %i[gba]) do
       screen :tiled
       image(:bar, "." => :transparent, "#" => :red) { (["##......"] * 8).join("\n") }
       tiles :stripes, "#" => :bar

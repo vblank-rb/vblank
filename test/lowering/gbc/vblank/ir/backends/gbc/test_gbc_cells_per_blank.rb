@@ -63,7 +63,7 @@ class TestGBCCellsPerBlank < Minitest::Test
   # is added up in registers (Lowering::Picture#emit_cell_at_byte_place), and a cell off the map
   # writes nothing.
   def test_cells_a_loop_works_out_show_as_the_interpreter_shows
-    game = VBlank.game("CELLS WORKED OUT", consoles: %i[gbc], plain_ruby: :compiled) do
+    game = VBlank.game("CELLS WORKED OUT", consoles: %i[gbc]) do
       screen :tiled
       image(:dark, "#" => :blue, "." => :black) { (["##..##.."] * 8).join("\n") }
       image(:light, "#" => :yellow, "." => :red) { (["#..##..#"] * 8).join("\n") }

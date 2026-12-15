@@ -67,7 +67,7 @@ end
 # is the plain routine's, and the long method's own routine is made inside it.
 class TestPoolRoutineCalledFromAWalkInAPlainRoutine < Minitest::Test
   def test_a_long_method_called_in_a_walk_of_a_plain_routine_may_call_a_pool_routine
-    built = VBlank.game("TURNS", consoles: [game_console], plain_ruby: :compiled) do
+    built = VBlank.game("TURNS", consoles: [game_console]) do
       taker = TurnTaker.new(build: self)
       looked = 0
       guards = pool :guard, x: 0, capacity: 2

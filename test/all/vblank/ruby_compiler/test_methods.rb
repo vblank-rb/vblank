@@ -642,7 +642,7 @@ class TestMethods < Minitest::Test
   end
 
   def test_a_method_that_calls_itself_is_refused_for_now
-    game = VBlank.game("ITSELF", consoles: %i[gba], plain_ruby: :compiled) do
+    game = VBlank.game("ITSELF", consoles: %i[gba]) do
       screen :bitmap
       looper = Object.new
       def looper.down(n) = n.zero? ? 0 : down(n - 1)

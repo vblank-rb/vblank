@@ -236,7 +236,7 @@ class TestStandIns < Minitest::Test
   # A console whose clock keeps no date, or that has none, has no `Time.now`, and the words name `clock`.
   def test_time_now_on_a_console_whose_clock_keeps_no_date_is_refused
     %i[gbc ps1].each do |console|
-      game = VBlank.game("NODATE", consoles: [:gba, console], plain_ruby: :compiled) do
+      game = VBlank.game("NODATE", consoles: [:gba, console]) do
         screen :bitmap
         hour = 0
         game_loop { hour = Time.now.hour }

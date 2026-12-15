@@ -102,7 +102,7 @@ class TestGBCPackCellShownNow < Minitest::Test
   # The answer key's game compiled from plain Ruby, its light written with `now:` handed whether +button+ is held
   # as the game plays.
   private def compiled_own_game(button)
-    VBlank.game("NOW", consoles: %i[gbc], plain_ruby: :compiled) do
+    VBlank.game("NOW", consoles: %i[gbc]) do
       screen :tiled
       image(:field_tile, "#" => :red) { "########\n" * 8 }
       image(:light_tile, "#" => :blue) { "########\n" * 8 }

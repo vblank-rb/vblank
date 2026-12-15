@@ -17,7 +17,7 @@ end
 class TestIRGuardrailObjectRoomGuessed < Minitest::Test
   private def build_warnings(rooms: nil, &game)
     err = StringIO.new
-    VBlank.build("ROOMS", console: :gba, plain_ruby: :compiled, rooms: rooms, out: StringIO.new, err: err, &game)
+    VBlank.build("ROOMS", console: :gba, rooms: rooms, out: StringIO.new, err: err, &game)
     err.string
   end
 

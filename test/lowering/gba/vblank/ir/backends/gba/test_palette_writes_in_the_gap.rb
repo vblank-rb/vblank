@@ -21,7 +21,7 @@ class TestPaletteWritesInTheGap < Minitest::Test
   CROWDS = (70..130).step(10).to_a
 
   private def rom(crowd, tint_until: nil)
-    built = VBlank.game "PALGAP", consoles: %i[gba], plain_ruby: :compiled do
+    built = VBlank.game "PALGAP", consoles: %i[gba] do
       screen :tiled
       image(:palette_gap_block, "#" => :red) { "########\n" * 8 }
       image(:palette_gap_mark, "a" => :cyan, "b" => :magenta) { "abababab\n" * 8 }
@@ -71,7 +71,7 @@ class TestPaletteWritesInTheGap < Minitest::Test
 
   private def halted_palette(tint_amount)
     require_emulator!
-    built = VBlank.game "PALHALT", consoles: %i[gba], plain_ruby: :compiled do
+    built = VBlank.game "PALHALT", consoles: %i[gba] do
       screen :tiled
       image(:palette_gap_mark, "a" => :cyan, "b" => :magenta) { "abababab\n" * 8 }
       sprite :palette_gap_mark, at: [20, 20]
@@ -150,7 +150,7 @@ class TestPaletteWritesInTheGap < Minitest::Test
   # The copy goes across only on a frame whose colours were written: once the tint stops moving, nothing is sent.
   def test_nothing_is_copied_on_frames_where_no_colour_was_written
     require_emulator!
-    built = VBlank.game "PALSTILL", consoles: %i[gba], plain_ruby: :compiled do
+    built = VBlank.game "PALSTILL", consoles: %i[gba] do
       screen :tiled
       image(:palette_gap_block, "#" => :red) { "########\n" * 8 }
       sprite :palette_gap_block, at: [20, 20]

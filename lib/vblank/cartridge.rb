@@ -28,6 +28,5 @@ require_relative "cartridge/advance_build"   # The Game Boy Advance's build, whi
 require_relative "cartridge/lowered_build"   # The Game Boy Color's and Super Nintendo's builds
 require_relative "cartridge/cache_folder"   # The one folder a game's caches are kept in
 require_relative "cartridge/forked_builds"   # Several consoles built at once, a child process each
-require_relative "cartridge/game_file_cache" # The rewritten text of the library's game-code files, kept on disk
 require_relative "cartridge/game"
 require_relative "cartridge/test_patterns"

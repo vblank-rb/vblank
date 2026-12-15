@@ -36,7 +36,7 @@ class TestGBCTurnStepsCost < Minitest::Test
   TAPE
 
   private def loop_game(turns, reads_grid)
-    VBlank.game("STEPS", consoles: %i[gbc], plain_ruby: :compiled) do
+    VBlank.game("STEPS", consoles: %i[gbc]) do
       screen :bitmap
       acc = var :acc, 0
       other = var :other, 0

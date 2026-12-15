@@ -26,7 +26,7 @@ end
 # was walked.
 class TestMenuRowShowingAFieldSetInSetup < Minitest::Test
   def test_a_row_follows_a_field_that_setup_set
-    built = VBlank.game("PAUSE", consoles: [game_console], plain_ruby: :compiled) do
+    built = VBlank.game("PAUSE", consoles: [game_console]) do
       screen :bitmap
       pause = PauseMenu.new
       pause.start_game

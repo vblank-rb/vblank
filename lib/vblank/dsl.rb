@@ -16,22 +16,8 @@ require_relative "dsl/condition"
 require_relative "dsl/text_with_numbers" # Words with a game number in them, for draw_text
 require_relative "dsl/branch"
 require_relative "dsl/game_test"          # A test the game makes as it plays, asked by library files
-require_relative "dsl/plain_ruby"          # A game block in normal Ruby, read with Prism and rewritten
-require_relative "dsl/plain_ruby_call_changes" # What a call of game code in that block can change
-require_relative "dsl/plain_ruby_arrays"   # Which Arrays in that block are game lists, and the list each makes
-require_relative "dsl/plain_ruby_names"    # What each local name in that block is
-require_relative "dsl/plain_ruby_promotion" # Which names in that block become game variables, and why
-require_relative "dsl/plain_ruby_checks"   # What that block is refused
-require_relative "dsl/plain_ruby_steps"    # What the rewritten block calls as it runs
-require_relative "dsl/plain_ruby_counts"   # Ruby's counting loops, run by the game on a number it keeps
-require_relative "dsl/plain_ruby_jumps"    # `break` and `next` in a loop the game runs
-require_relative "dsl/plain_ruby_writes"   # What a write in that block does
-require_relative "dsl/plain_ruby_item_questions" # Ruby's questions about items, such as max, in that block
 require_relative "dsl/game_variables"     # What a `game_variables` line names and marks, read by both front ends
-require_relative "dsl/game_file_loaders"  # Which files brought in each game file the rewrite reads, as the compiler asks too
-require_relative "dsl/plain_ruby_instance_variables" # What an instance variable in game code is
 require_relative "dsl/struct_settings"       # What a Struct's block says about an Array of it
-require_relative "dsl/plain_ruby_struct_methods"  # A Struct's methods, read as game code wherever written
 # A handle that does its work in game words is written in normal Ruby, as a game is, so it comes in
 # the way a part of a game does. Everything above this line is what that needs.
 require_relative "dsl/bounds"
@@ -46,7 +32,6 @@ require_relative "dsl/table"
 require_relative "dsl/field_ref"
 require_relative "dsl/pool_counting"  # How many things of a pool are live, or true of a block
 require_relative "dsl/pool"
-require_relative "dsl/struct_array"  # An Array of Structs game code changes, kept as a pool
 require_relative "dsl/direction"
 require_relative "dsl/grid"
 require_relative "dsl/sprite"

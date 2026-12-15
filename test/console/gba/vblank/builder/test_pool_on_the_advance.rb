@@ -17,7 +17,7 @@ require "test_helper"
 module PoolOnTheAdvanceGames
   # A pool of a thousand, too big for the quick memory, that draws the first and the last spawned.
   private def crowd_of_a_thousand
-    game = VBlank.game("THOUSAND", consoles: %i[gba], plain_ruby: :compiled) do
+    game = VBlank.game("THOUSAND", consoles: %i[gba]) do
       screen :bitmap
       crowd = pool :crowd, x: 0, y: 0, vx: 0, vy: 0, capacity: 1000
       game_loop do

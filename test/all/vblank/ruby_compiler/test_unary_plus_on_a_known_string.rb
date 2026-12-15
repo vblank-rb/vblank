@@ -37,7 +37,7 @@ class TestUnaryPlusOnAKnownString < Minitest::Test
   include RubyAnswers
 
   def test_a_binary_string_gathered_from_chunks_while_a_scene_is_set_up
-    built = VBlank.game("GATHER", consoles: [game_console], plain_ruby: :compiled) do
+    built = VBlank.game("GATHER", consoles: [game_console]) do
       screen :bitmap
       gathering = scene GatheringScene
       game_loop do

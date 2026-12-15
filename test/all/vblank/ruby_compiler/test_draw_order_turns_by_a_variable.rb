@@ -10,7 +10,7 @@ class TestDrawOrderTurnsByAVariable < Minitest::Test
 
   private def counted_with_store
     block = BLOCK
-    VBlank.game("TURNS", consoles: %i[gba], plain_ruby: :compiled) do
+    VBlank.game("TURNS", consoles: %i[gba]) do
       screen :tiled
       image(:one, "#" => :red) { block }
       image(:two, "#" => :green) { block }
@@ -24,7 +24,7 @@ class TestDrawOrderTurnsByAVariable < Minitest::Test
 
   private def counted_with_plus_equals
     block = BLOCK
-    VBlank.game("TURNS", consoles: %i[gba], plain_ruby: :compiled) do
+    VBlank.game("TURNS", consoles: %i[gba]) do
       screen :tiled
       image(:one, "#" => :red) { block }
       image(:two, "#" => :green) { block }

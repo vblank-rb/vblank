@@ -7,7 +7,7 @@ require "test_helper"
 # answer key; each game's answers are those Ruby gives for the same code over Structs.
 class TestPoolThingInALocal < Minitest::Test
   private def played(passes, &game)
-    built = VBlank.game("THINGLOCAL", consoles: [game_console], plain_ruby: :compiled, &game)
+    built = VBlank.game("THINGLOCAL", consoles: [game_console], &game)
     game_player.run(built.program(console: game_console), frames: passes)
   end
 
@@ -78,7 +78,7 @@ class TestPoolThingInALocal < Minitest::Test
   end
 
   def test_a_thing_kept_past_the_pass_is_refused_naming_the_line
-    built = VBlank.game("THINGKEPT", consoles: [game_console], plain_ruby: :compiled) do
+    built = VBlank.game("THINGKEPT", consoles: [game_console]) do
       screen :bitmap
       far = 0
       things = pool :thing, x: 0, capacity: 4

@@ -16,7 +16,7 @@ class TestSavesKeepEverythingPassesAHashOfOneCall < Minitest::Test
   end
 
   def test_a_hash_made_and_dropped_in_one_call_is_not_asked_to_be_kept
-    game = VBlank.game("HASHSAVE", consoles: [game_console], plain_ruby: :compiled) do
+    game = VBlank.game("HASHSAVE", consoles: [game_console]) do
       screen :bitmap
       hearts = 3
       found = 0

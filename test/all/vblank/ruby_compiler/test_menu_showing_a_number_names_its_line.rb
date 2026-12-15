@@ -6,7 +6,7 @@ require "test_helper"
 class TestMenuShowingANumberNamesItsLine < Minitest::Test
   def test_the_error_names_the_game_file_and_line_of_the_row
     error = assert_raises(ArgumentError) do
-      VBlank.game("SHOWN", consoles: [game_console], plain_ruby: :compiled) do
+      VBlank.game("SHOWN", consoles: [game_console]) do
         screen :bitmap
         game_loop do
           menu(:pause, at: [8, 8]) do |m|

@@ -42,7 +42,7 @@ class TestPoolEmptySlotCost < Minitest::Test
   # four left where the interpreter does, and nothing at the places with nothing in them.
   def test_the_places_with_nothing_in_them_show_nothing
     require_emulator!
-    game = VBlank.game("ROWSHIDDEN", consoles: %i[gba], plain_ruby: :compiled) do
+    game = VBlank.game("ROWSHIDDEN", consoles: %i[gba]) do
       screen :tiled
       image(:rock, "#" => :white) { Array.new(8) { "#" * 8 }.join("\n") }
       rocks = pool :rocks, x: 0, y: 0, capacity: 12, image: :rock

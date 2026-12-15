@@ -191,7 +191,7 @@ class TestOnceAllowList < Minitest::Test
   # Why each once of +game+ runs as the game plays, as the build warns, or as the refusal of one that cannot says.
   private def played_reasons(&game)
     err = StringIO.new
-    VBlank.build("ONCES", console: :gba, plain_ruby: :compiled, out: StringIO.new, err: err, &game)
+    VBlank.build("ONCES", console: :gba, out: StringIO.new, err: err, &game)
     err.string.scan(/runs while the game plays, on the first pass that gets to it\. It (.*?)\. This costs/m).flatten
   rescue VBlank::RubyCompiler::Refused => e
     found = e.message.scan(/because it (.*?)\. To make the part/m).flatten

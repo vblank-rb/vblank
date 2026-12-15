@@ -88,7 +88,7 @@ class TestArrayRecordsCost < Minitest::Test
   end
 
   def test_a_cartridge_reads_what_the_interpreter_does
-    rom = VBlank.build("RECORDS", console: :gba, plain_ruby: :compiled, out: StringIO.new, err: StringIO.new) do
+    rom = VBlank.build("RECORDS", console: :gba, out: StringIO.new, err: StringIO.new) do
       screen :bitmap
       steps = [CostStep.new(3, 1), CostStep.new(500, -2), CostStep.new(2, 70_000)].freeze
       s = 0
@@ -117,7 +117,7 @@ class TestArrayRecordsCost < Minitest::Test
   private
 
   def emitted_size(&game)
-    built = VBlank.game("COST", consoles: %i[gba], plain_ruby: :compiled) do
+    built = VBlank.game("COST", consoles: %i[gba]) do
       screen :bitmap
       instance_exec(&game)
     end

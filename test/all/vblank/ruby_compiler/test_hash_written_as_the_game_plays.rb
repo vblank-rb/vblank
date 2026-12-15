@@ -12,7 +12,7 @@ class TestHashWrittenAsTheGamePlays < Minitest::Test
   end
 
   def test_a_list_kept_in_a_hash_field_is_changed_through_it
-    game = VBlank.game("HASHES", consoles: [game_console], plain_ruby: :compiled) do
+    game = VBlank.game("HASHES", consoles: [game_console]) do
       screen :bitmap
       places = Array.new(2, 0)
       game_loop { Reader.new(places).advance(1) }

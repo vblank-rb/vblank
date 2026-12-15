@@ -55,7 +55,7 @@ class TestSetupTraceCost < Minitest::Test
   private
 
   def build_with_setup(count)
-    VBlank.game("COST", consoles: %i[gba], plain_ruby: :compiled) do
+    VBlank.game("COST", consoles: %i[gba]) do
       screen :bitmap
       SetupTraceWork.unpack(count)
       x = 0
@@ -97,7 +97,7 @@ class TestSetupTraceWatchCost < Minitest::Test
   private
 
   def build_one_scene
-    VBlank.game("WATCHES", consoles: %i[gba], plain_ruby: :compiled) do
+    VBlank.game("WATCHES", consoles: %i[gba]) do
       screen :bitmap
       a = scene SetupTraceScene, 1
       game_loop { a.update }
@@ -105,7 +105,7 @@ class TestSetupTraceWatchCost < Minitest::Test
   end
 
   def build_six_scenes
-    VBlank.game("WATCHES", consoles: %i[gba], plain_ruby: :compiled) do
+    VBlank.game("WATCHES", consoles: %i[gba]) do
       screen :bitmap
       a = scene SetupTraceScene, 1
       b = scene SetupTraceScene, 2

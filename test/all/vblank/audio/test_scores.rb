@@ -56,7 +56,7 @@ module ScoresGames
   # written as game code.
   private def faded_game(score)
     scores = [score]
-    VBlank.game("SCOREFADE", consoles: [game_console], plain_ruby: :compiled) do
+    VBlank.game("SCOREFADE", consoles: [game_console]) do
       screen :bitmap
       enable_sound
       music = songs :music, scores

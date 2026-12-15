@@ -11,10 +11,7 @@
 # list of that name, and one holding an Array of Structs as the pool of that name, each thing as
 # its fields, in no order (Ruby's order is asked for by a case that reads it into a number).
 #
-# Each case is played on the front ends +on:+ names: `:rewritten`, today's source rewrite and the
-# default, and `:compiled`, the plain Ruby compiler (VBlank::RubyCompiler). A case both answer
-# plays on BOTH, and one only the compiler builds plays on COMPILER; a difference between the two
-# is the compiler's bug or the rewrite's, and Ruby says which.
+# Each case is played on the plain Ruby compiler (VBlank::RubyCompiler), which `on: COMPILER` names.
 #
 # Included by test/all/vblank/dsl/test_plain_ruby_answers.rb, which holds the cases.
 require "object_array_reading"
@@ -54,9 +51,7 @@ module RubyAnswers
   end
 
   # The front ends a case can be played on.
-  REWRITE = %i[rewritten].freeze
   COMPILER = %i[compiled].freeze
-  BOTH = %i[rewritten compiled].freeze
 
   # The game's verbs a case may use, as plain Ruby has them with nothing on screen and no button
   # down: a button is never pressed, drawing does nothing, `var` answers its start, and `func` and `call` keep and run a
@@ -489,16 +484,15 @@ module RubyAnswers
   # that holds the cases, and so are named to the compiler's constant rule.
   private def answer_parts = Object.constants.grep(/\A(Answer|PlainFile)/).map(&:to_s)
 
-  # The block +front_end+ builds +game+ from: the rewrite's, unchecked, or the compiler's, given
-  # +rooms+ (RubyCompiler::Settings).
+  # The block +front_end+ builds +game+ from: the compiler's, given +rooms+
+  # (RubyCompiler::Settings).
   # +shortcuts+ (RubyCompiler::Shortcuts) are those of the run (`VBLANK_PLAIN`) where nil.
   private def game_block_for(front_end, game, rooms: {}, shortcuts: nil)
     case front_end
-    when :rewritten then VBlank::DSL::PlainRuby.rewrite(game, checked: false)
     when :compiled
       options = shortcuts ? { shortcuts: shortcuts } : {}
       VBlank::RubyCompiler.game_block(game, VBlank::RubyCompiler::Settings.new(allow: answer_parts, rooms: rooms, **options))
-    else raise ArgumentError, "no front end #{front_end.inspect}: :rewritten or :compiled"
+    else raise ArgumentError, "no front end #{front_end.inspect}: :compiled"
     end
   end
 

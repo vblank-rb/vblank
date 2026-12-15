@@ -6,7 +6,7 @@ require "test_helper"
 # another routine gives it: :over below is written nowhere but in :playing's body.
 class TestCallOfANameSetInARoutine < Minitest::Test
   def test_a_name_given_only_in_a_routines_body_is_run
-    game = VBlank.game("SETINFUNC", consoles: [game_console], plain_ruby: :compiled) do
+    game = VBlank.game("SETINFUNC", consoles: [game_console]) do
       screen :bitmap
       ran = var :ran, 0
       mode = :title
@@ -20,7 +20,7 @@ class TestCallOfANameSetInARoutine < Minitest::Test
   end
 
   def test_a_scene_name_given_only_in_a_scenes_body_is_run
-    game = VBlank.game("SETINSCENE", consoles: [game_console], plain_ruby: :compiled) do
+    game = VBlank.game("SETINSCENE", consoles: [game_console]) do
       screen :bitmap
       ran = var :ran, 0
       mode = :title

@@ -12,7 +12,7 @@ class TestPackVerbGivenABlock < Minitest::Test
   end
 
   private def count_after(frames, held:)
-    game = VBlank.game("TAPS", consoles: [game_console], plain_ruby: :compiled) do
+    game = VBlank.game("TAPS", consoles: [game_console]) do
       uses Taps
       screen :bitmap
       count = 0

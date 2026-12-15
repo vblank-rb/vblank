@@ -37,7 +37,7 @@ end
 # menu holds, which setup gave a number and the menu's row changes.
 class TestMenuRowShowingAFieldOfAnotherPart < Minitest::Test
   def test_a_row_follows_a_field_of_a_struct_the_menu_holds
-    built = VBlank.game("SOUNDROW", consoles: [game_console], plain_ruby: :compiled) do
+    built = VBlank.game("SOUNDROW", consoles: [game_console]) do
       screen :bitmap
       menu_part = SoundMenu.new
       game_loop do
@@ -51,7 +51,7 @@ class TestMenuRowShowingAFieldOfAnotherPart < Minitest::Test
   end
 
   def test_a_row_follows_a_field_reached_through_two_readers
-    built = VBlank.game("DEEPROW", consoles: [game_console], plain_ruby: :compiled) do
+    built = VBlank.game("DEEPROW", consoles: [game_console]) do
       screen :bitmap
       panel = OptionsPanel.new
       game_loop do
@@ -93,7 +93,7 @@ class TestMenuRowShowingAFieldOfAnotherPart < Minitest::Test
   private
 
   def built_game(name, &game)
-    VBlank.game(name, consoles: [game_console], plain_ruby: :compiled, &game).program(console: game_console)
+    VBlank.game(name, consoles: [game_console], &game).program(console: game_console)
   end
 
   # The part of the screen the row is drawn in, after each of the first four passes.

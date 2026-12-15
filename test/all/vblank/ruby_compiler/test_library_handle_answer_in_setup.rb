@@ -9,7 +9,7 @@ class TestLibraryHandleAnswerInSetup < Minitest::Test
 
   # The field is green where the bar's name is the one it was declared with, and red otherwise.
   private def named_bar_game
-    VBlank.game("BARNAMED", consoles: [game_console], plain_ruby: :compiled) do
+    VBlank.game("BARNAMED", consoles: [game_console]) do
       screen :tiled
       image(:green_art, "#" => :green) { Minitest::Test::SOLID_TILE }
       image(:red_art, "#" => :red) { Minitest::Test::SOLID_TILE }

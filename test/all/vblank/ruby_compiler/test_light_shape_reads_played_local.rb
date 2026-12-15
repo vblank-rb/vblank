@@ -7,7 +7,7 @@ require "test_helper"
 # variable the shape declares itself, which starts every row afresh.
 class TestLightShapeReadsPlayedLocal < Minitest::Test
   private def room
-    VBlank.game("SHAPED", consoles: %i[gba], plain_ruby: :compiled) do
+    VBlank.game("SHAPED", consoles: %i[gba]) do
       screen :tiled
       image(:white_tile, "#" => :white) { (["#" * 8] * 8).join("\n") }
       tiles :set, "#" => :white_tile

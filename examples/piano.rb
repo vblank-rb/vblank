@@ -73,7 +73,7 @@ module Piano
   NOTE_STARTING.freeze
   FINGER_LIFTING.freeze
 
-  GAME = VBlank.game("PIANO", consoles: %i[gba dos], plain_ruby: :compiled) do
+  GAME = VBlank.game("PIANO", consoles: %i[gba dos]) do
     # Tiled mode: the console composites the hands and the key-lights as hardware
     # sprites over the keyboard background — no framebuffer, no redraw by hand.
     screen :tiled

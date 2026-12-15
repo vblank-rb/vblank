@@ -8,7 +8,7 @@ module CameraShakeGames
   include SharedConstants
 
   private def program(&block)
-    VBlank.game("EFFECT", consoles: [game_console], plain_ruby: :compiled, &block)
+    VBlank.game("EFFECT", consoles: [game_console], &block)
          .program(console: game_console)
   end
 

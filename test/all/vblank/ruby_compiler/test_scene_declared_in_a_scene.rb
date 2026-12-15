@@ -6,7 +6,7 @@ require "test_helper"
 # that wrote it, as a `func` written there declares a routine.
 class TestSceneDeclaredInAScene < Minitest::Test
   def test_a_scene_declared_in_a_scene_is_picked_by_a_hash
-    game = VBlank.game("INNER", consoles: [game_console], plain_ruby: :compiled) do
+    game = VBlank.game("INNER", consoles: [game_console]) do
       screen :bitmap
       state = var :state, 0
       ran_menu = var :ran_menu, 0

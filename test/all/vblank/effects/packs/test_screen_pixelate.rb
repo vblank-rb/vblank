@@ -10,7 +10,7 @@ require "test_helper"
 # bigger blocks as the frames pass, and as it was drawn again once the walk comes back.
 class TestScreenPixelate < Minitest::Test
   private def program(&block)
-    VBlank.game("FADES", consoles: %i[gba], plain_ruby: :compiled, &block)
+    VBlank.game("FADES", consoles: %i[gba], &block)
          .program(console: :gba)
   end
 

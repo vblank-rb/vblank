@@ -11,7 +11,7 @@ class TestNestedGameLoop < Minitest::Test
 
   # The game of the block, played +frames+ frames with +press+ held, as the player it is built for.
   private def played(frames: 6, press: nil, &game)
-    program = VBlank.game("NESTEDLOOP", consoles: [game_console], plain_ruby: :compiled, &game).program(console: game_console)
+    program = VBlank.game("NESTEDLOOP", consoles: [game_console], &game).program(console: game_console)
     player = game_player
     player.hold(press) if press
     player.run(program, frames: frames)

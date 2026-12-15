@@ -30,7 +30,7 @@ module StatusBarGames
   # as game code, where `program` plays it on a builder. A game whose bar moves is one of these,
   # since `move_to` is written as game code.
   def compiled_program(name, &block)
-    VBlank.game(name, consoles: [game_console], plain_ruby: :compiled, &block)
+    VBlank.game(name, consoles: [game_console], &block)
           .program(console: game_console, variant: VBlank::Testing.variant)
   end
 

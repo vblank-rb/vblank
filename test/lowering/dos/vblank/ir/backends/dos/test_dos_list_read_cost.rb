@@ -66,7 +66,7 @@ class TestDOSListReadCost < Minitest::Test
   def built(checked) = checked_reads_game(checked).build_rom(console: :dos, out: StringIO.new, err: StringIO.new, profile: false)
 
   def checked_reads_game(checked)
-    VBlank.game("CHECKED #{checked}", consoles: %i[dos], plain_ruby: :compiled) do
+    VBlank.game("CHECKED #{checked}", consoles: %i[dos]) do
       screen :bitmap
       a = Array.new(32, 3)
       idx = Array.new(32, 0)

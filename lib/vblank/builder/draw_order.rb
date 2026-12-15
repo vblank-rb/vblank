@@ -114,8 +114,7 @@ module VBlank
       #   the last one named), and where even the other way round. Without it the order turns round
       #   once a pass, starting from the first pass.
       def draw_in_order(*things, front: nil, take_turns: false, by: nil, &key)
-        # An Array of Structs is ordered as the pool it is built as (DSL::StructArray).
-        things = things.flatten.map { |thing| thing.is_a?(DSL::StructArray) ? thing.pool : thing }
+        things = things.flatten
         turns = turn_start!(take_turns, front, key)
         turn_number = turn_number_node!(by, turns)
         front ||= :highest
@@ -570,7 +569,6 @@ module VBlank
               "draw_in_order puts in order the things of one #{word}. #{said.join(', and ')}. " \
               "Put them in one #{word}, or give each #{word} a draw_in_order of its own."
       end
-
     end
   end
 end

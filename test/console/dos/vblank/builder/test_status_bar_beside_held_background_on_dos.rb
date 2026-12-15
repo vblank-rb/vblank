@@ -9,7 +9,7 @@ require "test_helper"
 class TestStatusBarBesideHeldBackgroundOnDOS < Minitest::Test
   # A game for this run's console, built on the compiler as a game file is built.
   private def compiled(name, &game)
-    VBlank.game(name, consoles: [game_console], plain_ruby: :compiled, &game)
+    VBlank.game(name, consoles: [game_console], &game)
           .program(console: game_console, variant: VBlank::Testing.variant)
   end
 

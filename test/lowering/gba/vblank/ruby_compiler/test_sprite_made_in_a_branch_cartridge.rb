@@ -26,7 +26,7 @@ class TestSpriteMadeInABranchCartridge < Minitest::Test
 
   # As reds_over_passes, for a sprite made in setup that a branch hands to a name on pass 4.
   private def handed_on_reds(kind, hidden:)
-    rom = VBlank.build("SPRH#{kind.to_s[0].upcase}#{hidden ? 1 : 0}", console: :gba, plain_ruby: :compiled,
+    rom = VBlank.build("SPRH#{kind.to_s[0].upcase}#{hidden ? 1 : 0}", console: :gba,
                                                                        out: StringIO.new, err: StringIO.new) do
       screen kind
       image(:hero, "#" => :red) { (["#" * 8] * 8).join("\n") }
@@ -50,7 +50,7 @@ class TestSpriteMadeInABranchCartridge < Minitest::Test
 
   # Whether pixel (19, 19), inside the sprite, is red after each of eight frames.
   private def reds_over_passes(kind, making_pass)
-    rom = VBlank.build("SPRB#{kind.to_s[0].upcase}#{making_pass}", console: :gba, plain_ruby: :compiled,
+    rom = VBlank.build("SPRB#{kind.to_s[0].upcase}#{making_pass}", console: :gba,
                                                                     out: StringIO.new, err: StringIO.new) do
       screen kind
       image(:hero, "#" => :red) { (["#" * 8] * 8).join("\n") }

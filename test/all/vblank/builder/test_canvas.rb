@@ -18,7 +18,7 @@ class TestCanvas < Minitest::Test
   # A game for this run's console, built on the compiler as a game file is built. Each test writes
   # its own game, a 64x16 canvas shown at the top-left of a tiled screen.
   private def compiled(name, &block)
-    VBlank.game(name, consoles: [game_console], plain_ruby: :compiled, &block)
+    VBlank.game(name, consoles: [game_console], &block)
           .program(console: game_console, variant: VBlank::Testing.variant)
   end
 
@@ -226,7 +226,7 @@ class TestCanvas < Minitest::Test
   # A letter hands back where it ended, and a game that has no use for that must still build:
   # the whole build, guardrails and all, not only the tree.
   def test_drawing_words_whose_answer_nobody_reads_build
-    rom = VBlank.build("CANVAS", console: :gba, plain_ruby: :compiled, out: nil, err: nil) do
+    rom = VBlank.build("CANVAS", console: :gba, out: nil, err: nil) do
       screen :tiled
       board = canvas :board, width: 64, height: 16, colors: %i[transparent white]
       background :front, tiles: :board, map: board.cells

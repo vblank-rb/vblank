@@ -16,7 +16,7 @@ class TestLibraryFieldReadBeforePlayed < Minitest::Test
   # The number the game ends on: its banner is drawn, and changed, from a local of the loop's block
   # or of setup.
   def played_y(through_block_local:)
-    game = VBlank.game("LIBFIELD", consoles: [:gba], plain_ruby: :compiled) do
+    game = VBlank.game("LIBFIELD", consoles: [:gba]) do
       screen :bitmap
       y = 0
       banner = redraw_on_change(:b) { y += 1 }

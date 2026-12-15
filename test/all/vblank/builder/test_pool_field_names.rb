@@ -17,7 +17,7 @@ module PoolFieldNamesGames
 
   # A pool that animates, with a field called `frame` that :seen reads back.
   private def frame_field_game
-    game = VBlank.game("FRAMEFIELD", consoles: [game_console], plain_ruby: :compiled) do
+    game = VBlank.game("FRAMEFIELD", consoles: [game_console]) do
       screen :tiled, backdrop: :black
       image :one, width: 8, height: 8, data: Array.new(64, :red), colors: OWN
       image :two, width: 8, height: 8, data: Array.new(64, :green), colors: OWN
@@ -32,7 +32,7 @@ module PoolFieldNamesGames
 
   # A pool told to draw with other colours, with a field called `colors` that :seen reads back.
   private def colors_field_game
-    game = VBlank.game("COLORSFIELD", consoles: [game_console], plain_ruby: :compiled) do
+    game = VBlank.game("COLORSFIELD", consoles: [game_console]) do
       screen :tiled, backdrop: :black
       image :one, width: 8, height: 8, data: Array.new(64, :red), colors: OWN
       image :two, width: 8, height: 8, data: Array.new(64, :green), colors: OWN
@@ -65,7 +65,7 @@ module PoolFieldNamesGames
       full: ->(t) { t.full }, func: ->(t) { t.func }, name: ->(t) { t.name }, field: ->(t) { t.field },
       step: ->(t) { t.step }
     }
-    game = VBlank.game("OWNWORDS", consoles: [game_console], plain_ruby: :compiled) do
+    game = VBlank.game("OWNWORDS", consoles: [game_console]) do
       screen :tiled, backdrop: :black
       image :one, width: 8, height: 8, data: Array.new(64, :red), colors: OWN
       image :two, width: 8, height: 8, data: Array.new(64, :green), colors: OWN
@@ -93,7 +93,7 @@ module PoolFieldNamesGames
   # Two pools whose names and fields spell the same words. :seen reads the first, :long_seen
   # the second.
   private def two_pools_game
-    game = VBlank.game("TWOPOOLS", consoles: [game_console], plain_ruby: :compiled) do
+    game = VBlank.game("TWOPOOLS", consoles: [game_console]) do
       screen :tiled, backdrop: :black
       image :one, width: 8, height: 8, data: Array.new(64, :red), colors: OWN
       image :two, width: 8, height: 8, data: Array.new(64, :green), colors: OWN
@@ -169,7 +169,7 @@ class TestPoolFieldNames < Minitest::Test
   end
 
   def test_the_interpreter_offers_each_pools_own_fields
-    game = VBlank.game("OFFERFIELDS", consoles: [game_console], plain_ruby: :compiled) do
+    game = VBlank.game("OFFERFIELDS", consoles: [game_console]) do
       screen :tiled, backdrop: :black
       short = pool :guard, walk_x: 0, active: 0, capacity: 2
       long = pool :guard_walk, x: 0, capacity: 2

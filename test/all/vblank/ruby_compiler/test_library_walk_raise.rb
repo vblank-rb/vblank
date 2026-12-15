@@ -8,7 +8,7 @@ require "library_walk_packs"
 # never reaches that side goes on.
 class TestLibraryWalkRaise < Minitest::Test
   def test_raise_under_a_test_the_game_works_out_stops_only_the_passes_that_reach_it
-    game = VBlank.game("RAISES", consoles: [game_console], plain_ruby: :compiled) do
+    game = VBlank.game("RAISES", consoles: [game_console]) do
       uses LibraryWalkPacks::RaiseUnderPlayedTest
       screen :bitmap
       count = 0
@@ -25,7 +25,7 @@ class TestLibraryWalkRaise < Minitest::Test
   end
 
   def test_raise_under_a_test_the_game_works_out_stops_the_game_where_it_holds
-    game = VBlank.game("RAISES", consoles: [game_console], plain_ruby: :compiled) do
+    game = VBlank.game("RAISES", consoles: [game_console]) do
       uses LibraryWalkPacks::RaiseUnderPlayedTest
       screen :bitmap
       count = 0
@@ -45,7 +45,7 @@ class TestLibraryWalkRaise < Minitest::Test
 
   def test_raise_on_the_path_the_build_takes_fails_the_build
     error = assert_raises(ArgumentError) do
-      VBlank.game("RAISES", consoles: [game_console], plain_ruby: :compiled) do
+      VBlank.game("RAISES", consoles: [game_console]) do
         uses LibraryWalkPacks::RaiseOnTheBuildsPath
         screen :bitmap
         game_loop { always_stops }
@@ -58,7 +58,7 @@ class TestLibraryWalkRaise < Minitest::Test
   # A method written `def name(*, **)` takes its arguments away, as Ruby does, and runs.
   def test_a_method_with_unnamed_splats_runs_and_raises_its_own_error
     error = assert_raises(ArgumentError) do
-      VBlank.game("SPLATS", consoles: [game_console], plain_ruby: :compiled) do
+      VBlank.game("SPLATS", consoles: [game_console]) do
         uses LibraryWalkPacks::RefusesWhateverItIsGiven
         screen :bitmap
         game_loop { refuse_anything :ship, 3, at: 5 }

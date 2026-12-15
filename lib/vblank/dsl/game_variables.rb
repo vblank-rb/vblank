@@ -3,11 +3,10 @@
 module VBlank
   module DSL
     # What a `game_variables` line names and marks of a part's instance variables, or the game block's:
-    # the names it gives their game variables (`game_variables states: :lit_state`), and which a
-    # save never keeps (`saved: false`). Both front ends read the line: today's rewrite
-    # (PlainRuby::InstanceVariables), which also takes a bare name to mean the instance variable
-    # is the game's, and the plain Ruby compiler (RubyCompiler::Places), which finds that from
-    # what per-frame code writes and reads the line for the names and the marks alone.
+    # the names it gives their game variables (`game_variables states: :lit_state`), and
+    # which a save never keeps (`saved: false`). The plain Ruby compiler (RubyCompiler::Places)
+    # reads the line for the names and the marks alone, and finds which variables the game keeps
+    # from what per-frame code writes and reads.
     #
     # A class keeps what its lines name and mark in constants of its own, which every Ractor that builds a
     # game can read; the game block's lines are kept by its builder (BlockMarks).
@@ -43,8 +42,8 @@ module VBlank
         def chosen_name(label) = @chosen[label]
 
         # The variable name the lines give +label+: the one chosen for it, or, for one named bare
-        # (`game_variables :hearts`), the instance variable's own (`hearts`), which today's front end
-        # gives it too. Nil for one no line names.
+        # (`game_variables :hearts`), the instance variable's own (`hearts`). Nil for one no line
+        # names.
         def given_name(label)
           return @chosen[label] if @chosen.key?(label)
 
@@ -63,23 +62,17 @@ module VBlank
       # never keeps one, and `saves_keep_everything` passes it over. That is what a name starting
       # with _ says for a `var`, without making the game write a second name for each.
       #
-      # On today's front end the mark must come before the variable's first number, since that
-      # line makes the variable: a mark after it is refused (PlainRuby::InstanceVariables::Uses#refuse_late_unsaved_mark!).
       def name_game_variables(owner, *names, saved: true, **chosen_by_keyword)
         refuse_saved_not_true_or_false!(saved)
         names += [chosen_by_keyword] unless chosen_by_keyword.empty?
         labels, chosen = labels_and_chosen_names(names)
         refuse_naming_nothing!(saved) if labels.empty?
-        uses = owner.is_a?(Builder) ? owner.instance_variable_uses : Builder::Session.builder&.instance_variable_uses
-        uses&.refuse_late_unsaved_mark!(owner, labels) unless saved
         case owner
         when Builder then owner.game_variable_marks.note_line(labels, chosen, unsaved: saved ? [] : labels)
         when Module
           name_in_module(owner, labels)
           name_in_module(owner, labels, constant: UNSAVED_NAMES_CONSTANT) unless saved
           store_chosen_names(owner, chosen) unless chosen.empty?
-          # A class reopened while a game builds: the build's cache of class names is out of date.
-          uses&.clear_class_name_cache
         else refuse_named_outside_class!(owner)
         end
         nil
@@ -238,15 +231,10 @@ module VBlank
   end
 end
 
-# `game_variables` in a class body. Today's front end rewrites it into a call to GameVariables in
-# every file it reads as game code, so there the method is only reached from a file that came in
-# some other way: without it that file stops with a NoMethodError naming no fix, and this names the
-# fix instead. The compiler reads a file however it came in, and takes the names from the class
-# (RubyCompiler::Places).
+# `game_variables` in a class body. The compiler reads a file however it came in, and takes the
+# names from the class (RubyCompiler::Places).
 class Module
   private def game_variables(*names, **settings)
-    at = caller_locations(1, 1).first
-    VBlank::DSL::PlainRuby::InstanceVariables.refuse_unread_file!(at) unless VBlank.game_file_compiled?(at.path)
     VBlank::DSL::GameVariables.name_game_variables(self, *names, **settings)
   end
 end

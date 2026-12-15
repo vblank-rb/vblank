@@ -10,7 +10,7 @@ require "test_helper"
 class TestGameCopiesThatDiffered < Minitest::Test
   # `kept` keeps @x's 5, and `bump` moves @x on to 6 before `kept` is read.
   private def changed_between
-    VBlank.game "CHANGED", consoles: %i[gba], plain_ruby: :compiled do
+    VBlank.game "CHANGED", consoles: %i[gba] do
       game_variables :x
       @x = 5
       def bump = @x += 1
@@ -27,7 +27,7 @@ class TestGameCopiesThatDiffered < Minitest::Test
   # `kept` is made a copy, since `bump` could be called before it is read, but `seen` is never
   # above 100, so nothing changes @x in between.
   private def unchanged_between
-    VBlank.game "UNCHANGED", consoles: %i[gba], plain_ruby: :compiled do
+    VBlank.game "UNCHANGED", consoles: %i[gba] do
       game_variables :x
       @x = 5
       def bump = @x += 1
@@ -43,7 +43,7 @@ class TestGameCopiesThatDiffered < Minitest::Test
   # `over` keeps the answer of a test over two game variables; `go_inside` changes one of them
   # before `over` is read again. Ruby's `over` stays true.
   private def joined_test_across_a_call
-    VBlank.game "JOINED", consoles: %i[gba], plain_ruby: :compiled do
+    VBlank.game "JOINED", consoles: %i[gba] do
       game_variables :now, :moved_on
       @now = 1
       @moved_on = 1

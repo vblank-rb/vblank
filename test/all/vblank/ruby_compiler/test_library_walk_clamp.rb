@@ -9,7 +9,7 @@ require "test_helper"
 class TestLibraryWalkClamp < Minitest::Test
   private def warnings_of(&game)
     err = StringIO.new
-    VBlank.build("CLAMPS", console: :gba, plain_ruby: :compiled, out: StringIO.new, err: err, &game)
+    VBlank.build("CLAMPS", console: :gba, out: StringIO.new, err: err, &game)
     err.string
   end
 

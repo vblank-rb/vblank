@@ -13,7 +13,7 @@ module PoolSpritesGames
   # each place in +spawns+ ([x, y] pairs). Its loop waits for the blank, and removes each
   # instance whose x is +removing_x+ when one is given.
   private def enemy_program(spawns:, removing_x: nil)
-    game = VBlank.game("ENEMIES", consoles: [game_console], plain_ruby: :compiled) do
+    game = VBlank.game("ENEMIES", consoles: [game_console]) do
       screen :tiled
       image(:ufo, "#" => :green) { "########\n" * 8 }
       enemies = pool :enemy, x: 0, y: 0, capacity: 8, image: :ufo
@@ -34,7 +34,7 @@ module PoolSpritesGames
   # declared later is in front. A red pool and a green sprite overlap at (44, 44); whichever
   # was declared second is the colour there, on the interpreter and on the console.
   private def overlap_program(pool_first:)
-    game = VBlank.game("OVERLAP", consoles: [game_console], plain_ruby: :compiled) do
+    game = VBlank.game("OVERLAP", consoles: [game_console]) do
       screen :tiled
       image(:red_square, "#" => :red) { "########\n" * 8 }
       image(:green_square, "#" => :green) { "########\n" * 8 }
@@ -84,7 +84,7 @@ class TestPoolSprites < Minitest::Test
   # overlaps? works on an instance (its box is its x/y plus the image's size): an
   # overlapping box registers a hit, a far one does not.
   def test_an_instance_collides_via_its_sprite_box
-    game = VBlank.game("INSTANCEBOX", consoles: [game_console], plain_ruby: :compiled) do
+    game = VBlank.game("INSTANCEBOX", consoles: [game_console]) do
       screen :tiled
       image(:ufo, "#" => :green) { "########\n" * 8 }
       near_hit = 0
@@ -110,7 +110,7 @@ class TestPoolSprites < Minitest::Test
   # on-screen one stays.
   def test_off_screen_test_works_on_an_instance
     past_the_right_edge = VBlank::Console.described(game_console).screen_width + 60
-    game = VBlank.game("OFFSCREEN", consoles: [game_console], plain_ruby: :compiled) do
+    game = VBlank.game("OFFSCREEN", consoles: [game_console]) do
       screen :tiled
       image(:ufo, "#" => :green) { "########\n" * 8 }
       enemies = pool :enemy, x: 0, y: 0, capacity: 8, image: :ufo
@@ -128,7 +128,7 @@ class TestPoolSprites < Minitest::Test
   # A pool declared inside a scene is scene-owned: its sprites show only while that scene
   # is the active state (the same gating scene-owned hardware sprites use).
   def test_a_scene_owned_pool_shows_only_while_its_scene_is_active
-    game = VBlank.game("POOLTEST", consoles: [game_console], plain_ruby: :compiled) do
+    game = VBlank.game("POOLTEST", consoles: [game_console]) do
       screen :tiled
       image(:ufo, "#" => :green) { "########\n" * 8 }
       var :state, 0
@@ -148,7 +148,7 @@ class TestPoolSprites < Minitest::Test
     assert_equal BLACK, on_menu.screen.pixel(52, 52), "the pool's sprites are hidden on the menu scene"
 
     # start on :play (state 1): the pool's sprite shows
-    game_on_play = VBlank.game("POOLTEST", consoles: [game_console], plain_ruby: :compiled) do
+    game_on_play = VBlank.game("POOLTEST", consoles: [game_console]) do
       screen :tiled
       image(:ufo, "#" => :green) { "########\n" * 8 }
       var :state, 1

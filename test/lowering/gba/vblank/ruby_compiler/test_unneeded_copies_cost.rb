@@ -102,7 +102,7 @@ class TestUnneededCopiesCost < Minitest::Test
   private
 
   def emitted_size(&game)
-    built = VBlank.game("COST", consoles: %i[gba], plain_ruby: :compiled) do
+    built = VBlank.game("COST", consoles: %i[gba]) do
       screen :bitmap
       instance_exec(&game)
     end
@@ -112,7 +112,7 @@ class TestUnneededCopiesCost < Minitest::Test
   # The nodes IR::UnneededCopies visits as +game+ is built: each a call of Node#walk_tree_afresh made
   # while the pass runs. The trace changes nothing while setup runs, which the compiler watches.
   def nodes_visited(&game)
-    built = VBlank.game("COST", consoles: %i[gba], plain_ruby: :compiled) do
+    built = VBlank.game("COST", consoles: %i[gba]) do
       screen :bitmap
       instance_exec(&game)
     end

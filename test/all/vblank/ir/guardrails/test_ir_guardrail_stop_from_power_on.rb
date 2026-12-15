@@ -10,7 +10,7 @@ class TestIRGuardrailStopFromPowerOn < Minitest::Test
   def test_an_error_on_every_path_from_power_on_stops_the_build
     err = StringIO.new
     assert_raises(VBlank::BuildError) do
-      VBlank.build("STOPS", console: :gba, plain_ruby: :compiled, out: StringIO.new, err: err) do
+      VBlank.build("STOPS", console: :gba, out: StringIO.new, err: err) do
         n = 0
         game_loop do
           n += 1
@@ -24,7 +24,7 @@ class TestIRGuardrailStopFromPowerOn < Minitest::Test
 
   def test_an_error_on_some_paths_is_a_warning
     err = StringIO.new
-    VBlank.build("STOPS", console: :gba, plain_ruby: :compiled, out: StringIO.new, err: err) do
+    VBlank.build("STOPS", console: :gba, out: StringIO.new, err: err) do
       n = 0
       game_loop do
         n += 1
@@ -38,7 +38,7 @@ class TestIRGuardrailStopFromPowerOn < Minitest::Test
   # A divide under a test that says the divisor is not 0 can never stop for it, so it is not warned of.
   def test_a_divide_under_a_test_that_the_divisor_is_not_zero_is_not_warned_of
     err = StringIO.new
-    VBlank.build("GUARDED", console: :gba, plain_ruby: :compiled, out: StringIO.new, err: err) do
+    VBlank.build("GUARDED", console: :gba, out: StringIO.new, err: err) do
       across = 3
       share = 0
       game_loop do
@@ -86,7 +86,7 @@ class TestIRGuardrailStopFromPowerOn < Minitest::Test
   # The other side of `across > 0` is "0 or below", which says nothing of the divisor being 0.
   def test_a_divide_on_the_other_side_of_a_test_that_the_divisor_is_above_zero_is_still_warned_of
     err = StringIO.new
-    VBlank.build("OTHER", console: :gba, plain_ruby: :compiled, out: StringIO.new, err: err) do
+    VBlank.build("OTHER", console: :gba, out: StringIO.new, err: err) do
       across = 3
       share = 0
       game_loop do
@@ -103,7 +103,7 @@ class TestIRGuardrailStopFromPowerOn < Minitest::Test
 
   def test_a_divide_after_the_divisor_changes_under_its_test_is_still_warned_of
     err = StringIO.new
-    VBlank.build("CHANGED", console: :gba, plain_ruby: :compiled, out: StringIO.new, err: err) do
+    VBlank.build("CHANGED", console: :gba, out: StringIO.new, err: err) do
       across = 3
       share = 0
       game_loop do
@@ -119,7 +119,7 @@ class TestIRGuardrailStopFromPowerOn < Minitest::Test
 
   def test_a_divide_under_a_test_of_something_else_is_still_warned_of
     err = StringIO.new
-    VBlank.build("UNGUARDED", console: :gba, plain_ruby: :compiled, out: StringIO.new, err: err) do
+    VBlank.build("UNGUARDED", console: :gba, out: StringIO.new, err: err) do
       across = 3
       other = 3
       share = 0
@@ -178,7 +178,7 @@ class TestIRGuardrailStopFromPowerOn < Minitest::Test
   def test_an_error_after_a_test_whose_sides_finish_stops_the_build
     err = StringIO.new
     assert_raises(VBlank::BuildError) do
-      VBlank.build("STOPS", console: :gba, plain_ruby: :compiled, out: StringIO.new, err: err) do
+      VBlank.build("STOPS", console: :gba, out: StringIO.new, err: err) do
         n = 0
         m = 0
         game_loop do
@@ -215,14 +215,14 @@ class TestIRGuardrailStopFromPowerOn < Minitest::Test
 
   def assert_warned(&game)
     err = StringIO.new
-    VBlank.build("STOPS", console: :gba, plain_ruby: :compiled, out: StringIO.new, err: err, &game)
+    VBlank.build("STOPS", console: :gba, out: StringIO.new, err: err, &game)
     assert_match(/can stop as it plays/, err.string)
     assert_match(/never reached \(RuntimeError\)/, err.string)
   end
 
   private def build_warnings_of(&game)
     err = StringIO.new
-    VBlank.build("ABOVE", console: :gba, plain_ruby: :compiled, out: StringIO.new, err: err, &game)
+    VBlank.build("ABOVE", console: :gba, out: StringIO.new, err: err, &game)
     err.string
   end
 end

@@ -31,7 +31,7 @@ end
 # `@pool.each(&:remove)` in a method of a part, a pool kept in an ivar.
 class TestPoolEachSymbolInAPart < Minitest::Test
   private def played(passes, &game)
-    built = VBlank.game("EACHPART", consoles: [game_console], plain_ruby: :compiled, &game)
+    built = VBlank.game("EACHPART", consoles: [game_console], &game)
     game_player.run(built.program(console: game_console), frames: passes)
   end
 

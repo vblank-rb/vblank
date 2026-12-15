@@ -7,7 +7,7 @@ require "library_walk_packs"
 # light's readers name them.
 class TestLightNumberWritten < Minitest::Test
   private def light_game
-    VBlank.game("LIGHT", consoles: %i[gba], plain_ruby: :compiled) do
+    VBlank.game("LIGHT", consoles: %i[gba]) do
       screen :tiled
       image(:white_tile, "#" => :white) { (["#" * 8] * 8).join("\n") }
       tiles :set, "#" => :white_tile
@@ -38,7 +38,7 @@ class TestLightNumberWritten < Minitest::Test
   end
 
   def test_a_verb_of_the_library_writes_known_numbers_to_a_light
-    game = VBlank.game("LIGHT", consoles: %i[gba], plain_ruby: :compiled) do
+    game = VBlank.game("LIGHT", consoles: %i[gba]) do
       uses LibraryWalkPacks::WritesLightNumbers
       screen :tiled
       image(:white_tile, "#" => :white) { (["#" * 8] * 8).join("\n") }

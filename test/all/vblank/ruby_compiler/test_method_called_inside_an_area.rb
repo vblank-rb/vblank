@@ -62,7 +62,7 @@ end
 # The method of AreaPainter called inside an area, and outside any, by game code the compiler reads.
 class TestMethodCalledInsideAnArea < Minitest::Test
   private def game_calling_paint(inside_an_area:)
-    game = VBlank.game("AREAPAINT", consoles: [game_console], plain_ruby: :compiled) do
+    game = VBlank.game("AREAPAINT", consoles: [game_console]) do
       screen :bitmap
       painter = AreaPainter.new(self)
       game_loop do

@@ -101,7 +101,7 @@ module Dive
   # is always worth it.
   BREATH = 6
 
-  GAME = VBlank.game("DIVE", consoles: %i[gba], plain_ruby: :compiled) do
+  GAME = VBlank.game("DIVE", consoles: %i[gba]) do
     screen :tiled
 
     # The stack, back to front. One line saying what is in front of what, for a picture

@@ -117,7 +117,7 @@ module Meadow
   BUTTERFLY_OFF_X = 22
   BUTTERFLY_OFF_Y = -14
 
-  GAME = VBlank.game("MEADOW", consoles: %i[gba], plain_ruby: :compiled) do
+  GAME = VBlank.game("MEADOW", consoles: %i[gba]) do
     screen :tiled
 
     # The picture, back to front. Naming the layers is what lets the door say where its
@@ -307,7 +307,6 @@ module Meadow
     room = 0 # 0 is the cabin, 1 the meadow — the map number show_map takes
     in_door = false # true from the hero stepping into a door until the room is swapped
     company.show room # the sprites are drawn before the first pass, so say it here as well
-
 
     # The room's name, in the corner. Each room's scene holds its words, which show while that room is up.
     scene :cabin do

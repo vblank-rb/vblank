@@ -19,7 +19,7 @@ end
 # `pool.each(&:remove)` takes each thing out, as the block `{ |thing| thing.remove }` does.
 class TestPoolEachGivenASymbolBlock < Minitest::Test
   def test_each_with_a_symbol_block_removes_every_thing
-    built = VBlank.game("REFILL", consoles: [game_console], plain_ruby: :compiled) do
+    built = VBlank.game("REFILL", consoles: [game_console]) do
       group = GuardGroup.new(self)
       left = 0
       pass = 0
@@ -36,7 +36,7 @@ class TestPoolEachGivenASymbolBlock < Minitest::Test
   end
 
   def test_each_with_a_symbol_block_while_the_game_is_set_up
-    built = VBlank.game("REFILLUP", consoles: [game_console], plain_ruby: :compiled) do
+    built = VBlank.game("REFILLUP", consoles: [game_console]) do
       group = GuardGroup.new(self)
       group.refill(3)
       group.refill(2)
@@ -50,7 +50,7 @@ class TestPoolEachGivenASymbolBlock < Minitest::Test
 
   def test_each_with_no_block_is_refused_naming_its_line
     error = assert_raises(VBlank::RubyCompiler::Refused) do
-      VBlank.game("NOBLOCK", consoles: [game_console], plain_ruby: :compiled) do
+      VBlank.game("NOBLOCK", consoles: [game_console]) do
         guards = pool :guard, x: 0, capacity: 2
         guards.each
         game_loop { wait_vblank }

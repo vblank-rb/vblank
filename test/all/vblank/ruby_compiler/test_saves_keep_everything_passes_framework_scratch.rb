@@ -26,7 +26,7 @@ class TestSavesKeepEverythingPassesFrameworkScratch < Minitest::Test
   end
 
   def test_a_redraw_on_change_picture_is_not_asked_to_be_kept
-    game = VBlank.game("PICSAVE", consoles: [game_console], plain_ruby: :compiled) do
+    game = VBlank.game("PICSAVE", consoles: [game_console]) do
       screen :bitmap
       clear_screen :black
       pass = 0

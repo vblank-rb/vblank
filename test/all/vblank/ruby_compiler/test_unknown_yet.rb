@@ -225,7 +225,7 @@ class TestUnknownYet < Minitest::Test
   # once, as Ruby changes it.
   def test_a_part_of_a_scene_the_build_does_not_know_yet
     made = []
-    game = VBlank.game("WORDS", consoles: %i[gba gbc snes genesis ps1 dos], plain_ruby: :compiled) do
+    game = VBlank.game("WORDS", consoles: %i[gba gbc snes genesis ps1 dos]) do
       screen :tiled
       state = 0
       m = 0
@@ -256,7 +256,7 @@ class TestUnknownYet < Minitest::Test
   # (test_text_made_once_in_a_scene.rb), so this one only counts.
   def test_a_part_kept_in_a_local_by_or_equals_in_a_scene
     made = []
-    game = VBlank.game("WORDS", consoles: %i[gba], plain_ruby: :compiled) do
+    game = VBlank.game("WORDS", consoles: %i[gba]) do
       state = 0
       m = 0
       n = 0

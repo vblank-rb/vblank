@@ -33,7 +33,7 @@ module SharedPlaceCostGames
   # The same shape, its copies the compiler's: each routine draws a number on the screen, which the
   # build works out a digit at a time in three copies of its own.
   def self.compiled_temporaries(console)
-    VBlank.game("MADE COPIES", consoles: [console], plain_ruby: :compiled) do
+    VBlank.game("MADE COPIES", consoles: [console]) do
       screen :bitmap
       @a = 120
       @b = 45

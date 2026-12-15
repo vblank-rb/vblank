@@ -165,7 +165,7 @@ class TestNilFieldsCost < Minitest::Test
   end
 
   def emitted_size(&game)
-    built = VBlank.game("COST", consoles: %i[gba], plain_ruby: :compiled) do
+    built = VBlank.game("COST", consoles: %i[gba]) do
       screen :bitmap
       instance_exec(&game)
     end

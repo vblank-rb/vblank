@@ -35,7 +35,7 @@ class TestTiledCollisionCost < Minitest::Test
   private def game(movers:, pillars:)
     map = room_map(pillars)
     VBlank.build("COLL", console: :gba, code: "BCOL", maker: "01", validate: false,
-                  out: StringIO.new, err: StringIO.new, plain_ruby: :compiled) do
+                  out: StringIO.new, err: StringIO.new) do
       screen :tiled
       image :brick, width: 8, height: 8, data: Array.new(64, VBlank::Graphics::Color.rgb(20, 10, 5))
       image :floor, width: 8, height: 8, data: Array.new(64, VBlank::Graphics::Color.rgb(5, 5, 10))
@@ -87,7 +87,7 @@ class TestTiledCollisionCost < Minitest::Test
   # and every instance is checked, sharing the one routine a hand-declared sprite uses.
   private def pooled_game(movers)
     map = room_map(60)
-    VBlank.game("POOLROOM", consoles: %i[gba], plain_ruby: :compiled) do
+    VBlank.game("POOLROOM", consoles: %i[gba]) do
       screen :tiled
       image :brick, width: 8, height: 8, data: Array.new(64, VBlank::Graphics::Color.rgb(20, 10, 5))
       image :floor, width: 8, height: 8, data: Array.new(64, VBlank::Graphics::Color.rgb(5, 5, 10))
@@ -131,7 +131,7 @@ class TestTiledCollisionCost < Minitest::Test
   # the case that never fit before, so it was never run on hardware at all.
   def test_several_movers_in_a_busy_room_agree_on_both_backends
     map = room_map(60)
-    program = VBlank.game("BUSYROOM", consoles: %i[gba], plain_ruby: :compiled) do
+    program = VBlank.game("BUSYROOM", consoles: %i[gba]) do
       screen :tiled
       image :brick, width: 8, height: 8, data: Array.new(64, VBlank::Graphics::Color.rgb(20, 10, 5))
       image :floor, width: 8, height: 8, data: Array.new(64, VBlank::Graphics::Color.rgb(5, 5, 10))

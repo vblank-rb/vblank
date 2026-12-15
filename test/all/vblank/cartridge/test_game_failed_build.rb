@@ -10,7 +10,7 @@ class TestGameFailedBuild < Minitest::Test
   # A game that writes a line to +log+ each time it is built, and whose per-frame code the compiler
   # refuses. (The game's block is copied for the build, so a file is what counts the builds.)
   private def refused_game(log)
-    VBlank.game("FAILS", consoles: [game_console], plain_ruby: :compiled) do
+    VBlank.game("FAILS", consoles: [game_console]) do
       File.write(log, "built\n", mode: "a")
       n = 0
       game_loop { n = n.frozen_thing_nobody_has }

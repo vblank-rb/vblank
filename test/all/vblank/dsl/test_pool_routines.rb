@@ -19,7 +19,7 @@ class TestPoolRoutines < Minitest::Test
   include Differential
 
   private def program_with(&)
-    VBlank.game("POOLFUNC", consoles: [game_console], plain_ruby: :compiled, &).program(console: game_console)
+    VBlank.game("POOLFUNC", consoles: [game_console], &).program(console: game_console)
   end
 
   # --- the routine reaches its instance ---

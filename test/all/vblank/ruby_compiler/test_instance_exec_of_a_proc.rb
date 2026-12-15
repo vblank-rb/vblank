@@ -30,7 +30,7 @@ class TestInstanceExecOfAProc < Minitest::Test
 
   # The Proc's `self` is the game, so a verb written without a receiver is the game's.
   def test_a_proc_that_calls_a_verb_of_the_game
-    game = VBlank.game("EXEC", consoles: [game_console], plain_ruby: :compiled) do
+    game = VBlank.game("EXEC", consoles: [game_console]) do
       screen :bitmap
       seen = var(:seen, 0)
       body = proc { |by| seen.store!(seen + by) }

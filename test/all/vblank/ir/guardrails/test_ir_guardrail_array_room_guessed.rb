@@ -10,7 +10,7 @@ require "stringio"
 class TestIRGuardrailArrayRoomGuessed < Minitest::Test
   private def build_warnings(&game)
     err = StringIO.new
-    VBlank.build("ROOMS", console: :gba, plain_ruby: :compiled, out: StringIO.new, err: err, &game)
+    VBlank.build("ROOMS", console: :gba, out: StringIO.new, err: err, &game)
     err.string
   end
 

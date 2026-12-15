@@ -36,7 +36,7 @@ class TestGBCHalfDivideCost < Minitest::Test
   TAPE
 
   private def loop_game(kind)
-    VBlank.game("DIVIDES", consoles: %i[gbc], plain_ruby: :compiled) do
+    VBlank.game("DIVIDES", consoles: %i[gbc]) do
       screen :bitmap
       acc = var :acc, 0
       game_loop do

@@ -133,7 +133,7 @@ class TestRubyObjectsAPass < Minitest::Test
   # Forty sprites on one row of a Super Nintendo's screen, which shows thirty-two pieces a line: the
   # rest are left out of each line they cross (rg_mark_slices_left_out), every pass, as they move.
   private def sprites_over_the_line_limit
-    game = VBlank.game("SPRITELINE", consoles: %i[gba snes], plain_ruby: :compiled) do
+    game = VBlank.game("SPRITELINE", consoles: %i[gba snes]) do
       screen :tiled
       image(:dot, "#" => :white, "." => :red) { (["#.#.#.#."] * 8).join("\n") }
       dots = Array.new(40) { |at| sprite :"dot#{at}", image: :dot, at: [at * 6, 50] }

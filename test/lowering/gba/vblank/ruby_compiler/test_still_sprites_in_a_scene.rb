@@ -13,7 +13,7 @@ class TestStillSpritesInAScene < Minitest::Test
   YELLOW = VBlank::Graphics::Color.rgb(31, 31, 0)
 
   private def sizes_of(&game)
-    program = VBlank.game("STILL", consoles: %i[gba], plain_ruby: :compiled, &game).program(console: :gba)
+    program = VBlank.game("STILL", consoles: %i[gba], &game).program(console: :gba)
     assemble_rom(program, name: "STILL").built.placement.sizes
   end
 

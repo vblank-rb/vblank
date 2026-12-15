@@ -73,7 +73,7 @@ class TestScenePartsCartridge < Minitest::Test
 
   # A title, then a scene with a background and a sprite of its own from the game loop's fifth pass, and the title again.
   private def cartridge
-    VBlank.game("SCNPARTS", consoles: %i[gba], plain_ruby: :compiled) do
+    VBlank.game("SCNPARTS", consoles: %i[gba]) do
       screen :tiled
       image(:block, "#" => :red) { "########\n" * 8 }
       image(:floor, "#" => :blue) { "########\n" * 8 }
@@ -103,7 +103,7 @@ class TestScenePartsCartridge < Minitest::Test
   # Sprite tiles loaded as the game starts are still the set's when the scene that declared it comes up, after another whose
   # sprites were copied in before it.
   def test_sprite_tiles_loaded_in_initialize_are_there_when_the_scene_comes_up
-    rom = VBlank.game("SCNTILES", consoles: %i[gba], plain_ruby: :compiled) do
+    rom = VBlank.game("SCNTILES", consoles: %i[gba]) do
       screen :tiled
       colors :ink, %i[transparent red]
       %i[blue green white yellow].each { |color| image(color, "#" => color) { "########\n" * 8 } }

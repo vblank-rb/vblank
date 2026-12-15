@@ -26,7 +26,7 @@ module LayersGames
   # The same, built as a compiled game: a sprite moved or resized in the game is walked, and a
   # raw Builder cannot play that.
   private def compiled_program(&block)
-    VBlank.game("LAYERS", consoles: [game_console], plain_ruby: :compiled, &block)
+    VBlank.game("LAYERS", consoles: [game_console], &block)
           .program(console: game_console, variant: VBlank::Testing.variant)
   end
 

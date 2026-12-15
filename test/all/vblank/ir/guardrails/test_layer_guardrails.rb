@@ -261,7 +261,7 @@ class TestLayerGuardrails < Minitest::Test
   # `pulse` resizes and `camera_follows` moves the sprite it is given, which a raw Builder cannot
   # play, so these two are compiled games, written out.
   def test_pulse_still_works_inside_a_layer
-    program = VBlank.game("LAYERPULSE", consoles: [game_console], plain_ruby: :compiled) do
+    program = VBlank.game("LAYERPULSE", consoles: [game_console]) do
       screen :tiled
       image(:red_guy, "#" => :red) { (["#" * 8] * 8).join("\n") }
       image(:tile, "#" => :green) { (["#" * 8] * 8).join("\n") }
@@ -280,7 +280,7 @@ class TestLayerGuardrails < Minitest::Test
   end
 
   def test_camera_follows_still_works_inside_a_layer
-    program = VBlank.game("LAYERFOLLOW", consoles: [game_console], plain_ruby: :compiled) do
+    program = VBlank.game("LAYERFOLLOW", consoles: [game_console]) do
       screen :tiled
       image(:red_guy, "#" => :red) { (["#" * 8] * 8).join("\n") }
       image(:tile, "#" => :green) { (["#" * 8] * 8).join("\n") }

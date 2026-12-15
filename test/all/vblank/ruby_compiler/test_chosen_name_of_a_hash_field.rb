@@ -47,7 +47,7 @@ end
 # `tally_ratios_kill`, the name a test or a profile reads it by.
 class TestChosenNameOfAHashField < Minitest::Test
   def test_each_entry_is_named_after_the_chosen_name_and_its_key
-    built = VBlank.game("RATIOS", consoles: [game_console], plain_ruby: :compiled) do
+    built = VBlank.game("RATIOS", consoles: [game_console]) do
       screen :bitmap
       summary = FloorEndRatios.new
       game_loop { summary.count(3) }
@@ -59,7 +59,7 @@ class TestChosenNameOfAHashField < Minitest::Test
 
   def test_an_entry_named_like_another_variable_is_refused
     error = assert_raises(VBlank::DSL::Refused) do
-      VBlank.game("CLASH", consoles: [game_console], plain_ruby: :compiled) do
+      VBlank.game("CLASH", consoles: [game_console]) do
         screen :bitmap
         var :tally_ratios_kill, 0
         summary = FloorEndRatios.new
@@ -72,7 +72,7 @@ class TestChosenNameOfAHashField < Minitest::Test
 
   def test_a_local_made_before_the_entry_is_refused
     assert_raises(VBlank::DSL::Refused) do
-      VBlank.game("CLASHB", consoles: [game_console], plain_ruby: :compiled) do
+      VBlank.game("CLASHB", consoles: [game_console]) do
         screen :bitmap
         tally_ratios_kill = 0
         summary = FloorEndRatios.new
@@ -86,7 +86,7 @@ class TestChosenNameOfAHashField < Minitest::Test
 
   def test_a_local_made_after_the_entry_is_refused
     assert_raises(VBlank::DSL::Refused) do
-      VBlank.game("CLASHC", consoles: [game_console], plain_ruby: :compiled) do
+      VBlank.game("CLASHC", consoles: [game_console]) do
         screen :bitmap
         summary = FloorEndRatios.new
         tally_ratios_kill = 0
@@ -100,7 +100,7 @@ class TestChosenNameOfAHashField < Minitest::Test
 
   def test_two_hashes_whose_entries_make_one_name_are_refused
     error = assert_raises(VBlank::DSL::Refused) do
-      VBlank.game("CLASHD", consoles: [game_console], plain_ruby: :compiled) do
+      VBlank.game("CLASHD", consoles: [game_console]) do
         screen :bitmap
         keys = FloorEndKeys.new
         side = FloorEndSideKeys.new
@@ -115,7 +115,7 @@ class TestChosenNameOfAHashField < Minitest::Test
   end
 
   def test_a_hash_field_marked_unsaved_keeps_nothing_in_a_save
-    built = VBlank.game("SCRATCH", consoles: [game_console], plain_ruby: :compiled) do
+    built = VBlank.game("SCRATCH", consoles: [game_console]) do
       screen :bitmap
       hearts = var :hearts, 3
       save_data(:file) { keep hearts }

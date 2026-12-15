@@ -7,7 +7,7 @@ require "test_helper"
 # thing's `method_missing` hands over the field.
 class TestPoolFieldNamedAsAPrivateMethod < Minitest::Test
   private def played(passes, &game)
-    built = VBlank.game("PRIVATEFIELD", consoles: [game_console], plain_ruby: :compiled, &game)
+    built = VBlank.game("PRIVATEFIELD", consoles: [game_console], &game)
     game_player.run(built.program(console: game_console), frames: passes)
   end
 

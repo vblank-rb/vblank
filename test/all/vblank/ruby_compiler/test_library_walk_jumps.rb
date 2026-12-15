@@ -10,7 +10,7 @@ require "library_walk_packs"
 class TestLibraryWalkJumps < Minitest::Test
   def test_next_under_a_test_the_game_works_out_is_refused
     error = assert_raises(VBlank::RubyCompiler::Refused) do
-      VBlank.game("NEXTS", consoles: [game_console], plain_ruby: :compiled) do
+      VBlank.game("NEXTS", consoles: [game_console]) do
         uses LibraryWalkPacks::NextUnderPlayedTest
         screen :bitmap
         count = 0
@@ -27,7 +27,7 @@ class TestLibraryWalkJumps < Minitest::Test
 
   def test_break_under_a_test_the_game_works_out_is_refused
     error = assert_raises(VBlank::RubyCompiler::Refused) do
-      VBlank.game("BREAKS", consoles: [game_console], plain_ruby: :compiled) do
+      VBlank.game("BREAKS", consoles: [game_console]) do
         uses LibraryWalkPacks::BreakUnderPlayedTest
         screen :bitmap
         count = 0
@@ -43,7 +43,7 @@ class TestLibraryWalkJumps < Minitest::Test
   end
 
   def test_next_under_a_test_setup_settled_leaves_the_round
-    game = VBlank.game("KNOWN", consoles: [game_console], plain_ruby: :compiled) do
+    game = VBlank.game("KNOWN", consoles: [game_console]) do
       uses LibraryWalkPacks::NextUnderKnownTest
       screen :bitmap
       count = 0

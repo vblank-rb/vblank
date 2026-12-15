@@ -23,7 +23,7 @@ class TestRoutineStatementsOfMethods < Minitest::Test
   private def line_of(text) = File.readlines(__FILE__).index { |line| line.include?(text) && !line.include?("line_of") } + 1
 
   private def loop_sources
-    game = VBlank.game "STATEMENTS", consoles: %i[gba], plain_ruby: :compiled do
+    game = VBlank.game "STATEMENTS", consoles: %i[gba] do
       screen :bitmap
       part = StatementMapPart.new
       game_loop { part.update }

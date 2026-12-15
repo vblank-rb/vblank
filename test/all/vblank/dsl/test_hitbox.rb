@@ -35,7 +35,7 @@ class TestHitbox < Minitest::Test
   # (1 if they collided). Both get the same +hitbox+ so the box rule under test is what
   # decides it.
   private def collided?(ax, bx, hitbox: nil)
-    b = VBlank.game("CONVERTED", consoles: [game_console], plain_ruby: :compiled) do
+    b = VBlank.game("CONVERTED", consoles: [game_console]) do
       screen :bitmap
       clear_screen :black
       image(:dot, "." => :transparent, "#" => :white) { DOT_ART }
@@ -103,7 +103,7 @@ class TestHitbox < Minitest::Test
   # A posed/animated sprite holds one collision box across its frames: the union of
   # every pose's visible pixels, so the box doesn't jitter as the picture changes.
   def test_a_posed_sprites_box_is_the_union_of_its_poses
-    b = VBlank.game("CONVERTED", consoles: [game_console], plain_ruby: :compiled) do
+    b = VBlank.game("CONVERTED", consoles: [game_console]) do
       screen :bitmap
       clear_screen :black
       image(:wide, "." => :transparent, "#" => :white) { "########\n########" } # visible full width

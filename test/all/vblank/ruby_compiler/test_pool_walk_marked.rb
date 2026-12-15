@@ -6,7 +6,7 @@ require "test_helper"
 # one. The walk written in a game is marked as the walk run while building is.
 class TestPoolWalkMarked < Minitest::Test
   private def walks_of(&game)
-    program = VBlank.game("WALKMARK", consoles: %i[gba], plain_ruby: :compiled, &game).program(console: :gba)
+    program = VBlank.game("WALKMARK", consoles: %i[gba], &game).program(console: :gba)
     program.walk.filter_map { |node| node.pool_walk if node.kind == :repeat }
   end
 

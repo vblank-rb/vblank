@@ -7,7 +7,7 @@ require "test_helper"
 # builds a game again where a first build did not know one).
 class TestChosenStarts < Minitest::Test
   private def started(**starts)
-    VBlank.game("STARTS", consoles: [VBlank::Testing.console], plain_ruby: :compiled) do
+    VBlank.game("STARTS", consoles: [VBlank::Testing.console]) do
       screen :bitmap
       mode = :title
       steps = 0

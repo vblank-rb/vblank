@@ -39,7 +39,7 @@ class TestSceneColorsInTheGap < Minitest::Test
   SCREEN_OFF = 0x80
 
   private def rom(things_sorted)
-    built = VBlank.game "GAPCOLORS", consoles: %i[gba], plain_ruby: :compiled do
+    built = VBlank.game "GAPCOLORS", consoles: %i[gba] do
       screen :tiled
       %w[a b].each do |prefix|
         15.times do |at|

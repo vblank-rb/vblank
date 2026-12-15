@@ -11,7 +11,7 @@ end
 # `can_move?` against the background's solid tiles, as a pool's thing does.
 class TestDrawnArrayBlockedBy < Minitest::Test
   private def game_with_a_wall(&)
-    VBlank.game("BLOCKED", consoles: [game_console], plain_ruby: :compiled, &)
+    VBlank.game("BLOCKED", consoles: [game_console], &)
   end
 
   def test_things_stop_against_a_wall_of_the_background

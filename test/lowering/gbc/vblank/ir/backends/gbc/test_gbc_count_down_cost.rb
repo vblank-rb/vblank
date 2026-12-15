@@ -28,7 +28,7 @@ class TestGBCCountDownCost < Minitest::Test
   TAPE
 
   private def loop_game(turns)
-    VBlank.game("COUNTS", consoles: %i[gbc], plain_ruby: :compiled) do
+    VBlank.game("COUNTS", consoles: %i[gbc]) do
       screen :bitmap
       acc = var :acc, 0
       game_loop do

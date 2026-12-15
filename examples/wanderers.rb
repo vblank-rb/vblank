@@ -119,7 +119,7 @@ module Wanderers
     ........
   ART
 
-  GAME = VBlank.game("WANDERERS", consoles: %i[gba gbc snes genesis ps1], plain_ruby: :compiled,
+  GAME = VBlank.game("WANDERERS", consoles: %i[gba gbc snes genesis ps1],
                                   players: { computer: 1..MAX_SEATS, snes: 1..MAX_SEATS,
                                              genesis: 1..MAX_SEATS, ps1: 1..MAX_SEATS, else: 1 }) do
     screen :tiled # a background for the meadow, and the console's own sprites for the walkers

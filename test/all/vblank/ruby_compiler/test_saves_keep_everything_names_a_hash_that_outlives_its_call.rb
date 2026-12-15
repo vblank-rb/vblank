@@ -24,7 +24,7 @@ class TestSavesKeepEverythingNamesAHashThatOutlivesItsCall < Minitest::Test
 
   def test_a_hash_a_call_keeps_in_a_field_is_named_with_its_file_and_line
     error = assert_raises(ArgumentError) do
-      VBlank.game("PURSE", consoles: [game_console], plain_ruby: :compiled) do
+      VBlank.game("PURSE", consoles: [game_console]) do
         screen :bitmap
         total = passes = 0
         purse = Purse.new

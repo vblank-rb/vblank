@@ -110,7 +110,7 @@ class TestPlacesSearchCost < Minitest::Test
 
   # The times a Binding is asked whether it has a local while +game+ is built.
   def locals_asked(&game)
-    built = VBlank.game("COST", consoles: %i[gba], plain_ruby: :compiled) do
+    built = VBlank.game("COST", consoles: %i[gba]) do
       screen :bitmap
       instance_exec(&game)
     end

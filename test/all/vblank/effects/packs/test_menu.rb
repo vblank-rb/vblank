@@ -59,7 +59,7 @@ class TestMenu < Minitest::Test
   HELD_REPEAT = VBlank::Effects::Packs::Menus::HELD_REPEAT_FRAMES
 
   private def build_program(&block)
-    VBlank.game("MENU", consoles: [game_console], plain_ruby: :compiled, &block).checked_program(err: nil, console: game_console)
+    VBlank.game("MENU", consoles: [game_console], &block).checked_program(err: nil, console: game_console)
   end
 
   # Run a program, feeding it a fresh set of held buttons each frame.
@@ -851,7 +851,7 @@ class TestMenu < Minitest::Test
   end
 
   def test_a_number_changed_by_a_menu_row_is_a_variable
-    game = VBlank.game("MENUROW", consoles: [game_console], plain_ruby: :compiled) do
+    game = VBlank.game("MENUROW", consoles: [game_console]) do
       picked = 0
       game_loop { menu(:main, at: [40, 40], press: :a) { |rows| rows.item("GO") { picked = 7 } } }
     end
@@ -863,7 +863,7 @@ class TestMenu < Minitest::Test
   end
 
   def test_a_flag_on_a_menu_is_a_test
-    game = VBlank.game("MENUFLAG", consoles: [game_console], plain_ruby: :compiled) do
+    game = VBlank.game("MENUFLAG", consoles: [game_console]) do
       game_loop do
         rows = menu(:main, at: [40, 40]) { |row| row.item("GO") { wait_vblank } }
         wait_vblank if rows.moved

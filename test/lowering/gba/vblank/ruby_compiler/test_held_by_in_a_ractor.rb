@@ -25,7 +25,7 @@ class TestHeldByInARactor < Minitest::Test
     in_main = build_game
     in_ractor, calls = Ractor.new do
       Ractor.current[:counting_autoload] = true
-      rom = VBlank.build("HELDBYRACTOR", console: :gba, plain_ruby: :compiled, out: StringIO.new, err: StringIO.new) do
+      rom = VBlank.build("HELDBYRACTOR", console: :gba, out: StringIO.new, err: StringIO.new) do
         total = 0
         table = [1].map { TestHeldByInARactor::HELD_BY_RACTOR_TABLE }.find { true }
         second = [3].map { 4 }.find { true }
@@ -39,7 +39,7 @@ class TestHeldByInARactor < Minitest::Test
   end
 
   private def build_game
-    VBlank.build("HELDBYRACTOR", console: :gba, plain_ruby: :compiled, out: StringIO.new, err: StringIO.new) do
+    VBlank.build("HELDBYRACTOR", console: :gba, out: StringIO.new, err: StringIO.new) do
       total = 0
       table = [1].map { TestHeldByInARactor::HELD_BY_RACTOR_TABLE }.find { true }
       second = [3].map { 4 }.find { true }

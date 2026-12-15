@@ -7,7 +7,7 @@ require "stringio"
 # added to, fractions and nil beside numbers, against the interpreter's answer.
 class TestKeptArraysCartridge < Minitest::Test
   def test_a_cartridge_answers_what_the_interpreter_does
-    rom = VBlank.build("KEPT", console: :gba, plain_ruby: :compiled, out: StringIO.new, err: StringIO.new) do
+    rom = VBlank.build("KEPT", console: :gba, out: StringIO.new, err: StringIO.new) do
       screen :bitmap
       front = [0] * 8
       back = [0] * 8

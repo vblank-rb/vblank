@@ -81,7 +81,6 @@ class TestVariableNamesCost < Minitest::Test
       end
     end
 
-
     assert_operator many, :<=, few * 2.5, "the build tried #{few} names for 16 calls and #{many} for 32"
   end
 
@@ -90,7 +89,7 @@ class TestVariableNamesCost < Minitest::Test
   # The names Builder#free_variable_name tries while +game+ is built: each a Symbol it makes and
   # looks up in the builder's names.
   def names_tried(&game)
-    built = VBlank.game("COST", consoles: %i[gba], plain_ruby: :compiled) do
+    built = VBlank.game("COST", consoles: %i[gba]) do
       screen :bitmap
       instance_exec(&game)
     end

@@ -11,7 +11,7 @@ class TestHiddenCopyPoseRange < Minitest::Test
 
   # The copy is a pose, 1, until a pass adds 6 to it: 7 names none, so the sprite keeps its pose.
   def test_a_pick_rewritten_by_a_step_under_a_test_keeps_its_range_check
-    game = VBlank.game("POSE RANGE", consoles: %i[gba], plain_ruby: :compiled) do
+    game = VBlank.game("POSE RANGE", consoles: %i[gba]) do
       screen :tiled
       image(:dot, "#" => :white) { "#{'#' * 8}\n" * 8 }
       image(:bar, "#" => :white) { "#{'#' * 8}\n" * 8 }
@@ -32,7 +32,7 @@ class TestHiddenCopyPoseRange < Minitest::Test
 
   # Six sprites facing a pose picked by `blink[step]`, two poses, from a table of +entries+.
   private def pose_game(entries)
-    VBlank.game("POSE PARAMETER", consoles: %i[gba], plain_ruby: :compiled) do
+    VBlank.game("POSE PARAMETER", consoles: %i[gba]) do
       screen :tiled
       image(:dot, "#" => :white) { "#{'#' * 8}\n" * 8 }
       image(:bar, "#" => :white) { "#{'#' * 8}\n" * 8 }
@@ -103,7 +103,7 @@ class TestHiddenCopyPoseRange < Minitest::Test
     count = 0
     trace = TracePoint.new(:call) { |point| count += 1 if point.method_id == :walk_tree_afresh }
     trace.enable do
-      VBlank.game("POSE PICKS", consoles: %i[gba], plain_ruby: :compiled) do
+      VBlank.game("POSE PICKS", consoles: %i[gba]) do
         screen :tiled
         image(:dot, "#" => :white) { "#{'#' * 8}\n" * 8 }
         image(:bar, "#" => :white) { "#{'#' * 8}\n" * 8 }

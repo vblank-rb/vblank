@@ -9,7 +9,7 @@ class TestFixedSprite < Minitest::Test
   WHITE = VBlank::Graphics::Color.resolve(:white)
 
   private def program(&block)
-    VBlank.game("FIXEDSPRITE", consoles: [game_console], plain_ruby: :compiled, &block)
+    VBlank.game("FIXEDSPRITE", consoles: [game_console], &block)
           .program(console: game_console, variant: VBlank::Testing.variant)
   end
 

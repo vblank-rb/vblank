@@ -61,7 +61,7 @@ module SpriteOverPictureGames
   # The halves sprite over a field painted every pass, told +change+ (a block given the sprite)
   # once, before the loop: a turn or a size.
   private def changed_program(tear_free: false, &change)
-    VBlank.game("OVERPIC", consoles: [game_console], plain_ruby: :compiled) do
+    VBlank.game("OVERPIC", consoles: [game_console]) do
       tear_free ? screen(:bitmap, tear_free: true) : screen(:bitmap)
       image(:halves, "R" => :red, "B" => :blue) { HALVES }
       gun = sprite :halves, at: HALVES_AT, over_picture: true

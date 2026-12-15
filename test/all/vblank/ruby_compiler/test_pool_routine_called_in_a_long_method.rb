@@ -119,7 +119,7 @@ end
 # A routine of a pool called from a long method, that is called from another routine of the pool.
 class TestPoolRoutineCalledInALongMethod < Minitest::Test
   def test_a_long_method_called_by_a_pool_routine_may_call_another
-    built = VBlank.game("GUARDS", consoles: [game_console], plain_ruby: :compiled) do
+    built = VBlank.game("GUARDS", consoles: [game_console]) do
       thinker = GuardThinker.new(build: self)
       tried = 0
       guards = pool :guard, x: 0, capacity: 2
@@ -137,7 +137,7 @@ class TestPoolRoutineCalledInALongMethod < Minitest::Test
   end
 
   def test_two_pools_may_call_the_same_long_method
-    built = VBlank.game("TWOPOOLS", consoles: [game_console], plain_ruby: :compiled) do
+    built = VBlank.game("TWOPOOLS", consoles: [game_console]) do
       shared = SharedThinker.new
       total = 0
       guards = pool :guard, x: 0, capacity: 2
@@ -159,7 +159,7 @@ class TestPoolRoutineCalledInALongMethod < Minitest::Test
 
   def test_a_long_method_that_calls_a_pool_routine_is_still_refused_outside_a_walk
     error = assert_raises(ArgumentError) do
-      VBlank.game("OUTSIDE", consoles: [game_console], plain_ruby: :compiled) do
+      VBlank.game("OUTSIDE", consoles: [game_console]) do
         thinker = GuardThinker.new(build: self)
         guards = pool :guard, x: 0, capacity: 2
         guards.func(:guard_try_dir) { |guard| guard.x += 1 }
@@ -177,7 +177,7 @@ class TestPoolRoutineCalledInALongMethod < Minitest::Test
 
   def test_a_long_method_called_from_a_plain_routine_is_refused_too
     error = assert_raises(ArgumentError) do
-      VBlank.game("PLAINOUT", consoles: [game_console], plain_ruby: :compiled) do
+      VBlank.game("PLAINOUT", consoles: [game_console]) do
         thinker = GuardThinker.new(build: self)
         guards = pool :guard, x: 0, capacity: 2
         guards.func(:guard_try_dir) { |guard| guard.x += 1 }

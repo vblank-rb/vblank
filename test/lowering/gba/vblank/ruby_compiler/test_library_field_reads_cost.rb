@@ -66,7 +66,7 @@ class TestLibraryFieldReadsCost < Minitest::Test
   def game_for(folder, parts, cells)
     from = original(folder)
     told = ADVANCE_CELL.(0)..ADVANCE_CELL.(7)
-    VBlank.game("LIBREADS", consoles: %i[gba], plain_ruby: :compiled) do
+    VBlank.game("LIBREADS", consoles: %i[gba]) do
       screen :tiled
       pack = data_pack from: from, version: "1" do |slots|
         slots.tiles :video, at: 0x100, count: 8, colors: 16

@@ -3,22 +3,20 @@
 require "test_helper"
 require "ruby_answers"
 
-# An `image` written in a scene or a func is made once, while the game is built, wherever it is written: its block is
-# plain Ruby that gives the picture's letters, as on the old front end.
+# An `image` written in a scene or a func is made once, while the game is built, wherever it is
+# written: its block is plain Ruby that gives the picture's letters.
 class TestImageInGameCode < Minitest::Test
   include RubyAnswers
 
-  # The pixels of the picture, as each front end draws it.
+  # The pixels of the picture, as the game draws it.
   private def pictures(points, &game)
-    %i[rewritten compiled].map do |front_end|
-      player = game_player
-      player.run(built_program(front_end, &game), frames: 3)
-      points.map { |x, y| player.screen.pixel(x, y) }
-    end
+    player = game_player
+    player.run(built_program(:compiled, &game), frames: 3)
+    points.map { |x, y| player.screen.pixel(x, y) }
   end
 
-  def test_an_image_in_a_scene_is_drawn_as_on_the_old_front_end
-    old, built = pictures([[11, 21], [40, 21]]) do
+  def test_an_image_in_a_scene_is_drawn
+    built = pictures([[11, 21], [40, 21]]) do
       screen :bitmap
       state = 0
       scene :play do
@@ -36,13 +34,12 @@ class TestImageInGameCode < Minitest::Test
       end
     end
 
-    assert_equal old, built
     refute_equal 0, built.first
     assert_equal 0, built.last
   end
 
-  def test_an_image_in_a_func_is_drawn_as_on_the_old_front_end
-    old, built = pictures([[11, 20]]) do
+  def test_an_image_in_a_func_is_drawn
+    built = pictures([[11, 20]]) do
       screen :bitmap
       func :show do
         image :block, "#" => :green, "." => :transparent do
@@ -54,7 +51,6 @@ class TestImageInGameCode < Minitest::Test
       game_loop { call :show }
     end
 
-    assert_equal old, built
     refute_equal 0, built.first
   end
 

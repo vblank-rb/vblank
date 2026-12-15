@@ -209,7 +209,7 @@ class TestArrayQuestionsCost < Minitest::Test
   private
 
   def profiled(&game)
-    rom = VBlank.build("COST", console: :gba, plain_ruby: :compiled, out: StringIO.new, err: StringIO.new) do
+    rom = VBlank.build("COST", console: :gba, out: StringIO.new, err: StringIO.new) do
       screen :bitmap
       instance_exec(&game)
     end

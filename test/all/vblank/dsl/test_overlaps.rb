@@ -15,7 +15,7 @@ class TestOverlaps < Minitest::Test
   # pixel from the interpreter. Coordinates are plain integers here so the test
   # pins the geometry, not the machinery.
   private def marker_when(a_dims, b_dims)
-    b = VBlank.game("CONVERTED", consoles: [game_console], plain_ruby: :compiled) do
+    b = VBlank.game("CONVERTED", consoles: [game_console]) do
       screen :bitmap
       clear_screen :black
       game_loop do
@@ -56,7 +56,7 @@ class TestOverlaps < Minitest::Test
   # A box can be pinned to a variable, so it tracks a moving thing. Slide a ball
   # rightward through a fixed wall and count the frames the two overlap.
   def test_a_box_follows_a_moving_variable
-    b = VBlank.game("CONVERTED", consoles: [game_console], plain_ruby: :compiled) do
+    b = VBlank.game("CONVERTED", consoles: [game_console]) do
       screen :bitmap
       ball_x = 0
       hits   = 0
@@ -79,7 +79,7 @@ class TestOverlaps < Minitest::Test
   # sprites collide with no box at all — `hero.overlaps?(item)`. Draw a green marker
   # when they touch, and report it, for a pair placed overlapping vs far apart.
   private def sprites_touch?(hero_at, item_at)
-    b = VBlank.game("CONVERTED", consoles: [game_console], plain_ruby: :compiled) do
+    b = VBlank.game("CONVERTED", consoles: [game_console]) do
       screen :bitmap
       image(:hero, "#" => :white) { "####\n####\n####\n####" } # 4x4
       image(:item, "#" => :cyan)  { "####\n####\n####\n####" } # 4x4
@@ -112,7 +112,7 @@ class TestOverlaps < Minitest::Test
   # left on screen is a fragment.
   def test_a_sprite_passing_over_a_vanishing_one_leaves_no_fragment
     magenta = Color.resolve(:magenta)
-    b = VBlank.game("CONVERTED", consoles: [game_console], plain_ruby: :compiled) do
+    b = VBlank.game("CONVERTED", consoles: [game_console]) do
       screen :bitmap
       image(:hero, "#" => :red)     { "####\n####\n####\n####" }
       image(:coin, "#" => :magenta) { "####\n####\n####\n####" }

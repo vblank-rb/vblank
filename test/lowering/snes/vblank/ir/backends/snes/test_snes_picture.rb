@@ -1276,7 +1276,7 @@ class TestSNESPicture < Minitest::Test
 
   # The same, with the game built on the compiler as a game file is: a game whose bar moves.
   private def checked_compiled(name, frames:, &game)
-    program = VBlank.game(name, consoles: %i[gba], plain_ruby: :compiled, &game).program(console: :gba)
+    program = VBlank.game(name, consoles: %i[gba], &game).program(console: :gba)
     SNES::CheckedRun.new.run(program.copy.tap { |built| built.console = :snes }, frames: frames)
   end
 

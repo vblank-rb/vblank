@@ -41,7 +41,7 @@ class TestPictureGroupsOnTheConsole < Minitest::Test
   # play that.
   private def compiled_program(&block)
     test = self
-    VBlank.game("GROUPS", consoles: %i[gba], plain_ruby: :compiled) do
+    VBlank.game("GROUPS", consoles: %i[gba]) do
       instance_exec(test, &block)
     end.program(console: :gba)
   end

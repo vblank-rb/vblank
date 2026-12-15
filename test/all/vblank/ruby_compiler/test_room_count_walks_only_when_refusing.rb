@@ -45,7 +45,7 @@ class TestRoomCountWalksOnlyWhenRefusing < Minitest::Test
   end
 
   private def build(**settings)
-    VBlank.game("ROOMWALKS", consoles: [game_console], plain_ruby: :compiled, **settings) do
+    VBlank.game("ROOMWALKS", consoles: [game_console], **settings) do
       screen :bitmap
       field = Field.new
       total = 0

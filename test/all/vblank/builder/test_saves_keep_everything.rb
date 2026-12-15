@@ -218,30 +218,12 @@ class TestSavesKeepEverything < Minitest::Test
     assert_match(/saved: false/, message)
   end
 
-  # A mark written after the variable has its first number would come too late: the variable is
-  # made already, as one a save keeps. So the build stops at the mark, rather than at a
-  # saves_keep_everything that cannot say why.
-  def test_a_mark_after_the_game_block_variable_has_its_first_number_is_refused
-    builder = Builder.new
-    error = assert_raises(VBlank::DSL::Refused) do
-      builder.instance_eval(&VBlank::DSL::PlainRuby.rewrite(proc do
-        game_variables :flash
-        @flash = 0
-        game_variables :flash, saved: false
-      end))
-    end
-
-    assert_match(/@flash.*first number/, error.message)
-    assert_match(/saved: false/, error.message)
-    assert_match(/test_saves_keep_everything\.rb:\d+/, error.message)
-  end
-
   # The same mark in a class reopened: test_saves_keep_everything_reopened_class.rb.
 
   def test_a_mark_naming_no_variable_is_refused
     builder = Builder.new
     error = assert_raises(VBlank::DSL::Refused) do
-      builder.instance_eval(&VBlank::DSL::PlainRuby.rewrite(proc { game_variables saved: false }))
+      builder.instance_eval { game_variables saved: false }
     end
 
     assert_match(/names no/, error.message)
@@ -250,7 +232,7 @@ class TestSavesKeepEverything < Minitest::Test
   def test_a_line_naming_no_variable_is_refused
     builder = Builder.new
     error = assert_raises(VBlank::DSL::Refused) do
-      builder.instance_eval(&VBlank::DSL::PlainRuby.rewrite(proc { game_variables }))
+      builder.instance_eval { game_variables }
     end
 
     assert_match(/names no instance variable/, error.message)
@@ -394,10 +376,10 @@ class TestSavesKeepEverything < Minitest::Test
     end
     assert_match(/two times/, message)
   end
-  # An Array of setup that game code changes is a list the build finds on a later pass, so a name left out for it is
-  # one the game has declared by the end, as on the old front end.
-  def test_a_list_the_game_changes_can_be_left_out_by_name_on_both_front_ends
-    %i[rewritten compiled].each do |front_end|
+  # An Array of setup that game code changes is a list the build finds on a later pass, so a name
+  # left out for it is one the game has declared by the end.
+  def test_a_list_the_game_changes_can_be_left_out_by_name
+    [:compiled].each do |front_end|
       program = built_program(front_end) do
         hearts = 3
         shown = Array.new(3, 0)

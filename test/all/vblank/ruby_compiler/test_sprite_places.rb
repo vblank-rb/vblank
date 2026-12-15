@@ -55,20 +55,17 @@ class TestSpritePlaces < Minitest::Test
     assert_equal([40, 12], places_after(2) { |dot| dot.x = 40; dot.y = 12; game_loop { wait_vblank } })
   end
 
-  def test_a_sprite_placed_in_setup_starts_there_on_both_front_ends
-    places = %i[rewritten compiled].map do |front_end|
-      seen = nil
-      player = played_game(2, front_end) do
-        screen :tiled
-        image(:dot, "#" => :red) { (["########"] * 8).join("\n") }
-        seen = sprite(:dot, at: [8, 16])
-        seen.x = 30
-        seen.y = 20
-        game_loop { wait_vblank }
-      end
-      [player[seen.x.name], player[seen.y.name]]
+  def test_a_sprite_placed_in_setup_starts_there
+    seen = nil
+    player = played_game(2) do
+      screen :tiled
+      image(:dot, "#" => :red) { (["########"] * 8).join("\n") }
+      seen = sprite(:dot, at: [8, 16])
+      seen.x = 30
+      seen.y = 20
+      game_loop { wait_vblank }
     end
-    assert_equal [[30, 20], [30, 20]], places
+    assert_equal [30, 20], [player[seen.x.name], player[seen.y.name]]
   end
 
   # A number the game works out is read where it is used, and Ruby gives a setter's argument as the assignment's

@@ -66,7 +66,7 @@ class TestPoolCartridge < Minitest::Test
   # Cross-backend: a pool is pure sugar over lists + repeat, so the same program lowers
   # to a ROM and draws its live instances on the console (the emulator).
   def test_a_pool_lowers_and_draws_on_the_console
-    game = VBlank.game("POOL", consoles: %i[gba], plain_ruby: :compiled) do
+    game = VBlank.game("POOL", consoles: %i[gba]) do
       screen :bitmap
       bullets = pool :bullet, x: 0, y: 0, capacity: 8
       bullets.spawn x: 20, y: 20

@@ -178,7 +178,7 @@ class TestSpriteDrawsWith < Minitest::Test
   # A canvas shown as a sprite is a painted picture too, and follows its list by name: what
   # `recolor` puts in the list is what the sprite shows.
   private def canvas_following_its_list_program
-    VBlank.game("CANVASLIST", consoles: [game_console], plain_ruby: :compiled) do
+    VBlank.game("CANVASLIST", consoles: [game_console]) do
       screen :tiled
       colors :ink, OWN
       colors :hurt, HURT

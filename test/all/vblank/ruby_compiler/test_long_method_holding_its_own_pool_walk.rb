@@ -67,7 +67,7 @@ end
 
 class TestLongMethodHoldingItsOwnPoolWalk < Minitest::Test
   def test_a_plain_routine_calling_a_long_method_that_walks_the_pool_builds_and_plays
-    built = VBlank.game("FALLEN", consoles: [game_console], plain_ruby: :compiled) do
+    built = VBlank.game("FALLEN", consoles: [game_console]) do
       dropped = 0
       guards = pool :guard, x: 0, capacity: 2
       guards.func(:guard_drop) { |guard| guard.x -= 1; dropped += 1 }

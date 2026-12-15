@@ -7,7 +7,7 @@ require "test_helper"
 # are the same.
 class TestTextRowsTimes < Minitest::Test
   private def game_with_map_in_scene
-    VBlank.game("ROWS", consoles: [game_console], plain_ruby: :compiled) do
+    VBlank.game("ROWS", consoles: [game_console]) do
       screen :tiled
       image(:tile, "#" => :white) { (["#" * 8] * 8).join("\n") }
       tiles :set, "#" => :tile
@@ -24,7 +24,7 @@ class TestTextRowsTimes < Minitest::Test
   end
 
   private def game_with_rows_of_numbers
-    VBlank.game("NUMROWS", consoles: [game_console], plain_ruby: :compiled) do
+    VBlank.game("NUMROWS", consoles: [game_console]) do
       screen :tiled
       image(:tile, "#" => :white) { (["#" * 8] * 8).join("\n") }
       image(:other, "#" => :red) { (["#" * 8] * 8).join("\n") }

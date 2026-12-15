@@ -21,7 +21,7 @@ module PulsePackGames
 
   # A pulse from its own size up to half again, run for +frames+ frames.
   private def pulse_program(frames, to: 1.5, from: 1.0, over: SECONDS)
-    VBlank.game("PULSE", consoles: %i[gba], plain_ruby: :compiled) do
+    VBlank.game("PULSE", consoles: %i[gba]) do
       screen :tiled
       image(:floor, "#" => :blue) { (["########"] * 8).join("\n") }
       image(:block, "#" => :red) { BLOCK }
@@ -63,7 +63,7 @@ class TestPulsePack < Minitest::Test
   # and the sprite sits perfectly still. Silent, and the call looks right where it is
   # written — so the build says so.
   def test_a_pulse_with_no_game_loop_is_a_friendly_warning
-    program = VBlank.game("PULSELESS", consoles: [game_console], plain_ruby: :compiled) do
+    program = VBlank.game("PULSELESS", consoles: [game_console]) do
       screen :tiled
       image(:floor, "#" => :blue) { (["########"] * 8).join("\n") }
       image(:block, "#" => :red) { BLOCK }
@@ -99,7 +99,7 @@ class TestPulsePack < Minitest::Test
   # Pulsing the same sprite twice replaces the rhythm rather than running two that fight
   # over the size. One routine, whatever the game does.
   def test_pulsing_a_sprite_twice_leaves_one_rhythm
-    program = VBlank.game("PULSETWICE", consoles: [game_console], plain_ruby: :compiled) do
+    program = VBlank.game("PULSETWICE", consoles: [game_console]) do
       screen :tiled
       image(:floor, "#" => :blue) { (["########"] * 8).join("\n") }
       image(:block, "#" => :red) { BLOCK }

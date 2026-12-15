@@ -8,7 +8,7 @@ require "test_helper"
 # anywhere else: run as Ruby, each `if` on a value of the game would be taken as true.
 class TestLibraryLightUnderWalkedVerb < Minitest::Test
   private def room(&before_the_loop)
-    VBlank.game("IRISED", consoles: %i[gba], plain_ruby: :compiled) do
+    VBlank.game("IRISED", consoles: %i[gba]) do
       screen :tiled
       image(:white_tile, "#" => :white) { (["#" * 8] * 8).join("\n") }
       tiles :set, "#" => :white_tile

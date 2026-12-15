@@ -8,7 +8,7 @@ require "library_walk_packs"
 # a Hash of variables, a local that names one, and a verb called above the game's loop.
 class TestLibraryWalkState < Minitest::Test
   private def played(pack, frames: 3, &game_body)
-    game = VBlank.game("STATE", consoles: [game_console], plain_ruby: :compiled) do
+    game = VBlank.game("STATE", consoles: [game_console]) do
       uses pack
       screen :bitmap
       instance_exec(&game_body)
@@ -109,7 +109,7 @@ class TestLibraryWalkState < Minitest::Test
   end
 
   def test_a_verb_may_keep_an_array_on_the_builder_and_add_to_it
-    game = VBlank.game("KEEPS", consoles: [game_console], plain_ruby: :compiled) do
+    game = VBlank.game("KEEPS", consoles: [game_console]) do
       uses LibraryWalkPacks::KeepsAListOnTheBuilder
       screen :bitmap
       meet_color :red
@@ -124,7 +124,7 @@ class TestLibraryWalkState < Minitest::Test
   # code, and whose `@todo` holds a variable of the game: `changed` and `draw` change it, they do
   # not replace it.
   def test_the_methods_of_a_redraw_on_change_picture_change_the_variable_it_holds
-    game = VBlank.game("PICTURE", consoles: [game_console], plain_ruby: :compiled) do
+    game = VBlank.game("PICTURE", consoles: [game_console]) do
       screen :bitmap
       clear_screen :black
       pass = 0
@@ -144,7 +144,7 @@ class TestLibraryWalkState < Minitest::Test
   end
 
   def test_a_verb_may_hand_on_the_expression_a_number_is_made_of
-    game = VBlank.game("NODE", consoles: [game_console], plain_ruby: :compiled) do
+    game = VBlank.game("NODE", consoles: [game_console]) do
       uses LibraryWalkPacks::HandsOnNumberNode
       screen :bitmap
       x = var :x, 0

@@ -139,7 +139,7 @@ module MadeUpOriginalLayouts
         step = (step + 1) & 7
       end
     end
-    evaluated = VBlank::Cartridge::EvaluatedGame.new(VBlank.game_block(game, plain_ruby: :compiled), options: options)
+    evaluated = VBlank::Cartridge::EvaluatedGame.new(VBlank.game_block(game), options: options)
     [evaluated.program, evaluated.made_data_pack_file]
   end
 

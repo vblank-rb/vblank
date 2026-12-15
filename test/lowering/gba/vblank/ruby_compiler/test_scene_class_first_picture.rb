@@ -48,7 +48,7 @@ class TestSceneClassFirstPicture < Minitest::Test
   # The title hands over at the end of pass 3, so the scene's first pass is 4.
   HANDS_OVER_AT = 3
 
-  CLASS_GAME = VBlank.game("FIRSTPIC", consoles: %i[gba], plain_ruby: :compiled) do
+  CLASS_GAME = VBlank.game("FIRSTPIC", consoles: %i[gba]) do
     screen :tiled
     image(:block, "#" => :red) { "########\n" * 8 }
     clock = FirstPictureClock.new
@@ -61,7 +61,7 @@ class TestSceneClassFirstPicture < Minitest::Test
     end
   end
 
-  BLOCK_GAME = VBlank.game("FIRSTPIC", consoles: %i[gba], plain_ruby: :compiled) do
+  BLOCK_GAME = VBlank.game("FIRSTPIC", consoles: %i[gba]) do
     screen :tiled
     image(:block, "#" => :red) { "########\n" * 8 }
     step = 0

@@ -26,7 +26,7 @@ class TestInitializeWatchCost < Minitest::Test
   end
 
   def build_game_with_own_class
-    VBlank.game("OWNCLASS", consoles: %i[gba], plain_ruby: :compiled) do
+    VBlank.game("OWNCLASS", consoles: %i[gba]) do
       screen :bitmap
       thing = Class.new { def initialize = @x = 1 }
       thing.new

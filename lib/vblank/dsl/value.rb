@@ -880,7 +880,7 @@ module VBlank
         if BIT_TEST_FORMS.key?(name)
           raise ArgumentError,
                 "A game's number does not answer `#{name}` on this front end. To test its bits, write " \
-                "`#{BIT_TEST_FORMS.fetch(name)}`. A game on `plain_ruby: :compiled` can use `#{name}`.#{at_dsl_line}"
+                "`#{BIT_TEST_FORMS.fetch(name)}`. A game written in `VBlank.game` can use `#{name}`.#{at_dsl_line}"
         end
         if UNANSWERED_NUMBER_VERBS.include?(name)
           raise ArgumentError,

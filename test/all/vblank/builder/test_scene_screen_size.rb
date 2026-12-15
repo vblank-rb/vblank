@@ -14,8 +14,8 @@ class TestSceneScreenSize < Minitest::Test
   # or the interpreter, which is the answer key for every build. A cartridge plays its console's.
   private def plays_computer_builds? = computer_run? || !VBlank::Testing.checked?
 
-  private def game(consoles = [VBlank::Testing.console], plain_ruby: :compiled, &block)
-    VBlank.game("SCENESIZE", consoles: consoles, plain_ruby: plain_ruby, &block)
+  private def game(consoles = [VBlank::Testing.console], &block)
+    VBlank.game("SCENESIZE", consoles: consoles, &block)
   end
 
   private def refusal(&block)

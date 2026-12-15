@@ -243,7 +243,7 @@ class TestFadeUnderLayer < Minitest::Test
   # --- the effect pack carries the layer through ---
 
   private def pack_game(under:)
-    VBlank.game("PACKFADE", consoles: %i[gba], plain_ruby: :compiled) do
+    VBlank.game("PACKFADE", consoles: %i[gba]) do
       screen :tiled
       layers :world, :ui
       image(:grass, "#" => :green) { (["#" * 8] * 8).join("\n") }

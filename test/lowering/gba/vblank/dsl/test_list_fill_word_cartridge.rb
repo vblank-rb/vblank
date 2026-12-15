@@ -14,7 +14,7 @@ class TestListFillWordCartridge < Minitest::Test
   # items read into variables so the cartridge can be read back. Each fill is written out in its
   # own loop, since a block run with instance_exec cannot run on the console.
   private def filling_game(fill)
-    VBlank.game("LISTFILL", consoles: %i[gba], plain_ruby: :compiled) do
+    VBlank.game("LISTFILL", consoles: %i[gba]) do
       screen :tiled
       # A full build refuses a tiled screen with nothing on it.
       image(:dot, "#" => :white) { "########\n" * 8 }

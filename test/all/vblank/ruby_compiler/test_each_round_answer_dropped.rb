@@ -7,7 +7,7 @@ require "library_walk_packs"
 # answer to keep: the build makes no variable holding "is this nil" for it.
 class TestEachRoundAnswerDropped < Minitest::Test
   def test_a_round_ending_in_a_modifier_test_makes_no_nil_variable
-    program = VBlank.game("EACHROUND", consoles: %i[gba], plain_ruby: :compiled) do
+    program = VBlank.game("EACHROUND", consoles: %i[gba]) do
       uses LibraryWalkPacks::EachEndingInTest
       screen :bitmap
       limit = 2

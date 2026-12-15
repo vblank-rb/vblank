@@ -13,7 +13,7 @@ class TestDrawTextFromAList < Minitest::Test
 
   # The game as the compiler reads it, built for this run's console.
   private def compiled(name, &block)
-    VBlank.game(name, consoles: [game_console], plain_ruby: :compiled, &block)
+    VBlank.game(name, consoles: [game_console], &block)
           .program(console: game_console, variant: VBlank::Testing.variant)
   end
 

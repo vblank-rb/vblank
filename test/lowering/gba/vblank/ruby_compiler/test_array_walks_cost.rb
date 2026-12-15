@@ -113,7 +113,7 @@ class TestArrayWalksCost < Minitest::Test
   private
 
   def profiled(&game)
-    rom = VBlank.build("COST", console: :gba, plain_ruby: :compiled, out: StringIO.new, err: StringIO.new) do
+    rom = VBlank.build("COST", console: :gba, out: StringIO.new, err: StringIO.new) do
       screen :bitmap
       instance_exec(&game)
     end
@@ -121,7 +121,7 @@ class TestArrayWalksCost < Minitest::Test
   end
 
   def emitted_size(&game)
-    built = VBlank.game("COST", consoles: %i[gba], plain_ruby: :compiled) do
+    built = VBlank.game("COST", consoles: %i[gba]) do
       screen :bitmap
       instance_exec(&game)
     end

@@ -7,7 +7,7 @@ require "test_helper"
 # setup held it before the loop began.
 class TestRepeatStopWhenAboveTheLoop < Minitest::Test
   private def played(&game)
-    program = VBlank.game("STOPWHEN", consoles: [game_console], plain_ruby: :compiled, &game).program(console: game_console)
+    program = VBlank.game("STOPWHEN", consoles: [game_console], &game).program(console: game_console)
     run = game_player
     run.run(program, frames: 3)
     run

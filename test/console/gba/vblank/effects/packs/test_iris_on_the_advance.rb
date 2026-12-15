@@ -13,7 +13,7 @@ class TestIrisOnTheAdvance < Minitest::Test
 
   # A game written as game code, built for the Advance.
   private def iris_game(&block)
-    VBlank.game("IRIS", consoles: %i[gba], plain_ruby: :compiled, &block).program(console: :gba)
+    VBlank.game("IRIS", consoles: %i[gba], &block).program(console: :gba)
   end
 
   private def shown(program, frames:) = game_player.run(program, frames: frames).screen

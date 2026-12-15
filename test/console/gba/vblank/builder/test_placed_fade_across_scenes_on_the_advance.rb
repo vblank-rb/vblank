@@ -21,7 +21,7 @@ module PlacedFadeAcrossScenesGames
   # +with_sprite+ adds a green sprite to the room's layer that every scene shows, +back_on+ is the
   # turn the title takes over again, and +stack+ names the layers back to front.
   def faded_title_then_room(with_sprite: false, back_on: nil, stack: %i[ground water], title: :fade_water, playing: :nothing)
-    VBlank.game("PLACEDFADE", consoles: %i[gba], plain_ruby: :compiled) do
+    VBlank.game("PLACEDFADE", consoles: %i[gba]) do
       screen :tiled
       layers(*stack)
       image(:white_tile, "#" => :white) { (["#" * 8] * 8).join("\n") }

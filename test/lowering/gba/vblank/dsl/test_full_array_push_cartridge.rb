@@ -12,7 +12,7 @@ class TestFullArrayPushCartridge < Minitest::Test
   # The game as the compiler builds it, with the Structs of test_struct_array.rb's games named.
   private def cartridge(frames:, &block)
     require_emulator!
-    game = VBlank.game("FULLPUSH", consoles: %i[gba], plain_ruby: :compiled, allow: %w[Spark], &block)
+    game = VBlank.game("FULLPUSH", consoles: %i[gba], allow: %w[Spark], &block)
     rom = VBlank::Cartridge::AdvanceBuild.cartridge_for(game.program(console: :gba), title: "FULLPUSH")
     VBlank::Diagnostics::Verifier.new(rom, frames: frames, vars: rom.var_addresses)
   end

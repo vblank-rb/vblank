@@ -179,7 +179,7 @@ class TestTextMadeOnceInAScene < Minitest::Test
   # The white pixels of the top left corner after +passes+ passes of a tiled game that runs the
   # scene :title, whose words are made by the block.
   private def text_pixels_after(passes, &words)
-    game = VBlank.game("WORDS", consoles: [game_console], plain_ruby: :compiled) do
+    game = VBlank.game("WORDS", consoles: [game_console]) do
       screen :tiled
       state = 0
       m = 0

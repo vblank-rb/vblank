@@ -62,7 +62,7 @@ class TestSpriteFacing < Minitest::Test
   end
 
   def test_move_turns_the_sprite_to_face_its_direction
-    prog = VBlank.game("FACEMOVE", consoles: [game_console], plain_ruby: :compiled) do
+    prog = VBlank.game("FACEMOVE", consoles: [game_console]) do
       screen :bitmap
       image(:face_r, "#" => :green) { "##\n##" } # first pose -> starts facing right
       image(:face_l, "#" => :red)   { "##\n##" }

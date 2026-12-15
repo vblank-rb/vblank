@@ -16,7 +16,7 @@ class TestPlacesArrayLookups < Minitest::Test
 
   # The paths Places follows to an object while a game of ARRAYS Arrays, each changed and read every pass, is built.
   private def paths_followed
-    built = VBlank.game("LOOKUPS", consoles: %i[gba], plain_ruby: :compiled) do
+    built = VBlank.game("LOOKUPS", consoles: %i[gba]) do
       screen :bitmap
       a0 = [1, 2]
       a1 = [1, 2]

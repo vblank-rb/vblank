@@ -47,7 +47,7 @@ class TestGBCCellPlaceCost < Minitest::Test
 
   private def cells_game(set, shadow: false, cells: CELLS)
     off_the_shadow = shadow ? 32 : 64
-    VBlank.game("CELLPLACE", consoles: %i[gbc], plain_ruby: :compiled) do
+    VBlank.game("CELLPLACE", consoles: %i[gbc]) do
       screen :tiled
       image(:red_art, "#" => :red) { "########\n" * 8 }
       image(:blue_art, "#" => :blue) { "########\n" * 8 }

@@ -18,7 +18,7 @@ class TestHardwareSpriteScaleOnTheAdvance < Minitest::Test
   AT = [100, 60].freeze
 
   private def sized_program(size = nil, angle: nil, frames: 2)
-    VBlank.game("SIZED", consoles: [game_console], plain_ruby: :compiled) do
+    VBlank.game("SIZED", consoles: [game_console]) do
       screen :tiled
       image(:floor, "#" => :blue) { (["########"] * 8).join("\n") }
       image(:block, "#" => :red) { BLOCK }

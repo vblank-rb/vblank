@@ -29,8 +29,7 @@ module VBlank
     # end
     #
     # VBlank.game "DIVE",
-    #             consoles: %i[gba],
-    #             plain_ruby: :compiled do
+    #             consoles: %i[gba] do
     #   screen :bitmap
     #   sea = scene Sea, 2
     #   shore = scene Shore
@@ -97,7 +96,7 @@ module VBlank
     # the game is refused, naming the field. The same holds for an Array the scene holds that the
     # game changes.
     #
-    # Only the plain Ruby compiler builds a scene class (`plain_ruby: :compiled` on `VBlank.game`).
+    # Only a game in `VBlank.game` builds a scene class.
     #--
     # The builder of a game on the compiler declares the scene (RubyCompiler::PerFrameVerbs#scene_of_class),
     # and its walk hands a verb asked of a scene to the game (Walk#apply).

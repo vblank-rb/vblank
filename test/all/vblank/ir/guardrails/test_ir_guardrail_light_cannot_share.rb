@@ -73,7 +73,7 @@ class TestIrGuardrailLightCannotShare < Minitest::Test
   # each scene does (:water sees through a layer, :iris_out and :iris_in work the light,
   # :placed_fade fades under the ui layer), and +before+ may be :light_showing_nothing_outside.
   private def scene_findings(title:, playing:, before: nil)
-    program = VBlank.game("SCENES", consoles: %i[gba], plain_ruby: :compiled) do
+    program = VBlank.game("SCENES", consoles: %i[gba]) do
       screen :tiled
       layers :ground, :water, :ui
       image(:tile, "#" => :white) { (["#" * 8] * 8).join("\n") }
@@ -113,7 +113,7 @@ class TestIrGuardrailLightCannotShare < Minitest::Test
   # The same through a whole build, every check and every step of finishing the program
   # included: the switch the build adds to each scene is not the game moving the light.
   def test_a_whole_build_with_the_light_and_a_see_through_layer_in_different_scenes_builds
-    rom = VBlank.build("TURNS", console: :gba, plain_ruby: :compiled, out: StringIO.new, err: StringIO.new) do
+    rom = VBlank.build("TURNS", console: :gba, out: StringIO.new, err: StringIO.new) do
       screen :tiled
       layers :ground, :water
       image(:tile, "#" => :white) { (["#" * 8] * 8).join("\n") }
@@ -149,7 +149,7 @@ class TestIrGuardrailLightCannotShare < Minitest::Test
   end
 
   def test_a_whole_build_with_a_see_through_layer_and_a_circle_showing_nothing_outside_builds
-    rom = VBlank.build("SHUTS", console: :gba, plain_ruby: :compiled, out: StringIO.new, err: StringIO.new) do
+    rom = VBlank.build("SHUTS", console: :gba, out: StringIO.new, err: StringIO.new) do
       screen :tiled
       layers :ground, :water
       image(:tile, "#" => :white) { (["#" * 8] * 8).join("\n") }
@@ -179,7 +179,7 @@ class TestIrGuardrailLightCannotShare < Minitest::Test
   # A fade placed in the stack by the game loop itself, outside every scene, is in force in all of
   # them, the light's scene too.
   def test_a_placed_fade_outside_every_scene_is_an_error
-    program = VBlank.game("OUTSIDE", consoles: %i[gba], plain_ruby: :compiled) do
+    program = VBlank.game("OUTSIDE", consoles: %i[gba]) do
       screen :tiled
       layers :ground, :ui
       image(:tile, "#" => :white) { (["#" * 8] * 8).join("\n") }

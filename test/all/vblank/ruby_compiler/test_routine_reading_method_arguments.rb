@@ -8,7 +8,7 @@ require "ruby_answers"
 # names the game block holds.
 module RoutineReadingMethodArguments
   def self.game_for(kind, turns)
-    VBlank.game("ARGS", consoles: [VBlank::Testing.console], plain_ruby: :compiled) do
+    VBlank.game("ARGS", consoles: [VBlank::Testing.console]) do
       total = 0
       func(:go_round) do
         case kind

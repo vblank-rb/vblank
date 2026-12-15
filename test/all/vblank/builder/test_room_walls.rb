@@ -27,7 +27,7 @@ module RoomWallsGames
   CAVE = [".....", ".....", "....."].freeze
 
   private def rooms(maps:, walls: nil, solid: ["#"], start: [8, 8])
-    VBlank.game("ROOMWALLS", consoles: [game_console], plain_ruby: :compiled) do
+    VBlank.game("ROOMWALLS", consoles: [game_console]) do
       screen :tiled
       image(:wall_t, "#" => :blue) { SOLID_TILE }
       image(:floor_t, "#" => rgb(8, 8, 8)) { SOLID_TILE }

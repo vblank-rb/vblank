@@ -6,7 +6,7 @@ require "test_helper"
 # draws a place the game works out as it plays, whatever that place is then.
 class TestPixelOfPlayedCoordinates < Minitest::Test
   private def picture(frames, &game)
-    program = VBlank.game("PIXELAT", consoles: [game_console], plain_ruby: :compiled, &game).program(console: game_console)
+    program = VBlank.game("PIXELAT", consoles: [game_console], &game).program(console: game_console)
     game_player.run(program, frames: frames).screen
   end
 

@@ -20,7 +20,7 @@ class TestScreenPixelateOnTheAdvance < Minitest::Test
   LARGEST = 16
 
   private def program(&block)
-    VBlank.game("PIXELATE", consoles: [game_console], plain_ruby: :compiled, &block)
+    VBlank.game("PIXELATE", consoles: [game_console], &block)
           .program(console: game_console, variant: VBlank::Testing.variant)
   end
 

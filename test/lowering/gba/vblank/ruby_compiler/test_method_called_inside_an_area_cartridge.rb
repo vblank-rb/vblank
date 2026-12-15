@@ -9,7 +9,7 @@ require "all/vblank/ruby_compiler/test_method_called_inside_an_area"
 # routine of must carry the area of the call it was lifted from.
 class TestMethodCalledInsideAnAreaCartridge < Minitest::Test
   private def cartridge_calling_paint(inside_an_area:)
-    VBlank.build("AREAPAINT", console: :gba, plain_ruby: :compiled, out: StringIO.new, err: StringIO.new) do
+    VBlank.build("AREAPAINT", console: :gba, out: StringIO.new, err: StringIO.new) do
       screen :bitmap
       painter = AreaPainter.new(self)
       game_loop do

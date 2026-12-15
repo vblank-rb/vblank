@@ -6,7 +6,7 @@ require "test_helper"
 # there, as a font of the game's own pictures is.
 class TestDefaultFontAtAPlayedColumn < Minitest::Test
   private def built(&game)
-    VBlank.game("PLAYEDCOL", consoles: [game_console], plain_ruby: :compiled, &game)
+    VBlank.game("PLAYEDCOL", consoles: [game_console], &game)
   end
 
   private def lit_in_row?(run, x_range, y_range)

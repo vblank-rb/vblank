@@ -33,7 +33,7 @@ class TestMakeOnceOfATable < Minitest::Test
   def test_a_table_of_a_pack_slot_made_once_needs_no_name_in_saves
     Dir.mktmpdir do |folder|
       from = original(folder)
-      game = VBlank.game("TABLESAVE", consoles: [game_console], plain_ruby: :compiled) do
+      game = VBlank.game("TABLESAVE", consoles: [game_console]) do
         screen :bitmap
         clear_screen :black
         pack = data_pack(from: from, version: "1") do |slots|

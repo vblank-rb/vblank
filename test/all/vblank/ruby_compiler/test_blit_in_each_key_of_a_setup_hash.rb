@@ -47,7 +47,7 @@ end
 # A blit of a picture picked by walking a Hash's keys, drawn only for the key the game holds.
 class TestBlitInEachKeyOfASetupHash < Minitest::Test
   private def pixels(points)
-    built = VBlank.game("LETTERS", consoles: [game_console], plain_ruby: :compiled) do
+    built = VBlank.game("LETTERS", consoles: [game_console]) do
       screen :bitmap
       line = LetterLine.new(build: self)
       pass = 0
@@ -76,7 +76,7 @@ class TestBlitInEachKeyOfASetupHash < Minitest::Test
   end
 
   def test_a_code_with_no_picture_stops_the_game_naming_the_picture
-    built = VBlank.game("NOPICTURE", consoles: [game_console], plain_ruby: :compiled) do
+    built = VBlank.game("NOPICTURE", consoles: [game_console]) do
       screen :bitmap
       line = LetterLine.new(build: self)
       game_loop do

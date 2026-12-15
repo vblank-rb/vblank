@@ -6,7 +6,7 @@ require "test_helper"
 # its own (effects/packs/screen_fade.rb), written as game code.
 class TestFadeHeldToARectangle < Minitest::Test
   private def faded_picture(frames)
-    program = VBlank.game("FADEBOX", consoles: %i[gba], plain_ruby: :compiled) do
+    program = VBlank.game("FADEBOX", consoles: %i[gba]) do
       screen :bitmap
       clear_screen :white
       fill_rect 0, 128, 240, 32, :blue

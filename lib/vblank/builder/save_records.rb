@@ -87,13 +87,11 @@ module VBlank
         refuse_unplaced_keep!(name, plain.first.value)
       end
 
-      # What +things+ handed to a `keep` stand for, in order: an Array of Structs as the pool it
-      # is built as (DSL::StructArray), and a value that is no handle of the game's state as the
-      # KeptPlace that holds its place until the builder has read it. +record+ is the record's
-      # name, or the SaveList that holds them until it is given to a record.
+      # What +things+ handed to a `keep` stand for, in order: a value that is no handle of the
+      # game's state as the KeptPlace that holds its place until the builder has read it. +record+
+      # is the record's name, or the SaveList that holds them until it is given to a record.
       private def kept_entries(record, things)
         things.each_with_index.map do |thing, at|
-          thing = thing.pool if thing.is_a?(DSL::StructArray)
           held = plain_value?(thing) || table_read_without_name?(thing)
           plain = held && !thing.is_a?(KeptPart) && !pool_part?(thing)
           next thing unless plain

@@ -112,7 +112,7 @@ class TestFadeHeldToAreaOnTheAdvance < Minitest::Test
   # The view of a first-person game fading out with its status bar left alone, and coming back:
   # `fade_out` and `fade_in` say the rectangle once, the way they say `under:`.
   private def fading_view
-    VBlank.game("FADEVIEW", consoles: %i[gba], plain_ruby: :compiled) do
+    VBlank.game("FADEVIEW", consoles: %i[gba]) do
       screen :bitmap
       clear_screen :white
       fill_rect 0, 128, 240, 32, :blue
@@ -207,7 +207,7 @@ class TestFadeHeldToAreaOnTheAdvance < Minitest::Test
   # handing over to a tiled game, each fading part of itself, and a tint said on the tiled
   # screen kept onto the bitmap one, which reaches the whole of it.
   def test_a_held_fade_crosses_a_change_of_screen
-    game = VBlank.game("FADECROSS", consoles: %i[gba], plain_ruby: :compiled) do
+    game = VBlank.game("FADECROSS", consoles: %i[gba]) do
       image(:white_tile, "#" => :white) { (["#" * 8] * 8).join("\n") }
       tiles :set, "#" => :white_tile
       mode = 0

@@ -22,7 +22,7 @@ class TestPoolFieldMutation < Minitest::Test
   # only. Both come back. The untouched one is half the point: a row writes at an index
   # the game works out, so changing a neighbour by mistake is the failure this shape has.
   private def mutating(start, mutate)
-    game = VBlank.game("POOLTEST", consoles: [game_console], plain_ruby: :compiled) do
+    game = VBlank.game("POOLTEST", consoles: [game_console]) do
       screen :bitmap
       changed = 0
       untouched = 0
@@ -108,7 +108,7 @@ class TestPoolFieldMutation < Minitest::Test
   # the round-trip borrows is reused every pass, so a value left behind in it would show
   # up here as one row wearing another's number.
   def test_each_row_keeps_its_own_value_when_they_all_round_trip_in_one_pass
-    game = VBlank.game("POOLTEST", consoles: [game_console], plain_ruby: :compiled) do
+    game = VBlank.game("POOLTEST", consoles: [game_console]) do
       screen :bitmap
       first = 0
       second = 0
@@ -148,7 +148,7 @@ class TestPoolFieldMutation < Minitest::Test
 
   # Two rows, mutated by which row they are, each drawing itself where it ended up.
   private def marker_program
-    game = VBlank.game("POOLMARK", consoles: [game_console], plain_ruby: :compiled) do
+    game = VBlank.game("POOLMARK", consoles: [game_console]) do
       screen :bitmap
       rows = pool :row, x: 0, y: 0, capacity: 4
       rows.spawn x: 90, y: 40

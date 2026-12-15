@@ -72,7 +72,7 @@ end
 class TestChangingNumbers < Minitest::Test
   private def build_warnings(&game)
     err = StringIO.new
-    VBlank.build("CHANGING", console: :gba, plain_ruby: :compiled, out: StringIO.new, err: err, &game)
+    VBlank.build("CHANGING", console: :gba, out: StringIO.new, err: err, &game)
     err.string
   end
 

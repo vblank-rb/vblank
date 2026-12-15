@@ -236,7 +236,7 @@ class TestSpritePieces < Minitest::Test
     art = ragged(96, 96)
     dot = Array.new(16 * 16, INKS[6])
     clear = CLEAR
-    VBlank.game("BIGHITS", consoles: %i[gba], plain_ruby: :compiled) do
+    VBlank.game("BIGHITS", consoles: %i[gba]) do
       screen :tiled
       image :big, width: 96, height: 96, data: art, transparent: clear
       image :dot, width: 16, height: 16, data: dot, transparent: clear
@@ -390,7 +390,7 @@ class TestSpritePieces < Minitest::Test
   def test_a_big_sprite_that_turns_is_a_friendly_error
     art = ragged(96, 96)
     clear = CLEAR
-    program = VBlank.game("BIGTURN", consoles: %i[gba], plain_ruby: :compiled) do
+    program = VBlank.game("BIGTURN", consoles: %i[gba]) do
       screen :tiled
       image :big, width: 96, height: 96, data: art, transparent: clear
       boss = sprite :big, at: [40, 20]

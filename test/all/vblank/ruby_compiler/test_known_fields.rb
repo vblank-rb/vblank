@@ -331,7 +331,7 @@ class TestKnownFields < Minitest::Test
   # How many tests of the part's field the built game holds: `g.on!` then `g.read(r)`, with +setup+
   # run on the part before the game's loop.
   def tests_of_the_field(bend: false, &setup)
-    built = VBlank.game("KNOWN", consoles: %i[gba], plain_ruby: :compiled) do
+    built = VBlank.game("KNOWN", consoles: %i[gba]) do
       screen :tiled
       image(:light, "#" => :white) { "########\n" * 8 }
       tiles :set, "l" => :light

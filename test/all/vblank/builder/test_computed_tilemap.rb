@@ -24,7 +24,7 @@ module ComputedTilemapGames
   # walking right into it while RIGHT is held.
   private def walled_room
     solid8 = (["########"] * 8).join("\n")
-    VBlank.game("WALLEDROOM", consoles: [game_console], plain_ruby: :compiled) do
+    VBlank.game("WALLEDROOM", consoles: [game_console]) do
       screen :tiled
       image(:t_wall,  "#" => :blue) { solid8 }
       image(:t_floor, "#" => rgb(8, 8, 8)) { solid8 }

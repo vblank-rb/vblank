@@ -225,7 +225,6 @@ module VBlank
       @set_each_pass = Set.new # a local of per-frame code, on the plain Ruby compiler (Builder::SaveData)
       @game_variable_marks = DSL::GameVariables::BlockMarks.new
       @part_variables = DSL::PartVariables.new
-      @instance_variable_uses = DSL::PlainRuby::InstanceVariables::Uses.new(@game_variable_marks)
       @boolean_variables = {}   # the variables started with `true` or `false`
       @timer_seq = 0           # counts every/after timers, to name each one's hidden counter var
       @rng_seq = 0             # counts anonymous random draws, to name each one's hidden var
@@ -806,8 +805,6 @@ module VBlank
       refuse_loop_gates_unmet! # ...and a game loop walked late picks the scenes it was given gates for
       refuse_scene_without_screen_line! # every scene's body is built by now
       refuse_starts_not_declared! unless starts_checked_by_compiler? # ...and so is every `var` and `list` a start can name
-      # Every line of game code is recorded, so each plain flag's tests and changes are known.
-      @instance_variable_uses.refuse_game_flags!
       drop_unwritten_handed_copies # ...and so is every line that gives a handed copy a number
       drop_unneeded_field_copies # ...and every timer's handler and bend that could change a field's number
 
@@ -1407,10 +1404,9 @@ module VBlank
       where = pending.source
       place = where ? "#{where[%r{[^/]+\.rb:\d+}] || where}: " : ""
       verb = pending.library_verb
-      raise BuildError, "#{place}`#{verb}` does not work in a game that is not built with " \
-                        "`plain_ruby: :compiled`. In that game, Ruby takes each test in `#{verb}` " \
-                        "as true, so the answer is wrong. " \
-                        "To fix this, add `plain_ruby: :compiled` to `VBlank.game`."
+      raise BuildError, "#{place}`#{verb}` does not work in a game block that is not compiled. " \
+                        "There, Ruby takes each test in `#{verb}` as true, so the answer is wrong. " \
+                        "To fix this, call `#{verb}` from the code of a `VBlank.game` block."
     end
 
     # The hook behind Branch#else: gather the else block's statements
@@ -2286,10 +2282,6 @@ module VBlank
     # The outermost body of game code being recorded now: the routine, scene or loop it is in,
     # nil while setting up. DSL::PlainRuby::InstanceVariables::Uses tells two routines apart by it.
     def recorded_routine_body = @container_stack[1]
-
-    # The instance variables the game names as game variables, and what game code did to the
-    # others (DSL::PlainRuby::InstanceVariables::Uses).
-    attr_reader :instance_variable_uses
 
     # The game variables made for part instance variables, which a `var` line may not name again.
     attr_reader :part_variables

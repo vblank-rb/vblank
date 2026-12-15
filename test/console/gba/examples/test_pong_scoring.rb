@@ -29,7 +29,7 @@ class TestPongScoring < Minitest::Test
   # vertical-overlap gate — the exact thing the bug got wrong. Returns the
   # finished interpreter run (read scores with r[:player_score] / r[:cpu_score]).
   private def run_rally(ball_x:, ball_dx:, ball_row:, player_paddle_y:, cpu_paddle_y:, frames:)
-    builder = VBlank.game("CONVERTED", consoles: %i[gba], plain_ruby: :compiled) do
+    builder = VBlank.game("CONVERTED", consoles: %i[gba]) do
       screen :bitmap
       bx     = var :ball_x, ball_x
       by     = var :ball_y, ball_row

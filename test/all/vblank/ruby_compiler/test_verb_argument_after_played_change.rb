@@ -8,7 +8,7 @@ require "test_helper"
 # that nothing played has changed reads as setup left it.
 class TestVerbArgumentAfterPlayedChange < Minitest::Test
   private def screen_after_start(&game)
-    program = VBlank.game("AFTERREPEAT", consoles: %i[gba], plain_ruby: :compiled, &game).program(console: :gba)
+    program = VBlank.game("AFTERREPEAT", consoles: %i[gba], &game).program(console: :gba)
     Reference.new.run(program, frames: 3).screen
   end
 
@@ -50,13 +50,13 @@ class TestVerbArgumentAfterPlayedChange < Minitest::Test
   end
 
   def test_a_number_only_the_loop_changes_is_read_as_setup_left_it
-    changed_later = VBlank.game("LATE", consoles: %i[gba], plain_ruby: :compiled) do
+    changed_later = VBlank.game("LATE", consoles: %i[gba]) do
       screen :bitmap
       width = 5
       draw_rect_at 0, 10, width, 4, :green
       game_loop { width += 1 }
     end
-    written = VBlank.game("LATE", consoles: %i[gba], plain_ruby: :compiled) do
+    written = VBlank.game("LATE", consoles: %i[gba]) do
       screen :bitmap
       width = 5
       draw_rect_at 0, 10, 5, 4, :green

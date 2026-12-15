@@ -6,7 +6,7 @@ require "test_helper"
 class TestSaveDataKeepingAWorkedOutNumberNamesItsLine < Minitest::Test
   def test_the_error_names_the_game_file_and_line_of_the_keep
     error = assert_raises(ArgumentError) do
-      VBlank.game("KEEPSUM", consoles: [game_console], plain_ruby: :compiled) do
+      VBlank.game("KEEPSUM", consoles: [game_console]) do
         screen :bitmap
         hearts = var :hearts, 3
         coins = var :coins, 1

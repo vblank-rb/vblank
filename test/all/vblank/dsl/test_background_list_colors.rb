@@ -17,7 +17,7 @@ class TestBackgroundListColors < Minitest::Test
   end
 
   private def background_game(lists, repeats)
-    VBlank.game("MANY RECOLOURS", consoles: %i[gba], plain_ruby: :compiled) do
+    VBlank.game("MANY RECOLOURS", consoles: %i[gba]) do
       colors :screen_colors, %i[transparent white gray black]
       lists.times { |k| colors :"glow#{k}", %i[transparent yellow orange red] }
       screen :tiled

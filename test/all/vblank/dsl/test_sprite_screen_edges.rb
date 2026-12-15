@@ -18,7 +18,7 @@ class TestSpriteScreenEdges < Minitest::Test
   # screen and is moved to (px, py), so no coordinate literals appear in the helper
   # under test — only in the fixture that positions it.
   private def flag_at(px, py, edge)
-    b = VBlank.game("EDGES", consoles: [game_console], plain_ruby: :compiled) do
+    b = VBlank.game("EDGES", consoles: [game_console]) do
       image(:dot, "#" => :red) { "########\n" * 8 } # 8x8, fully opaque -> hitbox is the whole tile
       screen :bitmap
       flag = var :flag, 0
@@ -69,7 +69,7 @@ class TestSpriteScreenEdges < Minitest::Test
   # clamp_to_screen pins the sprite's position so its box stays within the screen,
   # using the sprite's own size — no coordinate literals in game code.
   private def clamped(px, py)
-    b = VBlank.game("CLAMPED", consoles: [game_console], plain_ruby: :compiled) do
+    b = VBlank.game("CLAMPED", consoles: [game_console]) do
       image(:dot, "#" => :red) { "########\n" * 8 }
       screen :bitmap
       sx = var :sx, 0
@@ -98,7 +98,7 @@ class TestSpriteScreenEdges < Minitest::Test
 
   # The helpers are shared through Bounds, so a plain Box gets the off-screen tests too.
   def test_a_box_also_answers_the_off_screen_tests
-    b = VBlank.game("CONVERTED", consoles: [game_console], plain_ruby: :compiled) do
+    b = VBlank.game("CONVERTED", consoles: [game_console]) do
       screen :bitmap
       on_flag = var :on_flag, 0
       off_flag = var :off_flag, 0

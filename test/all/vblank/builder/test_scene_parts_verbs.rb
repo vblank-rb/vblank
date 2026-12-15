@@ -215,7 +215,7 @@ class TestScenePartsVerbs < Minitest::Test
   end
 
   private def in_an_initialize(&use)
-    VBlank.game("VERBS", consoles: %i[gba], players: 2, features: { bat: [] }, plain_ruby: :compiled) do
+    VBlank.game("VERBS", consoles: %i[gba], players: 2, features: { bat: [] }) do
       screen :tiled
       layers :back, :front
       colors :ink, %i[transparent red]
