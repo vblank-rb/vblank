@@ -19,14 +19,14 @@ class TestGenesisSongSize < Minitest::Test
   Score = VBlank::Audio::Score
 
   RESTLESS_BOUND = 5_000
-  RECORDED_BOUND = 19_500
+  RECORDED_BOUND = 18_500
 
   # What the whole cartridge's data sections come to for the tune, the song table being nearly all
   # of it.
   private def data_bytes(score = title_score) = Genesis.new.build(title_tune_game(score)).built.bytes.fetch(:data)
 
   def test_a_title_tune_of_more_than_a_thousand_notes_keeps_each_note_in_a_few_bytes
-    assert_operator data_bytes, :<, 16_500
+    assert_operator data_bytes, :<, 15_500
   end
 
   def test_the_tune_plays_as_the_interpreter_does

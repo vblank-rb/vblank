@@ -202,6 +202,10 @@ module VBlank
         # group's end, and an entry into the sound log.
         GROUP_END = 0
         GROUP_LOG = 4
+        # A group's command that runs another group, whose place is its first number, then goes on
+        # with its own (#group_calls?). A console whose player walks a group that way keeps what
+        # several notes share, an instrument's registers for one, once.
+        GROUP_CALL = 10
 
         # What a tune stopping logs. The interpreter logs [:stop_music] whichever tune it was
         # (Reference::Player#silence_song), and which voices the stop lets go of depends on the
@@ -380,7 +384,7 @@ module VBlank
           places = {}
           @groups.each do |commands|
             places[commands] = table.size * 2
-            table.concat(commands.flatten, [GROUP_END])
+            table.concat(commands.flat_map { |command, first, second| [command, command == GROUP_CALL ? places.fetch(first) : first, second] }, [GROUP_END])
           end
           @wobble_records.each do |record|
             wait, speed, up, down, carries = record
@@ -777,9 +781,18 @@ module VBlank
             steps = slide_record(channel, frequency, slide, duty&.steps? ? nil : duty&.at(0) || part.duty)
           end
           head_size = loads ? 3 : 2
-          [frame, keep_group(commands.take(head_size).flatten(1)), keep_group(commands.drop(head_size + between.size).flatten(1)),
+          head_commands = commands.take(head_size)
+          head_commands[1] = shared_group_call(head_commands[1]) if loads && group_calls?
+          [frame, keep_group(head_commands.flatten(1)), keep_group(commands.drop(head_size + between.size).flatten(1)),
            written, song.keeps_voices || song_writes.sounds?(channel, frequency, volume, fade), nil, wobble, shapes, swell, steps, place]
         end
+
+        # Whether a group may run another (GROUP_CALL). A subclass whose player walks groups so
+        # says.
+        def group_calls? = false
+
+        # +commands+ as a call of a group of their own, which every note that has them runs, unless a call would not be shorter.
+        def shared_group_call(commands) = commands.size > 1 ? [[GROUP_CALL, keep_group(commands), 0]] : commands
 
         # A note that slides its pitch. The first square voice of the Advance and the Color slides
         # by itself, a step every so many 128ths of a second, and the sound chip here has nothing of

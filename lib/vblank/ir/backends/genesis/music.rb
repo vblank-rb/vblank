@@ -67,6 +67,9 @@ module VBlank
 
           def note_places_in_table? = @exact_loops || @part_exact
 
+          # A group may run another (SongTable::GROUP_CALL), which Runtime::Music's group walk does.
+          def group_calls? = true
+
           # Songs' notes are kept as kinds (SongTable#kind_notes?), which Runtime::Music reads.
           #
           # ### Why notes are a few bytes

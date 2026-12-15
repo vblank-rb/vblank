@@ -1760,7 +1760,9 @@ module VBlank
               asm.moveq(0, asm.d(1))
               asm.move(:w, asm.post(2), asm.d(1))
               asm.move(:l, asm.a(2), asm.pre(M68000::SP))
-              commands = Sound::ROUTINES.merge(m::GROUP_LOG => "rt_sound_log")
+              # A call runs the group whose place is its first number, with the walk's own place
+              # kept on the stack.
+              commands = Sound::ROUTINES.merge(m::GROUP_LOG => "rt_sound_log", m::GROUP_CALL => "rt_sound_group")
               commands = commands.merge(Sound::FALL_ROUTINES) if falls
               commands.each do |command, routine|
                 skip = "rt_sound_group_not_#{command}"
