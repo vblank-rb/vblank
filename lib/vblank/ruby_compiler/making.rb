@@ -639,10 +639,21 @@ module VBlank
       def reads_list_item_not_known_inside?(given) = reads_list?(given) { |read| !list_item_known_inside?(read) }
 
       # Is +read+, a read of a list's item, at a place the build knows is inside the list: a number
-      # written in the program that is below the list's capacity?
+      # written in the program that is below the list's capacity, or a pool's field read at a slot
+      # of that pool (the thing a walk is on), which is always inside its field's list?
       def list_item_known_inside?(read)
+        return true if pool_field_at_own_slot?(read)
+
         made = @builder.declared_list_node(read.name)
         read.index.kind == :int && !made.nil? && read.index.value.between?(0, made.capacity - 1)
+      end
+
+      # Is +read+ a read of a pool's field, at a variable that only ever holds a slot of that pool?
+      def pool_field_at_own_slot?(read)
+        kind, parts = Messages::MadeNames.read(read.name)
+        return false unless kind == :pool_field && read.index.kind == :var_ref
+
+        DSL::Pool.holds_only_slots?(read.index.name) && DSL::Pool.walked_by(read.index.name) == parts[:pool]
       end
 
       # Is +one+, a member of a Struct or Data, `==` (or +relation+ `eql?`) to +other+, the other's, as

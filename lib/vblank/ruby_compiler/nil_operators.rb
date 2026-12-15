@@ -182,7 +182,7 @@ module VBlank
           # its own path.
           given = @builder.walking_whole { @builder.asking_open { yield } }
           answer = given.is_a?(FalseSide) ? given.test : given
-          lists = (present.any? && reads_list?(answer)) || reads_many_list_items?(answer)
+          lists = (present.any? && reads_list?(answer)) || reads_many_list_items?(answer, besides: test)
           unless given.equal?(NOT_JOINED) || lists || recorded_more_than_copies_since?(mark.statements)
             @builder.forget_present_since(mark)
             return given
@@ -199,8 +199,17 @@ module VBlank
         NOT_JOINED
       end
 
-      # Does working +test+ out read the items of lists in more than one place?
-      def reads_many_list_items?(test) = test.is_a?(DSL::Condition) && test.node.walk.count { |part| part.kind == :list_get } > 1
+      # Does working +test+ out read the items of lists in more than one place, not counting
+      # the places +besides+, the left side that the joined test starts with, reads? The left
+      # side is read on every pass either way, so only what the right side adds is what
+      # joining costs.
+      def reads_many_list_items?(test, besides:)
+        return false unless test.is_a?(DSL::Condition)
+
+        reads = test.node.walk.count { |part| part.kind == :list_get }
+        reads -= besides.node.walk.count { |part| part.kind == :list_get } if besides.is_a?(DSL::Condition)
+        reads > 1
+      end
 
       # Has anything but the copy of a variable (Builder#hidden_variable) been recorded since
       # +mark+? The read of a variable cannot fail and nothing else depends on the copy, so a side
