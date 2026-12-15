@@ -40,4 +40,17 @@ class TestWholeNumberComparedWithAFraction < Minitest::Test
       end
     end
   end
+
+  def test_a_fraction_at_the_top_of_its_range_is_compared_exactly
+    agrees("n against 32767.25", reads: %i[lt ge], passes: 4, on: COMPILER) do
+      n = 0
+      lt = ge = 0
+      game_loop do
+        n += 1
+        shown = 32_767.25 + (n * 0.0)
+        lt += 1 if n < shown
+        ge += 1 if n >= shown
+      end
+    end
+  end
 end

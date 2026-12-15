@@ -108,20 +108,21 @@ module VBlank
       # The comparisons that ask which is bigger.
       ORDERS = %i[< <= > >=].freeze
       # +number+, a played whole number, compared by +name+ (ORDERS) with +fraction+, one the game
-      # works out: as with a known fraction, `n < x` holds just where `n < x.ceil` does, and
-      # `n <= x` where `n <= x.floor` does, so no number is widened past what the console holds.
-      # `n <= x.floor` does, so no number is widened past what the console holds.
+      # works out. As with a known fraction, `n <= x` holds just where `n <= x.floor` does, and
+      # `n < x` where `n <= (x - one step).floor` does (the step is the smallest the fraction
+      # holds), so no number is widened past what the console holds and nothing is added to a
+      # number that may be at the top of its range.
       def compared_with_played_fraction(builder, number, name, fraction)
         bits = fraction.fraction_bits
         floor = -> { DSL::Value.new(builder, IR::Build.shift_right(fraction.node, bits)) }
-        ceil = lambda do
-          DSL::Value.new(builder, IR::Build.shift_right(IR::Build.binop(:+, fraction.node, IR::Build.int((1 << bits) - 1)), bits))
+        below = lambda do
+          DSL::Value.new(builder, IR::Build.shift_right(IR::Build.binop(:-, fraction.node, IR::Build.int(1)), bits))
         end
         case name
-        when :< then number < ceil.call
+        when :< then number <= below.call
         when :<= then number <= floor.call
         when :> then number > floor.call
-        else number >= ceil.call
+        else number > below.call
         end
       end
 
