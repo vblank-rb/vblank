@@ -76,7 +76,8 @@ module VBlank
       # Each line that hands on a number the game changes.
       def handed_on
         scan_game_block
-        @made.map(&:class).uniq.each { |kind| scan_class(kind) }
+        by_class = @made.group_by(&:class)
+        by_class.each_key { |kind| scan_class(kind, instances_of(kind, by_class)) }
         @found.values
       end
 
@@ -92,9 +93,10 @@ module VBlank
       end
 
       # Scans the `initialize` of +kind+ and each method of it that a scanned method calls with no receiver.
-      def scan_class(kind)
+      # +instances+ are the made objects of +kind+, found once: setup can make many thousands, and each method
+      # scanned reads them.
+      def scan_class(kind, instances)
         scanned = []
-        instances = nil
         queue = [initialize_of(kind)].compact
         until queue.empty?
           method = queue.shift
@@ -102,11 +104,20 @@ module VBlank
 
           scanned << method
           found = def_found(method) or next
-          # Worked out once for the class, not for each method of it that is read.
-          instances ||= @made.select { |object| kind === object } # rubocop:disable Style/CaseEquality -- a class
           handed_calls(found.node) { |call| report(found.file, call, instances.filter_map { |object| field_object(object, call.receiver) }) }
           queue.concat(self_calls(found.node).filter_map { |name| game_method(kind, name) })
         end
+      end
+
+      # The made objects of +kind+, subclasses too, in the order setup made them. +by_class+ holds
+      # them by exact class, so a class with no subclass among them is read from it at once. Setup
+      # can make millions of objects (a data pack's unpacking does), and a pass over all of them
+      # for each class is far too many.
+      def instances_of(kind, by_class)
+        within = by_class.keys.select { |made_kind| made_kind <= kind }
+        return by_class.fetch(within.first) if within.one?
+
+        @made.select { |object| within.include?(object.class) }
       end
 
       def initialize_of(kind) = kind.private_method_defined?(:initialize) ? kind.instance_method(:initialize) : nil
