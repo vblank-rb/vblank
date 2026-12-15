@@ -41,15 +41,18 @@ module VBlank
           PART_LOOP_FRACTION = 6
           PART_LOOP_FIRST = 8
 
-          def initialize(program)
-            super
+          # +song_notes+ is nil where the table's size picks how notes are kept (#words), or :whole or
+          # :kinds to keep them that way, for measuring one form against the other.
+          def initialize(program, song_notes: nil)
+            super(program)
+            @song_notes = song_notes
             @exact_loops = self.class.exact_loops?(program)
             # The first FM voice plays a wave (ChipWrites), and the sixth a recording, so a game with FM parts
             # that does either has two things on a voice.
             @plays_wave = program.walk.any? { |node| node.kind == :wave } || @songs.any? { |song| song.voices.any? { |part| IR::Tunes.part_kind(part) == :wave } }
             @plays_recordings = Lowering::Sound.samples?(program)
             @short_notes = self.class.short_notes?(program)
-            @kind_notes = self.class.kind_notes?(program)
+            @kind_notes = false
           end
 
           # Whether the game's notes are NOTE_SHORT_BYTES long: none of its notes swells, wobbles, slides, steps through
@@ -93,35 +96,34 @@ module VBlank
           # times its length from a fixed place, which is arithmetic inside one bank.
           def kind_notes? = @kind_notes
 
-          # What the player's code for reading notes kept as kinds must save in the table for a
-          # game's songs to have them (what it adds to a cartridge, measured, with room over it).
-          KIND_NOTES_WORTH = 200
+          # What the table came to in each form, in bytes (nil where that form was refused), what
+          # the player's code for reading kinds adds to the cartridge in this game's form, and
+          # whether the one built keeps its notes as kinds.
+          TableChoice = Data.define(:whole_bytes, :kinds_bytes, :player_bytes, :kinds)
 
-          # Whether +program+'s songs keep their notes as kinds: they have enough notes that the
-          # table is smaller by more than the player's added code, counted the way .note_ends?
-          # counts, without the sharing between lists.
-          def self.kind_notes?(program)
-            songs = IR::Tunes.declared_songs(program)
-            songs.any? && kind_notes_saved(program, songs) >= KIND_NOTES_WORTH
-          end
+          attr_reader :table_choice
 
-          # What a table of kinds takes out of +songs+' notes, less what its kinds take: each note
-          # shorter by the difference of its two lengths, each kind (counted by what a part's notes
-          # name besides when they come) as long as it is.
-          def self.kind_notes_saved(program, songs)
-            base = short_notes?(program) ? NOTE_SHORT_BYTES : NOTE_BYTES
-            ends = note_ends?(program)
-            places = exact_loops?(program) || part_exact_loops?(program)
-            whole = base + (ends ? (places ? 4 : 2) : 0)
-            entry = SongTable.kind_entry(ends: ends, places: places, narrow: true).bytes
-            songs.sum do |song|
-              IR::Tunes.loop_passes(song).each_with_index.sum do |passes, number|
-                kept = [passes.first, passes.again].map do |events|
-                  ends && !recorded_part?(song, number) ? events.reject { |event| event[1].zero? } : events
-                end
-                (kept.sum(&:size) * (whole - entry)) - (kept.flatten(1).map { |event| event.drop(1) }.uniq.size * SongTable.kind_length(base))
-              end
-            end
+          # The table in the form that makes the cartridge smaller. Whole notes are built first and
+          # kinds second, so that when kinds win the state left by the last build is theirs and
+          # nothing is built again. Kinds are kept where their table, with the extra player code
+          # (Runtime::Music.kind_player_bytes, measured from the code the player is emitted with),
+          # is smaller than the whole-note table. A form the table is too long in is not chosen.
+          def words(voicing, **options, &number_of)
+            @kind_notes = false
+            whole = table_or_refusal { super(voicing, **options, &number_of) }
+            @kind_notes = true
+            kinds = table_or_refusal { super(voicing, **options, &number_of) }
+            player = Runtime::Music.kind_player_bytes(short: @short_notes, ends: @note_ends, places: note_places_in_table?, narrow: @narrow_notes)
+            chosen = kinds.is_a?(Array) && (!whole.is_a?(Array) || (kinds.size * 2) + player < whole.size * 2)
+            chosen = @song_notes == :kinds if @song_notes
+            raise whole if !chosen && !whole.is_a?(Array)
+
+            @table_choice = TableChoice.new(whole_bytes: (whole.size * 2 if whole.is_a?(Array)), kinds_bytes: (kinds.size * 2 if kinds.is_a?(Array)),
+                                            player_bytes: player, kinds: chosen)
+            return kinds if chosen
+
+            @kind_notes = false
+            super(voicing, **options, &number_of)
           end
 
           # +fields+ as the 68000 stores words: the high byte first, as ChipWrites and the assembler's data_words do.
@@ -184,6 +186,13 @@ module VBlank
           LoweringError = Genesis::LoweringError
 
           private
+
+          # What the block builds, or the refusal it ends in.
+          def table_or_refusal
+            yield
+          rescue LoweringError => error
+            error
+          end
 
           # What the Genesis cannot do of a song's FM parts, in plain words. Each is a thing the build does not make yet,
           # or a voice two things would want.

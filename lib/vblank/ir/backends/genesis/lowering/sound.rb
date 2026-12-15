@@ -139,13 +139,18 @@ module VBlank
             # (SongTable.kind_entry).
             def narrow_song_notes? = @music.narrow_notes?
 
+            # Whether the table of #music_section keeps notes as kinds, and what the table came to
+            # in each form (Music::TableChoice).
+            def kind_notes? = @music.kind_notes?
+            def song_table = @music.table_choice
+
             private
 
             def prepare_sound
               @sound_entries = []
               @sound_entry_numbers = {}
               @defined_sounds = @program.walk.select { |node| node.kind == :define_sound }.to_h { |node| [node.name, node.effect] }
-              @music = Genesis::Music.new(@program)
+              @music = Genesis::Music.new(@program, song_notes: @song_notes)
               @samples = @program.walk.select { |node| node.kind == :sample }.to_h { |node| [node.name, node] }
               @plays = [] # each play's row of "recording_plays"
               # A game with a recorded note off the middle names each play's side (Runtime::Recordings::SIDES).

@@ -70,7 +70,7 @@ module VBlank
         # allocator, for a listing of what it handed out (#memory_areas).
         Places = Data.define(:variables, :lists, :runtime, :source_program, :code, :sprite_picture_names, :bytes,
                              :sound_entries, :sound_voicing, :recording_names, :video_tiles, :slot_places, :routines,
-                             :work_memory, :sharing_variables) do
+                             :work_memory, :sharing_variables, :song_table) do
           # What the memory was handed out as (Backends::MemoryArea), for a listing of it
           # (Diagnostics::MemoryListing), worked out only when one is asked for.
           def memory_areas = work_memory.areas
@@ -157,10 +157,10 @@ module VBlank
         #
         # What every try works out from the program alone is worked out once, in +cache+
         # (BuildCache), made for this build and handed to each try.
-        def build(program, title: "VBLANK", cache: BuildCache.for(Genesis, program))
+        def build(program, title: "VBLANK", cache: BuildCache.for(Genesis, program), song_notes: nil)
           @build_tries = BuildTries.new(Lowering::CONSOLE.title, Tried.first)
           @build_tries.run(next_settings: ->(error, try) { settings_after(error, try) }) do |try|
-            build_try(program, title, try, cache)
+            build_try(program, title, try, cache, song_notes)
           end
         end
 
@@ -196,7 +196,7 @@ module VBlank
 
         # One try of #build (BuildTries::Try): the cartridge where it fits. Its lowering is the
         # try's +made+, which #settings_after reads.
-        def build_try(program, title, try, cache)
+        def build_try(program, title, try, cache, song_notes)
           scene_tiles = try.settings.scene_tiles
           scene_colors = try.settings.scene_colors
           memory = Memory.new
@@ -228,19 +228,22 @@ module VBlank
                                   fm: songs && Music.fm_parts?(program),
                                   exact_loop: songs && Music.exact_loops?(program),
                                   part_loops: songs && Music.part_loops?(program), part_exact: songs && Music.part_exact_loops?(program),
-                                  short_notes: songs && Music.short_notes?(program), note_ends: songs && Music.note_ends?(program), kind_notes: songs && Music.kind_notes?(program),
+                                  short_notes: songs && Music.short_notes?(program), note_ends: songs && Music.note_ends?(program),
                                   takes_voices: songs && Music.effects_take_voices?(program),
                                   falls: sound && songs && Music.falls?(program))
           Runtime::Frame.reserve_last_pass(memory) if cache.plan.keeps_last_pass_number?
           lowering = try.made = Lowering.new(program, memory: memory, scene_tiles: scene_tiles, scene_colors: scene_colors,
                                                       streamed: try.settings.streamed,
-                                                      remapped_lists: try.settings.remapped_lists, cache: cache)
+                                                      remapped_lists: try.settings.remapped_lists, cache: cache,
+                                                      song_notes: song_notes)
           game = lowering.sections
+          music = (lowering.music_section if songs)
+          Runtime::Music.reserve_kind_notes(memory) if songs && lowering.kind_notes?
           runtime = Runtime.sections(memory, main: Lowering::MAIN, registers: lowering.register_count,
                                              frame_begins: lowering.frame_begins, picture: picture,
                                              columns: lowering.plane_size.first, collision: lowering.collides?, fractions: lowering.fractions?,
                                              camera: lowering.camera?, colors: colors, sound: sound,
-                                             music: (lowering.music_section if songs),
+                                             music: music,
                                              music_level_at: (lowering.variables[IR::Tunes::LEVEL] if follows_level),
                                              effects: effects, effect_clock_step: clock_step, effect_tempo_step: tempo_step,
                                              effect_count_at_song_start: count_at_song_start, tune_tempo_steps: tune_tempo_steps,
@@ -264,7 +267,7 @@ module VBlank
                              sound_voicing: lowering.sound_voicing, recording_names: lowering.recording_names,
                              video_tiles: lowering.video_tiles, slot_places: lowering.slot_places,
                              routines: game_routines(lowering, linked), work_memory: memory,
-                             sharing_variables: lowering.sharing_variables)
+                             sharing_variables: lowering.sharing_variables, song_table: (lowering.song_table if songs))
           saves = SaveLayout.named_by?(program)
           refuse_saves_past_2mb!(linked.image) if saves
           Cartridge::GenesisROM.new(linked.image, title: title, vectors: vectors(linked), built: built, saves: saves,

@@ -217,8 +217,9 @@ module VBlank
           # whose lists do not fit a palette each. +cache+ is what the build works out
           # from the program once for all its tries (BuildCache).
           def initialize(program, memory:, scene_tiles: false, scene_colors: false, streamed: [], remapped_lists: false,
-                         cache: BuildCache.for(Genesis, program))
+                         cache: BuildCache.for(Genesis, program), song_notes: nil)
             @program = program
+            @song_notes = song_notes
             @cache = cache
             @memory = memory
             @scene_tiles = scene_tiles

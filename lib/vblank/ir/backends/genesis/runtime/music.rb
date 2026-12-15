@@ -128,7 +128,7 @@ module VBlank
             # Reserved in a game whose notes are Genesis::Music::NOTE_SHORT_BYTES long; it holds nothing.
             SHORT_NOTES = "rt music short notes"
 
-            # Reserved in a game whose songs keep their notes as kinds (Genesis::Music.kind_notes?);
+            # Reserved in a game whose songs keep their notes as kinds (Genesis::Music#words);
             # it holds nothing.
             KIND_NOTES = "rt music kind notes"
 
@@ -142,10 +142,9 @@ module VBlank
             # +follows_level+ for a game that sets the music volume; +effects+ how many sound effects it has.
             def reserve(memory, follows_level: false, effects: 0, holds: false, wobbles: false, steps_shapes: false, swells: false,
                         slides: false, fm_slides: false, sides: false, fm_variants: false, effect_clock_step: nil, effect_tempo_step: nil, tempo_now: false, fm: false, exact_loop: false,
-                        takes_voices: false, part_loops: false, short_notes: false, part_exact: false, note_ends: false, kind_notes: false)
+                        takes_voices: false, part_loops: false, short_notes: false, part_exact: false, note_ends: false)
               memory.reserve(FM_MARK, 2) if fm
               memory.reserve(SHORT_NOTES, 2) if short_notes
-              memory.reserve(KIND_NOTES, 2) if kind_notes
               memory.reserve(TAKEN, 2) if takes_voices && effects.positive?
               [LOOP_END, LOOP_FRACTION, LOOP_PHASE].each { |name| memory.reserve(name, 2) } if exact_loop
               voices = voice_count(fm)
@@ -169,7 +168,6 @@ module VBlank
               [SONG, ENTRY, NOTE].each { |name| memory.reserve(name, 4) }
               memory.reserve(CURSORS, parts * 2)
               memory.reserve(ENDS, parts * 2) if note_ends
-              memory.reserve(NOTE_COPY, note_bytes(memory)) if kind_notes
               Effects.reserve(memory, effects) if effects.positive?
               return unless follows_level
 
@@ -178,6 +176,36 @@ module VBlank
               # ...and a word past the last part, which taking a part out of a full list reads as it moves the
               # rest down.
               memory.reserve(HELD_ORDER, (parts + 1) * 2)
+            end
+
+            # What a game whose songs keep their notes as kinds needs besides what #reserve gave it.
+            # Known only once the table is built (Genesis::Music#words), which is after the rest of
+            # the runtime's memory is reserved.
+            def reserve_kind_notes(memory)
+              memory.reserve(KIND_NOTES, 2)
+              memory.reserve(NOTE_COPY, note_bytes(memory))
+            end
+
+            # How many bytes of code the player gains from reading notes kept as kinds, in a game
+            # whose notes are +short+ (SHORT_NOTES), +ends+ (ENDS), +places+ (#note_places?) and
+            # +narrow+ (SongTable.kind_entry): the copy of a kind into the note the rest of the
+            # player reads, and the group command that runs another group. Both are emitted into a
+            # scratch assembler and counted, so this follows the code. What the walk's own call site
+            # changes is a few bytes either way, and is left out.
+            def kind_player_bytes(short:, ends:, places:, narrow:)
+              memory = Memory.new
+              memory.reserve(SHORT_NOTES, 2) if short
+              memory.reserve(ENDS, 2) if ends
+              memory.reserve(LOOP_END, 2) if places
+              memory.reserve(KIND_NOTES, 2)
+              memory.reserve(NOTE_COPY, note_bytes(memory))
+              copy = M68000.new("kind notes")
+              emit_copy_kind_into_note(copy, ->(name, plus = 0) { copy.disp(5, memory.displacement(name) + plus) }, memory, kind_entry(memory, narrow))
+              with_calls = M68000.new("group with calls")
+              emit_group(with_calls, calls: true)
+              without_calls = M68000.new("group without calls")
+              emit_group(without_calls)
+              copy.here + with_calls.here - without_calls.here
             end
 
             # +level_at+ is where a game that sets its music volume keeps it (IR::Tunes::LEVEL), or nil;

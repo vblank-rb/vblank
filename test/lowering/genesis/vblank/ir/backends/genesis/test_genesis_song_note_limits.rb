@@ -73,8 +73,17 @@ class TestGenesisSongNoteLimits < Minitest::Test
     end
   end
 
+  private def table_of(program) = Genesis.new.build(program).built.song_table
+
+  # What the finished cartridge takes, code and data, with the notes kept the way +form+ says (nil:
+  # as the build picks).
+  private def cartridge_bytes(program, form)
+    bytes = Genesis.new.build(program, song_notes: form).built.bytes
+    bytes.fetch(:code) + bytes.fetch(:data)
+  end
+
   def test_a_song_of_a_few_notes_keeps_them_whole
-    refute Genesis::Music.kind_notes?(program_of(3).then { |program| program })
+    refute table_of(program_of(3)).kinds
   end
 
   def test_a_song_of_a_few_notes_plays_as_the_interpreter_does
@@ -82,6 +91,29 @@ class TestGenesisSongNoteLimits < Minitest::Test
   end
 
   def test_a_song_of_hundreds_of_notes_keeps_them_as_kinds
-    assert Genesis::Music.kind_notes?(program_of(200))
+    assert table_of(program_of(200)).kinds
+  end
+
+  # The form the build picks is never bigger, counted on the finished cartridge, than the form it
+  # did not pick.
+  def test_the_cartridge_chosen_is_never_bigger_than_the_one_with_notes_kept_the_other_way
+    [3, 8, 20, 40, 80, 150, 300].each do |kinds|
+      program = program_of(kinds)
+      chosen = cartridge_bytes(program, nil)
+      whole = cartridge_bytes(program, :whole)
+      as_kinds = cartridge_bytes(program, :kinds)
+
+      assert_operator chosen, :<=, [whole, as_kinds].min, "with #{kinds} kinds"
+    end
+  end
+
+  def test_the_player_code_kinds_add_is_what_the_cartridge_gains
+    program = program_of(3)
+    table = table_of(program)
+    code = lambda do |form|
+      Genesis.new.build(program, song_notes: form).built.bytes.fetch(:code)
+    end
+
+    assert_in_delta table.player_bytes, code.call(:kinds) - code.call(:whole), 16
   end
 end
