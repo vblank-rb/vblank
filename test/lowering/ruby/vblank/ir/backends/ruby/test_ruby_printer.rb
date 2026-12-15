@@ -242,10 +242,13 @@ class TestRubyPrinter < Minitest::Test
 
   # A routine of many sums keeps each sum in a local of its own while it checks it for coming
   # round, and YJIT on arm64 stops Ruby itself (a panic in its assembler) on a method of more than
-  # about 490 locals once that method is called often enough to compile. So no printed method has
-  # more than MOST_LOCALS_A_METHOD, and the routine, called every frame, plays as it does on the
-  # interpreter: under YJIT on the Ruby run, which turns it on (Lowering::Run#yjit). Too few branches to be printed in parts, so the sums alone are long;
-  # its loops give it many locals of its own besides (each loop's count and index).
+  # about 490 locals once that method is called often enough to compile. So before Ruby 4.1, which
+  # has the fix (ruby/ruby pull request 20238, https://bugs.ruby-lang.org/issues/22546; see
+  # Printer's "many locals"), no printed method has more than MOST_LOCALS_A_METHOD. From 4.1 the
+  # printer keeps its locals as locals with no cap, and the routine, called every frame, playing
+  # as it does on the interpreter under YJIT on the Ruby run (Lowering::Run#yjit) is what shows
+  # the fix. Too few branches to be printed in parts, so the sums alone are long; its loops give
+  # it many locals of its own besides (each loop's count and index).
   SUMS_IN_A_ROUTINE = 300
   LOOPS_IN_A_ROUTINE = 150
 
@@ -261,7 +264,11 @@ class TestRubyPrinter < Minitest::Test
     most = VBlank::IR::Backends::Ruby::Printer::MOST_LOCALS_A_METHOD
     locals = locals_by_method(printed_program(program))
 
-    assert_operator locals.values.max, :<=, most, "a printed method has more locals than YJIT compiles: #{locals.max_by(&:last)}"
+    if VBlank::RUBY_BEFORE_4_1
+      assert_operator locals.values.max, :<=, most, "a printed method has more locals than YJIT compiles: #{locals.max_by(&:last)}"
+    else
+      assert_operator locals.values.max, :>, most, "the routine needs more locals than 4.0 allowed"
+    end
     a_call = SUMS_IN_A_ROUTINE.times.sum { |n| (n & 3) + 1 }
     total = game_player.run(program, frames: 60)[:total]
 
