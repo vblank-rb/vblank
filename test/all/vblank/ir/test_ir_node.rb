@@ -597,4 +597,30 @@ class TestIRNode < Minitest::Test
 
     assert_equal :new, program.cached(:answer) { :new }
   end
+
+  # What a call's code is told apart by (RubyCompiler::PerFrameVerbs#shape_of): nodes of one shape
+  # add the same tokens, a node of another shape adds others, and the plain data goes through the
+  # block.
+  def test_nodes_of_one_shape_add_equal_tokens_and_others_add_different_ones
+    one = set(:x, binop(:+, var_ref(:y), int(1)))
+    same = set(:x, binop(:+, var_ref(:y), int(1)))
+    other_number = set(:x, binop(:+, var_ref(:y), int(2)))
+    other_operator = set(:x, binop(:-, var_ref(:y), int(1)))
+
+    assert_equal shape_tokens(one), shape_tokens(same)
+    refute_equal shape_tokens(one), shape_tokens(other_number)
+    refute_equal shape_tokens(one), shape_tokens(other_operator)
+  end
+
+  def test_plain_data_goes_through_the_block_of_the_shape
+    renamed = []
+    set(:x, var_ref(:y)).add_shape_to([]) { |plain| plain.tap { renamed << plain } }
+
+    assert_includes renamed, :x
+    assert_includes renamed, :y
+  end
+
+  private
+
+  def shape_tokens(node) = node.add_shape_to([]) { |plain| plain }
 end

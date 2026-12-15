@@ -438,6 +438,25 @@ module VBlank
         result
       end
 
+      # Adds to +tokens+, an Array, a flat description of the whole node: two nodes of the same
+      # shape add equal tokens, and two of different shape add different ones. Plain data an
+      # operand holds is given to the block and added as the block returns it, so the caller may
+      # put names in it another way. Asked by RubyCompiler::PerFrameVerbs#shape_of, which tells two
+      # calls that built the same code apart from two that did not for every call it weighs, so it
+      # adds to one Array where #to_h makes a Hash for every node and every operand.
+      def add_shape_to(tokens, &plain_data)
+        tokens << :node << kind
+        attrs.each do |name, value|
+          tokens << name
+          if node_fields.include?(name) then add_operand_shape_to(value, tokens, &plain_data)
+          else tokens << plain_data.call(value)
+          end
+        end
+        tokens << :children << @children.size
+        @children.each { |child| child.add_shape_to(tokens, &plain_data) }
+        tokens
+      end
+
       # Whether +other+ is a tree of the same shape, ignoring parent and source — for a test
       # that builds the tree it expects and compares, and for a pass asking whether two small
       # sums are the same sum. It flattens both trees, so it is never for finding a node.
@@ -617,6 +636,16 @@ module VBlank
         case value
         when Node then value.walk(&block)
         when Array then value.each { |element| walk_attr(element, &block) }
+        end
+      end
+
+      def add_operand_shape_to(value, tokens, &plain_data)
+        case value
+        when Node then value.add_shape_to(tokens, &plain_data)
+        when Array
+          tokens << :list << value.size
+          value.each { |element| add_operand_shape_to(element, tokens, &plain_data) }
+        else tokens << plain_data.call(value)
         end
       end
 

@@ -59,8 +59,9 @@ class TestUnpackingBuildCost < Minitest::Test
   # The objects a build of the routine makes. Measured at 363,000 when every build searched the
   # whole program for the player number of a machine that no game line asks for, 336,400 when it
   # does not, and 324,900 when the pass that counts each copy's reads works out the names of a
-  # node once instead of twice; the budget leaves room for a little more than that.
-  OBJECTS_MADE_AT_MOST = 332_000
+  # node once instead of twice, and 314,900 when the shape of a call's code is one flat Array of
+  # tokens and no Hash for every node; the budget leaves room for a little more than that.
+  OBJECTS_MADE_AT_MOST = 320_000
 
   # The Hashes a routine made of its own keeps alive until the build ends. Measured at 508 each when
   # the build kept the whole tree of what the routine holds (to tell a second call that builds the

@@ -1176,7 +1176,9 @@ module VBlank
       # fields are not among them, since each part's differ.
       def shape_of(body, own)
         names = own.to_h { |name| [name, nil] }
-        renamed_in(body.map(&:to_h), names)
+        tokens = []
+        body.each { |statement| statement.add_shape_to(tokens) { |plain| renamed_in(plain, names) } }
+        tokens
       end
 
       # What +shape+ (#shape_of) is kept under: a digest of it, which stands for it in the table of
