@@ -17,6 +17,10 @@ module VBlank
       # the game runs, with its count known.
       MOST_ROUNDS_WRITTEN_OUT = 64
 
+      # The most rounds written out of a walk that a loop the game runs cannot make: one whose items
+      # hold Arrays, which no table holds. A longer one is refused.
+      MOST_ROUNDS_WRITTEN_OUT_WHOLE = 4096
+
       # What a `loop do` the game runs gives where no `break` leaves it and a way out of the method
       # may: nothing, since the lines after it run only where it never ends. A method whose last
       # line it is keeps no answer from it (Exits#keep_exit_answer).
@@ -1624,8 +1628,11 @@ module VBlank
           counted_loop(node, block, rounds, answer)
           answer.variable ? answer.variable.read : settled(kept, node)
         end
-        long = count > MOST_ROUNDS_WRITTEN_OUT && !array_of_handles?(receiver) && !only_images?(block) && !makes_sprites?(block) && !hash_of_variables?(receiver)
         return played.call if played?(count)
+
+        long = count > MOST_ROUNDS_WRITTEN_OUT && !array_of_handles?(receiver) && !only_images?(block) &&
+               !makes_sprites?(block) && !hash_of_variables?(receiver) &&
+               !(reads_walked_item?(node, block) && items_hold_arrays?(node, receiver))
         # A long walk that records nothing is written out: each round is worked out while building
         # (a count over records setup made, asked of constants), so the game runs none of it.
         # The first round that records a line takes the walk back, and the game runs a loop.
@@ -1640,6 +1647,39 @@ module VBlank
           end
           raise PlayedJump, @loops.last if long && worked_out_by_game_since?(written)
         end
+      end
+
+      # Is +receiver+ an Array with an Array among its items, or a Hash with an Array among its keys
+      # or values, that the game does not change? A loop the game runs reads each item from a table,
+      # which holds numbers, flags and names, so a long walk of one is written out, each round with
+      # the item Ruby hands it. One longer than MOST_ROUNDS_WRITTEN_OUT_WHOLE is not, and neither
+      # is one holding an Array the game changes, however deep: a round would hand the block that
+      # Array as setup made it.
+      def items_hold_arrays?(node, receiver)
+        items = case receiver
+                when Array then receiver if receiver.instance_of?(Array) && changing_array_room(receiver, node).nil?
+                when Hash then receiver.to_a.flatten(1) if receiver.instance_of?(Hash) && !hash_changed?(receiver)
+                end
+        return false unless items && receiver.size <= MOST_ROUNDS_WRITTEN_OUT_WHOLE
+
+        items.any? { |item| item.instance_of?(Array) } && items.none? { |item| holds_changing_array?(node, item) }
+      end
+
+      def holds_changing_array?(node, value)
+        return false unless value.instance_of?(Array)
+
+        !changing_array_room(value, node).nil? || value.any? { |item| holds_changing_array?(node, item) }
+      end
+
+      # Does the block of the walk at +node+ read the item it is handed? `each_with_index` hands
+      # the place second, and a block may read that alone.
+      def reads_walked_item?(node, block)
+        return true unless block.is_a?(Prism::BlockNode)
+        return false if block.parameters.nil? || node.name == :each_index
+
+        names = parameter_names(block, taking_apart: true)
+        names = names.first(1) if %i[each_with_index with_index].include?(node.name)
+        names.flat_map { |name| names_taken_apart(name) }.any? { |name| named_in?(block.body, name) }
       end
 
       # Did the walk since +mark+ record a line, or build an expression the game works out? Then it
@@ -1765,7 +1805,9 @@ module VBlank
           unset_made_since(scope, before, kept: kept)
           collection
         end
-        return played.call if played?(rounds.count) || (rounds.count > MOST_ROUNDS_WRITTEN_OUT && !hash_of_variables?(collection))
+        long = !played?(rounds.count) && rounds.count > MOST_ROUNDS_WRITTEN_OUT &&
+               !hash_of_variables?(collection) && !items_hold_arrays?(node, collection)
+        return played.call if played?(rounds.count) || long
 
         known_loop(played, finished: ->(answer) { answer.broke ? answer.given : collection }) do |round|
           rounds.count.times { |at| break if round.call { body.call(at) } == :break }
