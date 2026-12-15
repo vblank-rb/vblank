@@ -56,6 +56,9 @@ module VBlank
         name = node.name
         return :even if kept_even&.include?(name)
         return unless name.to_s.start_with?(Build::KEPT_VARIABLE_PREFIX) && !seen.include?(name)
+        # Must stay unproved while the program is still being written: a store added later can
+        # make it odd, and reading the stores walks the whole tree on every question.
+        return unless node.written?
 
         values = node.root.kept_variable_sets[name.to_sym]
         :even if !values.empty? && values.all? { |value| of(value, [*seen, name], kept_even) == :even }

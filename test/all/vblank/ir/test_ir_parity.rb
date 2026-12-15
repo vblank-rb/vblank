@@ -185,9 +185,18 @@ class TestIRParity < Minitest::Test
     reading = var_ref(:__kept_1)
     program(set(:__kept_1, binop(:*, var_ref(:pairs), int(2))),
             set(:__kept_1, int(40)),
-            blit(:letter, reading, int(0)))
+            blit(:letter, reading, int(0))).mark_written!
 
     assert_even reading
+  end
+
+  # While the program is still being written, a store added later can make the variable odd, so
+  # its stores so far prove nothing.
+  def test_a_kept_variable_is_unknown_while_the_program_is_being_written
+    reading = var_ref(:__kept_1)
+    program(set(:__kept_1, int(40)), blit(:letter, reading, int(0)))
+
+    assert_unknown reading
   end
 
   # The near misses: one odd store, one unknown store, a variable that stores itself, a name the
@@ -203,7 +212,7 @@ class TestIRParity < Minitest::Test
             set(:__kept_3, binop(:+, counter, int(2))), set(:column, int(40)),
             blit(:letter, odd, int(0)), blit(:letter, unknown, int(0)),
             blit(:letter, counter, int(0)), blit(:letter, named, int(0)),
-            blit(:letter, unset, int(0)))
+            blit(:letter, unset, int(0))).mark_written!
 
     [odd, unknown, counter, named, unset].each { |value| assert_unknown value }
   end
