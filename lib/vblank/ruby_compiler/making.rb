@@ -59,9 +59,11 @@ module VBlank
     # A field of such an object may hold another, whose class then has a room too: the field holds the
     # number of its slot, and is one of its holders (ObjectRoom#write).
     module Making
-      # A making site: the file, and where the call that makes the object starts in it. The same
-      # from one build of the game to the next.
-      Site = Data.define(:file, :offset)
+      # A making site: the file, where the call that makes the object starts in it, and the name
+      # of the class it makes (nil for a class with no name). One line can make objects of many
+      # classes, as a loop over a game's part classes does, and one class's objects changing after
+      # they are made says nothing of another's. The same from one build of the game to the next.
+      Site = Data.define(:file, :offset, :kind_name)
 
       # An object made at one of +sites+ (the sites the place holding it may have it from) has a
       # field written after it is made, which +builder+ found while it built the game: the build
@@ -256,7 +258,7 @@ module VBlank
       # Ruby works out every field whether or not anything reads it after, so a field nothing reads
       # is no number thrown away (Walk#unused_until_asked).
       def make_object(node, kind, fields)
-        site = making_site(node)
+        site = making_site(node, kind)
         made = Kinds::Made.new(kind, fields, made_here: true, sites: [site].freeze)
         return place_in_room!(node, made) if @builder.room_class?(kind)
         return room_slot!(node, made) if @builder.changing_site?(site)
@@ -266,7 +268,9 @@ module VBlank
       end
 
       # The making site of the call at +node+.
-      def making_site(node) = Site.new(file: @found.file, offset: node.location.start_offset)
+      def making_site(node, kind)
+        Site.new(file: @found.file, offset: node.location.start_offset, kind_name: kind.name)
+      end
 
       # +made+, an object of a site whose objects change after they are made, given a slot of the
       # site's room: a variable for each field, holding what it was made with. Refused where the
@@ -334,7 +338,8 @@ module VBlank
       # A game class's object, its `initialize` walked with the object being made as `self`: the
       # instance variables it sets are the object's fields.
       def make_by_initialize(node, kind, initializer, arguments, keywords)
-        made = Kinds::Made.new(kind, {}, building: true, made_here: true, sites: [making_site(node)].freeze)
+        sites = [making_site(node, kind)].freeze
+        made = Kinds::Made.new(kind, {}, building: true, made_here: true, sites: sites)
         made.built_in = @builder.statement_mark.container
         if initializer.owner.equal?(BasicObject)
           refuse_not_built!(node, "`#{kind}.new` given arguments its `initialize` does not take") unless arguments.empty? && keywords.empty?

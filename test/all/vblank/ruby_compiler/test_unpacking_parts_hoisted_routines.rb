@@ -153,3 +153,68 @@ class TestUnpackingPartsLocalsAcrossParts < Minitest::Test
     end
   end
 end
+
+# One line makes the object of every part, as a game's loop over its part classes does. One
+# part's object changes after it is made, and that must not change how another part is made.
+module OneLineManyParts
+  KNOWN = { "1" => 1 }.freeze
+
+  class Changing
+    def initialize(copy, into, release)
+      @copy = copy
+      @into = into
+      @release = release
+      @count = 0
+    end
+
+    def fill
+      @count += 1
+      @into[0] = @copy.byte(@count)
+    end
+  end
+
+  class Leaving
+    def initialize(copy, into, release)
+      @copy = copy
+      @into = into
+      @release = release
+    end
+
+    def fill
+      return unless KNOWN.key?(@release)
+
+      @into[0] = @copy.byte(0)
+    end
+  end
+
+  PARTS = { first: Changing, second: Leaving }.freeze
+end
+
+class TestUnpackingOneLineManyParts < Minitest::Test
+  include RubyAnswers
+  include MadeUpOriginal
+
+  def test_parts_made_by_one_line_are_no_parts_built_apart
+    Dir.mktmpdir do |folder|
+      from = original(folder)
+      game = proc do
+        pack = data_pack(from: from, version: "1") do |slots|
+          slots.numbers :first, count: 4, width: :byte, signed: false
+          slots.numbers :second, count: 4, width: :byte, signed: false
+          OneLineManyParts::PARTS.each do |name, part|
+            slots.fill_from_copy(name) do |copy, into, release|
+              part.new(copy, into[name], release).fill
+            end
+          end
+        end
+        pack.unpacking_parts
+        first = table :first, pack[:first]
+        seen = 0
+        game_loop { seen = first[0] }
+      end
+      built = VBlank::Cartridge::EvaluatedGame.new(game_block_for(:compiled, game))
+
+      assert_kind_of String, built.made_data_pack_file
+    end
+  end
+end
