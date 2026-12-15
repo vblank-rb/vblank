@@ -357,6 +357,10 @@ module VBlank
       # * `font:` - a font made with `font`. The default is the built-in one.
       def text_height(font: :default) = font_named(font).height
 
+      # Is +name+ a glyph of words or a number on a tiled screen (see #hud_glyph_object)? The
+      # plain Ruby compiler asks it of what a `once` recorded.
+      def hud_object?(name) = @hud_objects.include?(name) # :nodoc:
+
       private
 
       # Words with numbers in them (DSL::TextWithNumbers): each run of words drawn as words, and each

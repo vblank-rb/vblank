@@ -13,6 +13,15 @@ class UnknownYetWords
   def width = 3
 end
 
+# A part like UnknownYetWords that puts nothing on the screen.
+class UnknownYetCount
+  def initialize(list)
+    list << 1
+  end
+
+  def width = 3
+end
+
 # A scene whose words are made by a part its initialize makes.
 class UnknownYetTitle < VBlank::Scene
   def initialize(made) = @words = UnknownYetWords.new(self, made)
@@ -241,19 +250,18 @@ class TestUnknownYet < Minitest::Test
     assert_equal [1], made
   end
 
-  # A local that a line the first build left out sets (a scene's part, made with `||=` where the scene's words are
-  # refused until the build knows its `case` picks scenes) is not read as nil by the lines after it. Played on the
-  # interpreter by name: the part's words show only while it is being made, which each console's drawing lag shows
-  # differently.
-  def test_a_local_a_line_left_out_sets
+  # A scene part made with `||=` is kept in a local that the lines after it read (its width) as the
+  # part, and is made once, as Ruby makes it, where the scene's `case` picks scenes. Played on the
+  # interpreter by name. A part that draws text there is refused
+  # (test_text_made_once_in_a_scene.rb), so this one only counts.
+  def test_a_part_kept_in_a_local_by_or_equals_in_a_scene
     made = []
     game = VBlank.game("WORDS", consoles: %i[gba], plain_ruby: :compiled) do
-      screen :tiled
       state = 0
       m = 0
       n = 0
       scene(:title) do
-        words = (@words ||= UnknownYetWords.new(self, made))
+        words = (@words ||= UnknownYetCount.new(made))
         n += words.width
         m += 1
         state = 1 if m > 2

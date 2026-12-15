@@ -102,6 +102,12 @@ itself where it is known (a part, nil); a once reached at two places that gives 
 another answer at the other is refused for now. A `return`, `break` or `next` out of the block is
 refused for now, since Ruby then keeps no answer and runs the block again on the next pass.
 
+On a tiled screen, text a once draws while the game plays is refused (Once#refuse_text_kept_by_once!). The words and numbers are sprites that the console draws again each pass, and each shows only while the test
+it was written under holds. Here that test is "the once has not run", so the text shows on the first pass
+alone, and only the Advance shows it: the other consoles place sprites before the wait and never do. The plain DSL does not refuse the same text under a test of the
+game's own (`draw_text ... if made == 0`), which is a gate the author wrote and sees. What is refused is the
+once the compiler turned into that gate without the author writing it.
+
 `@x ||= rhs` made as the game plays keeps its answer the same way, and nothing else may read `@x`:
 Ruby reads nil there on the passes before, and nil in a place is a choice not built yet. Its answer
 must be a number or a state, which Ruby takes as true.

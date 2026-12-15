@@ -167,7 +167,9 @@ instance variables.
   known only by running it, as Ruby does once. A right side that gives back nil or false is run
   again by Ruby on the next pass, so a changing part it made is refused
   (`InstanceVariables.refuse_nothing_kept!`); and two lines keeping different right sides in one
-  name are refused once the first is known to make a changing part. A local of the game's own block,
+  name are refused once the first is known to make a changing part. On the plain Ruby compiler, a
+  `once` or `||=` made as the game plays that draws text or a number on a tiled screen is refused
+  (`Once#refuse_text_kept_by_once!`): the text would show on the first pass only, and only on the Advance. Text goes in the scene's body, above `game_loop`, or in a scene class's `initialize`. A local of the game's own block,
   given nothing in another block, keeps one the same way (`c = nil` above the loop, `c ||=
   Counter.new` in it; `Rewriter#kept_local?`). A `||=` on a part that is itself made every pass
   (`Uses#made_every_pass?`) keeps nothing, since Ruby's is new on every pass with it: a changing

@@ -488,6 +488,7 @@ module VBlank
 
           reached = false
           given = nil
+          mark = @builder.undo_mark
           in_played_loop_or_branch do
             in_scope(block_locals(block, [])) do
               given = block.body && with_once_advice(key[1]) { value(block.body) }
@@ -496,11 +497,35 @@ module VBlank
           end
           next unless reached
 
+          refuse_text_kept_by_once!(node, mark)
+
           keep_once_answer(node, record, given)
           record.ran.write(true, place(node))
         end
         record.answer
       end
+
+      # Refuses +node+, a once made as the game plays, where what it walked since +mark+ declared
+      # words or a number on a tiled screen. Those are sprites the console draws again each pass,
+      # and each shows only while the test it was written under holds, here the test that the once
+      # has not run. They show on the first pass alone, and only on the console that draws them in
+      # the pass that placed them (the Advance); the others place them before the wait and never
+      # show them.
+      def refuse_text_kept_by_once!(node, mark)
+        recorded = @builder.recorded_after(mark.statements) or return
+        return if recorded.flat_map { |statement| statement.walk.to_a }.none? { |found| hud_glyph?(found) }
+
+        raise Refused.new(
+          "#{place(node)}: A `once` or `||=` draws text or a number on a tiled screen, which the game makes while " \
+          "it plays.\n" \
+          "The text will show on the first pass only, and only on the Game Boy Advance. The other consoles will " \
+          "never show it.\n" \
+          "To fix this, draw the text in the scene's own body, above `game_loop`, or in a scene class's `initialize`."
+        )
+      end
+
+      # Is +node+ a glyph of words or a number on a tiled screen (Builder::Text#hud_glyph_object)?
+      def hud_glyph?(node) = node.kind == :object && @builder.hud_object?(node.name)
 
       # `@x ||= ...` at +node+ in a method of an object made as the game plays, or of a room. One still
       # being made may not have set the field, which is nil to Ruby.
@@ -544,7 +569,9 @@ module VBlank
         played_branch(node, !record.ran.read, [node.value], wanted: false) do |first|
           next unless first
 
+          mark = @builder.undo_mark
           given = with_once_advice(site) { value(node.value) }
+          refuse_text_kept_by_once!(node, mark)
           if falsy_answer?(given) || made_here_array?(given) || given.is_a?(Walk::PlayedArray) ||
              (made_array?(given) && record.answered && !record.known.equal?(given)) || choice_of(given)&.rooms? || (made?(given) && (given.in_room? || !given.fresh?))
             @places.share_make_once(@self, name, place(node))
