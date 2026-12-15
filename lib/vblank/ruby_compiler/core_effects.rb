@@ -78,7 +78,14 @@ module VBlank
       # so a read answers the same on every build. It is named where it is used, since the original's files load after this one.
       FACTS_READS = %i[of measured files written_by_hand?].freeze
 
+      # The reads of a port's Labels (VBlank::Original::Labels) by a name, which never change.
+      LABELS_READS = %i[offset address include?].freeze
+
       module_function
+
+      # Is +receiver+ a port's Labels? Asked by the class's name, since only a game that reads an
+      # original loads it.
+      def labels?(receiver) = receiver.class.name == "VBlank::Original::Labels"
 
       # Is +name+ asked of +receiver+, given +arguments+, a pure core method? `!` is, of every class here: a game's
       # object may have a `!` of its own, which is walked.
@@ -99,6 +106,7 @@ module VBlank
         return HASH_READS.include?(name) && words?(receiver) && arguments.all? { |given| words?(given) } if receiver.instance_of?(Hash)
         return true if name == :nil? && library_value?(receiver)
         return FACTS_READS.include?(name) if receiver.instance_of?(Original::Facts)
+        return LABELS_READS.include?(name) && arguments.all? { |given| written_out?(given) } if labels?(receiver)
 
         return class_sameness?(receiver, name, arguments) if receiver.instance_of?(Class) || receiver.instance_of?(Module)
 

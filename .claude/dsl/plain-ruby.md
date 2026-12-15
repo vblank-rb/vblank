@@ -599,6 +599,8 @@ end
   too (`CoreEffects::ARRAY_OF_WORDS`). `uniq` with a block or `&:name` works on an Array of objects or Data too, where
   the game does not change the Array and the block gives numbers, words or symbols known while building
   (`Loops#uniq_walk`, `test_uniq_by_a_block.rb`): the answer is a new Array of the first item of each key.
+- **A port's labels (`VBlank::Original::Labels`)** answer `offset`, `address` and `include?` while building, at a name
+  known then, in per-frame code and in an unpacking routine (`CoreEffects::LABELS_READS`).
 - **`VBlank::Original.copies_hidden?` is for the code above the game verbs.** It answers for the build that is
   running, so per-frame code and an unpacking routine that reach it are refused, saying to read the value the code
   needs above the unpacking routine and keep it in a constant (`Source.refuse_shell_question!`).
