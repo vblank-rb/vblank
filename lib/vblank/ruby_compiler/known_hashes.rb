@@ -33,6 +33,15 @@ module VBlank
     # Array the game never changes, read at the slot as ArrayCalls reads one (an ArrayTable), so a missing
     # key is the Array's item past its end: nil, or the Hash's default or `fetch`'s fallback as
     # `fetch` with one gives it. Keys in a run are the key less the first; other keys are a search.
+    #
+    # ### A default block
+    #
+    # A Hash made with a block is read with `[]` alone (#default_block_call). At a key known
+    # while building, a key the Hash holds gives its item, and any other runs the block as Ruby
+    # on a copy. At a key the game works out, the build picks between the held item and the
+    # block's value, which is walked in place of the block's store. That is right only where the
+    # block is a function of the key (DefaultBlocks), so any other block, and any call that sees
+    # which keys the Hash holds, is refused.
     module KnownHashes
       # The keys that Ruby finds by their value.
       VALUE_KEYS = [Symbol, Integer, String, NilClass, TrueClass, FalseClass].freeze
@@ -292,6 +301,8 @@ module VBlank
 
       # +name+ asked of +hash+, or NOT_ANSWERED.
       def known_hash_call(node, hash, name, arguments, keywords)
+        return default_block_call(node, hash, name, arguments, keywords) if hash.default_proc
+
         merged = name == :merge && known_hash?(hash) && hashes_merged_in(node, arguments, keywords)
         return hash_copy(node, hash, others: merged) if merged
 
@@ -706,7 +717,86 @@ module VBlank
       end
 
       # Is +hash+ one whose items Ruby finds by a key alone, with nothing of the game's run?
-      def known_hash?(hash) = hash.default_proc.nil? && (hash.compare_by_identity? || hash.each_key.all? { |key| known_key?(key) })
+      def known_hash?(hash) = hash.default_proc.nil? && known_keys?(hash)
+
+      def known_keys?(hash)
+        hash.compare_by_identity? || hash.each_key.all? { |key| known_key?(key) }
+      end
+
+      # --- a default block ---
+
+      # The calls that see which keys a Hash holds, which a default block's store changes.
+      SEES_STORED_KEYS = %i[
+        []= store size length count keys values each each_pair each_key each_value key? has_key?
+        include? member? fetch dig to_a to_h empty? delete any? all? none? map sum
+        clear first key == merge! select reject! transform_values! default_proc=
+      ].freeze
+
+      # +name+ asked of +hash+, a Hash made with a default block. Only a read at a key is built,
+      # and only where the block is a function of the key (DefaultBlocks); the one write it
+      # allows is the store of that block itself.
+      def default_block_call(node, hash, name, arguments, keywords)
+        if name == :[]= && arguments.size == 2 && keywords.empty? && inside_default_block_of?(hash)
+          return arguments.last
+        end
+
+        if SEES_STORED_KEYS.include?(name)
+          refuse_default_block!(node, "The Hash holds the keys the block stores.")
+        end
+        return Walk::NOT_ANSWERED unless name == :[] && arguments.one? && keywords.empty?
+
+        default_block_read(node, hash, arguments.first)
+      end
+
+      # Is the walk of the block `hash` was made with, as the walk of that block's own line?
+      def inside_default_block_of?(hash)
+        written = Source.tree_of(hash.default_proc)
+        written.file == @found.file &&
+          written.node.location.start_offset == @found.node.location.start_offset
+      end
+
+      # `hash[key]` of a Hash made with a default block: the item the Hash holds, or what the block
+      # gives.
+      def default_block_read(node, hash, key)
+        written = Source.tree_of(hash.default_proc)
+        known = known_key?(key) && known_keys?(hash)
+        return hash[key] if known && hash.key?(key)
+        return Walk::NOT_ANSWERED unless known || worked_out_key?(hash, key)
+
+        unless DefaultBlocks.function_of_key?(written.node)
+          refuse_default_block!(node, "The block does more than work out an item from the key.")
+        end
+        return default_block_run(node, hash, key) if known
+
+        default_block_picked(node, hash, key)
+      end
+
+      # What the block gives for +key+, known while building: the block runs as Ruby on a copy of
+      # +hash+, so the store it makes leaves the Hash setup made as it was.
+      def default_block_run(node, hash, key)
+        hash.dup[key]
+      rescue StandardError => e
+        @builder.stop_here!("#{place(node)}: #{e.message} (#{e.class})")
+      end
+
+      # +hash[key]+ at a key the game works out: the item the Hash holds where it holds the key,
+      # else the block's.
+      def default_block_picked(node, hash, key)
+        held = worked_out_key_held(node, hash, key)
+        stored = -> { read_at_worked_out_key(node, hash, key, [nil]) }
+        computed = -> { walk_proc(node, hash.default_proc, [hash, key], {}) }
+        return (held ? stored : computed).call unless played?(held)
+
+        played_branch(node, truth(held), [], wanted: true) do |is_held|
+          (is_held ? stored : computed).call
+        end
+      end
+
+      def refuse_default_block!(node, why)
+        fix = "To fix this, read the Hash at a key the game knows, or write the block as " \
+              "`{ |h, k| h[k] = value }` with a value made from `k` alone."
+        raise Refused.at(place(node), "The default block of this Hash", why: why, fix: fix)
+      end
 
       # Does Ruby find +key+, known while building, by its value or by which object it is? A key made of words
       # (CoreEffects.words?, a step `[:make, 3]`) is found by Ruby's own `hash` and `eql?` of its items, which ask the

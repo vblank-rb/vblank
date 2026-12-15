@@ -76,6 +76,7 @@ require_relative "ruby_compiler/array_records"    # A frozen Array of records re
 require_relative "ruby_compiler/object_array_calls" # What per-frame code asks of an Array of the game's objects
 require_relative "ruby_compiler/array_reorders"   # delete_at, delete_if, sort! and sort_by! on an Array the game keeps
 require_relative "ruby_compiler/drawn_arrays"     # An Array of Structs drawn as sprites, kept as a pool
+require_relative "ruby_compiler/default_blocks"   # Default blocks of a Hash the console can stand in for
 require_relative "ruby_compiler/known_hashes"     # What per-frame code asks of a Hash setup made
 require_relative "ruby_compiler/patterns"         # `case value in pattern`
 require_relative "ruby_compiler/array_making"     # The lines of per-frame code that make an Array

@@ -130,15 +130,11 @@ class TestUnpackingKeptRoutineAnswers < Minitest::Test
     assert_includes error.message, "is given a slot that it may write"
   end
 
-  # The walk reads no Hash whose default is a block (KnownHashes#known_hash?), so the read is
-  # refused in words; the copy of the kept answer must not crash before that.
-  def test_a_hash_with_a_default_block_is_copied_and_then_refused_in_words
-    error = assert_raises(VBlank::RubyCompiler::Refused) do
-      gives(1) { |_copy, given| KeptRoutineAnswers::Widthy.new(given).fill }
-    end
-
-    assert_includes error.message, "`[]` on Hash"
-  end
+# A Hash whose default is a block is copied with its block, and a key it holds reads its item
+# (KnownHashes#default_block_read).
+def test_a_hash_with_a_default_block_is_copied_and_read_at_a_held_key
+  assert_equal [2], gives(1) { |_copy, given| KeptRoutineAnswers::Widthy.new(given).fill }
+end
 
   def test_an_array_one_call_grows_is_not_the_array_the_next_call_gets
     assert_equal [2, 3], gives(2) { |_copy, given| KeptRoutineAnswers::Aliased.new(given).fill }
