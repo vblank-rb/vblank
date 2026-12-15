@@ -32,6 +32,18 @@ DrawnFloater = Struct.new(:x, :y, :sink) do
   drawn_as :drop
 end
 
+# A floater whose sink is kept in a byte, which cannot hold a fraction's raw number.
+DrawnNarrowFloater = Struct.new(:x, :y, :sink) do
+  drawn_as :drop
+  narrow sink: :byte
+end
+
+# A floater with a field named as the byte the pool keeps beside a field that holds a whole number
+# and a fraction.
+DrawnClashFloater = Struct.new(:x, :y, :sink, :sink_kind) do
+  drawn_as :drop
+end
+
 # A faller and a riser, drawn as two pictures: the answer key for the same Structs a game makes while setting up.
 DrawnFaller = Struct.new(:x, :y, :speed) { drawn_as :drop }
 DrawnRiser = Struct.new(:x, :y, :speed) { drawn_as :spark_a }
@@ -712,9 +724,11 @@ class TestDrawnArrays < Minitest::Test
   end
 
   REFUSED = {
-    # Ruby's field then holds an Integer, whose `/` rounds; the pool's keeps a fraction.
-    "a whole number given to a field of fractions" => [/A field `sink` of a DrawnFloater drawn as a sprite that holds fractions, then is given whole numbers/,
-                                                       proc { |_post| floaters = Array.new(capacity: 2); game_loop { floaters << DrawnFloater.new(1, 2.0, 0.5) if floaters.empty?; floaters.each { |floater| floater.sink = 2 } } }],
+    # The picture is drawn from the pool's own x and y, which keep one kind of number.
+    "a whole number given to the x of a drawn thing that holds fractions" => [/The field `x` of a DrawnFloater drawn as a sprite, given whole numbers beside fractions/,
+                                                                              proc { |_post| floaters = Array.new(capacity: 2); game_loop { floaters << DrawnFloater.new(1.5, 2.0, 0.5) if floaters.empty?; floaters.each { |floater| floater.x = 2 } } }],
+    "a whole number beside a fraction in a narrowed field of a drawn thing" => [/The field `sink` of a DrawnNarrowFloater drawn as a sprite, given whole numbers beside fractions/,
+                                                                                 proc { |_post| floaters = Array.new(capacity: 2); n = 0; game_loop { n += 1; floaters << DrawnNarrowFloater.new(1, 2, 1) if floaters.empty?; floaters.each { |floater| floater.sink = n.odd? ? 1 : 1.5 } } }],
     "a thing kept past the pass, in a choice among objects" => [/A DrawnDrop of an Array drawn as sprites, kept in a place that lasts past the pass/,
                                                                 proc { |_post| drops = Array.new(capacity: 2); @kept = nil; @other = DrawnFaller.new(1, 2, 3); game_loop { drops << DrawnDrop.new(1, 2, 1); drops.each { |drop| @kept = drop }; @kept = @other if drops.empty? } }],
     "another method" => [/`max` on the Array `drops` of things drawn as sprites/,
@@ -740,6 +754,141 @@ class TestDrawnArrays < Minitest::Test
     "the answer of reject!" => [/The answer of `reject!`/,
                                 proc { |_post| drops = Array.new(capacity: 2); a = 0; game_loop { drops << DrawnDrop.new(1, 2, 1); a = 1 if drops.reject! { |drop| drop.y > 3 } } }]
   }.freeze
+
+  # What a field of fractions keeps where the game gives it a whole number, a fraction, or a place
+  # that holds either: Ruby's field holds the Integer or the Float it was given, so `3 / 4` rounds
+  # down and `3.0 / 4` does not.
+  DRAWN_SINK_ANSWERS = %i[halves wholes rounded exact].freeze
+
+  # A place that holds a whole number on one pass and a fraction on another, given to a field of
+  # fractions.
+  def test_a_field_of_fractions_given_a_place_that_holds_a_whole_number_then_a_fraction
+    agrees("floater.sink = given, whole number then fraction", reads: DRAWN_SINK_ANSWERS, passes: 6, on: COMPILER) do
+      TestDrawnArrays.drawn_screen(self)
+      floaters = Array.new(capacity: 2)
+      given = 2
+      halves = wholes = rounded = exact = 0
+      n = 0
+      game_loop do
+        n += 1
+        given = n.odd? ? 2 : 0.5
+        floaters << DrawnFloater.new(1, 2.0, 0.5) if floaters.empty?
+        floaters.each do |floater|
+          floater.sink = given
+          halves += 1 if floater.sink == 0.5
+          wholes += 1 if floater.sink == 2
+          rounded += 1 if floater.sink / 4 == 0
+          exact += 1 if floater.sink / 4 == 0.125
+        end
+      end
+    end
+  end
+
+  # A whole number, then a fraction, given in turn to a field that was made with a fraction.
+  def test_a_field_of_fractions_given_a_whole_number_then_a_fraction
+    agrees("floater.sink = 3, then 1.5", reads: DRAWN_SINK_ANSWERS, passes: 6, on: COMPILER) do
+      TestDrawnArrays.drawn_screen(self)
+      floaters = Array.new(capacity: 2)
+      halves = wholes = rounded = exact = 0
+      n = 0
+      game_loop do
+        n += 1
+        floaters << DrawnFloater.new(1, 2.0, 0.5) if floaters.empty?
+        floaters.each do |floater|
+          floater.sink = 3 if n == 2
+          floater.sink = 1.5 if n == 4
+          halves += 1 if floater.sink == 1.5
+          wholes += 1 if floater.sink == 3
+          rounded += 1 if floater.sink / 4 == 0
+          exact += 1 if floater.sink / 4 == 0.375
+        end
+      end
+    end
+  end
+
+  # A fraction, then a whole number, then a fraction again, in a field made with whole numbers.
+  def test_a_field_of_whole_numbers_given_a_fraction_then_a_whole_number
+    agrees("floater.sink = 2.5, then 7", reads: DRAWN_SINK_ANSWERS, passes: 6, on: COMPILER) do
+      TestDrawnArrays.drawn_screen(self)
+      floaters = Array.new(capacity: 2)
+      halves = wholes = rounded = exact = 0
+      n = 0
+      game_loop do
+        n += 1
+        floaters << DrawnFloater.new(1, 2.0, 4) if floaters.empty?
+        floaters.each do |floater|
+          floater.sink = 2.5 if n == 2
+          floater.sink = 7 if n == 4
+          halves += 1 if floater.sink == 2.5
+          wholes += 1 if floater.sink == 7
+          rounded += 1 if floater.sink / 4 == 1
+          exact += 1 if floater.sink / 4 == 0.625
+        end
+      end
+    end
+  end
+
+  # Things setup put in the Array, one with a whole number and one with a fraction in the field,
+  # then given the other kind: setup fills the pool, so the byte beside the field is filled too.
+  def test_a_field_of_fractions_given_a_whole_number_by_the_things_setup_put_in
+    agrees("setup puts a floater with sink 3 and one with 1.5", reads: DRAWN_SINK_ANSWERS, passes: 4, on: COMPILER) do
+      TestDrawnArrays.drawn_screen(self)
+      floaters = Array.new(capacity: 3)
+      floaters << DrawnFloater.new(1, 2.0, 3)
+      floaters << DrawnFloater.new(9, 2.0, 1.5)
+      halves = wholes = rounded = exact = 0
+      game_loop do
+        floaters.each do |floater|
+          halves += 1 if floater.sink == 1.5
+          wholes += 1 if floater.sink == 3
+          rounded += 1 if floater.sink / 4 == 0
+          exact += 1 if floater.sink / 4 == 0.375
+        end
+      end
+    end
+  end
+
+  # Things added as the game plays, each with a whole number or a fraction as given: the pool's
+  # spawn writes the byte.
+  def test_a_field_of_fractions_given_a_whole_number_by_the_things_added_as_the_game_plays
+    agrees("floaters << sink 3 on odd passes, 1.5 on even", reads: DRAWN_SINK_ANSWERS, passes: 6, on: COMPILER) do
+      TestDrawnArrays.drawn_screen(self)
+      floaters = Array.new(capacity: 6)
+      halves = wholes = rounded = exact = 0
+      n = 0
+      game_loop do
+        n += 1
+        floaters << DrawnFloater.new(n, 2.0, n.odd? ? 3 : 1.5) if floaters.size < 4
+        floaters.each do |floater|
+          halves += 1 if floater.sink == 1.5
+          wholes += 1 if floater.sink == 3
+          rounded += 1 if floater.sink / 4 == 0
+          exact += 1 if floater.sink / 4 == 0.375
+        end
+      end
+    end
+  end
+
+  # A field of the Struct named as the pool's byte beside the field that holds a whole number and a
+  # fraction.
+  def test_a_field_named_like_the_byte_beside_a_field_that_holds_a_whole_number_and_a_fraction
+    agrees("sink_kind is a field of its own", reads: %i[halves wholes kinds], passes: 6, on: COMPILER) do
+      TestDrawnArrays.drawn_screen(self)
+      floaters = Array.new(capacity: 2)
+      halves = wholes = kinds = 0
+      n = 0
+      game_loop do
+        n += 1
+        floaters << DrawnClashFloater.new(1, 2.0, 3, 7) if floaters.empty?
+        floaters.each do |floater|
+          floater.sink = n.odd? ? 3 : 0.5
+          halves += 1 if floater.sink == 0.5
+          wholes += 1 if floater.sink == 3
+          kinds += 1 if floater.sink_kind == 7
+        end
+      end
+    end
+  end
 
   # Ruby's walk asks the size each round, so it reaches a thing added during it; so does the cartridge's.
   def test_a_walk_reaches_a_thing_added_during_it

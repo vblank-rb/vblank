@@ -34,8 +34,8 @@ module VBlank
         layer = drawing[:layer]
         drawing = drawing.except(:layer)
         @room = PoolRoom.new(builder, kind, place)
-        fields = kind.members.to_h { |member| [member, @room.field_kinds.fetch(member) == :fraction ? 0.0 : 0] }
-        widths = DSL::StructSettings.widths_of(kind)
+        fields = @room.declared_fields
+        widths = DSL::StructSettings.widths_of(kind).merge(@room.tag_widths)
         made = lambda do
           builder.record_at_boot do
             # Facing left is facing right mirrored, as the old front end's Array of Structs turns it.
@@ -61,7 +61,7 @@ module VBlank
         return if @array.empty?
 
         things = @array.map do |item|
-          @kind.members.to_h { |member| [member, @room.accepted(member, item[member], @place)] }
+          @room.accepted_fields(@kind.members.to_h { |member| [member, item[member]] }, @place)
         end
         routine = @pool.part_name(:setup_fill)
         @builder.func(routine) { things.each { |values| @pool.spawn_with(values, during_walk: false) } }
@@ -106,24 +106,70 @@ module VBlank
       attr_reader :kind
       attr_accessor :pool
 
-      # The fields the builds before found hold fractions are kept as fractions (Places::DrawnFractionKey).
+      # The fields the builds before found hold fractions are kept as fractions
+      # (Places::DrawnFractionKey), and those found to hold whole numbers beside fractions keep each
+      # as given, with a byte beside it (Places::DrawnMixedFractionKey).
       def initialize(builder, kind, place)
         @builder = builder
         @kind = kind
         @place = place
         @fractions = builder.compiled_places.drawn_fractions(kind.name)
+        @mixed = builder.compiled_places.drawn_mixed_fractions(kind.name)
         @holders = []
         @holder_count = 0
         @removed_room = nil
       end
 
-      def field_kinds = @kind.members.to_h { |member| [member, @fractions.include?(member) ? :fraction : :number] }
+      # The kind of number each field of the Struct holds. A field that keeps each number as given
+      # is a number's, its byte beside it saying whether the number is a whole one or a fraction's
+      # raw number.
+      def field_kinds = @kind.members.to_h { |member| [member, @fractions.include?(member) && !mixed?(member) ? :fraction : :number] }
 
-      # +value+, given to the field +name+ at +place+, as the field keeps it. A fraction given to a field that holds whole
-      # numbers makes it one of fractions from the next build on, and this build, which is thrown away, keeps 0 in
-      # its place. A field holds numbers of one kind, as any place does: a whole number given to one of fractions, or
-      # anything that is no number, is refused.
+      # Does the field +name+ keep a whole number and a fraction each as the kind it was given
+      # (Kinds::Mixed)?
+      def mixed?(name) = @mixed.include?(name)
+
+      # The pool's field that holds the byte beside the field +name+, which keeps each number as
+      # given.
+      def tag_field(name)
+        tag = :"#{name}_kind"
+        tag = :"#{tag}_" while @kind.members.include?(tag)
+        tag
+      end
+
+      # The fields the pool is declared with, each with the value that says what it holds: the
+      # Struct's own, and a byte beside each that keeps whole numbers and fractions as given (a
+      # whole number to start with).
+      def declared_fields
+        own = @kind.members.to_h { |member| [member, field_kinds.fetch(member) == :fraction ? 0.0 : 0] }
+        tags = @kind.members.select { |member| mixed?(member) }.to_h { |member| [tag_field(member), Kinds::Mixed::NUMBER] }
+        own.merge(tags)
+      end
+
+      # The width of the bytes beside the fields that keep each number as given.
+      def tag_widths = @kind.members.select { |member| mixed?(member) }.to_h { |member| [tag_field(member), :byte] }
+
+      # The pool's lists that hold a thing's fields: the Struct's own and the bytes beside them.
+      def pool_members = @kind.members.flat_map { |member| mixed?(member) ? [member, tag_field(member)] : [member] }
+
+      # +values+, a Hash of the Struct's fields to what a new thing is given, as the pool keeps them: what #accepted gives
+      # for each, and the byte beside each field that keeps numbers as given.
+      def accepted_fields(values, place)
+        values.each_with_object({}) do |(name, value), kept|
+          kept[name] = accepted(name, value, place)
+          kept[tag_field(name)] = mixed_tag(value) if mixed?(name)
+        end
+      end
+
+      # +value+, given to the field +name+ at +place+, as the field keeps it. A fraction given to a
+      # field that holds whole numbers makes it one of fractions from the next build on, and this
+      # build, which is thrown away, keeps 0 in its place. A whole number given to a field of
+      # fractions, or a place that holds a whole number at one time and a fraction at another, makes
+      # it a field that keeps each as given from the next build on. A field holds numbers, as any
+      # place does, so anything that is no number is refused.
       def accepted(name, value, place)
+        return mixed_number(name, value, place) if mixed?(name)
+
         given = Kinds.of(value)
         kept = field_kinds.fetch(name)
         return value if given == kept && !value.nil? && !Kinds::Variable.object?(value)
@@ -132,10 +178,65 @@ module VBlank
           @builder.compiled_places.note_found(Places::DrawnFractionKey.new(kind_name: @kind.name, field: name))
           return 0
         end
+        if mixing_fraction?(value, given, kept)
+          refuse_mixed_where_it_cannot_be!(name, place)
+          @builder.compiled_places.note_found(Places::DrawnMixedFractionKey.new(kind_name: @kind.name, field: name))
+          return 0
+        end
         held = ArrayRoom::KINDS.fetch(kept)
         raise Refused.not_built_yet(place, "A field `#{name}` of #{kind_words} drawn as a sprite that holds #{held}, then is given " \
                                            "#{Kinds::Variable::KIND_WORDS.fetch(given) { Kinds::Variable.class_words(value) }},")
       end
+
+      # Is +value+, given to a field of +kept+ numbers, a whole number beside the fractions it
+      # holds, or a place that holds a fraction beside a whole number?
+      private def mixing_fraction?(value, given, kept)
+        return true if given == :number && kept == :fraction && !value.nil? && !Kinds::Variable.object?(value)
+
+        value.is_a?(Kinds::Mixed) && value.fraction? && !value.nilable? && !value.words? && !value.symbol?
+      end
+
+      # A thing is drawn at its x and y, each read as the list holds it, so these keep one kind of
+      # number. A field narrowed to a byte or a half cannot hold a fraction's raw number either.
+      private def refuse_mixed_where_it_cannot_be!(name, place)
+        if %i[x y].include?(name)
+          raise Refused.at(place, "The field `#{name}` of #{kind_words} drawn as a sprite, given whole numbers beside fractions,",
+                           why: "The picture is drawn at `x` and `y` as the pool keeps them, which is one kind of number.",
+                           fix: "To fix this, give `#{name}` fractions each time (`.to_f`), or whole numbers each time (`.to_i`).")
+        end
+        return unless DSL::StructSettings.widths_of(@kind).key?(name)
+
+        raise Refused.at(place, "The field `#{name}` of #{kind_words} drawn as a sprite, given whole numbers beside fractions,",
+                         why: "The field is narrowed, so it is too small for a fraction.",
+                         fix: "To fix this, take `narrow #{name}:` off the Struct, or give `#{name}` one kind of number each time.")
+      end
+
+      # +value+, a whole number or a fraction or a place that holds either, as the field +name+ that keeps each as given
+      # holds it: the number, a fraction's raw number.
+      private def mixed_number(name, value, place)
+        return value.handle if value.is_a?(Kinds::Mixed) && value.fraction? && !value.nilable? && !value.words? && !value.symbol?
+        return DSL::Fraction.scale(value, DSL::Fraction::DEFAULT_BITS) if value.is_a?(Float)
+
+        if value.is_a?(DSL::Value) && value.fraction?
+          unless value.fraction_bits == DSL::Fraction::DEFAULT_BITS
+            raise Refused.not_built_yet(place, "A fraction of #{value.fraction_bits} bits beside a whole number in one place,")
+          end
+
+          return DSL::Value.new(@builder, value.node)
+        end
+        return value if Kinds.of(value) == :number && !value.nil? && !Kinds::Variable.object?(value)
+
+        raise Refused.not_built_yet(place, "A field `#{name}` of #{kind_words} drawn as a sprite that holds whole numbers and fractions, then is given " \
+                                           "#{Kinds::Variable::KIND_WORDS.fetch(Kinds.of(value)) { Kinds::Variable.class_words(value) }},")
+      end
+
+      # The byte beside a field that keeps each number as given, for +value+ written into it.
+      private def mixed_tag(value)
+        return value.tag if value.is_a?(Kinds::Mixed)
+
+        Kinds::Variable.fraction_value?(value) ? Kinds::Mixed::FRACTION : Kinds::Mixed::NUMBER
+      end
+
       def kind_words = Kinds::Variable.kind_words(@kind)
       def or_nil?(_name) = false
       def holds_objects? = false
@@ -144,6 +245,8 @@ module VBlank
 
       # What field +name+ of the thing in slot +slot+ holds, read now.
       def read(name, slot)
+        return read_mixed(name, slot) if mixed?(name)
+
         held = held_by(slot) or return @pool.field_ref_at_node(name, DSL::Value.node_for(slot))
 
         kept_field_read(held, name, slot)
@@ -152,9 +255,35 @@ module VBlank
       # +value+, a number, written into field +name+ of the thing in slot +slot+.
       def write(name, slot, value, place, new: false) # rubocop:disable Lint/UnusedMethodArgument -- ObjectRoom#write's words
         given = accepted(name, value, place)
-        held = held_by(slot) or return @pool.field_ref_at_node(name, DSL::Value.node_for(slot)).store!(given)
+        tag = mixed?(name) ? mixed_tag(value) : nil
+        slot = stepped(:slot, slot) if tag
+        held = held_by(slot) or return store_field(name, slot, given, tag)
 
-        kept_field_write(held, name, slot, given)
+        kept_field_write(held, name, slot, given, tag)
+      end
+
+      # The number +given+ and, beside a field that keeps each number as given, the byte +tag+,
+      # stored in the pool's lists.
+      private def store_field(name, slot, given, tag)
+        node = DSL::Value.node_for(slot)
+        @pool.field_ref_at_node(tag_field(name), node).store!(tag) if tag
+        @pool.field_ref_at_node(name, node).store!(given)
+      end
+
+      # What the field +name+, which keeps each number as given, holds in slot +slot+: a place that
+      # holds a whole number or a fraction (or true or false, where one was given), as the game made
+      # it.
+      private def read_mixed(name, slot)
+        slot = stepped(:slot, slot)
+        number, tag = held_by(slot) ? kept_mixed_read(held_by(slot), name, slot) : mixed_lists_read(name, slot)
+        number.discard!
+        tag.discard!
+        Kinds::Mixed.new(@builder, number, tag, fraction: true)
+      end
+
+      private def mixed_lists_read(name, slot)
+        node = DSL::Value.node_for(slot)
+        [@pool.field_ref_at_node(name, node), @pool.field_ref_at_node(tag_field(name), node)]
       end
 
       # +number+, a slot's number read more than once, kept in a variable where it is worked out.
@@ -217,8 +346,8 @@ module VBlank
       # is built, after the game's lines have said which places keep a thing.
       private def make_removed_room
         rows = @builder.compiled_places.pool_removed_rows(@pool.name)
-        @removed_room = @kind.members.to_h do |member|
-          fraction = @fractions.include?(member)
+        @removed_room = pool_members.to_h do |member|
+          fraction = field_kinds.fetch(member, nil) == :fraction
           list = nil
           @builder.record_at_boot do
             list = @builder.declare_list(@pool.part_name(:"gone_#{member}"), capacity: rows, holds: (0.0 if fraction),
@@ -242,7 +371,7 @@ module VBlank
           @holders.map { |held| build.binop(:!=, build.var_ref(held.name), build.int(capacity + row)) }.reduce { |all, one| build.binop(:and, all, one) }
         end
         choose = Array.new(rows) { |row| build.if_(build.binop(:and, build.binop(:==, moved.call, build.int(-1)), free.call(row)), build.set(@moved_to.name, build.int(capacity + row))) }
-        copy = @kind.members.map do |member|
+        copy = pool_members.map do |member|
           build.list_set(@removed_room.fetch(member).name, build.binop(:-, moved.call, build.int(capacity)), build.list_get(@pool.field_list(member), unlink))
         end
         point = @holders.map do |held|
@@ -264,15 +393,24 @@ module VBlank
       # Field +name+ of the thing the place +slot+ holds: its copy where the thing was taken out,
       # and the pool's list where it was not.
       private def kept_field_read(room, name, slot)
-        answer = @builder.hidden_variable(:kept_field, like: (0.0 if @fractions.include?(name)))
+        answer = @builder.hidden_variable(:kept_field, like: (0.0 if field_kinds.fetch(name, nil) == :fraction))
         (slot >= @pool.capacity).record_branch { answer.store!(room.fetch(name)[slot - @pool.capacity]) }
         (slot < @pool.capacity).record_branch { answer.store!(@pool.field_ref_at_node(name, DSL::Value.node_for(slot))) }
         answer
       end
 
-      private def kept_field_write(room, name, slot, given)
-        (slot >= @pool.capacity).record_branch { room.fetch(name)[slot - @pool.capacity] = given }
-        (slot < @pool.capacity).record_branch { @pool.field_ref_at_node(name, DSL::Value.node_for(slot)).store!(given) }
+      # The number and the byte beside it of the field +name+, which keeps each number as given, of
+      # the thing the place
+      # +slot+ holds: each as #kept_field_read has it.
+      private def kept_mixed_read(room, name, slot)
+        [name, tag_field(name)].map { |field| kept_field_read(room, field, slot) }
+      end
+
+      private def kept_field_write(room, name, slot, given, tag = nil)
+        {name => given, tag_field(name) => tag}.compact.each do |field, written|
+          (slot >= @pool.capacity).record_branch { room.fetch(field)[slot - @pool.capacity] = written }
+          (slot < @pool.capacity).record_branch { @pool.field_ref_at_node(field, DSL::Value.node_for(slot)).store!(written) }
+        end
         given
       end
 
@@ -398,9 +536,7 @@ module VBlank
                                   "a new #{array.kind.name} made on this line,")
         end
 
-        values = array.kind.members.to_h do |member|
-          [member, array.room.accepted(member, settled(value.value_of(member), node), place(node))]
-        end
+        values = array.room.accepted_fields(array.kind.members.to_h { |member| [member, settled(value.value_of(member), node)] }, place(node))
         array.pool.spawn_with(values, during_walk: array.walking? || @builder.building_callable_routine?)
         array
       end

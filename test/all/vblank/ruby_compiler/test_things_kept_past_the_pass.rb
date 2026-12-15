@@ -119,6 +119,62 @@ class TestThingsKeptPastThePass < Minitest::Test
     end
   end
 
+  # The copy keeps a field that holds a whole number beside a fraction as it was given, with its
+  # byte: the thing that left is read as the Integer or the Float it held.
+  def test_a_kept_thing_whose_field_holds_a_whole_number_beside_a_fraction_read_after_it_left
+    agrees("kept floater removed at y 3, its sink 3 then 0.5, read after", reads: %i[n ky halves wholes rounded], passes: 10, on: COMPILER) do
+      TestThingsKeptPastThePass.drawn_screen(self)
+      floaters = Array.new(capacity: 1)
+      kept = nil
+      n = 0
+      ky = -1
+      halves = wholes = rounded = 0
+      game_loop do
+        n += 1
+        floaters << KeptFloater.new(n * 10, 0, 0.75) if floaters.empty?
+        floaters.each { |floater| kept = floater if kept.nil? }
+        floaters.each do |floater|
+          floater.y += 1
+          floater.sink = floater.y.odd? ? 3 : 0.5
+        end
+        floaters.delete_if { |floater| floater.y > 2 }
+        unless kept.nil?
+          ky = kept.y
+          halves += 1 if kept.sink == 0.5
+          wholes += 1 if kept.sink == 3
+          rounded += 1 if kept.sink / 4 == 0
+        end
+      end
+    end
+  end
+
+  # A write to the field of a thing that left, a whole number or a fraction, is read back as given.
+  def test_a_kept_thing_whose_mixed_field_is_written_after_it_left
+    agrees("kept floater removed, its sink set to 3 then 0.5 after", reads: %i[n halves wholes rounded], passes: 10, on: COMPILER) do
+      TestThingsKeptPastThePass.drawn_screen(self)
+      floaters = Array.new(capacity: 1)
+      kept = nil
+      n = 0
+      halves = wholes = rounded = 0
+      game_loop do
+        n += 1
+        floaters << KeptFloater.new(n * 10, 0, 0.75) if floaters.empty?
+        floaters.each { |floater| kept = floater if kept.nil? }
+        floaters.each do |floater|
+          floater.y += 1
+          floater.sink = floater.y.odd? ? 3 : 0.5
+        end
+        floaters.delete_if { |floater| floater.y > 2 }
+        unless kept.nil?
+          kept.sink = n.odd? ? 3 : 0.5
+          halves += 1 if kept.sink == 0.5
+          wholes += 1 if kept.sink == 3
+          rounded += 1 if kept.sink / 4 == 0
+        end
+      end
+    end
+  end
+
   # Two places hold one thing, as Ruby's two names do. It leaves, one writes a field of it, and
   # the other reads what was written.
   def test_two_places_holding_one_thing_that_left_share_it
