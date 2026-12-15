@@ -154,6 +154,29 @@ class TestPlayedText < Minitest::Test
     end
   end
 
+  # A place that holds true or false and then a number, put in a String, is named in the game's own
+  # words and never by the compiler's class.
+  def test_words_with_a_value_of_more_than_one_kind_are_refused_without_a_class_name
+    refused("true then a number in words", /A String with a value of more than one kind the game works out in it/, on: :compiled) do
+      m = 0
+      x = true
+      game_loop do
+        m += 1
+        x = m if m > 1
+        draw_text "S #{x}", 8, 8, :white
+      end
+    end
+    refused("no class name in the words", /\A(?:(?!VBlank::).)*\z/m, on: :compiled) do
+      m = 0
+      x = true
+      game_loop do
+        m += 1
+        x = m if m > 1
+        draw_text "S #{x}", 8, 8, :white
+      end
+    end
+  end
+
   # --- Ruby's spacing: the words after a number move as it grows ---
 
   def spelled_answer

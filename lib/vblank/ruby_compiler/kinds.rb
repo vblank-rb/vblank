@@ -1065,6 +1065,7 @@ module VBlank
           return "one of several objects" if value.is_a?(Choice)
           return "words with a number the game changes" if value.is_a?(DSL::TextWithNumbers)
           return "text the game works out" if value.is_a?(PlayedText)
+          return "a value of more than one kind" if value.is_a?(Mixed)
 
           value.is_a?(Builder) ? "the game" : kind_words(class_written(value))
         end
@@ -1075,6 +1076,8 @@ module VBlank
           # A game writes `table`, never the class it hands back.
           return "a table" if kind <= DSL::Table
           return "a list" if kind <= DSL::List
+          # The compiler's own classes mean nothing to a game's author.
+          return "a value the game works out" if kind.name.start_with?("VBlank::RubyCompiler::")
 
           shown = kind.name.to_s
           "#{shown.match?(/\A[AEIOU]/) ? 'an' : 'a'} #{shown}"
