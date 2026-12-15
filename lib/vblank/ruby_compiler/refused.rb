@@ -208,6 +208,10 @@ module VBlank
       # The error for +what+ (a phrase, with code in backticks) at +place+ ("game.rb:42").
       def self.at(place, what, why:, fix:) = new("#{place}: #{what} cannot run on the console.\n#{why}\n#{fix}")
 
+      # Like #at, for Ruby the compiler does not build yet, though no console lacks what it needs:
+      # the words say it is not built, never that the console cannot run it.
+      def self.not_built_with_fix(place, what, why:, fix:) = new("#{place}: #{what} is not built yet on the plain Ruby compiler.\n#{why}\n#{fix}")
+
       # What a var handle answered on the old front end that a plain Integer or Float does not: a game moving to the
       # compiler meets these where its code still treats a number as a handle.
       HANDLE_METHODS = %i[name value node source owner_name flip flip! approach approach! increase! decrease! clamp! abs!

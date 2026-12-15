@@ -81,8 +81,32 @@ class TestHashKeysAdded < Minitest::Test
     end
   end
 
-  def test_the_keys_of_a_hash_that_gained_a_key_are_refused
-    refused("h.keys.size after h[:b] = n", /`keys` of a Hash that gains or loses a key/) do
+  def test_a_write_at_a_worked_out_key_with_no_key_like_it_is_refused_as_not_built_yet
+    refused("h[n] = 1, in a Hash of Symbol keys", /`\[\]=` at a key the game works out, in a Hash with no key like it is not built yet/) do
+      h = { a: 1 }
+      n = 0
+      game_loop do
+        n += 1
+        h[n] = 1
+      end
+    end
+  end
+
+  def test_the_two_refusals_do_not_claim_a_limit_of_the_console
+    [
+      proc { h = { a: 1 }; n = 0; game_loop { n += 1; h[:b] = n if n > 2; n += h.keys.size } },
+      proc { h = { a: 1 }; n = 0; game_loop { n += 1; h[n] = 1 } }
+    ].each do |game|
+      error = assert_raises(StandardError) { built_program(:compiled, &game) }
+
+      assert_includes error.message, "is not built yet on the plain Ruby compiler"
+      refute_includes error.message, "cannot run on the console"
+      assert_includes error.message, "To fix this"
+    end
+  end
+
+  def test_the_keys_of_a_hash_that_gained_a_key_are_refused_as_not_built_yet
+    refused("h.keys.size after h[:b] = n", /`keys` of a Hash that gains or loses a key while the game plays is not built yet/) do
       h = { a: 1 }
       m = n = 0
       game_loop do

@@ -1657,7 +1657,7 @@ end
 VBlank says:
 
 ```
-`keys` of a Hash that gains or loses a key while the game plays cannot run on the console.
+`keys` of a Hash that gains or loses a key while the game plays is not built yet on the plain Ruby compiler.
 The keys such a Hash holds are known only as the game plays.
 To fix this, ask the key you want with `key?`, or walk the Hash with `each`.
 ```

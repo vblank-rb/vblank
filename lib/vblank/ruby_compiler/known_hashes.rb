@@ -446,9 +446,9 @@ module VBlank
       def refuse_gained_keys!(node, hash, what)
         return if played_present_keys(hash).empty?
 
-        raise Refused.at(place(node), "#{what} of a Hash that gains or loses a key while the game plays",
-                         why: "The keys such a Hash holds are known only as the game plays.",
-                         fix: "To fix this, ask the key you want with `key?`, or walk the Hash with `each`.")
+        raise Refused.not_built_with_fix(place(node), "#{what} of a Hash that gains or loses a key while the game plays",
+                                    why: "The keys such a Hash holds are known only as the game plays.",
+                                    fix: "To fix this, ask the key you want with `key?`, or walk the Hash with `each`.")
       end
 
       # `fetch(key)` or `fetch(key, otherwise)` (+missing+ holds the fallback, or nothing): the
@@ -597,9 +597,9 @@ module VBlank
       # the game: the Hash keeps the keys the source writes.
       def write_at_worked_out_key(node, hash, key, given)
         if possible_keys_for_worked_out_key(hash, key, growing: true).empty?
-          raise Refused.at(place(node), "`[]=` at a key the game works out, in a Hash with no key like it",
-                           why: "A Hash the game keeps has a place for each key the code writes, and none of them is a key the game works out.",
-                           fix: "To fix this, write the keys in the Hash, or keep the values in an Array.")
+          raise Refused.not_built_with_fix(place(node), "`[]=` at a key the game works out, in a Hash with no key like it",
+                                      why: "A Hash the game keeps has a place for each key the code writes, and none of them is a key the game works out.",
+                                      fix: "To fix this, write the keys in the Hash, or keep the values in an Array.")
         end
         kept = taken(given)
         at_worked_out_key(node, hash, key, wanted: false, growing: true) do |known|
