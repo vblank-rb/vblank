@@ -128,6 +128,10 @@ module VBlank
             # Reserved in a game whose notes are Genesis::Music::NOTE_SHORT_BYTES long; it holds nothing.
             SHORT_NOTES = "rt music short notes"
 
+            # Reserved in a game whose songs keep their notes as kinds (Genesis::Music.kind_notes?);
+            # it holds nothing.
+            KIND_NOTES = "rt music kind notes"
+
             # Where the song note that is due is copied to (see emit_copy_kind_into_note): in the
             # layout a note has elsewhere, so the rest of the player reads it where it always did.
             NOTE_COPY = "rt music note copy"
@@ -138,9 +142,10 @@ module VBlank
             # +follows_level+ for a game that sets the music volume; +effects+ how many sound effects it has.
             def reserve(memory, follows_level: false, effects: 0, holds: false, wobbles: false, steps_shapes: false, swells: false,
                         slides: false, fm_slides: false, sides: false, fm_variants: false, effect_clock_step: nil, effect_tempo_step: nil, tempo_now: false, fm: false, exact_loop: false,
-                        takes_voices: false, part_loops: false, short_notes: false, part_exact: false, note_ends: false)
+                        takes_voices: false, part_loops: false, short_notes: false, part_exact: false, note_ends: false, kind_notes: false)
               memory.reserve(FM_MARK, 2) if fm
               memory.reserve(SHORT_NOTES, 2) if short_notes
+              memory.reserve(KIND_NOTES, 2) if kind_notes
               memory.reserve(TAKEN, 2) if takes_voices && effects.positive?
               [LOOP_END, LOOP_FRACTION, LOOP_PHASE].each { |name| memory.reserve(name, 2) } if exact_loop
               voices = voice_count(fm)
@@ -164,7 +169,7 @@ module VBlank
               [SONG, ENTRY, NOTE].each { |name| memory.reserve(name, 4) }
               memory.reserve(CURSORS, parts * 2)
               memory.reserve(ENDS, parts * 2) if note_ends
-              memory.reserve(NOTE_COPY, note_bytes(memory))
+              memory.reserve(NOTE_COPY, note_bytes(memory)) if kind_notes
               Effects.reserve(memory, effects) if effects.positive?
               return unless follows_level
 
@@ -192,10 +197,10 @@ module VBlank
                 emit_tempo_step_routine(asm, at, tune_tempo_steps ? :tune : effect_tempo_step)
                 emit_tune_tempo_steps(asm, tune_tempo_steps) if tune_tempo_steps
               end
-              emit_song_frame(asm, at, memory, level_at, sharing, recorded, kind_entry(memory, narrow_notes))
+              emit_song_frame(asm, at, memory, level_at, sharing, recorded, (kind_entry(memory, narrow_notes) if kind_notes?(memory)))
               emit_level(asm, at, memory, level_at, recorded) if level_at
               Effects.emit(asm, memory, level_at, recorded: recorded) if sharing
-              emit_group(asm, falls: memory.reserved?(Sound::FALL_STEPS))
+              emit_group(asm, falls: memory.reserved?(Sound::FALL_STEPS), calls: kind_notes?(memory))
             end
 
             def holds?(memory) = memory.reserved?(TUNE_HELD)
@@ -214,8 +219,9 @@ module VBlank
 
             # Where the words of a song part's note are in the table (SongTable.kind_entry), and how
             # long the note is.
+            def kind_notes?(memory) = memory.reserved?(KIND_NOTES)
             def kind_entry(memory, narrow) = SongTable.kind_entry(ends: note_ends?(memory), places: note_places?(memory), narrow: narrow)
-            def kind_bytes(memory) = note_base_bytes(memory) - 2
+            def kind_bytes(memory) = SongTable.kind_length(note_base_bytes(memory))
             def takes_voices?(memory) = memory.reserved?(TAKEN)
             def wobbles?(memory) = memory.reserved?(WOBBLES)
             def plays_fm_voices?(memory) = memory.reserved?(FM_MARK)
@@ -1124,14 +1130,19 @@ module VBlank
               asm.cmp(:w, asm.d(2), asm.d(0))
               asm.branch(:cc, note_ends?(memory) ? "rt_music_part_idle" : "rt_music_part_next")
               # The next note: its frame, and where its groups are.
-              asm.mulu(asm.imm(entry.bytes), asm.d(0))
+              asm.mulu(asm.imm(entry ? entry.bytes : note_bytes(memory)), asm.d(0))
               asm.and(:l, asm.imm(0xFFFF), asm.d(3))
               asm.add(:l, asm.d(3), asm.d(0))
               asm.lea(asm.abs_l("music_data"), asm.a(0))
               asm.lea(asm.idx(0, 0, 0), asm.a(1))
               asm.move(:w, asm.disp(1, m::NOTE_FRAME), asm.d(0))
               if note_places?(memory) # a note of the loop with a place falls a frame later where it and the count add up past a frame
-                emit_entry_place(asm, entry, entry.place_at, 1)
+                if entry
+                  emit_entry_place(asm, entry, entry.place_at, 1)
+                else
+                  asm.move(:w, asm.disp(1, m::NOTE_SOUNDS), asm.d(1))
+                  asm.and(:w, asm.imm(0xFF00), asm.d(1))
+                end
                 if part_exact?(memory) # ...by the count of the part's own loop
                   asm.move(:w, at.call(PART), asm.d(2))
                   asm.add(:w, asm.d(2), asm.d(2))
@@ -1160,7 +1171,7 @@ module VBlank
               end
               asm.branch(:ne, note_ends?(memory) ? "rt_music_part_idle" : "rt_music_part_next")
               asm.label("rt_music_part_play")
-              emit_copy_kind_into_note(asm, at, memory, entry)
+              emit_copy_kind_into_note(asm, at, memory, entry) if entry
               asm.move(:l, asm.a(1), at.call(NOTE))
               if recorded # a part that plays a recording: its note in Recordings' place
                 asm.movea(:l, at.call(ENTRY), asm.a(0))
@@ -1254,7 +1265,7 @@ module VBlank
               base = note_base_bytes(memory)
               asm.move(:l, asm.a(2), asm.pre(M68000::SP))
               asm.lea(at.call(NOTE_COPY), asm.a(2))
-              asm.move(:w, asm.ind(1), asm.disp(2, m::NOTE_FRAME))
+              asm.move(:w, asm.disp(1, entry.frame_at), asm.disp(2, m::NOTE_FRAME))
               emit_entry_end(asm, entry, base) if entry.end_at
               emit_entry_number(asm, entry, entry.kind_at, 0)
               asm.mulu(asm.imm(kind_bytes(memory)), asm.d(0))
@@ -1267,7 +1278,7 @@ module VBlank
               end
               if entry.end_place_at
                 emit_entry_place(asm, entry, entry.end_place_at, 0)
-                asm.move(:w, asm.d(0), asm.disp(2, base + 2))
+                asm.move(:w, asm.d(0), asm.disp(2, SongTable.note_end_place_at(base)))
               end
               asm.movea(:l, asm.a(2), asm.a(1))
               asm.movea(:l, asm.post(M68000::SP), asm.a(2))
@@ -1300,7 +1311,7 @@ module VBlank
             # NARROW_NEVER_ENDS.
             def emit_entry_end(asm, entry, base)
               unless entry.narrow
-                asm.move(:w, asm.disp(1, entry.end_at), asm.disp(2, base))
+                asm.move(:w, asm.disp(1, entry.end_at), asm.disp(2, SongTable.note_end_at(base)))
                 return
               end
 
@@ -1314,7 +1325,7 @@ module VBlank
               asm.label("rt_music_copy_end_counted")
               asm.add(:w, asm.ind(1), asm.d(0))
               asm.label("rt_music_copy_end_kept")
-              asm.move(:w, asm.d(0), asm.disp(2, base))
+              asm.move(:w, asm.d(0), asm.disp(2, SongTable.note_end_at(base)))
             end
 
             # rt_music_part_idle: no note of the part is due this frame. The part's sounding note ends here if its frame is the one
@@ -1356,11 +1367,11 @@ module VBlank
             def emit_note_end_kept(asm, at, memory)
               off_at = note_base_bytes(memory)
               asm.movea(:l, at.call(NOTE), asm.a(1))
-              asm.move(:w, asm.disp(1, off_at), asm.d(0))
+              asm.move(:w, asm.disp(1, SongTable.note_end_at(off_at)), asm.d(0))
               if note_places?(memory)
                 asm.cmp(:w, asm.imm(Genesis::Music::NOTE_NEVER_ENDS), asm.d(0))
                 asm.branch(:eq, "rt_music_note_end_kept")
-                asm.move(:w, asm.disp(1, off_at + 2), asm.d(1))
+                asm.move(:w, asm.disp(1, SongTable.note_end_place_at(off_at)), asm.d(1))
                 if part_exact?(memory)
                   asm.move(:w, at.call(PART), asm.d(2))
                   asm.add(:w, asm.d(2), asm.d(2))
@@ -1748,7 +1759,7 @@ module VBlank
 
             # rt_sound_group (D0 = where a group is in the table): each of its commands sent to the chips, or
             # its entry put in the sound log, until its end.
-            def emit_group(asm, falls: false)
+            def emit_group(asm, falls: false, calls: false)
               m = Genesis::Music
               asm.label("rt_sound_group")
               emit_table_place(asm, 2)
@@ -1762,7 +1773,8 @@ module VBlank
               asm.move(:l, asm.a(2), asm.pre(M68000::SP))
               # A call runs the group whose place is its first number, with the walk's own place
               # kept on the stack.
-              commands = Sound::ROUTINES.merge(m::GROUP_LOG => "rt_sound_log", m::GROUP_CALL => "rt_sound_group")
+              commands = Sound::ROUTINES.merge(m::GROUP_LOG => "rt_sound_log")
+              commands = commands.merge(m::GROUP_CALL => "rt_sound_group") if calls
               commands = commands.merge(Sound::FALL_ROUTINES) if falls
               commands.each do |command, routine|
                 skip = "rt_sound_group_not_#{command}"

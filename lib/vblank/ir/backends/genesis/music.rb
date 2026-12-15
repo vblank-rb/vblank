@@ -49,6 +49,7 @@ module VBlank
             @plays_wave = program.walk.any? { |node| node.kind == :wave } || @songs.any? { |song| song.voices.any? { |part| IR::Tunes.part_kind(part) == :wave } }
             @plays_recordings = Lowering::Sound.samples?(program)
             @short_notes = self.class.short_notes?(program)
+            @kind_notes = self.class.kind_notes?(program)
           end
 
           # Whether the game's notes are NOTE_SHORT_BYTES long: none of its notes swells, wobbles, slides, steps through
@@ -67,17 +68,20 @@ module VBlank
 
           def note_places_in_table? = @exact_loops || @part_exact
 
-          # A group may run another (SongTable::GROUP_CALL), which Runtime::Music's group walk does.
-          def group_calls? = true
+          # A group may run another (SongTable::GROUP_CALL) where notes are kept as kinds, and
+          # Runtime::Music's group walk then does.
+          def group_calls? = @kind_notes
 
           # Songs' notes are kept as kinds (SongTable#kind_notes?), which Runtime::Music reads.
           #
           # ### Why notes are a few bytes
-          # A sound driver on a Genesis cartridge keeps a song as a stream of small commands, with
-          # what a note means to the chip looked up in the driver, not written for each note.
-          # Here the chip writes of a pitch are kept once, in a kind's groups, and a note names its
-          # kind, so the song is a short entry for each note. The 68000 player finds an entry by its
-          # number and copies the kind of the one that is due into the note it reads.
+          # SMPS, a sound driver of many Mega Drive cartridges, keeps a song as a stream of small
+          # commands: a note is a byte for its pitch and a byte for its length, and what a pitch
+          # means to the chip is looked up in the driver (the SMPS pages of the Sonic Retro wiki
+          # describe the format). Here the chip writes of a pitch are kept once, in a kind's groups,
+          # and a note names its kind, so the song is a short entry for each note. The 68000 player
+          # finds an entry by its number and copies the kind of the one that is due into the note it
+          # reads.
           #
           # ### What a Z80 player would read
           # No Z80 player reads songs yet. One that did would see the table through the Z80's bank
@@ -87,7 +91,47 @@ module VBlank
           # words are big-endian and the Z80 reads bytes, so a word costs a swap. The narrow
           # entry (SongTable.kind_entry) is bytes but for its frame, and finds a kind by its number
           # times its length from a fixed place, which is arithmetic inside one bank.
-          def kind_notes? = true
+          def kind_notes? = @kind_notes
+
+          # What the player's code for reading notes kept as kinds must save in the table for a
+          # game's songs to have them (what it adds to a cartridge, measured, with room over it).
+          KIND_NOTES_WORTH = 200
+
+          # Whether +program+'s songs keep their notes as kinds: they have enough notes that the
+          # table is smaller by more than the player's added code, counted the way .note_ends?
+          # counts, without the sharing between lists.
+          def self.kind_notes?(program)
+            songs = IR::Tunes.declared_songs(program)
+            songs.any? && kind_notes_saved(program, songs) >= KIND_NOTES_WORTH
+          end
+
+          # What a table of kinds takes out of +songs+' notes, less what its kinds take: each note
+          # shorter by the difference of its two lengths, each kind (counted by what a part's notes
+          # name besides when they come) as long as it is.
+          def self.kind_notes_saved(program, songs)
+            base = short_notes?(program) ? NOTE_SHORT_BYTES : NOTE_BYTES
+            ends = note_ends?(program)
+            places = exact_loops?(program) || part_exact_loops?(program)
+            whole = base + (ends ? (places ? 4 : 2) : 0)
+            entry = SongTable.kind_entry(ends: ends, places: places, narrow: true).bytes
+            songs.sum do |song|
+              IR::Tunes.loop_passes(song).each_with_index.sum do |passes, number|
+                kept = [passes.first, passes.again].map do |events|
+                  ends && !recorded_part?(song, number) ? events.reject { |event| event[1].zero? } : events
+                end
+                (kept.sum(&:size) * (whole - entry)) - (kept.flatten(1).map { |event| event.drop(1) }.uniq.size * SongTable.kind_length(base))
+              end
+            end
+          end
+
+          # +fields+ as the 68000 stores words: the high byte first, as ChipWrites and the assembler's data_words do.
+          def entry_words(fields, bytes)
+            laid = Array.new(bytes, 0)
+            fields.each do |at, value, size|
+              size.times { |byte| laid[at + byte] = (value >> (8 * (size - 1 - byte))) & 0xFF }
+            end
+            laid.each_slice(2).map { |high, low| (high << 8) | low }
+          end
 
           # Whether the parts of every song that sound on the console's own voices keep their rests
           # as a note's own end: each list has a rest only after a sounding note, none after another
