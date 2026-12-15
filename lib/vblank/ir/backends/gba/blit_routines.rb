@@ -126,13 +126,15 @@ module VBlank
           # Draw whichever of +node+'s pictures its index says: the address of the picture's pixels
           # read from a table, then the one call. +pictures+ is one [name, image] a pose. Poses that
           # one routine cannot draw alike (a solid one beside a see-through one) answer false, and
-          # the caller draws them one at a time.
+          # the caller draws them one at a time. So do poses of different sizes, since the one call
+          # is handed one width and height for them all.
           def emit_table_blit(node, pictures)
             if tear_free?
               pictures.each { |name, picture| refuse_unfit_for_tear_free!(Build.blit(name, node.x, node.y), picture) }
             end
             variants = pictures.map { |_, picture| variant_of(picture) }.uniq
             return false unless variants.size == 1
+            return false unless pictures.map { |_, picture| [picture.width, picture.height] }.uniq.size == 1
 
             emit_table_call(node, variants.first, pictures)
             true
