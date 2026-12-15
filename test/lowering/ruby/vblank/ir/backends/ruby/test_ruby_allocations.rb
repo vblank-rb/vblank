@@ -46,6 +46,20 @@ class TestRubyAllocations < Minitest::Test
     game_loop { clear_screen :black }
   end)
 
+  # The same tune on the PlayStation, whose sound chip is worked out a sample at a time in the
+  # runtime: every voice, 44,100 times a second.
+  CHIP_TUNE = Ractor.make_shareable(VBlank.game("CHIPTUNE", consoles: %i[gba ps1]) do
+    screen :bitmap
+    enable_sound
+    song :tune do
+      tempo 60
+      voice(:lead) { note :C4, :whole }
+      voice(:bass) { note :C3, :whole }
+    end
+    play_song :tune
+    game_loop { clear_screen :black }
+  end)
+
   # A player that plays +frames+ frames, with the picture and the sound wanted, and notes what the
   # process had made, and when, at the end of each.
   class CountingPlayer
@@ -117,6 +131,15 @@ class TestRubyAllocations < Minitest::Test
     result = measured(TUNE)
 
     assert_fewer_objects_than 8, result
+    assert_operator result.bytes, :<, 1024, "bytes taken a frame"
+  end
+
+  # A sound chip worked out a sample at a time asks for each voice's envelope step that often, so a
+  # new object each time would be thousands a frame.
+  def test_a_frame_of_a_tune_on_a_sound_chip_makes_almost_nothing
+    result = measured(CHIP_TUNE, console: :ps1)
+
+    assert_fewer_objects_than 20, result
     assert_operator result.bytes, :<, 1024, "bytes taken a frame"
   end
 end

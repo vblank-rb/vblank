@@ -69,6 +69,8 @@ def rg_spu_setup
   @rg_spu_out = [0, 0]
   @rg_spu_waveform = 0
   @rg_spu_slide_frame = [0, 0]
+  @rg_envelope_step = 0 # what rg_envelope_rate worked out last
+  @rg_envelope_divide = 0
 end
 
 def rg_spu_slide_started(voice)
@@ -276,7 +278,9 @@ end
 
 # --- the envelope ---
 
-# [the step, how fast steps come] for a rate (rg_spu.c's envelope_rate).
+# The step and how fast steps come for a rate (rg_spu.c's envelope_rate), left in @rg_envelope_step
+# and @rg_envelope_divide: worked out for every voice at every sample, so no pair is made to hand
+# back.
 def rg_envelope_rate(floor, speed, exponential, falling, inverted, current)
   step = 7 - (speed & 3)
   step = ~step if inverted
@@ -298,7 +302,8 @@ def rg_envelope_rate(floor, speed, exponential, falling, inverted, current)
     end
   end
   divide = 1 if divide.zero? && speed < floor
-  [step, divide]
+  @rg_envelope_step = step
+  @rg_envelope_divide = divide
 end
 
 def rg_signed_32_bits(value) = ((value & 0xFFFF_FFFF) ^ 0x8000_0000) - 0x8000_0000
@@ -310,25 +315,25 @@ def rg_spu_run_envelope(voice)
   current = rg_signed_16_bits(voice.level)
   overflow_to = 0
   voice.stage = RG_ENVELOPE_DECAY if voice.stage == RG_ENVELOPE_ATTACK && voice.level == 0x7FFF
-  step, divide = case voice.stage
-                 when RG_ENVELOPE_ATTACK
-                   overflow_to = 0x7FFF
-                   rg_envelope_rate(0x7F, (low >> 8) & 0x7F, low[15] == 1, false, false, current)
-                 when RG_ENVELOPE_DECAY
-                   rg_envelope_rate(0x1F << 2, ((low >> 4) & 0xF) << 2, true, true, true, current)
-                 when RG_ENVELOPE_SUSTAIN
-                   falls = high[14] == 1
-                   overflow_to = falls ? 0 : 0x7FFF
-                   rg_envelope_rate(0x7F, (high >> 6) & 0x7F, high[15] == 1, falls, falls, current)
-                 else
-                   rg_envelope_rate(0x1F << 2, (high & 0x1F) << 2, high[5] == 1, true, true, current)
-                 end
-  voice.divider += divide
+  case voice.stage
+  when RG_ENVELOPE_ATTACK
+    overflow_to = 0x7FFF
+    rg_envelope_rate(0x7F, (low >> 8) & 0x7F, low[15] == 1, false, false, current)
+  when RG_ENVELOPE_DECAY
+    rg_envelope_rate(0x1F << 2, ((low >> 4) & 0xF) << 2, true, true, true, current)
+  when RG_ENVELOPE_SUSTAIN
+    falls = high[14] == 1
+    overflow_to = falls ? 0 : 0x7FFF
+    rg_envelope_rate(0x7F, (high >> 6) & 0x7F, high[15] == 1, falls, falls, current)
+  else
+    rg_envelope_rate(0x1F << 2, (high & 0x1F) << 2, high[5] == 1, true, true, current)
+  end
+  voice.divider += @rg_envelope_divide
   return unless voice.divider.anybits?(0x8000)
 
   before = voice.level
   voice.divider = 0
-  voice.level = (voice.level + step) & 0xFFFF
+  voice.level = (voice.level + @rg_envelope_step) & 0xFFFF
   if voice.stage == RG_ENVELOPE_ATTACK
     voice.level = overflow_to if ((before ^ voice.level) & voice.level).anybits?(0x8000)
   elsif voice.level.anybits?(0x8000)
