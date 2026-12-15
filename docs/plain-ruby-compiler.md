@@ -9,7 +9,7 @@ full.
 A game for the Game Boy Advance runs on a small machine. It has no Ruby. VBlank must turn your Ruby
 into a program that the machine can run.
 
-The first front end (the source rewrite, `lib/vblank/dsl/plain_ruby*.rb`) did this by reading the
+The first front end (a source rewrite, since removed) did this by reading the
 text of your code. It looked at how a line was spelled and guessed what it meant. A new spelling of
 one idea was a new bug or a new refusal. The "Don't" list in PLAIN_RUBY.md has 94 cases. Games also
 carried workarounds such as `field = (@field ||= Thing.new(...))` in every scene.
@@ -24,15 +24,8 @@ The verbs stay as they are. The compiler emits into them. The lowerings learn tw
 
 ## Turning it on
 
-```ruby
-VBlank.game "SPARKS", consoles: %i[gba gbc], plain_ruby: :compiled do
-  ...
-end
-```
-
-`plain_ruby: :compiled` builds the game with the compiler. `plain_ruby: :rewritten` is the first
-front end. It is the default while both exist. When every game builds with the compiler, the default
-changes. Then the rewrite and the setting are removed together. The deep dive
+The compiler builds every game. There is no setting for it: `plain_ruby:` was removed, and a game
+that names it gets an `ArgumentError` that says to take it out. The deep dive
 [where it sits](plain-ruby-compiler/where-it-sits-and-build-speed.md) tells the rest.
 
 ## One real game
@@ -43,7 +36,7 @@ screen. This is the center of the file:
 ```ruby
 Spark = Struct.new(:x, :y, :vy)
 
-GAME = VBlank.game("SPARKS", consoles: %i[gba snes gbc dos], plain_ruby: :compiled) do
+GAME = VBlank.game("SPARKS", consoles: %i[gba snes gbc dos]) do
   screen :bitmap
   random = Random.new(0x5EED)             # setup: runs once, as Ruby, while the game builds
   sparks = Array.new(capacity: 32)        # setup: Ruby makes the Array
@@ -146,7 +139,7 @@ output:
 ```
 logtry.rb:7: `puts` cannot run on the console yet.
 The plain Ruby compiler builds only part of Ruby so far, and this is not in that part.
-To fix this, build the game with `plain_ruby: :rewritten` on `VBlank.game`.
+To fix this, write that part of the game another way, with what the compiler builds.
 ```
 
 The deep dive [the debug log](plain-ruby-compiler/debug-log.md) tells where each lowering will

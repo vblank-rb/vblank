@@ -14,25 +14,17 @@ This page is the design the compiler is built to. Where the first front end (the
 
 ## The setting
 
-
-`plain_ruby: :compiled` builds the game on the compiler. `plain_ruby: :rewritten` is today's front
-end and the default while both exist. The setting names what is chosen in words a game author
-reads (how plain Ruby is read), not "new" and "old", which stop meaning anything the day the old one
-goes. When every game and example builds on the compiler, the default flips, then the rewrite and
-the setting are removed together.
-Both front ends sit behind one seam: `VBlank.build` asks for the game's block, and gets back a
-block that records the game on a builder. `DSL::PlainRuby.game_block` is one adapter and
-`RubyCompiler.game_block` is the other; `Cartridge::EvaluatedGame`, the checks and every lowering
-see the same kind of block and the same IR either way. That is what lets a test play one case on
-both and compare.
+There is none. The compiler is the only front end, and `plain_ruby:` was removed with the source
+rewrite it chose between: a game that names it gets an `ArgumentError`. `VBlank.build` asks for the
+game's block through `VBlank.game_block` and gets back a block that records the game on a builder;
+`RubyCompiler.game_block` makes it, and `Cartridge::EvaluatedGame`, the checks and every lowering
+read what it records.
 
 ## Where it sits
 
 `lib/vblank/ruby_compiler/`, module `VBlank::RubyCompiler`, with its front door
 `ruby_compiler.rb`. It is a module of its own, not more files in `dsl/`, because what it is (a
-compiler from Ruby to the IR) is not a thing a game names, and the old files there go when it is
-done. Its interface is one method, `RubyCompiler.game_block(block, settings)`, the same shape as
-`DSL::PlainRuby.game_block`; everything else is inside: the walk (`Walk`), the fixed point over
+compiler from Ruby to the IR) is not a thing a game names. Its interface is one method, `RubyCompiler.game_block(block, settings)`; everything else is inside: the walk (`Walk`), the fixed point over
 written places (`Places`), the kinds (`Kinds`), the constant rule (`Constants`), the effects table
 (`CoreEffects`), making sites and rooms (`Sites`), the node table (`NodeTable`), the prelude, the
 refusal and the cost warnings. It emits through the builder's own verbs and containers, and adds

@@ -9,7 +9,7 @@ here is plain Ruby, and each builds and plays as written (`test_dsl_page_example
 ## What plain Ruby builds
 
 An Array written out (`[...]` or `Array.new(...)`), given to a local, that game code changes with
-an Array verb builds as `list` (`Builder#list`, through `PlainRuby::Arrays`), a `DSL::List`, named
+an Array verb builds as `list` (`Builder#list`), a `DSL::List`, named
 after the local. The `list` verb takes the same settings and stays for the lowering's own tests and
 for a reader following a build; a game never needs it.
 

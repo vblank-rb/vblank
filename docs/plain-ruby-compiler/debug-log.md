@@ -8,7 +8,7 @@ this real message:
 ```
 logtry.rb:7: `puts` cannot run on the console yet.
 The plain Ruby compiler builds only part of Ruby so far, and this is not in that part.
-To fix this, build the game with `plain_ruby: :rewritten` on `VBlank.game`.
+To fix this, write that part of the game another way, with what the compiler builds.
 ```
 
 The design is this:
