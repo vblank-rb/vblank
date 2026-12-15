@@ -11,7 +11,8 @@
 #    tools/plain_words_scan.rb, which explains why it reads the source through Ruby's
 #    lexer rather than grepping it.
 #
-# 2. Mechanical style (whitespace, blank lines, long comment lines), then no call made
+# 2. Mechanical style. Whitespace (indentation, blank lines) is mended here, in staged files
+#    with no unstaged changes, then re-staged; long comment lines are only checked. Then no call made
 #    around an object: send, public_send, __send__, method(:x),
 #    instance_variable_get or _set, in a Ruby file under lib/ or test/ being committed.
 #    tools/rubocop/reach_around.rb says why, and .rubocop.yml holds the files allowed
@@ -35,7 +36,20 @@ fi
 staged=$(git diff --cached --name-only --diff-filter=ACM | grep -E '^(lib|test|examples|tools)/.*\.rb$' || true)
 if [ -n "$staged" ]; then
   # The mechanical style cops and the project's own, from tools/lint.rb; see .rubocop.yml for each.
-  # It only checks. `rake lint:fix` mends, and the hook never rewrites a file itself.
+  # First the whitespace cops (indentation, blank lines, trailing space) are autocorrected on
+  # staged files with no unstaged changes, and those files are staged again. A file that also
+  # has unstaged changes is left alone: staging it would sweep half-done work, maybe another
+  # agent's, into the commit. It is only checked, and `rake lint:fix` mends it.
+  clean=""
+  for file in $staged; do
+    if git diff --quiet -- "$file"; then
+      clean="$clean $file"
+    fi
+  done
+  if [ -n "$clean" ]; then
+    bundle exec ruby tools/lint.rb mend $clean
+    git add -- $clean
+  fi
   echo "$staged" | xargs bundle exec ruby tools/lint.rb check || {
     echo
     echo "Commit stopped: see the lines above. For whitespace, blank lines and long comments,"

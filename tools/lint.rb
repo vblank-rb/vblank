@@ -9,6 +9,7 @@ require "set"
 #
 #   ruby tools/lint.rb check FILE...   # the hook: exits 1 and names the offenses; a long comment
 #                                      # line counts only where the staged diff adds it
+#   ruby tools/lint.rb mend FILE...    # the whitespace cops' autocorrect only; the hook runs it
 #   ruby tools/lint.rb fix [FILE...]   # no files: the changed lines of the files changed against main
 #   ruby tools/lint.rb report          # offense counts per cop, whole tree
 #
@@ -28,6 +29,11 @@ module Lint
     Layout/EmptyLinesAroundBlockBody
     Layout/EndOfLine
     Layout/IndentationStyle
+    Layout/IndentationWidth
+    Layout/IndentationConsistency
+    Layout/DefEndAlignment
+    Layout/EndAlignment
+    Layout/ElseAlignment
     Layout/LineLength
   ].freeze
 
@@ -112,6 +118,16 @@ module Lint
     lines
   end
 
+  # Autocorrects `files` with the whitespace cops alone (never a long comment line, which needs
+  # `fix`'s rewrap). The hook calls this on staged files that have no unstaged changes.
+  def mend_whitespace(files)
+    return if files.empty?
+
+    cops = (MECHANICAL_COPS - ["Layout/LineLength"]).join(",")
+    system("bundle", "exec", "rubocop", "-a", "--only", cops, "--force-exclusion", "--format", "quiet", *files,
+           chdir: root)
+  end
+
   # With no files named, only the comment paragraphs on lines changed against main are rewrapped,
   # which is what the hook checks. Naming files mends them whole.
   def fix(files)
@@ -151,8 +167,9 @@ if $PROGRAM_NAME == __FILE__
   command, *files = ARGV
   case command
   when "check" then exit(Lint.check(files, added_lines: Lint.staged_added_lines) ? 0 : 1)
+  when "mend" then Lint.mend_whitespace(files)
   when "fix" then Lint.fix(files)
   when "report" then Lint.report
-  else abort "Usage: ruby tools/lint.rb check|fix|report [FILE...]"
+  else abort "Usage: ruby tools/lint.rb check|mend|fix|report [FILE...]"
   end
 end

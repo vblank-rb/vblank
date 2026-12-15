@@ -67,8 +67,8 @@ VBlank/ReachAround:
 
 # Mechanical whitespace and newline slips. Each is a RuboCop Safe cop whose autocorrect (`-a`)
 # changes no meaning, so `rake lint:fix` can mend them and the pre-commit hook can stop a commit
-# that still has one. Nothing here is a matter of taste: no Style cop, and no indentation or
-# alignment cop, since hand-laid tables of constants and bytes are deliberate here.
+# that still has one. Nothing here is a matter of taste: no Style cop, and no cop that aligns
+# within a line, since hand-laid tables of constants and bytes are deliberate here.
 
 # Spaces or tabs at the end of a line.
 Layout/TrailingWhitespace:
@@ -103,6 +103,20 @@ Layout/EndOfLine:
 
 # Spaces, never tabs, to indent.
 Layout/IndentationStyle:
+  Enabled: true
+
+# How far a body is indented, that siblings line up, and that `end`/`else` line up with their
+# opener. Autocorrect moves leading whitespace only, so the hook mends these itself. Hand-laid
+# tables of constants and bytes are not touched: aligning inside a line is another cop's.
+Layout/IndentationWidth:
+  Enabled: true
+Layout/IndentationConsistency:
+  Enabled: true
+Layout/DefEndAlignment:
+  Enabled: true
+Layout/EndAlignment:
+  Enabled: true
+Layout/ElseAlignment:
   Enabled: true
 
 # A comment line is at most 100 columns, the width the tree's comments are already wrapped to.
