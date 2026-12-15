@@ -28,7 +28,7 @@ module VBlank
                     :succ, :pred, :gcd, :lcm, :pow, :bit_length, :to_s, :ord, :chr, :size, :inspect].freeze,
         Float => [*NUMBER_OPERATORS, *KIND_QUESTIONS, *ROUNDING, :nan?, :finite?, :infinite?].freeze,
         Symbol => [*KIND_QUESTIONS, *SAMENESS, :==, :!=, :to_s, :to_sym, :size, :length, :inspect].freeze,
-        String => [*KIND_QUESTIONS, :==, :!=, :size, :length, :+, :*, :upcase, :downcase, :include?, :start_with?, :end_with?, :empty?,
+        String => [*KIND_QUESTIONS, :==, :!=, :size, :length, :+, :*, :upcase, :downcase, :reverse, :include?, :start_with?, :end_with?, :empty?,
                    :ord, :to_s, :to_sym, :to_i, :chars, :bytes, :[], :bytesize, :strip, :lstrip, :rstrip, :b, :inspect, :+@, :-@].freeze,
         TrueClass => [*KIND_QUESTIONS, *SAMENESS, :==, :!=, :&, :|, :^, :inspect].freeze,
         FalseClass => [*KIND_QUESTIONS, *SAMENESS, :==, :!=, :&, :|, :^, :inspect].freeze,
