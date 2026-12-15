@@ -18,11 +18,11 @@
       "data": 16281
     },
     "bird": {
-      "code": 7332,
+      "code": 7320,
       "data": 0
     },
     "breakout": {
-      "code": 66044,
+      "code": 66032,
       "data": 0
     },
     "breakout@gbc": {
@@ -38,11 +38,11 @@
       "data": 555
     },
     "cave": {
-      "code": 38844,
+      "code": 38832,
       "data": 0
     },
     "chip_band": {
-      "code": 37016,
+      "code": 37004,
       "data": 0
     },
     "chip_band@gbc": {
@@ -50,11 +50,11 @@
       "data": 13688
     },
     "clock": {
-      "code": 26710,
+      "code": 26698,
       "data": 0
     },
     "corridor": {
-      "code": 10526,
+      "code": 10514,
       "data": 0
     },
     "cube3d": {
@@ -66,7 +66,7 @@
       "data": 5044
     },
     "dive": {
-      "code": 58800,
+      "code": 58776,
       "data": 0
     },
     "everywhere": {
@@ -150,7 +150,7 @@
       "data": 555
     },
     "hero": {
-      "code": 83532,
+      "code": 83520,
       "data": 0
     },
     "hero@snes": {
@@ -158,11 +158,11 @@
       "data": 13831
     },
     "jukebox": {
-      "code": 73766,
+      "code": 73754,
       "data": 0
     },
     "lake": {
-      "code": 4882,
+      "code": 4870,
       "data": 0
     },
     "lake@snes": {
@@ -186,7 +186,7 @@
       "data": 3977
     },
     "lit_corridor": {
-      "code": 40620,
+      "code": 40608,
       "data": 0
     },
     "lit_corridor@ps1": {
@@ -230,7 +230,7 @@
       "data": 7330
     },
     "panorama": {
-      "code": 130192,
+      "code": 130180,
       "data": 0
     },
     "parallax": {
@@ -266,11 +266,11 @@
       "data": 555
     },
     "pong": {
-      "code": 44436,
+      "code": 44424,
       "data": 0
     },
     "pong_gbc": {
-      "code": 43792,
+      "code": 43780,
       "data": 0
     },
     "pong_gbc@gbc": {
@@ -278,7 +278,7 @@
       "data": 25324
     },
     "raycaster": {
-      "code": 6292,
+      "code": 6280,
       "data": 0
     },
     "raycaster@snes": {
@@ -330,11 +330,11 @@
       "data": 3977
     },
     "shmup": {
-      "code": 36812,
+      "code": 36804,
       "data": 0
     },
     "snake": {
-      "code": 36956,
+      "code": 36944,
       "data": 0
     },
     "snake@snes": {
@@ -342,11 +342,11 @@
       "data": 16690
     },
     "snake_buffered": {
-      "code": 38576,
+      "code": 38564,
       "data": 0
     },
     "sparks": {
-      "code": 2844,
+      "code": 2832,
       "data": 0
     },
     "sparks@gbc": {
@@ -406,7 +406,7 @@
       "data": 8091
     },
     "two_rooms": {
-      "code": 36762,
+      "code": 36750,
       "data": 0
     },
     "two_rooms@ps1": {

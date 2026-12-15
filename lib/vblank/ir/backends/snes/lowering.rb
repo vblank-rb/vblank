@@ -51,7 +51,7 @@ module VBlank
           # test_snes_kind_coverage.rb.
           STATEMENT_KINDS = (%i[
             program set add sub copy negate abs negate_abs clamp call call_one_of
-            halt stop_full stop wait_vblank list_new list_push list_drop list_set list_fill list_copy list_sort list_pack
+            halt stop wait_vblank list_new list_push list_drop list_set list_fill list_copy list_sort list_pack
             timer_start timer_stop on_timer show_light_now rumble show_held_tiles load_table_group
           ] + ControlFlow::STATEMENT_KINDS + Picture::STATEMENT_KINDS + Paint::STATEMENT_KINDS + Saving::STATEMENT_KINDS +
             Sound::STATEMENT_KINDS + Nodes.of_role(:declaration)).freeze
@@ -73,7 +73,6 @@ module VBlank
             when :call then emit_call(node)
             when :call_one_of then emit_call_one_of(node)
             when :halt then emit_halt(node)
-            when :stop_full then emit_stop_full(node)
             when :stop then emit_stop(node)
             when :wait_vblank then emit_wait_vblank(node)
             when :list_new then emit_list_new(node)
@@ -1630,16 +1629,6 @@ module VBlank
               @asm.label(other)
             end
             @asm.jml(@asm.long("rt_halt"))
-          end
-
-          # A full pool told to stop (Reference#exec_stop_full): its capacity and its name's number
-          # into FAULT, no list, for the reader to word as the interpreter does (CartridgeFaults::STOP_FULL).
-          def emit_stop_full(node)
-            emit_fault_number(Runtime::Frame::FAULT_LIST, 0)
-            emit_fault_number(Runtime::Frame::FAULT_FIRST, node.capacity)
-            emit_fault_number(Runtime::Frame::FAULT_SECOND, @plan.stop_full_number(node))
-            @asm.lda(Runtime::Frame::STOP_FULL)
-            @asm.jml(@asm.long("rt_fault"))
           end
 
           # The 32-bit +number+ into the word +at+ of FAULT, a half at a time.

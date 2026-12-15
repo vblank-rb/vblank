@@ -615,10 +615,12 @@ module VBlank
         Nodes.build(:halt)
       end
 
-      # The game stops: +name+, holding +capacity+, is full, +in_walk+ only of things a walk
-      # removed (Nodes::StopFull).
-      def stop_full(name, capacity, in_walk: false)
-        Nodes.build(:stop_full, name: name, capacity: capacity, in_walk: in_walk)
+      # The game stops because +name+, holding +capacity+, is full: a stop (Nodes::Stop) with the
+      # words a push onto a full list stops with (Faults.list_full), or +in_walk+, for a spawn that
+      # finds the pool full only of things a walk removed, Faults.full_in_walk. It is a +checked+
+      # stop: the framework's own check, which Ruby does not raise, so a build does not warn of it.
+      def stop_for_full_list(name, capacity, in_walk: false)
+        stop(in_walk ? Faults.full_in_walk(name, capacity) : Faults.list_full(name, capacity), checked: true)
       end
 
       # The game stops with +message+ (Nodes::Stop). +checked+ where it is a check of a number the game

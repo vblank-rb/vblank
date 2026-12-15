@@ -106,12 +106,12 @@ class TestDOSLists < Minitest::Test
     assert_equal 7, said.uniq.size, "seven different things said"
   end
 
-  # A `stop` with its message and a `stop_full` of a pool stop the game in the interpreter's words, and a
+  # A `stop` with its message and a full pool's stop the game in the interpreter's words, and a
   # game that never reaches either plays on.
   def test_a_stop_and_a_full_pool_stop_the_game_in_the_interpreters_words
     said = [[stop("game.rb:12: undefined method `step' for nil (NoMethodError)")],
-            [stop_full(:spark, 4)],
-            [stop_full(:spark, 4, in_walk: true)]].map { |steps| assert_stops_alike(*steps) }
+            [stop_for_full_list(:spark, 4)],
+            [stop_for_full_list(:spark, 4, in_walk: true)]].map { |steps| assert_stops_alike(*steps) }
 
     assert_includes said.first, "undefined method `step'"
     assert_equal 3, said.uniq.size

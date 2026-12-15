@@ -138,13 +138,8 @@ module VBlank
           @handover = SceneHandover.of(program)
           @scenes = program.walk.select { |node| node.kind == :case }.flat_map { |node| node.clauses.map(&:last) }
                            .uniq.each_with_index.to_h
-          @stop_full_numbers = Nodes::StopFull.numbers(program)
           @stop_numbers = Nodes::Stop.numbers(program)
         end
-
-        # The number a cartridge's fault keeps for the stop_full +node+ that stopped it, which its
-        # reader turns back into the words (CartridgeFaults::STOP_FULL, Nodes::StopFull.words).
-        def stop_full_number(node) = @stop_full_numbers.fetch(Nodes::StopFull.key(node))
 
         # The number a cartridge's fault keeps for the stop +node+ that stopped it, which its reader
         # turns back into the message (CartridgeFaults::STOPPED, Nodes::Stop.words).

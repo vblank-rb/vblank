@@ -5,7 +5,7 @@ module VBlank
     module Backends
       class GBA
         # Where the game stops when a step finds what the interpreter stops on: a push onto a full
-        # list (Reference#exec_list_push) or a full pool told to stop (Reference#exec_stop_full).
+        # list (Reference#exec_list_push) or a step that stops with a message (Reference#exec_stop).
         #
         # ### Out of line
         #
@@ -33,13 +33,11 @@ module VBlank
 
           # A push onto a full list: r1 holds its capacity and r3 its place.
           LIST_FULL_ROUTINE = :__list_full_stop
-          # A full pool told to stop: r2 holds its capacity and r3 the stop's number.
-          STOP_FULL_ROUTINE = :__stop_full_stop
           # The game stopped with a message: r2 holds the message's number.
           STOP_ROUTINE = :__message_stop
 
           # The steps that stop the game through here.
-          STOPPING_KINDS = %i[list_push stop_full stop].freeze
+          STOPPING_KINDS = %i[list_push stop].freeze
 
           # +bookkeeping+ is a checked build's (PassBookkeeping), nil for a player's. +placement+
           # says whether the code being written runs from the quick memory.
@@ -56,7 +54,6 @@ module VBlank
           # so the record is placed and cleared at power-on only in a program that can use it.
           def prepare(program)
             @wanted = program.walk.any? { |node| STOPPING_KINDS.include?(node.kind) }
-            @stop_numbers = Nodes::StopFull.numbers(program)
             @message_numbers = Nodes::Stop.numbers(program)
           end
 
@@ -78,14 +75,6 @@ module VBlank
               @emitter.emit_number(3, place)
               emit_jump(LIST_FULL_ROUTINE)
             end
-          end
-
-          # A full pool told to stop (Nodes::StopFull): its capacity, and the number its words are
-          # found by (Nodes::StopFull.words).
-          def emit_stop_full(node)
-            @emitter.emit_number(2, node.capacity)
-            @emitter.emit_number(3, @stop_numbers.fetch(Nodes::StopFull.key(node)))
-            emit_jump(STOP_FULL_ROUTINE)
           end
 
           # The game stops with a message (Nodes::Stop): the number its words are found by
@@ -123,16 +112,12 @@ module VBlank
             raise LoweringError, "a stop was left unwritten after its routine" if pending?
 
             done = @emitter.gensym
-            @emitter.place_label(LIST_FULL_ROUTINE)
+            emit_message_stop_routine(done) unless @message_numbers.empty?
+            @emitter.place_label(LIST_FULL_ROUTINE) # last, so it runs on into the end they share
             @emitter.emit(ASM.mov_reg(2, 1))                   # the capacity
             @emitter.emit(ASM.mov_reg(1, 3))                   # the list's place
             @emitter.emit_number(3, 0)
             @emitter.emit_number(ACC, Frame::LIST_FULL)
-            @emitter.emit_branch(:b, done)
-            emit_message_stop_routine(done) unless @message_numbers.empty?
-            @emitter.place_label(STOP_FULL_ROUTINE)
-            @emitter.emit_number(1, 0)                         # no list's place: its number names it
-            @emitter.emit_number(ACC, Frame::STOP_FULL)
             @emitter.place_label(done)
             @emitter.emit_number(ADDR, fault_at)
             [ACC, 1, 2, 3].each_with_index { |reg, k| @emitter.emit(ASM.str_offset(reg, ADDR, k * 4)) }

@@ -4,6 +4,8 @@ require "test_helper"
 
 # An error a game on the plain Ruby compiler raises as it plays (Checks::StopFromPowerOn): on
 # every path from power-on it stops the build, and anywhere else it is a warning.
+VBlank.require_game_file "../../../../struct_array_parts"
+
 class TestIRGuardrailStopFromPowerOn < Minitest::Test
   def test_an_error_on_every_path_from_power_on_stops_the_build
     err = StringIO.new
@@ -191,6 +193,22 @@ class TestIRGuardrailStopFromPowerOn < Minitest::Test
       end
     end
     assert_match(/every time it plays/, err.string)
+  end
+
+  # A full Array of Structs stops the game, and Ruby raises nothing there, so it is not a line the
+  # author wrote that "can stop": the same quiet as a guarded push.
+  def test_a_drawn_array_of_structs_that_can_fill_up_is_not_warned_of
+    err = StringIO.new
+    game = VBlank.game("FULL", consoles: %i[gba], allow: %w[Drop]) do
+      screen :tiled
+      image(:drop, "#" => :green) { "########\n" * 8 }
+      drops = Array.new(capacity: 4)
+      game_loop do
+        drops << Drop.new(10, 0) if drops.size < 4
+      end
+    end
+    game.build_rom(out: StringIO.new, err: err)
+    refute_match(/can stop as it plays/, err.string)
   end
 
   private

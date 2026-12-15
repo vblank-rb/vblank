@@ -1181,10 +1181,10 @@ module VBlank
         body = claim_free_slot(slot) + [Build.call(append_routine)] + assign_fields(slot, values) + pose_reset_nodes(slot)
         spawn = Build.if_(free_available, *body)
         if @on_full == :stop
-          full = Build.stop_full(@name, @capacity)
+          full = Build.stop_for_full_list(@name, @capacity)
           if during_walk
             removed_in_walk = Build.binop(:>, Build.list_len(retired_list), Build.int(0))
-            full = Build.if_(removed_in_walk, Build.stop_full(@name, @capacity, in_walk: true)).tap do |test|
+            full = Build.if_(removed_in_walk, Build.stop_for_full_list(@name, @capacity, in_walk: true)).tap do |test|
               test.else = Build.else_(full)
             end
           end

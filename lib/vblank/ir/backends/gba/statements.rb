@@ -192,7 +192,7 @@ module VBlank
 
             node.children.all? do |child|
               case child.kind
-              when :stop_full, :stop then true
+              when :stop then true
               when :if then child.else && only_stops?(child) && only_stops?(child.else)
               else false
               end

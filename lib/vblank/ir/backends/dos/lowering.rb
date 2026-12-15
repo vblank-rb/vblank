@@ -42,7 +42,7 @@ module VBlank
           # #emit_value_of_kind. A declaration writes nothing where it is.
           STATEMENT_KINDS = (%i[
             program set add sub copy negate abs negate_abs clamp call call_one_of halt wait_vblank screen clear_screen pixel fill_rect
-            stop stop_full load_table_group draw_rect_at blit blit_pose inside draw_text draw_digit save_region restore_region fade tint camera pixelate draw_column_at save_init save_store save_write save_erase
+            stop load_table_group draw_rect_at blit blit_pose inside draw_text draw_digit save_region restore_region fade tint camera pixelate draw_column_at save_init save_store save_write save_erase
             save_load_list save_store_list
           ] + ControlFlow::STATEMENT_KINDS + TimerSteps::STATEMENT_KINDS + Clock::STATEMENT_KINDS + Sound::STATEMENT_KINDS + Sprites::STATEMENT_KINDS + Lists::STATEMENT_KINDS + Scenery::STATEMENT_KINDS +
             Nodes.of_role(:declaration)).freeze
@@ -484,7 +484,6 @@ module VBlank
             when :call then emit_call(node)
             when :call_one_of then emit_call_one_of(node)
             when :halt then emit_halt
-            when :stop_full then emit_stop_full(node)
             when :stop then emit_stop(node)
             when :wait_vblank then emit_wait_vblank
             # Mode 13h is set at power-on, and a screen of one page is all there is; a screen of tiles shows its backdrop.
@@ -732,12 +731,6 @@ module VBlank
             @asm.label(staying)
             @asm.call(label)
             @asm.label(done)
-          end
-
-          # A full pool told to stop (Reference#exec_stop_full): no list, its capacity and its name's
-          # number into FAULT for the reader to word as the interpreter does (CartridgeFaults::STOP_FULL).
-          def emit_stop_full(node)
-            emit_fault(CartridgeFaults::STOP_FULL, first: node.capacity, second: @plan.stop_full_number(node))
           end
 
           # The game stops with a message (Reference#exec_stop): no list, and the message's number into

@@ -79,8 +79,8 @@ is a build warning naming the line, so it is not first met on a console.
 line's is kept. Each lowering ends the game there and makes the message readable (the
 interpreter raises `IR::ProgramError` with it; the C, JavaScript and Ruby builds print it; each
 console halts with the number where its reader finds it). It is added by the epic's third task, on
-every lowering, and goes in the conformance fixture. The existing `stop_full` (a full list) becomes
-one use of it.
+every lowering, and goes in the conformance fixture. The old full-list stop is
+now one use of it.
 
 **Pattern matching**, multiple assignment, splats, keyword arguments, `defined?`, `__method__`,
 `instance_variable_get` and `send` with a known name mean what Ruby says. Reflection with a played
