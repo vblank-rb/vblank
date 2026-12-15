@@ -233,7 +233,7 @@ module VBlank
         rescue Refused => e
           causes = [e, *@builder.kept_errors_since(mark)]
           kept = kept_answer(node, receiver, method, arguments, keywords, causes)
-          raise if kept.equal?(NOT_KEPT)
+          raise refusal_naming_argument(e, method, arguments) if kept.equal?(NOT_KEPT)
         end
         return answer if kept.equal?(NOT_KEPT)
 
@@ -333,33 +333,42 @@ module VBlank
       # as if setup had set it. NOT_KEPT where the proof does not reach this call, or the answer is
       # not a value a setup field holds.
       def kept_answer(node, receiver, method, arguments, keywords, errors)
-        proved = errors_proved?(node, receiver, method, arguments, errors) || routine_call_proved?(node, receiver, method, arguments, errors)
+        proved = errors_proved?(node, receiver, method, arguments, errors) ||
+                 routine_call_proved?(node, receiver, method, arguments, errors)
         return NOT_KEPT unless proved
         return NOT_KEPT if receiver.frozen? || !keywords.empty?
 
         hidden = @builder.kept_calls.field_for(receiver, method.name, arguments) do
-          worked_out_without_recording(receiver, method, arguments, keywords)
+          answer = Calls.apply(receiver, method.name, arguments, keywords)
+          holdable_answer?(answer) ? answer : NOT_KEPT
         end
         return NOT_KEPT if hidden.nil?
 
         kept = @builder.kept_calls.answer_at(receiver, hidden)
-        return held_answer(node, Marshal.load(Marshal.dump(kept))) unless Ractor.shareable?(kept)
+        # Each call of a routine gets a collection of its own, which it may change.
+        if @builder.walking_unpacking_routine? && !Ractor.shareable?(kept)
+          return held_answer(node, copy_of(kept))
+        end
         return held_answer(node, kept) if hidden.is_a?(KeptCalls::Held)
 
         field(node, receiver, hidden)
       end
 
-      # What Ruby gives for the call, or NOT_KEPT where it is no value a setup field holds or the
-      # call recorded a statement (a helper that declares a table): Ruby ran it as it is, so the
-      # walk would not have made that statement, and it is taken back.
-      def worked_out_without_recording(receiver, method, arguments, keywords)
-        mark = @builder.undo_mark
-        answer = Calls.apply(receiver, method.name, arguments, keywords)
-        recorded = @builder.recorded_after(mark.statements)
-        return answer if (recorded.nil? || recorded.empty?) && holdable_answer?(answer)
+      # A copy of +answer+ that shares nothing changeable with it: an Array maps its items, a Hash
+      # and a Struct are duplicated (which keeps a Hash's default block) and copy each value, and
+      # what Ruby shares between Ractors is as it is.
+      def copy_of(answer)
+        return answer if Ractor.shareable?(answer)
 
-        @builder.undo_to(mark)
-        NOT_KEPT
+        case answer
+        when Array then answer.map { |item| copy_of(item) }
+        when Hash then answer.dup.tap { |copy| copy.each { |key, item| copy[key] = copy_of(item) } }
+        when Struct
+          answer.dup.tap { |copy| copy.members.each { |at| copy[at] = copy_of(copy[at]) } }
+        when Data then answer.with(**answer.to_h.transform_values { |item| copy_of(item) })
+        when String then answer.dup
+        else answer
+        end
       end
 
       # Is the call at +node+, in an unpacking routine, one whose answer is the same each time? Its
@@ -372,11 +381,35 @@ module VBlank
           call_unchanging?(node, receiver, method, arguments)
       end
 
-      # +answer+, a copy of what the kept calls table holds or the one object it holds that nothing can
-      # change, reached by the line at +node+ as an object setup made.
+      # +answer+, a copy of what the kept calls table holds or the one object it holds that nothing
+      # can change, reached by the line at +node+ as an object setup made.
       def held_answer(node, answer)
-        @places.note_made(answer, [:kept_answer, place(node).to_s])
+        path = [:kept_answer, place(node).to_s]
+        answer.is_a?(Hash) ? @places.note_made_hash(answer, path) : @places.note_made(answer, path)
         answer
+      end
+
+      # +error+, the refusal of a call in an unpacking routine that the build could not work out in
+      # Ruby, with the argument that stopped it named where it is the copy or a slot, else +error+.
+      def refusal_naming_argument(error, method, arguments)
+        return error unless @builder.walking_unpacking_routine?
+
+        words = arguments.filter_map { |given| argument_words(given) }.first
+        return error unless words
+
+        error.exception("#{error.message}\n`#{method.name}` is given #{words}.")
+      end
+
+      def argument_words(given)
+        case given
+        when Original::CopyReader
+          "the copy of the original. What it gives can change with the copy, so the build cannot " \
+            "work it out in Ruby first. To fix this, read the copy in the routine, and give it " \
+            "plain values"
+        when Original::SlotBytes
+          "a slot that it may write. A write to a slot is a change the build makes itself, so " \
+            "the build cannot work it out in Ruby first. To fix this, write the slot in the routine"
+        end
       end
 
       # Is +answer+, what a call in a data pack's unpacking routine gave, a collection the walk made

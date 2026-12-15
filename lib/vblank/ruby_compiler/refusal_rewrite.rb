@@ -159,7 +159,8 @@ module VBlank
         << push append concat pop shift unshift prepend insert delete delete_at clear replace fill
       ].freeze
 
-      INDEX_WRITES = [Prism::IndexOperatorWriteNode, Prism::IndexOrWriteNode, Prism::IndexAndWriteNode].freeze
+      INDEX_WRITES = [Prism::IndexOperatorWriteNode, Prism::IndexOrWriteNode,
+                      Prism::IndexAndWriteNode].freeze
 
       # Does the method +definition+ change what a parameter holds: add to or remove from the Array
       # it is given, or set an item of it (`slot[1] = 4`)? Such a method writes through its
@@ -188,8 +189,9 @@ module VBlank
         parameters = definition.parameters
         return [] unless parameters
 
-        [*parameters.requireds, *parameters.optionals, parameters.rest, *parameters.posts, *parameters.keywords]
-          .filter_map { |parameter| parameter.name if parameter.respond_to?(:name) }
+        all = [*parameters.requireds, *parameters.optionals, parameters.rest, *parameters.posts,
+               *parameters.keywords]
+        all.filter_map { |parameter| parameter.name if parameter.respond_to?(:name) }
       end
 
       # Is +error+ a call of a verb that builds a collection? The first level's fix is then
