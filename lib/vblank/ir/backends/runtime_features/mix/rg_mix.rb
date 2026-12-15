@@ -739,17 +739,19 @@ def rg_mix_fill_brr(samples, decoded, rules)
   rg_brr_decode_blocks(at, 0, loops ? loop_block : taken, state, samples, start, room)
   if loops
     starts = {}
-    loop do
-      if starts.key?(state[0, 2])
-        hold = starts.fetch(state[0, 2])
-        break
-      end
-      if starts.size == most_passes
+    deciding = true
+    while deciding
+      key = state[0, 2]
+      if starts.key?(key)
+        hold = starts.fetch(key)
+        deciding = false
+      elsif starts.size == most_passes
         hold = state[2] - ((taken - loop_block) * RG_BRR_BLOCK_SAMPLES)
-        break
+        deciding = false
+      else
+        starts[key] = state[2]
+        rg_brr_decode_blocks(at, loop_block, taken, state, samples, start, room)
       end
-      starts[state[0, 2]] = state[2]
-      rg_brr_decode_blocks(at, loop_block, taken, state, samples, start, room)
     end
   end
   decoded[entry] = [state[2], room].min

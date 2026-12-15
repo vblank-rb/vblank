@@ -345,14 +345,24 @@ def rg_stamp_in_stack_order(over)
   return if over >= 0 && rg_stack_place(over) == RG_NO_LAYER
 
   lands = Array.new(@rg_game_picture_sizes[RG_SIZE_BACKGROUNDS]) { |bg| rg_last_place_in_stack_order(bg, over) }
-  loop do
-    nxt = -1
-    lands.each_index { |bg| nxt = bg if lands[bg] >= 0 && (nxt < 0 || lands[bg] < lands[nxt]) }
-    return if nxt < 0
-
+  nxt = rg_background_landing_first(lands)
+  while nxt >= 0
     rg_background_stamp(nxt)
     lands[nxt] = -1
+    nxt = rg_background_landing_first(lands)
   end
+end
+
+# The background of +lands+ whose last place in the stack order comes first, or -1 once none is left
+# (a place of -1 is stamped already or never is).
+def rg_background_landing_first(lands)
+  first = -1
+  bg = 0
+  while bg < lands.length
+    first = bg if lands[bg] >= 0 && (first < 0 || lands[bg] < lands[first])
+    bg += 1
+  end
+  first
 end
 
 # Reference#put_up_background. A stamp only covers where it has solid pixels, so a background a
