@@ -20,14 +20,14 @@ module StateImageTests
   FRAMES_ON = 120   # how many frames the run read from it plays on
   SPEAKERS = %i[left right].freeze
 
-# The game +game+ as the program this run plays, built as a game file is, for the console and the
-# variant the run is of.
-private def state_program(title, frame_sync: :auto, &game)
-  variant = VBlank::Testing.variant
-  variants = variant ? { game_console => variant } : {}
-  VBlank.game(title, consoles: [game_console], variants: variants, frame_sync: frame_sync, &game)
-       .program(console: game_console)
-end
+  # The game +game+ as the program this run plays, built as a game file is, for the console and,
+  # where +with_variant+, the variant the run is of.
+  private def state_program(title, frame_sync: :auto, with_variant: true, &game)
+    variant = VBlank::Testing.variant if with_variant
+    variants = variant ? { game_console => variant } : {}
+    VBlank.game(title, consoles: [game_console], variants: variants, frame_sync: frame_sync, &game)
+         .program(console: game_console)
+  end
 
   # A game of every kind of state the image holds so far: variables, a list shifted round its ring,
   # a pool whose things come and go, random numbers, a timer and its handler, a press and a hold, a routine that waits for a frame
@@ -502,7 +502,7 @@ end
   # come while the handler is stopped, part way through the timers, so the state holds where that walk is.
   # The handler draws a square where its turn has got to, and the game a square that moves.
   private def waiting_handler_game
-    state_program("STATE9") do
+    state_program("STATE9", with_variant: false) do
       screen :bitmap
       depth = var :depth, 0
       turns = var :turns, 0

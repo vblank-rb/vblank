@@ -34,8 +34,8 @@ class UnknownYetRefusing
     @name.squeeze.size
   end
 
-  def summed(given)
-    @last = given.sum
+  def hashed(given)
+    @last = given.hash
     1
   end
 
@@ -52,7 +52,7 @@ class UnknownYetRefusingScene < VBlank::Scene
     @n = 0
   end
 
-  def update = @n += @name.sum.size
+  def update = @n += @name.hash.size
 end
 
 # A build that does not know yet what the game changes reads it as setup left it, and a line of it can be refused,
@@ -105,9 +105,9 @@ class TestUnknownYet < Minitest::Test
     error = assert_raises(ZeroDivisionError) do
       built_program(:compiled) do
         name = "ab"
-        repeat(1) { name.sum }
+        repeat(1) { name.hash }
         7 / 0 # rubocop:disable Lint/Void -- setup's own error
-        game_loop { name.sum }
+        game_loop { name.hash }
       end
     end
 
@@ -116,7 +116,7 @@ class TestUnknownYet < Minitest::Test
       built_program(:compiled) do
         name = "ab"
         define_singleton_method(:finalize_program) { raise VBlank::IR::InvariantError, "a fault" }
-        game_loop { name.sum }
+        game_loop { name.hash }
         func(:late) { screen }
       end
     end
@@ -135,7 +135,7 @@ class TestUnknownYet < Minitest::Test
         refusing = UnknownYetRefusingScene
         scene refusing, name
         game_loop do
-          m += 1 if name.sum == 195
+          m += 1 if name.hash == 195
           call :other
           m += part.twice
           m += part.twice
@@ -158,13 +158,13 @@ class TestUnknownYet < Minitest::Test
         m = 0
         part = UnknownYetRefusing.new("ab")
         game_loop do
-          m += part.summed("ab")
-          m += part.summed([1, 2])
+          m += part.hashed("ab")
+          m += part.hashed([1, 2])
         end
       end
     end
 
-    assert_match(/\Atest_unknown_yet\.rb:\d+: `sum` on String/, error.message)
+    assert_match(/\Atest_unknown_yet\.rb:\d+: `hash` on String/, error.message)
     refute_match(/lines of game code/, error.message)
   end
 
@@ -188,23 +188,23 @@ class TestUnknownYet < Minitest::Test
         m = 0
         name = "ab"
         game_loop do
-          k = name.sum.size
+          k = name.hash.size
           m += k
         end
       end
     end
 
-    assert_match(/\Atest_unknown_yet\.rb:\d+: `sum` on String/, error.message)
+    assert_match(/\Atest_unknown_yet\.rb:\d+: `hash` on String/, error.message)
     refute_match(/which a line that cannot run sets/, error.message)
   end
 
   # A routine the refused line never reached is missing from the rest, and the line is named all the same.
   def test_the_first_line_is_named_over_what_it_leaves_undone
-    refused("a routine left out", /`sum` on String/, on: :compiled) do
+    refused("a routine left out", /`hash` on String/, on: :compiled) do
       m = 0
       name = "ab"
       game_loop do
-        m += 1 if name.sum == 195
+        m += 1 if name.hash == 195
         func(:late) { m += 1 }
         call :late
       end
