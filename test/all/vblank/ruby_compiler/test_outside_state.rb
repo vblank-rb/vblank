@@ -209,6 +209,28 @@ class TestOutsideState < Minitest::Test
     end
   end
 
+  # A stepped range
+  # (`(10..90).step(5)`) is an object whose state no Ruby method shows, but only `next` and its kin
+  # move it: `min_by`, `each` and `sum` start over each time, so reading it in setup changes
+  # nothing.
+  def test_a_stepped_range_read_in_setup_builds_and_one_moved_on_is_refused
+    alone do
+      reads = {
+        "min_by" => -> { OutsideCount.held.min_by { |each| (each - 33).abs } },
+        "each" => -> { total = 0; OutsideCount.held.each { |each| total += each }; total }, # rubocop:disable Style/Semicolon
+        "sum" => -> { OutsideCount.held.sum },
+        "to_a" => -> { OutsideCount.held.to_a.size }
+      }
+      reads.each do |name, read|
+        agrees_from_the_start("a stepped range, #{name}", also: -> { OutsideCount.held = (10..90).step(5) }, &game_reading(&read))
+      end
+      reset
+      OutsideCount.held = (10..90).step(5)
+      refused("a stepped range moved on", /`OutsideCount`'s `@held`, changed while the game builds/, on: :compiled,
+                                         &game_reading { OutsideCount.held.next })
+    end
+  end
+
   # A local around the game's block is outside it too: in a game's file, a local of the file.
   def test_a_local_around_the_game_s_block_is_changed_once
     alone do

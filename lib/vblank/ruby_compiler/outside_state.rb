@@ -57,6 +57,9 @@ module VBlank
       READING = %i[inspect to_s == != ! eql? equal? hash class frozen? respond_to? is_a? kind_of? instance_of? nil? object_id
                    __id__].freeze
 
+      # The methods that walk an Enumerator one value at a time, keeping a position inside it.
+      WALKING = %i[next next_values peek peek_values rewind feed].freeze
+
       # Kinds of Ruby's own object whose state no game reads back.
       UNREAD = Ractor.make_shareable([IO, Thread, Thread::Mutex, Thread::Queue, Thread::ConditionVariable, Time, Method,
                                       UnboundMethod, Regexp, Encoding])
@@ -86,7 +89,18 @@ module VBlank
       def watching_unseen(&)
         return yield if @unseen.empty?
 
-        TracePoint.new(:call, :c_call) { |point| @unseen.key?(point.self) && !READING.include?(point.method_id) && @touched.store(point.self, true) }.enable(&)
+        TracePoint.new(:call, :c_call) { |point| @unseen.key?(point.self) && moves?(point.self, point.method_id) && @touched.store(point.self, true) }.enable(&)
+      end
+
+      # Does asking +method_id+ of +object+, one whose state no Ruby method shows, change it? Any
+      # method but a reading one may. A stepped range
+      # (`(0..9).step(2)`, an ArithmeticSequence) keeps no position of its own: `each`,
+      # `min_by` and `sum` start from its first number every time, and only the Enumerator methods
+      # that walk it one number at a time (`next`, `peek` and their kin, `rewind`) move it.
+      def moves?(object, method_id)
+        return false if READING.include?(method_id)
+
+        !(Enumerator::ArithmeticSequence === object) || WALKING.include?(method_id) # rubocop:disable Style/CaseEquality -- the object's kind, whatever its class says
       end
 
       # Puts back what changed outside the game since its first build started, before a later build runs setup, and
