@@ -152,7 +152,7 @@ module VBlank
       # ```
       #--
       # Reached only from setup on the compiler: per-frame code places a sprite itself (RubyCompiler::Walk#place_sprite),
-      # and today's front end stores through its own writes. Ruby gives the setter's argument as the assignment's
+      # and Ruby gives the setter's argument as the assignment's
       # answer, and a number the game works out is read where it is used, so `d.y = (d.x = d.x + 2)` would read x
       # after the store. A plain number alone is taken (Sprite.refuse_unplain_place!).
       #++

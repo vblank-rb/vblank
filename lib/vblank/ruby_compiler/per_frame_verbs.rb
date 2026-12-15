@@ -47,7 +47,7 @@ module VBlank
       # `game_variables` in the game block, for the block's own instance variables: a name of the
       # game's own, or `saved: false`, read where the walk makes each variable (Places#chosen_name,
       # Places#note_field_marks). One named bare asks nothing more, since the walk finds what
-      # per-frame code changes. Today's front end rewrites the line into the same call.
+      # per-frame code changes.
       def game_variables(*names, **settings) = DSL::GameVariables.name_game_variables(self, *names, **settings)
 
       # A method the game makes from a block (`define_singleton_method(:step) { ... }`) is made by
@@ -838,8 +838,8 @@ module VBlank
 
       # Is a format's routine (#walk_format_routine) being walked, with the methods it calls? A test
       # it works out and keeps in a local (`stop = count >= limit`) is kept as the test, which a
-      # loop it is handed to (`stop_when: stop`) asks again each round, as today's front end reads
-      # it, and not as the answer it gave where it was written.
+      # loop it is handed to (`stop_when: stop`) asks again each round, and not as the answer it
+      # gave where it was written.
       def walking_format_routine? = @ruby_compiler_in_format_routine == true
 
       # Runs the block, a verb given what per-frame code hands it. An error it raises may be of a
@@ -867,7 +867,7 @@ module VBlank
 
       COMPILER_FOLDER = "#{__dir__}/".freeze
 
-      # Builder#plain_local_variable makes the variable of a local the rewrite of plain Ruby keeps.
+      # Builder#plain_local_variable makes the variable of a local plain Ruby keeps.
       BUILDER_FILE = File.expand_path("../builder.rb", __dir__).freeze
 
       # The places that take a variable's number.
@@ -1325,8 +1325,8 @@ module VBlank
       # May a line of the walk be left out on its own where it is refused (#walking_whole)?
       def lines_left_out? = @ruby_compiler_whole_walks.zero?
 
-      # Records the dispatch that runs one scene of +arms+ ([[numbers], scene]) by +subject+, as
-      # today's front end does for a `case` that picks scenes, or gives false where they are none
+      # Records the dispatch that runs one scene of +arms+ ([[numbers], scene]) by +subject+, for a
+      # `case` that picks scenes, or gives false where they are none
       # (Scenes#scene_case?).
       def record_scene_dispatch(subject, arms)
         return false unless scene_case?(subject, arms)

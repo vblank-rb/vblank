@@ -204,7 +204,7 @@ module VBlank
       # else writes: every read of it reads that variable instead. Answers the names left out.
       #
       # Such a copy is what a place handed another's variable keeps of its own, in case game code
-      # gives it a number (PlainRuby::Writes.handed_copy). Where no line does, the place only reads
+      # gives it a number. Where no line does, the place only reads
       # the number, and it reads the other's variable as it stands, as one handed it always has:
       # no copy, and the same program as with none.
       def drop_unwritten!(program, names)

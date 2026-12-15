@@ -2,13 +2,13 @@
 
 module VBlank
   module RubyCompiler
-    # The verbs that go on reading a number setup hands them, every frame, for as long as the game runs: a number
-    # on a tiled screen's HUD, a see-through layer's amount. Setup runs as Ruby, so such a verb would be handed
-    # the number's value once and show it for ever. So in setup, each argument such a verb goes on reading is
-    # walked as game code where the call is written, with setup's locals in hand (Walk#setup_argument): a place
-    # the game changes is handed over as the game's number and followed, as today's front end follows it, and a
-    # value the game never changes folds to the same constant Ruby gave. What the walk does not build is refused
-    # naming the line.
+    # The verbs that go on reading a number setup hands them, every frame, for as long as the game
+    # runs: a number on a tiled screen's HUD, a see-through layer's amount. Setup runs as Ruby, so
+    # such a verb would be handed the number's value once and show it for ever. So in setup, each
+    # argument such a verb goes on reading is walked as game code where the call is written, with
+    # setup's locals in hand (Walk#setup_argument): a place the game changes is handed over as the
+    # game's number and followed, and a value the game never changes folds to the same constant Ruby
+    # gave. What the walk does not build is refused naming the line.
     #
     # The list is of what each verb records, not of its name: a verb that keeps the value in a declaration the
     # console reads every frame (a sprite of the HUD, a see-through layer), or in a list the build reads again

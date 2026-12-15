@@ -4,7 +4,7 @@ require "test_helper"
 
 require "stringio"
 
-# A game built from plain Ruby (`plain_ruby: :compiled`) puts the code of the methods its loop calls
+# A game built from plain Ruby puts the code of the methods its loop calls
 # into the loop's own routine. The build's map of a routine, line by line, must still say which
 # line of which method each piece of the code came from, so a loop that is too big for the quick
 # memory can be taken apart by the size of what it calls.

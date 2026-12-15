@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
-# How a test run's warnings stay worth reading. A test's game writes `reads = 0` and the game rewrite
-# makes a variable of it (DSL::PlainRuby), which the test reads back by name, so Ruby sees a local
-# nothing uses and warns, some hundreds of times a run. Renaming one `_reads` would rename the game's
+# How a test run's warnings stay worth reading. A test's game writes `reads = 0` and the game
+# rewrite makes a variable of it, which the test reads back by name, so Ruby sees a local nothing
+# uses and warns, some hundreds of times a run. Renaming one `_reads` would rename the game's
 # variable, so that one warning is left out, for test files alone. Loaded ahead of the test files
 # (TestTask, ruby -r), since Ruby warns as it reads a file.
 module VBlank

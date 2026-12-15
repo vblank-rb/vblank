@@ -80,7 +80,6 @@ module CompilerFaults
     fault("in_scene in game code is taken for a walk of its block", "loops", "refuse_in_scene!(node) if", "nil if", "scene_setup"),
     fault("a scene nothing picks has a part that is never seen", "../builder/scenes", "        refuse_unpicked_scene_setups!\n", "", "scene_setup"),
     fault("an unpacking routine runs as plain Ruby", "../builder/data_packs", "return maker.walk_unpacking_routine(routine.block, given) if RubyCompiler.compiling?(maker)", "nil if false", "unpacking_routines"),
-    fault("a block of the game's runs in a rewritten unpacking routine", "../ruby_compiler", "next unless path.start_with?(inside) && game_code_path?(path)", "next", "unpacking_routines"),
     fault("a stop_when's statements run once before the loop", "walk", "key == :stop_when ? loop_test(element.value) :", "false ? loop_test(element.value) :", "unpacking_routines"),
     fault("a stop_when's own writes run again each round", "walk", ".select { |statement| kept_copy?(statement) }", ".select { true }", "tests_and_loops"),
     fault("a test is handed to an unpacking handle as Ruby's true", "walk", "UnpackingHandles.refuse_unread_arguments!(place(node), name, arguments, keywords) if UnpackingHandles.handle?(receiver)", "nil", "unpacking_handles"),

@@ -12,10 +12,10 @@ module VBlank
     # so it never runs while building.
     module Calls
       # The modules whose methods are the builder's verbs: Builder itself and the concern modules
-      # written inside it that it includes, the effect packs VBlank ships (Effects::VERBS, written in
-      # public verbs and read by today's front end as a library file, so run while building as any verb
-      # is), the probe verbs a game extends its builder with (Builder::Debug), and the
-      # builder of a game on the compiler.
+      # written inside it that it includes, the effect packs VBlank ships (Effects::VERBS, written
+      # in public verbs and read as library files, so run while building as any verb is), the probe
+      # verbs a game extends its builder with (Builder::Debug), and the builder of a game on the
+      # compiler.
       VERB_MODULES = [*BlockTakers::VERB_MODULES, Effects::VERBS, PerFrameVerbs, Builder::Debug].freeze
 
       # The classes and modules of the handles the DSL hands a game, and those the effect packs hand it

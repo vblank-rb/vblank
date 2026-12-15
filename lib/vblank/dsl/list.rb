@@ -240,7 +240,7 @@ module VBlank
         items_equal_test(other, strict: true)
       end
 
-      # The test #== and #eql? make (PlainRuby::Steps.items_equal_test asks it too). The length
+      # The test #== and #eql? make. The length
       # is known only as the game plays, so the items are compared only once it matches, and no
       # item past the end is read. +strict+ asks as Array#eql? does.
       def items_equal_test(other, strict: false) # :nodoc:
@@ -260,7 +260,7 @@ module VBlank
 
       # Drops the item at +from+ (:front or :back) and hands it back as a number, as Ruby's
       # `shift` and `pop` do. The item is kept in a hidden variable before the drop, so it costs a
-      # word of memory: PlainRuby::Arrays calls this only where the line uses the item.
+      # word of memory: the compiler calls this only where the line uses the item.
       def drop_returning_item(from) # :nodoc:
         item = from == :front ? first : last
         kept = @builder.hidden_variable(:taken, like: item)
@@ -294,7 +294,7 @@ module VBlank
         RubyCompiler.refuse_game_block!(@builder, :each, block)
         list = self # `repeat` runs its block in the builder's context; keep our ref
         # The block given `repeat` is read again from this file and run through `eval`
-        # (PlainRuby.game_block), where `yield` would find no block to hand the item to.
+        #, where `yield` would find no block to hand the item to.
         @builder.repeat(length) { |index| block.call(list[index]) } # rubocop:disable Performance/RedundantBlockCall
       end
 
@@ -359,7 +359,7 @@ module VBlank
 
       # Explains a number of the wrong kind put into the list with these in place of the list's
       # own words, which name `list :name` and `holds:`. A Ruby Array the game keeps names neither
-      # (PlainRuby::Arrays#kind_advice). +declaring+ and +mixing+ are as Scale takes them.
+      #. +declaring+ and +mixing+ are as Scale takes them.
       def explain_kinds_with(declaring:, mixing:) # :nodoc:
         @fraction_declaration_advice = declaring
         @mixed_kinds_advice = mixing

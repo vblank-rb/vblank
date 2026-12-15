@@ -197,27 +197,28 @@ module VBlank
       def handed_name_writes = @builder.handed_name_writes
 
       # The onces of a game on the plain Ruby compiler that run as the game plays, each a
-      # RubyCompiler::Once::Note, and none for a game on today's front end.
+      # RubyCompiler::Once::Note, and none for a builder that is not on the compiler.
       def onces_made_as_played = RubyCompiler.compiling?(@builder) ? @builder.played_once_notes : []
 
       # The rooms of objects of a game on the plain Ruby compiler whose size the game did not set
-      # (RubyCompiler::ObjectRoom), and none for a game on today's front end.
+      # (RubyCompiler::ObjectRoom), and none for a builder that is not on the compiler.
       def guessed_object_rooms = RubyCompiler.compiling?(@builder) ? @builder.guessed_object_rooms : []
 
       # The Arrays of a game on the plain Ruby compiler that it adds to and gave no room
-      # (RubyCompiler::ArrayRoom), and none for a game on today's front end.
+      # (RubyCompiler::ArrayRoom), and none for a builder that is not on the compiler.
       def guessed_array_rooms = RubyCompiler.compiling?(@builder) ? @builder.guessed_array_rooms : []
 
-      # The texts of a game on the plain Ruby compiler that can be long (RubyCompiler::TextRoom), and none for a game on
-      # today's front end.
+      # The texts of a game on the plain Ruby compiler that can be long (RubyCompiler::TextRoom),
+      # and none for a builder that is not on the compiler.
       def large_played_texts = RubyCompiler.compiling?(@builder) ? @builder.large_played_texts : []
 
-      # The lines of setup that hand on a number the game changes later (RubyCompiler::ChangingNumbers), and none for a
-      # game on today's front end.
+      # The lines of setup that hand on a number the game changes later
+      # (RubyCompiler::ChangingNumbers), and none for a builder that is not on the compiler.
       def changing_numbers_handed_on = RubyCompiler.compiling?(@builder) ? @builder.changing_numbers_handed_on : []
 
       # The big data a game on the plain Ruby compiler keeps outside it that each build copies
-      # (RubyCompiler::OutsideState#copied_data), and none for a game on today's front end.
+      # (RubyCompiler::OutsideState#copied_data), and none for a builder that is not on the
+      # compiler.
       def copied_outside_data = @block.is_a?(RubyCompiler::GameBlock) ? @block.outside.copied_data : []
 
       # The lines outside game code that keep a button for game code to read.

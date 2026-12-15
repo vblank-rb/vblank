@@ -58,7 +58,7 @@ class TestRecoloredBanksCost < Minitest::Test
 
   # A tint each pass, told something new every time, so every pass walks the table. Made by a
   # method, not kept in a constant: a constant's block is shareable and cannot be read as normal
-  # Ruby, so its `if` would be decided once, while building (DSL::PlainRuby).
+  # Ruby, so its `if` would be decided once, while building.
   private def tint_every_pass
     lambda do |tick|
       tint :red, 10 if (tick & 1) == 0 # rubocop:disable Style/NumericPredicate -- a game's number has no zero?

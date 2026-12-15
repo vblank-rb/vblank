@@ -2163,8 +2163,8 @@ module VBlank
         receiver.is_a?(Effects::Packs::Menus::Menu) && name == :picked= && keywords.empty? && arguments.one?
       end
 
-      # The cursor of +menu+ jumped to the row +given+ at +node+, as the old front end writes
-      # `menu.picked = n`: the menu keeps its row in a variable, so this stores to it.
+      # The cursor of +menu+ jumped to the row +given+ at +node+, as `menu.picked = n` writes it:
+      # the menu keeps its row in a variable, so this stores to it.
       def place_menu_pick(node, menu, given)
         Fractions.refuse_unkept_place!(given, place(node))
         kept = played?(given) && !unused?(node) ? @builder.hidden_variable(:copy, like: given).tap { |copy| copy.store!(given) } : given

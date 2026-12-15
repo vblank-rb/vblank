@@ -117,7 +117,7 @@ module VBlank
     # What a game tells the compiler. +allow+ names constants per-frame code may use, on the game's
     # word that they are safe there.
     # +division+ is how `/` and `%` round a whole number: `:floor`, Ruby's, or `:toward_zero`, as C
-    # and today's front end round. +rooms+ is how many objects of each class the game may keep at
+    # rounds. +rooms+ is how many objects of each class the game may keep at
     # once where the build cannot count them (ObjectRoom), by class: `rooms: { Ball => 16 }`. It is
     # kept by the class's name, the same from one build to the next. +shortcuts+ says which shortcuts the compiler may take
     # (Shortcuts); all of them unless `VBLANK_PLAIN` says otherwise.
@@ -355,7 +355,8 @@ module VBlank
 
     # The block to build the game with again from the start, once +block+ has been built on
     # +builder+ and finalized, or nil where the build is settled: its per-frame code wrote no place
-    # it did not know was played from the start (Places). Nil for a game on today's front end.
+    # it did not know was played from the start (Places). Nil for a builder that is not on
+    # the compiler.
     def next_build(block, builder)
       return nil unless block.is_a?(GameBlock) && compiling?(builder)
 
@@ -527,7 +528,6 @@ module VBlank
       dsl/hardware_sprite
       dsl/background
       dsl/pool
-      dsl/struct_array
       effects/packs/screen_shake
       effects/packs/pulse
       effects/packs/follow_camera

@@ -294,13 +294,13 @@ module VBlank
     RubyCompiler.game_block(block, RubyCompiler::Settings.new(allow: allow, division: division || :floor, rooms: rooms || {}))
   end
 
-  # `plain_ruby:` once chose between the old source rewrite and the compiler. Only the compiler is
+  # `plain_ruby:` once chose how plain Ruby was read. Only the compiler is
   # left, so a game that still names it is told to take it out.
   def self.refuse_plain_ruby_setting!(setting)
     return if setting.nil?
 
-    raise ArgumentError, "plain_ruby: #{setting.inspect} was removed. Plain Ruby game code is now built " \
-                         "one way, by the compiler. To fix this, take plain_ruby: out."
+    raise ArgumentError, "VBlank.game does not take `plain_ruby:` now. The compiler builds all plain Ruby " \
+                         "game code. To fix this, remove `plain_ruby:`."
   end
 
   def self.refuse_unnamed_console!(title)

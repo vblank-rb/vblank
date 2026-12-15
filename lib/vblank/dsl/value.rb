@@ -118,10 +118,10 @@ module VBlank
       # reports one nobody kept. nil for a handle, which is never reported.
       attr_reader :source # :nodoc:
 
-      # A hidden variable for a name nothing had set yet (see PlainRuby::Steps.promote).
+      # A hidden variable for a name nothing had set yet.
       attr_accessor :unwritten # :nodoc:
 
-      # For a number `<=>` built (PlainRuby::Steps.compare): the pairs of numbers it compared, in
+      # For a number `<=>` built: the pairs of numbers it compared, in
       # the order they decide, each the left side's node and the right side's. A sort reads a
       # Struct's order from them (SortOrder.key_from_comparison). nil for any other number.
       attr_accessor :compared_pairs # :nodoc:
@@ -133,7 +133,7 @@ module VBlank
       def made_with_no_var_line? = @builder.variable_with_no_var_line?(@name) # :nodoc:
 
       # Is this variable a number in Ruby's eyes, which a local given it copies
-      # (PlainRuby::Steps.kept_answer)? One made with no `var` line is, and so is a hidden one
+      #? One made with no `var` line is, and so is a hidden one
       # the build made for a number. One a `var` line or a verb made is a handle the game holds.
       # A handed copy answers as the variable it copied (#stand_for).
       def number_in_ruby? # :nodoc:
@@ -151,7 +151,7 @@ module VBlank
       end
 
       # This is an instance variable's copy of +variable+, which it was handed
-      # (PlainRuby::Writes.handed_copy). Until the build is finished it cannot tell whether game code
+      #. Until the build is finished it cannot tell whether game code
       # gives the copy a number; where none does, the copy is left out and its reads read +variable+
       # (Builder#drop_unwritten_handed_copies). So every question the build asks while recording is
       # answered as +variable+ answers it, and a game whose copy is left out builds as with none.
@@ -168,16 +168,16 @@ module VBlank
       # Mark this variable as scratch no save keeps (`game_variables ..., saved: false`).
       def note_unsaved = @builder.note_unsaved_variable(@name) # :nodoc:
 
-      # The place this variable was made for (PlainRuby::Writes.keep_as_own): the object and the
+      # The place this variable was made for: the object and the
       # label of an instance variable, a Hash or an Array and its key for a slot, or no object for
       # a place in VBlank's own files. An instance variable handed a slot's variable only holds it,
-      # and a write there must not change the slot (PlainRuby::Writes.handed_only?).
+      # and a write there must not change the slot.
       Holder = Data.define(:object, :label) do # :nodoc:
-        # Is this a slot of a Hash or an Array (PlainRuby::Writes.claim_unheld)?
+        # Is this a slot of a Hash or an Array?
         def slot? = object.is_a?(Hash) || object.is_a?(Array)
       end
 
-      # The object of a Holder that is a local a `var` line made (PlainRuby::Writes.keep_as_local).
+      # The object of a Holder that is a local a `var` line made.
       LOCAL_HOLDER = Ractor.make_shareable(Object.new) # :nodoc:
 
       attr_reader :holder # :nodoc:
@@ -192,8 +192,8 @@ module VBlank
         !@holder.nil? && @holder.object.equal?(object) && @holder.label == label
       end
 
-      # The plain name this hidden variable was made for, by PlainRuby::Writes.promote or
-      # PlainRuby::Steps.kept_answer, or nil. The build's note of a hidden one names it too.
+      # The plain name this hidden variable was made for, by the compiler, or nil. The build's note
+      # of a hidden one names it too.
       attr_reader :owner_name # :nodoc:
 
       def owner_name=(name) # :nodoc:
@@ -202,7 +202,7 @@ module VBlank
       end
 
       # This copy keeps a button read while setting up, for game code to read
-      # (PlainRuby::Steps.kept_answer): noted for Guardrails::Checks::PressKeptFromSettingUp.
+      #: noted for Guardrails::Checks::PressKeptFromSettingUp.
       def record_kept_button = @builder.record_kept_button(@owner_name) # :nodoc:
 
       # A game has no nil, and a number variable has no false. A name that can hold those as well
@@ -285,7 +285,7 @@ module VBlank
         @builder.step_variable(why).tap { |kept| kept.store!(self) }
       end
 
-      # This number is used for nothing: Ruby took it as truthy (see PlainRuby::Steps.branch_test).
+      # This number is used for nothing: Ruby took it as truthy.
       def discard! = @builder.forget_expression(self) # :nodoc:
 
       # Is this a variable the game keeps as a yes or no? See Builder#var.
@@ -557,10 +557,9 @@ module VBlank
       #--
       # The one question answered is Range.new's: Ruby makes a Range by asking its two ends `<=>`
       # (`low..high`), and a Range is only a pair of ends, so it gets the 0 it needs, and what a
-      # game does with the Range is answered where it is used. The rewrite writes a Range of game
-      # numbers as `Range.new` (Rewriter#range_text), since a Range written out is made with no
-      # frame to tell it by. A plain number on the left hands the question on through its own
-      # `<=>`, so two frames are read.
+      # game does with the Range is answered where it is used. A Range of game numbers is written as
+      # `Range.new`, since a Range written out is made with no frame to tell it by. A plain number
+      # on the left hands the question on through its own `<=>`, so two frames are read.
       #++
       def <=>(_other)
         frames = caller_locations(1, 2)
@@ -575,7 +574,7 @@ module VBlank
       end
 
       # `self <=> other` as a number the game works out as it plays: 1, 0 or -1, as Ruby's.
-      # Written `a <=> b` in game code, which the rewrite hands to PlainRuby::Steps.compare; Ruby's
+      # Written `a <=> b` in game code, which the compiler hands to this; Ruby's
       # own callers of `<=>` still get the refusal above.
       #--
       # Two comparisons, each 1 or 0, the second taken from the first: no divide, and both are
@@ -1133,7 +1132,7 @@ module VBlank
       # was not made by one of the five words above straight from a variable or a pool field.
       attr_reader :bang_spelling # :nodoc:
 
-      # --- a variable an instance variable holds (PlainRuby::InstanceVariables) ---
+      # --- a variable an instance variable holds ---
 
       # This variable was made for an instance variable that held +start+ as Ruby's number.
       def note_ruby_start(start) = @ruby_start = start # :nodoc:

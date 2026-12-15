@@ -9,7 +9,7 @@
 # the game makes records that test.
 
 # Must come before the concerns: a game file among them runs its `while` loops as it loads, and a
-# loop asks which game is being built (PlainRuby::Steps::LoopTest).
+# loop asks which game is being built.
 require_relative "builder/session"
 
 require_relative "builder/randomness"
@@ -435,7 +435,7 @@ module VBlank
     end
 
     # Who declared a list's name, and where, as a message names a place (`game.rb:12`): the
-    # `list` verb, or a plain Ruby Array (DSL::PlainRuby::Arrays) by what it belongs to.
+    # `list` verb, or a plain Ruby Array by what it belongs to.
     ListOwner = Data.define(:owner, :at)
 
     # Gives +name+ to +owner+, refusing a name another owner has: one list for each name, so a
@@ -449,7 +449,7 @@ module VBlank
                            "another name.#{Messages::AuthorSource.at_author_line}"
     end
 
-    # The name of the list a plain Ruby Array is (DSL::PlainRuby::Arrays), given +name+ and
+    # The name of the list a plain Ruby Array is, given +name+ and
     # +owner+: +name+ itself for an Array a line of game code makes, which a line reached again
     # makes again, and the first free one of `name`, `name_2` ... for one an object holds, as an
     # object's variables are named.
@@ -462,7 +462,7 @@ module VBlank
     end
 
     # Records that the list or pool +name+ is a plain Ruby Array the game wrote as the local
-    # +local+ (DSL::PlainRuby::Arrays, DSL::StructArray), so a message names the Array.
+    # +local+, so a message names the Array.
     def record_collection_from_array(name, local) # :nodoc:
       @collections_from_arrays[name] = local
     end
@@ -1428,7 +1428,7 @@ module VBlank
     end
 
     # #record_conditional and #record_else with no block: normal Ruby's `if` keeps its sides
-    # where they were written (see DSL::PlainRuby), so a side is opened, run, and closed. Each
+    # where they were written, so a side is opened, run, and closed. Each
     # open goes with one #close_branch.
     def open_branch(cond_node)
       if_node = Build.if_(cond_node)
@@ -1447,7 +1447,7 @@ module VBlank
       @container_stack.pop
     end
 
-    # A `break` (+word+ :break) or `next` in a loop the game runs (PlainRuby::Jumps), recorded as
+    # A `break` (+word+ :break) or `next` in a loop the game runs, recorded as
     # the jump out of the innermost loop being recorded, or to its next round.
     def record_loop_jump(word) = record(word == :break ? Build.break_repeat : Build.next_repeat) # :nodoc:
 
@@ -1508,8 +1508,8 @@ module VBlank
     end
 
     # The statements recorded since +mark+, taken out as #take_statements_since takes them, but for
-    # those #record_at put at +mark+ itself, which belong before it and stay (PlainRuby::Jumps: a
-    # round of `loop do` taken back, whose field copies were placed where the field was given).
+    # those #record_at put at +mark+ itself, which belong before it and stay (a round of
+    # `loop do` taken back, whose field copies were placed where the field was given).
     def take_round_since(mark) # :nodoc:
       placed, round = take_statements_since(mark).partition do |statement|
         at = @placed_at_marks[statement]
@@ -1613,7 +1613,7 @@ module VBlank
     private :recording_tick_handler?
 
     # A variable of its own for a number the author never named: a value picked between two,
-    # or a number kept (see PlainRuby::Steps). Nothing reads it before something has set it. +why+
+    # or a number kept. Nothing reads it before something has set it. +why+
     # is which line of Diagnostics::HiddenVariables tells the author about it. +like+ is a Value or
     # a Ruby Float to take the kind of number from: holding a fraction, it gives the same bits.
     def hidden_variable(why, like: nil)
@@ -1731,7 +1731,7 @@ module VBlank
     # a part of an unpacking built alone.
     attr_reader :unique_names
 
-    # Has a `var` line made +name+ already? PlainRuby::Writes asks, for a line that makes a variable
+    # Has a `var` line made +name+ already? The compiler asks, for a line that makes a variable
     # and is reached a second time.
     def variable_declared?(name) = @var_declarations.key?(name)
 
@@ -1739,8 +1739,8 @@ module VBlank
     # local's first line started it at, which is the variable's start at power-on.
     PlainLocal = Data.define(:variable_name, :start)
 
-    # The game variable for the local +name+ of +source+, one rewritten game block or game file
-    # (PlainRuby::Writes.variable_with_no_var_line). As in Ruby, a local is its own whatever other
+    # The game variable for the local +name+ of +source+, one game block or game file.
+    # As in Ruby, a local is its own whatever other
     # sources call theirs: the first source to use a name gets it, and each other takes name_2 and
     # on. The line that makes the variable can run again, in a method called twice or a loop
     # written out, with another start. The variable keeps the first as its power-on number, and
@@ -1792,7 +1792,7 @@ module VBlank
     end
 
     # Game code gave a new number to +name+, which held the game +variable+ it was handed, so the
-    # variable stayed as it was (PlainRuby::Writes.note_handed_name_written). One warning for each
+    # variable stayed as it was. One warning for each
     # line, however many items a `each` around it recorded it for.
     def record_handed_name_write(name, variable, source: Messages::AuthorSource.author_source)
       return if @handed_name_writes.any? { |write| write.name == name && write.source == source }
@@ -1847,7 +1847,7 @@ module VBlank
     def made_variable_source(name) = @made_variable_sources&.fetch(name, nil)
 
     # A hidden variable that keeps the number a Struct's field was given
-    # (PlainRuby::InstanceVariables#own_field_variable), noted so that #drop_unneeded_field_copies
+    #, noted so that #drop_unneeded_field_copies
     # can leave it out once the whole game is known.
     def field_copy_variable(like:)
       hidden_variable(:field, like: like).tap { |copy| (@field_copies ||= []) << copy.name }
@@ -1980,7 +1980,7 @@ module VBlank
     end
 
     # A hidden variable an instance variable keeps of its own, holding the number of the variable
-    # +like+ it was handed (PlainRuby::Writes.handed_copy), noted so that
+    # +like+ it was handed, noted so that
     # #drop_unwritten_handed_copies can leave it out where no line gives it a number.
     def handed_copy_variable(like:)
       hidden_variable(:handed_copy, like: like).tap { |copy| (@handed_copies ||= []) << copy.name }
@@ -2043,7 +2043,7 @@ module VBlank
     def recording_game_code? = @container_stack.length > 1
 
     # The test, loop or routine body game code is being recorded into now: what runs on the same
-    # passes as the line being recorded. DSL::PlainRuby::InstanceVariables notes where a Struct
+    # passes as the line being recorded. The compiler notes where a Struct
     # is made with it.
     def recording_container = @container_stack.last # :nodoc:
 
@@ -2052,11 +2052,11 @@ module VBlank
     def recording_inside?(container) = @container_stack.any? { |open| open.equal?(container) } # :nodoc:
 
     # Is what is recorded now game code under a test the game makes, inside the routine or loop
-    # being recorded? Only some passes run it. DSL::PlainRuby::InstanceVariables::Uses asks, since a
+    # being recorded? Only some passes run it. The compiler asks, since a
     # number a method sets there is one Ruby cannot know after it.
     def recording_under_game_test? = @container_stack.drop(2).any? { |node| %i[if else].include?(node.kind) } # :nodoc:
 
-    # Runs a part's `initialize` (PlainRuby's rewrite wraps each in a game file). A part game code
+    # Runs a part's `initialize`. A part game code
     # keeps (`@part ||= Part.new`, #keeping_part), in a scene or the game loop, is made the first
     # time the line runs, as its numbers start once
     # (InstanceVariables.first_number_set_where_reached?), though the line making it plays on
@@ -2099,7 +2099,7 @@ module VBlank
     # (#recording_kept_part_start?), and a change it makes to a plain Ruby Array or a plain
     # number of any object happens once. Each such change is noted on +changes+, since a right
     # side that gives nil or false runs again on the next pass and its changes are then made
-    # every pass (DSL::PlainRuby::InstanceVariables.keeping_part refuses them).
+    # every pass (the compiler refuses them).
     def keeping_part(changes = []) # :nodoc:
       @keeping_parts = (@keeping_parts || 0) + 1
       (@kept_right_sides ||= []).push(KeptRightSide.new(depth: @container_stack.length,
@@ -2131,7 +2131,7 @@ module VBlank
     private :keeping_parts?
 
     # Is a part made now made again on every pass in Ruby: made by game code, and not kept
-    # (#keeping_part)? DSL::PlainRuby::InstanceVariables refuses one whose numbers change.
+    # (#keeping_part)? The compiler refuses one whose numbers change.
     def made_every_pass? = recording_beyond_piece_repeats? && !keeping_parts? # :nodoc:
 
     # Runs the block, which records the round of a repeat VBlank writes itself around a block of
@@ -2153,7 +2153,7 @@ module VBlank
 
     # Runs the block with what it records (a list made and filled) set to run once at program
     # start (#at_boot), wherever the build is recording, and returns what the block returns. A
-    # part's Array made the game's in game code (DSL::PlainRuby::InstanceVariables.indexed) is
+    # part's Array made the game's in game code is
     # made this way, since the game must make it once, not on every pass of the line.
     def recording_at_boot # :nodoc:
       holder = IR::Build.loop_
@@ -2255,8 +2255,7 @@ module VBlank
     # (`@part ||= Part.new`, #keeping_part), or of a part that `initialize` makes? Ruby runs that
     # code once, so a change it makes to another object's plain Ruby Array or plain number happens
     # once, while the game is built, as in Ruby. Not under a test there: Ruby would run both sides
-    # of it while building, where the game runs one. DSL::PlainRuby::InstanceVariables.kept_run?
-    # asks.
+    # of it while building, where the game runs one. The compiler asks.
     #
     # So is the straight-line code of a right side of `||=` being run (#keeping_part), however
     # many calls down: Ruby runs it once too.
@@ -2280,14 +2279,15 @@ module VBlank
     def building_callable_routine? = !@building_routine.nil? && @building_scene.nil? # :nodoc:
 
     # The outermost body of game code being recorded now: the routine, scene or loop it is in,
-    # nil while setting up. DSL::PlainRuby::InstanceVariables::Uses tells two routines apart by it.
+    # nil while setting up. The compiler tells two routines apart by it.
     def recorded_routine_body = @container_stack[1]
 
     # The game variables made for part instance variables, which a `var` line may not name again.
     attr_reader :part_variables
 
-    # What the game block's own `game_variables` lines name and mark: the names they give and the marks
-    # `saved: false` sets (DSL::GameVariables::BlockMarks), read by both front ends.
+    # What the game block's own
+    # `game_variables` lines name and mark: the names they give and the marks `saved: false` sets
+    # (DSL::GameVariables::BlockMarks).
     attr_reader :game_variable_marks
 
     private
@@ -3110,7 +3110,7 @@ module VBlank
     end
 
     # The file and line of the nearest caller that isn't framework code, or nil. A normal Ruby
-    # block is run through `eval` (see DSL::PlainRuby), and such a frame has no absolute path,
+    # block is run through `eval`, and such a frame has no absolute path,
     # only the file name it was given.
     #
     # The stack is read a few frames at a time: the author's code is nearest the framework's own, and a backtrace of every
@@ -3462,11 +3462,11 @@ module VBlank
     # nested statements land inside it — then close it. The block-taking control
     # methods (loops, conditionals, func bodies) use this.
     #
-    # A block that raises can leave a test it opened a step at a time (#open_branch, the rewritten
-    # `if`) open inside this one, so the stacks go back to how they were before this container.
-    # A builder made by hand stays the thread's current game after the error (Builder::Session),
-    # and with a container left open it would record whatever plain Ruby later runs on that thread
-    # as game code.
+    # A block that raises can leave a test it opened a step at a time (#open_branch, the compiler's
+    # `if`) open inside this one, so the stacks go back to how they were before this container. A
+    # builder made by hand stays the thread's current game after the error (Builder::Session), and
+    # with a container left open it would record whatever plain Ruby later runs on that thread as
+    # game code.
     def push_container(node)
       refuse_game_test_in_scene_setup!(node)
       record(node)

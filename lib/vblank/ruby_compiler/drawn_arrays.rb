@@ -2,10 +2,11 @@
 
 module VBlank
   module RubyCompiler
-    # An Array of a game's Structs that are `drawn_as` a picture, which setup made with `capacity:` and per-frame code
-    # changes: a pool (DSL::Pool), as the old front end keeps one (DSL::StructArray), whose things are shown as sprites
-    # at their x and y, in the Array's order. Each item is a slot of the pool, and its fields are the pool's lists at
-    # that slot (PoolRoom), so a change through the walk's name for it changes the thing that is drawn.
+    # An Array of a game's Structs that are `drawn_as` a picture, which setup made with `capacity:`
+    # and per-frame code changes: a pool (DSL::Pool), whose things are shown as sprites at their x
+    # and y, in the Array's order. Each item is a slot of the pool, and its fields are the pool's
+    # lists at that slot (PoolRoom), so a change through the walk's name for it changes the thing
+    # that is drawn.
     #
     # ### What it answers
     #
@@ -38,7 +39,7 @@ module VBlank
         widths = DSL::StructSettings.widths_of(kind).merge(@room.tag_widths)
         made = lambda do
           builder.record_at_boot do
-            # Facing left is facing right mirrored, as the old front end's Array of Structs turns it.
+            # Facing left is facing right mirrored, as a pool turns it.
             drawing = drawing.merge(facing: DSL::StructSettings.turned_facing(builder, drawing[:facing])) if drawing[:facing]
             builder.declare_pool(name, fields, capacity: capacity, on_full: :stop, widths: widths, struct_fields: true, **drawing)
           end
@@ -550,8 +551,8 @@ module VBlank
                          fix: "To fix this, make the change after the walk ends.")
       end
 
-      # What a thing of a pool answers that its Struct has no method for (DSL::Pool::Instance): its picture, its box and
-      # the screen's edges, as the old front end's Array of Structs answers them.
+      # What a thing of a pool answers that its Struct has no method for (DSL::Pool::Instance): its
+      # picture, its box and the screen's edges, as a pool answers them.
       THING_VERBS = %i[face draw_with overlaps? off_screen? off_left? off_right? above_top? below_bottom? left top right bottom
                        move can_move? clamp_to_screen].freeze
 

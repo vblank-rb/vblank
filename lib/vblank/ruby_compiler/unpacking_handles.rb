@@ -2,11 +2,12 @@
 
 module VBlank
   module RubyCompiler
-    # The handles a data pack's unpacking routine is handed (`slots.fill_from_copy do |copy, pack| ... end`), and the
-    # methods of each that the routine's code may call. A routine on the compiler is walked from its tree, as any
-    # per-frame code is, and these methods run for real while it is built: each records the reads and writes of the
-    # copy and the pack the routine makes as it runs, as a verb records what it does. The handles' files are VBlank's
-    # own game code, so what they build is built as today's front end reads it.
+    # The handles a data pack's unpacking routine is handed
+    # (`slots.fill_from_copy do |copy, pack| ... end`), and the methods of each that the routine's
+    # code may call. A routine on the compiler is walked from its tree, as any per-frame code is,
+    # and these methods run for real while it is built: each records the reads and writes of the
+    # copy and the pack the routine makes as it runs, as a verb records what it does. The handles'
+    # files are VBlank's own game code, so what they build is built as game code.
     #
     # The list is closed. A method of a handle that is on no list is refused in the compiler's words, and a test holds
     # each list to its class's public methods, so a method added to a handle is put on one list or the other.

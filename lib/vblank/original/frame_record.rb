@@ -61,7 +61,7 @@ module VBlank
     # (FrameRewrite), and that is chosen too. The build that holds the pack needs a frame's pieces
     # the moment `image` names it, before the game has named the frames after it, so Source#record
     # is needed whatever the pack's file is made with; Section#bytes only lays those records out.
-    # Playing the rewrite instead, once the game is declared, would build and play a program a
+    # Playing the routine instead, once the game is declared, would build and play a program a
     # second time to make bytes the build has already. And the two check each other: the tests of
     # frame_record_unpacking_tests.rb and a port's shell check (Live::ShellCheck) hold the
     # unpacking's records to these byte for byte.

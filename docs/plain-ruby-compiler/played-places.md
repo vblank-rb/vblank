@@ -66,15 +66,15 @@ that variable: per-frame writes go into it, and it keeps the name, width and sav
 `var` line gave. Ruby's `var` answers its start, so a place holding a number that per-frame code
 changes is what Ruby sees too.
 
-## What the rewrite guessed, and the rule that replaces it
+## What the removed rewrite guessed, and the rule that replaced it
 
-| Today (rewrite) | What it guesses from the text | The compiler's rule |
+| The rewrite (removed) | What it guesses from the text | The compiler's rule |
 |---|---|---|
 | `Builder::Session` (`recording?`) | Whether a line runs as game code is a flag set while a game verb's block runs | Per-frame code is what game blocks reach by calls; the walk knows, and no flag exists while real Ruby runs |
 | `LocalNames` (`game_array?`, `GAME_VERBS`, `RUBY_ITERATORS`) | Which local names are game state, from the verbs written near them; whether an `.each` is Ruby's or the game's from the receiver's spelling | A local is played when per-frame code writes it, keyed by its binding; a walk over a known collection is unrolled and one over a played one is a loop, by the value |
 | `InstanceVariables` (`mark_changing`, `game_variables`), `library_file?` | Which instance variables are game state, from spellings such as `@x = 1 - @x`, the author's marks, or the file's way of loading | Played when per-frame code writes it, on that object, whatever the file; `game_variables` is read only for a chosen name and `saved: false` |
 | `Writes.write` | Whether a write replaces a value or goes into the variable a name holds, from the place's spelling | Ruby's write, always: a played place takes the value; a known place written under a played test is played, since per-frame code writes it |
-| `Steps` (`game_test?`, `equal_test`) | At run of the rewritten code, whether a value is the game's, and fixes for Ruby asking the wrong side (`3 == hp`) | Known or played is decided by the walk before any IR is made; an operator on a played value is compiled whichever side it is on |
+| `Steps` (`game_test?`, `equal_test`) | At run of the code, whether a value is the game's, and fixes for Ruby asking the wrong side (`3 == hp`) | Known or played is decided by the walk before any IR is made; an operator on a played value is compiled whichever side it is on |
 | `Promotion` | When a plain value must become a game variable, from tests open around a line | A per-frame local becomes a console variable where paths with different values meet; a setup place by the written rule |
 | `CallChanges`, `ItemQuestions` | Which calls change their receiver | `CoreEffects`, and known or played bounds |
 

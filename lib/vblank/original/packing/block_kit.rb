@@ -34,7 +34,7 @@ module VBlank
       #
       # A routine's counters are its locals. A library format's file is walked as game code,
       # so its routine is a method of a game file, and `block.repeat` is the game verb `repeat`
-      # (DSL::PlainRuby::LocalNames::GAME_VERBS). The rewrite that reads every game file therefore
+      #. The rewrite that reads every game file therefore
       # makes a local the routine changes inside a `block.repeat` into a variable of the unpacking,
       # with no word from the format: `at = block.from` then `at += 2`, `back = made - block.byte(at)`
       # on one side of an `if` then `back += 1` in a `block.repeat` below it. This is how a method's

@@ -2,6 +2,10 @@
 
 Part of [the plain Ruby compiler](../plain-ruby-compiler.md).
 
+This is the order the compiler was built in, kept as the record of it. It was built beside a source
+rewrite and checked against it. The rewrite and the `plain_ruby:` setting have since been removed, so
+where a step names them, it tells how the work went, not how the code is now.
+
 ```
 1 opt in, refuse, node table --> 2 the core --> 3 collections and costs --> 4 the debug log
                                                                    \

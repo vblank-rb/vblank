@@ -4,7 +4,7 @@ require "test_helper"
 require "compiled_program"
 
 # A light in a game written in normal Ruby. Only the Advance has a light, so this is played only
-# as the Advance, where TestPlainRuby is played as every console.
+# as the Advance, where the spotlight's own test is played as every console.
 class TestSpotlightPlainRubyOnTheAdvance < Minitest::Test
   include CompiledProgram
 

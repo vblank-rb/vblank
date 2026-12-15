@@ -46,10 +46,6 @@ VBlank/ReachAround:
     - "lib/**/*.rb"
     - "test/**/*.rb"
   Exclude:
-    # The plain-Ruby rewriter applies the operator, verb or attribute a game wrote, handed to it as a
-    # Symbol, the way Ruby applies it; and calls the `var` of whatever the game's block ran on.
-    - "lib/vblank/dsl/plain_ruby_steps.rb"
-    - "lib/vblank/dsl/plain_ruby_writes.rb"
     # The plain Ruby compiler runs the verb, handle method or pure core method a game's per-frame
     # code calls, named by the Symbol in the game's tree, the way Ruby applies it.
     - "lib/vblank/ruby_compiler/calls.rb"

@@ -12,8 +12,8 @@ module VBlank
         # > object that holds it and read it where the part uses it. To keep 2 on purpose, write
         # > `@menu.selection.dup`.
         #
-        # Setup is real Ruby, so a number handed to a part is copied where the line runs. Code that was
-        # written for the front end before the compiler may expect the part to follow the number.
+        # Setup is real Ruby, so a number handed to a part is copied where the line runs. Code
+        # written for an older VBlank may expect the part to follow the number.
         #
         #--
         # Reports from data rather than from the tree: RubyCompiler::ChangingNumbers lists each line, and

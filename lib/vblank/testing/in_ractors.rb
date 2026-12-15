@@ -115,8 +115,8 @@ module VBlank
       # than changing the old, so that case has to put the constant back, which re-enters here and
       # finds it shared already. A block that can be shared is, and is then cut loose from where it
       # was written, so it cannot be read as normal Ruby: one holding game code (`x += 1`, an `if`
-      # on a game number) is refused when a test hands it to a game (DSL::PlainRuby.
-      # refuse_shareable_block_with_game_code!). A String is interned as well (InRactors.shareable
+      # on a game number) is refused when a test hands it to a game (refused by the
+      # compiler). A String is interned as well (InRactors.shareable
       # says why).
       module FrozenConstants
         def const_added(name)

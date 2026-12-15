@@ -237,8 +237,8 @@ module VBlank
       private
 
       # Does a plain Ruby `case` pick scenes, so it can be the scene dispatch, one case node? The
-      # rewrite of game code asks this of a `case` written as one (DSL::PlainRuby::Rewriter#
-      # scene_dispatch_shape?), and builds the ordinary chain of tests where the answer is no.
+      # compiler asks this of a `case` written as one, and builds the ordinary chain of tests
+      # where the answer is no.
       # +arms+ are `[[value, ...], name]`, one for each `when`.
       #
       # The subject must be a game variable that keeps a plain whole number, every value a whole

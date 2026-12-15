@@ -773,8 +773,8 @@ module VBlank
         routines.each { |routine| built_names.refuse_names_of_other_parts!(routine.part, recorded.names_of(routine.part, program)) }
       end
 
-      # Runs +routine+'s block (DSL::PackSlots::Routine) on +maker+, handed +given+: walked from its tree where +maker+
-      # builds on the compiler, else run as today's front end read it.
+      # Runs +routine+'s block (DSL::PackSlots::Routine) on +maker+, handed +given+: walked from its
+      # tree where +maker+ builds on the compiler, else run as plain Ruby.
       def run_unpacking_routine(maker, routine, given)
         return maker.walk_unpacking_routine(routine.block, given) if RubyCompiler.compiling?(maker)
 

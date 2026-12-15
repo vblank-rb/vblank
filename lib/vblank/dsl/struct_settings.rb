@@ -79,7 +79,7 @@ module VBlank
       end
 
       # +kind+, made in a game block and given to the constant +name+ there, which the block
-      # keeps as a local of its own (Rewriter#own_classes_in): it keeps the name for messages.
+      # keeps as a local of its own: it keeps the name for messages.
       def own_class(name, kind)
         kind.const_set(NAME_CONSTANT, name.to_s.freeze) if kind.is_a?(Module) && !kind.const_defined?(NAME_CONSTANT, false)
         kind

@@ -12,7 +12,7 @@ class TestPlainRubySettingRemoved < Minitest::Test
       end
 
       assert_match(/plain_ruby:.*removed/, error.message)
-      assert_match(/take plain_ruby: out/i, error.message)
+      assert_match(/remove .plain_ruby:./i, error.message)
     end
   end
 

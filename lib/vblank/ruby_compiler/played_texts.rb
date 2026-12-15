@@ -6,11 +6,13 @@ module VBlank
     #
     # ### Where a text is made
     #
-    # `"HP #{hp}"`, `hp.to_s` and `+` of one are a PlayedText at the line, filled where the line runs from what the numbers
-    # hold then, as Ruby's String is. A whole number is its digits, a sign first where it is negative, so the words after it
-    # move as it grows. Where `draw_text` is given `digits:`, the line is not made as characters: the words are drawn as the
-    # old front end draws them (DSL::TextWithNumbers), each number right-aligned in the room `digits:` gives it, because
-    # the game asked for that room. A tiled screen is the same, since each digit there is a sprite of its own.
+    # `"HP #{hp}"`, `hp.to_s` and `+` of one are a PlayedText at the line, filled where the line
+    # runs from what the numbers hold then, as Ruby's String is. A whole number is its digits, a
+    # sign first where it is negative, so the words after it move as it grows. Where
+    # `draw_text` is given `digits:`, the line is not made as characters: the words are drawn as
+    # DSL::TextWithNumbers draws them, each number right-aligned in the room `digits:` gives it,
+    # because the game asked for that room. A tiled screen is the same, since each digit there is a
+    # sprite of its own.
     module PlayedTexts
       # The most characters a whole number is in each base: its digits, and a sign before them.
       MOST_DIGITS = { 2 => 32, 8 => 11, 10 => 10, 16 => 8 }.freeze

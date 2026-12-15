@@ -43,7 +43,7 @@ module VBlank
         # known. +step+ is the body's last statement, the one more.
         CountedWhile = Data.define(:variable, :limit, :starts_at, :step)
 
-        # The most turns a `while` makes (Builder#open_repeat, from PlainRuby): the biggest number.
+        # The most turns a `while` makes (Builder#open_repeat): the biggest number.
         WHILE_TURNS = 0x7FFF_FFFF
 
         # The kinds that can do anything to a variable or stop the game part way through a turn:
@@ -126,7 +126,7 @@ module VBlank
           CountedWhile.new(variable:, limit:, starts_at: start_of(node, variable), step:)
         end
 
-        # [the variable, the limit] of a stop test `(variable < limit) == 0` (how PlainRuby writes
+        # [the variable, the limit] of a stop test `(variable < limit) == 0` (how the compiler writes
         # `while variable < limit`) or `variable >= limit`; the limit a number written in the program
         # or another variable. Nil for any other test.
         def below_test(test)

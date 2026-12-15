@@ -358,10 +358,9 @@ class TestPackLibraryLeftOut < Minitest::Test
   end
 
   # Code that walks every module under the one it names, left-out ones too, by file. Each is here
-  # because what it finds lands in the program a routine is built as, which the key holds whole:
-  # the method names of every VBlank module decide which calls in a game's block may run game code
-  # (DSL::PlainRuby::CallChanges.known_method_names), and so how the block is read into the program.
-  READS_EVERY_MODULE = { "vblank/dsl/plain_ruby_call_changes.rb" => "VBlank" }.freeze
+  # because what it finds lands in the program a routine is built as, which the key holds whole.
+  # None is left now that the source rewrite is gone.
+  READS_EVERY_MODULE = {}.freeze
 
   # Files that ran whose classes and modules count only where named in a method or block that ran.
   # Everywhere else a class or module a file that ran names anywhere, defined only in left-out

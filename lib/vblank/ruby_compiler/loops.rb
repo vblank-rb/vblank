@@ -1010,7 +1010,7 @@ module VBlank
       end
 
       # A verb that takes no block (BlockTakers::TAKING_NONE), given one at +node+: the verb's own
-      # error says so, as on today's front end.
+      # error says so.
       def apply_verb_that_takes_no_block(node, receiver)
         arguments, keywords = arguments(node)
         @builder.noting_verb_error { Calls.apply(receiver, node.name, arguments, keywords) { nil } }

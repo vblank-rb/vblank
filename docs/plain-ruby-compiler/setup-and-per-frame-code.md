@@ -45,9 +45,8 @@ compiler takes the real `Method` from the receiver's real class, reads its `sour
 parses that file with Prism (once per file) and finds the `def` or block at that line. So what is
 compiled is what per-frame code reaches, never what a file was loaded as. A gem's Ruby method
 reached from per-frame code is compiled like the game's own, inside the subset.
-`VBlank.require_game_file` exists only because the rewrite must rewrite a file's text before Ruby
-loads it; it stays for the rewrite and goes with it. Under the rewrite, the way a file was loaded
-chose whether its lines were read as game code, which gave a silent wrong answer whenever the
+The source rewrite (removed) had to rewrite a file's text before Ruby loaded it, so the way a file
+was loaded chose whether its lines were read as game code, which gave a silent wrong answer whenever the
 author picked the other one.
 
 The limits are those of reading the source back. A method with no Ruby source (made by `eval` or a

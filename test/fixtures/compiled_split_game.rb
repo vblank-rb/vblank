@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-# A game split over two files, which names `plain_ruby: :compiled` itself, below the line that brings in its other
-# file: that file is the compiler's to read too, whatever VBLANK_PLAIN_RUBY says.
+# A game split over two files, below the line that brings in its other
+# file: that file is the compiler's to read too.
 VBlank.require_game_file "compiled_split_game_part"
 
 module CompiledSplitGame

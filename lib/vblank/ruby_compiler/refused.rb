@@ -7,8 +7,8 @@ module VBlank
     # console. The second says why, in one sentence about the console. The third says what to do,
     # and starts "To fix this".
     #
-    # A constant outside the subset is the one exception: it keeps the words today's front end
-    # gives it, with its `allow:` way out (Constants).
+    # A constant outside the subset is the one exception: it keeps the words it has always had,
+    # with its `allow:` way out (Constants).
     # Raised where Ruby would run a method of a library file the walk reads
     # (Calls.refuse_run_over_walked_method!). A fault of the library, never of a game.
     class WalkedMethodRunAsRuby < StandardError; end
@@ -212,7 +212,7 @@ module VBlank
       # the words say it is not built, never that the console cannot run it.
       def self.not_built_with_fix(place, what, why:, fix:) = new("#{place}: #{what} is not built yet on the plain Ruby compiler.\n#{why}\n#{fix}")
 
-      # What a var handle answered on the old front end that a plain Integer or Float does not: a game moving to the
+      # What a var handle answered that a plain Integer or Float does not: a game moving to the
       # compiler meets these where its code still treats a number as a handle.
       HANDLE_METHODS = %i[name value node source owner_name flip flip! approach approach! increase! decrease! clamp! abs!
                           bounce! negate_abs negate_abs! store! boolean? fraction?].freeze

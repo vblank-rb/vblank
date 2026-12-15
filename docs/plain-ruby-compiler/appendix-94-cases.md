@@ -144,7 +144,7 @@ per-frame code may use (2026-12-02) came after this table and leaves each of the
   the game plays, `instance_variable_get(:@hp)`, and `sort!`, `sort` or `clamp` of Structs by their
   own `<=>`: refused.
 - `hp + 1` on its own line: refused by the check that finds a number worked out and kept nowhere,
-  as on the old front end, not warned.
+  as before, not warned.
 - `lives.nonzero? || 1` and `alive = hp` where `alive` started as `true`: a place that is a number
   on one line and true or false on another is the tagged value, which stays refused.
 - `call :"level#{level}"`: refused, since it needs a Symbol made from played text, which is not built.

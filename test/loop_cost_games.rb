@@ -10,7 +10,7 @@ require "stringio"
 # reads the list and asks whether to `break` (:break) or to go to its `next` round (:next) on an
 # item no slot holds, so every turn is made and asks. A `repeat` works four numbers out from its count
 # each turn (:repeat_steps); a Ruby `times` on a plain number writes the same four out once a round
-# while building (:steps, PlainRuby::Counts), which is never slower than the loop.
+# while building (:steps), which is never slower than the loop.
 module LoopCostGames
   # The loops measured: how each is written, and what its body does.
   LOOPS = %i[repeat_set repeat_read while_set while_read while_break while_next steps repeat_steps].freeze

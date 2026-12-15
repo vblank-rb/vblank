@@ -382,7 +382,7 @@ module VBlank
             "#{made}#{kept}#{copies_message(copy_bytes)}"
           end
 
-          # The copies plain Ruby takes (PlainRuby::Steps.kept_answer): a local given a game value
+          # The copies plain Ruby takes: a local given a game value
           # keeps the number of its line, as Ruby's does, in a hidden variable of its own wherever
           # the game can change that number before the local is read. Named by the game's own file
           # and line, with what each costs, and the change to the Ruby that needs none.

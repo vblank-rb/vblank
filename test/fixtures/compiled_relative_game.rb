@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-# A game split over two files, which names `plain_ruby: :compiled` itself, below a plain `require_relative` of its
-# other file: that file's `game_variables` is the compiler's, whatever VBLANK_PLAIN_RUBY says.
+# A game split over two files, below a plain `require_relative` of its
+# other file: that file's `game_variables` is the compiler's.
 require_relative "compiled_relative_game_part"
 
 module CompiledRelativeGame

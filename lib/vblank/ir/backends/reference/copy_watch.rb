@@ -6,7 +6,7 @@ module VBlank
       class Reference
         # Which kept copies differed from what they were copied from, for Cartridge::Game#
         # copies_that_differed. A plain Ruby local set from a game value keeps the number of its
-        # line in a hidden variable (DSL::PlainRuby::Steps.kept_answer), as Ruby's local does. A
+        # line in a hidden variable, as Ruby's local does. A
         # game written while such a local followed its variable may lean on the old live read
         # without knowing it, and then plays differently with no error anywhere.
         #
@@ -52,7 +52,7 @@ module VBlank
           end
 
           # A kept test's answer is set by an `if` on the test, 1 on its yes side and 0 on its no side
-          # (DSL::PlainRuby::Writes.store_answer). Its source is the test, read as 1 or 0.
+          #. Its source is the test, read as 1 or 0.
           def exec_if(node)
             super
             kept = kept_answer_variable(node) or return

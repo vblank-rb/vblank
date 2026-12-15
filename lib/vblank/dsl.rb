@@ -16,7 +16,7 @@ require_relative "dsl/condition"
 require_relative "dsl/text_with_numbers" # Words with a game number in them, for draw_text
 require_relative "dsl/branch"
 require_relative "dsl/game_test"          # A test the game makes as it plays, asked by library files
-require_relative "dsl/game_variables"     # What a `game_variables` line names and marks, read by both front ends
+require_relative "dsl/game_variables"     # What a `game_variables` line names and marks
 require_relative "dsl/struct_settings"       # What a Struct's block says about an Array of it
 # A handle that does its work in game words is written in normal Ruby, as a game is, so it comes in
 # the way a part of a game does. Everything above this line is what that needs.

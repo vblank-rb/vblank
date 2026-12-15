@@ -17,11 +17,11 @@ module VBlank
     # Two tests can also be joined with `&` (both), `|` (either) and `^` (one but not the
     # other), each side in parentheses.
     #--
-    # A game branches on one with `if` and joins two with `&&` and `||` (see PlainRuby).
-    # Ruby lets nobody change what those mean, so the rewrite turns them into the calls
+    # A game branches on one with `if` and joins two with `&&` and `||`.
+    # Ruby lets nobody change what those mean, so the compiler turns them into the calls
     # below: #open_branch for `if`, and & (both) and | (either) to combine tests.
     #
-    # Code that the rewrite does not read must call those itself. There, a native `if
+    # Code that the compiler does not read must call those itself. There, a native `if
     # (x > 5)` looks right, but a Condition is *truthy* to Ruby, so its body would emit
     # unconditionally at build time with the comparison silently ignored — no error,
     # just a ROM that always runs the branch.
@@ -108,7 +108,7 @@ module VBlank
         Branch.new(@builder, @builder.record_conditional(@node, &block))
       end
 
-      # The same branch taken a step at a time, for normal Ruby's `if` (see PlainRuby), whose
+      # The same branch taken a step at a time, for normal Ruby's `if`, whose
       # sides are not blocks. Statements recorded until #close_branch go in it.
       def open_branch # :nodoc:
         @builder.consume_condition(self)
@@ -149,7 +149,7 @@ module VBlank
       end
 
       # This test is not needed after all: a plain value beside it decided the answer
-      # (see PlainRuby::Steps.join_both). Marks it used, and answers false.
+      #. Marks it used, and answers false.
       def discard! # :nodoc:
         @builder.consume_condition(self)
         false

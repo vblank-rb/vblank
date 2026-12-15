@@ -1162,7 +1162,7 @@ module VBlank
       end
 
       # +array+, of +kind+'s things drawn as sprites, as the pool it is kept as (DrawnArray). It starts empty and is
-      # given a room, as the old front end's Array of Structs is.
+      # given a room.
       def drawn_array(array, kind, path, place)
         capacity = @builder.compiled_array_settings(array).capacity
         written = written_place(path)

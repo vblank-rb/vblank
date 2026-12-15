@@ -4,11 +4,12 @@ module VBlank
   module RubyCompiler
     # Numbers setup hands on that the game changes later, which the part given one keeps as Ruby does.
     #
-    # Setup is real Ruby, so `Ball.new(selection: @menu.selection)` gives the ball the number the menu holds
-    # while the game is built, and the ball keeps it. The game then changes the menu's `selection` as it plays,
-    # and the ball does not follow. Ruby has always done this, but a game moved over from the front end that
-    # read the line as a link between the two places had the ball follow the menu, and its picture changes with
-    # nothing said. A short tape may never press the button that shows it.
+    # Setup is real Ruby, so `Ball.new(selection: @menu.selection)` gives the ball the number the
+    # menu holds while the game is built, and the ball keeps it. The game then changes the menu's
+    # `selection` as it plays, and the ball does not follow. Ruby has always done this, but a game
+    # written for an older VBlank that read the line as a link between the two places had the ball
+    # follow the menu, and its picture changes with nothing said. A short tape may never press the
+    # button that shows it.
     #
     # ### How it is found
     #

@@ -20,8 +20,9 @@ module VBlank
       # The verbs whose block is game code that the compiler does not build yet, or that take none.
       NOT_BUILT = %i[].freeze
 
-      # The verbs that take no block, and raise their own plain-words error where they are given one, as they do on
-      # today's front end (Builder#reject_block!). The compiler lets that error speak, in setup and in game code alike.
+      # The verbs that take no block, and raise their own plain-words error where they are given
+      # one, as they do in setup (Builder#reject_block!). The compiler lets that error speak, in
+      # setup and in game code alike.
       TAKING_NONE = %i[pressed pulled held].freeze
 
       # What the library itself hands a block of its own, and no game calls.

@@ -5,10 +5,10 @@ require "ruby_answers"
 
 VBlank.require_game_file "../../../../ruby_answers_parts"
 
-# Plain Ruby held to Ruby's own answers (see TestPlainRubyAnswers) where a scene calls a routine
-# that the game picks as it plays, so the routine can call itself again before it has finished.
-# The Color's build refuses a routine that can call itself (the console keeps no call stack
-# deep enough for it), so these cases play on the runs of the consoles that make it.
+# Plain Ruby held to Ruby's own answers (see test_plain_ruby_answers.rb) where a scene calls a
+# routine that the game picks as it plays, so the routine can call itself again before it has
+# finished. The Color's build refuses a routine that can call itself (the console keeps no call
+# stack deep enough for it), so these cases play on the runs of the consoles that make it.
 class TestPlainRubyAnswersSelfCalling < Minitest::Test
   include RubyAnswers
 

@@ -151,8 +151,8 @@ letter written out, `to_i`, `getbyte`, `sum`, `dup` and `to_s`, and `draw_text` 
   the loop it is in, or in a loop whose rounds only the game can tell, is refused, since that would break the count.
 - **Where Ruby gives nil** (`getbyte` past the end) or writes something no digits here do (`%x` of a number below 0,
   which Ruby writes as `..f`) the game stops on that pass in plain words.
-- **`digits:` keeps the old room.** `draw_text "HP #{hp}", 8, 8, :white, digits: 3` draws the words as the old front end
-  does (DSL::TextWithNumbers): each number right-aligned in a room of 3, so the words after it stay put. It is only
+- **`digits:` keeps its room.** `draw_text "HP #{hp}", 8, 8, :white, digits: 3` draws the words as
+  DSL::TextWithNumbers does: each number right-aligned in a room of 3, so the words after it stay put. It is only
   that, a room the game asked for, and it takes only words written in the call. A tiled screen keeps it too, with 4 as
   the default, since each digit there is a sprite of its own. Without `digits:` on a painted screen, the words are
   spaced as Ruby spaces them: `"HP #{hp}!"` is "HP 5!" and "HP 15!". **A game that drew `"HP #{hp}"` on the compiler

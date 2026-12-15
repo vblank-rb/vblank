@@ -57,8 +57,8 @@ module VBlank
       # Is game code being recorded now, rather than set up?
       def self.recording? = current&.recording? || false
 
-      # Is +owner+, what a rewritten line runs on, the builder recording game code now? A part of
-      # a game is no builder, so its lines answer false (PlainRuby::Writes decides those itself).
+      # Is +owner+, what a line of game code runs on, the builder recording game code now? A part of
+      # a game is no builder, so its lines answer false.
       def self.records_for?(owner) = recording? && builder.equal?(owner)
 
       # Are a game's parts run as plain Ruby on purpose (#running_as_plain_ruby)?

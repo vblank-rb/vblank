@@ -2,7 +2,7 @@
 
 module VBlank
   module Diagnostics
-    # The numbers a game keeps in instance variables (DSL::PlainRuby::InstanceVariables), each with
+    # The numbers a game keeps in instance variables, each with
     # the name a profile and a test read it by, and whose instance variable it is.
     module InstanceVariableNumbers
       module_function
