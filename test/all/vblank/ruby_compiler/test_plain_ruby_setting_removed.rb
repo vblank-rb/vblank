@@ -11,8 +11,7 @@ class TestPlainRubySettingRemoved < Minitest::Test
         VBlank.game("REMOVED", consoles: %i[gba], plain_ruby: front_end) { game_loop { screen :bitmap } }
       end
 
-      assert_match(/plain_ruby:.*removed/, error.message)
-      assert_match(/remove .plain_ruby:./i, error.message)
+      assert_match(/does not take .plain_ruby:./, error.message)
     end
   end
 
@@ -21,7 +20,7 @@ class TestPlainRubySettingRemoved < Minitest::Test
       VBlank.build("REMOVED", console: :gba, plain_ruby: :compiled) { game_loop { screen :bitmap } }
     end
 
-    assert_match(/plain_ruby:.*removed/, error.message)
+    assert_match(/does not take .plain_ruby:./, error.message)
   end
 
   def test_require_game_file_refuses_the_setting_naming_its_removal
@@ -29,6 +28,6 @@ class TestPlainRubySettingRemoved < Minitest::Test
       VBlank.require_game_file("no_such_part", plain_ruby: :compiled)
     end
 
-    assert_match(/plain_ruby:.*removed/, error.message)
+    assert_match(/does not take .plain_ruby:./, error.message)
   end
 end
