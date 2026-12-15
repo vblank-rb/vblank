@@ -37,7 +37,7 @@ module VBlank
 
         if whole_with_fraction?(receiver, arguments)
           return fdiv(builder, receiver, arguments.first, place) if name == :fdiv
-          return compared_with_fraction(receiver, name, arguments.first, place) if COMPARISONS.key?(name)
+          return compared_with_fraction(builder, receiver, name, arguments.first, place) if COMPARISONS.key?(name)
           return Fractions.answer(builder, known_side(receiver), name, known_side(arguments.first), place) if Fractions.mixed?(receiver, name, arguments)
 
           raise Refused.not_built_yet(place, "`#{name}` of a whole number the game works out and a fraction, which Ruby answers as a fraction,")
@@ -105,11 +105,34 @@ module VBlank
       # its sides traded: `1.5 > n` is `n < 1.5`.
       COMPARISONS = { "<": :>, "<=": :>=, ">": :<, ">=": :<=, "==": :==, "!=": :!= }.freeze
 
+      # The comparisons that ask which is bigger.
+      ORDERS = %i[< <= > >=].freeze
+      # +number+, a played whole number, compared by +name+ (ORDERS) with +fraction+, one the game
+      # works out: as with a known fraction, `n < x` holds just where `n < x.ceil` does, and
+      # `n <= x` where `n <= x.floor` does, so no number is widened past what the console holds.
+      # `n <= x.floor` does, so no number is widened past what the console holds.
+      def compared_with_played_fraction(builder, number, name, fraction)
+        bits = fraction.fraction_bits
+        floor = -> { DSL::Value.new(builder, IR::Build.shift_right(fraction.node, bits)) }
+        ceil = lambda do
+          DSL::Value.new(builder, IR::Build.shift_right(IR::Build.binop(:+, fraction.node, IR::Build.int((1 << bits) - 1)), bits))
+        end
+        case name
+        when :< then number < ceil.call
+        when :<= then number <= floor.call
+        when :> then number > floor.call
+        else number >= ceil.call
+        end
+      end
+
       # +number+, a played whole number, compared by +name+ with +other+. A known fraction is the
       # whole number either side of it: `n < 1.5` holds just where `n < 2` does, and `n == 1.5` never
       # holds. A fraction the game works out, or one that is no number (Infinity), is not built yet.
-      def compared_with_fraction(number, name, other, place)
-        return compared_with_fraction(other, COMPARISONS.fetch(name), number, place) if number.is_a?(Float)
+      def compared_with_fraction(builder, number, name, other, place)
+        return compared_with_fraction(builder, other, COMPARISONS.fetch(name), number, place) if number.is_a?(Float) ||
+                                                                                                 (number.is_a?(DSL::Value) && number.fraction?)
+        return compared_with_played_fraction(builder, number, name, other) if other.is_a?(DSL::Value) && other.fraction? && ORDERS.include?(name)
+
         unless number.is_a?(DSL::Value) && other.is_a?(Float) && other.finite?
           raise Refused.not_built_yet(place, "`#{name}` between a whole number and a fraction, one of them worked out as the game plays (write both as fractions with `.to_f`, or both as whole numbers with `.to_i`),")
         end
