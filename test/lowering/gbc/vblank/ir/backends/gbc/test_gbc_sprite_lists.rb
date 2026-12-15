@@ -150,12 +150,12 @@ class TestGBCSpriteLists < Minitest::Test
 
   # 241 lists a scene: each scene numbers its own, in a byte.
   def test_a_scene_fading_eight_sprites_leaves_the_console_asleep_for_most_of_each_frame
-    assert_operator worst_case_idle_share(steps: 30), :>, 0.62
+    assert_operator worst_case_idle_share(steps: 30), :>, 0.63
   end
 
   # 265 lists a scene: in pages, which costs a little more.
   def test_one_scene_wearing_more_lists_than_a_byte_numbers_fits_each_frame
-    assert_operator worst_case_idle_share(steps: 33), :>, 0.59
+    assert_operator worst_case_idle_share(steps: 33), :>, 0.60
   end
 
   # The tries a build made: the plain one, lending the lists, numbering them by scene, and a fourth

@@ -616,6 +616,18 @@ module VBlank
             # its: NZ, with HL at it, E which it is and D its bit, as rt_lend_take takes them. Z for
             # none. A sprite stepping through its lists takes the one it wore the frame before.
             #
+            # ### Why the slot is found by family and not from the sprite's own previous slot
+            #
+            # Taking a slot is safe only when nothing placed later in the pass still wears the
+            # list it holds. A list no other sprite wears is that case, and that is all a family
+            # is (Art#lent_family). The sprite's previous slot (KeptSprites::LENT_GROUP) holds
+            # its previous list, but it cannot say whether that list is one only this sprite wears.
+            # A list another sprite shares may sit in that slot, and a sprite placed later in
+            # the pass would find it gone and be drawn in other colours. So the family of the list
+            # asked for has to be known first, and that read is the cost named in the tracker, not
+            # a way round it. A cut that leaves the family unread needs each list's family beside
+            # the sprite's own pose rows, in the cartridge's data.
+            #
             # The family of what each of the eight holds is kept (LENT_FAMILIES), read from the
             # cartridge once, as a slot is asked about and not yet known, so a fade of many sprites
             # reads one family for each list it asks for and not one for each of the eight besides.
