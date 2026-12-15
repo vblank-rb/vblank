@@ -37,8 +37,8 @@ module VBlank
     #
     # #reaching tells, of the objects a scene's `initialize` made, which a slot now reaches, and
     # every slot that does. How the slot came to hold each is not told here: a line written one
-    # way or another cannot be read completely. SelfRegistration says which of them the scene's
-    # own `initialize` stored itself in, and the rest are unsure.
+    # way or another cannot be read completely, so each is unsure, and the build
+    # refuses one whose fields the game changes.
     #
     # ### An Array a scene adds to
     #

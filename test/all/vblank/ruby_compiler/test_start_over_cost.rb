@@ -10,28 +10,6 @@ class CostHelper
   def initialize = @hp = 0
 end
 
-# A helper that lists itself in a class's Array, so a slot outside the scene reaches it.
-class CostListed
-  @all = []
-
-  class << self
-    attr_reader :all
-  end
-
-  attr_accessor :hp
-
-  def initialize
-    @hp = 0
-    CostListed.all << self
-  end
-end
-
-class CostListedScene < VBlank::Scene
-  def initialize = @helper = CostListed.new
-  def update = @helper.hp += 1
-  def value = @helper.hp
-end
-
 # A table a game keeps in a constant: a thousand rows, which no snapshot has any reason to open.
 module CostBigTable
   Row = Data.define(:id, :name)
@@ -88,18 +66,6 @@ module CostSpy
     end
   end
 
-  module OnParses
-    def read(...)
-      CostSpy.note(:parses)
-      super
-    end
-
-    def registered_in_all?(...)
-      CostSpy.note(:asked)
-      super
-    end
-  end
-
   module OnLooks
     private
 
@@ -110,7 +76,6 @@ module CostSpy
   end
 
   VBlank::RubyCompiler::MemoSlots.prepend(OnLooks)
-  VBlank::RubyCompiler::SelfRegistration.singleton_class.prepend(OnParses)
   VBlank::RubyCompiler::MemoSlots.singleton_class.prepend(OnSnapshots)
   VBlank::RubyCompiler::HeldBy.singleton_class.prepend(OnModuleWalks)
   CostScene.singleton_class.prepend(OnSceneMaking)
@@ -150,31 +115,6 @@ class TestStartOverCost < Minitest::Test
     assert_operator scenes, :>, 0
     assert_equal 2 * scenes, counts[:snapshots], "two reads of the places for each scene made"
     assert_operator counts[:module_walks], :<=, scenes, "the game's classes are listed once for each build"
-  end
-  # A game with nothing a slot outside its scenes reaches reads no source file and asks nothing.
-  def test_a_game_with_no_class_state_parses_nothing
-    counts = CostSpy.counting { agrees("no class state", reads: %i[m], passes: 9, on: COMPILER, &GAME) }
-    assert_equal 0, counts[:parses]
-    assert_equal 0, counts[:asked]
-  end
-
-  # A scene whose helper a class's Array holds asks about its class, and the file is read once
-  # however many scenes ask.
-  def test_a_helper_a_class_lists_makes_one_read_of_its_file
-    game = proc do
-      CostListed.all.clear
-      k = m = 0
-      part :play
-      owner = scene CostListedScene
-      game_loop do
-        k += 1
-        owner.update
-        m = owner.value
-      end
-    end
-    counts = CostSpy.counting { agrees("listed", reads: %i[m], passes: 5, on: COMPILER, &game) }
-    assert_operator counts[:asked], :>, 0
-    assert_operator counts[:parses], :<=, 1
   end
   # A snapshot looks at no row of a table a game keeps in a constant, so what it looks at does not
   # grow with the table: a table of two thousand rows more adds one Array to each snapshot.

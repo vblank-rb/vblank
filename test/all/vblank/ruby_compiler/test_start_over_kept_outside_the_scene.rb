@@ -474,8 +474,8 @@ class TestStartOverKeptOutsideTheScene < Minitest::Test
   end
 
   def test_an_object_a_helper_keeps_is_refused
-    refused("kept object", /where setup makes a field the game changes \(`@n`\), of an object kept in the thread's `:kept_count`/, on: :compiled, &COUNT_GAME)
-    refused("kept Struct", /where setup makes a field the game changes \(`x`\)/, on: :compiled, &POINT_GAME)
+    refused("kept object", /where the game changes a field \(`@n`\), of an object kept in the thread's `:kept_count`/, on: :compiled, &COUNT_GAME)
+    refused("kept Struct", /where the game changes a field \(`x`\)/, on: :compiled, &POINT_GAME)
   end
 end
 
@@ -706,7 +706,7 @@ class TestStartOverKeptInAClass < Minitest::Test
   def self.refused_case(name, game, slot)
     define_method("test_ruby_keeps_a_memo_in_#{name.tr(' ', '_')}_and_the_build_refuses_it") do
       assert_equal 4, ruby_answers(4, %i[m], &game).fetch(:m)
-      refused("kept in #{name}", /where setup makes a field the game changes \(`@n`\), of an object kept in #{slot}/, on: :compiled, &game)
+      refused("kept in #{name}", /where the game changes a field \(`@n`\), of an object kept in #{slot}/, on: :compiled, &game)
     end
   end
 
@@ -728,20 +728,21 @@ class TestStartOverKeptInAClass < Minitest::Test
             on: :compiled, &LISTED_GAME)
   end
 
-  # The slot points at a helper that is new each time the scene is made, which `start_over` puts
-  # back in place.
-  def test_a_helper_registered_by_name_is_the_scenes_own
-    agrees("registered by name", reads: %i[m k], passes: 9, on: COMPILER, &NAMED_GAME)
+  # The helper's own `initialize` stores itself in the slot, but another line may fill the same
+  # place only when it is empty, in a file the build does not read: the object is refused, as any a
+  # slot holds.
+  def test_a_helper_registered_by_name_is_refused_naming_the_slot
+    assert_equal 3, ruby_answers(4, %i[m], &NAMED_GAME).fetch(:m)
+    refused("registered by name", /of an object kept in `KeptNamed`'s `@by_name`/, on: :compiled, &NAMED_GAME)
   end
 
-  # A registry that is made when first asked for holds a Hash that no game line changes, and each
-  # entry is a helper that stored itself: Ruby makes a new one and `start_over` puts it back.
-  def test_a_helper_registered_in_a_lazy_registry_is_the_scenes_own
-    agrees("lazy registry", reads: %i[m k], passes: 9, on: COMPILER, &LAZY_NAMED_GAME)
+  def test_a_helper_registered_in_a_lazy_registry_is_refused_naming_the_slot
+    assert_equal 3, ruby_answers(4, %i[m], &LAZY_NAMED_GAME).fetch(:m)
+    refused("lazy registry", /of an object kept in `KeptLazyNamed`'s `@by_name`/, on: :compiled, &LAZY_NAMED_GAME)
   end
 
-  # The scene stores its helper in a slot itself, which is not a store of `self` in the helper's
-  # own `initialize`: the build cannot tell it from a memo, and refuses where the game changes it.
+  # The scene stores its helper in a slot itself: the build cannot tell it from a memo, and
+  # refuses where the game changes it.
   def test_a_helper_stored_in_a_slot_by_the_scene_is_refused_whether_or_not_it_held_one
     assert_equal 0, ruby_answers(4, %i[m], &HOLDER_GAME).fetch(:m)
     refused("stored in an empty slot", /of an object kept in `KeptHolder`'s `@current`.*cannot tell whether/m, on: :compiled, &HOLDER_GAME)

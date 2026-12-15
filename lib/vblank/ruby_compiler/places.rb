@@ -1224,10 +1224,9 @@ module VBlank
         return root_part_owners(root, place, array: false) if root
 
         kept_in = slot_keeping(object)
-        words = "where setup makes a field the game changes (`#{name}`)"
-        words += ", of an object kept in #{kept_in}" if kept_in
+        words = kept_in ? "where the game changes a field (`#{name}`), of an object kept in #{kept_in}" : "where setup makes a field the game changes (`#{name}`)"
         fix = if kept_in
-                "To fix this, make the object in setup, in a local of the game block, or do not change its fields. " \
+                "To fix this, do not keep the object in that place. Make it in a local of the game block, or do not change its fields. " \
                   "`start_over` cannot tell whether making the scene again gives a new object or hands back the one kept there."
               else
                 "To fix this, keep the object in one local of the game block."
@@ -1388,10 +1387,9 @@ module VBlank
         made.key?(captured.receiver) || (root.scene && captured.receiver.equal?(root.scene))
       end
 
-      # What the scenes' `initialize` made that a slot outside them still holds and that the
-      # object's class did not store itself into (MemoSlots, SelfRegistration): it may be a memo
-      # a helper keeps, which making the scene again in Ruby hands back, so `start_over` cannot
-      # put it back and it is no part of the scene.
+      # What the scenes' `initialize` made that a slot outside them still holds (MemoSlots). It may
+      # be a memo a helper keeps, which making the scene again in Ruby hands back, so `start_over`
+      # cannot put it back and it is no part of the scene.
       def objects_kept_by_scenes = @builder.scene_object_kept.values.flatten.map(&:object)
 
       # The slot that keeps +object+, or what it is reached from, as a person would name it, or nil

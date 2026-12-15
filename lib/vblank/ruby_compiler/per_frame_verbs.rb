@@ -145,18 +145,16 @@ module VBlank
       # back, and that `start_over` does not put back.
       def scene_object_kept = @ruby_compiler_scene_object_kept ||= {}.compare_by_identity
 
-      # What a scene's `initialize` made that a slot outside the scene still holds, unless the
-      # object's class stored `self` into every such slot in its own `initialize`
-      # (SelfRegistration).
-      # Of what is left, `start_over` cannot tell whether making the scene again gives a new object
-      # or hands back the one kept there. The class's `initialize` is read only where a slot that
-      # changed reaches something the scene made.
+      # What a scene's `initialize` made that a slot outside the scene still holds.
+      #
+      # `start_over` cannot tell whether making the scene again gives a new object or hands back
+      # the one kept there. Reading the class's `initialize` does not settle it: another file can
+      # fill the same place only when it is empty, in a way no one file shows. So every such object
+      # is unsure, and the build refuses it where the game changes its fields.
       def unsure_whether_kept(slots_before, slots_after, initialized)
         made = {}.compare_by_identity
         initialized.each { |object| made[object] = true }
-        slots_after.reaching(made, slots_before).reject do |gain|
-          SelfRegistration.registered_in_all?(gain.object, gain.slots)
-        end
+        slots_after.reaching(made, slots_before)
       end
 
       # Notes that an Array a class keeps grew while a scene's `initialize` ran. Ruby adds an entry
