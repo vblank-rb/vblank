@@ -2248,7 +2248,7 @@ module VBlank
       # A drawing verb given a colour the game works out as a Symbol: the empty branch +body+ that
       # #complete_colours_by_name fills with the verb called once for each colour name the Symbol
       # can hold. +given+ is the verb's arguments (+keywords+ its keywords) with the State in place
-      # of the colour, found at +slot+: an index into the arguments, or the keyword's name.
+      # of the colour, found at the index +slot+.
       ColourByName = Data.define(:body, :verb, :given, :keywords, :slot, :place)
 
       # Records +verb+ called with a colour that is a State. Which names the Symbol can hold is
@@ -2272,7 +2272,7 @@ module VBlank
           # One that was taken back with the lines it is in (#undo_to) is in none.
           next unless each.body.parent&.children&.any? { |child| child.equal?(each.body) }
 
-          state = each.slot.is_a?(Integer) ? each.given.fetch(each.slot) : each.keywords.fetch(each.slot)
+          state = each.given.fetch(each.slot)
           held = @state_names.held_by(state.handle.name)&.to_a
           unless held && !held.empty? && held.all? { |name| Graphics::Color::PRESETS.key?(name) }
             raise Refused.not_built_yet(each.place, "`#{each.verb}` given a Symbol the game works out, which can hold a name that is not a colour")
@@ -2282,9 +2282,8 @@ module VBlank
             held.each do |name|
               DSL::Condition.new(self, IR::Build.binop(:==, state.handle.node, IR::Build.int(state_number(name, each.place)))).open_branch
               given = each.given.dup
-              keywords = each.keywords.dup
-              each.slot.is_a?(Integer) ? given[each.slot] = name : keywords[each.slot] = name
-              Calls.apply(self, each.verb, given, keywords)
+              given[each.slot] = name
+              Calls.apply(self, each.verb, given, each.keywords)
               close_branch
             end
           end

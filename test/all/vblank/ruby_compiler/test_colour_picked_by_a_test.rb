@@ -9,34 +9,65 @@ require "ruby_answers"
 class TestColourPickedByATest < Minitest::Test
   include RubyAnswers
 
+  private def picked_by_conditional = proc do
+    screen :bitmap
+    n = 0
+    game_loop do
+      n += 1
+      clear_screen :black
+      draw_rect_at 10, 10, 20, 20, n.even? ? :green : :blue
+    end
+  end
+
+  private def written_out_conditional = proc do
+    screen :bitmap
+    n = 0
+    game_loop do
+      n += 1
+      clear_screen :black
+      if n.even? then draw_rect_at 10, 10, 20, 20, :green else draw_rect_at 10, 10, 20, 20, :blue end
+    end
+  end
+
+  private def picked_by_local = proc do
+    screen :bitmap
+    n = 0
+    game_loop do
+      n += 1
+      shade = :red
+      shade = :yellow if n % 3 == 0
+      clear_screen :black
+      draw_rect_at 10, 10, 20, 20, shade
+    end
+  end
+
+  private def written_out_local = proc do
+    screen :bitmap
+    n = 0
+    game_loop do
+      n += 1
+      clear_screen :black
+      if n % 3 == 0 then draw_rect_at 10, 10, 20, 20, :yellow else draw_rect_at 10, 10, 20, 20, :red end
+    end
+  end
+
   def test_a_colour_picked_by_a_conditional_expression
     [40, 480].each do |rounds|
-      agrees("draw_rect_at colour n.even? ? :green : :blue, #{rounds} rounds", reads: %i[n], passes: rounds) do
-        screen :bitmap
-        n = 0
-        game_loop do
-          n += 1
-          clear_screen :black
-          draw_rect_at 10, 10, 20, 20, n.even? ? :green : :blue
-        end
-      end
+      agrees("draw_rect_at colour n.even? ? :green : :blue, #{rounds} rounds", reads: %i[n], passes: rounds,
+                                                                              &picked_by_conditional)
     end
+
+    assert_operator pixels_seen(&picked_by_conditional).uniq.size, :>, 2, "the colour changes"
+    assert_equal pixels_seen(&written_out_conditional), pixels_seen(&picked_by_conditional)
   end
 
   def test_a_colour_in_a_local_set_to_one_name_then_another
     [40, 480].each do |rounds|
-      agrees("local colour set by an if, #{rounds} rounds", reads: %i[n], passes: rounds) do
-        screen :bitmap
-        n = 0
-        game_loop do
-          n += 1
-          shade = :red
-          shade = :yellow if n % 3 == 0
-          clear_screen :black
-          draw_rect_at 40, 10, 20, 20, shade
-        end
-      end
+      agrees("local colour set by an if, #{rounds} rounds", reads: %i[n], passes: rounds, &picked_by_local)
     end
+
+    assert_operator pixels_seen(&picked_by_local).uniq.size, :>, 2, "the colour changes"
+    assert_equal pixels_seen(&written_out_local), pixels_seen(&picked_by_local)
   end
 
   # The pixels seen as each pass begins, with the colour handed over as a picked name.
@@ -86,6 +117,21 @@ class TestColourPickedByATest < Minitest::Test
       game_loop do
         n += 1
         fill_rect 10, 10, 20, 20, n.even? ? :green : :left
+      end
+    end
+  end
+
+  # Only a verb that paints takes a picked name as its colour: any other keeps its own refusal.
+  def test_a_picked_song_name_is_refused_as_a_state_not_as_a_colour
+    refused("play_song of a picked name", /A state handed to `play_song`/, on: :compiled) do
+      screen :bitmap
+      enable_sound
+      song(:calm) { note :C4, :whole }
+      song(:storm) { note :G4, :whole }
+      n = 0
+      game_loop do
+        n += 1
+        play_song n.even? ? :calm : :storm
       end
     end
   end

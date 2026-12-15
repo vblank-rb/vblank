@@ -2250,20 +2250,24 @@ end
         nil
       end
 
-      # Is exactly one of the verb's arguments a Symbol the game works out, kept in a variable? A
-      # drawing verb given one takes it as a colour (#colour_of_state).
-      def colour_state_given?(arguments, keywords)
+      # Where the colour is in the arguments of each verb that paints in one.
+      COLOUR_PLACES = { clear_screen: 0, fill_rect: 4, draw_rect_at: 4, pixel: 2 }.freeze
+
+      # Is the one argument that is a Symbol the game works out, kept in a variable, the colour of
+      # a verb that paints in one? Any other verb given one is refused (#verb_call).
+      def colour_state_given?(name, arguments, keywords)
+        place = COLOUR_PLACES[name] or return false
         states = [*arguments, *keywords.values].grep(Kinds::State)
-        states.one? && states.first.handle.handle?
+        states.one? && states.first.handle.handle? && arguments[place].equal?(states.first)
       end
 
       # A drawing verb given a colour the game picks as a Symbol: called
       # once for each name the Symbol can hold, each in a test on the Symbol's number, as the build
       # ends and every name is known (PerFrameVerbs#complete_colours_by_name).
       def colour_of_state(node, name, arguments, keywords)
-        slot = arguments.index { |given| given.is_a?(Kinds::State) } || keywords.find { |_, given| given.is_a?(Kinds::State) }.first
+        slot = COLOUR_PLACES.fetch(name)
         given = arguments.map { |each| each.is_a?(Kinds::State) ? each : verb_argument(node, name, each) }
-        kept = keywords.to_h { |key, each| [key, each.is_a?(Kinds::State) ? each : verb_argument(node, name, each)] }
+        kept = keywords.transform_values { |each| verb_argument(node, name, each) }
         @builder.record_colour_by_name(name, given, kept, slot, place(node))
         nil
       end
@@ -2272,7 +2276,7 @@ end
         Calls.refuse_run_over_walked_method!(receiver, name)
         return blit_of_state(node, arguments, keywords) if name == :blit && receiver.equal?(@builder) && arguments.first.is_a?(Kinds::State)
 
-        return colour_of_state(node, name, arguments, keywords) if receiver.equal?(@builder) && colour_state_given?(arguments, keywords)
+        return colour_of_state(node, name, arguments, keywords) if receiver.equal?(@builder) && colour_state_given?(name, arguments, keywords)
 
         refuse_not_built!(node, "A state handed to `#{name}`") if [*arguments, *keywords.values].any?(Kinds::State)
         UnpackingHandles.refuse_unread_arguments!(place(node), name, arguments, keywords) if UnpackingHandles.handle?(receiver)
