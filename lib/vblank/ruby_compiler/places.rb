@@ -2388,6 +2388,10 @@ module VBlank
       # pair made for each.
       def parts_to_search(object)
         return parts(object).reject { |_step, part| scalar_part?(part) } unless object.is_a?(Array)
+        # A table of whole numbers (a level's cells) is the common big Array, and Ruby's own pass
+        # over it settles that it holds no part. It is checked afresh for every search, so a table
+        # the game changed since is never taken for the one that was looked at.
+        return [] if object.all?(Integer)
 
         found = []
         object.each_with_index { |item, at| found << [at, item] unless scalar_part?(item) }
