@@ -1243,10 +1243,9 @@ class TestSNESPicture < Minitest::Test
   # +built_for+ builds the program as a Super Nintendo game from the start, for what the builder
   # allows on that console alone; otherwise it is built as the Advance's and then named the SNES's.
   private def program_of(built_for: nil, &game)
-    builder = built_for ? Builder.new(options: VBlank::Cartridge::Options.new.with(console: built_for)) : Builder.new
-    builder.instance_eval(&game)
-    builder.finalize_program
-    builder.program.copy.tap { |program| program.console = :snes }
+    console = built_for || :gba
+    program = VBlank.game("PICTURE", consoles: [console], &game).program(console: console)
+    program.copy.tap { |built| built.console = :snes }
   end
 
   # The same, with the game built on the compiler as a game file is: a game whose bar moves.

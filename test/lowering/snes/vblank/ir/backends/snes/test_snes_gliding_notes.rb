@@ -16,8 +16,7 @@ class TestSNESGlidingNotes < Minitest::Test
   private def hz_of(pitch) = ROOT * pitch / 4096.0
 
   private def played(notes, frames:)
-    b = Builder.new(options: VBlank::Cartridge::Options.new(console: :snes))
-    b.instance_eval do
+    game = VBlank.game("CHECK1", consoles: %i[snes]) do
       enable_sound
       instrument :tone, pcm: [60, -60] * (RATE / 2), rate: RATE, note: :C4
       sfx = sound_effects :sfx, { chirp: Score.new(parts: [Score::Part.new(plays: :tone, notes: notes)], tempo: 150, ticks_per_beat: 4) }
@@ -27,8 +26,7 @@ class TestSNESGlidingNotes < Minitest::Test
         sfx.play 0 if passes == 2
       end
     end
-    b.finalize_program
-    SNES::CheckedRun.new.run(b.program, frames: frames)
+    SNES::CheckedRun.new.run(game.program(console: :snes), frames: frames)
   end
 
   private def pitch_of(run)
@@ -65,8 +63,7 @@ class TestSNESGlidingNotes < Minitest::Test
   private def fading_song
     notes = [Score::Note.new(at: 0, hz: hz_of(0x1000), volume: 9, pan: -0.5, length: 40),
              *[2, 4, 6].map { |tick| Score::Note.new(at: tick, hz: hz_of(0x1000 + (tick * 0x40)), glides: true) }]
-    b = Builder.new(options: VBlank::Cartridge::Options.new(console: :snes))
-    b.instance_eval do
+    game = VBlank.game("CHECK2", consoles: %i[snes]) do
       enable_sound
       instrument :tone, pcm: [60, -60] * (RATE / 2), rate: RATE, note: :C4
       music = songs :music, [Score.new(parts: [Score::Part.new(plays: :tone, notes: notes)], tempo: 150, ticks_per_beat: 4)]
@@ -77,8 +74,7 @@ class TestSNESGlidingNotes < Minitest::Test
         fade_music_out frames: 30 if passes == 20
       end
     end
-    b.finalize_program
-    b.program
+    game.program(console: :snes)
   end
 
   def test_a_glide_under_a_fading_music_volume_keeps_its_side_and_falls_with_the_music

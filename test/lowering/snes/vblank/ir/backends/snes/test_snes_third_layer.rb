@@ -128,8 +128,7 @@ class TestSNESThirdLayer < Minitest::Test
   # stripes of +colors+; +scrolls+ moves it every pass, +first+ declares it before the arena,
   # behind it, +alone+ shows it alone above its row, and +hides+ switches it off every pass.
   private def game_with_held(colors, scrolls: false, first: false, alone: false, hides: false)
-    b = Builder.new
-    b.instance_eval do
+    game = VBlank.game("CHECK1", consoles: %i[gba]) do
       screen :tiled
       image(:ground, "a" => 0x0118, "b" => 0x0231) { "abababab\n" * 8 }
       image(:cloud, "." => :transparent, "w" => :white) { "ww....ww\n" * 8 }
@@ -147,8 +146,7 @@ class TestSNESThirdLayer < Minitest::Test
         top.hide if hides
       end
     end
-    b.finalize_program
-    b.program.copy.tap { |program| program.console = :snes }
+    game.program(console: :gba).copy.tap { |program| program.console = :snes }
   end
 
   # The arena and cloud of game_with_held, and a background of four rows held above row 32 whose set
@@ -156,8 +154,7 @@ class TestSNESThirdLayer < Minitest::Test
   # see-through tile unless +row_below+ puts it in a fifth row, which is below the held row, or
   # +changes+ lets a set_tile put it in view on the third pass.
   private def game_with_unseen_holes(row_below: false, changes: false)
-    b = Builder.new
-    b.instance_eval do
+    game = VBlank.game("CHECK2", consoles: %i[gba]) do
       screen :tiled
       image(:ground, "a" => 0x0118, "b" => 0x0231) { "abababab\n" * 8 }
       image(:cloud, "." => :transparent, "w" => :white) { "ww....ww\n" * 8 }
@@ -177,16 +174,14 @@ class TestSNESThirdLayer < Minitest::Test
         top.set_tile 0, 0, "h" if changes && pass == 3
       end
     end
-    b.finalize_program
-    b.program.copy.tap { |program| program.console = :snes }
+    game.program(console: :gba).copy.tap { |program| program.console = :snes }
   end
 
   # An arena of two colours, a cloud layer over it, and a bar of one tile for each list of colours
   # in +bar_colors+, each tile those colours in stripes. One of the bar's cells takes the last tile
   # on the fifth pass.
   private def game_with_bar(bar_colors)
-    b = Builder.new
-    b.instance_eval do
+    game = VBlank.game("CHECK3", consoles: %i[gba]) do
       screen :tiled
       image(:ground, "a" => 0x0118, "b" => 0x0231) { "abababab\n" * 8 }
       image(:cloud, "." => :transparent, "w" => :white) { "ww....ww\n" * 8 }
@@ -208,8 +203,7 @@ class TestSNESThirdLayer < Minitest::Test
         bar.set_tile 3, 1, (bar_colors.length - 1).to_s if tick == 5
       end
     end
-    b.finalize_program
-    b.program.copy.tap { |program| program.console = :snes }
+    game.program(console: :gba).copy.tap { |program| program.console = :snes }
   end
 
   # The arena and clouds of game_with_bar, and a bar of four rows held above row 32, shown alone
@@ -223,8 +217,7 @@ class TestSNESThirdLayer < Minitest::Test
   private def game_with_walking_bar
     steps = WALKING_BAR_STEPS
     stripes = Array.new(64) { |i| (i % 8) < 4 ? 1 : 2 }
-    b = Builder.new
-    b.instance_eval do
+    game = VBlank.game("CHECK4", consoles: %i[gba]) do
       screen :tiled
       image(:ground, "a" => 0x0118, "b" => 0x0231) { "abababab\n" * 8 }
       image(:cloud, "." => :transparent, "w" => :white) { "ww....ww\n" * 8 }
@@ -240,13 +233,13 @@ class TestSNESThirdLayer < Minitest::Test
       clouds = background :clouds, tiles: :cloud_tiles, map: Array.new(32) { "o   " * 8 }
       bar = background :bar, tiles: :bar_tiles, map: Array.new(4) { "~^" * 16 }, above_row: 32, alone: :without_sprites
       step = var :step, 0
+      shades = steps.to_h { |list, lists| [list, lists.each_index.map { |n| :"#{list}#{n}" }] }
       game_loop do
         clouds.scroll_by 1, 1
-        bar.draw_with(steps.to_h { |list, lists| [list, lists.each_index.map { |n| :"#{list}#{n}" }] }, showing: step)
+        bar.draw_with(shades, showing: step)
         step += 1
       end
     end
-    b.finalize_program
-    b.program.copy.tap { |program| program.console = :snes }
+    game.program(console: :gba).copy.tap { |program| program.console = :snes }
   end
 end

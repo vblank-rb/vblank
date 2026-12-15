@@ -26,11 +26,7 @@ class TestSNESPoolWalkFalseMeetings < Minitest::Test
       background :field, tiles: :set, map: Array.new(28) { "#" * 32 }
       enemies = pool :enemy, place_x: 0, place_y: 0, dir: 0, capacity: 8,
                              widths: { place_x: :unsigned_half, place_y: :unsigned_half, dir: :byte }
-      # A stage before this one: its things spawned and removed, so this stage's take slots out of
-      # order and the chain does not run in slot order.
-      7.times { |i| enemies.spawn(place_x: 4000 * i, place_y: 0, dir: 0) }
-      enemies.each { |old| old.remove }
-      layout.each { |(x, y), dir| enemies.spawn(place_x: x * 256, place_y: (y * 256) + 128, dir: dir) }
+      staged = var :staged, false
       step_x = table :step_x, [96, 0, -96, 0], width: :half
       step_y = table :step_y, [0, 96, 0, -96], width: :half
       apart_x = var :apart_x, 0
@@ -83,6 +79,14 @@ class TestSNESPoolWalkFalseMeetings < Minitest::Test
         call :step_straight
       end
       game_loop do
+        unless staged
+          # A stage before this one: its things spawned and removed, so this stage's take slots out
+          # of order and the chain does not run in slot order.
+          7.times { |i| enemies.spawn(place_x: 4000 * i, place_y: 0, dir: 0) }
+          enemies.each { |old| old.remove }
+          layout.each { |(x, y), dir| enemies.spawn(place_x: x * 256, place_y: (y * 256) + 128, dir: dir) }
+          staged = true
+        end
         call :touch
         enemies.each { |_enemy| call :wander }
       end

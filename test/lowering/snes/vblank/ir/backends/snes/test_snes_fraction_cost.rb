@@ -18,14 +18,14 @@ class TestSNESFractionCost < Minitest::Test
 
   # Each pass works out +sum+ of two numbers kept in variables CALLS_A_PASS times, so that nothing
   # is worked out when the game is built.
-  private def summing(first, second)
+  private def summing(first, second, operator)
     calls = CALLS_A_PASS
     VBlank.game("FRACTIONS", consoles: %i[snes]) do
       n = var :n, first
       d = var :d, second
       total = var :total, 0.0
       game_loop do
-        repeat(calls) { total = yield(n, d) }
+        repeat(calls) { total = operator == :* ? n * d : n / d }
       end
     end
   end
@@ -40,14 +40,14 @@ class TestSNESFractionCost < Minitest::Test
 
   # 50.25 times 3.5: three bytes by two that are not nought, so six of the console's products.
   def test_a_multiply_costs_its_products
-    clocks = clocks_a_call(summing(50.25, 3.5) { |n, d| n * d })
+    clocks = clocks_a_call(summing(50.25, 3.5, :*))
 
     assert_operator clocks, :<, 3_500, "a multiply took #{clocks} master clocks"
   end
 
   # The same with one of them below nought: the product is turned round before it is brought down.
   def test_a_negative_multiply_costs_little_more
-    clocks = clocks_a_call(summing(-50.25, 3.5) { |n, d| n * d })
+    clocks = clocks_a_call(summing(-50.25, 3.5, :*))
 
     assert_operator clocks, :<, 4_000, "a multiply took #{clocks} master clocks"
   end
@@ -55,14 +55,14 @@ class TestSNESFractionCost < Minitest::Test
   # 50.25 over 3.5: a quotient of twenty bits, three bytes, each a guess on the divider and one
   # product, since 3.5 moved up to its top bit is a byte and three of nought.
   def test_a_divide_costs_a_step_a_byte
-    clocks = clocks_a_call(summing(50.25, 3.5) { |n, d| n / d })
+    clocks = clocks_a_call(summing(50.25, 3.5, :/))
 
     assert_operator clocks, :<, 11_000, "a divide took #{clocks} master clocks"
   end
 
   # 50.25 over 3.3: the divisor moved up has two bytes that are not nought, so two products a step.
   def test_a_divide_by_a_longer_divisor_costs_a_product_more_a_step
-    clocks = clocks_a_call(summing(50.25, 3.3) { |n, d| n / d })
+    clocks = clocks_a_call(summing(50.25, 3.3, :/))
 
     assert_operator clocks, :<, 12_000, "a divide took #{clocks} master clocks"
   end

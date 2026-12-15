@@ -167,8 +167,7 @@ class TestSNESSongOverABusyPass < Minitest::Test
   MOST_LONG_UNDER_A_FADE = 5
 
   private def fading_game(tune, steps: FADING_PASS)
-    b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :snes))
-    b.instance_eval do
+    game = VBlank.game("CHECK1", consoles: %i[snes]) do
       screen :bitmap
       enable_sound
       instrument :piano, pcm: [60, -60] * 200, rate: 8000, note: :C4, holds_from: 100
@@ -178,8 +177,7 @@ class TestSNESSongOverABusyPass < Minitest::Test
       work = var :work, 0
       game_loop { repeat(steps) { work += 1 } }
     end
-    b.finalize_program
-    b.program
+    game.program(console: :snes)
   end
 
   def test_a_shaped_song_and_notes_that_end_agree_with_the_interpreter
@@ -198,8 +196,7 @@ class TestSNESSongOverABusyPass < Minitest::Test
   end
 
   private def busy_game(tune, steps: STEPS)
-    b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :snes))
-    b.instance_eval do
+    game = VBlank.game("CHECK2", consoles: %i[snes]) do
       screen :bitmap
       enable_sound
       instrument :piano, pcm: [60, -60] * 200, rate: 8000, note: :C4, holds_from: 100
@@ -208,15 +205,13 @@ class TestSNESSongOverABusyPass < Minitest::Test
       work = var :work, 0
       game_loop { repeat(steps) { work += 1 } }
     end
-    b.finalize_program
-    b.program
+    game.program(console: :snes)
   end
 
   # Recordings played once that end while the tune goes on, others that hold: the places come free on
   # the frames the interpreter frees them.
   private def short_notes_game
-    b = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :snes))
-    b.instance_eval do
+    game = VBlank.game("CHECK3", consoles: %i[snes]) do
       screen :bitmap
       enable_sound
       instrument :drum, pcm: [60, -60] * 300, rate: 8000, note: :C4
@@ -228,7 +223,6 @@ class TestSNESSongOverABusyPass < Minitest::Test
       play_song :title
       game_loop { wait_vblank }
     end
-    b.finalize_program
-    b.program
+    game.program(console: :snes)
   end
 end

@@ -33,10 +33,8 @@ class TestSNESCollision < Minitest::Test
   end
 
   private def program_of(&game)
-    builder = Builder.new
-    builder.instance_eval(&game)
-    builder.finalize_program
-    builder.program.copy.tap { |program| program.console = :snes }
+    program = VBlank.game("CHECK", consoles: %i[gba], &game).program(console: :gba)
+    program.copy.tap { |built| built.console = :snes }
   end
 
   private def checked(frames:, &game)
