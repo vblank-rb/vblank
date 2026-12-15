@@ -2760,7 +2760,7 @@ module VBlank
 
           def binop?(node, op) = node.is_a?(Node) && node.kind == :binop && node.op == op
 
-          def right_side_skippable?(join) = Unchanging.value?(join.rhs) { |part| folded(part) }
+          def right_side_skippable?(join) = Unchanging.right_side_skippable?(join) { |part| folded(part) }
 
           # `test == 0` is how `!`, `unless` and `while` turn a test round: a comparison or a join
           # asked the other way, with no 0 or 1 made of it first.

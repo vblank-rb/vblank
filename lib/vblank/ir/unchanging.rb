@@ -23,6 +23,19 @@ module VBlank
         !parts.nil? && parts.all? { |part| value?(node.operand_named(part), &known) }
       end
 
+      # Whether the right side of +join+, an `and` or `or`, may go unread when the left side has
+      # decided the answer: what changes nothing (#value?), and, where the join says its reads
+      # lie inside their lists (Nodes::Binop, set by the plain Ruby compiler alone), a list's item
+      # read at an index that changes nothing. A join written in the DSL or built by hand keeps the
+      # old rule: an index out of range on its right side stops the game, as the interpreter's
+      # does. The block answers true for a part the lowering knows to be a number.
+      def self.right_side_skippable?(join, &known)
+        value?(join.rhs) do |part|
+          known&.call(part) ||
+            (join.reads_inside && part.is_a?(Node) && part.kind == :list_get && value?(part.index, &known))
+        end
+      end
+
       # The kinds of working-out whose number depends on the variables it reads and on nothing
       # else: no button, no list, no clock, which change without a statement naming them.
       READ_ONLY_VARIABLES = %i[int var_ref binop neg bit_not absolute shift_right clamped table_get mul_fix div_fix].freeze

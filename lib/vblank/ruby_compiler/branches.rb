@@ -793,6 +793,19 @@ module VBlank
         other ? one : (@builder.consume_condition(one) && other)
       end
 
+      # +joined+, the `and` or `or` of +one+ and +other+ the compiler just made, marked as one whose
+      # list reads lie inside their lists (Nodes::Binop): the callers refuse a right side that reads
+      # an item not known to be inside (#reads_list_item_not_known_inside?) before they join. Left
+      # alone where +joined+ is one of its sides or no join, which were made elsewhere.
+      def joined_with_reads_inside(joined, one, other)
+        node = joined.node if joined.is_a?(DSL::Condition)
+        return joined unless node && node.kind == :binop && %i[and or].include?(node.op)
+        return joined if [one, other].any? { |side| side.is_a?(DSL::Condition) && side.node.equal?(node) }
+
+        node.reads_inside = true
+        joined
+      end
+
       def either_test(one, other)
         return one || other unless one.is_a?(DSL::Condition)
         return any_of(one, other) if other.is_a?(DSL::Condition)
@@ -814,7 +827,7 @@ module VBlank
             right = yield
             next NilOperators::NOT_JOINED if reads_list_item_not_known_inside?(right)
 
-            either ? either_test(left, right) : both_tests(left, right)
+            joined_with_reads_inside(either ? either_test(left, right) : both_tests(left, right), left, right)
           end
           return joined unless joined.equal?(NilOperators::NOT_JOINED)
         end

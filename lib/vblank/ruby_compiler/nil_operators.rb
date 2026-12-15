@@ -234,7 +234,9 @@ module VBlank
           return NOT_JOINED unless flag_kind?(right) && left_gives_test?(chain, left)
         end
 
-        joined = either ? either_test(test, side_truth(right)) : both_tests(test, side_truth(right))
+        truth_of_right = side_truth(right)
+        joined = either ? either_test(test, truth_of_right) : both_tests(test, truth_of_right)
+        joined = joined_with_reads_inside(joined, test, truth_of_right)
         when_false.nil? && chain.asked == :where_false && joined.is_a?(DSL::Condition) ? FalseSide.new(test: joined, value: nil) : joined
       end
 

@@ -364,7 +364,7 @@ module VBlank
 
           def comparison?(node) = node.kind == :binop && COMPARISONS.key?(node.op)
           def join?(node) = node.kind == :binop && %i[and or].include?(node.op)
-          def skippable_join?(node) = join?(node) && Expressions.changes_nothing?(node.rhs)
+          def skippable_join?(node) = join?(node) && IR::Unchanging.right_side_skippable?(node) { |part| Primitives.const_int(part) }
 
           # `test == 0` is how `!`, `unless` and `while` turn a test round. A plain number compared
           # with nought is not one: that is an ordinary comparison, and shorter as one.

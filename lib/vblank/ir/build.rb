@@ -1315,8 +1315,8 @@ module VBlank
         Nodes.build(:var_ref, name: name)
       end
 
-      def binop(op, lhs, rhs)
-        Nodes.build(:binop, op: op, lhs: to_value_node(lhs), rhs: to_value_node(rhs))
+      def binop(op, lhs, rhs, reads_inside: nil)
+        Nodes.build(:binop, op: op, lhs: to_value_node(lhs), rhs: to_value_node(rhs), reads_inside: reads_inside)
       end
 
       # Multiply two numbers that each carry +fraction_bits+ fraction bits, giving a

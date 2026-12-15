@@ -2111,11 +2111,19 @@ module VBlank
               return @asm.branch(HOLDS_WHEN.fetch(condition.op), label)
             end
 
+            if binop?(condition, :or) && right_side_skippable?(condition)
+              # Either side holding is enough, so each jumps to +label+ on its own.
+              jump_if(condition.lhs, label)
+              return jump_if(condition.rhs, label)
+            end
+
             go_on = fresh("holds_not")
             jump_unless(condition, go_on)
             @asm.bra(label)
             @asm.label(go_on)
           end
+
+          def right_side_skippable?(node) = Unchanging.right_side_skippable?(node) { |part| folded(part) }
 
           def comparison?(node) = node.is_a?(Node) && node.kind == :binop && COMPARISONS.include?(node.op)
 
@@ -2136,13 +2144,20 @@ module VBlank
             inner = operand_tested_for_nought(condition)
             return jump_if(inner, label) if inner
 
-            if binop?(condition, :and) && Unchanging.value?(condition.rhs) { |part| folded(part) }
-              # The interpreter works both sides out (Reference#eval_binop); the second is skipped here
-              # when the first does not hold only where working it out changes nothing (IR::Unchanging). A
-              # side that reads a list can stop the game (an index out of range), so it is worked out
-              # whatever the first side gives, by the value below.
+            if binop?(condition, :and) && right_side_skippable?(condition)
+              # The interpreter works both sides out (Reference#eval_binop); the second is skipped
+              # here when the first does not hold only where that changes nothing a game can tell
+              # (IR::Unchanging.right_side_skippable?). Otherwise both are worked out, by the value
+              # below.
               jump_unless(condition.lhs, label)
               jump_unless(condition.rhs, label)
+            elsif binop?(condition, :or) && right_side_skippable?(condition)
+              # One side holding is enough: the first holding jumps past the second, which alone can
+              # fail.
+              holds = fresh("either_holds")
+              jump_if(condition.lhs, holds)
+              jump_unless(condition.rhs, label)
+              @asm.label(holds)
             elsif comparison?(condition)
               emit_compare(condition)
               @asm.branch(FAILS_WHEN.fetch(condition.op), label)

@@ -598,7 +598,11 @@ module VBlank
         include Node
         kind :binop
         category :value
-        operands op: :option, lhs: :value, rhs: :value
+        # +reads_inside+ is set only by the plain Ruby compiler, on an `and` or `or` it joined, and
+        # says it found every list item read below to lie inside its list. A console may then leave
+        # the right side unread when the left side decides the test
+        # (Unchanging.right_side_skippable?).
+        operands op: :option, lhs: :value, rhs: :value, reads_inside: :flag
       end
 
       # Every bit of a number turned the other way — a 1 where there was a 0 and a 0

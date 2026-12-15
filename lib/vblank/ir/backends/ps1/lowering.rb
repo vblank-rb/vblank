@@ -1564,13 +1564,19 @@ module VBlank
             known = folded(condition)
             return (@asm.b(label) if known.zero?) if known
 
-            if binop?(condition, :and) && Unchanging.value?(condition.rhs) { |part| folded(part) }
-              # The interpreter works both sides out (Reference#eval_binop); the second is skipped here
-              # when the first does not hold only where working it out changes nothing (IR::Unchanging). A
-              # side that reads a list can stop the game (an index out of range), so it is worked out
-              # whatever the first side gives, by the value below.
+            if binop?(condition, :and) && Unchanging.right_side_skippable?(condition) { |part| folded(part) }
+              # The interpreter works both sides out (Reference#eval_binop); the second is skipped
+              # here when the first does not hold only where that changes nothing a game can tell
+              # (IR::Unchanging.right_side_skippable?).
               jump_unless(condition.lhs, label)
               jump_unless(condition.rhs, label)
+            elsif binop?(condition, :or) && Unchanging.right_side_skippable?(condition) { |part| folded(part) }
+              # One side holding is enough: the first holding jumps past the second, which alone can
+              # fail.
+              holds = fresh_label("either_holds")
+              jump_if(condition.lhs, holds)
+              jump_unless(condition.rhs, label)
+              @asm.label(holds)
             elsif condition.is_a?(Node) && condition.kind == :binop && COMPARISONS.include?(condition.op)
               return if jump_unless_against_number(condition, label)
 

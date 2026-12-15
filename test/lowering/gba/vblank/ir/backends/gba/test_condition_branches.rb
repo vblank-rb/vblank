@@ -59,9 +59,15 @@ class TestConditionBranches < Minitest::Test
     assert VBlank::IR::Backends::GBA::Expressions.changes_nothing?(chance(var_ref(:a), 50))
   end
 
-  # An index out of range stops the game, and the interpreter works out both sides of a join.
-  def test_a_list_read_on_the_right_of_a_join_is_never_skipped
-    refute VBlank::IR::Backends::GBA::Expressions.changes_nothing?(binop(:>, list_get(:xs, int(5)), int(0)))
+  # An index out of range stops the game, and the interpreter works out both sides of a join. Only
+  # a join the plain Ruby compiler marked (reads_inside) may leave a list read unread.
+  def test_a_list_read_on_the_right_of_a_join_is_skipped_only_where_the_compiler_vouches_for_it
+    read = binop(:>, list_get(:xs, int(5)), int(0))
+    plain = binop(:and, binop(:>, var_ref(:a), int(0)), read)
+    vouched = VBlank::IR::Build.binop(:and, binop(:>, var_ref(:a), int(0)), read, reads_inside: true)
+
+    refute VBlank::IR::Unchanging.right_side_skippable?(plain) { |part| part.kind == :int }
+    assert VBlank::IR::Unchanging.right_side_skippable?(vouched) { |part| part.kind == :int }
   end
 
   # Every test and every operation whose sides moved, walked across the numbers around nought and

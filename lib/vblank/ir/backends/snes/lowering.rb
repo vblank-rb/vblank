@@ -3908,12 +3908,12 @@ module VBlank
             known = folded(condition)
             return (@asm.brl(label) if known.zero?) if known
 
-            if binop?(condition, :and) && unchanging?(condition.rhs)
+            if binop?(condition, :and) && right_side_skippable?(condition)
               # The interpreter works both sides out; the second is skipped here when the first does
               # not hold, which is the same thing where working it out changes nothing.
               jump_unless(condition.lhs, label)
               jump_unless(condition.rhs, label)
-            elsif binop?(condition, :or) && unchanging?(condition.rhs)
+            elsif binop?(condition, :or) && right_side_skippable?(condition)
               # The same for either side holding: the second is tested only where the first does not
               # hold, so `dir == 0 || dir == 2` is two compares and branches, with no 1 or 0 made of
               # either.
@@ -3939,6 +3939,10 @@ module VBlank
           end
 
           def binop?(node, op) = node.is_a?(Node) && node.kind == :binop && node.op == op
+
+          # Whether the right side of the join +join+ may go unread when the left side decides the
+          # test (Unchanging.right_side_skippable?).
+          def right_side_skippable?(join) = Unchanging.right_side_skippable?(join) { |part| folded(part) }
 
           # Whether working +node+ out changes nothing (Unchanging): a number the lowering knows, or
           # a read of a slot whose index cannot be outside its list, such as a pool routine's own
