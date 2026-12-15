@@ -66,9 +66,17 @@ module VBlank
       # Waits until the screen is ready for the next picture.
       #
       # A `game_loop` already does this at the top of every pass, so you only write it outside
-      # one, in a program that shows a picture on its own. Inside a `game_loop` it does nothing,
-      # because two waits in a pass would run the game at half speed; the build tells you once
-      # that it was left out.
+      # one, in a program that shows a picture on its own. Written straight in a `game_loop` or a
+      # scene it does nothing, because two waits in a pass would run the game at half speed; the
+      # build tells you once that it was left out.
+      #
+      # Anywhere else it is a pause, and takes the frame it asks for: in a `repeat`, a `while`, an
+      # `if`, `every`, `after` or a `func`. So three waits in a row are written as
+      # `repeat(3) { wait_vblank }`, and the pass takes three frames more. A wait of the game's own
+      # moves each `each_pass` job on a step, so a game can wait for a job to finish; a pass that
+      # only runs late still takes one step. It cannot be in `once_a_frame` or an `each_pass`
+      # step, which run after each wait. In a timer's `on_tick` above the loop it runs in the
+      # handler; in a `func` a handler calls it is left out, for every caller of the `func`.
       #
       # A game built with `frame_sync: :manual` has no wait of its own, so it writes the wait out:
       #
@@ -81,17 +89,27 @@ module VBlank
       # end
       # ```
       #--
-      # Inside a game loop the wait records nothing: it is counted instead, and
-      # Checks::DroppedFrameSync reports the count once. Outside a game loop nothing is pacing the
-      # program, so the wait is emitted as written. Inside a normal Ruby `while` on a game test it
-      # is emitted too: the loop's passes are not the game loop's, and the wait is what lets the
-      # screen go on being drawn while it goes round.
+      # The loop's own wait, at the top of the pass, covers only a wait that would run once a pass
+      # alongside it: one standing straight in the loop's body or a scene's
+      # (#recording_pass_body?). That one records nothing: it is counted instead, and
+      # Checks::DroppedFrameSync reports the count once. Every other wait is the game's own pause
+      # and is emitted as written, as is any wait where no game loop paces the program. A wait in
+      # a routine that runs after each wait would never end, and is refused once every routine is
+      # built (#refuse_wait_in_per_frame_routines!). A wait a timer's handler reaches is left out,
+      # here or, in a func it calls, once every routine is built (#drop_waits_in_handler_funcs).
       #++
       def wait_vblank
         refuse_verb_in_scene_setup!(:wait_vblank, :frames)
-        return @dropped_syncs += 1 if @frame_sync == :auto && @has_paced_loop && !inside_game_while?
+        paced = @frame_sync == :auto && @has_paced_loop
+        return @dropped_syncs += 1 if paced && recording_pass_body?
 
-        emit_frame_boundary
+        # A timer's handler has a wait left out where no game `while` is open, as the loop does
+        droppable = paced && @game_whiles.zero?
+        return @dropped_handler_syncs += 1 if droppable && recording_tick_handler?
+
+        boundary = emit_frame_boundary
+        @handler_droppable_waits << boundary if droppable
+        boundary
       end
 
       # Makes this pass take one more frame. The screen goes on showing the picture it shows now
@@ -143,6 +161,8 @@ module VBlank
       # exactly, front first — otherwise the front one's restore paints those borrowed
       # pixels over background the back one has already cleaned, and nothing repaints
       # them. The stale copy then sits there for the rest of the game.
+      #
+      # Returns the two statements it records, as a Builder::FrameBoundary.
       def emit_frame_boundary
         wait_node = record(Build.wait_vblank)
         # The two passes go straight after the wait, and are put there at finalize (see
@@ -174,6 +194,7 @@ module VBlank
         # right after the wait. Which backgrounds those are isn't known yet, so this
         # only marks the spot (see Builder#finalize_background_scrolls).
         mark_frame_boundary(wait_node)
+        FrameBoundary.new(wait_node:, present_node:)
       end
       # Internal machinery, not something a game writes: `game_loop` calls it.
       private :emit_frame_boundary

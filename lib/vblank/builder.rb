@@ -275,6 +275,9 @@ module VBlank
       @untracked_expressions = [] # one list for each open with_expressions_untracked, which takes what the block builds
       @present_nodes = []      # every frame's present-objects node, filled with the full object list at finalize
       @frame_boundaries = []   # each frame's wait node, the anchor the scroll writes are inserted after at finalize
+      @handler_droppable_waits = [] # each boundary a wait_vblank made that a timer's handler may not have (#drop_waits_in_handler_funcs)
+      @dropped_handler_syncs = 0 # `wait_vblank` calls left out because a timer's handler reaches them
+      @waits_every_pass = []   # funcs that wait each time they run and are called on every pass
       @backgrounds = {}          # name → a DeclaredBackground, everything the build learns about one (see Builder::Tiled)
       @background_handles = []   # every DSL::Background made, in the order declared
       @inline_scroll_nodes = []  # scroll nodes recorded at their call site, dropped once a frame boundary exists
@@ -803,6 +806,7 @@ module VBlank
       drop_unwritten_handed_copies # ...and so is every line that gives a handed copy a number
       drop_unneeded_field_copies # ...and every timer's handler and bend that could change a field's number
 
+      drop_waits_in_handler_funcs # before the finalize passes that fill in what follows each boundary
       finalize_scene_sprite_handover # first: it settles what each sprite waits for before it is painted
       finalize_sprite_repaints
       finalize_sprite_clears
@@ -851,6 +855,8 @@ module VBlank
       # more, and the pass that shares slots writes one variable for several.
       refuse_repeat_write_to_single_write!
       refuse_nested_game_loop!
+      refuse_wait_in_per_frame_routines!
+      note_waits_every_pass
       emit_boot_inits
       drop_checks_known_to_pass # before the copies a check read go, so a check on a copy is still seen
       drop_unread_pass_locals # after the boot sets join the program, and after the copies a local fed
@@ -934,6 +940,18 @@ module VBlank
     # How many `wait_vblank` calls the game loop already covered. Read by
     # VBlank.build so Checks::DroppedFrameSync can report them.
     attr_reader :dropped_syncs
+
+    # How many `wait_vblank` calls were left out because a timer's `on_tick` reaches them.
+    attr_reader :dropped_handler_syncs
+
+    # A func that waits each time it runs and is called on every pass, and its wait's node.
+    WaitEveryPass = Data.define(:routine, :node)
+
+    # The wait and the present statement of one frame boundary (ControlFlow#emit_frame_boundary).
+    FrameBoundary = Data.define(:wait_node, :present_node)
+
+    # The funcs found by #note_waits_every_pass, for Checks::SyncInEveryPassFunc.
+    attr_reader :waits_every_pass
 
     # The software sprites, in the order they were declared — which on a bitmap
     # screen is the order they are painted in. Read by VBlank.build so
@@ -1578,8 +1596,20 @@ module VBlank
       @open_repeat_container_counts.pop.times { @container_stack.pop }
     end
 
-    # Is a `while` on a game test open, in normal Ruby? (see #wait_vblank)
-    def inside_game_while? = @game_whiles.positive?
+    # Is what is recorded now a statement straight in a game_loop's body or a scene's, which runs
+    # once a pass? Asked by #wait_vblank. A scene is also a func a `case` in the loop picks.
+    def recording_pass_body?
+      container = @container_stack.last
+      return true if container.kind == :loop
+
+      container.kind == :func && container.name == @building_routine &&
+        (!@building_scene.nil? || !!@scene_routines&.key?(@building_routine))
+    end
+    private :recording_pass_body?
+
+    # Is what is recorded now inside a timer's `on_tick` block? Asked by #wait_vblank.
+    def recording_tick_handler? = @container_stack.any? { |node| node.kind == :on_timer }
+    private :recording_tick_handler?
 
     # A variable of its own for a number the author never named: a value picked between two,
     # or a number kept (see PlainRuby::Steps). Nothing reads it before something has set it. +why+
@@ -3229,16 +3259,98 @@ module VBlank
     # directly, through other routines, or by a name picked as the game runs. A loop there never
     # ends, so the game goes on no further than the frame boundary or the interrupt that ran it.
     def refuse_nested_game_loop!
+      each_per_frame_root do |verb, root, funcs|
+        found = routine_holding(root, funcs) { |node| node.kind == :loop }
+        raise BuildError, nested_game_loop_message(verb, root, *found) if found
+      end
+    end
+
+    # Leaves out the waits of each func a timer's `on_tick` calls, directly or through others,
+    # that would be left out written in the handler itself. A handler is no pass of the loop, and
+    # a wait in one that ticks again before the wait ends never comes back. A func has one body,
+    # so the loop's calls of it do not wait either.
+    def drop_waits_in_handler_funcs
+      return if @handler_droppable_waits.empty?
+
+      finalize_name_dispatches # a call by a picked name says which funcs only after this
+      funcs = @program.walk.select { |node| node.kind == :func }.to_h { |node| [node.name, node] }
+      reached = {}.compare_by_identity
+      @program.walk.select { |node| node.kind == :on_timer }.each do |handler|
+        each_routine_reached(handler, funcs) { |routine| routine.walk.each { |node| reached[node] = true } }
+      end
+      @handler_droppable_waits.each { |boundary| drop_frame_boundary(boundary) if reached[boundary.wait_node] }
+    end
+    private :drop_waits_in_handler_funcs
+
+    # Takes +boundary+ out of the program, and out of each list the finalize passes read it from.
+    def drop_frame_boundary(boundary)
+      nodes = identity_set([boundary.wait_node, boundary.present_node])
+      boundary.wait_node.parent.children.reject! { |node| nodes[node] }
+      @sprite_repaints.reject! { |wait_node, _| nodes[wait_node] }
+      @frame_boundaries.reject! { |wait_node| nodes[wait_node] }
+      @present_nodes.reject! { |node| nodes[node] }
+      @dropped_handler_syncs += 1
+    end
+    private :drop_frame_boundary
+
+    # Raises where a `wait_vblank` is in a `once_a_frame` or `each_pass` block, or in a routine one
+    # calls. Both run after each wait for the screen, so a wait there runs the block again from
+    # inside itself, without end. `hold_frame` starts neither, and a timer's `on_tick` is not run
+    # by a wait, so both of those are allowed.
+    def refuse_wait_in_per_frame_routines!
+      boundaries = identity_set(@frame_boundaries)
+      each_per_frame_root do |verb, root, funcs|
+        next if verb == :on_tick
+
+        found = routine_holding(root, funcs) { |node| boundaries[node] }
+        raise BuildError, wait_in_per_frame_routine_message(verb, root, *found) if found
+      end
+    end
+
+    def identity_set(nodes)
+      set = {}.compare_by_identity
+      nodes.each { |node| set[node] = true }
+      set
+    end
+    private :identity_set
+
+    # Notes each func that waits each time it runs and that a game loop or a scene calls on every
+    # pass, straight in its body or through another func called the same way. Its wait and the
+    # loop's own make two frames a pass.
+    def note_waits_every_pass
+      return unless @has_paced_loop
+
+      funcs = @program.walk.select { |node| node.kind == :func }.to_h { |node| [node.name, node] }
+      boundaries = identity_set(@frame_boundaries)
+      scenes = funcs.values.select { |func| scene_routine_name?(func.name) }
+      queue = (@program.walk.select { |node| node.kind == :loop } + scenes).flat_map(&:children)
+      seen = {}.compare_by_identity
+      until queue.empty?
+        statement = queue.shift
+        next unless statement.kind == :call
+
+        func = funcs[statement.target]
+        next if !func || seen[func] || scene_routine_name?(func.name)
+
+        seen[func] = true
+        wait = func.children.find { |node| boundaries[node] }
+        @waits_every_pass << WaitEveryPass.new(routine: func.name, node: wait) if wait
+        queue.concat(func.children)
+      end
+    end
+
+    # Is +name+ a scene's routine, one `scene` made or a func the loop's `case` picks?
+    def scene_routine_name?(name) = @scene_gates.key?(name) || !!@scene_routines&.key?(name)
+    private :scene_routine_name?
+
+    # Yields each block of `once_a_frame`, `each_pass` and `on_tick` as its verb, its node and the
+    # routines by name.
+    def each_per_frame_root
       funcs = @program.walk.select { |node| node.kind == :func }.to_h { |node| [node.name, node] }
       roots = @per_frame_routines.map { |name| [:once_a_frame, funcs[name]] } +
               @per_pass_routines.map { |name| [:each_pass, funcs[name]] } +
               @program.walk.select { |node| node.kind == :on_timer }.map { |node| [:on_tick, node] }
-      roots.each do |verb, root|
-        next unless root
-
-        found = routine_holding_game_loop(root, funcs)
-        raise BuildError, nested_game_loop_message(verb, root, *found) if found
-      end
+      roots.each { |verb, root| yield(verb, root, funcs) if root }
     end
 
     PER_FRAME_VERB_RUNS = { once_a_frame: "once each frame", each_pass: "once each pass",
@@ -3248,15 +3360,30 @@ module VBlank
     # in +holder+, a func or scene it calls. +loop_node+ is the loop, which knows the line the game
     # wrote it on.
     def nested_game_loop_message(verb, root, holder, loop_node)
-      where = loop_node.source ? "#{loop_node.source}: " : ""
-      inside = if holder.equal?(root) || holder.name.to_s.start_with?("__")
-                 "inside #{verb}"
-               else
-                 "inside #{routine_words(holder.name)}, which #{verb} calls"
-               end
-      "#{where}A game_loop cannot run #{inside}. #{verb} runs #{PER_FRAME_VERB_RUNS.fetch(verb)}, " \
+      inside = inside_per_frame_words(verb, root, holder)
+      "#{source_prefix(loop_node)}A game_loop cannot run #{inside}. #{verb} runs #{PER_FRAME_VERB_RUNS.fetch(verb)}, " \
         "so a loop in it stops the game. Move the loop into the game loop, or into a scene " \
         "that the game loop calls."
+    end
+
+    # The words for a `wait_vblank` in the `once_a_frame` or `each_pass` block +root+, or in
+    # +holder+, a func or scene it calls.
+    def wait_in_per_frame_routine_message(verb, root, holder, wait_node)
+      "#{source_prefix(wait_node)}A `wait_vblank` cannot run #{inside_per_frame_words(verb, root, holder)}. #{verb} runs " \
+        "after each wait for the screen, so this wait starts it again before it ends. To make " \
+        "the pass take one more frame, use `hold_frame`."
+    end
+
+    # "file.rb:12: " for the line that wrote +node+, or nothing where the build does not know it.
+    def source_prefix(node) = node.source ? "#{node.source}: " : ""
+    private :source_prefix
+
+    # Where +holder+ is, seen from the verb whose block +root+ is: in the block, or in a routine
+    # it calls.
+    def inside_per_frame_words(verb, root, holder)
+      return "inside #{verb}" if holder.equal?(root) || holder.name.to_s.start_with?("__")
+
+      "inside #{routine_words(holder.name)}, which #{verb} calls"
     end
 
     # How a message names the routine +name+: a scene by its own name, a func by its name.
@@ -3265,9 +3392,20 @@ module VBlank
     end
 
     # The first of +root+ and the routines it calls, directly or through others, whose own
-    # statements hold a `game_loop`, as [routine, loop], or nil. Every node says which routines it
-    # calls (a `call`, a scene dispatch, a call picked as the game runs).
-    def routine_holding_game_loop(root, funcs)
+    # statements hold a node the block answers true for, as [routine, node], or nil. Every node
+    # knows which routines it calls (a `call`, a scene dispatch, a call picked as the game runs).
+    def routine_holding(root, funcs, &wanted)
+      each_routine_reached(root, funcs) do |routine|
+        routine.children.each do |child|
+          found = child.walk.find(&wanted)
+          return [routine, found] if found
+        end
+      end
+      nil
+    end
+
+    # Yields +root+ and each routine it calls, directly or through others, once each.
+    def each_routine_reached(root, funcs)
       seen = {}.compare_by_identity
       queue = [root]
       until queue.empty?
@@ -3275,14 +3413,11 @@ module VBlank
         next if seen[routine]
 
         seen[routine] = true
-        routine.children.each do |child|
-          loop_node = child.walk.find { |node| node.kind == :loop }
-          return [routine, loop_node] if loop_node
-        end
+        yield routine
         routine.walk.each { |node| node.callees.each { |name| funcs[name] && queue << funcs[name] } }
       end
-      nil
     end
+    private :each_routine_reached
 
     # Most statements one place (the program, a loop, a branch) can hold. Past it, something
     # records without end: a Ruby `while` in setup, whose test is a number or a test the game works

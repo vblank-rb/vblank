@@ -163,7 +163,8 @@ module VBlank
         told_checks + game_pack_checks +
           [IR::Guardrails::Checks::OrphanedCondition.new(unused_conditions, tests_thrown_away),
            IR::Guardrails::Checks::OrphanedExpression.new(expressions),
-           IR::Guardrails::Checks::DroppedFrameSync.new(dropped_syncs),
+           IR::Guardrails::Checks::DroppedFrameSync.new(dropped_syncs, @builder.dropped_handler_syncs),
+           IR::Guardrails::Checks::SyncInEveryPassFunc.new(@builder.waits_every_pass),
            IR::Guardrails::Checks::HandedNameWritten.new(handed_name_writes),
            IR::Guardrails::Checks::PressKeptFromSettingUp.new(kept_buttons),
            IR::Guardrails::Checks::OnceMadeAsPlayed.new(onces_made_as_played),
