@@ -121,6 +121,11 @@ module VBlank
         Kernel.global_variables.select { |name| /\A\$[A-Za-z_]\w*\z/.match?(name) && !RUBY_GLOBALS.include?(name) }
       end
 
+      # Is +name+ (such as :$visited) a global a game or library made, not one of Ruby's own?
+      def self.game_global_name?(name)
+        /\A\$[A-Za-z_]\w*\z/.match?(name.to_s) && !RUBY_GLOBALS.include?(name.to_sym)
+      end
+
       # What the global +name+ holds, nil where it is not set. `defined?` names a global, never a
       # constant: no autoload is asked (22622). An unset global warns when it is read, and
       # `defined?` does not.

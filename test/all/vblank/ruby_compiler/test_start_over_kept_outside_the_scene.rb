@@ -883,8 +883,9 @@ class TestStartOverKeptInAClass < Minitest::Test
     refused("global filled and stored", /of an object kept in `\$kept_cur`/, on: :compiled, &GLOBAL_SELF_GAME)
   end
 
-  # A memo the game only reads is the same object whichever way it is made, and needs no refusal.
-  def test_a_memo_the_game_never_changes_builds
-    agrees("memo read only", reads: %i[m k], passes: 9, on: COMPILER, &READ_ONLY_GAME)
+  # A memo the game only reads is refused too: the build does not tell a memo from an object the
+  # scene made for itself, whatever the game does with its fields.
+  def test_a_memo_the_game_never_changes_is_refused_naming_the_slot
+    refused("memo read only", /SceneKeptTable changes `Thread\.current\[:kept_table\]` outside the scene/, on: :compiled, &READ_ONLY_GAME)
   end
 end

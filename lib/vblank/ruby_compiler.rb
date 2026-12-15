@@ -39,6 +39,10 @@ require_relative "ruby_compiler/reading_verbs"    # The verbs that go on reading
 require_relative "ruby_compiler/kept_places"      # The places of the plain numbers a save record keeps
 require_relative "ruby_compiler/initialize_watch"  # The traces that tell which objects setup made
 require_relative "ruby_compiler/memo_slots"        # What a scene's initialize put in a slot a helper keeps
+require_relative "ruby_compiler/outside_changes"  # What a scene's making changes outside the scene
+require_relative "ruby_compiler/game_files"       # The files of a game and what their trees say
+require_relative "ruby_compiler/class_variables"  # Refuses a class variable in the game's files
+require_relative "ruby_compiler/setup_state_reads"  # The class variables and globals a scene's initialize reads
 require_relative "ruby_compiler/loop_places"      # What a `repeat`'s number is known to be, where its block reads an Array
 require_relative "ruby_compiler/per_frame_verbs"  # The builder of a game built on the compiler
 require_relative "ruby_compiler/calls"            # A call per-frame code makes, run for real
@@ -190,6 +194,8 @@ module VBlank
           GameBlock.kept(token).builder = self
           start_compiling(settings, known, played_onces, changing_sites, room_classes)
           note_game_folder(File.dirname(File.expand_path(setup.source_location.first)))
+          note_game_file(File.expand_path(setup.source_location.first))
+          note_game_block(setup)
           kept = GameBlock.kept(token)
           kept.note_outside(setup)
           kept.outside.watching_unseen { keeping_array_settings { running_setup(setup) { instance_exec(&setup) } } }
@@ -393,6 +399,7 @@ module VBlank
       # A block made from a Symbol is one verb call: no code of its own to read, so it runs as is.
       return block if block.source_location.nil?
 
+      ClassVariables.refuse_in_game_files!(block)
       GameBlock.made(block, settings, Set.new.freeze)
     end
 
@@ -422,6 +429,7 @@ module VBlank
 
         builder.compiled_places.refuse_changed_unreached!
         builder.refuse_unplaced_parts!
+        builder.refuse_scene_changes_outside!
         builder.compiled_places.refuse_unplaceable!
         builder.compiled_places.refuse_names_given_twice!
         builder.choices.refuse_writes_left_out!

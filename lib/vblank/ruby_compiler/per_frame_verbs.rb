@@ -99,9 +99,11 @@ module VBlank
         owners = [name, *part_owners_here].uniq
         initialized = []
         slots_before = MemoSlots.now(game_modules_with_slots)
+        outside_before = take_outside_snapshot(given, given_keywords)
         made = in_scene_of_class(scene_class, name) { recording_initialized(initialized) { scene_class.new_in_game(self, *given, **given_keywords) } }
         scene_object_made[made] = initialized
         slots_after = MemoSlots.now(game_modules_with_slots)
+        note_outside_changes(made, scene_class, owners, outside_before, given, given_keywords)
         scene_object_kept[made] = unsure_whether_kept(slots_before, slots_after, initialized)
         note_arrays_appended_by_scene(slots_after.appended_since(slots_before))
         @ruby_compiler_places.note_block_self(made)
@@ -171,6 +173,12 @@ module VBlank
       # once for a build: a class the game makes while it builds is not among them.
       def game_modules_with_slots
         @ruby_compiler_game_modules ||= HeldBy.game_modules { |file| RubyCompiler.game_code_path?(file) }
+      end
+
+      # The names of the constants of the top level that the game's files define, found once for a
+      # build, whose values MemoSlots reads too (`MEMO = {}`).
+      def game_constant_names
+        @ruby_compiler_game_constant_names ||= HeldBy.game_constant_names { |file| RubyCompiler.game_code_path?(file) }
       end
 
       # Every object whose `initialize` ran while the game's block did, scenes' included: what a
@@ -427,7 +435,10 @@ module VBlank
 
       # A save record's `keep part:`, noted where it is written: a game whose objects live in a
       # room refuses it (#refuse_unplaceable_parts!), as it refuses `start_over` (#note_part_reset).
-      def note_kept_part(_part) = @ruby_compiler_part_resets << Messages::AuthorSource.author_file_and_line
+      def note_kept_part(part)
+        @ruby_compiler_part_resets << Messages::AuthorSource.author_file_and_line
+        started_over_names << (scene_object_name(part) || part)
+      end
 
       # The name of the part a save record keeps whole: a scene object kept whole
       # (`keep part: title`) is its scene's state (#scene_of_class).
@@ -437,7 +448,11 @@ module VBlank
       # A scene object named (`start_over title`) is its scene: what the scene declared, and its own
       # instance variables that `update` changes (Places#field_part_owners), go back as `initialize`
       # left them.
-      def start_over(*names) = super(*names.map { |name| scene_object_name(name) || name })
+      def start_over(*names)
+        named = names.map { |name| scene_object_name(name) || name }
+        started_over_names.concat(named)
+        super(*named)
+      end
 
       # A `call` per-frame code makes: the routine it is written in (+from+, a `func` or `scene`
       # name, or nil outside one), the routines it may run (+to+, names, or ANY_ROUTINE for a name
@@ -658,6 +673,122 @@ module VBlank
       # The folder of the game's own file, whose constants are the game's in each file it is split
       # into.
       def note_game_folder(folder) = @ruby_compiler_game_folder = folder
+
+      # The file the game's block is written in.
+      def note_game_file(file) = @ruby_compiler_game_file = file
+
+      # Does a file of the game (its block's, or one loaded as game code in its folder) start a
+      # scene over (`start_over`) or keep a part (`keep part:`)? Only such a game pays for what
+      # #refuse_scene_changes_outside! needs.
+      def start_over_written_in_game_files?
+        return @ruby_compiler_start_over_written unless @ruby_compiler_start_over_written.nil?
+
+        @ruby_compiler_start_over_written =
+          !@ruby_compiler_game_file.nil? && GameFiles.start_over_in_game?(@ruby_compiler_game_file)
+      end
+
+      # The parts and scenes the game's `start_over` and `keep part:` name.
+      def started_over_names = @ruby_compiler_started_over_names ||= []
+
+      # What is outside the scenes now, for a game that can start a scene over, nil for any other
+      # (which reads none of its constants). Only the main Ractor can read the places it needs.
+      def take_outside_snapshot(given, given_keywords)
+        return nil unless Ractor.main? && start_over_written_in_game_files?
+
+        OutsideChanges.snapshot(game_modules_with_slots, game_constant_names, given_roots(given, given_keywords))
+      end
+
+      # The places outside the scene that are the game block's own: what the scene is given (a
+      # Proc given shows the locals it captures), the locals of the block, and the `@` variables
+      # the block's own code sets on the game.
+      def given_roots(given, given_keywords)
+        roots = {}
+        given.each_with_index { |value, index| roots["the argument #{index + 1}"] = value }
+        given_keywords.each { |name, value| roots["the argument `#{name}:`"] = value }
+        return roots unless @ruby_compiler_setup_binding
+
+        @ruby_compiler_setup_binding.local_variables.each do |name|
+          roots[name.to_s] = @ruby_compiler_setup_binding.local_variable_get(name)
+        end
+        game_block_variable_names.each do |name|
+          roots[name.to_s] = Kernel.instance_method(:instance_variable_get).bind_call(@ruby_compiler_setup_binding.receiver, name)
+        end
+        roots
+      end
+
+      # The names of the `@` variables the game block's own code reads or sets, from its tree.
+      def game_block_variable_names
+        @ruby_compiler_game_block_variables ||= begin
+          names = []
+          queue = [Source.tree_of(@ruby_compiler_game_block).node]
+          until queue.empty?
+            node = queue.shift
+            names << node.name if node.type.to_s.start_with?("instance_variable") && node.respond_to?(:name)
+            queue.concat(node.compact_child_nodes)
+          end
+          names.uniq
+        end
+      end
+
+      # The game's block, whose tree names the `@` variables it sets.
+      def note_game_block(block) = @ruby_compiler_game_block = block
+
+      # Notes what the making of the scene +scene+ (of +scene_class+, in the parts and scenes
+      # +owners+) changed outside it, given the snapshot taken before (+before+, nil where none).
+      # The refusal is asked at the end of the build, once the parts that start over are known.
+      def note_outside_changes(scene, scene_class, owners, before, given, given_keywords)
+        return unless before
+
+        changes = take_outside_snapshot(given, given_keywords).changes_since(before)
+        place = Messages::AuthorSource.author_file_and_line
+        scene_makings[scene] = OutsideChanges::Making.new(scene: scene_class.name || "a scene", place: place, owners: owners, changes: changes)
+      end
+
+      def scene_makings = @ruby_compiler_scene_makings ||= {}.compare_by_identity
+
+      # Refuses `start_over` and `keep part:` where the making of a scene that they start over
+      # changes something outside the scene, and where its setup reads a variable that changes.
+      #
+      # Ruby makes the scene again and runs its `initialize` again: what the first making left
+      # outside is still there, and what it read can answer another value. The built game made the
+      # scene once. A scene that no `start_over` or `keep part:` names, and is in no part one names,
+      # is made once in Ruby too. Every place is named in the one refusal.
+      def refuse_scene_changes_outside!
+        return if @ruby_compiler_part_resets.empty?
+
+        started = scene_makings.values.select { |making| (making.owners & started_over_names).any? }
+        errors = outside_change_errors(started) + state_read_errors(scene_classes_started_over)
+        raise Refused.listing(errors.uniq(&:message)) unless errors.empty?
+      end
+
+      def outside_change_errors(started)
+        started.flat_map do |making|
+          making.changes.map do |change|
+            Refused.at(making.place, "`start_over` in a game where #{making.scene} changes `#{change.where}` outside the scene",
+                       why: "`start_over` makes #{making.scene} again. Ruby keeps what the first making left there, and the built game makes it new.",
+                       fix: "To fix this, make or set it in the game's setup and give it to #{making.scene}, or keep it with `keep part:`.")
+          end
+        end
+      end
+
+      def scene_classes_started_over
+        scene_makings.keys.select { |scene| (scene_object_owners[scene] & started_over_names).any? }
+                     .map { |scene| Kernel.instance_method(:class).bind_call(scene) }.uniq
+      end
+
+      def state_read_errors(scene_classes)
+        return [] unless Ractor.main?
+
+        SetupStateReads.in_setup_of(scene_classes).map do |read|
+          Refused.at(read.place, "`start_over` in a game where #{read.scene}'s setup reads `#{read.name}`",
+                     why: "Ruby reads it again each time `start_over` makes #{read.scene} again. The built game read it once, when it was built.",
+                     fix: "To fix this, read it in the per-frame code, or give the value to the scene.")
+        end
+      end
+
+      private :outside_change_errors, :state_read_errors, :take_outside_snapshot, :note_outside_changes, :scene_classes_started_over,
+              :start_over_written_in_game_files?, :scene_makings, :given_roots, :game_block_variable_names
+
       def game_folder = @ruby_compiler_game_folder
 
       # What the game told the compiler (Settings).
