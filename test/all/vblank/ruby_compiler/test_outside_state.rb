@@ -311,6 +311,20 @@ class TestOutsideState < Minitest::Test
     end
   end
 
+  # What only reads an object's variables is not a move, as the compiler itself reads them, and
+  # `initialize` sent again to an Enumerator that is kept restarts it.
+  def test_reading_the_variables_of_a_kept_enumerator_builds_and_restarting_it_is_refused
+    alone do
+      agrees_from_the_start("an Enumerator's variables read", also: -> { OutsideCount.held = [1, 2].each },
+                                                              &game_reading { OutsideCount.held.instance_variables.size })
+      reset
+      OutsideCount.held = [1, 2].each
+      restart = -> { OutsideCount.held.__send__(:initialize) { |yielder| yielder << 1 } && 1 } # rubocop:disable VBlank/ReachAround -- the call under test is a private `initialize` sent again
+      refused("an Enumerator restarted", /`OutsideCount`'s `@held`, changed while the game builds/, on: :compiled,
+                                         &game_reading(&restart))
+    end
+  end
+
   # A frozen Enumerator cannot take a hook of its own, so setup is traced call by call while it is
   # kept, and it is still left alone where setup only reads it.
   def test_a_frozen_enumerator_read_in_setup_builds

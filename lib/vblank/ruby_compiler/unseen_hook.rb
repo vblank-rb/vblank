@@ -30,20 +30,40 @@ module VBlank
       # name.
       WATCH = :vblank_unseen_hook_watch
 
-      # Methods that are never wrapped. Ruby warns when a copy of `__send__`, `__id__` or
-      # `object_id` is removed. A call of `__send__` reaches the method it names, which has a
-      # wrapper of its own, and `initialize` is only called as an object is made.
-      NEVER_WRAPPED = %i[__send__ __id__ object_id initialize].freeze
+      # Methods that are never wrapped. A call of `__send__` reaches the method it names, which has
+      # a wrapper of its own, and `__id__` and `object_id` only read.
+      NEVER_WRAPPED = %i[__send__ __id__ object_id].freeze
+
+      # Methods whose wrapper is left in the module when the hook is released. Ruby warns when a
+      # copy of
+      # `initialize` is removed. Its wrapper reports to no watch, so it costs a check, and
+      # `initialize` is only called on an object again by `__send__(:initialize)`.
+      NEVER_REMOVED = %i[initialize].freeze
 
       # Tells the watch of this thread, if one is set, that +name+ was called on +object+.
       #
       # Public because every wrapper calls it, from the module it makes; a game's code does not.
       def self.report_call(object, name)
+        report_to(Thread.current.thread_variable_get(WATCH), object, name)
+      end
+
+      # The same for a call made through +method+, a Method or an UnboundMethod: it asks which
+      # object and name only where a watch is set, as most calls are made with none. +receiver+ is
+      # the object an UnboundMethod is bound to, and nil for a Method, which knows its own.
+      def self.report_method_call(method, receiver = nil)
         watch = Thread.current.thread_variable_get(WATCH)
         return unless watch
 
-        # The watch asks questions of the object and its class, and some of those are calls that
-        # report too. It is off while it runs, so it does not report itself.
+        report_to(watch, receiver || method.receiver, method.original_name)
+      end
+
+      # Calls +watch+ with the object and the name, with the watch off while it runs.
+      #
+      # The watch asks questions of the object and its class, and some of those are calls that
+      # report too. It is off while it runs, so it does not report itself.
+      def self.report_to(watch, object, name)
+        return unless watch
+
         Thread.current.thread_variable_set(WATCH, nil)
         begin
           watch.call(object, name)
@@ -78,10 +98,11 @@ module VBlank
         # made? A call of that method would not reach a wrapper.
         def methods_added? = UnseenHook.names_answered_by(@singleton) != @names
 
-        # Takes the wrappers off. The module stays in the singleton class, with nothing in it.
+        # Takes the wrappers off, but the ones in NEVER_REMOVED. The module stays in the singleton
+        # class, and is filled again by the next hook on the object.
         def release
-          @wrappers.instance_methods(false).each { |name| @wrappers.module_exec(name) { |each| remove_method(each) } }
-          @wrappers.private_instance_methods(false).each { |name| @wrappers.module_exec(name) { |each| remove_method(each) } }
+          names = @wrappers.instance_methods(false) + @wrappers.private_instance_methods(false)
+          (names - NEVER_REMOVED).each { |name| @wrappers.module_exec(name) { |each| remove_method(each) } }
         end
       end
 
@@ -93,8 +114,8 @@ module VBlank
 
         singleton = class << object; self; end
         names = names_answered_by(singleton)
-        wrappers = wrappers_module(singleton, &mover)
-        singleton.prepend(wrappers)
+        wrappers = wrappers_of(object, singleton)
+        fill(wrappers, singleton, &mover)
         Hook.new(object, singleton, wrappers, names)
       rescue FrozenError, TypeError, SyntaxError
         nil
@@ -105,7 +126,16 @@ module VBlank
         (singleton.instance_methods + singleton.private_instance_methods).uniq.sort
       end
 
-      # A module with a wrapper for each method of +singleton+ the block says is a mover, as public,
+      # The module of wrappers on +object+, made and prepended to +singleton+ the first time, so the
+      # singleton class's ancestors do not grow with each hook. Kept for each Ractor, by object, and
+      # let go with the object.
+      def self.wrappers_of(object, singleton)
+        kept = (Ractor.current[:vblank_unseen_hook_modules] ||= ObjectSpace::WeakMap.new)
+        kept[object] ||= Module.new.tap { |wrappers| singleton.prepend(wrappers) }
+      end
+
+      # Defines in +wrappers+ a wrapper for each method of +singleton+ the block says is a mover, as
+      # public,
       # protected or private as the method is. A wrapper tells the watch the name the method was
       # first written with, so an `alias` is the method it was made from.
       #
@@ -116,13 +146,13 @@ module VBlank
       #
       # The wrappers are written out as text, not made with define_method: `...` forwards a block, a
       # keyword or a splat as it came, and a method made from a block cannot.
-      def self.wrappers_module(singleton)
-        wrappers = Module.new
+      def self.fill(wrappers, singleton)
         private_names = singleton.private_instance_methods
         protected_names = singleton.protected_instance_methods
         (names_answered_by(singleton) - NEVER_WRAPPED).each do |name|
           method = singleton.instance_method(name)
           next if private_names.include?(name) && [Kernel, Object].include?(method.owner)
+          next if wrappers.method_defined?(name, false) || wrappers.private_method_defined?(name, false)
           next unless yield(name)
 
           wrappers.module_eval(<<~RUBY, __FILE__, __LINE__ + 1)
@@ -134,7 +164,6 @@ module VBlank
           wrappers.module_exec(name) { |each| private each } if private_names.include?(name)
           wrappers.module_exec(name) { |each| protected each } if protected_names.include?(name)
         end
-        wrappers
       end
 
       # Calls of a method made through a Method skip the lookup a wrapper is found by, so a Method
@@ -146,7 +175,7 @@ module VBlank
           # from another Ractor.
           class_eval(<<~RUBY, __FILE__, __LINE__ + 1)
             def #{name}(...)
-              ::VBlank::RubyCompiler::UnseenHook.report_call(receiver, original_name)
+              ::VBlank::RubyCompiler::UnseenHook.report_method_call(self)
               super
             end
           RUBY
@@ -158,7 +187,7 @@ module VBlank
       # and a call of that is MethodCalls'.
       module UnboundMethodCalls
         def bind_call(receiver, ...)
-          ::VBlank::RubyCompiler::UnseenHook.report_call(receiver, original_name)
+          ::VBlank::RubyCompiler::UnseenHook.report_method_call(self, receiver)
           super
         end
       end

@@ -55,6 +55,7 @@ module VBlank
 
       # The methods that only read an object, which setup may ask of one whose state no Ruby method shows.
       READING = %i[inspect to_s == != ! eql? equal? hash class frozen? respond_to? respond_to_missing? is_a? kind_of? instance_of? nil? object_id
+                   instance_variables instance_variable_get instance_variable_defined?
                    __id__].freeze
 
       # The methods that walk an Enumerator one value at a time, keeping a position inside it.

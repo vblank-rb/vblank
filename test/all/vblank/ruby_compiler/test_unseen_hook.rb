@@ -85,6 +85,19 @@ class TestUnseenHook < Minitest::Test
     assert_empty called_on(counter) { counter.bump }
   end
 
+  def test_hooking_again_after_a_release_does_not_grow_the_ancestors
+    counter = Counter.new
+    Hook.hook(counter) { true }.release
+    before = counter.singleton_class.ancestors.size
+    hook = Hook.hook(counter) { true }
+
+    assert_equal before, counter.singleton_class.ancestors.size
+    assert_equal %i[bump], called_on(counter) { counter.bump }
+    hook.release
+
+    assert_empty called_on(counter) { counter.bump }
+  end
+
   def test_what_cannot_take_a_hook_gives_nil
     assert_nil Hook.hook(Bare.new) { true }
     assert_nil Hook.hook(Counter.new.freeze) { true }
