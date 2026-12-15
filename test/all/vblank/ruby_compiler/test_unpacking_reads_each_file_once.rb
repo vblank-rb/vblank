@@ -40,6 +40,9 @@ class TestUnpackingReadsEachFileOnce < Minitest::Test
   include RubyAnswers
   include MadeUpOriginal
 
+  # The most parses of any file the walk may make: one for each file the routine's objects are
+  # defined in, with room for a file read before the count starts. A parse for each line asked
+  # would be far above it (the count was 14 before files were parsed once).
   FILES_THE_WALK_READS = 6
 
   def test_a_file_the_routine_walks_is_parsed_once
