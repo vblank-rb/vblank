@@ -397,6 +397,9 @@ module VBlank
         return game_method(found, receiver, positional, keywords, block) if game_method?(found)
         return declaration(name, block, frame) if receiver.object.equal?(@builder) && !ruby_own?(found)
 
+        pack_lookup = found.owner == DSL::DataPack && name == :[]
+        return pack_slot_lookup(name, positional, keywords, block) if pack_lookup
+
         field = member_field(found, name)
         return core_call(found, receiver, name, positional, keywords, block, frame) unless field
 
@@ -411,6 +414,15 @@ module VBlank
         Kernel.instance_method(:method).bind_call(receiver.object, name).unbind
       rescue NameError, TypeError
         disallow!("calls `#{name}`, which this reading cannot follow to a method")
+      end
+
+      # `pack[:name]`, a data pack asked for the slot it declared under that name: a fixed handle
+      # the build knows, as a verb that declares something is. It changes nothing and reads
+      # nothing the game changes.
+      def pack_slot_lookup(name, positional, keywords, block)
+        keywords.empty? && block.nil? && positional.one? && plain?(positional.first) or
+          disallow!("calls `#{name}` of a data pack with what it cannot read")
+        of(DSL::PackSlot)
       end
 
       def game_method?(found)
