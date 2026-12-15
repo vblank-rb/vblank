@@ -54,6 +54,10 @@ module VBlank
         return with_slot_number_taken(value) if value.is_a?(Kinds::Made) && value.in_room?
         return with_base_taken(value) if value.is_a?(PooledArray)
         return value unless played?(value)
+        # A variable of a format routine's own is an object to Ruby, as in a local:
+        # `item[place].store!(0)` changes the variable itself, so a copy of it is never what a use
+        # reads.
+        return value if UnpackingHandles.routine_variable?(value)
 
         # It waits for a use, so it is no number thrown away, though the line may leave before the
         # use.

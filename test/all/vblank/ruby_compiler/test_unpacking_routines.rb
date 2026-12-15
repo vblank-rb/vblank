@@ -135,6 +135,34 @@ module StoppedByKeptByte
   end
 end
 
+# A packed format of the port's own whose routine keeps four variables in an Array, sets each to 0
+# and then to a byte of the copy, and writes them all out: a 16-bit mask, then for each bit from the
+# top a new four-byte item where it is set or the last item again where it is clear.
+module MaskedFourByteItems
+  extend VBlank::Original::Packing::Format
+  unpacks :masked_four_byte_items
+
+  def self.routine(block)
+    at = block.variable(:at)
+    mask = block.variable(:mask)
+    item = Array.new(4) { |place| block.variable(:"item_#{place}") }
+
+    at.store!(block.from)
+    block.expect_size(64)
+    mask.store!(block.byte(at) | (block.byte(at + 1) << 8))
+    at.increase!(2)
+    4.times { |place| item[place].store!(0) }
+    block.repeat(16) do
+      if (mask & 0x8000) != 0
+        4.times { |place| item[place].store!(block.byte(at + place)) }
+        at.increase!(4)
+      end
+      4.times { |place| block.write(item[place]) }
+      mask.store!(mask << 1)
+    end
+  end
+end
+
 # A method a routine calls, which the routine's walk reads from its tree.
 module Doubling
   def self.doubled(byte) = byte * 2
@@ -253,6 +281,36 @@ class TestUnpackingRoutines < Minitest::Test
       end
 
       assert_equal 3, player[:last]
+    end
+  end
+
+  # The routine's Array holds variables, objects to Ruby: `item[place].store!` changes the variable
+  # it names, and the write after it reads that variable. The build used to keep a copy of each
+  # variable when the Array was asked a question, and store into the copy, which stopped the build
+  # as a copy written more than once.
+  def test_variables_held_in_an_array_are_stored_to_and_written_out_as_they_are
+    Dir.mktmpdir do |folder|
+      bytes = [0x01, 0x80, 1, 2, 3, 4, 5, 6, 7, 8].pack("C*")
+      from = copy_of(folder, bytes)
+      _packs, player = packs_and_player do
+        pack = data_pack(from: from, version: "1", formats: [MaskedFourByteItems]) do |slots|
+          slots.numbers :out, count: 64, width: :byte, signed: false
+          slots.fill_from_copy { |copy, given| copy.unpack_masked_four_byte_items at: 0, into: given[:out] }
+        end
+        out = table :out, pack[:out]
+        first = 0
+        fifteenth = 0
+        last = 0
+        game_loop do
+          first = out[0]
+          fifteenth = out[58]
+          last = out[63]
+        end
+      end
+
+      assert_equal 1, player[:first]
+      assert_equal 3, player[:fifteenth], "the first item again, clear bits repeat it"
+      assert_equal 8, player[:last], "the second item, where the last bit is set"
     end
   end
 
