@@ -79,6 +79,7 @@ module VBlank
             @next = FIRST
             @last = LAST
             @next_scratchpad = SCRATCHPAD_FIRST
+            @held_scratchpad = 0
             @places = {}
             @claims = []
             @scratchpad_claims = []
@@ -111,15 +112,22 @@ module VBlank
             end
           end
 
+          # +bytes+ of the scratchpad kept for places asked later with +from_held+, the numbers the
+          # code reads most (Lowering#face_number_places): every other place stops short of them.
+          def hold_scratchpad(bytes)
+            @held_scratchpad = bytes
+          end
+
           # +bytes+ for +name+ in the scratchpad while it has room, and in the region (#reserve) once it
-          # has not. +leaving+ bytes at its end are left for what is placed later (a routine's own
-          # numbers the code reads most, Lowering#face_numbers_bytes): asked with +leaving+, a place
-          # that would reach into them goes in the region instead.
-          def reserve_scratchpad(name, bytes, leaving: 0, kind: :framework, subject: nil)
+          # has not. The room held (#hold_scratchpad) is given only to a place asked +from_held+,
+          # which takes its bytes out of what is still held.
+          def reserve_scratchpad(name, bytes, from_held: false, kind: :framework, subject: nil)
             @places.fetch(name) do
               size = (bytes + 3) & ~3
-              next reserve(name, bytes, kind: kind, subject: subject) if @next_scratchpad + size > SCRATCHPAD_LAST - leaving
+              held = from_held ? 0 : @held_scratchpad
+              next reserve(name, bytes, kind: kind, subject: subject) if @next_scratchpad + size > SCRATCHPAD_LAST - held
 
+              @held_scratchpad = [@held_scratchpad - size, 0].max if from_held
               @scratchpad_claims << MemoryClaim.new(name: name, bytes: size, kind: kind, subject: subject)
               @places[name] = @next_scratchpad.tap { @next_scratchpad += size }
             end

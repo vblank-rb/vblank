@@ -250,6 +250,7 @@ module VBlank
             refuse_unmade_parts!
             refuse_unmade_picture!
             assign_planes
+            @memory.hold_scratchpad(face_number_places.size * 4)
             place_variables(Reach.variables(@program) | loop_variables)
             @declared_lists.each_value do |node|
               width = LoweringPlan::SLOT_BYTES.fetch(node.width)
@@ -334,10 +335,8 @@ module VBlank
             place_with_sharing(names, ->(_name) { 4 }) do |own, shared|
               given = names_in_steps
               named, unnamed = most_read_first(own, shared).partition { |name| given.include?(name) }
-              held = face_numbers_bytes
               named.each do |name|
-                @variables[name] = @memory.reserve_scratchpad("the variable #{name.inspect}", 4, leaving: held,
-                                                                                              kind: :variable, subject: name)
+                @variables[name] = @memory.reserve_scratchpad("the variable #{name.inspect}", 4, kind: :variable, subject: name)
               end
               unnamed.each do |name|
                 @variables[name] = @memory.reserve("the variable #{name.inspect}", 4, kind: :variable, subject: name)
@@ -355,26 +354,41 @@ module VBlank
             names.each_with_index.sort_by { |name, at| [-reads[name], at] }.map(&:first)
           end
 
-          # The scratchpad the variables and lists leave for the numbers a place's face drawing keeps of
-          # its own (IR::PlaceDrawing#face_routine): its loops' turns and counts (ControlFlow#emit_repeat),
-          # a word each (#repeat_numbers_bytes). The routine runs once a face, so those are read about a
-          # thousand times a pass, more than any variable, and a game of many variables would otherwise
-          # leave them in main RAM, which has no cache. The routine is written before the game's other
-          # routines keep any number of their own, so it takes this room first.
-          def face_numbers_bytes
-            @face_numbers_bytes ||= begin
-              routines = @program.walk.select { |node| node.kind == :func && face_drawing_routine?(node.name) }
+          # The numbers a place's face drawing keeps of its own (IR::PlaceDrawing#face_routine), its
+          # loops' turns and counts (ControlFlow#emit_repeat), by name (#repeat_number_places). The
+          # routine runs once a face, so those are read about a thousand times a pass, more than any
+          # variable, and main RAM has no cache. So a word of the scratchpad is held for each before
+          # anything else is placed (Memory#hold_scratchpad), and only they are given it
+          # (#keep_turn_number): the game's variables and lists, and the numbers its scenes, timers
+          # and other routines keep, are all placed, or written, before or around that routine.
+          def face_number_places
+            @face_number_places ||= begin
+              routines = @called.select { |name| face_drawing_routine?(name) }.map { |name| @funcs.fetch(name) }
               loops = routines.flat_map { |routine| routine.walk.select { |step| step.kind == :repeat } }
-              loops.flat_map { |step| repeat_number_places(step) }.uniq.size * 4
+              loops.flat_map { |step| repeat_number_places(step) }.to_set
             end
+          end
+
+          # SharedPlaces#keep_turn_number, a place the face drawing takes (#face_number_places)
+          # given from the room held for it, whichever loop sharing it is written first.
+          def keep_turn_number(node, what)
+            @keeping_face_number = face_number_places.include?([repeat_owner(node), what])
+            super
+          ensure
+            @keeping_face_number = false
+          end
+
+          # Whose places the repeat +node+ keeps: its own, or those it shares (SharedPlaces).
+          def repeat_owner(node)
+            place = shared_loop_places[node]
+            place ? [:shared, place] : [:own, node.object_id]
           end
 
           # A name for each place of its own a repeat keeps (ControlFlow#emit_repeat): its turn,
           # unless the loop counts in the game's own variable, and its count, unless that is written
           # in the program. Loops that share their places (SharedPlaces) give the same names.
           def repeat_number_places(node)
-            place = shared_loop_places[node]
-            owner = place ? [:shared, place] : [:own, node.object_id]
+            owner = repeat_owner(node)
             whats = []
             whats << :index unless loop_form.counts_in_index?(node)
             whats << :count unless folded(node.count)
@@ -489,7 +503,8 @@ module VBlank
           # are kept in one place.
           def keep_local(what, start: 0, label: nil)
             name = DerivedNames.local_number_name(@routine, what, @locals.length + 1)
-            @locals[name] = @memory.reserve_scratchpad(label || "the game's number #{name}", 4)
+            @locals[name] = @memory.reserve_scratchpad(label || "the game's number #{name}", 4,
+                                                       from_held: @keeping_face_number)
             @starts << [@locals[name], start] unless start.zero?
             record_call_number(name, what)
             name
@@ -1242,7 +1257,7 @@ module VBlank
             end
 
             @scratchpad_list_bytes += bytes
-            @memory.reserve_scratchpad(label, bytes, leaving: face_numbers_bytes, kind: owner.kind, subject: owner.subject)
+            @memory.reserve_scratchpad(label, bytes, kind: owner.kind, subject: owner.subject)
           end
 
           # The lists the program names only where it makes them and where it reads or writes a slot
