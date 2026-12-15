@@ -3244,13 +3244,27 @@ module VBlank
     # Is +name+ a copy noted by #note_single_write? An internal hook of the sprite verbs.
     public def single_write?(name) = !@single_write_names.nil? && @single_write_names.include?(name)
 
+    # Says the statement +reset+ gives a copy noted by #note_single_write its starting number
+    # before the write the copy is made for, so #refuse_repeat_write_to_single_write! leaves it
+    # out. An internal hook of a light's shape (#start_own_variables_every_row).
+    public def note_not_a_second_write(reset)
+      (@resets_before_single_write ||= {}.compare_by_identity)[reset] = true
+    end
+
     # Raises where a copy noted by #note_single_write is written more than once in the finished
     # program, however the second write got into the tree.
     def refuse_repeat_write_to_single_write!
       return if @single_write_names.nil? || @single_write_names.empty?
 
+      # A node the walk reaches by more than one route counts once. A light shape's reset of the
+      # copy (#note_not_a_second_write) is not counted: it puts the number back before the
+      # shape's own write, and no read comes between them.
       writes = Hash.new(0)
-      @program.walk { |node| IR::Movement.written_by(node).each { |name| writes[name] += 1 } }
+      @program.walk.uniq(&:object_id).each do |node|
+        next if @resets_before_single_write&.key?(node)
+
+        IR::Movement.written_by(node).each { |name| writes[name] += 1 }
+      end
       twice = @single_write_names.select { |name| writes[name] > 1 }
       return if twice.empty?
 

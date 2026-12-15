@@ -1384,6 +1384,7 @@ module VBlank
         own.reverse_each do |name|
           start = @boot_inits.find { |node| node.kind == :set && node.var == name }&.value
           reset = Build.set(name, start ? start.copy : Build.int(0))
+          note_not_a_second_write(reset) if single_write?(name)
           shade.children.unshift(reset)
           reset.parent = shade
         end
