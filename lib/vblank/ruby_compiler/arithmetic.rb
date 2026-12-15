@@ -474,11 +474,37 @@ module VBlank
         divisor.bit_length - 1
       end
 
+      # The range +node+ stays in, where it is plain to see from the node alone: a number written
+      # in the game; a mask of one (`n & 7`), from 0 to the mask; and a sum of two such, where it
+      # does not wrap past a signed 32-bit number. Nil where not known. A divisor whose range is
+      # all above 0 is never 0, so it needs no test (#stop_on_zero).
+      def known_range(node)
+        case node.kind
+        when :int then node.value..node.value
+        when :binop then known_range_of_binop(node)
+        end
+      end
+
+      def known_range_of_binop(node)
+        case node.op
+        when :&
+          mask = [node.lhs, node.rhs].find { |side| side.kind == :int && side.value >= 0 }
+          mask && (0..mask.value)
+        when :+
+          sides = [known_range(node.lhs), known_range(node.rhs)]
+          return nil unless sides.all?
+
+          sum = (sides.sum(&:begin))..(sides.sum(&:end))
+          sum if sum.begin >= -(2**31) && sum.end < 2**31
+        end
+      end
+
       # The stop Ruby's ZeroDivisionError is, where +divisor+ is 0 or may be.
       def stop_on_zero(builder, divisor, place)
         message = "#{place}: divided by 0 (ZeroDivisionError)"
         builder.stop_here!(message) if divisor.is_a?(Integer) && divisor.zero?
         return unless divisor.is_a?(DSL::Value)
+        return if (range = known_range(divisor.node)) && range.begin.positive?
 
         (divisor == 0).record_branch { builder.record_stop(message) } # rubocop:disable Style/NumericPredicate -- the game's test
       end

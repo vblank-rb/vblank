@@ -834,6 +834,35 @@ class TestSNESPicture < Minitest::Test
     end
   end
 
+  # The number a bend's block reads, kept in an object the game hands its scenes.
+  class BendPhase
+    attr_accessor :n
+
+    def initialize = @n = 0
+  end
+
+  # A scene that bends its background: `scroll_each_row` in `initialize` belongs to this scene.
+  class BentAwayScene < VBlank::Scene
+    def initialize(map, ripple, phase)
+      super()
+      background(:one, tiles: :set, map: map).scroll_each_row do |row|
+        ripple[(((row * row) / 7) + ((row * 5) / 3) + (row % 7) - phase.n) % 16] +
+          ((row * row * 3) / ((phase.n & 7) + 3)) + (row % 5)
+      end
+    end
+
+    def update; end
+  end
+
+  class PlainAwayScene < VBlank::Scene
+    def initialize(map)
+      super()
+      background :two, tiles: :set, map: map
+    end
+
+    def update; end
+  end
+
   # All 224 rows of a block reading a table can take more than a frame, so a scene that does not
   # show it must not pay for them. The game keeps up on the other screen.
   def test_a_bend_takes_no_frame_while_its_scene_is_away
@@ -842,20 +871,17 @@ class TestSNESPicture < Minitest::Test
       image(:bars, "." => :blue, "#" => :white) { "##......\n" * 8 }
       tiles :set, "#" => :bars
       map = Array.new(32) { "#" * 32 }
-      ripple = table :ripple, (0...16).map { |i| i * 2 }
-      phase = 0
-      scene(:bent) do
-        background(:one, tiles: :set, map: map).scroll_each_row do |row|
-          ripple[(((row * row) / 7) + ((row * 5) / 3) + (row % 7) - phase) % 16] + ((row * row * 3) / (phase + 3)) + (row % 5)
-        end
-      end
-      scene(:plain) { background :two, tiles: :set, map: map }
-      state = var :state, 1
+      ripple = (0...16).map { |i| i * 2 }
+      phase = BendPhase.new
+      bent = scene BentAwayScene, map, ripple, phase
+      plain = scene PlainAwayScene, map
+      room = 1
       shown = 0
       game_loop do
-        phase += 1
+        phase.n += 1
         shown = frames_since_power_on
-        call({ 0 => :bent, 1 => :plain }, number: :state)
+        room = 0 if phase.n > 1000
+        room.zero? ? bent.update : plain.update
       end
     end
     run = SNES::HeadlessRun.new.run(program, frames: 20)
