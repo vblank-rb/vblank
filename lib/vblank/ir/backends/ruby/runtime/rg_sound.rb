@@ -327,11 +327,16 @@ def rg_sound_hear_only(voice)
   @rg_heard_only = voice
 end
 
-# Whether a voice is heard from the left speaker and from the right this frame: every voice is
-# heard unless the game hears only one (rg_sound_hear_only), from the sides its pan sets.
+# Which speakers a voice is heard from this frame, as RG_HEARD_LEFT and RG_HEARD_RIGHT added up (0
+# for neither): every voice is heard unless the game hears only one (rg_sound_hear_only), from the
+# sides its pan sets. Numbers and not a pair of booleans, so asking makes no object.
+RG_HEARD_LEFT = 1
+RG_HEARD_RIGHT = 2
 def rg_speakers_of(voice)
-  heard = @rg_heard_only == 0 || @rg_heard_only == voice
-  [heard && @rg_sides[voice] != RG_PAN_RIGHT, heard && @rg_sides[voice] != RG_PAN_LEFT]
+  return 0 unless @rg_heard_only == 0 || @rg_heard_only == voice
+
+  side = @rg_sides[voice]
+  (side == RG_PAN_RIGHT ? 0 : RG_HEARD_LEFT) | (side == RG_PAN_LEFT ? 0 : RG_HEARD_RIGHT)
 end
 
 # The sound of the frame that has just been played, as two Arrays of samples, the left speaker's
@@ -358,15 +363,25 @@ def rg_sound_render_frame
   mixed_shift = rg_hook_mixed_sample_shift
   main_volume = rg_main_volume # asked once a frame, never once a sample
   squares = @rg_squares
-  sounding = []
+  # The squares that sound and, at the same place in the second Array, the speakers each is heard
+  # from: the same two Arrays every frame, emptied and filled again.
+  sounding = (@rg_sounding_squares ||= []).clear
+  sounding_speakers = (@rg_sounding_speakers ||= []).clear
   squares.each_with_index do |square, at|
-    sounding << [square, *rg_speakers_of(at + 1)] unless square.wave_ticks == 0 || square.loudness.stays_silent?
+    next if square.wave_ticks == 0 || square.loudness.stays_silent?
+
+    sounding << square
+    sounding_speakers << rg_speakers_of(at + 1)
   end
   wave_sounds = @rg_wave.wave_ticks != 0
-  wave_to_left, wave_to_right = rg_speakers_of(RG_WAVE_VOICE)
+  wave_speakers = rg_speakers_of(RG_WAVE_VOICE)
+  wave_to_left = wave_speakers & RG_HEARD_LEFT != 0
+  wave_to_right = wave_speakers & RG_HEARD_RIGHT != 0
   hiss = @rg_hiss
   noise_sounds = hiss.step_ticks != 0 && !hiss.loudness.stays_silent?
-  noise_to_left, noise_to_right = rg_speakers_of(RG_NOISE_VOICE)
+  noise_speakers = rg_speakers_of(RG_NOISE_VOICE)
+  noise_to_left = noise_speakers & RG_HEARD_LEFT != 0
+  noise_to_right = noise_speakers & RG_HEARD_RIGHT != 0
   frame = rg_sound_frame_buffers(count)
   left, right = frame
   i = 0
@@ -378,10 +393,10 @@ def rg_sound_render_frame
     on_left = on_right = 0
     s = 0
     while s < sounding.length
-      square, to_left, to_right = sounding[s]
-      sample = rg_square_sample(square)
-      on_left += sample if to_left
-      on_right += sample if to_right
+      sample = rg_square_sample(sounding[s])
+      speakers = sounding_speakers[s]
+      on_left += sample if speakers & RG_HEARD_LEFT != 0
+      on_right += sample if speakers & RG_HEARD_RIGHT != 0
       s += 1
     end
     if wave_sounds

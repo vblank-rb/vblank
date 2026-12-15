@@ -32,6 +32,20 @@ class TestRubyAllocations < Minitest::Test
     end
   end)
 
+  # A game that holds a long tune on the console's own voices, picture unchanged.
+  TUNE = Ractor.make_shareable(VBlank.game("BORDERT", consoles: %i[gbc gba],
+                                              variants: { gba: :color_screen }) do
+    screen :bitmap
+    enable_sound
+    song :tune do
+      tempo 60
+      voice(:lead) { note :C4, :whole }
+      voice(:bass) { note :C3, :whole }
+    end
+    play_song :tune
+    game_loop { clear_screen :black }
+  end)
+
   # A player that plays +frames+ frames, with the picture and the sound wanted, and notes what the
   # process had made, and when, at the end of each.
   class CountingPlayer
@@ -95,5 +109,14 @@ class TestRubyAllocations < Minitest::Test
 
     assert_fewer_objects_than 200, result
     assert_operator result.bytes, :<, 400_000, "bytes taken a frame"
+  end
+
+  # The sound of a frame is worked out with no Array of its own: which voices sound and from which
+  # speaker is kept in numbers.
+  def test_a_frame_of_a_tune_makes_almost_nothing
+    result = measured(TUNE)
+
+    assert_fewer_objects_than 8, result
+    assert_operator result.bytes, :<, 1024, "bytes taken a frame"
   end
 end
