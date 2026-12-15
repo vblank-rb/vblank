@@ -36,6 +36,10 @@ module VBlank
         def measured_by_default? = unmeasured_builds.nil?
       end
 
+      # The most builds (#evaluated) each Ractor keeps cached, over every game it builds: one build
+      # is one game with one console, variant and set of settings.
+      MOST_CACHED_BUILDS_PER_RACTOR = 8
+
       # +options+ is how the game is built (see {Options}), as the game set it.
       attr_reader :title, :code, :maker, :options
 
@@ -143,8 +147,11 @@ module VBlank
       # game's block is the slowest thing in a build, since it is where the art and the levels
       # are read off disk, and a test or a tool asks more than once. Every consumer in the
       # library treats the tree as read-only and the one that rewrites one (see
-      # {Analyzer#boot_into}) already answers a copy, so there is one tree and everybody
-      # shares it.
+      # {Analyzer#boot_into}) already answers a copy, so everybody who asks shares one tree.
+      #
+      # That lasts while the build is cached: each Ractor keeps its latest
+      # MOST_CACHED_BUILDS_PER_RACTOR, over every game. A build asked for again after that runs
+      # the block again and gives a new tree.
       #
       # The game's own progress reporting is OFF here, deliberately: this path is a test or
       # a tool asking what the game is, and nobody is watching a tree being built. A person
@@ -450,11 +457,14 @@ module VBlank
       # Remembered per core rather than on the handle, because the handle is frozen so that
       # it can cross to another core at all. Each core that asks runs the block once and
       # keeps the answer; running a block is cheap next to lowering it, and a core that
-      # never asks pays nothing.
+      # never asks pays nothing. The latest MOST_CACHED_BUILDS_PER_RACTOR answers are kept: each
+      # holds its whole build, and a test run makes a game for every test.
       def evaluated(settings, console, variant, for_computer: false)
         seen = (Ractor.current[:vblank_evaluated_games] ||= {})
         key = [self, settings, console, variant, for_computer]
-        kept = seen[key] ||= begin
+        # Taken out and put back, so a Hash, which keeps the order entries went in, has the one
+        # asked for longest ago first.
+        kept = seen.delete(key) || begin
           EvaluatedGame.new(@block, options: @options.with(console: console, variant: variant, consoles: @consoles,
                                                            for_computer: for_computer),
                                     settings: settings, screen_as_asked: for_computer)
@@ -464,6 +474,8 @@ module VBlank
           # game again to meet it.
           FailedBuild.new(e)
         end
+        seen[key] = kept
+        seen.shift while seen.size > MOST_CACHED_BUILDS_PER_RACTOR
         raise kept.error if kept.is_a?(FailedBuild)
 
         kept
