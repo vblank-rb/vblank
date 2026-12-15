@@ -839,6 +839,7 @@ module VBlank
         name = @ruby_compiler_hoisted_shapes[shape]
         if name.nil? || answer_names_any?(answer, own) || routine_writes_held_local?(name)
           name = :"#{hint}_#{@ruby_compiler_hoisted.size + 1}"
+          @unique_names << name # numbered by the routines made before it (Original::PartPrograms)
           @ruby_compiler_hoisted[name] = own
           @ruby_compiler_hoisted_shapes[shape] ||= name
           @container_stack.first.add_child(IR::Build.func(name, *body))

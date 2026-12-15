@@ -1,0 +1,97 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "tmpdir"
+require "ruby_answers"
+require "made_up_original"
+
+# A long method of the game's that two parts of an unpacking call is made a routine of its own
+# for each part. The compiler numbers each routine after those made before it, and a part built
+# alone starts counting again, so the names differ by the count alone. The two are the same
+# program, so the part is no part built apart (PartPrograms#refuse_part_built_apart!).
+module HoistedParts
+  class LongLoad
+    def initialize(copy, into, at)
+      @copy = copy
+      @into = into
+      @at = at
+    end
+
+    def fill
+      @into[0] = @copy.byte(@at)
+      @into[1] = @copy.byte(@at + 1)
+      @into[2] = @copy.byte(@at + 2)
+      @into[3] = @copy.byte(@at + 3)
+      @into[4] = @copy.byte(@at + 4)
+      @into[5] = @copy.byte(@at + 5)
+      @into[6] = @copy.byte(@at + 6)
+      @into[7] = @copy.byte(@at + 7)
+      more
+    end
+
+    def more
+      @into[8] = @copy.byte(@at + 8)
+      @into[9] = @copy.byte(@at + 9)
+      @into[10] = @copy.byte(@at + 10)
+      @into[11] = @copy.byte(@at + 11)
+      @into[12] = @copy.byte(@at + 12)
+      @into[13] = @copy.byte(@at + 13)
+      @into[14] = @copy.byte(@at + 14)
+      @into[15] = @copy.byte(@at + 15)
+      @into[16] = @copy.byte(@at + 16)
+      @into[17] = @copy.byte(@at + 17)
+      @into[18] = @copy.byte(@at + 18)
+      @into[19] = @copy.byte(@at + 19)
+      @into[20] = @copy.byte(@at + 20)
+      @into[21] = @copy.byte(@at + 21)
+      @into[22] = @copy.byte(@at + 22)
+      @into[23] = @copy.byte(@at + 23)
+      @into[24] = @copy.byte(@at + 24)
+      @into[25] = @copy.byte(@at + 25)
+      @into[26] = @copy.byte(@at + 26)
+      @into[27] = @copy.byte(@at + 27)
+      @into[28] = @copy.byte(@at + 28)
+      @into[29] = @copy.byte(@at + 29)
+      @into[30] = @copy.byte(@at + 30)
+      @into[31] = @copy.byte(@at + 31)
+      @into[32] = @copy.byte(@at + 32)
+      @into[33] = @copy.byte(@at + 33)
+      @into[34] = @copy.byte(@at + 34)
+      @into[35] = @copy.byte(@at + 35)
+      @into[36] = @copy.byte(@at + 36)
+      @into[37] = @copy.byte(@at + 37)
+      @into[38] = @copy.byte(@at + 38)
+      @into[39] = @copy.byte(@at + 39)
+      @into[40] = @copy.byte(@at + 40)
+      @into[41] = @copy.byte(@at + 41)
+      @into[42] = @copy.byte(@at + 42)
+      @into[43] = @copy.byte(@at + 43)
+    end
+  end
+end
+
+class TestUnpackingPartsHoistedRoutines < Minitest::Test
+  include RubyAnswers
+  include MadeUpOriginal
+
+  def test_two_parts_calling_one_long_method_are_no_parts_built_apart
+    Dir.mktmpdir do |folder|
+      from = original(folder)
+      game = proc do
+        pack = data_pack(from: from, version: "1") do |slots|
+          slots.numbers :first, count: 44, width: :byte, signed: false
+          slots.numbers :second, count: 44, width: :byte, signed: false
+          slots.fill_from_copy(:first) { |copy, into| HoistedParts::LongLoad.new(copy, into[:first], 0).fill }
+          slots.fill_from_copy(:second) { |copy, into| HoistedParts::LongLoad.new(copy, into[:second], 1).fill }
+        end
+        pack.unpacking_parts
+        first = table :first, pack[:first]
+        seen = 0
+        game_loop { seen = first[0] }
+      end
+      built = VBlank::Cartridge::EvaluatedGame.new(game_block_for(:compiled, game))
+
+      assert_kind_of String, built.made_data_pack_file
+    end
+  end
+end
