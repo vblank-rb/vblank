@@ -99,12 +99,12 @@ module VBlank
       # number reads the same twice: a scanline, a timer or the clock can move between two reads.
       def self.remainder_taken_off?(node)
         rest = node.rhs
-        read_twice_the_same?(node.lhs) && rest.is_a?(Node) && rest.kind == :binop &&
+        stable_read?(node.lhs) && rest.is_a?(Node) && rest.kind == :binop &&
           rest.op == :% && known_integer(rest.rhs) == 2 && same_expression?(node.lhs, rest.lhs)
       end
 
       # Is +value+ a number or a variable, which two reads in one expression give the same answer?
-      def self.read_twice_the_same?(value)
+      def self.stable_read?(value)
         value.is_a?(Integer) || (value.is_a?(Node) && %i[int var_ref].include?(value.kind))
       end
 
@@ -124,7 +124,7 @@ module VBlank
       end
 
       private_class_method :of_node, :of_binop, :sum_parity, :product_parity,
-                           :remainder_taken_off?, :read_twice_the_same?, :same_expression?,
+                           :remainder_taken_off?, :stable_read?, :same_expression?,
                            :known_integer,
                            :of_kept_variable
     end
