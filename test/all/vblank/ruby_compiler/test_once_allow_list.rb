@@ -389,6 +389,14 @@ class TestOnceAllowList < Minitest::Test
     end
   end
 
+  def test_a_once_that_spreads_keywords_is_played
+    assert_played(/spreads its keywords/) do
+      box = AllowBox.new
+      options = { speed: 1 }
+      game_loop { once { box.keep(**options) } }
+    end
+  end
+
   def test_a_once_that_calls_a_private_method_is_played
     assert_played(/calls `hidden`, which is private/) do
       box = AllowBox.new
@@ -748,7 +756,6 @@ class TestOnceAllowList < Minitest::Test
       end
     end
   end
-
 
   def test_ordinary_writes_and_core_methods_on_plain_values_are_made_while_building
     game = proc do

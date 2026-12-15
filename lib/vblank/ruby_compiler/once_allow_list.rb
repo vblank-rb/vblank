@@ -376,6 +376,7 @@ module VBlank
         (node&.arguments || []).each do |argument|
           case argument
           when Prism::KeywordHashNode
+            argument.elements.any?(Prism::AssocSplatNode) and disallow!("spreads its keywords with `**`")
             # Keys that are not all Symbols are one Hash, handed as the last value.
             next positional << hash_literal(argument.elements, frame) unless argument.elements.all? { |pair| pair.key.is_a?(Prism::SymbolNode) }
 
