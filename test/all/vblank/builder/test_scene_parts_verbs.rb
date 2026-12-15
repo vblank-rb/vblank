@@ -174,6 +174,7 @@ class TestScenePartsVerbs < Minitest::Test
     pulled: -> { pulled(:a) },
     rumble: -> { rumble frames: 4 },
     save_data: -> { save_data(:slot) {} },
+    save_list: -> { save_list },
     saves_keep_everything: -> { saves_keep_everything },
     scene: -> { scene(:inner) {} },
     shake_screen: -> { shake_screen },
