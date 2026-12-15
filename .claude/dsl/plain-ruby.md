@@ -352,7 +352,7 @@ instance variables.
   answer what the files held. A block that builds a new Hash from one (`transform_keys`, `map`) is refused, saying to
   keep the Hash in a constant above the game verbs. At a key known while building, one made
   of words too (a step `[:make, 3]`), `[]` and `fetch` give whatever item is there, a Data or nil
-  among them, worked out while building. A frozen Array of records (Data, or
+  among them, worked out while building. A Hash made with a default block is read with `[]` alone (`KnownHashes#default_block_call`, `test_hash_default_block.rb`): a held key gives its item, an unheld key known while building runs the block as Ruby on a copy, and an unheld key the game works out picks between the held item and the block's value, walked with the store left out. That holds only where the block is one line, `h[k] = expr` or `expr`, with `expr` a number, flag, nil or Symbol worked out from `k` alone by operators and tests, never an object (`DefaultBlocks.function_of_key?`); any other block, and `size`, `keys`, `each`, `key?`, `fetch` and the rest that see stored keys, are refused naming the default block. A frozen Array of records (Data, or
   Structs frozen in setup, all of one class) that game code reads at a place it works out is a table
   for each field (`RubyCompiler::ArrayRecords`): `STATES[s].ticks` reads the `ticks` table alone, a
   field no line reads is no table, and the record is an object kept by value (`Kinds::Made`), so its
