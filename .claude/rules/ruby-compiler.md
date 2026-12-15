@@ -15,6 +15,9 @@ paths:
   handle can hold is known when the game is built, build it as a pick among those, with a small number or a flag
   kept beside it; a value's kind can be kept the same way. Refusing what can work, to save effort, is a fault, and
   so is a refusal that stands in for a silent wrong answer a fix would have avoided.
+- **Except a shape outside the VBlank way** (the operator, 2026-12-15; the way is written by the VBlank-way page):
+  it may be refused though a console could build it, but only by a refusal of its own that names the shape and
+  prints the VBlank way to write it, never the generic "not built yet". A shape that builds today stays built.
 - **A program without the feature builds the same bytes as before.** Costs are held in
   `test/lowering/gba/vblank/ruby_compiler/`.
 - **Run** the files the change touches, then `rake test:compiler` once. `ruby tools/compiler_faults.rb` plants known
