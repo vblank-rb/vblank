@@ -449,7 +449,7 @@ module VBlank
         attrs.each do |name, value|
           tokens << name
           if node_fields.include?(name) then add_operand_shape_to(value, tokens, &plain_data)
-          else tokens << plain_data.call(value)
+          else tokens << yield(value)
           end
         end
         tokens << :children << @children.size
@@ -645,7 +645,7 @@ module VBlank
         when Array
           tokens << :list << value.size
           value.each { |element| add_operand_shape_to(element, tokens, &plain_data) }
-        else tokens << plain_data.call(value)
+        else tokens << yield(value)
         end
       end
 
