@@ -47,6 +47,13 @@ module VBlank
         end
       end
 
+      # The answer +hidden+ (what #field_for gave) holds for +receiver+.
+      def answer_at(receiver, hidden)
+        return hidden.value if hidden.is_a?(Held)
+
+        Kernel.instance_method(:instance_variable_get).bind_call(receiver, hidden)
+      end
+
       # Takes every variable this table set off the objects that hold them.
       def remove_fields
         @fields.each do |receiver, table|

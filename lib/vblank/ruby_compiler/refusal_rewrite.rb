@@ -145,7 +145,7 @@ module VBlank
       # (Methods#kept_answer).
       def self.unchanging_call?(definition, file, receiver, call_node, places, caller_self)
         return false unless definition.is_a?(Prism::DefNode)
-        return false if changes_rest_parameter?(definition)
+        return false if changes_a_parameter?(definition)
 
         reads = reads_of(definition)
         name_constants(reads, definition, file, receiver)
@@ -159,19 +159,37 @@ module VBlank
         << push append concat pop shift unshift prepend insert delete delete_at clear replace fill
       ].freeze
 
-      # Does +definition+ change the Array its rest parameter (`*names`) holds?
-      def self.changes_rest_parameter?(definition)
-        rest = definition.parameters&.rest
-        return false unless rest.is_a?(Prism::RestParameterNode) && rest.name
+      INDEX_WRITES = [Prism::IndexOperatorWriteNode, Prism::IndexOrWriteNode, Prism::IndexAndWriteNode].freeze
+
+      # Does the method +definition+ change what a parameter holds: add to or remove from the Array
+      # it is given, or set an item of it (`slot[1] = 4`)? Such a method writes through its
+      # arguments.
+      def self.changes_a_parameter?(definition)
+        names = parameter_names_of(definition)
+        return false if names.empty?
 
         changes = false
         each_node(definition.body) do |inner|
-          next unless inner.is_a?(Prism::CallNode) && ARRAY_CHANGING_CALLS.include?(inner.name)
-
-          receiver = inner.receiver
-          changes ||= receiver.is_a?(Prism::LocalVariableReadNode) && receiver.name == rest.name
+          receiver = changed_receiver(inner)
+          changes ||= receiver.is_a?(Prism::LocalVariableReadNode) && names.include?(receiver.name)
         end
         changes
+      end
+
+      # The receiver of +node+ where it is a call that changes its receiver, else nil.
+      def self.changed_receiver(node)
+        return node.receiver if INDEX_WRITES.any? { |kind| node.is_a?(kind) }
+        return nil unless node.is_a?(Prism::CallNode)
+
+        node.receiver if ARRAY_CHANGING_CALLS.include?(node.name) || node.name == :[]=
+      end
+
+      def self.parameter_names_of(definition)
+        parameters = definition.parameters
+        return [] unless parameters
+
+        [*parameters.requireds, *parameters.optionals, parameters.rest, *parameters.posts, *parameters.keywords]
+          .filter_map { |parameter| parameter.name if parameter.respond_to?(:name) }
       end
 
       # Is +error+ a call of a verb that builds a collection? The first level's fix is then

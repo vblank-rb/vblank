@@ -333,25 +333,47 @@ module VBlank
       # as if setup had set it. NOT_KEPT where the proof does not reach this call, or the answer is
       # not a value a setup field holds.
       def kept_answer(node, receiver, method, arguments, keywords, errors)
-        proved = errors_proved?(node, receiver, method, arguments, errors) ||
-                 (@builder.walking_unpacking_routine? &&
-                  (errors.empty? || only_unbuilt_ruby?(errors)) &&
-                  call_unchanging?(node, receiver, method, arguments))
+        proved = errors_proved?(node, receiver, method, arguments, errors) || routine_call_proved?(node, receiver, method, arguments, errors)
         return NOT_KEPT unless proved
         return NOT_KEPT if receiver.frozen? || !keywords.empty?
 
         hidden = @builder.kept_calls.field_for(receiver, method.name, arguments) do
-          answer = Calls.apply(receiver, method.name, arguments, keywords)
-          holdable_answer?(answer) ? answer : NOT_KEPT
+          worked_out_without_recording(receiver, method, arguments, keywords)
         end
         return NOT_KEPT if hidden.nil?
-        return held_answer(node, hidden.value) if hidden.is_a?(KeptCalls::Held)
+
+        kept = @builder.kept_calls.answer_at(receiver, hidden)
+        return held_answer(node, Marshal.load(Marshal.dump(kept))) unless Ractor.shareable?(kept)
+        return held_answer(node, kept) if hidden.is_a?(KeptCalls::Held)
 
         field(node, receiver, hidden)
       end
 
-      # +answer+, which the kept calls table holds (KeptCalls::Held), reached by the line at +node+
-      # as an object setup made.
+      # What Ruby gives for the call, or NOT_KEPT where it is no value a setup field holds or the
+      # call recorded a statement (a helper that declares a table): Ruby ran it as it is, so the
+      # walk would not have made that statement, and it is taken back.
+      def worked_out_without_recording(receiver, method, arguments, keywords)
+        mark = @builder.undo_mark
+        answer = Calls.apply(receiver, method.name, arguments, keywords)
+        recorded = @builder.recorded_after(mark.statements)
+        return answer if (recorded.nil? || recorded.empty?) && holdable_answer?(answer)
+
+        @builder.undo_to(mark)
+        NOT_KEPT
+      end
+
+      # Is the call at +node+, in an unpacking routine, one whose answer is the same each time? Its
+      # arguments are plain values (a handle of the copy would give another answer for another
+      # copy, and a slot would be written), and its method sets nothing and reads nothing the game
+      # changes.
+      def routine_call_proved?(node, receiver, method, arguments, errors)
+        @builder.walking_unpacking_routine? && (errors.empty? || only_unbuilt_ruby?(errors)) &&
+          arguments.all? { |given| plain_kept_value?(given) } &&
+          call_unchanging?(node, receiver, method, arguments)
+      end
+
+      # +answer+, a copy of what the kept calls table holds or the one object it holds that nothing can
+      # change, reached by the line at +node+ as an object setup made.
       def held_answer(node, answer)
         @places.note_made(answer, [:kept_answer, place(node).to_s])
         answer
