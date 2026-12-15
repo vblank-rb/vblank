@@ -2250,9 +2250,29 @@ end
         nil
       end
 
+      # Is exactly one of the verb's arguments a Symbol the game works out, kept in a variable? A
+      # drawing verb given one takes it as a colour (#colour_of_state).
+      def colour_state_given?(arguments, keywords)
+        states = [*arguments, *keywords.values].grep(Kinds::State)
+        states.one? && states.first.handle.handle?
+      end
+
+      # A drawing verb given a colour the game picks as a Symbol: called
+      # once for each name the Symbol can hold, each in a test on the Symbol's number, as the build
+      # ends and every name is known (PerFrameVerbs#complete_colours_by_name).
+      def colour_of_state(node, name, arguments, keywords)
+        slot = arguments.index { |given| given.is_a?(Kinds::State) } || keywords.find { |_, given| given.is_a?(Kinds::State) }.first
+        given = arguments.map { |each| each.is_a?(Kinds::State) ? each : verb_argument(node, name, each) }
+        kept = keywords.to_h { |key, each| [key, each.is_a?(Kinds::State) ? each : verb_argument(node, name, each)] }
+        @builder.record_colour_by_name(name, given, kept, slot, place(node))
+        nil
+      end
+
       def verb_call(node, receiver, name, arguments, keywords)
         Calls.refuse_run_over_walked_method!(receiver, name)
         return blit_of_state(node, arguments, keywords) if name == :blit && receiver.equal?(@builder) && arguments.first.is_a?(Kinds::State)
+
+        return colour_of_state(node, name, arguments, keywords) if receiver.equal?(@builder) && colour_state_given?(arguments, keywords)
 
         refuse_not_built!(node, "A state handed to `#{name}`") if [*arguments, *keywords.values].any?(Kinds::State)
         UnpackingHandles.refuse_unread_arguments!(place(node), name, arguments, keywords) if UnpackingHandles.handle?(receiver)

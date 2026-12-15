@@ -543,6 +543,7 @@ module VBlank
         @ruby_compiler_late_scenes_by_name = []
         @ruby_compiler_made_names = []
         @ruby_compiler_blits_by_name = []
+        @ruby_compiler_colours_by_name = []
         @ruby_compiler_places_below = {}
         @ruby_compiler_places_inside = {}
         @ruby_compiler_calls = [].freeze
@@ -1207,6 +1208,7 @@ module VBlank
       def complete_late_scene_names
         complete_made_names
         complete_blits_by_name
+        complete_colours_by_name
         @ruby_compiler_late_scenes_by_name.each { |by_name| complete_scene_by_name(by_name) }
         @ruby_compiler_late_scenes_by_name.clear
         @ruby_compiler_scenes_by_name.each { |by_name| complete_scene_by_name(by_name) }
@@ -2199,6 +2201,7 @@ module VBlank
       def convert_scene_name_dispatches
         complete_made_names
         complete_blits_by_name
+        complete_colours_by_name
         super
         @ruby_compiler_scenes_known = true
         @ruby_compiler_scenes_by_name.each { |by_name| complete_scene_by_name(by_name) }
@@ -2241,6 +2244,52 @@ module VBlank
       end
 
       public :record_blit_by_name
+
+      # A drawing verb given a colour the game works out as a Symbol: the empty branch +body+ that
+      # #complete_colours_by_name fills with the verb called once for each colour name the Symbol
+      # can hold. +given+ is the verb's arguments (+keywords+ its keywords) with the State in place
+      # of the colour, found at +slot+: an index into the arguments, or the keyword's name.
+      ColourByName = Data.define(:body, :verb, :given, :keywords, :slot, :place)
+
+      # Records +verb+ called with a colour that is a State. Which names the Symbol can hold is
+      # known once the whole game is walked, so the calls are made then.
+      def record_colour_by_name(verb, given, keywords, slot, place)
+        body = DSL::Condition.new(self, IR::Build.int(1)).open_branch
+        close_branch
+        @ruby_compiler_colours_by_name << ColourByName.new(body: body, verb: verb, given: given, keywords: keywords,
+                                                           slot: slot, place: place)
+      end
+
+      public :record_colour_by_name
+
+      # Makes the calls of each drawing verb given a Symbol the game works out for its colour: a
+      # on the Symbol's number and the verb called in that colour, for each name it can hold. Every
+      # name it can hold must be a colour (Graphics::Color::PRESETS); one that is not is refused.
+      def complete_colours_by_name
+        pending = @ruby_compiler_colours_by_name.dup
+        @ruby_compiler_colours_by_name.clear
+        pending.each do |each|
+          # One that was taken back with the lines it is in (#undo_to) is in none.
+          next unless each.body.parent&.children&.any? { |child| child.equal?(each.body) }
+
+          state = each.slot.is_a?(Integer) ? each.given.fetch(each.slot) : each.keywords.fetch(each.slot)
+          held = @state_names.held_by(state.handle.name)&.to_a
+          unless held && !held.empty? && held.all? { |name| Graphics::Color::PRESETS.key?(name) }
+            raise Refused.not_built_yet(each.place, "`#{each.verb}` given a Symbol the game works out, which can hold a name that is not a colour")
+          end
+
+          record_in_place_of(each.body) do
+            held.each do |name|
+              DSL::Condition.new(self, IR::Build.binop(:==, state.handle.node, IR::Build.int(state_number(name, each.place)))).open_branch
+              given = each.given.dup
+              keywords = each.keywords.dup
+              each.slot.is_a?(Integer) ? given[each.slot] = name : keywords[each.slot] = name
+              Calls.apply(self, each.verb, given, keywords)
+              close_branch
+            end
+          end
+        end
+      end
 
       # Makes the draws of each `blit` of a Symbol the game works out: a test and a draw for each
       # picture the Symbol may hold. The game stops where it holds none of them.
