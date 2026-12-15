@@ -41,8 +41,10 @@ module VBlank
           # instructions the author wrote themselves, which may use any register they like.
           # Showing the light now is here too: it lays the light's own working out in place, a
           # loop over every row of the screen and whatever the game's shape holds, loops and
-          # divides included.
-          REACHES_OTHER_CODE = %i[call call_one_of case repeat on_timer raw show_light_now].freeze
+          # divides included. A wait is here for the same reason: the work a pass leaves to do
+          # when it ends, a shaped light's rows among it, is laid out at the wait.
+          REACHES_OTHER_CODE = %i[call call_one_of case repeat on_timer raw show_light_now
+                                  wait_vblank].freeze
 
           # ...and the lowerings that use the high registers for their own working: a
           # blitted image clips each row against the screen edges in them, the mixer sums
@@ -304,6 +306,7 @@ module VBlank
             when :on_timer then "a timer's handler inside it"
             when :raw then "instructions of your own inside it"
             when :show_light_now then "the body shows the light now"
+            when :wait_vblank then "the body waits for the screen"
             when :div_fix then "a divide of numbers holding a fraction"
             when :pixels_overlap then "a per-pixel collision test"
             when :draw_column_at then "the body stretches a column of a picture"
