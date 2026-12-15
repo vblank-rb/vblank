@@ -15,6 +15,7 @@ module VBlank
         # console keeps (Console::Description#color_bits).
         class CheckedRun < HeadlessRun
           include CartridgeCheck
+          include SharedPlaces::Compared
 
           private
 

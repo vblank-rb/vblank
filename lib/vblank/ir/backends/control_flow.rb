@@ -58,9 +58,12 @@ module VBlank
             keep_turn_number: {
               "SNES" => "A 65816 game has 128K of work RAM but only the first 8K reached by a " \
                         "short address, and most of it goes to the runtime. " \
-                        "SNES::Lowering#keep_turn_number gives loops that cannot run at once " \
-                        "one place for their counts (IR::ScratchSlots), so a game of many loops " \
-                        "keeps few of them, on the direct page where there is room."
+                        "SharedPlaces#keep_turn_number gives loops that cannot run at once one " \
+                        "place for their counts (IR::ScratchSlots), so a game of many loops " \
+                        "keeps few of them, on the direct page where there is room.",
+              "Genesis" => "A Genesis has 64K of work RAM and a game keeps a long for every number " \
+                           "it wants. SharedPlaces#keep_turn_number gives loops that cannot " \
+                           "run at once one place for their counts (IR::ScratchSlots)."
             },
             emit_repeat: {
               "GBC" => "The Color's processor notices when a subtraction gives nought. So where nothing reads a " \

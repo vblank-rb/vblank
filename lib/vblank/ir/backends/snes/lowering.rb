@@ -37,6 +37,7 @@ module VBlank
           end
 
           include ControlFlow
+          include SharedPlaces
           include BendSchedule
           include ListPackBlocks
           include DrawOrderWalk
@@ -247,9 +248,6 @@ module VBlank
           # the routine the runtime runs at each frame boundary, or nil for a game with no timers; and
           # each routine's section, by its label, beside what that routine is to the author.
           attr_reader :variables, :lists, :frame_begins, :section_routines
-
-          # The variables whose place another of the build's own numbers has too (ScratchSlots).
-          attr_reader :sharing_variables
 
           # Where each list a pool's layout moved keeps its slots, by the list, as a SlotPlace counted
           # from the end of the list's header (CartridgeHeadlessRun#slot_place_of): the headless run
@@ -588,26 +586,6 @@ module VBlank
             name
           end
 
-          # The count and the limit of the loop +node+, in one place for every loop that can never
-          # be running at once with another (IR::ScratchSlots). A build with a routine on the Super
-          # FX shares none, since the chip works on copies of the numbers it is handed.
-          def keep_turn_number(node, what)
-            place = shared_loop_places[node]
-            return keep_local(what) if place.nil?
-
-            keep_local(what, label: "the game's number of a loop's #{what} #{place}")
-          end
-
-          def shared_loop_places
-            @shared_loop_places ||=
-              if @chip_board
-                {}
-              else
-                apart = @plan.routines_reentered_at_frame_boundary
-                ScratchSlots.loop_places(@program, apart_in: apart)
-              end
-          end
-
           # The numbers each call of a routine keeps of its own (ControlFlow#call_numbers), put back
           # around the block's code, for every routine the frame boundary can call while a call of it is
           # waiting there (LoweringPlan#routines_reentered_at_frame_boundary): each pushed a half at a
@@ -707,7 +685,7 @@ module VBlank
           # on every turn in place of the walk's variables, made only as the walk is lowered. Each
           # is ranked with the variable it stands in for, and room is held for it if it wins.
           def place_variables(names)
-            shared = shared_variable_places(names)
+            shared = shared_variable_places(names) { |name| variable_bytes(name) }
             names -= shared.keys
             @shared_weights = shared_weights(shared)
             chosen = direct_page_choices(names)
@@ -726,27 +704,12 @@ module VBlank
                                    @memory.reserve(label, bytes, kind: :variable, subject: name)
                                  end
             end
-            shared.each { |name, holder| @variables[name] = @variables.fetch(holder) }
-            @sharing_variables = (shared.keys + shared.values).to_set
+            alias_shared_places(shared)
           end
 
-          # The build's own numbers among +names+ that share the place of another
-          # (IR::ScratchSlots), {name => the name whose place it takes}, those of the same size
-          # only. A number a console's loop reads as it ends a pass, after the lines that name it,
-          # keeps its own.
-          def shared_variable_places(names)
-            return {} if @chip_board
-
-            moved = @plan.game_loops.flat_map do |loop_node|
-              console = console_loop(loop_node)
-              console.placed + console.pass_end
-            end
-            apart = moved.flat_map { |write| write.walk.to_a }
-                         .flat_map { |node| UnneededCopies.names_in(node) }
-            ScratchSlots.variable_places(@program, names, apart: apart.to_set) do |name|
-              variable_bytes(name)
-            end
-          end
+          # A build with a routine on the Super FX shares no places (SharedPlaces), since the chip
+          # works on copies of the numbers it is handed.
+          def shares_places? = !@chip_board
 
           # How much the game names what shares each holder's place, besides the holder's own.
           def shared_weights(shared)

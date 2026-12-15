@@ -443,6 +443,18 @@ module VBlank
         # (Reference#put_up_background).
         def places_at_pass_end?(*kinds) = @program.walk.any? { |node| kinds.include?(node.kind) && placed_at_pass_end?(node) }
 
+        # Every name mentioned by what a game loop places at the end of a pass, its pass-end
+        # statements too: read after the lines that name it, so a lowering that shares a place
+        # between numbers needed for a moment (IR::ScratchSlots) keeps each of these apart.
+        def names_read_at_pass_end
+          @names_read_at_pass_end ||= begin
+            writes = game_loops.map { |loop_node| console_loop(loop_node) }
+                               .flat_map { |console| console.placed + console.pass_end }
+            nodes = writes.flat_map { |write| write.walk.to_a }
+            nodes.flat_map { |node| UnneededCopies.names_in(node) }.to_set
+          end
+        end
+
         # The declared background a change to one by +node+'s name means, written in +scene+'s routine (nil
         # outside every scene's): SceneHandover#background_named, raising the lowering's own error for a name
         # nothing declares.

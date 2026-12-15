@@ -193,6 +193,32 @@ class TestScratchSlots < Minitest::Test
     game_player.run(program, frames: 8)
   end
 
+  # A console that sends its sprites and scroll from a copy places them as the pass ends, after
+  # the lines that follow where they are written, so a number one of them reads keeps a place of
+  # its own. The builder hands those writes only the game's own variables, so this one is written
+  # by hand. Sharing its place would scroll the background to 40 instead of 8.
+  def test_a_number_read_where_the_pass_ends_shares_no_place
+    game = VBlank.game("PASSEND", consoles: [game_console], plain_ruby: :rewritten) do
+      screen :tiled
+      image(:floor, "#" => :blue) { (["#" * 8] * 8).join("\n") }
+      tiles :set, "#" => :floor
+      background :field, tiles: :set, map: Array.new(32) { " #".ljust(32) }
+      total = var :total, 0
+      game_loop do
+        wait_vblank
+        record Build.set(:__kept_1, Build.int(8))
+        record Build.scroll_background(:field, x: Build.var_ref(:__kept_1), y: Build.int(0))
+        record Build.set(:__kept_2, Build.int(40))
+        record Build.set(:total, Build.var_ref(:__kept_2))
+      end
+    end
+
+    program = program_of(game)
+
+    assert_some_copies_share(program)
+    game_player.run(program, frames: 4)
+  end
+
   # The handler runs at a frame boundary, and the loop set up before the game loop waits for one in
   # the middle of its turns, so the two loops are running at once though neither calls the other.
   def test_a_timers_handler_with_a_loop_leaves_the_games_loops_alone

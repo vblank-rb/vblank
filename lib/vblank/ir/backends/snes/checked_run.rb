@@ -20,20 +20,13 @@ module VBlank
         # two pictures are compared over the Super Nintendo's screen, the top-left 256×224 of it.
         class CheckedRun < HeadlessRun
           include CartridgeCheck
+          include SharedPlaces::Compared
 
           private
 
           # The cartridge built to sleep at the end of every pass, so the run reads every one
           # (Runtime::Frame#emit_sleep_unless_in_blank).
           def cartridge_builder = SNES.new(sleeps_every_pass: true)
-
-          # A place two of the build's own numbers share holds only the one written last, so those
-          # are not held to the interpreter by name; what a game works out with them is
-          # (IR::ScratchSlots).
-          def moments_difference(interpreted)
-            uncompared = @uncompared | rom.built.sharing_variables
-            self.class.first_difference(interpreted, moments, uncompared: uncompared)
-          end
 
           def further_difference(program, before)
             difference = self.class.sounds_difference(@interpreter_sounds, audio_played)

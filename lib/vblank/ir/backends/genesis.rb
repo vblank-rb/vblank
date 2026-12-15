@@ -70,7 +70,7 @@ module VBlank
         # allocator, for a listing of what it handed out (#memory_areas).
         Places = Data.define(:variables, :lists, :runtime, :source_program, :code, :sprite_picture_names, :bytes,
                              :sound_entries, :sound_voicing, :recording_names, :video_tiles, :slot_places, :routines,
-                             :work_memory) do
+                             :work_memory, :sharing_variables) do
           # What the memory was handed out as (Backends::MemoryArea), for a listing of it
           # (Diagnostics::MemoryListing), worked out only when one is asked for.
           def memory_areas = work_memory.areas
@@ -263,7 +263,8 @@ module VBlank
                              bytes: byte_counts(linked), sound_entries: lowering.sound_entries,
                              sound_voicing: lowering.sound_voicing, recording_names: lowering.recording_names,
                              video_tiles: lowering.video_tiles, slot_places: lowering.slot_places,
-                             routines: game_routines(lowering, linked), work_memory: memory)
+                             routines: game_routines(lowering, linked), work_memory: memory,
+                             sharing_variables: lowering.sharing_variables)
           saves = SaveLayout.named_by?(program)
           refuse_saves_past_2mb!(linked.image) if saves
           Cartridge::GenesisROM.new(linked.image, title: title, vectors: vectors(linked), built: built, saves: saves,

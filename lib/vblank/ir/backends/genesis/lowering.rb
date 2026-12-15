@@ -46,6 +46,7 @@ module VBlank
           include Division
           include Products
           include ControlFlow
+          include SharedPlaces
           include ListPackBlocks
           include SceneryWrites
           include MeasuredOnCopies
@@ -303,9 +304,7 @@ module VBlank
             refuse_unmade_tile_runs!
             assign_background_layers unless painted?
             make_sprite_art
-            (Reach.variables(@program) | loop_variables).each do |name|
-              @variables[name] = @memory.reserve("the variable #{name.inspect}", 4, kind: :variable, subject: name)
-            end
+            place_variables(Reach.variables(@program) | loop_variables)
             @declared_lists.each_value do |node|
               width = LoweringPlan::SLOT_BYTES.fetch(node.width)
               capacity = @plan.most_list_capacity(node.name)
@@ -340,6 +339,16 @@ module VBlank
           end
 
           private
+
+          # Every variable a place in work RAM, a long each. The build's own numbers that are never
+          # needed at the same moment have one place between them (SharedPlaces).
+          def place_variables(names)
+            shared = shared_variable_places(names) { 4 }
+            names.reject { |name| shared.key?(name) }.each do |name|
+              @variables[name] = @memory.reserve("the variable #{name.inspect}", 4, kind: :variable, subject: name)
+            end
+            alias_shared_places(shared)
+          end
 
           # The assembler a run of statements is measured in (MeasuredOnCopies#bytes_of).
           def measuring_assembler = M68000.new("measuring", holds: ROUTINES)
@@ -482,10 +491,11 @@ module VBlank
           end
 
           # A number of the routine's own, kept in work RAM, by a name of its own that a value can
-          # read as a variable. +start+ is what it holds from power-on.
-          def keep_local(what, start: 0)
+          # read as a variable. +start+ is what it holds from power-on. Numbers given the same
+          # +label+ are kept in one place.
+          def keep_local(what, start: 0, label: nil)
             name = DerivedNames.local_number_name(@routine, what, @locals.length + 1)
-            @locals[name] = @memory.reserve("the game's number #{name}", 4)
+            @locals[name] = @memory.reserve(label || "the game's number #{name}", 4)
             @starts << [@locals[name], start] unless start.zero?
             record_call_number(name, what)
             name
@@ -562,7 +572,8 @@ module VBlank
             copied: [Memory, PaintedArt, Art],
             shared: [Integer, Symbol, String, NilClass, TrueClass, FalseClass, IR::Node, SceneHandover, SpriteNames,
                      M68000, Music, RoutineCuts::PartCall, LoweringPlan],
-            unchanged: %i[@cuts @cache @keyed_sorts @shown_sorts @keys_set_by_sort]
+            unchanged: %i[@cuts @cache @keyed_sorts @shown_sorts @keys_set_by_sort @sharing_variables
+                          @shared_loop_places]
           )
 
           # --- statements ---
