@@ -13,7 +13,7 @@ class TestUnpackingPlayedOnce < Minitest::Test
   # A game whose loop writes `pass`, which the first round does not know, so it is built twice.
   private def game_needing_two_rounds(folder, cache, byte_at, version = "1")
     from = original(folder)
-    VBlank.game("PLAYONCE", consoles: [game_console], plain_ruby: :compiled) do
+    VBlank.game("PLAYONCE", consoles: [game_console]) do
       screen :bitmap
       clear_screen :black
       data_pack(from: from, version: version, cache: cache) do |slots|
