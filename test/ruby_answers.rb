@@ -518,8 +518,18 @@ module RubyAnswers
     else
       return yield if block_given? && player.respond_to?(:var?) && !player.var?(read)
 
-      nil_in_game?(player, read) ? nil : player[read]
+      return nil if nil_in_game?(player, read)
+
+      fraction_in_game?(player, read) ? player[read] / (1 << VBlank::DSL::Fraction::DEFAULT_BITS).to_f : player[read]
     end
+  end
+
+  # Does the game hold a fraction in the place +read+? A place that holds a whole number or a
+  # fraction as the game goes keeps the fraction as its raw fixed-point number, and a byte beside it
+  # (`<name>_kind`) that says so.
+  private def fraction_in_game?(player, read)
+    kind = :"#{read}_kind"
+    player.respond_to?(:var?) && player.var?(kind) && player[kind] == VBlank::RubyCompiler::Kinds::Mixed::FRACTION
   end
 
   # Does the game hold nil in the place +read+? A number that may be nil has a variable beside it

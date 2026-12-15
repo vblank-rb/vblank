@@ -27,6 +27,20 @@ class TestMixedFractionsAndSymbols < Minitest::Test
     end
   end
 
+  # The answer read from the game is the fraction, not the raw fixed-point number it is kept as.
+  def test_a_place_that_holds_a_whole_number_then_a_fraction_is_read_as_it_is
+    agrees("x = 3, then x = 0.5, read", reads: %i[x halves], passes: 6) do
+      n = 0
+      x = 3
+      halves = 0
+      game_loop do
+        n += 1
+        x = n.odd? ? 3 : 0.5
+        halves += 1 if x == 0.5
+      end
+    end
+  end
+
   def test_a_number_and_a_fraction_that_are_equal_are_equal
     agrees("3 == 3.0 through a place", reads: %i[hp same], passes: 8) do
       hp = 0
