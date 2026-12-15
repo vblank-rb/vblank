@@ -763,9 +763,37 @@ module VBlank
         if walked.nil? && answered_while_building?(receiver, node.name)
           return answered_while_building(node, receiver, block, arguments)
         end
+        return uniq_walk(node, receiver, block) if walked.nil? && uniq_walk?(node, receiver, arguments, keywords)
+
         refuse_not_built!(node, "A block given to `#{node.name}`") unless walked
 
         known_or_counted(node, block, walked, receiver)
+      end
+
+      # Is +node+ `uniq` with a block, on an Array setup made that the game does not change? One of
+      # plain values is answered before this (#answered_while_building?), and one of objects here.
+      def uniq_walk?(node, receiver, arguments, keywords)
+        node.name == :uniq && arguments.empty? && keywords.empty? && receiver.instance_of?(Array) &&
+          changing_array_room(receiver, node).nil?
+      end
+
+      # `items.uniq { |item| ... }` at +node+: the block walked once for each item, and a new Array
+      # of the first item that gave each key. The keys are compared as the game is built, so each
+      # must be made of numbers, words and names, and the block can record nothing.
+      def uniq_walk(node, receiver, block)
+        jump = block.body && leaving_jump(block.body)
+        refuse_not_built!(jump, "`#{jump.slice.split.first}` out of the block of `uniq`") if jump
+        mark = @builder.statement_mark
+        firsts = {}
+        receiver.size.times do |at|
+          given = walked_item(node, receiver, at)
+          key = in_scope(block_locals(block, [given])) { block.body && value(block.body) }
+          unless CoreEffects.words?(key) && !@builder.recorded_since?(mark)
+            refuse_not_built!(node, "`uniq` given a block that gives a value the game works out, or an object,")
+          end
+          firsts[key] = taken(given) unless firsts.key?(key)
+        end
+        make_array(node, firsts.values)
       end
       # The methods that pick, order or fold what an Array holds by a block, and change nothing.
       ANSWERED_WHILE_BUILDING = %i[select filter find_all reject sort_by min_by max_by minmax_by group_by partition find

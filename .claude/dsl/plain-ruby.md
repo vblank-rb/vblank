@@ -596,7 +596,9 @@ end
   sign of the pairs' signs weighed 2 and 1, so the first decides and the next breaks ties.
 - **The set questions of Arrays known while building** (`&`, `|`, `-`, `uniq`, `difference`, `intersection`, `union`,
   `intersect?`, with items that are numbers, words or symbols all the way down) are Ruby's, and their answers known
-  too (`CoreEffects::ARRAY_OF_WORDS`).
+  too (`CoreEffects::ARRAY_OF_WORDS`). `uniq` with a block or `&:name` works on an Array of objects or Data too, where
+  the game does not change the Array and the block gives numbers, words or symbols known while building
+  (`Loops#uniq_walk`, `test_uniq_by_a_block.rb`): the answer is a new Array of the first item of each key.
 - **`Array(x)` of a value known while building** is Ruby's: nil is no items, an Array is itself, and a word, number,
   symbol, `true` or `false` is the one item (`Walk#array_made_of`). A Hash, a Struct, a Range or a value the game works
   out is refused as not built yet.
