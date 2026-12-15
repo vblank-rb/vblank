@@ -604,6 +604,9 @@ end
 - **`VBlank::Original.copies_hidden?` is for the code above the game verbs.** It answers for the build that is
   running, so per-frame code and an unpacking routine that reach it are refused, saying to read the value the code
   needs above the unpacking routine and keep it in a constant (`Source.refuse_shell_question!`).
+- **`ENV` and what a `Ractor` keeps (`Ractor[:name] ||= ...`) are refused in an unpacking routine**, with the same fix:
+  read the value above the routine and keep it in a constant (`Constants.refuse_machine_read!`). The build never works
+  a call of the routine out in Ruby where the call comes to one of these or to `copies_hidden?` (`MachineReads`).
 - **`Array(x)` of a value known while building** is Ruby's: nil is no items, an Array is itself, and a word, number,
   symbol, `true` or `false` is the one item (`Walk#array_made_of`). A Hash, a Struct, a Range or a value the game works
   out is refused as not built yet.

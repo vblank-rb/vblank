@@ -293,6 +293,12 @@ module VBlank
       # Once that line is named, this one is not: it can run where that line can.
       class LeftOut < Refused; end
 
+      # A line that reads the machine it runs on, or asks about the build that is running. What it
+      # gives while the game builds is this machine's answer or this build's, so no refusal made
+      # from it offers to work the call out once, and no call is worked out over it. Each is a
+      # class of its own for that: a fix is offered, and proved, for a plain Refused only.
+      class MachineRead < Refused; end
+
       # A method that calls itself, or calls too deep. A walk that takes back what another refusal stopped, and walks it
       # another way, lets this one through: tried twice at every depth, it would never end.
       class TooDeep < Refused; end

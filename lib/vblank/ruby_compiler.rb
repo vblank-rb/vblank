@@ -52,6 +52,7 @@ require_relative "ruby_compiler/known_fields"     # The numbers fields of parts 
 require_relative "ruby_compiler/loops"            # The loops of per-frame code
 require_relative "ruby_compiler/held_by"          # Whether an object keeps another, for SetupParts
 require_relative "ruby_compiler/setup_parts"      # Which part a local of setup belongs to
+require_relative "ruby_compiler/machine_reads"    # A read of the machine stops a call worked out in Ruby
 require_relative "ruby_compiler/methods"          # The methods of the game's own objects
 require_relative "ruby_compiler/kept_calls"       # The answers a build kept for calls worked out
 require_relative "ruby_compiler/var_copies"       # The places that take a `var` line's number

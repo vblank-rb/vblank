@@ -258,7 +258,7 @@ module VBlank
         return NOT_KEPT unless found && fields_plain?(found.node, stand_in)
         return NOT_KEPT unless call_unchanging?(node, stand_in, method, arguments)
 
-        answer = Calls.apply(stand_in, method.name, arguments, keywords)
+        answer = MachineReads.answer_unless_read(NOT_KEPT) { Calls.apply(stand_in, method.name, arguments, keywords) }
         holdable_answer?(answer) ? answer : NOT_KEPT
       rescue StandardError
         NOT_KEPT # Ruby cannot run it on the stand-in, so the walk meets whatever it meets
@@ -339,7 +339,7 @@ module VBlank
         return NOT_KEPT if receiver.frozen? || !keywords.empty?
 
         hidden = @builder.kept_calls.field_for(receiver, method.name, arguments) do
-          answer = Calls.apply(receiver, method.name, arguments, keywords)
+          answer = applied_for_keeping(receiver, method, arguments, keywords)
           holdable_answer?(answer) ? answer : NOT_KEPT
         end
         return NOT_KEPT if hidden.nil?
@@ -352,6 +352,12 @@ module VBlank
         return held_answer(node, kept) if hidden.is_a?(KeptCalls::Held)
 
         field(node, receiver, hidden)
+      end
+
+      def applied_for_keeping(receiver, method, arguments, keywords)
+        return Calls.apply(receiver, method.name, arguments, keywords) unless @builder.walking_unpacking_routine?
+
+        MachineReads.answer_unless_read(NOT_KEPT) { Calls.apply(receiver, method.name, arguments, keywords) }
       end
 
       # A copy of +answer+ that shares nothing changeable with it: an Array maps its items, a Hash

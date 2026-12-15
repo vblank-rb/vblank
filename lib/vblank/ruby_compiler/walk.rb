@@ -1014,6 +1014,7 @@ module VBlank
         stand_in = StandIns.class_named(name, @found.nesting)
         return stand_in if stand_in
 
+        Constants.refuse_machine_read!(name, place(node)) if @builder.walking_unpacking_routine?
         found = Constants.read(name, place: place(node), nesting: @found.nesting, allow: @settings.allow,
                                      folders: [File.dirname(File.expand_path(@found.file)), @builder.game_folder].map { |folder| "#{folder}/" })
         @builder.made_arrays.note_constant(found, name) if found.instance_of?(Array)
@@ -1045,7 +1046,10 @@ module VBlank
           missing_constant_stop(node, "uninitialized constant #{owner.name || owner.inspect}::#{node.name} (NameError)")
         end
         found = owner_constant(owner, node.name)
-        Constants.refuse_with_own_words!(found.name.to_sym, place(node)) if found.is_a?(Module) && found.name
+        if found.is_a?(Module) && found.name
+          Constants.refuse_machine_read!(found.name.to_sym, place(node)) if @builder.walking_unpacking_routine?
+          Constants.refuse_with_own_words!(found.name.to_sym, place(node))
+        end
         @builder.made_arrays.note_constant(found, node.slice) if found.instance_of?(Array)
         @places.note_constant_array(found) if found.instance_of?(Array)
         @places.note_constant_part(found, owner, node.name) if Kinds::MadeVariable.keepable?(found) && owner.name

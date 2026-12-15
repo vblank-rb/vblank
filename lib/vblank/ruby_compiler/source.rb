@@ -126,7 +126,7 @@ module VBlank
       def refuse_shell_question!(method, place)
         return unless method.owner.equal?(Original.singleton_class) && method.name == :copies_hidden?
 
-        raise Refused.at(place, "`VBlank::Original.copies_hidden?`",
+        raise Refused::MachineRead.at(place, "`VBlank::Original.copies_hidden?`",
                          why: "It says whether this build is a shell's, and this code runs after the build.",
                          fix: "To fix this, do not branch on whether this build is a shell's here. Read the value you " \
                               "need above the unpacking routine, keep it in a constant, and read that here.")

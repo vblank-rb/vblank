@@ -109,6 +109,21 @@ module VBlank
 
       def plain_value?(value) = PLAIN_VALUES.any? { |kind| value.instance_of?(kind) }
 
+      # Why each constant that reads the machine is refused in an unpacking routine. There the fix
+      # is to read the value while the game builds, so the words offer no `allow:` and no way to
+      # spread work over frames.
+      MACHINE_READS = {
+        ENV: "It is read from the machine that runs the code, and this code runs after the build.",
+        Ractor: "What a Ractor keeps belongs to the Ruby that is running, and this code runs after the build.",
+      }.freeze
+
+      def refuse_machine_read!(name, place)
+        why = MACHINE_READS[name] or return
+        raise Refused::MachineRead.at(place, "`#{name}`", why: why,
+                                      fix: "To fix this, read it above the unpacking routine, keep it in a constant, " \
+                                           "and read that here.")
+      end
+
       def refuse_with_own_words!(name, place)
         why, fix = OWN_WORDS[name]
         raise Refused.at(place, "`#{name}`", why: why, fix: fix) if why
