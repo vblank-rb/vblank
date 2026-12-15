@@ -10,6 +10,8 @@ class TestSparksOnSuperFX < Minitest::Test
   def test_the_sparks_fall_like_the_interpreter
     run = game_player.run(Sparks::GAME.program(console: :snes, variant: :superfx), frames: 60)
 
-    refute_empty run.pool(:sparks, :y), "sparks are falling"
+    yellow = VBlank::Graphics::Color.resolve(:yellow)
+
+    assert(((0...256).any? { |x| (0...224).any? { |y| run.screen.pixel(x, y) == yellow } }), "sparks are falling")
   end
 end

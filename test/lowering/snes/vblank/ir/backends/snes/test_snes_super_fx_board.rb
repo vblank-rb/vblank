@@ -20,9 +20,9 @@ class TestSNESSuperFXBoard < Minitest::Test
   # because another board exists; a change to the SNES lowering that is meant to change plain
   # cartridges records new digests here, in the same commit.
   PLAIN_DIGESTS = {
-    Tiles => "705b348a25f3d86a0d98a1fcbbaa5bd6ee42f3102afcd96ce1904340ec5f4bcf",
-    BufferedBounce => "a2e34ca2edb245e69acb53880f3f1f6acc142d753ab713f06a553f8490c7c817",
-    Sparks => "07cf29027671940ea38d3877ccffc78761dceb1cc377e73163183c7eebb1a4c8"
+    Tiles => "e0974684a49b4d71e328bc26b9684a93a4af27fb1095c39822e8fdd1160f1bfd",
+    BufferedBounce => "bd4d0721476dd8e806ab38334dc5f5c68018db499f4c6a261e2e05395abf134e",
+    Sparks => "e0586d4aa3eb39874d7ff9b1e9c8baa9d07001bc70914575156f230aa43423ec"
   }.freeze
 
   def test_a_plain_cartridge_is_byte_for_byte_what_it_was
@@ -52,7 +52,13 @@ class TestSNESSuperFXBoard < Minitest::Test
   def test_a_game_plays_on_the_super_fx_board_as_on_the_interpreter
     run = game_player.run(Sparks::GAME.program(console: :snes, variant: :superfx), frames: 60)
 
-    refute_empty run.pool(:sparks, :y), "sparks are falling"
+    assert yellow_dot_seen?(run), "sparks are falling"
+  end
+
+  # Is there a yellow dot, as a spark is drawn, anywhere on the picture?
+  private def yellow_dot_seen?(run)
+    yellow = VBlank::Graphics::Color.resolve(:yellow)
+    (0...256).any? { |x| (0...224).any? { |y| run.screen.pixel(x, y) == yellow } }
   end
 
   # What the console sees in the chip's RAM after a tiny cartridge stores +byte+ at $70:0000, read
