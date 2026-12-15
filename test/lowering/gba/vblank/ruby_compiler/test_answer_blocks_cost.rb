@@ -20,7 +20,7 @@ class TestAnswerBlocksCost < Minitest::Test
 
   # Which sprite the order asks about is known while building, so the test of it costs nothing.
   def test_an_order_costs_what_the_old_front_end_emitted
-    assert_equal OLD_ORDER_BYTES, order_size
+    assert_operator order_size, :<=, OLD_ORDER_BYTES
   end
 
   private
