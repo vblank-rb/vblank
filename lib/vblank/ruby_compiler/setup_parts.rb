@@ -96,10 +96,42 @@ module VBlank
         end.tap { |each| each.enable(target: setup) }]
         traces.push(*watch_rebinds(setup))
         traces.push(*watch_endless_number_loops(setup))
+        traces.push(watch_srand_on_receiver) if writes_srand?
         yield
       ensure
         traces&.each(&:disable)
         stop_watching_within_line
+      end
+
+      # A TracePoint on every C call is dear, so the watch is set only where the game's file, or a
+      # game file it loaded (RubyCompiler.compiled_game_files), has the word `srand` in it.
+      def writes_srand?
+        [@file, *RubyCompiler.compiled_game_files].any? do |path|
+          File.file?(path) && File.read(path).include?("srand")
+        end
+      end
+
+      # A watch on every call of `srand` that setup makes on `Kernel` or `Random`, in the game's own
+      # code or in a method of it that setup calls. A bare `srand` reaches the game's own
+      # (Builder#srand) and is refused there; one with a receiver is Ruby's. Either seeds Ruby's
+      # generator, and the game's `rand` draws from the game's own, so the numbers would not be the
+      # ones Ruby gives. Code of VBlank's and of Ruby's library is not the game's, and a `srand`
+      # outside setup is not watched.
+      def watch_srand_on_receiver
+        TracePoint.new(:c_call) do |point|
+          next unless point.method_id == :srand
+          next unless [Kernel, Random].any? { |owner| point.self.equal?(owner) }
+          next if SetupWatch::NOT_THE_GAMES.any? { |folder| point.path.start_with?(folder) }
+
+          place = "#{File.basename(point.path)}:#{point.lineno}"
+          raise Refused.at(place, "`#{point.self.name}.srand`",
+                           why: "It seeds Ruby's own generator, and the `rand` of a game " \
+                                "draws from the generator of the game. " \
+                                "The numbers would not be the ones Ruby gives.",
+                           fix: "To fix this, write `seed n` for the numbers of the game, " \
+                                "or `Random.new(n)` and its `rand`. " \
+                                "For a table made in setup, write `shuffle(random: Random.new(n))`.")
+        end.tap { |trace| trace.enable(target_thread: Thread.current) }
       end
 
       # +watches+ moved to the lines of +setup+ where Ruby reports a line. A statement that starts

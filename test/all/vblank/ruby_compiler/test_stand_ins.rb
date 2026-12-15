@@ -156,6 +156,42 @@ class TestStandIns < Minitest::Test
     end
   end
 
+  # `Kernel.srand` and `Random.srand` are Ruby's own calls, so the game's `srand` never sees
+  # them. They are refused the same way, where setup makes them.
+  def test_srand_on_kernel_in_setup_is_refused_and_points_at_the_seed_verbs
+    refused("Kernel.srand", /test_stand_ins\.rb:\d+: `Kernel\.srand` cannot run.*To fix this.*`seed n`.*Random\.new\(n\)/m, on: :compiled) do
+      Kernel.srand(5)
+      drawn = 0
+      game_loop { drawn = 1 }
+    end
+  end
+
+  def test_srand_on_random_in_setup_is_refused_and_points_at_the_seed_verbs
+    refused("Random.srand", /`Random\.srand` cannot run.*To fix this.*`seed n`/m, on: :compiled) do
+      Random.srand(9)
+      drawn = 0
+      game_loop { drawn = 1 }
+    end
+  end
+
+  def test_srand_on_kernel_in_a_method_setup_calls_is_refused
+    refused("srand in a method", /`Kernel\.srand` cannot run.*To fix this/m, on: :compiled) do
+      def self.start_numbers = Kernel.srand(3)
+      start_numbers
+      drawn = 0
+      game_loop { drawn = 1 }
+    end
+  end
+
+  # Ruby's own draws in setup are right, so they are left alone.
+  def test_kernel_rand_in_setup_is_not_refused
+    built_program(:compiled) do
+      first = Kernel.rand(5)
+      drawn = first
+      game_loop { drawn = 1 }
+    end
+  end
+
   # --- Time, Date and DateTime: the console's clock ---
 
   def test_an_hour_asked_of_a_date_is_refused
