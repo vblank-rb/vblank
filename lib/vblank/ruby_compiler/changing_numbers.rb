@@ -94,6 +94,7 @@ module VBlank
       # Scans the `initialize` of +kind+ and each method of it that a scanned method calls with no receiver.
       def scan_class(kind)
         scanned = []
+        instances = nil
         queue = [initialize_of(kind)].compact
         until queue.empty?
           method = queue.shift
@@ -101,7 +102,8 @@ module VBlank
 
           scanned << method
           found = def_found(method) or next
-          instances = @made.select { |object| kind === object } # rubocop:disable Style/CaseEquality -- a class
+          # Worked out once for the class, not for each method of it that is read.
+          instances ||= @made.select { |object| kind === object } # rubocop:disable Style/CaseEquality -- a class
           handed_calls(found.node) { |call| report(found.file, call, instances.filter_map { |object| field_object(object, call.receiver) }) }
           queue.concat(self_calls(found.node).filter_map { |name| game_method(kind, name) })
         end
