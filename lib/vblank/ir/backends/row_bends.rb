@@ -77,10 +77,14 @@ module VBlank
           [0, *compared.flat_map { |test| rows_it_turns_at(test, bend.row) }].uniq.select { |row| row.between?(0, height - 1) }.sort
         end
 
-        # Whether the game can tell +bend+'s block ran while its background is not up: a block with
-        # no statements changes nothing, unless it reads a list, whose index can stop the game.
+        # Whether the game can tell +bend+'s block ran while its background is not up: a block that
+        # only works numbers out changes nothing, unless it reads a list, whose index can stop the
+        # game. A test that only stops the game (the guard of a division by a number the game
+        # works out) is not a change: the interpreter asks no bend of a background that is not up,
+        # so a stop there cannot happen while it is away.
         def observable_while_away?(bend)
-          !bend.body.empty? || bend.offset.walk.any? { |node| node.kind == :list_get }
+          changes = bend.body.any? { |line| line.each.any? { |node| !node.value? && !%i[if stop].include?(node.kind) } }
+          changes || bend.offset.walk.any? { |node| node.kind == :list_get }
         end
 
         private

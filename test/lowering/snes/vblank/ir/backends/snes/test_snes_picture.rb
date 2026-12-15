@@ -847,7 +847,7 @@ class TestSNESPicture < Minitest::Test
       super()
       background(:one, tiles: :set, map: map).scroll_each_row do |row|
         ripple[(((row * row) / 7) + ((row * 5) / 3) + (row % 7) - phase.n) % 16] +
-          ((row * row * 3) / ((phase.n & 7) + 3)) + (row % 5)
+          ((row * row * 3) / (phase.n + 3)) + (row % 5)
       end
     end
 
