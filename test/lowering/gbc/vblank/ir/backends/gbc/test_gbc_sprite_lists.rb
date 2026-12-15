@@ -32,16 +32,30 @@ class TestGBCSpriteLists < Minitest::Test
   # 20 bytes an addition, so a bank of 16,384 bytes is passed well before this many.
   MOST_FILLER_ROUNDS = 40
 
-  # The fewest rounds of filler that put the ship's pieces and the later scenes' code in different
-  # banks, with the scene's colours lent from a bank after the first. Found by building the game
-  # with one round more each time, as the size of the code a round makes is the compiler's to
-  # change, and a count written down here would not stay right.
+  # The ship and the sprites of a scene in the game that splits the banks (see
+  # .rounds_that_split_the_banks): a ship of 64 is sixty-four pieces, and seven sprites a scene make
+  # the scene's lists and the ship's pieces more than the first bank holds beside the code.
+  BANK_SPLIT_SHIP = 64
+  BANK_SPLIT_SPRITES = 7
+
+  # The fewest rounds of filler that put the ship's pieces, the scene's colours and the later
+  # scenes' code in three different banks, with the scene's colours lent from a bank after the
+  # first. Found by building the game with one round more each time, as the size of the code a
+  # round makes is the compiler's to change, and a count written down here would not stay right.
+  # The linker keeps the code that runs most in the first bank and places what is left where there
+  # is room (CallClusters), so the filler runs on every pass of the first scene: code that runs
+  # only as the game starts is placed after the busy code and leaves the data beside it.
   def self.rounds_that_split_the_banks
     (1..MOST_FILLER_ROUNDS).find do |rounds|
-      code = GBC.new.build(fading_scenes(size: 16, filler: rounds).program(console: :gbc)).built.code
-      code.fetch("art_lent_scene_1_colors").bank.positive? &&
-        code.fetch("art_pieces_0").bank != code.fetch("routine _scene_fading1").bank
+      code = GBC.new.build(bank_split_game(rounds).program(console: :gbc)).built.code
+      colors = code.fetch("art_lent_scene_1_colors").bank
+      pieces = code.fetch("art_pieces_0").bank
+      colors.positive? && pieces != colors && pieces != code.fetch("routine _scene_fading1").bank
     end
+  end
+
+  def self.bank_split_game(rounds)
+    fading_scenes(size: BANK_SPLIT_SHIP, sprites: BANK_SPLIT_SPRITES, filler: rounds)
   end
 
   # Scenes that each fade their own sprites, as a game fades every screen in and out: three
@@ -60,12 +74,14 @@ class TestGBCSpriteLists < Minitest::Test
       scenes.times do |s|
         scene :"fading#{s}" do
           if s.zero? && filler.positive?
-            never = var :never, 0
-            if never == 1
-              # A number of its own each time, not one that counts up, so the additions stay
-              # written out: ones alike, or differing only by a count, are made one loop.
-              filler.times { |round| 60.times { |i| never = never + ((((round * 60) + i) * 7919) % 251) } }
-            end
+            # Run on every pass of the first scene, with its total read, so the build keeps every
+            # addition: a branch never taken is left out, and code that runs only as the game
+            # starts is placed after the busy code, in banks of its own (CallClusters). A number
+            # of its own each time, not one that counts up, so the additions stay written out:
+            # ones alike, or differing only by a count, are made one loop.
+            total = var :total, 0
+            filler.times { |round| 60.times { |i| total = total + ((((round * 60) + i) * 7919) % 251) } }
+            total = 0 if total == 1_000_000_007
           end
           ships = (0...sprites).map do |n|
             # In runs of 64 at most, since the compiler writes a loop out only that far.
@@ -106,7 +122,7 @@ class TestGBCSpriteLists < Minitest::Test
   def test_scenes_fading_sprites_of_many_pieces_play_as_the_interpreter_plays_them
     rounds_that_split_the_banks = TestGBCSpriteLists.rounds_that_split_the_banks
     assert rounds_that_split_the_banks, "no filler up to #{MOST_FILLER_ROUNDS} rounds splits the banks"
-    game = TestGBCSpriteLists.fading_scenes(size: 16, filler: rounds_that_split_the_banks)
+    game = TestGBCSpriteLists.bank_split_game(rounds_that_split_the_banks)
     code = GBC.new.build(game.program(console: :gbc)).built.code
     assert_operator code.fetch("art_lent_scene_1_colors").bank, :positive?
     refute_equal code.fetch("art_pieces_0").bank, code.fetch("routine _scene_fading1").bank,
