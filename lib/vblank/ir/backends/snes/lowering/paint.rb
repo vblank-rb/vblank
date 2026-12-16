@@ -617,7 +617,16 @@ module VBlank
 
             def value_node(operand) = operand.is_a?(Integer) ? Build.int(operand) : operand
 
-            def place_of_color(color) = @painted_art.place_of(Graphics::Color.resolve(color))
+            def place_of_color(color)
+              unless color.is_a?(Integer) || color.is_a?(Symbol) || color.is_a?(String)
+                raise LoweringError,
+                      "A painted screen keeps its colours in a palette that is made when the game is built. " \
+                      "A colour the game works out as it runs cannot be painted. " \
+                      "To fix this, name each colour, or paint it once before `game_loop`."
+              end
+
+              @painted_art.place_of(Graphics::Color.resolve(color))
+            end
 
             # Reference#exec_clear_screen.
             def emit_clear_screen(node)

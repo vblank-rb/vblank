@@ -73,9 +73,11 @@ class TestSNESPaintSprites < Minitest::Test
       screen :bitmap
       image(:stripes, STRIPE_COLORS) { STRIPES }
       sprite :stripes, at: [100, 200], over_picture: true if with_sprite
-      game_loop do
-        count.times { |i| fill_rect (i % 20) * 12, (i / 20) * 12, 12, 12, (i * 97) + 1 }
-      end
+      # Painted once in setup, which Ruby runs, so each square is its own fill of a colour written
+      # out: a fill in a game loop's repeat takes the colour of its turn, which a painted screen
+      # cannot.
+      count.times { |i| fill_rect (i % 20) * 12, (i / 20) * 12, 12, 12, (i * 97) + 1 }
+      game_loop { }
     end
   end
 
@@ -95,6 +97,18 @@ class TestSNESPaintSprites < Minitest::Test
 
     assert_match(/painted screen/, error.message)
     assert_match(/124/, error.message)
+  end
+
+  # A colour the game works out as a loop turns (`fill_rect ..., i * 97`) is not known when the
+  # cartridge is built, and a painted screen keeps its colours in a palette made then.
+  def test_a_colour_worked_out_in_a_loop_is_refused_in_plain_words
+    program = program_of do
+      screen :bitmap
+      game_loop { 250.times { |i| fill_rect (i % 20) * 12, (i / 20) * 12, 12, 12, (i * 97) + 1 } }
+    end
+    error = assert_raises(SNES::LoweringError) { SNES.new.build(program) }
+
+    assert_match(/colour/, error.message)
   end
 
   # A Super FX's painted screen does not carry the sprite table yet, and says so.
