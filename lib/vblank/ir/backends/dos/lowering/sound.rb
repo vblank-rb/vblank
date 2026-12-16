@@ -78,7 +78,8 @@ module VBlank
               refuse_clock_too_big!(clock)
               Runtime::Music::Timer.new(wake_units: clock.wake, frame_units: clock.frame, first_units: clock.first,
                                         effect_step: IR::Tunes.effect_tempo_step(program) || IR::Tunes::CLOCK_MODULUS,
-                                        song_steps: song_steps(program, timeline.wakes_a_second))
+                                        song_steps: song_steps(program, timeline.wakes_a_second),
+                                        effects_at_once: IR::Tunes.effects_at_once(program))
             end
 
             # What each song's count adds a wake, by song number from 1 (IR::Tunes.song_wake_steps): [tick, step]

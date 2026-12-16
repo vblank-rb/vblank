@@ -18,16 +18,18 @@ module VBlank
         # The interpreter's sound program runs them on the one clock of exact moments (IR::SoundTimeline,
         # Reference::SoundProgram), and so do the C, JavaScript and Ruby runtimes, which play a game as any
         # console. So this is a check only a build that makes a cartridge runs (Guardrails::CARTRIDGE_CHECKS),
-        # and each console's cartridge is let through once its own sound program is made: the DOS one plays the timer's
-        # wakes alone, and the Super Nintendo's plays all of them in a game it plays (#sound_program_plays?).
+        # and each console's cartridge is let through once its own sound program is made: the DOS
+        # one plays the timer's wakes and the cap on effects running at once, and the Super
+        # Nintendo's plays all of them in a game it plays (#sound_program_plays?).
         class SoundDriverNotMadeYet
           NAME = :sound_driver_not_made_yet
           PLAIN_NAME = "a sound driver's habit that the console's build does not make yet"
 
           TIMER = "a timer (`interrupts_per_second:`)"
+          EFFECTS_AT_ONCE = "`effects_at_once:`"
 
           # The habits a console's cartridge makes, by the console's name.
-          MADE = { dos: [TIMER].freeze }.freeze
+          MADE = { dos: [TIMER, EFFECTS_AT_ONCE].freeze }.freeze
 
           def detect(program)
             console = program.described_console
@@ -56,7 +58,7 @@ module VBlank
                 found[TIMER] ||= node if node.interrupt_rate
                 found["`effects_start: :on_next_tick`"] ||= node if node.starts_on_tick
                 found["`silent_music_stops_ticks: true`"] ||= node if node.silent_music_stops_ticks
-                found["`effects_at_once:`"] ||= node if node.effects_at_once
+                found[EFFECTS_AT_ONCE] ||= node if node.effects_at_once
               elsif Tunes::ROW_REQUESTS.include?(node.kind) && node.sent_after_rows
                 found["a request with `sent_after_rows:`"] ||= node
               end
