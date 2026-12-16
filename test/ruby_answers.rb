@@ -457,17 +457,21 @@ module RubyAnswers
   end
 
   # How the case's game is built: with the features it was given (#with_features), if any.
-  private def answer_options
-    return VBlank::Cartridge::Options.new unless @answer_features
+  private def answer_options(console: nil)
+    return VBlank::Cartridge::Options.new(console: console) unless @answer_features
 
-    VBlank::Cartridge::Options.new(features: @answer_features.to_h { |name| [name, []] }, features_built: @answer_features_built)
+    VBlank::Cartridge::Options.new(features: @answer_features.to_h { |name| [name, []] }, features_built: @answer_features_built,
+                                   console: console)
   end
 
   # Built as a game is built (Cartridge::EvaluatedGame), which may build it again where game code
   # read an instance variable before changing it, and asked every check a build asks (EvaluatedGame#checks):
   # a case a test player plays and a real game file's build stops on would otherwise pass.
-  private def built_program(front_end = :compiled, rooms: {}, shortcuts: nil, &game)
-    evaluated = VBlank::Cartridge::EvaluatedGame.new(game_block_for(front_end, game, rooms: rooms, shortcuts: shortcuts), options: answer_options)
+  # +console+ names the console the game is built for where its numbers depend on that console's screen
+  # (a clamp to the screen), nil for the build's default.
+  private def built_program(front_end = :compiled, rooms: {}, shortcuts: nil, console: nil, &game)
+    evaluated = VBlank::Cartridge::EvaluatedGame.new(game_block_for(front_end, game, rooms: rooms, shortcuts: shortcuts),
+                                                     options: answer_options(console: console))
     program = evaluated.program
     errors = VBlank::IR::ProgramChecks.findings_for!(program, checks: evaluated.checks).errors
     raise VBlank::BuildError, errors.map(&:message).join("\n") unless errors.empty?

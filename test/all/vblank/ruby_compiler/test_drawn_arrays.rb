@@ -731,7 +731,7 @@ class TestDrawnArrays < Minitest::Test
         floater.clamp_to_screen
       end
     end
-    assert_equal 232, columns.first
+    assert_equal described_game_console.screen_width - 8, columns.first, "held to the console's own screen"
   end
 
   # A sprite's box against a thing's whose x was a whole number and then a fraction answers as it
@@ -759,7 +759,7 @@ class TestDrawnArrays < Minitest::Test
   # The first columns of the white floater after +frames+, which +block+ plays with the Array and
   # the pass.
   def columns_of_floater_after(frames, &block)
-    program = built_program(:compiled) do
+    program = built_program(:compiled, console: game_console) do
       TestDrawnArrays.drawn_screen(self)
       floaters = Array.new(capacity: 2)
       n = 0
