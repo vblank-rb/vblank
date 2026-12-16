@@ -40,18 +40,19 @@ class TestRakefile < Minitest::Test
   end
 
   # The GBA run builds every emulator its tests open. Its reader's tests play a Super Nintendo
-  # cartridge in bsnes, a Genesis cartridge in Genesis Plus GX and a PlayStation program in Beetle PSX
+  # cartridge in bsnes, a Genesis cartridge in Genesis Plus GX, a PlayStation program in Beetle PSX
+  # and a DOS program in DOSBox
   # (test/lowering/gba/), so in a checkout that never built those, a run that did not build them
   # first failed those tests.
   def test_the_gba_run_builds_each_emulator_its_tests_play
-    assert_equal %w[compile_emulator compile_genesis_core compile_ps1_core compile_snes_core],
+    assert_equal %w[compile_dos_core compile_emulator compile_genesis_core compile_ps1_core compile_snes_core],
                  prerequisites("test:lowering:gba").grep(/\Acompile_/).sort
   end
 
   # test:misplaced plays each folder's tests on the runs that do not load them, every console's
   # among them, so a test there can open any console's emulator.
   def test_the_misplaced_tests_run_builds_every_emulator
-    assert_equal %w[compile_emulator compile_genesis_core compile_ps1_core compile_snes_core],
+    assert_equal %w[compile_dos_core compile_emulator compile_genesis_core compile_ps1_core compile_snes_core],
                  prerequisites("test:misplaced").grep(/\Acompile_/).sort
   end
 
