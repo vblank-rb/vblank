@@ -561,6 +561,9 @@ module VBlank
               asm.call("rt_timer_drain_all")
               asm.load(:a, 1)
               asm.load([memory[DriverTimer::EFFECT_TICK]], :a)
+              # rt_sfx_start_here walks AWAKE, and the effect asked for may have been held back. The
+              # ones put back with it are held back again on the next wake.
+              asm.call("rt_sfx_admit_rejoin") if EffectsAtOnce.any?(memory)
               asm.call("rt_sfx_start_here")
               asm.reti
 
