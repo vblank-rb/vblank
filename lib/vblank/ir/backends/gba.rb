@@ -49,6 +49,7 @@ require_relative "gba/main_volume" # the main volume a game names, as SOUNDCNT's
 require_relative "gba/effect_strikes" # sound effects on a timer, written to the chip as each tick comes
 require_relative "gba/sound_requests" # what a game asks of its sound program, until it is picked up
 require_relative "gba/driver_timer"   # the clock of a sound program that wakes on a driver's timer
+require_relative "gba/driver_line_clock" # ...and that clock where the game holds every timer
 require_relative "gba/audio"
 require_relative "gba/divide"
 require_relative "gba/expressions"
@@ -1017,7 +1018,7 @@ module VBlank
           register_timers(program) # assign each named timer its hardware timer index(es)
           # ...and a spare one for the sound effects' strikes, in a game whose effects are on a timer
           @audio.prepare_effect_strikes(timers: @timers, line_free: -> { !mixes_at_first_line? })
-          @audio.prepare_driver_clock(timers: @timers)
+          @audio.prepare_driver_clock(timers: @timers, mixes: -> { mixes_at_first_line? })
           @boundary_calls.prepare(program) # Which handlers wait, and what bends and ticks save
           prepare_pixel_masks(program) # solid-pixel tables for any per-pixel collision test
           # `screen :rotozoom` is tile hardware too — a different pair of layers (BG2/BG3,
@@ -1504,6 +1505,7 @@ module VBlank
           announce |= DISPSTAT_HBLANK_IRQ if interrupts_rows?
           announce |= DISPSTAT_VCOUNT_IRQ if mixes_at_first_line? # line 0, so bits 8-15 stay clear
           announce |= @audio.strikes.display_announces if @audio.striking?
+          announce |= @audio.driver.display_announces if @audio.driver
 
           write_io_halfword(REG_IME, 0)                          # interrupts off while we wire things up
           write_io_halfword(REG_DISPSTAT, announce) unless announce.zero?
@@ -1594,7 +1596,7 @@ module VBlank
           # slice built last frame is handed over before anything else (see
           # Mixer#emit_mixer_handover). Then the tune, so a note a recorded part starts this frame
           # is in the slice built next, which is built as the next picture starts (see below).
-          emit_irq_source(@audio.driver.interrupt_bit) { @audio.emit_driver_wake } if @audio.driver
+          emit_irq_source(@audio.driver.interrupt_bit) { @audio.emit_driver_wake } if @audio.driver_on_timer?
           emit_irq_source(IRQ_VBLANK, bios_ack: true) do
             emit_mixer_handover if @mixer.plays_samples?
             emit_frame_count
@@ -1629,7 +1631,10 @@ module VBlank
           # It is still once a frame, by the screen's clock, and still ahead of the next
           # hand-over by most of a frame. And where the game's gap runs on into the picture, the
           # mix waits for it to end (see Mixer::GAP_WRITES_RUNNING).
-          if mixes_at_first_line?
+          if @audio.driver_on_line_match?
+            mix = -> { emit_mixer_fill } if mixes_at_first_line?
+            @audio.emit_driver_line_match(mix: mix, waits_for_gap: mix_waits_for_gap?)
+          elsif mixes_at_first_line?
             emit_irq_source(IRQ_VCOUNT) do
               mix_waits_for_gap? ? @mixer.emit_mixer_fill_after_gap_writes : emit_mixer_fill
             end

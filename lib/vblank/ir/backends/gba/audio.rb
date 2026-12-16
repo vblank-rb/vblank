@@ -668,21 +668,27 @@ module VBlank
             )
           end
 
-          # Give a game whose sound driver names a timer its clock (DriverTimer), on a hardware
-          # timer nothing else has: asked once the game's own timers and the mixer's have theirs.
-          def prepare_driver_clock(timers:)
+          # Give a game whose sound driver names a timer its clock: a hardware timer nothing else
+          # has (DriverTimer), asked for once the game's own timers and the mixer's have theirs, or
+          # where they hold all four, the display's line match (DriverLineClock). +mixes+ answers
+          # whether the mix of recordings uses the line match too.
+          def prepare_driver_clock(timers:, mixes:)
             return unless @driver_facts && needs_sound_player?
 
-            timer = timers.claim_spare or
-              raise LoweringError, "This game's sound driver names a timer, and the game and its recordings use every " \
-                                   "timer the Game Boy Advance has. To fix this, remove one of the game's timers, or " \
-                                   "remove `interrupts_per_second:` from `sound_driver`."
-            @driver = DriverTimer.new(program: @driver_program, emitter: @emitter, primitives: @primitives,
-                                      placement: @placement, timer: timer)
+            parts = { program: @driver_program, emitter: @emitter, primitives: @primitives, placement: @placement }
+            timer = timers.claim_spare
+            @driver = timer ? DriverTimer.new(timer: timer, **parts) : DriverLineClock.new(mixes: mixes, **parts)
             @requests.clock = @driver
           end
 
           attr_reader :driver
+
+          def driver_on_line_match? = @driver.is_a?(DriverLineClock)
+          def driver_on_timer? = !@driver.nil? && !driver_on_line_match?
+
+          def emit_driver_line_match(mix:, waits_for_gap:)
+            @driver.emit_interrupt(wake: -> { emit_driver_wake }, mix: mix, waits_for_gap: waits_for_gap)
+          end
 
           # The list the game's requests wait in, for a game that plays anything (SoundRequests).
           def prepare_requests

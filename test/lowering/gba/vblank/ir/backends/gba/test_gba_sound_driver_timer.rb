@@ -245,7 +245,7 @@ class TestGBASoundDriverTimer < Minitest::Test
     assert_operator a_wake, :<=, 2 * a_frame, "a wake is #{a_wake.round} instructions, a frame #{a_frame.round}"
   end
 
-  private def build_refused(driver:, timers: [])
+  private def build_refused(driver:)
     hit = Score.new(tempo: 1, ticks_per_beat: 1, length: 4, plays_once: true,
                     parts: [Part.new(notes: [Note.new(at: 0, key: :A5, length: 2)])])
     assert_raises(VBlank::BuildError) do
@@ -254,17 +254,9 @@ class TestGBASoundDriverTimer < Minitest::Test
         enable_sound
         sound_driver(**driver)
         sfx = sound_effects :sfx, { hit: hit }
-        timers.each { |name| timer name, per_second: 10 }
         game_loop { sfx.play :hit }
       end
     end
-  end
-
-  def test_a_game_with_no_timer_left_for_the_driver_is_told_both_fixes
-    error = build_refused(driver: { interrupts_per_second: 90 }, timers: %i[one two three four])
-
-    assert_match(/every timer/, error.message)
-    assert_match(/remove one of the game's timers, or remove `interrupts_per_second:`/, error.message)
   end
 
   def test_a_rate_too_slow_for_a_timer_is_refused_with_the_rates_that_work
