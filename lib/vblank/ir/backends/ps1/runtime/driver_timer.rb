@@ -98,6 +98,11 @@ module VBlank
             PLACES = [ON, NOW, COUNT_READ, LINE, FRACTION, FRAME, FRAME_END, END_FRAME, SONG_COUNT, SONG_SHARE, EFFECT_COUNT,
                       EFFECT_SHARE, SONG_TICK, EFFECT_TICK, WALKED, PUBLISHED, ROW, ROW_FRACTION, LEVEL_SENT].freeze
 
+            # The most requests that can wait. A request acted on before its pass ends would be
+            # heard by a wake inside the pass, so a full queue is not applied early, as a plain
+            # game's is: it stops the game.
+            MOST_REQUESTS = 128
+
             # A request in the queue: the routine, what it is handed, then its frame, its row and
             # the units of a line it is past that row.
             REQUEST_BYTES = 24
@@ -318,6 +323,7 @@ module VBlank
 
             def emit_requests(asm, at, plan, songs, effects, level_from)
               emit_send(asm, at)
+              emit_full(asm, at)
               emit_act(asm, at, plan, songs, effects)
               emit_pick_up(asm, at, plan)
               emit_publish(asm, at, level_from)
@@ -327,7 +333,7 @@ module VBlank
 
             # rt_sound_send(t0 = a routine, a0 and a1 what it is handed): the request kept, at the
             # end of the queue with no moment yet, or with ROW set, among those that have theirs, in
-            # the order of their moments. A full queue is applied first.
+            # the order of their moments. A full queue stops the game (rt_sound_send_full).
             #
             # A wake takes requests off the front of the queue and moves the rest down, so
             # interrupts are off from the read of how many wait until the request is in, then put
@@ -342,27 +348,8 @@ module VBlank
               asm.nop
               asm.nop
               asm.lw(:t1, at.call(SoundClock::QUEUED), :gp)
-              asm.sltiu(:t2, :t1, SoundClock::MOST_REQUESTS)
-              asm.bne(:t2, :zero, "rt_sound_send_room")
-              asm.mtc0(:v1, R3000::COP0_STATUS)
-              Music.enter(asm, %i[s0 s1 s2])
-              asm.move(:s0, :t0)
-              asm.move(:s1, :a0)
-              asm.move(:s2, :a1)
-              asm.li(:t0, 1)
-              asm.sw(:t0, at.call(SoundClock::LOCK), :gp)
-              asm.jal("rt_sound_apply")
-              asm.sw(:zero, at.call(SoundClock::LOCK), :gp)
-              asm.move(:t0, :s0)
-              asm.move(:a0, :s1)
-              asm.move(:a1, :s2)
-              asm.lw(:ra, 0, :sp)
-              asm.lw(:s0, 4, :sp)
-              asm.lw(:s1, 8, :sp)
-              asm.lw(:s2, 12, :sp)
-              asm.addiu(:sp, :sp, 16)
-              asm.j("rt_sound_send")
-              asm.label("rt_sound_send_room")
+              asm.sltiu(:t2, :t1, MOST_REQUESTS)
+              asm.beq(:t2, :zero, "rt_sound_send_full")
               asm.lw(:t2, at.call(ROW), :gp)
               asm.bne(:t2, :zero, "rt_sound_send_at_row")
               emit_request_at(asm, :t1)
@@ -420,6 +407,17 @@ module VBlank
               asm.addiu(:t1, :t1, 1)
               asm.sw(:t1, at.call(PUBLISHED), :gp)
               asm.jr(:ra) { asm.mtc0(:v1, R3000::COP0_STATUS) }
+            end
+
+            # rt_sound_send_full: the game goes wrong. Interrupts go on whatever they were, since a
+            # stopping game waits for a blank to show its last picture, and a pass's end sends with
+            # them off.
+            def emit_full(asm, at)
+              asm.label("rt_sound_send_full")
+              emit_interrupts_on(asm)
+              asm.li(:t0, MOST_REQUESTS)
+              asm.sw(:t0, at.call(Frame::FAULT) + Frame::FAULT_FIRST, :gp)
+              asm.j("rt_fault") { asm.li(:a0, CartridgeFaults::SOUND_QUEUE_FULL) }
             end
 
             # rt_timer_act(a0 = how many, a1 = 1 where a wake takes them): that many requests from

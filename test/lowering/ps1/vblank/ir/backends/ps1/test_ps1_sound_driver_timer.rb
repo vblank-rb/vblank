@@ -280,9 +280,9 @@ class TestPS1SoundDriverTimer < Minitest::Test
     VBlank::IR::Backends::PS1::CheckedRun.new.run(program_of(&), frames: frames)
   end
 
-  # More requests on one pass than the queue holds, the loop's turns unknown to the build, then a
-  # song named and the music volume turned down on that same pass.
-  private def overfull_game
+  # Two effects asked for +asked+ times each on one pass, the loop's turns unknown to the build,
+  # then a song named and the music volume turned down on that same pass.
+  private def busy_pass_game(asked)
     chime = Game.chime
     tune = Game.tune
     proc do
@@ -291,7 +291,7 @@ class TestPS1SoundDriverTimer < Minitest::Test
       sfx = sound_effects :sfx, { chime: chime, bell: chime }
       music = songs :music, [tune]
       count = var(:count, 0)
-      turns = var(:turns, 20)
+      turns = var(:turns, asked)
       game_loop do
         if count == 10
           repeat(turns) do
@@ -307,14 +307,18 @@ class TestPS1SoundDriverTimer < Minitest::Test
     end
   end
 
-  # A full queue is acted on early, so those requests are heard before their pass ends and the log
-  # is not the interpreter's frame for frame. What is held is that none of them is lost: the song
-  # named last is the one playing.
-  def test_a_song_named_after_the_queue_has_filled_still_plays
-    run = VBlank::IR::Backends::PS1::HeadlessRun.new.run(program_of(&overfull_game), frames: 70)
-    notes = run.audio.select { |entry| entry[0] == :note && !entry[1].to_s.start_with?("sfx.") }
+  # Every one of them waits for the pass to end: none is heard at a wake inside it, and the song
+  # and its volume come with the last of the effects.
+  def test_every_request_of_a_busy_pass_is_heard_from_the_blank_that_ends_it
+    assert_game_plays_as_the_interpreter(frames: 70, &busy_pass_game(20))
+  end
 
-    refute_empty notes
+  def test_more_requests_in_one_pass_than_the_queue_holds_stop_the_game
+    error = assert_raises(VBlank::IR::ProgramError) do
+      VBlank::IR::Backends::PS1::HeadlessRun.new.run(program_of(&busy_pass_game(70)), frames: 30)
+    end
+
+    assert_match(/more than 128 sounds, songs and stops in one pass/, error.message)
   end
 
   # A song named behind an effect on the same pass, so it is not the first request waiting when
