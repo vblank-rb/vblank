@@ -418,6 +418,9 @@ module VBlank
             e.emit(ASM.push(4, 5, 6, LR))
             if @clock
               emit_count_due
+              # A wake with requests waiting for a later one takes none off and moves nothing.
+              e.emit(ASM.cmp_imm(4, 0))
+              e.emit_branch(:bcond, done, cond: :eq)
             else
               @primitives.load_var(4, PUBLISHED)
             end
