@@ -1,0 +1,55 @@
+# frozen_string_literal: true
+
+module VBlank
+  module IR
+    module Backends
+      # How a cartridge counts the wakes of a sound driver's timer
+      # (`sound_driver interrupts_per_second:`), worked out from the program once and written as
+      # whole numbers a runtime can keep. The interpreter counts the same wakes at their exact
+      # moments (IR::SoundTimeline, Reference::SoundProgram), so a runtime that adds these numbers
+      # wake by wake and frame by frame plays each wake in the frame, and the line of it, that the
+      # interpreter does.
+      #
+      # A moment is kept in lines of the screen and a fraction of a line, as a count of +units+ to
+      # the line, so that the driver's period and its first wake are both whole numbers of units. A
+      # runtime adds +wake+ to the next wake's place each wake and takes a frame (lines a frame
+      # times +units+) off it each frame, so nothing is divided and nothing drifts.
+      module SoundWakePlan
+        # +wake+ and +first+ are the period and the first wake's distance past blank 1, in lines
+        # (Rationals); +units+ is what a line is counted in; +song_steps+ is, for each song as it
+        # is numbered, what its count adds a wake from each tick of its own
+        # (IR::Tunes.song_wake_steps); +effect_step+ is what the effects' count adds a wake,
+        # IR::Tunes::CLOCK_MODULUS for a tick on every wake; the rest are the driver's habits
+        # (Audio::SoundDriver).
+        Plan = Data.define(:wake, :first, :units, :song_steps, :effect_step, :on_song_tempo,
+                           :count_at_song_start, :starts_on_tick, :silent_stops_ticks,
+                           :keeps_last_request, :effects_at_once)
+
+        module_function
+
+        # The plan of a program whose driver names a timer, or nil. +most_units+ is the most a line
+        # may be counted in, so that a fraction of a line times a frame's lines fits the runtime's
+        # numbers.
+        def of(program, most_units:)
+          return nil unless IR::Tunes.effect_interrupt_rate(program)
+
+          console = program.described_console
+          timeline = IR::SoundTimeline.of(program)
+          wakes = timeline.wakes_a_second
+          wake = Rational(timeline.wake_period) / console.cycles_a_line
+          first = Rational(timeline.first_wake - timeline.blank(1)) / console.cycles_a_line
+          units = [wake.denominator.lcm(first.denominator), most_units].min
+          steps = IR::Tunes.declared_songs(program).map { |song| IR::Tunes.song_wake_steps(song, wakes) }
+          Plan.new(wake: wake, first: first, units: units, song_steps: steps,
+                   effect_step: IR::Tunes.effect_tempo_step(program) || IR::Tunes::CLOCK_MODULUS,
+                   on_song_tempo: IR::Tunes.effects_on_tune_tempo?(program),
+                   count_at_song_start: IR::Tunes.effect_count_at_song_start(program),
+                   starts_on_tick: IR::Tunes.effects_start_on_tick?(program),
+                   silent_stops_ticks: IR::Tunes.silent_music_stops_ticks?(program),
+                   keeps_last_request: IR::Tunes.keeps_last_request?(program),
+                   effects_at_once: IR::Tunes.effects_at_once(program))
+        end
+      end
+    end
+  end
+end

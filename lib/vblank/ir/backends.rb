@@ -36,6 +36,7 @@ require_relative "backends/measured_on_copies"
 require_relative "backends/routine_cuts"
 require_relative "backends/sections"
 require_relative "backends/song_table"
+require_relative "backends/sound_wake_plan"
 require_relative "backends/cartridge_faults"
 require_relative "backends/cartridge_start_file" # a cartridge is never handed a file as it starts
 require_relative "backends/cartridge_headless_run"

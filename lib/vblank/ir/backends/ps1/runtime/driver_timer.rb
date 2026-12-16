@@ -42,37 +42,13 @@ module VBlank
           # A wake played from the interrupt runs with interrupts off, as the handler does. One
           # played where a pass's wait ends has them off for that wake alone, and on between wakes.
           module DriverTimer
-            # How the driver counts, worked out from the program. +wake+ and +first+ are the period
-            # and the first wake's distance past blank 1, in lines; +units+ is what a line's
-            # fraction is counted in; +song_steps+ is, for each song as it is numbered, what its
-            # count adds a wake from each tick of its own; +effect_step+ is what the effects' count
-            # adds a wake, Tunes::CLOCK_MODULUS for a tick on every wake.
-            Plan = Data.define(:wake, :first, :units, :song_steps, :effect_step, :on_song_tempo, :count_at_song_start,
-                               :starts_on_tick, :silent_stops_ticks, :keeps_last_request, :effects_at_once)
+            Plan = SoundWakePlan::Plan
 
             # The most units a line is counted in: a fraction of a line times two must fit a word.
             MOST_UNITS = 1 << 30
 
             # The plan of a program whose driver names a timer, or nil.
-            def self.plan_of(program)
-              return nil unless IR::Tunes.effect_interrupt_rate(program)
-
-              console = program.described_console
-              timeline = IR::SoundTimeline.of(program)
-              wakes = timeline.wakes_a_second
-              wake = Rational(timeline.wake_period) / console.cycles_a_line
-              first = Rational(timeline.first_wake - timeline.blank(1)) / console.cycles_a_line
-              units = [wake.denominator.lcm(first.denominator), MOST_UNITS].min
-              Plan.new(wake: wake, first: first, units: units,
-                       song_steps: IR::Tunes.declared_songs(program).map { |song| IR::Tunes.song_wake_steps(song, wakes) },
-                       effect_step: IR::Tunes.effect_tempo_step(program) || IR::Tunes::CLOCK_MODULUS,
-                       on_song_tempo: IR::Tunes.effects_on_tune_tempo?(program),
-                       count_at_song_start: IR::Tunes.effect_count_at_song_start(program),
-                       starts_on_tick: IR::Tunes.effects_start_on_tick?(program),
-                       silent_stops_ticks: IR::Tunes.silent_music_stops_ticks?(program),
-                       keeps_last_request: IR::Tunes.keeps_last_request?(program),
-                       effects_at_once: IR::Tunes.effects_at_once(program))
-            end
+            def self.plan_of(program) = SoundWakePlan.of(program, most_units: MOST_UNITS)
 
             ON = "rt timer on" # 1 once the first pass's end has started the clock
             NOW = "rt timer now" # Lines counted since the blank that ended the first pass
