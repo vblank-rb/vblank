@@ -98,9 +98,15 @@ class TestPS1SoundDriverKeyOns < Minitest::Test
     asm.label(kept)
   end
 
+  # The pass that asks for the last thing, which stops the song: no voice starts after it, so a
+  # game that has got past it has keyed all it ever will, and the two lists are compared whole.
+  LAST_REQUEST = 190
+  FRAMES_PLAYED = 300
+
   # A song from the second pass, the chime asked plainly and at a screen row, the bell at another.
   # The rows are well clear of the wakes.
   private def moments_game
+    last_request = LAST_REQUEST
     tune = Game.tune
     chime = Game.chime
     proc do
@@ -115,6 +121,7 @@ class TestPS1SoundDriverKeyOns < Minitest::Test
         sfx.play :bell, sent_after_rows: 100 if count == 75
         sfx.play :chime, sent_after_rows: 30 if count == 110
         music.play 0, sent_after_rows: 200 if count == 150
+        stop_music if count == last_request
         stop_music if count == 130
         count.store! count + 1
         wait_vblank
@@ -161,18 +168,18 @@ class TestPS1SoundDriverKeyOns < Minitest::Test
       Ractor.current[:ps1_key_on_memory] = memory
       __real_reserve(memory)
     end
-    keyed = nil
+    keyed = passes = nil
     while_swapped(Runtime::Sound, :reserve, reserving) do
       while_swapped(Runtime::Sound, :emit_keys, keeping) do
-        play(260) do |core|
+        play(FRAMES_PLAYED) do |core|
+          passes = core.ram_read32(Ractor.current[:ps1_key_on_memory][Runtime::Frame::PASSES])
           keyed = Array.new(core.ram_read32(KEY_ONS)) { |i| core.ram_read32(KEY_ONS + 4 + (i * 8)) }.uniq
         end
       end
     end
 
-    # The console takes some frames to start, so it has played fewer frames of the game than the
-    # emulator has of its own, and the interpreter is played as far.
-    wakes = wakes_that_key_on(260).select { |line| line <= keyed.last }
+    assert_operator passes, :>, LAST_REQUEST + 5, "the game got past its last request"
+    wakes = wakes_that_key_on(FRAMES_PLAYED)
     after = keyed.map do |line|
       wake = wakes.reverse.find { |moment| moment <= line }
       [wake, wake && (line - wake)]
