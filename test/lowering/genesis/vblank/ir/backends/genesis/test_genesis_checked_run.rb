@@ -99,21 +99,33 @@ class TestGenesisCheckedRun < Minitest::Test
     assert_match(/index 3 is out of range for list :body \(valid indexes are 0\.\.0\)/, error.message)
   end
 
-  # `&` and `|` work out both sides (TestDSLExpression): played through a checked run, the interpreter
-  # stops first and hides whether the cartridge did too, so the cartridge is played alone here.
+  # `&` and `|` work out both sides (TestDSLExpression). The pass count keeps the first side
+  # from being known as the game is built, which would leave the second out. Played through a
+  # checked run, the interpreter stops first and hides whether the cartridge did too, so the
+  # cartridge is played alone here.
   def test_the_cartridge_works_out_both_sides_of_and_and_or
     games = [
       proc do
-        items = list :items, capacity: 4
+        items = list :items, capacity: 2
         items.push 7
+        pass = 0
         hits = 0
-        game_loop { hits += 1 if (hits > 100) & (items[3] > 0) }
+        game_loop do
+          pass += 1
+          hits += 1 if (pass > 100) & (items[3] > 0)
+          halt if hits > 3
+        end
       end,
       proc do
-        items = list :items, capacity: 4
+        items = list :items, capacity: 2
         items.push 7
+        pass = 0
         hits = 0
-        game_loop { hits += 1 if (hits < 100) | (items[3] > 0) }
+        game_loop do
+          pass += 1
+          hits += 1 if (pass < 100) | (items[3] > 0)
+          halt if hits > 3
+        end
       end
     ]
     games.each do |game|
@@ -145,12 +157,17 @@ class TestGenesisCheckedRun < Minitest::Test
     run = Genesis::CheckedRun.new
     run.input_each_frame { |frame| frame.even? ? [BUTTONS[(frame / 2) % BUTTONS.size]] : [] }
     run.run(program_of do
-      BUTTONS.each do |button|
-        count = var :"#{button}_count", 0
-        game_loop_part = -> { count += 1 if pressed(button) }
-        once_a_frame(&game_loop_part)
+      counts = BUTTONS.map { |button| var :"#{button}_count", 0 }
+      game_loop do
+        counts[0] += 1 if pressed(:a)
+        counts[1] += 1 if pressed(:b)
+        counts[2] += 1 if pressed(:c)
+        counts[3] += 1 if pressed(:start)
+        counts[4] += 1 if pressed(:right)
+        counts[5] += 1 if pressed(:left)
+        counts[6] += 1 if pressed(:up)
+        counts[7] += 1 if pressed(:down)
       end
-      game_loop {}
     end, frames: 44)
 
     counts = BUTTONS.map { |button| run[:"#{button}_count"] }
@@ -164,12 +181,19 @@ class TestGenesisCheckedRun < Minitest::Test
     run = Genesis::CheckedRun.new
     run.input_each_frame { |frame| frame.even? ? [SIX_BUTTONS[(frame / 2) % SIX_BUTTONS.size]] : [] }
     run.run(program_of do
-      SIX_BUTTONS.each do |button|
-        count = var :"#{button}_count", 0
-        game_loop_part = -> { count += 1 if pressed(button) }
-        once_a_frame(&game_loop_part)
+      counts = SIX_BUTTONS.map { |button| var :"#{button}_count", 0 }
+      game_loop do
+        counts[0] += 1 if pressed(:a)
+        counts[1] += 1 if pressed(:b)
+        counts[2] += 1 if pressed(:c)
+        counts[3] += 1 if pressed(:start)
+        counts[4] += 1 if pressed(:right)
+        counts[5] += 1 if pressed(:left)
+        counts[6] += 1 if pressed(:up)
+        counts[7] += 1 if pressed(:down)
+        counts[8] += 1 if pressed(:x)
+        counts[9] += 1 if pressed(:y)
       end
-      game_loop {}
     end, frames: 56)
 
     counts = SIX_BUTTONS.map { |button| run[:"#{button}_count"] }
@@ -206,8 +230,8 @@ class TestGenesisCheckedRun < Minitest::Test
 
   def test_scenes_picked_by_a_variable_agree_with_the_interpreter
     run = checked(frames: 20) do
-      state = 0
-      ticks = 0
+      state = var :state, 0
+      ticks = var :ticks, 0
       scene(:title) { ticks += 1; state = 1 if ticks > 3 }
       scene(:play) { ticks += 10; if ticks > 50 then state = 0; ticks = 0 end }
       game_loop do
