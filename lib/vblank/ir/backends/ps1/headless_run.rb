@@ -140,9 +140,48 @@ module VBlank
 
           def kit = Console.for(:ps1)
 
-          # The PlayStation's player keeps the interpreter's fields (CartridgeHeadlessRun#song_taken_up), a word
-          # each, whose low half is the number.
-          def next_song_number = song_taken_up(Runtime::Music)
+          # The PlayStation's player keeps the interpreter's fields
+          # (CartridgeHeadlessRun#song_taken_up), a word each, whose low half is the number; and
+          # what the pass asked of it waits in the sound program's queue until the pass's end
+          # (Runtime::SoundClock), so the queue is read over them.
+          def next_song_number
+            music = Runtime::Music
+            playing = music_field(music::PLAYING, 2) or return nil
+            named = music_field(music::NAMED, 2)
+            stopped = music_field(music::STOPS, 2) != music_field(music::STOPS_SEEN, 2)
+            queued_requests.each do |routine, first, second|
+              case routine
+              when "rt_music_play" then named = first
+              when "rt_music_play_from_list" then named = song_in_list(first, second) || named
+              when "rt_music_stop"
+                named = 0
+                stopped = true
+              end
+            end
+            ended = music_field(music::ENDED, 2)
+            return 0 if ended.positive? && ended == named && !stopped
+
+            named != playing || stopped ? named : playing
+          end
+
+          # The requests waiting for the pass's end, each as [the routine's name, a0, a1].
+          def queued_requests
+            clock = Runtime::SoundClock
+            names = clock::SENT.to_h { |routine| [@places.code[routine], routine] }
+            queue = runtime_place(clock::QUEUE)
+            Array.new(read32(runtime_place(clock::QUEUED))) do |i|
+              place = queue + (i * clock::REQUEST_BYTES)
+              [names[read32(place)], read32(place + 4), read32(place + 8)]
+            end
+          end
+
+          # The number of the song at place +which+ of song list +list+, or nil for a place past its
+          # end.
+          def song_in_list(which, list)
+            table = @places.code.fetch("music_data")
+            at = table + half(table + half(table + PS1::Music::LISTS_AT) + (list * 2))
+            half(at + 2 + (which * 2)) if which < half(at)
+          end
 
           def in_interpreter_words(entries) = entries.map { |entry| SongTable.interpreter_entry(entry) }
 

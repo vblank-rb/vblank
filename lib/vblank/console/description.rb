@@ -637,10 +637,11 @@ module VBlank
                                      # SNESdev wiki, "S-SMP"; fullsnes, "SNES APU"): bsnes runs it at
                                      # apuFrequency = 32040 x 768.
                                      sound_unit_hz: 32_040,
-                                     # A pass's sound requests are handed over as it ends, to the sound
-                                     # program (SNES::Runtime::SoundProgram). The console's own player
-                                     # (SNES::Runtime::Sound's rt_sound_frame) still takes a long pass's
-                                     # at its first frame; the sound program is replacing it.
+                                     # A pass's sound requests are handed over as it ends, to the
+                                     # sound program (SNES::Runtime::SoundProgram). The console's
+                                     # own player (SNES::Runtime::Sound's rt_sound_frame) still
+                                     # takes a long pass's at its first frame; the sound program is
+                                     # replacing it.
                                      sound_requests_wait_for_pass_end: true,
                                      # Lists and pools go in the 120K of work RAM past the first 8K,
                                      # 64K of it to one.
@@ -799,6 +800,9 @@ module VBlank
                                   # measured in Beetle PSX (the sound chip makes a pair of samples every 768
                                   # cycles: test_ps1_boot.rb).
                                   cycles_a_second: 33_868_800, cycles_a_frame: 566_122,
+                                  # A pass's sound requests are applied at the blank that ends it
+                                  # (PS1::Runtime::SoundClock).
+                                  sound_requests_wait_for_pass_end: true,
                                   # The sound chip's 24 voices each read a recording of their own. Four of
                                   # them are the game's square, wave and noise voices
                                   # (Backends::PS1::SPUWrites::VOICES), so 20 are left for recordings, and

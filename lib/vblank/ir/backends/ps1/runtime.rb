@@ -13,6 +13,7 @@ require_relative "runtime/collide"
 require_relative "runtime/faces"
 require_relative "runtime/sound"
 require_relative "runtime/strikes"
+require_relative "runtime/sound_clock"
 require_relative "runtime/music"
 require_relative "runtime/recordings"
 require_relative "runtime/disc"
@@ -62,6 +63,7 @@ module VBlank
             Tiles.reserve_sprites(memory) if over_picture
             Colors.reserve(memory) if colors
             Sound.reserve(memory) if sound
+            SoundClock.reserve(memory) if sound
             Recordings.reserve(memory, sides: recorded_pans, glides: glides) if samples
             Music.reserve(memory, follows_level: follows_level, effects: effects, holds: holds_music, effect_clock_step: effect_clock_step,
                                   effect_tempo_step: effect_tempo_step, tempo_now: effect_tempo_now, **notes) if songs
@@ -112,10 +114,13 @@ module VBlank
             Tiles.emit_sprite_places(asm, memory) if over_picture
             Colors.emit(asm, memory, backdrop: !tiled.nil?) if colors
             Collide.emit(asm) if collides
-            Sound.emit(asm, memory, songs: songs, samples: samples) if sound
+            if sound
+              Sound.emit(asm, memory, songs: songs, samples: samples)
+              SoundClock.emit(asm, memory, songs: songs, samples: samples, effects: effects, level_from: music_level_at)
+            end
             Strikes.emit(asm, memory) if Strikes.strikes?(memory)
             Recordings.emit(asm, memory, cuts: effects_cut_notes) if samples
-            Music.emit(asm, memory, level_at: music_level_at, effects: effects, effect_clock_step: effect_clock_step,
+            Music.emit(asm, memory, level_at: (memory[SoundClock::LEVEL] if music_level_at), effects: effects, effect_clock_step: effect_clock_step,
                                     effect_tempo_step: effect_tempo_step, count_at_song_start: effect_count_at_song_start,
                                     tune_tempo_steps: tune_tempo_steps) if songs
             Disc.emit(asm) if disc

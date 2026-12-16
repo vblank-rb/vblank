@@ -27,9 +27,9 @@ module VBlank
           # Advance's voice counts itself. The chip's envelope could fade a voice by itself, but by rates
           # of its own, not the Advance's sixty-fourths.
           #
-          # The frame boundary, where a pass's wait ends (rt_sound_frame): every voice's fade moved on for
-          # each frame the pass took, the voices the pass started and let go told to the chip at once
-          # (SPUWrites says why), and the count of the log kept for the pass.
+          # At each wake of the sound program (SoundClock) every voice's fade moves on a frame, and
+          # the voices started and let go since the last wake are told to the chip at once
+          # (SPUWrites says why).
           module Sound
             ON = "rt sound on" # 1 once the game has called `enable_sound`
             VOLUMES = "rt sound volumes" # A word for each voice: its volume, 0 to 15
@@ -108,8 +108,8 @@ module VBlank
               memory.reserve(LOGGED_BY_PASS, Frame::STEPS_KEPT * LOGGED_SLOT_BYTES)
             end
 
-            # +songs+ for a game with songs, whose player (Music) runs where each wait ends; +samples+ for one
-            # that plays recordings, whose count (Recordings) moves on there first.
+            # +samples+ for a game that plays recordings, whose voices are given their envelope too. When the
+            # chip's routines run is SoundClock's.
             def emit(asm, memory, songs: false, samples: false)
               at = ->(name) { Runtime.at(memory, name) }
               emit_on(asm, at)
@@ -122,7 +122,6 @@ module VBlank
               emit_silence(asm)
               emit_keys(asm, at)
               emit_fades(asm, at)
-              emit_frame(asm, at, songs, samples, strikes: strikes)
               emit_upload(asm, samples ? Recordings::FIRST_VOICE + Recordings::PLACES : SPUWrites::VOICES)
               emit_volume_table(asm)
             end
@@ -453,47 +452,6 @@ module VBlank
               asm.label("rt_sound_fades_next")
               asm.addiu(:t8, :t8, -4)
               asm.bgez(:t8, "rt_sound_fades_voice")
-              asm.lw(:ra, 0, :sp)
-              asm.jr(:ra) { asm.addiu(:sp, :sp, 4) }
-            end
-
-            # rt_sound_frame, where a pass's wait ends, once the buttons are read: for every frame the pass
-            # took, the voices' fades (Reference#advance_frame's order: the mix, then the player); then the
-            # voices started and let go; and, kept for the pass, how many entries the log holds, with the
-            # pass's number (LOGGED_BY_PASS).
-            #
-            # With +strikes+, the keys Strikes listed whose line has come already are done after the voices
-            # the frame boundary started, the interrupt held off, and the timer set for the rest.
-            def emit_frame(asm, at, songs, samples, strikes: false)
-              asm.label("rt_sound_frame")
-              asm.addiu(:sp, :sp, -4)
-              asm.sw(:ra, 0, :sp)
-              asm.lw(:t0, at.call(Frame::FRAMES_TAKEN), :gp)
-              asm.sw(:t0, at.call(TICKS_LEFT), :gp)
-              asm.label("rt_sound_frame_tick")
-              asm.jal("rt_recordings_frame") if samples
-              asm.jal("rt_music_frame") if songs
-              asm.jal("rt_recordings_shapes") if samples # every shape a frame on, after the tune (Reference#advance_frame)
-              asm.jal("rt_sound_fades")
-              asm.lw(:t0, at.call(TICKS_LEFT), :gp)
-              asm.addiu(:t0, :t0, -1)
-              asm.sw(:t0, at.call(TICKS_LEFT), :gp)
-              asm.bgtz(:t0, "rt_sound_frame_tick")
-              asm.jal("rt_sound_keys")
-              if strikes
-                asm.mtc0(:zero, R3000::COP0_STATUS)
-                asm.jal("rt_strikes_due")
-                asm.li(:t0, h::SR_INTERRUPTS_ON)
-                asm.mtc0(:t0, R3000::COP0_STATUS)
-              end
-              asm.jal("rt_recordings_kept_for_pass") if samples
-              asm.lw(:t0, at.call(Frame::PASSES), :gp)
-              asm.andi(:t1, :t0, Frame::STEPS_KEPT - 1)
-              asm.sll(:t1, :t1, 2)
-              asm.addu(:t1, :t1, :gp)
-              asm.lw(:t2, at.call(LOGGED), :gp)
-              asm.sh(:t2, at.call(LOGGED_BY_PASS) + 2, :t1)
-              asm.sh(:t0, at.call(LOGGED_BY_PASS), :t1)
               asm.lw(:ra, 0, :sp)
               asm.jr(:ra) { asm.addiu(:sp, :sp, 4) }
             end
