@@ -547,6 +547,7 @@ module VBlank
           # starts.
           def start_effect_here(name)
             @asked.delete(name)
+            @waiting.delete(name) # ...which is the start an earlier ask of it was waiting for
             ranked_effects.each do |effect, rank|
               if effect == name
                 play_effect_frame(name, rank, [name])

@@ -174,7 +174,6 @@ def rg_keeps_last_request? = @rg_game_effects[6].anybits?(RG_HABIT_KEEPS_LAST_RE
 
 # --- the player ---
 
-
 # --- the program's clock and the requests (rg_music.c says how each is kept) ---
 
 def rg_timer_clock? = @rg_game_effects[2] != 0
@@ -1143,6 +1142,7 @@ def rg_start_effect_here(asked)
     effect = @rg_game_effects[by_rank + at]
     if effect == asked
       @rg_effect_asked[asked] = false
+      @rg_effect_waiting[asked] = false
       @rg_effect_asked_now[asked] = true
       rg_play_effect_frame(asked)
       @rg_effect_asked_now[asked] = false
