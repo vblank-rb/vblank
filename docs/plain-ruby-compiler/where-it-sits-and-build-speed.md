@@ -50,17 +50,8 @@ its known inputs, and walk a round only from what the last round changed. C is o
 with a measurement showing the compiler is the slow part after those.
 
 
-## What the source rewrite did, and why the compiler replaced it
+## Why it replaced the source rewrite
 
-The rewrite ran a game block once at build time with its per-frame lines patched as text: `if`, `&&`
-and `x = 1` become calls that look at the value they are handed and record IR when it is a game
-number. That works for the spelling it was written for. Every hard question (is this a game
-number, is this part kept, is this Array a list the game changes) is answered by patterns in the
-source, so each new spelling of one idea is a new bug or a new refusal. PLAIN_RUBY.md lists 94
-"Don't" cases, and games carry workarounds such as `field = (@field ||= Thing.new(...))` in every
-scene.
-
-A compiler answers those questions from what the program does: which places per-frame code writes,
-found on the real objects, and what kind of value reaches each one. The verbs stay as they are;
-they are what the compiler emits into. The lowerings learn two new IR kinds, `stop` and `log`
+[The compiler's README](../../lib/vblank/ruby_compiler/README.md#why-it-exists) says why. The verbs
+stay as they are; they are what the compiler emits into. The lowerings learn two new IR kinds, `stop` and `log`
 (see [calls](calls.md) and [the debug log](debug-log.md)), and nothing else.

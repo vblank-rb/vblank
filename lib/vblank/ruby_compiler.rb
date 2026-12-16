@@ -105,8 +105,8 @@ module VBlank
   # real Ruby, once, while the game is built; per-frame code (the blocks of the game verbs, and what
   # they reach) is compiled from its Prism tree, with the real objects setup made in hand. A place
   # per-frame code writes lives on the console, and anything else stays Ruby. No answer comes from
-  # how a line is spelled or how its file was loaded. docs/plain-ruby-compiler.md is its overview,
-  # and docs/plain-ruby-compiler/ has the design it is built to.
+  # how a line is spelled or how its file was loaded. ruby_compiler/README.md says why it exists
+  # and what it is; docs/plain-ruby-compiler/ has the design it is built to.
   #
   # VBlank.build asks it for the game's block and gets back a block that records the game on a
   # builder, so the checks and every lowering see the same kind of block.

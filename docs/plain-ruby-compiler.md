@@ -1,32 +1,8 @@
 # The plain Ruby compiler
 
-You write your game in plain Ruby. The compiler turns it into one program that every console can
-play. This page shows how, with one real game. The deep dives, linked at the end, give each rule in
-full.
-
-## Why a compiler
-
-A game for the Game Boy Advance runs on a small machine. It has no Ruby. VBlank must turn your Ruby
-into a program that the machine can run.
-
-The first front end (a source rewrite, since removed) did this by reading the
-text of your code. It looked at how a line was spelled and guessed what it meant. A new spelling of
-one idea was a new bug or a new refusal. The "Don't" list in PLAIN_RUBY.md has 94 cases. Games also
-carried workarounds such as `field = (@field ||= Thing.new(...))` in every scene.
-
-The compiler does not guess. It makes one rule: **setup code runs as real Ruby. Per-frame code is
-compiled from its tree, with the real objects that setup made. A place that per-frame code writes
-lives on the console. Everything else stays Ruby.** No answer comes from how a line is spelled or
-how its file was loaded.
-
-The verbs stay as they are. The compiler emits into them. The lowerings learn two new IR kinds,
-`stop` and `log`, and nothing else.
-
-## Turning it on
-
-The compiler builds every game. There is no setting for it: `plain_ruby:` was removed, and a game
-that names it gets an `ArgumentError` that says to take it out. The deep dive
-[where it sits](plain-ruby-compiler/where-it-sits-and-build-speed.md) tells the rest.
+Why the compiler exists, what it is and how it came about are in
+[its README](../lib/vblank/ruby_compiler/README.md). This page shows one real game going through
+it. The deep dives, linked at the end, give each rule in full.
 
 ## One real game
 

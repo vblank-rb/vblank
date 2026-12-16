@@ -4,7 +4,7 @@ How a game's code is written. The map of every page is `.claude/rules/dsl-refere
 
 A game is ordinary Ruby: locals, `=` and `+=`, `if` and `case`, `&&` and `||`, loops, Arrays, Structs
 and methods of its own. The verbs on the other pages (`sprite`, `draw_text`, `pressed` ...) are called
-from that Ruby. One compiler (`VBlank::RubyCompiler`, overview in `docs/plain-ruby-compiler.md`) builds
+from that Ruby. One compiler (`VBlank::RubyCompiler`; why and what it is in `lib/vblank/ruby_compiler/README.md`) builds
 it. **Where plain Ruby does not do what Ruby says, that is a fault in VBlank to report**, not a reason to
 write the game another way.
 
