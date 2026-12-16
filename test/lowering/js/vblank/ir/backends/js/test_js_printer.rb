@@ -33,22 +33,30 @@ class TestJSPrinter < Minitest::Test
       total = var :total, 0
       passes = var :passes, 0
       stop = var :stop, 0
-      func(:long) do
-        repeat(40, stop_when: stop == 1) do |round|
-          SUMS_IN_A_LONG_LOOP.times { |n| total += (round & 3) + (n & 1) }
-          stop = 1 if round == 2 + passes
+      # The bodies are recorded by hand: the compiler would build 1,500 sums in a loop, and the
+      # routine would no longer be the heavy one this test is about.
+      walked = ->(&body) { VBlank::RubyCompiler::WalkedBlock.new { |*given| body.call(*given) } }
+      branch_on = lambda do |test, then_body|
+        test.open_branch
+        then_body.call
+        test.close_branch
+      end
+      func(:long, &walked.call do
+        repeat(40, stop_when: stop == 1, &walked.call do |round|
+          SUMS_IN_A_LONG_LOOP.times { |n| total.write_value(total + (round & 3) + (n & 1)) }
+          branch_on.call(round == 2 + passes, -> { stop.write_value(1) })
           wait_vblank
-        end
-        stop = 0
-      end
+        end)
+        stop.write_value(0)
+      end)
       # The same loop with no wait in it: a plain routine in parts, whose loop is left from a part.
-      func(:plain) do
-        repeat(40, stop_when: stop == 1) do |round|
-          SUMS_IN_A_LONG_LOOP.times { |n| total += (round & 1) + (n & 3) }
-          stop = 1 if round == 3
-        end
-        stop = 0
-      end
+      func(:plain, &walked.call do
+        repeat(40, stop_when: stop == 1, &walked.call do |round|
+          SUMS_IN_A_LONG_LOOP.times { |n| total.write_value(total + (round & 1) + (n & 3)) }
+          branch_on.call(round == 3, -> { stop.write_value(1) })
+        end)
+        stop.write_value(0)
+      end)
       game_loop do
         call :plain
         call :long

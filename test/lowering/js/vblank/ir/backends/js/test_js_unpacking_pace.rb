@@ -46,13 +46,13 @@ class TestJSUnpackingPace < Minitest::Test
         made = data_pack(from: from, version: "1") do |slots|
           slots.numbers :samples, count: samples, width: :byte, signed: false
           slots.fill_from_copy do |reader, pack|
-            phases = Array.new(voices) { |voice| var(:"pace_phase_#{voice}", 0) }
+            phases = list(:pace_phases, capacity: voices, full_of: 0)
             total = var(:pace_total, 0)
             repeat(samples) do |at|
-              total.write_value(0)
-              phases.each_with_index do |phase, voice|
-                phase.write_value((phase + reader.byte(voice) + voice + 1) & 0xFFFF)
-                total.write_value(total + ((phase >> 6) ^ (phase & 0x3F)))
+              total = 0
+              repeat(voices) do |voice|
+                phases[voice] = (phases[voice] + reader.byte(voice) + voice + 1) & 0xFFFF
+                total += ((phases[voice] >> 6) ^ (phases[voice] & 0x3F))
               end
               pack[:samples][at] = total >> 3
               reader.count_written 1
