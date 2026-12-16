@@ -29,7 +29,7 @@ class TestShmupPicture < Minitest::Test
     assert(moments.any? { |moment| moment.variables[:build_leaving] == 1 }, "the field should have dimmed away under the score")
     over = moments.index { |moment| moment.variables[:flow_state] == Shmup::GAME_OVER }
     refute_nil over, "and the game-over screen come up"
-    assert(moments.drop(over).any? { |moment| moment.variables[:hud_lives] == 3 }, "and START should have begun a fresh game")
+    assert(moments.drop(over).any? { |moment| moment.variables[:lives] == 3 }, "and START should have begun a fresh game")
     assert_equal Shmup::PLAYING, last.variables[:flow_state], "which is still being played at the end"
   end
 end

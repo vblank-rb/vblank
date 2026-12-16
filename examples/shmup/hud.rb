@@ -10,6 +10,9 @@ module Shmup
   class Hud
     START_LIVES = 3
 
+    # The score and the ships left keep these names, which the text follows and the tests read.
+    game_variables score: :score, lives: :lives
+
     SCREEN_W = 240
     ROW      = 4  # the row the whole bar sits on
     MARGIN   = 8  # how far in from each edge of the screen the bar starts
@@ -25,8 +28,8 @@ module Shmup
       # column, and the word is pushed up against the gap in front of it. No column
       # here is a number counted by eye.
       build.draw_text   "SCORE", MARGIN, ROW, :white
-      build.draw_number :hud_score, MARGIN + build.text_width("SCORE") + GAP, ROW, :yellow, digits: 4
-      build.draw_number :hud_lives, :right, ROW, :yellow, digits: 1, within: 0...(SCREEN_W - MARGIN)
+      build.draw_number :score, MARGIN + build.text_width("SCORE") + GAP, ROW, :yellow, digits: 4
+      build.draw_number :lives, :right, ROW, :yellow, digits: 1, within: 0...(SCREEN_W - MARGIN)
       build.draw_text   "SHIPS", :right, ROW, :white,
                         within: 0...(SCREEN_W - MARGIN - build.text_width("0") - GAP)
     end

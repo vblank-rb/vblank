@@ -97,7 +97,7 @@ class TestShmupExample < Minitest::Test
   # tiles it loads, so it is tested by its box.)
   def test_parts_collaborate_across_files
     i = game_player.run(Shmup.program, frames: MOVE)
-    assert_operator i[:hud_lives], :<, 3, "an enemy reached the ship — enemies.rb called hud.hit"
+    assert_operator i[:lives], :<, 3, "an enemy reached the ship — enemies.rb called hud.hit"
   end
 
   # --- a ship just lost cannot be hit, and glows warm while it cannot ---
@@ -108,7 +108,7 @@ class TestShmupExample < Minitest::Test
   private def ship_hull_by_frame(frames)
     seen = []
     i = game_player
-    i.each_vblank { |_f| seen << [i[:hud_lives], i.screen.pixel(119, 146)] } # the hull, not the cockpit
+    i.each_vblank { |_f| seen << [i[:lives], i.screen.pixel(119, 146)] } # the hull, not the cockpit
     i.run(Shmup.program, frames: frames)
     seen
   end
@@ -167,7 +167,7 @@ class TestShmupExample < Minitest::Test
   def test_losing_every_ship_shows_the_game_over_screen
     i = game_player.run(Shmup.program, frames: TO_GAME_OVER)
     assert_equal GAME_OVER, i[:flow_state], "the last ship lost switched to the game-over scene"
-    assert_equal 0, i[:hud_lives]
+    assert_equal 0, i[:lives]
 
     s = i.screen
     assert red_in?(s, 88, 64, 66, 18), "the GAME OVER banner shows on the game-over screen"
@@ -201,7 +201,7 @@ class TestShmupExample < Minitest::Test
     i = game_player.input_each_frame { |f| (f % 40).zero? && !f.zero? ? [:start] : [] }
     i.each_vblank do |_f|
       saw_game_over = true if i[:flow_state] == GAME_OVER
-      restored = true if saw_game_over && i[:hud_lives] == 3 # ships back to full after game over
+      restored = true if saw_game_over && i[:lives] == 3 # ships back to full after game over
     end
     i.run(Shmup.program, frames: TO_GAME_OVER)
     assert saw_game_over, "the game reached the game-over screen"
@@ -260,8 +260,8 @@ class TestShmupExample < Minitest::Test
     i.each_vblank do |_f|
       arrived = true if i[:build_boss_hits] == Shmup::Boss::HITS
       worn_down = true if arrived && i[:build_boss_hits].zero?
-      bonus_paid = true if (i[:hud_score] - score) >= Shmup::Boss::BONUS
-      score = i[:hud_score]
+      bonus_paid = true if (i[:score] - score) >= Shmup::Boss::BONUS
+      score = i[:score]
     end
     i.run(Shmup.program, frames: BOSS_KILLED_BY)
 
