@@ -67,6 +67,10 @@ class TestSNESCrowdedWorkRAM < Minitest::Test
   # Methods, not constants: the game's block holds game code (`pass += 1`), and a block kept in a
   # constant is made shareable, which cannot run game code as normal Ruby.
   private def crowded_game = self.class.crowded(effects: 40, variables: 1300, approaches: 200)
+  # More numbers than the first 64K holds. The sound program keeps its effects' state in the sound
+  # unit's memory, so the runtime leaves room for about 1,250 numbers there and 1,300 no longer
+  # crowd it.
+  private def crowded_past_the_first_64k = self.class.crowded(effects: 40, variables: 2000, approaches: 200)
   private def crowded_on_chip = self.class.crowded(effects: 40, variables: 1300, approaches: 200, variants: { snes: :superfx })
 
   private def built(game) = SNES.new.build(game.program(console: :snes)).built
@@ -81,11 +85,11 @@ class TestSNESCrowdedWorkRAM < Minitest::Test
 
   # The runtime's tables go first, and the variables the game names most stay near.
   def test_the_tables_go_further_on_before_the_busy_variables
-    places = built(crowded_game)
+    places = built(crowded_past_the_first_64k)
 
     assert_operator places.runtime.fetch(SNES::Runtime::Sound::LOG), :>, 0xFFFF
     assert_operator places.variables.fetch(:busy), :<, 0x10000
-    assert_operator places.variables.fetch(:number900), :>, 0xFFFF
+    assert_operator places.variables.fetch(:number1500), :>, 0xFFFF
   end
 
   # The variables that stay near are ranked by the loops around them (Backends::VariableUse), as the
