@@ -599,13 +599,13 @@ class TestUnpackingRoutines < Minitest::Test
     end
   end
 
-  # A block of the game's handed to a routine read from its file is not rewritten: run by the
-  # routine, its test would be decided as it is built, and the loop would count to 5. It is
-  # refused, naming its line.
-  def test_a_block_of_the_games_run_by_a_routine_read_from_its_file_is_refused
+  # A block of the game's handed to a routine read from another file runs as the routine does, as
+  # one written in the routine: the copy's first speed is 10, so the test is false and the loop
+  # counts to 3, not to 5.
+  def test_a_block_of_the_games_handed_to_a_routine_read_from_its_file_is_made_as_the_routine_runs
     Dir.mktmpdir do |folder|
       from = original(folder)
-      refused("a block handed to a routine read from its file", /handed_unpacking_part\.rb.*require_relative/m, on: :compiled) do
+      packs, player = packs_and_player do
         pack = HandedUnpacking.declare(self, from) do |copy, given|
           n = 0
           n += 5 if copy.byte(SPEEDS_AT) == 99
@@ -616,6 +616,8 @@ class TestUnpackingRoutines < Minitest::Test
         m = 0
         game_loop { m = out[0] }
       end
+
+      assert_equal 3, player[:m]
     end
   end
 
