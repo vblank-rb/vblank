@@ -16,10 +16,6 @@ class TestSongTakingAVoiceBackFromAShortEffectOnTheGenesis < Minitest::Test
   Note = Score::Note
 
   WAKES_PER_SECOND = 54_577 / 1000r
-  # The effects tick at one rate below the driver's wakes
-  # (Builder::Music#refuse_effect_faster_than_timer!), so the blip ticks one a second slower than
-  # the driver wakes: still about one tick a wake.
-  EFFECT_TICKS_PER_SECOND = WAKES_PER_SECOND - 1
   PLAYS = 110
   ASKED_EVERY = 4
   FRAMES = (PLAYS * ASKED_EVERY) + 20
@@ -41,7 +37,7 @@ class TestSongTakingAVoiceBackFromAShortEffectOnTheGenesis < Minitest::Test
   end
 
   private def blip
-    Score.new(tempo: EFFECT_TICKS_PER_SECOND * 60, ticks_per_beat: 1, length: 2, plays_once: true,
+    Score.new(tempo: WAKES_PER_SECOND * 60, ticks_per_beat: 1, length: 2, plays_once: true,
               parts: [Part.new(notes: [Note.new(at: 0, key: :B3, length: 1), Note.new(at: 1, key: :B4, length: 1)])])
   end
 

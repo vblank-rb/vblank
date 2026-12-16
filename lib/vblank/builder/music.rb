@@ -330,11 +330,11 @@ module VBlank
       end
 
       private def refuse_effect_faster_than_timer!(effect, rate)
-        return if Rational(driver_interrupts) > rate
+        return if Rational(driver_interrupts) >= rate
 
         raise ArgumentError, "#{effect} ticks #{IR::Tunes.timer_rate_words(rate)}, on a sound driver that wakes " \
                              "#{IR::Tunes.timer_rate_words(Rational(driver_interrupts))}. The tempo is counted on the wakes, " \
-                             "so it cannot tick as often. Give `sound_driver` an `interrupts_per_second:` above the tick rate."
+                             "so it cannot tick as often. Give `sound_driver` an `interrupts_per_second:` at or above the tick rate."
       end
 
       # `this_frame:` starts an effect where it is asked for, and on the driver's timer an effect starts on

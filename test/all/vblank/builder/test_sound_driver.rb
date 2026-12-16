@@ -88,6 +88,17 @@ class TestSoundDriver < Minitest::Test
     assert_match(/cannot tick as often/, refusal({ chime: chime }, wakes: 30).message)
   end
 
+  # A tick on every wake is what a sound driver does, and the sound page allows it: an effect
+  # ticking at exactly the wake rate builds.
+  def test_an_effect_ticking_at_the_wake_rate_is_allowed
+    Builder.new.instance_eval do
+      enable_sound
+      sound_driver interrupts_per_second: 50
+      part = Score::Part.new(notes: [Score::Note.new(at: 0, key: :A5)])
+      sound_effects :sfx, { chime: Score.new(tempo: 125, plays_once: true, parts: [part]) }
+    end
+  end
+
   # A song's ticks are walked on the wakes too, so a song cannot tick more often than the
   # driver wakes.
   # A tempo change inside the song counts, and a tick rate equal to the wakes is allowed.
