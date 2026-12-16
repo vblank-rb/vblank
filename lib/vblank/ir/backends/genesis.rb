@@ -206,7 +206,8 @@ module VBlank
           songs = Lowering::Sound.songs?(program)
           follows_level = songs && Music.follows_level?(program)
           effects = songs ? IR::Tunes.effects(program).uniq.size : 0
-          clock_step = (IR::Tunes.effect_clock_step(program, program.described_console) if effects.positive?)
+          wakes = (Runtime::Wakes.plan_of(program) if songs)
+          clock_step = (IR::Tunes.effect_clock_step(program, program.described_console) if effects.positive? && wakes.nil?)
           tempo_step = (IR::Tunes.effect_tempo_step(program) if clock_step)
           count_at_song_start = (IR::Tunes.effect_count_at_song_start(program) if tempo_step)
           tune_tempo_steps = (IR::Tunes.tune_tempo_steps(program) if tempo_step)
@@ -230,7 +231,7 @@ module VBlank
                                   part_loops: songs && Music.part_loops?(program), part_exact: songs && Music.part_exact_loops?(program),
                                   short_notes: songs && Music.short_notes?(program), note_ends: songs && Music.note_ends?(program),
                                   takes_voices: songs && Music.effects_take_voices?(program),
-                                  falls: sound && songs && Music.falls?(program))
+                                  falls: sound && songs && Music.falls?(program), wakes: wakes)
           Runtime::Frame.reserve_last_pass(memory) if cache.plan.keeps_last_pass_number?
           lowering = try.made = Lowering.new(program, memory: memory, scene_tiles: scene_tiles, scene_colors: scene_colors,
                                                       streamed: try.settings.streamed,
@@ -244,8 +245,9 @@ module VBlank
                                              columns: lowering.plane_size.first, collision: lowering.collides?, fractions: lowering.fractions?,
                                              camera: lowering.camera?, colors: colors, sound: sound,
                                              music: music,
-                                             music_level_at: (lowering.variables[IR::Tunes::LEVEL] if follows_level),
-                                             effects: effects, effect_clock_step: clock_step, effect_tempo_step: tempo_step,
+                                             music_level_at: (follows_level ? (wakes ? Runtime::Wakes.level_at(memory) : lowering.variables[IR::Tunes::LEVEL]) : nil),
+                                             effects: effects, effect_clock_step: clock_step, effect_tempo_step: wakes ? wakes.effect_step : tempo_step,
+                                             wakes: wakes, level_from: (lowering.variables[IR::Tunes::LEVEL] if wakes && follows_level),
                                              effect_count_at_song_start: count_at_song_start, tune_tempo_steps: tune_tempo_steps,
                                              plays: (lowering.recordings_sections if samples),
                                              recorded_parts: lowering.recorded_parts?,

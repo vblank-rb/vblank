@@ -2,10 +2,11 @@
 
 require "test_helper"
 
-# A sound driver's habit no console's cartridge makes yet is refused by name, on every console, and a request
-# at a row in a game whose driver has no wakes is refused, rather than either playing other beats than the
-# interpreter. Sound on the driver's timer is one: the interpreter and the C, JavaScript and Ruby builds play
-# it on its exact moments, and the check is a cartridge build's alone.
+# A sound driver's habit no console's cartridge makes yet is refused by name, on every console, and
+# a request at a row in a game whose driver has no wakes is refused, rather than either playing
+# other beats than the interpreter. Sound on the driver's timer is one: the interpreter and the C,
+# JavaScript and Ruby builds play it on its exact moments, and the check is a cartridge build's
+# alone.
 class TestSoundDriverNotMadeYetGuardrail < Minitest::Test
   include VBlank::IR::Build
 
@@ -24,13 +25,22 @@ class TestSoundDriverNotMadeYetGuardrail < Minitest::Test
   private def messages(program) = Check.new.detect(program).map(&:message)
 
   def test_sound_on_the_drivers_timer_is_refused_where_the_cartridge_does_not_make_it
-    %i[genesis].each do |console|
-      findings = Check.new.detect(game(console))
+    # The Super Nintendo's sound program makes it only in a game that asks for sound.
+    findings = Check.new.detect(game(:snes, played: false))
 
-      assert_equal 1, findings.length, console
-      assert findings.first.error?
-      assert_match(/a timer \(`interrupts_per_second:`\)/, findings.first.message)
-    end
+    assert_equal 1, findings.length
+    assert_predicate findings.first, :error?
+    assert_match(/a timer \(`interrupts_per_second:`\)/, findings.first.message)
+  end
+
+  # The Genesis's build plays the timer's wakes on the 68000. A request started where the game asks
+  # and the other habits are still refused.
+  def test_genesis_makes_the_timer_and_not_a_request_where_the_game_asks
+    assert_empty Check.new.detect(game(:genesis))
+
+    now = game(:genesis).tap { |made| made.children << play_sound_effect(:sfx, which: 0, this_frame: true) }
+
+    assert_match(/this_frame: true/, messages(now).join("\n"))
   end
 
   # The Advance's build plays the timer's wakes, effects keyed on a tick, ticks that silent music
@@ -72,8 +82,9 @@ class TestSoundDriverNotMadeYetGuardrail < Minitest::Test
     assert_match(/recorded sound.*rows scrolled apart/, messages(bent).join("\n"))
   end
 
-  # The Super Nintendo's cartridge plays every habit in a game its sound program plays; a game of those habits
-  # that nothing asks for (so the program does not play it) is refused as on any console.
+  # The Super Nintendo's cartridge plays every habit in a game its sound program plays; a game of
+  # those habits that nothing asks for (so the program does not play it) is refused as on any
+  # console.
   def test_snes_lets_through_a_game_its_sound_program_plays_and_refuses_one_it_does_not
     assert_empty Check.new.detect(game(:snes, starts_on_tick: true, rows: 30))
 
@@ -91,8 +102,9 @@ class TestSoundDriverNotMadeYetGuardrail < Minitest::Test
     assert_empty Check.new.detect(game(:ps1, per_wake: 2))
   end
 
-  # `effects_at_once:` is a habit of the driver's wakes too, so a console whose cartridge does not start effects a few
-  # a wake refuses it by name rather than starting every effect on the wake that hears it.
+  # `effects_at_once:` is a habit of the driver's wakes too, so a console whose cartridge does not
+  # start effects a few a wake refuses it by name rather than starting every effect on the wake that
+  # hears it.
   def test_effects_at_once_is_refused_where_the_cartridge_does_not_make_it
     %i[gba genesis].each do |console|
       assert_match(/effects_at_once/, messages(game(console, per_wake: 2)).join("\n"), console)
@@ -115,14 +127,14 @@ class TestSoundDriverNotMadeYetGuardrail < Minitest::Test
     assert_match(/interrupts_per_second/, findings.first.message)
     assert_empty Rows.new.detect(game(:gba, rows: 30))
   end
-  # Built as the program a computer plays (`cartridge: false`), a game on the timer builds; built as the
-  # Genesis's cartridge, it stops naming the timer.
+  # Built as the program a computer plays (`cartridge: false`), a game on the timer builds; built as
+  # the Genesis's cartridge, one that keys its effects on a tick stops naming that habit.
   def test_only_a_cartridge_build_refuses_the_timer
     chime = VBlank::Audio::Score.new(tempo: 125, length: 2, plays_once: true, parts: [VBlank::Audio::Score::Part.new(notes: [VBlank::Audio::Score::Note.new(at: 0, key: :A5)])])
     build = lambda do |cartridge, err|
       VBlank.build("TIMER", console: :genesis, cartridge: cartridge, out: StringIO.new, err: err) do
         enable_sound
-        sound_driver interrupts_per_second: 100
+        sound_driver interrupts_per_second: 100, effects_start: :on_next_tick
         effects = sound_effects :sfx, { chime: chime }
         game_loop do
           effects.play :chime
@@ -134,6 +146,6 @@ class TestSoundDriverNotMadeYetGuardrail < Minitest::Test
     assert_equal :program, build.(false, StringIO.new).kind
     err = StringIO.new
     assert_raises(VBlank::StoppedByChecks) { build.(true, err) }
-    assert_match(/a timer \(`interrupts_per_second:`\)/, err.string)
+    assert_match(/on_next_tick/, err.string)
   end
 end

@@ -12,6 +12,7 @@ require_relative "runtime/collide"
 require_relative "runtime/saving"
 require_relative "runtime/sound"
 require_relative "runtime/strikes"
+require_relative "runtime/wakes"
 require_relative "runtime/music"
 require_relative "runtime/effects"
 require_relative "runtime/recordings"
@@ -43,7 +44,7 @@ module VBlank
                       holds_music: false, wobbles: false, steps_shapes: false, swells: false, slides: false, fm_slides: false, sides: false, fm_variants: false, samples: false,
                       sprites_over_picture: false, scene_tiles: false, counted: false, glides: false, recorded_sides: false,
                       second_pad: false, tap_plugs: 0, bends: false, effect_clock_step: nil, effect_tempo_step: nil,
-                      effect_tempo_now: false, fm: false, exact_loop: false, takes_voices: false, falls: false, part_loops: false, short_notes: false, part_exact: false, note_ends: false)
+                      effect_tempo_now: false, fm: false, exact_loop: false, takes_voices: false, falls: false, part_loops: false, short_notes: false, part_exact: false, note_ends: false, wakes: nil)
             Frame.reserve(memory, counted: counted, second_pad: second_pad, tap_plugs: tap_plugs)
             Picture.reserve(memory, picture: picture, colors: colors, sprites: sprites_over_picture, scene_tiles: scene_tiles, bends: bends)
             Sound.reserve(memory, falls: falls, exact_loop: exact_loop || part_exact) if sound
@@ -54,6 +55,7 @@ module VBlank
                                   steps_shapes: steps_shapes, swells: swells, slides: slides, fm_slides: fm_slides, sides: sides, fm_variants: fm_variants,
                                   effect_clock_step: effect_clock_step, effect_tempo_step: effect_tempo_step,
                                   tempo_now: effect_tempo_now, fm: fm, exact_loop: exact_loop, takes_voices: takes_voices, part_loops: part_loops, short_notes: short_notes, part_exact: part_exact, note_ends: note_ends)
+            Wakes.reserve(memory, wakes, effects: effects, level: music_follows_level) if wakes
             Strikes.reserve(memory) if effects.positive? && effect_clock_step
           end
 
@@ -93,7 +95,8 @@ module VBlank
           def sections(memory, main:, registers:, frame_begins: nil, picture: :none, columns: 32, collision: false, fractions: false, camera: false,
                          colors: false, sound: false, music: nil, music_level_at: nil, effects: 0, plays: nil, recorded_parts: false,
                          backdrop: false, scene_backdrops: false, sprites_over_picture: false, scene_tiles: false, scene_colors: false, runs: false,
-                         poses: false, blocks: false, bends: false, count_at: nil, effect_clock_step: nil, effect_tempo_step: nil, effect_count_at_song_start: nil, tune_tempo_steps: nil, saves: false, list_moves: false, six_buttons: false, packs_lists: false, narrow_song_notes: false)
+                         poses: false, blocks: false, bends: false, count_at: nil, effect_clock_step: nil, effect_tempo_step: nil, effect_count_at_song_start: nil, tune_tempo_steps: nil, saves: false, list_moves: false, six_buttons: false, packs_lists: false, narrow_song_notes: false,
+                         wakes: nil, level_from: nil)
             entry = M68000.new("runtime entry")
             Boot.emit_vectors(entry)
             asm = M68000.new("runtime")
@@ -113,10 +116,11 @@ module VBlank
             Music.emit(asm, memory, level_at: music_level_at, effects: effects, recorded: recorded_parts,
                                     effect_clock_step: effect_clock_step, effect_tempo_step: effect_tempo_step,
                                     count_at_song_start: effect_count_at_song_start, tune_tempo_steps: tune_tempo_steps,
-                                    narrow_notes: narrow_song_notes) if music
+                                    narrow_notes: narrow_song_notes, wakes: wakes) if music
+            Wakes.emit(asm, memory, wakes, effects: effects, level_from: level_from) if wakes && music
             Strikes.emit(asm, memory) if Strikes.strikes?(memory)
             Recordings.emit(asm, memory) if plays
-            emit_start(asm, samples: !plays.nil?, counting_at: (memory.displacement(Frame::COUNTING) if count_at))
+            emit_start(asm, samples: !plays.nil?, counting_at: (memory.displacement(Frame::COUNTING) if count_at), wakes: !wakes.nil? && !music.nil?)
             emit_frame_begins(asm, frame_begins)
             [entry.section, asm.section, music, *plays].compact
           end
@@ -135,7 +139,7 @@ module VBlank
           # switched on. In a game that counts the frames setting up takes, the interrupt is on already,
           # only counting them (Boot#emit), and is handed its whole work instead: the flag at +counting_at+
           # (Frame::COUNTING) cleared.
-          def emit_start(asm, samples: false, counting_at: nil)
+          def emit_start(asm, samples: false, counting_at: nil, wakes: false)
             asm.label("rt_start")
             asm.lea(asm.abs_l("game_starts"), asm.a(0))
             asm.label("rt_start_next")
@@ -148,6 +152,7 @@ module VBlank
             asm.jsr(asm.abs_l("rt_lists_start"))
             asm.jsr(asm.abs_l("rt_picture_start"))
             asm.jsr(asm.abs_l("rt_recordings_start")) if samples
+            asm.jsr(asm.abs_l("rt_wakes_start")) if wakes
             counting_at ? asm.clr(:w, asm.disp(5, counting_at)) : emit_interrupt_on(asm)
             asm.rts
           end

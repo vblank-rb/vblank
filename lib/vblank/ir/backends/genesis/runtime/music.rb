@@ -212,15 +212,15 @@ module VBlank
             # +effects+ how many sound effects the game has; +recorded+ for a game with a part that plays a
             # recording.
             def emit(asm, memory, level_at: nil, effects: 0, recorded: false, effect_clock_step: nil, effect_tempo_step: nil,
-                     count_at_song_start: nil, tune_tempo_steps: nil, narrow_notes: false)
+                     count_at_song_start: nil, tune_tempo_steps: nil, narrow_notes: false, wakes: nil)
               at = ->(name, plus = 0) { asm.disp(5, memory.displacement(name) + plus) }
               sharing = effects.positive?
-              emit_game_side(asm, at)
-              emit_tune_hold(asm, at) if holds?(memory)
+              emit_game_side(asm, at, memory)
+              emit_tune_hold(asm, at, memory) if holds?(memory)
               emit_frames(asm, at, sharing, memory, sharing && effect_clock_step,
-                          memory.reserved?(TEMPO_NOW) ? :routine : effect_tempo_step)
+                          memory.reserved?(TEMPO_NOW) ? :routine : effect_tempo_step) unless wakes
               emit_voice_changes(asm, at, memory)
-              emit_switch(asm, at, memory, level_at, sharing, recorded, (count_at_song_start if sharing && effect_clock_step))
+              emit_switch(asm, at, memory, level_at, sharing, recorded, (count_at_song_start if sharing && effect_clock_step), wakes: wakes)
               if memory.reserved?(TEMPO_NOW)
                 emit_tempo_step_routine(asm, at, tune_tempo_steps ? :tune : effect_tempo_step)
                 emit_tune_tempo_steps(asm, tune_tempo_steps) if tune_tempo_steps
@@ -342,11 +342,11 @@ module VBlank
             end
 
             # rt_music_hold_tune, rt_music_release_tune: it stays where it is, or carries on.
-            def emit_tune_hold(asm, at)
-              asm.label("rt_music_hold_tune")
+            def emit_tune_hold(asm, at, memory)
+              asm.label(Wakes.applied_label(memory, "rt_music_hold_tune"))
               asm.move(:w, asm.imm(1), at.call(TUNE_HELD))
               asm.rts
-              asm.label("rt_music_release_tune")
+              asm.label(Wakes.applied_label(memory, "rt_music_release_tune"))
               asm.clr(:w, at.call(TUNE_HELD))
               asm.rts
             end
@@ -356,8 +356,8 @@ module VBlank
             # (Reference::Player#start_song_here). rt_music_stop(): no tune.
             # rt_music_play_from_list(which, list): the song at place +which+ of song list +list+, from the
             # next frame; a place outside the list leaves the music as it is. ..._now the same, and here.
-            def emit_game_side(asm, at)
-              asm.label("rt_music_play")
+            def emit_game_side(asm, at, memory)
+              asm.label(Wakes.applied_label(memory, "rt_music_play"))
               asm.move(:w, asm.d(0), at.call(NAMED))
               asm.rts
 
@@ -373,12 +373,12 @@ module VBlank
               asm.label("rt_music_start_here_done")
               asm.rts
 
-              asm.label("rt_music_stop")
+              asm.label(Wakes.applied_label(memory, "rt_music_stop"))
               asm.clr(:w, at.call(NAMED))
               asm.addq(:w, 1, at.call(STOPS))
               asm.rts
 
-              asm.label("rt_music_play_from_list")
+              asm.label(Wakes.applied_label(memory, "rt_music_play_from_list"))
               asm.jsr(asm.abs_l("rt_music_name_from_list"))
               asm.rts
 
@@ -950,7 +950,7 @@ module VBlank
 
             # rt_music_switch: caught up with the tune the game names (Reference::Player#switch_to_wanted_song).
             # D0 is 1 when that changed what is playing, nought when not.
-            def emit_switch(asm, at, memory, level_at, sharing, recorded, count_at_song_start = nil)
+            def emit_switch(asm, at, memory, level_at, sharing, recorded, count_at_song_start = nil, wakes: nil)
               m = Genesis::Music
               asm.label("rt_music_switch")
               asm.move(:w, at.call(ENDED), asm.d(0))
@@ -1012,6 +1012,7 @@ module VBlank
                 asm.move(:w, asm.imm(count_at_song_start), at.call(EFFECT_TEMPO))
                 asm.move(:w, asm.imm(count_at_song_start), at.call(TEMPO_NOW)) # ...and counted at it until it comes round
               end
+              emit_song_start_count(asm, at, memory, wakes) if wakes&.count_at_song_start
               asm.jsr(asm.abs_l("rt_music_from_the_top"))
               asm.label("rt_music_switch_changed")
               asm.moveq(1, asm.d(0))
@@ -1048,6 +1049,15 @@ module VBlank
               asm.jsr(asm.abs_l("rt_sound_silence"))
               emit_group_at(asm, at.call(SONG), m::STOP_LOG)
               asm.rts
+            end
+
+            # Where a song's start sets the tempo count on a timer's wake
+            # (Reference::Player#step_tempo_counts): the song's own where the effects tick on the
+            # song's tempo, the effects' count and its share otherwise.
+            def emit_song_start_count(asm, at, memory, wakes)
+              count = wakes.count_at_song_start
+              places = wakes.on_song_tempo ? [Wakes::SONG_COUNT, Wakes::SONG_SHARE] : [EFFECT_TEMPO, TEMPO_NOW]
+              places.each { |place| asm.move(:w, asm.imm(count), at.call(place)) if memory.reserved?(place) }
             end
 
             # Sets each part's count of its loop's fraction at the start of the first time round (rt_music_from_the_top), from the

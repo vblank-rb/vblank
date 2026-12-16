@@ -568,16 +568,18 @@ module VBlank
             # then the voices' fades; and, kept for the pass, which recording sounds then (Recordings) and how
             # many entries the log holds, with the pass's number written last (LOGGED_BY_PASS).
             def emit_frame(asm, memory, at, songs, samples)
+              waking = Wakes.queued?(memory)
               asm.label("rt_sound_frame")
               Strikes.emit_wait_ended(asm, at) if Strikes.strikes?(memory)
               asm.move(:w, at.call(Frame::FRAMES_TAKEN), at.call(TICKS_LEFT))
               asm.label("rt_sound_frame_tick")
               asm.jsr(asm.abs_l("rt_recordings_frame")) if samples
-              asm.jsr(asm.abs_l("rt_music_frame")) if songs
+              asm.jsr(asm.abs_l(waking ? "rt_wakes_frame" : "rt_music_frame")) if songs
               asm.jsr(asm.abs_l("rt_sound_fades"))
               asm.jsr(asm.abs_l("rt_sound_falls")) if memory.reserved?(FALL_STEPS)
               asm.subq(:w, 1, at.call(TICKS_LEFT))
               asm.branch(:ne, "rt_sound_frame_tick")
+              asm.jsr(asm.abs_l("rt_wakes_publish")) if waking
               asm.jsr(asm.abs_l("rt_recordings_kept_for_pass")) if samples
               asm.move(:l, at.call(Frame::PASSES), asm.d(0))
               asm.and(:w, asm.imm(Frame::STEPS_KEPT - 1), asm.d(0))

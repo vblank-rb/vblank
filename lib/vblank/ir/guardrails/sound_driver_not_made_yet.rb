@@ -11,21 +11,22 @@ module VBlank
         # > that makes it.
         #
         # What can be named: the driver's timer itself (`sound_driver interrupts_per_second:`),
-        # `effects_start: :on_next_tick`, `silent_music_stops_ticks: true` and `effects_at_once:` on `sound_driver`, and `sent_after_rows:` on a request (Audio::SoundDriver). The interpreter plays
-        # them all; a build that does not is refused here, rather than playing the effects on other beats
-        # than the interpreter does.
+        # `effects_start: :on_next_tick`, `silent_music_stops_ticks: true` and
+        # `effects_at_once:` on `sound_driver`, and `sent_after_rows:` on a request
+        # (Audio::SoundDriver). The interpreter plays them all; a build that does not is refused
+        # here, rather than playing the effects on other beats than the interpreter does.
         #
-        # The interpreter's sound program runs them on the one clock of exact moments (IR::SoundTimeline,
-        # Reference::SoundProgram), and so do the C, JavaScript and Ruby runtimes, which play a game as any
-        # console. So this is a check only a build that makes a cartridge runs (Guardrails::CARTRIDGE_CHECKS),
-        # and each console's cartridge is let through once its own sound program is made: the
-        # Advance's plays the timer's wakes, effects keyed on a tick, ticks stopped by silent music
-        # and requests sent at a row, the DOS
-        # one plays the timer's wakes and the cap on effects running at once, the Game Boy Color's
-        # the timer's wakes,
-        # effects keyed on a tick, ticks stopped by silent music and the cap on effects running at
-        # once, the PlayStation's all of them, and the Super Nintendo's all of them in a game it
-        # plays (#sound_program_plays?).
+        # The interpreter's sound program runs them on the one clock of exact moments
+        # (IR::SoundTimeline, Reference::SoundProgram), and so do the C, JavaScript and Ruby
+        # runtimes, which play a game as any console. So this is a check only a build that makes a
+        # cartridge runs (Guardrails::CARTRIDGE_CHECKS), and each console's cartridge is let through
+        # once its own sound program is made: the Advance's plays the timer's wakes, effects keyed
+        # on a tick, ticks stopped by silent music and requests sent at a row, the DOS one plays the
+        # timer's wakes and the cap on effects running at once, the Game Boy Color's the timer's
+        # wakes, effects keyed on a tick, ticks stopped by silent music and the cap on effects
+        # running at once, the Genesis's the timer's wakes (Genesis::Runtime::Wakes), the
+        # PlayStation's all of them, and the Super Nintendo's all of them in a game it plays
+        # (#sound_program_plays?).
         class SoundDriverNotMadeYet
           NAME = :sound_driver_not_made_yet
           PLAIN_NAME = "a sound driver's habit that the console's build does not make yet"
@@ -41,6 +42,7 @@ module VBlank
 
           # The habits a console's cartridge makes, by the console's name.
           MADE = { dos: [TIMER, EFFECTS_AT_ONCE].freeze,
+                   genesis: [TIMER].freeze,
                    gba: [TIMER, EFFECTS_ON_NEXT_TICK, SILENT_MUSIC_STOPS_TICKS, ROWS].freeze,
                    gbc: [TIMER, EFFECTS_ON_NEXT_TICK, SILENT_MUSIC_STOPS_TICKS, EFFECTS_AT_ONCE,
                          ROWS].freeze,
@@ -63,9 +65,11 @@ module VBlank
 
           private
 
-          # The Super Nintendo makes every habit, in a game its sound program plays (Backends::SNES::Lowering::Sound.sound_program?:
-          # one that fits a tick of the timer, with plain songs and effects). A game of its habits that the program does not
-          # play would sound on the console's own player, on other beats than the interpreter's, so it is refused.
+          # The Super Nintendo makes every habit, in a game its sound program plays
+          # (Backends::SNES::Lowering::Sound.sound_program?: one that fits a tick of the timer, with
+          # plain songs and effects). A game of its habits that the program does not play would
+          # sound on the console's own player, on other beats than the interpreter's, so it is
+          # refused.
           def sound_program_plays?(program)
             Backends::SNES::Lowering::Sound.sound_program?(program)
           end

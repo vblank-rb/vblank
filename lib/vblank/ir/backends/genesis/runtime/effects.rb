@@ -104,7 +104,7 @@ module VBlank
             # walks only the effects in LIVE.
             def emit(asm, memory, level_at, recorded: false)
               at = ->(name, plus = 0) { asm.disp(5, memory.displacement(name) + plus) }
-              emit_game_side(asm, at)
+              emit_game_side(asm, at, memory)
               emit_live_list(asm, at)
               emit_passes(asm, at, memory)
               emit_frame(asm, at, memory, level_at, recorded)
@@ -181,10 +181,10 @@ module VBlank
 
             # rt_sfx_play(which, list): the effect at place +which+ of effect list +list+ starts at the next
             # frame (Reference::Player#request_effect); rt_sfx_play_now, here (Reference::Player#start_effect_here).
-            def emit_game_side(asm, at)
+            def emit_game_side(asm, at, memory)
               m = Genesis::Music
               state = ->(field) { asm.disp(1, field) }
-              asm.label("rt_sfx_play")
+              asm.label(Wakes.applied_label(memory, "rt_sfx_play"))
               asm.jmp(asm.abs_l("rt_sfx_request"))
 
               asm.label("rt_sfx_play_now")
@@ -480,6 +480,12 @@ module VBlank
               Music.emit_group_at(asm, at.call(RECORD), m::EFFECT_START_LOG)
               asm.bra("rt_sfx_frame_sounding")
               asm.label("rt_sfx_frame_not_asked")
+              if Wakes.queued?(memory) # on a wake, an effect that was not started moves on only where the effects' count came round
+                asm.tst(:w, at.call(Music::EFFECT_TICKED))
+                asm.branch(:ne, "rt_sfx_frame_ticked")
+                asm.rts
+                asm.label("rt_sfx_frame_ticked")
+              end
               if timed # a pass that starts what was asked for plays nothing else
                 asm.tst(:w, at.call(Music::EFFECTS_STARTING))
                 asm.branch(:eq, "rt_sfx_frame_ticked")

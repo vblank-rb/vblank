@@ -5,11 +5,11 @@ module VBlank
     module Backends
       class Genesis
         module Runtime
-          # Sound effects on a timer, struck inside the frame. A Genesis game's sound driver keys its effects'
-          # notes on as each tick of its own timer comes, part way through a frame, where this runtime
-          # otherwise sends every note to the chips as the frame's music plays (Sound's rt_sound_frame). For a
-          # game whose sound driver names a timer (IR::Tunes.effect_clock_step) it does the same as such a
-          # driver.
+          # Sound effects on a timer, struck inside the frame. A Genesis game's sound driver keys
+          # its effects' notes on as each tick of its own timer comes, part way through a frame,
+          # where this runtime otherwise sends every note to the chips as the frame's music plays
+          # (Sound's rt_sound_frame). For a game whose sound driver names a timer
+          # (IR::Tunes.effect_clock_step) it does the same as such a driver.
           #
           # ### Who decides, and when the chips are told
           #
@@ -126,7 +126,7 @@ module VBlank
             # Whether a game strikes its sound effects inside the frame: one with songs whose effects are on
             # a timer.
             def wanted?(program)
-              Lowering::Sound.songs?(program) && IR::Tunes.effects(program).any? &&
+              Lowering::Sound.songs?(program) && IR::Tunes.effects(program).any? && IR::Tunes.effect_interrupt_rate(program).nil? &&
                 !IR::Tunes.effect_clock_step(program, program.described_console).nil?
             end
 

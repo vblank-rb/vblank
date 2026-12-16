@@ -219,10 +219,18 @@ module VBlank
 
             # Reference::Player#game_sound_on: a note of a song's wobbles no more on +channel+.
             def emit_game_sound_on(channel)
-              runtime_call("rt_music_stop_wobble", [Build.int(channel)]) if Genesis::Music.wobbles?(@program)
-              runtime_call("rt_music_stop_shapes", [Build.int(channel)]) if Genesis::Music.steps_shapes?(@program)
-              runtime_call("rt_music_stop_swell", [Build.int(channel)]) if Genesis::Music.swells_under_level?(@program)
+              sound_call("rt_music_stop_wobble", [Build.int(channel)]) if Genesis::Music.wobbles?(@program)
+              sound_call("rt_music_stop_shapes", [Build.int(channel)]) if Genesis::Music.steps_shapes?(@program)
+              sound_call("rt_music_stop_swell", [Build.int(channel)]) if Genesis::Music.swells_under_level?(@program)
             end
+
+            # A routine of the game's own sound: made now, or, in a game whose sound is on a
+            # driver's timer, put in the queue to be made as the pass ends (Runtime::Wakes::DEFER).
+            def sound_call(name, args) = runtime_call(sound_on_wakes? ? "#{Runtime::Wakes::DEFER}#{name}" : name, args)
+
+            # Whether the game's sound plays on a driver's timer: the same games Genesis#build_try
+            # gives a wake plan.
+            def sound_on_wakes? = Lowering::Sound.songs?(@program) && !IR::Tunes.effect_interrupt_rate(@program).nil?
 
             # Reference#exec_enable_sound.
             def emit_enable_sound(_node)
@@ -256,10 +264,10 @@ module VBlank
               runtime_call("rt_strikes_game_sound", [Build.int(1)]) if game_sound
               ChipWrites.for_entry(entry, sound_voicing).each do |write|
                 command, *numbers = Runtime::Sound.command_for(write)
-                runtime_call(Runtime::Sound::ROUTINES.fetch(command), numbers.map { |number| Build.int(number) })
+                sound_call(Runtime::Sound::ROUTINES.fetch(command), numbers.map { |number| Build.int(number) })
               end
               runtime_call("rt_strikes_game_sound", [Build.int(0)]) if game_sound
-              runtime_call("rt_sound_log", [Build.int(sound_entry_number(entry))])
+              sound_call("rt_sound_log", [Build.int(sound_entry_number(entry))])
             end
 
             # The number the cartridge's sound log keeps +entry+ as, the next one the first time.
