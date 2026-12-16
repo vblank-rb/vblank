@@ -214,8 +214,6 @@ module VBlank
 
             # The display's switch that raises its interrupt as each line ends (STAT's mode-0 bit).
             STAT_HBLANK = 0x08
-            # ...and the flag it reads 1 in while the display is on the line LYC names.
-            STAT_COINCIDENCE = 0x04
             # ...and the one that raises it as the display starts the line LYC names.
             STAT_LINE_MATCH = 0x40
             STAT_MODE = 0x03 # STAT's low two bits: nought between the lines' drawing
@@ -1552,35 +1550,23 @@ module VBlank
               asm.load(:a, :b)
               asm.add_a([:hl])
               asm.load_high(h::SCX, :a)
-              # In a game whose sound effects' strikes wait for the line match (Runtime::Strikes), the
-              # display's interrupt stays on for them, and the end of each line is what is switched.
-              strikes = Strikes.line?(memory)
-              asm.load_high(:a, strikes ? h::STAT : h::IE)
-              asm.and_a(strikes ? STAT_HBLANK : h::INT_STAT) # on already
+              asm.load_high(:a, h::IE)
+              asm.and_a(h::INT_STAT) # on already
               asm.ret(:nz)
               asm.load_high(:a, h::IF) # the line interrupt asked for while it was off is not answered
               asm.and_a(~h::INT_STAT & 0xFF)
               asm.load_high(h::IF, :a)
               asm.load_high(:a, h::STAT)
               asm.or_a(STAT_HBLANK)
-              # The strikes' line match read as each line ends, from its coincidence flag (Strikes#emit_line_match_on).
-              asm.and_a(~STAT_LINE_MATCH & 0xFF) if strikes
               asm.load_high(h::STAT, :a)
               asm.load_high(:a, h::IE)
               asm.or_a(h::INT_STAT)
               asm.load_high(h::IE, :a)
               asm.ret
               asm.label("rt_bends_first_row_flat")
-              if strikes
-                asm.load_high(:a, h::STAT)
-                asm.and_a(~STAT_HBLANK & 0xFF)
-                asm.load_high(h::STAT, :a)
-                asm.call("rt_strikes_due") # the line match back on for what is still listed
-              else
-                asm.load_high(:a, h::IE)
-                asm.and_a(~h::INT_STAT & 0xFF)
-                asm.load_high(h::IE, :a)
-              end
+              asm.load_high(:a, h::IE)
+              asm.and_a(~h::INT_STAT & 0xFF)
+              asm.load_high(h::IE, :a)
               asm.ret
 
               # The rest of the rows into BENDS, for the line interrupt to read, after the blank's
@@ -1626,15 +1612,12 @@ module VBlank
               # first, for the frame after the blank — which a pass running late leaves to this.
               asm.label("rt_hblank_interrupt")
               %i[af de hl].each { |pair| asm.push(pair) }
-              shared = Strikes.bar_shared?(memory)
-              emit_line_match_or_line_end(asm) if Strikes.line?(memory)
               covers = memory.reserved?(BAR_COVERS)
-              emit_line_before_bar(asm, memory) if covers && !shared
+              emit_line_before_bar(asm, memory) if covers
               emit_next_row_bent(asm, memory, "rt_hblank_interrupt")
               asm.label("rt_hblank_interrupt_done")
               %i[hl de af].each { |pair| asm.pop(pair) }
               asm.reti
-              emit_line_match(asm, memory, shared) if Strikes.line?(memory)
 
               # The cells changed during the pass (CELLS), each its tile into the first bank of video
               # memory and its colours into the second.
@@ -3418,8 +3401,6 @@ module VBlank
               asm.load(:a, [memory[BENDING]])
               asm.and_a(:a)
               asm.jump_relative(:nz, "rt_bar_covers_bent")
-              return emit_bar_covers_shared(asm, memory) if Strikes.bar_shared?(memory)
-
               asm.load(:a, :b)
               asm.dec(:a)
               asm.load_high(h::LYC, :a)
@@ -3448,34 +3429,6 @@ module VBlank
               asm.or_a(STAT_HBLANK)
               asm.load_high(h::STAT, :a)
               asm.ret
-              emit_bar_sprites_switches(asm, memory)
-            end
-
-            # The rest of rt_bar_covers_first_row (B the bar's top) where the strikes share the line match
-            # (Strikes#emit_line_match_set): the line before the bar's top kept in Strikes::BAR_AT, nought for
-            # none or a bent screen, which asks on every line, and the line match set for whichever comes first.
-            # The display's interrupt is on already for the strikes, and one asked for is theirs to answer.
-            def emit_bar_covers_shared(asm, memory)
-              h = Console::GBCHardware
-              asm.load(:a, :b)
-              asm.load([memory[Strikes::BAR_AT]], :a)
-              asm.load_high(:a, h::STAT)
-              asm.and_a(~STAT_HBLANK & 0xFF)
-              asm.load_high(h::STAT, :a)
-              asm.jump("rt_line_match_set")
-              asm.label("rt_bar_covers_none")
-              asm.xor_a(:a)
-              asm.load([memory[Strikes::BAR_AT]], :a)
-              asm.load(:a, [memory[BENDING]])
-              asm.and_a(:a)
-              asm.jump(:z, "rt_line_match_set")
-              asm.label("rt_bar_covers_bent")
-              asm.xor_a(:a)
-              asm.load([memory[Strikes::BAR_AT]], :a)
-              asm.load_high(:a, h::STAT)
-              asm.or_a(STAT_HBLANK)
-              asm.load_high(h::STAT, :a)
-              asm.jump("rt_line_match_set")
               emit_bar_sprites_switches(asm, memory)
             end
 
@@ -3524,78 +3477,6 @@ module VBlank
               asm.call("rt_bar_hide_sprites")
               asm.jump_relative("rt_hblank_interrupt_done")
               asm.label("rt_hblank_interrupt_bent")
-            end
-
-            # In the display's interrupt, in a game whose strikes wait for the line match (Strikes#emit_set_line),
-            # which raises it as the line LYC names starts, as a line's end does on a screen with bent rows.
-            # With no bend the interrupt is the line match's: a covering bar's line first, where it shares the
-            # match (#emit_shared_line_before_bar), then rt_strikes_due, and nothing more. With a bend it comes
-            # at the end of every line, and answering the strikes there, a few dozen instructions, would take
-            # most of each line, so the display's coincidence flag is all that is read for them: a bit tested
-            # and a call not taken. A strike whose line went by with the interrupt held off is answered as the
-            # blank begins (Runtime::Frame). The bend's own lines go on after. Read as STAT's two bits at once,
-            # a bend's line with no line match takes the common way through.
-            def emit_line_match_or_line_end(asm)
-              asm.load_high(:a, Console::GBCHardware::STAT)
-              asm.and_a(STAT_HBLANK | STAT_COINCIDENCE)
-              asm.cp_a(STAT_HBLANK) # a bent screen's line, not the line match's: the bend alone
-              asm.jump_relative(:nz, "rt_hblank_interrupt_line_match")
-              asm.label("rt_hblank_interrupt_line_end")
-            end
-
-            # ...and the line match's own, after the interrupt's end (rt_hblank_interrupt_done), A = STAT's
-            # two bits: on a bent screen its next row's bend first, since that must be in before the row
-            # starts, then the strikes, and then the end of the line they ran into, with the bend of the
-            # row after it; on one with no bend the strikes alone.
-            def emit_line_match(asm, memory, shared)
-              asm.label("rt_hblank_interrupt_line_match")
-              asm.and_a(STAT_HBLANK)
-              asm.jump_relative(:z, "rt_hblank_interrupt_no_bend")
-              emit_next_row_bent(asm, memory, "rt_hblank_interrupt_struck")
-              asm.call("rt_strikes_line_end")
-              # The strikes can take the line after: its end waited for, and the row after it bent there,
-              # in place of its own interrupt, held off till now, which would come too late for that row.
-              asm.label("rt_hblank_interrupt_struck_wait")
-              asm.load_high(:a, Console::GBCHardware::STAT)
-              asm.and_a(STAT_MODE)
-              asm.jump_relative(:nz, "rt_hblank_interrupt_struck_wait")
-              emit_next_row_bent(asm, memory, "rt_hblank_interrupt_caught_up")
-              asm.load_high(:a, Console::GBCHardware::IF) # that line end's own interrupt is answered
-              asm.and_a(~Console::GBCHardware::INT_STAT & 0xFF)
-              asm.load_high(Console::GBCHardware::IF, :a)
-              asm.jump("rt_hblank_interrupt_done")
-              asm.label("rt_hblank_interrupt_no_bend")
-              emit_shared_line_before_bar(asm, memory) if shared # first: its line ends soon
-              Strikes.emit_strikes_unless_busy(asm, memory, "rt_hblank_interrupt_done")
-              asm.call("rt_strikes_due")
-              asm.jump("rt_hblank_interrupt_done")
-            end
-
-            # In the display's interrupt, where the strikes share the line match (Strikes#emit_line_match_set),
-            # before they are answered, since the switch must go over before the line ends: the line before
-            # the bar's top, if it has begun on a frame being drawn and the bar still wants it, waited out
-            # and the sprites switched off, and the line match given to the strikes. Uses A and E.
-            def emit_shared_line_before_bar(asm, memory)
-              h = Console::GBCHardware
-              asm.load(:a, [memory[Strikes::BAR_AT]])
-              asm.and_a(:a)
-              asm.jump_relative(:z, "rt_hblank_interrupt_no_bar")
-              asm.dec(:a)
-              asm.load(:e, :a)
-              asm.load_high(:a, h::LY)
-              asm.cp_a(:e)
-              asm.jump_relative(:c, "rt_hblank_interrupt_no_bar")
-              asm.cp_a(Console::GBCHardware::SCREEN_HEIGHT) # a strike in the blank, the bar armed for the frame after
-              asm.jump_relative(:nc, "rt_hblank_interrupt_no_bar")
-              asm.label("rt_hblank_interrupt_bar_wait")
-              asm.load_high(:a, h::STAT)
-              asm.and_a(STAT_MODE)
-              asm.jump_relative(:nz, "rt_hblank_interrupt_bar_wait")
-              asm.call("rt_bar_hide_sprites")
-              asm.xor_a(:a)
-              asm.load([memory[Strikes::BAR_AT]], :a)
-              asm.call("rt_line_match_set")
-              asm.label("rt_hblank_interrupt_no_bar")
             end
 
             # In the display's interrupt on a screen with bent rows, inline: the row coming next scrolled by its
