@@ -271,7 +271,7 @@ module VBlank
       # In a `repeat` the round's flag is set first, and the repeat leaves itself where the round
       # ended (#in_one_round_loop).
       def leave_round_by_break!(node, frame)
-        frame.answer.break_flag&.store!(1)
+        frame.answer.break_flag&.write_value(1)
         leave_block_round!(node, frame)
       end
 
@@ -352,7 +352,7 @@ module VBlank
           @builder.note_enumerator_position(enumerator, position)
           # Made on each pass that reaches its line, an Enumerator starts at its first item there.
           start_mark = @builder.paired_enumeration_mark(enumerator)
-          @builder.record_at(start_mark) { position.store!(0) } if start_mark
+          @builder.record_at(start_mark) { position.write_value(0) } if start_mark
         end
         forever = @loops.reverse.find { |frame| frame.answer.forever }
         done = position >= items.size
@@ -375,8 +375,8 @@ module VBlank
           stop_where(done) { "#{place(node)}: iteration reached an end (StopIteration)" }
         end
         at = @builder.hidden_variable(:copy)
-        at.store!(position)
-        position.store!(position + 1)
+        at.write_value(position)
+        position.write_value(position + 1)
         return apply(node, items, :[], [at], {}) unless item_rows?(items)
 
         # Rows of the same size, as `each_with_index` pairs an item with its place: a row of
@@ -1361,7 +1361,7 @@ module VBlank
       end
 
       # The handle +receiver+, Taken, whose method at +node+ changes the handle itself
-      # (`x.store!`). Ruby reads the receiver before the arguments, and the method changes that
+      # (`x.write_value`). Ruby reads the receiver before the arguments, and the method changes that
       # object: where an argument changed the handle first, the walk holds only a copy of what Ruby
       # read, which the method would change in its place.
       def receiver_changed_by_method(node, receiver)
@@ -1426,7 +1426,7 @@ module VBlank
           # A `break` here leaves the repeat the round is in, which the round's own break cannot
           # reach: it sets this flag, and the repeat is left once the round has ended.
           answer.break_flag = @builder.hidden_variable(:copy)
-          answer.break_flag.store!(0)
+          answer.break_flag.write_value(0)
         end
         @builder.repeat(1) { in_played_loop(answer, runs_once: true, &body) }
         return unless repeat_leaves

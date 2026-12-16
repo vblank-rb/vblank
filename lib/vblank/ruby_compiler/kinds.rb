@@ -361,7 +361,7 @@ module VBlank
         # The numbers of +slots+, those of a read of another place, go into this one's variables.
         private def copy_slots(slots)
           make_slots(slots.size)
-          slots.each_with_index { |slot, at| @slots[at].store!(slot) unless slot.respond_to?(:name) && slot.name == @slots[at].name }
+          slots.each_with_index { |slot, at| @slots[at].write_value(slot) unless slot.respond_to?(:name) && slot.name == @slots[at].name }
         end
 
         # The numbers of a Template made from +text+ go into the variables, and the String's number
@@ -369,8 +369,8 @@ module VBlank
         private def store_template(text, place, handle)
           template, numbers = Template.of_text(text, place)
           make_slots(numbers.size)
-          numbers.each_with_index { |number, at| @slots[at].store!(number) }
-          handle.store!(@builder.words_number(template, place))
+          numbers.each_with_index { |number, at| @slots[at].write_value(number) }
+          handle.write_value(@builder.words_number(template, place))
           template
         end
 
@@ -530,7 +530,7 @@ module VBlank
           @builder.note_mixed_nil(@site)
           become_mixed!(place)
           @mixed_nil = true
-          @tag.store!(Mixed::NIL) if start_nil
+          @tag.write_value(Mixed::NIL) if start_nil
         end
 
         # The byte beside the number +name+ that says whether its place holds a flag or a number
@@ -568,9 +568,9 @@ module VBlank
           if text then store_template(value, place, @handle)
           else
             copy_slots(value.slots) if value.is_a?(Words)
-            @handle.store!(value.is_a?(Words) ? value.handle : @builder.words_number(value, place))
+            @handle.write_value(value.is_a?(Words) ? value.handle : @builder.words_number(value, place))
           end
-          @tag.store!(Mixed::WORDS)
+          @tag.write_value(Mixed::WORDS)
           store_nil_tag_where_nil(place) if strings.include?(nil)
           self
         end
@@ -580,8 +580,8 @@ module VBlank
         private def write_symbol(value, place)
           become_mixed_symbol!(place)
           @builder.state_names.note(@handle.name, value)
-          @handle.store!(value.is_a?(Symbol) ? @builder.state_number(value, place) : value.handle)
-          @tag.store!(Mixed::SYMBOL)
+          @handle.write_value(value.is_a?(Symbol) ? @builder.state_number(value, place) : value.handle)
+          @tag.write_value(Mixed::SYMBOL)
           self
         end
 
@@ -597,8 +597,8 @@ module VBlank
               DSL::Value.new(@builder, value.node)
             end
           become_mixed_fraction!(place)
-          @handle.store!(raw)
-          @tag.store!(Mixed::FRACTION)
+          @handle.write_value(raw)
+          @tag.write_value(Mixed::FRACTION)
           self
         end
 
@@ -626,7 +626,7 @@ module VBlank
         # the game's table gives nil.
         private def store_nil_tag_where_nil(place)
           (@handle == @builder.words_number(nil, place)).open_branch
-          @tag.store!(Mixed::NIL)
+          @tag.write_value(Mixed::NIL)
           @builder.close_branch
         end
 
@@ -662,8 +662,8 @@ module VBlank
           end
           become_mixed_symbol!(place) if value.symbol?
           become_mixed_fraction!(place) if value.fraction?
-          @handle.store!(value.handle)
-          @tag.store!(value.tag)
+          @handle.write_value(value.handle)
+          @tag.write_value(value.tag)
           become_mixed_nil!(place) if value.nilable? && !mixed_nil?
           self
         end
@@ -674,11 +674,11 @@ module VBlank
           case value
           when DSL::Condition
             @builder.consume_condition(value)
-            @builder.store!(@handle.name, value.node)
-          when true, false then @handle.store!(value ? 1 : 0)
-          else @handle.store!(value)
+            @builder.write_value(@handle.name, value.node)
+          when true, false then @handle.write_value(value ? 1 : 0)
+          else @handle.write_value(value)
           end
-          @tag.store!(Kinds.of(value) == :flag ? Mixed::FLAG : Mixed::NUMBER)
+          @tag.write_value(Kinds.of(value) == :flag ? Mixed::FLAG : Mixed::NUMBER)
           self
         end
 
@@ -945,12 +945,12 @@ module VBlank
           Fractions.refuse_unkept_place!(value, place)
           note_given(value)
           store(value, place)
-          @absent&.store!(0)
+          @absent&.write_value(0)
           self
         end
 
-        def increase!(amount) = @handle.increase!(amount)
-        def decrease!(amount) = @handle.decrease!(amount)
+        def write_increase(amount) = @handle.write_increase(amount)
+        def write_decrease(amount) = @handle.write_decrease(amount)
 
         # +value+ goes into the place (NilAnswers). One that may hold nil tells what it is given.
         private def note_given(value)
@@ -983,11 +983,11 @@ module VBlank
           case value
           when DSL::Condition
             @builder.consume_condition(value)
-            @builder.store!(@handle.name, value.node)
-          when true, false then @handle.store!(value ? 1 : 0)
-          when Symbol then @handle.store!(@builder.state_number(value, place))
-          when State then @handle.store!(value.handle)
-          else @handle.store!(value)
+            @builder.write_value(@handle.name, value.node)
+          when true, false then @handle.write_value(value ? 1 : 0)
+          when Symbol then @handle.write_value(@builder.state_number(value, place))
+          when State then @handle.write_value(value.handle)
+          else @handle.write_value(value)
           end
         end
 
@@ -996,9 +996,9 @@ module VBlank
 
           become_or_nil!(place)
           case @kind
-          when :flag then @handle.store!(OrNil::NIL_FLAG)
-          when :state then @handle.store!(@builder.nil_state_number)
-          else @absent.store!(1)
+          when :flag then @handle.write_value(OrNil::NIL_FLAG)
+          when :state then @handle.write_value(@builder.nil_state_number)
+          else @absent.write_value(1)
           end
           self
         end
@@ -1006,8 +1006,8 @@ module VBlank
         # nil written into a place that holds true or false and a whole number.
         private def write_mixed_nil(place)
           become_mixed_nil!(place)
-          @handle.store!(0)
-          @tag.store!(Mixed::NIL)
+          @handle.write_value(0)
+          @tag.write_value(Mixed::NIL)
           self
         end
 
@@ -1031,8 +1031,8 @@ module VBlank
           refuse_other_kind!(value, place) unless value.kind == @kind
           become_or_nil!(place)
           note_given(@kind == :state ? State.new(handle: value.handle) : value.handle)
-          @handle.store!(value.handle)
-          @absent&.store!(value.absent)
+          @handle.write_value(value.handle)
+          @absent&.write_value(value.absent)
           self
         end
 
@@ -1195,7 +1195,7 @@ module VBlank
           @builder.choices.note_given(@site, value, place) if @site
           slot = slot_written(value)
           count_write(value, slot) if @counted && !@room.is_a?(PoolRoom)
-          @handle.store!(slot)
+          @handle.write_value(slot)
           self
         end
 
@@ -1224,8 +1224,8 @@ module VBlank
           @room.branch_if_slot(@handle, or_nil?) { @room.let_go!(@handle) }
         end
 
-        def increase!(_amount) = raise(IR::InvariantError, "an object has no number to increase")
-        def decrease!(_amount) = raise(IR::InvariantError, "an object has no number to decrease")
+        def write_increase(_amount) = raise(IR::InvariantError, "an object has no number to increase")
+        def write_decrease(_amount) = raise(IR::InvariantError, "an object has no number to decrease")
       end
 
       # A local of the pass, or a test's answer, that holds one slot of a making site's room
@@ -1254,8 +1254,8 @@ module VBlank
                                              "then is given #{Variable.class_words(value)} as well,")
         end
 
-        def increase!(_amount) = raise(IR::InvariantError, "an object has no number to increase")
-        def decrease!(_amount) = raise(IR::InvariantError, "an object has no number to decrease")
+        def write_increase(_amount) = raise(IR::InvariantError, "an object has no number to increase")
+        def write_decrease(_amount) = raise(IR::InvariantError, "an object has no number to decrease")
       end
 
       # A local that is a name for one list of the library's (DSL::List), as VBlank's own code keeps
@@ -1275,8 +1275,8 @@ module VBlank
           raise Refused.not_built_yet(place, "A place that holds a list, then is given another value,")
         end
 
-        def increase!(_amount) = raise(IR::InvariantError, "a list has no number to increase")
-        def decrease!(_amount) = raise(IR::InvariantError, "a list has no number to decrease")
+        def write_increase(_amount) = raise(IR::InvariantError, "a list has no number to increase")
+        def write_decrease(_amount) = raise(IR::InvariantError, "a list has no number to decrease")
       end
 
       # A place that holds an object kept by value (Made): a variable for each of its fields.
@@ -1396,7 +1396,7 @@ module VBlank
         end
 
         # What the flag holds from here on.
-        def write_absent(given) = @absent.store!(given)
+        def write_absent(given) = @absent.write_value(given)
 
         # The place setup left holding +start+, an object setup made (#keepable?), each field
         # starting from what setup left in it: an object setup left in one is a place of its own
@@ -1499,19 +1499,19 @@ module VBlank
           MadeVariable.refuse_building!(value, place) if value.building?
 
           write_fields(value, place)
-          @absent&.store!(0)
+          @absent&.write_value(0)
           self
         end
 
-        def increase!(_amount) = raise(IR::InvariantError, "an object has no number to increase")
-        def decrease!(_amount) = raise(IR::InvariantError, "an object has no number to decrease")
+        def write_increase(_amount) = raise(IR::InvariantError, "an object has no number to increase")
+        def write_decrease(_amount) = raise(IR::InvariantError, "an object has no number to decrease")
 
         private
 
         # nil written: the fields are left as they are.
         def write_nil(place)
           become_or_nil!(place)
-          @absent&.store!(1)
+          @absent&.write_value(1)
           self
         end
 
@@ -1520,7 +1520,7 @@ module VBlank
         def write_made_or_nil(value, place)
           become_or_nil!(place)
           write_fields(value.made, place)
-          @absent&.store!(value.absent)
+          @absent&.write_value(value.absent)
           self
         end
 

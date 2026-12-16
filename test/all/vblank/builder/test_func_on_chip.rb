@@ -13,7 +13,7 @@ class TestFuncOnChip < Minitest::Test
       total = var :total, 1
       cells = list :cells, capacity: 4, full_of: 3
       func :work, on_chip: on_chip do
-        total.store!((total * 3) + cells[1])
+        total = (total * 3) + cells[1]
         fill_rect 0, 0, 16, 8, :green
       end
       game_loop { call :work }

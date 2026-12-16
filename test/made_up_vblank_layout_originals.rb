@@ -149,7 +149,7 @@ module MadeUpVBlankLayoutOriginals
       game_loop do
         wait_vblank
         hero.move_to acrosses[step] & 0xFF, downs[step]
-        step.store!((step + 1) & 7)
+        step = (step + 1) & 7
       end
     end
   end

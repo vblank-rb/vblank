@@ -412,9 +412,9 @@ module VBlank
       attr_reader :number_written, :index_written
 
       def emit_fault(kind, at, detail)
-        @kind.store!(kind)
-        @at.store!(at)
-        @detail.store!(detail)
+        @kind.write_value(kind)
+        @at.write_value(at)
+        @detail.write_value(detail)
         @builder.halt
       end
     end
@@ -597,7 +597,7 @@ module VBlank
       def kept_once(given, variable)
         return given unless given.is_a?(DSL::Value) && reads_pack?(given)
 
-        variable.store!(given)
+        variable.write_value(given)
         variable
       end
 

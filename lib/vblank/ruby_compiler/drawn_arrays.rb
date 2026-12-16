@@ -266,9 +266,9 @@ module VBlank
       private def fixed_from_mixed(mixed, bits)
         fixed = @builder.hidden_variable(:drawn_place, like: 0.0)
         (mixed.tag == Kinds::Mixed::FRACTION).record_branch do
-          fixed.store!(DSL::Value.new(@builder, mixed.handle.node, fraction_bits: bits))
+          fixed.write_value(DSL::Value.new(@builder, mixed.handle.node, fraction_bits: bits))
         end
-        (mixed.tag != Kinds::Mixed::FRACTION).record_branch { fixed.store!(whole_as_fixed(mixed.handle, bits)) }
+        (mixed.tag != Kinds::Mixed::FRACTION).record_branch { fixed.write_value(whole_as_fixed(mixed.handle, bits)) }
         fixed
       end
 
@@ -308,8 +308,8 @@ module VBlank
       # stored in the pool's lists.
       private def store_field(name, slot, given, tag)
         node = DSL::Value.node_for(slot)
-        @pool.field_ref_at_node(tag_field(name), node).store!(tag) if tag
-        @pool.field_ref_at_node(name, node).store!(given)
+        @pool.field_ref_at_node(tag_field(name), node).write_value(tag) if tag
+        @pool.field_ref_at_node(name, node).write_value(given)
       end
 
       # What the field +name+, which keeps each number as given, holds in slot +slot+: a place that
@@ -333,9 +333,9 @@ module VBlank
       # whole number a whole one was kept as, or the fraction's raw number, as the byte +tag+ says.
       private def number_of_fixed(fixed, tag)
         number = @builder.hidden_variable(:drawn_place_number)
-        (tag == Kinds::Mixed::FRACTION).record_branch { number.store!(DSL::Value.new(@builder, fixed.node)) }
+        (tag == Kinds::Mixed::FRACTION).record_branch { number.write_value(DSL::Value.new(@builder, fixed.node)) }
         (tag != Kinds::Mixed::FRACTION).record_branch do
-          number.store!(DSL::Value.new(@builder, IR::Build.shift_right(fixed.node, DSL::Fraction::DEFAULT_BITS)))
+          number.write_value(DSL::Value.new(@builder, IR::Build.shift_right(fixed.node, DSL::Fraction::DEFAULT_BITS)))
         end
         number
       end
@@ -344,7 +344,7 @@ module VBlank
       def stepped(role, number)
         return number unless number.is_a?(DSL::Value) && !number.handle?
 
-        @builder.object_step_variable(role).tap { |kept| kept.store!(number) }
+        @builder.object_step_variable(role).tap { |kept| kept.write_value(number) }
       end
 
       # ### A thing kept past the pass
@@ -448,8 +448,8 @@ module VBlank
       # and the pool's list where it was not.
       private def kept_field_read(room, name, slot)
         answer = @builder.hidden_variable(:kept_field, like: (0.0 if holds_fraction?(name)))
-        (slot >= @pool.capacity).record_branch { answer.store!(room.fetch(name)[slot - @pool.capacity]) }
-        (slot < @pool.capacity).record_branch { answer.store!(@pool.field_ref_at_node(name, DSL::Value.node_for(slot))) }
+        (slot >= @pool.capacity).record_branch { answer.write_value(room.fetch(name)[slot - @pool.capacity]) }
+        (slot < @pool.capacity).record_branch { answer.write_value(@pool.field_ref_at_node(name, DSL::Value.node_for(slot))) }
         answer
       end
 
@@ -463,7 +463,7 @@ module VBlank
       private def kept_field_write(room, name, slot, given, tag = nil)
         {name => given, tag_field(name) => tag}.compact.each do |field, written|
           (slot >= @pool.capacity).record_branch { room.fetch(field)[slot - @pool.capacity] = written }
-          (slot < @pool.capacity).record_branch { @pool.field_ref_at_node(field, DSL::Value.node_for(slot)).store!(written) }
+          (slot < @pool.capacity).record_branch { @pool.field_ref_at_node(field, DSL::Value.node_for(slot)).write_value(written) }
         end
         given
       end
@@ -609,7 +609,7 @@ module VBlank
         note_moving(node, array, name) if MOVING.include?(name)
         refuse_not_built!(node, "The answer of `reject!`") if name == :reject! && !unused?(node)
         promote_written!(node, block)
-        position = name == :each_with_index ? @builder.hidden_variable(:position).tap { |at| at.store!(0) } : nil
+        position = name == :each_with_index ? @builder.hidden_variable(:position).tap { |at| at.write_value(0) } : nil
         array.walking(removing: %i[delete_if reject!].include?(name)) do
           walk_pool_each(node, array.pool, newest_first: name == :reverse_each, reach_pushed: true) do |instance|
             thing = array.thing(instance.index)
@@ -621,7 +621,7 @@ module VBlank
                 in_scope(block_locals(block, [thing, *position])) { block.body && statement(block.body) }
               end
             end
-            position&.increase!(1)
+            position&.write_increase(1)
           end
         end
         name == :reject! ? nil : array

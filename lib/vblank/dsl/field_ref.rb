@@ -94,17 +94,17 @@ module VBlank
 
       # Puts +value+ in this field of this slot, and in no other. A value on its way into the
       # slot is checked against what the field holds.
-      def store!(value)
+      def write_value(value)
         write(node_matching(value, "hold"))
       end
 
       # Adds +amount+ to this field of this slot.
-      def increase!(amount)
+      def write_increase(amount)
         write(Build.binop(:+, read, node_matching(amount, "add")))
       end
 
       # Takes +amount+ from this field of this slot.
-      def decrease!(amount)
+      def write_decrease(amount)
         write(Build.binop(:-, read, node_matching(amount, "subtract")))
       end
 

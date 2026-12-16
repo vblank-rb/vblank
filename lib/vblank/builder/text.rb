@@ -629,17 +629,17 @@ module VBlank
         source = number_source(value)
         digit = step_variable(:number_digit).name
         started = step_variable(:number_started).name unless leading_zeros
-        store!(started, 0) unless leading_zeros
+        write_value(started, 0) unless leading_zeros
 
         cell = font_table.get(font).cell_w
         digits.times do |i|
           place = 10**(digits - 1 - i)
-          store!(digit, digit_at(source, place))
+          write_value(digit, digit_at(source, place))
           col_x = x + i * cell
           if i == digits - 1 || leading_zeros
             draw_glyph(digit, col_x, y, color, font) # the ones column always shows
           else
-            emit_conditional(:ne, digit, 0) { store!(started, 1) }
+            emit_conditional(:ne, digit, 0) { write_value(started, 1) }
             emit_conditional(:eq, started, 1) { draw_glyph(digit, col_x, y, color, font) }
           end
         end
@@ -691,7 +691,7 @@ module VBlank
       # from then on.
       def number_source(value)
         source = value.is_a?(DSL::Value) && value.fraction? ? next_number_var : step_variable(:number_source).name
-        store!(source, value)
+        write_value(source, value)
         source
       end
 

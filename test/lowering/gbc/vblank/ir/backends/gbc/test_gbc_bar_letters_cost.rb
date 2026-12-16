@@ -113,7 +113,7 @@ class TestGBCBarLettersCost < Minitest::Test
       game_loop do
         letters.times do |col|
           if column_kept
-            column.store!((place + col) & 0xFF)
+            column = (place + col) & 0xFF
             next bar.set_tile(column, 0, text[col])
           end
           next bar.set_tile(col, 0, text[col]) unless named

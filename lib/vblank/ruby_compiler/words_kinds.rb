@@ -145,7 +145,7 @@ module VBlank
           known.each { |each| note_given(each, place) }
           value.consume! if value.is_a?(Words)
           copy_slots(value.slots) if value.is_a?(Words)
-          @handle.store!(value.is_a?(Words) ? value.handle : @builder.words_number(value, place))
+          @handle.write_value(value.is_a?(Words) ? value.handle : @builder.words_number(value, place))
           self
         end
 
@@ -220,8 +220,8 @@ module VBlank
         # Public for #while_read, which asks it of the places a read is a copy of.
         def change_being_read(by) = @being_read += by
 
-        def increase!(_amount) = raise(IR::InvariantError, "a String has no number to increase")
-        def decrease!(_amount) = raise(IR::InvariantError, "a String has no number to decrease")
+        def write_increase(_amount) = raise(IR::InvariantError, "a String has no number to increase")
+        def write_decrease(_amount) = raise(IR::InvariantError, "a String has no number to decrease")
       end
     end
   end

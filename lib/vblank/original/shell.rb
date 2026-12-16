@@ -283,7 +283,7 @@ module VBlank
             choice = var MENU_CHOICE, 0
             chosen_for = var :shell_chosen_for, 0 # frames the chosen line has shown as chosen; 0 while none is
             scene_up = (var MENU_SCENE, 0 unless shown.empty?) # the scene showing in the menu's place; 0 while none is
-            line.store!(start[0].clamp(0, lines.length - 1))
+            line.write_value(start[0].clamp(0, lines.length - 1))
             # What the menu says of a pack to read again is VBlank's own sentence, so it is
             # written in the screen's font only where that font has every letter of it.
             said_in = IR::FontTable.of(program).get(look.font).missing_characters(sentence).empty? ? look.font : :default
@@ -313,24 +313,24 @@ module VBlank
             play_menu = lambda do
               call MENU_PICTURE
               (chosen_for > 0).record_branch do
-                chosen_for.store!(chosen_for + 1)
+                chosen_for.write_value(chosen_for + 1)
                 (chosen_for > CHOSEN_FRAMES).record_branch do
                   lines.each_with_index do |menu_line, place|
                     (line == place).record_branch do
                       if menu_line.scene
-                        chosen_for.store!(0)
-                        scene_up.store!(shown.index(menu_line) + 1)
+                        chosen_for.write_value(0)
+                        scene_up.write_value(shown.index(menu_line) + 1)
                       else
-                        choice.store!(menu_line.number)
+                        choice.write_value(menu_line.number)
                         halt
                       end
                     end
                   end
                 end
               end.else do
-                pressed(:down).record_branch { line.store!((line + 1) % lines.length) }
-                pressed(:up).record_branch { line.store!((line + lines.length - 1) % lines.length) }
-                %i[a start].each { |button| pressed(button).record_branch { chosen_for.store!(1) } }
+                pressed(:down).record_branch { line.write_value((line + 1) % lines.length) }
+                pressed(:up).record_branch { line.write_value((line + lines.length - 1) % lines.length) }
+                %i[a start].each { |button| pressed(button).record_branch { chosen_for.write_value(1) } }
               end
             end
             # Drawn before the loop's first wait too, so the menu's first picture is the menu and a
@@ -345,7 +345,7 @@ module VBlank
                 (scene_up > 0).record_branch do
                   clear_screen look.colors.fetch(:ground)
                   call shown.each_with_index.to_h { |menu_line, at| [at + 1, menu_line.scene] }, number: MENU_SCENE
-                  %i[a b start].each { |button| pressed(button).record_branch { scene_up.store!(0) } }
+                  %i[a b start].each { |button| pressed(button).record_branch { scene_up.write_value(0) } }
                 end.else { play_menu.call }
               end
             end

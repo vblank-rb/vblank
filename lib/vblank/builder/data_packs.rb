@@ -698,7 +698,7 @@ module VBlank
                                    width: :half, signed: false)
               # Held in a variable, as a loop's index is, so each use reads a variable and not the file.
               number = maker.var(Original::Unpacking::PIECE_PLAYED, 0)
-              number.store!(chosen[0])
+              number.write_value(chosen[0])
               building.enter(routine, number)
               maker.unpacking_piece = number
               run_unpacking_routine(maker, routine, [reader, pack, release.name, number])
@@ -733,7 +733,7 @@ module VBlank
           end
           Original::FrameRewrite.new(maker, pack: list, section: frames, section_at: slots_size,
                                    slot_places: Original::Unpacking.places_of(slots), wait: wait, faults: faults).emit
-          finished.store!(1)
+          finished.write_value(1)
           if progress
             maker.call(progress)
             maker.wait_vblank

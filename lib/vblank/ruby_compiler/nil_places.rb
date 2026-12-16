@@ -186,8 +186,8 @@ module VBlank
           become_choice!([*@held&.seen, value].uniq, place)
         end
 
-        def increase!(amount) = @held.increase!(amount)
-        def decrease!(amount) = @held.decrease!(amount)
+        def write_increase(amount) = @held.write_increase(amount)
+        def write_decrease(amount) = @held.write_decrease(amount)
 
         private
 

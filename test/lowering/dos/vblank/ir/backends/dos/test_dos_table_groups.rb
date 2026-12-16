@@ -34,12 +34,12 @@ class TestDOSTableGroups < Minitest::Test
       kept = var :kept, 0
       game_loop do
         levels.load level
-        read.store!(forest[passes]) if level == 0
-        read.store!(cave[passes]) if level == 1
-        shared.store!(sky[passes])
-        kept.store!(always[passes])
-        passes.increase!(1)
-        level.store!(1 - level)
+        read = forest[passes] if level == 0
+        read = cave[passes] if level == 1
+        shared = sky[passes]
+        kept = always[passes]
+        passes += 1
+        level = 1 - level
       end
     end
   end
@@ -71,9 +71,9 @@ class TestDOSTableGroups < Minitest::Test
       read = var :read, 0
       game_loop do
         levels.load 0
-        read.store!(first[3])
+        read = first[3]
         levels.load 1
-        read.store!(second[3])
+        read = second[3]
       end
     end
     error = assert_raises(DOS::Lowering::NotMadeYet) { DOS.new.build(game.program(console: :dos, variant: VBlank::Console::NO_VARIANT)) }
@@ -96,12 +96,12 @@ class TestDOSTableGroups < Minitest::Test
       shared = var :shared, 0
       kept = var :kept, 0
       game_loop do
-        read.store!(forest[passes]) if level == 0
-        read.store!(cave[passes]) if level == 1
-        shared.store!(sky[passes])
-        kept.store!(always[passes])
-        passes.increase!(1)
-        level.store!(1 - level)
+        read = forest[passes] if level == 0
+        read = cave[passes] if level == 1
+        shared = sky[passes]
+        kept = always[passes]
+        passes += 1
+        level = 1 - level
       end
     end
   end

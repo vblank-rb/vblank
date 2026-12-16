@@ -72,7 +72,7 @@ class TestPackBackgroundsCartridge < Minitest::Test
         layer.turns_around(*PIVOT, map_point: MIDDLE).scale(4.0)
         spin = var :spin, 0
         game_loop do
-          layer.scale.store!(layer.scale.approach(1.0, 0.25))
+          layer.scale = layer.scale.approach(1.0, 0.25)
           spin += 7
           layer.rotate! spin
         end

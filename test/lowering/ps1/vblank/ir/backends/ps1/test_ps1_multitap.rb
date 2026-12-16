@@ -14,8 +14,8 @@ class TestPS1Multitap < Minitest::Test
       steps = (1..players).map { |player| var(:"steps#{player}", 0) }
       connected = var :connected, 1
       game_loop do
-        steps.each.with_index(1) { |count, player| count.store!(count + 1) if held(:right, player: player) }
-        connected.store!(players_connected) if players > 1
+        steps.each_index { |at| steps[at] += 1 if held(:right, player: at + 1) }
+        connected = players_connected if players > 1
       end
     end
   end

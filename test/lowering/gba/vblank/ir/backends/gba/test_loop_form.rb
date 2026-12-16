@@ -269,19 +269,19 @@ class TestLoopForm < Minitest::Test
       other = b.var :other, 2
 
       bodies = {
-        set: ->(_i) { n.store! 3 },
-        add: ->(_i) { n.increase! 1 },
-        sub: ->(_i) { n.decrease! 1 },
+        set: ->(_i) { n.write_value 3 },
+        add: ->(_i) { n.write_increase 1 },
+        sub: ->(_i) { n.write_decrease 1 },
         copy: ->(_i) { b.copy_variable! :n, :other },
         clamp: ->(_i) { b.clamp_variable!(:n, 0, 9) },
-        branch: ->(_i) { branch_on(n > 2, -> { n.store! 1 }, -> { n.store! 8 }) },
-        multiply: ->(_i) { n.store!(other * 3) },
-        divide_by_a_fixed_number: ->(_i) { n.store!(other / 3) },
-        divide_by_a_power_of_two: ->(_i) { n.store!(other / 4) },
-        list_read: ->(i) { n.store!(xs[i]) },
+        branch: ->(_i) { branch_on(n > 2, -> { n.write_value 1 }, -> { n.write_value 8 }) },
+        multiply: ->(_i) { n.write_value(other * 3) },
+        divide_by_a_fixed_number: ->(_i) { n.write_value(other / 3) },
+        divide_by_a_power_of_two: ->(_i) { n.write_value(other / 4) },
+        list_read: ->(i) { n.write_value(xs[i]) },
         list_write: ->(i) { xs[i] = 2 },
         list_fill: ->(_i) { b.record_statement(VBlank::IR::Build.list_fill(:xs, from: 1, count: 5, value: 2)) },
-        table_read: ->(i) { n.store!(curve[i]) },
+        table_read: ->(i) { n.write_value(curve[i]) },
         pixel: ->(_i) { b.pixel 4, 4, :red },
         fill_rect: ->(_i) { b.fill_rect 0, 0, 2, 2, :blue },
         draw_rect_at: ->(_i) { b.draw_rect_at other, 20, 4, 4, :green },
@@ -294,12 +294,12 @@ class TestLoopForm < Minitest::Test
       b.game_loop do
         bodies.each do |kind, body|
           count = counts[kind]
-          count.store! 0
+          count.write_value 0
           # The loop runs the statement and counts its own pass. A statement that landed on the
           # counter leaves this reading something other than SWEEP_PASSES.
           b.repeat(SWEEP_PASSES) do |i|
             body.call(i)
-            count.increase! 1
+            count.write_increase 1
           end
         end
       end
@@ -334,20 +334,20 @@ class TestLoopForm < Minitest::Test
       n = b.var :n, 5
       other = b.var :other, 2
       made = {
-        set: ->(_i) { n.store! 3 },
-        add: ->(_i) { n.increase! 1 },
-        sub: ->(_i) { n.decrease! 1 },
+        set: ->(_i) { n.write_value 3 },
+        add: ->(_i) { n.write_increase 1 },
+        sub: ->(_i) { n.write_decrease 1 },
         copy: ->(_i) { b.copy_variable! :n, :other },
         clamp: ->(_i) { b.clamp_variable!(:n, 0, 9) },
-        branch: ->(_i) { branch_on(n > 2, -> { n.store! 1 }, -> { n.store! 8 }) },
-        arithmetic: ->(i) { n.store!(((other * 3) + (n * 5) - (n * other)) ^ (i << 2)) },
-        bits: ->(i) { n.store!(~other & ((i | 3) >> 1)) },
-        negative: ->(_i) { n.store!(-other) },
-        divides: ->(i) { n.store!((other / 4) + (i % 8) + (other / 3) + (n % 5)) },
-        list_read: ->(i) { n.store!(xs[i] + bytes[i]) },
+        branch: ->(_i) { branch_on(n > 2, -> { n.write_value 1 }, -> { n.write_value 8 }) },
+        arithmetic: ->(i) { n.write_value(((other * 3) + (n * 5) - (n * other)) ^ (i << 2)) },
+        bits: ->(i) { n.write_value(~other & ((i | 3) >> 1)) },
+        negative: ->(_i) { n.write_value(-other) },
+        divides: ->(i) { n.write_value((other / 4) + (i % 8) + (other / 3) + (n % 5)) },
+        list_read: ->(i) { n.write_value(xs[i] + bytes[i]) },
         list_write: ->(i) { xs[i] = 2; bytes[i] = n },
-        table_read: ->(i) { n.store!(curve[i]) },
-        jumps: ->(i) { branch_on(i == 2, -> { b.record_statement(Build.next_repeat) }); branch_on(n > 50, -> { b.record_statement(Build.break_repeat) }); n.increase! 1 },
+        table_read: ->(i) { n.write_value(curve[i]) },
+        jumps: ->(i) { branch_on(i == 2, -> { b.record_statement(Build.next_repeat) }); branch_on(n > 50, -> { b.record_statement(Build.break_repeat) }); n.write_increase 1 },
         draw_rect_at: ->(_i) { b.draw_rect_at other, 20, 4, 4, :green },
       }
       made.each_key { |kind| b.func(:"body_#{kind}") { b.repeat(7) { |i| made[kind].call(i) } } }

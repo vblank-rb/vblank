@@ -682,48 +682,25 @@ class TestDrawInOrder < Minitest::Test
     end
   end
 
-  def test_taking_turns_by_a_number_of_the_games_own
-    block = BLOCK
-    at = TURNS_AT
-    prog = raw_program do
-      screen :tiled
-      image(:block_red, "#" => :red) { block }
-      image(:block_green, "#" => :green) { block }
-      red = sprite :block_red, at: at
-      green = sprite :block_green, at: [at[0] + 4, at[1]]
-      round = var :round, 0
-      draw_in_order red, green, take_turns: :first, by: round
-      game_loop { round.store!(round + 2) }
-    end
-
-    seen = (1..3).map { |frames| game_player.run(prog, frames: frames + framework_drawing_lag).screen.pixel(*RED_GREEN) }
-
-    assert_equal [GREEN], seen.uniq, "an even number is the same order every pass: the last one named in front"
-  end
-
   # A game's build runs the checks that `program do` skips, among them the one that stops a number
-  # worked out and never used: `by:` is used, so a game that names one builds. A `var` line's number
-  # changed by `store!`, which changes it under each name, builds too.
+  # worked out and never used: `by:` is used, so a game that names one builds.
   def test_a_game_taking_turns_by_a_number_builds_with_the_checks_on
     block = BLOCK
-    [true, false].each do |turn_by_round|
-      game = VBlank.game("TURNS", consoles: %i[gba]) do
-        screen :tiled
-        image(:one, "#" => :red) { block }
-        image(:two, "#" => :green) { block }
-        red = sprite :one, at: [60, 60]
-        green = sprite :two, at: [64, 60]
-        round = var :round, 0
-        draw_in_order red, green, take_turns: :first, by: (turn_by_round ? round : frames_since_power_on)
-        game_loop { round.store!(round + 1) }
-      end
-
-      assert game.checked_program(err: StringIO.new), "built by #{turn_by_round ? 'a variable' : 'the frames'}"
+    game = VBlank.game("TURNS", consoles: %i[gba]) do
+      screen :tiled
+      image(:one, "#" => :red) { block }
+      image(:two, "#" => :green) { block }
+      red = sprite :one, at: [60, 60]
+      green = sprite :two, at: [64, 60]
+      draw_in_order red, green, take_turns: :first, by: frames_since_power_on
+      game_loop { }
     end
+
+    assert game.checked_program(err: StringIO.new), "built by the frames"
   end
 
   # `round += 1` gives the name a new number and leaves the one `by:` holds, as Ruby does, so the
-  # build refuses it and says to change the number with a word such as `store!`.
+  # build refuses it and says to give each name a number of its own.
   def test_a_number_given_to_by_cannot_be_changed_by_a_plain_assignment
     block = BLOCK
     game = VBlank.game("TURNS", consoles: %i[gba]) do
@@ -739,7 +716,7 @@ class TestDrawInOrder < Minitest::Test
     error = assert_raises(VBlank::RubyCompiler::Refused) { game.checked_program(err: StringIO.new) }
 
     assert_match(/`round`, given a new number/, error.message)
-    assert_match(/store!/, error.message)
+    refute_match(/write_value/, error.message)
   end
 
   def test_by_without_take_turns_is_refused

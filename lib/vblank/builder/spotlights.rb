@@ -150,9 +150,9 @@ module VBlank
         apart = (row - light.y).abs.clamp(0, LARGEST + 1)
         if radius > MIDPOINT_LARGEST
           share = ((apart * shares[radius]) >> SHARE_SHIFT).clamp(0, LARGEST)
-          half.store! (radius * widths[share]) >> 8
+          half.write_value (radius * widths[share]) >> 8
         else
-          half.store! midpoint[(radius * MIDPOINT_STRIDE) + apart.clamp(0, MIDPOINT_STRIDE - 1)]
+          half.write_value midpoint[(radius * MIDPOINT_STRIDE) + apart.clamp(0, MIDPOINT_STRIDE - 1)]
         end
         half
       end

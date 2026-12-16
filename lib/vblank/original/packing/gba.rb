@@ -25,9 +25,9 @@ module VBlank
           size = block.variable(:size)
           src = block.variable(:src)
           if (block.byte(from) >> 4) == scheme
-            size.store!(block.byte(from + 1) | (block.byte(from + 2) << 8) | (block.byte(from + 3) << 16))
+            size.write_value(block.byte(from + 1) | (block.byte(from + 2) << 8) | (block.byte(from + 3) << 16))
             block.expect_size(size)
-            src.store!(from + 4)
+            src.write_value(from + 4)
             yield size, src
           else
             block.emit_wrong_format_fault
@@ -47,19 +47,19 @@ module VBlank
             back = block.variable(:back)
             GBA.emit_bios_block(block, Packer::TYPE_LZ77) do |size, src|
               block.repeat(size, stop_when: block.finished) do
-                flags.store!(block.byte(src))
-                src.increase!(1)
+                flags.write_value(block.byte(src))
+                src.write_increase(1)
                 block.repeat(8, stop_when: block.finished) do
                   if (flags & 0x80) == 0
                     block.write(block.byte(src))
-                    src.increase!(1)
+                    src.write_increase(1)
                   else
-                    reference.store!(block.byte(src))
-                    back.store!((((reference & 0x0F) << 8) | block.byte(src + 1)) + 1)
-                    src.increase!(2)
+                    reference.write_value(block.byte(src))
+                    back.write_value((((reference & 0x0F) << 8) | block.byte(src + 1)) + 1)
+                    src.write_increase(2)
                     block.repeat((reference >> 4) + 3, stop_when: block.finished) { block.write(block.written_byte(back)) }
                   end
-                  flags.store!(flags << 1)
+                  flags.write_value(flags << 1)
                 end
               end
             end
@@ -78,16 +78,16 @@ module VBlank
             fill = block.variable(:fill)
             GBA.emit_bios_block(block, Packer::TYPE_RLE) do |size, src|
               block.repeat(size, stop_when: block.finished) do
-                flag.store!(block.byte(src))
-                src.increase!(1)
+                flag.write_value(block.byte(src))
+                src.write_increase(1)
                 if (flag & 0x80) == 0
                   block.repeat((flag & 0x7F) + 1, stop_when: block.finished) do
                     block.write(block.byte(src))
-                    src.increase!(1)
+                    src.write_increase(1)
                   end
                 else
-                  fill.store!(block.byte(src))
-                  src.increase!(1)
+                  fill.write_value(block.byte(src))
+                  src.write_increase(1)
                   block.repeat((flag & 0x7F) + 3, stop_when: block.finished) { block.write(fill) }
                 end
               end

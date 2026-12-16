@@ -108,7 +108,7 @@ def flagged_byte_reader_pack(build, from)
   end
 end
 
-def step_flagged_place_on(place) = place.increase!(1)
+def step_flagged_place_on(place) = place.write_increase(1)
 
 # The first flags byte read into a local, then the place moved on before the local is used: by
 # #step_flagged_place_on, a method, into :by_method, and by the routine :step_flagged_place, which a
@@ -121,7 +121,7 @@ def flagged_byte_held_across_calls_game
   place = 0
   func(:step_flagged_place) { place += 1 }
   game_loop do
-    at.store!(0)
+    at = 0
     flags = packed[at]
     step_flagged_place_on(at)
     by_method = flags

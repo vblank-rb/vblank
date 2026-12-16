@@ -49,7 +49,7 @@ class TallyPart
     builder = @builder
     tally = 3
     builder.func(:tally_tick) { tally += 1 }
-    builder.func(:tally_show) { builder.var(:tally_seen, 0).store!(tally) }
+    builder.func(:tally_show) { builder.var(:tally_seen, 0).write_value(tally) }
   end
 end
 
@@ -94,7 +94,7 @@ end
 def argument_counted_in_ruby_loop(counter, pass, seen)
   round = 0
   while round < 2
-    seen.store!(counter)
+    seen = counter
     counter += 1 if pass == round
     round += 1
   end

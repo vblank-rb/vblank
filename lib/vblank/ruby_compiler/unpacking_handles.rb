@@ -59,7 +59,8 @@ module VBlank
       module_function
 
       # Is +given+ a variable of a format routine's own (`block.variable(:at)`)? A local that names one names the
-      # variable itself, as a local names a handle, so `at.store!(3)` changes the variable the routine goes on to read.
+      # variable itself, as a local names a handle, so a write through it changes the variable the
+      # routine goes on to read.
       # A number the routine reads (`block.from`, `block.setting(:limit)`) is copied into a local as any number is.
       def routine_variable?(given) = given.is_a?(DSL::Value) && given.handle? && Original::Packing::BlockKitInternals.format_variable?(given.name)
 

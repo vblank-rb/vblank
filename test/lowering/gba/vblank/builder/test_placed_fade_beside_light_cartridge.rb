@@ -37,8 +37,8 @@ class TestPlacedFadeBesideLightCartridge < Minitest::Test
       scene(:lit) { iris_out from: 150, by: 8 if turn == LIT_ON }
       game_loop do
         turn += 1
-        mode.store!(1) if turn == LIT_ON
-        mode.store!(0) if turn == BACK_ON
+        mode = 1 if turn == LIT_ON
+        mode = 0 if turn == BACK_ON
         call({ 0 => :title, 1 => :lit }, number: :mode)
       end
     end.program(console: :gba)

@@ -70,7 +70,7 @@ class TestSNESEffectStrikesInFrame < Minitest::Test
         end
         play_song :tune
       end
-      Array.new(filled) { |n| var(:"filled_#{n}", 0) }.each_with_index { |kept, n| kept.store!(n) }
+      Array.new(filled) { |n| var(:"filled_#{n}", 0) }.each_with_index { |kept, n| kept.write_value(n) }
       sfx = sound_effects :sfx, { chime: effect }
       pass = var :pass, 0
       started = var :started, 0

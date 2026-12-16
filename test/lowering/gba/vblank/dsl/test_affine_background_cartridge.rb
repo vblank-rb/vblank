@@ -204,7 +204,7 @@ class TestAffineBackgroundCartridge < Minitest::Test
       image :white, "#" => :white do "########\n" * 8 end
       tiles :t, "#" => :white
       board = background(:board, tiles: :t, map: map).scale(4.0)
-      game_loop { board.scale.store!(board.scale.approach(1.0, 1.0)) }
+      game_loop { board.scale = board.scale.approach(1.0, 1.0) }
     end
     builder.finalize_program
     builder.program

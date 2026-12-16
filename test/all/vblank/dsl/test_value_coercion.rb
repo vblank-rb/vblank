@@ -89,9 +89,9 @@ class TestValueCoercion < Minitest::Test
       var :x, 10
       var :y, 20
       var :d, 2
-      store! :x, :d           # value operand: a symbol
-      increase! :x, :d
-      decrease! :y, 3
+      write_value :x, :d           # value operand: a symbol
+      write_increase :x, :d
+      write_decrease :y, 3
       draw_rect_at :x, :y, 4, 4, :white
       blit :ball, :x, :y
       halt
@@ -102,9 +102,9 @@ class TestValueCoercion < Minitest::Test
       x = var :x, 10
       y = var :y, 20
       d = var :d, 2
-      x.store! d         # same operand as a Value
-      x.increase! d
-      y.decrease! 3
+      x.write_value d         # same operand as a Value
+      x.write_increase d
+      y.write_decrease 3
       draw_rect_at x, y, 4, 4, :white
       blit :ball, x, y
       halt
@@ -116,7 +116,7 @@ class TestValueCoercion < Minitest::Test
 
   def test_passing_an_unrepresentable_value_to_a_verb_errors_at_the_boundary
     b = Builder.new
-    err = assert_raises(ArgumentError) { b.store!(:x, "half") }
+    err = assert_raises(ArgumentError) { b.write_value(:x, "half") }
     assert_match(/value/i, err.message)
   end
 
@@ -124,7 +124,7 @@ class TestValueCoercion < Minitest::Test
   # fraction. It is stored multiplied up, and the handle remembers by how much.
   def test_a_float_declares_a_variable_that_holds_a_fraction
     b = Builder.new
-    handle = b.store!(:x, 1.5)
+    handle = b.write_value(:x, 1.5)
 
     assert_predicate handle, :fraction?
     assert_equal 16, handle.fraction_bits

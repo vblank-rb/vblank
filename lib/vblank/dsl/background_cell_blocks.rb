@@ -107,7 +107,7 @@ module VBlank
             node = record(IR::Build.set_tile(@name, Value.node_for(c).copy, Value.node_for(r).copy, nil, held: held))
             @builder.note_held_tile_change(node) if held
           end
-          place.store!(restore_table[(r * columns) + c])
+          place.write_value(restore_table[(r * columns) + c])
           node = record(IR::Build.set_tile_picked(@name, Value.node_for(c).copy, Value.node_for(r).copy, Value.node_for(place), uses,
                                                   held: held))
           @builder.note_held_tile_change(node) if held
@@ -115,7 +115,7 @@ module VBlank
         return record_tile_block(col, row, across, down, restore: true, also_zeroed: [place.name], &body) unless held
 
         emit_cells_one_by_one(col, row, across, down, &body)
-        place.store!(0)
+        place.write_value(0)
         self
       end
 

@@ -41,7 +41,7 @@ class TestSNESBarLettersCost < Minitest::Test
       game_loop do
         letters.times do |col|
           if column_kept
-            column.store!((shift + col) & 31)
+            column = (shift + col) & 31
             next bar.set_tile(column, 0, names[(col * 5) % names.length])
           end
           next bar.set_tile(col * 2, 0, names[(col * 5) % names.length]) if spread

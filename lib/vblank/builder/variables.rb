@@ -39,8 +39,8 @@ module VBlank
       # @param name [Symbol] variable name
       # @param value [Integer] value to store
       # @return [Value] a handle to the variable
-      # Called by a variable's own handle (`Value#store!`), not written in a game.
-      def store!(name, value)  # :nodoc:
+      # Called by a variable's own handle (`Value#write_value`), not written in a game.
+      def write_value(name, value)  # :nodoc:
         record(Build.set(name, stored_node(name, value)))
         ensure_var(name)
         mirror_save(name)
@@ -209,7 +209,7 @@ module VBlank
       # @param name [Symbol] variable name
       # @param operand [Integer, Symbol] value to add
       # Called by a variable's own handle, not written in a game.
-      def increase!(name, operand)  # :nodoc:
+      def write_increase(name, operand)  # :nodoc:
         record(Build.add(name, DSL::Value.node_for(operand)))
         ensure_var(name)
         ensure_var(operand)
@@ -222,7 +222,7 @@ module VBlank
       # @param name [Symbol] variable name
       # @param operand [Integer, Symbol] value to subtract
       # Called by a variable's own handle, not written in a game.
-      def decrease!(name, operand)  # :nodoc:
+      def write_decrease(name, operand)  # :nodoc:
         record(Build.sub(name, DSL::Value.node_for(operand)))
         ensure_var(name)
         ensure_var(operand)

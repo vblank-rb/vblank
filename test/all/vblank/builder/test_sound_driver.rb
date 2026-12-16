@@ -27,7 +27,7 @@ class TestSoundDriver < Minitest::Test
       game_loop do
         tunes.play 0 if count == 30
         list.play :chime if count % 40 == 7
-        count.store! count + 1
+        count = count + 1
         wait_vblank
       end
     end

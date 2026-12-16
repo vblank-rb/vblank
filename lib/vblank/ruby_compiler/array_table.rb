@@ -88,7 +88,7 @@ module VBlank
         kept = number
         if number.is_a?(DSL::Value) && !number.handle?
           kept = @builder.hidden_variable(:copy, like: number)
-          kept.store!(number)
+          kept.write_value(number)
         end
         Kinds::Words.new(handle: kept, strings: strings.dup.freeze, source: self)
       end

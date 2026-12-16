@@ -471,8 +471,8 @@ module VBlank
           self
         end
 
-        def increase!(_amount) = raise(IR::InvariantError, "an Array has no number to increase")
-        def decrease!(_amount) = raise(IR::InvariantError, "an Array has no number to decrease")
+        def write_increase(_amount) = raise(IR::InvariantError, "an Array has no number to increase")
+        def write_decrease(_amount) = raise(IR::InvariantError, "an Array has no number to decrease")
 
         private
 

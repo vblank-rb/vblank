@@ -544,7 +544,7 @@ module VBlank
       def slot_local(given)
         copy = @builder.hidden_variable(:copy)
         @builder.note_item_copy(copy.name)
-        copy.store!(given.slot_number)
+        copy.write_value(given.slot_number)
         slot_copies[copy.name] = given.room
         Kinds::Made.in_room(given.room, copy).tap { |made| made.source = given.source }
       end
@@ -571,7 +571,7 @@ module VBlank
         @builder.consume_condition(given) if given.is_a?(DSL::Condition)
         @builder.state_names.note(copy.name, given) if given.is_a?(Kinds::State)
         @builder.nil_answers.flow(number, copy) if given.is_a?(DSL::Value)
-        copy.store!(number)
+        copy.write_value(number)
         Kinds::Variable.new(@builder, copy, Kinds.of(given), site: site)
       end
 
@@ -767,7 +767,7 @@ module VBlank
 
       # Is a first write of +given+ to a local of the pass one that makes the local another name for
       # a `var` line's variable (`by = spin`)? To Ruby that name is the same object, so a word that
-      # changes the variable (`spin.store!(3)`) changes what `by` reads too.
+      # changes the variable (`spin.write_value(3)`) changes what `by` reads too.
       def names_game_variable?(slot, given)
         slot.nil? && !library_walk? && given.is_a?(DSL::Value) && given.handle? && given.name && played?(given) &&
           @builder.var_copies.var_line?(given.name)
@@ -805,7 +805,7 @@ module VBlank
       def write_handle_local(scope, slot, name, given)
         held = slot&.value
         if held.is_a?(DSL::Value) && held.handle?
-          held.store!(given) unless held.equal?(given)
+          held.write_value(given) unless held.equal?(given)
         else
           scope[name] = Slot.new(value: given, depth: @played_depth)
         end
@@ -823,7 +823,7 @@ module VBlank
         now = settled(now, node)
         if variable && %i[+ -].include?(operator) && variable.kind == :number && Kinds.of(given) == :number &&
            now.equal?(variable.handle) && holds_value?(variable)
-          operator == :+ ? variable.increase!(given) : variable.decrease!(given)
+          operator == :+ ? variable.write_increase(given) : variable.write_decrease(given)
           return note_written(variable).read
         end
 
@@ -1215,9 +1215,9 @@ module VBlank
       def nil_as_empty_words(words)
         words.consume!
         kept = @builder.hidden_variable(:taken)
-        kept.store!(words.handle)
+        kept.write_value(words.handle)
         (kept == @builder.words_number(nil, nil)).open_branch
-        kept.store!(@builder.words_number("", nil))
+        kept.write_value(@builder.words_number("", nil))
         @builder.close_branch
         words.with(handle: kept, strings: words.strings.map { |each| each.nil? ? "" : each }.uniq.freeze)
       end
@@ -1418,7 +1418,7 @@ module VBlank
 
       # The arguments of the call of +receiver+ at +node+. A method of the game's is handed the
       # variables themselves, as Ruby hands it the objects, so what it changes with
-      # `store!` or `increase!` is the game's variable and no copy.
+      # `write_value` or `write_increase` is the game's variable and no copy.
       #
       # A number or a test the game works out (a `DSL::Value` or `DSL::Condition`) is lazy in Ruby:
       # kept in a local and used later, it reads the variables it was made from where it is used.
@@ -1519,7 +1519,7 @@ module VBlank
         refuse_not_built!(node, "`inspect` of #{what} the game works out")
       end
 
-      def changed_by_word?(receiver, name) = name.end_with?("!") && receiver.is_a?(DSL::Value) && receiver.handle?
+      def changed_by_word?(receiver, name) = (name.end_with?("!") || Calls::WRITE_PATH.include?(name)) && receiver.is_a?(DSL::Value) && receiver.handle?
 
       # The receiver of the call at +node+ is held against a whole number written out, or a local
       # that holds a number, and goes nowhere else (ArrayCalls#item_where). Of a local only a read
@@ -1587,7 +1587,7 @@ module VBlank
       end
 
       def light_number_written(receiver, name, given)
-        (name == :radius= ? receiver.radius : receiver.dark).store!(given)
+        (name == :radius= ? receiver.radius : receiver.dark).write_value(given)
         given
       end
 
@@ -1598,7 +1598,8 @@ module VBlank
       end
 
       # Is this `self.size = n` in a library file, on a handle of the library that has a reader of
-      # that name answering a variable of the game and no writer?
+      # that name answering a variable of the game and no writer? A game's `x=` is a method of the
+      # handle (`Sprite#x=`, `Background#angle=`) that does what its verb does.
       def library_reader_written?(receiver, name, arguments)
         return false unless library_walk? && arguments.size == 1 && name.end_with?("=") && !receiver.respond_to?(name)
         return false unless receiver.class.name.to_s.start_with?("VBlank::DSL::") && !made?(receiver)
@@ -1610,7 +1611,7 @@ module VBlank
       def library_reader_written(receiver, name, given)
         held = receiver.public_send(name.to_s.delete_suffix("=").to_sym) # rubocop:disable VBlank/ReachAround -- the reader a library line writes through
         refuse_not_built!(@found.node, "`#{name}` on #{receiver.class}") unless held.is_a?(DSL::Value) && held.handle?
-        held.store!(given)
+        held.write_value(given)
         given
       end
 
@@ -1628,7 +1629,7 @@ module VBlank
       end
 
       def bar_top_written(receiver, given)
-        receiver.top.store!(given)
+        receiver.top.write_value(given)
         given
       end
 
@@ -1852,7 +1853,7 @@ module VBlank
         # (DSL::Sprite.refuse_unplain_place!).
         refuse_not_built!(node, "`#{name}` on #{Kinds::Variable.class_written(receiver)}") if sprite_writer?(receiver, name)
         return joined_text(receiver, arguments.first) if joins_played_text?(receiver, name, arguments, keywords)
-        return verb_call(node, receiver, name, arguments, keywords) if Calls.verb?(receiver, name)
+        return verb_call(node, receiver, name, arguments, keywords) if Calls.verb?(receiver, name) && (!Calls::WRITE_PATH.include?(name) || library_walk? || UnpackingHandles.routine_variable?(receiver))
         refuse_played_text_method!(node, name) if receiver.is_a?(DSL::TextWithNumbers) || arguments.any?(DSL::TextWithNumbers)
         return mirrored(node, receiver, name, arguments) if mirrorable?(receiver, name, arguments)
 
@@ -1904,7 +1905,7 @@ module VBlank
         key, given = arguments
         return receiver[key] = given unless receiver.key?(key)
 
-        receiver.fetch(key).store!(given)
+        receiver.fetch(key).write_value(given)
         given
       end
 
@@ -2079,8 +2080,8 @@ module VBlank
       def place_pool_field(node, thing, name, given)
         refuse_pool_field_write!(node, thing, name.to_s.chomp("=").to_sym, given)
         Fractions.refuse_unkept_place!(given, place(node))
-        kept = played?(given) && !unused?(node) ? @builder.hidden_variable(:copy, like: given).tap { |copy| copy.store!(given) } : given
-        thing.field_place(name.to_s.chomp("=").to_sym).store!(kept)
+        kept = played?(given) && !unused?(node) ? @builder.hidden_variable(:copy, like: given).tap { |copy| copy.write_value(given) } : given
+        thing.field_place(name.to_s.chomp("=").to_sym).write_value(kept)
         kept
       end
 
@@ -2112,8 +2113,8 @@ module VBlank
       # (`d.y = (d.x = d.x + 2)`) would read it after the store.
       def place_sprite(node, sprite, name, given)
         Fractions.refuse_unkept_place!(given, place(node))
-        kept = played?(given) && !unused?(node) ? @builder.hidden_variable(:copy, like: given).tap { |copy| copy.store!(given) } : given
-        (name == :x= ? sprite.x : sprite.y).store!(kept)
+        kept = played?(given) && !unused?(node) ? @builder.hidden_variable(:copy, like: given).tap { |copy| copy.write_value(given) } : given
+        (name == :x= ? sprite.x : sprite.y).write_value(kept)
         kept
       end
 
@@ -2126,8 +2127,8 @@ module VBlank
       # the menu keeps its row in a variable, so this stores to it.
       def place_menu_pick(node, menu, given)
         Fractions.refuse_unkept_place!(given, place(node))
-        kept = played?(given) && !unused?(node) ? @builder.hidden_variable(:copy, like: given).tap { |copy| copy.store!(given) } : given
-        menu.picked.store!(kept)
+        kept = played?(given) && !unused?(node) ? @builder.hidden_variable(:copy, like: given).tap { |copy| copy.write_value(given) } : given
+        menu.picked.write_value(kept)
         kept
       end
 
@@ -2240,7 +2241,7 @@ module VBlank
         arguments = arguments.map { |given| verb_argument(node, name, given) }
         keywords = keywords.transform_values { |given| verb_argument(node, name, given) }
         arguments = text_given_to_verb(node, name, arguments, keywords)
-        if name.end_with?("!")
+        if name.end_with?("!") || Calls::WRITE_PATH.include?(name)
           @builder.var_copies.note_change(receiver, name, place(node))
           @builder.keep_pass_local(receiver.name) if receiver.is_a?(DSL::Value) && receiver.handle?
         end

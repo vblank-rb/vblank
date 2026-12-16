@@ -100,7 +100,7 @@ class TestGenesisBackgroundColors < Minitest::Test
       step = var :step, 0
       game_loop do
         rays.draw_with(FIVE.each_with_index.to_h { |name, n| [name, [:"alt#{n}"]] }, showing: step / 4)
-        step.store!(step + 1)
+        step = step + 1
       end
     end, frames: 8)
 

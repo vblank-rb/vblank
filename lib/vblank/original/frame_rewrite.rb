@@ -43,7 +43,7 @@ module VBlank
       def emit
         return if @section.sources.empty?
 
-        variable(:out).store!(@section_at + @section.records_at)
+        variable(:out).write_value(@section_at + @section.records_at)
         @section.groups_in_writing_order.each_with_index { |entries, number| emit_frames(entries, number) }
       end
 
@@ -84,17 +84,17 @@ module VBlank
         waited = variable(:pieces_since_wait)
         section_end = @section_at + @section.size
         @builder.repeat(entries.length) do |frame|
-          at.store!(frames[frame * row] + slot_at)
+          at.write_value(frames[frame * row] + slot_at)
           if layout.counted
-            named.store!(layout.count_from { |byte| pack_byte(at + byte) })
+            named.write_value(layout.count_from { |byte| pack_byte(at + byte) })
           else
-            named.store!(frames[(frame * row) + 1])
+            named.write_value(frames[(frame * row) + 1])
           end
-          first.store!(at + layout.count_bytes_before_pieces)
-          held.store!(named)
+          first.write_value(at + layout.count_bytes_before_pieces)
+          held.write_value(named)
           if layout.counted
-            most.store!((value_of(slot_at + source.slot.byte_size) - first) / layout.piece_bytes)
-            (held > most).record_branch { held.store!(most) }
+            most.write_value((value_of(slot_at + source.slot.byte_size) - first) / layout.piece_bytes)
+            (held > most).record_branch { held.write_value(most) }
           end
           # Frames that overlap can name more pieces than the section keeps room for
           # (FrameRecord::Section#index_of_first_without_room): the record is cut to the room, or left
@@ -102,23 +102,23 @@ module VBlank
           # drawing a pose short of its pieces.
           room = (out + FrameRecord::HEADER_BYTES) <= section_end
           branch = room.record_branch do
-            most.store!((value_of(section_end - FrameRecord::HEADER_BYTES) - out) / FrameRecord::PIECE_BYTES)
+            most.write_value((value_of(section_end - FrameRecord::HEADER_BYTES) - out) / FrameRecord::PIECE_BYTES)
             (held > most).record_branch do
-              held.store!(most)
+              held.write_value(most)
               emit_frames_without_room_fault(frames[frame * row], source)
             end
             emit_bytes(value_of(@section_at) + (frames[(frame * row) + 2] * FrameRecord::ENTRY_BYTES), entry_bytes(out - @section_at))
             emit_bytes(out, FrameRecord.header_bytes(held, named))
-            out.increase!(FrameRecord::HEADER_BYTES)
+            out.write_increase(FrameRecord::HEADER_BYTES)
             # Each value is read from the table again wherever the reader asks for it, as a byte is.
             pose = ->(name) { frames[(frame * row) + 3 + names.index(name)] }
             @builder.repeat(held) do |piece|
               emit_piece(layout, first + (piece * layout.piece_bytes), out, pose)
-              out.increase!(FrameRecord::PIECE_BYTES)
+              out.write_increase(FrameRecord::PIECE_BYTES)
             end
-            waited.increase!(held + 1)
+            waited.write_increase(held + 1)
             (waited >= PIECES_A_WAIT).record_branch do
-              waited.store!(0)
+              waited.write_value(0)
               @wait.call
             end
           end
@@ -137,7 +137,7 @@ module VBlank
       # A directory entry's bytes: +offset+, low byte first.
       def entry_bytes(offset)
         place = variable(:entry)
-        place.store!(offset)
+        place.write_value(offset)
         [place, place >> 8, place >> 16, place >> 24]
       end
 
@@ -146,13 +146,13 @@ module VBlank
       # +pose+ makes the game's value of a pose value by its name.
       def emit_piece(layout, from, to, pose)
         start = variable(:piece_at)
-        start.store!(from)
+        start.write_value(from)
         read = layout.piece_from(pose: pose) { |byte| pack_byte(start + byte) }
         kept = read.to_h.to_h do |part, worked_out|
           next [part, worked_out] if worked_out.is_a?(Integer)
 
           held = variable(:"piece_#{part}")
-          held.store!(worked_out)
+          held.write_value(worked_out)
           [part, held]
         end
         emit_bytes(to, FrameRecord.piece_bytes(FrameRecord::Piece.new(**kept)))

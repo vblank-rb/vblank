@@ -20,7 +20,7 @@ class TestGBCLongTableCost < Minitest::Test
       wobble = var :wobble, 0
       sum = var :sum, 0
       game_loop do
-        sum.store!(0)
+        sum = 0
         [0, 150, 256, 299, 260, -5, 400, 70_000].each { |at| sum += long[wobble + at] }
         wobble = 0 - wobble
       end

@@ -63,10 +63,10 @@ class TestValueSmallNumbers < Minitest::Test
       v = var :v, 0
       w = var :w, 0
       game_loop do
-        passes.increase!(1)
-        t.store!((t + 1) & 15)
-        v.store!((v + 37) & 255)
-        w.store!((w + 1) & 127)
+        passes += 1
+        t = (t + 1) & 15
+        v = (v + 37) & 255
+        w = (w + 1) & 127
         b = bs[t]
         h = hs[t]
         {
@@ -84,7 +84,7 @@ class TestValueSmallNumbers < Minitest::Test
           negated: -b > 100,
           largest_size: h.abs > 32_767,
           byte_against_number: (b >= -128) & (b != 127)
-        }.each { |name, held| counts.fetch(name).increase!(1) if held }
+        }.each { |name, held| counts[name] += 1 if held }
       end
     end
   end

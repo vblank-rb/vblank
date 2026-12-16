@@ -158,12 +158,12 @@ module VBlank
       #++
       def x=(value)
         Sprite.refuse_unplain_place!(value)
-        x.store!(value)
+        x.write_value(value)
       end
 
       def y=(value) # :nodoc:
         Sprite.refuse_unplain_place!(value)
-        y.store!(value)
+        y.write_value(value)
       end
 
       # The left edge of the sprite's collision box, in pixels from the left of the screen.
@@ -374,7 +374,7 @@ module VBlank
         if fixed
           record(Build.set(@angle_var, Build.int(fixed % 360)))
         else
-          self.angle = degrees
+          angle.write_value(degrees)
           wrap_angle
         end
         self
@@ -393,7 +393,7 @@ module VBlank
       # ```
       def turn(degrees)
         ensure_rotatable
-        self.angle += degrees
+        angle.write_increase(degrees)
         wrap_angle
         self
       end
@@ -409,6 +409,12 @@ module VBlank
       def angle
         ensure_rotatable
         Value.new(@builder, Build.var_ref(@angle_var), name: @angle_var)
+      end
+
+      # `ship.angle = 90` is `ship.face_angle 90`: the plain Ruby way to point it, wrapped the same.
+      def angle=(degrees)
+        face_angle(degrees)
+        degrees
       end
 
       # Draws the sprite bigger or smaller about its own middle, and returns the sprite; with
@@ -624,11 +630,11 @@ module VBlank
       def step(axis, delta)
         var = axis == :x ? x : y
         if @solid_cells.nil? && (@walls.nil? || @walls.empty?)
-          var.increase! delta
+          var.write_increase delta
         else
           target_x = axis == :x ? x + delta : x
           target_y = axis == :y ? y + delta : y
-          var.increase! delta if clear_of_walls(target_x, target_y)
+          var.write_increase delta if clear_of_walls(target_x, target_y)
         end
       end
 
@@ -660,8 +666,8 @@ module VBlank
       # frame, not just the moving. Called, it is emitted once however many movers there are.
       def emit_tile_check(target_x, target_y)
         routine = @builder.tile_collision_routine(@solid_cells, @hit_x, @hit_y, @hit_w, @hit_h)
-        @builder.store!(routine.x, Value.node_for(target_x))
-        @builder.store!(routine.y, Value.node_for(target_y))
+        @builder.write_value(routine.x, Value.node_for(target_x))
+        @builder.write_value(routine.y, Value.node_for(target_y))
         @builder.call(routine.name)
         Value.new(@builder, Build.var_ref(routine.clear), name: routine.clear) == 1
       end
@@ -691,8 +697,8 @@ module VBlank
       # (-360, 360); a single conditional add of 360 then lifts a negative result into
       # range. Cheap, and it runs at most once per turn.
       def wrap_angle
-        self.angle = angle - (angle / 360 * 360)
-        self.angle += 360 if angle < 0
+        angle.write_value(angle - (angle / 360 * 360))
+        angle.write_increase(360) if angle < 0
       end
 
       def record(node)

@@ -1900,8 +1900,9 @@ module VBlank
     # can leave it out where nothing reads it. Nothing outside the pass names one.
     def note_pass_local(name) = (@pass_locals ||= []) << name
 
-    # The pass local +name+ stays even where nothing reads it: a changing word (`store!`) was asked of it, and
-    # RubyCompiler::VarCopies reads the finished program's sets of it to refuse a change Ruby would make elsewhere.
+    # The pass local +name+ stays even where nothing reads it: a changing word
+    # (`write_value`, or one ending in `!`) was asked of it, and RubyCompiler::VarCopies reads the
+    # finished program's sets of it to refuse a change Ruby would make elsewhere.
     def keep_pass_local(name) = (@kept_pass_locals ||= Set.new) << name
 
     # The noted pass locals, kept to what a local of game code needs (IR::UnneededCopies), each its sets
@@ -2194,11 +2195,11 @@ module VBlank
       return unless start.started
 
       branch = start.branch
-      return start.started.store!(1) unless branch && @container_stack.last.children.last.equal?(branch)
+      return start.started.write_value(1) unless branch && @container_stack.last.children.last.equal?(branch)
 
       open_container(branch, branch.cond)
       begin
-        start.started.store!(1)
+        start.started.write_value(1)
       ensure
         close_branch
       end

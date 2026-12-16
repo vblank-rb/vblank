@@ -195,16 +195,16 @@ class TestOrphanedExpression < Minitest::Test
   # What a routine is handed is still not a variable of the game's: the number of the slot its
   # instance is in can be read and worked from, and not written over.
   def test_the_slot_a_pool_routine_is_handed_cannot_be_written_over
-    error = assert_raises(ArgumentError) do
+    error = assert_raises(VBlank::RubyCompiler::Refused) do
       compiled_findings_for do
         screen :bitmap
         things = pool :things, x: 0, y: 0, capacity: 2
-        things.func(:thing_jumps) { |thing| thing.index.store! 1 }
+        things.func(:thing_jumps) { |thing| thing.index = 1 }
         game_loop { things.each { call :thing_jumps } }
       end
     end
 
-    assert_match(/only a variable can be changed/, error.message)
+    assert_match(/`index=`/, error.message)
   end
 
   # ...and a number that really is worked out and dropped inside such a routine still is

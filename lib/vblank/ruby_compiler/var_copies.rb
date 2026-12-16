@@ -5,10 +5,10 @@ module VBlank
     # The places that take the number of a variable that is an object to Ruby: one a `var` line made,
     # or one a handle gives (a sprite's `x`).
     #
-    # A place keeps the number it was given, and a changing word asked of it (`x.store!(3)`) changes
-    # the place alone. To Ruby the place is another name for that object, which the word would
-    # change. So a word asked of a place that is ever given such a variable's number, straight or
-    # through other places, is refused. Which places those are is read from the finished program:
+    # A place keeps the number it was given, and a changing word asked of it (`x.write_value(3)`)
+    # changes the place alone. To Ruby the place is another name for that object, which the word
+    # would change. So a word asked of a place that is ever given such a variable's number, straight
+    # or through other places, is refused. Which places those are is read from the finished program:
     # what each store holds, whichever path it is on and whichever comes first.
     #
     # A `var` line's number kept in two of setup's places is one variable on the console. To Ruby an
@@ -99,7 +99,7 @@ module VBlank
           raise Refused.at(place, "`#{written}`, given a new number where #{given_to} holds the same `var` line's number,",
                            why: "In Ruby #{given_to} keeps the number `#{written}` had, and `#{written}` alone gets the new one. " \
                                 "A `var` line makes one number on the console, so both would change.",
-                           fix: "To fix this, change it with a word such as `store!`, which changes it under each name, " \
+                           fix: "To fix this, give each name a number of its own, " \
                                 "or keep the number as a plain number (`hp = 3`).")
         end
       end
@@ -123,7 +123,7 @@ module VBlank
 
       # Is +name+ a variable VBlank made to hold the state of one of its own routines, as the pen
       # of words drawn at a column the game works out (DSL::ListText)? The library gives it a
-      # `var` line's number and changes it with `store!`. The game has no name for it, so no
+      # `var` line's number and changes it with `write_value`. The game has no name for it, so no
       # other name for it can lose the change.
       def routine_state?(name) = Messages::MadeNames.read(name)&.first == :list_text_part
 

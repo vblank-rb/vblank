@@ -134,10 +134,10 @@ module VBlank
         return 0 if room.empty_for_good?
 
         total = @builder.hidden_variable(:copy)
-        total.store!(0)
+        total.write_value(0)
         @builder.repeat(room.size) do |at|
           item = room.read(at)
-          total.store!(total + apply(node, 0, :+, [item], {}))
+          total.write_value(total + apply(node, 0, :+, [item], {}))
         end
         total
       end
@@ -147,10 +147,10 @@ module VBlank
         return false if room.empty_for_good?
 
         found = @builder.hidden_variable(:copy)
-        found.store!(0)
+        found.write_value(0)
         @builder.repeat(room.size, stop_when: found == 1) do |at|
           truth(apply(node, room.read(at), :==, [value], {})).open_branch
-          found.store!(1)
+          found.write_value(1)
           @builder.close_branch
         end
         found == 1
@@ -161,10 +161,10 @@ module VBlank
         return 0 if room.empty_for_good?
 
         counted = @builder.hidden_variable(:copy)
-        counted.store!(0)
+        counted.write_value(0)
         @builder.repeat(room.size) do |at|
           truth(apply(node, room.read(at), :==, [value], {})).open_branch
-          counted.store!(counted + 1)
+          counted.write_value(counted + 1)
           @builder.close_branch
         end
         counted
@@ -176,11 +176,11 @@ module VBlank
 
         found = @builder.hidden_variable(:copy)
         absent = @builder.hidden_variable(:copy)
-        absent.store!(1)
+        absent.write_value(1)
         @builder.repeat(room.size, stop_when: absent == 0) do |at| # rubocop:disable Style/NumericPredicate -- the game's test
           truth(apply(node, room.read(at), :==, [value], {})).open_branch
-          found.store!(at)
-          absent.store!(0)
+          found.write_value(at)
+          absent.write_value(0)
           @builder.close_branch
         end
         Kinds::OrNil.new(:number, found, absent: absent)
@@ -191,20 +191,20 @@ module VBlank
       def mixed_arrays_equal(node, room, other, name)
         other = @builder.made_arrays.room_of(other) || changing_array_room(other, node) || other
         same = @builder.hidden_variable(:copy)
-        same.store!(1)
+        same.write_value(1)
         if other.is_a?(ArrayRoom)
           sizes_differ = room.size != other.size
           if sizes_differ.respond_to?(:open_branch)
             sizes_differ.open_branch
-            same.store!(0)
+            same.write_value(0)
             @builder.close_branch
           elsif sizes_differ
-            same.store!(0)
+            same.write_value(0)
           end
           @builder.repeat(room.size, stop_when: same == 0) do |at| # rubocop:disable Style/NumericPredicate -- the game's test
             (same == 1).open_branch
             (!truth(apply(node, room.read(at), :==, [other.read(at)], {}))).open_branch
-            same.store!(0)
+            same.write_value(0)
             @builder.close_branch
             @builder.close_branch
           end
@@ -350,10 +350,10 @@ module VBlank
         # differs, and a test built from both sides reads them all, so the items are read on the
         # side where the sizes match.
         answer = @builder.hidden_variable(:copy)
-        answer.store!(0)
+        answer.write_value(0)
         branch_of(same_size) do
           pairs = equal_room_items_pairwise(node, room, items, name)
-          pairs.is_a?(DSL::Condition) ? branch_of(pairs) { answer.store!(1) } : (answer.store!(1) if pairs)
+          pairs.is_a?(DSL::Condition) ? branch_of(pairs) { answer.write_value(1) } : (answer.write_value(1) if pairs)
         end
         answer == 1
       end
@@ -412,12 +412,12 @@ module VBlank
       # the test that they hold as many.
       def equal_items_in_loop(room, other, same_size)
         differs = @builder.hidden_variable(:copy)
-        differs.store!(1)
+        differs.write_value(1)
         guard = same_size.open_branch if same_size.is_a?(DSL::Condition)
-        differs.store!(0)
+        differs.write_value(0)
         @builder.repeat(room.size, stop_when: differs == 1) do |at|
           (room.read_number(at) != other.read_number(at)).open_branch
-          differs.store!(1)
+          differs.write_value(1)
           @builder.close_branch
         end
         @builder.close_branch if guard
@@ -727,10 +727,10 @@ module VBlank
         table = @builder.array_tables.of(wanted, written_array(node), place(node)) { Kinds.of(wanted.first) }
         number = stepped_place(value.is_a?(Kinds::State) ? value.handle : value)
         found = @builder.hidden_variable(:copy)
-        found.store!(0)
+        found.write_value(0)
         @builder.repeat(wanted.size, stop_when: found == 1) do |at|
           (table.read_number(at) == number).open_branch
-          found.store!(1)
+          found.write_value(1)
           @builder.close_branch
         end
         found == 1
@@ -836,20 +836,20 @@ module VBlank
         return [room.size >= (given.negative? ? -given : given + 1), given.negative? ? room.size + given : given] if given.is_a?(Integer)
 
         at = @builder.hidden_variable(:copy)
-        at.store!(given)
+        at.write_value(given)
         return [at < room.size, at] if @builder.place_below(given)
 
         (at < 0).open_branch # rubocop:disable Style/NumericPredicate -- the game's test
-        at.increase!(room.size)
+        at.write_increase(room.size)
         @builder.close_branch
         [(at >= 0) & (at < room.size), at] # rubocop:disable Style/NumericPredicate -- the game's test
       end
 
       # The item of +room+'s Array at +at+ put in +value+, and whether it is nil in +absent+.
       def store_item(room, at, value, absent, slots = [])
-        value.store!(room.read_number(at))
-        absent&.store!(room.or_nil? ? room.absent_at(at) : 0)
-        slots.zip(room.slots_at(at)).each { |kept, number| kept.store!(number) if number } unless slots.empty?
+        value.write_value(room.read_number(at))
+        absent&.write_value(room.or_nil? ? room.absent_at(at) : 0)
+        slots.zip(room.slots_at(at)).each { |kept, number| kept.write_value(number) if number } unless slots.empty?
       end
 
       # An item of +room+'s Array where +test+ holds, put by the block in the variables it is handed, and nil
@@ -859,9 +859,9 @@ module VBlank
         value = @builder.hidden_variable(:taken, like: room.kind == :fraction ? 0.0 : nil)
         other = room.kind == :number && !room.or_nil? ? held_against(node) : nil
         absent = other || room.nil_in_item? ? nil : @builder.hidden_variable(:copy)
-        if absent then absent.store!(1)
-        elsif other then value.store!(other.is_a?(Integer) ? (other.zero? ? 1 : 0) : other ^ 1)
-        else value.store!(room.nil_number)
+        if absent then absent.write_value(1)
+        elsif other then value.write_value(other.is_a?(Integer) ? (other.zero? ? 1 : 0) : other ^ 1)
+        else value.write_value(room.nil_number)
         end
         if room.kind == :state
           room.names ? room.names.each { |name| @builder.state_names.note(value.name, name) } : @builder.state_names.note_any(value.name)
@@ -926,7 +926,7 @@ module VBlank
         return given if (size && below && below <= size) || inside_place?(room, given)
 
         at = @builder.hidden_variable(:copy)
-        at.store!(given)
+        at.write_value(given)
         if below
           stop_where(at >= room.size) { yield }
           return at
@@ -935,7 +935,7 @@ module VBlank
         not_from_front(room, at).open_branch
         # Ruby counts a negative place from the end; one still outside has no item. A place past the end
         # is past it again with the size added.
-        at.increase!(room.size)
+        at.write_increase(room.size)
         stop_where(outside_array(room, at)) { yield }
         @builder.close_branch
         at
@@ -991,8 +991,8 @@ module VBlank
 
       def extreme_or_nil(node, room, name, test)
         item_where(node, room, test) do |value, absent|
-          value.store!(room.extreme(name))
-          absent&.store!(0)
+          value.write_value(room.extreme(name))
+          absent&.write_value(0)
         end
       end
 
@@ -1023,11 +1023,11 @@ module VBlank
 
         found = @builder.hidden_variable(:copy)
         absent = @builder.hidden_variable(:copy)
-        absent.store!(1)
+        absent.write_value(1)
         @builder.repeat(room.size, stop_when: absent == 0) do |at| # rubocop:disable Style/NumericPredicate -- the game's test
           room.nil_at(at).open_branch
-          found.store!(at)
-          absent.store!(0)
+          found.write_value(at)
+          absent.write_value(0)
           @builder.close_branch
         end
         Kinds::OrNil.new(:number, found, absent: absent)
@@ -1035,10 +1035,10 @@ module VBlank
 
       def count_of_nils(room)
         counted = @builder.hidden_variable(:copy)
-        counted.store!(0)
+        counted.write_value(0)
         @builder.repeat(room.size) do |at|
           room.nil_at(at).open_branch
-          counted.increase!(1)
+          counted.write_increase(1)
           @builder.close_branch
         end
         counted
@@ -1177,7 +1177,7 @@ module VBlank
         return if other.empty_for_good?
 
         count = @builder.hidden_variable(:copy)
-        count.store!(other.size)
+        count.write_value(other.size)
         @builder.repeat(count) do |at|
           item = other.read(at)
           push_array_item(node, room, item)
@@ -1275,12 +1275,12 @@ module VBlank
       # so that what the Array does to its items next leaves it as it was.
       def copy_mixed_item(item)
         kept = @builder.hidden_variable(:taken)
-        kept.store!(item.handle)
+        kept.write_value(item.handle)
         tag = @builder.hidden_variable(:taken)
-        tag.store!(item.tag)
+        tag.write_value(item.tag)
         # The numbers inside words made of numbers are list reads at the item's place, which the
         # drop moves on.
-        slots = item.slots.map { |number| @builder.hidden_variable(:taken).tap { |held| held.store!(number) } }
+        slots = item.slots.map { |number| @builder.hidden_variable(:taken).tap { |held| held.write_value(number) } }
         Kinds::Mixed.new(@builder, kept, tag, nilable: item.nilable?, words: item.words, source: item.source,
                                               symbol: item.symbol?, fraction: item.fraction?, slots: slots.freeze)
       end
@@ -1308,7 +1308,7 @@ module VBlank
         return keep_mixed_item(room, item, from, site) if item.is_a?(Kinds::Mixed)
 
         kept = @builder.hidden_variable(:taken, like: item)
-        kept.store!(item)
+        kept.write_value(item)
         room.drop(from)
         note_array_answer(room, kept, site)
         @builder.mark_promoted(kept, @builder.promoted_sources(item))
@@ -1395,7 +1395,7 @@ module VBlank
       # a `var` kept in a local.
       def write_handle_item(node, handle)
         sum = taken(change_of_item(node, handle))
-        handle.store!(settled(sum, node))
+        handle.write_value(settled(sum, node))
         sum
       end
 
@@ -1428,7 +1428,7 @@ module VBlank
       def stepped_place(at)
         return at unless at.is_a?(DSL::Value) && !at.handle?
 
-        @builder.hidden_variable(:copy, like: at).tap { |kept| kept.store!(at) }
+        @builder.hidden_variable(:copy, like: at).tap { |kept| kept.write_value(at) }
       end
 
       # --- walking ---

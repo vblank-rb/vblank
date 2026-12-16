@@ -38,6 +38,13 @@ module VBlank
                             variable_site in_call_at or_nil? note_or_nil held_kind note_held_kind declared_pool_named nil_state_number object_room_named object_room_known? room_fields_learnt present_notes note_present
                             forget_present_since asking_open asking_open? noting_verb_error verb_error? kept_error kept_error_messages keeping_walk_error walking_whole lines_left_out? hash_items note_game_folder game_folder note_game_file note_game_block refuse_scene_changes_outside! var_copies running_setup error_for_lines_left_out? record_scene_dispatch scene_named? record_scene_by_name record_made_name refuse_funcs_called_as_scenes! state_names note_scene_case_fault scene_object_name scene_objects scene_object_owners scene_object_given scene_object_made setup_initialized emit_scene_object_run emit_scene_ran_check emit_scene_object_pick emit_scene_cases_of random_source note_random_source start_random_numbers_at].freeze
 
+      # The library's own way to change a number, on a handle or the builder. The library writes it
+      # where it is walked as game code, and a packed format's routine writes the variables it asks
+      # its `block` for (`block.variable`), which have no other way to change across methods; a game
+      # assigns (`hp = 5`, `hp += 1`, `hp -= 1`), so a game's line that calls one meets the ordinary
+      # refusal of a method the console does not have.
+      WRITE_PATH = %i[write_value write_increase write_decrease].freeze
+
       module_function
 
       # +receiver+'s method +name+, given +arguments+ and +keywords+.

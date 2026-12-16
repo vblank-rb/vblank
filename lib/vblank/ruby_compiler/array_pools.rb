@@ -600,8 +600,8 @@ module VBlank
       def take_row!
         found = @builder.hidden_variable(:copy)
         note_root(found.name)
-        found.store!(@static_rows * stride)
-        @builder.repeat(1, stop_when: found >= 0) { found.increase!(stride) }
+        found.write_value(@static_rows * stride)
+        @builder.repeat(1, stop_when: found >= 0) { found.write_increase(stride) }
         @searches << Search.new(found: found.name, statement: @builder.statement_mark.last)
         found
       end
@@ -696,11 +696,11 @@ module VBlank
 
       def compact
         kept = @builder.hidden_variable(:copy)
-        kept.store!(0)
+        kept.write_value(0)
         @builder.repeat(size) do |at|
           (!nil_at(at)).open_branch
           move_item(kept, at)
-          kept.increase!(1)
+          kept.write_increase(1)
           @builder.close_branch
         end
         set_size(kept)
@@ -727,18 +727,18 @@ module VBlank
 
       def sum
         total = @builder.hidden_variable(:copy, like: zero.is_a?(Float) ? zero : nil)
-        total.store!(zero)
-        @builder.repeat(size) { |at| total.store!(total + read_number(at)) }
+        total.write_value(zero)
+        @builder.repeat(size) { |at| total.write_value(total + read_number(at)) }
         total
       end
 
       def extreme(name)
         best = @builder.hidden_variable(:copy, like: zero.is_a?(Float) ? zero : nil)
-        best.store!(read_number(0))
+        best.write_value(read_number(0))
         @builder.repeat(size) do |at|
           item = read_number(at)
           (name == :max ? item > best : item < best).open_branch
-          best.store!(item)
+          best.write_value(item)
           @builder.close_branch
         end
         best
@@ -775,10 +775,10 @@ module VBlank
       # A test of whether the block's test holds at any item's place.
       def any?
         found = @builder.hidden_variable(:copy)
-        found.store!(0)
+        found.write_value(0)
         @builder.repeat(size, stop_when: found == 1) do |at|
           yield(at).open_branch
-          found.store!(1)
+          found.write_value(1)
           @builder.close_branch
         end
         found == 1
@@ -859,8 +859,8 @@ module VBlank
           @or_nil = true
         end
 
-        def increase!(_amount) = raise(IR::InvariantError, "an Array has no number to increase")
-        def decrease!(_amount) = raise(IR::InvariantError, "an Array has no number to decrease")
+        def write_increase(_amount) = raise(IR::InvariantError, "an Array has no number to increase")
+        def write_decrease(_amount) = raise(IR::InvariantError, "an Array has no number to decrease")
 
         private
 
@@ -869,7 +869,7 @@ module VBlank
         def undecide(held)
           @builder.array_pools.note_undecided(@site)
           @pool = nil
-          @handle.store!(held.nil? ? OrNil::NIL_SLOT : 0)
+          @handle.write_value(held.nil? ? OrNil::NIL_SLOT : 0)
           self
         end
 
@@ -885,7 +885,7 @@ module VBlank
         # The number of the row +value+ has goes into the place. The new one is held first, since they may be one.
         def store_row(value)
           base = value.nil? ? OrNil::NIL_SLOT : (value.is_a?(OrNil) ? value.handle : value.start)
-          @handle.store!(base)
+          @handle.write_value(base)
         end
       end
     end

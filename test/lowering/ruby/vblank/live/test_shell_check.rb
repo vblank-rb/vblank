@@ -199,7 +199,7 @@ class TestShellCheck < Minitest::Test
       game_loop do
         world.set_cell place, 1, place
         place += 1
-        place.store!(0) if place >= 3
+        place = 0 if place >= 3
       end
     end
   end

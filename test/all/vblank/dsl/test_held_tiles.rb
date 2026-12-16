@@ -46,7 +46,7 @@ module HeldTilesGames
       spin = var :spin, 0
       game_loop do
         size += 1
-        size.store! 1 if size > HeldTilesGames::COLS
+        size = 1 if size > HeldTilesGames::COLS
         repeat(busy) { spin += 1 } if busy.positive?
         repeat(rows) do |row|
           repeat(HeldTilesGames::COLS) do |col|
@@ -83,7 +83,7 @@ module HeldTilesGames
         frames += 1
         if frames == HeldTilesGames::OPEN_AT
           hud.set_tile 3, 1, "."
-          state.store! 1
+          state = 1
         end
         call({ 0 => :first, 1 => :second }, number: :state)
       end
@@ -108,14 +108,14 @@ module HeldTilesGames
                                  held: true
         if frames == HeldTilesGames::OPEN_AT
           room.set_tile 3, 1, "."
-          state.store! 1
+          state = 1
         end
       end
       scene(:paint) do
         screen :bitmap
         if painted == 0
           clear_screen :green
-          painted.store! 1
+          painted = 1
         end
       end
       game_loop do
@@ -258,7 +258,7 @@ class TestHeldTiles < Minitest::Test
       scene(:second) { background :box, tiles: :frame, map: ["##"] }
       game_loop do
         call({ 0 => :first, 1 => :second }, number: :state)
-        state.store! 1
+        state = 1
       end
     end
   end

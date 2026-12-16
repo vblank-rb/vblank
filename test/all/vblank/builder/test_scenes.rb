@@ -674,7 +674,7 @@ class TestScenes < Minitest::Test
         scene(:outer) { call({ 0 => :inner, 1 => :other }, number: part) }
         game_loop do
           call({ 0 => :outer }, number: state)
-          part.store!(step % 2)
+          part = step % 2
         end
       end
     end

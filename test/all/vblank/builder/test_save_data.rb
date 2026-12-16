@@ -450,17 +450,23 @@ module SaveDataGames
   private def records_named_like_the_framework
     built do
       screen :tiled, backdrop: :black
-      records = NAMED_LIKE_THE_FRAMEWORK.each_with_index.map do |name, n|
-        kept = var :"kept_#{name}", 0
-        [kept, save_data(name) { keep kept }, 10 + n]
-      end
-      records.each { |_kept, record, _number| record[0].load }
+      kept_first = var :kept_first, 0
+      kept_places = var :kept_places, 0
+      kept_jobs = var :kept_jobs, 0
+      kept_table = var :kept_table, 0
+      kept_last = var :kept_last, 0
+      records = [save_data(:first) { keep kept_first }, save_data(:places) { keep kept_places },
+                 save_data(:jobs) { keep kept_jobs }, save_data(:table) { keep kept_table },
+                 save_data(:last) { keep kept_last }]
+      records.each { |record| record[0].load }
       game_loop do
         if pressed(:a)
-          records.each do |kept, record, number|
-            kept.store! number
-            record[0].save
-          end
+          kept_first = 10
+          kept_places = 11
+          kept_jobs = 12
+          kept_table = 13
+          kept_last = 14
+          records.each { |record| record[0].save }
         end
       end
     end

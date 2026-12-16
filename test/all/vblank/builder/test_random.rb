@@ -160,7 +160,7 @@ class TestRandom < Minitest::Test
     i = interpret do
       seed 1
       draws = Array.new(10) { |k| var :"v#{k}", 0 }
-      10.times { |k| draws[k].store!(rand(1..6)) }
+      10.times { |k| draws[k].write_value(rand(1..6)) }
     end
     (0...10).each { |k| assert_includes 1..6, i[:"v#{k}"], "rand(1..6) out of range" }
   end
@@ -182,17 +182,23 @@ class TestRandom < Minitest::Test
   end
 
   def test_rand_assigned_to_a_variable_is_as_small_as_roll
-    program = lambda do |&draw|
+    program = lambda do |assigned|
       builder = VBlank::Builder.new
       builder.instance_eval do
         x = var :x, 0
-        game_loop { draw.call(self, x) }
+        game_loop do
+          if assigned
+            x = rand(1..6)
+          else
+            roll :x, 1..6
+          end
+        end
       end
       builder.finalize_program
       builder.program
     end
-    rolled = program.call { |game, _x| game.roll :x, 1..6 }
-    drawn = program.call { |game, x| x.store!(game.rand(1..6)) }
+    rolled = program.call(false)
+    drawn = program.call(true)
     assert_equal rolled.walk.count, drawn.walk.count, "a copy of the draw is left out"
   end
 
@@ -207,8 +213,8 @@ class TestRandom < Minitest::Test
         x = var :x, 0
         seen = var :seen, 0
         beat = timer :beat, per_second: 60
-        beat.on_tick { seen.store!(x) } if handler_reads
-        game_loop { x.store!(rand(0..3)) }
+        beat.on_tick { seen = x } if handler_reads
+        game_loop { x = rand(0..3) }
       end
       builder.finalize_program
       builder.program.walk.any? do |node|

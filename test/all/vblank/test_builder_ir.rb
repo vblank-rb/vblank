@@ -20,12 +20,12 @@ class TestBuilderIR < Minitest::Test
       x = var :x, 5
       y = var :y, 10
       z = var :z, 0
-      x.increase! 3        # a plain number: 8
-      x.decrease! y        # another variable: -2
-      z.store! x           # -2
+      x.write_increase 3        # a plain number: 8
+      x.write_decrease y        # another variable: -2
+      z.write_value x           # -2
       z = -z # 2
       w = var :w, 0
-      w.store! z
+      w.write_value z
       w = w.abs # 2
       z = -z.abs # -2
       x = x.clamp(0, 100)      # -2 is below 0: 0
@@ -117,7 +117,7 @@ class TestBuilderIR < Minitest::Test
     tree do
       x = var :x, 0
       func :bump do
-        x.increase! 1
+        x += 1
       end
       game_loop do
         wait_vblank

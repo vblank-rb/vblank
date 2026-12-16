@@ -33,9 +33,9 @@ module VBlank
       def read_handle_or_nil(node, table, given)
         inside, at = place_in_array(node, table, given)
         number = @builder.hidden_variable(:taken)
-        number.store!(Kinds::OrNil::NIL_SLOT)
+        number.write_value(Kinds::OrNil::NIL_SLOT)
         inside.open_branch
-        number.store!(table.read_number(at))
+        number.write_value(table.read_number(at))
         @builder.close_branch
         table.or_nil_of(number)
       end
@@ -138,7 +138,7 @@ module VBlank
 
         stop_where(array_empty(room)) { no_object_message(node, room, name) }
         slot = @builder.hidden_variable(:copy)
-        slot.store!(room.read_number(from == :back ? room.size - 1 : 0))
+        slot.write_value(room.read_number(from == :back ? room.size - 1 : 0))
         room.drop(from)
         Kinds::Made.in_room(room.object_room, slot)
       end

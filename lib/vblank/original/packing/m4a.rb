@@ -293,8 +293,8 @@ module VBlank
 
           # +value+ as a signed byte, into +into+.
           def emit_signed_byte(into, value)
-            into.store!(value)
-            into.store!(into - 256) if into >= 128
+            into.write_value(value)
+            into.write_value(into - 256) if into >= 128
           end
 
           # The walk: every track from its start, a frame at a time, until the song ends, the pass has
@@ -310,18 +310,18 @@ module VBlank
             @block.repeat(MOST_FRAMES, stop_when: ended == 1) do
               emit_song_end if @pass == :notes && frame == var(:stop_frame)
               if ended == 0
-                tempo_count.store!(tempo_count + tempo)
-                ticking.store!(0)
-                ticking.store!(1) if tempo_count >= TEMPO_COUNT_PER_TICK
+                tempo_count.write_value(tempo_count + tempo)
+                ticking.write_value(0)
+                ticking.write_value(1) if tempo_count >= TEMPO_COUNT_PER_TICK
                 @block.repeat(MOST_TICKS_A_FRAME, stop_when: ticking == 0) do
                   emit_tick
-                  tempo_count.store!(tempo_count - TEMPO_COUNT_PER_TICK)
+                  tempo_count.write_value(tempo_count - TEMPO_COUNT_PER_TICK)
                   emit_lap_mark if @pass == :laps
-                  var(:tick).increase!(1)
-                  ticking.store!(0) if tempo_count < TEMPO_COUNT_PER_TICK
-                  ticking.store!(0) if ended == 1
+                  var(:tick).write_increase(1)
+                  ticking.write_value(0) if tempo_count < TEMPO_COUNT_PER_TICK
+                  ticking.write_value(0) if ended == 1
                 end
-                frame.increase!(1) if ended == 0
+                frame.write_increase(1) if ended == 0
                 emit_first_jumps_done if @pass == :first_jumps
                 emit_repeats_done if @pass == :repeats
               end
@@ -335,16 +335,16 @@ module VBlank
           def emit_start
             emit_lists
             from = @block.from
-            var(:ended).store!(0)
-            var(:frame).store!(0)
-            var(:tick).store!(0)
-            var(:tempo).store!(STARTING_TEMPO)
-            var(:tempo_count).store!(0)
-            var(:sequence).store!(0)
-            var(:group).store!(address_at(from + 4))
+            var(:ended).write_value(0)
+            var(:frame).write_value(0)
+            var(:tick).write_value(0)
+            var(:tempo).write_value(STARTING_TEMPO)
+            var(:tempo_count).write_value(0)
+            var(:sequence).write_value(0)
+            var(:group).write_value(address_at(from + 4))
             count = var(:track_count)
-            count.store!(@block.byte(from))
-            count.store!(MOST_TRACKS) if count > MOST_TRACKS
+            count.write_value(@block.byte(from))
+            count.write_value(MOST_TRACKS) if count > MOST_TRACKS
             emit_pass_start
             clocks = list(:clocks, CLOCKS.length)
             CLOCKS.each_with_index { |ticks, at| clocks[at] = ticks }
@@ -353,7 +353,7 @@ module VBlank
             if @voiced
               key_hz = list(:key_hz, KEY_HZ.length)
               KEY_HZ.each_with_index { |hz, at| key_hz[at] = hz }
-              var(:newest_sounding).store!(-1)
+              var(:newest_sounding).write_value(-1)
             end
             area = list(:memacc, MEMACC_BYTES)
             @block.repeat(MEMACC_BYTES) { |at| area[at] = 0 }
@@ -419,22 +419,22 @@ module VBlank
               kept_list(:tie_held)[i] = 0
             end
             if @pass == :first_jumps
-              var(:looped_count).store!(0)
-              var(:silent_from).store!(-1)
+              var(:looped_count).write_value(0)
+              var(:silent_from).write_value(-1)
             end
-            var(:arrived_count).store!(0)
-            var(:repeats_until).store!(0)
-            var(:lead_tempo).store!(-1)
-            var(:marks_made).store!(0)
+            var(:arrived_count).write_value(0)
+            var(:repeats_until).write_value(0)
+            var(:lead_tempo).write_value(-1)
+            var(:marks_made).write_value(0)
           end
 
           # First jumps: the walk is done once a track has jumped back and every track still playing
           # has.
           def emit_first_jumps_done
             unlooped = var(:unlooped_playing)
-            unlooped.store!(0)
+            unlooped.write_value(0)
             @block.repeat(var(:track_count)) do |t|
-              unlooped.increase!(1) if track_list(:active)[t] == 1 && track_list(:jump_tick)[t] < 0
+              unlooped.write_increase(1) if track_list(:active)[t] == 1 && track_list(:jump_tick)[t] < 0
             end
             emit_song_end if var(:looped_count) > 0 && unlooped == 0
           end
@@ -453,9 +453,9 @@ module VBlank
             track_list(:arrival)[t] = tick
             emit_held_notes_folded(t, tick, track_list(:first_sound))
             until_tick = var(:until_tick)
-            until_tick.store!((jump * 2) - tick)
-            var(:repeats_until).store!(until_tick) if until_tick > var(:repeats_until)
-            var(:arrived_count).increase!(1)
+            until_tick.write_value((jump * 2) - tick)
+            var(:repeats_until).write_value(until_tick) if until_tick > var(:repeats_until)
+            var(:arrived_count).write_increase(1)
           end
 
           # Track +t+'s notes struck before tick +at+ and still sounding then, folded into its +into+.
@@ -475,7 +475,7 @@ module VBlank
           # only those, fold into the same number.
           def emit_note_sound(t)
             sound = var(:note_sound)
-            sound.store!((((((track_list(:voice_number)[t] * NOTE_SOUND_BASE) + track_list(:key)[t] + track_list(:shift)[t]) *
+            sound.write_value((((((track_list(:voice_number)[t] * NOTE_SOUND_BASE) + track_list(:key)[t] + track_list(:shift)[t]) *
                            NOTE_SOUND_BASE) + track_list(:velocity)[t]) * NOTE_SOUND_BASE) + track_list(:volume)[t])
             sound
           end
@@ -490,10 +490,10 @@ module VBlank
           # another whatever order they are added in (the mixing step of MurmurHash2).
           def emit_note_hash(offset, sound)
             mixed = var(:mixed)
-            mixed.store!((sound * 31) + offset)
-            mixed.store!(mixed ^ (mixed >> 13))
-            mixed.store!(mixed * MIX_MULTIPLIER)
-            mixed.store!(mixed ^ (mixed >> 15))
+            mixed.write_value((sound * 31) + offset)
+            mixed.write_value(mixed ^ (mixed >> 13))
+            mixed.write_value(mixed * MIX_MULTIPLIER)
+            mixed.write_value(mixed ^ (mixed >> 15))
             mixed
           end
 
@@ -506,9 +506,9 @@ module VBlank
             sound = emit_note_sound(t)
             at = var(:kept_at)
             if gate == 0
-              at.store!(-1)
+              at.write_value(-1)
               @block.repeat(NOTES_KEPT, stop_when: at >= 0) do |k|
-                at.store!((t * NOTES_KEPT) + k) if kept_list(:tie_held)[(t * NOTES_KEPT) + k] == 0
+                at.write_value((t * NOTES_KEPT) + k) if kept_list(:tie_held)[(t * NOTES_KEPT) + k] == 0
               end
               if at >= 0
                 kept_list(:tie_held)[at] = 1
@@ -517,8 +517,8 @@ module VBlank
                 kept_list(:tie_sound)[at] = sound
               end
             else
-              sound.store!(note_with_length(sound, gate))
-              at.store!((t * NOTES_KEPT) + track_list(:note_next)[t])
+              sound.write_value(note_with_length(sound, gate))
+              at.write_value((t * NOTES_KEPT) + track_list(:note_next)[t])
               track_list(:note_next)[t] = (track_list(:note_next)[t] + 1) % NOTES_KEPT
               kept_list(:note_tick)[at] = tick
               kept_list(:note_end)[at] = tick + gate
@@ -547,12 +547,12 @@ module VBlank
           # sounding as it started.
           def emit_tie_let_go(t)
             newest = var(:newest_tie)
-            newest.store!(-1)
+            newest.write_value(-1)
             @block.repeat(NOTES_KEPT) do |k|
               i = (t * NOTES_KEPT) + k
               if kept_list(:tie_held)[i] == 1 && kept_list(:tie_key)[i] == track_list(:key)[t]
-                newest.store!(i) if newest < 0
-                newest.store!(i) if newest >= 0 && kept_list(:tie_tick)[i] >= kept_list(:tie_tick)[newest]
+                newest.write_value(i) if newest < 0
+                newest.write_value(i) if newest >= 0 && kept_list(:tie_tick)[i] >= kept_list(:tie_tick)[newest]
               end
             end
             if newest >= 0
@@ -560,10 +560,10 @@ module VBlank
               struck = var(:tie_struck)
               length = var(:tie_length)
               sound = var(:tie_sounding)
-              struck.store!(kept_list(:tie_tick)[newest])
-              length.store!(var(:tick) - struck)
-              length.store!(1) if length < 1
-              sound.store!(note_with_length(kept_list(:tie_sound)[newest], length))
+              struck.write_value(kept_list(:tie_tick)[newest])
+              length.write_value(var(:tick) - struck)
+              length.write_value(1) if length < 1
+              sound.write_value(note_with_length(kept_list(:tie_sound)[newest], length))
               emit_struck_note_folded(t, struck, sound)
               emit_tie_held_folded(t, struck, length, sound)
             end
@@ -616,7 +616,7 @@ module VBlank
             tick = var(:tick)
             arrival = track_list(:arrival)[0]
             jump = track_list(:jump_tick)[0]
-            var(:lead_tempo).store!(var(:tempo))
+            var(:lead_tempo).write_value(var(:tempo))
             if arrival >= 0
               if tick > arrival && tick < jump
                 track_list(:first_sound)[0] = track_list(:first_sound)[0] + emit_note_hash(tick - arrival, -1 - var(:tempo))
@@ -638,10 +638,10 @@ module VBlank
               list(:lap_frames, MOST_LAPS + 1)[made] = var(:frame)
               list(:lap_counts, MOST_LAPS + 1)[made] = var(:tempo_count)
               memory = var(:memory_folded)
-              memory.store!(0)
-              @block.repeat(MEMACC_BYTES) { |at| memory.store!(memory + emit_note_hash(at, area[at])) }
+              memory.write_value(0)
+              @block.repeat(MEMACC_BYTES) { |at| memory.write_value(memory + emit_note_hash(at, area[at])) }
               list(:lap_memories, MOST_LAPS + 1)[made] = memory
-              made.increase!(1)
+              made.write_increase(1)
               emit_song_end if made > MOST_LAPS
             end
           end
@@ -655,14 +655,14 @@ module VBlank
             lap = var(:lap)
             start = var(:track_start)
             span = var(:loop_span)
-            from.store!(var(:silent_from))
-            lap.store!(1)
+            from.write_value(var(:silent_from))
+            lap.write_value(1)
             @block.repeat(var(:track_count)) do |t|
               if track_list(:jump_tick)[t] >= 0
-                start.store!(track_list(:arrival)[t])
-                start.store!(track_list(:jump_tick)[t]) if start < 0 || track_list(:first_sound)[t] != track_list(:second_sound)[t]
-                from.store!(start) if start > from
-                span.store!(track_list(:jump_tick)[t] - track_list(:arrival)[t])
+                start.write_value(track_list(:arrival)[t])
+                start.write_value(track_list(:jump_tick)[t]) if start < 0 || track_list(:first_sound)[t] != track_list(:second_sound)[t]
+                from.write_value(start) if start > from
+                span.write_value(track_list(:jump_tick)[t] - track_list(:arrival)[t])
                 emit_lap_fitting(lap, span) if track_list(:arrival)[t] >= 0 && span > 0
               end
             end
@@ -674,18 +674,18 @@ module VBlank
             larger = var(:gcd_larger)
             smaller = var(:gcd_smaller)
             left = var(:gcd_left)
-            larger.store!(lap)
-            smaller.store!(span)
+            larger.write_value(lap)
+            smaller.write_value(span)
             @block.repeat(LONGEST_DIVISOR_STEPS, stop_when: smaller == 0) do
-              left.store!(larger % smaller)
-              larger.store!(smaller)
-              smaller.store!(left)
+              left.write_value(larger % smaller)
+              larger.write_value(smaller)
+              smaller.write_value(left)
             end
-            larger.store!(lap / larger)
+            larger.write_value(lap / larger)
             if larger > MOST_LAP_TICKS / span
-              lap.store!(MOST_LAP_TICKS)
+              lap.write_value(MOST_LAP_TICKS)
             else
-              lap.store!(larger * span)
+              lap.write_value(larger * span)
             end
           end
 
@@ -705,36 +705,36 @@ module VBlank
             memories = list(:lap_memories, MOST_LAPS + 1)
             first = var(:lap_first)
             again = var(:lap_again)
-            first.store!(-1)
-            again.store!(-1)
+            first.write_value(-1)
+            again.write_value(-1)
             @block.repeat(MOST_LAPS, stop_when: again >= 0) do |before|
               later = var(:lap_later)
-              later.store!(before + 1)
+              later.write_value(before + 1)
               if later < made
                 @block.repeat(later, stop_when: again >= 0) do |earlier|
                   if counts[earlier] == counts[later] && memories[earlier] == memories[later]
-                    first.store!(earlier)
-                    again.store!(later)
+                    first.write_value(earlier)
+                    again.write_value(later)
                   end
                 end
               end
             end
             if again < 0
               if made > 2
-                first.store!(1)
-                again.store!(2)
+                first.write_value(1)
+                again.write_value(2)
               elsif made == 2
-                first.store!(0)
-                again.store!(1)
+                first.write_value(0)
+                again.write_value(1)
               end
             end
             if again >= 0
-              var(:end_frame).store!(frames[again])
-              var(:loop_frame).store!(frames[first])
+              var(:end_frame).write_value(frames[again])
+              var(:loop_frame).write_value(frames[first])
             else
-              var(:end_frame).store!(MOST_FRAMES)
-              var(:loop_frame).store!(NO_LOOP)
-              var(:loop_frame).store!(frames[0]) if made > 0
+              var(:end_frame).write_value(MOST_FRAMES)
+              var(:loop_frame).write_value(NO_LOOP)
+              var(:loop_frame).write_value(frames[0]) if made > 0
             end
           end
           SOUNDING_LISTS = %i[used gate key record start sequence].freeze
@@ -751,11 +751,11 @@ module VBlank
           # track's tempo as each time round starts is folded in after its reads.
           def emit_tick
             playing = var(:playing)
-            playing.store!(0)
+            playing.write_value(0)
             active = track_list(:active)
             @block.repeat(var(:track_count), stop_when: var(:ended) == 1) do |t|
               if active[t] == 1
-                playing.store!(1)
+                playing.write_value(1)
                 emit_gates if @track && t == @track
                 if @pass == :repeats && var(:tick) == track_list(:jump_tick)[t]
                   emit_held_notes_folded(t, var(:tick), track_list(:second_sound))
@@ -769,7 +769,7 @@ module VBlank
           end
 
           def emit_song_end
-            var(:ended).store!(1)
+            var(:ended).write_value(1)
           end
 
           # Each note of the walked track whose length runs out on this tick is let go (MPlayMain
@@ -794,19 +794,19 @@ module VBlank
             byte = var(:byte)
             wait = track_list(:wait)
             active = track_list(:active)
-            reading.store!(0)
-            reading.store!(1) if wait[t] == 0
+            reading.write_value(0)
+            reading.write_value(1) if wait[t] == 0
             @block.repeat(MOST_COMMANDS_A_TICK, stop_when: reading == 0) do
-              place.store!(track_list(:place)[t])
+              place.write_value(track_list(:place)[t])
               if @pass == :repeats && track_list(:arrival)[t] < 0 && track_list(:jump_tick)[t] >= 0 && place == track_list(:target)[t]
                 emit_arrival(t)
               end
-              byte.store!(@block.byte(place))
+              byte.write_value(@block.byte(place))
               if byte < WAIT
-                command.store!(track_list(:status)[t])
+                command.write_value(track_list(:status)[t])
               else
-                command.store!(byte)
-                place.increase!(1)
+                command.write_value(byte)
+                place.write_increase(1)
                 track_list(:status)[t] = byte if byte >= RUNNING_STATUS_FROM
               end
               if command < WAIT
@@ -819,7 +819,7 @@ module VBlank
                 wait[t] = list(:clocks, CLOCKS.length)[command - WAIT]
               end
               track_list(:place)[t] = place
-              reading.store!(0) if wait[t] != 0 || active[t] == 0 || var(:ended) == 1
+              reading.write_value(0) if wait[t] != 0 || active[t] == 0 || var(:ended) == 1
             end
           end
 
@@ -830,7 +830,7 @@ module VBlank
             # Kept above the tests: a list made inside a branch is refused.
             level = track_list(:level)
             stack = list(:stack, MOST_TRACKS * MOST_PATTERN_LEVELS)
-            arg.store!(@block.byte(place))
+            arg.write_value(@block.byte(place))
             if command == GOTO
               emit_jump_back(t, place)
             elsif command == PATT
@@ -838,7 +838,7 @@ module VBlank
             elsif command == PEND
               if level[t] > 0
                 level[t] = level[t] - 1
-                place.store!(stack[(t * MOST_PATTERN_LEVELS) + level[t]])
+                place.write_value(stack[(t * MOST_PATTERN_LEVELS) + level[t]])
                 stack[(t * MOST_PATTERN_LEVELS) + level[t]] = 0
               end
             elsif command == REPT
@@ -846,40 +846,40 @@ module VBlank
             elsif command == MEMACC
               emit_memacc
             elsif command == TEMPO
-              var(:tempo).store!(arg * 2)
+              var(:tempo).write_value(arg * 2)
               emit_lead_tempo_change if @pass == :repeats && t == 0
-              place.increase!(1)
+              place.write_increase(1)
             elsif command == KEYSH
               emit_signed_byte(var(:signed), arg)
               track_list(:shift)[t] = var(:signed)
-              place.increase!(1)
+              place.write_increase(1)
             elsif command == VOICE
               track_list(:voice_number)[t] = arg
               track_list(:voice)[t] = var(:group) + (arg * VOICE_BYTES)
-              place.increase!(1)
+              place.write_increase(1)
             elsif command == VOL
               track_list(:volume)[t] = arg
-              place.increase!(1)
+              place.write_increase(1)
             elsif command == PAN
               track_list(:pan)[t] = arg - CENTER
-              place.increase!(1)
+              place.write_increase(1)
             elsif command == BEND
               track_list(:bend)[t] = arg - CENTER
-              place.increase!(1)
+              place.write_increase(1)
             elsif command == BENDR
               track_list(:bend_range)[t] = arg
-              place.increase!(1)
+              place.write_increase(1)
             elsif command == TUNE
               track_list(:tune)[t] = arg - CENTER
-              place.increase!(1)
+              place.write_increase(1)
             elsif command == PORT
-              place.increase!(2)
+              place.write_increase(2)
             elsif command == XCMD
               emit_xcmd(t)
             elsif command == EOT
               emit_end_of_tie(t)
             elsif dropped_command_test(command)
-              place.increase!(1)
+              place.write_increase(1)
             else
               emit_fine(t)
             end
@@ -903,9 +903,9 @@ module VBlank
           def emit_fine(t)
             if @pass == :first_jumps && track_list(:active)[t] == 1
               silent = var(:silent_at)
-              silent.store!(var(:tick))
-              silent.store!(track_list(:held_until)[t]) if track_list(:held_until)[t] > silent
-              var(:silent_from).store!(silent) if silent > var(:silent_from)
+              silent.write_value(var(:tick))
+              silent.write_value(track_list(:held_until)[t]) if track_list(:held_until)[t] > silent
+              var(:silent_from).write_value(silent) if silent > var(:silent_from)
             end
             track_list(:active)[t] = 0
             emit_release_all if @track && t == @track
@@ -915,13 +915,13 @@ module VBlank
           # is kept: on which tick, and where to (a song comes round).
           def emit_jump_back(t, place)
             target = var(:target)
-            target.store!(address_at(place))
+            target.write_value(address_at(place))
             if @pass == :first_jumps && target < place && track_list(:jump_tick)[t] < 0
               track_list(:jump_tick)[t] = var(:tick)
               track_list(:target)[t] = target
-              var(:looped_count).increase!(1)
+              var(:looped_count).write_increase(1)
             end
-            place.store!(target)
+            place.write_value(target)
           end
 
           # PATT (ply_patt): the place after the pattern's address kept on the track's stack and the
@@ -932,7 +932,7 @@ module VBlank
             if level[t] < MOST_PATTERN_LEVELS
               list(:stack, MOST_TRACKS * MOST_PATTERN_LEVELS)[(t * MOST_PATTERN_LEVELS) + level[t]] = place + 4
               level[t] = level[t] + 1
-              place.store!(address_at(place))
+              place.write_value(address_at(place))
             else
               emit_fine(t)
             end
@@ -945,15 +945,15 @@ module VBlank
             count = var(:arg)
             repeats = track_list(:repeats)
             if count == 0
-              place.increase!(1)
+              place.write_increase(1)
               emit_jump_back(t, place)
             else
               repeats[t] = repeats[t] + 1
               if repeats[t] < count
-                place.store!(address_at(place + 1))
+                place.write_value(address_at(place + 1))
               else
                 repeats[t] = 0
-                place.increase!(5)
+                place.write_increase(5)
               end
             end
           end
@@ -969,10 +969,10 @@ module VBlank
             data = var(:memacc_data)
             other = var(:memacc_other)
             held = var(:memacc_held)
-            spot.store!(@block.byte(place + 1))
-            data.store!(@block.byte(place + 2))
-            place.increase!(3)
-            other.store!(area[data])
+            spot.write_value(@block.byte(place + 1))
+            data.write_value(@block.byte(place + 2))
+            place.write_increase(3)
+            other.write_value(area[data])
             if operation == 0
               area[spot] = data
             elsif operation == 1
@@ -986,13 +986,13 @@ module VBlank
             elsif operation == 5
               area[spot] = (area[spot] - other) & 0xFF
             elsif operation >= 6 && operation <= 17
-              held.store!(0)
-              data.store!(other) if operation >= 12
+              held.write_value(0)
+              data.write_value(other) if operation >= 12
               emit_memacc_test(operation, area[spot], data, held)
               if held == 1
-                place.store!(address_at(place))
+                place.write_value(address_at(place))
               else
-                place.increase!(4)
+                place.write_increase(4)
               end
             end
           end
@@ -1001,14 +1001,14 @@ module VBlank
           # unequal, more, at least, at most, less, from operation 6 (and again from 12).
           def emit_memacc_test(operation, value, data, held)
             test = var(:memacc_test)
-            test.store!(operation - 6)
-            test.store!(test - 6) if test >= 6
-            held.store!(1) if test == 0 && value == data
-            held.store!(1) if test == 1 && value != data
-            held.store!(1) if test == 2 && value > data
-            held.store!(1) if test == 3 && value >= data
-            held.store!(1) if test == 4 && value <= data
-            held.store!(1) if test == 5 && value < data
+            test.write_value(operation - 6)
+            test.write_value(test - 6) if test >= 6
+            held.write_value(1) if test == 0 && value == data
+            held.write_value(1) if test == 1 && value != data
+            held.write_value(1) if test == 2 && value > data
+            held.write_value(1) if test == 3 && value >= data
+            held.write_value(1) if test == 4 && value <= data
+            held.write_value(1) if test == 5 && value < data
           end
 
           # XCMD (ply_xcmd): a number, then what it changes in the track's voice, none of which the
@@ -1016,11 +1016,11 @@ module VBlank
           def emit_xcmd(t)
             place = var(:at)
             which = var(:arg)
-            place.increase!(1)
+            place.write_increase(1)
             if which == 1
-              place.increase!(4)
+              place.write_increase(4)
             elsif which == 2 || (which >= 4 && which <= 11)
-              place.increase!(1)
+              place.write_increase(1)
             else
               emit_fine(t)
             end
@@ -1033,7 +1033,7 @@ module VBlank
             key = track_list(:key)
             if var(:arg) < WAIT
               key[t] = var(:arg)
-              place.increase!(1)
+              place.write_increase(1)
             end
             emit_release_key(key[t]) if @track && t == @track
             emit_tie_let_go(t) if @pass == :repeats
@@ -1042,13 +1042,13 @@ module VBlank
           def emit_release_key(key)
             used = sounding_list(:used)
             newest = var(:newest)
-            newest.store!(-1)
+            newest.write_value(-1)
             @block.repeat(MOST_SOUNDING) do |s|
               if used[s] == 1 && sounding_list(:key)[s] == key
                 if newest < 0
-                  newest.store!(s)
+                  newest.write_value(s)
                 elsif sounding_list(:sequence)[s] > sounding_list(:sequence)[newest]
-                  newest.store!(s)
+                  newest.write_value(s)
                 end
               end
             end
@@ -1062,19 +1062,19 @@ module VBlank
             place = var(:at)
             gate = var(:gate)
             byte = var(:byte)
-            gate.store!(list(:clocks, CLOCKS.length)[length])
-            byte.store!(@block.byte(place))
+            gate.write_value(list(:clocks, CLOCKS.length)[length])
+            byte.write_value(@block.byte(place))
             if byte < WAIT
               track_list(:key)[t] = byte
-              place.increase!(1)
-              byte.store!(@block.byte(place))
+              place.write_increase(1)
+              byte.write_value(@block.byte(place))
               if byte < WAIT
                 track_list(:velocity)[t] = byte
-                place.increase!(1)
-                byte.store!(@block.byte(place))
+                place.write_increase(1)
+                byte.write_value(@block.byte(place))
                 if byte < WAIT
-                  gate.store!(gate + byte)
-                  place.increase!(1)
+                  gate.write_value(gate + byte)
+                  place.write_increase(1)
                 end
               end
             end
@@ -1095,17 +1095,17 @@ module VBlank
             side_pan = var(:rhythm_pan)
             plays = var(:plays)
             raw = track_list(:key)[t]
-            plays.store!(1)
-            side_pan.store!(0)
-            voice.store!(track_list(:voice)[t])
-            key.store!(raw)
-            instrument.store!(track_list(:voice_number)[t])
-            kind.store!(1)
-            kind.store!(@block.byte(voice)) if voice >= 0
+            plays.write_value(1)
+            side_pan.write_value(0)
+            voice.write_value(track_list(:voice)[t])
+            key.write_value(raw)
+            instrument.write_value(track_list(:voice_number)[t])
+            kind.write_value(1)
+            kind.write_value(@block.byte(voice)) if voice >= 0
             emit_picked_voice(raw) if (kind & (KEY_SPLIT | DRUM_KIT)) != 0
             if plays == 1
               channel = var(:channel)
-              channel.store!(kind & CONSOLE_VOICE_BITS)
+              channel.write_value(kind & CONSOLE_VOICE_BITS)
               emit_record(t, channel) if @kind == ANY_KIND || channel == @kind
             end
           end
@@ -1120,22 +1120,22 @@ module VBlank
             panned = var(:panned)
             instrument = var(:instrument)
             if (kind & KEY_SPLIT) != 0
-              picked.store!(@block.byte(address_at(voice + 8) + raw))
-              instrument.store!(@split_from + picked)
+              picked.write_value(@block.byte(address_at(voice + 8) + raw))
+              instrument.write_value(@split_from + picked)
             else
-              picked.store!(raw)
-              instrument.store!(@kit_from + picked)
+              picked.write_value(raw)
+              instrument.write_value(@kit_from + picked)
             end
-            panned.store!(kind & DRUM_KIT)
-            voice.store!(address_at(voice + 4) + (picked * VOICE_BYTES))
-            kind.store!(@block.byte(voice))
+            panned.write_value(kind & DRUM_KIT)
+            voice.write_value(address_at(voice + 4) + (picked * VOICE_BYTES))
+            kind.write_value(@block.byte(voice))
             if (kind & (KEY_SPLIT | DRUM_KIT)) != 0
-              var(:plays).store!(0)
+              var(:plays).write_value(0)
             elsif panned != 0
               pan = var(:voice_pan)
-              pan.store!(@block.byte(voice + 3))
-              var(:rhythm_pan).store!((pan - 0xC0) * 2) if pan >= 0x80
-              var(:sounding_key).store!(@block.byte(voice + 1))
+              pan.write_value(@block.byte(voice + 3))
+              var(:rhythm_pan).write_value((pan - 0xC0) * 2) if pan >= 0x80
+              var(:sounding_key).write_value(@block.byte(voice + 1))
             end
           end
 
@@ -1146,13 +1146,13 @@ module VBlank
             right = var(:right)
             left = var(:left)
             if @voiced # what the note was struck at before the track moves it, for #emit_change_sounding
-              var(:pitch_key).store!(key)
-              var(:struck_velocity).store!(track_list(:velocity)[t])
+              var(:pitch_key).write_value(key)
+              var(:struck_velocity).write_value(track_list(:velocity)[t])
             end
             emit_key_moved(t, key)
             emit_sides(t, right, left)
             at = var(:record_at)
-            at.store!(@block.written)
+            at.write_value(@block.written)
             frame = var(:frame)
             @block.write(frame)
             @block.write(frame >> 8)
@@ -1198,23 +1198,23 @@ module VBlank
             shade = var(:voiced_shade)
             hz = var(:voiced_hz)
             # One store each: an Array of the variables holds values, not them.
-            names.store!(0)
-            duty.store!(0)
-            slide.store!(0)
-            fade.store!(0)
-            shade.store!(0)
-            hz.store!(0)
+            names.write_value(0)
+            duty.write_value(0)
+            slide.write_value(0)
+            fade.write_value(0)
+            shade.write_value(0)
+            hz.write_value(0)
             emit_recorded_settings(t, shade, hz, names) if channel == KIND_RECORDING
             if channel == KIND_FIRST_SQUARE || channel == KIND_SECOND_SQUARE
-              duty.store!((@block.byte(voice + 4) & 3) * DUTY_EVERY_FRAME)
-              names.store!(PackNote::NAMES.fetch(:duty))
+              duty.write_value((@block.byte(voice + 4) & 3) * DUTY_EVERY_FRAME)
+              names.write_value(PackNote::NAMES.fetch(:duty))
             end
             if channel == KIND_FIRST_SQUARE
               sweep = var(:voiced_sweep)
-              sweep.store!(@block.byte(voice + 3))
+              sweep.write_value(@block.byte(voice + 3))
               if (sweep & 0x80) == 0 && (sweep & 0x70) != 0 && (sweep & 7) != 0
-                slide.store!(sweep & 0x7F)
-                names.store!(names | PackNote::NAMES.fetch(:slide))
+                slide.write_value(sweep & 0x7F)
+                names.write_value(names | PackNote::NAMES.fetch(:slide))
               end
             end
             emit_voice_envelope(channel, at, fade, names) if channel != KIND_RECORDING
@@ -1250,13 +1250,13 @@ module VBlank
           def emit_shade(right, left, shade, names)
             near = var(:near_side)
             far = var(:far_side)
-            near.store!(right)
-            near.store!(left) if left > right
-            far.store!(right + left - near)
+            near.write_value(right)
+            near.write_value(left) if left > right
+            far.write_value(right + left - near)
             if near > 0
-              shade.store!((((near - far) * PackNote::MOST_SHADE) + (near >> 1)) / near)
-              shade.store!(0 - shade) if left > right
-              names.store!(names | PackNote::NAMES.fetch(:shade)) if shade != 0
+              shade.write_value((((near - far) * PackNote::MOST_SHADE) + (near >> 1)) / near)
+              shade.write_value(0 - shade) if left > right
+              names.write_value(names | PackNote::NAMES.fetch(:shade)) if shade != 0
             end
           end
 
@@ -1271,21 +1271,21 @@ module VBlank
             key = var(:moved_key)
             fine = var(:fine_pitch)
             key_hz = list(:key_hz, KEY_HZ.length)
-            moved.store!(((track_list(:tune)[t] + (track_list(:bend)[t] * track_list(:bend_range)[t])) * 4) +
+            moved.write_value(((track_list(:tune)[t] + (track_list(:bend)[t] * track_list(:bend_range)[t])) * 4) +
                          (track_list(:shift)[t] * 256))
-            key.store!(raw + (moved >> 8))
-            fine.store!(moved & FINE_BITS)
+            key.write_value(raw + (moved >> 8))
+            fine.write_value(moved & FINE_BITS)
             if key < 0
-              key.store!(0)
-              fine.store!(0)
+              key.write_value(0)
+              fine.write_value(0)
             end
             if key > MOST_DRIVER_KEY
-              key.store!(MOST_DRIVER_KEY)
-              fine.store!(FINE_BITS)
+              key.write_value(MOST_DRIVER_KEY)
+              fine.write_value(FINE_BITS)
             end
             if fine != 0 || key > MOST_KEY
-              hz.store!(key_hz[key] + (((key_hz[key + 1] - key_hz[key]) * fine) >> 8))
-              names.store!(names | PackNote::NAMES.fetch(:hz))
+              hz.write_value(key_hz[key] + (((key_hz[key + 1] - key_hz[key]) * fine) >> 8))
+              names.write_value(names | PackNote::NAMES.fetch(:hz))
             end
           end
 
@@ -1295,7 +1295,7 @@ module VBlank
           # its velocity and a drum's own pan.
           def emit_changeable_note(channel)
             free = var(:free)
-            var(:newest_sounding).store!(free)
+            var(:newest_sounding).write_value(free)
             if free >= 0
               sounding_list(:pitch_key)[free] = var(:pitch_key)
               recorded = sounding_list(:recorded)
@@ -1330,19 +1330,19 @@ module VBlank
                 shade = var(:glide_shade)
                 key = var(:moved_key)
                 emit_sides_for_note(t, sounding_list(:velocity)[s], sounding_list(:rhythm_pan)[s], right, left)
-                hz.store!(0)
-                names.store!(0)
-                shade.store!(0)
+                hz.write_value(0)
+                names.write_value(0)
+                shade.write_value(0)
                 emit_shade(right, left, shade, names)
-                names.store!(names | PackNote::NAMES.fetch(:shade)) # a glide names its side, the middle too
+                names.write_value(names | PackNote::NAMES.fetch(:shade)) # a glide names its side, the middle too
                 if sounding_list(:fixed)[s] == 1
-                  key.store!(OWN_KEY)
+                  key.write_value(OWN_KEY)
                 else
                   emit_pitch_hz(t, sounding_list(:pitch_key)[s], hz, names)
-                  key.store!(MOST_KEY) if key > MOST_KEY
+                  key.write_value(MOST_KEY) if key > MOST_KEY
                 end
                 loudness = var(:glide_loudness)
-                loudness.store!(right + left)
+                loudness.write_value(right + left)
                 emit_changed_record(s, key, loudness, shade, hz, names)
               end
             end
@@ -1385,7 +1385,7 @@ module VBlank
             at = var(:record_at)
             frame = var(:frame)
             names = change.names | PackNote::NAMES.fetch(:glides)
-            at.store!(@block.written)
+            at.write_value(@block.written)
             [frame, frame >> 8, 0, 0, change.key, PackNote::PART_OWN, PackNote::PART_OWN, PackNote::PART_OWN,
              change.loudness, change.loudness >> 8, PackNote::PART_OWN, 0,
              0, 0, 0, 0, 0, 0, 0, change.shade, names, names >> 8, change.hz, change.hz >> 8,
@@ -1403,21 +1403,21 @@ module VBlank
             decay = var(:voiced_decay)
             sustain = var(:voiced_sustain)
             volume = var(:cgb_volume)
-            attack.store!(@block.byte(voice + 8) & 7)
-            decay.store!(@block.byte(voice + 9) & 7)
-            sustain.store!(@block.byte(voice + 10) & 15)
+            attack.write_value(@block.byte(voice + 8) & 7)
+            decay.write_value(@block.byte(voice + 9) & 7)
+            sustain.write_value(@block.byte(voice + 10) & 15)
             if channel != KIND_WAVE && attack != 0 && volume == 15
-              fade.store!(SWELLS | attack)
-              names.store!(names | PackNote::NAMES.fetch(:fade))
+              fade.write_value(SWELLS | attack)
+              names.write_value(names | PackNote::NAMES.fetch(:fade))
               @block.rewrite(at + 6, 0)
             elsif channel != KIND_WAVE && decay != 0 && sustain == 0
-              fade.store!(decay)
-              names.store!(names | PackNote::NAMES.fetch(:fade))
+              fade.write_value(decay)
+              names.write_value(names | PackNote::NAMES.fetch(:fade))
             else
               held = var(:voiced_held)
-              held.store!(((volume * sustain) + 15) >> 4)
+              held.write_value(((volume * sustain) + 15) >> 4)
               @block.rewrite(at + 6, held)
-              names.store!(names | PackNote::NAMES.fetch(:fade)) if channel != KIND_WAVE
+              names.write_value(names | PackNote::NAMES.fetch(:fade)) if channel != KIND_WAVE
             end
           end
 
@@ -1430,10 +1430,10 @@ module VBlank
           # times BENDR in 64ths of a key, taken down to the whole key below.
           def emit_key_moved(t, key)
             moved = var(:moved)
-            moved.store!(((track_list(:tune)[t] + (track_list(:bend)[t] * track_list(:bend_range)[t])) * 4) +
+            moved.write_value(((track_list(:tune)[t] + (track_list(:bend)[t] * track_list(:bend_range)[t])) * 4) +
                          (track_list(:shift)[t] * 256))
-            key.store!(key + (moved >> 8))
-            key.store!(0) if key < 0
+            key.write_value(key + (moved >> 8))
+            key.write_value(0) if key < 0
           end
 
           # Each side's loudness, 0 to 255, as TrkVolPitSet and ChnVolSetAsm work them out from VOL,
@@ -1444,14 +1444,14 @@ module VBlank
           def emit_sides_for_note(t, velocity, side_pan, right, left)
             x = var(:volume_x)
             y = var(:pan_y)
-            x.store!((track_list(:volume)[t] * STARTING_VOLUME_X) >> 5)
-            y.store!(track_list(:pan)[t] * 2)
-            y.store!(-128) if y < -128
-            y.store!(127) if y > 127
-            right.store!(((((128 + side_pan) * velocity) * (((y + 128) * x) >> 8)) >> 14))
-            left.store!(((((127 - side_pan) * velocity) * (((127 - y) * x) >> 8)) >> 14))
-            right.store!(255) if right > 255
-            left.store!(255) if left > 255
+            x.write_value((track_list(:volume)[t] * STARTING_VOLUME_X) >> 5)
+            y.write_value(track_list(:pan)[t] * 2)
+            y.write_value(-128) if y < -128
+            y.write_value(127) if y > 127
+            right.write_value(((((128 + side_pan) * velocity) * (((y + 128) * x) >> 8)) >> 14))
+            left.write_value(((((127 - side_pan) * velocity) * (((127 - y) * x) >> 8)) >> 14))
+            right.write_value(255) if right > 255
+            left.write_value(255) if left > 255
           end
 
           # A recording's note: its key (60 for one at a fixed rate), its instrument (one no byte
@@ -1460,9 +1460,9 @@ module VBlank
           def emit_recorded_fields(key, loudness)
             kind = var(:voice_kind)
             instrument = var(:instrument)
-            key.store!(MOST_KEY) if key > MOST_KEY
-            key.store!(OWN_KEY) if (kind & FIXED_RATE) != 0
-            instrument.store!(PackNote::PART_OWN) if instrument < 0 || instrument > PackNote::PART_OWN
+            key.write_value(MOST_KEY) if key > MOST_KEY
+            key.write_value(OWN_KEY) if (kind & FIXED_RATE) != 0
+            instrument.write_value(PackNote::PART_OWN) if instrument < 0 || instrument > PackNote::PART_OWN
             @block.write(key)
             @block.write(instrument)
             @block.write(PackNote::PART_OWN)
@@ -1479,22 +1479,22 @@ module VBlank
             side = var(:cgb_side)
             clock = var(:cgb_clock)
             if channel == KIND_NOISE
-              clock.store!(key - LOWEST_NOISE_KEY)
-              clock.store!(0) if clock < 0
-              clock.store!(NOISE_ENTRIES - 1) if clock > NOISE_ENTRIES - 1
-              clock.store!(list(:noise, NOISE_TABLE.length)[clock])
+              clock.write_value(key - LOWEST_NOISE_KEY)
+              clock.write_value(0) if clock < 0
+              clock.write_value(NOISE_ENTRIES - 1) if clock > NOISE_ENTRIES - 1
+              clock.write_value(list(:noise, NOISE_TABLE.length)[clock])
             else
-              clock.store!(PackNote::PART_OWN)
-              key.store!(LOWEST_TONE_KEY) if key < LOWEST_TONE_KEY
+              clock.write_value(PackNote::PART_OWN)
+              key.write_value(LOWEST_TONE_KEY) if key < LOWEST_TONE_KEY
             end
-            key.store!(MOST_KEY) if key > MOST_KEY
-            volume.store!((right + left) >> 4)
-            volume.store!(15) if volume > 15
-            side.store!(0)
+            key.write_value(MOST_KEY) if key > MOST_KEY
+            volume.write_value((right + left) >> 4)
+            volume.write_value(15) if volume > 15
+            side.write_value(0)
             if right >= left
-              side.store!(2) if (right >> 1) >= left
+              side.write_value(2) if (right >> 1) >= left
             elsif (left >> 1) >= right
-              side.store!(1)
+              side.write_value(1)
             end
             @block.write(key)
             @block.write(PackNote::PART_OWN)
@@ -1510,8 +1510,8 @@ module VBlank
           def emit_sounding(t, at)
             free = var(:free)
             used = sounding_list(:used)
-            free.store!(-1)
-            @block.repeat(MOST_SOUNDING) { |s| free.store!(s) if free < 0 && used[s] == 0 }
+            free.write_value(-1)
+            @block.repeat(MOST_SOUNDING) { |s| free.write_value(s) if free < 0 && used[s] == 0 }
             if free >= 0
               used[free] = 1
               sounding_list(:gate)[free] = var(:gate)
@@ -1519,7 +1519,7 @@ module VBlank
               sounding_list(:record)[free] = at
               sounding_list(:start)[free] = var(:frame)
               sounding_list(:sequence)[free] = var(:sequence)
-              var(:sequence).increase!(1)
+              var(:sequence).write_increase(1)
             end
           end
 
@@ -1534,8 +1534,8 @@ module VBlank
           # The record at +record+, which started on frame +start+, given the frames since, one at least.
           def emit_record_length(record, start)
             length = var(:length)
-            length.store!(var(:frame) - start)
-            length.store!(1) if length < 1
+            length.write_value(var(:frame) - start)
+            length.write_value(1) if length < 1
             @block.rewrite(record + 2, length)
             @block.rewrite(record + 3, length >> 8)
           end
@@ -1548,7 +1548,7 @@ module VBlank
               emit_record_length(glide, sounding_list(:glide_start)[s])
               sounding_list(:glide_record)[s] = -1
             end
-            var(:newest_sounding).store!(-1) if var(:newest_sounding) == s
+            var(:newest_sounding).write_value(-1) if var(:newest_sounding) == s
           end
 
           def emit_release_all
@@ -1588,8 +1588,8 @@ module VBlank
           # Made above the test: a walk made inside a branch is refused.
           laps = Walk.new(block, lists, pass: :laps)
           if block.variable(:m4a_looped_count) == 0
-            block.variable(:m4a_end_frame).store!(block.variable(:m4a_frame))
-            block.variable(:m4a_loop_frame).store!(NO_LOOP)
+            block.variable(:m4a_end_frame).write_value(block.variable(:m4a_frame))
+            block.variable(:m4a_loop_frame).write_value(NO_LOOP)
           else
             Walk.new(block, lists, pass: :repeats).emit
             laps.emit_repeat_from
@@ -1605,8 +1605,8 @@ module VBlank
           lists = {}
           emit_song_timing(block, lists)
           stop_frame = block.variable(:m4a_stop_frame)
-          stop_frame.store!(-1)
-          stop_frame.store!(block.variable(:m4a_end_frame)) if block.variable(:m4a_loop_frame) != NO_LOOP
+          stop_frame.write_value(-1)
+          stop_frame.write_value(block.variable(:m4a_end_frame)) if block.variable(:m4a_loop_frame) != NO_LOOP
           Walk.new(block, lists, pass: :notes, track: block.setting(:track), kind: block.setting(:kind),
                                  kit_from: block.setting(:kit_from), split_from: block.setting(:split_from), voiced: voiced).emit
           if block.room >= record_bytes
@@ -1641,9 +1641,9 @@ module VBlank
         # recording's is the fault the build stops on.
         def self.emit_recording_place(block, wave)
           kind = block.variable(:m4a_kind)
-          kind.store!(block.byte(block.from))
+          kind.write_value(block.byte(block.from))
           if (kind & (KEY_SPLIT | DRUM_KIT | CONSOLE_VOICE_BITS)) == 0
-            wave.store!(word_at(block, block.from + 4) & ADDRESS_BITS)
+            wave.write_value(word_at(block, block.from + 4) & ADDRESS_BITS)
           else
             block.emit_wrong_format_fault
           end
@@ -1665,7 +1665,7 @@ module VBlank
             M4A.emit_recording_place(block, wave)
             unless block.finished
               size = block.variable(:m4a_size)
-              size.store!(M4A.word_at(block, wave + 12))
+              size.write_value(M4A.word_at(block, wave + 12))
               block.expect_size(size)
               block.repeat(size, stop_when: block.finished) { |i| block.write(block.byte(wave + 16 + i)) }
             end
@@ -1702,7 +1702,7 @@ module VBlank
           # points at, two steps a byte, the earlier in the high four bits, as CgbSound copies them
           # into the wave memory, for a Score part's `plays: pack[:slot].wave(0)` (DSL::PackWave).
           def self.emit_wave_pattern(block, wave)
-            wave.store!(M4A.word_at(block, block.from + 4) & ADDRESS_BITS)
+            wave.write_value(M4A.word_at(block, block.from + 4) & ADDRESS_BITS)
             block.expect_size(DSL::PackWave::BYTES)
             block.repeat(DSL::PackWave::BYTES, stop_when: block.finished) { |i| block.write(block.byte(wave + i)) }
           end
@@ -1713,11 +1713,11 @@ module VBlank
               rate = block.variable(:m4a_rate)
               hold = block.variable(:m4a_hold)
               size = block.variable(:m4a_size)
-              rate.store!(M4A.word_at(block, wave + 4) >> 10)
-              rate.store!(block.setting(:mix_rate)) if (block.byte(block.from) & FIXED_RATE) != 0 && block.setting(:mix_rate) > 0
-              size.store!(M4A.word_at(block, wave + 12))
-              hold.store!(NO_HOLD)
-              hold.store!(M4A.word_at(block, wave + 8)) if (block.byte(wave + 3) & 0xC0) != 0
+              rate.write_value(M4A.word_at(block, wave + 4) >> 10)
+              rate.write_value(block.setting(:mix_rate)) if (block.byte(block.from) & FIXED_RATE) != 0 && block.setting(:mix_rate) > 0
+              size.write_value(M4A.word_at(block, wave + 12))
+              hold.write_value(NO_HOLD)
+              hold.write_value(M4A.word_at(block, wave + 8)) if (block.byte(wave + 3) & 0xC0) != 0
               block.expect_size(16)
               [rate, hold, size].each do |number|
                 WORD_SHIFTS.each { |shift| block.write(number >> shift) }

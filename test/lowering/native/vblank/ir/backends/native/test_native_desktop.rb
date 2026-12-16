@@ -266,8 +266,8 @@ class TestNativeDesktop < Minitest::Test
         game_loop do
           clear_screen :black
           frames += 1
-          held_a.increase! 1 if held(:a)
-          held_right.increase! 1 if held(:right)
+          held_a += 1 if held(:a)
+          held_right += 1 if held(:right)
         end
       end
       exe = Native.new.build_desktop(game, File.join(dir, "adds"), err: nil)
@@ -292,7 +292,7 @@ class TestNativeDesktop < Minitest::Test
         held_c = var(:held_c, 0)
         game_loop do
           clear_screen :black
-          held_c.increase! 1 if held(:c)
+          held_c += 1 if held(:c)
         end
       end
       exe = Native.new.build_desktop(game, File.join(dir, "c"), err: nil)
@@ -314,8 +314,8 @@ class TestNativeDesktop < Minitest::Test
         pulled_r2 = var(:pulled_r2, 0)
         game_loop do
           clear_screen :black
-          held_l2.increase! 1 if held(:l2)
-          pulled_r2.increase! pulled(:r2)
+          held_l2 += 1 if held(:l2)
+          pulled_r2 += pulled(:r2)
         end
       end
       exe = Native.new.build_desktop(game, File.join(dir, "l2"), err: nil)
@@ -338,8 +338,8 @@ class TestNativeDesktop < Minitest::Test
         y_two = var(:y_two, 0)
         game_loop do
           clear_screen :black
-          x_two.increase! 1 if held(:x, player: 2)
-          y_two.increase! 1 if held(:y, player: 2)
+          x_two += 1 if held(:x, player: 2)
+          y_two += 1 if held(:y, player: 2)
         end
       end
       exe = Native.new.build_desktop(game, File.join(dir, "two"), err: nil)
@@ -367,9 +367,9 @@ class TestNativeDesktop < Minitest::Test
         game_loop do
           clear_screen :black
           frames += 1
-          right_one.increase! 1 if held(:right)
-          right_two.increase! 1 if held(:right, player: 2)
-          a_two.increase! 1 if held(:a, player: 2)
+          right_one += 1 if held(:right)
+          right_two += 1 if held(:right, player: 2)
+          a_two += 1 if held(:a, player: 2)
         end
       end
       exe = Native.new.build_desktop(game, File.join(dir, "two"), err: nil)
@@ -404,11 +404,11 @@ class TestNativeDesktop < Minitest::Test
       end
       play_song :tune
       frames = 0
-      counters = TestNativeDesktop::BUTTONS.to_h { |name| [name, var(:"held_#{name}", 0)] }
+      counters = TestNativeDesktop::BUTTONS.map { |name| var(:"held_#{name}", 0) }
       game_loop do
         clear_screen :black
         frames += 1
-        counters.each { |name, counter| counter.increase! 1 if held(name) }
+        TestNativeDesktop::BUTTONS.each_index { |at| counters[at] += 1 if held(TestNativeDesktop::BUTTONS[at]) }
       end
     end
   end
@@ -1027,7 +1027,6 @@ class TestNativeDesktop < Minitest::Test
     assert_match(/another build/, refused.said)
     assert_equal 30, refused.variables[:frames]
   end
-
 
   # The frame time is the developer's own reading, and shows in the corner with the frame rate hidden.
   def assert_the_frame_time_shows_without_the_frame_rate(exe, dir)

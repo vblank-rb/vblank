@@ -63,7 +63,7 @@ class TestLocalView < Minitest::Test
     error = assert_raises(ArgumentError) do
       game do
         kept = var :kept, 0
-        game_loop { drawing_for_local_player { |me| kept.store!(me) } }
+        game_loop { drawing_for_local_player { |me| kept = me } }
       end.checked_program(err: nil, console: :gba)
     end
 
@@ -103,7 +103,7 @@ class TestLocalView < Minitest::Test
         holder = [nil]
         game_loop do
           drawing_for_local_player { |me| holder[0] = me }
-          kept.store!(holder.first)
+          kept.write_value(holder.first)
         end
       end.checked_program(err: nil, console: :gba)
     end

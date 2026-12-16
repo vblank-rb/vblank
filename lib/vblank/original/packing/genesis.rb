@@ -22,8 +22,8 @@ module VBlank
         # off the top.
         module Bits
           def self.emit_empty(block)
-            block.variable(:bits).store!(0)
-            block.variable(:have).store!(0)
+            block.variable(:bits).write_value(0)
+            block.variable(:have).write_value(0)
           end
 
           def self.emit_keep_bits(block, need)
@@ -31,9 +31,9 @@ module VBlank
             have = block.variable(:have)
             src = block.variable(:src)
             block.repeat(3, stop_when: have >= need) do
-              bits.store!((bits << 8) | block.byte(src))
-              src.increase!(1)
-              have.increase!(8)
+              bits.write_value((bits << 8) | block.byte(src))
+              src.write_increase(1)
+              have.write_increase(8)
             end
           end
 
@@ -45,7 +45,7 @@ module VBlank
 
           def self.emit_consume_bits(block, count)
             have = block.variable(:have)
-            have.store!(have - count)
+            have.write_value(have - count)
           end
         end
 
@@ -76,43 +76,43 @@ module VBlank
             row = block.variable(:row)
             pixels = block.variable(:pixels)
             previous = block.variable(:previous)
-            header.store!((block.byte(from) << 8) | block.byte(from + 1))
+            header.write_value((block.byte(from) << 8) | block.byte(from + 1))
             block.expect_size((header & 0x1FFF) * TILE_BYTES)
-            block.variable(:src).store!(from + 2)
+            block.variable(:src).write_value(from + 2)
             codes = block.list(:nemesis_codes, capacity: LOOKUPS, width: :half)
             emit_codes(block, codes)
             Bits.emit_empty(block)
-            row.store!(0)
-            pixels.store!(0)
-            previous.store!(0)
+            row.write_value(0)
+            pixels.write_value(0)
+            previous.write_value(0)
             # Each pass writes a pixel at least, two to a byte.
             block.repeat((header & 0x1FFF) * TILE_BYTES * 2, stop_when: block.finished) do
               Bits.emit_keep_bits(block, 8)
-              entry.store!(Bits.upcoming_bits(block, 8))
+              entry.write_value(Bits.upcoming_bits(block, 8))
               if entry >= 0xFC
                 Bits.emit_consume_bits(block, 6)
                 Bits.emit_keep_bits(block, 7)
-                entry.store!(Bits.upcoming_bits(block, 7))
+                entry.write_value(Bits.upcoming_bits(block, 7))
                 Bits.emit_consume_bits(block, 7)
               else
-                entry.store!(codes[entry])
+                entry.write_value(codes[entry])
                 Bits.emit_consume_bits(block, entry >> 8)
               end
               block.repeat(((entry >> 4) & 7) + 1, stop_when: block.finished) do
-                row.store!((row << 4) | (entry & 0xF))
-                pixels.increase!(1)
+                row.write_value((row << 4) | (entry & 0xF))
+                pixels.write_increase(1)
                 if pixels == 8
                   if (header & 0x8000) == 0
-                    previous.store!(row)
+                    previous.write_value(row)
                   else
-                    previous.store!(previous ^ row)
+                    previous.write_value(previous ^ row)
                   end
                   block.write(previous >> 24)
                   block.write(previous >> 16)
                   block.write(previous >> 8)
                   block.write(previous)
-                  row.store!(0)
-                  pixels.store!(0)
+                  row.write_value(0)
+                  pixels.write_value(0)
                 end
               end
             end
@@ -134,24 +134,24 @@ module VBlank
             spread = block.variable(:spread)
             lookup = block.variable(:lookup)
             ended = block.variable(:table_ended)
-            ended.store!(0)
-            color.store!(block.byte(src))
-            src.increase!(1)
-            ended.store!(1) if color == 0xFF
+            ended.write_value(0)
+            color.write_value(block.byte(src))
+            src.write_increase(1)
+            ended.write_value(1) if color == 0xFF
             # Each pass reads a byte at least, and a table has a place for each 8 bits twice over.
             block.repeat(LOOKUPS * 4, stop_when: ended == 1) do
-              byte.store!(block.byte(src))
-              src.increase!(1)
+              byte.write_value(block.byte(src))
+              src.write_increase(1)
               if byte >= 0x80
                 if byte == 0xFF
-                  ended.store!(1)
+                  ended.write_value(1)
                 else
-                  color.store!(byte)
+                  color.write_value(byte)
                 end
               else
-                spread.store!(8 - (byte & 0xF))
-                lookup.store!(block.byte(src) << spread)
-                src.increase!(1)
+                spread.write_value(8 - (byte & 0xF))
+                lookup.write_value(block.byte(src) << spread)
+                src.write_increase(1)
                 if spread >= 0
                   block.repeat(block.value_of(1) << spread) do |i|
                     codes[lookup + i] = (color & 0xF) | (byte & 0x70) | ((byte & 0xF) << 8) if lookup + i < LOOKUPS
@@ -195,28 +195,28 @@ module VBlank
             cell_count = block.variable(:cell_count)
             cell = block.variable(:cell)
             step = block.variable(:step)
-            block.variable(:width).store!(block.byte(from))
-            block.variable(:flips).store!(block.byte(from + 1))
-            counting.store!(((block.byte(from + 2) << 8) | block.byte(from + 3)) + base)
-            repeating.store!(((block.byte(from + 4) << 8) | block.byte(from + 5)) + base)
-            block.variable(:src).store!(from + 6)
+            block.variable(:width).write_value(block.byte(from))
+            block.variable(:flips).write_value(block.byte(from + 1))
+            counting.write_value(((block.byte(from + 2) << 8) | block.byte(from + 3)) + base)
+            repeating.write_value(((block.byte(from + 4) << 8) | block.byte(from + 5)) + base)
+            block.variable(:src).write_value(from + 6)
             Bits.emit_empty(block)
             # Each op code but the end writes a cell, or fails to and ends the map.
             block.repeat(block.room + 2, stop_when: block.finished) do
               Bits.emit_keep_bits(block, 7)
-              op_code.store!(Bits.upcoming_bits(block, 7))
+              op_code.write_value(Bits.upcoming_bits(block, 7))
               if op_code < 0x40
-                cell_count.store!(((op_code >> 1) & 0xF) + 1)
+                cell_count.write_value(((op_code >> 1) & 0xF) + 1)
                 Bits.emit_consume_bits(block, 6)
               else
-                cell_count.store!((op_code & 0xF) + 1)
+                cell_count.write_value((op_code & 0xF) + 1)
                 Bits.emit_consume_bits(block, 7)
               end
-              op_code.store!(op_code >> 4)
+              op_code.write_value(op_code >> 4)
               if op_code < 2
                 block.repeat(cell_count, stop_when: block.finished) do
                   emit_cell(block, counting)
-                  counting.increase!(1)
+                  counting.write_increase(1)
                 end
               elsif op_code < 4
                 block.repeat(cell_count, stop_when: block.finished) { emit_cell(block, repeating) }
@@ -230,13 +230,13 @@ module VBlank
                   end
                 end
               else
-                step.store!(0)
-                step.store!(1) if op_code == 5
-                step.store!(-1) if op_code == 6
+                step.write_value(0)
+                step.write_value(1) if op_code == 5
+                step.write_value(-1) if op_code == 6
                 emit_spelt(block, cell)
                 block.repeat(cell_count, stop_when: block.finished) do
                   emit_cell(block, cell)
-                  cell.store!(cell + step)
+                  cell.write_value(cell + step)
                 end
               end
             end
@@ -253,16 +253,16 @@ module VBlank
           def self.emit_spelt(block, cell)
             flips = block.variable(:flips)
             width = block.variable(:width)
-            cell.store!(block.setting(:base))
+            cell.write_value(block.setting(:base))
             [[2, 0x1000], [1, 0x800]].each do |named, flip|
               if (flips & named) != 0
                 Bits.emit_keep_bits(block, 1)
-                cell.store!(cell | flip) if Bits.upcoming_bits(block, 1) == 1
+                cell.write_value(cell | flip) if Bits.upcoming_bits(block, 1) == 1
                 Bits.emit_consume_bits(block, 1)
               end
             end
             Bits.emit_keep_bits(block, width)
-            cell.store!(Bits.upcoming_bits(block, width) + cell)
+            cell.write_value(Bits.upcoming_bits(block, width) + cell)
             Bits.emit_consume_bits(block, width)
           end
         end

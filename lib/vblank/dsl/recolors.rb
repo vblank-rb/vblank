@@ -77,11 +77,11 @@ module VBlank
       def write_choice(choice, names, showing)
         if names.nil?
           @told_own = true
-          choice.store! IR::Build::NO_RECOLOR
+          choice.write_value IR::Build::NO_RECOLOR
         else
           start = list_offset_for(names)
           if showing.nil?
-            choice.store! start
+            choice.write_value start
           else
             write_picked_list(choice, count: names.length, start: start, showing: showing)
           end

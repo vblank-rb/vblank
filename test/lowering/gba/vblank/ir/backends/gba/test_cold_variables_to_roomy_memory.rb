@@ -28,11 +28,11 @@ class TestColdVariablesToRoomyMemory < Minitest::Test
       hot = var(:hot_total, 0)
       hots = Array.new(hot_count) { |index| var(:"hot_#{index}", 0) }
       cold = Array.new(cold_count) { |index| var(:"cold_#{index}", 0) }
-      func(:rarely) { cold.each { |variable| variable.increase!(1) } }
+      func(:rarely) { cold.each_index { |at| cold[at] += 1 } }
       game_loop do
         call :rarely if hot == 12_345
-        hot.store!(cold.first) if name_one_cold_in_loop
-        hots.each { |counter| counter.increase!(hot) }
+        hot = cold[0] if name_one_cold_in_loop
+        hots.each_index { |at| hots[at] += hot }
       end
     end
     builder.finalize_program

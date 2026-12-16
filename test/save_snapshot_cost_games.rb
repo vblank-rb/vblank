@@ -34,7 +34,7 @@ module SaveSnapshotCostGames
       files = save_data(:file) { keep hearts, flags }
       pass = var :pass, 0
       game_loop do
-        pass.increase! 1
+        pass += 1
         files[0].save if pass == SaveSnapshotCostGames::ASK_PASS
       end
     end

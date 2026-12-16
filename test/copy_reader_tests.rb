@@ -219,7 +219,7 @@ module CopyReaderTests
   # A format's routine in normal Ruby (test/back_copies_format.rb): seven counters, each a local set
   # with `=` and moved on with `+=` in loops inside loops and on both sides of the routine's tests,
   # one set from the copy's bytes before the place it read them moves on. It unpacks what the Ruby
-  # answer key does, and so does the same format with each counter a `block.variable`.
+  # answer key does, and so does the same format with each counter a routine variable.
   private def back_copies_unpacked(folder, format)
     from = copy_of(folder, ([0xAA] + BackCopies::PACKED + [0xAA]).pack("C*"))
     size = BackCopies.unpacked(BackCopies::PACKED, BackCopies::TAG).length
@@ -471,13 +471,13 @@ module CopyReaderTests
             at += 1 while copy.byte(copy.byte(at)) != 0
             pack[:by_while][0] = at
             walked = var(:walked, 0)
-            repeat(15, stop_when: copy.byte(copy.byte(walked)) == 0) { walked.increase!(1) }
+            repeat(15, stop_when: copy.byte(copy.byte(walked)) == 0) { walked += 1 }
             pack[:by_stop_when][0] = walked
             deep = 0
             deep += 1 while copy.byte(copy.byte(copy.byte(deep))) != 13
             pack[:three_deep][0] = deep
             stepped = var(:stepped, 0)
-            repeat(15, stop_when: copy.byte(copy.byte(stepped)) ^ 7) { stepped.increase!(1) }
+            repeat(15, stop_when: copy.byte(copy.byte(stepped)) ^ 7) { stepped += 1 }
             pack[:by_stop_value][0] = stepped
           end
         end
@@ -594,7 +594,7 @@ module CopyReaderTests
           slots.numbers :reached, count: 1, width: :byte, signed: false
           slots.fill_from_copy do |copy, pack|
             at = var(:at, 0)
-            repeat(10, stop_when: copy.byte(at) == 0) { at.increase!(1) }
+            repeat(10, stop_when: copy.byte(at) == 0) { at += 1 }
             pack[:reached][0] = at
           end
         end

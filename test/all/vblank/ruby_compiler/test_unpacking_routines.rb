@@ -35,16 +35,16 @@ module StoppedByKeptTest
     at = block.variable(:at)
     written = block.variable(:written)
     ended = block.variable(:ended)
-    at.store!(block.from)
-    written.store!(0)
-    ended.store!(0)
+    at.write_value(block.from)
+    written.write_value(0)
+    ended.write_value(0)
     block.expect_size(3)
     stop = ended == 1
     block.repeat(8, stop_when: stop) do
       block.write(block.byte(at))
-      at.increase!(1)
-      written.increase!(1)
-      ended.store!(1) if written >= 3
+      at.write_increase(1)
+      written.write_increase(1)
+      ended.write_value(1) if written >= 3
     end
   end
 end
@@ -58,16 +58,16 @@ module StoppedByKeptModulo
     at = block.variable(:at)
     written = block.variable(:written)
     ended = block.variable(:ended)
-    at.store!(block.from)
-    written.store!(0)
-    ended.store!(0)
+    at.write_value(block.from)
+    written.write_value(0)
+    ended.write_value(0)
     block.expect_size(3)
     stop = ended % 2 == 1
     block.repeat(8, stop_when: stop) do
       block.write(block.byte(at))
-      at.increase!(1)
-      written.increase!(1)
-      ended.store!(1) if written >= 3
+      at.write_increase(1)
+      written.write_increase(1)
+      ended.write_value(1) if written >= 3
     end
   end
 end
@@ -81,16 +81,16 @@ module StoppedByKeptDivision
     at = block.variable(:at)
     written = block.variable(:written)
     ended = block.variable(:ended)
-    at.store!(block.from)
-    written.store!(0)
-    ended.store!(0)
+    at.write_value(block.from)
+    written.write_value(0)
+    ended.write_value(0)
     block.expect_size(3)
     stop = ended / 1 == 1
     block.repeat(8, stop_when: stop) do
       block.write(block.byte(at))
-      at.increase!(1)
-      written.increase!(1)
-      ended.store!(1) if written >= 3
+      at.write_increase(1)
+      written.write_increase(1)
+      ended.write_value(1) if written >= 3
     end
   end
 end
@@ -104,33 +104,35 @@ module StoppedByKeptNegation
     at = block.variable(:at)
     written = block.variable(:written)
     ended = block.variable(:ended)
-    at.store!(block.from)
-    written.store!(0)
-    ended.store!(0)
+    at.write_value(block.from)
+    written.write_value(0)
+    ended.write_value(0)
     block.expect_size(3)
     stop = (-ended) == -1
     block.repeat(8, stop_when: stop) do
       block.write(block.byte(at))
-      at.increase!(1)
-      written.increase!(1)
-      ended.store!(1) if written >= 3
+      at.write_increase(1)
+      written.write_increase(1)
+      ended.write_value(1) if written >= 3
     end
   end
 end
 
 # The same with a test of the byte the routine is about to read, which the loop moves on.
+# A packed format of the port's own whose routine keeps a test of the byte it is about to read in a
+# local, hands it to a loop as its stop test, and moves on in the loop's body.
 module StoppedByKeptByte
   extend VBlank::Original::Packing::Format
   unpacks :stopped_by_kept_byte
 
   def self.routine(block)
     at = block.variable(:at)
-    at.store!(block.from)
+    at = block.from
     block.expect_size(3)
     stop = block.byte(at) == 4
     block.repeat(8, stop_when: stop) do
       block.write(block.byte(at))
-      at.increase!(1)
+      at += 1
     end
   end
 end
@@ -147,39 +149,40 @@ module MaskedFourByteItems
     mask = block.variable(:mask)
     item = Array.new(4) { |place| block.variable(:"item_#{place}") }
 
-    at.store!(block.from)
+    at = block.from
     block.expect_size(64)
-    mask.store!(block.byte(at) | (block.byte(at + 1) << 8))
-    at.increase!(2)
-    4.times { |place| item[place].store!(0) }
+    mask = block.byte(at) | (block.byte(at + 1) << 8)
+    at += 2
+    4.times { |place| item[place] = 0 }
     block.repeat(16) do
       if (mask & 0x8000) != 0
-        4.times { |place| item[place].store!(block.byte(at + place)) }
-        at.increase!(4)
+        4.times { |place| item[place] = block.byte(at + place) }
+        at += 4
       end
       4.times { |place| block.write(item[place]) }
-      mask.store!(mask << 1)
+      mask = mask << 1
     end
   end
 end
 
-# Formats of the port's own whose routines hold their own variable in a Hash or a Struct, store
-# to it, and write three bytes: read through the container, read as itself, and again after a store
-# through the container. Ruby gives 5, 5, 12, since the container holds the variable itself.
+# Formats of the port's own whose routines hold their own variable in a Hash or a Struct, store to
+# it, and write three bytes: read through the container, read as itself, and again after a write
+# into the container. Ruby gives 0, 5, 12: the container holds the 0 the local had when it was made,
+# and a write into the container replaces its entry only.
 module HashHeldVariable
   extend VBlank::Original::Packing::Format
   unpacks :hash_held_variable
 
   def self.routine(block)
     v = block.variable(:v)
-    v.store!(0)
+    v = 0
     box = { v: v }
-    v.store!(5)
+    v = 5
     block.expect_size(3)
     block.write(box[:v])
     block.write(v)
-    box[:v].store!(12)
-    block.write(v)
+    box[:v] = 12
+    block.write(box[:v])
   end
 end
 
@@ -189,14 +192,14 @@ module FetchedHeldVariable
 
   def self.routine(block)
     v = block.variable(:v)
-    v.store!(0)
+    v = 0
     box = { v: v }
-    v.store!(5)
+    v = 5
     block.expect_size(3)
     block.write(box.fetch(:v))
     block.write(v)
-    box.fetch(:v).store!(12)
-    block.write(v)
+    box[:v] = 12
+    block.write(box.fetch(:v))
   end
 end
 
@@ -206,14 +209,14 @@ module ValuesHeldVariable
 
   def self.routine(block)
     v = block.variable(:v)
-    v.store!(0)
+    v = 0
     box = { v: v }
-    v.store!(5)
+    v = 5
     block.expect_size(3)
     block.write(box.values.first)
     block.write(v)
-    box.values.first.store!(12)
-    block.write(v)
+    box[:v] = 12
+    block.write(box.values.first)
   end
 end
 
@@ -224,15 +227,15 @@ module PairHeldVariable
   def self.routine(block)
     v = block.variable(:v)
     w = block.variable(:w)
-    v.store!(0)
-    w.store!(0)
+    v = 0
+    w = 0
     box = { pair: [v, w] }
-    v.store!(5)
+    v = 5
     block.expect_size(3)
     block.write(box[:pair][0])
     block.write(v)
-    box[:pair][0].store!(12)
-    block.write(v)
+    box[:pair][0] = 12
+    block.write(box[:pair][0])
   end
 end
 
@@ -244,14 +247,14 @@ module StructHeldVariable
 
   def self.routine(block)
     v = block.variable(:v)
-    v.store!(0)
+    v = 0
     box = StructHoldingVariable.new(v)
-    v.store!(5)
+    v = 5
     block.expect_size(3)
     block.write(box.v)
     block.write(v)
-    box.v.store!(12)
-    block.write(v)
+    box.v = 12
+    block.write(box.v)
   end
 end
 
@@ -355,28 +358,7 @@ class TestUnpackingRoutines < Minitest::Test
     end
   end
 
-  # The routine keeps a test of `ended` in a local before the loop, and the loop's body sets
-  # `ended` after three bytes. The test is asked of `ended` each round, as the DSL's lazy test
-  # is, so the loop stops with three bytes written. A copy of `ended` made where the test was
-  # kept would never see it change, and the loop would go on to read past the copy's end.
-  def test_a_test_kept_in_a_local_is_asked_of_the_variable_each_round
-    Dir.mktmpdir do |folder|
-      from = copy_of(folder, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].pack("C*"))
-      packs, player = packs_and_player do
-        pack = data_pack(from: from, version: "1", formats: [StoppedByKeptTest]) do |slots|
-          slots.numbers :out, count: 3, width: :byte, signed: false
-          slots.fill_from_copy { |copy, given| copy.unpack_stopped_by_kept_test at: 0, into: given[:out] }
-        end
-        out = table :out, pack[:out]
-        last = 0
-        game_loop { last = out[2] }
-      end
-
-      assert_equal 3, player[:last]
-    end
-  end
-
-  # The routine's Array holds variables, objects to Ruby: `item[place].store!` changes the variable
+  # The routine's Array holds variables, objects to Ruby: `item[place] = ` changes the variable
   # it names, and the write after it reads that variable. The build used to keep a copy of each
   # variable when the Array was asked a question, and store into the copy, which stopped the build
   # as a copy written more than once.
@@ -406,8 +388,8 @@ class TestUnpackingRoutines < Minitest::Test
     end
   end
 
-  # A Hash holds the routine's variable as Ruby does: a store through either name changes both.
-  def test_a_variable_held_in_a_hash_is_the_variable_itself
+  # A Hash holds the routine's variable as Ruby does: a write into the Hash replaces its entry only.
+  def test_a_variable_held_in_a_hash_reads_as_ruby_does
     Dir.mktmpdir do |folder|
       from = copy_of(folder, [0].pack("C*"))
       _packs, player = packs_and_player do
@@ -426,12 +408,12 @@ class TestUnpackingRoutines < Minitest::Test
         end
       end
 
-      assert_equal [5, 5, 12], [player[:first], player[:second], player[:third]]
+      assert_equal [0, 5, 12], [player[:first], player[:second], player[:third]]
     end
   end
 
-  # `fetch` gives back the variable the Hash holds, not a copy of it.
-  def test_a_variable_fetched_from_a_hash_is_the_variable_itself
+  # `fetch` gives back what the Hash holds, so it sees the write into the Hash.
+  def test_a_variable_fetched_from_a_hash_reads_as_ruby_does
     Dir.mktmpdir do |folder|
       from = copy_of(folder, [0].pack("C*"))
       _packs, player = packs_and_player do
@@ -450,12 +432,12 @@ class TestUnpackingRoutines < Minitest::Test
         end
       end
 
-      assert_equal [5, 5, 12], [player[:first], player[:second], player[:third]]
+      assert_equal [0, 5, 12], [player[:first], player[:second], player[:third]]
     end
   end
 
-  # `values` hands back the variables the Hash holds, not copies of them.
-  def test_a_variable_read_through_values_of_a_hash_is_the_variable_itself
+  # `values` hands back a copy of each number the Hash holds, so a later change leaves it as it was.
+  def test_a_variable_read_through_values_of_a_hash_reads_as_ruby_does
     Dir.mktmpdir do |folder|
       from = copy_of(folder, [0].pack("C*"))
       _packs, player = packs_and_player do
@@ -474,12 +456,12 @@ class TestUnpackingRoutines < Minitest::Test
         end
       end
 
-      assert_equal [5, 5, 12], [player[:first], player[:second], player[:third]]
+      assert_equal [0, 5, 12], [player[:first], player[:second], player[:third]]
     end
   end
 
   # An Array inside a Hash holds the variables themselves.
-  def test_a_variable_held_in_an_array_inside_a_hash_is_the_variable_itself
+  def test_a_variable_held_in_an_array_inside_a_hash_reads_as_ruby_does
     Dir.mktmpdir do |folder|
       from = copy_of(folder, [0].pack("C*"))
       _packs, player = packs_and_player do
@@ -498,12 +480,12 @@ class TestUnpackingRoutines < Minitest::Test
         end
       end
 
-      assert_equal [5, 5, 12], [player[:first], player[:second], player[:third]]
+      assert_equal [0, 5, 12], [player[:first], player[:second], player[:third]]
     end
   end
 
   # A Struct field holds the variable itself.
-  def test_a_variable_held_in_a_struct_is_the_variable_itself
+  def test_a_variable_held_in_a_struct_reads_as_ruby_does
     Dir.mktmpdir do |folder|
       from = copy_of(folder, [0].pack("C*"))
       _packs, player = packs_and_player do
@@ -522,7 +504,28 @@ class TestUnpackingRoutines < Minitest::Test
         end
       end
 
-      assert_equal [5, 5, 12], [player[:first], player[:second], player[:third]]
+      assert_equal [0, 5, 12], [player[:first], player[:second], player[:third]]
+    end
+  end
+
+  # The routine keeps a test of `ended` in a local before the loop, and the loop's body sets
+  # `ended` after three bytes. The test is asked of `ended` each round, as the DSL's lazy test
+  # is, so the loop stops with three bytes written. A copy of `ended` made where the test was
+  # kept would never see it change, and the loop would go on to read past the copy's end.
+  def test_a_test_kept_in_a_local_is_asked_of_the_variable_each_round
+    Dir.mktmpdir do |folder|
+      from = copy_of(folder, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].pack("C*"))
+      packs, player = packs_and_player do
+        pack = data_pack(from: from, version: "1", formats: [StoppedByKeptTest]) do |slots|
+          slots.numbers :out, count: 3, width: :byte, signed: false
+          slots.fill_from_copy { |copy, given| copy.unpack_stopped_by_kept_test at: 0, into: given[:out] }
+        end
+        out = table :out, pack[:out]
+        last = 0
+        game_loop { last = out[2] }
+      end
+
+      assert_equal 3, player[:last]
     end
   end
 
@@ -580,7 +583,7 @@ class TestUnpackingRoutines < Minitest::Test
     end
   end
 
-  # The same kept test, worked out from a byte of the copy at a place the loop moves.
+  # A test kept in a local, worked out from a byte of the copy at a place the loop moves.
   # It is asked each round too.
   def test_a_copy_byte_test_kept_in_a_local_is_asked_each_round
     Dir.mktmpdir do |folder|

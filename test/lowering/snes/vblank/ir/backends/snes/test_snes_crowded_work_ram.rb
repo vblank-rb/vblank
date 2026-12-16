@@ -38,7 +38,7 @@ class TestSNESCrowdedWorkRAM < Minitest::Test
       hot = all_stepped ? Array.new(HOT) { |i| var :"hot#{i}", i } : []
       game_loop do
         if all_stepped
-          many.each { |number| number.store!(number + 1) }
+          many.each_index { |at| many[at] += 1 }
           repeat(16) do
             hot.each { |number| total += number + number }
             total += looped
@@ -53,7 +53,7 @@ class TestSNESCrowdedWorkRAM < Minitest::Test
         total = many[variables - 1] - many[variables / 2]
         # Each `approach!` keeps a number of its own the game never named. A few a pass, in turn.
         many.first(approaches).each_slice(10).with_index do |slice, turn|
-          slice.each { |number| number.store!(number.approach(busy, 3)) } if pass % (approaches / 10) == turn
+          slice.each_index { |at| many[(turn * 10) + at] += many[(turn * 10) + at].approach(busy, 3) - many[(turn * 10) + at] } if pass % (approaches / 10) == turn
         end
         fill_rect 0, 0, 64, 8, :black
         draw_rect_at 0, 0, (total & 63) + 1, 8, :green

@@ -46,7 +46,7 @@ class BlockSelfLoop
       @inner.n += @n
       @total.n += @inner.n
       @game.call :bonus
-      @shown.store!(@total.n)
+      @shown = @total.n
     end
   end
 end

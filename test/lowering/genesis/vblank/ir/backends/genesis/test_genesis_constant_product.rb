@@ -39,7 +39,7 @@ class TestGenesisConstantProduct < Minitest::Test
       end
       ir = TestGenesisConstantProduct::Build
       game_loop do
-        n.store!(edges[at])
+        n.write_value(edges[at])
         TestGenesisConstantProduct::FACTORS.each_with_index do |factor, i|
           record(ir.set(:"product#{i}", i.even? ? ir.binop(:*, ir.var_ref(:n), ir.int(factor)) : ir.binop(:*, ir.int(factor), ir.var_ref(:n))))
         end
@@ -48,7 +48,7 @@ class TestGenesisConstantProduct < Minitest::Test
           record(ir.set(:"gated#{j}", ir.binop(:*, ir.var_ref(:n), compared.call)))
           record(ir.set(:"gated_left#{j}", ir.binop(:*, compared.call, ir.binop(:+, ir.var_ref(:n), ir.int(7)))))
         end
-        at.increase!(1)
+        at.write_increase(1)
       end
     end
     b.finalize_program
@@ -67,9 +67,9 @@ class TestGenesisConstantProduct < Minitest::Test
       by = var :by, 1000
       total = var :total, 0
       game_loop do
-        n.increase!(1)
+        n.write_increase(1)
         repeat(turns) do
-          total.store!(total + (factor == :worked_out ? n * by : n * factor))
+          total.write_value(total + (factor == :worked_out ? n * by : n * factor))
         end
       end
     end

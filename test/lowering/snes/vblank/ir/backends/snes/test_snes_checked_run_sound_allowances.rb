@@ -79,7 +79,7 @@ class TestSNESCheckedRunSoundAllowances < Minitest::Test
         music.play 0 if count == 0
         fx.play :click if count % 41 == 7
         beep 1000, duty: :eighth, decay: :none if count == 3
-        count.store! count + 1
+        count = count + 1
         wait_vblank
       end
     end.program(console: :snes)

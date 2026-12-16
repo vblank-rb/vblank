@@ -124,8 +124,8 @@ class TestFractionDivision < Minitest::Test
         b = var :b, divisor
         # A number of its own for each divide, so the rounds differ and stay written out: rounds
         # alike are made one loop, whose own count and test would be counted as the divide's.
-        outs = Array.new(count) { |n| var :"out#{n}", starts_as }
-        game_loop { count.times { |n| outs[n].store!(worked_out.call(a, b)) } }
+        outs = Array.new(count, starts_as)
+        game_loop { count.times { |n| outs[n] = worked_out.call(a, b) } }
       end
       backend = GBA.new
       rom = ROM.assemble(backend.lower(program), title: "#{title}#{count}", built: backend.build_record(program))

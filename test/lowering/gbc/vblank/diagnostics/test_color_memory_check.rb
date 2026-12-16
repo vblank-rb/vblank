@@ -15,7 +15,7 @@ class TestColorMemoryCheck < Minitest::Test
       screen :bitmap
       numbers = Array.new(count) { |at| width ? var(:"n#{at}", 0, width: width) : var(:"n#{at}", 0) }
       game_loop do
-        numbers.each { |number| number.store!(number.clamp(0, 3)) }
+        numbers.each_index { |at| numbers[at] += numbers[at].clamp(0, 3) - numbers[at] }
       end
     end
   end
@@ -41,7 +41,7 @@ class TestColorMemoryCheck < Minitest::Test
       screen :bitmap
       numbers = Array.new(count) { |at| var(:"n#{at}", 0) }
       game_loop do
-        numbers.each { |number| number.increase!(1) }
+        numbers.each_index { |at| numbers[at] += 1 }
       end
     end
   end

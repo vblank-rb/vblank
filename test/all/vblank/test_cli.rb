@@ -73,7 +73,7 @@ class TestCLI < Minitest::Test
         VBlank.game "MEMFULL", consoles: %i[gbc] do
           screen :bitmap
           numbers = Array.new(1700) { |at| var(:"n\#{at}", 0) }
-          game_loop { numbers.each { |number| number.increase!(1) } }
+          game_loop { numbers.each_index { |at| numbers[at] += 1 } }
         end
       RUBY
 

@@ -42,7 +42,7 @@ class TestGBCFirstColorSolidCost < Minitest::Test
       game_loop do
         world.draw_with(steps, showing: step) if fading
         wait_vblank
-        step.store!((step + 1) % (FADE_STEPS + 1))
+        step = (step + 1) % (FADE_STEPS + 1)
       end
     end
   end

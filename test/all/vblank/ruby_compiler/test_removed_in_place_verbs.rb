@@ -34,6 +34,25 @@ class TestRemovedInPlaceVerbs < Minitest::Test
     assert_missing("bounce!") { |speed| speed.bounce!(1, 0..9) }
   end
 
+  def test_store_bang_is_refused_like_any_method_the_compiler_does_not_build
+    assert_missing("store!") { |speed| speed.store!(4) }
+  end
+
+  def test_increase_bang_is_refused_like_any_method_the_compiler_does_not_build
+    assert_missing("increase!") { |speed| speed.increase!(1) }
+  end
+
+  def test_decrease_bang_is_refused_like_any_method_the_compiler_does_not_build
+    assert_missing("decrease!") { |speed| speed.decrease!(1) }
+  end
+
+  # The library's own write path has names a game cannot call either: it is not a verb.
+  def test_the_librarys_write_path_is_not_offered_to_game_code
+    assert_missing("write_value") { |speed| speed.write_value(4) }
+    assert_missing("write_increase") { |speed| speed.write_increase(1) }
+    assert_missing("write_decrease") { |speed| speed.write_decrease(1) }
+  end
+
   private
 
   def assert_missing(name, &change)

@@ -51,7 +51,7 @@ class TestSoundEffectOnTimer < Minitest::Test
         songs_on.each { |on, tune| list_of_tunes.play tune if count == on }
         stops_on.each { |on| stop_music if count == on }
         list.play :chime if count % ASKED_EVERY == asked_on
-        count.store! count + 1
+        count = count + 1
         wait_vblank
       end
     end
@@ -162,7 +162,7 @@ class TestSoundEffectOnTimer < Minitest::Test
       game_loop do
         music.play 0
         list.play :chime if count % BELOW_ASKED_EVERY == 3
-        count.store! count + 1
+        count = count + 1
         wait_vblank
       end
     end
@@ -197,7 +197,7 @@ class TestSoundEffectOnTimer < Minitest::Test
       count = var(:count, 0)
       game_loop do
         list.play :step if count % STEP_ASKED_EVERY == 3
-        count.store! count + 1
+        count = count + 1
         wait_vblank
       end
     end

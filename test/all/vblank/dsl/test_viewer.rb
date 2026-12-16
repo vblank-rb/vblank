@@ -100,10 +100,9 @@ class TestViewer < Minitest::Test
       spin = var :spin, fraction ? 0.0 : 0
       game_loop do
         turns.each_with_index do |(kind, direction, degrees), k|
-          by = worked_out ? spin : degrees
           if passes == k
-            spin.store!(degrees)
-            kind == :turn ? eye.turn(direction, by: by) : eye.roll(direction, by: by)
+            spin = degrees
+            kind == :turn ? eye.turn(direction, by: (worked_out ? spin : degrees)) : eye.roll(direction, by: (worked_out ? spin : degrees))
           end
         end
         passes += 1

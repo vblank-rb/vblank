@@ -375,7 +375,7 @@ module VBlank
           next if given.equal?(held)
           next unless given.is_a?(Numeric) || (given.is_a?(DSL::Value) && !given.handle?)
 
-          held.store!(given)
+          held.write_value(given)
           binding.local_variable_set(name, held)
         end
         @item_rebinds.shift(@item_rebinds.size).each do |hash, key, held|
@@ -383,7 +383,7 @@ module VBlank
           next if given.equal?(held)
           next unless given.is_a?(Numeric) || (given.is_a?(DSL::Value) && !given.handle?)
 
-          held.store!(given)
+          held.write_value(given)
           hash[key] = held
         end
       end

@@ -462,9 +462,9 @@ module VBlank
         # `stepping = 1` would only move a local name, and `running == 1` would be a test nothing
         # branched on.
         declare_func(routine, wrote: name ? "each_pass :#{name}" : "each_pass") do
-          stepping.store!(1)
+          stepping.write_value(1)
           job.with_step_being_built { yield(job) }
-          stepping.store!(0)
+          stepping.write_value(0)
         end
         declare_func(:"#{routine}_tick") { emit_conditional(:eq, running.name, 1) { call routine } }
         @per_pass_routines << :"#{routine}_tick"

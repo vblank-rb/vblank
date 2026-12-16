@@ -3,18 +3,11 @@
 require "test_helper"
 require "ruby_answers"
 
-# A part that changes the number it is given.
+# A part that holds a number in a field.
 class VarCopyPart
   attr_accessor :x
 
   def initialize = @x = 0
-  def set(number) = number.store!(9)
-
-  # Gives the parameter another number first, so what it changes after is its own copy.
-  def rewrite_then_set(number)
-    number += 1
-    number.store!(9)
-  end
 end
 
 # What keeps a part where no local of setup reaches it.
@@ -33,139 +26,11 @@ end
 
 VarCopyStruct = Struct.new(:n)
 
-# A changing word (`store!`) asked of a place that takes the number of a `var` line's variable, which to Ruby is another
-# name for it (RubyCompiler::VarCopies). Changing the place alone would lose the change.
+# A number a game gives a place that takes the number of a `var` line's variable, which to Ruby is
+# another name for it (RubyCompiler::VarCopies). Ruby cannot write through the other name, so the
+# games here read the variable or give a name a number of its own.
 class TestVarCopies < Minitest::Test
   include RubyAnswers
-
-  # Each changes `hp` or `mp` to Ruby, through another name for it.
-  REFUSED = {
-    "a method's rewritten parameter" => proc { h = var(:hp, 5); part = VarCopyPart.new; game_loop { part.rewrite_then_set(h) } },
-    "given after another number" => proc { h = var(:hp, 5); m = 0; game_loop { m += 1; x = 1 + m; x = h; x.store!(7) } },
-    "a local of setup" => proc { h = var(:hp, 5); x = 0; game_loop { x = h; x.store!(7) } },
-    "one of two" => proc { h = var(:hp, 5); g = var(:mp, 5); m = 0; game_loop { m += 1; x = g; x = h if m > 2; x.store!(7) } },
-    "a test's" => proc { h = var(:hp, 5); g = var(:mp, 5); m = 0; game_loop { m += 1; x = m > 2 ? h : g; x.store!(7) } },
-    "another number on some passes" => proc { h = var(:hp, 5); m = 0; game_loop { m += 1; x = h; x = 7 if m > 2; x.store!(7) } },
-    "a field" => proc { h = var(:hp, 5); part = VarCopyPart.new; game_loop { part.x = h; part.x.store!(7) } },
-    "two routines" => proc { h = var(:hp, 5); x = 0; func(:a) { x = h }; func(:b) { x.store!(7) }; game_loop { call :b; call :a } },
-    "an Array's item" => proc { h = var(:hp, 5); xs = [1, 2]; game_loop { xs[0] = h; xs.each { |each_number| each_number.store!(7) } } },
-    "the bigger" => proc { h = var(:hp, 5); m = 0; game_loop { m += 1; x = [h, m].max; x.store!(7) } },
-    "one that may be nil" => proc { h = var(:hp, 5); m = 0; game_loop { m += 1; x = nil; x = h if m > 2; x&.store!(7) } }
-  }.freeze
-
-  REFUSED.each do |name, game|
-    define_method(:"test_#{name.tr(" '", '__')}_is_refused") do
-      refused(name, /`store!` on a place that takes the number of `[hm]p`/, on: :compiled, &game)
-    end
-  end
-
-  # A place that takes one of several variables, so that a changing word follows the one it holds,
-  # is not built: the three games that swap between variables are refused here by name.
-  # `increase!` and `decrease!` are changing words as `store!` is: a method that takes the
-  # variable and counts it on changes a copy, so the game is refused in the same words.
-  INCREASING = {
-    "a rewritten parameter's increase!" => proc { at = var(:at, 0); def bump(place); place += 1; place.increase!(1); end; game_loop { at.store!(0); bump(at) } },
-    "a parameter rewritten on one branch after the increase!" => proc {
-      at = var(:at, 0)
-      k = 0
-      def bump(place, number)
-        place.increase!(1)
-        place = 50 if number.odd?
-        place
-      end
-      game_loop { bump(at, k); k += 1 }
-    },
-    "a parameter rewritten on one branch before the increase!" => proc {
-      at = var(:at, 0)
-      other = var(:other, 10)
-      k = 0
-      def bump(place, alt, number)
-        place = alt if number.odd?
-        place.increase!(1)
-      end
-      game_loop { bump(at, other, k); k += 1 }
-    },
-    "a field given the variable as the game plays" => proc {
-      at = var(:at, 0)
-      other = var(:other, 0)
-      k = 0
-      holder = VarCopyPart.new
-      holder.x = at
-      game_loop do
-        holder.x = other if k == 2
-        holder.x.increase!(1)
-        k += 1
-      end
-    },
-    "a local's increase!" => proc { at = var(:at, 0); game_loop { x = 0; x = at if x == 0; x.increase!(2) } }
-  }.freeze
-
-  INCREASING.each do |name, game|
-    define_method(:"test_#{name.tr(" '!", '___')}_is_refused") do
-      refused(name, /`(?:increase|decrease)!` on a place that takes the number of `at`/, on: :compiled, &game)
-    end
-  end
-
-  # A method of the game is handed a `var` line's variable as Ruby hands it the object, so a
-  # changing word it asks of its parameter changes the variable, and one asked of another
-  # variable's is that one's.
-  def test_a_method_changes_the_variable_it_is_handed
-    player = played_game(3, :compiled) do
-      def bump(place) = place.increase!(1)
-      at = var :at, 0
-      other = var :other, 10
-      part = VarCopyPart.new
-      done = var :done, 0
-      game_loop do
-        bump(at)
-        bump(other)
-        bump(other)
-        part.set(done)
-      end
-    end
-
-    assert_equal [3, 16, 9], [player[:at], player[:other], player[:done]]
-  end
-
-  # A lambda takes the variable as Ruby hands it the object, as a method does, so the words it asks
-  # of its parameter change the variable.
-  def test_a_lambda_changes_the_variable_it_is_called_with
-    player = played_game(3, :compiled) do
-      set = ->(place) { place.store!(7) }
-      drop = ->(place) { place.decrease!(1) }
-      extra = ->(place) { place.increase!(2) if place == 0 }
-      hp = var :hp, 5
-      at = var :at, 5
-      mp = var :mp, 0
-      game_loop do
-        set.call(hp)
-        drop.call(at)
-        instance_exec(mp, &extra)
-      end
-    end
-
-    assert_equal [7, 2, 2], [player[:hp], player[:at], player[:mp]]
-  end
-
-  # A block is handed a `var` line's variable through `yield` as Ruby hands it the object, and a
-  # block that gives its parameter another number changes nothing outside.
-  def test_a_block_changes_the_variable_yield_hands_it
-    player = played_game(3, :compiled) do
-      def each_of(first, second)
-        yield first
-        yield second
-      end
-      at = var :at, 0
-      other = var :other, 10
-      copy = var :copy, 0
-      game_loop do
-        each_of(at, other) { |place| place.increase!(1) }
-        each_of(at, other) { |place| place += 1; copy.store!(place) }
-      end
-    end
-
-    assert_equal [3, 13, 14], [player[:at], player[:other], player[:copy]]
-  end
 
   # `number += 1` in the method gives its parameter another number, which is no change of the
   # variable.
@@ -177,26 +42,10 @@ class TestVarCopies < Minitest::Test
       end
       at = var :at, 4
       seen = var :seen, 0
-      game_loop { seen.store!(next_after(at)) }
+      game_loop { seen = next_after(at) }
     end
 
     assert_equal [4, 5], [player[:at], player[:seen]]
-  end
-
-  # A local of per-frame code given a `var` line's variable is another name for it, so a word
-  # that changes the variable changes what the local reads, whether the word comes before or after.
-  def test_a_local_that_names_a_variable_reads_its_new_number
-    player = played_game(3, :compiled) do
-      spin = var(:spin, 0)
-      seen = var(:seen, 0)
-      game_loop do
-        by = spin
-        spin.store!(spin + 5)
-        seen.store!(by)
-      end
-    end
-
-    assert_equal 15, player[:seen]
   end
 
   # A variable VBlank made for the state of one of its own routines (the pen of words drawn at a
@@ -207,23 +56,12 @@ class TestVarCopies < Minitest::Test
       screen :bitmap
       left = var(:left, 5)
       game_loop do
-        left.store!(left + 1)
+        left = left + 1
         draw_text "HI", left, 20, :white
       end
     end
 
     assert_equal 8, player[:left]
-  end
-
-  def test_a_word_asked_of_the_local_changes_the_variable
-    games = {
-      "a local" => proc { h = var(:hp, 5); game_loop { x = h; x.store!(7) } },
-      "a copy of a copy" => proc { h = var(:hp, 5); game_loop { x = h; y = x; y.store!(7) } },
-      "an item" => proc { hs = [var(:hp, 5)]; game_loop { x = hs[0]; x.store!(7) } }
-    }
-    games.each do |name, game|
-      assert_equal 7, played_game(2, :compiled, &game)[:hp], name
-    end
   end
 
   # The local names the new number alone, as in Ruby, and the variable keeps its own.
@@ -234,7 +72,7 @@ class TestVarCopies < Minitest::Test
       game_loop do
         x = h
         x += 2
-        seen.store!(x)
+        seen = x
       end
     end
 
@@ -251,29 +89,15 @@ class TestVarCopies < Minitest::Test
     assert_equal 11, player[:hp]
   end
 
-  def test_the_variable_itself_is_changed
-    player = played_game(2, :compiled) do
-      h = var(:hp, 5)
-      others = [var(:mp, 5), var(:sp, 5)]
-      game_loop do
-        h.store!(7)
-        others.each { |each_number| each_number.store!(8) }
-        others[1].store!(9)
-      end
-    end
-
-    assert_equal [7, 8, 9], %i[hp mp sp].map { |name| player[name] }
-  end
-
   # What a word's argument does to the variable first is Ruby's order.
   def test_a_word_whose_argument_changes_the_variable
     player = played_game(2, :compiled) do
       h = var(:hp, 5)
       bump = lambda do
-        h.store!(1)
+        h = 1
         9
       end
-      game_loop { h.store!(bump.call) }
+      game_loop { h = bump.call }
     end
 
     assert_equal 9, player[:hp]
@@ -406,24 +230,6 @@ class TestVarCopies < Minitest::Test
         left = 1
       end
     end
-  end
-
-  # A number held twice and changed by a word alone, and one held once and captured by a block.
-  def test_a_number_held_twice_and_changed_by_a_word
-    player = played_game(2, :compiled) do
-      h = var(:hp, 5)
-      n = var(:mp, 1)
-      other = n
-      read = -> { h }
-      m = 0
-      game_loop do
-        h += 1
-        n.store!(4)
-        m = n + other + read.call
-      end
-    end
-
-    assert_equal [7, 4, 15], %i[hp mp m].map { |name| player[name] }
   end
 
   # A place given a plain number, a sum or a loop's number is a number of its own.

@@ -56,7 +56,7 @@ class TestGBAEffectStrikesInFrame < Minitest::Test
         loops.each { |clip| clip.play(loop: true) } if pass == 2
         sfx.play :chime if pass == PLAYED_ON
         repeat(work) { busy += 1 } if work.positive?
-        clocks.each { |clock| seen.store! clock.ticks }
+        clocks.each { |clock| seen = clock.ticks }
       end
     end
   end

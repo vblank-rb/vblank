@@ -178,12 +178,12 @@ module VBlank
       #++
       def x=(value)
         Sprite.refuse_unplain_place!(value)
-        x.store!(value)
+        x.write_value(value)
       end
 
       def y=(value) # :nodoc:
         Sprite.refuse_unplain_place!(value)
-        y.store!(value)
+        y.write_value(value)
       end
 
       # Refuses +value+ for a sprite's `x=` or `y=` unless it is a plain whole number.

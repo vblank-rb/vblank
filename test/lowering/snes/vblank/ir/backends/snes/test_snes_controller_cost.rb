@@ -33,7 +33,7 @@ class TestSNESControllerCost < Minitest::Test
     VBlank.game("PADS #{players}", consoles: %i[snes], players: players) do
       steps = (1..players).map { |player| var(:"steps#{player}", 0) }
       game_loop do
-        steps.each.with_index(1) { |count, player| count.store!(count + 1) if held(:right, player: player) }
+        steps.each_index { |at| steps[at] += 1 if held(:right, player: at + 1) }
       end
     end
   end
@@ -98,11 +98,11 @@ class TestSNESControllerCost < Minitest::Test
       taps2 = var :taps2, 0
       work = var :work, 0
       game_loop do
-        repeat(4000) { |i| work.store!(work + i) } if busy
-        held1.store!(held1 + 1) if held(:right)
-        held2.store!(held2 + 1) if held(:right, player: 2)
-        taps1.store!(taps1 + 1) if pressed(:a)
-        taps2.store!(taps2 + 1) if pressed(:b, player: 2)
+        repeat(4000) { |i| work = work + i } if busy
+        held1 = held1 + 1 if held(:right)
+        held2 = held2 + 1 if held(:right, player: 2)
+        taps1 = taps1 + 1 if pressed(:a)
+        taps2 = taps2 + 1 if pressed(:b, player: 2)
       end
     end.program(console: :snes)
   end

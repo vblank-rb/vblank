@@ -53,7 +53,7 @@ class TestSoundDriverOnTheSuperNintendo < Minitest::Test
         asks.each do |on, requests|
           requests.each { |name, row| list.play name, sent_after_rows: row if count == on }
         end
-        count.store! count + 1
+        count = count + 1
         wait_vblank
       end
     end

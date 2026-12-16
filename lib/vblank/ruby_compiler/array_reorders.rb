@@ -65,7 +65,7 @@ module VBlank
         end
 
         taken_out = @builder.hidden_variable(:taken, like: room.kind == :fraction ? 0.0 : nil)
-        taken_out.store!(room.read_number(at))
+        taken_out.write_value(room.read_number(at))
         remove_item(room, at)
         room.is_a?(ObjectArrayRoom) ? Kinds::Made.in_room(room.object_room, taken_out) : taken_out
       end
@@ -81,9 +81,9 @@ module VBlank
         refuse_not_built!(node, "`delete` given #{Kinds::Variable.class_words(wanted)}") unless wanted.is_a?(Integer) || (wanted.is_a?(DSL::Value) && Kinds.of(wanted) == :number && !or_nil?(wanted))
         @builder.nil_answers.note_number_use(wanted) if wanted.is_a?(DSL::Value)
         before = @builder.hidden_variable(:copy)
-        before.store!(room.size)
+        before.write_value(room.size)
         kept = @builder.hidden_variable(:copy)
-        kept.store!(0)
+        kept.write_value(0)
         @builder.repeat(before) do |at|
           delete_or_keep(room, room.read_number(at) == wanted, at, kept)
         end
@@ -91,8 +91,8 @@ module VBlank
         return nil if unused?(node)
 
         item_where(node, room, kept != before) do |value, absent|
-          value.store!(wanted)
-          absent&.store!(0)
+          value.write_value(wanted)
+          absent&.write_value(0)
         end
       end
 
@@ -102,10 +102,10 @@ module VBlank
       def remove_item(room, at)
         room.let_go_at(at) if room.is_a?(ObjectArrayRoom)
         after = @builder.hidden_variable(:copy)
-        after.store!(at)
+        after.write_value(at)
         @builder.repeat(room.size - at - 1) do
           room.move_item(after, after + 1)
-          after.increase!(1)
+          after.write_increase(1)
         end
         room.drop_last
       end
@@ -131,16 +131,16 @@ module VBlank
       # where the Array may hold nil.
       def hold_item(room, at)
         number = @builder.hidden_variable(:copy, like: room.kind == :fraction ? 0.0 : nil)
-        number.store!(room.item_number_at(at))
+        number.write_value(room.item_number_at(at))
         absent = nil
         if room.or_nil?
           absent = @builder.hidden_variable(:copy)
-          absent.store!(room.absent_at(at))
+          absent.write_value(room.absent_at(at))
         end
         tag = nil
         if room.mixed?
           tag = @builder.hidden_variable(:copy)
-          tag.store!(room.tag_at(at))
+          tag.write_value(room.tag_at(at))
         end
         [number, absent, tag, room.is_a?(ArrayRoom) ? room.hold_slots(at) : []]
       end
@@ -166,7 +166,7 @@ module VBlank
         return copy if empty
 
         count = @builder.hidden_variable(:copy)
-        count.store!(room.size)
+        count.write_value(room.size)
         @builder.repeat(count) { |at| copy.push(room.read(at), place(node), making: true) }
         copy
       end
@@ -186,7 +186,7 @@ module VBlank
         return taken(copy) if copy.equal?(room)
 
         count = @builder.hidden_variable(:copy)
-        count.store!(room.size)
+        count.write_value(room.size)
         @builder.repeat(count) do |at|
           item = room.read(at)
           (!array_includes(node, copy, :include?, item)).open_branch
@@ -209,9 +209,9 @@ module VBlank
 
         copy.sort_numbers!(biggest_first: name == :max)
         keep = @builder.hidden_variable(:copy)
-        keep.store!(count)
+        keep.write_value(count)
         (copy.size < count).open_branch
-        keep.store!(copy.size)
+        keep.write_value(copy.size)
         @builder.close_branch
         copy.truncate(keep)
         taken(copy)
@@ -234,14 +234,14 @@ module VBlank
         copy = object_copy_of_room(node, room)
         copy.clear
         size = @builder.hidden_variable(:copy)
-        size.store!(room.size)
+        size.write_value(room.size)
         @builder.repeat(size) { |at| copy.push(room.read(at), place(node)) }
         sort_by_comparison(node, copy, nil)
         reverse_items(node, copy) if name == :max
         keep = @builder.hidden_variable(:copy)
-        keep.store!(count)
+        keep.write_value(count)
         (copy.size < count).open_branch
-        keep.store!(copy.size)
+        keep.write_value(copy.size)
         @builder.close_branch
         @builder.repeat(copy.size - keep) { |at| copy.let_go_at(keep + at) }
         copy.truncate(keep)
@@ -268,7 +268,7 @@ module VBlank
         refuse_reorder!(node, room, :unshift)
         push_array_item(node, room, value)
         size = @builder.hidden_variable(:copy)
-        size.store!(room.size)
+        size.write_value(room.size)
         rotate_to_back(room, size)
         room
       end
@@ -284,7 +284,7 @@ module VBlank
         return room if room.empty_for_good?
 
         size = @builder.hidden_variable(:copy)
-        size.store!(room.size)
+        size.write_value(room.size)
         (size > 1).open_branch
         if steps.is_a?(Integer) && steps == 1
           rotate_to_front(room, size)
@@ -292,7 +292,7 @@ module VBlank
           rotate_to_back(room, size)
         else
           turns = @builder.hidden_variable(:copy)
-          turns.store!(Arithmetic.modulo(@builder, steps, size, place(node)))
+          turns.write_value(Arithmetic.modulo(@builder, steps, size, place(node)))
           @builder.repeat(turns) { rotate_to_front(room, size) }
         end
         @builder.close_branch
@@ -347,7 +347,7 @@ module VBlank
       # `delete_if` of +room+'s items with +block+: each item the block answers true for taken out, in place.
       def delete_where(node, room, block)
         kept = @builder.hidden_variable(:copy)
-        kept.store!(0)
+        kept.write_value(0)
         asking(node, block, room) do |at, read|
           item = slot_held(room, read)
           deleted = truth(block_answer(node, block, [item]))
@@ -362,7 +362,7 @@ module VBlank
         return item unless room.is_a?(ObjectArrayRoom)
 
         slot = @builder.hidden_variable(:copy)
-        slot.store!(item.slot_number)
+        slot.write_value(item.slot_number)
         slot_copies[slot.name] = room.object_room
         Kinds::Made.in_room(room.object_room, slot)
       end
@@ -373,7 +373,7 @@ module VBlank
         objects = room.is_a?(ObjectArrayRoom)
         keep = lambda do
           objects ? room.put_number(kept, item.slot_number) : room.move_item(kept, at)
-          kept.increase!(1)
+          kept.write_increase(1)
         end
         return keep.call unless deleted
         return objects && room.let_go_slot(item.slot_number) unless deleted.is_a?(DSL::Condition)
@@ -392,7 +392,7 @@ module VBlank
         promote_written!(node, block)
         (@walks_open ||= []).push(node.name)
         count = @builder.hidden_variable(:copy)
-        count.store!(room.size)
+        count.write_value(room.size)
         @builder.repeat(count) do |at|
           in_played_loop { yield at, room.read(at) }
         end
@@ -619,7 +619,7 @@ module VBlank
       def held_key_variable(key)
         return key.map { |part| held_key_variable(part) } if key.is_a?(Array)
 
-        @builder.hidden_variable(:copy, like: Kinds.of(key) == :fraction ? 0.0 : nil).tap { |variable| variable.store!(key) }
+        @builder.hidden_variable(:copy, like: Kinds.of(key) == :fraction ? 0.0 : nil).tap { |variable| variable.write_value(key) }
       end
 
       # +room+'s items put in order, keeping level items in theirs, with +keys+ beside them where given. The block is asked
@@ -627,26 +627,26 @@ module VBlank
       # and gives a test the game makes.
       def insertion_sort(room, keys = nil, held_key_of: nil)
         rounds = @builder.hidden_variable(:copy)
-        rounds.store!(room.size - 1)
+        rounds.write_value(room.size - 1)
         held = @builder.hidden_variable(:copy, like: room.kind == :fraction ? 0.0 : nil)
         held_key = keys && @builder.hidden_variable(:copy, like: keys.fraction_bits ? 0.0 : nil)
         at = @builder.hidden_variable(:copy)
         placed = @builder.hidden_variable(:copy)
         @builder.repeat(rounds) do |round|
-          held.store!(room.read_number(round + 1))
-          held_key&.store!(keys[round + 1]) if keys
+          held.write_value(room.read_number(round + 1))
+          held_key&.write_value(keys[round + 1]) if keys
           held_key = held_key_variable(held_key_of.call(held)) if held_key_of
-          at.store!(round)
-          placed.store!(0)
+          at.write_value(round)
+          placed.write_value(0)
           @builder.repeat(round + 1, stop_when: placed == 1) do
             goes_after = yield(at, held_key || held)
             branch = goes_after.open_branch
             room.move_item(at + 1, at)
             keys[at + 1] = keys[at] if keys
-            at.decrease!(1)
+            at.write_decrease(1)
             @builder.close_branch
             goes_after.open_other_branch(branch)
-            placed.store!(1)
+            placed.write_value(1)
             @builder.close_branch
           end
           room.put_number(at + 1, held)

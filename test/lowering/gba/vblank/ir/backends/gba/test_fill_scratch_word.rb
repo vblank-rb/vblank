@@ -19,11 +19,10 @@ class TestFillScratchWord < Minitest::Test
     builder.instance_eval do
       screen :bitmap
       counters = Array.new(70) { |n| var :"counter_#{n}", n }
-      first = counters.first
       game_loop do
         clear_screen :blue
         fill_rect 10, 10, 20, 20, :red
-        first.increase!(1)
+        counters[0] += 1
       end
     end
     builder.finalize_program

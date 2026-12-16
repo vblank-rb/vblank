@@ -264,7 +264,7 @@ module VBlank
       def drop_returning_item(from) # :nodoc:
         item = from == :front ? first : last
         kept = @builder.hidden_variable(:taken, like: item)
-        kept.store!(item)
+        kept.write_value(item)
         from == :front ? shift : pop
         kept
       end

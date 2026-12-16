@@ -214,7 +214,7 @@ class TestDataPacks < Minitest::Test
         seen = var :seen, 0
         game_loop do
           wait_vblank
-          seen.store!(cells[2])
+          seen = cells[2]
         end
       end
       b.finalize_program
@@ -313,15 +313,15 @@ class TestDataPacks < Minitest::Test
         end
       end
       written = table :written, pack[:written]
-      reads = Array.new(count) { |at| var(:"read_#{at}", 0) }
+      reads = Array.new(count, 0)
       game_loop do
         wait_vblank
-        reads.each_with_index { |read, at| read.store!(written[at]) }
+        reads.each_index { |at| reads[at] = written[at] }
       end
     end
     b.finalize_program
     player = game_player.run(b.program, frames: 2)
-    Array.new(count) { |at| player[:"read_#{at}"] }
+    player.list(:reads)
   end
 
   def test_an_unpacking_writes_a_slot_of_halves_a_number_at_a_time
@@ -364,7 +364,7 @@ class TestDataPacks < Minitest::Test
         last = var :last, 0
         game_loop do
           wait_vblank
-          last.store!(homes[2])
+          last = homes[2]
         end
       end
       b.finalize_program

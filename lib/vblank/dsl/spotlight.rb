@@ -47,8 +47,8 @@ module VBlank
       # light.move_to hero.x + 8, hero.y + 8
       # ```
       def move_to(x, y)
-        @x.store! x
-        @y.store! y
+        @x.write_value x
+        @y.write_value y
         self
       end
 

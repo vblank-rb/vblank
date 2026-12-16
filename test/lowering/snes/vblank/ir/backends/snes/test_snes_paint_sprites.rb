@@ -26,7 +26,7 @@ class TestSNESPaintSprites < Minitest::Test
         clear_screen :blue
         draw_rect_at x, 21, 30, 30, :yellow
         x += 1
-        x.store!(20) if x > 200
+        x = 20 if x > 200
         gun.x += 3 if with_sprite
       end
     end

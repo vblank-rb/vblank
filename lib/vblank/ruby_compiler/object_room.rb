@@ -207,7 +207,7 @@ module VBlank
         end
 
         held = @builder.object_step_variable(:held)
-        held.store!(@lists.fetch(name)[at])
+        held.write_value(@lists.fetch(name)[at])
         return @builder.choices.each_room_slot(held, members(name), may_be_nil: or_nil?(name), &) if several
 
         branch_if_slot(held, or_nil?(name)) { yield held_room(name), held }
@@ -236,22 +236,22 @@ module VBlank
       # slot freed in about the order it was taken is found at once. Any free slot is the right answer: no line of the
       # game can tell which of them it got.
       def search(found)
-        found.store!(-1)
+        found.write_value(-1)
         return search_from_first(found) unless @cursor
 
         at = @builder.hidden_variable(:copy)
         @builder.repeat(@capacity, stop_when: found >= 0) do |turn|
-          at.store!(@cursor + turn)
+          at.write_value(@cursor + turn)
           (at >= @capacity).open_branch
-          at.store!(at - @capacity)
+          at.write_value(at - @capacity)
           @builder.close_branch
           free = (@holders[at] == 0) & (@made_on[at] != @pass)
           free.open_branch
-          found.store!(at)
+          found.write_value(at)
           @builder.close_branch
         end
         (found >= 0).open_branch
-        @cursor.store!(found + 1)
+        @cursor.write_value(found + 1)
         @builder.close_branch
       end
 
@@ -259,7 +259,7 @@ module VBlank
         @builder.repeat(@capacity, stop_when: found >= 0) do |at|
           free = (@holders[at] == 0) & (@made_on[at] != @pass)
           free.open_branch
-          found.store!(at)
+          found.write_value(at)
           @builder.close_branch
         end
       end
@@ -523,7 +523,7 @@ module VBlank
       def stepped(role, number)
         return number unless number.is_a?(DSL::Value) && !number.handle?
 
-        @builder.object_step_variable(role).tap { |kept| kept.store!(number) }
+        @builder.object_step_variable(role).tap { |kept| kept.write_value(number) }
       end
 
       # The object in slot +slot+ is held by one more place that lasts past the pass.

@@ -28,7 +28,7 @@ class TestPS1PadPorts < Minitest::Test
     VBlank.game("PORTS", consoles: %i[ps1], players: 2) do
       steps = (1..2).map { |player| var(:"steps#{player}", 0) }
       game_loop do
-        steps.each.with_index(1) { |count, player| count.store!(count + 1) if held(:right, player: player) }
+        steps.each_index { |at| steps[at] += 1 if held(:right, player: at + 1) }
       end
     end
   end

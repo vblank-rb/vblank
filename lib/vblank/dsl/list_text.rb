@@ -28,10 +28,10 @@ module VBlank
       end
 
       def draw(x, y, from, length)
-        var(:pen).store! x
-        var(:top).store! y
-        var(:at).store! from
-        var(:letters).store! length
+        var(:pen).write_value x
+        var(:top).write_value y
+        var(:at).write_value from
+        var(:letters).write_value length
         @builder.call(routine)
         nil
       end
@@ -41,12 +41,12 @@ module VBlank
       # before the first digit stay blank unless +zeros+ is 1. The digits are taken from the ones
       # place back, so the pen starts at the cell of the ones place and steps left.
       def draw_figure(x, y, value, digits, zeros)
-        var(:pen).store! x + ((digits - 1) * @tables.cell)
-        var(:top).store! y
-        var(:figure).store! value
-        var(:first).store! 1
-        var(:always).store! zeros
-        var(:letters).store! digits
+        var(:pen).write_value x + ((digits - 1) * @tables.cell)
+        var(:top).write_value y
+        var(:figure).write_value value
+        var(:first).write_value 1
+        var(:always).write_value zeros
+        var(:letters).write_value digits
         @builder.call(figure_routine)
         nil
       end
@@ -109,7 +109,7 @@ module VBlank
             builder.repeat(letters) do
               if figure + first + always > 0
                 code = ZERO_CODE + figure - ((figure / 10) * 10)
-                wide.store! widths[code]
+                wide.write_value widths[code]
                 builder.call(glyph)
               end
               figure = figure / 10

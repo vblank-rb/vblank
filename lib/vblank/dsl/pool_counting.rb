@@ -21,7 +21,7 @@ module VBlank
 
         RubyCompiler.refuse_game_block!(@builder, :count, block)
         counted = @builder.hidden_variable(:counted)
-        counted.store!(0)
+        counted.write_value(0)
         each { |thing| increase_when_true(counted, block.call(thing)) }
         counted
       end
@@ -39,10 +39,10 @@ module VBlank
       def increase_when_true(counted, verdict)
         if verdict.is_a?(Condition)
           verdict.open_branch
-          counted.increase!(1)
+          counted.write_increase(1)
           @builder.close_branch
         elsif verdict
-          counted.increase!(1)
+          counted.write_increase(1)
         end
       end
     end

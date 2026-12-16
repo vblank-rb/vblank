@@ -38,7 +38,7 @@ class TestGBCToldCellsCost < Minitest::Test
       game_loop do
         writes.times { |n| world.set_cell n % 4, (n / 4) % 2, place }
         place += 1
-        place.store!(0) if place >= 3
+        place = 0 if place >= 3
       end
     end
   end

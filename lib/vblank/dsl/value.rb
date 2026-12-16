@@ -220,10 +220,10 @@ module VBlank
         keep_truth!
         @truth_start_places = []
         if zero_number
-          store!(0)
+          write_value(0)
           @truth_start_places << @builder.last_statement_place
         end
-        @truth.store!(NIL_HELD)
+        @truth.write_value(NIL_HELD)
         @truth_start_places << @builder.last_statement_place
       end
 
@@ -238,8 +238,8 @@ module VBlank
       def hidden_copy_with_truth(why) # :nodoc:
         kept = @builder.hidden_variable(why, like: self)
         kept.keep_truth!
-        kept.store!(self)
-        kept.truth.store!(truth)
+        kept.write_value(self)
+        kept.truth.write_value(truth)
         kept
       end
 
@@ -266,7 +266,7 @@ module VBlank
         return hidden_copy_with_truth(why) if truth
 
         kept = @builder.hidden_variable(why, like: self)
-        kept.store!(self)
+        kept.write_value(self)
         kept.mark_boolean! if boolean?
         kept
       end
@@ -278,7 +278,7 @@ module VBlank
       def step_copy(why) # :nodoc:
         return hidden_copy(why) if truth || fraction? || boolean?
 
-        @builder.step_variable(why).tap { |kept| kept.store!(self) }
+        @builder.step_variable(why).tap { |kept| kept.write_value(self) }
       end
 
       # This number is used for nothing: Ruby took it as truthy.
@@ -971,18 +971,18 @@ module VBlank
 
       # Assign a new value: a number, another variable, or an expression Value. A variable
       # that holds a fraction takes one, and a number written here is converted to match.
-      def store!(value) # :nodoc:
-        mutate { @builder.store!(@name, align!(value, "assign")) }
+      def write_value(value) # :nodoc:
+        mutate { @builder.write_value(@name, align!(value, "assign")) }
       end
 
       # Add to the variable (a number or another Value).
-      def increase!(amount) # :nodoc:
-        mutate { @builder.increase!(@name, align!(amount, "add")) }
+      def write_increase(amount) # :nodoc:
+        mutate { @builder.write_increase(@name, align!(amount, "add")) }
       end
 
       # Subtract from the variable (a number or another Value).
-      def decrease!(amount) # :nodoc:
-        mutate { @builder.decrease!(@name, align!(amount, "subtract")) }
+      def write_decrease(amount) # :nodoc:
+        mutate { @builder.write_decrease(@name, align!(amount, "subtract")) }
       end
 
       # --- new numbers worked out from this one ---

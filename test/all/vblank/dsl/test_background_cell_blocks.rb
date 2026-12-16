@@ -88,7 +88,7 @@ class TestBackgroundCellBlocks < Minitest::Test
           place = var :place, 0
           game_loop do
             t += 1
-            place.store!(t % 3)
+            place = t % 3
             if t > 1
               if t < 4
                 if blocks

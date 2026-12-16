@@ -13,7 +13,7 @@ module VBlank
       #   block.from                      # where the block starts in the copy
       #   block.setting(:base)            # a setting the copy's verb was given
       #   block.byte(at)                  # a byte of the copy, 0 to 255
-      #   block.variable(:flags)          # a variable of the routine's own, kept with store! (a local does the same)
+      #   block.variable(:flags)          # a variable of the routine's own, shared by name (a local does the same)
       #   block.value_of(1)               # a number as a game value, for `block.value_of(1) << count`
       #   block.list(:codes, capacity: 256, width: :half)   # a list of its own, all 0 each block
       #   block.repeat(n, stop_when: block.finished) { ... }
@@ -41,7 +41,7 @@ module VBlank
       # locals work in the rest of a game, so a format needs nothing of its own for them: no
       # `game_variables` line in the module (a format has no object for an instance variable to
       # belong to) and no object the kit makes for the routine. `block.variable(:name)` stays for a
-      # format written with `store!` and `increase!`, and builds what it built.
+      # variable that formats share by its name, and builds what it built.
       class BlockKit
         def initialize(internals)
           @internals = internals
@@ -84,7 +84,7 @@ module VBlank
           out = @internals.routine_variable(:out)
           fits = @internals.fits_in_slot(out, size)
           @internals.emit_if(fits, otherwise: -> { outside_slot_fault_and_finish }) do
-            @internals.routine_variable(:goal).store!(out + size)
+            @internals.routine_variable(:goal).write_value(out + size)
             @internals.emit_if(value_of(size) <= 0) { finish! }
           end
         end
@@ -94,7 +94,7 @@ module VBlank
           fits = @internals.fits_in_slot(out, 1)
           @internals.emit_if(fits, otherwise: -> { outside_slot_fault_and_finish }) do
             @internals.pack[out] = value
-            out.increase!(1)
+            out.write_increase(1)
             @internals.emit_if(out == @internals.routine_variable(:goal)) { finish! }
             @internals.emit_progress_step
           end
@@ -122,7 +122,7 @@ module VBlank
 
         def finished = @internals.routine_variable(:block_finished) == 1
 
-        def finish! = @internals.routine_variable(:block_finished).store!(1)
+        def finish! = @internals.routine_variable(:block_finished).write_value(1)
 
         def emit_wrong_format_fault
           @internals.emit_fault(Unpacking::Fault::WRONG_FORMAT, from, @internals.routine_variable(:format_number))
@@ -213,7 +213,7 @@ module VBlank
           return at unless reads_copy?(at)
 
           held = @builder.var(made_name(:"place_#{@held_place_count += 1}"), 0)
-          held.store!(at)
+          held.write_value(at)
           @builder.register_held_expression(held.name, value_of(at).node)
           held
         end
@@ -227,7 +227,7 @@ module VBlank
         # +count+ more bytes written, to the slot numbered +slot_number+ (a number, or a variable the
         # routine set).
         def add_done(count, slot_number)
-          @done.increase!(count)
+          @done.write_increase(count)
           @slot_bytes_done[slot_number] += count if @slot_bytes_done
         end
 
@@ -247,9 +247,9 @@ module VBlank
         def count_written(count, slot_number)
           unwaited = routine_variable(:unwaited)
           add_done(count, slot_number)
-          unwaited.increase!(count)
+          unwaited.write_increase(count)
           emit_if(unwaited >= PROGRESS_BYTES) do
-            unwaited.store!(0)
+            unwaited.write_value(0)
             emit_wait
           end
         end
@@ -301,10 +301,10 @@ module VBlank
         # The start of a block's routine: the cursor at its first byte, no size expected yet.
         def emit_block_start
           to = routine_variable(:to)
-          routine_variable(:out).store!(to)
-          routine_variable(:mark).store!(to)
-          routine_variable(:goal).store!(-1)
-          routine_variable(:block_finished).store!(0)
+          routine_variable(:out).write_value(to)
+          routine_variable(:mark).write_value(to)
+          routine_variable(:goal).write_value(-1)
+          routine_variable(:block_finished).write_value(0)
         end
 
         # The end of a block's routine: what is left counted as done.
@@ -325,7 +325,7 @@ module VBlank
           mark = routine_variable(:mark)
           emit_if(out - mark >= PROGRESS_BYTES) do
             add_done(out - mark, routine_variable(:slot_number))
-            mark.store!(out)
+            mark.write_value(out)
             emit_wait
           end
         end

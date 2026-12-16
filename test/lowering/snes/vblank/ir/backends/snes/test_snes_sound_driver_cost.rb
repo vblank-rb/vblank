@@ -42,7 +42,7 @@ class TestSNESSoundDriverCost < Minitest::Test
         music.play 0, sent_after_rows: (40 if rows) if count == 5
         list.play :a, sent_after_rows: (200 if rows) if count % 7 == 3
         list.play :b, sent_after_rows: (20 if rows) if count % 11 == 6
-        count.store! count + 1
+        count = count + 1
         wait_vblank
       end
     end

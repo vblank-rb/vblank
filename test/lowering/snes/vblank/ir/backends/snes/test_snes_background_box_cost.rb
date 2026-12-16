@@ -31,8 +31,8 @@ class TestSNESBackgroundBoxCost < Minitest::Test
         tall = var :tall, 0
         game_loop do
           passes += 1
-          across.store!(40 + (passes & 63))
-          tall.store!(60 + (passes & 63))
+          across = 40 + (passes & 63)
+          tall = 60 + (passes & 63)
           dialogue.show_only_inside 40, 40, 160, 100 if box == :still
           dialogue.show_only_inside across, 20, 100, tall if box == :moving
         end

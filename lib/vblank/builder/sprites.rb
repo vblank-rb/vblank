@@ -455,7 +455,7 @@ module VBlank
         start = layer_choice_offset(nodes, names)
         choice = DSL::Value.new(self, Build.var_ref(layer_var), name: layer_var)
         if showing.nil?
-          choice.store! start
+          choice.write_value start
         else
           write_picked_choice(choice, count: names.length, start: start, showing: showing,
                                       outside: Build::DECLARED_LAYER, subject: subject, verb: "put_in_layer a layer")
@@ -518,17 +518,17 @@ module VBlank
       def write_picked_choice(choice, count:, start:, showing:, outside:, subject:, verb:)  # :nodoc:
         fixed = DSL::Value.fixed_number(showing)
         if fixed
-          choice.store!(fixed.between?(0, count - 1) ? start + fixed : outside)
+          choice.write_value(fixed.between?(0, count - 1) ? start + fixed : outside)
         else
           step = picked_step!(showing, subject, verb)
           if always_within?(step, count)
-            choice.store! step + start
+            choice.write_value step + start
           else
             step = kept_step(step)
             if step >= 0 && step < count
-              choice.store! step + start
+              choice.write_value step + start
             else
-              choice.store! outside
+              choice.write_value outside
             end
           end
         end

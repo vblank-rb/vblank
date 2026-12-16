@@ -34,7 +34,7 @@ class TestSoundEffectOnTimerCartridge < Minitest::Test
       game_loop do
         tunes.play 0, this_frame: song_now if song_on && count == song_on
         list.play :chime if count == asked_on
-        count.store! count + 1
+        count = count + 1
         wait_vblank
       end
     end

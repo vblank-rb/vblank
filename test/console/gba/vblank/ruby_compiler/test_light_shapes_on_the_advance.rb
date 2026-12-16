@@ -63,7 +63,7 @@ module LightShapeTests
       light = spotlight at: [120, 80], radius: 30, dark: 100
       light.shape { |row| light.circle((row - 1).clamp(0, 159)) }
       game_loop do
-        light.radius.store!(light.radius + 1) if light.radius < 50
+        light.radius = light.radius + 1 if light.radius < 50
       end
     end
   end

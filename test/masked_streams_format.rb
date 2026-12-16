@@ -31,7 +31,7 @@ module MaskedStreams
       odd_bytes = block.list(:odd_bytes, capacity: MOST_STREAM_BYTES, width: :byte)
 
       block.emit_wrong_format_fault if block.setting(:limit) > MOST_BYTES
-      at.store!(block.from)
+      at.write_value(block.from)
       MaskedStreams.emit_stream(block, at, even_bytes, evens, ends: true)
       MaskedStreams.emit_stream(block, at, odd_bytes, odds, ends: true)
       block.expect_size(evens * 2)
@@ -62,7 +62,7 @@ module MaskedStreams
       even_bytes = block.list(:fixed_even_bytes, capacity: BYTES, width: :byte)
       odd_bytes = block.list(:fixed_odd_bytes, capacity: BYTES, width: :byte)
 
-      at.store!(block.from)
+      at.write_value(block.from)
       MaskedStreams.emit_stream(block, at, even_bytes, evens, ends: false, groups: GROUPS)
       MaskedStreams.emit_stream(block, at, odd_bytes, odds, ends: false, groups: GROUPS)
       block.expect_size(BYTES * 2)
@@ -77,16 +77,16 @@ module MaskedStreams
     mask = block.variable(:mask)
     last = block.variable(:last)
     ended = block.variable(:ended)
-    count.store!(0)
-    ended.store!(0)
+    count.write_value(0)
+    ended.write_value(0)
     stop = ends ? (count * 2 >= block.setting(:limit)) | (ended == 1) : nil
     block.repeat(groups, stop_when: stop) do
-      mask.store!(block.byte(at))
-      at.increase!(1)
+      mask.write_value(block.byte(at))
+      at.write_increase(1)
       if ends
         if mask == END_MASK && block.byte(at) == END_SECOND_BYTE
-          at.increase!(END_SKIP)
-          ended.store!(1)
+          at.write_increase(END_SKIP)
+          ended.write_value(1)
         else
           emit_group(block, at, bytes, count, mask, last)
         end
@@ -97,15 +97,15 @@ module MaskedStreams
   end
 
   def self.emit_group(block, at, bytes, count, mask, last)
-    last.store!(0)
+    last.write_value(0)
     block.repeat(GROUP_BYTES) do
       if (mask & TOP_BIT) != 0
-        last.store!(block.byte(at))
-        at.increase!(1)
+        last.write_value(block.byte(at))
+        at.write_increase(1)
       end
       bytes[count] = last
-      count.increase!(1)
-      mask.store!(mask << 1)
+      count.write_increase(1)
+      mask.write_value(mask << 1)
     end
   end
 end

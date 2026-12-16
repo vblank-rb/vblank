@@ -109,8 +109,8 @@ module VBlank
       # * `front:` - `:highest` (the default) or `:lowest`: which number is in front.
       # * `take_turns:` - `false` (the default), or `true` or `:first` to put the first one named in
       #   front on the first frame shown, or `:last` for the last one named.
-      # * `by:` - with `take_turns:`, a number of the game's own (`frames_since_power_on`, a count it
-      #   keeps). Where it is odd the order is the first one named in front (`:first`, or with `:last`
+      # * `by:` - with `take_turns:`, a number of the game's own that it reads (`frames_since_power_on`, a field of a
+      #   sprite). Where it is odd the order is the first one named in front (`:first`, or with `:last`
       #   the last one named), and where even the other way round. Without it the order turns round
       #   once a pass, starting from the first pass.
       def draw_in_order(*things, front: nil, take_turns: false, by: nil, &key)

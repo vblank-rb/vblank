@@ -170,7 +170,7 @@ module VBlank
             record_if(each_room.freed_and_holding(at)) do
               each_room.let_go_of_fields!(at)
               each_room.made_on[at] = ObjectRoom::PASS_HOLDING_NOTHING
-              again.store!(1)
+              again.write_value(1)
             end
           end
         end
@@ -179,17 +179,17 @@ module VBlank
       # +loop_found+ set to the number of the loop of classes that holds slots of the room, counting
       # from one, or to nought where none does.
       def find_loop!(loop_found)
-        loop_found.store!(0)
+        loop_found.write_value(0)
         subtract_field_holders!
         mark_reachable_objects!
         unreached = @builder.object_step_variable(:unreached)
-        unreached.store!(0)
+        unreached.write_value(0)
         each_slot([@room]) do |room, at|
-          record_if((room.holders[at] <= 0) & (room.made_on[at] != PASS_OF_REACHABLE) & !room.touched_this_pass(at)) { unreached.store!(1) }
+          record_if((room.holders[at] <= 0) & (room.made_on[at] != PASS_OF_REACHABLE) & !room.touched_this_pass(at)) { unreached.write_value(1) }
         end
         @cycles.each_with_index.reverse_each do |cycle, number|
           each_slot(cycle.rooms) do |room, at|
-            record_if((unreached == 1) & (room.made_on[at] > ObjectRoom::PASS_HOLDING_NOTHING)) { loop_found.store!(number + 1) }
+            record_if((unreached == 1) & (room.made_on[at] > ObjectRoom::PASS_HOLDING_NOTHING)) { loop_found.write_value(number + 1) }
           end
         end
       end
@@ -212,7 +212,7 @@ module VBlank
               room.held_rooms_by_field.each_key do |name|
                 room.each_held_slot(name, at, reads_once: true) { |held_in, slot| held_in.holders[slot] = 1 }
               end
-              again.store!(1)
+              again.write_value(1)
             end
           end
         end
@@ -222,9 +222,9 @@ module VBlank
       # each slot of +rooms+ and once more.
       def rounds(rooms)
         again = @builder.object_step_variable(:again)
-        again.store!(1)
+        again.write_value(1)
         @builder.repeat(rooms.sum(&:capacity) + 1, stop_when: again == 0) do
-          again.store!(0)
+          again.write_value(0)
           yield again
         end
       end

@@ -336,7 +336,7 @@ module VBlank
 
         node.shown_size = console.screen_size
         @shown_screen ||= var(IR::Nodes::Program::SHOWN_SCREEN_VARIABLE, 0)
-        @shown_screen.store!(IR::Nodes::Program.shown_screen_number(*console.screen_size))
+        @shown_screen.write_value(IR::Nodes::Program.shown_screen_number(*console.screen_size))
       end
 
       # A screen of +size+ is refused where pixels +pixel_size+ across cannot fill it whole.

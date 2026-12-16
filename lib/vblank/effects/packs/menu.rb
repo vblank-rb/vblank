@@ -345,21 +345,21 @@ module VBlank
         # neither button is down, so the next tap moves at once however long you held
         # the last one.
         def menu_move(items, pick, wait, moved, repeat_every)
-          moved.store! 0
+          moved.write_value 0
           if held(:up) || held(:down)
             if wait == 0
-              wait.store! repeat_every
-              moved.store! 1
+              wait.write_value repeat_every
+              moved.write_value 1
               if held(:down)
                 menu_step(items, pick, 1)
               else
                 menu_step(items, pick, -1)
               end
             else
-              wait.decrease! 1
+              wait.write_decrease 1
             end
           else
-            wait.store! 0
+            wait.write_value 0
           end
         end
 
@@ -388,7 +388,7 @@ module VBlank
           items.each_index do |i|
             next if items[i].enabled
 
-            pick.store! menu_next_pickable(items, i, direction) if pick == i
+            pick.write_value menu_next_pickable(items, i, direction) if pick == i
           end
         end
 
@@ -396,11 +396,11 @@ module VBlank
         def menu_wrap(items, pick, direction)
           last = items.length - 1
           if direction.positive?
-            pick.increase! 1
-            pick.store! 0 if pick > last
+            pick.write_increase 1
+            pick.write_value 0 if pick > last
           else
-            pick.decrease! 1
-            pick.store! last if pick < 0
+            pick.write_decrease 1
+            pick.write_value last if pick < 0
           end
         end
 

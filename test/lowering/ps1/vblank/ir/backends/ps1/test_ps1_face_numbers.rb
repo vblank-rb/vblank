@@ -42,7 +42,7 @@ class TestPS1FaceNumbers < Minitest::Test
       end
       clock.on_tick { total += 1 }
       game_loop do
-        spin.store!(spins[frame % turns.length])
+        spin = spins[frame % turns.length]
         eye.turn :left, by: spin
         clear_screen :black
         call :a
@@ -50,7 +50,7 @@ class TestPS1FaceNumbers < Minitest::Test
         call :b
         call mode
         many.each { |n| total += n }
-        k.store!((frame % 4) + 1)
+        k = (frame % 4) + 1
         frame += 1
       end
     end

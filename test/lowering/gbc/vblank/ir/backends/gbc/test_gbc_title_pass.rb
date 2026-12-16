@@ -21,27 +21,27 @@ class TestGBCTitlePass < Minitest::Test
       image :"eye#{p}", width: 8, height: 8, colors: [:transparent, :black, :yellow], places: Array.new(64) { |i| 1 + ((i * (p + 1)) % 2) }
       :"eye#{p}"
     end
-    [[:bounce, poses, 4, TestGBCTitlePass::BOUNCE], [:blink, eyes, 3, TestGBCTitlePass::BLINK]].each do |name, pictures, count, steps|
+    step_at = [0, 0]
+    frames_left = [TestGBCTitlePass::BOUNCE.first.last, TestGBCTitlePass::BLINK.first.last]
+    [[:bounce, poses, 4, TestGBCTitlePass::BOUNCE], [:blink, eyes, 3, TestGBCTitlePass::BLINK]].each_with_index do |(name, pictures, count, steps), which|
       sprites = (0...count).map { |n| sprite :"#{name}#{n}", at: [16 + (n * 10), 40], facing: pictures.to_h { |p| [p, p] } }
       step_poses = table :"#{name}_poses", steps.map(&:first)
       step_frames = table :"#{name}_frames", steps.map(&:last)
       rows = table :"#{name}_rows", pictures.each_index.map { |p| 40 + (p * 3) }
-      step = var :"#{name}_step", 0
-      left = var :"#{name}_left", steps.first.last
       func(:"step_#{name}") do
-        pose = step_poses[step]
+        pose = step_poses[step_at[which]]
         sprites.each do |each|
           each.face pictures, showing: pose
           each.y = rows[pose]
         end
-        left.decrease! 1
-        if left == 0
-          if step == steps.length - 1
-            step.store! 0
+        frames_left[which] -= 1
+        if frames_left[which] == 0
+          if step_at[which] == steps.length - 1
+            step_at[which] = 0
           else
-            step.increase! 1
+            step_at[which] += 1
           end
-          left.store! step_frames[step]
+          frames_left[which] = step_frames[step_at[which]]
         end
       end
     end

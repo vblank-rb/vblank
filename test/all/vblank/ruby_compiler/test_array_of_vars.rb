@@ -27,7 +27,7 @@ class TestArrayOfVars < Minitest::Test
     run = played(3) do
       screen :bitmap
       vars = Array.new(200) { |n| var :"x#{n}", n }
-      game_loop { vars.each { |each| each.increase!(2) } }
+      game_loop { vars.each_index { |at| vars[at] += 2 } }
     end
 
     assert_equal 6, run[:x0], "two a pass for three passes"

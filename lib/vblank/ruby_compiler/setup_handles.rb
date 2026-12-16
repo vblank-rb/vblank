@@ -69,7 +69,7 @@ module VBlank
         held = handle.public_send(name.to_s.delete_suffix("=").to_sym) # rubocop:disable VBlank/ReachAround -- the reader a library line writes through
         raise NoMethodError, "undefined method '#{name}' for #{handle.class}" unless held.is_a?(DSL::Value) && held.handle?
 
-        held.store!(given)
+        held.write_value(given)
         given
       end
 

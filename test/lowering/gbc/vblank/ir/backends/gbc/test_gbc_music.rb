@@ -53,7 +53,7 @@ class TestGBCMusic < Minitest::Test
     program = long_songs do |tick|
       play_song :tune1
       game_loop do
-        tick.increase! 1
+        tick += 1
         play_song :tune2 if tick == 20
       end
     end
@@ -73,7 +73,7 @@ class TestGBCMusic < Minitest::Test
         voice(:lead) { |v| PITCHES.first(4).each { |pitch| v.note pitch, :sixteenth } }
       end
       play_song :short
-      game_loop { tick.increase! 1 }
+      game_loop { tick += 1 }
     end
 
     assert_operator voice_entries(program, 40), :>=, 9
@@ -84,7 +84,7 @@ class TestGBCMusic < Minitest::Test
   def test_a_song_kept_in_a_bank_starts_on_the_frame_it_is_named
     program = long_songs do |tick|
       game_loop do
-        tick.increase! 1
+        tick += 1
         play_song :tune1, this_frame: true if tick == 5
       end
     end
@@ -101,7 +101,7 @@ class TestGBCMusic < Minitest::Test
       sfx = sound_effects :sfx, { zap: zap }
       play_song :tune0
       game_loop do
-        tick.increase! 1
+        tick += 1
         sfx.play :zap if tick == 10
       end
     end
@@ -136,7 +136,7 @@ class TestGBCMusic < Minitest::Test
       end
       tick = var :tick, 0
       game_loop do
-        tick.increase! 1
+        tick += 1
         instance_exec(sfx, tick, &loop_body)
       end
     end
@@ -255,7 +255,7 @@ class TestGBCMusic < Minitest::Test
       sfx = sound_effects :sfx, effects
       tick = var :tick, 0
       game_loop do
-        tick.increase! 1
+        tick += 1
         if mask.zero?
           sfx.play effect if tick == 100_000
         elsif (tick & mask) == 1

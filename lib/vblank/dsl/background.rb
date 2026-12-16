@@ -884,7 +884,7 @@ module VBlank
         if fixed
           write_affine_var(angle_var, fixed % 360, declaring)
         else
-          self.angle = degrees
+          angle.write_value(degrees)
           wrap_angle
         end
         record_affine_write
@@ -932,6 +932,19 @@ module VBlank
       def angle
         angle_var, = affine_vars
         Value.new(@builder, Build.var_ref(angle_var), name: angle_var)
+      end
+
+      # `world.angle = 90` is `world.rotate! 90`: the plain Ruby way to give the heading, wrapped
+      # the same.
+      def angle=(degrees)
+        rotate!(degrees)
+        degrees
+      end
+
+      # `world.scale = 2.0` is `world.scale 2.0`: the plain Ruby way to give the size.
+      def scale=(size)
+        scale(size)
+        size
       end
 
       # The size variable as a fraction-carrying handle, the same way a sprite's does.
@@ -1361,8 +1374,8 @@ module VBlank
       # A turn past 359 or below 0 wraps around, same as a sprite's #face_angle — see
       # HardwareSprite#wrap_angle, whose exact steps this mirrors.
       def wrap_angle
-        self.angle = angle - (angle / 360 * 360)
-        self.angle += 360 if angle < 0
+        angle.write_value(angle - (angle / 360 * 360))
+        angle.write_increase(360) if angle < 0
       end
 
       # Write this frame's angle/scale to the display — recorded at the call site, like

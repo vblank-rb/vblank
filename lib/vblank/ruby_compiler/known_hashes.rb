@@ -287,9 +287,7 @@ module VBlank
                          why: "In Ruby this write replaces the entry of the Hash and leaves the " \
                               "field as it was. The console cannot keep an entry that is " \
                               "sometimes a handle and sometimes a value.",
-                         fix: "To change the field, call a method on what the Hash holds: " \
-                              "`hash[:left].store!(value)`, `.increase!(by)` or " \
-                              "`.decrease!(by)`. " \
+                         fix: "To change the field, write the change where the field is kept, not at the Hash entry. " \
                               "To only read it, leave the Hash unwritten.")
       end
 
@@ -348,6 +346,8 @@ module VBlank
       def hash_items(node, hash, name)
         refuse_gained_keys!(node, hash, "`#{name}`")
         return changed_hash_values(node, hash) if name == :values && hash_changed?(hash)
+        # A Hash the walk made changes as the walk writes it, so what it holds is asked each time.
+        return yield.freeze if hash_made_in_walk?(hash)
 
         ((@builder.hash_items[hash] ||= {})[name] ||= yield.freeze)
       end
@@ -479,10 +479,10 @@ module VBlank
         return hash.size if optional.empty?
 
         size = @builder.hidden_variable(:copy)
-        size.store!((hash.keys - optional).size)
+        size.write_value((hash.keys - optional).size)
         optional.each do |key|
           truth(present_flag(node, hash, key)).open_branch
-          size.store!(size + 1)
+          size.write_value(size + 1)
           @builder.close_branch
         end
         size
@@ -926,9 +926,9 @@ module VBlank
         return key if keys.first.zero? && below && below <= keys.size + 1
 
         at = @builder.hidden_variable(:copy)
-        at.store!(keys.first.zero? ? key : key - keys.first)
+        at.write_value(keys.first.zero? ? key : key - keys.first)
         ((at < 0) | (at >= keys.size)).open_branch # rubocop:disable Style/NumericPredicate -- the game's test
-        at.store!(keys.size)
+        at.write_value(keys.size)
         @builder.close_branch
         at
       end
@@ -936,9 +936,9 @@ module VBlank
       # The slot of a flag among +keys+, true and false.
       def flag_slot(keys, key)
         at = @builder.hidden_variable(:copy)
-        at.store!(keys.index(false) || keys.size)
+        at.write_value(keys.index(false) || keys.size)
         truth(key).open_branch
-        at.store!(keys.index(true) || keys.size)
+        at.write_value(keys.index(true) || keys.size)
         @builder.close_branch
         at
       end
@@ -947,9 +947,9 @@ module VBlank
       def searched_slot(node, keys, key)
         number = stepped_place(key.is_a?(Kinds::State) ? key.handle : key)
         at = @builder.hidden_variable(:copy)
-        at.store!(keys.size)
+        at.write_value(keys.size)
         if keys.size > MOST_KEYS_TESTED
-          search_table(node, keys, number) { |each| at.store!(each) }
+          search_table(node, keys, number) { |each| at.write_value(each) }
         else
           keys.each_with_index { |each, slot| slot_where(number == key_number(node, each), at, slot) }
         end
@@ -989,7 +989,7 @@ module VBlank
 
       def slot_where(test, at, slot)
         test.open_branch
-        at.store!(slot)
+        at.write_value(slot)
         @builder.close_branch
       end
     end

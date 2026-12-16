@@ -221,7 +221,8 @@ class TestIRGuardrailOrphanedCondition < Minitest::Test
     VBlank.build("GUARD", console: :gba, code: "BGRD", maker: "01", out: StringIO.new, err: err) do
       screen :bitmap
       x = var :x, 5
-      game_loop { store! :y, 1 if x > 3 }
+      y = var :y, 0
+      game_loop { y = 1 if x > 3 }
     end
 
     refute_match(/never used to branch/, err.string)

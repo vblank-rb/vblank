@@ -123,7 +123,7 @@ class TestSNESOnChip < Minitest::Test
     b.instance_eval do
       total = var :total, 0
       func :heavy, on_chip: on_chip do
-        repeat(500) { |i| total.store!(total + (i * 3) - (total >> 2)) }
+        repeat(500) { |i| total = total + (i * 3) - (total >> 2) }
       end
       game_loop { call :heavy }
     end
@@ -163,7 +163,7 @@ class TestSNESOnChip < Minitest::Test
       presses = var :presses, 0
       frames = var :frames, 0
       func :heavy, on_chip: true do
-        repeat(CHIP_TURNS) { |i| total.store!(total + (i * 3) - (total >> 2)) }
+        repeat(CHIP_TURNS) { |i| total = total + (i * 3) - (total >> 2) }
       end
       game_loop do
         call :heavy

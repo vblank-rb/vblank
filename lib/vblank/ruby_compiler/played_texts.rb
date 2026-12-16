@@ -65,7 +65,7 @@ module VBlank
       # The characters of +other+ added to +text+, as they are now.
       def append_text(text, other)
         count = @builder.hidden_variable(:copy)
-        count.store!(other.size)
+        count.write_value(other.size)
         from = other.room.list
         @builder.repeat(count) { |at| text.room.push(from[at]) }
         text.room.grow_by(other.most)
@@ -80,25 +80,25 @@ module VBlank
         rest = @builder.hidden_variable(:copy)
         digit = @builder.hidden_variable(:copy)
         first = @builder.hidden_variable(:copy)
-        rest.store!(number)
+        rest.write_value(number)
         (rest < 0).open_branch
         room.push(45)
         @builder.close_branch
-        first.store!(list.length)
+        first.write_value(list.length)
         # Division goes toward zero, so the first digit and the rest are taken as they are and made plain after.
-        digit.store!(rest)
-        rest.store!(rest / base)
-        digit.store!(digit - (rest * base))
+        digit.write_value(rest)
+        rest.write_value(rest / base)
+        digit.write_value(digit - (rest * base))
         (digit < 0).open_branch
-        digit.store!(digit * -1)
+        digit.write_value(digit * -1)
         @builder.close_branch
         (rest < 0).open_branch
-        rest.store!(rest * -1)
+        rest.write_value(rest * -1)
         @builder.close_branch
         push_digit(room, digit, base, upper)
         @builder.repeat(most - 1, stop_when: rest == 0) do
-          digit.store!(rest % base)
-          rest.store!(rest / base)
+          digit.write_value(rest % base)
+          rest.write_value(rest / base)
           push_digit(room, digit, base, upper)
         end
         turn_round(list, first)
@@ -108,7 +108,7 @@ module VBlank
       def push_digit(room, digit, base, upper)
         if base > 10
           (digit >= 10).open_branch
-          digit.store!(digit + (upper ? 7 : 39))
+          digit.write_value(digit + (upper ? 7 : 39))
           @builder.close_branch
         end
         room.push(digit + 48)
@@ -119,10 +119,10 @@ module VBlank
         last = @builder.hidden_variable(:copy)
         half = @builder.hidden_variable(:copy)
         held = @builder.hidden_variable(:copy)
-        last.store!(list.length - 1)
-        half.store!((last - first + 1) / 2)
+        last.write_value(list.length - 1)
+        half.write_value((last - first + 1) / 2)
         @builder.repeat(half) do |at|
-          held.store!(list[first + at])
+          held.write_value(list[first + at])
           list[first + at] = list[last - at]
           list[last - at] = held
         end
@@ -226,12 +226,12 @@ module VBlank
       # holds now, so its letters are read only where its size is theirs.
       def text_has_letters(text, letters)
         same = @builder.hidden_variable(:copy)
-        same.store!(0)
+        same.write_value(0)
         (text.size == letters.size).open_branch
-        same.store!(1)
+        same.write_value(1)
         letters.each_with_index do |letter, at|
           (text.room.list[at] != letter).open_branch
-          same.store!(0)
+          same.write_value(0)
           @builder.close_branch
         end
         @builder.close_branch
@@ -243,14 +243,14 @@ module VBlank
         low, shift = name == :upcase ? [97, -32] : [65, 32]
         made = make_played_text(node, [])
         count = @builder.hidden_variable(:copy)
-        count.store!(text.size)
+        count.write_value(text.size)
         list = text.room.list
         letter = @builder.hidden_variable(:copy)
         @builder.repeat(count) do |at|
-          letter.store!(list[at])
+          letter.write_value(list[at])
           (letter >= low).open_branch
           (letter <= low + 25).open_branch
-          letter.store!(letter + shift)
+          letter.write_value(letter + shift)
           @builder.close_branch
           @builder.close_branch
           made.room.push(letter)
@@ -270,11 +270,11 @@ module VBlank
         room = made.room
         total = @builder.hidden_variable(:copy)
         before = @builder.hidden_variable(:copy)
-        total.store!(width - text.size)
+        total.write_value(width - text.size)
         (total < 0).open_branch
-        total.store!(0)
+        total.write_value(0)
         @builder.close_branch
-        before.store!(case name when :ljust then 0 when :rjust then total else total / 2 end)
+        before.write_value(case name when :ljust then 0 when :rjust then total else total / 2 end)
         @builder.repeat(before) { room.push(pad.ord) }
         append_text(made, text)
         @builder.repeat(total - before) { room.push(pad.ord) }
@@ -288,34 +288,34 @@ module VBlank
         list = text.room.list
         v = Array.new(8) { @builder.hidden_variable(:copy) }
         state, now, result, sign, letter, digit, is_digit, used = v
-        [state, result, used].each { |each| each.store!(0) }
-        sign.store!(1)
+        [state, result, used].each { |each| each.write_value(0) }
+        sign.write_value(1)
         count = @builder.hidden_variable(:copy)
-        count.store!(text.size)
+        count.write_value(text.size)
         @builder.repeat(count) do |at|
-          letter.store!(list[at])
-          digit.store!(letter - 48)
-          now.store!(state)
-          is_digit.store!(0)
-          branch_of((digit >= 0), (digit <= 9)) { is_digit.store!(1) }
+          letter.write_value(list[at])
+          digit.write_value(letter - 48)
+          now.write_value(state)
+          is_digit.write_value(0)
+          branch_of((digit >= 0), (digit <= 9)) { is_digit.write_value(1) }
           # `now` is where the text was before this letter: 0 before anything, 1 after a sign, 2 in the digits, 3 after a
           # `_` between digits, 4 ended.
           branch_of(is_digit == 1, now != 4) do
-            result.store!((result * 10) + digit)
-            state.store!(2)
+            result.write_value((result * 10) + digit)
+            state.write_value(2)
           end
           branch_of(is_digit == 0, now == 2) do
-            branch_of(letter == 95) { state.store!(3) }
-            branch_of(letter != 95) { state.store!(4) }
+            branch_of(letter == 95) { state.write_value(3) }
+            branch_of(letter != 95) { state.write_value(4) }
           end
-          branch_of(is_digit == 0, now != 2, now != 0, now != 4) { state.store!(4) }
+          branch_of(is_digit == 0, now != 2, now != 0, now != 4) { state.write_value(4) }
           branch_of(is_digit == 0, now == 0) do
-            used.store!(0)
-            branch_of(letter == 45) { sign.store!(-1); state.store!(1); used.store!(1) }
-            branch_of(letter == 43) { state.store!(1); used.store!(1) }
-            branch_of(letter == 32) { used.store!(1) }
-            branch_of(letter >= 9, letter <= 13) { used.store!(1) }
-            branch_of(used == 0) { state.store!(4) }
+            used.write_value(0)
+            branch_of(letter == 45) { sign.write_value(-1); state.write_value(1); used.write_value(1) }
+            branch_of(letter == 43) { state.write_value(1); used.write_value(1) }
+            branch_of(letter == 32) { used.write_value(1) }
+            branch_of(letter >= 9, letter <= 13) { used.write_value(1) }
+            branch_of(used == 0) { state.write_value(4) }
           end
         end
         result * sign
@@ -333,8 +333,8 @@ module VBlank
       def byte_at(node, text, at)
         at = settled(at, node)
         index = @builder.hidden_variable(:copy)
-        index.store!(at)
-        branch_of(index < 0) { index.store!(index + text.size) }
+        index.write_value(at)
+        branch_of(index < 0) { index.write_value(index + text.size) }
         branch_of(index < 0) { @builder.record_stop("#{place(node)}: `getbyte` of a place before the start of the text, which Ruby answers with nil") }
         branch_of(index >= text.size) { @builder.record_stop("#{place(node)}: `getbyte` of a place past the end of the text, which Ruby answers with nil") }
         text.room.list[index]
@@ -344,10 +344,10 @@ module VBlank
       def byte_sum(text)
         list = text.room.list
         total = @builder.hidden_variable(:copy)
-        total.store!(0)
+        total.write_value(0)
         count = @builder.hidden_variable(:copy)
-        count.store!(text.size)
-        @builder.repeat(count) { |at| total.store!(total + list[at]) }
+        count.write_value(text.size)
+        @builder.repeat(count) { |at| total.write_value(total + list[at]) }
         total & 0xFFFF
       end
 
@@ -461,24 +461,24 @@ module VBlank
         room = made.room
         list = text.room.list
         total = @builder.hidden_variable(:copy)
-        total.store!(width - text.size)
-        branch_of(total < 0) { total.store!(0) }
+        total.write_value(width - text.size)
+        branch_of(total < 0) { total.write_value(0) }
         if flags.include?("-")
           append_text(made, text)
           @builder.repeat(total) { room.push(32) }
         elsif flags.include?("0") && numeric
           head = @builder.hidden_variable(:copy)
-          head.store!(0)
+          head.write_value(0)
           branch_of(text.size > 0) do
             letter = list[0]
-            branch_of(letter == 45) { head.store!(1) }
-            branch_of(letter == 43) { head.store!(1) }
-            branch_of(letter == 32) { head.store!(1) }
+            branch_of(letter == 45) { head.write_value(1) }
+            branch_of(letter == 43) { head.write_value(1) }
+            branch_of(letter == 32) { head.write_value(1) }
           end
           @builder.repeat(head) { |at| room.push(list[at]) }
           @builder.repeat(total) { room.push(48) }
           count = @builder.hidden_variable(:copy)
-          count.store!(text.size - head)
+          count.write_value(text.size - head)
           @builder.repeat(count) { |at| room.push(list[head + at]) }
           room.grow_by(text.most)
         else

@@ -54,8 +54,8 @@ module PlacedFadeAcrossScenesGames
       end
       game_loop do
         turn += 1
-        mode.store!(1) if turn == CHANGES_ON
-        mode.store!(0) if back_on && turn == back_on
+        mode = 1 if turn == CHANGES_ON
+        mode = 0 if back_on && turn == back_on
         call({ 0 => :title, 1 => :playing }, number: :mode)
       end
     end.program(console: :gba)

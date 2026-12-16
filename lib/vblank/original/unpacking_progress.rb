@@ -42,7 +42,7 @@ module VBlank
             @maker.draw_text "UNPACKING", :center, top - 16, :white
             @maker.fill_rect SIDE, top, across, HEIGHT, EMPTY
             @maker.draw_rect_at SIDE, top, shown, HEIGHT, FILLED
-            @painted_width.store!(shown)
+            @painted_width.write_value(shown)
           end
         end
       end

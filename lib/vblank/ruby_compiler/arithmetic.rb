@@ -235,11 +235,11 @@ module VBlank
 
         found = builder.hidden_variable(:copy)
         absent = builder.hidden_variable(:copy)
-        found.store!(0)
-        absent.store!(1)
+        found.write_value(0)
+        absent.write_value(1)
         mixed.number_test.open_branch
-        found.store!(one.is_a?(Kinds::Mixed) ? order(builder, mixed.number, plain) : order(builder, plain, mixed.number))
-        absent.store!(0)
+        found.write_value(one.is_a?(Kinds::Mixed) ? order(builder, mixed.number, plain) : order(builder, plain, mixed.number))
+        absent.write_value(0)
         builder.close_branch
         Kinds::OrNil.new(:number, found, absent: absent)
       end
@@ -336,11 +336,11 @@ module VBlank
       # whether it is nil (Kinds::OrNil).
       def nonzero(builder, number)
         kept = builder.hidden_variable(:copy, like: number)
-        kept.store!(number)
+        kept.write_value(number)
         absent = builder.hidden_variable(:copy)
-        absent.store!(0)
+        absent.write_value(0)
         (number == 0).open_branch # rubocop:disable Style/NumericPredicate -- the game's test
-        absent.store!(1)
+        absent.write_value(1)
         builder.close_branch
         Kinds::OrNil.new(number.fraction? ? :fraction : :number, kept, absent: absent)
       end
@@ -358,14 +358,14 @@ module VBlank
       def bit_length(builder, number)
         left = builder.hidden_variable(:copy)
         count = builder.hidden_variable(:copy)
-        left.store!(number)
+        left.write_value(number)
         (number < 0).open_branch # rubocop:disable Style/NumericPredicate -- the game's test
-        left.store!(~number)
+        left.write_value(~number)
         builder.close_branch
-        count.store!(0)
+        count.write_value(0)
         builder.repeat(32, stop_when: left == 0) do
-          count.store!(count + 1)
-          left.store!(left >> 1)
+          count.write_value(count + 1)
+          left.write_value(left >> 1)
         end
         count
       end
@@ -394,14 +394,14 @@ module VBlank
         root = builder.hidden_variable(:copy)
         bit = builder.hidden_variable(:copy)
         trial = builder.hidden_variable(:copy)
-        root.store!(0)
-        bit.store!(1 << 15)
+        root.write_value(0)
+        bit.write_value(1 << 15)
         builder.repeat(16) do
-          trial.store!(root + bit)
+          trial.write_value(root + bit)
           (trial <= (number / trial)).open_branch
-          root.store!(trial)
+          root.write_value(trial)
           builder.close_branch
-          bit.store!(bit >> 1)
+          bit.write_value(bit >> 1)
         end
         root
       end
@@ -416,12 +416,12 @@ module VBlank
         larger = builder.hidden_variable(:copy)
         smaller = builder.hidden_variable(:copy)
         rest = builder.hidden_variable(:copy)
-        larger.store!(number.abs)
-        smaller.store!(other.abs)
+        larger.write_value(number.abs)
+        smaller.write_value(other.abs)
         builder.repeat(MOST_GCD_ROUNDS, stop_when: smaller == 0) do
-          rest.store!(larger % smaller)
-          larger.store!(smaller)
-          smaller.store!(rest)
+          rest.write_value(larger % smaller)
+          larger.write_value(smaller)
+          smaller.write_value(rest)
         end
         larger
       end
@@ -431,9 +431,9 @@ module VBlank
       def lcm(builder, number, other)
         divisor = gcd(builder, number, other)
         least = builder.hidden_variable(:copy)
-        least.store!(0)
+        least.write_value(0)
         (divisor != 0).open_branch # rubocop:disable Style/NumericPredicate -- the game's test
-        least.store!((number.abs / divisor) * other.abs)
+        least.write_value((number.abs / divisor) * other.abs)
         builder.close_branch
         least
       end

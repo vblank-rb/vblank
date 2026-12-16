@@ -361,7 +361,7 @@ class TestSNESPicture < Minitest::Test
         background :logo, tiles: :field_tiles, map: Array.new(32) { "b" * 32 }
       end
       game_loop do
-        tick.increase! 1
+        tick += 1
         state = 1 if tick == 8
         call({ 0 => :play, 1 => :title }, number: :state)
       end

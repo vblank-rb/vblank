@@ -1585,7 +1585,7 @@ module VBlank
       # report points the author.
       def copy_of_shared_variable(start, object, name)
         make = lambda do
-          @builder.handed_copy_variable(like: start).tap { |copy| @builder.record_at_boot { copy.store!(start) } }
+          @builder.handed_copy_variable(like: start).tap { |copy| @builder.record_at_boot { copy.write_value(start) } }
         end
         handed_at = line_handing_field(object, name)
         handed_at ? @builder.at_source(handed_at, &make) : make.call
@@ -2537,7 +2537,7 @@ module VBlank
         steps.chunk_while { |one, other| !marks_differ?(one.first, other.first) }.map(&:last).each do |mark, number|
           next if number == before
 
-          @builder.record_at(mark) { variable.handle.store!(number) }
+          @builder.record_at(mark) { variable.handle.write_value(number) }
           before = number
         end
       end
@@ -2600,7 +2600,7 @@ module VBlank
         sets.each_cons(2) do |before, after|
           next unless marks_differ?(before.mark, after.mark)
 
-          @builder.record_at(after.mark) { variable.handle.store!(after.number) }
+          @builder.record_at(after.mark) { variable.handle.write_value(after.number) }
         end
       end
 

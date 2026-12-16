@@ -402,9 +402,9 @@ module VBlank
         digits.times do |i|
           place = 10**(digits - 1 - i)
           leading = place != 1 && !leading_zeros
-          store!(DIGIT_SHOWN, leading ? digit_or_blank(source, place, blank_index) : digit_at(source, place))
-          store!(DIGIT_COLUMN, halved ? (x + (i * cell)) / 2 : x + (i * cell))
-          store!(DIGIT_ROW, y)
+          write_value(DIGIT_SHOWN, leading ? digit_or_blank(source, place, blank_index) : digit_at(source, place))
+          write_value(DIGIT_COLUMN, halved ? (x + (i * cell)) / 2 : x + (i * cell))
+          write_value(DIGIT_ROW, y)
           call routine
         end
         nil

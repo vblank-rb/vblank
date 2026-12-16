@@ -1116,7 +1116,7 @@ module VBlank
       #
       # ```ruby
       # enemies.each { |e| nearest = e.index if e.x < best_x }
-      # enemies.field_ref(:hp, nearest).decrease! 1
+      # enemies.field_ref(:hp, nearest).write_decrease 1
       # ```
       def field_ref(field, index)
         field_ref_at_node(field, index.is_a?(Integer) ? IR::Build.int(index) : index.node)
@@ -1576,8 +1576,8 @@ module VBlank
         def clamp_to_screen
           hit_x, hit_y, hit_w, hit_h = require_box!
           width, height = collision_builder.console.screen_size
-          field(:x).store!(field(:x).clamp(-hit_x, width - hit_x - hit_w))
-          field(:y).store!(field(:y).clamp(-hit_y, height - hit_y - hit_h))
+          field(:x).write_value(field(:x).clamp(-hit_x, width - hit_x - hit_w))
+          field(:y).write_value(field(:y).clamp(-hit_y, height - hit_y - hit_h))
           self
         end
 
@@ -1589,11 +1589,11 @@ module VBlank
           var = field(axis)
           cells = @pool.solid_cells
           if cells.nil?
-            var.increase! delta
+            var.write_increase delta
           else
             target_x = axis == :x ? field(:x) + delta : field(:x)
             target_y = axis == :y ? field(:y) + delta : field(:y)
-            var.increase! delta if emit_tile_check(cells, target_x, target_y)
+            var.write_increase delta if emit_tile_check(cells, target_x, target_y)
           end
         end
 
@@ -1604,8 +1604,8 @@ module VBlank
           hit_x, hit_y, hit_w, hit_h = require_box!
           builder = @pool.builder
           routine = builder.tile_collision_routine(cells, hit_x, hit_y, hit_w, hit_h)
-          builder.store!(routine.x, Value.node_for(target_x))
-          builder.store!(routine.y, Value.node_for(target_y))
+          builder.write_value(routine.x, Value.node_for(target_x))
+          builder.write_value(routine.y, Value.node_for(target_y))
           builder.call(routine.name)
           Value.new(builder, IR::Build.var_ref(routine.clear), name: routine.clear) == 1
         end

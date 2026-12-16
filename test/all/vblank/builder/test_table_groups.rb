@@ -27,14 +27,18 @@ class TestTableGroups < Minitest::Test
       levels = table_groups :levels, { 0 => %i[forest sky], 1 => %i[cave sky] }
       at = var :level, level
       passes = var :passes, 0
-      seen = reads.to_h { |name| [name, var(:"seen_#{name}", 0)] }
+      seen_forest = var :seen_forest, 0
+      seen_cave = var :seen_cave, 0
+      seen_sky = var :seen_sky, 0
       kept = var :kept, 0
       map = list :map, capacity: 6, width: :half
       game_loop do
-        passes.increase!(1)
+        passes += 1
         levels.load at
-        seen.each { |name, number| number.store!(tables.fetch(name)[passes]) }
-        kept.store!(always[passes])
+        seen_forest = forest[passes] if reads.include?(:forest)
+        seen_cave = cave[passes] if reads.include?(:cave)
+        seen_sky = sky[passes] if reads.include?(:sky)
+        kept = always[passes]
         map.copy_from(tables.fetch(reads.first), at: 0, count: 2)
         wait_vblank
       end

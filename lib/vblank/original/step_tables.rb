@@ -79,7 +79,7 @@ module VBlank
       def emit_step(routine, stores)
         container = @builder.statement_mark.container
         first_at = container.children.length
-        stores.each { |variable, value| variable.store!(value) }
+        stores.each { |variable, value| variable.write_value(value) }
         @builder.call(routine)
         @internals.emit_wait
         record_step(container, first_at, routine, stores)
@@ -122,7 +122,7 @@ module VBlank
         mark = @builder.statement_mark
         columns = run.variables.each_index.map { |column| table_column(run.steps.map { |step| step.row[column] }) }
         @builder.repeat(run.steps.length) do |row|
-          run.variables.zip(columns) { |variable, column| variable.store!(column.is_a?(Integer) ? column : column[row]) }
+          run.variables.zip(columns) { |variable, column| variable.write_value(column.is_a?(Integer) ? column : column[row]) }
           @builder.call(run.routine)
           @internals.emit_wait
         end

@@ -49,7 +49,7 @@ module ListLoopGames
       turns = var :turns, 0
       game_loop do
         repeat(count) do |part|
-          turns.increase!(1)
+          turns += 1
           lists.fetch(second)[part] = lists.fetch(first)[part] + 1
         end
       end

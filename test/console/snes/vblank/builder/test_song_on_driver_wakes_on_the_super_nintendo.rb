@@ -72,7 +72,7 @@ class TestSongOnDriverWakesOnTheSuperNintendo < Minitest::Test
       game_loop do
         music.play 0 if count.zero?
         list.play :chime if count % ASKED_EVERY == ASKED_ON
-        count.store! count + 1
+        count = count + 1
         wait_vblank
       end
     end

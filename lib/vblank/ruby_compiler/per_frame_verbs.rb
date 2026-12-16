@@ -2014,7 +2014,7 @@ module VBlank
         end
 
         @ruby_compiler_pass = var(reserve_free_variable_name(:object_room_pass), 0)
-        @ruby_compiler_pass_starts.each { |mark| record_at(mark) { @ruby_compiler_pass.increase!(1) } }
+        @ruby_compiler_pass_starts.each { |mark| record_at(mark) { @ruby_compiler_pass.write_increase(1) } }
         @ruby_compiler_pass
       end
 
@@ -2511,10 +2511,10 @@ module VBlank
       end
 
       def fill_made_name(made, names)
-        made.state.store!(state_number(MadeNameCalls::OTHER_NAME, made.place))
+        made.state.write_value(state_number(MadeNameCalls::OTHER_NAME, made.place))
         names.each do |digits, name|
           DSL::Condition.new(self, IR::Build.binop(:==, made.number.node, IR::Build.int(digits))).open_branch
-          made.state.store!(state_number(name, made.place))
+          made.state.write_value(state_number(name, made.place))
           close_branch
           @state_names.note(made.state.name, name)
         end

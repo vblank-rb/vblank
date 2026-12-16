@@ -18,7 +18,7 @@ class TestRubyFieldsKeptInPlace < Minitest::Test
       screen :bitmap
       counts = Array.new(VARIABLES) { |i| var :"count_#{i}", i }
       game_loop do
-        counts.each { |count| count.increase!(1) }
+        counts.each { |count| count.write_increase(1) }
         fill_rect 0, 0, 8, 8, :green
       end
     end

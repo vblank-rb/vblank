@@ -40,13 +40,13 @@ module VBlank
         room = @builder.made_arrays.make_room(record, [:number])
         room.empty
         rest = @builder.hidden_variable(:copy)
-        rest.store!(number)
+        rest.write_value(number)
         accept_item(node, room, rest)
         room.push(rest % 10, place(node), making: true)
-        rest.store!(rest / 10)
+        rest.write_value(rest / 10)
         @builder.repeat(MOST_DIGITS - 1, stop_when: rest == 0) do
           room.push(rest % 10, place(node), making: true)
-          rest.store!(rest / 10)
+          rest.write_value(rest / 10)
         end
         room
       end

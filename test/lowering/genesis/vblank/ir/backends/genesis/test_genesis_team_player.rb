@@ -15,8 +15,8 @@ class TestGenesisTeamPlayer < Minitest::Test
       steps = (1..players).map { |player| var(:"steps#{player}", 0) }
       connected = var :connected, 0
       game_loop do
-        steps.each.with_index(1) { |count, player| count.store!(count + 1) if held(:right, player: player) }
-        connected.store!(players_connected)
+        steps.each_index { |at| steps[at] += 1 if held(:right, player: at + 1) }
+        connected = players_connected
       end
     end
   end
@@ -133,8 +133,8 @@ class TestGenesisTeamPlayer < Minitest::Test
       xs = var :xs, 0
       ys = var :ys, 0
       game_loop do
-        xs.store!(xs + 1) if pressed(:x, player: 3)
-        ys.store!(ys + 1) if pressed(:y, player: 4)
+        xs = xs + 1 if pressed(:x, player: 3)
+        ys = ys + 1 if pressed(:y, player: 4)
       end
     end
     run = game_player.input_each_frame { |frame| frame.even? ? %i[p3_x p4_y] : [] }.run(game.program(console: :genesis), frames: 12)
@@ -169,7 +169,7 @@ class TestGenesisTeamPlayer < Minitest::Test
       enable_sound
       sample(:clip, pcm: CLIP, rate: 13_000).play(loop: true)
       connected = var :connected, 0
-      game_loop { connected.store!(players_connected) }
+      game_loop { connected = players_connected }
     end
     run.run(game.program(console: :genesis), frames: 240)
     left = run.sound_made.each_slice(2).map(&:first).last(SAMPLE_RATE * 3)

@@ -233,7 +233,7 @@ module PackBackgroundGames
         game_loop do
           world.draw_with(walks, showing: step)
           wait_vblank
-          step.store!(step + 1)
+          step = step + 1
         end
       else
         game_loop { wait_vblank }

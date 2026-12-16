@@ -29,7 +29,7 @@ class TestSNESListReads < Minitest::Test
   end
 
   def test_reading_an_item_takes_a_few_instructions
-    assert_keeps_a_frame_a_pass(looping { |_game, cells, at, seen| seen.store!(cells[at]) })
+    assert_keeps_a_frame_a_pass(looping { |_game, cells, at, seen| seen += cells[at] })
   end
 
   def test_writing_an_item_takes_a_few_instructions

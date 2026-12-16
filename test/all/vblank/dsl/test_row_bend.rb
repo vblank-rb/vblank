@@ -102,7 +102,7 @@ module RowBendGames
       across = var :across, 0
       water.scroll_each_row { |row| bend.call(row, across) }
       game_loop do
-        across.increase! 3
+        across += 3
         water.scroll_to across, 0
       end
     end

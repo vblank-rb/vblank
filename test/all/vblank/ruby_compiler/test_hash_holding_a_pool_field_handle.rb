@@ -33,11 +33,6 @@ class FieldHandleKeeper
 
   def write_in_kept(given) = @kept[:left] = given
 
-  def store_in_hash(slot, given)
-    guard = { left: @pool.field_ref(:dropped, slot) }
-    guard[:left].store!(given)
-  end
-
   def write_another_handle(given)
     guard = { left: @pool.field_ref(:dropped, 1) }
     guard[:left] = @pool.field_ref(:dropped, 2)
@@ -71,15 +66,8 @@ class TestHashHoldingAPoolFieldHandle < Minitest::Test
 
       assert_includes error.message, "Hash that holds the handle of a field"
       assert_includes error.message, "leaves the field as it was"
-      assert_includes error.message, "store!"
+      refute_includes error.message, "write_value"
     end
-  end
-
-  def test_store_through_the_handle_writes_that_slot_alone
-    played = play { |keeper| keeper.store_in_hash(3, 5) }
-
-    assert_equal 5, played[:left]
-    assert_equal 0, played[:other]
   end
 
   private def play(&step)

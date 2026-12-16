@@ -5,7 +5,7 @@ require "differential"
 
 # The expression DSL: `var` hands back a Value handle you compare with ordinary
 # Ruby operators to get a Condition, branch on with .then / .else, compose with
-# & / |, and change a variable with .store! / .increase! / .decrease!.
+# & / |, and change a variable with .write_value / .write_increase / .write_decrease.
 #
 # These tests assert behavior, not tree shape: a tiny program is built through
 # the DSL, run on the reference backend's fake screen, and checked by the pixels
@@ -160,9 +160,9 @@ class TestDSLExpression < Minitest::Test
       v += 3
       v -= 1
       copy_variable! :w, :v
-      increase! :w, 10
-      decrease! :w, 2
-      store! :z, 1
+      write_increase :w, 10
+      write_decrease :w, 2
+      write_value :z, 1
       draw_rect_at :v, 20, 2, 2, :green # 7
       draw_rect_at :w, 30, 2, 2, :white # 15
       draw_rect_at :z, 40, 2, 2, :blue  # 1
@@ -500,7 +500,7 @@ class TestDSLExpression < Minitest::Test
     err = assert_raises(ArgumentError) do
       tree do
         x = var :x, 0
-        (x + 1).increase! 2 # (x + 1) is an expression, not a variable — can't mutate it
+        (x + 1).write_increase 2 # (x + 1) is an expression, not a variable — can't mutate it
       end
     end
     assert_match(/variable/, err.message)

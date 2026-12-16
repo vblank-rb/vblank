@@ -29,10 +29,9 @@ stays for the lowering's own tests and for a reader following a build; a game ne
 | `sparks.blocked_by(room)`, `sparks.put_in_layer :walking` | VBlank's words: the pool's own, told on `collision.md` and `layers.md` |
 
 **One field of one slot, outside a walk.** `pool.field_ref(:dropped, slot)` is the handle of that field of the thing
-at `slot`. Reading it (`handle + 0`) reads the field. `handle.store!(value)`, `handle.increase!(by)` and
-`handle.decrease!(by)` change that slot's field and no other. A write with `=` does not: `handle = value` and
+at `slot`. Reading it (`handle + 0`) reads the field. A write with `=` does not change the field: `handle = value` and
 `hash[:key] = value` replace what the local or the Hash entry holds and leave the field as it was, as in Ruby, so a Hash
-that holds a handle refuses `hash[:key] = value` and the refusal names these three.
+that holds a handle refuses `hash[:key] = value`. To change a field, write `thing.field = value` in a walk.
 
 **Writing a field of a thing in game code.** In a walk, or in a routine of the pool (`pool.func`), `thing.field = value`
 changes one field of that thing, where the walk's thing is. The value is one of these:

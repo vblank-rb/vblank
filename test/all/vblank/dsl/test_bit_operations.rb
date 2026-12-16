@@ -217,9 +217,9 @@ module BitOperationsCases
       EDGES.each_with_index do |written, i|
         number = var :"edge#{i}", written
         masks.each_with_index do |mask, m|
-          var(:"and#{i}_#{m}", 0).store!(number & mask)
-          var(:"or#{i}_#{m}", 0).store!(number | mask)
-          var(:"xor#{i}_#{m}", 0).store!(mask ^ number)
+          var(:"and#{i}_#{m}", 0).write_value(number & mask)
+          var(:"or#{i}_#{m}", 0).write_value(number | mask)
+          var(:"xor#{i}_#{m}", 0).write_value(mask ^ number)
         end
       end
       halt

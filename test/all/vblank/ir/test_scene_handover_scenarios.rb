@@ -3,13 +3,16 @@
 require "test_helper"
 require "differential"
 
+# The frames a game has counted, held by the game and by the scenes it hands to, which read it.
+SceneClock = Struct.new(:tick)
+
 # The scrolled room of the bent games below, as a scene class: a bend is declared once, where the
 # background is made, so it is written in `initialize`. Its rows are bent, every other one a pixel
 # further along; the room scrolls three pixels a pass and leaves for the bare scene on SCENE_AWAY.
 class BentRoomScene < VBlank::Scene
-  def initialize(state, tick)
+  def initialize(state, clock)
     @state = state
-    @tick = tick
+    @clock = clock
     @field = background :field, tiles: :set, map: Array.new(20) { "r" + ("b" * 29) }
     @field.scroll_each_row { |row| row & 1 }
     sprite :blue_box, at: [112, 72]
@@ -17,15 +20,15 @@ class BentRoomScene < VBlank::Scene
 
   def update
     @field.scroll_by 3, 0
-    @state = 1 if @tick == TestSceneHandoverScenarios::SCENE_AWAY
+    @state = 1 if @clock.tick == TestSceneHandoverScenarios::SCENE_AWAY
   end
 end
 
 # The same room, whose game puts the scroll back where it was declared as it hands over.
 class BentRoomPutBackScene < VBlank::Scene
-  def initialize(state, tick)
+  def initialize(state, clock)
     @state = state
-    @tick = tick
+    @clock = clock
     @field = background :field, tiles: :set, map: Array.new(20) { "r" + ("b" * 29) }
     @field.scroll_each_row { |row| row & 1 }
     sprite :blue_box, at: [112, 72]
@@ -33,7 +36,7 @@ class BentRoomPutBackScene < VBlank::Scene
 
   def update
     @field.scroll_by 3, 0
-    return unless @tick == TestSceneHandoverScenarios::SCENE_AWAY
+    return unless @clock.tick == TestSceneHandoverScenarios::SCENE_AWAY
 
     @field.scroll_to 0, 0
     @state = 1
@@ -42,13 +45,13 @@ end
 
 # The bare scene the bent room hands over to, and comes back from on SCENE_BACK.
 class BareScene < VBlank::Scene
-  def initialize(state, tick)
+  def initialize(state, clock)
     @state = state
-    @tick = tick
+    @clock = clock
   end
 
   def update
-    @state = 0 if @tick == TestSceneHandoverScenarios::SCENE_BACK
+    @state = 0 if @clock.tick == TestSceneHandoverScenarios::SCENE_BACK
   end
 end
 
@@ -368,7 +371,7 @@ class TestSceneHandoverScenarios < Minitest::Test
     def two_scene_loop(tick, first, second)
       instance_eval do
         game_loop do
-          tick.increase! 1
+          tick += 1
           call({ 0 => first, 1 => second }, number: :state)
         end
       end
@@ -814,11 +817,11 @@ class TestSceneHandoverScenarios < Minitest::Test
       red_and_blue_art
       tiles :set, "r" => :red_art, "b" => :blue_art
       state = var :state, 0
-      tick = var :tick, 0
-      room = scene BentRoomScene, state, tick
-      walk = scene BareScene, state, tick
+      clock = SceneClock.new(0)
+      room = scene BentRoomScene, state, clock
+      walk = scene BareScene, state, clock
       game_loop do
-        tick.increase! 1
+        clock.tick += 1
         if state == 0
           room.update
         else
@@ -835,11 +838,11 @@ class TestSceneHandoverScenarios < Minitest::Test
       red_and_blue_art
       tiles :set, "r" => :red_art, "b" => :blue_art
       state = var :state, 0
-      tick = var :tick, 0
-      room = scene BentRoomPutBackScene, state, tick
-      walk = scene BareScene, state, tick
+      clock = SceneClock.new(0)
+      room = scene BentRoomPutBackScene, state, clock
+      walk = scene BareScene, state, clock
       game_loop do
-        tick.increase! 1
+        clock.tick += 1
         if state == 0
           room.update
         else

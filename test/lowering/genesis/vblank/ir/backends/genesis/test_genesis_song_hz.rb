@@ -23,7 +23,7 @@ class TestGenesisSongHz < Minitest::Test
       count = var(:count, 0)
       game_loop do
         music.play 0 if count.zero?
-        count.store! count + 1
+        count.write_value count + 1
         wait_vblank
       end
     end

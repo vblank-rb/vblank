@@ -68,27 +68,27 @@ class TestSNESWrittenNumberPaths < Minitest::Test
         var :"gated_slot#{j}", 0
       end
       game_loop do
-        n.store!(edges[at])
-        TestSNESWrittenNumberPaths::FACTORS.each_with_index { |factor, i| products[i].store!(n * factor) }
-        TestSNESWrittenNumberPaths::COUNTS.each_with_index { |count, i| shifted[i].store!(n >> count) }
-        twice.store!((n >> 8) >> 4)
+        n = edges[at]
+        TestSNESWrittenNumberPaths::FACTORS.each_with_index { |factor, i| products[i] += (n * factor) - products[i] }
+        TestSNESWrittenNumberPaths::COUNTS.each_with_index { |count, i| shifted[i] += (n >> count) - shifted[i] }
+        twice = (n >> 8) >> 4
         words[1] = n
         narrow[1] = n
         halves[1] = n
-        TestSNESWrittenNumberPaths::COUNTS.each_with_index { |count, i| slot_shifted[i].store!(words[1] >> count) }
+        TestSNESWrittenNumberPaths::COUNTS.each_with_index { |count, i| slot_shifted[i] += (words[1] >> count) - slot_shifted[i] }
         TestSNESWrittenNumberPaths::BYTE_TESTS.each_with_index do |number, i|
-          bytes_equal[i].store!(0)
-          bytes_equal[i].store!(1) if narrow[1] == number
+          bytes_equal[i] += 0 - bytes_equal[i]
+          bytes_equal[i] += 1 - bytes_equal[i] if narrow[1] == number
         end
         TestSNESWrittenNumberPaths::HALF_TESTS.each_with_index do |number, i|
-          halves_equal[i].store!(1)
-          halves_equal[i].store!(0) if halves[1] != number
+          halves_equal[i] += 1 - halves_equal[i]
+          halves_equal[i] += 0 - halves_equal[i] if halves[1] != number
         end
         growing.push n
-        held.store!(growing.length)
+        held = growing.length
         growing.pop
-        counted.store!(0)
-        repeat(3) { counted.increase!(1) }
+        counted = 0
+        repeat(3) { counted += 1 }
         ir = TestSNESWrittenNumberPaths::Build
         truths.each_with_index do |truth, k|
           (op, said), (comparison, bound) = TestSNESWrittenNumberPaths::TRUTH_TESTS.product(TestSNESWrittenNumberPaths::COMPARED)[k]
@@ -105,7 +105,7 @@ class TestSNESWrittenNumberPaths < Minitest::Test
           record(ir.set(:"gated_slot#{j}", ir.binop(:*, compared.call, ir.list_get(:words, ir.int(1)))))
         end
         TestSNESWrittenNumberPaths.narrow_sums(self, n, narrow, halves)
-        at.increase!(1)
+        at += 1
       end
     end
     b.finalize_program
@@ -134,7 +134,7 @@ class TestSNESWrittenNumberPaths < Minitest::Test
       ]
       sums.each_with_index do |(list, index, sum), i|
         list[index] = sum.call
-        var(:"narrow_sum#{i}", 0).store!(list[index])
+        var(:"narrow_sum#{i}", 0).write_value(list[index])
       end
       halves[one] = n
     end
@@ -155,11 +155,11 @@ class TestSNESWrittenNumberPaths < Minitest::Test
       low = var :low, 0
       high = var :high, 0
       total = var :total, 0
-      func(:touch_every_one) { many.each { |each_one| total.increase!(each_one) } }
+      func(:touch_every_one) { many.each { |each_one| total += each_one } }
       game_loop do
-        low.store!(n & 0xFF)
-        high.store!(n & -0x1_0000)
-        n.increase!(0x1_0001)
+        low = n & 0xFF
+        high = n & -0x1_0000
+        n += 0x1_0001
       end
     end
     b.finalize_program

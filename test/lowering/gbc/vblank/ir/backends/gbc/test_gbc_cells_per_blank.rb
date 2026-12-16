@@ -33,7 +33,7 @@ class TestGBCCellsPerBlank < Minitest::Test
       game_loop do
         count.times { |n| world.set_tile n % 20, n / 20, phase }
         world.set_tile 0, 0, 1 - phase if twice
-        phase.store!(1 - phase)
+        phase = 1 - phase
       end
     end
   end
@@ -72,7 +72,7 @@ class TestGBCCellsPerBlank < Minitest::Test
       phase = var :phase, 0
       game_loop do
         200.times { |n| world.set_tile n % 16, n / 16, (n + phase) & 1 }
-        phase.store!(1 - phase)
+        phase = 1 - phase
       end
     end
 

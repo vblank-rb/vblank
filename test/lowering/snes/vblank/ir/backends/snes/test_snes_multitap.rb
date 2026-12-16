@@ -15,8 +15,8 @@ class TestSNESMultitap < Minitest::Test
       steps = (1..players).map { |player| var(:"steps#{player}", 0) }
       connected = var :connected, 0
       game_loop do
-        steps.each.with_index(1) { |count, player| count.store!(count + 1) if held(:right, player: player) }
-        connected.store!(players_connected)
+        steps.each_index { |at| steps[at] += 1 if held(:right, player: at + 1) }
+        connected = players_connected
       end
     end
   end
@@ -76,11 +76,11 @@ class TestSNESMultitap < Minitest::Test
       total = var :total, 0
       taps = var :taps, 0
       rights = var :rights, 0
-      func(:heavy, on_chip: true) { repeat(30) { repeat(1000) { |i| total.store!(total + (i * 3) - (total >> 2)) } } }
+      func(:heavy, on_chip: true) { repeat(30) { repeat(1000) { |i| total = total + (i * 3) - (total >> 2) } } }
       game_loop do
         call :heavy
-        taps.store!(taps + 1) if pressed(:a, player: 3)
-        rights.store!(rights + 1) if held(:right, player: 4)
+        taps = taps + 1 if pressed(:a, player: 3)
+        rights = rights + 1 if held(:right, player: 4)
       end
     end
     b.finalize_program

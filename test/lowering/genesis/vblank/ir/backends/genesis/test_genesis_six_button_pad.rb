@@ -15,8 +15,8 @@ class TestGenesisSixButtonPad < Minitest::Test
       pressed_count = var :pressed_count, 0
       right_count = var :right_count, 0
       game_loop do
-        pressed_count.store!(pressed_count + 1) if held(button)
-        right_count.store!(right_count + 1) if held(:right)
+        pressed_count = pressed_count + 1 if held(button)
+        right_count = right_count + 1 if held(:right)
       end
     end
   end

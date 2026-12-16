@@ -891,12 +891,12 @@ module VBlank
         return given if !given.nil? && given.equal?(@builder.unpacking_piece)
         return given unless played?(given)
         # VBlank's own code is handed a variable of the game itself, as Ruby hands it the object, to
-        # change with `store!`.
+        # change with `write_value`.
         return given if library_walk? && given.is_a?(DSL::Value) && given.handle?
 
         # A method, lambda or block of the game that never gives its parameter another number is
-        # handed a `var` line's variable as Ruby hands it the object: `place.increase!(1)` changes
-        # it. A parameter that is written is its own copy.
+        # handed a `var` line's variable as Ruby hands it the object: `place.write_increase(1)`
+        # changes it. A parameter that is written is its own copy.
         return given if var_line_handle_for_parameter?(given, name, block)
 
         site = @builder.variable_site(name, place(node))
@@ -1082,14 +1082,14 @@ module VBlank
         write_instance_field(node, given)
       end
 
-      # Writes +given+ to this object's instance variable. In VBlank's own code an instance
-      # variable that holds a variable of the game (`@todo = builder.var(...)`) is the variable
-      # for good, so a later write changes what it holds (`store!`), as Ruby changes the object.
+      # Writes +given+ to this object's instance variable. In VBlank's own code an instance variable
+      # that holds a variable of the game (`@todo = builder.var(...)`) is the variable for good, so
+      # a later write changes what it holds (`write_value`), as Ruby changes the object.
       def write_instance_field(node, given)
         held = library_handle_field(node)
         return write_field(node, @self, node.name, given) if held.nil? || (given.is_a?(DSL::Value) && given.handle?)
 
-        held.store!(given)
+        held.write_value(given)
         given
       end
 
@@ -1171,7 +1171,7 @@ module VBlank
         # do.
         variable = nil if variable.is_a?(Kinds::FixedField)
         if variable && %i[+ -].include?(operator) && variable.kind == :number && Kinds.of(given) == :number && now.equal?(variable.handle) && holds_value?(variable)
-          operator == :+ ? variable.increase!(given) : variable.decrease!(given)
+          operator == :+ ? variable.write_increase(given) : variable.write_decrease(given)
           return note_written(variable).read
         end
 

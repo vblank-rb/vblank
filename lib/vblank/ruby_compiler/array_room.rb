@@ -377,9 +377,9 @@ module VBlank
       def read_handle_choice_or_nil(number, absent)
         choice = read_handle_choice(number)
         kept = @builder.hidden_variable(:taken)
-        kept.store!(Kinds::OrNil::NIL_SLOT)
+        kept.write_value(Kinds::OrNil::NIL_SLOT)
         (absent == 0).open_branch
-        kept.store!(choice.handle)
+        kept.write_value(choice.handle)
         @builder.close_branch
         Kinds::OrNil.new(:choice, kept, choice: Kinds::Choice.new(kept, choice.members))
       end
@@ -407,7 +407,7 @@ module VBlank
       # Variables that hold the numbers of one item, for an answer that is worked out where the item
       # may not be (a read past the end gives nil), each 0 until set.
       def slot_holders
-        Array.new(slot_count) { @builder.hidden_variable(:copy).tap { |kept| kept.store!(0) } }
+        Array.new(slot_count) { @builder.hidden_variable(:copy).tap { |kept| kept.write_value(0) } }
       end
 
       # The numbers of the item at +at+, those of its Template if it holds one.
@@ -520,16 +520,16 @@ module VBlank
       # The nils taken out, the items after each moved up.
       def compact
         kept = @builder.hidden_variable(:copy)
-        kept.store!(0)
+        kept.write_value(0)
         @builder.repeat(size) do |at|
           (!nil_at(at)).open_branch
           @list[kept] = @list[at]
           @absent[kept] = 0
-          kept.increase!(1)
+          kept.write_increase(1)
           @builder.close_branch
         end
         dropped = @builder.hidden_variable(:copy)
-        dropped.store!(size - kept)
+        dropped.write_value(size - kept)
         @builder.repeat(dropped) { drop(:back) }
       end
 
@@ -542,12 +542,12 @@ module VBlank
       # A test of whether any item is +value+, a number of the Array's kind, where items may be nil.
       def any_equal(value)
         found = @builder.hidden_variable(:copy)
-        found.store!(0)
+        found.write_value(0)
         wanted = stepped(value)
         @builder.repeat(size, stop_when: found == 1) do |at|
           (!nil_at(at)).open_branch
           (@list[at] == wanted).open_branch
-          found.store!(1)
+          found.write_value(1)
           @builder.close_branch
           @builder.close_branch
         end
@@ -574,7 +574,7 @@ module VBlank
       end
 
       # The numbers of a Template the item at +at+ holds, copied out so a move keeps them.
-      def hold_slots(at) = @slot_lists.map { |list| @builder.hidden_variable(:copy).tap { |kept| kept.store!(list[at]) } }
+      def hold_slots(at) = @slot_lists.map { |list| @builder.hidden_variable(:copy).tap { |kept| kept.write_value(list[at]) } }
 
       # +held+ (#hold_slots) put at +at+.
       def put_slots(at, held) = held.each_with_index { |number, index| @slot_lists[index][at] = number }
@@ -609,7 +609,7 @@ module VBlank
       # The items from +count+ on dropped.
       def truncate(count)
         dropped = @builder.hidden_variable(:copy)
-        dropped.store!(size - count)
+        dropped.write_value(size - count)
         @builder.repeat(dropped) { drop_last }
       end
 
@@ -721,7 +721,7 @@ module VBlank
       def stepped(number)
         return number unless number.is_a?(DSL::Value) && !number.handle?
 
-        @builder.hidden_variable(:copy, like: number).tap { |kept| kept.store!(number) }
+        @builder.hidden_variable(:copy, like: number).tap { |kept| kept.write_value(number) }
       end
 
       def clear_list(list, width)

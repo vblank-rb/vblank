@@ -36,7 +36,7 @@ class TestPartLoopsOnTheGenesis < Minitest::Test
       game_loop do
         music.play 0 if count.zero?
         music_volume volume if volume && count == 20
-        count.store! count + 1
+        count.write_value count + 1
         wait_vblank
       end
     end

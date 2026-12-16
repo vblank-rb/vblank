@@ -12,7 +12,7 @@ verb here; the entries after it tell each one in full.
 - `x = 5`, `x += 1`, `x -= 1`, `flags |= 4`, `x = y` — change a variable.
 - `x = -x`, `x = x.abs`, `x = -x.abs`, `x = x.clamp(lo, hi)`, `x += (target - x).clamp(-step, step)` — plain Ruby; no verb changes a number in place.
 - A ball off a wall: `if x <= 0 then dx = dx.abs elsif x >= right then dx = -dx.abs end`.
-- Ruby's rule: a method ending in `!` changes what it is called on, and a number is not changed by a method. The line assigns the new value back: `x = x.clamp(0, 9)`. A game that calls `x.clamp!`, `flip!`, `abs!`, `negate_abs!`, `approach!`, `bounce!`, `increase!`, `decrease!` or `store!` on a number is refused as any method the compiler does not build is: the message names the method and says it cannot run on the console.
+- Ruby's rule: a method ending in `!` changes what it is called on, and a number is not changed by a method. The line assigns the new value back: `x = x.clamp(0, 9)`. A game that calls `x.clamp!`, `flip!`, `abs!`, `negate_abs!`, `approach!` or `bounce!` on a number, or any other method that changes it in place, is refused as any method the compiler does not build is: the message names the method and says it cannot run on the console.
 - On a game number: `+ - * / %`, comparisons, `&&`/`||`, `if`/`else`, bits; a Float makes a fraction.
 
 ## In full

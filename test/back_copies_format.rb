@@ -130,8 +130,8 @@ module BackCopiesFormat
   end
 end
 
-# The same format with each counter a `block.variable`, set with `store!` and `increase!`: the way
-# a format was written before its routine could be normal Ruby, which still builds.
+# The same format with each counter a `block.variable`, set with `write_value` and `write_increase`:
+# the way a format was written before its routine could be normal Ruby, which still builds.
 module BackCopiesByVariablesFormat
   extend VBlank::Original::Packing::Format
   unpacks :back_copies_by_variables, tag: 0xFF
@@ -145,47 +145,47 @@ module BackCopiesByVariablesFormat
     token = block.variable(:token)
     count = block.variable(:count)
     cell = block.variable(:cell)
-    at.store!(block.from)
-    total.store!(block.byte(at) | (block.byte(at + 1) << 8))
-    at.increase!(2)
-    made.store!(0)
+    at.write_value(block.from)
+    total.write_value(block.byte(at) | (block.byte(at + 1) << 8))
+    at.write_increase(2)
+    made.write_value(0)
     block.emit_wrong_format_fault if total > BackCopies::MOST_MADE
 
     block.repeat(BackCopies::MOST_MADE, stop_when: (made >= total) | block.finished) do
-      token.store!(block.byte(at))
-      at.increase!(1)
-      count.store!(token & BackCopies::COUNT_BITS)
+      token.write_value(block.byte(at))
+      at.write_increase(1)
+      count.write_value(token & BackCopies::COUNT_BITS)
       if (token >> 6) == BackCopies::LITERAL
         block.repeat(count, stop_when: made >= total) do
           made_bytes[made] = block.byte(at)
-          at.increase!(1)
-          made.increase!(1)
+          at.write_increase(1)
+          made.write_increase(1)
         end
       else
         if (token >> 6) == BackCopies::NEAR
-          back.store!(made - block.byte(at))
-          at.increase!(1)
+          back.write_value(made - block.byte(at))
+          at.write_increase(1)
         else
-          back.store!(block.byte(at) | (block.byte(at + 1) << 8))
-          at.increase!(2)
+          back.write_value(block.byte(at) | (block.byte(at + 1) << 8))
+          at.write_increase(2)
         end
         block.repeat(count, stop_when: made >= total) do
           made_bytes[made] = made_bytes[back]
-          made.increase!(1)
-          back.increase!(1)
+          made.write_increase(1)
+          back.write_increase(1)
         end
       end
     end
 
     block.expect_size(made_bytes[0] | (made_bytes[1] << 8))
-    cell.store!(2)
+    cell.write_value(2)
     block.repeat(BackCopies::MOST_MADE, stop_when: (cell >= total) | block.finished) do
       if made_bytes[cell] == block.setting(:tag)
         block.repeat(made_bytes[cell + 1], stop_when: block.finished) { block.write(made_bytes[cell + 2]) }
-        cell.increase!(3)
+        cell.write_increase(3)
       else
         block.write(made_bytes[cell])
-        cell.increase!(1)
+        cell.write_increase(1)
       end
     end
   end

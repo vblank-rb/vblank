@@ -128,7 +128,7 @@ class TestGenesisCellBlocks < Minitest::Test
         end
         if tick == 5
           field.fill_tiles 0, 0, 40, 2, "g"
-          state.store! 1
+          state = 1
         end
       end
       scene(:other) { background :other, tiles: :set, map: Array.new(28) { "." * 40 } }

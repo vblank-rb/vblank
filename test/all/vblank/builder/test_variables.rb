@@ -31,7 +31,7 @@ class TestVariables < Minitest::Test
   def test_var_then_set_is_one_variable
     builder = build_with_builder do
       ball_x = var :ball_x, 100
-      ball_x.store! 200
+      ball_x.write_value 200
     end
 
     assert_equal [:ball_x], builder.variables
@@ -103,7 +103,7 @@ class TestVariables < Minitest::Test
 
   def test_set_auto_declares_variable
     builder = build_with_builder do
-      store! :counter, 42
+      write_value :counter, 42
     end
 
     assert_equal [:counter], builder.variables
@@ -111,8 +111,8 @@ class TestVariables < Minitest::Test
 
   def test_set_then_set_is_one_variable
     builder = build_with_builder do
-      store! :x, 10
-      store! :x, 20
+      write_value :x, 10
+      write_value :x, 20
     end
 
     assert_equal [:x], builder.variables
@@ -124,7 +124,7 @@ class TestVariables < Minitest::Test
 
   def test_add_var_auto_declares
     builder = build_with_builder do
-      increase! :nope, 1
+      write_increase :nope, 1
     end
 
     assert_includes builder.variables, :nope
@@ -132,7 +132,7 @@ class TestVariables < Minitest::Test
 
   def test_sub_var_auto_declares
     builder = build_with_builder do
-      decrease! :nope, 1
+      write_decrease :nope, 1
     end
 
     assert_includes builder.variables, :nope
@@ -142,7 +142,7 @@ class TestVariables < Minitest::Test
   # even if it was first mentioned here.
   def test_add_var_declares_a_variable_operand
     builder = build_with_builder do
-      increase! :counter, :step
+      write_increase :counter, :step
     end
 
     assert_includes builder.variables, :counter

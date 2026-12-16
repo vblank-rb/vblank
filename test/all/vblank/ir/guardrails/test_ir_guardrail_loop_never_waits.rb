@@ -19,7 +19,7 @@ class TestIRGuardrailLoopNeverWaits < Minitest::Test
       m = var(:m, 0)
       game_loop do
         while n >= 0
-          m.increase!(1)
+          m += 1
         end
       end
     end
@@ -33,7 +33,7 @@ class TestIRGuardrailLoopNeverWaits < Minitest::Test
       m = var(:m, 0)
       game_loop do
         until pressed(:start)
-          m.increase!(1)
+          m += 1
         end
       end
     end
@@ -50,7 +50,7 @@ class TestIRGuardrailLoopNeverWaits < Minitest::Test
       m = var(:m, 0)
       game_loop do
         while count < 5 && marks[count] != 9
-          m.increase!(1)
+          m += 1
         end
       end
     end
@@ -66,7 +66,7 @@ class TestIRGuardrailLoopNeverWaits < Minitest::Test
       game_loop do
         i = 0
         while i < limit
-          total.increase!(1)
+          total += 1
           i += 1
         end
       end
@@ -94,7 +94,7 @@ class TestIRGuardrailLoopNeverWaits < Minitest::Test
       func :place do
         placing = true
         while placing
-          tries.increase!(1)
+          tries += 1
           placing = false if tries > 3
         end
       end
@@ -110,11 +110,11 @@ class TestIRGuardrailLoopNeverWaits < Minitest::Test
       tries = var(:tries, 0)
       done = var(:done, 0)
       func(:try_once) do
-        tries.increase!(1)
-        done.store!(1) if tries > 3
+        tries += 1
+        done = 1 if tries > 3
       end
       game_loop do
-        done.store!(0)
+        done = 0
         while done == 0
           call :try_once
         end

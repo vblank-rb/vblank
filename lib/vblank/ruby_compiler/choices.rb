@@ -281,8 +281,8 @@ module VBlank
         return number unless number.is_a?(DSL::Value) && !slots(value.room).first.zero?
 
         kept = @builder.object_step_variable(:number_or_none)
-        kept.store!(number)
-        DSL::Condition.new(@builder, IR::Build.binop(:<, value.handle.node, IR::Build.int(0))).record_branch { kept.store!(Kinds::OrNil::NIL_SLOT) }
+        kept.write_value(number)
+        DSL::Condition.new(@builder, IR::Build.binop(:<, value.handle.node, IR::Build.int(0))).record_branch { kept.write_value(Kinds::OrNil::NIL_SLOT) }
         kept
       end
 
@@ -495,12 +495,12 @@ module VBlank
           @builder.choices.note_given(@site, value, place)
           number = number_written(value)
           count_write(value, number) if @counted
-          @handle.store!(number)
+          @handle.write_value(number)
           self
         end
 
-        def increase!(_amount) = raise(IR::InvariantError, "an object has no number to increase")
-        def decrease!(_amount) = raise(IR::InvariantError, "an object has no number to decrease")
+        def write_increase(_amount) = raise(IR::InvariantError, "an object has no number to increase")
+        def write_decrease(_amount) = raise(IR::InvariantError, "an object has no number to decrease")
 
         # +value+, given to the place at +site+, or its slot where it is an object setup made whose class has a room. Refused
         # where it is no object, or one that no number is given.
@@ -559,7 +559,7 @@ module VBlank
           number = @builder.choices.kept_number_of(value)
           return number unless @counted && number.is_a?(DSL::Value) && !number.handle?
 
-          @builder.object_step_variable(:number).tap { |kept| kept.store!(number) }
+          @builder.object_step_variable(:number).tap { |kept| kept.write_value(number) }
         end
 
         # The members of +value+, given to the place, or nil where it may be nil.

@@ -184,7 +184,7 @@ class TestPackCacheParts < Minitest::Test
         high = low > 3 ? copy.byte(1) : copy.byte(2)
         into[:first][0] = low
         into[:first][1] = high
-        var(:carried, 0).store!(copy.byte(3))
+        var(:carried, 0).write_value(copy.byte(3))
         TickerPart.new(self, :first_tick)
         call :first_tick
       end

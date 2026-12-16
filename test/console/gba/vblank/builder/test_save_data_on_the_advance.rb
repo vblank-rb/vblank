@@ -82,7 +82,9 @@ module SaveDataOnTheAdvanceGames
       records = order.to_h { |name| [name, declare.fetch(name).call] }
       files = records.fetch(:file)
       settings_record = records.fetch(:settings)
-      shown = Array.new(4) { |n| var :"shown#{n}", -1 }
+      shown0 = -1
+      shown1 = -1
+      shown2 = -1
       kept_speed = -1
       game_loop do
         if pressed(:a)
@@ -95,7 +97,9 @@ module SaveDataOnTheAdvanceGames
           state[:speed] = 7
           settings_record[0].save
         end
-        copies.times { |n| shown[n].store!(files[n].peek(state[:hearts])) }
+        shown0 = files[0].peek(state[:hearts])
+        shown1 = files[1].peek(state[:hearts]) if copies > 1
+        shown2 = files[2].peek(state[:hearts]) if copies > 2
         kept_speed = settings_record[0].peek(state[:speed])
       end
     end

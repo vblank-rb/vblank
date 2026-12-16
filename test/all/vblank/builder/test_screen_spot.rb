@@ -10,8 +10,7 @@ class TestScreenSpot < Minitest::Test
   # A game asking where each of +spots+ ([x, y, z] each) lands for a viewer at the middle facing
   # ahead, its answers kept in x0, y0, behind0 onwards.
   private def game(spots)
-    builder = VBlank::Builder.new
-    builder.instance_eval do
+    VBlank.game("SPOT", consoles: [game_console]) do
       image :mark, width: 2, height: 2, data: [0x7fff] * 4
       numbers = []
       place :marks do
@@ -22,22 +21,22 @@ class TestScreenSpot < Minitest::Test
       eye = viewer :eye, at: [0.0, 0.0, 0.0]
       var :width, screen_width
       var :height, screen_height
-      answers = numbers.each_index.map { |k| [var(:"x#{k}", -1), var(:"y#{k}", -1), var(:"behind#{k}", -1)] }
+      lefts = Array.new(numbers.size, -1)
+      tops = Array.new(numbers.size, -1)
+      behinds = Array.new(numbers.size, -1)
       game_loop do
         numbers.each_with_index do |number, k|
           spot = screen_spot(:marks, number, seen_by: eye)
-          answers[k][0].store!(spot.x)
-          answers[k][1].store!(spot.y)
-          answers[k][2].store!(0)
-          answers[k][2].store!(1) if spot.behind?
+          lefts[k] = spot.x
+          tops[k] = spot.y
+          behinds[k] = 0
+          behinds[k] = 1 if spot.behind?
         end
       end
-    end
-    builder.finalize_program
-    builder.program
+    end.program(console: game_console)
   end
 
-  private def answer(played, k) = [played[:"x#{k}"], played[:"y#{k}"], played[:"behind#{k}"]]
+  private def answer(played, k) = [played.list(:lefts)[k], played.list(:tops)[k], played.list(:behinds)[k]]
 
   # The view is 90 degrees across, so a point one whole to the side at two wholes ahead lands a
   # quarter of the screen's width from the middle, and one whole up lands that far above it.
@@ -64,8 +63,8 @@ class TestScreenSpot < Minitest::Test
     played = game_player.run(game([[0.11, 0.0, 2.0]]), frames: 2)
     across = (played[:width] / 2.0) + (0.0275 * played[:width])
 
-    assert_equal (across - 0.5).ceil, played[:x0]
-    assert_equal played[:height] / 2, played[:y0]
+    assert_equal (across - 0.5).ceil, played.list(:lefts)[0]
+    assert_equal played[:height] / 2, played.list(:tops)[0]
   end
 
   # Where the corner (-1, 1, 2) lands for a viewer turned left by +degrees+, as [x, y], by the

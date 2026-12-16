@@ -37,7 +37,7 @@ class TestSoundEffectOnTimerOnTheSuperNintendo < Minitest::Test
       count = var(:count, 0)
       game_loop do
         list.play :chime if count % ASKED_EVERY == ASKED_ON
-        count.store! count + 1
+        count = count + 1
         wait_vblank
       end
     end

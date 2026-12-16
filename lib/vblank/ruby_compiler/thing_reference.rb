@@ -50,12 +50,12 @@ module VBlank
           refuse_other_pool!(pool, place)
           @pool = pool
           become_or_nil!(place) if value.is_a?(OrNil)
-          @handle.store!(slot)
+          @handle.write_value(slot)
           self
         end
 
-        def increase!(_amount) = raise(IR::InvariantError, "a thing has no number to increase")
-        def decrease!(_amount) = raise(IR::InvariantError, "a thing has no number to decrease")
+        def write_increase(_amount) = raise(IR::InvariantError, "a thing has no number to increase")
+        def write_decrease(_amount) = raise(IR::InvariantError, "a thing has no number to decrease")
 
         private
 
@@ -76,7 +76,7 @@ module VBlank
 
         def write_nil(place)
           become_or_nil!(place)
-          @handle.store!(OrNil::NIL_SLOT)
+          @handle.write_value(OrNil::NIL_SLOT)
           self
         end
       end

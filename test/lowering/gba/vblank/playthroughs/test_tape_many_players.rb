@@ -25,7 +25,7 @@ class TestTapeManyPlayers < Minitest::Test
         third += 1 if held(:right, player: 3)
         second_presses += 1 if pressed(:a, player: 2)
         first_presses += 1 if pressed(:a)
-        connected.store!(players_connected)
+        connected = players_connected
       end
     end
     b.finalize_program

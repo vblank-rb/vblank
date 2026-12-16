@@ -416,7 +416,7 @@ class TestIRGuardrailIwramBudget < Minitest::Test
         b = 2
         fillers = Array.new(2200) { |i| var :"filler#{i}", 0 }
         game_loop do
-          fillers.each { |filler| filler.increase!(1) }
+          fillers.each_index { |at| fillers[at] += 1 }
           lives -= 1
           a, b = b, a
         end
@@ -445,7 +445,7 @@ class TestIRGuardrailIwramBudget < Minitest::Test
         total = var :total, 0
         counters = Array.new(fillers) { |i| var :"filler#{i}", 0 }
         game_loop do
-          counters.each { |filler| filler.increase!(1) }
+          counters.each_index { |at| counters[at] += 1 }
           one = packed[at]
           two = packed[at + 1]
           three = packed[at + 2]
@@ -474,7 +474,7 @@ class TestIRGuardrailIwramBudget < Minitest::Test
       total = var :total, 0
       counters = Array.new(fillers) { |i| var :"filler#{i}", 0 }
       game_loop do
-        counters.each { |filler| filler.increase!(1) }
+        counters.each_index { |at| counters[at] += 1 }
         total += packed[at] + packed[at + 1] + packed[at + 2] + packed[at + 3] +
                  packed[at + 4] + packed[at + 5] + packed[at + 6] + packed[at + 7]
         at = bump(at)

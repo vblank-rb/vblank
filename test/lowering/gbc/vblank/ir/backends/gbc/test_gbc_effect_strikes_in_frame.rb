@@ -368,7 +368,7 @@ class TestGBCEffectStrikesInFrame < Minitest::Test
       game_loop do
         list.play count % TABLE_EFFECTS if count % 5 == 2
         list.play 0 if count % 7 == 3
-        count.store! count + 1
+        count = count + 1
       end
     end
   end

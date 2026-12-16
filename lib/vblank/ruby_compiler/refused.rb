@@ -214,7 +214,7 @@ module VBlank
 
       # What a var handle answered that a plain Integer or Float does not: a game moving to the
       # compiler meets these where its code still treats a number as a handle.
-      HANDLE_METHODS = %i[name value node source owner_name flip approach increase! decrease! negate_abs store!
+      HANDLE_METHODS = %i[name value node source owner_name flip approach negate_abs store! increase! decrease!
                           boolean? fraction?].freeze
 
       # The refusal for +error+, a NoMethodError of a line of the game's, where it asks a number

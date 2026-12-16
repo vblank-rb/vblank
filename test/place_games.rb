@@ -107,7 +107,7 @@ module PlaceGames
       y = var :y0, -1
       game_loop do
         if (frame % passes) == 0
-          spin.store!(spins[(frame / passes) % turns.length])
+          spin = spins[(frame / passes) % turns.length]
           eye.turn :left, by: spin
         end
         if draw
@@ -115,8 +115,8 @@ module PlaceGames
           draw_place :wall, seen_by: eye
         end
         spot = screen_spot(:wall, corner, seen_by: eye)
-        x.store!(spot.x)
-        y.store!(spot.y)
+        x = spot.x
+        y = spot.y
         frame += 1
       end
     end
@@ -372,7 +372,7 @@ module PlaceGames
       game_loop do
         clear_screen :black
         if window
-          edges.zip(window).each { |edge, number| edge.store!(number) }
+          edges.zip(window).each { |edge, number| edge.write_value(number) }
           draw_place :pair, seen_by: eye, faces: drawn, window: edges
         else
           draw_place :pair, seen_by: eye, faces: drawn
@@ -602,18 +602,18 @@ module PlaceGames
       answers = Array.new(2) { |k| [var(:"x#{k}", -1), var(:"y#{k}", -1)] }
       game_loop do
         if (frame % passes) == 0
-          spin.store!(spins[(frame / passes) % ROBOT_SPINS.length])
+          spin.write_value(spins[(frame / passes) % ROBOT_SPINS.length])
           bot.turn :left, by: spin
-          across.store!(across + 0.25)
-          across.store!(-2.0) if across > -1.25
+          across.write_value(across + 0.25)
+          across.write_value(-2.0) if across > -1.25
         end
         clear_screen :black
         stances = [{ at: [across, 0.0, 5.0] }, { at: bot.spot, facing: bot.facing }]
         stances.each { |stance| draw_place :robot, seen_by: eye, **stance }
         stances.zip(answers).each do |stance, (x, y)|
           spot = screen_spot(:robot, corner, seen_by: eye, **stance)
-          x.store!(spot.x)
-          y.store!(spot.y)
+          x.write_value(spot.x)
+          y.write_value(spot.y)
         end
         frame += 1
       end
@@ -777,10 +777,10 @@ module PlaceGames
       game_loop do
         numbers.zip(answers).each do |number, (x, y, behind)|
           spot = screen_spot(:marks, number, seen_by: eye)
-          x.store!(spot.x)
-          y.store!(spot.y)
-          behind.store!(0)
-          behind.store!(1) if spot.behind?
+          x.write_value(spot.x)
+          y.write_value(spot.y)
+          behind.write_value(0)
+          behind.write_value(1) if spot.behind?
         end
       end
     end
@@ -857,7 +857,7 @@ module PlaceGames
         end
         clear_screen :black
         draw_place :hall, seen_by: eye
-        drawn.store!(pass)
+        drawn.write_value(pass)
         pass += 1
       end
     end
