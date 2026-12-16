@@ -21,7 +21,7 @@ class TestSNESEffectsAtOnce < Minitest::Test
 
   # +count+ effects of no group, each a recorded part of two notes, all asked in one pass on the driver's timer, which starts
   # with at most +limit+ of them running where it is given.
-  private def game(count: 10, limit: nil, starts_on_tick: false, asked_at: ASKED_AT)
+  private def game(count: 10, limit: nil, starts_on_tick: false, asked_at: ASKED_AT, every: nil)
     keys = %i[C4 D4 E4 F4 G4 A4 B4 C5 D5 E5]
     effects = count.times.to_h do |number|
       notes = Array.new(2) { |note| Score::Note.new(at: note * 12, key: keys[number % keys.size], length: 6) }
@@ -37,7 +37,7 @@ class TestSNESEffectsAtOnce < Minitest::Test
       pass = var :pass, 0
       game_loop do
         pass += 1
-        effects.each_key { |name| sfx.play name } if pass == asked_at
+        effects.each_key { |name| sfx.play name } if pass == asked_at || (every && pass > asked_at && ((pass - asked_at) % every).zero?)
         wait_vblank
       end
     end
@@ -119,6 +119,26 @@ class TestSNESEffectsAtOnce < Minitest::Test
 
     assert_operator longest, :<=, tick - SNES::EffectWakeCost::WAKE_MARGIN,
                     "the longest wake from its tick, in cycles, against its tick"
+  end
+
+  # The dearest wake there is for eight effects: they are asked again every second pass, so a wake
+  # that decides and starts all eight comes straight after one that did and ran to near its tick's
+  # end, with the blank's owed work before it (the tick is already due as the blank's mark comes).
+  # Measured 2026-12-16 from the tick, the longest is about 12670 cycles, over the tick less its
+  # margin (12048), so eight effects asked at once do not fit and the build gives such a game a cap
+  # of fewer. The build's sum is above the measured wake, and no more than a tenth over it.
+  def test_eight_effects_asked_again_every_second_pass_take_a_wake_past_the_tick_and_the_sum_holds_it
+    built = game(count: 8, limit: nil, every: 2)
+    program = built.program(console: :snes)
+    tick = SNES::Runtime::SoundProgram.timer_clock(program).target * SNES::EffectWakeCost::CYCLES_A_COUNT
+    longest = SNES::EffectWakeCost.passing_over { wake_lengths_from_tick(built, frames: 140) }.max
+    sum = SNES::EffectWakeCost.from_program(program, at_once: nil).wake
+
+    assert_operator longest, :>, tick - SNES::EffectWakeCost::WAKE_MARGIN,
+                    "the longest wake from its tick, against its tick"
+    assert_operator sum, :>=, longest, "the sum is never under the wake bsnes takes"
+    assert_operator sum, :<=, longest * 1.1, "the sum is no more than a tenth over it"
+    assert_operator VBlank::IR::Tunes.effects_at_once(program), :<, 8, "the cap the build gave it"
   end
 
   def test_ten_recorded_effects_asked_together_play_from_the_sound_program_under_a_cap
