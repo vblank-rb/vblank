@@ -247,7 +247,7 @@ module VBlank
         def if_line(statement, known)
           cond = statement.cond
           if guard?(statement) || (@context.run_ranges && lone_stop?(statement))
-            return drop_guard(statement) if @context.prove.call { guard?(statement) && truth_of(cond, known) == false } || false_over_the_run?(cond)
+            return drop_guard(statement) if @context.prove.call { guard?(statement) && truth_of(cond, known) == false } || always_false_in_run?(cond)
 
             refine(known, cond, false)
             return
@@ -276,7 +276,7 @@ module VBlank
 
         # Is the comparison +cond+ false whatever each variable holds, given the range each stays in
         # through the whole run? Only a plain comparison of two numbers, neither a fraction.
-        def false_over_the_run?(cond)
+        def always_false_in_run?(cond)
           return false unless @context.run_ranges && @context.prove_run && COMPARISONS.include?(cond.op)
           return false if cond.walk.any? { |node| node.kind == :var_ref && @context.fraction_var.call(node.name) }
 
