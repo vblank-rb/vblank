@@ -22,16 +22,15 @@ class TestGBASoundDriverHeldInterrupts < Minitest::Test
   ASKED_ON = Array.new(30) { |at| 330 + (at * 13) }.freeze
   FRAMES = 730
 
-  private def game(timers:, turns:)
+  private def game(timers:, turns:, driver: { interrupts_per_second: WAKES })
     hit = Score.new(tempo: 75, ticks_per_beat: 48, length: 4, plays_once: true,
                     parts: [Part.new(notes: [Note.new(at: 0, key: :A5, length: 2)])])
     asked_on = ASKED_ON
-    wakes = WAKES
     holds = HOLDS
     VBlank.build("GBAHELD", console: :gba, out: nil, err: nil) do
       screen :bitmap
       enable_sound
-      sound_driver interrupts_per_second: wakes
+      sound_driver(**driver)
       sfx = sound_effects :sfx, { hit: hit }
       held = var(:held, 0)
       spun = var(:spun, 0)
@@ -134,14 +133,20 @@ class TestGBASoundDriverHeldInterrupts < Minitest::Test
     assert_operator hold, :>, 2 * PERIOD, "the handler holds interrupts off for over two wake periods"
     assert_operator hold, :<, FRAME, "and for less than a frame, so no blank goes uncounted"
 
-    free = game(timers: timers, turns: 1)
-    due = wakes_due(free)
-    unheld = voice_set_at(free)
-    heard = voice_set_at(held)
+    assert_on_its_wakes(held, offset: frames_apart(game(timers: timers, turns: 1)))
+  end
+
+  # The whole frames between the cycles the cartridge is timed in and the interpreter's.
+  private def frames_apart(built)
+    ((voice_set_at(built).first - wakes_due(built).first) / FRAME).floor * FRAME
+  end
+
+  private def assert_on_its_wakes(built, offset:)
+    due = wakes_due(built)
+    heard = voice_set_at(built)
 
     assert_equal ASKED_ON.size, due.size
     assert_equal ASKED_ON.size, heard.size, "each ask starts the effect once"
-    offset = ((unheld.first - due.first) / FRAME).floor * FRAME
     late = heard.zip(due).map { |at, moment| (at - offset - moment).to_f }
 
     assert_operator late.min, :>=, 0, "no note before its wake: #{late.map(&:round)}"
@@ -156,5 +161,18 @@ class TestGBASoundDriverHeldInterrupts < Minitest::Test
   # answer, so a clock that played a wake for each interrupt would drop one.
   def test_no_wake_is_lost_on_a_hardware_timer
     assert_no_wake_lost(timers: 1)
+  end
+
+  # Two wakes a frame, one of them just before a blank. That wake's overflow comes after the blank,
+  # so the blank finds it due and has it played, and the timer is started again. Starting it takes
+  # a few lines, which puts the next overflow before a blank late too. The wakes drift earlier by a
+  # few cycles a frame, so for many frames that overflow is raised while its own wake is being
+  # played. It is not the next wake's, which is half a frame off and is the one that hears what
+  # the pass asked for.
+  def test_no_wake_comes_early_when_an_overflow_is_raised_while_its_wake_plays
+    driver = { interrupts_per_second: Rational(2 * Console.cycles_a_second, FRAME - 10),
+               first_wake_at: Rational((2 * FRAME) - 100, Console.cycles_a_second) }
+
+    assert_on_its_wakes(game(timers: 1, turns: 1, driver: driver), offset: frames_apart(game(timers: 1, turns: 1)))
   end
 end
