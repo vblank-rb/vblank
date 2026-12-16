@@ -2523,6 +2523,9 @@ class TestSNESSoundProgramCost < Minitest::Test
   # all of them asked every +every+ passes; or, where +asked_at+ names an effect, at that pass of
   # each +every+.
   def game_over_two_squares(effects, every:, second: true, asked_at: {})
+    first = effects.keys.first(48)
+    second_part = effects.keys.drop(48).first(48)
+    rest = effects.keys.drop(96)
     VBlank.game("ASK VOICES", consoles: %i[gba snes]) do
       enable_sound
       song :tune do
@@ -2535,7 +2538,10 @@ class TestSNESSoundProgramCost < Minitest::Test
       pass = var :pass, 0
       game_loop do
         pass += 1
-        effects.each_key { |name| sfx.play name if pass % every == asked_at.fetch(name, 0) }
+        # In parts: a loop over very many is built as the game's own, and `play` takes a name.
+        first.each { |name| sfx.play name if pass % every == asked_at.fetch(name, 0) }
+        second_part.each { |name| sfx.play name if pass % every == asked_at.fetch(name, 0) }
+        rest.each { |name| sfx.play name if pass % every == asked_at.fetch(name, 0) }
       end
     end
   end
