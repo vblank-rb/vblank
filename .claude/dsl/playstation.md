@@ -133,8 +133,6 @@ a test fails when the two differ. The Advance's answers are in `.claude/dsl/game
 - `rand` — works: the same as on the Advance.
 - `chance` — works: the same as on the Advance.
 - `random_numbers` — works: the same as on the Advance.
-- `srand` — works: not a seed: a game that writes it is told to write `seed` instead.
-- `save_list` — works: see `save_data`.
 - `enable_sound` — works: `main_volume:` sets the main volume of the sound chip. It changes the loudness of all songs and effects by the same share.
 - `define_sound` — works: the sound chip plays a square as a short recording of one wave, on a voice of its own. A fade moves the voice's loudness a step at a time, at the same pace as on the Advance.
 - `beep` — works: see `define_sound`.

@@ -187,8 +187,6 @@ module VBlank
 
         # --- randomness ---
         seed: works, randomize: works, roll: works, rand: works, chance: works, random_numbers: works,
-        srand: works("not a seed: a game that writes it is told to write `seed` instead."),
-        save_list: works("see `save_data`."),
 
         # --- sound and music ---
         enable_sound: works("an AdLib card for music and effects, and a Sound Blaster for recordings. A main volume lowers every AdLib voice, the beep included."),

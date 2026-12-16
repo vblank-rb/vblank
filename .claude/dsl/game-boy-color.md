@@ -135,8 +135,6 @@ and a test fails when the two differ. The Advance's answers are in
 - `rand` — works: the same as on the Advance.
 - `chance` — works: the same as on the Advance.
 - `random_numbers` — works: the same as on the Advance.
-- `srand` — works: not a seed: a game that writes it is told to write `seed` instead.
-- `save_list` — works: see `save_data`.
 - `enable_sound` — works: `main_volume:` sets the main volume of the sound chip to the nearest of its eight steps, from an eighth to all. At 0, the sound stays off.
 - `define_sound` — works: the same as on the Advance.
 - `beep` — works: the same as on the Advance.

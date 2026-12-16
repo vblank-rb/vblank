@@ -293,8 +293,6 @@ module VBlank
 
         # --- randomness ---
         seed: works, randomize: works, roll: works, rand: works, chance: works, random_numbers: works,
-        srand: works("not a seed: a game that writes it is told to write `seed` instead."),
-        save_list: works("see `save_data`."),
 
         # --- sound and music ---
         enable_sound: works(Answers::MAIN_VOLUME_SETS_CHIP),
