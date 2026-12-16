@@ -7,11 +7,11 @@
 module RecordedRowGames
   ROW_GAME_WAKES = Rational(8000, 96)
 
-  # The game, for +keys+ pitches a part (4 * +keys+ rows); built with +program(console: ...)+.
-  private def recorded_rows_game(keys, envelope: nil)
+  # The game, for +keys+ pitches a part (+parts+ * +keys+ rows); built with +program(console: ...)+.
+  private def recorded_rows_game(keys, envelope: nil, parts: 4)
     score = VBlank::Audio::Score
     song = score.new(tempo: 240, ticks_per_beat: 24, length: keys * 16, plays_once: true, priority: 5,
-                     parts: %i[pluck click thump tick].map do |plays|
+                     parts: %i[pluck click thump tick].first(parts).map do |plays|
                        notes = Array.new(keys) { |at| score::Note.new(at: at * 16, key: at, length: 12) }
                        score::Part.new(plays: plays, notes: notes)
                      end)
