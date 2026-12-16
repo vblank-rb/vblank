@@ -1571,7 +1571,7 @@ module VBlank
       # "file.rb:12", the first line of +object+'s class's `initialize` that sets the field
       # +name+, or nil where the class has none of the game's own or sets no such field there.
       def line_handing_field(object, name)
-        method = object.class.instance_method(:initialize)
+        method = InitializeWatch.written_initialize(object.class)
         return unless method.source_location && !method.source_location.first.start_with?(VBlank::LIBRARY_FOLDER) && Source.written_with_def?(method)
 
         found = Source.method_tree(method)

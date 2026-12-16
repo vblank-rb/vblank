@@ -121,9 +121,9 @@ module VBlank
         @made.select { |object| within.include?(object.class) }
       end
 
-      def initialize_of(kind) = kind.private_method_defined?(:initialize) ? kind.instance_method(:initialize) : nil
+      def initialize_of(kind) = kind.private_method_defined?(:initialize) ? InitializeWatch.written_initialize(kind) : nil
 
-      def game_method(kind, name) = kind.method_defined?(name) || kind.private_method_defined?(name) ? kind.instance_method(name) : nil
+      def game_method(kind, name) = kind.method_defined?(name) || kind.private_method_defined?(name) ? InitializeWatch.unwrapped(kind.instance_method(name)) : nil
 
       def def_found(method)
         path, = method.source_location
@@ -205,7 +205,7 @@ module VBlank
       def reader_field(object, name)
         return nil unless name.match?(/\A[a-z_]\w*\z/) && object.class.method_defined?(name)
 
-        path, line = object.class.instance_method(name).source_location
+        path, line = InitializeWatch.unwrapped(object.class.instance_method(name)).source_location
         return nil unless path && game_file?(path)
 
         tree = (@trees[path] ||= Prism.parse_file(path).value)

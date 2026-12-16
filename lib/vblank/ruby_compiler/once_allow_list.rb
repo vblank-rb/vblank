@@ -410,7 +410,7 @@ module VBlank
       # The UnboundMethod a call of +name+ on +receiver+ reaches. Kernel's `method` is bound by hand, so an
       # object that has a `method` of its own is not asked.
       def method_of(receiver, name)
-        return receiver.kind.instance_method(name) if ANY.equal?(receiver.object)
+        return InitializeWatch.unwrapped(receiver.kind.instance_method(name)) if ANY.equal?(receiver.object)
 
         Kernel.instance_method(:method).bind_call(receiver.object, name).unbind
       rescue NameError, TypeError
@@ -605,7 +605,7 @@ module VBlank
         made = of(kind, :made)
         # Ruby's own `new`, or the compiler's stand-in for it that takes an Array's settings off (ArraySettings).
         rubys = ruby_new?(kind)
-        init = kind.instance_method(:initialize)
+        init = InitializeWatch.written_initialize(kind)
         simple = keywords.empty? && block.nil?
         if rubys && game_method?(init) || [Struct, Data].any? { |base| kind < base } && ruby_own?(new_of(kind))
           game_method?(init) ? game_method(init, made, positional, keywords, block) : set_members(made, positional, keywords)
@@ -695,7 +695,7 @@ module VBlank
 
       # `super`: the method above the one +frame+ reads, handed what the parameters hold now where it names nothing.
       def super_call(node, frame)
-        above = frame.method.super_method or disallow!("calls `super` with no method above")
+        above = InitializeWatch.unwrapped(frame.method.super_method) or disallow!("calls `super` with no method above")
         disallow!("hands `super` a block") if node.block
         positional, keywords =
           if node.is_a?(Prism::ForwardingSuperNode)

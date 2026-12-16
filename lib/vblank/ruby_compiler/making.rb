@@ -243,7 +243,7 @@ module VBlank
       def make_new(node, kind, arguments, keywords)
         Refused.own_identity!(kind, place(node)) if Kinds.own_identity?(kind)
         refuse_made_items!(node, arguments, keywords)
-        initializer = kind.instance_method(:initialize)
+        initializer = InitializeWatch.written_initialize(kind)
         fields =
           if kind <= Data then data_fields(node, kind, initializer, arguments, keywords)
           elsif kind <= Struct then struct_fields(node, kind, initializer, arguments, keywords)
@@ -396,7 +396,7 @@ module VBlank
         kind = made_kind(receiver)
         refuse_made_items!(node, arguments, keywords)
         refuse_not_built!(node, "`with` given `#{node.arguments.slice}`") unless arguments.empty? && (keywords.keys - kind.members).empty?
-        refuse_not_built!(node, "`with` on #{kind}, which has an `initialize` of its own,") unless kind.instance_method(:initialize).owner.equal?(Data)
+        refuse_not_built!(node, "`with` on #{kind}, which has an `initialize` of its own,") unless InitializeWatch.written_initialize(kind).owner.equal?(Data)
         return receiver if keywords.empty?
 
         make_object(node, kind, read_fields(node, receiver).merge(keywords))

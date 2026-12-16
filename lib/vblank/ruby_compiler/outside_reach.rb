@@ -122,7 +122,7 @@ module VBlank
         # A module's own methods (`def self.x`, `class << self`) are its singleton class's, which no constant names.
         named = (kind.ancestors + kind.singleton_class.ancestors).select { |owner| games?(OutsideReach.file_of(owner)) }
         owners = named + named.map(&:singleton_class)
-        methods = owners.flat_map { |owner| (owner.instance_methods(false) + owner.private_instance_methods(false)).map { |name| owner.instance_method(name) } }
+        methods = owners.flat_map { |owner| (owner.instance_methods(false) + owner.private_instance_methods(false)).map { |name| InitializeWatch.unwrapped(owner.instance_method(name)) } }
         methods.filter_map(&:source_location).uniq.select { |file, _| games?(file) }.flat_map do |file, line|
           Source.openings_by_line(file).fetch(line, []).map do |opening|
             Source::Found.new(node: opening.node, file: file, nesting: opening.nesting.filter_map { |path| Source.module_named(path) }, scopes: [])
@@ -149,7 +149,7 @@ module VBlank
       def self.file_of(kind)
         return file_naming(kind) unless kind.name.nil?
 
-        (kind.instance_methods(false) + kind.private_instance_methods(false)).lazy.filter_map { |name| kind.instance_method(name).source_location&.first }.first
+        (kind.instance_methods(false) + kind.private_instance_methods(false)).lazy.filter_map { |name| InitializeWatch.unwrapped(kind.instance_method(name)).source_location&.first }.first
       end
 
       # +value+ where it is a class or module, or its class: BasicObject for an object with no Kernel to ask.

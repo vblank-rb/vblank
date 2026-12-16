@@ -37,7 +37,7 @@ module VBlank
       end
 
       def reads
-        scan(@scene.instance_method(:initialize), @scene)
+        scan(InitializeWatch.written_initialize(@scene), @scene)
         @reads
       end
 
@@ -90,7 +90,7 @@ module VBlank
         elsif receiver.is_a?(Prism::ConstantReadNode) || receiver.is_a?(Prism::ConstantPathNode)
           kind = constant_named(receiver.full_name, found)
           return nil unless kind.is_a?(Module)
-          return [kind.instance_method(:initialize), kind] if call.name == :new && kind.is_a?(Class)
+          return [InitializeWatch.written_initialize(kind), kind] if call.name == :new && kind.is_a?(Class)
 
           method = kind.method(call.name) if kind.respond_to?(call.name, true)
           return [method.unbind, method.owner] if method&.owner&.singleton_class?

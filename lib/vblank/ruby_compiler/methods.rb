@@ -196,7 +196,7 @@ module VBlank
         at = [File.expand_path(@found.file), definition.location.start_line]
         reached = method_of(@self, definition.name)
         reached = reached.super_method until reached.nil? || [File.expand_path(reached.source_location&.first.to_s), reached.source_location&.last] == at
-        reached&.super_method
+        InitializeWatch.unwrapped(reached&.super_method)
       end
 
       # The arguments of the method being walked, as `super` with none written hands them on.
@@ -503,9 +503,9 @@ module VBlank
       # object a singleton class, as `singleton_class` would: the walk never changes a setup object.
       # A made object (Kinds::Made) is no real object, and answers with its class's method.
       def method_of(receiver, name)
-        return receiver.kind.instance_method(name) if receiver.is_a?(Kinds::Made)
+        return InitializeWatch.unwrapped(receiver.kind.instance_method(name)) if receiver.is_a?(Kinds::Made)
 
-        Calls.behind_setup_walker(Kernel.instance_method(:method).bind_call(receiver, name)) # rubocop:disable VBlank/ReachAround -- the compiler finding the method a call reaches
+        Calls.behind_setup_walker(InitializeWatch.unwrapped(Kernel.instance_method(:method).bind_call(receiver, name))) # rubocop:disable VBlank/ReachAround -- the compiler finding the method a call reaches
       rescue NameError
         nil
       end

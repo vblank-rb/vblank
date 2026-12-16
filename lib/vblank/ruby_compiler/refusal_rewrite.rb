@@ -293,7 +293,7 @@ module VBlank
       # Where each method defined in +owner+ is written: [file, line].
       def self.method_sites(owner)
         names = owner.instance_methods(false) + owner.private_instance_methods(false)
-        names.filter_map { |name| owner.instance_method(name).source_location }
+        names.filter_map { |name| InitializeWatch.unwrapped(owner.instance_method(name)).source_location }
              .select { |path, _| File.file?(path) }
       end
 
@@ -642,7 +642,7 @@ module VBlank
         return true if found.is_a?(Symbol)
 
         holder = object.is_a?(Module) ? object.singleton_class : object.class
-        file = holder.instance_method(name).source_location.first
+        file = InitializeWatch.unwrapped(holder.instance_method(name)).source_location.first
         quiet_method?(object, found, reads_of(found), file, seen, depth)
       end
 
@@ -656,7 +656,7 @@ module VBlank
       # the field name as a Symbol where it is an `attr_reader` of one, or nil.
       def self.method_source(object, name)
         holder = object.is_a?(Module) ? object.singleton_class : object.class
-        location = holder.instance_method(name).source_location or return :built_in
+        location = InitializeWatch.unwrapped(holder.instance_method(name)).source_location or return :built_in
         path, line = location
         return unless File.file?(path)
 
