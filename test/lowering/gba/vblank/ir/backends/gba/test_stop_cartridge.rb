@@ -33,6 +33,27 @@ class TestStopCartridge < Minitest::Test
     assert_equal 3, v.var(:passes)
   end
 
+  # A stop whose words hold the count the game reached: the cartridge keeps no number but the
+  # variable, which the reader reads back into the words.
+  def test_the_cartridge_reads_back_a_number_in_the_words
+    require_emulator!
+    words = "game.rb:30: n is #{VBlank::IR::Nodes::Stop::PLACE} (RuntimeError)"
+    program = B.program(
+      B.screen(:bitmap),
+      B.set(:n, 0),
+      B.loop_(
+        B.add(:n, 1),
+        B.if_(B.binop(:==, B.var_ref(:n), B.int(4)), B.stop(words, values: [B.var_ref(:n)])),
+        B.wait_vblank
+      ),
+      console: :gba
+    )
+    rom = VBlank::Cartridge::AdvanceBuild.cartridge_for(program, title: "STOPPED")
+    v = VBlank::Diagnostics::Verifier.new(rom, frames: 8, vars: rom.var_addresses)
+
+    assert_equal "game.rb:30: n is 4 (RuntimeError)", v.went_wrong
+  end
+
   def test_a_cartridge_whose_stop_never_runs_has_nothing_gone_wrong
     assert_nil cartridge(frames: 4, at: -1).went_wrong
   end
