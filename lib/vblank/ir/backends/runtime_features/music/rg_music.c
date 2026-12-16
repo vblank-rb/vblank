@@ -1479,6 +1479,7 @@ void rg_effect_start_here_one_of(const int32_t *effects, int32_t count, int32_t 
         int32_t effect = by_rank[at];
         if (effect == asked) {
           effect_asked[asked] = 0;
+          effect_waiting[asked] = 0;
           effect_asked_now[asked] = 1;
           play_effect_frame(asked);
           effect_asked_now[asked] = 0;
