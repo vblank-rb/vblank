@@ -46,10 +46,11 @@ The compiler refuses a line it cannot build by naming the line and what to write
 the compiler prints. The cases are `refused` and `stops` cases in `test_plain_ruby_answers.rb` and the
 files of `test/all/vblank/ruby_compiler/`. `PLAIN_RUBY.md` lists the ones a game meets most.
 
-A walk of a Range with no end, `(n..).each`, goes on until a `break` leaves it, as in Ruby. A `break`
-that gives a value out of such a walk the game runs is refused like any (`refuse_loop_value!`): set a
-variable and `break` alone. A walk from a fraction stops the game with Ruby's
-`can't iterate from Float (TypeError)`.
+A walk of a Range with no end, `(n..).each`, goes on until a `break` leaves it, as in Ruby. A walk the
+build works out stops being counted after `MOST_ROUNDS_OF_ENDLESS_WALK` rounds (a few seconds), and a
+walk that is not left by then is refused naming its line. A `break` that gives a value out of such a
+walk the game runs is refused like any (`refuse_loop_value!`): set a variable and `break` alone. A walk
+from a fraction stops the game with Ruby's `can't iterate from Float (TypeError)`.
 
 ## When plain Ruby is not enough
 

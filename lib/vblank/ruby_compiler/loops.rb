@@ -17,6 +17,12 @@ module VBlank
       # the game runs, with its count known.
       MOST_ROUNDS_WRITTEN_OUT = 64
 
+      # The most rounds of a walk with no end the build goes round before it stops. Ruby would go on
+      # for ever; a walk that records nothing is worked out while the game is built, so one that no
+      # `break` leaves would hang the build. A legal walk whose `break` comes after this many rounds
+      # is refused too. It costs a few seconds of counting, about a tenth of a millisecond a round.
+      MOST_ROUNDS_OF_ENDLESS_WALK = 25_000
+
       # The most rounds written out of a walk that a loop the game runs cannot make: one whose items
       # hold Arrays, which no table holds. A longer one is refused.
       MOST_ROUNDS_WRITTEN_OUT_WHOLE = 4096
@@ -1581,6 +1587,14 @@ module VBlank
         Rounds.new(count: IR::Int32::MAX, values: ->(at) { [apply(node, start, :+, [at], {})] })
       end
 
+      def refuse_endless_walk_without_break!(node)
+        raise Refused.at(place(node), "A walk of a Range with no end that the build stopped counting after " \
+                                      "#{MOST_ROUNDS_OF_ENDLESS_WALK} rounds",
+                         why: "Ruby goes on with such a walk until a `break` leaves it. The build works the walk out, " \
+                              "and a walk with no `break` would never end.",
+                         fix: "To fix this, give the Range an end, or move the `break` to an earlier round.")
+      end
+
       def range_span(node, range, by, with_index: false)
         refuse_not_built!(node, "A walk of a Range with no end") if range.begin.nil? || (range.end.nil? && by != 1)
         if range.end.nil?
@@ -1664,6 +1678,7 @@ module VBlank
         written = @builder.undo_mark if long
         known_loop(played, finished: ->(answer) { answer.broke ? answer.given : receiver }) do |round|
           count.times do |at|
+            refuse_endless_walk_without_break!(node) if count == IR::Int32::MAX && at >= MOST_ROUNDS_OF_ENDLESS_WALK
             raise PlayedJump, @loops.last if long && worked_out_by_game_since?(written)
 
             given = round_values(block, rounds, at)

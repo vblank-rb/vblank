@@ -49,6 +49,32 @@ class TestEndlessRangeWalk < Minitest::Test
     end
   end
 
+  # Ruby would go on for ever. A walk that records nothing is worked out while the game is built,
+  # so one with no `break` would hang the build: it is refused, naming its line.
+  def test_a_walk_with_no_break_that_the_build_would_go_round_for_ever_is_refused
+    refused("(1..).each with no break", /A walk of a Range with no end that the build stopped counting after 25000 rounds/, on: :compiled) do
+      m = 0
+      game_loop do
+        m += 1
+        (1..).each { |i| i + 1 }
+      end
+    end
+  end
+
+  # The build counts a walk with no end for a few seconds: a `break` at the last round it counts
+  # builds, one round later is refused saying how many rounds it counted.
+  def test_a_break_at_the_last_round_the_build_counts_builds_and_one_round_later_is_refused
+    last = VBlank::RubyCompiler::Loops::MOST_ROUNDS_OF_ENDLESS_WALK
+    agrees("break at the last round counted", reads: %i[shown], passes: 2, on: COMPILER) do
+      shown = 0
+      game_loop { shown = (1..).each { |i| break i if i >= last } }
+    end
+    refused("break one round past", /stopped counting after #{last} rounds/, on: :compiled) do
+      shown = 0
+      game_loop { shown = (1..).each { |i| break i if i >= last + 1 } }
+    end
+  end
+
   # Ruby cannot walk from a fraction and stops the game in its words. Where the walk is reached
   # every pass the build says the game stops every time; where a test reaches it later, the game
   # plays until then and stops.

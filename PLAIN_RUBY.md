@@ -131,7 +131,7 @@ end
 <details>
 <summary>Don't: walk a Range with no start, <code>(..n).each</code>. Do: give it a start</summary>
 
-Ruby cannot walk a Range with no start, and stops a game that tries. A Range with no end, `(n..).each`, is fine: it goes on until the block leaves it with `break`, as in Ruby. A `break` that gives a value out of a walk the game plays is refused like any: set a variable, then `break` alone. A walk from a fraction stops the game, as in Ruby (`can't iterate from Float`).
+Ruby cannot walk a Range with no start, and stops a game that tries. A Range with no end, `(n..).each`, is fine: it goes on until the block leaves it with `break`, as in Ruby. The build counts such a walk for a few seconds and refuses one that is not left by then. A `break` that gives a value out of a walk the game plays is refused like any: set a variable, then `break` alone. A walk from a fraction stops the game, as in Ruby (`can't iterate from Float`).
 
 Refused:
 
