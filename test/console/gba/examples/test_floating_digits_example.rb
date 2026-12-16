@@ -35,7 +35,7 @@ class TestFloatingDigitsExample < Minitest::Test
   def test_the_digits_move_from_their_start
     i = run_to(2000)
     moved = (0...10).any? do |d|
-      i[:"x#{d}"] != (10 + (d % 5) * 44) || i[:"y#{d}"] != (22 + (d / 5) * 74)
+      i[:"movers_#{d}_x"] != (10 + (d % 5) * 44) || i[:"movers_#{d}_y"] != (22 + (d / 5) * 74)
     end
     assert moved, "no digit moved from its start position"
   end
@@ -44,8 +44,8 @@ class TestFloatingDigitsExample < Minitest::Test
   def test_the_digits_stay_on_screen
     i = run_to(20_000)
     (0...10).each do |d|
-      assert_includes 0..(SW - FloatingDigits::W), i[:"x#{d}"], "digit #{d} x drifted off screen"
-      assert_includes 0..(SH - FloatingDigits::H), i[:"y#{d}"], "digit #{d} y drifted off screen"
+      assert_includes 0..(SW - FloatingDigits::W), i[:"movers_#{d}_x"], "digit #{d} x drifted off screen"
+      assert_includes 0..(SH - FloatingDigits::H), i[:"movers_#{d}_y"], "digit #{d} y drifted off screen"
     end
   end
 end
