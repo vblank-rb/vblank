@@ -455,8 +455,10 @@ module VBlank
           # DRAIN: the whole list acted on, published or not, with interrupts held off.
           def emit_drain_routine
             e = @emitter
+            # On a timer r5 carries ACT_ON_FIRST's flag, and a caller's stamp is in it.
+            kept = @clock ? [4, 5] : [4]
             e.place_label(DRAIN)
-            e.emit(ASM.push(4, LR))
+            e.emit(ASM.push(*kept, LR))
             emit_hold_off_interrupts
             @primitives.load_var(4, ASKED)
             e.emit(ASM.load_immediate(5, 0)) if @clock
@@ -465,7 +467,7 @@ module VBlank
             @primitives.store_var(ACC, ASKED)
             @primitives.store_var(ACC, PUBLISHED)
             emit_let_interrupts_back
-            e.emit(ASM.pop(4, PC))
+            e.emit(ASM.pop(*kept, PC))
           end
 
           # ACT_ON_FIRST: the first r4 requests acted on, or where r5 is not nought, those of them
