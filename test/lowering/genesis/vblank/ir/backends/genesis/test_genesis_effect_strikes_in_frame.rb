@@ -1,24 +1,21 @@
 # frozen_string_literal: true
 
 require "test_helper"
-require "effect_strikes_heard"
 
-# A sound effect on the sound driver's timer, struck inside the frame on the Genesis (Runtime::Strikes). Its notes are
-# as far apart in time as their ticks, not rounded to the frames they fall in: a tick of 50 a second
-# is a frame and a fifth, so notes three ticks apart are 60 milliseconds apart, where frames would put
-# them three or four frames apart, 50 or 67. Each note's chip writes wait on a list for their line of
-# the screen, and the video chip's line interrupt writes them (plutiedev, "Horizontal interrupts").
+# A sound effect on the sound driver's timer, struck inside the frame on the Genesis
+# (Runtime::Wakes). Its
+# notes are as far apart in time as their ticks, not rounded to the frames they fall in: a tick of
+# 50 a
+# second is a frame and a fifth, so notes three ticks apart are 60 milliseconds apart, where frames
+# would
+# put them three or four frames apart, 50 or 67. Each note is played by the wake its tick falls on,
+# which
+# the line interrupt serves a few lines after its moment (plutiedev, "Horizontal interrupts").
 #
 # Measured in the emulator's sound: where each note is first heard, rising out of the silence the
 # one before it left, in frames from power-on: the frame whose sound holds it, and how far through
 # that frame's sample pairs it is.
 class TestGenesisEffectStrikesInFrame < Minitest::Test
-  # No cartridge build plays sound on the sound driver's timer yet (Guardrails::Checks::SoundDriverNotMadeYet): the
-  # interpreter's sound program does (test/all/vblank/builder/test_sound_driver_moments.rb).
-  def setup = skip_on_genesis("sound on the sound driver's timer")
-
-  include EffectStrikesHeard
-
   Score = VBlank::Audio::Score
   Part = Score::Part
   Note = Score::Note
@@ -28,13 +25,16 @@ class TestGenesisEffectStrikesInFrame < Minitest::Test
   PLAYED_ON = 10
   FRAMES = 120
   NOTES = 14
-  # Each note within three and a half milliseconds of every other, against their ticks: a millisecond
-  # and a half either way. The line interrupt comes every Runtime::Strikes::STRIDE lines, half a
-  # millisecond, but the video chip raises none in the blank, a seventh of the frame, so a tick that
-  # falls there is struck as the blank begins or at the first line interrupt after it, whichever is
-  # nearer: up to some 23 lines, a millisecond and a half, early or late. Fourteen notes in a row
+  # Each note within three and a half milliseconds of every other, against their ticks. A wake is
+  # served by the first line interrupt after its moment (Runtime::Wakes::STRIDE lines, half a
+  # millisecond,
+  # apart), and the video chip raises none in the blank, a seventh of the frame: so a wake is up to
+  # the
+  # blank and a stride late, some 46 lines or 2.9 milliseconds, and never early. Fourteen notes in a
+  # row
   # measured here lie within three milliseconds of one another. Frames would put them as far apart
-  # as most of a frame, some 13 milliseconds for these.
+  # as
+  # most of a frame, some 13 milliseconds for these.
   NEAR_SPREAD_SECONDS = Rational(7, 2000)
   # The pass of a game that does this much work in each takes two frames or more (the test checks).
   SLOW_WORK = 3000
@@ -45,7 +45,12 @@ class TestGenesisEffectStrikesInFrame < Minitest::Test
   # second pass, so the sound processor holds the FM chip.
   # With +lead_in+ a first note comes two notes' time before the rest, to be left out of what is measured.
   # The sound driver wakes twice as often as the effect ticks, or 479 times a second where that is more
-  # than a frame can play (EffectStrikesHeard#driver_wakes).
+  # than a frame can play (+driver_wakes+).
+  # The most whole wakes a second of the sound driver that keep a frame to eight wakes (Guardrails::Checks::EffectTimerTooFast).
+  MOST_WAKES = 479
+
+  private def driver_wakes(rate) = [2 * rate, MOST_WAKES].min
+
   private def game_code(rate:, apart:, lasting:, notes: NOTES, work: 0, recording: false, plays: nil, played_on: PLAYED_ON, work_on: nil,
                         lead_in: false)
     first = lead_in ? apart * 2 : 0
@@ -53,7 +58,7 @@ class TestGenesisEffectStrikesInFrame < Minitest::Test
     struck.unshift(Note.new(at: 0, key: :E5, length: lasting)) if lead_in
     effect = Score.new(tempo: rate, ticks_per_beat: 60, length: first + (notes * apart), plays_once: true,
                        parts: [Part.new(plays: plays, notes: struck)])
-    wakes = driver_wakes(:genesis, rate)
+    wakes = driver_wakes(rate)
     proc do
       enable_sound
       sound_driver interrupts_per_second: wakes
@@ -205,45 +210,4 @@ class TestGenesisEffectStrikesInFrame < Minitest::Test
   def test_a_fade_stepped_before_its_note_is_struck_waits_for_the_strike
     assert_unchanged_until_struck(decay: 1)
   end
-
-  # The checked run holds the sound chips to the interpreter's log at every pass, those whose notes are
-  # still listed to be struck among them: it reads the chips as those writes leave them. One pass of
-  # the game takes several frames as the effect plays, and the passes after it end while the notes of
-  # the frames it took are still listed.
-  def test_the_checked_run_reads_the_chips_at_every_pass_while_notes_wait_to_be_struck
-    frames = PLAYED_ON + 30
-    slow_once = { rate: 50, apart: 3, lasting: 1, work: SLOW_WORK * 4, work_on: PLAYED_ON + 1 }
-    run = VBlank::IR::Backends::Genesis::CheckedRun.new.run(game_program(**slow_once), frames: frames)
-    quiet = VBlank::IR::Backends::Genesis::CheckedRun.new.run(game_program(**slow_once, played_on: frames * 2), frames: frames)
-
-    assert_equal quiet.chip_reads.size, run.chip_reads.size
-  end
-
-  # The game's own sound over the effect (EffectStrikesHeard), within half a frame of where it is
-  # heard with the effect at the frame's start: the PSG takes a new length of wave as the wave it is
-  # counting ends (SN76489 data sheet), up to a half wave of the effect's low note later, some 0.23 of
-  # a frame; and the frame's music, played before the game's pass, lists four ticks' writes where the
-  # other plays them, which takes the pass some thirty lines longer to reach. Folded into the strike,
-  # the game's sound is heard most of a frame late, or not at all.
-  GAME_SOUND_NEAR = Rational(1, 2)
-
-  def test_the_games_beep_before_a_listed_strike_on_its_voice_is_heard_over_it
-    assert_game_sound_heard_over_effect(:genesis, :beep, near: GAME_SOUND_NEAR)
-  end
-
-  def test_the_games_wave_before_a_listed_strike_on_its_voice_is_heard_over_it
-    assert_game_sound_heard_over_effect(:genesis, :wave, near: GAME_SOUND_NEAR)
-  end
-
-  def test_the_tune_taking_back_a_voice_the_effect_lets_go_is_heard_on
-    assert_tune_heard_after_effect_lets_go(:genesis)
-  end
-
-  # The checked run lays the listed writes over the chips, and leaves out the game's wave's dropped ones,
-  # which strike nothing: laid over, the effect's FM writes would stand where the game's wave is.
-  def test_the_checked_run_leaves_out_writes_the_games_sound_dropped
-    VBlank::IR::Backends::Genesis::CheckedRun.new.run(game_sound_program(:genesis, :wave), frames: FRAMES_PAST_GAME_SOUND)
-  end
-
-  FRAMES_PAST_GAME_SOUND = SOUNDED_ON + 6
 end

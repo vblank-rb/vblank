@@ -47,6 +47,14 @@ module SlowPassGames
     found[console] ||= (turns_a_frame(console) * 3 / 2).round
   end
 
+  # The turns of a busy loop that take +frames+ of +console+'s frames, as many as a frame takes
+  # (read off the
+  # console's emulator as the test runs, once a process for each console) times +frames+.
+  def self.pass_turns(console, frames)
+    found = (Ractor.current[:turns_a_frame] ||= {})
+    (found[console] ||= turns_a_frame(console)) * frames
+  end
+
   # The turns of the busy loop that take one of +console+'s frames, from a pass that takes at least
   # LEAST_CALIBRATING_FRAMES: a pass of +turns+ that takes +frames+ whole frames has more than
   # frames - 1 frames' worth of turns and no more than +frames+, so the middle of the two is taken.

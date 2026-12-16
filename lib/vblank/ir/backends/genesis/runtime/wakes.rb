@@ -7,30 +7,78 @@ module VBlank
         module Runtime
           # The sound program of a game whose sound driver names a timer
           # (`sound_driver interrupts_per_second:`): one wake of the player at each of the driver's,
-          # as the interpreter's program runs (Reference::SoundProgram,
-          # Reference::Player#timer_wake). The player stays on the 68000, as the console's own
-          # 68000-sequenced drivers do (the Sonic 1 disassembly's UpdateMusic runs there, in the
-          # vertical interrupt); the Z80 keeps playing recordings and taking the FM chip's writes.
+          # at
+          # the moment it falls (Reference::SoundProgram, Reference::Player#timer_wake). The player
+          # stays
+          # on the 68000, as the console's own 68000-sequenced drivers do (the Sonic 1 disassembly's
+          # UpdateMusic runs there, in the vertical interrupt); the Z80 keeps playing recordings and
+          # taking
+          # the FM chip's writes.
           #
           # ### When a wake comes
           #
           # A wake's moment is kept as a count of units of a screen line, in the next wake's place
-          # from the start of the frame being played (NEXT). A frame is a whole number of lines, 262
-          # on the console, so each frame takes FRAME_UNITS off it and each wake adds WAKE_UNITS:
-          # whole numbers all the way, so nothing is divided and nothing drifts
-          # (Backends::SoundWakePlan).
+          # from
+          # the start of the current frame, the vertical interrupt that began it (NEXT). A frame is
+          # a
+          # whole number of lines, 262 on the console, so each vertical interrupt takes FRAME_UNITS
+          # off it
+          # and each wake adds WAKE_UNITS: whole numbers all the way, so nothing is divided and
+          # nothing
+          # drifts (Backends::SoundWakePlan).
+          #
+          # The video chip can raise an interrupt every so many lines of the picture, from its line
+          # counter (register $0A; plutiedev, "Horizontal interrupts"). It raises none in the
+          # vertical
+          # blank, the 38 lines after the picture. So a wake is served by the first of these to
+          # follow its
+          # moment:
+          #
+          # - the line interrupt (rt_wakes_line), every STRIDE lines of the picture. It reads the beam's
+          #   line, compares it with NEXT_LINE, the line of the next wake, and does nothing more until that
+          #   line has come. It writes nothing to the video chip: a register write while the game is part
+          #   way through a two-word command to the chip would spoil that command;
+          # - the vertical interrupt (rt_wakes_boundary), for a wake due as the blank begins.
+          #
+          # A wake in the blank is so heard up to the blank's length and a stride after its moment,
+          # and
+          # one in the picture up to a stride after it, plus what the wake takes to run. The
+          # interpreter
+          # puts it at its moment.
           #
           # ### What a wake hears
           #
           # The game does not touch the player. What it asks for (a song, a stop, an effect, holding
-          # the tune) waits in a queue, in the order it was asked, and is applied as the pass that
-          # asked ends, after the wakes that fall before that blank (#emit_publish). So a wake hears
-          # what earlier passes asked for and nothing of the pass it is in, as the interpreter's
-          # program stamps a plain request at the blank that ends its pass
+          # the
+          # tune) waits in a queue, in the order it was asked, and is applied by the vertical
+          # interrupt
+          # that ends the pass that asked, after every wake that falls before that blank
+          # (#emit_boundary). So a wake hears what earlier passes asked for and nothing of the pass
+          # it is
+          # in, as the interpreter's program stamps a plain request at the blank that ends its pass
           # (IR::SoundTimeline#plain_stamp_frame). The music volume the game set is copied the same
-          # way (LEVEL).
+          # way
+          # (LEVEL), and so is the game's own sound (a beep, a noise, a wave). A pass that takes
+          # many
+          # frames does not stop the song: each blank in it still serves its wakes, and the request
+          # waits
+          # for the blank that ends the pass.
+          #
+          # ### What the interrupts keep
+          #
+          # Both interrupts keep every register they use. The line interrupt holds the blank's off
+          # while it
+          # serves a wake, so a wake never runs inside another. The game's code touches the player
+          # only
+          # through the queue, which only the blank's interrupt applies.
           module Wakes
-            NEXT = "rt wakes next" # The next wake's place in the frame being played, in units of a line (a long)
+            NEXT = "rt wakes next" # The next wake's place past the current frame's blank, in units of a line (a long)
+            NEXT_LINE = "rt wakes next line" # The line of the picture the next wake is due on, or NEVER
+            STARTED = "rt wakes started" # 1 once the first pass is shown, and until the game stops
+            ENDING = "rt wakes ending" # 1 from when a pass reaches its wait until the wait ends and its sound work is done
+            PENDING = "rt wakes pending" # How many blanks came while ENDING, whose work the wait's end does
+            APPLY = "rt wakes apply" # 1 while the next blank's work is to apply the queue: the blank that ends a pass
+            STOP_FROM = "rt wakes stop from" # How many entries the sound log held as the game stopped
             SONG_COUNT = "rt wakes song count" # The song's tempo count, in 65536ths of a tick
             SONG_SHARE = "rt wakes song share" # What the count adds each wake until it comes round after a song's start, or nought
             SONG_TICK = "rt wakes song tick" # 1 when this wake is a tick of the song's
@@ -45,8 +93,34 @@ module VBlank
             ENTRY_BYTES = 12
             MOST_REQUESTS = 128
 
-            # The most units a line is counted in: a frame's lines times this must stay under 2**31.
-            MOST_UNITS = 1 << 22
+            # The most units a line is counted in: a frame's lines times this must stay under 2**31,
+            # and the
+            # line of the next wake is worked out with a divide by it (a word).
+            MOST_UNITS = 0xFFFF
+
+            LINES_A_FRAME = 262
+            DRAWN_LINES = 224
+            BLANK_LINES = LINES_A_FRAME - DRAWN_LINES
+            # The last lines of the picture, before the blank, that the line interrupt serves no
+            # wake on. A wake
+            # holds the blank's interrupt off while it runs, and the game's copy of the picture to
+            # the console
+            # waits for that interrupt, so a wake that starts just before the blank would eat the
+            # blank's lines
+            # the copy needs. The blank's own interrupt serves it instead (#emit_boundary). The
+            # longest wake
+            # measured takes under this many lines (TestGenesisSoundDriverKeyOns).
+            BLANK_MARGIN_LINES = 24
+            # The picture's lines between two line interrupts (register $0A is one less).
+            STRIDE = 8
+            # What no line is: the next wake is not due on the picture being drawn.
+            NEVER = 0xFFFF
+            # The video chip's vertical counter from the first line of the blank on.
+            BLANK_COUNTER = 0xE0
+            # Mode register 1 with the line interrupt on, and off (Console::GenesisHardware::MODE1_NORMAL).
+            LINE_INTERRUPT_BIT = 0x10
+            # Every register a wake may use, which the interrupts keep.
+            WAKE_REGISTERS = %i[d0 d1 d2 d3 d4 d5 d6 d7 a0 a1 a2 a3 a4 a6].freeze
 
             # The routines the game asks through, each applied by the routine of the same name with
             # APPLIED added (Music's and Effects's emit_game_side).
@@ -66,7 +140,20 @@ module VBlank
 
             def plan_of(program) = SoundWakePlan.of(program, most_units: MOST_UNITS)
 
-            def lines_a_frame = Strikes::LINES_A_FRAME
+            # Whether a game's sound is on its driver's timer: a game with songs whose driver names
+            # one.
+            def wanted?(program)
+              Lowering::Sound.songs?(program) && !IR::Tunes.effect_interrupt_rate(program).nil?
+            end
+
+            # The video register write that switches the line interrupt on or off, and sets how
+            # often it comes.
+            def mode1_word(on)
+              h = Console::GenesisHardware
+              h::VDP_REGISTER | (h::REG_MODE1 << 8) | h::MODE1_NORMAL | (on ? LINE_INTERRUPT_BIT : 0)
+            end
+
+            def lines_a_frame = LINES_A_FRAME
 
             def frame_units(plan) = lines_a_frame * plan.units
             def wake_units(plan) = (plan.wake * plan.units).round
@@ -85,6 +172,7 @@ module VBlank
             def reserve(memory, plan, effects:, level:)
               [SONG_COUNT, SONG_SHARE, SONG_TICK, WALKED, QUEUED, APPLYING].each { |name| memory.reserve(name, 2) }
               memory.reserve(NEXT, 4)
+              [NEXT_LINE, STARTED, ENDING, PENDING, APPLY, STOP_FROM].each { |name| memory.reserve(name, 2) }
               memory.reserve(QUEUE, MOST_REQUESTS * ENTRY_BYTES)
               memory.reserve(LEVEL, 4) if level
               return unless effects.positive?
@@ -97,23 +185,33 @@ module VBlank
             # published.
             def level_at(memory) = memory[LEVEL]
 
-            def emit(asm, memory, plan, effects:, level_from:)
+            # +samples+ for a game that plays recordings, +falls+ for one with a note that falls: the
+            # blank's steps (Sound's rt_sound_fades and rt_sound_falls, Recordings's
+            # rt_recordings_frame).
+            def emit(asm, memory, plan, effects:, level_from:, samples:, falls:)
               at = ->(name, plus = 0) { asm.disp(5, memory.displacement(name) + plus) }
               level = memory.reserved?(LEVEL)
               emit_start(asm, at, plan, level: level)
               emit_stubs(asm, at, memory, effects: effects.positive?)
-              emit_publish(asm, at, level_from)
-              emit_frame_wakes(asm, at, plan)
+              emit_apply(asm, at, level_from)
+              emit_boundary(asm, at, plan, samples: samples, falls: falls)
+              emit_pass_ends(asm, at)
+              emit_line(asm, at, plan)
+              emit_set_line(asm, at, plan)
+              emit_begin(asm, at, plan)
+              emit_stopping(asm, at)
               emit_song_step(asm, at, plan)
               emit_wake(asm, at, memory, plan, effects: effects, level: level)
             end
 
-            # rt_wakes_start: the clock's first wake's place, and the music volume at full (a game
-            # that never sets one plays at full, as the interpreter's program does until a pass sets
-            # one).
-            def emit_start(asm, at, plan, level:)
+            # rt_wakes_start: the music volume at full (a game that never sets one plays at full, as
+            # the
+            # interpreter's program does until a pass sets one). The clock starts as the first pass
+            # is
+            # shown (rt_wakes_begin).
+            def emit_start(asm, at, _plan, level:)
               asm.label("rt_wakes_start")
-              asm.move(:l, asm.imm(first_units(plan)), at.call(NEXT))
+              asm.move(:w, asm.imm(NEVER), at.call(NEXT_LINE))
               asm.move(:l, asm.imm(IR::Tunes::FULL_LEVEL), at.call(LEVEL)) if level
               asm.rts
             end
@@ -152,30 +250,26 @@ module VBlank
               # heard early, as the game plays on, but never out of order.
               asm.label("rt_wakes_ask_full")
               asm.movem_push(:l, :d0, :d1, :a0)
+              asm.move_from_sr(asm.pre(M68000::SP))
+              asm.ori_to_sr(Frame::INTERRUPTS_OFF_BITS)
               asm.jsr(asm.abs_l("rt_wakes_drain"))
+              asm.move_to_sr(asm.post(M68000::SP))
               asm.movem_pop(:l, :d0, :d1, :a0)
               asm.jmp(asm.ind(0))
             end
 
-            # rt_wakes_publish, where a pass's wait ends once its wakes have played: every request
-            # of the pass applied in the order asked, and the music volume copied. Interrupts are
-            # held off while it does, so no wake sees half of it.
-            def emit_publish(asm, at, level_from)
-              asm.label("rt_wakes_publish")
-              asm.move_from_sr(asm.pre(M68000::SP))
-              asm.ori_to_sr(Frame::INTERRUPTS_OFF_BITS)
+            # rt_wakes_apply, as a pass ends, with the interrupts held off: every request of the
+            # pass
+            # applied in the order asked, and the music volume copied.
+            #
+            # rt_wakes_drain: the same without the volume; the game stopping makes its pass's
+            # requests
+            # with it (#emit_stopping).
+            def emit_apply(asm, at, level_from)
+              asm.label("rt_wakes_apply")
               asm.jsr(asm.abs_l("rt_wakes_drain"))
               asm.move(:l, asm.abs_l(level_from), at.call(LEVEL)) if level_from
-              asm.move_to_sr(asm.post(M68000::SP))
-              asm.rts
-
-              # rt_wakes_stopping: the game is stopping and no wake comes after it, so what the
-              # stopping pass asked for and its own sound are made now
-              # (Reference::SoundProgram#finish_run).
-              asm.label("rt_wakes_stopping")
-              asm.move(:l, asm.d(0), asm.pre(M68000::SP))
-              asm.jsr(asm.abs_l("rt_wakes_drain"))
-              asm.move(:l, asm.post(M68000::SP), asm.d(0))
+              asm.clr(:w, at.call(APPLY))
               asm.rts
 
               asm.label("rt_wakes_drain")
@@ -198,19 +292,208 @@ module VBlank
               asm.rts
             end
 
-            # rt_wakes_frame: the wakes that fall in the frame being played, then the clock moved on
-            # a frame.
-            def emit_frame_wakes(asm, at, plan)
-              asm.label("rt_wakes_frame")
-              asm.label("rt_wakes_frame_next")
-              asm.move(:l, at.call(NEXT), asm.d(0))
-              asm.cmp(:l, asm.imm(frame_units(plan)), asm.d(0))
-              asm.branch(:cc, "rt_wakes_frame_done")
+            # What a blank does to the sound program, in the order the interpreter's program does it
+            # at a
+            # blank (Reference#advance_frame):
+            #
+            # - rt_wakes_blank_work: the wakes that fall before the blank; if APPLY, the pass that ends
+            #   here applying its queue; the recordings' count and the voices' fades moved on by the frame;
+            #   the sound log's count kept for the pass that ended; the clock taken to the new frame.
+            # - rt_wakes_serve_due: the wakes due as the frame begins, and the line of the next.
+            #
+            # rt_wakes_boundary, in the vertical interrupt, does both, unless a pass is waiting for
+            # its
+            # end (ENDING): then the picture's copy to the console comes first, in the blank, and
+            # the
+            # work waits for the wait's end (#emit_pass_ends), so a wake that falls just before the
+            # blank is not served ahead of the copy. The line interrupt stays quiet until then
+            # (NEXT_LINE
+            # is NEVER), so no wake after the blank is served before the pass's requests are
+            # applied.
+            # Every register is kept by the caller.
+            def emit_boundary(asm, at, plan, samples:, falls:)
+              asm.label("rt_wakes_boundary")
+              asm.tst(:w, at.call(ENDING))
+              asm.branch(:eq, "rt_wakes_boundary_now")
+              asm.addq(:w, 1, at.call(PENDING))
+              asm.move(:w, asm.imm(NEVER), at.call(NEXT_LINE))
+              asm.rts
+              asm.label("rt_wakes_boundary_now")
+              asm.jsr(asm.abs_l("rt_wakes_blank_work"))
+              asm.jsr(asm.abs_l("rt_wakes_serve_due"))
+              asm.rts
+
+              asm.label("rt_wakes_blank_work")
+              asm.move(:w, at.call(APPLY), asm.pre(M68000::SP))
+              asm.label("rt_wakes_before_blank")
+              asm.cmp(:l, asm.imm(frame_units(plan)), at.call(NEXT))
+              asm.branch(:ge, "rt_wakes_before_done")
               asm.jsr(asm.abs_l("rt_music_wake"))
               asm.add(:l, asm.imm(wake_units(plan)), at.call(NEXT))
-              asm.bra("rt_wakes_frame_next")
-              asm.label("rt_wakes_frame_done")
+              asm.bra("rt_wakes_before_blank")
+              asm.label("rt_wakes_before_done")
+              asm.tst(:w, at.call(APPLY))
+              asm.branch(:eq, "rt_wakes_blank_steps")
+              asm.jsr(asm.abs_l("rt_wakes_apply"))
+              asm.label("rt_wakes_blank_steps")
+              asm.jsr(asm.abs_l("rt_recordings_frame")) if samples
+              asm.jsr(asm.abs_l("rt_sound_fades"))
+              asm.jsr(asm.abs_l("rt_sound_falls")) if falls
+              asm.tst(:w, asm.ind(M68000::SP))
+              asm.branch(:eq, "rt_wakes_not_logged")
+              asm.jsr(asm.abs_l("rt_sound_pass_logged"))
+              asm.label("rt_wakes_not_logged")
+              asm.move(:w, asm.post(M68000::SP), asm.d(0))
               asm.sub(:l, asm.imm(frame_units(plan)), at.call(NEXT))
+              asm.rts
+
+              asm.label("rt_wakes_serve_due")
+              asm.cmp(:l, asm.imm(1), at.call(NEXT))
+              asm.branch(:ge, "rt_wakes_serve_due_done")
+              asm.jsr(asm.abs_l("rt_music_wake"))
+              asm.add(:l, asm.imm(wake_units(plan)), at.call(NEXT))
+              asm.bra("rt_wakes_serve_due")
+              asm.label("rt_wakes_serve_due_done")
+              asm.jsr(asm.abs_l("rt_wakes_set_line"))
+              asm.rts
+            end
+
+            # rt_wakes_pass_ends, where a pass's wait ends, after the picture is copied: the work of
+            # the
+            # blanks that came while it waited, the first of them the blank that ended the pass,
+            # which
+            # applies the queue; then, with the interrupts held off so no blank comes between the
+            # last
+            # look and the line interrupt being let loose, the wakes that are due.
+            def emit_pass_ends(asm, at)
+              asm.label("rt_wakes_pass_ends")
+              asm.movem_push(:l, *WAKE_REGISTERS)
+              asm.move(:w, asm.imm(1), at.call(APPLY))
+              asm.label("rt_wakes_pass_ends_next")
+              asm.tst(:w, at.call(PENDING))
+              asm.branch(:eq, "rt_wakes_pass_ends_last")
+              asm.subq(:w, 1, at.call(PENDING))
+              asm.jsr(asm.abs_l("rt_wakes_blank_work"))
+              asm.bra("rt_wakes_pass_ends_next")
+              asm.label("rt_wakes_pass_ends_last")
+              asm.ori_to_sr(Frame::INTERRUPTS_OFF_BITS)
+              asm.tst(:w, at.call(PENDING))
+              asm.branch(:eq, "rt_wakes_pass_ends_done")
+              asm.move_to_sr(asm.imm(Frame::INTERRUPTS_ON))
+              asm.bra("rt_wakes_pass_ends_next")
+              asm.label("rt_wakes_pass_ends_done")
+              asm.clr(:w, at.call(APPLY))
+              asm.clr(:w, at.call(ENDING))
+              asm.jsr(asm.abs_l("rt_wakes_serve_due"))
+              asm.move_to_sr(asm.imm(Frame::INTERRUPTS_ON))
+              asm.movem_pop(:l, *WAKE_REGISTERS)
+              asm.rts
+            end
+
+            # rt_wakes_line, the line interrupt: nothing is done until the line NEXT_LINE names has
+            # been drawn, and then every wake whose line has come, with the blank's interrupt held
+            # off. The beam's line is read again after each wake, which takes a while: a wake that
+            # runs on into the blank leaves the rest to the blank's interrupt.
+            def emit_line(asm, at, plan)
+              asm.label("rt_wakes_line")
+              asm.move(:l, asm.d(0), asm.pre(M68000::SP))
+              asm.moveq(0, asm.d(0))
+              asm.move(:b, asm.abs_l(Console::GenesisHardware::VDP_COUNTER), asm.d(0))
+              asm.cmp(:w, at.call(NEXT_LINE), asm.d(0))
+              asm.branch(:cc, "rt_wakes_line_due")
+              asm.move(:l, asm.post(M68000::SP), asm.d(0))
+              asm.rte
+              asm.label("rt_wakes_line_due")
+              asm.move(:l, asm.post(M68000::SP), asm.d(0))
+              asm.ori_to_sr(Frame::INTERRUPTS_OFF_BITS)
+              asm.movem_push(:l, *WAKE_REGISTERS)
+              asm.label("rt_wakes_line_next")
+              asm.moveq(0, asm.d(0))
+              asm.move(:b, asm.abs_l(Console::GenesisHardware::VDP_COUNTER), asm.d(0))
+              asm.cmp(:w, asm.imm(BLANK_COUNTER), asm.d(0))
+              asm.branch(:cc, "rt_wakes_line_done")
+              asm.cmp(:w, at.call(NEXT_LINE), asm.d(0))
+              asm.branch(:cs, "rt_wakes_line_done")
+              asm.jsr(asm.abs_l("rt_music_wake"))
+              asm.add(:l, asm.imm(wake_units(plan)), at.call(NEXT))
+              asm.jsr(asm.abs_l("rt_wakes_set_line"))
+              asm.bra("rt_wakes_line_next")
+              asm.label("rt_wakes_line_done")
+              asm.movem_pop(:l, *WAKE_REGISTERS)
+              asm.rte
+            end
+
+            # rt_wakes_set_line: NEXT_LINE worked out from NEXT: the first line of the picture drawn
+            # at
+            # or after the next wake's moment, or NEVER when it falls past this frame's picture. A
+            # wake due already, or one in the blank, is due on the picture's first line. Uses D0.
+            def emit_set_line(asm, at, plan)
+              asm.label("rt_wakes_set_line")
+              asm.move(:l, at.call(NEXT), asm.d(0))
+              asm.cmp(:l, asm.imm(frame_units(plan)), asm.d(0))
+              asm.branch(:ge, "rt_wakes_line_never")
+              asm.tst(:l, asm.d(0))
+              asm.branch(:mi, "rt_wakes_line_first")
+              asm.add(:l, asm.imm(plan.units - 1), asm.d(0))
+              asm.divu(asm.imm(plan.units), asm.d(0))
+              asm.sub(:w, asm.imm(BLANK_LINES), asm.d(0))
+              asm.branch(:mi, "rt_wakes_line_first")
+              asm.cmp(:w, asm.imm(DRAWN_LINES - BLANK_MARGIN_LINES), asm.d(0))
+              asm.branch(:cc, "rt_wakes_line_never")
+              asm.bra("rt_wakes_line_set")
+              asm.label("rt_wakes_line_first")
+              asm.moveq(0, asm.d(0))
+              asm.bra("rt_wakes_line_set")
+              asm.label("rt_wakes_line_never")
+              asm.move(:w, asm.imm(NEVER), asm.d(0))
+              asm.label("rt_wakes_line_set")
+              asm.move(:w, asm.d(0), at.call(NEXT_LINE))
+              asm.rts
+            end
+
+            # rt_wakes_begin, where the first pass is shown, after the blank that ends it: the clock
+            # starts a frame behind the first wake's place (the first pass spans blank 0 to blank
+            # 1),
+            # the first blank's work is done (#emit_boundary) and the line interrupt is switched on.
+            def emit_begin(asm, at, plan)
+              asm.label("rt_wakes_begin")
+              asm.tst(:w, at.call(Frame::STATE)) # a game that stopped before its first pass is shown has no wakes
+              asm.branch(:ne, "rt_wakes_begin_stopped")
+              asm.movem_push(:l, *WAKE_REGISTERS)
+              asm.move_from_sr(asm.pre(M68000::SP))
+              asm.ori_to_sr(Frame::INTERRUPTS_OFF_BITS)
+              asm.move(:l, asm.imm(first_units(plan)), at.call(NEXT))
+              asm.move(:w, asm.imm(1), at.call(APPLY))
+              asm.jsr(asm.abs_l("rt_wakes_blank_work"))
+              asm.clr(:w, at.call(ENDING))
+              asm.jsr(asm.abs_l("rt_wakes_serve_due"))
+              asm.move(:w, asm.imm(1), at.call(STARTED))
+              asm.move(:w, asm.imm(mode1_word(true)), asm.abs_l(Console::GenesisHardware::VDP_CONTROL))
+              asm.move_to_sr(asm.post(M68000::SP))
+              asm.movem_pop(:l, *WAKE_REGISTERS)
+              asm.label("rt_wakes_begin_stopped")
+              asm.rts
+            end
+
+            # rt_wakes_stopping: the game is stopping and no wake comes after it, so what the
+            # stopping
+            # pass asked for and its own sound are made now (Reference::SoundProgram#finish_run),
+            # the
+            # interrupts held off, and the line interrupt is switched off. STOP_FROM keeps how many
+            # entries the sound log held before: those since the last blank are wakes of a pass the
+            # interpreter does not play wakes for.
+            def emit_stopping(asm, at)
+              asm.label("rt_wakes_stopping")
+              asm.movem_push(:l, :d0, :d1, :d2, :a0, :a1)
+              asm.move_from_sr(asm.pre(M68000::SP))
+              asm.ori_to_sr(Frame::INTERRUPTS_OFF_BITS)
+              asm.move(:w, at.call(Sound::LOGGED), at.call(STOP_FROM))
+              asm.clr(:w, at.call(STARTED))
+              asm.move(:w, asm.imm(NEVER), at.call(NEXT_LINE))
+              asm.jsr(asm.abs_l("rt_wakes_drain"))
+              asm.move(:w, asm.imm(mode1_word(false)), asm.abs_l(Console::GenesisHardware::VDP_CONTROL))
+              asm.move_to_sr(asm.post(M68000::SP))
+              asm.movem_pop(:l, :d0, :d1, :d2, :a0, :a1)
               asm.rts
             end
 

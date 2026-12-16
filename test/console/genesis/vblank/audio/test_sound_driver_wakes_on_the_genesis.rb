@@ -2,6 +2,7 @@
 
 require "test_helper"
 require "sound_moments_game"
+require "slow_pass_games"
 
 # A game on a sound driver's timer plays its sound on the timer's wakes, one wake of the player each
 # (Genesis::Runtime::Wakes), and what the game asks for is heard on the wake after the pass that
@@ -87,5 +88,68 @@ class TestSoundDriverWakesOnTheGenesis < Minitest::Test
 
   def test_a_game_beeping_beside_a_song_on_the_timer
     played(song_on: { 1 => nil }, beep_on: [30, 31, 80], chime_on: { 33 => nil })
+  end
+
+  # A pass that takes thirty frames of work (measured in the emulator) does not stop the song: the
+  # wakes in
+  # it are played as they fall, and the sound the pass asked for is heard from the wake after it
+  # ends, the
+  # cartridge agreeing with the interpreter on every pass (game_player). The key-on moments in such
+  # a pass
+  # are TestGenesisSoundDriverKeyOns's.
+  def test_a_song_and_an_effect_asked_across_a_pass_of_thirty_frames
+    turns = SlowPassGames.pass_turns(:genesis, 30).round
+    tune = Game.tune
+    hit = Game.chime
+    game = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :genesis))
+    game.instance_eval do
+      enable_sound
+      sound_driver interrupts_per_second: Game::WAKES
+      effects = sound_effects :sfx, { chime: hit }
+      tunes = songs :music, [tune]
+      count = var(:count, 0)
+      work = var(:work, 0)
+      game_loop do
+        tunes.play 0 if count == 1
+        effects.play :chime if count == 20
+        repeat(turns) { work += 3 } if count == 30
+        effects.play :chime if count == 31 || count == 40
+        count = count + 1
+        wait_vblank
+      end
+    end
+    game.finalize_program
+    game_player.run(game.program, frames: 150)
+  end
+
+  # The pass that halts is cut off before its blank, so the interpreter plays no wake for it; the
+  # cartridge's
+  # wakes in the part it ran (a busy loop of three frames' work) are beyond what is compared, and
+  # the beep it
+  # made is not.
+  def test_a_pass_that_works_for_frames_and_then_halts_with_a_beep
+    turns = SlowPassGames.pass_turns(:genesis, 3).round
+    game = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :genesis))
+    tune = Game.tune
+    game.instance_eval do
+      enable_sound
+      sound_driver interrupts_per_second: Game::WAKES
+      define_sound :ping, frequency: 1500, duty: :half, decay: :none, volume: 15
+      tunes = songs :music, [tune]
+      count = var(:count, 0)
+      work = var(:work, 0)
+      game_loop do
+        tunes.play 0 if count == 1
+        if count == 40
+          repeat(turns) { work += 3 }
+          beep :ping
+          halt
+        end
+        count = count + 1
+        wait_vblank
+      end
+    end
+    game.finalize_program
+    game_player.run(game.program, frames: 150)
   end
 end

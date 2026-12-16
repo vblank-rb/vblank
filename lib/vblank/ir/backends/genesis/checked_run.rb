@@ -36,7 +36,7 @@ module VBlank
           def chip_difference
             voicing = rom.built.sound_voicing
             # Only as far as the interpreter's log goes: past it, nothing held the cartridge's entries.
-            logged_entries = audio_as_logged.take(@interpreter_sounds.size)
+            logged_entries = audio_as_logged.take(@interpreter_sounds.size + wake_entries_dropped)
             stop = ChipWrites.misnamed_stop(logged_entries, voicing)
             return "entry #{stop + 1} of the sound log: the cartridge stopped #{logged_entries[stop][1].inspect}, not the tune playing" if stop
 

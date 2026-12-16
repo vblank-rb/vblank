@@ -29,61 +29,71 @@ module VBlank
             @audio_handed = [@audio_handed, @sounds].max
             @audio
           end
-          
+
           # The sound log up to the moment the run ended, every entry, whatever a test did to #audio.
           def audio_played = in_interpreter_words(@logged_entries.take(@sounds))
-          
+
           # Every entry the cartridge logged, as it logged them: a stop names the tune it stopped
           # ([:stop_music, name], Music.stop_entry), which the writes the stop means depend on.
-          def audio_as_logged = @logged_entries.dup
-          
+          def audio_as_logged = (@chip_entries || @logged_entries).dup
+
+          # How many of those entries are wakes of the pass the game halted in, which the
+          # interpreter plays
+          # none for (Reference::SoundProgram#finish_run): the cartridge's wakes came as they fell
+          # in the part
+          # of the pass it ran, and the interpreter has no clock to say how far into the pass the
+          # halt was.
+          # They are left out of #audio and held to the chips as the others are (a checked run
+          # asks).
+          def wake_entries_dropped = @wake_entries_dropped || 0
+
           # What the chips held each time the game was found waiting at a pass's end, each with how many
           # entries the sound log held then: [entries, [the PSG's registers, the FM chip's]], oldest first. A
           # checked run holds them to the interpreter's sound log as far as those entries (ChipWrites.after).
           # Empty for a game that makes no sound.
           attr_reader :chip_reads
-          
+
           # What was heard: the loudest sample in each screen frame from power-on, left or right, as a number
           # from 0 to 32768. A frame is the finest it sees.
           attr_reader :loudest_each_frame
-          
+
           # Every sample the console made in a run that asked for them (+keep_sound+), left and right in turn.
           attr_reader :sound_made
-          
+
           # The recording sounding as the run ended (Reference#active_samples): the cartridge's own count
           # (Runtime::Recordings), at most the one a Genesis plays.
           def active_samples = @sounding || []
-          
+
           # A Genesis plays a recording all or nothing, so one sounding is at full (Reference#level_of).
           def level_of(name) = active_samples.include?(name) ? Audio::Envelope::FULL : nil
-          
+
           # Whose the recording sounding was as the run ended (Reference#sound_owners): :game for the game's own,
           # [:song, part] for a song's recorded part, [effect, part] for a sound effect's.
           def sound_owners
             return [] unless playing_recordings? && !half(place_of_recording + Runtime::Recordings::HELD).zero?
-          
+
             owner = half(place_of_recording + Runtime::Recordings::OWNER)
             if owner.zero? then [:game]
             elsif owner < Runtime::Recordings::EFFECT_OWNER then [[:song, owner - 1]]
             else [[@places.sound_voicing.effects.fetch((owner >> 8) - 1), (owner & 0xFF) - 1]]
             end
           end
-          
+
           # The plays and notes that found the place busy, and whether a song's held it at one of those moments
           # (Reference#sound_drops), as the cartridge counted them.
           def sound_drops
             return Diagnostics::SoundDrops::Reading.new(dropped: 0, music_held: 0, voices: 1) unless @drops
-          
+
             Diagnostics::SoundDrops::Reading.new(dropped: @drops.first, music_held: @drops.last, voices: 1)
           end
-          
+
           # +keep_sound+ keeps every sample the console makes, for a test of what they are: a run plays a good
           # deal of them, so only a test that asks for them pays for it.
           def initialize(save: SaveImage.new, keep_sound: false)
             super(save: save)
             @keep_sound = keep_sound
           end
-          
+
           # The rest of what the interpreter answers, each refused by name.
           refuses :clock_at, :mixed_sound
 
@@ -128,74 +138,49 @@ module VBlank
           # A pass's moment waits for the count of its sounds (#sounds_counted?), but for the moment the run
           # ends on.
           def moment_ready?(pass, frames) = pass > frames || sounds_counted?(pass)
-          
+
           # How many entries the cartridge's sound log holds now, those read into the log in the interpreter's
           # words, and the chips' registers kept beside the count (#chip_reads); 0 for a game that makes no sound.
           def read_sounds
             return 0 unless sound?
-          
+
             logged = half(runtime_place(Runtime::Sound::LOGGED))
             read_sound_entries(logged)
-            @chip_reads << [logged, chip_registers_after_strikes]
+            @chip_reads << [logged, [@core.psg_registers, @core.fm_registers.dup]] unless inside_interrupt_handler?
             logged
           end
 
-          # The chips' registers as they will be once Runtime::Strikes has made what its list holds, in a game
-          # whose sound effects are struck inside the frame: writes the log already counts can still be waiting
-          # there for their line, so each listed write is laid over the registers read now, oldest first.
-          def chip_registers_after_strikes
-            psg = @core.psg_registers
-            fm = @core.fm_registers.dup
-            strikes = Runtime::Strikes
-            return [psg, fm] unless @places.runtime.key?(strikes::LIST)
-
-            at = half(runtime_place(strikes::HEAD))
-            tail = half(runtime_place(strikes::TAIL))
-            until at == tail
-              what, first, second = (0..2).map { |word| half(runtime_place(strikes::LIST) + at + (word * 2)) }
-              if what.anybits?(strikes::PSG)
-                lay_psg_write(psg, first, second)
-              elsif what != strikes::DROPPED # dropped for the game's own sound, it strikes nothing
-                fm.setbyte(first, second & 0xFF)
-              end
-              at = (at + strikes::ENTRY_BYTES) & strikes::LIST_MASK
-            end
-            [psg, fm]
+          # Whether the emulator stopped inside one of the cartridge's interrupt handlers, which a
+          # frame's end
+          # can do: a wake logs an entry and writes the chips as separate steps, so the log and the
+          # chips agree
+          # only between them, as they would to a reader of a real console. The game's own code runs
+          # with
+          # every interrupt let in, the handlers with the interrupt's own level or above.
+          def inside_interrupt_handler?
+            (@core.registers.fetch(:sr) >> 8).anybits?(0x07)
           end
 
-          # A PSG command byte +first+ (and +second+, the rest of a voice's length of wave) laid over +psg+, as
-          # the emulator reads its registers back.
-          def lay_psg_write(psg, first, second)
-            voice = (first >> 5) & 3
-            if first.anybits?(0x10)
-              psg[ChipWrites.psg_volume_register(voice)] = first & 0x0F
-            elsif voice == ChipWrites::NOISE_VOICE
-              psg[ChipWrites::PSG_NOISE_SETTING_REGISTER] = first & 0x07
-            else
-              psg[ChipWrites.psg_tone_register(voice)] = (first & 0x0F) | ((second & 0x3F) << 4)
-            end
-          end
-          
           def sound? = @places.runtime.key?(Runtime::Sound::LOGGED)
-          
+
           # How many entries the sound log held as pass +pass+'s wait ended.
           def logged_by_pass(pass) = half(logged_slot(pass) + 2)
-          
+
           # Whether the cartridge has kept that count for +pass+ yet: its slot carries the pass's number. True
           # for a game that makes no sound.
           def sounds_counted?(pass) = !sound? || half(logged_slot(pass)) == (pass & 0xFFFF)
-          
+
           def logged_slot(pass)
             runtime_place(Runtime::Sound::LOGGED_BY_PASS) + ((pass % Runtime::Frame::STEPS_KEPT) * Runtime::Sound::LOGGED_SLOT_BYTES)
           end
-          
+
           # The cartridge's sound log read into the interpreter's words as far as +logged+ entries.
           def read_sound_entries(logged)
             if logged - @logged_entries.size > Runtime::Sound::LOG_LENGTH
               raise CannotAnswer, "the Genesis cartridge logged more than #{Runtime::Sound::LOG_LENGTH} sounds in one pass, " \
                                   "more than its sound log holds"
             end
-          
+
             ring = runtime_place(Runtime::Sound::LOG)
             shifted = runtime_place(Runtime::Sound::LOG_SHIFT) if @places.runtime.key?(Runtime::Sound::LOG_SHIFT)
             (@logged_entries.size...logged).each do |count|
@@ -204,7 +189,7 @@ module VBlank
               @logged_entries << (shifted ? with_fall_shifted(entry, half(shifted + at)) : entry)
             end
           end
-          
+
           # +entry+ as logged under +shift+ (a signed word): a voice entry's fall has its first drop that many 256ths of a
           # frame later, as the music moves it on a later time round of a song that keeps the fraction of its loop.
           def with_fall_shifted(entry, shift)
@@ -217,17 +202,17 @@ module VBlank
           end
 
           def in_interpreter_words(entries) = entries.map { |entry| Music.interpreter_entry(entry) }
-          
+
           def playing_recordings? = @places.runtime.key?(Runtime::Recordings::PLACE)
-          
+
           def place_of_recording = runtime_place(Runtime::Recordings::PLACE)
-          
+
           # The recording the place held at the moment of +frame+, as a list: as the pass's wait ended
           # (Runtime::Recordings::KEPT_BY_PASS), the interpreter's mix at that frame boundary, or as it is now
           # for the moment the run ended. None for a game that plays none.
           def recordings_at(frame)
             return [] unless playing_recordings?
-          
+
             number = if frame == :end
                        half(place_of_recording + Runtime::Recordings::HELD)
                      else
@@ -235,7 +220,7 @@ module VBlank
                      end
             number.zero? ? [] : [@places.recording_names.fetch(number - 1)]
           end
-          
+
           # The buttons are the ones held from power-on for the first emulated frame, which is where the
           # cartridge reads them (Runtime::Boot), and from the second on each frame's own, decided before
           # the frame is played. The frames the runtime counts (Frame::FRAMES) start as the screen comes
@@ -247,6 +232,8 @@ module VBlank
             @frames_played = 0
             @deciding = true
             @logged_entries = []
+            @chip_entries = nil
+            @wake_entries_dropped = 0
             @sounds = 0
             @audio = []
             @audio_handed = 0
@@ -273,7 +260,7 @@ module VBlank
             @vars = variables
             @lists = lists
             @screen = picture
-            @sounds = frame == :end || !sound? ? sounds : logged_by_pass(frame)
+            @sounds = sounds_at_moment(frame, sounds)
             read_sound_entries(@sounds) if sound?
             @sounding = recordings_at(frame)
             @drops = [half(runtime_place(Runtime::Recordings::DROPS)), half(runtime_place(Runtime::Recordings::DROPS_MUSIC))] if playing_recordings?
@@ -281,6 +268,41 @@ module VBlank
                                    sounds: @sounds, sprites: @sprites, collections: game_state.except(:vars), sounding: active_samples)
             @on_vblank&.call(frame) unless frame == :end
           end
+
+          # How many entries of the sound log the moment of +frame+ holds, given +sounds+ as the
+          # game was found
+          # waiting. A pass's moment holds the count kept as its blank came (LOGGED_BY_PASS). The
+          # moment the run
+          # ends on has no blank after it, and in a game on a driver's timer the wakes since the
+          # last blank are
+          # beyond what the interpreter plays, so it holds the count of the last blank.
+          def sounds_at_moment(frame, sounds)
+            return sounds unless sound?
+            return logged_by_pass(frame) unless frame == :end
+            return sounds unless on_timer? && state == runtime::Frame::RUNNING
+
+            passes.positive? ? logged_by_pass(passes - 1) : 0
+          end
+
+          # The entries the wakes of the halting pass logged, taken out of the sound log (#audio)
+          # and kept in the
+          # chips' view of it (#audio_as_logged): those since the last blank's count and before the
+          # game stopped
+          # (Runtime::Wakes::STOP_FROM). How many there were.
+          def drop_wakes_of_halting_pass
+            return 0 unless sound? && on_timer?
+
+            from = logged_by_pass(passes)
+            to = half(runtime_place(Runtime::Wakes::STOP_FROM))
+            return 0 unless to > from
+
+            @chip_entries = @logged_entries.dup
+            @logged_entries.slice!(from...to)
+            @wake_entries_dropped = to - from
+          end
+
+          # Whether the game's sound is on its driver's timer (Runtime::Wakes).
+          def on_timer? = @places.runtime.key?(Runtime::Wakes::QUEUE)
 
           # The game halted: its last picture is shown by the blank that marks it, and the moment is the end
           # of the run.
@@ -292,7 +314,9 @@ module VBlank
               frames += 1
             end
             @sprites = read_sprites
-            record_moment(:end, read_variables, read_lists, picture_now(read_camera), read_sounds)
+            sounds = read_sounds
+            sounds -= drop_wakes_of_halting_pass
+            record_moment(:end, read_variables, read_lists, picture_now(read_camera), sounds)
           end
 
           def play_frame

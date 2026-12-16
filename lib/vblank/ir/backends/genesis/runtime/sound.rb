@@ -116,10 +116,9 @@ module VBlank
             # that plays recordings (Recordings), whose count moves on there and whose Z80 shares the FM chip.
             def emit(asm, memory, songs: false, samples: false)
               at = ->(name, plus = 0) { asm.disp(5, memory.displacement(name) + plus) }
-              strikes = Strikes.strikes?(memory)
-              emit_log(asm, at, samples, memory, strikes: strikes)
-              emit_chip_writes(asm, at, samples, strikes: strikes)
-              emit_loudness(asm, at, strikes: strikes, fm: memory.reserved?(Music::FM_MARK), falls: memory.reserved?(FALL_STEPS))
+              emit_log(asm, at, samples, memory)
+              emit_chip_writes(asm, at, samples)
+              emit_loudness(asm, at, fm: memory.reserved?(Music::FM_MARK), falls: memory.reserved?(FALL_STEPS))
               emit_fades(asm, at)
               emit_falls(asm, at, memory) if memory.reserved?(FALL_STEPS)
               emit_frame(asm, memory, at, songs, samples)
@@ -127,12 +126,9 @@ module VBlank
 
             # rt_sound_on: `enable_sound`.
             # rt_sound_log(entry): the entry's number into the ring, and one more counted.
-            # With +strikes+ in a game that plays no recording, no FM register's value is kept yet
-            # (Strikes's rt_strikes_unkept; Recordings does it in one that does).
-            def emit_log(asm, at, samples, memory, strikes: false)
+            def emit_log(asm, at, samples, memory)
               asm.label("rt_sound_on")
               asm.move(:w, asm.imm(1), at.call(ON))
-              asm.jsr(asm.abs_l("rt_strikes_unkept")) if strikes && !samples
               asm.jsr(asm.abs_l("rt_recordings_on")) if samples
               asm.rts
 
@@ -155,20 +151,11 @@ module VBlank
             # rt_fm_write(register, value): the FM chip's +register+ (its second part's from $100) set to
             # +value+. The chip's two parts each have a port for the register and one for the value, and
             # it takes a little while over each, during which its first port's top bit reads 1.
-            #
-            # With +strikes+, for a game whose sound effects are struck inside the frame (Strikes), each goes
-            # through rt_strikes_chip once the sound is on, which makes it at rt_psg_now or rt_fm_now, now or
-            # at its line. rt_fm_unlisted is rt_fm_write made now, for a recording's own writes, and is
-            # rt_fm_write itself in any other game.
-            def emit_chip_writes(asm, at, samples, strikes: false)
+            def emit_chip_writes(asm, at, samples)
               h = Console::GenesisHardware
               asm.label("rt_psg_write")
               asm.tst(:w, at.call(ON))
               asm.branch(:eq, "rt_psg_write_done")
-              if strikes
-                emit_psg_listed(asm)
-                asm.label("rt_psg_now")
-              end
               asm.move(:b, asm.d(0), asm.abs_l(h::PSG))
               asm.cmp(:w, asm.imm(ONE_BYTE), asm.d(1))
               asm.branch(:eq, "rt_psg_write_done")
@@ -176,22 +163,10 @@ module VBlank
               asm.label("rt_psg_write_done")
               asm.rts
 
-              asm.label("rt_fm_unlisted")
-              if strikes
-                asm.tst(:w, at.call(ON))
-                asm.branch(:eq, "rt_fm_write_done")
-                emit_fm_unchanged_dropped(asm, at, "rt_fm_unlisted")
-                asm.bra("rt_fm_now")
-              end
               asm.label("rt_fm_write")
               asm.tst(:w, at.call(ON))
               asm.branch(:eq, "rt_fm_write_done")
-              if strikes
-                emit_fm_unchanged_dropped(asm, at, "rt_fm_write")
-                emit_fm_listed(asm)
-                asm.label("rt_fm_now")
-              end
-              return emit_fm_write_queued(asm, at, dropping: !strikes) if samples
+              return emit_fm_write_queued(asm, at) if samples
 
               asm.lea(asm.abs_l(h::FM), asm.a(1))
               asm.move(:w, asm.d(0), asm.d(2))
@@ -212,28 +187,6 @@ module VBlank
               asm.dbra(asm.d(3), "rt_fm_wait_next")
               asm.label("rt_fm_wait_done")
               asm.rts
-            end
-
-            # A PSG write (D0, D1) handed to rt_strikes_chip, inline: D2 the voice and kind its command
-            # names (Strikes::PSG).
-            def emit_psg_listed(asm)
-              asm.move(:w, asm.d(0), asm.d(2))
-              asm.and(:w, asm.imm(Strikes::FIRST_PSG_BITS), asm.d(2))
-              asm.or(:w, asm.imm(Strikes::PSG), asm.d(2))
-              asm.jmp(asm.abs_l("rt_strikes_chip"))
-            end
-
-            # An FM write (D0, D1) handed to rt_strikes_chip, inline: D2 the register, or for the key
-            # register the voice its value keys (Strikes::KEY_VOICE).
-            def emit_fm_listed(asm)
-              asm.move(:w, asm.d(0), asm.d(2))
-              asm.cmp(:w, asm.imm(ChipWrites::KEY), asm.d(2))
-              asm.branch(:ne, "rt_fm_listed_register")
-              asm.move(:w, asm.d(1), asm.d(2))
-              asm.and(:w, asm.imm(Strikes::KEY_VOICE_BITS), asm.d(2))
-              asm.or(:w, asm.imm(Strikes::KEY_VOICE), asm.d(2))
-              asm.label("rt_fm_listed_register")
-              asm.jmp(asm.abs_l("rt_strikes_chip"))
             end
 
             # A write (D0, D1) of the FM chip that changes nothing dropped, inline: to rt_fm_write_done when
@@ -277,13 +230,10 @@ module VBlank
             # makes costs it most of a sample. The key register is never dropped, since each write to it
             # is a key going down or up, and nor are the pitch registers, since the chip takes a pitch's
             # high byte only as its low byte is written.
-            #
-            # In a game whose sound effects are struck inside the frame (+dropping+ false) the write is
-            # dropped before it is listed (#emit_chip_writes), so it is not looked at again here.
-            def emit_fm_write_queued(asm, at, dropping: true)
+            def emit_fm_write_queued(asm, at)
               r = Recordings
               program = r.driver
-              emit_fm_unchanged_dropped(asm, at, "rt_fm_write_queued") if dropping
+              emit_fm_unchanged_dropped(asm, at, "rt_fm_write_queued")
               Recordings.emit_bus_taken(asm)
               asm.cmp(:w, asm.imm(r::TIMERS), asm.d(0))
               asm.branch(:ne, "rt_fm_write_queue")
@@ -309,8 +259,7 @@ module VBlank
             # rt_sound_level(voice and volume): at that volume, going on as it was ([:level ...]).
             # rt_sound_silence(voices): each voice whose bit is set stopped. In a game whose songs have FM parts,
             # a bit from ChipWrites::FM_FIRST_VOICE up is an FM voice, which is keyed off.
-            # With +strikes+ the PSG's write goes through rt_strikes_chip (#emit_chip_writes).
-            def emit_loudness(asm, at, strikes: false, fm: false, falls: false)
+            def emit_loudness(asm, at, fm: false, falls: false)
               h = Console::GenesisHardware
               asm.label("rt_sound_loud")
               asm.tst(:w, at.call(ON))
@@ -363,13 +312,7 @@ module VBlank
               asm.lsl(:w, 4, asm.d(1)) # the voice's number in its bits of the command
               asm.or(:b, asm.d(1), asm.d(0))
               asm.or(:b, asm.imm(0x90), asm.d(0))
-              if strikes
-                asm.and(:w, asm.imm(0xFF), asm.d(0))
-                asm.move(:w, asm.imm(ONE_BYTE), asm.d(1))
-                emit_psg_listed(asm)
-              else
-                asm.move(:b, asm.d(0), asm.abs_l(h::PSG))
-              end
+              asm.move(:b, asm.d(0), asm.abs_l(h::PSG))
               asm.label("rt_sound_volume_done")
               asm.rts
 
@@ -570,16 +513,35 @@ module VBlank
             def emit_frame(asm, memory, at, songs, samples)
               waking = Wakes.queued?(memory)
               asm.label("rt_sound_frame")
-              Strikes.emit_wait_ended(asm, at) if Strikes.strikes?(memory)
+              # In a game on a driver's timer the blanks' work is the wakes' (Wakes#emit_boundary);
+              # a wait
+              # does what the blanks that came while it waited left (Wakes#emit_pass_ends).
+              if waking
+                asm.jsr(asm.abs_l("rt_wakes_pass_ends"))
+                return emit_pass_logged(asm, memory, at, samples, label: "rt_sound_pass_logged", frame_done: true)
+              end
+
               asm.move(:w, at.call(Frame::FRAMES_TAKEN), at.call(TICKS_LEFT))
               asm.label("rt_sound_frame_tick")
               asm.jsr(asm.abs_l("rt_recordings_frame")) if samples
-              asm.jsr(asm.abs_l(waking ? "rt_wakes_frame" : "rt_music_frame")) if songs
+              asm.jsr(asm.abs_l("rt_music_frame")) if songs
               asm.jsr(asm.abs_l("rt_sound_fades"))
               asm.jsr(asm.abs_l("rt_sound_falls")) if memory.reserved?(FALL_STEPS)
               asm.subq(:w, 1, at.call(TICKS_LEFT))
               asm.branch(:ne, "rt_sound_frame_tick")
-              asm.jsr(asm.abs_l("rt_wakes_publish")) if waking
+              emit_pass_logged(asm, memory, at, samples)
+            end
+
+            # What is kept for the pass whose wait ends (rt_sound_pass_logged): which recording
+            # sounds then
+            # (Recordings), and how many entries the log holds, with the pass's number written last
+            # (LOGGED_BY_PASS). +frame_done+ for a wait that has nothing else to do: it returns at
+            # once.
+            def emit_pass_logged(asm, memory, at, samples, label: nil, frame_done: false)
+              if frame_done
+                asm.rts
+                asm.label(label)
+              end
               asm.jsr(asm.abs_l("rt_recordings_kept_for_pass")) if samples
               asm.move(:l, at.call(Frame::PASSES), asm.d(0))
               asm.and(:w, asm.imm(Frame::STEPS_KEPT - 1), asm.d(0))

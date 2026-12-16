@@ -11,7 +11,6 @@ require_relative "runtime/picture"
 require_relative "runtime/collide"
 require_relative "runtime/saving"
 require_relative "runtime/sound"
-require_relative "runtime/strikes"
 require_relative "runtime/wakes"
 require_relative "runtime/music"
 require_relative "runtime/effects"
@@ -56,7 +55,6 @@ module VBlank
                                   effect_clock_step: effect_clock_step, effect_tempo_step: effect_tempo_step,
                                   tempo_now: effect_tempo_now, fm: fm, exact_loop: exact_loop, takes_voices: takes_voices, part_loops: part_loops, short_notes: short_notes, part_exact: part_exact, note_ends: note_ends)
             Wakes.reserve(memory, wakes, effects: effects, level: music_follows_level) if wakes
-            Strikes.reserve(memory) if effects.positive? && effect_clock_step
           end
 
           # The runtime's sections: the vectors' entry points first, then everything else in one.
@@ -117,8 +115,8 @@ module VBlank
                                     effect_clock_step: effect_clock_step, effect_tempo_step: effect_tempo_step,
                                     count_at_song_start: effect_count_at_song_start, tune_tempo_steps: tune_tempo_steps,
                                     narrow_notes: narrow_song_notes, wakes: wakes) if music
-            Wakes.emit(asm, memory, wakes, effects: effects, level_from: level_from) if wakes && music
-            Strikes.emit(asm, memory) if Strikes.strikes?(memory)
+            Wakes.emit(asm, memory, wakes, effects: effects, level_from: level_from, samples: !plays.nil?,
+                                           falls: memory.reserved?(Sound::FALL_STEPS)) if wakes && music
             Recordings.emit(asm, memory) if plays
             emit_start(asm, samples: !plays.nil?, counting_at: (memory.displacement(Frame::COUNTING) if count_at), wakes: !wakes.nil? && !music.nil?)
             emit_frame_begins(asm, frame_begins)

@@ -419,31 +419,25 @@ module VBlank
             # step): ADDI sets the carry as its count comes round, and SCS keeps that as the frame's
             # tick. Each side of the tune is two passes over the effects (#emit_effect_pass): what was
             # asked for starts, and then, on a frame with a tick, every effect moves on that tick.
-            #
-            # With Strikes, a tick's pass lists its chips' writes to be made at the tick's own line, and once
-            # the frame has played what is due already is made.
             def emit_frames(asm, at, sharing, memory, clock_step = nil, tempo_step = nil)
               tempo_step = nil unless clock_step
-              strikes = clock_step && Strikes.strikes?(memory)
               asm.label("rt_music_frame")
               asm.jsr(asm.abs_l("rt_music_switch"))
-              Strikes.emit_set_frame_base(asm, at, EFFECT_CLOCK) if strikes
               emit_step_effect_clock(asm, at, clock_step) if clock_step
-              emit_find_first_tick(asm, at, tempo_step, strikes) if tempo_step
-              emit_effect_pass(asm, at, "rt_sfx_above", clock_step, strikes: strikes) if sharing
+              emit_find_first_tick(asm, at, tempo_step) if tempo_step
+              emit_effect_pass(asm, at, "rt_sfx_above", clock_step) if sharing
               asm.tst(:w, at.call(PLAYING))
               asm.branch(:eq, "rt_music_frame_played")
               asm.jsr(asm.abs_l("rt_music_song_frame"))
               asm.label("rt_music_frame_played")
-              emit_effect_pass(asm, at, "rt_sfx_below", clock_step, strikes: strikes) if sharing
+              emit_effect_pass(asm, at, "rt_sfx_below", clock_step) if sharing
               if clock_step && IR::Tunes.most_ticks_a_frame(clock_step) > 1
-                tempo_step ? emit_later_interrupts(asm, at, clock_step, tempo_step, strikes) : emit_later_ticks(asm, at, clock_step, strikes)
+                tempo_step ? emit_later_interrupts(asm, at, tempo_step) : emit_later_ticks(asm)
               end
               asm.jsr(asm.abs_l("rt_music_swells")) if swells?(memory)
               asm.jsr(asm.abs_l("rt_music_slides")) if slides?(memory)
               asm.jsr(asm.abs_l("rt_music_wobbles")) if wobbles?(memory)
               asm.jsr(asm.abs_l("rt_music_shapes")) if steps_shapes?(memory)
-              Strikes.emit_due_now(asm) if strikes
               asm.rts
             end
 
@@ -459,19 +453,14 @@ module VBlank
             end
 
             # Each later tick of a frame the effects' timer ticks more than once on, inline after the
-            # first's pass below the tune: both passes again (IR::Tunes, "Several ticks in one frame"),
-            # with +strikes+ each a tick further into the frame.
-            def emit_later_ticks(asm, at, step, strikes)
+            # first's pass below the tune: both passes again (IR::Tunes, "Several ticks in one
+            # frame").
+            def emit_later_ticks(asm)
               asm.label("rt_sfx_later_tick")
               asm.subq(:w, 1, at.call(EFFECT_TICKED))
               asm.branch(:le, "rt_sfx_later_ticks_done")
-              if strikes
-                Strikes.emit_next_tick(asm, at)
-                Strikes.emit_striking_on(asm, at, step)
-              end
               asm.jsr(asm.abs_l("rt_sfx_above"))
               asm.jsr(asm.abs_l("rt_sfx_below"))
-              Strikes.emit_striking_off(asm, at) if strikes
               asm.bra("rt_sfx_later_tick")
               asm.label("rt_sfx_later_ticks_done")
             end
@@ -479,11 +468,11 @@ module VBlank
             # With the tempo counted on a driver's own interrupt (IR::Tunes.effect_tempo_step), inline after
             # the clock has moved on: each of the frame's interrupts (EFFECT_TICKED) in turn adds the tempo's
             # step to its count until one comes round, the frame's first tick. EFFECT_TICKED is left the
-            # interrupts from that one on, nought for a frame with no tick, and with +strikes+ the tick is
-            # struck on its own interrupt. An effect started this frame moves on with that tick unless it is
+            # interrupts from that one on, nought for a frame with no tick. An effect started this
+            # frame moves on with that tick unless it is
             # on the first interrupt, the one it started on (STARTED_MOVE_ON). The starting passes are
             # written at once, as without the interrupt (#emit_effect_pass).
-            def emit_find_first_tick(asm, at, tempo_step, strikes)
+            def emit_find_first_tick(asm, at, tempo_step)
               asm.clr(:w, at.call(STARTED_MOVE_ON))
               asm.label("rt_sfx_interrupt")
               asm.tst(:w, at.call(EFFECT_TICKED))
@@ -492,7 +481,6 @@ module VBlank
               asm.branch(:ne, "rt_sfx_interrupts_found")
               asm.subq(:w, 1, at.call(EFFECT_TICKED))
               asm.move(:w, asm.imm(1), at.call(STARTED_MOVE_ON))
-              Strikes.emit_next_tick(asm, at) if strikes
               asm.bra("rt_sfx_interrupt")
               asm.label("rt_sfx_interrupts_found")
             end
@@ -553,19 +541,16 @@ module VBlank
 
             # ...and each interrupt after the first tick's, inline after its pass below the tune: the tempo
             # moved on, and where it comes round, both passes again with an effect started this frame moving
-            # on too, with +strikes+ each on its interrupt.
-            def emit_later_interrupts(asm, at, clock_step, tempo_step, strikes)
+            # on too.
+            def emit_later_interrupts(asm, at, tempo_step)
               asm.move(:w, asm.imm(1), at.call(STARTED_MOVE_ON))
               asm.label("rt_sfx_later_interrupt")
               asm.subq(:w, 1, at.call(EFFECT_TICKED))
               asm.branch(:le, "rt_sfx_later_interrupts_done")
-              Strikes.emit_next_tick(asm, at) if strikes
               emit_step_effect_tempo(asm, at, tempo_step)
               asm.branch(:eq, "rt_sfx_later_interrupt")
-              Strikes.emit_striking_on(asm, at, clock_step) if strikes
               asm.jsr(asm.abs_l("rt_sfx_above"))
               asm.jsr(asm.abs_l("rt_sfx_below"))
-              Strikes.emit_striking_off(asm, at) if strikes
               asm.bra("rt_sfx_later_interrupt")
               asm.label("rt_sfx_later_interrupts_done")
             end
@@ -573,11 +558,8 @@ module VBlank
             # A call of one of the passes over the effects, +routine+, inline.  When they are on a timer it
             # is two: one that starts what was asked for at once, as a sound driver strikes an effect's
             # first note the moment it is told (EFFECTS_STARTING, Effects#emit_frame), and then, past it on
-            # a frame the effects' timer has no tick, one that moves every effect on the tick. With
-            # +strikes+ the first's writes are made at once and the second's at its tick's own line
-            # (Strikes). Listed at the frame's start instead, they put the game's own sound on an effect's
-            # voice two frames late (test_genesis_effect_strikes_in_frame.rb, the game's wave).
-            def emit_effect_pass(asm, at, routine, clock_step, strikes: false)
+            # a frame the effects' timer has no tick, one that moves every effect on the tick.
+            def emit_effect_pass(asm, at, routine, clock_step)
               unless clock_step
                 asm.jsr(asm.abs_l(routine))
                 return
@@ -588,9 +570,7 @@ module VBlank
               asm.clr(:w, at.call(EFFECTS_STARTING))
               asm.tst(:w, at.call(EFFECT_TICKED))
               asm.branch(:eq, "#{routine}_untimed")
-              Strikes.emit_striking_on(asm, at, clock_step) if strikes
               asm.jsr(asm.abs_l(routine))
-              Strikes.emit_striking_off(asm, at) if strikes
               asm.label("#{routine}_untimed")
             end
 
