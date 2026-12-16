@@ -58,7 +58,7 @@ class TestSongTakingAVoiceBackFromAShortEffectOnTheGenesis < Minitest::Test
         music.play 0 if count.zero?
         list.play :blip if (count % ASKED_EVERY).zero? && count.positive?
         fill_rect (count * 2) % 240, 0, 2, 4, :white
-        count.write_value count + 1
+        count += 1
         wait_vblank
       end
     end

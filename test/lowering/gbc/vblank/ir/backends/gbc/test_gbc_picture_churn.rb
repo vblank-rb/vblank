@@ -32,7 +32,7 @@ class TestGBCPictureChurn < Minitest::Test
       game_loop do
         clear_screen :blue
         fill_rect(moving == 1 ? count % 100 : 30, 40, 20, 20, :red)
-        count.write_value count + 1
+        count += 1
       end
     end
     b.finalize_program

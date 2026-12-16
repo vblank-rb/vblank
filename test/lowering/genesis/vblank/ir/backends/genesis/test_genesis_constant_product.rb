@@ -38,18 +38,23 @@ class TestGenesisConstantProduct < Minitest::Test
         var :"gated_left#{j}", 0
       end
       ir = TestGenesisConstantProduct::Build
-      game_loop do
-        n.write_value(edges[at])
-        TestGenesisConstantProduct::FACTORS.each_with_index do |factor, i|
-          record(ir.set(:"product#{i}", i.even? ? ir.binop(:*, ir.var_ref(:n), ir.int(factor)) : ir.binop(:*, ir.int(factor), ir.var_ref(:n))))
+      # The loop's statements are recorded by hand, as the compiler would not read them: a block
+      # marked as walked already is run as it is.
+      loop_body = VBlank::RubyCompiler::WalkedBlock.new do |*|
+        instance_eval do
+          n.write_value(edges[at])
+          TestGenesisConstantProduct::FACTORS.each_with_index do |factor, i|
+            record(ir.set(:"product#{i}", i.even? ? ir.binop(:*, ir.var_ref(:n), ir.int(factor)) : ir.binop(:*, ir.int(factor), ir.var_ref(:n))))
+          end
+          TestGenesisConstantProduct::COMPARED.each_with_index do |(comparison, bound), j|
+            compared = -> { ir.binop(comparison, ir.var_ref(:n), ir.int(bound)) }
+            record(ir.set(:"gated#{j}", ir.binop(:*, ir.var_ref(:n), compared.call)))
+            record(ir.set(:"gated_left#{j}", ir.binop(:*, compared.call, ir.binop(:+, ir.var_ref(:n), ir.int(7)))))
+          end
+          at.write_increase(1)
         end
-        TestGenesisConstantProduct::COMPARED.each_with_index do |(comparison, bound), j|
-          compared = -> { ir.binop(comparison, ir.var_ref(:n), ir.int(bound)) }
-          record(ir.set(:"gated#{j}", ir.binop(:*, ir.var_ref(:n), compared.call)))
-          record(ir.set(:"gated_left#{j}", ir.binop(:*, compared.call, ir.binop(:+, ir.var_ref(:n), ir.int(7)))))
-        end
-        at.write_increase(1)
       end
+      game_loop(&loop_body)
     end
     b.finalize_program
     b.program
@@ -67,9 +72,9 @@ class TestGenesisConstantProduct < Minitest::Test
       by = var :by, 1000
       total = var :total, 0
       game_loop do
-        n.write_increase(1)
+        n += 1
         repeat(turns) do
-          total.write_value(total + (factor == :worked_out ? n * by : n * factor))
+          total += (factor == :worked_out ? n * by : n * factor)
         end
       end
     end

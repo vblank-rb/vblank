@@ -51,7 +51,7 @@ class TestEffectsTakeVoicesOnTheGenesis < Minitest::Test
       list = sound_effects :sfx, effects
       count = var(:count, 0)
       game_loop do
-        count.write_value count + 1
+        count += 1
         music.play 0 if count == 1
         list.play :blip if count == EFFECT_AT
         music.play 1 if second_song && count == SECOND_SONG_AT
