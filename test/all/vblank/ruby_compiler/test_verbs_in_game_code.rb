@@ -184,6 +184,54 @@ class TestVerbsInGameCode < Minitest::Test
     end
   end
 
+# The same, where the speed is a field of a Struct the game makes while it builds, or an entry of a
+# Hash: Ruby sees nothing write it, but `bounce!` does, so it plays as the plain local speed does.
+  BOUNCE_SPOTS = [[2, 11], [10, 11], [18, 11], [26, 11], [31, 11]].freeze
+  Mover = Struct.new(:x, :dx)
+
+  def test_bounce_changes_a_plain_speed_held_in_a_struct_field
+    assert_bounces_as_a_plain_local_speed do
+      screen :bitmap
+      mover = Mover.new(5, 3)
+      game_loop do
+        mover.x += mover.dx
+        mover.x.bounce!(mover.dx, 0..30)
+        clear_screen :black
+        fill_rect mover.x, 10, 4, 4, :white
+      end
+    end
+  end
+
+  def test_bounce_changes_a_plain_speed_held_in_a_hash
+    assert_bounces_as_a_plain_local_speed do
+      screen :bitmap
+      mover = { x: 5, dx: 3 }
+      game_loop do
+        mover[:x] += mover[:dx]
+        mover[:x].bounce!(mover[:dx], 0..30)
+        clear_screen :black
+        fill_rect mover[:x], 10, 4, 4, :white
+      end
+    end
+  end
+
+  private def assert_bounces_as_a_plain_local_speed(&game)
+    local_speed = proc do
+      screen :bitmap
+      x = 5
+      dx = 3
+      game_loop do
+        x += dx
+        x.bounce!(dx, 0..30)
+        clear_screen :black
+        fill_rect x, 10, 4, 4, :white
+      end
+    end
+    expected = color_names_seen(BOUNCE_SPOTS, 24, {}, &local_speed)
+    assert_operator expected.uniq.size, :>, 1, "the ball must move as it plays"
+    assert_equal expected, color_names_seen(BOUNCE_SPOTS, 24, {}, &game)
+  end
+
   # Ruby reads the number before the arguments change it, and `bounce!` changes the number it read.
   def test_bounce_on_a_number_its_arguments_change_is_refused
     refused("bounce!", /`bounce!` on a number its own arguments change/, on: :compiled) do
