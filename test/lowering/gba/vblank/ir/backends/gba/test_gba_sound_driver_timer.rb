@@ -118,6 +118,54 @@ class TestGBASoundDriverTimer < Minitest::Test
     end
   end
 
+  # The request list holds 32. A request with a row that finds it full has the list acted on first,
+  # and keeps its row through that. Read on the processor's clock: how many screen lines after a
+  # blank the effect's voice is first set.
+  def test_a_row_request_that_finds_the_list_full_keeps_its_row
+    hit = Score.new(tempo: 75, ticks_per_beat: 48, length: 40, plays_once: true,
+                    parts: [Part.new(notes: [Note.new(at: 0, key: :A5, length: 30)])])
+    quiet = Score.new(tempo: 75, ticks_per_beat: 48, length: 4, plays_once: true,
+                      parts: [Part.new(plays: :noise, notes: [Note.new(at: 0, key: :C4, length: 2)])])
+    built = VBlank.build("GBAFULL", console: :gba, out: nil, err: nil) do
+      screen :bitmap
+      enable_sound
+      sound_driver interrupts_per_second: 477
+      sfx = sound_effects :sfx, { hit: hit, quiet: quiet }
+      count = var(:count, 0)
+      game_loop do
+        if count == 12
+          repeat(32) { sfx.play :quiet }
+          sfx.play :hit, sent_after_rows: 100
+        end
+        count.store! count + 1
+      end
+    end
+
+    lines = line_voice_is_first_set_on(built)
+
+    assert_operator lines, :>=, 100
+    assert_operator lines, :<=, 145, "a wake comes every 29 lines"
+  end
+
+  private def line_voice_is_first_set_on(built)
+    console = VBlank::Console::ADVANCE
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "full.gba")
+      built.write(path)
+      set = ->(core) { (core.bus_read16(VBlank::Console::Hardware::REG_SOUND1CNT_H) >> 12).positive? }
+      core = RubyGBAEmulator::Core.new(path)
+      frames = (1..60).find { core.run_frame || set.call(core) }
+      core.destroy
+      core = RubyGBAEmulator::Core.new(path)
+      (frames - 2).times { core.run_frame }
+      blank = core.global_time
+      core.step until set.call(core) || core.global_time - blank > 4 * console.cycles_a_frame
+      at = core.global_time
+      core.destroy
+      ((at - blank) % console.cycles_a_frame) / console.cycles_a_line
+    end
+  end
+
   # A recording is mixed from the screen's interrupt and the hardware's first two timers, and a
   # background bent row by row takes an interrupt on every line: the wakes come between them.
   def test_the_wakes_keep_time_beside_a_recording_and_a_bending_background
