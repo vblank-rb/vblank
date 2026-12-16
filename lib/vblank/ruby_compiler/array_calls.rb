@@ -512,6 +512,7 @@ module VBlank
         in [:values_at, *places] if places.all?(Integer) then array.values_at(*places)
         in [:dup] if array.none? { |each| played?(each) } then make_array(node, array.dup)
         in [:reverse] then array.reverse
+        in [:zip, *others] if others.all? { |other| other.instance_of?(Array) } then array.zip(*others)
         in [:compact] if array.none? { |each| played?(each) } then array.compact
         in [:include? | :member?, DSL::Value | DSL::Condition | Kinds::State => value] then known_array_includes(node, array, name, value)
         in [:include? | :member?, value] if [*array, value].all? { |each| plain_value?(each) } then array.include?(value)

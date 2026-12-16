@@ -471,6 +471,8 @@ module VBlank
       def taken_apart(node, target, given)
         return [[target, given]] if target.is_a?(Symbol)
 
+        refuse_not_built!(target, "An Array the game changes taken apart into a block's names") if given.instance_of?(Array) && holds_array_room?(given)
+
         items =
           if given.instance_of?(Array) then given
           elsif given.is_a?(PlayedArray) then given.items.map { |item| settled_unless_live(item, target, true) }

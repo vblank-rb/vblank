@@ -16,6 +16,8 @@ end
 
 Numbers, `if`, `while` and `each` loops, `case`, Arrays, Hashes, Structs and small classes with methods work as Ruby says. What cannot work stops the build with a message that names the line and says what to write instead. The compiler explains each gap at build time, in its own message, so this page lists only what it refuses most often. `plain_ruby:` is gone from `VBlank.game`: there is one way to build plain Ruby, and a game that names the setting is told to take it out.
 
+`zip` of Arrays that setup makes and the game never changes is built: `names.zip(spots).each { |name, spot| ... }` walks two Arrays side by side, as Ruby does, and an Array that is shorter gives nil for the pairs it has no item for. `zip` of an Array the game changes is refused.
+
 ## Refused
 
 Each row below stops the build at that line, before anything is built. The message names the file and the line, which this page leaves out. A test (`test/all/vblank/test_plain_ruby_guide.rb`) builds each example and fails if a refused one builds, or if its message is not the one quoted.

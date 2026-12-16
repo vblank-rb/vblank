@@ -27,6 +27,11 @@ from its tree and plays every time its block does. A test on a number the game k
 the game. A test on a plain value (`if console == :gbc`) is decided while building. A test on a game
 value above the loop is refused: setup runs as Ruby, which takes any object as true.
 
+`zip` of Arrays that setup makes and the game never changes is built, since the Array of pairs is known while
+building (`numbers.zip(answers).each { |number, (x, y)| ... }`): the pairs are Ruby's own, a shorter Array gives nil
+for the pairs it has no item for. `zip` of an Array the game changes is refused
+(`ArrayCalls#known_array_call`, test: `test_array_zip.rb`).
+
 ## Game variables
 
 A name that game code changes is a number the game keeps. It can start as a whole number, a Float, `true`
