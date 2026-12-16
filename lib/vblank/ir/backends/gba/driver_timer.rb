@@ -6,7 +6,8 @@ module VBlank
       class GBA
         # The clock of a game whose sound driver names a timer (`sound_driver
         # interrupts_per_second:`): a hardware timer whose interrupt is one wake of the sound
-        # program, as the interpreter's program wakes (Reference::Player#timer_wake).
+        # program, as the interpreter's program wakes (Reference::Player#timer_wake). Where the game
+        # holds every hardware timer, the clock is DriverLineClock instead.
         #
         # ### When a wake comes
         #
@@ -75,6 +76,9 @@ module VBlank
           end
 
           def interrupt_bit = 1 << (3 + @timer)
+
+          # What DISPSTAT announces for the clock: nothing, for a hardware timer.
+          def display_announces = 0
 
           # The variables to set as the game starts.
           def emit_setup
