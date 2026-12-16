@@ -736,9 +736,9 @@ module VBlank
                               # second and a little under.
                               cycles_a_second: 53_693_175, cycles_a_frame: 896_040,
                               # The sound program's requests wait for their pass's end in a game on
-                              # a sound timer (Genesis::Runtime::Wakes), and its wakes come from the
-                              # interrupts, not where a game asks, so `this_frame:` is refused
-                              # beside a timer.
+                              # a sound timer (Genesis::Runtime::Wakes), and its wakes play where
+                              # a pass's wait ends, not where a game asks, so `this_frame:` is
+                              # refused beside a timer.
                               cycles_a_line: 3420, timer_requests_wait_for_pass_end: true, timer_plays_this_frame: false,
                               # No timer hands the sound chip samples: the sound processor writes a
                               # recording to the FM chip's sixth voice, a byte at a time, and its program

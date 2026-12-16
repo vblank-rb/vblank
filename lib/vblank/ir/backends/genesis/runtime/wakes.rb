@@ -148,8 +148,12 @@ module VBlank
               asm.move(:l, asm.d(1), asm.ind(1))
               asm.addq(:w, 1, at.call(QUEUED))
               asm.rts
-              # A queue that is full applies the request at once: heard early, as the game plays on.
+              # A queue that is full is applied first, in the order asked, and then the request:
+              # heard early, as the game plays on, but never out of order.
               asm.label("rt_wakes_ask_full")
+              asm.movem_push(:l, :d0, :d1, :a0)
+              asm.jsr(asm.abs_l("rt_wakes_drain"))
+              asm.movem_pop(:l, :d0, :d1, :a0)
               asm.jmp(asm.ind(0))
             end
 
@@ -160,6 +164,12 @@ module VBlank
               asm.label("rt_wakes_publish")
               asm.move_from_sr(asm.pre(M68000::SP))
               asm.ori_to_sr(Frame::INTERRUPTS_OFF_BITS)
+              asm.jsr(asm.abs_l("rt_wakes_drain"))
+              asm.move(:l, asm.abs_l(level_from), at.call(LEVEL)) if level_from
+              asm.move_to_sr(asm.post(M68000::SP))
+              asm.rts
+
+              asm.label("rt_wakes_drain")
               asm.clr(:w, at.call(APPLYING))
               asm.label("rt_wakes_publish_next")
               asm.move(:w, at.call(APPLYING), asm.d(2))
@@ -176,8 +186,6 @@ module VBlank
               asm.bra("rt_wakes_publish_next")
               asm.label("rt_wakes_publish_done")
               asm.clr(:w, at.call(QUEUED))
-              asm.move(:l, asm.abs_l(level_from), at.call(LEVEL)) if level_from
-              asm.move_to_sr(asm.post(M68000::SP))
               asm.rts
             end
 

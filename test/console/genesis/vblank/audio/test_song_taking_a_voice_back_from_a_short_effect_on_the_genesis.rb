@@ -5,8 +5,8 @@ require "test_helper"
 # A song on all four sound-chip voices, and a sound effect of two one-tick notes on the first square voice
 # asked for every four frames, a hundred times or more, under a sound driver that names its wake rate
 # (`interrupts_per_second:`) and not `effects_take_voices_from_song:`. Each time the effect ends, the song
-# takes the voice back, and the effect's notes are struck inside the frame by the line interrupt
-# (Runtime::Strikes). The game must go on running, its picture the interpreter's on every pass.
+# takes the voice back, and the effect's notes are played on the driver's wakes
+# (Runtime::Wakes). The game must go on running, its picture the interpreter's on every pass.
 #
 # The interpreter is the answer key; the Genesis cartridge is checked against it after every pass
 # (game_player), so a cartridge whose picture goes wrong, or that stops answering, fails here.

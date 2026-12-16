@@ -33,6 +33,7 @@ module VBlank
 
           TIMER = "a timer (`interrupts_per_second:`)"
           EFFECTS_ON_NEXT_TICK = "`effects_start: :on_next_tick`"
+          KEEPS_LAST_REQUEST = "`keeps_last_request: true`"
           SILENT_MUSIC_STOPS_TICKS = "`silent_music_stops_ticks: true`"
           EFFECTS_AT_ONCE = "`effects_at_once:`"
           ROWS = "a request with `sent_after_rows:`"
@@ -83,6 +84,8 @@ module VBlank
                 found[EFFECTS_ON_NEXT_TICK] ||= node if node.starts_on_tick
                 found[SILENT_MUSIC_STOPS_TICKS] ||= node if node.silent_music_stops_ticks
                 found[EFFECTS_AT_ONCE] ||= node if node.effects_at_once
+                # Only the Genesis's wakes do not hear the last request alone.
+                found[KEEPS_LAST_REQUEST] ||= node if node.keeps_last_request && program.described_console.name == :genesis
               elsif Tunes::ROW_REQUESTS.include?(node.kind) && node.sent_after_rows
                 found[ROWS] ||= node
               end
