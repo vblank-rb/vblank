@@ -100,19 +100,10 @@ module Raycaster
     px = 3.5      # standing in the middle of cell (3, 3)
     py = 3.5
 
-    step_x = var :_step_x, 0.0 # this frame's walking step
-    step_y = var :_step_y, 0.0
-    nx   = var :_nx, 0.0  # where a step would put the player
-    ny   = var :_ny, 0.0
-    ang  = var :_ang, 0   # this column's ray angle
-    dx   = var :_dx, 0.0  # the ray's step in x and y
-    dy   = var :_dy, 0.0
-    rx   = var :_rx, 0.0  # the ray's current position
-    ry   = var :_ry, 0.0
-    dist = var :_dist, 0.0 # how far it got, in cells
-    seen = var :_seen, 0.0 # ...and how far that is once the fan is corrected for
-    col_h = var :_col_h, 0
-    top  = var :_top, 0
+    # The ray's step in x and y. Both start as a fraction here, in setup, so each is kept as the
+    # same size of fraction as before. Set first in the loop, a step worked out from the table
+    # would keep the table's finer size, and a wall edge would land a pixel off.
+    dx = 0.0
 
     game_loop do
       # The room: sky down to the eye line, boards below it. Two block fills, so the
