@@ -318,6 +318,30 @@ class TestDOSSoundEffects < Minitest::Test
     assert_equal 1, run.audio.count { |entry| entry.first == :sound_effect }
   end
 
+  # An effect held back for room and then asked for `this_frame: true`. The guardrails refuse the
+  # request on a timer, so the tree is asked for it after it is made, and the lowering refuses it
+  # too: there is no start where it is asked for the cap to agree with.
+  def test_a_held_effect_asked_for_this_frame_on_a_timer_is_refused
+    effects = [score([note(0, 72, 24)], priority: 1), score([note(0, 60, 4)], priority: 0)]
+    program = program_of do
+      screen :bitmap
+      enable_sound
+      sound_driver interrupts_per_second: 480, effects_at_once: 1
+      sfx = sound_effects :sfx, effects
+      pass = var :pass, 0
+      game_loop do
+        pass += 1
+        sfx.play 0 if pass == 3
+        sfx.play 1 if pass == 5
+        sfx.play 1 if pass == 9
+      end
+    end
+    program.walk.select { |node| node.kind == :play_sound_effect }.last.this_frame = true
+    error = assert_raises(VBlank::BuildError) { DOS::HeadlessRun.new.run(program, frames: 20) }
+
+    assert_match(/this_frame/, error.message)
+  end
+
   def test_an_effect_whose_tempo_count_a_song_start_sets_is_refused_naming_it
     effect = score([note(0, 72, 8)], length: 8)
     program = program_of do
