@@ -109,6 +109,11 @@ module VBlank
       def title = description.title
       def measured_builds? = false
 
+      # The `effects_at_once:` a game is given where it names none and the console's sound program
+      # cannot start all +program+'s effects in one wake of its sound driver's timer, or nil to
+      # leave it as it is.
+      def effects_at_once_that_fit(_program) = nil
+
       # Whether the one reader (Diagnostics::Verifier) can say whose each sprite is in a running
       # cartridge of this console (`sprites`). Where it cannot, the reader refuses by
       # #refuse_unreadable_sprites!, so a test or a caller asks here first and the two never disagree.
@@ -449,6 +454,22 @@ module VBlank
     # ruby-snes-emulator, which keeps battery-backed RAM in a file of its own kind.
     class SNESKit < CheckedKit
       def answers = SNESAnswers
+
+      # One wake of its sound program must end inside the frame's budget
+      # (IR::Backends::SNES::EffectWakeCost). A game whose effects fit as they are, or whose driver
+      # starts effects on a tick, is left as it is.
+      def effects_at_once_that_fit(program)
+        return if IR::Tunes.effects_at_once(program)
+        return if program.walk.none? { |node| node.kind == :song }
+
+        cost = IR::Backends::SNES::EffectWakeCost
+        timer = IR::Backends::SNES::Runtime::SoundProgram.timer_clock(program)
+        return if timer.nil? || timer.starts_on_tick || cost.passed_over?
+        return if cost.from_program(program, timer: timer).fits?
+
+        cost.most_at_once_that_fits(program, timer: timer)
+      end
+
       def answers_page = answers.reference(not_yet: IR::Backends::SNES::Lowering::NOT_LOWERED_YET)
       def lowering = IR::Backends::SNES
       def cartridge = Cartridge::SNESROM

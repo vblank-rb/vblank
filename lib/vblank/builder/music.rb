@@ -248,23 +248,15 @@ module VBlank
         VBlank::DSL::SongList.new(self, name, keys)
       end
 
-      # A game on the Super Nintendo whose driver names a timer, and names no `effects_at_once:`, gets the most
-      # that one wake of the sound program can work (IR::Backends::SNES::EffectWakeCost.most_at_once_that_fits), where
-      # all its effects asked at once do not fit. It is set on the songs the game's program holds, so the interpreter
-      # and the cartridge both play with it. A game whose effects fit as they are, or whose driver starts effects on
-      # a tick, is left as it is.
+      # A game whose driver names a timer, and names no `effects_at_once:`, gets the most its
+      # console's sound program can start in one wake, where the console has such a limit
+      # (Console::Kit#effects_at_once_that_fit). It is set on the songs the game's program holds,
+      # so the interpreter and the cartridge both play with it.
       private def cap_effects_at_once_to_what_fits
-        return unless @program.console == :snes && @sound_driver&.interrupts_per_second
+        return unless @program.console && @sound_driver&.interrupts_per_second
 
-        songs = @program.walk.select { |node| node.kind == :song }
-        return if songs.empty? || IR::Tunes.effects_at_once(@program)
-
-        cost = IR::Backends::SNES::EffectWakeCost
-        timer = IR::Backends::SNES::Runtime::SoundProgram.timer_clock(@program)
-        return if timer.nil? || timer.starts_on_tick || cost.passed_over? || cost.from_program(@program, timer: timer).fits?
-
-        most = cost.most_at_once_that_fits(@program, timer: timer) or return
-        songs.each { |song| song.effects_at_once = most }
+        most = Console.for(@program.console).effects_at_once_that_fit(@program) or return
+        @program.walk.each { |node| node.effects_at_once = most if node.kind == :song }
       end
 
       private def refuse_song_keeping_voices!(name, key, score)
