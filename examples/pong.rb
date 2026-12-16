@@ -137,7 +137,7 @@ module PongGame
     func :reset_ball do
       ball_x = 118
       ball_y = 78
-      ball_dx.flip! # reverse horizontal direction
+      ball_dx = -ball_dx # reverse horizontal direction
     end
 
     func :reset_game do
@@ -161,8 +161,8 @@ module PongGame
       # jittering. The target is the ball's y minus half a paddle, so the paddle's
       # center — not its top — is what tracks the ball. The step is a variable rather
       # than a number, which is the whole of the difficulty setting.
-      cpu_y.approach! (ball_y - PADDLE_H / 2).to_f, cpu_speed
-      cpu_y.clamp! 0, SCREEN_H - PADDLE_H
+      cpu_y += ((ball_y - PADDLE_H / 2).to_f - cpu_y).clamp(-cpu_speed, cpu_speed)
+      cpu_y = cpu_y.clamp(0, SCREEN_H - PADDLE_H)
     end
 
     func :update_ball do
@@ -172,7 +172,13 @@ module PongGame
 
       # Bounce off the top and bottom walls: at the top the ball is sent down, at the bottom
       # up, with a beep each time.
-      ball_y.bounce!(ball_dy, 0..SCREEN_H - BALL_SIZE) { beep :wall_bounce }
+      if ball_y <= 0
+        ball_dy = ball_dy.abs
+        beep :wall_bounce
+      elsif ball_y >= SCREEN_H - BALL_SIZE
+        ball_dy = -ball_dy.abs
+        beep :wall_bounce
+      end
 
       # Paddle collisions. The ball bounces only when its rectangle truly overlaps a
       # paddle's — the horizontal band AND the vertical span. The vertical test is
@@ -185,14 +191,14 @@ module PongGame
       cpu_pad    = box(RIGHT_X, cpu_y.to_i, PADDLE_W, PADDLE_H)
 
       if ball.overlaps?(player_pad)
-        ball_dx.abs! # bounce right
+        ball_dx = ball_dx.abs # bounce right
         beep :paddle_hit
       end
 
       # The CPU tops out at CPU_SPEED, slower than the ball, so a fast diagonal can
       # leave it behind and let the player score.
       if ball.overlaps?(cpu_pad)
-        ball_dx.negate_abs! # bounce left
+        ball_dx = -ball_dx.abs # bounce left
         beep :paddle_hit
       end
 
@@ -263,7 +269,7 @@ module PongGame
       # finishes — the same pace `fade_out`/`fade_in` walk a level over frames at.
       title_board.scale(1.0) if zoom_timer == 0 # idle: hold it at the size it was drawn
       if zoom_timer > 0
-        title_board.scale.approach! 4.0, ZOOM_PER_FRAME
+        title_board.scale(title_board.scale + (4.0 - title_board.scale).clamp(-ZOOM_PER_FRAME, ZOOM_PER_FRAME))
         zoom_timer += 1
         call :reset_game if zoom_timer > ZOOM_FRAMES
       end
@@ -275,7 +281,7 @@ module PongGame
       # Input
       player_y -= PADDLE_SPEED if held(:up)
       player_y += PADDLE_SPEED if held(:down)
-      player_y.clamp! 0, SCREEN_H - PADDLE_H
+      player_y = player_y.clamp(0, SCREEN_H - PADDLE_H)
 
       # Update
       call :update_cpu

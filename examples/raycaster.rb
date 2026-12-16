@@ -122,11 +122,11 @@ module Raycaster
 
       # Walking. The step is WALK cells in the direction the player faces — a cosine and
       # a sine, each times the walking speed. Backing up is the same step with its sign
-      # changed, and `flip!` changes the sign of the variable.
+      # changed, and `step_x = -step_x` changes the sign of the variable.
       step_x = sin[view + QUARTER] * WALK
       step_y = sin[view] * WALK
-      step_x.flip! if held(:down)
-      step_y.flip! if held(:down)
+      step_x = -step_x if held(:down)
+      step_y = -step_y if held(:down)
 
       if held(:up) || held(:down)
         # Try the step, and take it only if the cell it lands in is empty — otherwise
@@ -192,7 +192,7 @@ module Raycaster
         # one over its distance. SOFTEN keeps a wall you are nose-to-nose with from being
         # infinitely tall, and the band keeps the answer on screen at both ends.
         col_h = (scale / (seen + SOFTEN)).to_i
-        col_h.clamp! MIN_H, tallest
+        col_h = col_h.clamp(MIN_H, tallest)
         top = horizon
         top -= col_h / 2
         # Shade the wall by how far away it is, which is what reads as depth: near walls

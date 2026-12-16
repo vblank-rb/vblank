@@ -144,7 +144,7 @@ module Corridor
 
             # The perspective divide: a wall twice as far covers half as much of the view.
             col_h = (WALL_SCALE / (seen + SOFTEN)).to_i
-            col_h.clamp! MIN_H, MAX_H
+            col_h = col_h.clamp(MIN_H, MAX_H)
             top = HORIZON
             top -= col_h / 2
 
@@ -168,8 +168,8 @@ module Corridor
 
         step_x = sin[view + QUARTER] * WALK
         step_y = sin[view] * WALK
-        step_x.flip! if held(:down)
-        step_y.flip! if held(:down)
+        step_x = -step_x if held(:down)
+        step_y = -step_y if held(:down)
 
         if held(:up) || held(:down)
           nx = px

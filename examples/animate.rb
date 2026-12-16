@@ -61,8 +61,8 @@ module Animate
       coin.move :right, by: SPEED if held(:right)
       coin.move :up,    by: SPEED if held(:up)
       coin.move :down,  by: SPEED if held(:down)
-      coin.x.clamp! 0, screen_width - SIZE
-      coin.y.clamp! 0, screen_height - SIZE
+      coin.x = coin.x.clamp(0, screen_width - SIZE)
+      coin.y = coin.y.clamp(0, screen_height - SIZE)
     end
   end
 

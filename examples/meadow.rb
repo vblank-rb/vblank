@@ -336,8 +336,8 @@ module Meadow
         hero_x += SPEED if held(:right)
         hero_y -= SPEED if held(:up)
         hero_y += SPEED if held(:down)
-        hero_x.clamp! 0, widest
-        hero_y.clamp! 0, deepest
+        hero_x = hero_x.clamp(0, widest)
+        hero_y = hero_y.clamp(0, deepest)
 
         # Down into the cabin door, or up into the cabin's door in the meadow: he stops
         # there and the picture starts to break up. The room is not swapped yet.
@@ -378,8 +378,8 @@ module Meadow
       # edges: past them there is nothing to show.
       view_x = hero_x - (120 - (HERO / 2))
       view_y = hero_y - (80 - (HERO / 2))
-      view_x.clamp! 0, widest + HERO - 240
-      view_y.clamp! 0, deepest + HERO - 160
+      view_x = view_x.clamp(0, widest + HERO - 240)
+      view_y = view_y.clamp(0, deepest + HERO - 160)
 
       world.show_map room
       world.scroll_to view_x, view_y

@@ -99,8 +99,8 @@ module SpriteMover
 
       # A sprite clips at the screen edges, so let the heart slide half off any side
       # or corner — just not so far it vanishes. It stays put until you steer back.
-      hero.x.clamp!(-HALF_W, screen_width - SPRITE_W + HALF_W)
-      hero.y.clamp!(-HALF_H, screen_height - SPRITE_H + HALF_H)
+      hero.x = hero.x.clamp(-HALF_W, screen_width - SPRITE_W + HALF_W)
+      hero.y = hero.y.clamp(-HALF_H, screen_height - SPRITE_H + HALF_H)
       # no draw call — moving the heart above is all it takes
     end
   end

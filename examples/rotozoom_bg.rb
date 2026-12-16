@@ -68,8 +68,8 @@ module RotozoomBg
     game_loop do
       board.rotate!(board.angle - TURN_SPEED) if held(:left)
       board.rotate!(board.angle + TURN_SPEED) if held(:right)
-      board.scale.approach! MAX_ZOOM, ZOOM_STEP if held(:up)
-      board.scale.approach! MIN_ZOOM, ZOOM_STEP if held(:down)
+      board.scale(board.scale + (MAX_ZOOM - board.scale).clamp(-ZOOM_STEP, ZOOM_STEP)) if held(:up)
+      board.scale(board.scale + (MIN_ZOOM - board.scale).clamp(-ZOOM_STEP, ZOOM_STEP)) if held(:down)
     end
   end
 

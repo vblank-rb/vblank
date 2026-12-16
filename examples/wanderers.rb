@@ -233,8 +233,8 @@ module Wanderers
           walker.move :right, by: SPEED if held(:right, player: player)
           walker.move :up,    by: SPEED if held(:up, player: player)
           walker.move :down,  by: SPEED if held(:down, player: player)
-          walker.x.clamp! here.floor_x.min, here.floor_x.max # keep inside the wall
-          walker.y.clamp! here.floor_y.min, here.floor_y.max
+          walker.x = walker.x.clamp(here.floor_x.min, here.floor_x.max) # keep inside the wall
+          walker.y = walker.y.clamp(here.floor_y.min, here.floor_y.max)
         else
           walker.hide
         end

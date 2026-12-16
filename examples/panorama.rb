@@ -71,7 +71,11 @@ module Panorama
         farthest = WIDTH - screen_width
         blit :view, -pan, (screen_height - HEIGHT) / 2
         pan += step
-        pan.bounce!(step, 0..farthest)
+        if pan <= 0
+          step = step.abs
+        elsif pan >= farthest
+          step = -step.abs
+        end
       end
       mode = :walk if pressed(:start)
     end
@@ -85,8 +89,8 @@ module Panorama
       x -= 2 if held(:left)
       y += 2 if held(:down)
       y -= 2 if held(:up)
-      x.clamp!(0, screen_width - BOX)
-      y.clamp!(0, screen_height - BOX)
+      x = x.clamp(0, screen_width - BOX)
+      y = y.clamp(0, screen_height - BOX)
       draw_rect_at x, y, BOX, BOX, :white
       mode = :title if pressed(:b)
     end

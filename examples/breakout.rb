@@ -208,10 +208,16 @@ module Breakout
       # Bounce off the two side walls and the ceiling. Both force the direction
       # rather than just flipping it, so a ball wedged against a wall for a frame
       # can't rattle back and forth. The floor is not a wall (it is the pit, below),
-      # so the ceiling is one test of its own: abs! sends the ball down.
-      ball_x.bounce!(ball_dx, 0..layout.width - BALL_SIZE) { beep :wall }
+      # so the ceiling is one test of its own: `dy.abs` sends the ball down.
+      if ball_x <= 0
+        ball_dx = ball_dx.abs
+        beep :wall
+      elsif ball_x >= layout.width - BALL_SIZE
+        ball_dx = -ball_dx.abs
+        beep :wall
+      end
       if ball_y <= 0
-        ball_dy.abs!
+        ball_dy = ball_dy.abs
         beep :wall
       end
 
@@ -225,7 +231,7 @@ module Breakout
       # paddle. `hit` is the ball's centre measured from the paddle's left side.
       if ball_dy >= 0
         if ball.overlaps?(paddle)
-          ball_dy.negate_abs!                      # always send it back up
+          ball_dy = -ball_dy.abs # always send it back up
           hit = ball_x + (BALL_SIZE / 2) - paddle_x
           quarter = PADDLE_W / 4
           if hit < quarter
@@ -253,7 +259,7 @@ module Breakout
           alive[i] = false
           score += b.points
           bricks_left -= 1
-          ball_dy.flip!
+          ball_dy = -ball_dy
           beep :brick
           shake_screen intensity: 2, frames: 4 # a small knock on impact
         end
@@ -340,7 +346,7 @@ module Breakout
         # Steer the paddle and keep it on screen.
         paddle_x -= PADDLE_SPEED if held(:left)
         paddle_x += PADDLE_SPEED if held(:right)
-        paddle_x.clamp! 0, layout.width - PADDLE_W
+        paddle_x = paddle_x.clamp(0, layout.width - PADDLE_W)
 
         call :update_ball
 
@@ -370,7 +376,7 @@ module Breakout
       if high > 0
         # How much of the record this run has matched, worked out afresh each pass.
         best_bar = score * layout.best_bar_w / high
-        best_bar.clamp! 0, layout.best_bar_w
+        best_bar = best_bar.clamp(0, layout.best_bar_w)
         draw_rect_at BEST_BAR_X, BEST_BAR_Y, best_bar, BEST_BAR_H, :green
       end
     end

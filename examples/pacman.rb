@@ -222,8 +222,8 @@ module Pacman
       pac.move :right, by: SPEED if held(:right)
       pac.move :up,    by: SPEED if held(:up)
       pac.move :down,  by: SPEED if held(:down)
-      pac.x.clamp! here.floor_x.min, here.floor_x.max # keep him inside the walls
-      pac.y.clamp! here.floor_y.min, here.floor_y.max
+      pac.x = pac.x.clamp(here.floor_x.min, here.floor_x.max) # keep him inside the walls
+      pac.y = pac.y.clamp(here.floor_y.min, here.floor_y.max)
 
       # Eat a pellet Pac is touching. Both are sprites, so each knows its rectangle —
       # no boxes: just ask whether they overlap. On a bite, count it, waka, and send

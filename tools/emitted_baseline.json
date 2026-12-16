@@ -6,7 +6,7 @@
       "data": 0
     },
     "animate@gbc": {
-      "code": 11072,
+      "code": 11095,
       "data": 8544
     },
     "animate@genesis": {
@@ -22,12 +22,12 @@
       "data": 0
     },
     "breakout": {
-      "code": 66024,
+      "code": 66004,
       "data": 0
     },
     "breakout@gbc": {
       "code": 12394,
-      "data": 37756
+      "data": 37578
     },
     "buffered_bounce": {
       "code": 4942,
@@ -66,7 +66,7 @@
       "data": 5044
     },
     "dive": {
-      "code": 58776,
+      "code": 58756,
       "data": 0
     },
     "everywhere": {
@@ -210,7 +210,7 @@
       "data": 3322
     },
     "meadow": {
-      "code": 35000,
+      "code": 35228,
       "data": 0
     },
     "pacman": {
@@ -218,8 +218,8 @@
       "data": 0
     },
     "pacman@gbc": {
-      "code": 8320,
-      "data": 13744
+      "code": 8343,
+      "data": 13760
     },
     "pacman@ps1": {
       "code": 16976,
@@ -230,7 +230,7 @@
       "data": 7330
     },
     "panorama": {
-      "code": 130180,
+      "code": 130172,
       "data": 0
     },
     "parallax": {
@@ -266,16 +266,16 @@
       "data": 555
     },
     "pong": {
-      "code": 44424,
+      "code": 44376,
       "data": 0
     },
     "pong_gbc": {
-      "code": 43780,
+      "code": 43748,
       "data": 0
     },
     "pong_gbc@gbc": {
       "code": 14283,
-      "data": 25324
+      "data": 25190
     },
     "raycaster": {
       "code": 6216,
@@ -286,7 +286,7 @@
       "data": 2667
     },
     "rotozoom_bg": {
-      "code": 3700,
+      "code": 3668,
       "data": 0
     },
     "scoreboard": {
@@ -378,7 +378,7 @@
       "data": 0
     },
     "tiles@gbc": {
-      "code": 6629,
+      "code": 6652,
       "data": 8784
     },
     "tiles@genesis": {
@@ -418,7 +418,7 @@
       "data": 0
     },
     "wanderers@gbc": {
-      "code": 8048,
+      "code": 8071,
       "data": 5376
     },
     "wanderers@genesis": {

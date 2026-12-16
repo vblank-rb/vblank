@@ -462,7 +462,7 @@ end
 screen :bitmap
 flag = var :flag, 0, width: :byte
 game_loop do
-  flag.store!(1) if pressed(:a)
+  flag = 1 if pressed(:a)
 end
 ```
 

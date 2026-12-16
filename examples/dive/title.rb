@@ -143,9 +143,9 @@ module Dive
       @swelling = false if @sun.scale >= BIGGEST
       @swelling = true if @sun.scale <= SMALLEST
       if @swelling
-        @sun.scale.approach! BIGGEST, BREATH
+        @sun.scale(@sun.scale + (BIGGEST - @sun.scale).clamp(-BREATH, BREATH))
       else
-        @sun.scale.approach! SMALLEST, BREATH
+        @sun.scale(@sun.scale + (SMALLEST - @sun.scale).clamp(-BREATH, BREATH))
       end
     end
 

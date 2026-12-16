@@ -183,7 +183,7 @@ module Tiles
 
       where += 1 if pressed(:right)
       where -= 1 if pressed(:left)
-      where.clamp! 0, room.map_count - 1
+      where = where.clamp(0, room.map_count - 1)
       room.show_map where
     end
   end

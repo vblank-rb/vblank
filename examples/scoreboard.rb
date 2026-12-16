@@ -79,7 +79,7 @@ module Scoreboard
       field.scroll_by 0, -1
       ball.move :up, by: 2 if held(:up)
       ball.move :down, by: 2 if held(:down)
-      ball.y.clamp! 0, screen_height - 8
+      ball.y = ball.y.clamp(0, screen_height - 8)
 
       # Out of the ball's way while it is low, and back once it has gone.
       bar.move_to (bar.top + 3).clamp(rest, screen_height) if ball.y > rest - 24

@@ -177,7 +177,7 @@ module PongGBC
     func :reset_ball do
       ball_x = ball_start[0]
       ball_y = ball_start[1]
-      ball_dx.flip! # reverse horizontal direction
+      ball_dx = -ball_dx # reverse horizontal direction
     end
 
     func :reset_game do
@@ -200,8 +200,8 @@ module PongGBC
       # jittering. The target is the ball's y minus half a paddle, so the paddle's
       # center — not its top — is what tracks the ball. The step is a variable rather
       # than a number, which is the whole of the difficulty setting.
-      cpu_y.approach! (ball_y - PADDLE_H / 2).to_f, cpu_speed
-      cpu_y.clamp! 0, height - PADDLE_H
+      cpu_y += ((ball_y - PADDLE_H / 2).to_f - cpu_y).clamp(-cpu_speed, cpu_speed)
+      cpu_y = cpu_y.clamp(0, height - PADDLE_H)
     end
 
     func :update_ball do
@@ -211,7 +211,13 @@ module PongGBC
 
       # Bounce off the top and bottom walls: at the top the ball is sent down, at the bottom
       # up, with a beep each time.
-      ball_y.bounce!(ball_dy, 0..height - BALL_SIZE) { beep :wall_bounce }
+      if ball_y <= 0
+        ball_dy = ball_dy.abs
+        beep :wall_bounce
+      elsif ball_y >= height - BALL_SIZE
+        ball_dy = -ball_dy.abs
+        beep :wall_bounce
+      end
 
       # Paddle collisions. The ball bounces only when its rectangle truly overlaps a
       # paddle's — the horizontal band AND the vertical span. The vertical test is
@@ -227,7 +233,7 @@ module PongGBC
       # the ball meet their paddle. On a console with no motor it does nothing, and the game
       # plays the same.
       if ball.overlaps?(player_pad)
-        ball_dx.abs! # bounce right
+        ball_dx = ball_dx.abs # bounce right
         beep :paddle_hit
         rumble frames: 4
       end
@@ -235,7 +241,7 @@ module PongGBC
       # The CPU tops out at CPU_SPEED, slower than the ball, so a fast diagonal can
       # leave it behind and let the player score.
       if ball.overlaps?(cpu_pad)
-        ball_dx.negate_abs! # bounce left
+        ball_dx = -ball_dx.abs # bounce left
         beep :paddle_hit
       end
 
@@ -310,7 +316,7 @@ module PongGBC
       # Input
       player_y -= PADDLE_SPEED if held(:up)
       player_y += PADDLE_SPEED if held(:down)
-      player_y.clamp! 0, height - PADDLE_H
+      player_y = player_y.clamp(0, height - PADDLE_H)
 
       # Update
       call :update_cpu

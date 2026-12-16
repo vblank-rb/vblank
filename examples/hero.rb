@@ -481,7 +481,7 @@ module Hero
         py += speed
         mist -= MIST_PER_STEP
       end
-      mist.clamp! 0, THICKEST
+      mist = mist.clamp(0, THICKEST)
       steps += 1 if held(:left) || held(:right) || held(:up) || held(:down)
 
       # START saves the walk into the picked file; SELECT goes back to the file screen.
