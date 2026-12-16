@@ -121,22 +121,14 @@ module TwoRooms
 
     eye = viewer :eye, at: [0.0, 0.0, 0.0]
 
-    # What the game worked out this frame: which room you are in, the window the other room is
-    # seen through, and how many rooms it drew.
-    here = var :here, STONE
-    left = var :left, 0
-    top = var :top, 0
-    right = var :right, 0
-    bottom = var :bottom, 0
-    behind = var :behind, 0
-    rooms_drawn = var :rooms_drawn, 0
-
     game_loop do
       eye.turn :left, by: 2 if held(:left)
       eye.turn :right, by: 2 if held(:right)
       eye.move :ahead, by: 0.05 if held(:a)
       eye.move :back, by: 0.05 if held(:b)
 
+      # What the game works out each pass: which room you are in, the window the other room is
+      # seen through, and how many rooms it drew. Each is set afresh, none is kept between passes.
       here = BRICK
       here = STONE if eye.spot[2] < BETWEEN
 
