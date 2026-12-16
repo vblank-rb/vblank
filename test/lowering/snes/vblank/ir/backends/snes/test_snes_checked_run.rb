@@ -369,13 +369,18 @@ class TestSNESCheckedRun < Minitest::Test
   # (EffectWakeCost.passing_over), since a game that fits never overruns.
   def test_a_wake_on_the_sound_program_over_its_frame_fails_the_checked_run_naming_it
     effects = (0...80).to_h { |n| [:"e#{n}", VBlank::Audio::Score.new(tempo: 150, parts: [VBlank::Audio::Score::Part.new(notes: [VBlank::Audio::Score::Note.new(at: 0, key: :C5)])])] }
+    # In two halves: a loop over all eighty is built as the game's own, and `play` takes a name.
+    first, rest = effects.keys.each_slice(40).to_a
     program = VBlank.game("LATE WAKE", consoles: %i[gba snes]) do
       enable_sound
       sfx = sound_effects :sfx, effects
       pass = var :pass, 0
       game_loop do
         pass += 1
-        effects.each_key { |name| sfx.play name } if pass == 20
+        if pass == 20
+          first.each { |name| sfx.play name }
+          rest.each { |name| sfx.play name }
+        end
       end
     end.program(console: :snes)
 
