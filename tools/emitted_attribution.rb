@@ -42,10 +42,6 @@ module EmittedAttribution
     def attribution_depth = @attribution_depth ||= []
     def attribution_pos = @emit.pos
 
-    # How many bytes the backend has emitted: GBA#code_size, or in a library from before it had
-    # one, its private +pos+, which is why this watcher reaches round it.
-    def attribution_position = respond_to?(:code_size) ? code_size : send(:pos)
-
     def initialize(...)
       super
       backend = self
