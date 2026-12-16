@@ -34,9 +34,8 @@ module PlainAssignmentCostGames
 
   # Each game that changes plain numbers by assignment, the step written once, built as +console+.
   def self.plain_games(console)
-    out = { out: StringIO.new, err: StringIO.new }
     {
-      "clamp!" => VBlank.build("PLAIN", console: console, **out) do
+      "clamp!" => VBlank.build("PLAIN", console: console, out: nil, err: nil) do
         x = 0
         dx = 2
         game_loop do
@@ -46,7 +45,7 @@ module PlainAssignmentCostGames
           wait_vblank
         end
       end,
-      "flip!" => VBlank.build("PLAIN", console: console, **out) do
+      "flip!" => VBlank.build("PLAIN", console: console, out: nil, err: nil) do
         x = 0
         dx = 2
         game_loop do
@@ -56,7 +55,7 @@ module PlainAssignmentCostGames
           wait_vblank
         end
       end,
-      "abs!" => VBlank.build("PLAIN", console: console, **out) do
+      "abs!" => VBlank.build("PLAIN", console: console, out: nil, err: nil) do
         x = 0
         dx = 2
         game_loop do
@@ -66,7 +65,7 @@ module PlainAssignmentCostGames
           wait_vblank
         end
       end,
-      "negate_abs!" => VBlank.build("PLAIN", console: console, **out) do
+      "negate_abs!" => VBlank.build("PLAIN", console: console, out: nil, err: nil) do
         x = 0
         dx = 2
         game_loop do
@@ -76,7 +75,7 @@ module PlainAssignmentCostGames
           wait_vblank
         end
       end,
-      "increase!" => VBlank.build("PLAIN", console: console, **out) do
+      "increase!" => VBlank.build("PLAIN", console: console, out: nil, err: nil) do
         x = 0
         dx = 2
         game_loop do
@@ -86,7 +85,7 @@ module PlainAssignmentCostGames
           wait_vblank
         end
       end,
-      "decrease!" => VBlank.build("PLAIN", console: console, **out) do
+      "decrease!" => VBlank.build("PLAIN", console: console, out: nil, err: nil) do
         x = 0
         dx = 2
         game_loop do
@@ -96,7 +95,7 @@ module PlainAssignmentCostGames
           wait_vblank
         end
       end,
-      "store!" => VBlank.build("PLAIN", console: console, **out) do
+      "store!" => VBlank.build("PLAIN", console: console, out: nil, err: nil) do
         x = 0
         dx = 2
         game_loop do
@@ -106,7 +105,7 @@ module PlainAssignmentCostGames
           wait_vblank
         end
       end,
-      "approach!" => VBlank.build("PLAIN", console: console, **out) do
+      "approach!" => VBlank.build("PLAIN", console: console, out: nil, err: nil) do
         x = 0
         dx = 2
         game_loop do
@@ -116,7 +115,7 @@ module PlainAssignmentCostGames
           wait_vblank
         end
       end,
-      "bounce!" => VBlank.build("PLAIN", console: console, **out) do
+      "bounce!" => VBlank.build("PLAIN", console: console, out: nil, err: nil) do
         x = 0
         dx = 2
         game_loop do
@@ -132,9 +131,8 @@ module PlainAssignmentCostGames
 
   # Each game that changes plain numbers by assignment, the step written twice, built as +console+.
   def self.plain_games_twice(console)
-    out = { out: StringIO.new, err: StringIO.new }
     {
-      "clamp!" => VBlank.build("PLAIN", console: console, **out) do
+      "clamp!" => VBlank.build("PLAIN", console: console, out: nil, err: nil) do
         x = 0
         dx = 2
         game_loop do
@@ -145,7 +143,7 @@ module PlainAssignmentCostGames
           wait_vblank
         end
       end,
-      "flip!" => VBlank.build("PLAIN", console: console, **out) do
+      "flip!" => VBlank.build("PLAIN", console: console, out: nil, err: nil) do
         x = 0
         dx = 2
         game_loop do
@@ -156,7 +154,7 @@ module PlainAssignmentCostGames
           wait_vblank
         end
       end,
-      "abs!" => VBlank.build("PLAIN", console: console, **out) do
+      "abs!" => VBlank.build("PLAIN", console: console, out: nil, err: nil) do
         x = 0
         dx = 2
         game_loop do
@@ -167,7 +165,7 @@ module PlainAssignmentCostGames
           wait_vblank
         end
       end,
-      "negate_abs!" => VBlank.build("PLAIN", console: console, **out) do
+      "negate_abs!" => VBlank.build("PLAIN", console: console, out: nil, err: nil) do
         x = 0
         dx = 2
         game_loop do
@@ -178,7 +176,7 @@ module PlainAssignmentCostGames
           wait_vblank
         end
       end,
-      "increase!" => VBlank.build("PLAIN", console: console, **out) do
+      "increase!" => VBlank.build("PLAIN", console: console, out: nil, err: nil) do
         x = 0
         dx = 2
         game_loop do
@@ -189,7 +187,7 @@ module PlainAssignmentCostGames
           wait_vblank
         end
       end,
-      "decrease!" => VBlank.build("PLAIN", console: console, **out) do
+      "decrease!" => VBlank.build("PLAIN", console: console, out: nil, err: nil) do
         x = 0
         dx = 2
         game_loop do
@@ -200,7 +198,7 @@ module PlainAssignmentCostGames
           wait_vblank
         end
       end,
-      "store!" => VBlank.build("PLAIN", console: console, **out) do
+      "store!" => VBlank.build("PLAIN", console: console, out: nil, err: nil) do
         x = 0
         dx = 2
         game_loop do
@@ -211,7 +209,7 @@ module PlainAssignmentCostGames
           wait_vblank
         end
       end,
-      "approach!" => VBlank.build("PLAIN", console: console, **out) do
+      "approach!" => VBlank.build("PLAIN", console: console, out: nil, err: nil) do
         x = 0
         dx = 2
         game_loop do
@@ -222,7 +220,7 @@ module PlainAssignmentCostGames
           wait_vblank
         end
       end,
-      "bounce!" => VBlank.build("PLAIN", console: console, **out) do
+      "bounce!" => VBlank.build("PLAIN", console: console, out: nil, err: nil) do
         x = 0
         dx = 2
         game_loop do
