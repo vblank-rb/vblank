@@ -54,7 +54,7 @@ end
 
 # The interpreter's sound program on the blank clock: each sound event with the moment of the wake that
 # made it (Reference#timed_audio).
-class TestSoundProgram < Minitest::Test
+class TestSoundProgramOnTheAdvance < Minitest::Test
   include BlankClockSoundGames
 
   def setup = skip_on_cartridge_builds("the moment of each sound (timed_audio)")

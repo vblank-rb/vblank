@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
-require "all/vblank/ir/backends/reference/test_sound_program"
+require "console/gba/vblank/ir/backends/reference/test_sound_program_on_the_advance"
 
 # The interpreter's sound program through passes that take several frames (`frames_each_pass`), which
 # only the interpreter is told: each sound event with the moment of the wake that made it.
