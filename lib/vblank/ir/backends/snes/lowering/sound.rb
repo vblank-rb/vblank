@@ -240,7 +240,6 @@ module VBlank
               clock &&
                 (IR::Tunes.effect_count_at_song_start(program).nil? || clock.counts_effects?) &&
                 !(clock.silent_stops && !clock.counts_effects?) &&
-                !(clock.at_once && clock.starts_on_tick) && # a cap on a driver that starts effects on a tick is not made yet
                 songs_in_one_tempo?(program)
             end
 

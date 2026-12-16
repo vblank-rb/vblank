@@ -126,6 +126,32 @@ class TestSNESEffectsAtOnce < Minitest::Test
     end
   end
 
+  # Effects of a group are never held back by the cap: the group cuts them against each other
+  # where they are asked, and the waiting one starts on the tick with the free ones that found room.
+  def test_a_cap_with_effects_started_on_a_tick_agrees_where_some_effects_are_in_a_group
+    effects = 8.times.to_h do |number|
+      notes = Array.new(2) { |note| Score::Note.new(at: note * 12, key: :C4, length: 6) }
+      settings = number < 2 ? { group: :pair, priority: number + 1 } : {}
+      [:"e#{number}", Score.new(tempo: 150, ticks_per_beat: 24, length: 24, plays_once: true, **settings,
+                                parts: [Score::Part.new(plays: :click, notes: notes)])]
+    end
+    program = VBlank.game("GROUPED CAP", consoles: %i[snes]) do
+      screen :bitmap
+      enable_sound
+      sound_driver(interrupts_per_second: WAKES, effects_at_once: 2, effects_start: :on_next_tick)
+      instrument :click, pcm: [70, -70] * 200, rate: 8000, note: :C4
+      sfx = sound_effects :sfx, effects
+      pass = var :pass, 0
+      game_loop do
+        pass += 1
+        effects.each_key { |name| sfx.play name } if pass == ASKED_AT || pass == ASKED_AT + 40
+        wait_vblank
+      end
+    end.program(console: :snes)
+
+    assert_operator SNES::CheckedRun.new.run(program, frames: 300).audio.size, :>, 20, "the effects sounded"
+  end
+
   def test_every_wake_ends_inside_its_tick_under_a_cap_with_effects_started_on_a_tick
     built = game(limit: 4, starts_on_tick: true)
     program = built.program(console: :snes)
