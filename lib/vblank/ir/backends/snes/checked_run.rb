@@ -251,6 +251,7 @@ module VBlank
             return unless sound_program? && compact_songs_played.lanes?
 
             @recordings_laid = Hash.new { |laid, (name, back)| laid[[name, back]] = recording_as_laid(program, name, back) }
+            @key_on_read = nil
             voices = compact_songs_played.recording_voices
             work = EffectWakeCost.from_program(program).blank_work_samples
             @interpreter_places_by_frame.slice(*@wakes_by_pass.keys).each do |frame, places|
@@ -295,6 +296,44 @@ module VBlank
           # A mixture, one older note before and another after, is a note stepped a blank late, and fails. A note that begins or ends at the mix
           # is held to the place after, and every register but the volumes of a shaped note to the place before.
           def places_difference_at_blank_work(frame, after_mix, registers, voices)
+            program_key_on_difference(frame, after_mix, registers, voices) ||
+              place_registers_difference(frame, after_mix, registers, voices)
+          end
+
+          # KON at the last read, and how many notes had started on each place by then.
+          KeyOnRead = Data.define(:held, :starts)
+
+          # How KON in +registers+ differs from what the interpreter's places at pass +frame+
+          # allow, in words, or nil. KON holds the voices keyed last. So where notes have started
+          # on places since the read before, it must hold some of those places' voices and no
+          # other, and where none has, what that read held. A note keyed a pass late, or on
+          # another place's voice, leaves every other register as it is.
+          #
+          # The program keys the tune's and the effects' own voices too, which are no place's, so a
+          # KON holding only voices outside the places is let through. That leaves unheld: whether
+          # such a key-on is one the sound log makes, on its pass, and a recording's key-on that
+          # such a key-on follows before the read, which hides it. Holding those needs the log's
+          # count at each pass's read, which #dsp_registers_after_pass does not carry.
+          def program_key_on_difference(frame, places, registers, voices)
+            before = @key_on_read || KeyOnRead.new(held: 0, starts: [])
+            read = @key_on_read = KeyOnRead.new(held: registers.getbyte(DSPWrites::KEY_ON), starts: places.map(&:starts))
+            keyed = read.starts.zip(voices).each_with_index.sum do |(starts, voice), at|
+              voice && starts > (before.starts[at] || 0) ? 1 << voice : 0
+            end
+            place_voices = voices.compact.sum { |voice| 1 << voice }
+            return if read.held.positive? && read.held.nobits?(place_voices)
+            return if keyed.zero? ? read.held == before.held : !read.held.zero? && (read.held & ~keyed).zero?
+
+            expected = if keyed.zero?
+                         format("no note has started since the read before, which held $%02X", before.held)
+                       else
+                         format("the notes started since the read before are on the voices $%02X", keyed)
+                       end
+            format("the wake ending pass %<frame>d: $%<register>02X holds $%<got>02X, and %<expected>s",
+                   frame: frame, register: DSPWrites::KEY_ON, got: read.held, expected: expected)
+          end
+
+          def place_registers_difference(frame, after_mix, registers, voices)
             before = @interpreter_places_before_mix[frame]
             return places_difference(frame, after_mix, registers, voices) unless @timeline.timer? && before
 
