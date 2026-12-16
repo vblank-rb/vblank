@@ -59,6 +59,32 @@ class TestSoundDriverWakesOnTheGenesis < Minitest::Test
     played(song_on: { 1 => nil }, beep_on: [8], halt_on: 8)
   end
 
+  # A recording played in a pass is logged as the interpreter logs it, among the wakes' notes.
+  def test_a_recording_played_beside_a_song_and_an_effect_on_the_timer
+    tune = Game.tune
+    hit = Game.chime
+    clip = Array.new(64) { |i| (i < 32 ? 40 : -40) }
+    game = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :genesis))
+    game.instance_eval do
+      enable_sound
+      sound_driver interrupts_per_second: Game::WAKES
+      effects = sound_effects :sfx, { chime: hit }
+      tunes = songs :music, [tune]
+      shout = sample(:clip, pcm: clip, rate: 13_000)
+      count = var(:count, 0)
+      game_loop do
+        tunes.play 0 if count == 1
+        effects.play :chime if count == 20
+        shout.play if count == 30
+        shout.play if count == 31
+        count = count + 1
+        wait_vblank
+      end
+    end
+    game.finalize_program
+    game_player.run(game.program, frames: FRAMES)
+  end
+
   def test_a_game_beeping_beside_a_song_on_the_timer
     played(song_on: { 1 => nil }, beep_on: [30, 31, 80], chime_on: { 33 => nil })
   end
