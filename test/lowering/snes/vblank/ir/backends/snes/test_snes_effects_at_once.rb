@@ -21,7 +21,7 @@ class TestSNESEffectsAtOnce < Minitest::Test
 
   # +count+ effects of no group, each a recorded part of two notes, all asked in one pass on the driver's timer, which starts
   # with at most +limit+ of them running where it is given.
-  private def game(count: 10, limit: nil, starts_on_tick: false)
+  private def game(count: 10, limit: nil, starts_on_tick: false, asked_at: ASKED_AT)
     keys = %i[C4 D4 E4 F4 G4 A4 B4 C5 D5 E5]
     effects = count.times.to_h do |number|
       notes = Array.new(2) { |note| Score::Note.new(at: note * 12, key: keys[number % keys.size], length: 6) }
@@ -37,7 +37,7 @@ class TestSNESEffectsAtOnce < Minitest::Test
       pass = var :pass, 0
       game_loop do
         pass += 1
-        effects.each_key { |name| sfx.play name } if pass == ASKED_AT
+        effects.each_key { |name| sfx.play name } if pass == asked_at
         wait_vblank
       end
     end
@@ -47,7 +47,9 @@ class TestSNESEffectsAtOnce < Minitest::Test
   # as the sound unit's cycles.
   private def decide_lengths(built, frames: 80)
     phases = SNES::Runtime::SoundProgram::PHASES.invert
-    rom = SNES::Runtime::SoundProgram.marking_phases { built.build_rom(console: :snes, out: StringIO.new, err: StringIO.new, profile: false, from_cache: false) }
+    rom = SNES::Runtime::SoundProgram.marking_phases do
+      built.build_rom(console: :snes, out: StringIO.new, err: StringIO.new, profile: false, from_cache: false)
+    end
     VBlank::Playthroughs::Probe.open(rom) do |probe|
       probe.watch_sound
       writes = Array.new(frames) { probe.step.sound_writes }.drop(SETTLED_FRAMES).flatten
@@ -79,6 +81,44 @@ class TestSNESEffectsAtOnce < Minitest::Test
         ((mark.sample - began) * SNES::EffectWakeCost::CYCLES_A_SAMPLE).tap { began = nil }
       end
     end
+  end
+
+  # Each wake of +built+ over +frames+ frames, as the sound unit's cycles from where it starts on
+  # its tick (the check for the blank's owed work, which comes before the asks are decided) to
+  # the end of the wake.
+  private def wake_lengths_from_tick(built, frames: 100)
+    phases = SNES::Runtime::SoundProgram::PHASES.invert
+    rom = SNES::Runtime::SoundProgram.marking_phases { built.build_rom(console: :snes, out: StringIO.new, err: StringIO.new, profile: false, from_cache: false) }
+    VBlank::Playthroughs::Probe.open(rom) do |probe|
+      probe.watch_sound
+      writes = Array.new(frames) { probe.step.sound_writes }.drop(SETTLED_FRAMES).flatten
+      began = nil
+      writes.select { |write| write.chip == :dsp && write.address == PHASE_MARK }.filter_map do |mark|
+        phase = phases.fetch(mark.value)
+        began = mark.sample if phase == :blank_owing
+        next unless phase == :wake_ended && began
+
+        ((mark.sample - began) * SNES::EffectWakeCost::CYCLES_A_SAMPLE).tap { began = nil }
+      end
+    end
+  end
+
+  # Eight effects asked in one pass, at each of eighteen passes (the frame and the timer's tick
+  # come round together every eighteen frames, so each alignment of the ask's blank with the tick
+  # is played), end every wake inside the tick when it is measured from the tick, so the blank's
+  # owed work that comes before the asks are decided is in it. Measured 2026-12-16: the longest
+  # is about 11980, against a tick of about 12290 less its margin.
+  def test_eight_effects_asked_at_every_alignment_with_the_blank_end_every_wake_inside_the_tick
+    program = game(count: 8, limit: nil).program(console: :snes)
+    clock = SNES::Runtime::SoundProgram.timer_clock(program)
+    tick = clock.target * SNES::EffectWakeCost::CYCLES_A_COUNT
+    longest = (ASKED_AT...(ASKED_AT + 18)).map do |at|
+      built = game(count: 8, limit: nil, asked_at: at)
+      SNES::EffectWakeCost.passing_over { wake_lengths_from_tick(built) }.max
+    end.max
+
+    assert_operator longest, :<=, tick - SNES::EffectWakeCost::WAKE_MARGIN,
+                    "the longest wake from its tick, in cycles, against its tick"
   end
 
   def test_ten_recorded_effects_asked_together_play_from_the_sound_program_under_a_cap
