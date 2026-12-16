@@ -250,9 +250,6 @@ module VBlank
 
       # +name+ asked of +receiver+, an Array, or NOT_ANSWERED.
       def array_call(node, receiver, name, arguments, keywords)
-        handle = name == :[]= && arguments.size == 2 && keywords.empty? && var_handle_item(receiver, arguments.first)
-        return write_handle_value(node, handle, arguments.last) if handle
-
         return receiver if name == :put_in_layer && unfilled_drawn_array?(receiver)
 
         return mixed_array_call(node, receiver, name, arguments) if receiver.is_a?(ArrayRoom) && (receiver.mixed? || receiver.words?) && MIXED_WHOLE_VERBS.include?(name) && keywords.empty?
@@ -1400,14 +1397,6 @@ module VBlank
         sum = taken(change_of_item(node, handle))
         handle.write_value(settled(sum, node))
         sum
-      end
-
-      # `vars[at] = number` on a `var` in an Array gives the variable that number, as `vars[at] +=
-      # 1` changes it.
-      def write_handle_value(node, handle, given)
-        number = settled(given, node)
-        handle.write_value(number)
-        number
       end
 
       def change_room_item(node, room, given)
