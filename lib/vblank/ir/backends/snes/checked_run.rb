@@ -187,9 +187,9 @@ module VBlank
                 format("$%<register>02X holds $%<got>02X, the log says $%<value>02X", register: register, got: got,
                                                                                        value: value) if got != value
               end
-              # A game on the sound program has its notes keyed by that program, at its wakes, and no list of
-              # the console's commands to read beside KON.
-              if (strikes || recordings) && !sound_program?
+              # A game on the sound program has its notes keyed by that program, at its wakes.
+              # Where it plays no recording, every key-on is a console voice's and in the log.
+              if (strikes || recordings) && !(sound_program? && recordings)
                 keyed = key_on_difference(i, logged_entries, voicing, recording_voices)
                 wrong << keyed if keyed
               end
@@ -476,7 +476,8 @@ module VBlank
             must = DSPWrites.key_on_values_between(entries, before_logged, logged, voicing) +
                    interpreter_recording_voice_bits(before_logged...logged, recording_voices)
             may = []
-            may << listed_key_ons_each_read.fetch(at - 1).last if at.positive? && listed_key_ons_each_read.fetch(at - 1).any?
+            listed = at.positive? && !sound_program? ? listed_key_ons_each_read.fetch(at - 1) : []
+            may << listed.last if listed.any?
             may << (before_registers&.getbyte(DSPWrites::KEY_ON) || 0) if must.empty?
             return if (must + may).include?(held)
 
