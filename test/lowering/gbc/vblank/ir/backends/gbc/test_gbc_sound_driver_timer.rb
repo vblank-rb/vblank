@@ -54,6 +54,13 @@ class TestGBCSoundDriverTimer < Minitest::Test
                                     song_on: { 1 => nil }, chime_on: { 12 => nil }, bell_on: { 12 => nil }, stop_on: [30])
   end
 
+  # A row is a moment inside the pass's first frame, so a wake before the pass ends hears the
+  # request where the wake's own moment is after the row.
+  def test_requests_sent_at_screen_rows
+    assert_plays_as_the_interpreter(song_on: { 1 => 20 }, chime_on: { 12 => 30, 30 => 100, 48 => 5, 61 => 140 },
+                                    bell_on: { 30 => 40, 61 => nil, 75 => 90 }, frames: 110)
+  end
+
   private def program_of(&)
     builder = Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
     builder.instance_eval(&)

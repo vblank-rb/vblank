@@ -31,12 +31,14 @@ module VBlank
           EFFECTS_ON_NEXT_TICK = "`effects_start: :on_next_tick`"
           SILENT_MUSIC_STOPS_TICKS = "`silent_music_stops_ticks: true`"
           EFFECTS_AT_ONCE = "`effects_at_once:`"
+          ROWS = "a request with `sent_after_rows:`"
+          ROW_PAST_THE_FRAME = "a request with `sent_after_rows:` at a row past the frame's last line"
           TIMER_WITH_RECORDINGS = "a timer and recorded sound (`play_sample`)"
           TIMER_WITH_POWER_ON_COUNT = "a timer and `frames_since_power_on`"
 
           # The habits a console's cartridge makes, by the console's name.
           MADE = { dos: [TIMER, EFFECTS_AT_ONCE].freeze,
-                   gbc: [TIMER, EFFECTS_ON_NEXT_TICK, SILENT_MUSIC_STOPS_TICKS].freeze }.freeze
+                   gbc: [TIMER, EFFECTS_ON_NEXT_TICK, SILENT_MUSIC_STOPS_TICKS, ROWS].freeze }.freeze
 
           def detect(program)
             console = program.described_console
@@ -67,7 +69,7 @@ module VBlank
                 found[SILENT_MUSIC_STOPS_TICKS] ||= node if node.silent_music_stops_ticks
                 found[EFFECTS_AT_ONCE] ||= node if node.effects_at_once
               elsif Tunes::ROW_REQUESTS.include?(node.kind) && node.sent_after_rows
-                found["a request with `sent_after_rows:`"] ||= node
+                found[ROWS] ||= node
               end
             end
             color_timer_habits(program, found)
@@ -80,6 +82,12 @@ module VBlank
           def color_timer_habits(program, found)
             return unless found.key?(TIMER) && program.described_console.name == :gbc
 
+            console = program.described_console
+            past = program.walk.find do |node|
+              Tunes::ROW_REQUESTS.include?(node.kind) && node.sent_after_rows &&
+                node.sent_after_rows * console.cycles_a_line >= console.cycles_a_frame
+            end
+            found[ROW_PAST_THE_FRAME] = past if past
             recording = program.walk.find { |node| node.kind == :play_sample }
             found[TIMER_WITH_RECORDINGS] = recording if recording
             found[TIMER_WITH_POWER_ON_COUNT] = found[TIMER] if Frames.counts_from_power_on?(program)
