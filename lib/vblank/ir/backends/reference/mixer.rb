@@ -93,8 +93,9 @@ module VBlank
 
           # One voice of the mix as it is read back (#places): the Voice sounding on it, nil for a free one,
           # and how the last note to leave it free did so, RAN_OUT where its recording ended by itself,
-          # STOPPED where its note was ended, nil where none has.
-          Place = Data.define(:voice, :ended)
+          # STOPPED where its note was ended, nil where none has, and how many notes have
+          # started on it, so a reader of two moments can tell a note keyed between them.
+          Place = Data.define(:voice, :ended, :starts)
           RAN_OUT = :ran_out
           STOPPED = :stopped
 
@@ -133,6 +134,7 @@ module VBlank
             @log = log
             @slots = Array.new(Audio::Sound::MIXER_VOICES) # until the clock sets the console's own (#start_clock)
             @endings = {}   # a slot -> how its last note left it free (Place#ended)
+            @starts = Hash.new(0) # a slot -> how many notes have started on it (Place#starts)
             @samples = {}   # name -> Assets::Sample
             @data = {}      # name -> the recording, as signed samples
             @chip_envelopes = {} # name -> the sound chip's own envelope bytes it was declared with, nil for none
@@ -251,6 +253,7 @@ module VBlank
                                                  LOUDNESS.fetch(node.volume, LOUDNESS[:full]), info.envelope))
             step_shape_at_start(voice) if voice.envelope
             @slots[free] = voice
+            @starts[free] += 1
             @places_by_entry[@log.size - 1] = free
             record_peak_voices
           end
@@ -376,6 +379,7 @@ module VBlank
             # Must: the player logs the note straight after this call, with nothing logged between, so the
             # note's entry is the next one. A log entry made between the two would put this place on it.
             @places_by_entry[@log.size] = slot
+            @starts[slot] += 1
             @slots[slot] = Voice.new(name: name, owner: owner, rank: rank, fade_out: fade_out, pan: pan,
                                      chip_envelope: envelope ? chip_envelope : @chip_envelopes[name],
                                      **recording_fields(name, frequency, info.loop_length, loudness,
@@ -539,7 +543,9 @@ module VBlank
           def loudness_by_voice = @slots.compact.map(&:loudness)
 
           # Every voice of the mix, in order, as it is now (Place, a copy of the Voice sounding on it).
-          def places = @slots.each_with_index.map { |voice, slot| Place.new(voice: voice&.dup, ended: @endings[slot]) }
+          def places
+            @slots.each_with_index.map { |voice, slot| Place.new(voice: voice&.dup, ended: @endings[slot], starts: @starts[slot]) }
+          end
 
           # Note how much polyphony is in use. Called wherever a voice is taken, by the game or
           # by a song, so the peak is the true one.

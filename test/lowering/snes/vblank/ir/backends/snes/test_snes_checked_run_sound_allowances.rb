@@ -100,6 +100,50 @@ class TestSNESCheckedRunSoundAllowances < Minitest::Test
     end.program(console: :snes)
   end
 
+  # A song of recorded notes alone, on the driver's timer: the sound program plays it, so its
+  # notes are keyed by that program at its wakes.
+  private def sound_program_game
+    keys = %i[C4 E4 G4 C5 G4 E4]
+    song = Score.new(tempo: 120, ticks_per_beat: 24, length: 96, plays_once: true,
+                     parts: [Score::Part.new(plays: :pluck, notes: keys.each_with_index.map { |key, i| Score::Note.new(at: i * 16, key: key, length: 12) })])
+    VBlank.game("PROGRAM KEYS", consoles: %i[snes]) do
+      screen :bitmap
+      enable_sound
+      sound_driver interrupts_per_second: WAKES
+      instrument :pluck, pcm: [50, -50] * 400, rate: 8000, note: :C4
+      music = songs :music, [song]
+      count = var(:count, 0)
+      game_loop do
+        music.play 0 if count == 0
+        count.store! count + 1
+        wait_vblank
+      end
+    end.program(console: :snes)
+  end
+
+  # The same with a part on one of the tune's own voices, whose notes fall between the recorded
+  # ones, so the sound program keys that voice too and KON shows its bit on other passes.
+  private def sound_program_game_with_a_tune_voice
+    keys = %i[C4 E4 G4 C5 G4 E4]
+    recorded = keys.each_with_index.map { |key, i| Score::Note.new(at: i * 16, key: key, length: 6) }
+    plain = keys.each_with_index.map { |key, i| Score::Note.new(at: (i * 16) + 8, key: key, length: 6) }
+    song = Score.new(tempo: 120, ticks_per_beat: 24, length: 104, plays_once: true,
+                     parts: [Score::Part.new(plays: :pluck, notes: recorded), Score::Part.new(notes: plain)])
+    VBlank.game("PROGRAM KEYS BOTH", consoles: %i[snes]) do
+      screen :bitmap
+      enable_sound
+      sound_driver interrupts_per_second: WAKES
+      instrument :pluck, pcm: [50, -50] * 400, rate: 8000, note: :C4
+      music = songs :music, [song]
+      count = var(:count, 0)
+      game_loop do
+        music.play 0 if count == 0
+        count.store! count + 1
+        wait_vblank
+      end
+    end.program(console: :snes)
+  end
+
   private def assert_disagrees(run, program, phrase)
     failure = assert_raises(Disagreement) { run.run(program, frames: FRAMES) }
     assert_match(phrase, failure.message)
@@ -181,6 +225,59 @@ class TestSNESCheckedRunSoundAllowances < Minitest::Test
   # recording voice at pass 12, where one recording sounds on the first and nothing starts).
   def test_a_recording_voice_key_on_where_none_starts_disagrees
     assert_disagrees(run_keying_at_read(12, 0x20), recording_game, /\$4C/)
+  end
+
+  # The sound program keys a recorded note on the voice of its place, at its own wakes, and lists no
+  # key-on for the console to read, so KON is held to the places the interpreter starts a note on.
+  def test_the_sound_program_game_agrees_with_the_interpreter_as_it_is
+    SNES::CheckedRun.new.run(sound_program_game, frames: FRAMES)
+  end
+
+  def test_a_key_on_a_pass_late_disagrees_on_the_sound_program
+    late = Class.new(SNES::CheckedRun) do
+      define_method(:dsp_registers_after_pass) do |pass|
+        registers = super(pass) or next
+        before = super(pass - 1)&.getbyte(DSP::KEY_ON) || 0
+        registers.dup.tap { |r| r.setbyte(DSP::KEY_ON, before) }
+      end
+    end.new
+    assert_disagrees(late, sound_program_game, /\$4C/)
+  end
+
+  def test_a_key_on_of_another_voice_disagrees_on_the_sound_program
+    other = Class.new(SNES::CheckedRun) do
+      define_method(:dsp_registers_after_pass) do |pass|
+        registers = super(pass) or next
+        keys = registers.getbyte(DSP::KEY_ON)
+        registers.dup.tap { |r| r.setbyte(DSP::KEY_ON, ((keys << 1) | (keys >> 7)) & 0xFF) }
+      end
+    end.new
+    assert_disagrees(other, sound_program_game, /\$4C/)
+  end
+
+  # A key-on of the tune's own voice belongs to no place, and is no disagreement.
+  def test_the_game_keying_a_tune_voice_beside_recordings_agrees_as_it_is
+    keyed = 0
+    watching = Class.new(SNES::CheckedRun) do
+      define_method(:dsp_registers_after_pass) do |pass|
+        super(pass)&.tap { |registers| keyed |= registers.getbyte(DSP::KEY_ON) }
+      end
+    end.new
+    watching.run(sound_program_game_with_a_tune_voice, frames: FRAMES)
+
+    refute_equal 0, keyed & 0x0F, "a tune voice is keyed"
+    refute_equal 0, keyed & 0xF0, "a recording voice is keyed"
+  end
+
+  # ...while a recording never keyed still is one, though the tune's voice keys as it should.
+  def test_a_recording_never_keyed_disagrees_beside_a_tune_voice_that_keys
+    never = Class.new(SNES::CheckedRun) do
+      define_method(:dsp_registers_after_pass) do |pass|
+        registers = super(pass) or next
+        registers.dup.tap { |r| r.setbyte(DSP::KEY_ON, r.getbyte(DSP::KEY_ON) & 0x0F) }
+      end
+    end.new
+    assert_disagrees(never, sound_program_game_with_a_tune_voice, /\$4C holds \$0/)
   end
 
   # A game's own recording played once, with no effect striking: the sample is logged once, and no recording
