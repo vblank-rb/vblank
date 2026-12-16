@@ -65,6 +65,8 @@ class TestGBCSoundDriverTimer < Minitest::Test
   # start its timer as the first frame is shown.
   NR44 = 0xFF23
   TAC = 0xFF07
+  # NR42, the noise voice's volume: the runtime quiets the voice by starting it at volume nought.
+  NR42 = 0xFF21
 
   # The most a note on the console may come after its wake's moment, in dots of the screen's clock:
   # a count of the timer, and the interrupt's own work up to the note, which is under seven screen
@@ -94,6 +96,7 @@ class TestGBCSoundDriverTimer < Minitest::Test
   private def noise_note_moments(program, frames)
     with_color_core(program) do |core, _cartridge|
       core.watch(TAC)
+      core.watch(NR42, true)
       core.watch(NR44, true)
       changes = []
       clocks = Array.new(frames) do
@@ -103,23 +106,66 @@ class TestGBCSoundDriverTimer < Minitest::Test
       end
       started = changes.find { |change| change[:address] == TAC && change[:now].anybits?(0x04) }
       scale = cycles_a_dot(clocks)
-      keys = changes.select { |change| change[:address] == NR44 && change[:cycle] > started[:cycle] }
+      keys = sounding_key_ons(changes).select { |change| change[:cycle] > started[:cycle] }
       keys.map { |change| VBlank::Console::COLOR.cycles_a_frame + ((change[:cycle] - started[:cycle]) / scale) }
     end
   end
 
+  # The writes among +changes+ that start a note with some volume to it.
+  private def sounding_key_ons(changes)
+    volume = 0
+    changes.select do |change|
+      volume = change[:now] >> 4 if change[:address] == NR42
+      change[:address] == NR44 && volume.positive?
+    end
+  end
+
+  # Every note +program+ sounds on the noise voice in +frames+ frames is keyed by its cartridge
+  # once, none before its wake's moment and none later than the latency after it.
+  private def assert_notes_keyed_on_their_wakes(program, frames, at_least:)
+    interpreter = Reference.new.run(program, frames: frames)
+    wakes = interpreter.timed_audio.select { |timed| timed.entry[0] == :note && timed.entry[2].positive? }.map(&:moment)
+    keyed = noise_note_moments(program, frames + 5)
+
+    assert_operator wakes.length, :>=, at_least
+    after = keyed.zip(wakes).take(keyed.length).filter_map { |moment, wake| (moment - wake).to_f.round if wake }
+    early = after.index(&:negative?)
+
+    assert_nil early, -> { "note #{early} was keyed #{-after[early]} dots before its wake" }
+    late = after.index { |dots| dots > MOST_DOTS_AFTER_WAKE }
+
+    assert_nil late, -> { "note #{late} of #{after.length} was keyed #{after[late]} dots after its wake (the first came #{after.first} after; least in each tenth #{after.each_slice(after.length / 10 + 1).map(&:min)})" }
+    heard = keyed.count { |moment| moment <= wakes.last + MOST_DOTS_AFTER_WAKE }
+
+    assert_equal wakes.length, heard, "a key-on for each note"
+  end
+
   def test_each_note_is_keyed_between_its_wake_and_the_wake_plus_the_latency
     asks = { 12 => nil, 30 => nil, 47 => nil, 66 => nil, 83 => nil }
-    interpreter = Reference.new.run(Game.program(console: :gbc, chime_on: asks), frames: 130)
-    wakes = interpreter.timed_audio.select { |timed| timed.entry[0] == :note && timed.entry[2].positive? }.map(&:moment)
-    keyed = noise_note_moments(Game.program(console: :gbc, chime_on: asks), 135)
+    assert_notes_keyed_on_their_wakes(Game.program(console: :gbc, chime_on: asks), 130, at_least: 10)
+  end
 
-    assert_equal 10, wakes.length, "five chimes of two notes"
-    wakes.each do |wake|
-      dots = keyed.map { |moment| moment - wake }.select { |after| after >= 0 }.min
-
-      assert dots && dots <= MOST_DOTS_AFTER_WAKE, "the note due at #{wake.to_f.round} came #{dots.inspect} dots after"
+  private def chiming_game
+    chime = Game.chime
+    proc do
+      enable_sound
+      sound_driver interrupts_per_second: SoundMomentsGame::WAKES
+      sfx = sound_effects :sfx, { chime: chime }
+      count = var(:count, 0)
+      game_loop do
+        sfx.play :chime if count & 31 == 12
+        count.store! count + 1
+        wait_vblank
+      end
     end
+  end
+
+  # The timer is set again at every wake, and a count of it lost there is never made up, so a
+  # fault of one count in many wakes shows only in a long game.
+  LONG_GAME_FRAMES = 36000
+
+  def test_wakes_stay_on_their_moments_in_a_long_game
+    assert_notes_keyed_on_their_wakes(program_of(&chiming_game), LONG_GAME_FRAMES, at_least: LONG_GAME_FRAMES / 20)
   end
 
   private def plain_game
@@ -220,15 +266,13 @@ class TestGBCSoundDriverTimer < Minitest::Test
     builder.program
   end
 
-  # The effect asked for on the game's sixth pass, before a loop that makes the pass take three
-  # frames or more.
+  # The effect asked for on the game's sixth pass, before a loop of +turns+ that makes the pass a
+  # long one.
   SLOW_PASS = 5
-  SLOW_TURNS = 4000
 
-  private def slow_game
+  private def slow_game(turns)
     chime = Game.chime
     pass_asked = SLOW_PASS
-    turns = SLOW_TURNS
     proc do
       enable_sound
       sound_driver interrupts_per_second: SoundMomentsGame::WAKES
@@ -246,8 +290,8 @@ class TestGBCSoundDriverTimer < Minitest::Test
     end
   end
 
-  private def frames_of_slow_pass
-    cartridge = VBlank.build("SLOW", console: :gbc, out: nil, err: nil, &slow_game)
+  private def frames_of_slow_pass(turns)
+    cartridge = VBlank.build("SLOW", console: :gbc, out: nil, err: nil, &slow_game(turns))
     reader = VBlank::Diagnostics::Verifier.new(cartridge, frames: 0)
     taken = 0
     600.times do
@@ -263,8 +307,12 @@ class TestGBCSoundDriverTimer < Minitest::Test
   end
 
   def test_a_request_early_in_a_pass_of_several_frames_is_heard_from_the_blank_that_ends_it
-    assert_operator frames_of_slow_pass, :>=, 3, "the pass takes three frames or more"
-    VBlank::IR::Backends::GBC::CheckedRun.new.run(program_of(&slow_game), frames: 40)
+    # The turns are measured here, so a quicker lowering makes the loop longer
+    # and not the pass shorter.
+    turns = [2000, 4000, 8000, 16_000, 32_000].find { |count| frames_of_slow_pass(count) >= 3 }
+
+    refute_nil turns, "a pass of three frames or more"
+    VBlank::IR::Backends::GBC::CheckedRun.new.run(program_of(&slow_game(turns)), frames: 40)
   end
 
   # Too many effects for each to have routines of its own: they play from rows in the cartridge's

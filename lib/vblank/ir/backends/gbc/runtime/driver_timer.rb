@@ -258,6 +258,15 @@ module VBlank
               asm.load(:a, [left + 1])
               asm.sbc_a(0)
               asm.load([left + 1], :a)
+              # A count that came between reading TIMA and writing it back would be lost, and every
+              # wake after would be that much late. DIV is the top of the same counter the timer
+              # divides, and its low two bits are both set only in the last quarter before a count,
+              # so outside that quarter there is time for the read and the write.
+              asm.label("rt_timer_arm_clear")
+              asm.load_high(:a, h::DIV)
+              asm.and_a(3)
+              asm.cp_a(3)
+              asm.jump_relative(:z, "rt_timer_arm_clear")
               asm.load_high(:a, h::TIMA)
               asm.sub_a(:b)
               asm.jump_relative(:c, "rt_timer_arm_set")
