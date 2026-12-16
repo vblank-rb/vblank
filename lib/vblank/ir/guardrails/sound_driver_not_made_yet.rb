@@ -22,7 +22,7 @@ module VBlank
         # Advance's plays the timer's wakes, effects keyed on a tick, ticks stopped by silent music
         # and requests sent at a row, the DOS
         # one plays the timer's wakes and the cap on effects running at once, the Game Boy Color's
-        # the timer's wakes (in a game with no recorded sound),
+        # the timer's wakes,
         # effects keyed on a tick, ticks stopped by silent music and the cap on effects running at
         # once, the PlayStation's all of them, and the Super Nintendo's all of them in a game it
         # plays (#sound_program_plays?).
@@ -36,8 +36,8 @@ module VBlank
           EFFECTS_AT_ONCE = "`effects_at_once:`"
           ROWS = "a request with `sent_after_rows:`"
           ROW_PAST_THE_FRAME = "a request with `sent_after_rows:` at a row past the frame's last line"
-          TIMER_WITH_RECORDINGS = "a timer and recorded sound (`play_sample`)"
           THIS_FRAME = "a timer and a request with `this_frame: true`"
+          TIMER_WITH_RECORDED_ROWS = "a timer, recorded sound (`play_sample`) and rows scrolled apart (`scroll_each_row`)"
 
           # The habits a console's cartridge makes, by the console's name.
           MADE = { dos: [TIMER, EFFECTS_AT_ONCE].freeze,
@@ -46,9 +46,6 @@ module VBlank
                          ROWS].freeze,
                    ps1: [TIMER, EFFECTS_ON_NEXT_TICK, SILENT_MUSIC_STOPS_TICKS, EFFECTS_AT_ONCE,
                          ROWS].freeze }.freeze
-
-          # The consoles whose build has one timer for all it does, by the console's name.
-          ONE_TIMER = { gbc: true }.freeze
 
           # The one console with a sound program of its own, by the console's name: it makes
           # every habit in a game it plays (see #sound_program_plays?).
@@ -100,19 +97,22 @@ module VBlank
             found[THIS_FRAME] = asked if asked
           end
 
-          # The Color has one timer. Its build plays recorded sound from it, so a game whose driver
-          # has the timer can have none yet.
+          # The Color's wakes hear a request at a row of the frame they are in, so a row past the
+          # frame's last line is one it does not make. And it has one timer, which a recording's
+          # samples take: the wakes then come from the display's interrupt, which rows scrolled
+          # apart need at the end of every line, and a row is still late now and then.
           def color_timer_habits(program, found)
-            return unless found.key?(TIMER) && ONE_TIMER.fetch(program.described_console.name, false)
-
             console = program.described_console
+            return unless found.key?(TIMER) && console.name == :gbc
+
+            nodes = program.walk.to_a
+            rows = nodes.find { |node| node.kind == :scroll_rows }
+            found[TIMER_WITH_RECORDED_ROWS] = rows if rows && nodes.any? { |node| node.kind == :play_sample }
             past = program.walk.find do |node|
               Tunes::ROW_REQUESTS.include?(node.kind) && node.sent_after_rows &&
                 node.sent_after_rows * console.cycles_a_line >= console.cycles_a_frame
             end
             found[ROW_PAST_THE_FRAME] = past if past
-            recording = program.walk.find { |node| node.kind == :play_sample }
-            found[TIMER_WITH_RECORDINGS] = recording if recording
           end
 
           def message(what, console)

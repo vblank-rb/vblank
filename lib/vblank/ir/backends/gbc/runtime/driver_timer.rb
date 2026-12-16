@@ -207,6 +207,7 @@ module VBlank
 
             def reserve(memory, plan)
               EffectsAtOnce.reserve(memory) if plan.effects_at_once
+              LineWakes.reserve(memory) if Clips.any?(memory) # a recording's samples have the timer
               { ON => 1, WAITING_WAKES => 1, HELD_FOR_BLANK => 1, COPIES_DONE => 1, END_FRAME => 2, SHOWN => 1, LEFT => 2, SLACK => 4, INTO_FRAME => 4, FRAME => 2,
                 SONG_COUNT => 2, SONG_SHARE => 2, EFFECT_COUNT => 2, EFFECT_SHARE => 2,
                 SONG_TICK => 1, EFFECT_TICK => 1, WALKED => 2, STARTED => 1, LEVEL => 1, LEVEL_SENT => 1,
@@ -220,8 +221,12 @@ module VBlank
             # whether it has any sound effects; +steps+ the routines that move the voices on at a
             # wake's end.
             def emit(asm, memory, plan, level:, effects:, plays_once:, steps:)
-              emit_start(asm, memory, plan)
-              emit_alarm(asm, memory, plan)
+              if LineWakes.any?(memory)
+                LineWakes.emit(asm, memory, plan)
+              else
+                emit_start(asm, memory, plan)
+                emit_alarm(asm, memory, plan)
+              end
               emit_wake(asm, memory, plan, level: level, effects: effects, plays_once: plays_once, steps: steps)
               emit_counts(asm, memory, plan)
               emit_requests(asm, memory, plan, level)
@@ -416,32 +421,37 @@ module VBlank
               asm.label("rt_timer_run_held_for_blank")
               asm.di
               emit_wakes_played(asm, plan, "rt_timer_run_held") do |again, done|
-                asm.load(:hl, memory[HELD_FOR_BLANK])
-                asm.load(:a, [:hl])
-                asm.and_a(:a)
-                asm.jump_relative(:z, done)
-                asm.load(:hl, memory[END_FRAME])
-                asm.load(:a, [memory[FRAME]])
-                asm.sub_a([:hl])
-                asm.inc(:hl)
-                asm.load(:a, [memory[FRAME] + 1])
-                asm.sbc_a([:hl])
-                asm.bit(7, :a)
-                asm.jump_relative(:z, "rt_timer_held_are_next_pass")
-                asm.load(:hl, memory[HELD_FOR_BLANK])
-                asm.dec([:hl])
-                again.call
-                asm.label("rt_timer_held_are_next_pass")
-                asm.load(:hl, memory[HELD_FOR_BLANK])
-                asm.load(:a, [:hl])
-                asm.load([:hl], 0)
-                asm.load(:hl, memory[WAITING_WAKES])
-                asm.add_a([:hl])
-                asm.load([:hl], :a)
+                emit_held_turn(asm, memory, again, done)
               end
               asm.load(:a, 1)
               asm.load([memory[COPIES_DONE]], :a)
               asm.ret
+            end
+
+            # One turn of the loop that plays the wakes held for the blank's copies.
+            def emit_held_turn(asm, memory, again, done)
+              asm.load(:hl, memory[HELD_FOR_BLANK])
+              asm.load(:a, [:hl])
+              asm.and_a(:a)
+              asm.jump_relative(:z, done)
+              asm.load(:hl, memory[END_FRAME])
+              asm.load(:a, [memory[FRAME]])
+              asm.sub_a([:hl])
+              asm.inc(:hl)
+              asm.load(:a, [memory[FRAME] + 1])
+              asm.sbc_a([:hl])
+              asm.bit(7, :a)
+              asm.jump_relative(:z, "rt_timer_held_are_next_pass")
+              asm.load(:hl, memory[HELD_FOR_BLANK])
+              asm.dec([:hl])
+              again.call
+              asm.label("rt_timer_held_are_next_pass")
+              asm.load(:hl, memory[HELD_FOR_BLANK])
+              asm.load(:a, [:hl])
+              asm.load([:hl], 0)
+              asm.load(:hl, memory[WAITING_WAKES])
+              asm.add_a([:hl])
+              asm.load([:hl], :a)
             end
 
             # A loop that plays wakes from outside the timer's interrupt, entered and left with
@@ -475,13 +485,13 @@ module VBlank
             # Inside emit_line_interrupt_let_in, whose saved mask is on top of the stack: that mask
             # back for long enough that an interrupt waiting on it is taken, then the display's
             # alone again.
-            def emit_waiting_interrupts_taken(asm)
+            def emit_waiting_interrupts_taken(asm, let_in = Console::GBCHardware::INT_STAT)
               h = Console::GBCHardware
               asm.pop(:af)
               asm.push(:af)
               asm.load_high(h::IE, :a)
               asm.nop
-              asm.and_a(h::INT_STAT)
+              asm.and_a(let_in)
               asm.load_high(h::IE, :a)
             end
 
@@ -512,13 +522,19 @@ module VBlank
               emit_store16(asm, left, whole)
               asm.label("rt_timer_alarm_counted")
               emit_arm_held(asm, plan, "rt_timer_alarm_next_set")
+              emit_wake_decided(asm, memory, plan, "rt_timer_alarm")
+            end
+
+            # A wake that has come due, its alarm set for the next: played now, or counted with the
+            # wakes that wait for the next pass or for the blank's copies. +name+ makes the labels.
+            def emit_wake_decided(asm, memory, plan, name)
               asm.load(:hl, memory[WAITING_WAKES])
               asm.load(:a, [:hl])
               asm.and_a(:a)
-              asm.jump_relative(:nz, "rt_timer_alarm_waits")
+              asm.jump_relative(:nz, "#{name}_waits")
               asm.load(:a, [memory[Frame::WAITING]])
               asm.and_a(:a)
-              asm.jump_relative(:z, "rt_timer_alarm_plays")
+              asm.jump_relative(:z, "#{name}_plays")
               # The game is at the end of its pass: a wake at or after the blank that ends it waits.
               asm.load(:hl, memory[END_FRAME])
               asm.load(:a, [memory[FRAME]])
@@ -527,7 +543,7 @@ module VBlank
               asm.load(:a, [memory[FRAME] + 1])
               asm.sbc_a([:hl])
               asm.bit(7, :a)
-              asm.jump_relative(:z, "rt_timer_alarm_waits")
+              asm.jump_relative(:z, "#{name}_waits")
               # ...and one before it can have to wait for that blank's copies, which it would
               # otherwise hold back past the blank, and then plays after them
               # (rt_timer_run_held_for_blank). It waits behind any that wait already; from the
@@ -536,30 +552,43 @@ module VBlank
               # only the pass: a short pass can end inside the blank before, a whole frame early.
               asm.load(:a, [memory[COPIES_DONE]])
               asm.and_a(:a)
-              asm.jump_relative(:nz, "rt_timer_alarm_plays")
+              asm.jump_relative(:nz, "#{name}_plays")
               asm.load(:a, [memory[HELD_FOR_BLANK]])
               asm.and_a(:a)
-              asm.jump_relative(:nz, "rt_timer_alarm_holds")
+              asm.jump_relative(:nz, "#{name}_holds")
               asm.load(:a, [memory[Frame::FRAMES]])
               asm.load(:hl, memory[END_FRAME])
               asm.cp_a([:hl])
-              asm.jump_relative(:z, "rt_timer_alarm_holds")
+              asm.jump_relative(:z, "#{name}_holds")
               asm.load_high(:a, Console::GBCHardware::LY)
               asm.sub_a(Console::GBCHardware::SCREEN_HEIGHT - LINES_HELD_BEFORE_BLANK)
               asm.cp_a(LINES_HELD_BEFORE_BLANK)
-              asm.jump_relative(:nc, "rt_timer_alarm_plays")
-              emit_jump_unless_copies(asm, memory, "rt_timer_alarm_plays")
-              asm.label("rt_timer_alarm_holds")
+              asm.jump_relative(:nc, "#{name}_plays")
+              emit_jump_unless_copies(asm, memory, "#{name}_plays")
+              asm.label("#{name}_holds")
               asm.load(:hl, memory[HELD_FOR_BLANK])
               asm.inc([:hl])
-              asm.jump_relative("rt_timer_alarm_done")
-              asm.label("rt_timer_alarm_waits")
+              asm.jump_relative("#{name}_done")
+              asm.label("#{name}_waits")
               asm.load(:hl, memory[WAITING_WAKES])
               asm.inc([:hl])
-              asm.jump_relative("rt_timer_alarm_done")
-              asm.label("rt_timer_alarm_plays")
-              asm.call("rt_timer_play_now")
-              asm.label("rt_timer_alarm_done")
+              asm.jump_relative("#{name}_done")
+              asm.label("#{name}_plays")
+              emit_wake_played(asm, memory, plan)
+              asm.label("#{name}_done")
+            end
+
+            def emit_wake_played(asm, memory, plan)
+              return asm.call("rt_timer_play_now") unless LineWakes.any?(memory)
+
+              emit_wake_let_in(asm, memory, plan) { asm.call("rt_timer_play_now") }
+            end
+
+            # What +block+ emits with the interrupts let in that a wake lets in.
+            def emit_wake_let_in(asm, memory, plan, &)
+              return emit_line_interrupt_let_in(asm, plan, &) unless LineWakes.any?(memory)
+
+              emit_interrupts_let_in(asm, LineWakes.let_in_mask(plan), &)
             end
 
             # The timer set again, from its interrupt. Where the display's interrupt is let in, it
@@ -627,10 +656,15 @@ module VBlank
             def emit_line_interrupt_let_in(asm, plan)
               return yield unless plan.uses_line_interrupt
 
+              emit_interrupts_let_in(asm, Console::GBCHardware::INT_STAT) { yield }
+            end
+
+            # What +block+ emits with the interrupts of +mask+ let in and no others.
+            def emit_interrupts_let_in(asm, mask)
               h = Console::GBCHardware
               asm.load_high(:a, h::IE)
               asm.push(:af)
-              asm.and_a(h::INT_STAT)
+              asm.and_a(mask)
               asm.load_high(h::IE, :a)
               asm.ei
               yield

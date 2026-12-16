@@ -15,6 +15,7 @@ require_relative "runtime/effects"
 require_relative "runtime/effects_at_once" # The cap on effects running at once
 require_relative "runtime/effect_table"
 require_relative "runtime/driver_timer" # The sound program on a sound driver's timer
+require_relative "runtime/line_wakes" # Its wakes where a recording has the timer
 require_relative "runtime/clips"
 require_relative "runtime/rumble"
 require_relative "runtime/kept_sprites"
@@ -172,7 +173,7 @@ module VBlank
             emit_main(asm, main)
             emit_frame_begins(asm, frame_begins)
             [*Boot.vector_sections(clips: !shown.nil?, dark: Frame.dark?(memory),
-                                   timer: DriverTimer.any?(memory)), asm.section, *Paint.table_sections(maps: art.square_maps)]
+                                   timer: DriverTimer.any?(memory) && !LineWakes.any?(memory)), asm.section, *Paint.table_sections(maps: art.square_maps)]
           end
 
           # What a game needs before its first line: its variables that do not start at nought,

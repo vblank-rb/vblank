@@ -207,6 +207,7 @@ module VBlank
                 asm.and_a(h::INT_STAT) # a bent screen's lines go on being drawn
                 asm.or_a(h::INT_TIMER)
                 asm.load_high(h::IE, :a)
+                LineWakes.emit_hold_off(asm, memory) # no wake starts until this frame is counted
                 asm.ei
               end
               if songs
@@ -230,13 +231,18 @@ module VBlank
               asm.call("rt_pad_read")
               asm.load(:hl, memory[FRAMES])
               asm.call("rt_increment32")
-              asm.call("rt_timer_start_unless_on") if DriverTimer.any?(memory)
+              asm.call("rt_timer_start_unless_on") if DriverTimer.any?(memory) && !LineWakes.any?(memory)
               asm.load(:a, 1)
               asm.load_high(vblank, :a)
               if clips # the timer's samples go on
                 asm.di
+                LineWakes.emit_let_on(asm, memory)
                 asm.pop(:af)
                 asm.load_high(h::IE, :a)
+              end
+              if LineWakes.any?(memory) # after the switches are put back: it switches its own on
+                asm.call("rt_timer_start_unless_on")
+                asm.call("rt_wake_check")
               end
               %i[hl de bc af].each { |pair| asm.pop(pair) }
               asm.reti
@@ -276,6 +282,7 @@ module VBlank
                   asm.and_a(h::INT_STAT) # a bent screen's lines go on being drawn
                   asm.or_a(h::INT_TIMER)
                   asm.load_high(h::IE, :a)
+                  LineWakes.emit_hold_off(asm, memory) # no wake before the frames owed are played
                 else
                   asm.di
                 end
@@ -293,8 +300,7 @@ module VBlank
                 asm.jump_relative("rt_wait_vblank_owed")
                 asm.label("rt_wait_vblank_paid")
                 if clips # the timer's samples go on
-                  asm.pop(:af)
-                  asm.load_high(h::IE, :a)
+                  emit_owed_over(asm, memory)
                 else
                   asm.ei
                 end
@@ -443,6 +449,12 @@ module VBlank
               asm.call("rt_sleep_until_vblank")
               asm.call("rt_upload_whole")
               asm.call("rt_shown_is_passes")
+              if LineWakes.any?(memory)
+                # A wake in the frame's last line is found as the blank begins, a line late: it is
+                # held for the copies, and it plays before the recording moves on to the new frame.
+                asm.call("rt_timer_run_held_for_blank")
+                asm.ei
+              end
               asm.call("rt_music_owed")
             end
 
@@ -459,6 +471,7 @@ module VBlank
                 asm.and_a(h::INT_STAT) # a bent screen's lines go on being drawn
                 asm.or_a(h::INT_TIMER)
                 asm.load_high(h::IE, :a)
+                LineWakes.emit_hold_off(asm, memory) # no wake before the frames owed are played
               else
                 asm.di
               end
@@ -474,12 +487,24 @@ module VBlank
               asm.jump_relative("rt_music_owed_next")
               asm.label("rt_music_owed_paid")
               if clips # the timer's samples go on
-                asm.pop(:af)
-                asm.load_high(h::IE, :a)
+                emit_owed_over(asm, memory)
               else
                 asm.ei
               end
               asm.ret
+            end
+
+            # The end of the frames owed in a game that plays a recording: the interrupts put back,
+            # and the wakes that came due meanwhile played, where they come from the display.
+            def emit_owed_over(asm, memory)
+              LineWakes.emit_let_on(asm, memory)
+              asm.pop(:af)
+              asm.load_high(Console::GBCHardware::IE, :a)
+              return unless LineWakes.any?(memory)
+
+              asm.di
+              asm.call("rt_wake_check")
+              asm.ei
             end
 
             # Counting the frames the screen is off for starts as the boot does (Runtime::Boot#emit),
