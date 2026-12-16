@@ -33,9 +33,11 @@ class TestSoundDriverNotMadeYetGuardrail < Minitest::Test
     end
   end
 
-  # The DOS cartridge plays the timer's wakes, and only that: its other habits are still refused there.
-  def test_dos_makes_the_timer_and_not_the_other_habits
+  # The DOS build plays the timer's wakes and the cap on effects at once: its other habits are still
+  # refused.
+  def test_dos_makes_the_timer_and_the_cap_and_not_the_other_habits
     assert_empty Check.new.detect(game(:dos))
+    assert_empty Check.new.detect(game(:dos, per_wake: 2))
     assert_match(/on_next_tick/, messages(game(:dos, starts_on_tick: true)).join("\n"))
     assert_match(/sent_after_rows/, messages(game(:dos, rows: 30)).join("\n"))
   end
@@ -53,7 +55,7 @@ class TestSoundDriverNotMadeYetGuardrail < Minitest::Test
   # `effects_at_once:` is a habit of the driver's wakes too, so a console whose cartridge does not start effects a few
   # a wake refuses it by name rather than starting every effect on the wake that hears it.
   def test_effects_at_once_is_refused_where_the_cartridge_does_not_make_it
-    %i[gba gbc genesis ps1 dos].each do |console|
+    %i[gba gbc genesis ps1].each do |console|
       assert_match(/effects_at_once/, messages(game(console, per_wake: 2)).join("\n"), console)
     end
   end

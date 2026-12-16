@@ -111,7 +111,8 @@ module VBlank
             # The music volume the pass leaves is heard from the first wake after the pass, as the interpreter
             # stamps it with the pass's end: LEVEL_HEARD is copied from the game's level as the queue is played.
             # A song that changes its tempo steps by the stretch its WALKED frame is in.
-            Timer = Data.define(:wake_units, :frame_units, :first_units, :effect_step, :song_steps)
+            Timer = Data.define(:wake_units, :frame_units, :first_units, :effect_step, :song_steps,
+                                :effects_at_once)
             SONG_COUNT = "rt music song count"
             SONG_TICK = "rt music song tick"
             NEXT_WAKE = "rt music next wake"
@@ -152,7 +153,7 @@ module VBlank
                 LEVEL_WORDS.each { |name| memory.reserve(name, 4) }
                 [SOUNDING_VOLUMES, SOUNDING_ENTRIES, SOUNDING_ORDER].each { |name| memory.reserve(name, SOUNDING_CHANNELS * 4) }
               end
-              Effects.reserve(memory, effects) if effects.positive?
+              Effects.reserve(memory, effects, capped: !timer&.effects_at_once.nil?) if effects.positive?
             end
 
             # Where the table's own words are, read from the table at +table_at+ in the art segment.
@@ -455,6 +456,7 @@ module VBlank
                 asm.call("rt_sfx_clock") if effects
               end
               if effects
+                asm.call("rt_sfx_admit") if timer&.effects_at_once
                 asm.mov(:eax, at.call(Effects::ACTIVE))
                 asm.mov(at.call(Effects::WALKING), :eax)
                 asm.test(:eax, :eax)

@@ -94,8 +94,21 @@ module VBlank
                      ASKED_GROUP, ASKED_PRIORITY, SIDE, ACTIVE, WALKING, TEMPO_COUNT,
                      TICKS].freeze
 
-            def self.reserve(memory, effects)
+            # A cap on the effects running at once (`effects_at_once:`), in a game whose driver
+            # names one. ADMIT_DUE is 1 when an effect has been asked for or has ended since the
+            # effects were last admitted, ROOM is the room left as a wake deals it out, and WAITING
+            # is a word by effect, 1 while it waits for room (rt_sfx_admit).
+            ADMIT_DUE = "rt sfx admit due"
+            ROOM = "rt sfx room"
+            CAP_WORDS = [ADMIT_DUE, ROOM].freeze
+            WAITING = "rt sfx waiting"
+
+            def self.reserve(memory, effects, capped: false)
               WORDS.each { |name| memory.reserve(name, 4) }
+              if capped
+                CAP_WORDS.each { |name| memory.reserve(name, 4) }
+                memory.reserve(WAITING, effects * 4)
+              end
               [HOLDERS, HOLDER_ORDER, HOLDER_SEEN].each { |name| memory.reserve(name, CHANNELS * 4) }
               memory.reserve(STATES, effects * STATE_BYTES)
               memory.reserve(GROUP_LAST, (effects + 1) * 4)
@@ -110,6 +123,7 @@ module VBlank
               emit_select(asm, memory, at, word, table, table_at)
               emit_passes(asm, at, word, table, state, table_at, timer)
               emit_clock(asm, at, timer) if timer
+              emit_admit(asm, memory, at, word, table, state, timer.effects_at_once) if timer&.effects_at_once
               emit_frame(asm, memory, at, word, table, state, table_at, level)
               emit_finish(asm, memory, at, word, table, state, table_at)
               emit_claim(asm, memory, at)
@@ -231,6 +245,7 @@ module VBlank
               asm.mov(:si, word.call(STATE))
               asm.mov(state.call(ASKED_OFFSET), 1)
               asm.mov(at.call(ACTIVE), 1)
+              asm.mov(at.call(ADMIT_DUE), 1) if timer&.effects_at_once
               asm.mov(:di, word.call(RECORD))
               asm.movzx(:eax, table.call(:di, m::EFFECT_GROUP))
               asm.test(:eax, :eax)
@@ -353,6 +368,86 @@ module VBlank
               asm.label("rt_sfx_clock_held")
               asm.mov(at.call(TEMPO_COUNT), :eax)
               asm.mov(at.call(TICKS), :ecx)
+              asm.ret
+            end
+
+            # rt_sfx_admit: which of the effects asked for start on this wake, where only +most+ of
+            # no group run at once (Reference::Player#within_effects_at_once). Called before the
+            # wake's sweeps, which start whatever is still marked as asked for: an effect with no
+            # room has its mark taken off and waits in WAITING, and gets it back on a later wake to
+            # be looked at again. The room is what is left beside the effects running as the wake
+            # begins, dealt out in rank order; an effect of a group, or one already running, takes
+            # none.
+            #
+            # Only a request or an effect's end can change the answer, so any other wake is one
+            # compare, however many effects wait. Needs ES to be the art segment.
+            def self.emit_admit(asm, memory, at, word, table, state, most)
+              waiting = X86.mem(:bx, memory[WAITING], size: 32)
+              group = lambda do
+                asm.mov(:di, word.call(RECORD))
+                asm.movzx(:eax, table.call(:di, SongTable::EFFECT_GROUP))
+                asm.test(:eax, :eax)
+              end
+              index = lambda do
+                asm.mov(:eax, at.call(EFFECT))
+                asm.shl(:eax, 2)
+                asm.mov(:bx, :ax)
+              end
+              asm.label("rt_sfx_admit")
+              asm.cmp(at.call(ADMIT_DUE), 0)
+              asm.je("rt_sfx_admit_done")
+              asm.mov(at.call(ADMIT_DUE), 0)
+              asm.mov(at.call(ROOM), most)
+              asm.call("rt_sfx_walk_start")
+              asm.label("rt_sfx_admit_count")
+              asm.call("rt_sfx_walk_select")
+              asm.test(:eax, :eax)
+              asm.je("rt_sfx_admit_deal")
+              asm.mov(:si, word.call(STATE))
+              asm.cmp(state.call(RUNNING_OFFSET), 0)
+              asm.je("rt_sfx_admit_counted")
+              group.call
+              asm.jne("rt_sfx_admit_counted")
+              asm.dec(at.call(ROOM))
+              asm.label("rt_sfx_admit_counted")
+              asm.inc(at.call(WALK))
+              asm.jmp("rt_sfx_admit_count")
+
+              asm.label("rt_sfx_admit_deal")
+              asm.call("rt_sfx_walk_start")
+              asm.label("rt_sfx_admit_next")
+              asm.call("rt_sfx_walk_select")
+              asm.test(:eax, :eax)
+              asm.je("rt_sfx_admit_done")
+              asm.mov(:si, word.call(STATE))
+              index.call
+              asm.cmp(waiting, 0)
+              asm.je("rt_sfx_admit_marked")
+              asm.mov(waiting, 0)
+              asm.mov(state.call(ASKED_OFFSET), 1)
+              asm.label("rt_sfx_admit_marked")
+              asm.cmp(state.call(ASKED_OFFSET), 0)
+              asm.je("rt_sfx_admit_step")
+              asm.cmp(state.call(RUNNING_OFFSET), 0)
+              asm.jne("rt_sfx_admit_starts")
+              group.call
+              asm.jne("rt_sfx_admit_starts")
+              asm.cmp(at.call(ROOM), 0)
+              asm.je("rt_sfx_admit_waits")
+              asm.dec(at.call(ROOM))
+              asm.label("rt_sfx_admit_starts")
+              # The wake walks the effects: one may have waited through a wake on which none was
+              # sounding.
+              asm.mov(at.call(ACTIVE), 1)
+              asm.jmp("rt_sfx_admit_step")
+              asm.label("rt_sfx_admit_waits")
+              asm.mov(state.call(ASKED_OFFSET), 0)
+              index.call
+              asm.mov(waiting, 1)
+              asm.label("rt_sfx_admit_step")
+              asm.inc(at.call(WALK))
+              asm.jmp("rt_sfx_admit_next")
+              asm.label("rt_sfx_admit_done")
               asm.ret
             end
 
@@ -538,6 +633,7 @@ module VBlank
               asm.label("rt_sfx_finish")
               asm.mov(:si, word.call(STATE))
               asm.mov(state.call(RUNNING_OFFSET), 0)
+              asm.mov(at.call(ADMIT_DUE), 1) if memory.reserved?(ADMIT_DUE) # its room is free
               asm.mov(:di, word.call(RECORD))
               asm.movzx(:eax, table.call(:di, m::EFFECT_RANK))
               asm.mov(at.call(RELEASE_RANK), :eax)

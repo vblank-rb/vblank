@@ -287,6 +287,37 @@ class TestDOSSoundEffects < Minitest::Test
     assert_equal [1], (5..14).map { |pass| run.frames_took(pass) }.uniq
   end
 
+  # A cap on the effects running at once (`effects_at_once:`) looks at the waiting ones only on a
+  # wake that can start one, so effects left waiting cost what effects never asked for do. Same
+  # budget and measure as above, at 480 wakes a second: one effect sounding through the whole run
+  # and 63 asked with it, waiting.
+  def test_a_frame_with_sixty_three_effects_waiting_for_room_fits_the_same_work
+    timed = lambda do |notes, priority|
+      Score.new(tempo: 600, ticks_per_beat: 24, length: 400, plays_once: true, priority: priority,
+                parts: [Score::Part.new(notes: notes)])
+    end
+    sounding = timed.call([note(0, 72, 400)], 3)
+    others = Array.new(63) { |number| timed.call([note(0, 60 + (number % 12), 4)], number % 3) }
+    program = program_of do
+      screen :bitmap
+      enable_sound
+      sound_driver interrupts_per_second: 480, effects_at_once: 1
+      sfx = sound_effects :sfx, [sounding] + others
+      pass = var :pass, 0
+      work = var :work, 0
+      game_loop do
+        pass += 1
+        32.times { |which| sfx.play which } if pass == 2
+        32.times { |which| sfx.play which + 32 } if pass == 3 # a pass keeps at most 32 requests
+        repeat(22_000) { work += 1 } if pass > 4
+      end
+    end
+    run = played(program, 30)
+
+    assert_equal [1], (5..14).map { |pass| run.frames_took(pass) }.uniq
+    assert_equal 1, run.audio.count { |entry| entry.first == :sound_effect }
+  end
+
   def test_an_effect_whose_tempo_count_a_song_start_sets_is_refused_naming_it
     effect = score([note(0, 72, 8)], length: 8)
     program = program_of do
