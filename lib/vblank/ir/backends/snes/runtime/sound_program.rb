@@ -171,6 +171,30 @@ module VBlank
           # console's own sound log (Sound's rt_sound_log) keeps beside each entry how many marks had
           # gone (LOG_MARKS), so a
           # reader puts the two logs in the interpreter's order (HeadlessRun#merged_sound_entries).
+          #
+          # ### Why the log stays in the cartridge a player gets
+          #
+          # An entry costs a little over a hundred cycles of the sound unit, about three of them for
+          # each effect voice, so leaving the log out of a player's cartridge would buy a good part
+          # of an effect voice's turn. It is left in, because the checked run must measure the
+          # program players get:
+          #
+          # * The log is the program's own account of what it decided, and the checked run holds it
+          #   to the interpreter entry by entry (HeadlessRun#read_spc_entries). A cartridge built
+          #   with no log has nothing for that run to hold, and a cartridge built with one for the
+          #   run and without for players is two programs. Every write of an entry sits between the
+          #   instructions that decide and key a note, so the two differ in how long each step
+          #   takes and where each key-on falls in its wake.
+          # * What the wake costs is the number the build checks a game against (EffectWakeCost),
+          #   and it is measured on the cartridge the checked run plays. That is sound only if
+          #   this is the cartridge a player gets. Pinned on a log-free build, it would hold the
+          #   wakes of a program nobody ran under the interpreter's eye.
+          # * The DSP's own writes are watched too (SoundStamps#key_ons), but they say that a voice
+          #   was keyed, not which note, row, level or effect, and the checked run needs those.
+          #
+          # So the entries are kept and made no cheaper by a rewrite of how they are stored: the
+          # stores of one entry are the six bytes the reader takes, and the pointer's step after
+          # it is a few instructions already. The cost to cut is the voice's turn and note finish.
           module SoundProgram
             WANTED = "rt spc wanted"                   # The song the pass asked for, by its number; nought for none
             STOPS = "rt spc stops"                     # Stops asked for, counted
@@ -4087,114 +4111,115 @@ module VBlank
             # song_count_stepped, once a wake after the song it plays is settled: the song count adds the step of the song
             # playing, nothing while none plays, and the carry is whether the song ticks this wake, left in "song_tick"
             # (Reference::Player::TempoCount#stepped).
-def self.emit_song_count_stepped(spc, timer)
-  return emit_song_count_stepped_with_effects(spc, timer) if timer.on_song_tempo
+            def self.emit_song_count_stepped(spc, timer)
+              return emit_song_count_stepped_with_effects(spc, timer) if timer.on_song_tempo
 
-  spc.instance_eval do
-    label "song_count_stepped"
-    SoundProgram.emit_silent_count_stands_still(self, "song_count_silent", tick: "song_tick") if timer.silent_stops
-    mov :a, direct(PLAYING)
-    and_ :a, imm(SONG_ENDING - 1)
-    mov :y, :a
-    clrc
-    mov :a, abs_y("song_steps_low")
-    adc :a, abs("song_count_low")
-    mov abs("song_count_low"), :a
-    mov :a, abs_y("song_steps_high")
-    adc :a, abs("song_count_high")
-    mov abs("song_count_high"), :a
-    mov :a, imm(0)
-    adc :a, imm(0)
-    mov abs("song_tick"), :a
-    label "song_count_silent" if timer.silent_stops
-    ret
-  end
-end
+              spc.instance_eval do
+                label "song_count_stepped"
+                SoundProgram.emit_silent_count_stands_still(self, "song_count_silent", tick: "song_tick") if timer.silent_stops
+                mov :a, direct(PLAYING)
+                and_ :a, imm(SONG_ENDING - 1)
+                mov :y, :a
+                clrc
+                mov :a, abs_y("song_steps_low")
+                adc :a, abs("song_count_low")
+                mov abs("song_count_low"), :a
+                mov :a, abs_y("song_steps_high")
+                adc :a, abs("song_count_high")
+                mov abs("song_count_high"), :a
+                mov :a, imm(0)
+                adc :a, imm(0)
+                mov abs("song_tick"), :a
+                label "song_count_silent" if timer.silent_stops
+                ret
+              end
+            end
 
 # ...in a driver whose effects tick on the song's count (`effects_tempo: :song`; Reference::Player#step_tempo_counts):
 # the count adds the share a song's start set (emit_song_count_started) while it is not nought, the playing song's step
 # after, and the tick is the effects' too, with whether the wake after this one ticks (effects_next_tick: the same
 # song's step, as the effects' own count does).
-def self.emit_song_count_stepped_with_effects(spc, timer)
-  share = timer.count_at_song_start
-  added = lambda do |name|
-    spc.instance_eval do
-      if share
-        mov :a, abs("effects_share_low")
-        mov abs("effects_added_low"), :a
-        mov :a, abs("effects_share_high")
-        mov abs("effects_added_high"), :a
-        or_ :a, abs("effects_added_low")
-        bne "song_added_#{name}"
-      end
-      mov :a, abs_y("song_steps_low")
-      mov abs("effects_added_low"), :a
-      mov :a, abs_y("song_steps_high")
-      mov abs("effects_added_high"), :a
-      label "song_added_#{name}" if share
-    end
-  end
-  spc.instance_eval do
-    label "song_count_stepped"
-    # The song playing once this wake's switch is made: the song asked for where the wake switches, else the one playing.
-    mov :a, direct(ASKED_STOPS)
-    and_ :a, imm(STOPS_FIELD >> 8)
-    cmp :a, direct(STOPS_SEEN)
-    bne "song_count_switching"
-    mov :a, direct(ASKED_SONG)
-    cmp :a, direct(PLAYING)
-    bne "song_count_switching"
-    mov :a, direct(PLAYING)
-    bra "song_count_playing"
-    label "song_count_switching"
-    mov :a, direct(ASKED_SONG)
-    label "song_count_playing"
-    and_ :a, imm(SONG_ENDING - 1)
-    mov :y, :a
-    if timer.silent_stops # a silent wake ticks neither count (Reference::Player#step_tempo_counts)
-      mov :a, direct(ASKED_LEVEL)
-      bne "song_count_runs"
-      mov abs("song_tick"), :a
-      mov abs("effects_tick"), :a
-      jmp "song_count_silent"
-      label "song_count_runs"
-    end
-  end
-  added.call("now")
-  spc.instance_eval do
-    clrc
-    mov :a, abs("effects_added_low")
-    adc :a, abs("song_count_low")
-    mov abs("song_count_low"), :a
-    mov :a, abs("effects_added_high")
-    adc :a, abs("song_count_high")
-    mov abs("song_count_high"), :a
-    mov :a, imm(0)
-    adc :a, imm(0)
-    mov abs("song_tick"), :a
-    mov abs("effects_tick"), :a
-    if share
-      beq "song_share_kept"
-      mov :a, imm(0)
-      mov abs("effects_share_low"), :a
-      mov abs("effects_share_high"), :a
-      label "song_share_kept"
-    end
-    label "song_count_silent" if timer.silent_stops
-  end
-  added.call("next")
-  spc.instance_eval do
-    mov :a, abs("song_count_low")
-    clrc
-    adc :a, abs("effects_added_low")
-    mov :a, abs("song_count_high")
-    adc :a, abs("effects_added_high")
-    mov :a, imm(0)
-    adc :a, imm(0)
-    mov abs("effects_next_tick"), :a
-    ret
-  end
-end
+            def self.emit_song_count_stepped_with_effects(spc, timer)
+              share = timer.count_at_song_start
+              added = lambda do |name|
+                spc.instance_eval do
+                  if share
+                    mov :a, abs("effects_share_low")
+                    mov abs("effects_added_low"), :a
+                    mov :a, abs("effects_share_high")
+                    mov abs("effects_added_high"), :a
+                    or_ :a, abs("effects_added_low")
+                    bne "song_added_#{name}"
+                  end
+                  mov :a, abs_y("song_steps_low")
+                  mov abs("effects_added_low"), :a
+                  mov :a, abs_y("song_steps_high")
+                  mov abs("effects_added_high"), :a
+                  label "song_added_#{name}" if share
+                end
+              end
+              spc.instance_eval do
+                label "song_count_stepped"
+                # The song playing once this wake's switch is made: the song asked for where the
+                # wake switches, else the one playing.
+                mov :a, direct(ASKED_STOPS)
+                and_ :a, imm(STOPS_FIELD >> 8)
+                cmp :a, direct(STOPS_SEEN)
+                bne "song_count_switching"
+                mov :a, direct(ASKED_SONG)
+                cmp :a, direct(PLAYING)
+                bne "song_count_switching"
+                mov :a, direct(PLAYING)
+                bra "song_count_playing"
+                label "song_count_switching"
+                mov :a, direct(ASKED_SONG)
+                label "song_count_playing"
+                and_ :a, imm(SONG_ENDING - 1)
+                mov :y, :a
+                if timer.silent_stops # a silent wake ticks neither count (Reference::Player#step_tempo_counts)
+                  mov :a, direct(ASKED_LEVEL)
+                  bne "song_count_runs"
+                  mov abs("song_tick"), :a
+                  mov abs("effects_tick"), :a
+                  jmp "song_count_silent"
+                  label "song_count_runs"
+                end
+              end
+              added.call("now")
+              spc.instance_eval do
+                clrc
+                mov :a, abs("effects_added_low")
+                adc :a, abs("song_count_low")
+                mov abs("song_count_low"), :a
+                mov :a, abs("effects_added_high")
+                adc :a, abs("song_count_high")
+                mov abs("song_count_high"), :a
+                mov :a, imm(0)
+                adc :a, imm(0)
+                mov abs("song_tick"), :a
+                mov abs("effects_tick"), :a
+                if share
+                  beq "song_share_kept"
+                  mov :a, imm(0)
+                  mov abs("effects_share_low"), :a
+                  mov abs("effects_share_high"), :a
+                  label "song_share_kept"
+                end
+                label "song_count_silent" if timer.silent_stops
+              end
+              added.call("next")
+              spc.instance_eval do
+                mov :a, abs("song_count_low")
+                clrc
+                adc :a, abs("effects_added_low")
+                mov :a, abs("song_count_high")
+                adc :a, abs("effects_added_high")
+                mov :a, imm(0)
+                adc :a, imm(0)
+                mov abs("effects_next_tick"), :a
+                ret
+              end
+            end
 
             # The wake's walk in a game with sound effects (Reference::Player#blank_wake): every effect,
             # highest rank first, and the song's frame before the first that does not outrank the tune,
