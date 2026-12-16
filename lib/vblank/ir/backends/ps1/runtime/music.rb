@@ -1221,7 +1221,7 @@ module VBlank
             # The sound effects (Genesis::Runtime::Effects says each routine, in the same order).
             def emit_effects(asm, at, count, level_at, memory)
               emit_effect_holds(asm, at)
-              emit_sfx_game_side(asm, at, count)
+              emit_sfx_game_side(asm, at, count, memory)
               emit_sfx_passes(asm, at, count, memory)
               emit_sfx_frame(asm, at, level_at, memory)
               emit_sfx_finish(asm, at, memory)
@@ -1247,7 +1247,7 @@ module VBlank
 
             # rt_sfx_play(a0 = which, a1 = list): the effect at place +which+ of effect list +list+ starts at the
             # next frame (Reference::Player#request_effect); rt_sfx_play_now, here (Reference::Player#start_effect_here).
-            def emit_sfx_game_side(asm, at, count)
+            def emit_sfx_game_side(asm, at, count, memory)
               m = PS1::Music
               asm.label("rt_sfx_play")
               asm.j("rt_sfx_request")
@@ -1330,6 +1330,7 @@ module VBlank
               asm.jal("rt_sfx_select")
               asm.li(:t0, 1)
               asm.sw(:t0, ASKED, :v1)
+              EffectsAtOnce.emit_admission_due(asm, at, memory)
               asm.b("rt_sfx_request_done") { asm.li(:v0, 1) }
               asm.label("rt_sfx_request_none")
               asm.move(:v0, :zero)
@@ -1349,9 +1350,13 @@ module VBlank
                 asm.lw(:t0, at.call(EFFECTS_STARTING), :gp)
                 asm.li(:t1, STARTING)
                 asm.beq(:t0, :t1, "rt_sfx_asked_take")
+                asm.label("rt_sfx_asked_none")
                 count.times { |effect| asm.sw(:zero, at.call(STATES) + (effect * STATE_BYTES) + ASKED_NOW, :gp) }
                 asm.b("rt_sfx_asked_taken")
                 asm.label("rt_sfx_asked_take")
+              end
+              if EffectsAtOnce.any?(memory)
+                EffectsAtOnce.emit_admit_call(asm, at, otherwise: "rt_sfx_asked_none", done: "rt_sfx_asked_taken")
               end
               count.times do |effect|
                 place = at.call(STATES) + (effect * STATE_BYTES)
@@ -1531,6 +1536,7 @@ module VBlank
               enter(asm)
               asm.lw(:t1, at.call(STATE), :gp)
               asm.sw(:zero, RUNNING, :t1)
+              EffectsAtOnce.emit_admission_due(asm, at, memory)
               emit_field(asm, at, :t0, RECORD, m::EFFECT_RANK)
               asm.sw(:t0, at.call(RELEASE_RANK), :gp)
               asm.sw(:zero, at.call(RELEASE_WALK), :gp)

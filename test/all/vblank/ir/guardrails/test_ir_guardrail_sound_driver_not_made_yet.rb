@@ -68,12 +68,12 @@ class TestSoundDriverNotMadeYetGuardrail < Minitest::Test
   end
 
   # The PlayStation's build plays the timer's wakes, effects keyed on a tick, ticks that silent
-  # music stops and requests sent at a row. It does not cap the effects started on a wake yet.
-  def test_ps1_makes_the_timer_and_not_the_cap
+  # music stops, requests sent at a row and the cap on effects at once.
+  def test_ps1_makes_the_timer_and_its_habits
     assert_empty Check.new.detect(game(:ps1))
     assert_empty Check.new.detect(game(:ps1, starts_on_tick: true))
     assert_empty Check.new.detect(game(:ps1, rows: 30))
-    assert_match(/effects_at_once/, messages(game(:ps1, per_wake: 2)).join("\n"))
+    assert_empty Check.new.detect(game(:ps1, per_wake: 2))
   end
 
   # `effects_at_once:` is a habit of the driver's wakes too, so a console whose cartridge does not start effects a few

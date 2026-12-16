@@ -47,7 +47,7 @@ module VBlank
             # count adds a wake from each tick of its own; +effect_step+ is what the effects' count
             # adds a wake, Tunes::CLOCK_MODULUS for a tick on every wake.
             Plan = Data.define(:wake, :first, :units, :song_steps, :effect_step, :on_song_tempo, :count_at_song_start,
-                               :starts_on_tick, :silent_stops_ticks, :keeps_last_request)
+                               :starts_on_tick, :silent_stops_ticks, :keeps_last_request, :effects_at_once)
 
             # The most units a line is counted in: a fraction of a line times two must fit a word.
             MOST_UNITS = 1 << 30
@@ -69,7 +69,8 @@ module VBlank
                        count_at_song_start: IR::Tunes.effect_count_at_song_start(program),
                        starts_on_tick: IR::Tunes.effects_start_on_tick?(program),
                        silent_stops_ticks: IR::Tunes.silent_music_stops_ticks?(program),
-                       keeps_last_request: IR::Tunes.keeps_last_request?(program))
+                       keeps_last_request: IR::Tunes.keeps_last_request?(program),
+                       effects_at_once: IR::Tunes.effects_at_once(program))
             end
 
             ON = "rt timer on" # 1 once the first pass's end has started the clock
