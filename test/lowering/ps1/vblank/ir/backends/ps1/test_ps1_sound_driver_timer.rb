@@ -185,6 +185,67 @@ class TestPS1SoundDriverTimer < Minitest::Test
     assert_notes_heard_on_their_wakes(LONG_GAME_FRAMES, at_least: LONG_GAME_FRAMES / 33)
   end
 
+  # A tune of three voices, a note on every tick of each, for what a wake costs.
+  private def three_voice_tune
+    score = VBlank::Audio::Score
+    notes = ->(key) { (0...8).map { |at| score::Note.new(at: at, key: key, length: 1) } }
+    score.new(tempo: 125, length: 8, parts: [score::Part.new(notes: notes.(:C4)), score::Part.new(notes: notes.(:E4)),
+                                             score::Part.new(plays: :noise, notes: notes.(:A5))])
+  end
+
+  # A game that counts as fast as it can from its fourth pass on, in one pass that never ends, so
+  # how far it counts in a frame is what the interrupts left of the frame.
+  private def counting_game(sound)
+    tune = three_voice_tune
+    proc do
+      enable_sound
+      sound_driver interrupts_per_second: SoundMomentsGame::WAKES if sound == :timer
+      music = songs :music, [tune]
+      count = var(:count, 0)
+      busy = var(:busy, 0)
+      game_loop do
+        music.play 0 if count == 0 && sound != :none
+        repeat(2_000_000_000) { busy += 1 } if count == 3
+        count.store! count + 1
+        wait_vblank
+      end
+    end
+  end
+
+  COUNTED_FRAMES = 240
+
+  private def turns_counted(sound)
+    cartridge = VBlank.build("COST", console: :ps1, out: nil, err: nil, &counting_game(sound))
+    reader = VBlank::Diagnostics::Verifier.new(cartridge, frames: 0)
+    reader.step(40)
+    from = reader.var(:busy)
+    reader.step(COUNTED_FRAMES)
+    reader.var(:busy) - from
+  ensure
+    reader&.close
+  end
+
+  MOST_FRAMES_A_WAKE = 1.5
+
+  # What a wake of the driver's timer costs beside what a frame of the same song costs played from
+  # the blank, which is a tick a frame, as Sony's sound library ticks its sequencer by default
+  # (libsnd, SsSetTickMode with SS_TICK60). A wake does the frame's work and besides it counts the
+  # tempos, looks for requests and sets the timer for the next wake, so its budget is a frame of
+  # the blank player and half as much again. Each cost is the share of the frames a counting loop
+  # lost to it. The wake's share has the blanks' own light wakes in it, which only raises it.
+  def test_a_wake_costs_no_more_than_half_as_much_again_as_a_frame_of_the_same_song_from_the_blank
+    console = VBlank::Console.described(:ps1)
+    idle = turns_counted(:none)
+    cycles = COUNTED_FRAMES * console.cycles_a_frame
+    lost = ->(turns) { (idle - turns).fdiv(idle) * cycles }
+    wakes = cycles * Game::WAKES / console.cycles_a_second
+    a_wake = lost.(turns_counted(:timer)) / wakes
+    a_frame = lost.(turns_counted(:blank)) / COUNTED_FRAMES
+
+    assert_operator a_frame, :>, 0
+    assert_operator a_wake, :<=, MOST_FRAMES_A_WAKE * a_frame, "cycles: a wake #{a_wake.round}, a frame #{a_frame.round}"
+  end
+
   private def program_of(&)
     builder = Builder.new(options: VBlank::Cartridge::Options.new(console: :ps1))
     builder.instance_eval(&)
