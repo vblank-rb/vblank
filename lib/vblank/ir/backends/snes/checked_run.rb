@@ -92,7 +92,7 @@ module VBlank
             difference = self.class.sounds_difference(@interpreter_sounds, audio_played)
             difference ||= unfinished_wakes_difference
             difference ||= late_marks_difference
-            difference ||= ticks_off_the_clock_difference(program)
+            difference ||= off_clock_ticks_difference(program)
             difference ||= dropped_writes_difference
             difference ||= recorded_voices_difference(program)
             difference ||= dsp_difference(strikes: !IR::Tunes.effect_clock_step(program, program.described_console).nil?)
@@ -117,7 +117,7 @@ module VBlank
           # in progress at it, in words, or nil. The interpreter's wakes are the driver's exact grid from the cartridge's
           # first tick, so a timer that runs at another rate, or a wake that took the sound unit away from its timer,
           # shows here.
-          def ticks_off_the_clock_difference(program)
+          def off_clock_ticks_difference(program)
             return unless stamps
 
             work = EffectWakeCost.from_program(program).blank_work_samples
@@ -229,7 +229,7 @@ module VBlank
           # began within +work+ samples of a blank does that work first, and with its own it makes most of the tick's period, so
           # the frame ended before the little between it and the next wake, and its registers are never seen apart from the next
           # wake's. That is so only where the next wake's were read; any other wake that goes unread, a wake that began far from a
-          # blank and overran, fails the run. The wake's clock is still held to the driver's (#ticks_off_the_clock_difference).
+          # blank and overran, fails the run. The wake's clock is still held to the driver's (#off_clock_ticks_difference).
           def wake_delayed_by_blank_work?(frame, work)
             return false unless work.positive? && @timeline.timer? && @dsp_by_wake.key?(@wakes_by_pass[frame] + 1)
 

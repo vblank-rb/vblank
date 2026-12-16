@@ -355,7 +355,7 @@ end
   # that it is not the one to fail, the unread pass fails the run (30 effects overrun by one pass, whose next wake is read).
   def test_an_unread_pass_after_a_wake_that_overruns_fails_the_run
     clock_unchecked = Class.new(SNES::CheckedRun) do
-      private def ticks_off_the_clock_difference(_program) = nil
+      private def off_clock_ticks_difference(_program) = nil
     end
     program = overrun_program(recorded: true, envelope: { decay: 0.1, sustain: 0.5, release: 0.05 }, effects_asked: 30)
 
