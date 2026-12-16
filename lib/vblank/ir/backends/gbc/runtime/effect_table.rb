@@ -279,7 +279,7 @@ module VBlank
               asm.label("rt_sfx_frame_not_stopped")
               asm.call("rt_sfx_state_now")
               asm.load(:a, [:hl]) # ASKED
-              asm.and_a(:a)
+              EffectsAtOnce.emit_test_to_start(asm, memory)
               asm.jump_relative(:z, "rt_sfx_frame_sounding")
               if DriverTimer.any?(memory)
                 asm.call("rt_timer_may_start")
@@ -468,6 +468,7 @@ module VBlank
               asm.xor_a(:a)
               asm.load([:hl], :a) # RUNNING
               asm.load([now + PART], :a)
+              EffectsAtOnce.emit_admission_due(asm, memory)
               asm.label("rt_sfx_finish_part")
               asm.call("rt_sfx_row_now")
               asm.load(:de, ROW_PARTS)
@@ -645,6 +646,7 @@ module VBlank
               asm.load(:c, :a)
               asm.load(:a, 1)
               asm.load([:hl], :a) # ASKED
+              EffectsAtOnce.emit_admission_due(asm, memory)
               asm.load(:a, :c)
               asm.and_a(:a) # no carry
               asm.ret(:nz) # it was awake, so it is in AWAKE

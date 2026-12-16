@@ -42,8 +42,8 @@ module VBlank
             # is numbered, what its count adds a wake from each tick of its own; +effect_step+ is
             # what the effects' count adds a wake, Tunes::CLOCK_MODULUS for a tick on every wake.
             Plan = Data.define(:clock, :song_steps, :effect_step, :on_song_tempo, :count_at_song_start,
-                               :starts_on_tick, :silent_stops_ticks, :keeps_last_request, :rows,
-                               :request_room)
+                               :starts_on_tick, :silent_stops_ticks, :effects_at_once,
+                               :keeps_last_request, :rows, :request_room)
 
             # The plan of a program whose driver names a timer, or nil.
             def self.plan_of(program, songs)
@@ -58,6 +58,7 @@ module VBlank
                        count_at_song_start: IR::Tunes.effect_count_at_song_start(program),
                        starts_on_tick: IR::Tunes.effects_start_on_tick?(program),
                        silent_stops_ticks: IR::Tunes.silent_music_stops_ticks?(program),
+                       effects_at_once: IR::Tunes.effects_at_once(program),
                        keeps_last_request: IR::Tunes.keeps_last_request?(program),
                        rows: rows_of(program), request_room: request_room_for(program, timeline))
             end
@@ -150,12 +151,13 @@ module VBlank
 
             module_function
 
-            def reserve(memory, requests)
+            def reserve(memory, plan)
+              EffectsAtOnce.reserve(memory) if plan.effects_at_once
               { ON => 1, WAITING_WAKES => 1, END_FRAME => 2, SHOWN => 1, LEFT => 2, SLACK => 4, INTO_FRAME => 4, FRAME => 2,
                 SONG_COUNT => 2, SONG_SHARE => 2, EFFECT_COUNT => 2, EFFECT_SHARE => 2,
                 SONG_TICK => 1, EFFECT_TICK => 1, WALKED => 2, STARTED => 1, LEVEL => 1, LEVEL_SENT => 1,
                 NAMED_SENT => 1, ROW => 1, ASKED => 1, PUBLISHED => 1,
-                LIST => requests * REQUEST_BYTES }.each { |name, bytes| memory.reserve(name, bytes) }
+                LIST => plan.request_room * REQUEST_BYTES }.each { |name, bytes| memory.reserve(name, bytes) }
             end
 
             def any?(memory) = memory.reserved?(ON)
@@ -430,6 +432,7 @@ module VBlank
               end
               asm.call("rt_timer_step_counts")
               asm.label("rt_timer_wake_counted")
+              asm.call("rt_sfx_admit") if effects && plan.effects_at_once
               asm.call("rt_music_tune_rank") if effects
               asm.call("rt_sfx_above") if effects
               asm.load(:a, [memory[SONG_TICK]])

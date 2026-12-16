@@ -12,6 +12,7 @@ require_relative "runtime/paint"
 require_relative "runtime/sound"
 require_relative "runtime/music"
 require_relative "runtime/effects"
+require_relative "runtime/effects_at_once" # The cap on effects running at once
 require_relative "runtime/effect_table"
 require_relative "runtime/strikes" # sound effects on a timer, written to the chip as each tick comes
 require_relative "runtime/driver_timer" # The sound program on a sound driver's timer
@@ -83,6 +84,7 @@ module VBlank
                                   entries_in_banks: song_entries_in_banks, tune_plays_once: tune_plays_once,
                                   effect_clock_step: effect_clock_step, effect_tempo_step: effect_tempo_step,
                                   tempo_now: effect_tempo_now)
+            EffectsAtOnce.reserve_list(memory, effects.length) if effect_table && driver_timer && driver_timer.effects_at_once
           end
 
           # The runtime's sections: the processor's entry points, and everything else in one.

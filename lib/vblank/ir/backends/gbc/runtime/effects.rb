@@ -248,7 +248,7 @@ module VBlank
               asm.call("rt_sfx_finish_#{n}")
               asm.label("rt_sfx_#{n}_ask")
               asm.load(:a, [at + ASKED])
-              asm.and_a(:a)
+              EffectsAtOnce.emit_test_to_start(asm, memory)
               asm.jump(:z, "rt_sfx_#{n}_sounding")
               if on_timer
                 asm.call("rt_timer_may_start")
@@ -382,6 +382,7 @@ module VBlank
               asm.label("rt_sfx_finish_#{n}")
               asm.xor_a(:a)
               asm.load([memory[effect_state_place(effect)] + RUNNING], :a)
+              EffectsAtOnce.emit_admission_due(asm, memory)
               effect.parts.map(&:voice).uniq.each do |voice|
                 holder = memory[HOLDERS] + voice - 1
                 asm.load(:a, [holder])
@@ -448,6 +449,7 @@ module VBlank
               at = memory[effect_state_place(effect)]
               asm.load(:a, 1)
               asm.load([at + ASKED], :a)
+              EffectsAtOnce.emit_admission_due(asm, memory)
               Clips.emit_timer_let_in_around(asm, memory) { emit_start_here(asm, memory, effect, by_rank) } if now
               applied ? asm.ret : asm.reti
             end

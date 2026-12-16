@@ -326,6 +326,7 @@ module VBlank
               emit_swells(asm, memory) if swells?(memory)
               player = EffectTable.in_use?(memory) ? EffectTable : Effects
               player.emit(asm, memory, effects, by_rank, slides: slides, pans: pans, fades: fades, bytes: bytes) if sharing
+              EffectsAtOnce.emit(asm, memory, by_rank, timer.effects_at_once) if sharing && timer&.effects_at_once
             end
 
             # HL = HL × +bytes+, the bytes a note takes (GBC::Music.note_bytes), with DE its number too:

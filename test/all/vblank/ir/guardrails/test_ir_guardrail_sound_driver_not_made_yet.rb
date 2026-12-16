@@ -42,13 +42,14 @@ class TestSoundDriverNotMadeYetGuardrail < Minitest::Test
     assert_match(/sent_after_rows/, messages(game(:dos, rows: 30)).join("\n"))
   end
 
-  # The Game Boy Color's build plays the timer's wakes, effects keyed on a tick and ticks that
-  # silent music stops. Its one timer also plays recordings and counts the frames before the screen
-  # is on.
+  # The Game Boy Color's build plays the timer's wakes, effects keyed on a tick, ticks that silent
+  # music stops and the cap on effects at once. Its one timer also plays recordings and counts the
+  # frames before the screen is on.
   def test_gbc_makes_the_timer_and_not_beside_what_else_takes_its_timer
     assert_empty Check.new.detect(game(:gbc))
     assert_empty Check.new.detect(game(:gbc, starts_on_tick: true))
     assert_empty Check.new.detect(game(:gbc, rows: 30))
+    assert_empty Check.new.detect(game(:gbc, per_wake: 2))
     assert_match(/past the frame's last line/, messages(game(:gbc, rows: 154)).join("\n"))
 
     recorded = game(:gbc).tap { |made| made.children << play_sample(:shout) }
@@ -69,7 +70,7 @@ class TestSoundDriverNotMadeYetGuardrail < Minitest::Test
   # `effects_at_once:` is a habit of the driver's wakes too, so a console whose cartridge does not start effects a few
   # a wake refuses it by name rather than starting every effect on the wake that hears it.
   def test_effects_at_once_is_refused_where_the_cartridge_does_not_make_it
-    %i[gba gbc genesis ps1].each do |console|
+    %i[gba genesis ps1].each do |console|
       assert_match(/effects_at_once/, messages(game(console, per_wake: 2)).join("\n"), console)
     end
   end
