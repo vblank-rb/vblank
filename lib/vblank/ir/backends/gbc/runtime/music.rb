@@ -763,11 +763,19 @@ module VBlank
                   asm.cp_a([:hl])
                   asm.ret(:z)
                 end
-                asm.load([sent], :a)
                 asm.load(:c, :a)
-                asm.load(:b, timer::SONG)
                 asm.di
+                unless name == "rt_music_play" # which makes room for it
+                  asm.push(:bc)
+                  asm.call("rt_timer_drain_all")
+                  asm.pop(:bc)
+                end
+                asm.load(:b, timer::SONG)
                 asm.call("rt_timer_send")
+                asm.jump_relative(:nz, "#{name}_full")
+                asm.load(:a, :c)
+                asm.load([sent], :a)
+                asm.label("#{name}_full")
                 if name == "rt_music_play"
                   asm.reti
                 else
@@ -796,12 +804,14 @@ module VBlank
               asm.ret
 
               asm.label("rt_music_stop")
-              asm.xor_a(:a)
-              asm.load([sent], :a)
-              asm.load(:c, :a)
+              asm.load(:c, 0)
               asm.load(:b, timer::STOP)
               asm.di
               asm.call("rt_timer_send")
+              asm.jump_relative(:nz, "rt_music_stop_full")
+              asm.xor_a(:a)
+              asm.load([sent], :a)
+              asm.label("rt_music_stop_full")
               asm.reti
               asm.label("rt_music_stop_apply")
               asm.xor_a(:a)

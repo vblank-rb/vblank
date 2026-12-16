@@ -551,8 +551,11 @@ module VBlank
 
               asm.label("rt_sfx_now")
               asm.load(:c, :a)
-              asm.load(:b, DriverTimer::EFFECT)
               asm.di
+              asm.push(:bc)
+              asm.call("rt_timer_drain_all") # makes room for it
+              asm.pop(:bc)
+              asm.load(:b, DriverTimer::EFFECT)
               asm.call("rt_timer_send")
               asm.call("rt_timer_drain_all")
               asm.load(:a, 1)

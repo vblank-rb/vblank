@@ -405,7 +405,7 @@ module VBlank
                                   holds_music: lowering.holds_music?, effect_table: lowering.music.effects_in_banks?,
                                   song_entries_in_banks: lowering.music.entries_in_banks?, tune_plays_once: lowering.music.tune_plays_once?,
                                   effect_clock_step: lowering.music.effect_clock_step,
-                                  driver_timer: !lowering.music.driver_timer.nil?,
+                                  driver_timer: lowering.music.driver_timer&.request_room,
                                   effect_tempo_step: lowering.music.effect_tempo_step,
                                   effect_tempo_now: lowering.music.counts_tempo_now?,
                                   cells_shown_now: lowering.cells_shown_now?,

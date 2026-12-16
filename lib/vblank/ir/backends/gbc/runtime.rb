@@ -67,7 +67,7 @@ module VBlank
             Picture.reserve_walk_tables(memory) if walks_colors
             SpriteTileLoads.reserve(memory) if tile_loads
             Clips.reserve(memory, laps: clip_laps) if clips
-            DriverTimer.reserve(memory) if driver_timer
+            DriverTimer.reserve(memory, driver_timer) if driver_timer
             Rumble.reserve(memory) if rumble
             KeptSprites.reserve(memory) if kept_sprites
             Frame.reserve(memory, together: together, dark: dark)
