@@ -1,0 +1,47 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "recorded_row_games"
+
+# A song of several recorded parts whose notes have a shape (an attack, a release) agrees with the
+# interpreter pass by pass, including the key-off that ends each note, both where the rows are read
+# by a table for each field and where they are read through a pointer.
+class TestSNESShapedRowSongs < Minitest::Test
+  include RecordedRowGames
+
+  SNES = VBlank::IR::Backends::SNES
+  SHAPE = { attack: 0.01, decay: 0.0, sustain: 1.0, release: 0.1 }.freeze
+
+  def test_shaped_notes_in_a_song_of_sixty_four_rows_agree_with_the_interpreter
+    program = recorded_rows_game(16, envelope: SHAPE).program(console: :snes)
+
+    assert_operator SNES::CheckedRun.new.run(program, frames: 300).audio.size, :>, 0
+  end
+
+  def test_shaped_notes_in_a_song_of_two_hundred_and_sixty_rows_agree_with_the_interpreter
+    program = recorded_rows_game(65, envelope: SHAPE).program(console: :snes)
+
+    assert_operator SNES::CheckedRun.new.run(program, frames: 760).audio.size, :>, 0
+  end
+
+  # A note's key-off is due in the pass its shape falls to nothing, or later only where the read was
+  # taken before that pass's own blank work. In this game that happens once, at pass 99, where the
+  # key-off is not yet due. A key-off a pass late, shown in pass 100's read as it stood at pass 99,
+  # fails the run at pass 100.
+  def test_a_key_off_a_pass_late_fails_the_checked_run
+    program = recorded_rows_game(16, envelope: SHAPE).program(console: :snes)
+    late = Class.new(SNES::CheckedRun) do
+      define_method(:dsp_registers_after_pass) do |pass|
+        read = super(pass)&.dup
+        key_off = SNES::DSPWrites::KEY_OFF
+        read&.setbyte(key_off, super(99).getbyte(key_off)) if pass == 100
+        read
+      end
+    end
+
+    error = assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) do
+      late.new.run(program, frames: 300)
+    end
+    assert_match(/pass 100: the last note on voice \d was not keyed off/, error.message)
+  end
+end

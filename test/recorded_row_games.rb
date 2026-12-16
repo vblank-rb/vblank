@@ -8,7 +8,7 @@ module RecordedRowGames
   ROW_GAME_WAKES = Rational(8000, 96)
 
   # The game, for +keys+ pitches a part (4 * +keys+ rows); built with +program(console: ...)+.
-  private def recorded_rows_game(keys)
+  private def recorded_rows_game(keys, envelope: nil)
     score = VBlank::Audio::Score
     song = score.new(tempo: 240, ticks_per_beat: 24, length: keys * 16, plays_once: true, priority: 5,
                      parts: %i[pluck click thump tick].map do |plays|
@@ -19,10 +19,10 @@ module RecordedRowGames
       screen :bitmap
       enable_sound
       sound_driver interrupts_per_second: ROW_GAME_WAKES
-      instrument :pluck, pcm: [50, -50] * 400, rate: 8000, note: :C4
-      instrument :click, pcm: [70, -70] * 200, rate: 8000, note: :C4
-      instrument :thump, pcm: [30, -30] * 300, rate: 8000, note: :C4
-      instrument :tick, pcm: [60, -60] * 100, rate: 8000, note: :C4
+      instrument :pluck, pcm: [50, -50] * 400, rate: 8000, note: :C4, envelope: envelope
+      instrument :click, pcm: [70, -70] * 200, rate: 8000, note: :C4, envelope: envelope
+      instrument :thump, pcm: [30, -30] * 300, rate: 8000, note: :C4, envelope: envelope
+      instrument :tick, pcm: [60, -60] * 100, rate: 8000, note: :C4, envelope: envelope
       music = songs :music, [song]
       count = var(:count, 0)
       game_loop do
