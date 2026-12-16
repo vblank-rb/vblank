@@ -123,7 +123,9 @@ module VBlank
             work = EffectWakeCost.from_program(program).blank_work_samples
             (1..stamps.ticks_seen).each do |number|
               off = timeline.sample(stamps.tick_moment(number) - timeline.timer_wake(number))
-              next if off.abs <= TICK_FOUND_LATE_SAMPLES + blank_work_lateness(number, work)
+              # The blank's work only ever finds a tick late, so only a late tick gets its slack.
+              lateness = off.negative? ? 0 : blank_work_lateness(number, work)
+              next if off.abs <= TICK_FOUND_LATE_SAMPLES + lateness
 
               return "the sound unit's wake #{number} started #{off.abs.to_f.round(1)} samples #{off.negative? ? 'before' : 'after'} the driver's clock puts it"
             end
@@ -260,7 +262,8 @@ module VBlank
 
               registers = dsp_registers_after_pass(frame)
               if registers.nil?
-                next @passes_read_with_the_next_wake += 1 if wake_delayed_by_blank_work?(frame, work)
+                next @passes_read_with_the_next_wake += 1 if wake_delayed_by_blank_work?(frame, work) ||
+                                                              next_tick_found_before_blank?(frame)
 
                 return "the wake ending pass #{frame} was not read, so its recorded voices' registers were held to nothing"
               end
@@ -268,6 +271,26 @@ module VBlank
               places_difference_at_blank_work(frame, places, registers, voices)&.then { |difference| return difference }
             end
             unread_passes_difference
+          end
+
+          # Whether the wake after the one pass +frame+ expects was found before the
+          # blank that ends the pass, though the driver's clock puts it at or after that blank by no
+          # more than TICK_FOUND_LATE_SAMPLES, the slack a tick may be found off its place
+          # (#off_clock_ticks_difference). The pass's own wake is then never seen apart from that
+          # next wake, whose registers were read: the same unreadable pass as
+          # #wake_delayed_by_blank_work?, and counted with it. A wake missing anywhere else fails.
+          #
+          # The blank is the timeline's model of it, not a measured moment, so a wrong mapping
+          # between the sound unit's clock and the console's would look like this state: the tests
+          # that move the model's wake to 5 samples after the blank, or before it, must still fail.
+          def next_tick_found_before_blank?(frame)
+            next_wake = @wakes_by_pass[frame] + 1
+            return false unless @timeline.timer? && @dsp_by_wake.key?(next_wake)
+
+            found = stamps.tick_moment(next_wake) or return false
+            blank = @timeline.blank(@pass_reads[frame].marks)
+            late = @timeline.sample(@timeline.timer_wake(next_wake) - blank)
+            found < blank && late.between?(0, TICK_FOUND_LATE_SAMPLES)
           end
 
           # In words, the run's passes left unread (#wake_delayed_by_blank_work?) where they are more than
