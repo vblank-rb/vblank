@@ -22,6 +22,7 @@ module VBlank
                 "Unneeded if the field is read before the numbers it was given from change."],
         parameter: ["keeps the number a method of the game's was given, as Ruby does.",
                     "Unneeded if the method reads it before the number it was given from changes."],
+        stop_number: ["keeps a number that a `raise` shows in its words. Every such line uses the same ones.", nil],
         picked: ["keeps the number the test picked.", nil],
         cell_number: ["keeps the cell number set_cell works out. Every such line of the routine uses this one.", nil],
         cell_block:["keeps a place or a size of this block of cells. It is worked out one time for all the block.",

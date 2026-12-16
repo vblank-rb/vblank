@@ -1220,8 +1220,9 @@ module VBlank
         operands message: :text, checked: :flag, values: :numbers
 
         # Where a number the game works out goes in a message, filled in as the game stops. The
-        # interpreter fills each place with the number the line held (#filled); a cartridge keeps
-        # only the message's number, and its reader writes "(a number)" in each place (#words).
+        # interpreter fills each place with the number the line held (#filled). A cartridge keeps
+        # only the message's number, so its reader reads the numbers from the variables the stop's
+        # +values+ name (#words), and writes "(a number)" where it cannot (#without_numbers).
         PLACE = "\u0001"
         UNKNOWN_NUMBER = "(a number)"
 
@@ -1240,10 +1241,25 @@ module VBlank
           program.walk.select { |node| node.kind == :stop }.map(&:message).uniq.each_with_index.to_h
         end
 
-        # The message numbered +number+ in +program+.
-        def self.words(program, number)
+        # The message numbered +number+ in +program+. +variables+ are the game's variables as a
+        # stopped cartridge holds them, by name: a stop whose numbers are variables reads each from
+        # there, and any other number reads "(a number)".
+        def self.words(program, number, variables = {})
           message = numbers(program).key(number)
-          message ? without_numbers(message) : "the game stopped (#{number})"
+          return "the game stopped (#{number})" unless message
+
+          names = number_variables(program, message)
+          return without_numbers(message) unless names && names.all? { |name| variables.key?(name) }
+
+          filled(message, names.map { |name| variables.fetch(name) })
+        end
+
+        # The names of the variables the first stop in +program+ with +message+ reads its numbers
+        # from, or nil where one of them is not a variable.
+        def self.number_variables(program, message)
+          stop = program.walk.find { |node| node.kind == :stop && node.message == message }
+          values = stop.values || []
+          values.map(&:name) if values.all? { |value| value.kind == :var_ref }
         end
       end
 

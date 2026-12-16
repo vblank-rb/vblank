@@ -2268,7 +2268,23 @@ module VBlank
       # The game stops here with +message+ (IR::Nodes::Stop): an error Ruby raises as the line runs.
       # +checked+ where it is a check of a number the game works out.
       # +values+ are the numbers the game works out that +message+ holds a place for (IR::Nodes::Stop::PLACE).
-      def record_stop(message, checked: false, values: []) = record(IR::Build.stop(message, checked: checked, values: values))
+      #
+      # A cartridge keeps no expression, so each number is first set into a variable of the game's
+      # (#stop_number_variables) that the stop then reads: a reader of the stopped cartridge finds
+      # the numbers there (IR::Nodes::Stop.words).
+      def record_stop(message, checked: false, values: [])
+        names = stop_number_variables(values.length)
+        values.zip(names) { |value, name| record(IR::Build.set(name, value)) }
+        record(IR::Build.stop(message, checked: checked, values: names.map { |name| IR::Build.var_ref(name) }))
+      end
+
+      # The names of +count+ variables a stop keeps its numbers in. Every stop shares them: the game
+      # ends at the first stop that runs, so only that stop's numbers are ever read.
+      def stop_number_variables(count)
+        @ruby_compiler_stop_numbers ||= []
+        @ruby_compiler_stop_numbers << hidden_variable(:stop_number).node.name while @ruby_compiler_stop_numbers.length < count
+        @ruby_compiler_stop_numbers.first(count)
+      end
 
       # The game stops here with +message+, on every pass this path runs: recorded, and the walk
       # leaves the path (Stopped), since nothing after it runs.

@@ -454,6 +454,20 @@ _Noreturn void rg_fault(const char *format, ...) {
   abort();
 }
 
+_Noreturn void rg_stop(const char *message, ...) {
+  char words[1024];
+  size_t used = 0;
+  va_list numbers;
+  va_start(numbers, message);
+  for (const char *c = message; *c && used + 12 < sizeof words; c++) {
+    if (*c == '\1') used += (size_t)snprintf(words + used, sizeof words - used, "%d", (int)va_arg(numbers, int32_t));
+    else words[used++] = *c;
+  }
+  va_end(numbers);
+  words[used] = '\0';
+  rg_fault("%s", words);
+}
+
 void rg_dump_variable(const char *name, int32_t value) { rg_active_driver->dump_variable(name, value); }
 
 void rg_dump_list(const struct rg_list *list) {

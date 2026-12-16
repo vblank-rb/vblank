@@ -37,8 +37,7 @@ class TestRaiseWithANumberInItsWords < Minitest::Test
     end
   end
 
-  # The interpreter, played by name: the number the game had as it stopped is in the words. A
-  # lowering keeps only the message's number, and its stop reads "(a number)" there.
+  # The interpreter, played by name: the number the game had as it stopped is in the words.
   def test_the_stop_shows_the_number_the_game_had_when_it_stopped
     program = built_program(:compiled, &checks_floors)
     error = assert_raises(VBlank::IR::ProgramError) { VBlank::IR::Backends::Reference.new.run(program, frames: 5) }
@@ -50,6 +49,6 @@ class TestRaiseWithANumberInItsWords < Minitest::Test
     program = built_program(:compiled, &checks_floors)
     error = assert_raises(VBlank::IR::ProgramError) { game_player.run(program, frames: 5) }
 
-    assert_match(/This cartridge holds 3 floors, so floor .+ does not exist\. \(ArgumentError\)\z/, error.message)
+    assert_match(/This cartridge holds 3 floors, so floor 3 does not exist\. \(ArgumentError\)\z/, error.message)
   end
 end

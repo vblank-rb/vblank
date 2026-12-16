@@ -167,7 +167,7 @@ module VBlank
         case code
         when IR::Backends::CartridgeFaults::LIST_FULL then IR::Faults.list_full(list, first)
         when IR::Backends::CartridgeFaults::INDEX_OUT_OF_RANGE then IR::Faults.index_out_of_range(list, first, second)
-        when IR::Backends::CartridgeFaults::STOPPED then IR::Nodes::Stop.words(@rom.source_program, first)
+        when IR::Backends::CartridgeFaults::STOPPED then IR::Nodes::Stop.words(@rom.source_program, first, @var_addresses.keys.to_h { |name| [name, raw_var(name)] })
         else "the game went wrong (#{code})"
         end
       end

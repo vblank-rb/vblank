@@ -63,7 +63,6 @@ class TestStop < Minitest::Test
   end
 
   # The interpreter, played by name: it fills the place with the number the game had as it stopped.
-  # A lowering keeps only the message's number, and its stop reads "(a number)" there.
   def test_a_number_in_the_words_is_the_number_the_game_had_as_it_stopped
     error = assert_raises(VBlank::IR::ProgramError) do
       VBlank::IR::Backends::Reference.new.run(program_with_a_number, frames: 10)
@@ -82,6 +81,12 @@ class TestStop < Minitest::Test
     words = VBlank::IR::Nodes::Stop.words(program_with_a_number, 0)
 
     assert_equal "game.rb:30: floor (a number) does not exist (ArgumentError)", words
+  end
+
+  def test_a_cartridge_reads_the_number_from_the_variable_the_stop_names
+    words = VBlank::IR::Nodes::Stop.words(program_with_a_number, 0, { passes: 4 })
+
+    assert_equal "game.rb:30: floor 4 does not exist (ArgumentError)", words
   end
 
   def test_a_value_held_in_a_stops_numbers_can_be_replaced
