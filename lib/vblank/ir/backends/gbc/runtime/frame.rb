@@ -424,17 +424,21 @@ module VBlank
             # then still ends when an interrupt is asked for (Pan Docs, "halt"), and the interrupt
             # is taken after it. The NOP after the HALT is the byte the processor reads twice where
             # one was asked for already, and the NOP after EI is where the interrupt is taken.
+            #
+            # Must keep rt_sleep_until_vblank_halt on the HALT itself: an emulator charges the sleep
+            # to that address, and the profiler knows the sleep by the label (GBCProfiler::SLEEPS).
             def emit_sleep_beside_timer(asm, vblank)
-              asm.label("rt_sleep_until_vblank_halt")
+              asm.label("rt_sleep_until_vblank_look")
               asm.di
               asm.load_high(:a, vblank)
               asm.and_a(:a)
               asm.jump_relative(:nz, "rt_sleep_until_vblank_done")
+              asm.label("rt_sleep_until_vblank_halt")
               asm.halt
               asm.nop
               asm.ei
               asm.nop
-              asm.jump_relative("rt_sleep_until_vblank_halt")
+              asm.jump_relative("rt_sleep_until_vblank_look")
               asm.label("rt_sleep_until_vblank_done")
               asm.ei
             end
