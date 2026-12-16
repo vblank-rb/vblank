@@ -32,6 +32,21 @@ module VBlank
         entry && path_of(entry)
       end
 
+      # Can +object+ be given to the search as one more start, where that changes no answer but its
+      # own? The search has gone over everything it can reach, none of that is +object+, and
+      # +object+ never holds anything (a handle of the framework's, not a Hash or Array a walk may
+      # fill after it is noted). A new search from the same starts and this one would answer every
+      # other object the same.
+      def adds_start_without_parts?(object)
+        @queue.empty? && @phases.empty? && !@entries.key?(object) &&
+          @places.never_holds_parts?(object)
+      end
+
+      # Answers +object+ by +path+, its start's.
+      def add_start_without_parts(object, path)
+        @entries[object] = Entry.new(object, nil, path)
+      end
+
       private
 
       # Pops entries until +target+ is one, or no entry is left in any phase.

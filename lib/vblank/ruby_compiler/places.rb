@@ -864,16 +864,39 @@ module VBlank
       # +path+ names the line that made it, the same from one build to the next.
       def note_made(object, path)
         @made << [object, path]
+        if @path_search&.adds_start_without_parts?(object)
+          return note_made_part_without_parts(object, path)
+        end
+
         forget_unreached
       end
+
+      # A search that has gone over every object setup reaches, given +object+ as one more start,
+      # when it is a handle of the framework's that was reached by no path: it never holds
+      # anything, so no other object's path can change, since none goes through it, and none that
+      # was unreached can be reached through it. So only +object+ is answered anew, and the search
+      # is kept for the many such handles a walk makes in turn, not begun again from setup's
+      # locals for each. Anything else (a Hash or Array a walk may fill after it is noted, a part
+      # of the game's, one the search reached already, a search not at its end) begins a new
+      # search, as #forget_unreached does.
+      def note_made_part_without_parts(object, path)
+        @path_search.add_start_without_parts(object, path)
+        @unreached.delete(object)
+        @rivals_stale = true
+        @array_key_index = nil
+      end
+      private :note_made_part_without_parts
 
       # A Hash a literal in per-frame code made, whose items the game changes: reached by +path+,
       # the line's own, the same from one build to the next. Each time the walk meets the line is a
       # new Hash at the same path, so the one before is no longer what the path reaches: the
       # variables of its items are the same ones, set again where the literal runs.
       def note_made_hash(hash, path)
-        @made.reject! { |_object, made_path| made_path == path }
-        note_made(hash, path)
+        # The Hash the path reached before goes, and with it the paths through it.
+        return note_made(hash, path) unless @made.reject! { |_object, made_path| made_path == path }
+
+        @made << [hash, path]
+        forget_unreached
       end
 
       # Is the local or field +key+ played in this build, as far as the build has seen?
@@ -2408,8 +2431,16 @@ module VBlank
         found
       end
 
+      # Is +object+ one of the framework's own handles, which #parts lists nothing of whatever
+      # the game does? A Hash, an Array or a Struct holds nothing now and may hold something
+      # after a write, so none of those is.
+      def never_holds_parts?(object)
+        KINDS_WITH_LISTED_PARTS.none? { |kind| object.is_a?(kind) } &&
+          object.class.name.to_s.start_with?("VBlank::")
+      end
+
       # Asked by test_places_part_at_step.rb, which holds #part_at_step to what #parts lists.
-      public :parts, :part_at_step, :parts_to_search
+      public :parts, :part_at_step, :parts_to_search, :never_holds_parts?
 
       private
 
