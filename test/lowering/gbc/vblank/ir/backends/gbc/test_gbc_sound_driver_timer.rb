@@ -61,6 +61,158 @@ class TestGBCSoundDriverTimer < Minitest::Test
                                     bell_on: { 30 => 40, 61 => nil, 75 => 90 }, frames: 110)
   end
 
+  # NR44, whose top bit starts a note on the noise voice, and TAC, which the runtime writes once to
+  # start its timer as the first frame is shown.
+  NR44 = 0xFF23
+  TAC = 0xFF07
+
+  # The most a note on the console may come after its wake's moment, in dots of the screen's clock:
+  # a count of the timer, and the interrupt's own work up to the note, which is under seven screen
+  # lines in mGBA.
+  MOST_DOTS_AFTER_WAKE = 512 + (7 * 456)
+
+  private def with_color_core(program)
+    VBlank::Diagnostics::Emulator.load!
+    cartridge = VBlank::IR::Backends::GBC.new.build(program)
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "game.gbc")
+      File.binwrite(path, cartridge.bytes)
+      core = RubyGBAEmulator::Core.new(path, dir, nil)
+      yield core, cartridge
+    ensure
+      core&.destroy
+    end
+  end
+
+  # The processor's cycles to a dot of the screen's clock, from the clock after each frame.
+  private def cycles_a_dot(clocks)
+    (clocks.last - clocks[-11]).fdiv(10 * VBlank::Console::COLOR.cycles_a_frame).round
+  end
+
+  # The moments +program+'s cartridge starts a note on the noise voice, in dots from the start of
+  # pass 0 as the interpreter counts them: the timer is started as frame 1 is shown.
+  private def noise_note_moments(program, frames)
+    with_color_core(program) do |core, _cartridge|
+      core.watch(TAC)
+      core.watch(NR44, true)
+      changes = []
+      clocks = Array.new(frames) do
+        core.run_frame
+        changes.concat(core.take_changes)
+        core.global_time
+      end
+      started = changes.find { |change| change[:address] == TAC && change[:now].anybits?(0x04) }
+      scale = cycles_a_dot(clocks)
+      keys = changes.select { |change| change[:address] == NR44 && change[:cycle] > started[:cycle] }
+      keys.map { |change| VBlank::Console::COLOR.cycles_a_frame + ((change[:cycle] - started[:cycle]) / scale) }
+    end
+  end
+
+  def test_each_note_is_keyed_between_its_wake_and_the_wake_plus_the_latency
+    asks = { 12 => nil, 30 => nil, 47 => nil, 66 => nil, 83 => nil }
+    interpreter = Reference.new.run(Game.program(console: :gbc, chime_on: asks), frames: 130)
+    wakes = interpreter.timed_audio.select { |timed| timed.entry[0] == :note && timed.entry[2].positive? }.map(&:moment)
+    keyed = noise_note_moments(Game.program(console: :gbc, chime_on: asks), 135)
+
+    assert_equal 10, wakes.length, "five chimes of two notes"
+    wakes.each do |wake|
+      dots = keyed.map { |moment| moment - wake }.select { |after| after >= 0 }.min
+
+      assert dots && dots <= MOST_DOTS_AFTER_WAKE, "the note due at #{wake.to_f.round} came #{dots.inspect} dots after"
+    end
+  end
+
+  private def plain_game
+    chime = Game.chime
+    proc do
+      enable_sound
+      sfx = sound_effects :sfx, { chime: chime }
+      count = var(:count, 0)
+      game_loop do
+        sfx.play :chime if count % 20 == 12
+        count.store! count + 1
+        wait_vblank
+      end
+    end
+  end
+
+  # A game that names no timer keeps the blank as its sound program's clock: each note is keyed in
+  # the vertical blank, which is ten screen lines long.
+  def test_a_game_naming_no_timer_keys_its_notes_in_the_blank
+    with_color_core(program_of(&plain_game)) do |core, _cartridge|
+      core.watch(NR44, true)
+      keys = []
+      blanks = Array.new(130) do
+        core.run_frame
+        keys.concat(core.take_changes.map { |change| change[:cycle] })
+        core.global_time
+      end
+      scale = cycles_a_dot(blanks)
+      settled = keys.select { |cycle| cycle > blanks[10] }
+      after = settled.map { |cycle| (cycle - blanks.reverse.find { |blank| blank <= cycle }) / scale }
+
+      assert_operator after.length, :>=, 8, "the chimes of six rounds of passes"
+      after.each { |dots| assert_operator dots, :<=, 10 * 456 }
+    end
+  end
+
+  # A tune of three voices, a note on every tick of each, for what a wake costs.
+  private def three_voice_tune
+    score = VBlank::Audio::Score
+    notes = ->(key) { (0...8).map { |at| score::Note.new(at: at, key: key, length: 1) } }
+    score.new(tempo: 125, length: 8, parts: [score::Part.new(notes: notes.(:C4)), score::Part.new(notes: notes.(:E4)),
+                                             score::Part.new(plays: :noise, notes: notes.(:A5))])
+  end
+
+  private def game_playing_three_voices(timer:)
+    tune = three_voice_tune
+    program_of do
+      enable_sound
+      sound_driver interrupts_per_second: SoundMomentsGame::WAKES if timer
+      music = songs :music, [tune]
+      music.play 0
+      game_loop { wait_vblank }
+    end
+  end
+
+  SOUND_ROUTINES = /\Art_(timer|music|sfx|swell|wobble|shape)/
+
+  # The processor's cycles spent in the sound program's routines over +frames+ frames of
+  # +program+'s cartridge, once its song is going.
+  private def sound_cycles(program, frames)
+    with_color_core(program) do |core, cartridge|
+      fixed = cartridge.built.code.select { |_label, place| place.address < 0x4000 }
+      starts = fixed.map { |label, place| [label, place.address] }.sort_by(&:last)
+      30.times { core.run_frame }
+      core.profile_gb(frames)[:spent].sum do |key, cycles|
+        address = key & 0xFFFF
+        next 0 unless address < 0x4000
+
+        at = starts.bsearch_index { |_label, start| start > address } || starts.length
+        at.positive? && starts[at - 1].first.to_s.match?(SOUND_ROUTINES) ? cycles : 0
+      end
+    end
+  end
+
+  # What a wake of the driver's timer costs beside what a frame of the same song costs played from
+  # the blank, which is where the console's own games most often ran their sound engines: once a
+  # frame in the VBlank interrupt (pret's pokered, home/vblank.asm, calls Audio1_UpdateMusic there).
+  # A wake does the frame's work and besides it counts the tempos, looks for requests and sets the
+  # timer for the next wake. The budget is that fixed work: a wake costs no more than a frame of the
+  # blank player and half as much again.
+  def test_a_wake_costs_no_more_than_half_as_much_again_as_a_frame_of_the_same_song_from_the_blank
+    frames = 240
+    console = VBlank::Console::COLOR
+    wakes = frames * console.cycles_a_frame * Game::WAKES / console.cycles_a_second
+    a_wake = sound_cycles(game_playing_three_voices(timer: true), frames) / wakes.to_f
+    a_frame = sound_cycles(game_playing_three_voices(timer: false), frames) / frames.to_f
+
+    assert_operator a_frame, :>, 0
+    assert_operator a_wake, :<=, MOST_FRAMES_A_WAKE * a_frame, "a wake #{a_wake.round}, a frame #{a_frame.round}"
+  end
+
+  MOST_FRAMES_A_WAKE = 1.5
+
   private def program_of(&)
     builder = Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
     builder.instance_eval(&)
