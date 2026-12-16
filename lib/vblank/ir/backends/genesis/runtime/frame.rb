@@ -278,7 +278,7 @@ module VBlank
               emit_wait(asm, at, sound, memory.reserved?(LAST_PASS), strikes: Strikes.strikes?(memory))
               emit_show_pass(asm, at, count_at && asm.disp(5, Memory.displacement(count_at)), strikes: Strikes.strikes?(memory))
               emit_buttons(asm, memory, at, six_buttons)
-              emit_stopping(asm, at)
+              emit_stopping(asm, at, memory)
             end
 
             # The interrupt that signals a frame has been drawn. It keeps every register it touches, counts
@@ -815,11 +815,12 @@ module VBlank
             # that never got as far as a frame), SHOWN marks that the end is on the screen, and the
             # processor sleeps from then on. Going wrong is the same, with what went wrong written
             # down first (rt_fault, D0 = what went wrong, the list and the numbers already in FAULT).
-            def emit_stopping(asm, at)
+            def emit_stopping(asm, at, memory)
               asm.label("rt_halt")
               asm.moveq(HALTED, asm.d(0))
               asm.label("rt_stop_with_state")
               asm.move(:w, asm.d(0), at.call(STATE))
+              asm.jsr(asm.abs_l("rt_wakes_stopping")) if Wakes.queued?(memory)
               asm.jsr(asm.abs_l("rt_tint_prepare"))
               asm.jsr(asm.abs_l("rt_picture_prepare"))
               asm.jsr(asm.abs_l("rt_show_pass"))

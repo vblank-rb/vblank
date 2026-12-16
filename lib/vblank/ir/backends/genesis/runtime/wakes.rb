@@ -169,6 +169,15 @@ module VBlank
               asm.move_to_sr(asm.post(M68000::SP))
               asm.rts
 
+              # rt_wakes_stopping: the game is stopping and no wake comes after it, so what the
+              # stopping pass asked for and its own sound are made now
+              # (Reference::SoundProgram#finish_run).
+              asm.label("rt_wakes_stopping")
+              asm.move(:l, asm.d(0), asm.pre(M68000::SP))
+              asm.jsr(asm.abs_l("rt_wakes_drain"))
+              asm.move(:l, asm.post(M68000::SP), asm.d(0))
+              asm.rts
+
               asm.label("rt_wakes_drain")
               asm.clr(:w, at.call(APPLYING))
               asm.label("rt_wakes_publish_next")

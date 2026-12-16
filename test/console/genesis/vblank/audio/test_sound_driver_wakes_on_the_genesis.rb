@@ -53,6 +53,12 @@ class TestSoundDriverWakesOnTheGenesis < Minitest::Test
     played(song_on: { 5 => nil }, chime_on: { 5 => nil }, bell_on: { 5 => nil })
   end
 
+  # The pass that ends in a halt is never followed by a wake, but the beep it made is still heard
+  # and logged (Reference::SoundProgram#finish_run).
+  def test_a_beep_in_the_pass_that_halts_is_still_made
+    played(song_on: { 1 => nil }, beep_on: [8], halt_on: 8)
+  end
+
   def test_a_game_beeping_beside_a_song_on_the_timer
     played(song_on: { 1 => nil }, beep_on: [30, 31, 80], chime_on: { 33 => nil })
   end
