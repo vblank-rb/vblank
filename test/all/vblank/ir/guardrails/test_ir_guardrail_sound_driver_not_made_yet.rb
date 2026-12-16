@@ -24,7 +24,7 @@ class TestSoundDriverNotMadeYetGuardrail < Minitest::Test
   private def messages(program) = Check.new.detect(program).map(&:message)
 
   def test_sound_on_the_drivers_timer_is_refused_where_the_cartridge_does_not_make_it
-    %i[gba genesis ps1].each do |console|
+    %i[gba genesis].each do |console|
       findings = Check.new.detect(game(console))
 
       assert_equal 1, findings.length, console
@@ -67,10 +67,19 @@ class TestSoundDriverNotMadeYetGuardrail < Minitest::Test
     assert_match(/on_next_tick/, messages(unplayed).join("\n"))
   end
 
+  # The PlayStation's build plays the timer's wakes, effects keyed on a tick, ticks that silent
+  # music stops and requests sent at a row. It does not cap the effects started on a wake yet.
+  def test_ps1_makes_the_timer_and_not_the_cap
+    assert_empty Check.new.detect(game(:ps1))
+    assert_empty Check.new.detect(game(:ps1, starts_on_tick: true))
+    assert_empty Check.new.detect(game(:ps1, rows: 30))
+    assert_match(/effects_at_once/, messages(game(:ps1, per_wake: 2)).join("\n"))
+  end
+
   # `effects_at_once:` is a habit of the driver's wakes too, so a console whose cartridge does not start effects a few
   # a wake refuses it by name rather than starting every effect on the wake that hears it.
   def test_effects_at_once_is_refused_where_the_cartridge_does_not_make_it
-    %i[gba genesis ps1].each do |console|
+    %i[gba genesis].each do |console|
       assert_match(/effects_at_once/, messages(game(console, per_wake: 2)).join("\n"), console)
     end
   end

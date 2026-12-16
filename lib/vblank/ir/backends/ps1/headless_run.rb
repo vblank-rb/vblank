@@ -290,6 +290,7 @@ module VBlank
             @sounds = 0
             @audio = []
             @audio_handed = 0
+            @halted = false
             @spu_reads = []
             @loudest_each_frame = []
             @sound_made = []
@@ -392,7 +393,7 @@ module VBlank
             @vars = variables
             @lists = lists
             @screen = picture
-            @sounds = frame == :end || !sound? ? sounds : logged_by_pass(frame)
+            @sounds = sounds_at_moment(frame, sounds)
             read_sound_entries(@sounds) if sound?
             @sounding = recordings_at(frame)
             if playing_recordings? # read while the console is still there, for #sound_drops and #sound_owners
@@ -403,6 +404,18 @@ module VBlank
                                    sounds: @sounds, sprites: @sprites, collections: game_state.except(:vars),
                                    sounding: HeadlessRun.sounding_voices(self))
             @on_vblank&.call(frame) unless frame == :end
+          end
+
+          # How many entries the sound log holds at the moment of +frame+, where it held +sounds+
+          # as it was read. A sound driver's timer wakes the program while the game waits, so a
+          # run that ends with the game waiting ends at the last pass's count: the interpreter
+          # has not played the wakes after that pass's blank.
+          def sounds_at_moment(frame, sounds)
+            return sounds unless sound?
+            return logged_by_pass(frame) unless frame == :end
+
+            waited_on_timer = !@halted && passes > 1 && @places.runtime.key?(Runtime::DriverTimer::ON)
+            waited_on_timer ? logged_by_pass(passes - 1) : sounds
           end
 
           # The game halted: its last picture is shown by the blank that marks it, and the moment is the end
@@ -417,6 +430,7 @@ module VBlank
             # A game that halts shows the page it showed, not the page it was drawing into; and the sprites
             # its halting pass placed (Reference#place_pass_end_before_halt).
             @sprites = read_sprites
+            @halted = true
             record_moment(:end, read_variables, read_lists, picture_now(nil), read_sounds)
           end
 
