@@ -21,7 +21,8 @@ module VBlank
         # and each console's cartridge is let through once its own sound program is made: the DOS
         # one plays the timer's wakes and the cap on effects running at once, the Game Boy Color's
         # the timer's wakes (in a game with no recorded sound and no `frames_since_power_on`),
-        # effects keyed on a tick and ticks stopped by silent music, and the Super Nintendo's all of
+        # effects keyed on a tick, ticks stopped by silent music and the cap on effects running at
+        # once, and the Super Nintendo's all of
         # them in a game it plays (#sound_program_plays?).
         class SoundDriverNotMadeYet
           NAME = :sound_driver_not_made_yet
@@ -38,7 +39,8 @@ module VBlank
 
           # The habits a console's cartridge makes, by the console's name.
           MADE = { dos: [TIMER, EFFECTS_AT_ONCE].freeze,
-                   gbc: [TIMER, EFFECTS_ON_NEXT_TICK, SILENT_MUSIC_STOPS_TICKS, ROWS].freeze }.freeze
+                   gbc: [TIMER, EFFECTS_ON_NEXT_TICK, SILENT_MUSIC_STOPS_TICKS, EFFECTS_AT_ONCE,
+                         ROWS].freeze }.freeze
 
           def detect(program)
             console = program.described_console
