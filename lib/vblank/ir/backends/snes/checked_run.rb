@@ -306,8 +306,13 @@ module VBlank
           # How KON in +registers+ differs from what the interpreter's places at pass +frame+
           # allow, in words, or nil. KON holds the voices keyed last. So where notes have started
           # on places since the read before, it must hold some of those places' voices and no
-          # other, and where none has, what that read held. A note keyed a pass late, or on
-          # another place's voice, leaves every other register as it is.
+          # other, and where none has, what that read held.
+          #
+          # This catches a key-on that is late or missing only for the first note a voice plays.
+          # Nothing clears KON, so from a voice's second note on the read before already holds the
+          # voice's bit, and a cartridge that keys that note late or not at all reads the same as
+          # one that keys it on time. Holding those needs the count of the log's key-ons at each
+          # read.
           #
           # The program keys the tune's and the effects' own voices too, which are no place's, so a
           # KON holding only voices outside the places is let through. That leaves unheld: whether
