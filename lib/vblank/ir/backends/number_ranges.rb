@@ -96,8 +96,9 @@ module VBlank
         # +also_whole+ is variables written outside any statement of +program+, which nothing here
         # can bound. +readings_whole+ keeps whole the variables the program's readings name
         # (READING_FIELDS), for a lowering that cannot yet keep one of them narrow.
-        def initialize(program, also_whole: [], readings_whole: false)
+        def initialize(program, also_whole: [], readings_whole: false, starts_from_first_sets: false)
           @readings_whole = readings_whole
+          @first_sets = starts_from_first_sets ? first_set_numbers(program) : {}
           @tables = program.walk.select { |node| node.kind == :table }.to_h { |node| [node.name, node] }
           @lists = lists_declared_once(program)
           @writes = Hash.new { |all, name| all[name] = [] }
@@ -288,7 +289,7 @@ module VBlank
         # The rounds (see the class comment): each of +variables+ in @ranges and each of +lists+ in
         # @list_ranges, widened by their writes until none widens.
         def widen_to_fixed_point(variables, lists)
-          @ranges = variables.to_h { |name| [name, 0..0] }
+          @ranges = variables.to_h { |name| [name, start_range(name)] }
           @list_ranges = lists.to_h { |name| [name, starting_items(name)] }
           vars = ->(name) { @ranges[name] || @declared[name] }
           rounds = 0
@@ -307,6 +308,26 @@ module VBlank
               @list_ranges[name] = next_bounds(@list_ranges[name], lists_before.fetch(name), slot_range(name) || WHOLE)
             end
           end
+        end
+
+        # The range variable +name+ holds as the game starts: nought, or with
+        # +starts_from_first_sets+ the number the program's first lines set it to.
+        def start_range(name)
+          number = @first_sets[name]
+          number ? number..number : 0..0
+        end
+
+        # The numbers that the first lines of +program+, the `set`s before anything else runs, give
+        # variables, by name. Nothing runs before them. A variable that one of those lines reads is
+        # left out, since it still held nought when that line ran.
+        def first_set_numbers(program)
+          read = Set.new
+          numbers = {}
+          program.children.take_while { |line| line.kind == :set }.each do |line|
+            line.value.walk { |node| read << node.name if node.kind == :var_ref }
+            line.value.kind == :int ? numbers[line.var] = line.value.value : numbers.delete(line.var)
+          end
+          numbers.except(*read)
         end
 
         # What list +name+ holds as it is made, by every declaration of it (two scenes can fill it
@@ -339,7 +360,7 @@ module VBlank
             before = @ranges.dup
             variables.each do |name|
               written = variable_writes_range(name, vars)
-              @ranges[name] = [0, written.begin].min..[0, written.end].max if written && NumberRanges.inside?(written, @ranges[name])
+              @ranges[name] = [start_range(name).begin, written.begin].min..[start_range(name).end, written.end].max if written && NumberRanges.inside?(written, @ranges[name])
             end
             break if @ranges == before
           end

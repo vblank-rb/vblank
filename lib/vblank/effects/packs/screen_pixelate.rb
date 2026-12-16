@@ -316,7 +316,7 @@ module VBlank
                 if broken == target
                   active = 0
                 else
-                  broken += (target - broken).clamp(-step, step)
+                  broken = broken.approach(target, step)
                 end
               end
             end

@@ -6,7 +6,7 @@
       "data": 0
     },
     "animate@gbc": {
-      "code": 11095,
+      "code": 11072,
       "data": 8544
     },
     "animate@genesis": {
@@ -27,7 +27,7 @@
     },
     "breakout@gbc": {
       "code": 12394,
-      "data": 37510
+      "data": 37519
     },
     "buffered_bounce": {
       "code": 4942,
@@ -210,7 +210,7 @@
       "data": 3322
     },
     "meadow": {
-      "code": 35220,
+      "code": 34968,
       "data": 0
     },
     "pacman": {
@@ -218,8 +218,8 @@
       "data": 0
     },
     "pacman@gbc": {
-      "code": 8343,
-      "data": 13760
+      "code": 8320,
+      "data": 13744
     },
     "pacman@ps1": {
       "code": 16976,
@@ -275,7 +275,7 @@
     },
     "pong_gbc@gbc": {
       "code": 14283,
-      "data": 25122
+      "data": 25121
     },
     "raycaster": {
       "code": 6216,
@@ -378,7 +378,7 @@
       "data": 0
     },
     "tiles@gbc": {
-      "code": 6652,
+      "code": 6629,
       "data": 8784
     },
     "tiles@genesis": {
@@ -418,7 +418,7 @@
       "data": 0
     },
     "wanderers@gbc": {
-      "code": 8071,
+      "code": 8048,
       "data": 5376
     },
     "wanderers@genesis": {

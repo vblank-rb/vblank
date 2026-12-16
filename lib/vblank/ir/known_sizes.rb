@@ -35,7 +35,7 @@ module VBlank
       # fraction (whose scale this does not know).
       # +prove+ is asked, with the test as a block, before a check is left out: it answers the block's answer, or false.
       # +prove_floors+ is asked the same way before a rounded-down divide is written as a plain one, or is nil for none.
-      Context = Data.define(:outside, :fraction_var, :prove, :narrow_lists, :prove_floors)
+      Context = Data.define(:outside, :fraction_var, :prove, :narrow_lists, :prove_floors, :run_ranges)
 
       # What a statement writes: variables and lists, by name.
       Effects = Data.define(:variables, :lists)
@@ -94,16 +94,29 @@ module VBlank
       # exactly (`(n - n % d) / d`), be written as the plain divide where +prove_floors+ allows it: a number of 0 or more
       # and a divisor above 0 round the same way down and toward zero, and the plain divide is one instruction fewer than
       # the remainder and the subtraction.
-      def drop!(program, outside, fraction_var:, prove:, prove_floors: nil)
+      #
+      # +run_ranges+, where given, is a block that answers the NumberRanges of the program (the range
+      # each variable stays in through the whole run), asked at most once. A game's own check of two
+      # ends in order, which stops the game where they are not, is left out where those ranges rule
+      # its test out, such as a ceiling that only ever holds numbers from the floor up.
+      def drop!(program, outside, fraction_var:, prove:, prove_floors: nil, run_ranges: nil)
         return 0 if outside.nil?
 
         # A list of bytes or halves keeps the low bits of what is put in it (and an unsigned half is masked after this pass),
         # so what a line put in one is not what a read finds.
         narrow = program.walk.select { |node| node.kind == :list_new && ![nil, :word].include?(node.width) }.map(&:name)
-        context = Context.new(outside: outside, fraction_var: fraction_var, prove: prove, narrow_lists: narrow, prove_floors: prove_floors)
+        context = Context.new(outside: outside, fraction_var: fraction_var, prove: prove, narrow_lists: narrow, prove_floors: prove_floors,
+                                  run_ranges: run_ranges && Memo.new(run_ranges))
         program.children.dup.sum do |routine|
           %i[func loop].include?(routine.kind) ? Pass.new(context).run(routine.children) : 0
         end
+      end
+
+      # A block's answer, worked out the first time it is asked for.
+      class Memo
+        def initialize(block) = @block = block
+
+        def call = @answer ||= @block.call
       end
 
       def cover(one, other) = [[one.first, other.first].min, [one.last, other.last].max]
@@ -233,8 +246,8 @@ module VBlank
 
         def if_line(statement, known)
           cond = statement.cond
-          if guard?(statement)
-            return drop_guard(statement) if @context.prove.call { truth_of(cond, known) == false }
+          if guard?(statement) || (@context.run_ranges && lone_stop?(statement))
+            return drop_guard(statement) if @context.prove.call { (guard?(statement) && truth_of(cond, known) == false) || false_over_the_run?(cond) }
 
             refine(known, cond, false)
             return
@@ -252,6 +265,24 @@ module VBlank
         # A test with no other side, whose one line is a stop for a number the game works out.
         def guard?(statement)
           statement.else.nil? && statement.children.one? && statement.children.first.kind == :stop && statement.children.first.checked
+        end
+
+        # A test with no other side whose one line is a stop of any kind: the game's own check of
+        # two ends in order is one, and is left out only where the ranges of the whole run show that
+        # it cannot fail.
+        def lone_stop?(statement)
+          statement.else.nil? && statement.children.one? && statement.children.first.kind == :stop
+        end
+
+        # Is the comparison +cond+ false whatever each variable holds, given the range each stays in
+        # through the whole run? Only a plain comparison of two numbers, neither a fraction.
+        def false_over_the_run?(cond)
+          return false unless @context.run_ranges && COMPARISONS.include?(cond.op)
+          return false if cond.walk.any? { |node| node.kind == :var_ref && @context.fraction_var.call(node.name) }
+
+          ranges = @context.run_ranges.call
+          sides = [cond.lhs, cond.rhs].map { |side| ranges.range_of_value(side)&.then { |range| [range.begin, range.end] } }
+          compared(cond.op, *sides) == false
         end
 
         def drop_guard(statement)

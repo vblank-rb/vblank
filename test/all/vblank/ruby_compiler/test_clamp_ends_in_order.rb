@@ -1,0 +1,63 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "compiled_program"
+
+# `number.clamp(low, high)` raises in Ruby where low is above high, so the build keeps a stop for
+# that. Where the game's own numbers show the ends are never out of order, the stop is left out
+# (IR::KnownSizes, from the range each variable stays in through the run), so a clamp costs what the
+# `clamp!` verb did.
+class TestClampEndsInOrder < Minitest::Test
+  include CompiledProgram
+
+  def test_a_ceiling_that_only_ever_holds_numbers_above_the_floor_builds_no_stop
+    program = compiled_program do
+      screen :bitmap
+      widest = 224
+      x = 0
+      game_loop do
+        x += 3
+        x = x.clamp(0, widest + 16 - 240)
+        widest = 944 if x > 100
+        fill_rect x, 0, 4, 4, :white
+      end
+    end
+    assert_empty ends_stops(program), "the ceiling is 0 or more on every pass"
+  end
+
+  def test_a_ceiling_that_can_go_below_the_floor_keeps_its_stop
+    program = compiled_program do
+      screen :bitmap
+      widest = 224
+      x = 0
+      game_loop do
+        x += 3
+        x = x.clamp(0, widest - 240)
+        widest = 100 if x > 100
+        fill_rect x, 0, 4, 4, :white
+      end
+    end
+    refute_empty ends_stops(program), "224 - 240 is below the floor"
+  end
+
+  def test_a_game_with_ends_out_of_order_still_stops
+    program = compiled_program do
+      screen :bitmap
+      widest = 200
+      x = 0
+      game_loop do
+        x += 3
+        x = x.clamp(0, widest - 240)
+        fill_rect x, 0, 4, 4, :white
+      end
+    end
+    error = assert_raises(VBlank::IR::ProgramError, VBlank::IR::Guardrails::ValidationError) { game_player.run(program, frames: 2) }
+    assert_match(/min argument must be less than or equal to max argument/, error.message)
+  end
+
+  private
+
+  def ends_stops(program)
+    program.walk.select { |node| node.kind == :stop && node.message.include?("min argument") }
+  end
+end

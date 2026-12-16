@@ -2339,7 +2339,8 @@ module VBlank
         IR::KnownSizes.drop!(@program, IR::UnneededCopies.names_outside_main_flow(@program),
                              fraction_var: ->(name) { @fraction_vars.key?(name) },
                              prove: ->(&proof) { shortcuts.proved?(:sizes_in_flow, &proof) },
-                             prove_floors: ->(&proof) { shortcuts.proved?(:floors_of_nonnegatives, &proof) })
+                             prove_floors: ->(&proof) { shortcuts.proved?(:floors_of_nonnegatives, &proof) },
+                             run_ranges: -> { IR::Backends::NumberRanges.new(@program, starts_from_first_sets: true) })
       end
 
       def share_pass_local_slots = (super if shortcuts.enabled?(:copies_dropped))

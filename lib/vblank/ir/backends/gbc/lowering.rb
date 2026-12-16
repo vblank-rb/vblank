@@ -995,11 +995,21 @@ module VBlank
           # A variable set to itself changes nothing, so nothing is made for one.
           def emit_set(node)
             return if node.value.is_a?(Node) && node.value.kind == :var_ref && node.value.name == node.var
+            return emit_clamp(Build.clamp(node.var, node.value.min, node.value.max)) if clamps_itself?(node)
             return emit_set_kept(node) if kept_bytes(node.var)
             return emit_sum_in_place(node.var, node.value.op, node.value.rhs) if worked_in_place?(node)
 
             value(node.value)
             store(node.var)
+          end
+
+          # Whether a `set` is the variable clamped to its ends (`x = x.clamp(0, 9)`). It is
+          # worked as the `clamp` statement is, one call to rt_clamp32 and no more, so the plain
+          # line is no bigger than the statement a game could write, and the runtime carries no
+          # second clamp routine for it.
+          def clamps_itself?(node)
+            clamped = node.value
+            clamped.is_a?(Node) && clamped.kind == :clamped && clamped.operand.kind == :var_ref && clamped.operand.name == node.var
           end
 
           # Whether a `set` is the variable it sets, worked with a number the game works out by an
