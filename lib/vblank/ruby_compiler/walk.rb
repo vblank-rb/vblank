@@ -1457,38 +1457,11 @@ module VBlank
       # `x.bounce!(dx, range)` changes the speed `dx` at a wall. A local of setup that no line
       # writes but this call changes is a number the game changes all the same, so it is kept as one
       # and not read as the number setup left.
-      #
-      # The speed may also be a field of an object setup made (`ball.dx`, a Struct's member) or an
-      # item of a Hash (`ball[:dx]`): a field no line writes is read as the number setup gave it,
-      # so the call marks the field as written, as a setting that names one does.
       def note_bounce_speed_played(node)
         speed = node.name == :bounce! && node.arguments&.arguments&.first
-        return note_bounce_field_speed_played(speed) if speed.is_a?(Prism::CallNode)
         return unless speed.is_a?(Prism::LocalVariableReadNode) && !pass_local?(speed.depth)
 
         setup_variable(speed, speed.depth, speed.name)
-      end
-
-      # +speed+, the call that reads a field or a Hash item, is written by `bounce!`.
-      def note_bounce_field_speed_played(speed)
-        holder, field = bounce_speed_field(speed)
-        return unless field
-
-        forget_known_fields!
-        @places.write_field(holder, field, place(speed))
-      end
-
-      # The object and the field or key that the call +speed+ reads, or nil for anything else.
-      def bounce_speed_field(speed)
-        return nil unless speed.receiver && speed.block.nil?
-        return variable_setting_field(speed) unless speed.name == :[]
-
-        keys = speed.arguments&.arguments
-        return nil unless keys&.size == 1
-
-        holder = settled(value(speed.receiver), speed)
-        key = value(keys.first)
-        [holder, key] if holder.instance_of?(Hash) && (key.instance_of?(Symbol) || key.instance_of?(Integer))
       end
 
 # `Array(x)` at +node+, of a value known while building: nil is no items, an Array is itself, and
