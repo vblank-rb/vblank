@@ -25,7 +25,7 @@ class TestRubyGBAEmulatorTiming < Minitest::Test
     build_rom("WORK", code: "TWRK") do
       screen :bitmap
       clear_screen :black
-      x = var :x, 0
+      x = 0
       game_loop do
         repeat(500) { x += 1 }
       end
@@ -134,7 +134,7 @@ class TestRubyGBAEmulatorTiming < Minitest::Test
     build_rom("HELD", code: "THLD") do
       screen :bitmap
       clear_screen :black
-      x = var :x, 0
+      x = 0
       game_loop do
         repeat(500) { x += 1 } if held(:left)
       end

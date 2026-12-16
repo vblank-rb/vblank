@@ -85,7 +85,7 @@ class TestRubyGBAEmulatorProbe < Minitest::Test
     mover = lambda do
       build_rom("MOVER", code: "TMOV") do
         screen :bitmap
-        x = var :x, 20
+        x = 20
         game_loop do
           x += 2 if held(:right)
           clear_screen :black
@@ -181,10 +181,16 @@ class TestRubyGBAEmulatorProbe < Minitest::Test
   def test_a_stretch_read_as_words_is_the_same_as_asking_for_each
     rom = VBlank.build("BULK", console: :gba, validate: false) do
       screen :bitmap
-      var :a, 11
-      var :b, 22
-      var :c, 33
-      game_loop {}
+      a = 11
+      b = 22
+      c = 33
+      # Changed only while A is held, which this test never presses: a number the game changes is
+      # kept in memory, where the test reads it.
+      game_loop do
+        a = 12 if held(:a)
+        b = 23 if held(:a)
+        c = 34 if held(:a)
+      end
     end
     with_probe(write_rom(rom, "bulk")) do |probe|
       probe.step(4)
@@ -325,7 +331,7 @@ class TestRubyGBAEmulatorProbe < Minitest::Test
       rom = VBlank.build("SAVER", console: :gba, code: "TSAV", maker: "01") do
         screen :bitmap
         high = save_var :high_score, 0
-        s = var :s, 0
+        s = 0
         game_loop do
           s = 7
           high = s if s > high

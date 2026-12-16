@@ -19,7 +19,7 @@ class TestRubyGBAEmulatorProfile < Minitest::Test
     build_rom(name, code: code) do
       screen :bitmap
       clear_screen :black
-      x = var :x, 0
+      x = 0
       game_loop { repeat(passes) { x += 1 } }
     end
   end
@@ -38,7 +38,7 @@ class TestRubyGBAEmulatorProfile < Minitest::Test
     build_rom("PHLD", code: "PHLD") do
       screen :bitmap
       clear_screen :black
-      x = var :x, 0
+      x = 0
       game_loop { repeat(500) { x += 1 } if held(:left) }
     end
   end
@@ -234,7 +234,7 @@ class TestRubyGBAEmulatorProfile < Minitest::Test
       program = VBlank.game("PFXC", consoles: %i[gba], code: "PFXC", maker: "01") do
         screen :bitmap
         clear_screen :black
-        x = var :x, 0
+        x = 0
         game_loop { repeat(passes) { x += 1 } }
       end.program
 
@@ -254,7 +254,7 @@ class TestRubyGBAEmulatorProfile < Minitest::Test
   def test_the_time_a_copy_takes_is_charged_to_the_instruction_that_started_it
     clearing = build_rom("PCYC", code: "PCYC") do
       screen :bitmap
-      x = var :x, 0
+      x = 0
       game_loop do
         clear_screen :black
         repeat(50) { x += 1 }
@@ -285,9 +285,9 @@ class TestRubyGBAEmulatorProfile < Minitest::Test
     build_rom(name, code: name) do
       extend VBlank::Builder::Debug
       screen :bitmap
-      spin = var :spin, 0
+      spin = 0
       if busy_timer
-        ticks = var :ticks, 0
+        ticks = 0
         busy = timer :busy, per_second: 15_000
         busy.on_tick { repeat(40) { ticks += 1 } }
       end
@@ -352,7 +352,7 @@ class TestRubyGBAEmulatorProfile < Minitest::Test
     VBlank.build("PGAP", console: :gba, code: "PGAP", maker: "01") do
       extend VBlank::Builder::Debug
       screen :bitmap
-      spin = var :spin, 0
+      spin = 0
       func(:gap_done) { spin += 1 }
       game_loop do
         repeat(100_000, stop_when: read_scanline < 160) { spin += 1 }
@@ -387,14 +387,17 @@ class TestRubyGBAEmulatorProfile < Minitest::Test
 
   # The same game with a number of its own, +sets_in+, the way the build keeps the word whose bit for each
   # set number says that set of the quick memory's routines is in.
-  private def gap_rom_in_sets(gap_until, sets_in)
+  private def gap_rom_in_sets(gap_until, initial_sets_in)
     VBlank.build("PGST", console: :gba, code: "PGST", maker: "01") do
       extend VBlank::Builder::Debug
       screen :bitmap
-      spin = var :spin, 0
-      var :sets_in, sets_in
+      spin = 0
+      sets_in = initial_sets_in
       func(:gap_done) { spin += 1 }
+      # Changed only while Start is held, which this test never presses: a number the game changes is
+      # kept in memory, where the test reads it.
       game_loop do
+        sets_in = initial_sets_in if held(:start)
         repeat(100_000, stop_when: read_scanline < 160) { spin += 1 }
         repeat(100_000, stop_when: read_scanline >= gap_until) { spin += 1 }
         call :gap_done
@@ -523,10 +526,17 @@ class TestRubyGBAEmulatorProfile < Minitest::Test
     rom = VBlank.build("PTCH", console: :gba, code: "PTCH", maker: "01") do
       screen :bitmap
       clear_screen :black
-      x = var :x, 0
-      step = var :step, 3
-      var :unread, 9
-      game_loop { repeat(300) { x += step } }
+      x = 0
+      step = 3
+      unread = 9
+      # Each changed only under a button this test never presses: a number the game changes is kept in
+      # memory, where the test reads it. +step+ stays a word read 300 times a pass; +unread+ is written
+      # but never read.
+      game_loop do
+        step = 3 if held(:b)
+        unread = 9 if held(:start)
+        repeat(300) { x += step }
+      end
     end
     with_probe(write_rom(rom, "touches")) do |probe|
       touches = probe.profile(settle: 10).touches

@@ -17,7 +17,7 @@ class TestFrameEvents < Minitest::Test
   def test_a_probe_says_how_often_the_game_asked_for_buttons
     path = build_rom("PADREAD", code: "TPAD") do
       screen :bitmap
-      tick = var :tick, 0
+      tick = 0
       game_loop do
         tick += 1
         tick += 1 if held(:right)
@@ -177,7 +177,7 @@ class TestFrameEvents < Minitest::Test
   def test_a_probe_reports_every_change_to_a_watched_address
     rom = VBlank.build("WATCH", console: :gba, validate: false) do
       screen :bitmap
-      hp = var :hp, 100
+      hp = 100
       game_loop { hp -= 7 }
     end
     address = rom.var_addresses.fetch(:hp)
@@ -200,7 +200,7 @@ class TestFrameEvents < Minitest::Test
   def test_a_watcher_can_be_handed_a_block_to_run_on_each_change
     rom = VBlank.build("WATCHBLK", console: :gba, validate: false) do
       screen :bitmap
-      hp = var :hp, 50
+      hp = 50
       game_loop { hp -= 5 }
     end
     path = write_rom(rom, "watchblk")
@@ -219,7 +219,7 @@ class TestFrameEvents < Minitest::Test
   def test_a_probe_asked_for_every_write_lists_a_write_of_the_same_value
     rom = VBlank.build("EVERYWR", console: :gba, validate: false) do
       screen :bitmap
-      hp = var :hp, 0
+      hp = 0
       game_loop { hp = 9 }
     end
     path = write_rom(rom, "everywrite")
@@ -236,8 +236,8 @@ class TestFrameEvents < Minitest::Test
   def test_a_change_says_the_cycle_and_the_frame_it_landed_in
     rom = VBlank.build("WHENWR", console: :gba, validate: false) do
       screen :bitmap
-      hp = var :hp, 0
-      spin = var :spin, 0
+      hp = 0
+      spin = 0
       game_loop do
         hp = 1
         repeat(200) { spin += 1 }
@@ -264,7 +264,7 @@ class TestFrameEvents < Minitest::Test
   def test_a_single_frame_that_moves_an_address_too_often_says_what_was_missed
     rom = VBlank.build("BUSY", console: :gba, validate: false) do
       screen :bitmap
-      hp = var :hp, 0
+      hp = 0
       game_loop { repeat(6000) { hp += 1 } }
     end
     path = write_rom(rom, "busywatch")
@@ -541,7 +541,7 @@ class TestFrameEvents < Minitest::Test
     rom = VBlank.build("COUNTDOWN", console: :gba, validate: false) do
       screen :bitmap
       clear_screen :black
-      hp = var :hp, 31_337
+      hp = 31_337
       game_loop { hp -= 1 }
     end
     [rom, write_rom(rom, "countdown")]
@@ -554,7 +554,7 @@ class TestFrameEvents < Minitest::Test
     rom = VBlank.build("JUMPER", console: :gba, validate: false) do
       screen :bitmap
       clear_screen :black
-      hp = var :hp, 31_337
+      hp = 31_337
       game_loop { hp = 4_242 if held(:a) }
     end
     [rom, write_rom(rom, "jumper")]
@@ -574,7 +574,7 @@ class TestFrameEvents < Minitest::Test
     rom = VBlank.build("ARRIVE", code: "TARV", console: :gba, validate: false) do
       screen :bitmap
       clear_screen :black
-      passes = var :passes, 0
+      passes = 0
       game_loop { passes += 1 }
     end
     [rom, write_rom(rom, "arrive")]

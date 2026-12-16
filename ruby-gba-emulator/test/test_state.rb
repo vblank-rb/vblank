@@ -22,7 +22,7 @@ class TestRubyGBAEmulatorState < Minitest::Test
     build_rom(name, code: code) do
       screen :bitmap
       clear_screen :black
-      x = var :x, 0
+      x = 0
       game_loop { x += bump }
     end
   end
