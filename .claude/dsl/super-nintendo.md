@@ -134,6 +134,8 @@ and a test fails when the two differ. The Advance's answers are in
 - `rand` — works: the same as on the Advance.
 - `chance` — works: the same as on the Advance.
 - `random_numbers` — works: the same as on the Advance.
+- `srand` — works: not a seed: a game that writes it is told to write `seed` instead.
+- `save_list` — works: see `save_data`.
 - `enable_sound` — works: `main_volume:` sets the main volume of the sound chip. It changes the loudness of all songs and effects by the same share.
 - `define_sound` — works: a Super Nintendo has no square voice: its sound chip plays recordings, so the square is played as a recording of one. The sound chip cannot make a note above 16000 Hz, so a higher note plays at 16000 Hz.
 - `beep` — works: see `define_sound`.
