@@ -187,7 +187,9 @@ module VBlank
                 format("$%<register>02X holds $%<got>02X, the log says $%<value>02X", register: register, got: got,
                                                                                        value: value) if got != value
               end
-              if strikes || recordings
+              # A game on the sound program has its notes keyed by that program, at its wakes, and no list of
+              # the console's commands to read beside KON.
+              if (strikes || recordings) && !sound_program?
                 keyed = key_on_difference(i, logged_entries, voicing, recording_voices)
                 wrong << keyed if keyed
               end
