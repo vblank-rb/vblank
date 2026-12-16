@@ -171,8 +171,9 @@ module VBlank
             # rt_groups_together asks of. +count_at+ is where the game keeps IR::Frames::COUNT, in a
             # game that counts the frames its screen was off for.
             # +songs+ means the game plays music (GBC::Music#any?): a frame of it the game waits for
-            # is then played after the blank's copies (#emit_wait_with_songs).
-            def emit(asm, memory, together: false, count_at: nil, songs: false)
+            # is then played after the blank's copies (#emit_wait_with_songs), with the display's
+            # interrupt let in where +rows_bent+ means it bends a background's rows.
+            def emit(asm, memory, together: false, count_at: nil, songs: false, rows_bent: false)
               raise ArgumentError, "a game that counts its dark frames needs count_at:" if dark?(memory) && count_at.nil?
 
               clips = Clips.any?(memory)
@@ -210,6 +211,16 @@ module VBlank
                 LineWakes.emit_hold_off(asm, memory) # no wake starts until this frame is counted
                 asm.ei
               end
+              # A blank that comes while owed music plays waits for the music to end, so this
+              # interrupt can run on lines being drawn, and a bent row must not wait for it.
+              line_let_in = songs && Music.line_interrupt_let_in?(memory, rows_bent)
+              if line_let_in # a bent screen's lines go on being drawn
+                asm.load_high(:a, h::IE)
+                asm.push(:af)
+                asm.and_a(h::INT_STAT)
+                asm.load_high(h::IE, :a)
+                asm.ei
+              end
               if songs
                 # Every frame's music is owed, the game waiting or not: a waiting game plays it as it
                 # wakes, after the blank's copies (#emit_wait_with_songs).
@@ -234,6 +245,11 @@ module VBlank
               asm.call("rt_timer_start_unless_on") if DriverTimer.any?(memory) && !LineWakes.any?(memory)
               asm.load(:a, 1)
               asm.load_high(vblank, :a)
+              if line_let_in
+                asm.di
+                asm.pop(:af)
+                asm.load_high(h::IE, :a)
+              end
               if clips # the timer's samples go on
                 asm.di
                 LineWakes.emit_let_on(asm, memory)
@@ -397,7 +413,7 @@ module VBlank
               emit_buttons(asm, memory)
               emit_stopping(asm, memory)
               emit_groups_together(asm, memory) if together
-              emit_music_owed(asm, memory) if songs
+              emit_music_owed(asm, memory, rows_bent) if songs
             end
 
             # The sleep in a game on its sound driver's timer, entered with interrupts off. There
@@ -461,10 +477,17 @@ module VBlank
             # rt_music_owed: every frame of music owed, played in order, with the screen's interrupt
             # held off so a frame drawn meanwhile is owed after them. In a game that plays a
             # recording only the screen's is held off: the timer's samples go on between them.
-            def emit_music_owed(asm, memory)
+            # In one that bends rows, the display's goes on (Music#emit_line_interrupt_let_in).
+            def emit_music_owed(asm, memory, rows_bent)
               h = Console::GBCHardware
               clips = Clips.any?(memory)
               asm.label("rt_music_owed")
+              if Music.line_interrupt_let_in?(memory, rows_bent)
+                asm.di
+                Music.emit_line_interrupt_let_in(asm, memory, rows_bent) { emit_owed_frames(asm, memory) }
+                asm.ei
+                return asm.ret
+              end
               if clips # the timer's samples go on
                 asm.load_high(:a, h::IE)
                 asm.push(:af)
@@ -475,23 +498,27 @@ module VBlank
               else
                 asm.di
               end
-              asm.label("rt_music_owed_next")
-              asm.load(:a, [memory[MUSIC_OWED]])
-              asm.and_a(:a)
-              asm.jump_relative(:z, "rt_music_owed_paid")
-              asm.dec(:a)
-              asm.load([memory[MUSIC_OWED]], :a)
-              asm.call("rt_clip_frame") if clips
-              asm.call("rt_music_tick")
-              asm.call("rt_rumble_tick") if Rumble.any?(memory)
-              asm.jump_relative("rt_music_owed_next")
-              asm.label("rt_music_owed_paid")
+              emit_owed_frames(asm, memory)
               if clips # the timer's samples go on
                 emit_owed_over(asm, memory)
               else
                 asm.ei
               end
               asm.ret
+            end
+
+            def emit_owed_frames(asm, memory)
+              asm.label("rt_music_owed_next")
+              asm.load(:a, [memory[MUSIC_OWED]])
+              asm.and_a(:a)
+              asm.jump_relative(:z, "rt_music_owed_paid")
+              asm.dec(:a)
+              asm.load([memory[MUSIC_OWED]], :a)
+              asm.call("rt_clip_frame") if Clips.any?(memory)
+              asm.call("rt_music_tick")
+              asm.call("rt_rumble_tick") if Rumble.any?(memory)
+              asm.jump_relative("rt_music_owed_next")
+              asm.label("rt_music_owed_paid")
             end
 
             # The end of the frames owed in a game that plays a recording: the interrupts put back,
