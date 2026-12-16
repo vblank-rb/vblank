@@ -92,10 +92,10 @@ module VBlank
             found
           end
 
-          # A request started where the game asks is played from the game's own code, which the
-          # Advance's build does not do beside a program that wakes on a timer.
+          # A request started where the game asks is played from the game's own code, which not
+          # every build does beside a program that wakes on a timer.
           def this_frame_habit(program, found)
-            return unless found.key?(TIMER) && program.described_console.name == :gba
+            return unless found.key?(TIMER) && !program.described_console.timer_plays_this_frame
 
             asked = program.walk.find { |node| Tunes::ROW_REQUESTS.include?(node.kind) && node.this_frame }
             found[THIS_FRAME] = asked if asked
