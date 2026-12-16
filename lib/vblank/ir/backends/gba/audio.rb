@@ -686,6 +686,8 @@ module VBlank
           def driver_on_line_match? = @driver.is_a?(DriverLineClock)
           def driver_on_timer? = !@driver.nil? && !driver_on_line_match?
 
+          def emit_driver_timer_interrupt = @driver.emit_interrupt(wake: -> { emit_driver_wake })
+
           def emit_driver_line_match(mix:, waits_for_gap:)
             @driver.emit_interrupt(wake: -> { emit_driver_wake }, mix: mix, waits_for_gap: waits_for_gap)
           end
@@ -1318,7 +1320,7 @@ module VBlank
             if @driver_facts.on_song_tempo
               @primitives.load_var(ACC, DriverTimer::SONG_TICK)
               @primitives.store_var(ACC, DriverTimer::EFFECT_TICK)
-            else
+            elsif plays_sound_effects? # only an effect asks whether this wake is a tick of theirs
               e.emit(ASM.load_immediate(2, @driver_facts.effect_step))
               emit_step_tempo_count(DriverTimer::EFFECT_COUNT, DriverTimer::EFFECT_SHARE, DriverTimer::EFFECT_TICK)
             end

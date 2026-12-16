@@ -1596,7 +1596,6 @@ module VBlank
           # slice built last frame is handed over before anything else (see
           # Mixer#emit_mixer_handover). Then the tune, so a note a recorded part starts this frame
           # is in the slice built next, which is built as the next picture starts (see below).
-          emit_irq_source(@audio.driver.interrupt_bit) { @audio.emit_driver_wake } if @audio.driver_on_timer?
           emit_irq_source(IRQ_VBLANK, bios_ack: true) do
             emit_mixer_handover if @mixer.plays_samples?
             emit_frame_count
@@ -1631,6 +1630,7 @@ module VBlank
           # It is still once a frame, by the screen's clock, and still ahead of the next
           # hand-over by most of a frame. And where the game's gap runs on into the picture, the
           # mix waits for it to end (see Mixer::GAP_WRITES_RUNNING).
+          @audio.emit_driver_timer_interrupt if @audio.driver_on_timer?
           if @audio.driver_on_line_match?
             mix = -> { emit_mixer_fill } if mixes_at_first_line?
             @audio.emit_driver_line_match(mix: mix, waits_for_gap: mix_waits_for_gap?)

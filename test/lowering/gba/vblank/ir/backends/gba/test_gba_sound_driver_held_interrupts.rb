@@ -151,4 +151,10 @@ class TestGBASoundDriverHeldInterrupts < Minitest::Test
   def test_no_wake_is_lost_on_the_line_match
     assert_no_wake_lost(timers: 4)
   end
+
+  # Two overflows of a hardware timer while its interrupt is held off leave one interrupt to
+  # answer, so a clock that played a wake for each interrupt would drop one.
+  def test_no_wake_is_lost_on_a_hardware_timer
+    assert_no_wake_lost(timers: 1)
+  end
 end
