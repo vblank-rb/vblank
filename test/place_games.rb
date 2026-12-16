@@ -206,16 +206,19 @@ module PlaceGames
       corners = list :corners, capacity: 48, full_of: 0
       numbers.each_with_index { |number, at| corners[at] = number }
       frame = var :frame, 0
+      # Hand-built IR is made here, where setup runs as Ruby, and the loop only records it: the
+      # loop's own code is built from its tree, which cannot hold a call of the IR's constructors.
+      at = b.binop(:/, b.var_ref(frame.name), passes)
+      # Without perspective, then every eight pixels, then every pixel, by turns.
+      turn = b.binop(:%, at, 3)
+      perspective = b.binop(:+, b.binop(:*, b.binop(:==, turn, 1), 8), b.binop(:==, turn, 2))
+      face_filled = b.fill_face(%i[tile stripes], b.binop(:%, at, 2), :corners, 5,
+                                [b.binop(:+, 70, b.binop(:%, b.binop(:*, at, 7), 40)), b.binop(:%, b.binop(:*, at, 3), 40),
+                                 b.binop(:-, 140, b.binop(:%, b.binop(:*, at, 11), 30)), 160],
+                                perspective: perspective, shading: lit ? :dim : nil)
       game_loop do
         clear_screen :black
-        at = b.binop(:/, b.var_ref(frame.name), passes)
-        # Without perspective, then every eight pixels, then every pixel, by turns.
-        turn = b.binop(:%, at, 3)
-        perspective = b.binop(:+, b.binop(:*, b.binop(:==, turn, 1), 8), b.binop(:==, turn, 2))
-        record(b.fill_face(%i[tile stripes], b.binop(:%, at, 2), :corners, 5,
-                           [b.binop(:+, 70, b.binop(:%, b.binop(:*, at, 7), 40)), b.binop(:%, b.binop(:*, at, 3), 40),
-                            b.binop(:-, 140, b.binop(:%, b.binop(:*, at, 11), 30)), 160],
-                           perspective: perspective, shading: lit ? :dim : nil))
+        record(face_filled)
         frame += 1
       end
     end
