@@ -94,9 +94,14 @@ module VBlank
             ROW_FRACTION = "rt timer row fraction" # ...and the units of a line past it
             LEVEL_SENT = "rt timer level sent" # The music volume the game last sent
             SONG_BY_PASS = "rt timer song by pass" # The song playing as each pass's end was served, a half each
+            # For a checked run that ends before a pass's end is served: the sound log's count as
+            # the last request with `this_frame: true` was played, and the passes ended by then.
+            HERE_LOGGED = "rt timer here logged"
+            HERE_PASS = "rt timer here pass"
 
             PLACES = [ON, NOW, COUNT_READ, LINE, FRACTION, FRAME, FRAME_END, END_FRAME, SONG_COUNT, SONG_SHARE, EFFECT_COUNT,
-                      EFFECT_SHARE, SONG_TICK, EFFECT_TICK, WALKED, PUBLISHED, ROW, ROW_FRACTION, LEVEL_SENT].freeze
+                      EFFECT_SHARE, SONG_TICK, EFFECT_TICK, WALKED, PUBLISHED, ROW, ROW_FRACTION, LEVEL_SENT,
+                      HERE_LOGGED, HERE_PASS].freeze
 
             # The most requests that can wait. A request acted on before its pass ends would be
             # heard by a wake inside the pass, so a full queue is not applied early, as a plain
@@ -147,6 +152,15 @@ module VBlank
                 asm.sh(:t2, at.call(SONG_BY_PASS), :t1)
               end
               asm.jr(:ra)
+            end
+
+            # A request with `this_frame: true` has just been played: what it logged, kept for the
+            # pass it was asked in.
+            def emit_here_kept(asm, at)
+              asm.lw(:t0, at.call(Sound::LOGGED), :gp)
+              asm.lw(:t1, at.call(Frame::PASSES), :gp)
+              asm.sw(:t0, at.call(HERE_LOGGED), :gp)
+              asm.sw(:t1, at.call(HERE_PASS), :gp)
             end
 
             def emit_interrupts_off(asm) = asm.mtc0(:zero, R3000::COP0_STATUS)

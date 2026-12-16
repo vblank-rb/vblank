@@ -377,6 +377,18 @@ class TestPS1SoundDriverTimer < Minitest::Test
     assert_game_plays_as_the_interpreter(frames: 90, &this_frame_game)
   end
 
+  # Wherever the run ends, the last pass included: a request played where it was asked is in the
+  # log before its pass is over, and a run ending as that pass waits has to count it.
+  def test_a_request_played_where_it_was_asked_is_counted_in_a_run_that_ends_on_its_pass
+    (9..12).each do |frames|
+      interpreter = Reference.new.run(program_of(&this_frame_game), frames: frames)
+      played = VBlank::IR::Backends::PS1::HeadlessRun.new.run(program_of(&this_frame_game), frames: frames).audio_played
+      logged = interpreter.audio.reject { |entry| entry[0] == :vblank }
+
+      assert_equal logged, played, "a run of #{frames} frames"
+    end
+  end
+
   # The effect asked for on the game's sixth pass, before a loop of +turns+ that makes the pass a
   # long one.
   SLOW_PASS = 5
