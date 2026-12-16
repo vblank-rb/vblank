@@ -303,12 +303,23 @@ module VBlank
             # rt_sound_send(t0 = a routine, a0 and a1 what it is handed): the request kept, at the
             # end of the queue with no moment yet, or with ROW set, among those that have theirs, in
             # the order of their moments. A full queue is applied first.
+            #
+            # A wake takes requests off the front of the queue and moves the rest down, so
+            # interrupts are off from the read of how many wait until the request is in, then put
+            # back as they were: the end of a pass sends with them off already. The two
+            # instructions after they go off are for the processor, which can still take an
+            # interrupt for that long (psx-spx, "COP0 - Exception Handling").
             def emit_send(asm, at)
               queue = at.call(SoundClock::QUEUE)
               asm.label("rt_sound_send")
+              asm.mfc0(:v1, R3000::COP0_STATUS)
+              emit_interrupts_off(asm)
+              asm.nop
+              asm.nop
               asm.lw(:t1, at.call(SoundClock::QUEUED), :gp)
               asm.sltiu(:t2, :t1, SoundClock::MOST_REQUESTS)
               asm.bne(:t2, :zero, "rt_sound_send_room")
+              asm.mtc0(:v1, R3000::COP0_STATUS)
               Music.enter(asm, %i[s0 s1 s2])
               asm.move(:s0, :t0)
               asm.move(:s1, :a0)
@@ -325,7 +336,7 @@ module VBlank
               asm.lw(:s1, 8, :sp)
               asm.lw(:s2, 12, :sp)
               asm.addiu(:sp, :sp, 16)
-              asm.move(:t1, :zero)
+              asm.j("rt_sound_send")
               asm.label("rt_sound_send_room")
               asm.lw(:t2, at.call(ROW), :gp)
               asm.bne(:t2, :zero, "rt_sound_send_at_row")
@@ -334,15 +345,14 @@ module VBlank
               asm.sw(:a0, queue + 4, :t9)
               asm.sw(:a1, queue + 8, :t9)
               asm.addiu(:t1, :t1, 1)
-              asm.jr(:ra) { asm.sw(:t1, at.call(SoundClock::QUEUED), :gp) }
+              asm.sw(:t1, at.call(SoundClock::QUEUED), :gp)
+              asm.jr(:ra) { asm.mtc0(:v1, R3000::COP0_STATUS) }
 
-              # A request at a row has its moment already, and a wake may come before its pass
-              # ends. The interrupt is held off the queue while it is put in.
+              # A request at a row has its moment already, so it goes in among those a wake may
+              # take before its pass ends.
               asm.label("rt_sound_send_at_row")
               asm.sw(:zero, at.call(ROW), :gp)
               asm.addiu(:t2, :t2, -1) # the row
-              asm.li(:t3, 1)
-              asm.sw(:t3, at.call(SoundClock::LOCK), :gp)
               asm.lw(:t4, at.call(END_FRAME), :gp) # the blank this pass started at
               asm.lw(:t5, at.call(PUBLISHED), :gp) # its place, from the end of those with a moment
               asm.label("rt_sound_send_place")
@@ -375,7 +385,7 @@ module VBlank
               asm.lw(:t1, at.call(PUBLISHED), :gp)
               asm.addiu(:t1, :t1, 1)
               asm.sw(:t1, at.call(PUBLISHED), :gp)
-              asm.jr(:ra) { asm.sw(:zero, at.call(SoundClock::LOCK), :gp) }
+              asm.jr(:ra) { asm.mtc0(:v1, R3000::COP0_STATUS) }
             end
 
             # rt_timer_act(a0 = how many, a1 = 1 where a wake takes them): that many requests from
