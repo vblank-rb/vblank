@@ -219,7 +219,8 @@ class TestGBCSoundDriverTimerRecording < Minitest::Test
     alone = samples_time_of(long_recording_under_a_busy_tune(timer: false))
     beside = samples_time_of(long_recording_under_a_busy_tune(timer: true))
 
-    assert_in_delta alone, beside, alone * MOST_SAMPLES_LOST, "alone #{alone.round} samples' time, beside the wakes #{beside.round}"
+    lost = (beside - alone).round
+    assert_equal SAMPLES_LOST, lost, "alone #{alone.round} samples' time, beside the wakes #{beside.round}"
   end
 
   # How long +program+'s recording plays for, in samples' time.
@@ -242,7 +243,8 @@ class TestGBCSoundDriverTimerRecording < Minitest::Test
     end
   end
 
-  MOST_SAMPLES_LOST = 0.002
+  # A count of samples: the two recordings differ by a small part of one sample's time.
+  SAMPLES_LOST = 0
 
   # --- what the wakes' alarm costs ---
 
