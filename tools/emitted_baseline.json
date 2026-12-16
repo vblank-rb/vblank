@@ -186,11 +186,11 @@
       "data": 3977
     },
     "lit_corridor": {
-      "code": 40616,
+      "code": 40608,
       "data": 0
     },
     "lit_corridor@ps1": {
-      "code": 35088,
+      "code": 35084,
       "data": 6316
     },
     "maze": {
@@ -334,15 +334,15 @@
       "data": 0
     },
     "snake": {
-      "code": 36960,
+      "code": 36944,
       "data": 0
     },
     "snake@snes": {
-      "code": 27220,
+      "code": 27184,
       "data": 16690
     },
     "snake_buffered": {
-      "code": 38580,
+      "code": 38564,
       "data": 0
     },
     "sparks": {
@@ -414,23 +414,23 @@
       "data": 7076
     },
     "wanderers": {
-      "code": 2252,
+      "code": 2244,
       "data": 0
     },
     "wanderers@gbc": {
       "code": 8048,
-      "data": 5392
+      "data": 5376
     },
     "wanderers@genesis": {
-      "code": 6596,
+      "code": 6572,
       "data": 3152
     },
     "wanderers@ps1": {
-      "code": 13608,
+      "code": 13592,
       "data": 9664
     },
     "wanderers@snes": {
-      "code": 9988,
+      "code": 9956,
       "data": 3297
     }
   }

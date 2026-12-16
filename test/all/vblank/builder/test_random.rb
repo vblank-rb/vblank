@@ -165,6 +165,37 @@ class TestRandom < Minitest::Test
     (0...10).each { |k| assert_includes 1..6, i[:"v#{k}"], "rand(1..6) out of range" }
   end
 
+  # `x = rand(1..6)` draws the numbers `roll :x, 1..6` does, from the same stream, and keeps no
+  # variable of its own for the draw.
+  def test_rand_assigned_to_a_variable_draws_what_roll_draws
+    rolled = interpret do
+      seed 7
+      var :x, 0
+      game_loop { roll :x, 1..6 }
+    end
+    drawn = interpret do
+      seed 7
+      x = var :x, 0
+      game_loop { x = rand(1..6) }
+    end
+    assert_equal rolled[:x], drawn[:x]
+  end
+
+  def test_rand_assigned_to_a_variable_is_as_small_as_roll
+    program = lambda do |&draw|
+      builder = VBlank::Builder.new
+      builder.instance_eval do
+        x = var :x, 0
+        game_loop { draw.call(self, x) }
+      end
+      builder.finalize_program
+      builder.program
+    end
+    rolled = program.call { |game, _x| game.roll :x, 1..6 }
+    drawn = program.call { |game, x| x.store!(game.rand(1..6)) }
+    assert_equal rolled.walk.count, drawn.walk.count, "a copy of the draw is left out"
+  end
+
   def test_rand_composes_inside_an_expression
     # rand(0..0) always draws 0, so the sum is a fixed, checkable number — this
     # exercises the whole draw pipeline feeding an expression, deterministically.

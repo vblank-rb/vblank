@@ -229,6 +229,59 @@ module VBlank
         dropped.keys
       end
 
+      # Where a draw into a hidden variable (three lines: the state set in, made positive, and
+      # reduced to the range) is followed by one line that copies it to a variable, draw into that
+      # variable and leave the copy out, so `x = rand(0..4)` costs what `roll :x, 0..4` does.
+      # Only where the hidden variable is named nowhere else, +usable+ says the variable may be
+      # drawn into, and the three lines do not name it. Answers the hidden variables left out.
+      def draw_into_copies!(program, temps, &usable)
+        wanted = temps.to_set
+        named = Hash.new(0)
+        program.walk { |node| names_in(node).each { |name| named[name] += 1 if wanted.include?(name) } }
+        gone = []
+        program.walk do |node|
+          next if node.leaf?
+
+          lines = node.children
+          lines.each_index do |at|
+            temp = drawn_temp(lines, at, wanted)
+            next unless temp
+
+            to = lines[at + 3].var
+            window = lines[at, 3]
+            mentions = Hash.new(0)
+            window.each { |line| line.walk { |each| names_in(each).each { |name| mentions[name] += 1 } } }
+            next unless mentions[temp] == named[temp] - 1 && mentions[to].zero? && usable.call(to)
+
+            lines[at, 4] = window.map { |line| rename_draw(line, temp, to) }
+            gone << temp
+          end
+        end
+        gone
+      end
+
+      # The temporary +lines+ draws into at +at+, where four lines there are the draw and its copy.
+      def drawn_temp(lines, at, wanted)
+        first, second, third, copy = lines[at, 4]
+        return nil unless copy && first.kind == :set && second.kind == :abs && third.kind == :set && copy.kind == :set
+
+        temp = first.var
+        return nil unless wanted.include?(temp) && second.var == temp && third.var == temp
+        return nil unless copy.value.kind == :var_ref && copy.value.name == temp && copy.var != temp
+
+        temp
+      end
+
+      # +line+ with the variable +from+ it writes and reads named +to+.
+      def rename_draw(line, from, to)
+        renamed = line.copy
+        renamed.walk do |node|
+          node.set_operand(:var, to) if %i[set abs].include?(node.kind) && node.var == from
+          node.set_operand(:name, to) if node.kind == :var_ref && node.name == from
+        end
+        renamed
+      end
+
       # Leave out each variable in +names+ that nothing reads: every node naming it is a `set` whose working-out
       # changes nothing (Unchanging.value?), so the sets go and nothing else changes. Answers the names left out.
       def drop_unread!(program, names)

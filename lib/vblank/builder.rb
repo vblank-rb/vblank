@@ -865,6 +865,7 @@ module VBlank
       emit_boot_inits
       drop_checks_known_to_pass # before the copies a check read go, so a check on a copy is still seen
       drop_unread_pass_locals # after the boot sets join the program, and after the copies a local fed
+      draw_random_numbers_into_copies # after the copies above, which may leave a draw's copy in place
       share_pass_local_slots # last of the passes that leave a copy out: what is left is what shares
       declare_save_memory
       resolve_save_data_peeks
@@ -1875,6 +1876,19 @@ module VBlank
     # is written once and read before the number it copied can change.
     def local_copy_variable(like:)
       hidden_variable(:copy, like: like).tap { |copy| (@field_copies ||= []) << copy.name }
+    end
+
+    # `x = rand(0..4)` draws into a hidden variable and copies it to x. Where nothing else reads
+    # the hidden variable and x is a whole number a word wide, the draw goes into x and the copy
+    # is left out (IR::UnneededCopies.draw_into_copies!), as `roll :x, 0..4` writes it.
+    def draw_random_numbers_into_copies
+      draws = @variables.select { |name| name.to_s.start_with?("__rand_") }
+      return if draws.empty?
+
+      gone = IR::UnneededCopies.draw_into_copies!(@program, draws) do |to|
+        (@kept_widths[to].nil? || @kept_widths[to] == :word) && !@fraction_vars.include?(to)
+      end
+      forget_dropped_variables(gone)
     end
 
     # A variable a local of game code, or another place a walk of game code makes, is kept in, on the
