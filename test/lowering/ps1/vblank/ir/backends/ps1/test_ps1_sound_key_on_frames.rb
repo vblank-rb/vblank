@@ -23,6 +23,11 @@ class TestPS1SoundKeyOnFrames < Minitest::Test
   # RAM above anything this game uses, below the stack: a count of key-ons, then each one's blank.
   KEY_ONS = 0x801C_0000
 
+  # The pass that asks for the last thing, which stops the song: no voice starts after it, so a
+  # game that has got past it has keyed all it ever will, and the two lists are compared whole.
+  LAST_REQUEST = 190
+  FRAMES_PLAYED = 300
+
   # An assembler that keeps the count of blanks as rt_sound_keys starts, when it has a voice to key.
   class KeepingBlanks < SimpleDelegator
     def initialize(asm, memory)
@@ -52,6 +57,7 @@ class TestPS1SoundKeyOnFrames < Minitest::Test
   end
 
   private def game
+    last_request = LAST_REQUEST
     tune = SoundMomentsGame.tune
     chime = SoundMomentsGame.chime
     proc do
@@ -66,6 +72,7 @@ class TestPS1SoundKeyOnFrames < Minitest::Test
         sfx.play :chime if count == 110
         stop_music if count == 130
         music.play 0 if count == 150
+        stop_music if count == last_request
         count.store! count + 1
         wait_vblank
       end
@@ -83,6 +90,7 @@ class TestPS1SoundKeyOnFrames < Minitest::Test
     keyed.map { |sound| (sound.moment / frame).floor }.uniq
   end
 
+  # The blanks the game keyed voices on, and how many passes it had ended.
   private def blanks_keyed_on(frames)
     cartridge = VBlank.build("KEYONS", console: :ps1, out: nil, err: nil, &game)
     path = File.join(Dir.mktmpdir("ps1-key-on-frames"), "game.exe")
@@ -90,7 +98,8 @@ class TestPS1SoundKeyOnFrames < Minitest::Test
     VBlank::Console.for(:ps1).load_emulator!
     core = RubyPS1Emulator::Core.new(path)
     frames.times { core.run_frame }
-    Array.new(core.ram_read32(KEY_ONS)) { |i| core.ram_read32(KEY_ONS + 4 + (i * 4)) }.uniq
+    passes = core.ram_read32(Ractor.current[:ps1_key_on_memory][Runtime::Frame::PASSES])
+    [Array.new(core.ram_read32(KEY_ONS)) { |i| core.ram_read32(KEY_ONS + 4 + (i * 4)) }.uniq, passes]
   ensure
     core&.destroy
   end
@@ -103,13 +112,14 @@ class TestPS1SoundKeyOnFrames < Minitest::Test
       Ractor.current[:ps1_key_on_memory] = memory
       __real_reserve(memory)
     end
-    keyed = nil
+    keyed = passes = nil
     while_swapped(Runtime::Sound, :reserve, reserving) do
-      while_swapped(Runtime::Sound, :emit_keys, keeping) { keyed = blanks_keyed_on(260) }
+      while_swapped(Runtime::Sound, :emit_keys, keeping) { keyed, passes = blanks_keyed_on(FRAMES_PLAYED) }
     end
-    started = frames_that_key_on(260).first(keyed.length)
+    started = frames_that_key_on(FRAMES_PLAYED)
 
-    assert_operator keyed.length, :>=, 40
+    assert_operator passes, :>, LAST_REQUEST + 5, "the game got past its last request"
+    assert_operator started.length, :>=, 40
     assert_equal started.map { |frame| frame - started.first }, keyed.map { |blank| blank - keyed.first }
   end
 end
