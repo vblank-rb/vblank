@@ -112,6 +112,8 @@ module VBlank
           # (Lowering#clamps_to_floor?). +far_words+ means it reads a picked cell from a banked table
           # (Lowering#reads_far_words?). +walks_colors+ is as for #reserve. +sprite_roles+ is how many
           # bytes of a sprite's on, scene and pose it reads (GBC::NarrowVariables::Roles), whole when none.
+          # +rects_by_edges+ and +rects_by_size+ mean it paints a rectangle given its edges and one given
+          # its size (Lowering#paints_rects_by_edges?), so the runtime carries the entry for each.
           # +drops_cells+ means a grid put up takes out the cells still to write on the one it replaces
           # (Lowering::Picture#drops_cells_on_put_up?).
           # +shadow_map+ means it keeps a copy of each map in work memory (Lowering::Picture#shadow_map?), which every
@@ -122,7 +124,7 @@ module VBlank
                        queue_sets: false, half_queue_sets: false,
                        sprites_over_picture: false, indexes_in_banks: false, byte_divides: false, saves: false, save_list_moves: false, list_packs: false,
                        clamps_outside: false, clamps_to_floor: false, far_words: false, walks_colors: false,
-                       sprite_roles: nil, shadow_map: false, drops_cells: false)
+                       sprite_roles: nil, shadow_map: false, drops_cells: false, rects_by_edges: false, rects_by_size: false)
             # A game whose songs are kept in banks notes every bank the runtime puts in view, for the
             # music player to put back (SM83#select_rom_bank, Music::BANK_NOTED); one that plays a
             # recording writes down every bank put in view, for the timer to put back (Runtime::Clips).
@@ -149,7 +151,8 @@ module VBlank
                                       walks_colors: walks_colors, shadow_map: shadow_map,
                                       drops_cells: drops_cells)
             BigMaps.emit(asm, memory, buffer: big_maps&.first, staged: big_maps&.last, repeats: art.big_maps_repeat?)
-            Paint.emit(asm, memory, painting: art.painting?, map_count: art.square_maps.length, bar: !bar_rows.nil?)
+            Paint.emit(asm, memory, painting: art.painting?, map_count: art.square_maps.length, bar: !bar_rows.nil?,
+                                   rects_by_edges: rects_by_edges, rects_by_size: rects_by_size)
             Sound.emit(asm, memory)
             Music.emit(asm, memory, level: music_level, songs: songs, effects: music&.effects || [],
                                     by_rank: music&.effects_by_rank || [], fades: music&.fades? || false,

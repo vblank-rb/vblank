@@ -385,6 +385,12 @@ module VBlank
           # carries rt_clamp32_floor. Asked once the game's routines are made.
           def clamps_to_floor? = @clamps_to_floor || false
 
+          # Whether the game paints a rectangle given its edges (Picture#emit_paint_rect), so its
+          # runtime carries rt_paint_rect_edges, and whether one given its size, so it carries
+          # rt_paint_rect. Asked once the game's routines are made.
+          def paints_rects_by_edges? = @paints_rects_by_edges || false
+          def paints_rects_by_size? = @paints_rects_by_size || false
+
           # Whether the game reads a cell picked by a number from a banked table
           # (Picture#emit_banked_word_at_de), so its runtime carries rt_far_word. Asked once the
           # game's routines are made.

@@ -158,7 +158,7 @@ module VBlank
 
             # +map_count+ is how many maps of the screen's squares the game's scenes show between them
             # (GBC::SquareColors#maps).
-            def emit(asm, memory, painting:, map_count: 1, bar: false)
+            def emit(asm, memory, painting:, map_count: 1, bar: false, rects_by_edges: false, rects_by_size: false)
               emit_screen(asm, memory, painting: painting, bar: bar)
               return emit_nothing_painted(asm) unless painting
 
@@ -171,8 +171,8 @@ module VBlank
               emit_cell(asm, memory, quick)
               emit_area(asm, memory)
               emit_clear(asm, memory, quick)
-              emit_far_edge(asm)
-              emit_rect(asm, memory, quick)
+              emit_far_edge(asm) if rects_by_size
+              emit_rect(asm, memory, quick, rects_by_edges: rects_by_edges, rects_by_size: rects_by_size)
               emit_bits(asm, memory, quick)
               emit_patches(asm, memory, quick)
               emit_scan(asm, memory, quick)
@@ -805,7 +805,7 @@ module VBlank
             # the width and down by the height, held to the screen (rt_paint_far_edge works out the
             # edges). A tile at a time: each tile row the rectangle crosses is written as a mask of
             # the pixels it covers there.
-            def emit_rect(asm, memory, quick)
+            def emit_rect(asm, memory, quick, rects_by_edges:, rects_by_size:)
               h = Console::GBCHardware
               at = memory[SCRATCH]
               left = at
@@ -816,16 +816,30 @@ module VBlank
               y_now = at + 5
               y_next = at + 6
               arg = ->(i) { Calls.arg(memory, i, 5) }
-              asm.label("rt_paint_rect")
-              asm.load_hl_sp(2)
-              asm.load(:b, 20)
-              asm.call("rt_take_args")
-              # The width and the height become the right and bottom edges.
-              [[0, 2], [1, 3]].each do |near, far|
-                asm.load(:hl, arg.call(near))
-                asm.load(:de, arg.call(far))
-                asm.call("rt_paint_far_edge")
+              if rects_by_edges
+                # rt_paint_rect_edges(left, top, right, bottom, color): the caller added the edges,
+                # knowing a width is small.
+                asm.label("rt_paint_rect_edges")
+                asm.load_hl_sp(2)
+                asm.load(:b, 20)
+                asm.call("rt_take_args")
+                # A sum that wraps past the top of the range comes from a corner past the screen's
+                # edge, so the rectangle is empty either way: nothing to mend.
+                asm.jump("rt_paint_rect_clamped") if rects_by_size
               end
+              if rects_by_size
+                asm.label("rt_paint_rect")
+                asm.load_hl_sp(2)
+                asm.load(:b, 20)
+                asm.call("rt_take_args")
+                # The width and the height become the right and bottom edges.
+                [[0, 2], [1, 3]].each do |near, far|
+                  asm.load(:hl, arg.call(near))
+                  asm.load(:de, arg.call(far))
+                  asm.call("rt_paint_far_edge")
+                end
+              end
+              asm.label("rt_paint_rect_clamped")
               [[0, left, h::SCREEN_WIDTH], [1, top, h::SCREEN_HEIGHT], [2, right, h::SCREEN_WIDTH],
                [3, bottom, h::SCREEN_HEIGHT]].each do |i, to, past|
                 asm.load(:hl, arg.call(i))

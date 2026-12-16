@@ -948,7 +948,28 @@ module VBlank
 
             # Framebuffer#fill_rect: from the corner up to the corner past the far edge.
             def emit_fill_rect(node)
-              runtime_call("rt_paint_rect", [node.x, node.y, node.w, node.h, paint_place_of(node.color)])
+              emit_paint_rect(node.x, node.y, node.w, node.h, paint_place_of(node.color))
+            end
+
+            # The most a rectangle's width or height can be for the far edge to be added here. A sum
+            # passes the top of the range only from a corner past the screen's edge, so it wraps to
+            # a rectangle that is empty, as the true sum is.
+            LARGEST_INLINE_SIZE = 0xFFFFFF
+
+            # A rectangle from (+x+, +y+) +w+ across and +h+ down. Where ranges prove the width and
+            # height are whole numbers up to LARGEST_INLINE_SIZE, the far edges are added here, as
+            # cheaply as any sum the lowering makes (rt_paint_rect_edges). Otherwise the runtime
+            # works the edges out itself (rt_paint_far_edge), which costs more on every rectangle.
+            def emit_paint_rect(x, y, w, h, colour)
+              ranges = @cache.plan.number_ranges
+              small = ->(size) { NumberRanges.inside?(ranges.range_of_value(size), 0..LARGEST_INLINE_SIZE) }
+              if small.call(w) && small.call(h)
+                @paints_rects_by_edges = true
+                runtime_call("rt_paint_rect_edges", [x, y, Build.binop(:+, x, w), Build.binop(:+, y, h), colour])
+              else
+                @paints_rects_by_size = true
+                runtime_call("rt_paint_rect", [x, y, w, h, colour])
+              end
             end
 
             def emit_pixel(node) = paint_bits(node.x, node.y, paint_place_of(node.color), [[0, 0]])
@@ -1105,7 +1126,7 @@ module VBlank
               see_through = fresh("see_through")
               jump_unless(Build.binop(:!=, Build.var_ref(place), Build.int(-1)), see_through)
               down = Build.binop(:+, top, Build.var_ref(row))
-              runtime_call("rt_paint_rect", [x, down, width, Build.int(1), Build.var_ref(place)])
+              emit_paint_rect(x, down, width, Build.int(1), Build.var_ref(place))
               @asm.label(see_through)
               add_in_place(place_of(row), 1)
               @asm.jump(walk)
