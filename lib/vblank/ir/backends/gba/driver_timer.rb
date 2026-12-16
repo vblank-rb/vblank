@@ -137,9 +137,31 @@ module VBlank
             @first_period = -(-past_blank_one / @count)
             @first_slack = (@first_period * @count) - past_blank_one
             @whole, @part = @wake.divmod(@count)
-            return if @first_period.between?(1, 0xFFFF) && @whole.between?(1, 0xFFFE)
+            refuse_rate_too_slow!(console, timeline)
+            refuse_first_wake_too_late!(console, first)
+          end
 
-            raise LoweringError, "the sound driver's timer wakes too seldom or too often for one of the Game Boy Advance's timers"
+          # A wake's period is held in the timer's 16 bits. The fast end needs no words here: the
+          # build's checks refuse a rate far below the one a period of one count would be.
+          def refuse_rate_too_slow!(console, timeline)
+            return if @whole.between?(1, 0xFFFE)
+
+            slowest = Rational(console.cycles_a_second, 0xFFFE * CYCLES_A_COUNT).ceil(2)
+            raise LoweringError,
+                  "The sound driver wakes #{IR::Tunes.timer_rate_words(timeline.wakes_a_second)}. A timer of the " \
+                  "Game Boy Advance cannot wait that long between two wakes. To fix this, give `sound_driver` an " \
+                  "`interrupts_per_second:` of #{slowest.to_f} or more."
+          end
+
+          # The timer is started at blank 1, so its first period is what is left from there.
+          def refuse_first_wake_too_late!(console, first)
+            return if @first_period <= 0xFFFF
+
+            latest = Rational(console.cycles_a_frame + (0xFFFF * CYCLES_A_COUNT), console.cycles_a_second).floor(2)
+            raise LoweringError,
+                  "The sound driver's first wake is #{(first / console.cycles_a_second).to_f.round(2)} seconds after " \
+                  "the game starts. A timer of the Game Boy Advance cannot wait that long. To fix this, give " \
+                  "`sound_driver` a `first_wake_at:` of #{latest.to_f} or less."
           end
 
           def registers = REG_TM0CNT_L + (4 * @timer)

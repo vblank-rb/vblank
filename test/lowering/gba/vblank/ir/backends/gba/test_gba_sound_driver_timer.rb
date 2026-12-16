@@ -245,6 +245,42 @@ class TestGBASoundDriverTimer < Minitest::Test
     assert_operator a_wake, :<=, 2 * a_frame, "a wake is #{a_wake.round} instructions, a frame #{a_frame.round}"
   end
 
+  private def build_refused(driver:, timers: [])
+    hit = Score.new(tempo: 1, ticks_per_beat: 1, length: 4, plays_once: true,
+                    parts: [Part.new(notes: [Note.new(at: 0, key: :A5, length: 2)])])
+    assert_raises(VBlank::BuildError) do
+      VBlank.build("GBAREFUSE", console: :gba, out: nil, err: nil) do
+        screen :bitmap
+        enable_sound
+        sound_driver(**driver)
+        sfx = sound_effects :sfx, { hit: hit }
+        timers.each { |name| timer name, per_second: 10 }
+        game_loop { sfx.play :hit }
+      end
+    end
+  end
+
+  def test_a_game_with_no_timer_left_for_the_driver_is_told_both_fixes
+    error = build_refused(driver: { interrupts_per_second: 90 }, timers: %i[one two three four])
+
+    assert_match(/every timer/, error.message)
+    assert_match(/remove one of the game's timers, or remove `interrupts_per_second:`/, error.message)
+  end
+
+  def test_a_rate_too_slow_for_a_timer_is_refused_with_the_rates_that_work
+    error = build_refused(driver: { interrupts_per_second: 1/5r })
+
+    assert_match(/0\.2 times a second/, error.message)
+    assert_match(/`interrupts_per_second:` of 0\.26 or more/, error.message)
+  end
+
+  def test_a_first_wake_too_late_for_a_timer_is_refused_with_the_moments_that_work
+    error = build_refused(driver: { interrupts_per_second: 90, first_wake_at: 6 })
+
+    assert_match(/first wake/, error.message)
+    assert_match(/`first_wake_at:` of 4\.01 or less/, error.message)
+  end
+
   # Ten minutes on, a timer whose period is worked out each wake and never re-armed from where the
   # interrupt got to is still on the interpreter's wakes.
   def test_after_ten_minutes_the_wakes_are_where_they_were
