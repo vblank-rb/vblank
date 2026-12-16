@@ -313,12 +313,48 @@ class TestPS1SoundDriverTimer < Minitest::Test
     assert_game_plays_as_the_interpreter(frames: 70, &busy_pass_game(20))
   end
 
-  def test_more_requests_in_one_pass_than_the_queue_holds_stop_the_game
-    error = assert_raises(VBlank::IR::ProgramError) do
-      VBlank::IR::Backends::PS1::HeadlessRun.new.run(program_of(&busy_pass_game(70)), frames: 30)
-    end
+  # Which wake hears them is then not the interpreter's, so what is held is that the game plays on
+  # and the song asked for last is heard.
+  def test_more_requests_in_one_pass_than_the_queue_holds_are_acted_on_early
+    assert_plays_on_with_the_song(&busy_pass_game(70))
+  end
 
-    assert_match(/more than 128 sounds, songs and stops in one pass/, error.message)
+  # A request waits for a wake, so two passes' requests wait together where no wake comes between.
+  private def two_busy_passes_game
+    chime = Game.chime
+    tune = Game.tune
+    proc do
+      enable_sound
+      sound_driver interrupts_per_second: 55, first_wake_at: 1 # none until long after both passes
+      sfx = sound_effects :sfx, { chime: chime, bell: chime }
+      music = songs :music, [tune]
+      count = var(:count, 0)
+      turns = var(:turns, 33)
+      game_loop do
+        if count >= 3
+          if count <= 4
+            repeat(turns) do
+              sfx.play :chime
+              sfx.play :bell
+            end
+          end
+        end
+        music.play 0 if count == 4
+        count.store! count + 1
+        wait_vblank
+      end
+    end
+  end
+
+  def test_two_passes_that_together_ask_for_more_than_the_queue_holds_play_on
+    assert_plays_on_with_the_song(&two_busy_passes_game)
+  end
+
+  private def assert_plays_on_with_the_song(&)
+    run = VBlank::IR::Backends::PS1::HeadlessRun.new.run(program_of(&), frames: 120)
+
+    assert_operator run[:count], :>, 70, "the game plays on"
+    assert_includes run.audio_played, [:note, :"music.0", 262]
   end
 
   # A song named behind an effect on the same pass, so it is not the first request waiting when
