@@ -1,0 +1,668 @@
+# frozen_string_literal: true
+
+module VBlank
+  module IR
+    module Backends
+      class PS1
+        module Runtime
+          # The sound program of a game whose sound driver names a timer
+          # (`sound_driver interrupts_per_second:`), woken by the line timer's interrupt: one wake
+          # of the player at each of the driver's, as the interpreter's program runs
+          # (Reference::SoundProgram, Reference::Player#timer_wake).
+          #
+          # ### When a wake comes
+          #
+          # The second root counter counts the lines the screen has drawn and can raise an interrupt
+          # as its count reaches a target, the count running on past it (psx-spx, "Timers"). A frame
+          # is a whole number of lines, so a wake's moment is kept as a line and a fraction of one,
+          # moved on by the driver's period exactly, and the target is the first whole line at or
+          # after it. The count is never written and the target is worked out from the wake's line,
+          # so the time an interrupt takes to be answered is not added to the next wake. A target
+          # whose line has gone by would not come round for 65536 lines, so the count is read again
+          # once the target is set, and a wake that is due by then is played at once.
+          #
+          # ### What a wake hears
+          #
+          # The game does not touch the player. What it asks for waits in Runtime::SoundClock's
+          # queue, each request with the frame it is heard from and the screen row of that frame: a
+          # plain one the blank that ends its pass, given as the pass ends, and one sent at a row
+          # that row, given as it is sent. A wake takes the requests whose moment is not after its
+          # own. Frames and lines are compared as numbers, so a wake decides the same however late
+          # its interrupt is answered.
+          #
+          # ### A wake just after a pass's last blank
+          #
+          # A wake in the frames after the blank that ends a pass hears what that pass asked for, so
+          # from the pass going to sleep until its end has been served, only the wakes of the frames
+          # before that blank are played (SoundClock::ENDING holds the blank's frame).
+          #
+          # ### How long interrupts are off
+          #
+          # A wake played from the interrupt runs with interrupts off, as the handler does. One
+          # played where a pass's wait ends has them off for that wake alone, and on between wakes.
+          module DriverTimer
+            # How the driver counts, worked out from the program. +wake+ and +first+ are the period
+            # and the first wake's distance past blank 1, in lines; +units+ is what a line's
+            # fraction is counted in; +song_steps+ is, for each song as it is numbered, what its
+            # count adds a wake from each tick of its own; +effect_step+ is what the effects' count
+            # adds a wake, Tunes::CLOCK_MODULUS for a tick on every wake.
+            Plan = Data.define(:wake, :first, :units, :song_steps, :effect_step, :on_song_tempo, :count_at_song_start,
+                               :starts_on_tick, :silent_stops_ticks, :keeps_last_request)
+
+            # The most units a line is counted in: a fraction of a line times two must fit a word.
+            MOST_UNITS = 1 << 30
+
+            # The plan of a program whose driver names a timer, or nil.
+            def self.plan_of(program)
+              return nil unless IR::Tunes.effect_interrupt_rate(program)
+
+              console = program.described_console
+              timeline = IR::SoundTimeline.of(program)
+              wakes = timeline.wakes_a_second
+              wake = Rational(timeline.wake_period) / console.cycles_a_line
+              first = Rational(timeline.first_wake - timeline.blank(1)) / console.cycles_a_line
+              units = [wake.denominator.lcm(first.denominator), MOST_UNITS].min
+              Plan.new(wake: wake, first: first, units: units,
+                       song_steps: IR::Tunes.declared_songs(program).map { |song| IR::Tunes.song_wake_steps(song, wakes) },
+                       effect_step: IR::Tunes.effect_tempo_step(program) || IR::Tunes::CLOCK_MODULUS,
+                       on_song_tempo: IR::Tunes.effects_on_tune_tempo?(program),
+                       count_at_song_start: IR::Tunes.effect_count_at_song_start(program),
+                       starts_on_tick: IR::Tunes.effects_start_on_tick?(program),
+                       silent_stops_ticks: IR::Tunes.silent_music_stops_ticks?(program),
+                       keeps_last_request: IR::Tunes.keeps_last_request?(program))
+            end
+
+            ON = "rt timer on" # 1 once the first pass's end has started the clock
+            NOW = "rt timer now" # Lines counted since the blank that ended the first pass
+            COUNT_READ = "rt timer count read" # The line timer's count as it was last read
+            LINE = "rt timer line" # The next wake's moment: whole lines, on NOW's scale...
+            FRACTION = "rt timer fraction" # ...and the units of a line past them
+            FRAME = "rt timer frame" # The frame the next wake is in
+            FRAME_END = "rt timer frame end" # The line of the blank that ends that frame
+            END_FRAME = "rt timer end frame" # The blank that ended the last pass served
+            SONG_COUNT = "rt timer song count" # In 65536ths of a tick, then what a song's start has it add
+            SONG_SHARE = "rt timer song share"
+            EFFECT_COUNT = "rt timer effect count"
+            EFFECT_SHARE = "rt timer effect share"
+            SONG_TICK = "rt timer song tick" # 1 when this wake is a tick of the song's
+            EFFECT_TICK = "rt timer effect tick" # ...and of the effects'
+            WALKED = "rt timer walked" # The tick of the song walked last
+            PUBLISHED = "rt timer published" # How many requests of the queue have their moment
+            ROW = "rt timer row" # The row of the request being sent, plus one; nought for none
+            LEVEL_SENT = "rt timer level sent" # The music volume the game last sent
+
+            PLACES = [ON, NOW, COUNT_READ, LINE, FRACTION, FRAME, FRAME_END, END_FRAME, SONG_COUNT, SONG_SHARE, EFFECT_COUNT,
+                      EFFECT_SHARE, SONG_TICK, EFFECT_TICK, WALKED, PUBLISHED, ROW, LEVEL_SENT].freeze
+
+            # A request in the queue: the routine, what it is handed, then its frame and its row.
+            REQUEST_BYTES = 20
+            FRAME_AT = 12
+            ROW_AT = 16
+
+            # Past any frame a game reaches: the limit of a run of wakes that has none.
+            NO_LIMIT = 0x7FFF_0000
+
+            module_function
+
+            def h = Console::PS1Hardware
+
+            def lines_a_frame = h::LINES_A_FRAME
+
+            def reserve(memory) = PLACES.each { |name| memory.reserve(name, 4) }
+
+            def any?(memory) = memory.reserved?(ON)
+
+            def emit(asm, memory, plan, songs:, effects:, level_from:)
+              at = ->(name) { Runtime.at(memory, name) }
+              emit_start(asm, at, plan)
+              emit_now(asm, at)
+              emit_step(asm, at, plan)
+              emit_runs(asm, at)
+              emit_requests(asm, at, plan, songs, effects, level_from)
+              emit_wake(asm, at, memory, plan, songs: songs, effects: effects, level: !level_from.nil?)
+            end
+
+            def emit_interrupts_off(asm) = asm.mtc0(:zero, R3000::COP0_STATUS)
+
+            def emit_interrupts_on(asm)
+              asm.li(:t0, h::SR_INTERRUPTS_ON)
+              asm.mtc0(:t0, R3000::COP0_STATUS)
+            end
+
+            # rt_timer_start, as the first pass's end is served, with interrupts off: the clock set
+            # from the blank that ended the pass, which is blank FRAMES_TAKEN.
+            def emit_start(asm, at, plan)
+              whole = plan.first.floor
+              asm.label("rt_timer_start")
+              asm.sw(:zero, at.call(NOW), :gp)
+              asm.lw(:t0, at.call(Frame::BLANK_LINE), :gp)
+              asm.sw(:t0, at.call(COUNT_READ), :gp)
+              # t0 = the line of blank 1: a frame back for each frame the pass took after its first.
+              asm.lw(:t1, at.call(Frame::FRAMES_TAKEN), :gp)
+              asm.li(:t0, lines_a_frame)
+              asm.label("rt_timer_start_back")
+              asm.addiu(:t1, :t1, -1)
+              asm.blez(:t1, "rt_timer_start_first")
+              asm.b("rt_timer_start_back") { asm.addiu(:t0, :t0, -lines_a_frame) }
+              asm.label("rt_timer_start_first")
+              asm.addiu(:t0, :t0, -lines_a_frame)
+              asm.sw(:t0, at.call(FRAME_END), :gp)
+              asm.sw(:zero, at.call(FRAME), :gp)
+              asm.li(:t1, whole)
+              asm.addu(:t1, :t1, :t0)
+              asm.sw(:t1, at.call(LINE), :gp)
+              asm.li(:t1, ((plan.first - whole) * plan.units).floor)
+              asm.sw(:t1, at.call(FRACTION), :gp)
+              asm.li(:t0, IR::Tunes::FULL_LEVEL)
+              asm.sw(:t0, at.call(SoundClock::LEVEL), :gp)
+              asm.sw(:t0, at.call(LEVEL_SENT), :gp)
+              asm.li(:t0, 1)
+              asm.sw(:t0, at.call(ON), :gp)
+              asm.j("rt_timer_find_frame")
+            end
+
+            # rt_timer_now: v0 = the lines since the clock's nought, by how far the count has come
+            # since it was last read. Called with interrupts off, and at least once a frame.
+            def emit_now(asm, at)
+              asm.label("rt_timer_now")
+              asm.lui(:t1, h::IO >> 16)
+              asm.lhu(:t0, h::TIMER1_COUNT & 0xFFFF, :t1)
+              asm.lw(:t2, at.call(COUNT_READ), :gp)
+              asm.lw(:v0, at.call(NOW), :gp)
+              asm.subu(:t2, :t0, :t2)
+              asm.andi(:t2, :t2, 0xFFFF)
+              asm.addu(:v0, :v0, :t2)
+              asm.sw(:t0, at.call(COUNT_READ), :gp)
+              asm.jr(:ra) { asm.sw(:v0, at.call(NOW), :gp) }
+            end
+
+            # rt_timer_step(a0 = a frame), with interrupts off: the next wake played if its moment
+            # has come and it is in a frame before a0, and v0 = 1; otherwise v0 = nought, and where
+            # its moment has not come, the timer set for it.
+            def emit_step(asm, at, plan)
+              whole = plan.wake.floor
+              asm.label("rt_timer_step")
+              Music.enter(asm, %i[s0])
+              asm.lw(:t0, at.call(ON), :gp)
+              asm.move(:s0, :a0)
+              asm.beq(:t0, :zero, "rt_timer_step_none")
+              asm.label("rt_timer_step_look")
+              emit_due(asm, at, "rt_timer_step_due")
+              # Not yet: the target is the wake's line as the count has it.
+              asm.lw(:t0, at.call(COUNT_READ), :gp)
+              asm.subu(:t1, :t3, :v0)
+              asm.addu(:t0, :t0, :t1)
+              asm.andi(:t0, :t0, 0xFFFF)
+              asm.lui(:t1, h::IO >> 16)
+              asm.sh(:t0, h::TIMER1_TARGET & 0xFFFF, :t1)
+              emit_due(asm, at, "rt_timer_step_due_as_set")
+              asm.b("rt_timer_step_none")
+              asm.label("rt_timer_step_due_as_set")
+              asm.label("rt_timer_step_due")
+              asm.lw(:t0, at.call(FRAME), :gp)
+              asm.slt(:t0, :t0, :s0)
+              asm.beq(:t0, :zero, "rt_timer_step_none")
+              asm.jal("rt_timer_wake")
+              asm.lw(:t0, at.call(LINE), :gp)
+              asm.lw(:t1, at.call(FRACTION), :gp)
+              asm.li(:t2, whole)
+              asm.addu(:t0, :t0, :t2)
+              asm.li(:t2, ((plan.wake - whole) * plan.units).floor)
+              asm.addu(:t1, :t1, :t2)
+              asm.li(:t2, plan.units)
+              asm.sltu(:t3, :t1, :t2)
+              asm.bne(:t3, :zero, "rt_timer_step_whole")
+              asm.subu(:t1, :t1, :t2)
+              asm.addiu(:t0, :t0, 1)
+              asm.label("rt_timer_step_whole")
+              asm.sw(:t0, at.call(LINE), :gp)
+              asm.sw(:t1, at.call(FRACTION), :gp)
+              asm.jal("rt_timer_find_frame")
+              asm.b("rt_timer_step_done") { asm.li(:v0, 1) }
+              asm.label("rt_timer_step_none")
+              asm.move(:v0, :zero)
+              asm.label("rt_timer_step_done")
+              Music.leave(asm, %i[s0])
+
+              # rt_timer_find_frame: FRAME and FRAME_END moved on to the frame LINE is in.
+              asm.label("rt_timer_find_frame")
+              asm.lw(:t0, at.call(LINE), :gp)
+              asm.lw(:t1, at.call(FRAME_END), :gp)
+              asm.lw(:t2, at.call(FRAME), :gp)
+              asm.label("rt_timer_find_frame_next")
+              asm.subu(:t3, :t0, :t1)
+              asm.bltz(:t3, "rt_timer_find_frame_done")
+              asm.addiu(:t2, :t2, 1)
+              asm.b("rt_timer_find_frame_next") { asm.addiu(:t1, :t1, lines_a_frame) }
+              asm.label("rt_timer_find_frame_done")
+              asm.sw(:t1, at.call(FRAME_END), :gp)
+              asm.jr(:ra) { asm.sw(:t2, at.call(FRAME), :gp) }
+            end
+
+            # To +label+ where the next wake's moment has come. Leaves v0 the lines now and t3 the
+            # first whole line at or after the wake's moment.
+            def emit_due(asm, at, label)
+              asm.jal("rt_timer_now")
+              asm.lw(:t3, at.call(LINE), :gp)
+              asm.lw(:t0, at.call(FRACTION), :gp)
+              asm.sltu(:t0, :zero, :t0)
+              asm.addu(:t3, :t3, :t0)
+              asm.subu(:t0, :v0, :t3)
+              asm.bgez(:t0, label)
+            end
+
+            # rt_timer_run(a0 = a frame), with interrupts off: every wake that is due and in a frame
+            # before a0. rt_timer_run_unbroken the same from the game's own code, interrupts off a
+            # wake at a time.
+            def emit_runs(asm, _at)
+              asm.label("rt_timer_run")
+              Music.enter(asm, %i[s0])
+              asm.move(:s0, :a0)
+              asm.label("rt_timer_run_next")
+              asm.jal("rt_timer_step") { asm.move(:a0, :s0) }
+              asm.bne(:v0, :zero, "rt_timer_run_next")
+              Music.leave(asm, %i[s0])
+
+              asm.label("rt_timer_run_unbroken")
+              Music.enter(asm, %i[s0])
+              asm.move(:s0, :a0)
+              asm.label("rt_timer_run_unbroken_next")
+              emit_interrupts_off(asm)
+              asm.jal("rt_timer_step") { asm.move(:a0, :s0) }
+              emit_interrupts_on(asm)
+              asm.bne(:v0, :zero, "rt_timer_run_unbroken_next")
+              Music.leave(asm, %i[s0])
+            end
+
+            # t9 = gp plus the place in the queue of the request whose number is in +index+. Uses
+            # t8.
+            def emit_request_at(asm, index)
+              asm.sll(:t9, index, 4)
+              asm.sll(:t8, index, 2)
+              asm.addu(:t9, :t9, :t8)
+              asm.addu(:t9, :t9, :gp)
+            end
+
+            def emit_copy_request(asm, at, from, to)
+              queue = at.call(SoundClock::QUEUE)
+              (REQUEST_BYTES / 4).times do |word|
+                asm.lw(:t7, queue + (word * 4), from)
+                asm.sw(:t7, queue + (word * 4), to)
+              end
+            end
+
+            def emit_requests(asm, at, plan, songs, effects, level_from)
+              emit_send(asm, at)
+              emit_act(asm, at, plan, songs, effects)
+              emit_pick_up(asm, at, plan)
+              emit_publish(asm, at, level_from)
+              asm.label("rt_timer_level")
+              asm.jr(:ra) { asm.sw(:a0, at.call(SoundClock::LEVEL), :gp) }
+            end
+
+            # rt_sound_send(t0 = a routine, a0 and a1 what it is handed): the request kept, at the
+            # end of the queue with no moment yet, or with ROW set, among those that have theirs, in
+            # the order of their moments. A full queue is applied first.
+            def emit_send(asm, at)
+              queue = at.call(SoundClock::QUEUE)
+              asm.label("rt_sound_send")
+              asm.lw(:t1, at.call(SoundClock::QUEUED), :gp)
+              asm.sltiu(:t2, :t1, SoundClock::MOST_REQUESTS)
+              asm.bne(:t2, :zero, "rt_sound_send_room")
+              Music.enter(asm, %i[s0 s1 s2])
+              asm.move(:s0, :t0)
+              asm.move(:s1, :a0)
+              asm.move(:s2, :a1)
+              asm.li(:t0, 1)
+              asm.sw(:t0, at.call(SoundClock::LOCK), :gp)
+              asm.jal("rt_sound_apply")
+              asm.sw(:zero, at.call(SoundClock::LOCK), :gp)
+              asm.move(:t0, :s0)
+              asm.move(:a0, :s1)
+              asm.move(:a1, :s2)
+              asm.lw(:ra, 0, :sp)
+              asm.lw(:s0, 4, :sp)
+              asm.lw(:s1, 8, :sp)
+              asm.lw(:s2, 12, :sp)
+              asm.addiu(:sp, :sp, 16)
+              asm.move(:t1, :zero)
+              asm.label("rt_sound_send_room")
+              asm.lw(:t2, at.call(ROW), :gp)
+              asm.bne(:t2, :zero, "rt_sound_send_at_row")
+              emit_request_at(asm, :t1)
+              asm.sw(:t0, queue, :t9)
+              asm.sw(:a0, queue + 4, :t9)
+              asm.sw(:a1, queue + 8, :t9)
+              asm.addiu(:t1, :t1, 1)
+              asm.jr(:ra) { asm.sw(:t1, at.call(SoundClock::QUEUED), :gp) }
+
+              # A request at a row has its moment already, and a wake may come before its pass
+              # ends. The interrupt is held off the queue while it is put in.
+              asm.label("rt_sound_send_at_row")
+              asm.sw(:zero, at.call(ROW), :gp)
+              asm.addiu(:t2, :t2, -1) # the row
+              asm.li(:t3, 1)
+              asm.sw(:t3, at.call(SoundClock::LOCK), :gp)
+              asm.lw(:t4, at.call(END_FRAME), :gp) # the blank this pass started at
+              asm.lw(:t5, at.call(PUBLISHED), :gp) # its place, from the end of those with a moment
+              asm.label("rt_sound_send_place")
+              asm.beq(:t5, :zero, "rt_sound_send_placed")
+              asm.addiu(:t6, :t5, -1)
+              emit_request_at(asm, :t6)
+              asm.lw(:t7, queue + FRAME_AT, :t9)
+              asm.bne(:t7, :t4, "rt_sound_send_placed")
+              asm.lw(:t7, queue + ROW_AT, :t9)
+              asm.slt(:t7, :t2, :t7)
+              asm.beq(:t7, :zero, "rt_sound_send_placed")
+              asm.b("rt_sound_send_place") { asm.move(:t5, :t6) }
+              asm.label("rt_sound_send_placed")
+              asm.move(:t6, :t1) # every request from there on moves up one, the last first
+              asm.label("rt_sound_send_up")
+              asm.beq(:t6, :t5, "rt_sound_send_write")
+              emit_request_at(asm, :t6)
+              asm.addiu(:t3, :t9, -REQUEST_BYTES)
+              emit_copy_request(asm, at, :t3, :t9)
+              asm.b("rt_sound_send_up") { asm.addiu(:t6, :t6, -1) }
+              asm.label("rt_sound_send_write")
+              emit_request_at(asm, :t5)
+              asm.sw(:t0, queue, :t9)
+              asm.sw(:a0, queue + 4, :t9)
+              asm.sw(:a1, queue + 8, :t9)
+              asm.sw(:t4, queue + FRAME_AT, :t9)
+              asm.sw(:t2, queue + ROW_AT, :t9)
+              asm.addiu(:t1, :t1, 1)
+              asm.sw(:t1, at.call(SoundClock::QUEUED), :gp)
+              asm.lw(:t1, at.call(PUBLISHED), :gp)
+              asm.addiu(:t1, :t1, 1)
+              asm.sw(:t1, at.call(PUBLISHED), :gp)
+              asm.jr(:ra) { asm.sw(:zero, at.call(SoundClock::LOCK), :gp) }
+            end
+
+            # rt_timer_act(a0 = how many, a1 = 1 where a wake takes them): that many requests from
+            # the front of the queue acted on and taken off it. rt_sound_apply: all of them, at
+            # once.
+            def emit_act(asm, at, plan, songs, effects)
+              queue = at.call(SoundClock::QUEUE)
+              asm.label("rt_sound_apply")
+              asm.lw(:a0, at.call(SoundClock::QUEUED), :gp)
+              asm.move(:a1, :zero)
+              asm.label("rt_timer_act")
+              Music.enter(asm, %i[s0 s1 s2])
+              asm.move(:s1, :a0)
+              asm.move(:s2, :a1)
+              asm.move(:s0, :zero)
+              asm.label("rt_timer_act_next")
+              asm.beq(:s0, :s1, "rt_timer_act_remove")
+              if plan.keeps_last_request && songs
+                asm.beq(:s2, :zero, "rt_timer_act_one")
+                asm.jal("rt_timer_replaced")
+                asm.bne(:v0, :zero, "rt_timer_act_passed")
+                asm.label("rt_timer_act_one")
+              end
+              emit_request_at(asm, :s0)
+              asm.lw(:t0, queue, :t9)
+              asm.lw(:a0, queue + 4, :t9)
+              asm.lw(:a1, queue + 8, :t9)
+              asm.jalr(:t0)
+              asm.label("rt_timer_act_passed")
+              asm.b("rt_timer_act_next") { asm.addiu(:s0, :s0, 1) }
+              asm.label("rt_timer_act_remove")
+              asm.lw(:t0, at.call(SoundClock::QUEUED), :gp)
+              asm.lw(:t1, at.call(PUBLISHED), :gp)
+              asm.subu(:t0, :t0, :s1)
+              asm.sw(:t0, at.call(SoundClock::QUEUED), :gp)
+              asm.subu(:t1, :t1, :s1)
+              asm.bgez(:t1, "rt_timer_act_published")
+              asm.move(:t1, :zero)
+              asm.label("rt_timer_act_published")
+              asm.sw(:t1, at.call(PUBLISHED), :gp)
+              asm.beq(:s1, :zero, "rt_timer_act_done")
+              asm.move(:t2, :zero) # where the next of those that stay goes
+              asm.label("rt_timer_act_move")
+              asm.beq(:t2, :t0, "rt_timer_act_done")
+              asm.addu(:t3, :t2, :s1)
+              emit_request_at(asm, :t3)
+              asm.move(:t4, :t9)
+              emit_request_at(asm, :t2)
+              emit_copy_request(asm, at, :t4, :t9)
+              asm.b("rt_timer_act_move") { asm.addiu(:t2, :t2, 1) }
+              asm.label("rt_timer_act_done")
+              Music.leave(asm, %i[s0 s1 s2])
+              emit_replaced(asm, at, effects) if plan.keeps_last_request && songs
+            end
+
+            # rt_timer_replaced, for a driver that keeps the last request, with s0 a request's place
+            # and s1 how many are being acted on: v0 not nought where a later one of them fills its
+            # slot. A song and a stop share a slot, an effect has one, and the rest have none.
+            def emit_replaced(asm, at, effects)
+              queue = at.call(SoundClock::QUEUE)
+              asm.label("rt_timer_replaced")
+              Music.enter(asm)
+              emit_request_at(asm, :s0)
+              asm.lw(:a0, queue, :t9)
+              asm.jal("rt_timer_slot")
+              asm.move(:t4, :v0)
+              asm.beq(:t4, :zero, "rt_timer_replaced_none")
+              asm.addiu(:t5, :s0, 1)
+              asm.label("rt_timer_replaced_next")
+              asm.beq(:t5, :s1, "rt_timer_replaced_none")
+              emit_request_at(asm, :t5)
+              asm.lw(:a0, queue, :t9)
+              asm.jal("rt_timer_slot")
+              asm.beq(:v0, :t4, "rt_timer_replaced_done")
+              asm.b("rt_timer_replaced_next") { asm.addiu(:t5, :t5, 1) }
+              asm.label("rt_timer_replaced_none")
+              asm.move(:v0, :zero)
+              asm.label("rt_timer_replaced_done")
+              Music.leave(asm)
+
+              asm.label("rt_timer_slot")
+              slots = { "rt_music_play" => 1, "rt_music_stop" => 1, "rt_music_play_from_list" => 1 }
+              slots["rt_sfx_play"] = 2 if effects.positive?
+              slots.each do |routine, slot|
+                asm.la(:t0, routine)
+                asm.bne(:t0, :a0, "rt_timer_slot_not_#{routine}")
+                asm.jr(:ra) { asm.li(:v0, slot) }
+                asm.label("rt_timer_slot_not_#{routine}")
+              end
+              asm.jr(:ra) { asm.move(:v0, :zero) }
+            end
+
+            # rt_timer_pick_up: the requests whose moment is not after the next wake's, acted on.
+            def emit_pick_up(asm, at, _plan)
+              queue = at.call(SoundClock::QUEUE)
+              asm.label("rt_timer_pick_up")
+              asm.move(:a0, :zero)
+              asm.li(:a1, 1)
+              asm.lw(:t0, at.call(PUBLISHED), :gp)
+              asm.lw(:t1, at.call(FRAME), :gp)
+              asm.lw(:t2, at.call(LINE), :gp)
+              asm.lw(:t3, at.call(FRAME_END), :gp)
+              asm.addiu(:t3, :t3, -lines_a_frame)
+              asm.subu(:t2, :t2, :t3) # the whole lines the wake is into its frame
+              asm.label("rt_timer_pick_up_next")
+              asm.beq(:a0, :t0, "rt_timer_act")
+              emit_request_at(asm, :a0)
+              asm.lw(:t3, queue + FRAME_AT, :t9)
+              asm.slt(:t4, :t3, :t1)
+              asm.bne(:t4, :zero, "rt_timer_pick_up_due")
+              asm.bne(:t3, :t1, "rt_timer_act")
+              asm.lw(:t3, queue + ROW_AT, :t9)
+              asm.slt(:t4, :t2, :t3)
+              asm.bne(:t4, :zero, "rt_timer_act")
+              asm.label("rt_timer_pick_up_due")
+              asm.b("rt_timer_pick_up_next") { asm.addiu(:a0, :a0, 1) }
+            end
+
+            # rt_timer_publish: the pass is over and END_FRAME is the blank that ended it. The music
+            # volume it left is sent where it moved; the game's own sound it made is played; and the
+            # rest of what it sent is heard from that blank.
+            def emit_publish(asm, at, level_from)
+              queue = at.call(SoundClock::QUEUE)
+              asm.label("rt_timer_publish")
+              Music.enter(asm, %i[s0 s1])
+              if level_from
+                asm.li(:t0, level_from)
+                asm.lw(:a0, 0, :t0)
+                asm.lw(:t1, at.call(LEVEL_SENT), :gp)
+                asm.beq(:a0, :t1, "rt_timer_publish_level_sent")
+                asm.sw(:a0, at.call(LEVEL_SENT), :gp)
+                asm.la(:t0, "rt_timer_level")
+                asm.jal("rt_sound_send")
+                asm.label("rt_timer_publish_level_sent")
+              end
+              asm.li(:t0, 1)
+              asm.sw(:t0, at.call(SoundClock::LOCK), :gp)
+              asm.lw(:s0, at.call(PUBLISHED), :gp) # the request looked at
+              asm.move(:s1, :s0) # where the next that waits for a wake goes
+              asm.label("rt_timer_publish_next")
+              asm.lw(:t0, at.call(SoundClock::QUEUED), :gp)
+              asm.beq(:s0, :t0, "rt_timer_publish_done")
+              emit_request_at(asm, :s0)
+              asm.lw(:t0, queue, :t9)
+              asm.la(:t1, "rt_own_sound")
+              asm.bne(:t0, :t1, "rt_timer_publish_kept")
+              asm.lw(:a0, queue + 4, :t9)
+              asm.jal("rt_own_sound")
+              asm.b("rt_timer_publish_next") { asm.addiu(:s0, :s0, 1) }
+              asm.label("rt_timer_publish_kept")
+              asm.move(:t4, :t9)
+              emit_request_at(asm, :s1)
+              emit_copy_request(asm, at, :t4, :t9)
+              asm.lw(:t0, at.call(END_FRAME), :gp)
+              asm.sw(:t0, queue + FRAME_AT, :t9)
+              asm.sw(:zero, queue + ROW_AT, :t9)
+              asm.addiu(:s1, :s1, 1)
+              asm.b("rt_timer_publish_next") { asm.addiu(:s0, :s0, 1) }
+              asm.label("rt_timer_publish_done")
+              asm.sw(:s1, at.call(SoundClock::QUEUED), :gp)
+              asm.sw(:s1, at.call(PUBLISHED), :gp)
+              asm.sw(:zero, at.call(SoundClock::LOCK), :gp)
+              Music.leave(asm, %i[s0 s1])
+            end
+
+            # rt_timer_wake: one wake, in the interpreter's order (Reference::Player#timer_wake).
+            def emit_wake(asm, at, memory, plan, songs:, effects:, level:)
+              asm.label("rt_timer_wake")
+              Music.enter(asm)
+              asm.jal("rt_timer_pick_up")
+              emit_player(asm, at, memory, plan, effects: effects, level: level) if songs
+              asm.jal("rt_sound_keys")
+              Music.leave(asm)
+              emit_song_step(asm, at, plan) if songs
+            end
+
+            def emit_player(asm, at, memory, plan, effects:, level:)
+              asm.sw(:zero, at.call(SONG_TICK), :gp)
+              asm.sw(:zero, at.call(EFFECT_TICK), :gp)
+              asm.jal("rt_music_switch")
+              if plan.count_at_song_start
+                asm.beq(:v0, :zero, "rt_timer_wake_counts")
+                asm.lw(:t0, at.call(Music::PLAYING), :gp)
+                asm.beq(:t0, :zero, "rt_timer_wake_counts")
+                count, share = plan.on_song_tempo ? [SONG_COUNT, SONG_SHARE] : [EFFECT_COUNT, EFFECT_SHARE]
+                asm.li(:t0, plan.count_at_song_start)
+                asm.sw(:t0, at.call(count), :gp)
+                asm.sw(:t0, at.call(share), :gp)
+                asm.label("rt_timer_wake_counts")
+              end
+              if plan.silent_stops_ticks && level
+                asm.lw(:t0, at.call(SoundClock::LEVEL), :gp)
+                asm.beq(:t0, :zero, "rt_timer_wake_counted")
+              end
+              asm.jal("rt_timer_song_step") # t2 = the song's step
+              emit_stepped(asm, at, SONG_COUNT, SONG_SHARE, SONG_TICK, "song")
+              if plan.on_song_tempo
+                asm.lw(:t0, at.call(SONG_TICK), :gp)
+                asm.sw(:t0, at.call(EFFECT_TICK), :gp)
+              else
+                asm.li(:t2, plan.effect_step)
+                emit_stepped(asm, at, EFFECT_COUNT, EFFECT_SHARE, EFFECT_TICK, "effect")
+              end
+              asm.label("rt_timer_wake_counted")
+              emit_effect_side(asm, at, plan, "rt_sfx_above") if effects.positive?
+              asm.lw(:t0, at.call(SONG_TICK), :gp)
+              asm.beq(:t0, :zero, "rt_timer_wake_no_song_tick")
+              asm.lw(:t0, at.call(Music::PLAYING), :gp)
+              asm.beq(:t0, :zero, "rt_timer_wake_no_song_tick")
+              if memory.reserved?(Music::TUNE_HELD)
+                asm.lw(:t0, at.call(Music::TUNE_HELD), :gp)
+                asm.bne(:t0, :zero, "rt_timer_wake_walk")
+              end
+              asm.lw(:t0, at.call(Music::FRAME), :gp)
+              asm.sw(:t0, at.call(WALKED), :gp)
+              asm.label("rt_timer_wake_walk")
+              asm.jal("rt_music_song_frame")
+              asm.b("rt_timer_wake_song_done")
+              asm.label("rt_timer_wake_no_song_tick")
+              asm.jal("rt_music_relevel") if level
+              asm.label("rt_timer_wake_song_done")
+              emit_effect_side(asm, at, plan, "rt_sfx_below") if effects.positive?
+              asm.jal("rt_music_swells") if Music.swells?(memory)
+              asm.jal("rt_music_wobbles") if Music.wobbles?(memory)
+              asm.jal("rt_music_shapes") if Music.steps_shapes?(memory)
+            end
+
+            # One side of the tune's effects, in one pass in rank order: each that starts or is cut
+            # off on this wake, and on a tick of the effects' every other one moved on
+            # (Reference::Player#walk_effects_on_wake).
+            def emit_effect_side(asm, at, plan, routine)
+              if plan.starts_on_tick
+                asm.lw(:t0, at.call(EFFECT_TICK), :gp)
+                asm.li(:t1, Music::CUT_ONLY)
+                asm.subu(:t0, :t1, :t0) # a tick starts what waits; any other wake starts nothing
+              else
+                asm.li(:t0, Music::STARTING)
+              end
+              asm.sw(:t0, at.call(Music::EFFECTS_STARTING), :gp)
+              asm.jal(routine)
+            end
+
+            # The count at +count+ moved on t2, or on +share+ where a song's start set one, and
+            # +tick+ set where it came round, which spends the share (Reference::Player::TempoCount).
+            def emit_stepped(asm, at, count, share, tick, which)
+              asm.lw(:t0, at.call(share), :gp)
+              asm.beq(:t0, :zero, "rt_timer_#{which}_add")
+              asm.move(:t2, :t0)
+              asm.label("rt_timer_#{which}_add")
+              asm.beq(:t2, :zero, "rt_timer_#{which}_stepped")
+              asm.lw(:t0, at.call(count), :gp)
+              asm.addu(:t0, :t0, :t2)
+              asm.srl(:t1, :t0, 16)
+              asm.andi(:t0, :t0, 0xFFFF)
+              asm.sw(:t0, at.call(count), :gp)
+              asm.beq(:t1, :zero, "rt_timer_#{which}_stepped")
+              asm.li(:t0, 1)
+              asm.sw(:t0, at.call(tick), :gp)
+              asm.sw(:zero, at.call(share), :gp)
+              asm.label("rt_timer_#{which}_stepped")
+            end
+
+            # rt_timer_song_step: t2 = what the playing song's count adds a wake, at the tempo of
+            # the tick it walked last, nought for no song.
+            def emit_song_step(asm, at, plan)
+              asm.label("rt_timer_song_step")
+              asm.lw(:t0, at.call(Music::PLAYING), :gp)
+              asm.lw(:t3, at.call(WALKED), :gp)
+              plan.song_steps.each_with_index do |stretches, number|
+                asm.li(:t1, number + 1)
+                asm.bne(:t0, :t1, "rt_timer_song_step_not_#{number}")
+                stretches.drop(1).reverse_each do |tick, step|
+                  asm.li(:t1, tick)
+                  asm.sltu(:t1, :t3, :t1)
+                  asm.li(:t2, step)
+                  asm.beq(:t1, :zero, "rt_timer_song_step_found")
+                end
+                asm.jr(:ra) { asm.li(:t2, stretches.first.last) }
+                asm.label("rt_timer_song_step_not_#{number}")
+              end
+              asm.move(:t2, :zero)
+              asm.label("rt_timer_song_step_found")
+              asm.jr(:ra)
+            end
+          end
+        end
+      end
+    end
+  end
+end

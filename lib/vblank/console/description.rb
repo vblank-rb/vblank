@@ -761,6 +761,8 @@ module VBlank
     # by a graphics chip with no limit of sprites on a row, colours of fifteen bits and lists of 256 of them.
     # What each verb does on it is Console::PS1Answers's to say.
     PLAYSTATION = Description.new(name: :ps1, title: "PlayStation", screen_width: 320, screen_height: 240,
+                                  # An NTSC frame is 263 lines (psx-spx, "GPU Timings").
+                                  cycles_a_line: Rational(566_122, 263),
                                   buttons: %i[a b select start right left up down r l x y l2 r2].freeze,
                                   # Four pads: the first port's, and three on a Multitap in the second
                                   # (PS1::Runtime::Pads).

@@ -250,6 +250,7 @@ module VBlank
             # Reference#exec_play_song: the tune named, for the pass's end to take up, or played
             # from here.
             def emit_play_song(node)
+              emit_request_row(node)
               runtime_call(node.this_frame ? "rt_music_play_now_here" : "rt_music_play_sent", [Build.int(@music.number(node.name))])
             end
 
@@ -258,18 +259,27 @@ module VBlank
 
             # Reference#exec_play_from_list: the song at the place the game works out, of the list.
             def emit_play_from_list(node)
+              emit_request_row(node)
               routine = node.this_frame ? "rt_music_play_from_list_now_here" : "rt_music_play_from_list_sent"
               runtime_call(routine, [node.which, Build.int(@music.list_number(node.name))])
             end
 
             # Reference#exec_play_sound_effect: the effect at the place the game works out, of the list.
             def emit_play_sound_effect(node)
+              emit_request_row(node)
               runtime_call(node.this_frame ? "rt_sfx_play_now_here" : "rt_sfx_play_sent", [node.which, Build.int(@music.effect_list_number(node.name))])
             end
 
-            # The voice each kind of the game's own sound plays on, as against a song's or an effect's.
-            GAME_SOUND_VOICES = { beep: SPUWrites::BEEP_VOICE, noise: SPUWrites::NOISE_VOICE,
-                                  wave: SPUWrites::WAVE_VOICE, stop_wave: SPUWrites::WAVE_VOICE }.freeze
+            # A request sent at a screen row carries that row to the queue (Runtime::DriverTimer's
+            # ROW, kept a row up so nought is none). Only a driver's timer hears anything between
+            # blanks, so no other game is told.
+            def emit_request_row(node)
+              return if node.this_frame || node.sent_after_rows.nil? || !IR::Tunes.effect_interrupt_rate(@program)
+
+              # A wake's place is compared by whole lines, so a fraction of a row is the next row.
+              @asm.li(:t0, node.sent_after_rows.ceil + 1)
+              @asm.sw(:t0, Runtime.at(@memory, Runtime::DriverTimer::ROW), :gp)
+            end
 
             # The game's own sound, +entry+ on +channel+ (nil for one that takes no voice from a
             # song's note): asked for here, and played at the pass's end by rt_own_sound from its
@@ -280,13 +290,11 @@ module VBlank
 
             # Where +entry+'s record is in "own_sounds", in bytes, the same one for a sound asked
             # for twice. A record is halfwords: the entry's number in the sound log, the channel,
-            # the voice (for a game that strikes its effects inside the frame,
-            # Runtime::Strikes#emit_drop), how many writes there are, and each write as
-            # Runtime::Sound.command_for gives it.
+            # how many writes there are, and each write as Runtime::Sound.command_for gives it.
             def own_sound_record(entry, channel)
               @own_sound_records[entry] ||= begin
                 writes = SPUWrites.for_entry(entry, sound_voicing).map { |write| Runtime::Sound.command_for(write) }
-                record = [sound_entry_number(entry), channel || 0, GAME_SOUND_VOICES.fetch(entry.first), writes.size, *writes.flatten]
+                record = [sound_entry_number(entry), channel || 0, writes.size, *writes.flatten]
                 at = @own_sound_halves.size * 2
                 @own_sound_halves.concat(record.map { |half| half & 0xFFFF })
                 at
