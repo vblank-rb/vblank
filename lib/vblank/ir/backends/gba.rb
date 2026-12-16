@@ -47,6 +47,7 @@ require_relative "gba/faces" # a face of a place filled with its picture, on the
 require_relative "gba/sound_registers"
 require_relative "gba/main_volume" # the main volume a game names, as SOUNDCNT's three settings
 require_relative "gba/effect_strikes" # sound effects on a timer, written to the chip as each tick comes
+require_relative "gba/sound_requests" # what a game asks of its sound program, until it is picked up
 require_relative "gba/audio"
 require_relative "gba/divide"
 require_relative "gba/expressions"
@@ -1177,6 +1178,7 @@ module VBlank
           @fault_stops.emit_at_power_on # nothing gone wrong yet
           @rumble.emit_at_power_on # the motor's pin an output, and the motor still, before the interrupt steps it
           @palette_shadow.emit_boot_copy # the copy of the colour memory, before any colour is written
+          @audio.emit_request_setup # nothing asked of the sound program yet, before the interrupt looks
           emit_irq_setup if uses_irq? # arm the interrupts the program needs (VBlank and/or timers)
           emit_input_init if @uses_pressed
           @clock_chip.emit_call_at_power_on # whether the cartridge has a clock, and its first reading
@@ -1233,6 +1235,9 @@ module VBlank
           # What the interrupt's effects player hands an effect with something to do this frame,
           # always in the cartridge (see Audio#emit_sound_effect_step_routine).
           @audio.emit_sound_effect_step_routine if uses_irq? && @audio.plays_sound_effects?
+          # What the game's code calls to ask something of its sound program, and the interrupt to
+          # pick it up (Audio::SoundRequests), kept in the cartridge.
+          @audio.emit_request_routines
           # After every body that can draw a number: a hot func's body is only ever lowered
           # inside emit_hot_functions, and a timer's tick inside the interrupt dispatcher, so a
           # digit routine one of them alone reaches would still be unregistered any earlier.
@@ -1344,6 +1349,7 @@ module VBlank
           @save.emit_chip_end_of_pass if @uses_save
           @rumble.emit_stop
           @palette_shadow.emit_pass_ended_for_stop # the pass is over: the interrupt copies what it drew
+          @audio.emit_requests_published # ...and the sound program hears what it asked for
           return @bookkeeping.emit_halt if @bookkeeping
 
           @sprite_drawing.emit_game_rows_back_at_stop(wait: @uses_vblank)
@@ -1603,7 +1609,10 @@ module VBlank
             @expressions.emit_collect_presses if @uses_pressed
             # ...and the motor, a frame of its pattern for every frame shown.
             @rumble.emit_step
-            emit_music_tick if @audio.needs_sound_player?
+            if @audio.needs_sound_player?
+              @audio.emit_pick_up_requests
+              emit_music_tick
+            end
             # ...and between the two, a frame of every sounding note's shape, so a note that has
             # just started has climbed and one that has just ended is on its way down before the
             # slice they are both in is built (see Mixer#emit_envelope_step).

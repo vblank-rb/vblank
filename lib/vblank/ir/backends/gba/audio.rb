@@ -508,6 +508,14 @@ module VBlank
             Memory.whole_words(songs.size * effect_slot_bytes(effect_lanes(songs)))
           end
 
+          # How much of the roomy memory the list of requests will take, for the same check: nought
+          # for a game that plays no tune and no sound effect.
+          def self.request_list_bytes(program, effect_songs)
+            return SoundRequests::BYTES if effect_songs.any? || IR::Tunes.played_songs(program).any?
+
+            0
+          end
+
           # Whether a sound effect's recorded part ranks the mixer's voices (Mixer#ranks_voices!).
           def self.effects_rank_voices?(program) = effect_songs(program).any? { |song| IR::Tunes.recorded_parts(song).positive? }
 
@@ -612,6 +620,7 @@ module VBlank
             # and each note puts its waveform in as it starts (see WAVE_LOADED).
             @note_waves = IR::Tunes.notes_name_waves?(playable)
             prepare_sound_effects(program, plays_nothing ? [] : IR::Tunes.effects(program))
+            prepare_requests
             # One directory entry: the tune's length in frames, which lanes it uses, where it
             # loops from, and where each lane's events start — and, in a game with sound effects,
             # the tune's rank — rounded up to a power of two, so finding a tune's entry is a shift
@@ -626,6 +635,30 @@ module VBlank
                       IR::Backends::SongTable.glides?(program)
             @mixer.music_glides! if @glides
           end
+
+          # The list the game's requests wait in, for a game that plays anything (SoundRequests).
+          def prepare_requests
+            @requests = nil
+            return unless needs_sound_player?
+
+            ask = method_of_effect_requests
+            @requests = SoundRequests.new(emitter: @emitter, primitives: @primitives, placement: @placement,
+                                          memory: @memory, scales: @scales, &ask)
+          end
+
+          def method_of_effect_requests
+            return unless plays_sound_effects?
+
+            -> { emit_act_on_effect_request }
+          end
+
+          # What a game with a sound program does besides playing: its requests' routines, kept in
+          # the cartridge, the variables set as it starts, a pass's requests published, and the
+          # published ones picked up in the screen's interrupt.
+          def emit_request_routines = @requests&.emit_routines
+          def emit_request_setup = @requests&.emit_setup
+          def emit_requests_published = @requests&.emit_pass_ended
+          def emit_pick_up_requests = @requests&.emit_pick_up_published
 
           # What #prepare_music reads off the program in its one walk: what plays a tune or an
           # effect, stops or holds the music, and the lists that name songs or effects.
@@ -686,28 +719,25 @@ module VBlank
 
           def plays_sound_effects? = !@effects.empty?
 
-          # Start sound effect +which+ of a list: one number stored in the effect's place in the
-          # table, which the player in the screen's interrupt reads on the next frame. A single
-          # store is all the game ever writes there, so the interrupt can land before it or after
-          # it and never in the middle. Asked for while it sounds, the player starts it again.
+          # Start sound effect +which+ of a list: a request added to the list the sound program
+          # picks up (SoundRequests), naming the effect's place in the table. Asked for while it
+          # sounds, the player starts it again.
           #
           # The table is in rank order, not the list's (see #prepare_sound_effects), so a number
-          # the game works out is turned into a place in the table by a small table of its own —
+          # the game works out is turned into a place in the table by a small table of its own,
           # and one naming no effect in the list plays nothing.
-          #
-          # A list with an effect in a group asks through the group instead, for every effect in it
-          # (#emit_request_grouped_effect): the effect a number the game works out names is not known until
-          # the game runs.
           def emit_play_sound_effect(node)
             slots = @effect_lists.fetch(node.name)
             fixed = @primitives.const_int(node.which)
-            grouped = slots.any? { |slot| group_of(@effects[slot]) }
             if fixed
               return unless fixed.between?(0, slots.size - 1)
-              return emit_request_grouped_effect(node.this_frame, place: slots[fixed]) if grouped
 
-              @emitter.emit(ASM.load_immediate(TMP, @effect_table + (slots[fixed] * @effect_slot_bytes)))
-              return emit_request_effect(node.this_frame)
+              @requests.emit_send(SoundRequests::EFFECT, slots[fixed])
+              return unless node.this_frame
+
+              @requests.emit_drain_to_start_here
+              @emitter.emit(ASM.load_immediate(ACC, @effect_table + (slots[fixed] * @effect_slot_bytes)))
+              return emit_call_start_effect_here
             end
 
             none = @emitter.gensym
@@ -721,35 +751,28 @@ module VBlank
             @emitter.emit(ASM.lsl_imm(ACC, ACC, 1))
             @emitter.emit(ASM.add_reg(TMP, TMP, ACC))
             @emitter.emit(ASM.load_halfword(ACC, TMP))        # its place in the table
-            if grouped
-              emit_request_grouped_effect(node.this_frame)
-            else
-              @emitter.emit(ASM.lsl_imm(ACC, ACC, @effect_slot_bytes.bit_length - 1))
-              @emitter.emit(ASM.load_immediate(TMP, @effect_table))
-              @emitter.emit(ASM.add_reg(TMP, TMP, ACC))
-              emit_request_effect(node.this_frame)
+            @emitter.emit(ASM.push(ACC)) if node.this_frame
+            @requests.emit_send_worked_out(SoundRequests::EFFECT)
+            if node.this_frame
+              @requests.emit_drain_to_start_here
+              @emitter.emit(ASM.pop(ACC))
+              emit_effect_slot_address(ACC, ACC, table: TMP)
+              emit_call_start_effect_here
             end
             @emitter.place_label(none)
           end
 
-          # Ask for the effect whose place in the table is at the address in TMP: its state and
-          # EFFECTS_BUSY, stored with the interrupt held off — and, `this_frame: true`, start it
-          # here.
-          def emit_request_effect(this_frame)
-            @emitter.emit(ASM.mov_reg(ASKED_PLACE, TMP))
-            @mixer.holding_off_interrupts do
-              @emitter.emit(ASM.load_immediate(ACC, EFFECT_ASKED))
-              @emitter.emit(ASM.str_offset(ACC, ASKED_PLACE, EFFECT_STATE))
-              @primitives.store_var(ACC, EFFECTS_BUSY)
-            end
-            return unless this_frame
+          # A request for the effect whose place in the table is in r1, acted on: its state and
+          # EFFECTS_BUSY, for the player's next walk. In a game with groups its group is decided
+          # here, against what is asked for and sounding as the request is picked up.
+          def emit_act_on_effect_request
+            return emit_ask_in_group if grouped?
 
-            @emitter.emit(ASM.mov_reg(ACC, ASKED_PLACE))
-            emit_call_start_effect_here
+            emit_effect_slot_address(TMP, TMP, table: ADDR)
+            @emitter.emit(ASM.load_immediate(ACC, EFFECT_ASKED))
+            @emitter.emit(ASM.str_offset(ACC, TMP, EFFECT_STATE))
+            @primitives.store_var(ACC, EFFECTS_BUSY)
           end
-
-          # Where the effect asked for is kept while the interrupt is held off, which takes TMP.
-          ASKED_PLACE = 2
 
           # Is any sound effect asked for `this_frame: true` (START_EFFECT_HERE)?
           def starts_effects_here? = @starts_effects_here
@@ -861,55 +884,42 @@ module VBlank
           ASK_STATE = 8    # That one's state
           ASK_KEEPS = [ASK_BLOB, ASK_PRIORITY, ASK_TABLE, ASK_MEMBER, ASK_STATE].freeze
 
-          # Ask for the effect at a table place — +place+, or with none given, the place in ACC —
-          # deciding its group as it is asked (IR::Tunes.priority_of).
-          #
-          # The game reads the table and writes two places in it, where asking in a list with no
-          # group is a single store — so the screen's interrupt, which moves the table on, is held
-          # off while it does, and sees the decision whole. Each of the group is looked at in turn:
+          # Ask for the effect at the place in r1, deciding its group as the request is picked up
+          # (IR::Tunes.priority_of). Each of the group is looked at in turn:
           #
           #   * none of them sounding or asked for: this one is asked for;
           #   * this one itself: asked for again while it sounds, it is restarting; already asked
           #     for, it stays so;
           #   * another: of higher priority than this one, this one is not played; otherwise that one
-          #     is stopping and this one is asked for — RESTARTING, if it was itself stopping, since
+          #     is stopping and this one is asked for, or RESTARTING if it was itself stopping, since
           #     then it still holds voices to let go of.
           #
           # A group has one sounding or asked for at most, which is what lets the walk stop at the
           # first it finds. An effect in no group has an empty list, and is simply asked for.
-          #
-          # `this_frame: true` starts it here once it is decided (#emit_start_effect_here_routine),
-          # whichever way it was: one that was not played is not asked for, and does nothing there.
-          def emit_request_grouped_effect(this_frame, place: nil)
+          def emit_ask_in_group
             e = @emitter
-            place ? e.emit(ASM.load_immediate(ASK_PLACE, place)) : e.emit(ASM.mov_reg(ASK_PLACE, ACC))
             found = e.gensym
             ask = e.gensym
             done = e.gensym
-            @mixer.holding_off_interrupts do
-              e.emit(ASM.push(*ASK_KEEPS))
-              emit_load_group_entry(ask)
-              emit_find_in_group(found)
-              e.emit_branch(:b, ask)                                    # none of them: ask
-              e.place_label(found)
-              emit_resolve_group_conflict(done)
-              e.place_label(ask)
-              emit_effect_slot_address(ADDR, ASK_PLACE)
-              e.emit(ASM.ldr_offset(ASK_STATE, ADDR, EFFECT_STATE))
-              e.emit(ASM.cmp_imm(ASK_STATE, EFFECT_STOPPING))
-              e.emit(ASM.mov_imm_cond(:eq, ASK_STATE, EFFECT_RESTARTING))
-              e.emit(ASM.mov_imm_cond(:ne, ASK_STATE, EFFECT_ASKED))
-              e.emit(ASM.str_offset(ASK_STATE, ADDR, EFFECT_STATE))
-              e.place_label(done)
-              # Every way here may have written a state, and one that wrote none costs a walk.
-              e.emit(ASM.load_immediate(ASK_STATE, EFFECT_ASKED))
-              @primitives.store_var(ASK_STATE, EFFECTS_BUSY)
-              e.emit(ASM.pop(*ASK_KEEPS))
-            end
-            return unless this_frame
-
-            emit_effect_slot_address(ACC, ASK_PLACE, table: TMP)
-            emit_call_start_effect_here
+            e.emit(ASM.mov_reg(ASK_PLACE, TMP))
+            e.emit(ASM.push(*ASK_KEEPS))
+            emit_load_group_entry(ask)
+            emit_find_in_group(found)
+            e.emit_branch(:b, ask)                                    # none of them: ask
+            e.place_label(found)
+            emit_resolve_group_conflict(done)
+            e.place_label(ask)
+            emit_effect_slot_address(ADDR, ASK_PLACE)
+            e.emit(ASM.ldr_offset(ASK_STATE, ADDR, EFFECT_STATE))
+            e.emit(ASM.cmp_imm(ASK_STATE, EFFECT_STOPPING))
+            e.emit(ASM.mov_imm_cond(:eq, ASK_STATE, EFFECT_RESTARTING))
+            e.emit(ASM.mov_imm_cond(:ne, ASK_STATE, EFFECT_ASKED))
+            e.emit(ASM.str_offset(ASK_STATE, ADDR, EFFECT_STATE))
+            e.place_label(done)
+            # Every way here may have written a state, and one that wrote none costs a walk.
+            e.emit(ASM.load_immediate(ASK_STATE, EFFECT_ASKED))
+            @primitives.store_var(ASK_STATE, EFFECTS_BUSY)
+            e.emit(ASM.pop(*ASK_KEEPS))
           end
 
           # The asked-for effect's entry: its group's list and how many are in it, and its priority —
@@ -979,23 +989,26 @@ module VBlank
             @emitter.emit(ASM.add_reg(reg, table || ASK_TABLE, reg))
           end
 
-          # Name the tune playing now. One number into one variable, and the player in the
-          # screen's interrupt does the rest. Written every frame or once, from a branch or from
-          # two, it is the same number and so the same tune.
+          # Name the tune playing now: a request that names its number, which the player in the
+          # screen's interrupt picks up at the blank that ends the pass. Written every frame or
+          # once, from a branch or from two, it is the same number and so the same tune.
           def emit_play_song(node)
             number = @song_numbers.fetch(node.name) do
               raise LoweringError, "play_song for undefined song #{node.name.inspect}"
             end
-            @emitter.emit(ASM.load_immediate(ACC, number))
-            @primitives.store_var(ACC, MUSIC_WANTED)
+            @requests.emit_send(SoundRequests::SONG, number)
             emit_call_start_song_here if node.this_frame
           end
 
-          # `this_frame: true`: the tune just named starts here (see #emit_start_song_here_routine).
-          def emit_call_start_song_here = @placement.emit_call_irq_routine(START_SONG_HERE)
+          # `this_frame: true`: everything asked for is acted on, and the tune just named starts
+          # here (see #emit_start_song_here_routine).
+          def emit_call_start_song_here
+            @requests.emit_drain_to_start_here
+            @placement.emit_call_irq_routine(START_SONG_HERE)
+          end
 
           # Name song +which+ of a list as the tune playing now: the list's first number plus
-          # +which+, into the same one variable `play_song` writes. A number the game works out is
+          # +which+, in the same request `play_song` makes. A number the game works out is
           # checked first, and one naming no song in the list leaves the music as it is — the
           # same as `show_map` given a number naming no map.
           def emit_play_from_list(node)
@@ -1005,8 +1018,7 @@ module VBlank
             if fixed
               return unless fixed.between?(0, count - 1)
 
-              @emitter.emit(ASM.load_immediate(ACC, base + fixed))
-              @primitives.store_var(ACC, MUSIC_WANTED)
+              @requests.emit_send(SoundRequests::SONG, base + fixed)
               emit_call_start_song_here if node.this_frame
               return
             end
@@ -1019,29 +1031,21 @@ module VBlank
             @emitter.emit(ASM.cmp_reg(ACC, TMP))
             @emitter.emit_branch(:bcond, none, cond: :ge)     # past the last song
             @primitives.emit_add_const(ACC, ACC, base, TMP)
-            @primitives.store_var(ACC, MUSIC_WANTED)
+            @requests.emit_send_worked_out(SoundRequests::SONG)
             emit_call_start_song_here if node.this_frame
             @emitter.place_label(none)
           end
 
           # No tune — the player silences whatever it was playing. With no tune anywhere in the
-          # program there is nothing to silence, and nothing to write.
+          # program there is nothing to silence, and nothing to write. A stop is counted as it is
+          # picked up, so a stop and a play in one pass still reach the player as a stop.
           def emit_stop_music(_node = nil)
-            return unless needs_sound_player?
-
-            @emitter.emit(ASM.load_immediate(ACC, 0))
-            @primitives.store_var(ACC, MUSIC_WANTED) # first, so the player never sees a count
-            @primitives.load_var(ACC, MUSIC_STOPS)   # move on with the old tune still named
-            @emitter.emit(ASM.add_imm(ACC, ACC, 1))
-            @primitives.store_var(ACC, MUSIC_STOPS)
+            @requests&.emit_send(SoundRequests::STOP)
           end
 
-          # The tune stays where it is, or carries on: the player reads MUSIC_HELD each frame.
+          # The tune stays where it is, or carries on: a request like the rest.
           def emit_hold_music(node)
-            return unless needs_sound_player?
-
-            @emitter.emit(ASM.load_immediate(ACC, node.held ? 1 : 0))
-            @primitives.store_var(ACC, MUSIC_HELD)
+            @requests&.emit_send(SoundRequests::HOLD, node.held ? 1 : 0)
           end
 
           # One frame of the music player, emitted inside the screen's own interrupt.
@@ -1205,7 +1209,8 @@ module VBlank
             end
             VBlank::Cartridge::BuildRecord::SoundPlayer.new(
               effect_states: states, asked_states: [EFFECT_ASKED, EFFECT_RESTARTING], sounding_state: EFFECT_SOUNDING,
-              song_playing: addresses[MUSIC_PLAYING], song_wanted: addresses[MUSIC_WANTED], songs: @song_numbers.invert
+              song_playing: addresses[MUSIC_PLAYING], song_wanted: addresses[MUSIC_WANTED], songs: @song_numbers.invert,
+              started_here: addresses[SoundRequests::STARTED_HERE]
             )
           end
 
@@ -2034,6 +2039,7 @@ module VBlank
             # ...the light's rows among it, so the gap is left for what has to be written there
             # (see Raster#emit_stage_light_rows).
             @raster.emit_light_rows_at_pass_end if @raster.light_rows_routine?
+            emit_requests_published
             @bookkeeping&.emit_pass_ended
             # ...the colours it worked out, copied now where the gap is on, and otherwise by the next one's interrupt.
             @placement.emit_palette_pass_ended
@@ -2384,7 +2390,7 @@ module VBlank
           # ring (see #holds_notes?).
           def emit_apply_music_volume_change
             same = @emitter.gensym
-            @primitives.load_var(LEVEL_REG, IR::Tunes::LEVEL)
+            @primitives.load_var(LEVEL_REG, SoundRequests::LEVEL_HEARD)
             @primitives.load_var(ACC, MUSIC_LEVEL_APPLIED)
             @emitter.emit(ASM.cmp_reg(LEVEL_REG, ACC))
             @emitter.emit_branch(:bcond, same, cond: :eq)
@@ -2471,7 +2477,7 @@ module VBlank
           # again here rather than trusted to still be in its register, because finding a note a
           # voice uses that register too.
           def emit_scaled_loudness(reg)
-            @primitives.load_var(LEVEL_REG, IR::Tunes::LEVEL)
+            @primitives.load_var(LEVEL_REG, SoundRequests::LEVEL_HEARD)
             @emitter.emit(ASM.mul(reg, LEVEL_REG, reg))
             @emitter.emit(ASM.lsr_imm(reg, reg, IR::Tunes::LEVEL_SHIFT))
           end

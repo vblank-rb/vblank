@@ -172,6 +172,7 @@ module VBlank
             [Reservation.new(label: "the sound mixer's buffers", bytes: Mixer.roomy_bytes(program, ranked: ranked)),
              Reservation.new(label: "the sound effects table", bytes: Audio.effect_table_bytes(effects)),
              Reservation.new(label: "the sound effects' strike list", bytes: EffectStrikes.list_bytes(effects)),
+             Reservation.new(label: "the sound program's requests", bytes: Audio.request_list_bytes(program, effects)),
              Reservation.new(label: "the save memory's working space", bytes: save_bytes),
              Reservation.new(label: "the background cell changes", bytes: held_tiles_bytes(program))]
               .select { |item| item.bytes.positive? }

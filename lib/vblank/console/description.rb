@@ -440,6 +440,9 @@ module VBlank
     # The Game Boy Advance.
     ADVANCE = Description.new(name: :gba, title: "Game Boy Advance", screen_width: 240, screen_height: 160,
                               sprite_rows_settled: true,
+                              # What a pass asks of its sound waits in a list until the pass ends
+                              # (IR::Backends::GBA::SoundRequests).
+                              sound_requests_wait_for_pass_end: true,
                               buttons: %i[a b select start right left up down r l].freeze, controllers: 1,
                               holds_background_above_row: false, background_box: :shared_windows, glides_recordings: true, sets_main_volume: true, sprites: 128,
                               # Each shape is clipped against the area's edges as the ARM is
