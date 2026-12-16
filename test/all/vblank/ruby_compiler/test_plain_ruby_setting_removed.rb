@@ -17,7 +17,7 @@ class TestPlainRubySettingRemoved < Minitest::Test
 
   def test_build_refuses_the_setting_naming_its_removal
     error = assert_raises(ArgumentError) do
-      VBlank.build("REMOVED", console: :gba, plain_ruby: :compiled) { game_loop { screen :bitmap } }
+      VBlank.build("REMOVED", console: :gba, plain_ruby: :compiled, out: nil, err: nil) { game_loop { screen :bitmap } }
     end
 
     assert_match(/does not take .plain_ruby:./, error.message)
