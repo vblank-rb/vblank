@@ -415,10 +415,15 @@ module VBlank
 
             # A loop that plays wakes from outside the timer's interrupt, entered and left with
             # interrupts held off. +block+ emits one turn: it jumps to the label it is given when
-            # there are no more, and calls what it is given where a wake is to be played. Where the
-            # display's interrupt is let in, it is let in for the whole loop, so a row is not made
-            # late in the gap between two wakes; the timer's waits for the loop, so no wake joins
-            # it unseen. Otherwise interrupts are on again between one wake and the next.
+            # there are no more, and calls what it is given where a wake is to be played.
+            #
+            # The timer's interrupt and the blank's are on again between one wake and the next,
+            # however many there are: held off past the next wake's moment, the timer loses counts
+            # it never makes up, and held off for a frame, a blank goes uncounted. They are off
+            # while the turn looks at how many are left, so a wake that comes due joins them or
+            # finds none, and never both. Where the display's interrupt is let in, it is not held
+            # off for any of this, or a bent row would be late: the other two are opened and shut
+            # by the mask alone.
             def emit_wakes_played(asm, plan, name)
               top = "#{name}_next"
               done = "#{name}_done"
@@ -427,13 +432,26 @@ module VBlank
                 asm.ei unless plan.uses_line_interrupt
                 asm.jump_relative(top)
               end
-              loop_body = lambda do
+              turns = lambda do
                 asm.label(top)
-                asm.di unless plan.uses_line_interrupt
+                plan.uses_line_interrupt ? emit_waiting_interrupts_taken(asm) : asm.di
                 yield play, done
                 asm.label(done)
               end
-              emit_line_interrupt_let_in(asm, plan) { loop_body.call }
+              emit_line_interrupt_let_in(asm, plan) { turns.call }
+            end
+
+            # Inside emit_line_interrupt_let_in, whose saved mask is on top of the stack: that mask
+            # back for long enough that an interrupt waiting on it is taken, then the display's
+            # alone again.
+            def emit_waiting_interrupts_taken(asm)
+              h = Console::GBCHardware
+              asm.pop(:af)
+              asm.push(:af)
+              asm.load_high(h::IE, :a)
+              asm.nop
+              asm.and_a(h::INT_STAT)
+              asm.load_high(h::IE, :a)
             end
 
             # The timer's interrupt past its saved registers: the timer set again, and the wake
