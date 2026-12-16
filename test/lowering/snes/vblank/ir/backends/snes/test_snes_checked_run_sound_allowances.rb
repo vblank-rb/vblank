@@ -41,24 +41,30 @@ class TestSNESCheckedRunSoundAllowances < Minitest::Test
     end.new
   end
 
-  # A song of three notes' voices and a chime, both on the sound driver's timer.
-  private def striking_game
-    chime = Score.new(tempo: 50, ticks_per_beat: 60, length: 15, plays_once: true,
+  # A song of three notes' voices and a chime, both on the sound driver's timer. With no +driver+
+  # it is the chime alone, its notes laid a frame a tick at +ticks_a_second+ of sixty.
+  private def striking_game(driver: true, ticks_a_second: 50)
+    chime = Score.new(tempo: ticks_a_second, ticks_per_beat: 60, length: 15, plays_once: true,
                       parts: [Score::Part.new(notes: (0...5).map { |n| Score::Note.new(at: n * 3, key: :E5, length: 1) })])
+    wakes = (WAKES if driver)
     code = proc do
       enable_sound
-      sound_driver interrupts_per_second: WAKES
-      song(:tune) do
-        voice(:low) { 256.times { note :C3, :sixteenth } }
-        voice(:middle) { 256.times { note :G3, :sixteenth } }
-        voice(:high, plays: :wave) { 256.times { note :C4, :sixteenth } }
+      sound_driver interrupts_per_second: wakes if wakes
+      if wakes
+        song(:tune) do
+          voice(:low) { 256.times { note :C3, :sixteenth } }
+          voice(:middle) { 256.times { note :G3, :sixteenth } }
+          voice(:high, plays: :wave) { 256.times { note :C4, :sixteenth } }
+        end
+        play_song :tune
       end
-      play_song :tune
       sfx = sound_effects :sfx, { chime: chime }
       pass = var :pass, 0
       started = var :started, 0
       game_loop do
         pass += 1
+        # Never reached. A beep keeps the game off the sound program, on the console's own player.
+        beep 1000, duty: :eighth, decay: :none if !wakes && pass == 30_000
         if started == 0 && frames_since_power_on >= 10
           started = 1
           sfx.play :chime
@@ -69,6 +75,19 @@ class TestSNESCheckedRunSoundAllowances < Minitest::Test
     builder.instance_eval(&code)
     builder.finalize_program
     builder.program.copy.tap { |program| program.console = :snes }
+  end
+
+  # The same game on the console's own player, which strikes the chime inside the frame
+  # (Runtime::Strikes): an effect with a timer's rate and no driver. No verb declares one, so the
+  # rate is put on the effect's song, at a tick a frame: the interpreter counts an effect on a
+  # timer only on a driver's wakes, so at any other rate the two logs would differ.
+  private def old_player_striking_game
+    striking_game(driver: false, ticks_a_second: 60).tap do |program|
+      effects = VBlank::IR::Tunes.effects(program)
+      songs = program.walk.select { |node| node.kind == :song && effects.include?(node.name) }
+      tick_a_frame = 1 / Rational(program.described_console.frame_seconds)
+      songs.each { |song| song.set_operand(:timer_rate, tick_a_frame) }
+    end
   end
 
   # Timer 0 on the sound unit counts 8000 a second, so a divider of 96 wakes 83 and a third a second.
@@ -213,6 +232,52 @@ class TestSNESCheckedRunSoundAllowances < Minitest::Test
   def test_a_key_on_the_log_never_made_disagrees_where_effects_strike
     wrong = run_rewriting_reads { |read, r, _| r.setbyte(DSP::KEY_ON, 0x40) if read == 30 }
     assert_disagrees(wrong, striking_game, /\$4C/)
+  end
+
+  # The same three on the console's own player, whose registers are read with the key-ons it has
+  # listed for its sound unit.
+  def test_the_old_players_striking_game_agrees_with_the_interpreter_as_it_is
+    listed = false
+    watching = Class.new(SNES::CheckedRun) do
+      define_method(:listed_key_ons_each_read) { super().tap { |reads| listed ||= reads.any?(&:any?) } }
+    end.new
+    watching.run(old_player_striking_game, frames: FRAMES)
+
+    assert listed, "a key-on waits in the sound unit's list at some read"
+  end
+
+  def test_a_key_off_wrong_disagrees_where_effects_strike_on_the_old_player
+    wrong = run_writing { |registers| registers.tap { |r| r.setbyte(DSP::KEY_OFF, r.getbyte(DSP::KEY_OFF) ^ 0x01) } }
+    assert_disagrees(wrong, old_player_striking_game, /\$5C/)
+  end
+
+  def test_a_key_on_a_pass_late_disagrees_where_effects_strike_on_the_old_player
+    assert_disagrees(run_keying_a_pass_late, old_player_striking_game, /\$4C/)
+  end
+
+  def test_a_key_on_the_log_never_made_disagrees_where_effects_strike_on_the_old_player
+    assert_disagrees(run_keying_at_read(30, 0x02), old_player_striking_game, /\$4C/)
+  end
+
+  # Two key-ons waiting in the sound unit's list are struck in the order listed, so what shows at
+  # the next read is the last one still listed, never the earlier: a stand-in list of two at a read
+  # after the chime has ended, and KON showing one or the other at the read after. The last is let
+  # through there, and caught a read later, where nothing is listed to show for it.
+  private def run_listing_two_then_keying(bits)
+    Class.new(SNES::CheckedRun) do
+      define_method(:listed_key_ons_each_read) do
+        super().each_with_index.map { |listed, at| at == 33 ? [0x04, 0x02] : listed }
+      end
+      define_method(:dsp_registers_after_strikes) do
+        @reads_made = (@reads_made || 0) + 1
+        super().dup.tap { |r| r.setbyte(DSP::KEY_ON, bits) if @reads_made == 35 }
+      end
+    end.new
+  end
+
+  def test_the_earlier_of_two_listed_key_ons_disagrees_where_effects_strike
+    assert_disagrees(run_listing_two_then_keying(0x04), old_player_striking_game, /pass 35: .*\$4C holds \$04/)
+    assert_disagrees(run_listing_two_then_keying(0x02), old_player_striking_game, /pass 36: .*\$4C/)
   end
 
   # Where recordings play, a recording's voice is keyed on only where its place starts holding the
