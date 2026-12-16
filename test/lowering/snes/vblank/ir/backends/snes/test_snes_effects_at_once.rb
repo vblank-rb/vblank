@@ -108,11 +108,33 @@ class TestSNESEffectsAtOnce < Minitest::Test
     assert_match(/most it can run is 5/, error.message, "the number that fits")
   end
 
-  def test_a_cap_with_effects_started_on_a_tick_is_refused_naming_both
-    error = assert_raises(SNES::LoweringError) { game(limit: 2, starts_on_tick: true).program(console: :snes).then { |program| SNES.new.build(program) } }
+  # A driver that starts effects on a tick keeps the asks waiting until the effects' count comes
+  # round, and the cap then decides them (Reference::Player#effects_starting): ten effects asked
+  # together start on the tick, no more than the cap at a time, and the cartridge agrees with the
+  # interpreter.
+  def test_a_cap_with_effects_started_on_a_tick_plays_from_the_sound_program
+    program = game(limit: 2, starts_on_tick: true).program(console: :snes)
 
-    assert_match(/effects_at_once/, error.message)
-    assert_match(/on_next_tick/, error.message)
+    assert SNES.new.build(program).built.runtime.key?(SNES::Runtime::SoundProgram::PASS_BITS), "on the sound program"
+  end
+
+  def test_the_cartridge_agrees_with_the_interpreter_under_a_cap_with_effects_started_on_a_tick
+    [2, 4].each do |cap|
+      run = SNES::CheckedRun.new.run(game(limit: cap, starts_on_tick: true).program(console: :snes), frames: 300)
+
+      assert_operator run.audio.size, :>, 20, "a cap of #{cap}: the effects sounded"
+    end
+  end
+
+  def test_every_wake_ends_inside_its_tick_under_a_cap_with_effects_started_on_a_tick
+    built = game(limit: 4, starts_on_tick: true)
+    program = built.program(console: :snes)
+    tick = SNES::Runtime::SoundProgram.timer_clock(program).target * SNES::EffectWakeCost::CYCLES_A_COUNT
+    bound = SNES::EffectWakeCost.from_program(program).wake
+    longest = wake_lengths(built).max
+
+    assert_operator longest, :<=, tick - SNES::EffectWakeCost::WAKE_MARGIN, "the longest wake against its tick"
+    assert_operator longest, :<=, bound, "bsnes takes #{longest}, the sum says #{bound}"
   end
 
   # The sum the build checks the game against, held to bsnes: the dearest wake never takes more than the sum says, and the sum
