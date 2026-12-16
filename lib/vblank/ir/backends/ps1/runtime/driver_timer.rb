@@ -34,7 +34,7 @@ module VBlank
           #
           # A wake in the frames after the blank that ends a pass hears what that pass asked for, so
           # from the pass going to sleep until its end has been served, only the wakes of the frames
-          # before that blank are played (SoundClock::ENDING holds the blank's frame).
+          # before that blank are played (SoundClock::ENDING says which blank that is).
           #
           # ### How long interrupts are off
           #

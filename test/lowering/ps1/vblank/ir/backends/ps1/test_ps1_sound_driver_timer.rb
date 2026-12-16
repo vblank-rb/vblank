@@ -84,6 +84,107 @@ class TestPS1SoundDriverTimer < Minitest::Test
     assert_plays_as_the_interpreter(song_on: { 1 => nil }, second_tune: second, switch_on: 40)
   end
 
+  # One short note, then silence until it is asked for again, so each note's start can be heard
+  # in what the console puts out.
+  private def beeping_game
+    score = VBlank::Audio::Score
+    beep = score.new(tempo: 125, ticks_per_beat: 24, length: 4, plays_once: true,
+                     parts: [score::Part.new(notes: [score::Note.new(at: 0, key: :C5, length: 2)])])
+    proc do
+      enable_sound
+      sound_driver interrupts_per_second: SoundMomentsGame::WAKES
+      sfx = sound_effects :sfx, { beep: beep }
+      count = var(:count, 0)
+      game_loop do
+        sfx.play :beep if count & 31 == 12
+        count.store! count + 1
+        wait_vblank
+      end
+    end
+  end
+
+  # How loud a sample is before it counts as sound, and how long the quiet before a note is.
+  HEARD_OVER = 400
+  QUIET_SAMPLES = 2000
+
+  # What was heard of a cartridge: the samples at which a note starts after a quiet, counted from
+  # the blank that ended its first pass, and the samples the emulator puts out in a frame.
+  Heard = Data.define(:onsets, :samples_a_frame)
+
+  private def listen_to(cartridge, frames)
+    reader = VBlank::Diagnostics::Verifier.new(cartridge, frames: 0)
+    samples = 0
+    quiet = QUIET_SAMPLES + 1
+    frame_before = 0
+    anchor = nil
+    anchor_frame = nil
+    onsets = []
+    frames.times do |frame|
+      reader.step(1)
+      # That blank began the frame before the one the second pass is first seen in.
+      if anchor.nil? && reader.var(:count) == 2
+        anchor = frame_before
+        anchor_frame = frame - 1
+      end
+      frame_before = samples
+      heard = reader.last_frame_samples
+      heard = heard.unpack("s<*") if heard.is_a?(String)
+      heard.flatten.each_slice(2) do |left, right|
+        if left.abs > HEARD_OVER || right.abs > HEARD_OVER
+          onsets << samples if quiet > QUIET_SAMPLES
+          quiet = 0
+        else
+          quiet += 1
+        end
+        samples += 1
+      end
+    end
+    Heard.new(onsets: onsets.map { |onset| onset - anchor },
+              samples_a_frame: (samples - anchor).fdiv(frames - anchor_frame))
+  ensure
+    reader&.close
+  end
+
+  # How far after its wake's moment a note is heard, in samples, least and most. In Beetle a note
+  # starts about a dozen samples after its wake: the wake's own work, and the distance from the end
+  # of the emulator's frame to the blank it is measured from. None may come before its wake.
+  LEAST_SAMPLES_AFTER_WAKE = 0
+  MOST_SAMPLES_AFTER_WAKE = 40
+
+  # A wake's moment is a place in the screen's frames, so it is turned into samples by the frames
+  # the emulator played, whose length is a fraction of a cycle off the description's.
+  private def assert_notes_heard_on_their_wakes(frames, at_least:)
+    interpreter = Reference.new.run(program_of(&beeping_game), frames: frames)
+    notes = interpreter.timed_audio.select { |timed| timed.entry[0] == :note && timed.entry[2].positive? }
+    console = VBlank::Console.described(:ps1)
+    wakes = notes.map { |timed| (timed.moment - console.cycles_a_frame) / console.cycles_a_frame }
+    cartridge = VBlank.build("BEEPS", console: :ps1, out: nil, err: nil, &beeping_game)
+    # The console takes some frames to start, so it is played longer, and its notes are counted
+    # up to where the interpreter's run ends.
+    heard = listen_to(cartridge, frames + 25)
+    due = wakes.map { |frame| frame * heard.samples_a_frame }
+    onsets = heard.onsets.take_while { |sample| sample <= due.last + MOST_SAMPLES_AFTER_WAKE }
+
+    assert_operator wakes.length, :>=, at_least
+    assert_equal wakes.length, onsets.length, "a start heard for each note"
+    after = onsets.zip(due).map { |sample, wake| (sample - wake).round }
+    said = "samples after the wake, note by note: #{after.each_slice((after.length / 14) + 1).map(&:first)}"
+
+    assert_operator after.min, :>=, LEAST_SAMPLES_AFTER_WAKE, "a note came before its wake; #{said}"
+    assert_operator after.max, :<=, MOST_SAMPLES_AFTER_WAKE, "a note came long after its wake; #{said}"
+  end
+
+  def test_each_note_is_heard_once_and_on_its_wake
+    assert_notes_heard_on_their_wakes(400, at_least: 12)
+  end
+
+  # Ten minutes. A wake set a little late each time it is set would be many samples late by the end.
+  LONG_GAME_FRAMES = 36_000
+
+  def test_wakes_stay_on_their_moments_in_a_long_game
+    assert_notes_heard_on_their_wakes(LONG_GAME_FRAMES, at_least: LONG_GAME_FRAMES / 33)
+  end
+
   private def program_of(&)
     builder = Builder.new(options: VBlank::Cartridge::Options.new(console: :ps1))
     builder.instance_eval(&)

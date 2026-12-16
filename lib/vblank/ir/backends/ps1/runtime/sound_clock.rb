@@ -34,7 +34,9 @@ module VBlank
             QUEUE = "rt sound queue" # The requests waiting: each a routine's address, then its a0 and a1
             QUEUED = "rt sound queued" # How many there are
             LOCK = "rt sound lock" # 1 while the game's own code is in the sound program
-            ENDING = "rt sound ending" # 1 from a pass going to sleep until its end has been served
+            # Nought until a pass goes to sleep, and from then until its end has been served the
+            # number of the first blank still to come, counted in the pass.
+            ENDING = "rt sound ending"
             STARTED = "rt sound started" # 1 once the first pass's end has been served
             DONE = "rt sound done" # Blanks of this pass the interrupt has served
             LEVEL = "rt sound level" # The music volume as the last pass left it, which the player reads
@@ -380,7 +382,10 @@ module VBlank
               asm.sw(:t0, at.call(DONE), :gp)
               asm.b("rt_sound_blank_next")
               asm.label("rt_sound_blank_wakes")
-              asm.bne(:s0, :zero, "rt_sound_blank_run")
+              asm.beq(:s0, :zero, "rt_sound_blank_no_limit")
+              asm.lw(:t0, at.call(DriverTimer::END_FRAME), :gp)
+              asm.b("rt_sound_blank_run") { asm.addu(:s0, :s0, :t0) }
+              asm.label("rt_sound_blank_no_limit")
               asm.li(:s0, DriverTimer::NO_LIMIT)
               asm.label("rt_sound_blank_run")
               asm.jal("rt_timer_run") { asm.move(:a0, :s0) }

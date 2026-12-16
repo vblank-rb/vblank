@@ -288,7 +288,7 @@ module VBlank
               asm.li(:t0, 1)
               asm.sw(:t0, at.call(Paint::FLIP_OWED), :gp) # the page this pass drew is shown
               asm.sw(:t0, at.call(WAITING), :gp)
-              emit_end_lines_store(asm, at, sound)
+              emit_end_lines_store(asm, at, sound, DriverTimer.any?(memory))
               asm.jal("rt_show_pass")
               asm.lw(:t0, at.call(HOLD), :gp)
               asm.bne(:t0, :zero, "rt_stopped")
@@ -405,7 +405,7 @@ module VBlank
               end
               asm.li(:t0, 1)
               asm.sw(:t0, at.call(Paint::FLIP_OWED), :gp)
-              emit_end_lines_store(asm, at, sound)
+              emit_end_lines_store(asm, at, sound, DriverTimer.any?(memory))
               asm.jal("rt_show_pass")
               asm.lw(:t0, at.call(HOLD), :gp)
               asm.bne(:t0, :zero, "rt_stopped")
@@ -425,17 +425,28 @@ module VBlank
               asm.sw(:t0, at.call(Paint::PAGE_Y), :gp)
             end
 
+            # From here the pass's end is the game's code to serve (SoundClock). A game on its sound
+            # driver's timer keeps which blank is still to come, since the wakes before it go on.
+            def emit_sound_ending(asm, at, timer)
+              if timer
+                asm.lw(:t0, at.call(FRAMES), :gp)
+                asm.lw(:t1, at.call(FRAMES_MARK), :gp)
+                asm.subu(:t0, :t0, :t1)
+                asm.addiu(:t0, :t0, 1)
+              else
+                asm.li(:t0, 1)
+              end
+              asm.sw(:t0, at.call(SoundClock::ENDING), :gp)
+            end
+
             # The moment the pass ends: END_LINES for it, the lines since the last blank began, and VBLANK
             # cleared, so the wait (rt_show_pass) catches the first blank that begins from here on. Both
             # with the interrupt held off, so no blank can come between reading the timer and clearing
             # VBLANK: one that did would be missed by the wait and counted from the blank before. The
             # timer's count turns round at 16 bits, and so does the difference.
-            def emit_end_lines_store(asm, at, sound)
+            def emit_end_lines_store(asm, at, sound, timer)
               asm.mtc0(:zero, R3000::COP0_STATUS)
-              if sound # from here the pass's end is the game's code to serve (SoundClock)
-                asm.li(:t0, 1)
-                asm.sw(:t0, at.call(SoundClock::ENDING), :gp)
-              end
+              emit_sound_ending(asm, at, timer) if sound
               asm.lui(:t1, Console::PS1Hardware::IO >> 16)
               asm.lw(:t2, at.call(BLANK_LINE), :gp)
               asm.lhu(:t0, Console::PS1Hardware::TIMER1_COUNT & 0xFFFF, :t1)
