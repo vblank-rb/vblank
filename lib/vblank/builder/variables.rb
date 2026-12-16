@@ -91,6 +91,7 @@ module VBlank
         end
         refuse_conflicting_declaration!(name, value, width: width)
         ensure_var(name)
+        @declared_variable_names << name
         @name_vars[name] ||= DSL::NameSet.new("the variable :#{name}") if value.is_a?(Symbol)
         # A build started in a chosen state starts it there instead (Game#starting_with).
         if chosen_start?(name)

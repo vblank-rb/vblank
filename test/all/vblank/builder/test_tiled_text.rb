@@ -276,4 +276,14 @@ class TestTiledText < Minitest::Test
     assert_match(/The number at test_tiled_text\.rb:\d+ is a working-out/, err.message, "it says where, early")
     assert_match(/Then draw `shown`\.\z/, err.message, "and ends on the fix")
   end
+
+  # A name no variable has would be a variable of its own that starts at 0 and that nothing changes,
+  # so the number would show 0 all game.
+  def test_a_live_number_named_for_no_variable_is_refused
+    err = assert_raises(ArgumentError) do
+      hud_program { draw_number :lives, 100, 20, :white, digits: 1 }
+    end
+    assert_match(/no variable named :lives/, err.message)
+    assert_match(/test_tiled_text\.rb:\d+/, err.message, "it says where")
+  end
 end

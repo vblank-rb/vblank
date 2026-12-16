@@ -783,8 +783,25 @@ module VBlank
       # every frame, so it must be a place that holds a number, not a one-off working-out, which
       # has no place of its own to read again. An item's index is worked out again each frame too,
       # so it may read only variables (IR::Unchanging.variables_read): no button, no list.
+      # A name that `draw_number` follows on a tiled screen must be a variable the game made. A name
+      # nothing made is a variable of its own that starts at 0 and nothing changes, so the number
+      # would show 0 for the whole game.
+      def refuse_numbers_followed_with_no_variable!
+        @numbers_followed_by_name.each do |name, where|
+          next if @declared_variable_names.include?(name)
+
+          raise ArgumentError,
+                "#{where ? "#{where}: " : ''}`draw_number :#{name}` follows a variable, and the game has no " \
+                "variable named :#{name}. The number would show 0 all game. To fix this, give the variable " \
+                "the name :#{name}, or draw the number itself, like `draw_number #{name}, ...`."
+        end
+      end
+
       def hud_number_source(value)
-        return value if value.is_a?(Symbol)
+        if value.is_a?(Symbol)
+          @numbers_followed_by_name << [value, Messages::AuthorSource.author_file_and_line]
+          return value
+        end
 
         node = value.node
         return node.name if node.kind == :var_ref

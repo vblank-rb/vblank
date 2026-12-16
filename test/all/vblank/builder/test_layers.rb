@@ -141,6 +141,7 @@ class TestLayers < Minitest::Test
   # a layer has to reach every one of them, not just the first.
   def test_tiled_text_puts_every_glyph_in_the_layer
     prog = stacked_game do
+      var :score, 0
       layer :ui do
         draw_text "HI", 8, 8, :white
         draw_number :score, 8, 20, :white, digits: 2

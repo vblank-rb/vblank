@@ -220,6 +220,8 @@ module VBlank
       @handed_name_writes = []
       @kept_buttons = []
       @variables_with_no_var_line = []
+      @declared_variable_names = Set.new # names a `var` line, or the plain Ruby compiler, made a variable of
+      @numbers_followed_by_name = [] # [name, where] of each tiled draw_number given a name
       @unsaved_variables = Set.new # named `game_variables ..., saved: false` (Builder::SaveData)
       @nil_flag_numbers = {} # the variable the compiler made beside a number that may be nil => that number's name
       @set_each_pass = Set.new # a local of per-frame code, on the plain Ruby compiler (Builder::SaveData)
@@ -804,6 +806,7 @@ module VBlank
       complete_late_scene_names # `call` of a Symbol in a body walked after the scene dispatches
       refuse_loop_gates_unmet! # ...and a game loop walked late picks the scenes it was given gates for
       refuse_scene_without_screen_line! # every scene's body is built by now
+      refuse_numbers_followed_with_no_variable!
       refuse_starts_not_declared! unless starts_checked_by_compiler? # ...and so is every `var` and `list` a start can name
       drop_unwritten_handed_copies # ...and so is every line that gives a handed copy a number
       drop_unneeded_field_copies # ...and every timer's handler and bend that could change a field's number
