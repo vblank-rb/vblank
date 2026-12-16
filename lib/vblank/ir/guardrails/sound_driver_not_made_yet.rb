@@ -47,9 +47,13 @@ module VBlank
           # The consoles whose build has one timer for all it does, by the console's name.
           ONE_TIMER = { gbc: true }.freeze
 
+          # The one console with a sound program of its own, by the console's name: it makes
+          # every habit in a game it plays (see #sound_program_plays?).
+          SUPER_NINTENDO = :snes
+
           def detect(program)
             console = program.described_console
-            return [] if console.name == :snes && sound_program_plays?(program)
+            return [] if console.name == SUPER_NINTENDO && sound_program_plays?(program)
 
             made = MADE.fetch(console.name, [])
             habits(program).except(*made).map do |what, node|
