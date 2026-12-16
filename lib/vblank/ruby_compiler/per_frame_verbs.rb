@@ -2334,13 +2334,17 @@ module VBlank
       # A check of an Array's size that the lines before it have answered is left out
       # (IR::KnownSizes).
       def drop_checks_known_to_pass
-        return unless shortcuts.enabled?(:sizes_in_flow) || shortcuts.enabled?(:floors_of_nonnegatives)
+        return unless %i[sizes_in_flow floors_of_nonnegatives ends_in_order_over_the_run].any? { |name| shortcuts.enabled?(name) }
 
         IR::KnownSizes.drop!(@program, IR::UnneededCopies.names_outside_main_flow(@program),
                              fraction_var: ->(name) { @fraction_vars.key?(name) },
                              prove: ->(&proof) { shortcuts.proved?(:sizes_in_flow, &proof) },
                              prove_floors: ->(&proof) { shortcuts.proved?(:floors_of_nonnegatives, &proof) },
-                             run_ranges: -> { IR::Backends::NumberRanges.new(@program, starts_from_first_sets: true) })
+                             prove_run: ->(&proof) { shortcuts.proved?(:ends_in_order_over_the_run, &proof) },
+                             run_ranges: lambda {
+                               IR::Backends::NumberRanges.new(@program, also_whole: @kept_widths.to_a.map(&:first),
+                                                                         starts_from_first_sets: true)
+                             })
       end
 
       def share_pass_local_slots = (super if shortcuts.enabled?(:copies_dropped))

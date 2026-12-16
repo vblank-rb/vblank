@@ -1006,10 +1006,13 @@ module VBlank
           # Whether a `set` is the variable clamped to its ends (`x = x.clamp(0, 9)`). It is
           # worked as the `clamp` statement is, one call to rt_clamp32 and no more, so the plain
           # line is no bigger than the statement a game could write, and the runtime carries no
-          # second clamp routine for it.
+          # second clamp routine for it. A clamp with an end the whole number range reaches keeps
+          # #held_by_routine's one test.
           def clamps_itself?(node)
             clamped = node.value
-            clamped.is_a?(Node) && clamped.kind == :clamped && clamped.operand.kind == :var_ref && clamped.operand.name == node.var
+            clamped.is_a?(Node) && clamped.kind == :clamped && clamped.operand.kind == :var_ref &&
+              clamped.operand.name == node.var && ClampEnds.floor_tested?(clamped.min) &&
+              ClampEnds.ceiling_tested?(clamped.max)
           end
 
           # Whether a `set` is the variable it sets, worked with a number the game works out by an

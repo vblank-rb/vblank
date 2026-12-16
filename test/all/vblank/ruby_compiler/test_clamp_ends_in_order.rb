@@ -55,6 +55,22 @@ class TestClampEndsInOrder < Minitest::Test
     assert_match(/min argument must be less than or equal to max argument/, error.message)
   end
 
+  # A ceiling kept in a byte wraps: 100 added to 100 is -56, below the floor, so the stop stays.
+  def test_a_ceiling_kept_in_a_byte_that_can_wrap_below_the_floor_keeps_its_stop
+    program = compiled_program do
+      screen :bitmap
+      limit = var :limit, 0, width: :byte
+      x = 0
+      game_loop do
+        x += 3
+        limit += 100 if limit < 150
+        x = x.clamp(0, limit)
+        fill_rect x, 0, 4, 4, :white
+      end
+    end
+    refute_empty ends_stops(program), "the byte wraps to a number below the floor"
+  end
+
   private
 
   def ends_stops(program)

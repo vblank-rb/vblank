@@ -35,7 +35,7 @@ module VBlank
       # fraction (whose scale this does not know).
       # +prove+ is asked, with the test as a block, before a check is left out: it answers the block's answer, or false.
       # +prove_floors+ is asked the same way before a rounded-down divide is written as a plain one, or is nil for none.
-      Context = Data.define(:outside, :fraction_var, :prove, :narrow_lists, :prove_floors, :run_ranges)
+      Context = Data.define(:outside, :fraction_var, :prove, :narrow_lists, :prove_floors, :run_ranges, :prove_run)
 
       # What a statement writes: variables and lists, by name.
       Effects = Data.define(:variables, :lists)
@@ -99,14 +99,14 @@ module VBlank
       # each variable stays in through the whole run), asked at most once. A game's own check of two
       # ends in order, which stops the game where they are not, is left out where those ranges rule
       # its test out, such as a ceiling that only ever holds numbers from the floor up.
-      def drop!(program, outside, fraction_var:, prove:, prove_floors: nil, run_ranges: nil)
+      def drop!(program, outside, fraction_var:, prove:, prove_floors: nil, run_ranges: nil, prove_run: nil)
         return 0 if outside.nil?
 
         # A list of bytes or halves keeps the low bits of what is put in it (and an unsigned half is masked after this pass),
         # so what a line put in one is not what a read finds.
         narrow = program.walk.select { |node| node.kind == :list_new && ![nil, :word].include?(node.width) }.map(&:name)
         context = Context.new(outside: outside, fraction_var: fraction_var, prove: prove, narrow_lists: narrow, prove_floors: prove_floors,
-                                  run_ranges: run_ranges && Memo.new(run_ranges))
+                                  run_ranges: run_ranges && Memo.new(run_ranges), prove_run: prove_run)
         program.children.dup.sum do |routine|
           %i[func loop].include?(routine.kind) ? Pass.new(context).run(routine.children) : 0
         end
@@ -247,7 +247,7 @@ module VBlank
         def if_line(statement, known)
           cond = statement.cond
           if guard?(statement) || (@context.run_ranges && lone_stop?(statement))
-            return drop_guard(statement) if @context.prove.call { (guard?(statement) && truth_of(cond, known) == false) || false_over_the_run?(cond) }
+            return drop_guard(statement) if @context.prove.call { guard?(statement) && truth_of(cond, known) == false } || false_over_the_run?(cond)
 
             refine(known, cond, false)
             return
@@ -277,12 +277,14 @@ module VBlank
         # Is the comparison +cond+ false whatever each variable holds, given the range each stays in
         # through the whole run? Only a plain comparison of two numbers, neither a fraction.
         def false_over_the_run?(cond)
-          return false unless @context.run_ranges && COMPARISONS.include?(cond.op)
+          return false unless @context.run_ranges && @context.prove_run && COMPARISONS.include?(cond.op)
           return false if cond.walk.any? { |node| node.kind == :var_ref && @context.fraction_var.call(node.name) }
 
-          ranges = @context.run_ranges.call
-          sides = [cond.lhs, cond.rhs].map { |side| ranges.range_of_value(side)&.then { |range| [range.begin, range.end] } }
-          compared(cond.op, *sides) == false
+          @context.prove_run.call do
+            ranges = @context.run_ranges.call
+            sides = [cond.lhs, cond.rhs].map { |side| ranges.range_of_value(side)&.then { |range| [range.begin, range.end] } }
+            compared(cond.op, *sides) == false
+          end ? true : false
         end
 
         def drop_guard(statement)

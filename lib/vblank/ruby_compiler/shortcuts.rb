@@ -105,7 +105,10 @@ module VBlank
                   plain: "every divide of a played number keeps the remainder taken off first, so the divide is exact whatever the sign"),
         Entry.new(name: :sizes_in_flow,
                   proves: "the lines before a check that stops the game, in the same routine, set the number it tests or tested it, so the check cannot fail: a push to an Array made empty a few lines up, a last item read after one was, a place under a test (IR::KnownSizes)",
-                  plain: "every push checks that the Array is not full, every read of an end that it is not empty, and every place that it is in the Array")
+                  plain: "every push checks that the Array is not full, every read of an end that it is not empty, and every place that it is in the Array"),
+        Entry.new(name: :ends_in_order_over_the_run,
+                  proves: "a check that stops the game, which no line of the game can make fail because every number its test reads stays in a range, over the whole run, that rules the test out: a clamp whose ceiling only ever holds numbers from its floor up (IR::KnownSizes with IR::Backends::NumberRanges)",
+                  plain: "every clamp of two numbers the game works out keeps its check that the floor is not above the ceiling, and every `raise` under a test keeps its stop")
       ].freeze
 
       # What cannot be turned off, and why: each is part of what a kind of value is, so the compiler cannot
