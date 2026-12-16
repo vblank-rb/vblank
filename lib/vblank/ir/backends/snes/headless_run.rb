@@ -691,6 +691,8 @@ module VBlank
           # LEVELS_BY_PASS), the interpreter's mix at that frame boundary, or as they are now for the
           # moment the run ended. None for a game that plays none.
           def recordings_at(frame)
+            return lane_recordings_at(frame) if sound_program?
+
             recording_places_at(frame).reject { |number, _| number.zero? }
                                       .map { |number, level| [@places.recording_names.fetch(number - 1), level] }
           end
@@ -700,7 +702,6 @@ module VBlank
           # (SNES::Music.recording_voices). Empty for a game that plays no recording.
           def recording_places_at(frame)
             recordings = Runtime::Recordings
-            return lane_recordings_at(frame) if sound_program?
             return [] unless @places.runtime.key?(recordings::PLACES_STATE)
 
             if frame == :end
