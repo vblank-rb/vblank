@@ -393,8 +393,17 @@ module VBlank
         end
         return put_by_draw_order(things, settings, key) if things.any? { |thing| drawn_array_given?(thing) }
 
-        settings = settings.merge(by: game_answer_block(answer_only: :draw_in_order, &settings[:by])) if settings[:by].is_a?(Proc)
+        if settings[:by].is_a?(Proc)
+          refuse_by_that_takes_a_value!(settings[:by])
+          settings = settings.merge(by: game_answer_block(answer_only: :draw_in_order, &settings[:by]))
+        end
         super(*things, **settings, &game_answer_block(answer_only: :draw_in_order, &key))
+      end
+
+      def refuse_by_that_takes_a_value!(by)
+        return if by.arity.zero?
+
+        raise ArgumentError, "draw_in_order was given a by: that takes a value. It must take none: `-> { round }`."
       end
 
       # A block of the game's, handed to any other verb that takes one (BlockTakers), is refused.

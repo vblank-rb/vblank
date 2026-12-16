@@ -440,12 +440,25 @@ module VBlank
       def turn_number_node!(by, turns)
         return nil if by.nil?
 
+        if by.is_a?(Proc) && !by.is_a?(RubyCompiler::WalkedBlock) && !by.arity.zero?
+          raise ArgumentError, "draw_in_order was given a by: that takes a value. It must take none: `-> { round }`."
+        end
+
         unless turns
           raise ArgumentError,
                 "draw_in_order was given by: without take_turns:. The number only says which way round the " \
                 "things take turns. Add take_turns: :first or take_turns: :last, or remove by:."
         end
-        by = by.call if by.is_a?(Proc)
+        if by.is_a?(Proc)
+          mark = statement_mark
+          by = by.call
+          if recorded_since?(mark)
+            raise ArgumentError,
+                  "draw_in_order was given a by: that does more than work out a number. " \
+                  "The number is worked out once, when the order is made. " \
+                  "To fix this, give by: one expression, such as `-> { round / 2 }`."
+          end
+        end
         unless by.is_a?(DSL::Value)
           raise ArgumentError,
                 "draw_in_order was given by: #{by.inspect}. It must be a number of the game's, such as " \

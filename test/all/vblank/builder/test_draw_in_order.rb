@@ -713,25 +713,59 @@ class TestDrawInOrder < Minitest::Test
       green = sprite :block_green, at: [at[0] + 4, at[1]]
       round = var :round, 0
       if by_block
-        draw_in_order(red, green, take_turns: :first) { round }
+        draw_in_order(red, green, take_turns: :first) { round / 2 }
       else
-        draw_in_order red, green, take_turns: :first, by: -> { round }
+        draw_in_order red, green, take_turns: :first, by: -> { round / 2 }
       end
       game_loop { round += 1 }
     end
   end
 
-  def test_taking_turns_by_a_counter_the_game_adds_to_follows_its_parity
+  # +round+ counts up once every pass; the turn follows round / 2, so the same sprite stays in front
+  # for two passes and then the other: not what a plain `take_turns:` (one pass each) does.
+  def test_taking_turns_by_a_counter_the_game_adds_to_follows_its_halves
     [false, true].each do |by_block|
       prog = turns_by_counter_program(by_block: by_block)
-      seen = (1..4).map do |pass|
-        game_player.run(prog, frames: pass + framework_drawing_lag).screen.pixel(*RED_GREEN)
-      end
+      seen = (1..6).map { |pass| game_player.run(prog, frames: pass + framework_drawing_lag).screen.pixel(*RED_GREEN) }
 
-      assert_equal 2, seen.uniq.length, "the front sprite changes as the count does (#{by_block ? 'a block' : 'a lambda'})"
-      assert_equal seen[0], seen[2], "an odd and an odd count are the same way round"
-      assert_equal seen[1], seen[3]
+      # The first pass shows the count before its first step, so the pairs begin on the second.
+      assert_equal [seen[1], seen[3]], [seen[2], seen[4]], "pairs of passes (#{by_block ? 'a block' : 'a lambda'})"
+      refute_equal seen[1], seen[3], "the front sprite changes with the count"
     end
+  end
+
+  def test_a_by_that_does_more_than_work_out_a_number_is_refused
+    block = BLOCK
+    error = assert_raises(ArgumentError) do
+      program do
+        screen :tiled
+        image(:a, "#" => :red) { block }
+        one = sprite :a, at: [0, 0]
+        two = sprite :a, at: [4, 0]
+        round = var :round, 0
+        draw_in_order one, two, take_turns: :first, by: -> { round > 1 ? 1 : 0 }
+        game_loop { round += 1 }
+      end
+    end
+
+    assert_match(/does more than work out a number/, error.message)
+  end
+
+  def test_a_by_that_takes_a_value_is_refused
+    block = BLOCK
+    error = assert_raises(ArgumentError) do
+      program do
+        screen :tiled
+        image(:a, "#" => :red) { block }
+        one = sprite :a, at: [0, 0]
+        two = sprite :a, at: [4, 0]
+        round = var :round, 0
+        draw_in_order one, two, take_turns: :first, by: ->(extra) { round }
+        game_loop { round += 1 }
+      end
+    end
+
+    assert_match(/takes a value/, error.message)
   end
 
   # `round += 1` gives the name a new number and leaves the one `by:` holds, as Ruby does, so the
