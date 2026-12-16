@@ -55,8 +55,8 @@ class TestSoundDriverNotMadeYetGuardrail < Minitest::Test
   end
 
   # The Game Boy Color's build plays the timer's wakes, effects keyed on a tick, ticks that silent
-  # music stops and the cap on effects at once. Its one timer also plays recordings.
-  def test_gbc_makes_the_timer_and_not_beside_what_else_takes_its_timer
+  # music stops and the cap on effects at once, beside recorded sound too.
+  def test_gbc_makes_the_timer_and_its_habits
     assert_empty Check.new.detect(game(:gbc))
     assert_empty Check.new.detect(game(:gbc, starts_on_tick: true))
     assert_empty Check.new.detect(game(:gbc, rows: 30))
@@ -65,7 +65,11 @@ class TestSoundDriverNotMadeYetGuardrail < Minitest::Test
 
     recorded = game(:gbc).tap { |made| made.children << play_sample(:shout) }
 
-    assert_match(/a timer and recorded sound/, messages(recorded).join("\n"))
+    assert_empty Check.new.detect(recorded)
+
+    bent = recorded.tap { |made| made.children << scroll_rows(:water, row: :row, offset: int(1)) }
+
+    assert_match(/recorded sound.*rows scrolled apart/, messages(bent).join("\n"))
   end
 
   # The Super Nintendo's cartridge plays every habit in a game its sound program plays; a game of those habits

@@ -294,13 +294,26 @@ module VBlank
               asm.and_a(h::INT_STAT) # a bent screen's lines go on being drawn
               asm.or_a(h::INT_TIMER)
               asm.load_high(h::IE, :a)
+              hold_wakes_off(asm, memory)
               asm.ei
               asm.ret
               asm.label("rt_timer_let_out")
               asm.di
               asm.load(:a, [memory[HELD_INTERRUPTS]])
               asm.load_high(h::IE, :a)
+              if LineWakes.any?(memory) # the wakes that came due meanwhile
+                asm.xor_a(:a)
+                asm.load([memory[LineWakes::BUSY]], :a)
+                asm.call("rt_wake_check")
+              end
               asm.ret
+            end
+
+            def hold_wakes_off(asm, memory)
+              return unless LineWakes.any?(memory)
+
+              asm.load(:a, 1)
+              asm.load([memory[LineWakes::BUSY]], :a)
             end
 
             # ...around what +block+ emits, in a game that plays a recording: interrupts are off on the

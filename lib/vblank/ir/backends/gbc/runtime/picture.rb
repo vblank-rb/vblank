@@ -1384,6 +1384,17 @@ module VBlank
             # row (rt_hblank_interrupt). Held off, an interrupt is answered as soon as the copy is
             # done, which holds a recording's next sample back by a little. Every caller has
             # interrupts on, so they go back on.
+            # The end of a routine that changed who wants the display's interrupt, in a game whose
+            # sound program wakes on it (Runtime::LineWakes): the line it interrupts at set again. A
+            # wake due now is left for the next interrupt: these run in the blank's copies, which a
+            # wake played here would push into the frame.
+            def emit_wake_rearmed(asm)
+              %i[af bc de hl].each { |pair| asm.push(pair) }
+              asm.call("rt_wake_arm")
+              %i[hl de bc af].each { |pair| asm.pop(pair) }
+              asm.ret
+            end
+
             def emit_oam_dma_held(asm)
               asm.label("rt_oam_dma_held")
               asm.di
@@ -1550,8 +1561,10 @@ module VBlank
               asm.load(:a, :b)
               asm.add_a([:hl])
               asm.load_high(h::SCX, :a)
-              asm.load_high(:a, h::IE)
-              asm.and_a(h::INT_STAT) # on already
+              # On already, which in a game whose wakes keep the display's interrupt on is asked of
+              # the display's own switch.
+              asm.load_high(:a, LineWakes.any?(memory) ? h::STAT : h::IE)
+              asm.and_a(LineWakes.any?(memory) ? STAT_HBLANK : h::INT_STAT)
               asm.ret(:nz)
               asm.load_high(:a, h::IF) # the line interrupt asked for while it was off is not answered
               asm.and_a(~h::INT_STAT & 0xFF)
@@ -1562,12 +1575,22 @@ module VBlank
               asm.load_high(:a, h::IE)
               asm.or_a(h::INT_STAT)
               asm.load_high(h::IE, :a)
-              asm.ret
+              LineWakes.any?(memory) ? emit_wake_rearmed(asm) : asm.ret
               asm.label("rt_bends_first_row_flat")
-              asm.load_high(:a, h::IE)
-              asm.and_a(~h::INT_STAT & 0xFF)
-              asm.load_high(h::IE, :a)
-              asm.ret
+              if LineWakes.any?(memory)
+                asm.load_high(:a, h::STAT)
+                asm.and_a(STAT_HBLANK)
+                asm.ret(:z)
+                asm.load_high(:a, h::STAT)
+                asm.and_a(~STAT_HBLANK & 0xFF)
+                asm.load_high(h::STAT, :a)
+                emit_wake_rearmed(asm)
+              else
+                asm.load_high(:a, h::IE)
+                asm.and_a(~h::INT_STAT & 0xFF)
+                asm.load_high(h::IE, :a)
+                asm.ret
+              end
 
               # The rest of the rows into BENDS, for the line interrupt to read, after the blank's
               # video memory (rt_upload). It keeps ahead of the display: a row is copied many times
@@ -1613,8 +1636,12 @@ module VBlank
               asm.label("rt_hblank_interrupt")
               %i[af de hl].each { |pair| asm.push(pair) }
               covers = memory.reserved?(BAR_COVERS)
-              emit_line_before_bar(asm, memory) if covers
-              emit_next_row_bent(asm, memory, "rt_hblank_interrupt")
+              if LineWakes.any?(memory)
+                emit_line_interrupt_shared(asm, memory)
+              else
+                emit_line_before_bar(asm, memory) if covers
+                emit_next_row_bent(asm, memory, "rt_hblank_interrupt")
+              end
               asm.label("rt_hblank_interrupt_done")
               %i[hl de af].each { |pair| asm.pop(pair) }
               asm.reti
@@ -3384,6 +3411,8 @@ module VBlank
             def emit_bar_covers(asm, memory)
               h = Console::GBCHardware
               covers = memory[BAR_COVERS]
+              return emit_bar_covers_beside_wakes(asm, memory) if LineWakes.any?(memory)
+
               asm.label("rt_bar_covers_first_row")
               asm.load(:a, [covers])
               asm.and_a(:a)
@@ -3432,6 +3461,56 @@ module VBlank
               emit_bar_sprites_switches(asm, memory)
             end
 
+            # The same where the sound program wakes on the display's interrupt too: the line the
+            # bar wants is kept for Runtime::LineWakes, which sets LYC to it or to the next wake's.
+            def emit_bar_covers_beside_wakes(asm, memory)
+              h = Console::GBCHardware
+              covers = memory[BAR_COVERS]
+              line = memory[LineWakes::BAR_LINE]
+              asm.label("rt_bar_covers_first_row")
+              asm.load(:a, [covers])
+              asm.and_a(:a)
+              asm.jump_relative(:z, "rt_bar_covers_none")
+              asm.load(:a, [memory[LCDC_WANTED]])
+              asm.and_a(h::LCDC_WINDOW_ON)
+              asm.jump_relative(:z, "rt_bar_covers_none")
+              asm.load(:a, [memory[BAR]])
+              asm.and_a(:a)
+              asm.call(:z, "rt_bar_hide_sprites") # a bar at the top covers the whole frame
+              asm.load(:a, [memory[BAR]])
+              asm.and_a(:a)
+              asm.jump_relative(:z, "rt_bar_covers_none")
+              asm.load(:b, :a)
+              asm.load(:a, [memory[BENDING]])
+              asm.and_a(:a)
+              asm.jump_relative(:nz, "rt_bar_covers_bent")
+              asm.load(:a, :b)
+              asm.load([line], :a)
+              asm.load_high(:a, h::STAT)
+              asm.and_a(~STAT_HBLANK & 0xFF)
+              asm.or_a(STAT_LINE_MATCH)
+              asm.load_high(h::STAT, :a)
+              asm.load_high(:a, h::IE)
+              asm.or_a(h::INT_STAT)
+              asm.load_high(h::IE, :a)
+              emit_wake_rearmed(asm)
+              asm.label("rt_bar_covers_none")
+              asm.xor_a(:a)
+              asm.load([line], :a)
+              asm.load(:a, [memory[BENDING]])
+              asm.and_a(:a)
+              asm.jump_relative(:nz, "rt_bar_covers_bent")
+              emit_wake_rearmed(asm)
+              asm.label("rt_bar_covers_bent")
+              asm.xor_a(:a)
+              asm.load([line], :a)
+              asm.load_high(:a, h::STAT)
+              asm.or_a(STAT_HBLANK)
+              asm.load_high(h::STAT, :a)
+              emit_wake_rearmed(asm)
+              emit_bar_sprites_switches(asm, memory)
+            end
+
             # rt_bar_hide_sprites and rt_bar_sprites_back (#emit_bar_covers).
             def emit_bar_sprites_switches(asm, memory)
               h = Console::GBCHardware
@@ -3477,6 +3556,115 @@ module VBlank
               asm.call("rt_bar_hide_sprites")
               asm.jump_relative("rt_hblank_interrupt_done")
               asm.label("rt_hblank_interrupt_bent")
+            end
+
+            # The display's interrupt in a game whose sound program wakes on it too
+            # (Runtime::LineWakes): a covering bar's line or a bent row's work, where this is one,
+            # and then the wake, where one can be due.
+            def emit_line_interrupt_shared(asm, memory)
+              h = Console::GBCHardware
+              wakes = LineWakes
+              covers = memory.reserved?(BAR_COVERS)
+              # A bent row first, by the shortest way: its scroll has to be written before the line
+              # ends, and LY is what says which row, so every instruction before the read counts.
+              asm.load_high(:a, h::LY)
+              asm.dec(:a)
+              asm.cp_a(h::SCREEN_HEIGHT - 2)
+              asm.jump_relative(:nc, "rt_hblank_interrupt_other")
+              asm.load(:e, :a)
+              asm.load_high(:a, h::STAT)
+              asm.and_a(STAT_HBLANK)
+              asm.jump_relative(:z, "rt_hblank_interrupt_flat")
+              # Taken late, with the next line begun, LY is that line already, and while the display
+              # is still in it the row to write is LY's own.
+              asm.load_high(:a, h::STAT)
+              asm.bit(1, :a)
+              asm.jump_relative(:z, "rt_hblank_interrupt_in_time")
+              asm.load_high(:a, h::LY)
+              asm.load(:e, :a)
+              asm.jump_relative("rt_hblank_interrupt_known")
+              asm.label("rt_hblank_interrupt_in_time")
+              asm.inc(:e)
+              asm.inc(:e)
+              asm.label("rt_hblank_interrupt_known")
+              emit_bent_line_before_bar(asm, memory, "rt_hblank_interrupt_fast") if covers
+              asm.load(:d, 0)
+              asm.load(:hl, memory[BENDS])
+              asm.add_hl(:de)
+              asm.load(:a, [memory[BEND_BASE]])
+              asm.add_a([:hl])
+              asm.load_high(h::SCX, :a)
+              asm.jump("rt_hblank_interrupt_look")
+              # The first line's end by a short way too. LY reads nought on the frame's last line
+              # as well, which the mode tells apart.
+              asm.label("rt_hblank_interrupt_other")
+              asm.inc(:a)
+              asm.jump_relative(:nz, "rt_hblank_interrupt_rest")
+              asm.load_high(:a, h::STAT)
+              asm.and_a(STAT_MODE)
+              asm.jump_relative(:nz, "rt_hblank_interrupt_rest")
+              asm.load_high(:a, h::STAT)
+              asm.and_a(STAT_HBLANK)
+              asm.jump_relative(:z, "rt_hblank_interrupt_rest")
+              asm.load(:e, 1)
+              asm.jump("rt_hblank_interrupt_known")
+              asm.label("rt_hblank_interrupt_rest")
+              asm.load_high(:a, h::STAT)
+              asm.and_a(STAT_HBLANK)
+              asm.jump_relative(:nz, "rt_hblank_interrupt_bent")
+              asm.label("rt_hblank_interrupt_flat")
+              if covers
+                # From the line before the bar's top to the screen's last: the sprites off, waiting
+                # for that line's end where it is still being drawn.
+                asm.load(:a, [memory[wakes::BAR_LINE]])
+                asm.and_a(:a)
+                asm.jump(:z, "rt_hblank_interrupt_wake")
+                asm.dec(:a)
+                asm.load(:e, :a)
+                asm.load_high(:a, h::LY)
+                asm.cp_a(:e)
+                asm.jump(:c, "rt_hblank_interrupt_wake")
+                asm.cp_a(h::SCREEN_HEIGHT)
+                asm.jump(:nc, "rt_hblank_interrupt_wake")
+                asm.label("rt_hblank_interrupt_wait")
+                asm.load_high(:a, h::LY)
+                asm.cp_a(:e)
+                asm.jump_relative(:nz, "rt_hblank_interrupt_hide")
+                asm.load_high(:a, h::STAT)
+                asm.and_a(STAT_MODE)
+                asm.jump_relative(:nz, "rt_hblank_interrupt_wait")
+                asm.label("rt_hblank_interrupt_hide")
+                asm.call("rt_bar_hide_sprites")
+              end
+              asm.jump("rt_hblank_interrupt_wake")
+              asm.label("rt_hblank_interrupt_bent")
+              # In the blank only its first line has a row to set, the last drawn line's interrupt
+              # come late. LY reads nought on the frame's last line too, which the mode tells apart.
+              # Short, because the row's scroll has to be written before the next line is drawn.
+              asm.load_high(:a, h::LY)
+              asm.and_a(:a)
+              asm.jump_relative(:z, "rt_hblank_interrupt_nought")
+              asm.cp_a(h::SCREEN_HEIGHT + 1)
+              asm.jump(:nc, "rt_hblank_interrupt_wake")
+              asm.jump_relative("rt_hblank_interrupt_next")
+              asm.label("rt_hblank_interrupt_nought")
+              asm.load_high(:a, h::STAT)
+              asm.and_a(STAT_MODE)
+              asm.cp_a(STAT_MODE_BLANK)
+              asm.jump(:z, "rt_hblank_interrupt_wake")
+              asm.label("rt_hblank_interrupt_next")
+              emit_next_row_bent(asm, memory, "rt_hblank_interrupt")
+              asm.label("rt_hblank_interrupt_look")
+              asm.load(:a, [memory[wakes::LOOK_FROM]])
+              asm.load(:e, :a)
+              asm.load_high(:a, h::LY)
+              asm.cp_a(:e)
+              asm.jump(:c, "rt_hblank_interrupt_done")
+              asm.load(:a, [memory[wakes::BUSY]])
+              asm.and_a(:a)
+              asm.jump(:nz, "rt_hblank_interrupt_done")
+              asm.label("rt_hblank_interrupt_wake")
+              asm.call("rt_wake_check")
             end
 
             # In the display's interrupt on a screen with bent rows, inline: the row coming next scrolled by its
