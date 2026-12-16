@@ -111,6 +111,32 @@ class TestPoolLayout < Minitest::Test
     assert_includes steps, :list_set
   end
 
+  # The answer is what a walk of the whole program for each pool gives, in the order the walk
+  # meets the steps, for every pool, asked again and again (the lowering asks once for each
+  # pool, many times a build).
+  def test_the_steps_are_what_a_walk_for_each_pool_finds_in_the_order_it_finds_them
+    game = VBlank.game("POOLSTEPS", consoles: %i[gba]) do
+      screen :bitmap
+      guards = pool :guard, x: 0, hp: 0, capacity: 6, widths: { hp: :byte }
+      shots = pool :shot, y: 0, capacity: 4
+      game_loop do
+        guards.each { |g| g.x += 1 }
+        shots.each { |shot| shot.y += 1 }
+        halt
+      end
+    end
+    program = game.program(console: :gba)
+
+    program.pools.each do |shape|
+      lists = shape.slot_lists.keys
+      walked = program.walk.filter_map do |node|
+        node.kind if node.attrs.values.flatten.any? { |held| held.is_a?(Symbol) && lists.include?(held) }
+      end.uniq
+
+      2.times { assert_equal walked, PoolLayout.steps_on(program, shape), "pool #{shape.name}" }
+    end
+  end
+
   # Every layout a console names beyond :lists is in the list of consoles' own layouts with its
   # reason, and every entry there is one its console names; every layout named has an adapter.
   def test_every_consoles_own_layouts_are_listed_with_their_reason

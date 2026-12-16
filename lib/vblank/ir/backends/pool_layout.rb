@@ -239,10 +239,25 @@ module VBlank
         # adapter's #fits? read them: a layout that cannot fill, copy, sort or save a list kept its
         # way says so there.
         def steps_on(program, shape)
-          lists = shape.slot_lists.keys
-          program.walk.filter_map do |node|
-            node.kind if node.attrs.values.flatten.any? { |held| held.is_a?(Symbol) && lists.include?(held) }
-          end.uniq
+          first_seen = program.cached([:steps_on_lists]) { first_steps_by_symbol(program) }
+          shape.slot_lists.keys.each_with_object({}) do |list, found|
+            first_seen.fetch(list, {}).each { |kind, at| found[kind] = at if !found.key?(kind) || at < found[kind] }
+          end.sort_by(&:last).map(&:first)
+        end
+
+        # For each Symbol some node of +program+ holds, the kinds of node that hold it, each with
+        # where in the walk the first of them is. A lowering asks #steps_on once for each pool,
+        # several times a build, so the walk is made once for the program (Node#cached) and each
+        # pool reads its lists off it.
+        def first_steps_by_symbol(program)
+          found = Hash.new { |held, symbol| held[symbol] = {} }
+          program.walk.each_with_index do |node, at|
+            node.attrs.values.flatten.each do |held|
+              found[held][node.kind] ||= at if held.is_a?(Symbol)
+            end
+          end
+          found.default_proc = nil
+          found
         end
 
         # The variables a walk (IR::WalkShape) leaves its numbers in, which a layout stepping the walk
