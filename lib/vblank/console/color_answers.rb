@@ -296,8 +296,8 @@ module VBlank
         fade_music_in: works,
         fade_music_out: works,
         sound_driver: works("`effects_start: :on_next_tick`, `silent_music_stops_ticks: true`, `effects_at_once:` and a request's " \
-                            "`sent_after_rows:` work. A timer in a game with recorded sound or `frames_since_power_on` is " \
-                            "refused: this build does not make that yet."),
+                            "`sent_after_rows:` work. A timer in a game with recorded sound is refused: this build does " \
+                            "not make that yet."),
         songs: works("a part played on a recording is refused, as `song` says, so a recorded note with " \
                      "`glides: true` is refused too. #{Answers::NOTE_VOICES}"),
         sound_effects: works("see `song` for recordings, so `cuts_own_notes: true` and `note_fade_out:` change nothing. " \

@@ -22,7 +22,7 @@ module VBlank
         # Advance's plays the timer's wakes, effects keyed on a tick, ticks stopped by silent music
         # and requests sent at a row, the DOS
         # one plays the timer's wakes and the cap on effects running at once, the Game Boy Color's
-        # the timer's wakes (in a game with no recorded sound and no `frames_since_power_on`),
+        # the timer's wakes (in a game with no recorded sound),
         # effects keyed on a tick, ticks stopped by silent music and the cap on effects running at
         # once, the PlayStation's all of them, and the Super Nintendo's all of them in a game it
         # plays (#sound_program_plays?).
@@ -37,7 +37,6 @@ module VBlank
           ROWS = "a request with `sent_after_rows:`"
           ROW_PAST_THE_FRAME = "a request with `sent_after_rows:` at a row past the frame's last line"
           TIMER_WITH_RECORDINGS = "a timer and recorded sound (`play_sample`)"
-          TIMER_WITH_POWER_ON_COUNT = "a timer and `frames_since_power_on`"
           THIS_FRAME = "a timer and a request with `this_frame: true`"
 
           # The habits a console's cartridge makes, by the console's name.
@@ -101,9 +100,8 @@ module VBlank
             found[THIS_FRAME] = asked if asked
           end
 
-          # The Color has one timer. Its build runs recorded sound from it, and counts the frames
-          # before the screen is on with it, so a game whose driver has the timer can have neither
-          # yet.
+          # The Color has one timer. Its build plays recorded sound from it, so a game whose driver
+          # has the timer can have none yet.
           def color_timer_habits(program, found)
             return unless found.key?(TIMER) && ONE_TIMER.fetch(program.described_console.name, false)
 
@@ -115,7 +113,6 @@ module VBlank
             found[ROW_PAST_THE_FRAME] = past if past
             recording = program.walk.find { |node| node.kind == :play_sample }
             found[TIMER_WITH_RECORDINGS] = recording if recording
-            found[TIMER_WITH_POWER_ON_COUNT] = found[TIMER] if Frames.counts_from_power_on?(program)
           end
 
           def message(what, console)
