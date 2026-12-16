@@ -142,7 +142,7 @@ module VBlank
             # it has shown since power-on keeps that count (#emit_setting_up_counted), nil for any other.
             def emit(asm, memory, sound: false, tiles: false, shown_by: nil, ticks_paint_ahead: false, crosses: false, count_at: nil)
               at = ->(name) { Runtime.at(memory, name) }
-              emit_interrupt(asm, at, counting: !count_at.nil?, strikes: Strikes.strikes?(memory))
+              emit_interrupt(asm, at, counting: !count_at.nil?, strikes: Strikes.strikes?(memory), sound: sound)
               memory.reserve(SHOW_OWED, 4) if ticks_paint_ahead
               emit_wait(asm, memory, sound, tiles, shown_by, ticks_paint_ahead)
               if ticks_paint_ahead
@@ -151,7 +151,7 @@ module VBlank
               end
               emit_show_pass(asm, at, count_at && count_place(count_at))
               emit_read_buttons(asm, memory, at)
-              emit_stopping(asm, at, tiles, shown_by)
+              emit_stopping(asm, at, tiles, shown_by, sound)
             end
 
             # The interrupt. Every register the handler or the routines it calls may change is kept first,
@@ -165,7 +165,7 @@ module VBlank
             # +counting+ for a game that counts the frames setting up takes, in k1 while it does
             # (Boot#emit_counting_on): the handler only counts until k1 is nought. +strikes+ for a game whose
             # sound effects are struck inside the frame, whose line timer's interrupt is a key due (Strikes).
-            def emit_interrupt(asm, at, counting: false, strikes: false)
+            def emit_interrupt(asm, at, counting: false, strikes: false, sound: false)
               h = Console::PS1Hardware
               saved = at.call(SAVED)
               asm.label("rt_interrupt")
@@ -213,6 +213,7 @@ module VBlank
               asm.lhu(:t0, h::TIMER1_COUNT & 0xFFFF, :t2)
               asm.sw(:t0, at.call(BLANK_LINE), :gp)
               asm.jal("rt_pad_read")
+              asm.jal("rt_sound_blank") if sound # the sound program's wake, after the pads' reading has begun
               asm.label("rt_interrupt_done")
               asm.lw(:t0, saved + (KEPT_REGISTERS.size * 4), :gp)
               asm.lw(:t1, saved + ((KEPT_REGISTERS.size + 1) * 4), :gp)
@@ -286,7 +287,7 @@ module VBlank
               asm.li(:t0, 1)
               asm.sw(:t0, at.call(Paint::FLIP_OWED), :gp) # the page this pass drew is shown
               asm.sw(:t0, at.call(WAITING), :gp)
-              emit_end_lines_store(asm, at)
+              emit_end_lines_store(asm, at, sound)
               asm.jal("rt_show_pass")
               asm.lw(:t0, at.call(HOLD), :gp)
               asm.bne(:t0, :zero, "rt_stopped")
@@ -403,7 +404,7 @@ module VBlank
               end
               asm.li(:t0, 1)
               asm.sw(:t0, at.call(Paint::FLIP_OWED), :gp)
-              emit_end_lines_store(asm, at)
+              emit_end_lines_store(asm, at, sound)
               asm.jal("rt_show_pass")
               asm.lw(:t0, at.call(HOLD), :gp)
               asm.bne(:t0, :zero, "rt_stopped")
@@ -428,8 +429,12 @@ module VBlank
             # with the interrupt held off, so no blank can come between reading the timer and clearing
             # VBLANK: one that did would be missed by the wait and counted from the blank before. The
             # timer's count turns round at 16 bits, and so does the difference.
-            def emit_end_lines_store(asm, at)
+            def emit_end_lines_store(asm, at, sound)
               asm.mtc0(:zero, R3000::COP0_STATUS)
+              if sound # from here the pass's end is the game's code to serve (SoundClock)
+                asm.li(:t0, 1)
+                asm.sw(:t0, at.call(SoundClock::ENDING), :gp)
+              end
               asm.lui(:t1, Console::PS1Hardware::IO >> 16)
               asm.lw(:t2, at.call(BLANK_LINE), :gp)
               asm.lhu(:t0, Console::PS1Hardware::TIMER1_COUNT & 0xFFFF, :t1)
@@ -573,7 +578,7 @@ module VBlank
             # again, in the colours of the fade in force as it stops, with the sprites over it: on one page the
             # page the stopping pass drew on, and on a tear-free screen the other, which the stopping pass never
             # trades for it.
-            def emit_stopping(asm, at, tiles, shown_by)
+            def emit_stopping(asm, at, tiles, shown_by, sound)
               asm.label("rt_halt")
               if tiles
                 asm.jal("rt_tiles_draw")
@@ -583,6 +588,7 @@ module VBlank
               asm.li(:t0, HALTED)
               asm.label("rt_stop_with_state")
               asm.sw(:t0, at.call(STATE), :gp)
+              asm.jal("rt_sound_stopping") if sound
               asm.jal("rt_draw_list_finish") # what the stopping pass drew, drawn before it is shown
               emit_stopping_page_shown(asm, at, shown_by) if shown_by
               asm.sw(:zero, at.call(VBLANK), :gp)

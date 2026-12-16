@@ -94,7 +94,7 @@ module VBlank
               asm.label("sound_memory")
               asm.data_bytes(@sound_memory.bytes.bytes)
               asm.label("sound_memory_end")
-              [asm.section, *(music_section if Sound.songs?(@program)), *(recordings_section if Sound.samples?(@program))]
+              [asm.section, own_sounds_section, *(music_section if Sound.songs?(@program)), *(recordings_section if Sound.samples?(@program))]
             end
 
             # How many sound effects the game has.
@@ -110,6 +110,8 @@ module VBlank
               @music = PS1::Music.new(@program)
               @samples = @program.walk.select { |node| node.kind == :sample }.to_h { |node| [node.name, node] }
               @plays = [] # each play's row of "recording_plays"
+              @own_sound_records = {} # each of the game's own sounds => where its record is in "own_sounds"
+              @own_sound_halves = []
             end
 
             # Reference#exec_play_sample (Reference::Mixer#start): a row of the table for the play — where its
@@ -121,7 +123,7 @@ module VBlank
               back = node.loop ? (info.loop_length.positive? ? info.loop_length : info.length) : 0
               loudness = VBlank::Audio::Sound::MIX_LEVELS.fetch(node.volume, VBlank::Audio::Sound::MIX_LEVELS[:full])
               row = play_row(node.name, frequency, back, loudness, info.envelope, sound_entry_number([:sample, node.name]))
-              runtime_call("rt_recordings_play", [Build.int(row)])
+              runtime_call("rt_recordings_play_unbroken", [Build.int(row)])
             end
 
             public
@@ -176,7 +178,7 @@ module VBlank
             # Reference#exec_stop_sample (Reference::Mixer#stop): the recording's places freed, or every place.
             def emit_stop_sample(node)
               name = node.name ? @samples.keys.index(node.name) : Runtime::Recordings::ALL
-              runtime_call("rt_recordings_stop", [Build.int(name), Build.int(sound_entry_number([:stop_sample]))])
+              runtime_call("rt_recordings_stop_unbroken", [Build.int(name), Build.int(sound_entry_number([:stop_sample]))])
             end
 
             # The voice's pitch for a play read +step+ samples of its recording for each of the mix's, in
@@ -208,82 +210,95 @@ module VBlank
             # Reference#exec_enable_sound: the chip let out at its loudest (rt_sound_on), then the main
             # volume the game named, if it named one (SPUWrites.main_volume_writes).
             def emit_enable_sound(_node)
-              runtime_call("rt_sound_on", [])
-              emit_sound_entry([:enabled, *@program.main_volume])
+              runtime_call("rt_sound_on_unbroken", [])
+              emit_enabled_entry([:enabled, *@program.main_volume])
+            end
+
+            # ...its writes and its log entry, made where the game says it, the interrupt held off.
+            def emit_enabled_entry(entry)
+              @asm.mtc0(:zero, R3000::COP0_STATUS)
+              SPUWrites.for_entry(entry, sound_voicing).each do |write|
+                routine, numbers = Runtime::Sound.call_for(write)
+                runtime_call(routine, numbers.map { |number| Build.int(number) })
+              end
+              runtime_call("rt_sound_log", [Build.int(sound_entry_number(entry))])
+              @asm.li(:t0, Console::PS1Hardware::SR_INTERRUPTS_ON)
+              @asm.mtc0(:t0, R3000::COP0_STATUS)
             end
 
             # Reference#exec_beep: the beep resolved as the interpreter resolves it.
             def emit_beep(node)
               effect = VBlank::Audio::Sound.resolve_effect(node.tone, duty: node.duty, decay: node.decay,
                                                                       volume: node.volume, defined: @defined_sounds)
-              emit_game_sound_on(Reference::Player::BEEP_CHANNEL)
-              emit_sound_entry([:beep, effect])
-            end
-
-            # Reference::Player#game_sound_on: a song's note on +channel+ no longer wobbles, steps or swells.
-            def emit_game_sound_on(channel)
-              return unless Sound.songs?(@program)
-
-              runtime_call("rt_music_stop_wobble", [Build.int(channel)]) if PS1::Music.wobbles?(@program)
-              runtime_call("rt_music_stop_shapes", [Build.int(channel)]) if PS1::Music.steps_shapes?(@program)
-              runtime_call("rt_music_stop_swell", [Build.int(channel)]) if PS1::Music.swells_under_level?(@program)
+              emit_own_sound([:beep, effect], Reference::Player::BEEP_CHANNEL)
             end
 
             # Reference#exec_noise: the hit resolved as the interpreter resolves it.
             def emit_noise(node)
               hit = VBlank::Audio::Sound.resolve_noise(node.preset, pitch: node.pitch, decay: node.decay,
                                                                     volume: node.volume, metallic: node.metallic)
-              emit_sound_entry([:noise, hit])
+              emit_own_sound([:noise, hit], nil)
             end
 
             # Reference#exec_wave's entry.
             def emit_wave(node)
-              emit_game_sound_on(Reference::Player::WAVE_CHANNEL)
-              emit_sound_entry([:wave, { shape: node.shape, frequency: node.frequency, volume: node.volume }])
+              emit_own_sound([:wave, { shape: node.shape, frequency: node.frequency, volume: node.volume }], Reference::Player::WAVE_CHANNEL)
             end
 
-            def emit_stop_wave(_node)
-              emit_game_sound_on(Reference::Player::WAVE_CHANNEL)
-              emit_sound_entry([:stop_wave])
-            end
+            def emit_stop_wave(_node) = emit_own_sound([:stop_wave], Reference::Player::WAVE_CHANNEL)
 
-            # Reference#exec_play_song: the tune named, from the next frame or from here.
+            # Reference#exec_play_song: the tune named, for the pass's end to take up, or played
+            # from here.
             def emit_play_song(node)
-              runtime_call(node.this_frame ? "rt_music_play_now" : "rt_music_play", [Build.int(@music.number(node.name))])
+              runtime_call(node.this_frame ? "rt_music_play_now_here" : "rt_music_play_sent", [Build.int(@music.number(node.name))])
             end
 
-            def emit_stop_music(_node) = runtime_call("rt_music_stop", [])
-            def emit_hold_music(node) = runtime_call(node.held ? "rt_music_hold_tune" : "rt_music_release_tune", [])
+            def emit_stop_music(_node) = runtime_call("rt_music_stop_sent", [])
+            def emit_hold_music(node) = runtime_call(node.held ? "rt_music_hold_tune_sent" : "rt_music_release_tune_sent", [])
 
             # Reference#exec_play_from_list: the song at the place the game works out, of the list.
             def emit_play_from_list(node)
-              routine = node.this_frame ? "rt_music_play_from_list_now" : "rt_music_play_from_list"
+              routine = node.this_frame ? "rt_music_play_from_list_now_here" : "rt_music_play_from_list_sent"
               runtime_call(routine, [node.which, Build.int(@music.list_number(node.name))])
             end
 
             # Reference#exec_play_sound_effect: the effect at the place the game works out, of the list.
             def emit_play_sound_effect(node)
-              runtime_call(node.this_frame ? "rt_sfx_play_now" : "rt_sfx_play", [node.which, Build.int(@music.effect_list_number(node.name))])
+              runtime_call(node.this_frame ? "rt_sfx_play_now_here" : "rt_sfx_play_sent", [node.which, Build.int(@music.effect_list_number(node.name))])
             end
 
             # The voice each kind of the game's own sound plays on, as against a song's or an effect's.
             GAME_SOUND_VOICES = { beep: SPUWrites::BEEP_VOICE, noise: SPUWrites::NOISE_VOICE,
                                   wave: SPUWrites::WAVE_VOICE, stop_wave: SPUWrites::WAVE_VOICE }.freeze
 
-            # Whether the game's sound effects are struck inside the frame (Runtime::Strikes).
-            def strikes_in_frame? = !IR::Tunes.effect_clock_step(@program, @program.described_console).nil?
+            # The game's own sound, +entry+ on +channel+ (nil for one that takes no voice from a
+            # song's note): asked for here, and played at the pass's end by rt_own_sound from its
+            # record.
+            def emit_own_sound(entry, channel)
+              runtime_call("rt_own_sound_sent", [Build.int(own_sound_record(entry, channel))])
+            end
 
-            # +entry+'s writes, then its number into the program's sound log. The game's own sound, in a game
-            # that strikes its effects inside the frame, first drops what the list still holds for its voice
-            # (Runtime::Strikes#emit_drop).
-            def emit_sound_entry(entry)
-              voice = GAME_SOUND_VOICES[entry.first]
-              runtime_call("rt_strikes_drop", [Build.int(voice)]) if voice && strikes_in_frame?
-              SPUWrites.for_entry(entry, sound_voicing).each do |write|
-                routine, numbers = Runtime::Sound.call_for(write)
-                runtime_call(routine, numbers.map { |number| Build.int(number) })
+            # Where +entry+'s record is in "own_sounds", in bytes, the same one for a sound asked
+            # for twice. A record is halfwords: the entry's number in the sound log, the channel,
+            # the voice (for a game that strikes its effects inside the frame,
+            # Runtime::Strikes#emit_drop), how many writes there are, and each write as
+            # Runtime::Sound.command_for gives it.
+            def own_sound_record(entry, channel)
+              @own_sound_records[entry] ||= begin
+                writes = SPUWrites.for_entry(entry, sound_voicing).map { |write| Runtime::Sound.command_for(write) }
+                record = [sound_entry_number(entry), channel || 0, GAME_SOUND_VOICES.fetch(entry.first), writes.size, *writes.flatten]
+                at = @own_sound_halves.size * 2
+                @own_sound_halves.concat(record.map { |half| half & 0xFFFF })
+                at
               end
-              runtime_call("rt_sound_log", [Build.int(sound_entry_number(entry))])
+            end
+
+            def own_sounds_section
+              asm = R3000.new("own sounds", holds: TABLES_HOLDING)
+              asm.label("own_sounds")
+              asm.data_halves(@own_sound_halves.empty? ? [0] : @own_sound_halves)
+              asm.align
+              asm.section
             end
 
             # The number the program's sound log keeps +entry+ as, the next one the first time.
