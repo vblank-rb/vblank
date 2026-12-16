@@ -294,6 +294,41 @@ class TestPS1SoundDriverTimer < Minitest::Test
     refute_empty notes
   end
 
+  # A song named behind an effect on the same pass, so it is not the first request waiting when
+  # the pass's end is read.
+  private def song_behind_an_effect_game
+    chime = Game.chime
+    tune = Game.tune
+    proc do
+      enable_sound
+      sound_driver interrupts_per_second: SoundMomentsGame::WAKES
+      sfx = sound_effects :sfx, { chime: chime }
+      music = songs :music, [tune]
+      count = var(:count, 0)
+      game_loop do
+        if count == 12
+          sfx.play :chime
+          sfx.play :chime
+          music.play 0
+        end
+        count.store! count + 1
+        wait_vblank
+      end
+    end
+  end
+
+  def test_a_song_named_behind_other_requests_of_its_pass_is_the_one_read_back
+    interpreter = []
+    run = []
+    (10..19).each do |frames|
+      interpreter << [frames, Reference.new.run(program_of(&song_behind_an_effect_game), frames: frames).music_playing]
+      headless = VBlank::IR::Backends::PS1::HeadlessRun.new.run(program_of(&song_behind_an_effect_game), frames: frames)
+      run << [frames, headless.music_playing]
+    end
+
+    assert_equal interpreter, run
+  end
+
   private def this_frame_game
     tune = Game.tune
     proc do
