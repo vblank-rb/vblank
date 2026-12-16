@@ -281,6 +281,15 @@ module VBlank
               asm.load(:a, [:hl]) # ASKED
               asm.and_a(:a)
               asm.jump_relative(:z, "rt_sfx_frame_sounding")
+              if DriverTimer.any?(memory)
+                asm.call("rt_timer_may_start")
+                asm.jump_relative(:nz, "rt_sfx_frame_starts")
+                asm.call("rt_sfx_state_now")
+                asm.jump_relative("rt_sfx_frame_sounding")
+                asm.label("rt_sfx_frame_starts")
+                asm.call("rt_sfx_state_now")
+                asm.xor_a(:a)
+              end
               asm.xor_a(:a)
               asm.load([:hli], :a)
               asm.inc(:hl)
@@ -292,6 +301,11 @@ module VBlank
               asm.label("rt_sfx_started")
               asm.jump("rt_sfx_frame_play")
               asm.label("rt_sfx_frame_sounding")
+              if DriverTimer.any?(memory)
+                asm.load(:a, [memory[DriverTimer::EFFECT_TICK]])
+                asm.and_a(:a)
+                asm.ret(:z)
+              end
               asm.inc(:hl)
               asm.inc(:hl)
               Effects.emit_left_while_starting(asm, memory, "rt_sfx_frame_ticking") if memory.reserved?(Music::EFFECTS_STARTING)
@@ -501,6 +515,14 @@ module VBlank
             # frame's interrupt held off. rt_sfx_decide sees to the effect's group and, unless it
             # is not to be played, answers with no carry and the effect marked asked for.
             def emit_ask(asm, memory)
+              DriverTimer.any?(memory) ? emit_timer_ask(asm, memory) : emit_blank_ask(asm, memory)
+
+              emit_decide(asm, memory)
+              emit_wake(asm, memory)
+              emit_start_here(asm, memory)
+            end
+
+            def emit_blank_ask(asm, memory)
               asm.label("rt_sfx_ask")
               asm.di
               asm.call("rt_sfx_decide")
@@ -514,10 +536,33 @@ module VBlank
               asm.label("rt_sfx_now_starts")
               Clips.emit_timer_let_in_around(asm, memory) { asm.call("rt_sfx_start_here") }
               asm.reti
+            end
 
-              emit_decide(asm, memory)
-              emit_wake(asm, memory)
-              emit_start_here(asm, memory)
+            # ...and on a driver's timer: the asking goes on the program's list, and a wake decides
+            # it (rt_sfx_ask_apply, the effect in E). One asked for `this_frame: true` has the whole
+            # list acted on first, and starts whether or not this is a tick.
+            def emit_timer_ask(asm, memory)
+              asm.label("rt_sfx_ask")
+              asm.load(:c, :a)
+              asm.load(:b, DriverTimer::EFFECT)
+              asm.di
+              asm.call("rt_timer_send")
+              asm.reti
+
+              asm.label("rt_sfx_now")
+              asm.load(:c, :a)
+              asm.load(:b, DriverTimer::EFFECT)
+              asm.di
+              asm.call("rt_timer_send")
+              asm.call("rt_timer_drain_all")
+              asm.load(:a, 1)
+              asm.load([memory[DriverTimer::EFFECT_TICK]], :a)
+              asm.call("rt_sfx_start_here")
+              asm.reti
+
+              asm.label("rt_sfx_ask_apply")
+              asm.load(:a, :e)
+              asm.jump("rt_sfx_decide")
             end
 
             # The one of its group sounding is asked for or running, so it is awake: the walk is over

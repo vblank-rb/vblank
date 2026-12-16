@@ -60,10 +60,46 @@ module VBlank
               effects.each do |effect|
                 emit_frame(asm, memory, effect, bytes)
                 emit_finish(asm, memory, effect)
-                emit_ask(asm, memory, effect, effects, now: false)
-                emit_ask(asm, memory, effect, effects, now: true, by_rank: by_rank)
+                if DriverTimer.any?(memory)
+                  emit_ask(asm, memory, effect, effects, now: false, applied: true)
+                else
+                  emit_ask(asm, memory, effect, effects, now: false)
+                  emit_ask(asm, memory, effect, effects, now: true, by_rank: by_rank)
+                end
               end
               emit_note(asm, memory, slides, pans)
+              emit_timer_asks(asm, memory, effects) if DriverTimer.any?(memory)
+            end
+
+            # On a driver's timer the game's asking goes on the program's list, and rt_sfx_ask_apply
+            # is what a wake does with one, its number in E (Music#emit_timer_game_side). One asked
+            # for `this_frame: true` has the whole list acted on first, and starts whether or not
+            # this is a tick.
+            def emit_timer_asks(asm, memory, effects)
+              effects.each do |effect|
+                n = effect.number
+                %w[ask now].each do |word|
+                  asm.label("rt_sfx_#{word}_#{n}")
+                  asm.load(:c, n)
+                  asm.load(:b, DriverTimer::EFFECT)
+                  asm.di
+                  asm.call("rt_timer_send")
+                  if word == "now"
+                    asm.call("rt_timer_drain_all")
+                    asm.load(:a, 1)
+                    asm.load([memory[DriverTimer::EFFECT_TICK]], :a)
+                    emit_start_here(asm, memory, effect, effects.sort_by { |other| -other.rank })
+                  end
+                  asm.reti
+                end
+              end
+              asm.label("rt_sfx_ask_apply")
+              effects.each do |effect|
+                asm.load(:a, :e)
+                asm.cp_a(effect.number)
+                asm.jump(:z, "rt_sfx_ask_apply_#{effect.number}")
+              end
+              asm.ret
             end
 
             # rt_claim: may a note of rank C sound on the part's voice ([PART])? Carry set when a
@@ -201,6 +237,7 @@ module VBlank
               at = memory[effect_state_place(effect)]
               frame = at + FRAME
               timed = memory.reserved?(Music::EFFECTS_STARTING)
+              on_timer = DriverTimer.any?(memory)
               asm.label("rt_sfx_frame_#{n}")
               asm.load(:a, [at + STOPPING])
               asm.and_a(:a)
@@ -212,6 +249,10 @@ module VBlank
               asm.load(:a, [at + ASKED])
               asm.and_a(:a)
               asm.jump(:z, "rt_sfx_#{n}_sounding")
+              if on_timer
+                asm.call("rt_timer_may_start")
+                asm.jump(:z, "rt_sfx_#{n}_sounding")
+              end
               asm.xor_a(:a)
               asm.load([at + ASKED], :a)
               asm.load(:hl, at + RUNNING)
@@ -222,6 +263,11 @@ module VBlank
               asm.label("rt_sfx_started_#{n}")
               asm.jump("rt_sfx_#{n}_play")
               asm.label("rt_sfx_#{n}_sounding")
+              if on_timer
+                asm.load(:a, [memory[DriverTimer::EFFECT_TICK]])
+                asm.and_a(:a)
+                asm.ret(:z)
+              end
               if timed
                 asm.load(:hl, at + RUNNING)
                 Effects.emit_left_while_starting(asm, memory, "rt_sfx_#{n}_ticking")
@@ -356,12 +402,16 @@ module VBlank
             #
             # rt_sfx_now_N: the same, and N takes its first frame here (`this_frame: true`), with
             # every effect of a group waiting to be cut off cut off here too, in rank order.
-            def emit_ask(asm, memory, effect, effects, now:, by_rank: [])
+            def emit_ask(asm, memory, effect, effects, now:, by_rank: [], applied: false)
               n = effect.number
-              name = now ? "rt_sfx_now_#{n}" : "rt_sfx_ask_#{n}"
+              name = if applied
+                       "rt_sfx_ask_apply_#{n}"
+                     else
+                       now ? "rt_sfx_now_#{n}" : "rt_sfx_ask_#{n}"
+                     end
               asked = "#{name}_asked"
               asm.label(name)
-              asm.di
+              asm.di unless applied
               if effect.group
                 group = effects.select { |other| other.group == effect.group }
                 group.each do |other|
@@ -381,7 +431,7 @@ module VBlank
                 group.each do |other|
                   asm.label("#{name}_current_#{other.number}")
                   if effect.priority < other.priority
-                    asm.reti
+                    applied ? asm.ret : asm.reti
                     next
                   end
 
@@ -398,7 +448,7 @@ module VBlank
               asm.load(:a, 1)
               asm.load([at + ASKED], :a)
               Clips.emit_timer_let_in_around(asm, memory) { emit_start_here(asm, memory, effect, by_rank) } if now
-              asm.reti
+              applied ? asm.ret : asm.reti
             end
 
             # Reference::Player#start_effect_here: every effect in rank order, the one asked for

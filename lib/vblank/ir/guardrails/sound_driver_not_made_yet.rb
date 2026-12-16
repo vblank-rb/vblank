@@ -19,17 +19,24 @@ module VBlank
         # Reference::SoundProgram), and so do the C, JavaScript and Ruby runtimes, which play a game as any
         # console. So this is a check only a build that makes a cartridge runs (Guardrails::CARTRIDGE_CHECKS),
         # and each console's cartridge is let through once its own sound program is made: the DOS
-        # one plays the timer's wakes and the cap on effects running at once, and the Super
-        # Nintendo's plays all of them in a game it plays (#sound_program_plays?).
+        # one plays the timer's wakes and the cap on effects running at once, the Game Boy Color's
+        # the timer's wakes (in a game with no recorded sound and no `frames_since_power_on`),
+        # effects keyed on a tick and ticks stopped by silent music, and the Super Nintendo's all of
+        # them in a game it plays (#sound_program_plays?).
         class SoundDriverNotMadeYet
           NAME = :sound_driver_not_made_yet
           PLAIN_NAME = "a sound driver's habit that the console's build does not make yet"
 
           TIMER = "a timer (`interrupts_per_second:`)"
+          EFFECTS_ON_NEXT_TICK = "`effects_start: :on_next_tick`"
+          SILENT_MUSIC_STOPS_TICKS = "`silent_music_stops_ticks: true`"
           EFFECTS_AT_ONCE = "`effects_at_once:`"
+          TIMER_WITH_RECORDINGS = "a timer and recorded sound (`play_sample`)"
+          TIMER_WITH_POWER_ON_COUNT = "a timer and `frames_since_power_on`"
 
           # The habits a console's cartridge makes, by the console's name.
-          MADE = { dos: [TIMER, EFFECTS_AT_ONCE].freeze }.freeze
+          MADE = { dos: [TIMER, EFFECTS_AT_ONCE].freeze,
+                   gbc: [TIMER, EFFECTS_ON_NEXT_TICK, SILENT_MUSIC_STOPS_TICKS].freeze }.freeze
 
           def detect(program)
             console = program.described_console
@@ -56,14 +63,26 @@ module VBlank
             program.walk.each do |node|
               if node.kind == :song
                 found[TIMER] ||= node if node.interrupt_rate
-                found["`effects_start: :on_next_tick`"] ||= node if node.starts_on_tick
-                found["`silent_music_stops_ticks: true`"] ||= node if node.silent_music_stops_ticks
+                found[EFFECTS_ON_NEXT_TICK] ||= node if node.starts_on_tick
+                found[SILENT_MUSIC_STOPS_TICKS] ||= node if node.silent_music_stops_ticks
                 found[EFFECTS_AT_ONCE] ||= node if node.effects_at_once
               elsif Tunes::ROW_REQUESTS.include?(node.kind) && node.sent_after_rows
                 found["a request with `sent_after_rows:`"] ||= node
               end
             end
+            color_timer_habits(program, found)
             found
+          end
+
+          # The Color has one timer. Its build runs recorded sound from it, and counts the frames
+          # before the screen is on with it, so a game whose driver has the timer can have neither
+          # yet.
+          def color_timer_habits(program, found)
+            return unless found.key?(TIMER) && program.described_console.name == :gbc
+
+            recording = program.walk.find { |node| node.kind == :play_sample }
+            found[TIMER_WITH_RECORDINGS] = recording if recording
+            found[TIMER_WITH_POWER_ON_COUNT] = found[TIMER] if Frames.counts_from_power_on?(program)
           end
 
           def message(what, console)

@@ -239,6 +239,7 @@ module VBlank
               asm.call("rt_pad_read")
               asm.load(:hl, memory[FRAMES])
               asm.call("rt_increment32")
+              asm.call("rt_timer_start_unless_on") if DriverTimer.any?(memory)
               asm.load(:a, 1)
               asm.load_high(vblank, :a)
               if clips || Strikes.any?(memory) # the timer's interrupt goes on: its samples, or the strikes
@@ -270,6 +271,7 @@ module VBlank
               asm.call("rt_frame_begins_unless_last")
               asm.call("rt_tint_owed") # the colours the pass changed, walked once (Picture#emit_tint)
               asm.call("rt_paint_scan")
+              asm.call("rt_timer_publish") if DriverTimer.any?(memory)
               if songs
                 emit_wait_with_songs(asm, memory, count_at)
               else
@@ -333,6 +335,7 @@ module VBlank
               asm.call("rt_read_buttons")
               asm.xor_a(:a)
               asm.load([memory[WAITING]], :a)
+              asm.jump("rt_timer_run_waiting") if DriverTimer.any?(memory)
               asm.ret
 
               # Sleeping until the blank. The processor sleeps until any interrupt, so it sleeps again

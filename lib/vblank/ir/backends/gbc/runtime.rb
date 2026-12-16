@@ -14,6 +14,7 @@ require_relative "runtime/music"
 require_relative "runtime/effects"
 require_relative "runtime/effect_table"
 require_relative "runtime/strikes" # sound effects on a timer, written to the chip as each tick comes
+require_relative "runtime/driver_timer" # The sound program on a sound driver's timer
 require_relative "runtime/clips"
 require_relative "runtime/rumble"
 require_relative "runtime/kept_sprites"
@@ -60,11 +61,13 @@ module VBlank
                       shapes: false, swells: false, noise_swells: false, banked_songs: false, clips: false, clip_laps: false, dark: false,
                       rumble: false, kept_sprites: false, holds_music: false, effect_table: false, cells_shown_now: false,
                       bar_covers: false, tile_loads: false, song_entries_in_banks: false, tune_plays_once: false, effect_clock_step: nil,
-                      effect_tempo_step: nil, effect_tempo_now: false, walks_colors: false, grids_kept: false, shadow_map: false, sets_cells: false)
+                      effect_tempo_step: nil, effect_tempo_now: false, driver_timer: false, walks_colors: false, grids_kept: false, shadow_map: false,
+                      sets_cells: false)
             # Must be first: the walk's tables share a page, and the first place there is fits them whole.
             Picture.reserve_walk_tables(memory) if walks_colors
             SpriteTileLoads.reserve(memory) if tile_loads
             Clips.reserve(memory, laps: clip_laps) if clips
+            DriverTimer.reserve(memory) if driver_timer
             Rumble.reserve(memory) if rumble
             KeptSprites.reserve(memory) if kept_sprites
             Frame.reserve(memory, together: together, dark: dark)
@@ -130,7 +133,8 @@ module VBlank
             # recording writes down every bank put in view, for the timer to put back (Runtime::Clips).
             noted = memory[Music::BANK_NOTED] if Music.banked?(memory)
             shown = memory[Clips::SHOWN] if Clips.any?(memory)
-            asm = SM83.new("runtime", home: :fixed, bank_noted_at: noted, bank_shown_at: shown)
+            timer_shown = memory[DriverTimer::SHOWN] if DriverTimer.any?(memory)
+            asm = SM83.new("runtime", home: :fixed, bank_noted_at: noted, bank_shown_at: shown || timer_shown)
             Boot.emit(asm, main: "rt_main", clips: !shown.nil?, backdrop: art.backdrop_at_power_on, memory: memory)
             Boot.emit_display_off(asm)
             Boot.emit_clear(asm)
@@ -159,7 +163,7 @@ module VBlank
                                     slides: music&.slides? || false, pans: music&.pans? || false,
                                     carries: music&.carries? || false, clock_step: music&.effect_clock_step,
                                     tempo_step: music&.effect_tempo_step, count_at_song_start: music&.effect_count_at_song_start,
-                                    on_tune_tempo: !music&.tune_tempo_steps.nil?)
+                                    on_tune_tempo: !music&.tune_tempo_steps.nil?, timer: music&.driver_timer)
             Strikes.emit(asm, memory, music.effect_clock_step) if Strikes.any?(memory)
             Saving.emit(asm, memory) if saves
             Clips.emit(asm, memory, counts: clips.timer_counts, entry_bytes: clips.entry_bytes, lines: clips.rows_bent?) if shown
@@ -169,7 +173,8 @@ module VBlank
             emit_start(asm)
             emit_main(asm, main)
             emit_frame_begins(asm, frame_begins)
-            [*Boot.vector_sections(clips: !shown.nil?, dark: Frame.dark?(memory), strikes: Strikes.any?(memory)), asm.section, *Paint.table_sections(maps: art.square_maps)]
+            [*Boot.vector_sections(clips: !shown.nil?, dark: Frame.dark?(memory), strikes: Strikes.any?(memory),
+                                   timer: DriverTimer.any?(memory)), asm.section, *Paint.table_sections(maps: art.square_maps)]
           end
 
           # What a game needs before its first line: its variables that do not start at nought,

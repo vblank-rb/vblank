@@ -72,7 +72,12 @@ module VBlank
       # The frame whose blank stamps a plain request of the pass from blank +started+ to blank +ended+:
       # +ended+ where the console's build hands such requests over as the pass ends
       # (Console::Description#sound_requests_wait_for_pass_end), and the pass's first blank elsewhere.
-      def plain_stamp_frame(started, ended) = @console.sound_requests_wait_for_pass_end ? ended : started + 1
+      def plain_stamp_frame(started, ended) = waits_for_pass_end? ? ended : started + 1
+
+      # Whether a plain request is handed over as its pass ends, on this clock.
+      def waits_for_pass_end?
+        @console.sound_requests_wait_for_pass_end || (timer? && @console.timer_requests_wait_for_pass_end)
+      end
 
       # +rows+ screen lines after the blank that starts frame +frame+.
       def row(frame, rows)

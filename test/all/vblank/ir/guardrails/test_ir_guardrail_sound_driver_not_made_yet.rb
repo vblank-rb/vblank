@@ -24,7 +24,7 @@ class TestSoundDriverNotMadeYetGuardrail < Minitest::Test
   private def messages(program) = Check.new.detect(program).map(&:message)
 
   def test_sound_on_the_drivers_timer_is_refused_where_the_cartridge_does_not_make_it
-    %i[gba gbc genesis ps1].each do |console|
+    %i[gba genesis ps1].each do |console|
       findings = Check.new.detect(game(console))
 
       assert_equal 1, findings.length, console
@@ -40,6 +40,19 @@ class TestSoundDriverNotMadeYetGuardrail < Minitest::Test
     assert_empty Check.new.detect(game(:dos, per_wake: 2))
     assert_match(/on_next_tick/, messages(game(:dos, starts_on_tick: true)).join("\n"))
     assert_match(/sent_after_rows/, messages(game(:dos, rows: 30)).join("\n"))
+  end
+
+  # The Game Boy Color's build plays the timer's wakes, effects keyed on a tick and ticks that
+  # silent music stops. Its one timer also plays recordings and counts the frames before the screen
+  # is on.
+  def test_gbc_makes_the_timer_and_not_beside_what_else_takes_its_timer
+    assert_empty Check.new.detect(game(:gbc))
+    assert_empty Check.new.detect(game(:gbc, starts_on_tick: true))
+    assert_match(/sent_after_rows/, messages(game(:gbc, rows: 30)).join("\n"))
+
+    recorded = game(:gbc).tap { |made| made.children << play_sample(:shout) }
+
+    assert_match(/a timer and recorded sound/, messages(recorded).join("\n"))
   end
 
   # The Super Nintendo's cartridge plays every habit in a game its sound program plays; a game of those habits
