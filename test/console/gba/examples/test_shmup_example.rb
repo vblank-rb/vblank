@@ -73,7 +73,6 @@ class TestShmupExample < Minitest::Test
      (high - 6..high).any? { |x| screen.pixel(x, BOSS_ROW) == MAGENTA }]
   end
 
-
   # Each file's part draws while playing: the ship, the HUD, and the enemies all appear.
   def test_every_part_renders_on_the_interpreter
     s = game_player.run(Shmup.program, frames: RENDER).screen
@@ -98,7 +97,7 @@ class TestShmupExample < Minitest::Test
   # tiles it loads, so it is tested by its box.)
   def test_parts_collaborate_across_files
     i = game_player.run(Shmup.program, frames: MOVE)
-    assert_operator i[:lives], :<, 3, "an enemy reached the ship — enemies.rb called hud.hit"
+    assert_operator i[:hud_lives], :<, 3, "an enemy reached the ship — enemies.rb called hud.hit"
   end
 
   # --- a ship just lost cannot be hit, and glows warm while it cannot ---
@@ -109,7 +108,7 @@ class TestShmupExample < Minitest::Test
   private def ship_hull_by_frame(frames)
     seen = []
     i = game_player
-    i.each_vblank { |_f| seen << [i[:lives], i.screen.pixel(119, 146)] } # the hull, not the cockpit
+    i.each_vblank { |_f| seen << [i[:hud_lives], i.screen.pixel(119, 146)] } # the hull, not the cockpit
     i.run(Shmup.program, frames: frames)
     seen
   end
@@ -142,7 +141,7 @@ class TestShmupExample < Minitest::Test
     i = game_player.input_each_frame { |f| (f % 20).zero? ? [:a] : [] }
     i.each_vblank do |_f|
       # Past the frame the shot landed on, which is drawn before the boss's pass has glowed.
-      next unless i[:boss_flash].between?(1, Shmup::Boss::HURT - 2) && i[:boss_hits].positive?
+      next unless i[:build_boss_flash].between?(1, Shmup::Boss::HURT - 2) && i[:build_boss_hits].positive?
 
       warm = (0...160).sum { |y| (0...240).count { |x| WARM.include?(i.screen.pixel(x, y)) } }
       hurt << [magenta_span(i.screen), warm]
@@ -168,7 +167,7 @@ class TestShmupExample < Minitest::Test
   def test_losing_every_ship_shows_the_game_over_screen
     i = game_player.run(Shmup.program, frames: TO_GAME_OVER)
     assert_equal GAME_OVER, i[:flow_state], "the last ship lost switched to the game-over scene"
-    assert_equal 0, i[:lives]
+    assert_equal 0, i[:hud_lives]
 
     s = i.screen
     assert red_in?(s, 88, 64, 66, 18), "the GAME OVER banner shows on the game-over screen"
@@ -202,7 +201,7 @@ class TestShmupExample < Minitest::Test
     i = game_player.input_each_frame { |f| (f % 40).zero? && !f.zero? ? [:start] : [] }
     i.each_vblank do |_f|
       saw_game_over = true if i[:flow_state] == GAME_OVER
-      restored = true if saw_game_over && i[:lives] == 3 # ships back to full after game over
+      restored = true if saw_game_over && i[:hud_lives] == 3 # ships back to full after game over
     end
     i.run(Shmup.program, frames: TO_GAME_OVER)
     assert saw_game_over, "the game reached the game-over screen"
@@ -259,10 +258,10 @@ class TestShmupExample < Minitest::Test
     score = 0
     i = game_player.input_each_frame { |f| (f % 20).zero? ? [:a] : [] }
     i.each_vblank do |_f|
-      arrived = true if i[:boss_hits] == Shmup::Boss::HITS
-      worn_down = true if arrived && i[:boss_hits].zero?
-      bonus_paid = true if (i[:score] - score) >= Shmup::Boss::BONUS
-      score = i[:score]
+      arrived = true if i[:build_boss_hits] == Shmup::Boss::HITS
+      worn_down = true if arrived && i[:build_boss_hits].zero?
+      bonus_paid = true if (i[:hud_score] - score) >= Shmup::Boss::BONUS
+      score = i[:hud_score]
     end
     i.run(Shmup.program, frames: BOSS_KILLED_BY)
 

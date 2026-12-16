@@ -113,14 +113,14 @@ module Shmup
 
       # Which of the five phases below the boss is in, by number; `update` calls that phase's routine,
       # exactly one per frame.
-      @phase = build.var(:boss_phase, AWAY)
-      @hits  = build.var(:boss_hits, 0)
-      @drift = build.var(:boss_drift, -SWEEP)
-      @fuse  = build.var(:boss_fuse, FUSE)
-      @flash = build.var(:boss_flash, 0)
-      @rammed = build.var(:boss_rammed, false) # so one swoop through the ship costs one life
-      @due = build.var(:boss_due, WAVE) # frames until the next one turns up
-      @blocks = build.var(:boss_blocks, 1) # how big the picture's blocks are, 1 being as drawn
+      @phase = AWAY
+      @hits  = 0
+      @drift = -SWEEP
+      @fuse  = FUSE
+      @flash = 0
+      @rammed = false # so one swoop through the ship costs one life
+      @due = WAVE # frames until the next one turns up
+      @blocks = 1 # how big the picture's blocks are, 1 being as drawn
 
       # THE KILL SHAKES THE PICTURE APART. `pixelate` shows the screen in flat blocks of a size
       # the game says, and the console does that as it draws, so nothing is repainted. It reaches

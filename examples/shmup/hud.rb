@@ -17,16 +17,16 @@ module Shmup
 
     def initialize(build)
       @build = build
-      @score = build.var(:score, 0)
-      @lives = build.var(:lives, START_LIVES)
+      @score = 0
+      @lives = START_LIVES
       # The score pair starts at the left margin and its figures hang one gap off the
       # end of the word, so rewording a label moves its number with it. The ships pair
       # is the same thing flush against the other edge: the figure takes the last
       # column, and the word is pushed up against the gap in front of it. No column
       # here is a number counted by eye.
       build.draw_text   "SCORE", MARGIN, ROW, :white
-      build.draw_number :score, MARGIN + build.text_width("SCORE") + GAP, ROW, :yellow, digits: 4
-      build.draw_number :lives, :right, ROW, :yellow, digits: 1, within: 0...(SCREEN_W - MARGIN)
+      build.draw_number :hud_score, MARGIN + build.text_width("SCORE") + GAP, ROW, :yellow, digits: 4
+      build.draw_number :hud_lives, :right, ROW, :yellow, digits: 1, within: 0...(SCREEN_W - MARGIN)
       build.draw_text   "SHIPS", :right, ROW, :white,
                         within: 0...(SCREEN_W - MARGIN - build.text_width("0") - GAP)
     end

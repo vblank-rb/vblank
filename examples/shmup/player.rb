@@ -4,7 +4,7 @@
 #
 # It's a plain Ruby object. The only thing that makes it "part of the game" is that it
 # takes the build (what VBlank.build hands your block as `self`) and calls the DSL
-# verbs on it — build.sprite, build.held, build.var — the same verbs you'd write at the
+# verbs on it — build.sprite and build.held, the same verbs you'd write at the
 # top level, just spelled `build.` here because inside this object `self` is the Player,
 # not the build. No base class, no magic.
 module Shmup
@@ -64,10 +64,10 @@ module Shmup
       # A pose drawn from tiles the game loads has no pixels until it runs, so the ship is
       # tested for touching by its box.
       @ship = build.sprite(:ship, at: [112, 132])
-      @look = build.var(:ship_look, -1) # which look is in the tiles: 0 level, 1 banked; -1 until the first frame loads one
+      @look = -1 # which look is in the tiles: 0 level, 1 banked; -1 until the first frame loads one
       @shot = build.sprite(:shot, at: [0, 0], shown: false)
-      @shot_live = build.var(:shot_live, false) # true while a shot is in flight
-      @safe = build.var(:ship_safe, 0)      # frames left that the ship cannot be hit
+      @shot_live = false # true while a shot is in flight
+      @safe = 0      # frames left that the ship cannot be hit
     end
 
     # Other parts test collisions against these, and read where the ship is.

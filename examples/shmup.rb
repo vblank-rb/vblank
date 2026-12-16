@@ -5,9 +5,9 @@
 #
 # A game outgrows a single `VBlank.game` block. The way out is plain Ruby: each part of
 # the game is an ordinary object in its own file that takes the build (the object
-# `VBlank.game` hands your block as `self`) and calls the DSL verbs on it — build.sprite,
-# build.held, build.var — the same verbs you'd write inline. There's no base class and no
-# magic: pass the build in, call verbs on it.
+# `VBlank.game` hands your block as `self`) and calls the DSL verbs on it — build.sprite and
+# build.held, the same verbs you'd write inline. Its numbers are plain Ruby ones. There's no
+# base class and no magic: pass the build in, call verbs on it.
 #
 #   examples/shmup/player.rb   — the ship and its shot (move, fire, a moment it cannot be hit)
 #   examples/shmup/enemies.rb  — a fixed few enemies that dive and respawn
