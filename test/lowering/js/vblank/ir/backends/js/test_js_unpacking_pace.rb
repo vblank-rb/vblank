@@ -50,9 +50,13 @@ class TestJSUnpackingPace < Minitest::Test
             total = var(:pace_total, 0)
             repeat(samples) do |at|
               total = 0
-              repeat(voices) do |voice|
-                phases[voice] = (phases[voice] + reader.byte(voice) + voice + 1) & 0xFFFF
-                total += ((phases[voice] >> 6) ^ (phases[voice] & 0x3F))
+              # Two counts under sixty-four each, so Ruby writes every voice out one after another.
+              (voices / 60).times do |group|
+                60.times do |within|
+                  voice = (group * 60) + within
+                  phases[voice] = (phases[voice] + reader.byte(voice) + voice + 1) & 0xFFFF
+                  total += ((phases[voice] >> 6) ^ (phases[voice] & 0x3F))
+                end
               end
               pack[:samples][at] = total >> 3
               reader.count_written 1
@@ -74,6 +78,8 @@ class TestJSUnpackingPace < Minitest::Test
       routine = routine_functions(text)
       assert_operator routine.map { |function| function.lines.length }.max, :<=, MOST_LINES_A_FUNCTION, "lines of the longest function"
       assert_equal 0, routine.sum { |function| function.scan(SUM_CALLS).length }, "sums written as calls into the runtime"
+      parts = routine.grep(/\Afunction rg_part_\d+_rg_game_main\(/)
+      assert_operator parts.length, :>, 1, "the routine is printed in more than one part"
     end
   end
 
