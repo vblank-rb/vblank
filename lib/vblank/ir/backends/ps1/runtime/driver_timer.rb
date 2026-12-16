@@ -26,9 +26,10 @@ module VBlank
           # The game does not touch the player. What it asks for waits in Runtime::SoundClock's
           # queue, each request with the frame it is heard from and the screen row of that frame: a
           # plain one the blank that ends its pass, given as the pass ends, and one sent at a row
-          # that row, given as it is sent. A wake takes the requests whose moment is not after its
-          # own. Frames and lines are compared as numbers, so a wake decides the same however late
-          # its interrupt is answered.
+          # that row, and how far into it for a row that is a fraction, given as it is sent. A wake
+          # takes the requests whose moment is not after its own. Frames, lines and the fractions of
+          # a line are compared as numbers, so a wake decides the same however late its interrupt is
+          # answered.
           #
           # ### A wake just after a pass's last blank
           #
@@ -90,16 +91,19 @@ module VBlank
             WALKED = "rt timer walked" # The tick of the song walked last
             PUBLISHED = "rt timer published" # How many requests of the queue have their moment
             ROW = "rt timer row" # The row of the request being sent, plus one; nought for none
+            ROW_FRACTION = "rt timer row fraction" # ...and the units of a line past it
             LEVEL_SENT = "rt timer level sent" # The music volume the game last sent
             SONG_BY_PASS = "rt timer song by pass" # The song playing as each pass's end was served, a half each
 
             PLACES = [ON, NOW, COUNT_READ, LINE, FRACTION, FRAME, FRAME_END, END_FRAME, SONG_COUNT, SONG_SHARE, EFFECT_COUNT,
-                      EFFECT_SHARE, SONG_TICK, EFFECT_TICK, WALKED, PUBLISHED, ROW, LEVEL_SENT].freeze
+                      EFFECT_SHARE, SONG_TICK, EFFECT_TICK, WALKED, PUBLISHED, ROW, ROW_FRACTION, LEVEL_SENT].freeze
 
-            # A request in the queue: the routine, what it is handed, then its frame and its row.
-            REQUEST_BYTES = 20
+            # A request in the queue: the routine, what it is handed, then its frame, its row and
+            # the units of a line it is past that row.
+            REQUEST_BYTES = 24
             FRAME_AT = 12
             ROW_AT = 16
+            ROW_FRACTION_AT = 20
 
             # Past any frame a game reaches: the limit of a run of wakes that has none.
             NO_LIMIT = 0x7FFF_0000
@@ -299,7 +303,7 @@ module VBlank
             # t8.
             def emit_request_at(asm, index)
               asm.sll(:t9, index, 4)
-              asm.sll(:t8, index, 2)
+              asm.sll(:t8, index, 3)
               asm.addu(:t9, :t9, :t8)
               asm.addu(:t9, :t9, :gp)
             end
@@ -374,6 +378,8 @@ module VBlank
               asm.label("rt_sound_send_at_row")
               asm.sw(:zero, at.call(ROW), :gp)
               asm.addiu(:t2, :t2, -1) # the row
+              asm.lw(:t3, at.call(ROW_FRACTION), :gp)
+              asm.sw(:zero, at.call(ROW_FRACTION), :gp)
               asm.lw(:t4, at.call(END_FRAME), :gp) # the blank this pass started at
               asm.lw(:t5, at.call(PUBLISHED), :gp) # its place, from the end of those with a moment
               asm.label("rt_sound_send_place")
@@ -383,10 +389,16 @@ module VBlank
               asm.lw(:t7, queue + FRAME_AT, :t9)
               asm.bne(:t7, :t4, "rt_sound_send_placed")
               asm.lw(:t7, queue + ROW_AT, :t9)
-              asm.slt(:t7, :t2, :t7)
+              asm.slt(:t8, :t2, :t7)
+              asm.bne(:t8, :zero, "rt_sound_send_earlier")
+              asm.bne(:t2, :t7, "rt_sound_send_placed")
+              asm.lw(:t7, queue + ROW_FRACTION_AT, :t9)
+              asm.slt(:t7, :t3, :t7)
               asm.beq(:t7, :zero, "rt_sound_send_placed")
+              asm.label("rt_sound_send_earlier")
               asm.b("rt_sound_send_place") { asm.move(:t5, :t6) }
               asm.label("rt_sound_send_placed")
+              asm.move(:v0, :t3) # the copies below use t3
               asm.move(:t6, :t1) # every request from there on moves up one, the last first
               asm.label("rt_sound_send_up")
               asm.beq(:t6, :t5, "rt_sound_send_write")
@@ -401,6 +413,7 @@ module VBlank
               asm.sw(:a1, queue + 8, :t9)
               asm.sw(:t4, queue + FRAME_AT, :t9)
               asm.sw(:t2, queue + ROW_AT, :t9)
+              asm.sw(:v0, queue + ROW_FRACTION_AT, :t9)
               asm.addiu(:t1, :t1, 1)
               asm.sw(:t1, at.call(SoundClock::QUEUED), :gp)
               asm.lw(:t1, at.call(PUBLISHED), :gp)
@@ -521,6 +534,11 @@ module VBlank
               asm.lw(:t3, queue + ROW_AT, :t9)
               asm.slt(:t4, :t2, :t3)
               asm.bne(:t4, :zero, "rt_timer_act")
+              asm.bne(:t2, :t3, "rt_timer_pick_up_due")
+              asm.lw(:t3, queue + ROW_FRACTION_AT, :t9)
+              asm.lw(:t4, at.call(FRACTION), :gp)
+              asm.slt(:t4, :t4, :t3)
+              asm.bne(:t4, :zero, "rt_timer_act")
               asm.label("rt_timer_pick_up_due")
               asm.b("rt_timer_pick_up_next") { asm.addiu(:a0, :a0, 1) }
             end
@@ -563,6 +581,7 @@ module VBlank
               asm.lw(:t0, at.call(END_FRAME), :gp)
               asm.sw(:t0, queue + FRAME_AT, :t9)
               asm.sw(:zero, queue + ROW_AT, :t9)
+              asm.sw(:zero, queue + ROW_FRACTION_AT, :t9)
               asm.addiu(:s1, :s1, 1)
               asm.b("rt_timer_publish_next") { asm.addiu(:s0, :s0, 1) }
               asm.label("rt_timer_publish_done")

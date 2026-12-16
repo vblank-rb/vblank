@@ -79,6 +79,29 @@ class TestPS1SoundDriverTimer < Minitest::Test
                                     bell_on: { 30 => 40, 61 => nil, 75 => 90 }, frames: 110)
   end
 
+  # A driver that wakes once a frame, three quarters of the way down screen row 30.
+  private def wake_late_on_row_30
+    console = VBlank::Console.described(:ps1)
+    first = ((2 * console.cycles_a_frame) + (Rational(123, 4) * console.cycles_a_line)) / console.cycles_a_second
+    { interrupts_per_second: Rational(console.cycles_a_second, console.cycles_a_frame), first_wake_at: first }
+  end
+
+  # A row can be a fraction, and the request's moment is that far into the row: before the wake
+  # on the same row, or after it.
+  def test_a_request_sent_part_way_down_a_row_is_heard_by_a_wake_further_down_that_row
+    assert_plays_as_the_interpreter(driver: wake_late_on_row_30, chime_on: { 12 => Rational(61, 2), 40 => Rational(243, 8) })
+  end
+
+  def test_a_request_sent_part_way_down_a_row_waits_past_a_wake_higher_up_that_row
+    assert_plays_as_the_interpreter(driver: wake_late_on_row_30, chime_on: { 12 => Rational(247, 8), 40 => Rational(309, 10) })
+  end
+
+  # Two on one row, sent in the other order from their moments.
+  def test_two_requests_on_one_row_are_heard_in_the_order_of_their_moments
+    assert_plays_as_the_interpreter(driver: wake_late_on_row_30, chime_on: { 12 => Rational(247, 8) },
+                                    bell_on: { 12 => Rational(61, 2) })
+  end
+
   def test_a_second_song_taken_up_from_the_list
     second = Game.tune(ticks_per_beat: 12)
     assert_plays_as_the_interpreter(song_on: { 1 => nil }, second_tune: second, switch_on: 40)

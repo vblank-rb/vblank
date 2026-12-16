@@ -271,14 +271,24 @@ module VBlank
             end
 
             # A request sent at a screen row carries that row to the queue (Runtime::DriverTimer's
-            # ROW, kept a row up so nought is none). Only a driver's timer hears anything between
-            # blanks, so no other game is told.
+            # ROW, kept a row up so nought is none), and for a row that is a fraction how far into
+            # it, in the units the driver's wakes count a line in. Only a driver's timer hears
+            # anything between blanks, so no other game is told.
             def emit_request_row(node)
               return if node.this_frame || node.sent_after_rows.nil? || !IR::Tunes.effect_interrupt_rate(@program)
 
-              # A wake's place is compared by whole lines, so a fraction of a row is the next row.
-              @asm.li(:t0, node.sent_after_rows.ceil + 1)
-              @asm.sw(:t0, Runtime.at(@memory, Runtime::DriverTimer::ROW), :gp)
+              whole = node.sent_after_rows.floor
+              store_request_word(Runtime::DriverTimer::ROW, whole + 1)
+              fraction = node.sent_after_rows - whole
+              return if fraction.zero?
+
+              units = Runtime::DriverTimer.plan_of(@program).units
+              store_request_word(Runtime::DriverTimer::ROW_FRACTION, (fraction * units).ceil)
+            end
+
+            def store_request_word(place, value)
+              @asm.li(:t0, value)
+              @asm.sw(:t0, Runtime.at(@memory, place), :gp)
             end
 
             # The game's own sound, +entry+ on +channel+ (nil for one that takes no voice from a
