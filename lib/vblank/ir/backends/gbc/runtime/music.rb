@@ -68,6 +68,27 @@ module VBlank
 
             module_function
 
+            # Whether the display's interrupt is let in while the player runs outside an interrupt:
+            # in a game that bends rows. One that plays a recording lets it in its own way
+            # (Runtime::Clips), and on a driver's timer the player runs from the wakes
+            # (Runtime::DriverTimer).
+            def line_interrupt_let_in?(memory, rows_bent)
+              rows_bent && !Clips.any?(memory) && !DriverTimer.any?(memory)
+            end
+
+            # What +block+ emits, with the display's interrupt let in while it runs where the game
+            # wants it (#line_interrupt_let_in?), and as it is otherwise. Entered and left with
+            # interrupts held off.
+            #
+            # A bent row is scrolled as the line before it ends, and a frame of music takes several
+            # lines, so music that held every interrupt off would leave those rows unbent. The
+            # blank's interrupt still waits for the music to end.
+            def emit_line_interrupt_let_in(asm, memory, rows_bent)
+              return yield unless line_interrupt_let_in?(memory, rows_bent)
+
+              DriverTimer.emit_interrupts_let_in(asm, Console::GBCHardware::INT_STAT) { yield }
+            end
+
             # A at the sound chip's +register+ (its address, or [:c] for the one C names).
             def emit_sound_write(asm, _memory, register)
               asm.load_high(register, :a)
@@ -291,13 +312,14 @@ module VBlank
             # +songs+ is whether the game has any songs at all; +effects+ are its sound effects
             # (GBC::Music#effects), and +by_rank+ the same in the order a frame plays them. +fades+
             # is whether any note sets how it fades or swells (GBC::Music#fades?), +slides+ whether
-            # any slides its pitch (GBC::Music#slides?), and +pans+ whether any plays from one speaker
+            # any slides its pitch (GBC::Music#slides?), +rows_bent+ whether the game bends rows
+            # (#line_interrupt_let_in?), and +pans+ whether any plays from one speaker
             # (GBC::Music#pans?). Whether any wobbles is whether its place was reserved (#wobbles?).
-            def emit(asm, memory, level:, songs:, effects: [], by_rank: [], fades: false, slides: false, pans: false,
+            def emit(asm, memory, level:, songs:, rows_bent: false, effects: [], by_rank: [], fades: false, slides: false, pans: false,
                      carries: false, clock_step: nil, tempo_step: nil, count_at_song_start: nil, on_tune_tempo: false,
                      timer: nil)
               sharing = !effects.empty?
-              timer ? emit_timer_game_side(asm, memory, sharing, level) : emit_game_side(asm, memory, sharing)
+              timer ? emit_timer_game_side(asm, memory, sharing, level) : emit_game_side(asm, memory, sharing, rows_bent && songs)
               return emit_no_songs(asm) unless songs
 
               bytes = GBC::Music.note_bytes(slides, pans, shapes?(memory), wobbles?(memory), carries, note_waves?(memory))
@@ -828,7 +850,7 @@ module VBlank
 
             # rt_music_play(song): start it at the next frame, unless it is the one named
             # already, which carries on. rt_music_stop(): no tune, and the voices quiet.
-            def emit_game_side(asm, memory, sharing)
+            def emit_game_side(asm, memory, sharing, rows_bent)
               asm.label("rt_music_play")
               asm.load_hl_sp(2)
               asm.load(:a, [:hl])
@@ -844,7 +866,8 @@ module VBlank
 
               # rt_music_play_now(song): the same, and a tune that is starting takes its first frame
               # here, where the game names it (`this_frame: true`, Reference::Player#start_song_here):
-              # the player is run once now, with the interrupt held off, as it would run at the frame.
+              # the player is run once now, with the frame's interrupt held off, as it would run at
+              # the frame.
               # The sound effects are not moved on: they had this frame already.
               asm.label("rt_music_play_now")
               asm.load_hl_sp(2)
@@ -857,18 +880,27 @@ module VBlank
               asm.ret(:z)
               asm.di
               Clips.emit_timer_let_in_around(asm, memory) do
-                if sharing
-                  asm.call("rt_music_switch")
-                  asm.call("rt_music_end") if tune_plays_once?(memory)
-                  asm.call("rt_music_tune_rank")
-                  asm.call("rt_music_song_frame")
-                else
-                  asm.call(steps_each_frame?(memory) ? "rt_music_tick_body" : "rt_music_tick") # no wobble or shape moves here
-                end
+                emit_line_interrupt_let_in(asm, memory, rows_bent) { emit_first_frame_here(asm, memory, sharing) }
               end
               asm.ei
               asm.ret
 
+              emit_stop_and_hold(asm, memory)
+            end
+
+            # A tune's first frame, played by rt_music_play_now.
+            def emit_first_frame_here(asm, memory, sharing)
+              if sharing
+                asm.call("rt_music_switch")
+                asm.call("rt_music_end") if tune_plays_once?(memory)
+                asm.call("rt_music_tune_rank")
+                asm.call("rt_music_song_frame")
+              else
+                asm.call(steps_each_frame?(memory) ? "rt_music_tick_body" : "rt_music_tick") # no wobble or shape moves here
+              end
+            end
+
+            def emit_stop_and_hold(asm, memory)
               asm.label("rt_music_stop")
               asm.di
               asm.xor_a(:a)

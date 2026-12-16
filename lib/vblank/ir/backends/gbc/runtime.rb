@@ -96,7 +96,8 @@ module VBlank
           # pictures are drawn in now, for a game that draws a background in others (nil for none).
           # +big_maps+ is where a game with a map bigger than the grid keeps its copy of the grid and
           # the list of cells for the blank (Runtime::BigMaps), or nil. +together+ is as for #reserve.
-          # +clips+ is the game's recordings (GBC::Clips), or nil for a game that plays none.
+          # +clips+ is the game's recordings (GBC::Clips), or nil for a game that plays none. +rows_bent+
+          # means it bends a background's rows (LoweringPlan#row_bends).
           # +count_at+ is where a game that counts the frames its screen is off for keeps
           # IR::Frames::COUNT (Frame#emit_add_dark_frames). +banked_colors+ means its backgrounds' colour
           # tables are kept in banks (Runtime::Picture#emit_background_colors_far). +fills+ means
@@ -121,7 +122,7 @@ module VBlank
           # (Lowering::Picture#drops_cells_on_put_up?).
           # +shadow_map+ means it keeps a copy of each map in work memory (Lowering::Picture#shadow_map?), which every
           # cell it changes and every map put up is stored into (Picture::SHADOW_BANK).
-          def sections(memory, main:, art:, music_level: nil, songs: false, music: nil, frame_begins: nil, runs: [],
+          def sections(memory, main:, art:, music_level: nil, songs: false, rows_bent: false, music: nil, frame_begins: nil, runs: [],
                        drawn_palettes: nil, big_maps: nil, together: false, bar_rows: nil, bar_maps: false, clips: nil,
                        count_at: nil, banked_colors: false, fills: false, queues: false, half_queues: false,
                        queue_sets: false, half_queue_sets: false,
@@ -140,7 +141,7 @@ module VBlank
             Boot.emit_clear(asm)
             Int32.emit(asm, memory, byte_divides: byte_divides)
             Calls.emit(asm, memory, clamps_outside: clamps_outside, clamps_to_floor: clamps_to_floor, far_words: far_words)
-            Frame.emit(asm, memory, together: together, count_at: count_at, songs: songs)
+            Frame.emit(asm, memory, together: together, count_at: count_at, songs: songs, rows_bent: rows_bent)
             Lists.emit(asm, memory, fills: fills, queues: queues, half_queues: half_queues,
                                     save_moves: save_list_moves, packs: list_packs, queue_sets: queue_sets,
                                     half_queue_sets: half_queue_sets)
@@ -158,7 +159,7 @@ module VBlank
             Paint.emit(asm, memory, painting: art.painting?, map_count: art.square_maps.length, bar: !bar_rows.nil?,
                                    rects_by_edges: rects_by_edges, rects_by_size: rects_by_size)
             Sound.emit(asm, memory)
-            Music.emit(asm, memory, level: music_level, songs: songs, effects: music&.effects || [],
+            Music.emit(asm, memory, level: music_level, songs: songs, rows_bent: rows_bent, effects: music&.effects || [],
                                     by_rank: music&.effects_by_rank || [], fades: music&.fades? || false,
                                     slides: music&.slides? || false, pans: music&.pans? || false,
                                     carries: music&.carries? || false, clock_step: music&.effect_clock_step,
