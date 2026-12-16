@@ -122,15 +122,31 @@ class TestGenesisSoundDriverKeyOns < Minitest::Test
   # How many frames are played.
   FRAMES_PLAYED = 300
 
-  # How many lines after its moment a wake starts, at most. A wake's interrupt is the first line
-  # interrupt (every Wakes::STRIDE lines of the picture, none in the blank's Wakes::BLANK_LINES) at
-  # or after its moment, so up to the blank and a stride; the longest measured is just under that.
-  MOST_LINES_LATE = Wakes::BLANK_LINES + Wakes::STRIDE
+  # How many lines after its moment a wake starts, at most, by where its moment falls in the frame
+  # (counted from the blank's first line). A wake's interrupt is the first line interrupt at or
+  # after its moment, one every Wakes::STRIDE lines of the picture and none in the blank:
+  #
+  # - in the picture, within a stride of its moment, and the line the interrupt takes to start;
+  # - in the blank, within a stride of the picture's first line;
+  # - where the line interrupt that would serve it is in the picture's last Wakes::BLANK_MARGIN_LINES,
+  #   and the pass waiting for its blank has the copy of its picture to make first (Wakes): after that
+  #   blank's work, which ends within a stride of the next picture's first line.
+  private def most_lines_late(moment)
+    line = moment % Wakes::LINES_A_FRAME
+    return Wakes::BLANK_LINES - line + Wakes::STRIDE if line < Wakes::BLANK_LINES
 
-  # How many lines after its wake's moment a voice's pitch is written, at most: that, and the work
-  # of the wake before the write. Measured on this game, the pitch is written up to six lines into a
-  # wake.
-  MOST_LINES_AFTER_WAKE = MOST_LINES_LATE + 6
+    served_on = (((line - Wakes::BLANK_LINES - FIRST_INTERRUPT_LINE) / Wakes::STRIDE).ceil * Wakes::STRIDE) + FIRST_INTERRUPT_LINE
+    return Wakes::LINES_A_FRAME - line + Wakes::BLANK_LINES + Wakes::STRIDE if served_on >= Wakes::DRAWN_LINES - Wakes::BLANK_MARGIN_LINES
+
+    Wakes::STRIDE + 1
+  end
+
+  # The picture's line the first line interrupt comes on (register $0A is a stride less one).
+  FIRST_INTERRUPT_LINE = Wakes::STRIDE - 1
+
+  # How many lines a wake's work takes before it writes a voice's pitch, at most. Measured on this
+  # game: a wake that starts the effect and the song's note writes its last pitch 21 lines in.
+  WORK_LINES = 22
 
   # SoundMomentsGame's tune, 50 ticks a second with a note on every tick, but the notes alternate
   # pitch: the player writes a pitch to the sound chip only where it changes, so a note on the pitch
@@ -270,7 +286,11 @@ class TestGenesisSoundDriverKeyOns < Minitest::Test
 
     assert_operator started.size, :>=, 400
     assert_operator late.min, :>=, 0, "a wake started before its moment"
-    assert_operator late.max, :<=, MOST_LINES_LATE, "late by lines: #{late.map { |l| l.to_f.round }.tally.sort.to_h}"
+    over = moments.zip(late).select { |moment, lines| lines > most_lines_late(moment) }
+    assert_empty over.map { |moment, lines| [(moment % Wakes::LINES_A_FRAME).to_f.round(1), lines.to_f.round(1)] },
+                 "wakes late by more than their moment allows: [line in the frame, lines late]"
+    in_picture = moments.zip(late).select { |moment, _| most_lines_late(moment) == Wakes::STRIDE + 1 }
+    assert_operator in_picture.size, :>=, 150, "wakes whose moment is in the picture, not near its end"
   end
 
   def test_every_voice_is_keyed_after_the_interpreters_wake_and_within_the_measured_latency
@@ -287,8 +307,8 @@ class TestGenesisSoundDriverKeyOns < Minitest::Test
     keyed = after.map(&:first).uniq.select { |wake| wake < served_by(FRAMES_PLAYED) }
     assert_empty (wakes - keyed).map { |wake| wake.to_f.round(1) }, "wakes that start a voice and key nothing"
     assert_empty (keyed - wakes).map { |wake| wake.to_f.round(1) }, "a key-on after a wake that starts no voice"
-    lines = after.map { |_, past| past.to_f.round }
-    assert_operator lines.max, :<=, MOST_LINES_AFTER_WAKE, "a voice was keyed long after its wake: #{lines.tally.sort.to_h}"
+    long = after.select { |wake, past| past > most_lines_late(wake) + WORK_LINES }
+    assert_empty long.map { |wake, past| [wake.to_f.round(1), past.to_f.round(1)] }, "a voice keyed long after its wake: [wake, lines after]"
   end
 
   # A pass that takes thirty frames of work, measured in the emulator: the song goes on through it,
@@ -305,7 +325,7 @@ class TestGenesisSoundDriverKeyOns < Minitest::Test
     assert_operator still, :>=, LONG_PASS_FRAMES - 3, "the busy pass takes about thirty frames"
     period = VBlank::IR::SoundTimeline.of(program_of(game)).wake_period / console.cycles_a_line
     gaps = started.each_cons(2).map { |a, b| b - a }
-    assert_operator gaps.max, :<=, period + MOST_LINES_LATE,
+    assert_operator gaps.max, :<=, period + Wakes::BLANK_LINES + Wakes::STRIDE + Wakes::BLANK_MARGIN_LINES,
                     "the most lines between two wakes: #{gaps.max}, a wake's period is #{period.to_f.round(1)}"
   end
 
