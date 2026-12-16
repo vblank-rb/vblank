@@ -1031,7 +1031,7 @@ module VBlank
           # Plays on until the frame ends or a pass has ended (#watch_pass_ends), reading each pass's sound log
           # as its wait ends (#read_pass_boundary) on the way. The next call goes on from where this one
           # stopped, within the same frame.
-          def run_to_pass_end_or_frame_end
+          def run_to_pass_or_frame_end
             loop do
               reached = @core.run_to_watch_or_frame_end
               @stopped_mid_frame = reached != :frame_ended
@@ -1053,7 +1053,7 @@ module VBlank
               set_buttons(Array(@input_script.call(1))) if @frames_played == @frame_one_at
               decide_buttons
             end
-            run_to_pass_end_or_frame_end
+            run_to_pass_or_frame_end
             return if @stopped_mid_frame
 
             note_sound_stamps
