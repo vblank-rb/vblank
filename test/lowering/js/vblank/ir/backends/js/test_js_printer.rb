@@ -75,7 +75,7 @@ class TestJSPrinter < Minitest::Test
   def test_the_games_arithmetic_is_written_inline
     source = JS.new.lower(program_of do
       x = var :x, 0
-      game_loop { x.write_value((x + 3) >> 2) }
+      game_loop { x = (x + 3) >> 2 }
     end)
     main = functions(source).fetch("rg_game_main")
 

@@ -85,7 +85,7 @@ class TestPS1ShapeRingPace < Minitest::Test
     game_loop do
       clear_screen :black
       eye.move :left, by: step
-      every(30) { step.write_value(step * -1) }
+      every(30) { step = step * -1 }
       AHEAD.each { |spot| draw_place :ball, seen_by: eye, at: spot } if balls == :at_spots
       draw_place :balls, seen_by: eye if balls == :declared
     end

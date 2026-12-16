@@ -40,14 +40,14 @@ class TestPS1TableGroups < Minitest::Test
       ticks = var :ticks, 0
       game_loop do
         levels.load level
-        read.write_value(maps[0][words[0] - 1]) if level == 0
-        read.write_value(maps[1][words[1] - 1]) if level == 1
-        read.write_value(maps[2][words[2] - 1]) if level == 2
-        named.write_value(names[level])
-        ticks.write_value(clock.ticks)
-        passes.write_increase(1)
-        level.write_increase(1)
-        level.write_value(0) if level == 3
+        read = maps[0][words[0] - 1] if level == 0
+        read = maps[1][words[1] - 1] if level == 1
+        read = maps[2][words[2] - 1] if level == 2
+        named = names[level]
+        ticks = clock.ticks
+        passes += 1
+        level += 1
+        level = 0 if level == 3
         wait_vblank
       end
     end
