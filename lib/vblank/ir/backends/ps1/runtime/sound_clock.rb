@@ -44,7 +44,8 @@ module VBlank
 
             REQUEST_BYTES = 12
             # The most requests a pass keeps before they are applied early. A game sends a handful;
-            # one that sends more has them heard sooner, and none is dropped.
+            # one that sends more has them heard sooner, and none is dropped. A game on its sound
+            # driver's timer keeps more, and none early (DriverTimer::MOST_REQUESTS).
             MOST_REQUESTS = 32
 
             # The routines a request can name, each sent through a stub of its own,
@@ -63,7 +64,7 @@ module VBlank
             # (DriverTimer).
             def reserve(memory, timer: false)
               [QUEUED, LOCK, ENDING, STARTED, DONE, LEVEL, OWN_STATE].each { |name| memory.reserve(name, 4) }
-              memory.reserve(QUEUE, MOST_REQUESTS * (timer ? DriverTimer::REQUEST_BYTES : REQUEST_BYTES))
+              memory.reserve(QUEUE, timer ? DriverTimer::MOST_REQUESTS * DriverTimer::REQUEST_BYTES : MOST_REQUESTS * REQUEST_BYTES)
               DriverTimer.reserve(memory) if timer
             end
 
