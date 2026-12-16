@@ -99,10 +99,10 @@ class TestGenesisCheckedRun < Minitest::Test
     assert_match(/index 3 is out of range for list :body \(valid indexes are 0\.\.0\)/, error.message)
   end
 
-  # `&` and `|` work out both sides (TestDSLExpression). The pass count keeps the first side
-  # from being known as the game is built, which would leave the second out. Played through a
-  # checked run, the interpreter stops first and hides whether the cartridge did too, so the
-  # cartridge is played alone here.
+  # `&` and `|` work out both sides (TestDSLExpression). The pass count keeps the first side from
+  # being known as the game is built, which would leave the second out. Played through a checked
+  # run, the interpreter stops first and hides whether the cartridge did too, so the cartridge is
+  # played alone here.
   def test_the_cartridge_works_out_both_sides_of_and_and_or
     games = [
       proc do

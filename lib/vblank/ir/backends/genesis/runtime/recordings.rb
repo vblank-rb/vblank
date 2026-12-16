@@ -273,10 +273,10 @@ module VBlank
               emit_start(asm, at, glides: glides)
               rows = row_bytes(memory)
               sides = memory.reserved?(SIDES)
-              emit_play(asm, at, rows, sides: sides)
+              emit_play(asm, at, rows, sides: sides, held: Wakes.queued?(memory))
               emit_note(asm, at, rows)
               emit_glide(asm, at, rows, sides: sides) if glides
-              emit_stop(asm, at)
+              emit_stop(asm, at, held: Wakes.queued?(memory))
               emit_frame(asm, at)
               emit_mail(asm, at)
               emit_kept_for_pass(asm, memory, at)
@@ -448,10 +448,30 @@ module VBlank
               emit_queued(asm, %i[entry_looked_for direct_entry_looked_for].map { |label| program.address_of(label) })
             end
 
-            # rt_recordings_play(row): the play's entry logged, and the recording in the place from its start
-            # (Reference::Mixer#start) if it is free. With it busy, the play is dropped, as the mixer drops it.
-            def emit_play(asm, at, rows, sides: false)
-              asm.label("rt_recordings_play")
+            # A routine game code calls with what it takes in registers, run with the interrupts
+            # held off: +name+ holds them and calls +name+_held, which the routine itself is
+            # labelled. The sound log entry it makes is marked as game code's (Wakes::DIRECT).
+            def emit_held_entry(asm, at, name)
+              asm.label(name)
+              asm.move_from_sr(asm.pre(M68000::SP))
+              asm.ori_to_sr(Frame::INTERRUPTS_OFF_BITS)
+              asm.move(:w, asm.imm(1), at.call(Wakes::DIRECT))
+              asm.jsr(asm.abs_l("#{name}_held"))
+              asm.clr(:w, at.call(Wakes::DIRECT))
+              asm.move_to_sr(asm.post(M68000::SP))
+              asm.rts
+            end
+
+            # rt_recordings_play(row): the play's entry logged, and the recording in the place from
+            # its start (Reference::Mixer#start) if it is free. With it busy, the play is dropped,
+            # as the mixer drops it.
+            #
+            # With +held+, in a game on a driver's timer, the interrupts that take the place for the
+            # music and log are held off while game code starts or stops a recording, as for the
+            # sound log (Sound#emit_log).
+            def emit_play(asm, at, rows, sides: false, held: false)
+              emit_held_entry(asm, at, "rt_recordings_play") if held
+              asm.label(held ? "rt_recordings_play_held" : "rt_recordings_play")
               asm.mulu(asm.imm(rows), asm.d(0))
               asm.lea(asm.abs_l("recording_plays"), asm.a(0))
               asm.lea(asm.idx(0, 0, 0), asm.a(4))
@@ -550,8 +570,9 @@ module VBlank
             # rt_recordings_stop(name, logged): the place freed if it plays recording +name+ (or anything, for
             # ALL) and it is the game's own, and [:stop_sample] logged (Reference::Mixer#stop).
             # rt_recordings_free: the place freed, and the Z80 told to go quiet.
-            def emit_stop(asm, at)
-              asm.label("rt_recordings_stop")
+            def emit_stop(asm, at, held: false)
+              emit_held_entry(asm, at, "rt_recordings_stop") if held
+              asm.label(held ? "rt_recordings_stop_held" : "rt_recordings_stop")
               asm.move(:w, asm.d(1), asm.pre(M68000::SP))
               asm.tst(:w, at.call(PLACE, OWNER))
               asm.branch(:ne, "rt_recordings_stop_log") # a song's note is the music's to stop

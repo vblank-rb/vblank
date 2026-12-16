@@ -281,17 +281,18 @@ module VBlank
               emit_stopping(asm, at, memory)
             end
 
-            # The interrupt that signals a frame has been drawn. It keeps every register it touches, counts
-            # the frame and reads the buttons, so a pass that spans several frames answers for each of
-            # them, as the interpreter's does. A5 is the game's own and is never changed. In a game that
-            # plays recordings the buttons are read with the Z80 kept off the cartridge.
+            # The interrupt that signals a frame has been drawn. It keeps every register it touches,
+            # counts the frame and reads the buttons, so a pass that spans several frames answers
+            # for each of them, as the interpreter's does. A5 is the game's own and is never
+            # changed. In a game that plays recordings the buttons are read with the Z80 kept off
+            # the cartridge.
             #
-            # +counting+ for a game that counts the frames setting up takes: while COUNTING is set the
-            # interrupt only counts the frame, since the buttons' reading would let the Z80 go before
-            # its program is in, and work RAM past the counting block is still being cleared.
+            # +counting+ for a game that counts the frames setting up takes: while COUNTING is set
+            # the interrupt only counts the frame, since the buttons' reading would let the Z80 go
+            # before its program is in, and work RAM past the counting block is still being cleared.
             #
-            # +wakes+ for a game whose sound is on its driver's timer: the blank's work on the sound program
-            # (Wakes#emit_boundary).
+            # +wakes+ for a game whose sound is on its driver's timer: the blank's work on the sound
+            # program (Wakes#emit_boundary).
             def emit_interrupt(asm, at, samples, counting: false, wakes: false)
               asm.label("rt_vblank_interrupt")
               if counting
@@ -328,9 +329,9 @@ module VBlank
             # the game is marked as waiting, because that is where the interpreter moves it on: at
             # the frame boundary, before anything is read of the frame (Reference#advance_frame).
             #
-            # +numbered+ for a game whose reader names the last pass it compares by number (LAST_PASS).
-            # +wakes+ for a game whose sound is on its driver's timer: the pass is marked as waiting for its
-            # blank (Wakes::ENDING).
+            # +numbered+ for a game whose reader names the last pass it compares by number
+            # (LAST_PASS). +wakes+ for a game whose sound is on its driver's timer: the pass is
+            # marked as waiting for its blank (Wakes::ENDING).
             def emit_wait(asm, at, sound, numbered, wakes: false)
               asm.label("rt_wait_vblank")
               asm.addq(:l, 1, at.call(PASSES))
@@ -371,10 +372,10 @@ module VBlank
               asm.label("rt_frame_begins_not_past")
             end
 
-            # rt_show_pass: what the pass drew, on the screen, and SHOWN saying so. The first time, the
-            # screen is still off, so everything set up so far is copied while nothing is drawn, and
-            # the screen comes on in the blank after, showing it; after that, the pass's changes are
-            # copied in the blank.
+            # rt_show_pass: what the pass drew, on the screen, and SHOWN saying so. The first time,
+            # the screen is still off, so everything set up so far is copied while nothing is drawn,
+            # and the screen comes on in the blank after, showing it; after that, the pass's changes
+            # are copied in the blank.
             #
             # The frames are counted from the screen coming on. Setting up and the first copy take
             # several frames of the console's time with nothing to see, and the interpreter's first
@@ -384,8 +385,8 @@ module VBlank
             # +count+ is the place of the count of frames since power-on in a game that reads it
             # (#emit_setting_up_counted).
             #
-            # +wakes+ for a game whose sound is on its driver's timer: its clock starts as the first pass is
-            # shown (Wakes#emit_begin).
+            # +wakes+ for a game whose sound is on its driver's timer: its clock starts as the first
+            # pass is shown (Wakes#emit_begin).
             def emit_show_pass(asm, at, count, wakes: false)
               asm.label("rt_show_pass")
               asm.tst(:w, at.call(DISPLAY_ON))

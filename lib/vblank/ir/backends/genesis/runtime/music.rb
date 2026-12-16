@@ -452,8 +452,8 @@ module VBlank
               asm.move(:w, asm.d(0), at.call(EFFECT_TICKED))
             end
 
-            # Each later tick of a frame the effects' timer ticks more than once on, inline after the
-            # first's pass below the tune: both passes again (IR::Tunes, "Several ticks in one
+            # Each later tick of a frame the effects' timer ticks more than once on, inline after
+            # the first's pass below the tune: both passes again (IR::Tunes, "Several ticks in one
             # frame").
             def emit_later_ticks(asm)
               asm.label("rt_sfx_later_tick")
@@ -465,13 +465,13 @@ module VBlank
               asm.label("rt_sfx_later_ticks_done")
             end
 
-            # With the tempo counted on a driver's own interrupt (IR::Tunes.effect_tempo_step), inline after
-            # the clock has moved on: each of the frame's interrupts (EFFECT_TICKED) in turn adds the tempo's
-            # step to its count until one comes round, the frame's first tick. EFFECT_TICKED is left the
-            # interrupts from that one on, nought for a frame with no tick. An effect started this
-            # frame moves on with that tick unless it is
-            # on the first interrupt, the one it started on (STARTED_MOVE_ON). The starting passes are
-            # written at once, as without the interrupt (#emit_effect_pass).
+            # With the tempo counted on a driver's own interrupt (IR::Tunes.effect_tempo_step),
+            # inline after the clock has moved on: each of the frame's interrupts (EFFECT_TICKED) in
+            # turn adds the tempo's step to its count until one comes round, the frame's first tick.
+            # EFFECT_TICKED is left the interrupts from that one on, nought for a frame with no
+            # tick. An effect started this frame moves on with that tick unless it is on the first
+            # interrupt, the one it started on (STARTED_MOVE_ON). The starting passes are written at
+            # once, as without the interrupt (#emit_effect_pass).
             def emit_find_first_tick(asm, at, tempo_step)
               asm.clr(:w, at.call(STARTED_MOVE_ON))
               asm.label("rt_sfx_interrupt")
@@ -539,9 +539,9 @@ module VBlank
               asm.data_words(0, *steps)
             end
 
-            # ...and each interrupt after the first tick's, inline after its pass below the tune: the tempo
-            # moved on, and where it comes round, both passes again with an effect started this frame moving
-            # on too.
+            # ...and each interrupt after the first tick's, inline after its pass below the tune:
+            # the tempo moved on, and where it comes round, both passes again with an effect started
+            # this frame moving on too.
             def emit_later_interrupts(asm, at, tempo_step)
               asm.move(:w, asm.imm(1), at.call(STARTED_MOVE_ON))
               asm.label("rt_sfx_later_interrupt")
@@ -555,10 +555,11 @@ module VBlank
               asm.label("rt_sfx_later_interrupts_done")
             end
 
-            # A call of one of the passes over the effects, +routine+, inline.  When they are on a timer it
-            # is two: one that starts what was asked for at once, as a sound driver strikes an effect's
-            # first note the moment it is told (EFFECTS_STARTING, Effects#emit_frame), and then, past it on
-            # a frame the effects' timer has no tick, one that moves every effect on the tick.
+            # A call of one of the passes over the effects, +routine+, inline. When they are on a
+            # timer it is two: one that starts what was asked for at once, as a sound driver strikes
+            # an effect's first note the moment it is told (EFFECTS_STARTING, Effects#emit_frame),
+            # and then, past it on a frame the effects' timer has no tick, one that moves every
+            # effect on the tick.
             def emit_effect_pass(asm, at, routine, clock_step)
               unless clock_step
                 asm.jsr(asm.abs_l(routine))

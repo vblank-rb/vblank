@@ -132,12 +132,31 @@ module VBlank
               asm.jsr(asm.abs_l("rt_recordings_on")) if samples
               asm.rts
 
-              asm.label("rt_sound_log")
+              # In a game on a driver's timer the interrupts log too, so a write of the log by game
+              # code holds them off for its few instructions: the number of entries is read, a slot
+              # written and the number moved on without another log between.
+              if Wakes.queued?(memory)
+                asm.label("rt_sound_log")
+                asm.move_from_sr(asm.pre(M68000::SP))
+                asm.ori_to_sr(Frame::INTERRUPTS_OFF_BITS)
+                asm.jsr(asm.abs_l("rt_sound_log_held"))
+                asm.move_to_sr(asm.post(M68000::SP))
+                asm.rts
+                asm.label("rt_sound_log_held")
+              else
+                asm.label("rt_sound_log")
+              end
               asm.move(:w, at.call(LOGGED), asm.d(1))
               asm.and(:w, asm.imm(LOG_LENGTH - 1), asm.d(1))
               asm.add(:w, asm.d(1), asm.d(1))
               asm.lea(at.call(LOG), asm.a(1))
               asm.move(:w, asm.d(0), asm.idx(1, 0, 1, :w))
+              if Wakes.queued?(memory)
+                asm.tst(:w, at.call(Wakes::DIRECT))
+                asm.branch(:eq, "rt_sound_log_by_a_wake")
+                asm.or(:w, asm.imm(Wakes::DIRECT_BIT), asm.idx(1, 0, 1, :w))
+                asm.label("rt_sound_log_by_a_wake")
+              end
               if memory.reserved?(LOG_SHIFT)
                 asm.lea(at.call(LOG_SHIFT), asm.a(1))
                 asm.move(:w, at.call(FALL_SHIFT), asm.idx(1, 0, 1, :w))
@@ -514,8 +533,7 @@ module VBlank
               waking = Wakes.queued?(memory)
               asm.label("rt_sound_frame")
               # In a game on a driver's timer the blanks' work is the wakes' (Wakes#emit_boundary);
-              # a wait
-              # does what the blanks that came while it waited left (Wakes#emit_pass_ends).
+              # a wait does what the blanks that came while it waited left (Wakes#emit_pass_ends).
               if waking
                 asm.jsr(asm.abs_l("rt_wakes_pass_ends"))
                 return emit_pass_logged(asm, memory, at, samples, label: "rt_sound_pass_logged", frame_done: true)
@@ -533,10 +551,9 @@ module VBlank
             end
 
             # What is kept for the pass whose wait ends (rt_sound_pass_logged): which recording
-            # sounds then
-            # (Recordings), and how many entries the log holds, with the pass's number written last
-            # (LOGGED_BY_PASS). +frame_done+ for a wait that has nothing else to do: it returns at
-            # once.
+            # sounds then (Recordings), and how many entries the log holds, with the pass's number
+            # written last (LOGGED_BY_PASS). +frame_done+ for a wait that has nothing else to do: it
+            # returns at once.
             def emit_pass_logged(asm, memory, at, samples, label: nil, frame_done: false)
               if frame_done
                 asm.rts

@@ -3,14 +3,11 @@
 require "test_helper"
 
 # A sound effect on the sound driver's timer, struck inside the frame on the Genesis
-# (Runtime::Wakes). Its
-# notes are as far apart in time as their ticks, not rounded to the frames they fall in: a tick of
-# 50 a
-# second is a frame and a fifth, so notes three ticks apart are 60 milliseconds apart, where frames
-# would
-# put them three or four frames apart, 50 or 67. Each note is played by the wake its tick falls on,
-# which
-# the line interrupt serves a few lines after its moment (plutiedev, "Horizontal interrupts").
+# (Runtime::Wakes). Its notes are as far apart in time as their ticks, not rounded to the frames
+# they fall in: a tick of 50 a second is a frame and a fifth, so notes three ticks apart are 60
+# milliseconds apart, where frames would put them three or four frames apart, 50 or 67. Each note is
+# played by the wake its tick falls on, which the line interrupt serves a few lines after its moment
+# (plutiedev, "Horizontal interrupts").
 #
 # Measured in the emulator's sound: where each note is first heard, rising out of the silence the
 # one before it left, in frames from power-on: the frame whose sound holds it, and how far through
@@ -27,26 +24,22 @@ class TestGenesisEffectStrikesInFrame < Minitest::Test
   NOTES = 14
   # Each note within three and a half milliseconds of every other, against their ticks. A wake is
   # served by the first line interrupt after its moment (Runtime::Wakes::STRIDE lines, half a
-  # millisecond,
-  # apart), and the video chip raises none in the blank, a seventh of the frame: so a wake is up to
-  # the
-  # blank and a stride late, some 46 lines or 2.9 milliseconds, and never early. Fourteen notes in a
-  # row
-  # measured here lie within three milliseconds of one another. Frames would put them as far apart
-  # as
-  # most of a frame, some 13 milliseconds for these.
+  # millisecond, apart), and the video chip raises none in the blank, a seventh of the frame: so a
+  # wake is up to the blank and a stride late, some 46 lines or 2.9 milliseconds, and never early.
+  # Fourteen notes in a row measured here lie within three milliseconds of one another. Frames would
+  # put them as far apart as most of a frame, some 13 milliseconds for these.
   NEAR_SPREAD_SECONDS = Rational(7, 2000)
   # The pass of a game that does this much work in each takes two frames or more (the test checks).
   SLOW_WORK = 3000
 
-  # +notes+ notes +apart+ ticks apart, each +lasting+ ticks then a rest, at +rate+ ticks a second, on
-  # a square voice, or the wave voice (+plays+). With +work+ each pass of the game counts that high
-  # first. The effect plays on pass +played_on+. With +recording+ a silent recording loops from the
-  # second pass, so the sound processor holds the FM chip.
-  # With +lead_in+ a first note comes two notes' time before the rest, to be left out of what is measured.
-  # The sound driver wakes twice as often as the effect ticks, or 479 times a second where that is more
-  # than a frame can play (+driver_wakes+).
-  # The most whole wakes a second of the sound driver that keep a frame to eight wakes (Guardrails::Checks::EffectTimerTooFast).
+  # +notes+ notes +apart+ ticks apart, each +lasting+ ticks then a rest, at +rate+ ticks a second,
+  # on a square voice, or the wave voice (+plays+). With +work+ each pass of the game counts that
+  # high first. The effect plays on pass +played_on+. With +recording+ a silent recording loops from
+  # the second pass, so the sound processor holds the FM chip. With +lead_in+ a first note comes two
+  # notes' time before the rest, to be left out of what is measured. The sound driver wakes twice as
+  # often as the effect ticks, or 479 times a second where that is more than a frame can play
+  # (+driver_wakes+). The most whole wakes a second of the sound driver that keep a frame to eight
+  # wakes (Guardrails::Checks::EffectTimerTooFast).
   MOST_WAKES = 479
 
   private def driver_wakes(rate) = [2 * rate, MOST_WAKES].min

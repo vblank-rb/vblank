@@ -9,11 +9,9 @@ require "tmpdir"
 require "stringio"
 
 # When a Genesis game on its sound driver's timer starts each wake and keys each voice in Genesis
-# Plus GX,
-# against the interpreter's wake moments, and what the wakes cost. The program is built with a few
-# instructions put in that read the video chip's beam as each wake starts and ends and as it writes
-# a
-# voice's pitch, and keep what they see in work RAM the game does not use.
+# Plus GX, against the interpreter's wake moments, and what the wakes cost. The program is built
+# with a few instructions put in that read the video chip's beam as each wake starts and ends and as
+# it writes a voice's pitch, and keep what they see in work RAM the game does not use.
 #
 # The beam's line is the clock: a line of the picture is 3420 cycles of the console's master clock
 # (Console::Description#cycles_a_line), and the interpreter's moments are cycles from the start of
@@ -31,10 +29,8 @@ class TestGenesisSoundDriverKeyOns < Minitest::Test
   Score = VBlank::Audio::Score
 
   # What the instructions keep: how many entries, and for each four words: the frames counted when
-  # it was
-  # made, the beam's vertical counter, the status register (whose interrupt level says which
-  # interrupt it
-  # was made in), and what it is.
+  # it was made, the beam's vertical counter, the status register (whose interrupt level says which
+  # interrupt it was made in), and what it is.
   LOG = "rt test key log"
   COUNT = "rt test key count"
   INSIDE = "rt test inside a wake"
@@ -107,8 +103,7 @@ class TestGenesisSoundDriverKeyOns < Minitest::Test
   end
 
   # A PSG command byte 1 cc t dddd with t 0 sets a voice's pitch (or the noise voice's kind), where
-  # a loudness
-  # is t 1. The player writes a pitch only where it changes, so a note is keyed by it.
+  # a loudness is t 1. The player writes a pitch only where it changes, so a note is keyed by it.
   def self.emit_pitch_keyed(asm, at)
     skip = "pitch_keyed_#{asm.here}"
     asm.tst(:w, at.call(INSIDE))
@@ -128,29 +123,25 @@ class TestGenesisSoundDriverKeyOns < Minitest::Test
   FRAMES_PLAYED = 300
 
   # How many lines after its moment a wake starts, at most. A wake's interrupt is the first line
-  # interrupt
-  # (every Wakes::STRIDE lines of the picture, none in the blank's Wakes::BLANK_LINES) at or after
-  # its
-  # moment, so up to the blank and a stride; the longest measured is just under that.
+  # interrupt (every Wakes::STRIDE lines of the picture, none in the blank's Wakes::BLANK_LINES) at
+  # or after its moment, so up to the blank and a stride; the longest measured is just under that.
   MOST_LINES_LATE = Wakes::BLANK_LINES + Wakes::STRIDE
 
   # How many lines after its wake's moment a voice's pitch is written, at most: that, and the work
-  # of the
-  # wake before the write. Measured on this game, the pitch is written up to six lines into a wake.
+  # of the wake before the write. Measured on this game, the pitch is written up to six lines into a
+  # wake.
   MOST_LINES_AFTER_WAKE = MOST_LINES_LATE + 6
 
   # SoundMomentsGame's tune, 50 ticks a second with a note on every tick, but the notes alternate
-  # pitch: the
-  # player writes a pitch to the sound chip only where it changes, so a note on the pitch before it
-  # writes none.
+  # pitch: the player writes a pitch to the sound chip only where it changes, so a note on the pitch
+  # before it writes none.
   private def alternating_tune
     notes = (0...8).map { |at| Score::Note.new(at: at, key: at.even? ? :C4 : :E4, length: 1) }
     Score.new(tempo: 125, ticks_per_beat: 24, length: 8, parts: [Score::Part.new(notes: notes)])
   end
 
   # A song from the second pass, the chime and the bell now and then, and the song asked for again;
-  # with
-  # +busy_turns+ the pass numbered +busy_pass+ goes round a busy loop that long.
+  # with +busy_turns+ the pass numbered +busy_pass+ goes round a busy loop that long.
   private def moments_game(busy_turns: nil, busy_pass: 100)
     tune = alternating_tune
     chime = Game.chime
@@ -179,9 +170,9 @@ class TestGenesisSoundDriverKeyOns < Minitest::Test
 
   Played = Data.define(:entries, :passes_each_frame)
 
-  # The cartridge played for +frames+ frames with the instructions in: what they kept, as
-  # [line, interrupt level, kind] with the line counted from the blank that began frame 0 (#lines_of), and the
-  # passes the game had counted at the end of each frame.
+  # The cartridge played for +frames+ frames with the instructions in: what they kept, as [line,
+  # interrupt level, kind] with the line counted from the blank that began frame 0 (#lines_of), and
+  # the passes the game had counted at the end of each frame.
   private def played_watching(game, frames)
     reserving = lambda do |memory, plan, effects:, level:|
       __real_reserve(memory, plan, effects: effects, level: level)
@@ -231,19 +222,16 @@ class TestGenesisSoundDriverKeyOns < Minitest::Test
   end
 
   # Where each entry fell, in lines from the blank that began frame 0: the blank's interrupt (level
-  # 6) reads the
-  # counter in the blank, from $E0; the line interrupt's wakes (held at level 7) read it in the
-  # picture, after
-  # the 38 lines of the blank.
+  # 6) reads the counter in the blank, from $E0; the line interrupt's wakes (held at level 7) read
+  # it in the picture, after the 38 lines of the blank.
   private def lines_of(entries)
     started = 0
     entries.map do |frame, counter, level, kind|
       line = counter >= Wakes::BLANK_COUNTER ? counter - Wakes::BLANK_COUNTER : Wakes::BLANK_LINES + counter
       at = (frame * Wakes::LINES_A_FRAME) + line
       # A wake that runs past the picture's end holds the blank's interrupt off, so the frame count
-      # it reads is
-      # still the old one when the beam is in the blank: what it does then is a frame on from where
-      # the count says.
+      # it reads is still the old one when the beam is in the blank: what it does then is a frame on
+      # from where the count says.
       at += Wakes::LINES_A_FRAME if kind != WAKE_STARTS && at < started
       started = at if kind == WAKE_STARTS
       [at, level, kind]
@@ -271,8 +259,7 @@ class TestGenesisSoundDriverKeyOns < Minitest::Test
   end
 
   # The lines the cartridge has had time to serve in a run of +frames+ frames: all but the last
-  # three frames'
-  # (a wake in the blank waits for the picture's first line interrupt).
+  # three frames' (a wake in the blank waits for the picture's first line interrupt).
   private def served_by(frames) = (frames - 3) * Wakes::LINES_A_FRAME
 
   def test_every_wake_starts_within_the_blank_and_a_stride_of_its_moment
@@ -305,8 +292,7 @@ class TestGenesisSoundDriverKeyOns < Minitest::Test
   end
 
   # A pass that takes thirty frames of work, measured in the emulator: the song goes on through it,
-  # each wake
-  # at most its period and the blank and a stride after the one before.
+  # each wake at most its period and the blank and a stride after the one before.
   LONG_PASS_FRAMES = 30
 
   def test_the_song_plays_on_through_a_pass_of_thirty_frames
@@ -324,11 +310,9 @@ class TestGenesisSoundDriverKeyOns < Minitest::Test
   end
 
   # What a wake costs, from the lines the beam counts between its start and its end, on the game
-  # above, which
-  # keys the square voices and the noise voice. The budget is the longest measured with room over
-  # it: a bound
-  # for a change that adds nothing to the cost. There is no retail 68000 driver measured beside it
-  # yet.
+  # above, which keys the square voices and the noise voice. The budget is the longest measured with
+  # room over it: a bound for a change that adds nothing to the cost. There is no retail 68000
+  # driver measured beside it yet.
   MOST_LINES_A_WAKE = 24
 
   def test_a_wake_takes_a_few_lines_of_the_picture
@@ -341,5 +325,49 @@ class TestGenesisSoundDriverKeyOns < Minitest::Test
 
     assert_operator lines.size, :>=, 300
     assert_operator lines.max, :<=, MOST_LINES_A_WAKE, "lines a wake took: #{lines.tally.sort.to_h}"
+  end
+
+  # A song on all four voices (the second square, the wave voice on the FM chip and the noise voice
+  # among them) and an effect asked every four passes: the heaviest wakes of the games here.
+  private def every_voice_game
+    notes = lambda do |keys|
+      (0...60).map { |n| Score::Note.new(at: n * 4, key: keys[n % keys.size], length: 1) }
+    end
+    song = Score.new(tempo: Game::WAKES * 60, ticks_per_beat: 1, length: 240,
+                     parts: [Score::Part.new(notes: notes.call(%i[C4 E4 G4])), Score::Part.new(notes: notes.call(%i[C3 E3 G3])),
+                             Score::Part.new(plays: :wave, notes: notes.call(%i[C5 E5 G5])),
+                             Score::Part.new(plays: :noise, notes: notes.call(%i[C4 C4 C4]))])
+    blip = Score.new(tempo: Game::WAKES * 60, ticks_per_beat: 1, length: 2, plays_once: true,
+                     parts: [Score::Part.new(notes: [Score::Note.new(at: 0, key: :B3, length: 1),
+                                                     Score::Note.new(at: 1, key: :B4, length: 1)])])
+    proc do
+      enable_sound
+      sound_driver interrupts_per_second: Game::WAKES
+      music = songs :music, [song]
+      list = sound_effects :sfx, { blip: blip }
+      count = var(:count, 0)
+      game_loop do
+        music.play 0 if count.zero?
+        list.play :blip if (count % 4).zero? && count.positive?
+        count += 1
+        wait_vblank
+      end
+    end
+  end
+
+  # The longest measured is 67 lines, the wave voice's instrument and notes written to the FM chip a
+  # register at a time, each write waiting for the chip. The bound is that with a little room.
+  MOST_LINES_A_HEAVY_WAKE = 72
+
+  def test_the_longest_wake_of_a_game_on_every_voice
+    played = played_watching(every_voice_game, 200)
+    started = nil
+    lines = played.entries.filter_map do |at, _, kind|
+      started = at if kind == WAKE_STARTS
+      (at - started).tap { started = nil } if kind == WAKE_ENDS && started
+    end
+
+    assert_operator lines.size, :>=, 200
+    assert_operator lines.max, :<=, MOST_LINES_A_HEAVY_WAKE, "lines a wake took: #{lines.tally.sort.to_h}"
   end
 end

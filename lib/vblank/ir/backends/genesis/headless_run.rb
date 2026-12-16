@@ -38,13 +38,10 @@ module VBlank
           def audio_as_logged = (@chip_entries || @logged_entries).dup
 
           # How many of those entries are wakes of the pass the game halted in, which the
-          # interpreter plays
-          # none for (Reference::SoundProgram#finish_run): the cartridge's wakes came as they fell
-          # in the part
-          # of the pass it ran, and the interpreter has no clock to say how far into the pass the
-          # halt was.
-          # They are left out of #audio and held to the chips as the others are (a checked run
-          # asks).
+          # interpreter plays none for (Reference::SoundProgram#finish_run): the cartridge's wakes
+          # came as they fell in the part of the pass it ran, and the interpreter has no clock to
+          # say how far into the pass the halt was. They are left out of #audio and held to the
+          # chips as the others are (a checked run asks).
           def wake_entries_dropped = @wake_entries_dropped || 0
 
           # What the chips held each time the game was found waiting at a pass's end, each with how many
@@ -151,12 +148,10 @@ module VBlank
           end
 
           # Whether the emulator stopped inside one of the cartridge's interrupt handlers, which a
-          # frame's end
-          # can do: a wake logs an entry and writes the chips as separate steps, so the log and the
-          # chips agree
-          # only between them, as they would to a reader of a real console. The game's own code runs
-          # with
-          # every interrupt let in, the handlers with the interrupt's own level or above.
+          # frame's end can do: a wake logs an entry and writes the chips as separate steps, so the
+          # log and the chips agree only between them, as they would to a reader of a real console.
+          # The game's own code runs with every interrupt let in, the handlers with the interrupt's
+          # own level or above.
           def inside_interrupt_handler?
             (@core.registers.fetch(:sr) >> 8).anybits?(0x07)
           end
@@ -185,7 +180,9 @@ module VBlank
             shifted = runtime_place(Runtime::Sound::LOG_SHIFT) if @places.runtime.key?(Runtime::Sound::LOG_SHIFT)
             (@logged_entries.size...logged).each do |count|
               at = (count % Runtime::Sound::LOG_LENGTH) * 2
-              entry = @places.sound_entries.fetch(half(ring + at))
+              number = half(ring + at)
+              @direct_entries << count if number.anybits?(Runtime::Wakes::DIRECT_BIT) && on_timer?
+              entry = @places.sound_entries.fetch(on_timer? ? number & ~Runtime::Wakes::DIRECT_BIT : number)
               @logged_entries << (shifted ? with_fall_shifted(entry, half(shifted + at)) : entry)
             end
           end
@@ -233,6 +230,7 @@ module VBlank
             @deciding = true
             @logged_entries = []
             @chip_entries = nil
+            @direct_entries = Set.new
             @wake_entries_dropped = 0
             @sounds = 0
             @audio = []
@@ -270,35 +268,40 @@ module VBlank
           end
 
           # How many entries of the sound log the moment of +frame+ holds, given +sounds+ as the
-          # game was found
-          # waiting. A pass's moment holds the count kept as its blank came (LOGGED_BY_PASS). The
-          # moment the run
-          # ends on has no blank after it, and in a game on a driver's timer the wakes since the
-          # last blank are
-          # beyond what the interpreter plays, so it holds the count of the last blank.
+          # game was found waiting. A pass's moment holds the count kept as its blank came
+          # (LOGGED_BY_PASS). The moment the run ends on has no blank after it, and in a game on a
+          # driver's timer the wakes since the last blank are beyond what the interpreter plays, so
+          # it holds the count of the last blank.
           def sounds_at_moment(frame, sounds)
             return sounds unless sound?
             return logged_by_pass(frame) unless frame == :end
             return sounds unless on_timer? && state == runtime::Frame::RUNNING
 
-            passes.positive? ? logged_by_pass(passes - 1) : 0
+            return sounds unless passes.positive? && sounds_counted?(passes - 1)
+
+            sounds - drop_wake_entries(logged_by_pass(passes - 1), sounds)
           end
 
-          # The entries the wakes of the halting pass logged, taken out of the sound log (#audio)
-          # and kept in the
-          # chips' view of it (#audio_as_logged): those since the last blank's count and before the
-          # game stopped
-          # (Runtime::Wakes::STOP_FROM). How many there were.
+          # The entries wakes logged from entry +from+ up to +to+, taken out of the sound log
+          # (#audio) and kept in the chips' view of it (#audio_as_logged); the entries game code
+          # logged in the same stretch (a recording played or stopped, Wakes::DIRECT_BIT) stay. How
+          # many were taken out.
+          def drop_wake_entries(from, to)
+            dropped = (from...to).reject { |index| @direct_entries.include?(index) }
+            return 0 if dropped.empty?
+
+            @chip_entries ||= @logged_entries.dup
+            dropped.reverse_each { |index| @logged_entries.delete_at(index) }
+            @wake_entries_dropped += dropped.size
+            dropped.size
+          end
+
+          # The wakes of the pass the game halted in (Runtime::Wakes::STOP_FROM): those since the
+          # last blank's count and before the game stopped. How many there were.
           def drop_wakes_of_halting_pass
-            return 0 unless sound? && on_timer?
+            return 0 unless sound? && on_timer? && sounds_counted?(passes)
 
-            from = logged_by_pass(passes)
-            to = half(runtime_place(Runtime::Wakes::STOP_FROM))
-            return 0 unless to > from
-
-            @chip_entries = @logged_entries.dup
-            @logged_entries.slice!(from...to)
-            @wake_entries_dropped = to - from
+            drop_wake_entries(logged_by_pass(passes), half(runtime_place(Runtime::Wakes::STOP_FROM)))
           end
 
           # Whether the game's sound is on its driver's timer (Runtime::Wakes).
