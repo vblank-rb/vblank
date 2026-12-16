@@ -80,9 +80,10 @@ module VBlank
                 n = effect.number
                 %w[ask now].each do |word|
                   asm.label("rt_sfx_#{word}_#{n}")
+                  asm.di
+                  asm.call("rt_timer_drain_all") if word == "now" # which makes room for it
                   asm.load(:c, n)
                   asm.load(:b, DriverTimer::EFFECT)
-                  asm.di
                   asm.call("rt_timer_send")
                   if word == "now"
                     asm.call("rt_timer_drain_all")

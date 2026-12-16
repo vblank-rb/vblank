@@ -259,6 +259,127 @@ class TestGBCSoundDriverTimer < Minitest::Test
 
   MOST_FRAMES_A_WAKE = 1.5
 
+  # Twenty effects asked for on one pass, and a song named after them.
+  private def crowded_game
+    chime = Game.chime
+    tune = Game.tune
+    proc do
+      enable_sound
+      sound_driver interrupts_per_second: SoundMomentsGame::WAKES
+      sfx = sound_effects :sfx, { chime: chime, bell: chime }
+      music = songs :music, [tune]
+      count = var(:count, 0)
+      game_loop do
+        if count == 10
+          sfx.play :chime
+          sfx.play :bell
+          sfx.play :chime
+          sfx.play :bell
+          sfx.play :chime
+          sfx.play :bell
+          sfx.play :chime
+          sfx.play :bell
+          sfx.play :chime
+          sfx.play :bell
+          sfx.play :chime
+          sfx.play :bell
+          sfx.play :chime
+          sfx.play :bell
+          sfx.play :chime
+          sfx.play :bell
+          sfx.play :chime
+          sfx.play :bell
+          sfx.play :chime
+          sfx.play :bell
+          music.play 0
+        end
+        count.store! count + 1
+        wait_vblank
+      end
+    end
+  end
+
+  def test_every_request_of_a_crowded_pass_is_heard
+    VBlank::IR::Backends::GBC::CheckedRun.new.run(program_of(&crowded_game), frames: 70)
+  end
+
+  # More effects asked for on one pass than the list has room for, in a loop whose turns the build
+  # cannot count, and a song named on that pass and every one after.
+  private def overfull_game
+    chime = Game.chime
+    tune = Game.tune
+    proc do
+      enable_sound
+      sound_driver interrupts_per_second: SoundMomentsGame::WAKES
+      sfx = sound_effects :sfx, { chime: chime }
+      music = songs :music, [tune]
+      count = var(:count, 0)
+      turns = var(:turns, 300)
+      game_loop do
+        if count == 10
+          repeat(turns) { sfx.play :chime }
+        end
+        music.play 0 if count >= 10
+        count.store! count + 1
+        wait_vblank
+      end
+    end
+  end
+
+  # NR12, the first square voice's volume, which the tune's notes write.
+  NR12 = 0xFF12
+
+  def test_a_song_named_while_the_list_is_full_plays_once_there_is_room
+    with_color_core(program_of(&overfull_game)) do |core, _cartridge|
+      30.times { core.run_frame }
+      core.watch(NR12, true)
+      writes = []
+      120.times do
+        core.run_frame
+        writes.concat(core.take_changes)
+      end
+
+      assert(writes.any? { |write| (write[:now] >> 4).positive? }, "the tune's notes are sounded")
+    end
+  end
+
+  # The same for the music volume, which the runtime sends only where it has moved.
+  private def overfull_volume_game
+    chime = Game.chime
+    tune = Game.tune
+    proc do
+      enable_sound
+      sound_driver interrupts_per_second: SoundMomentsGame::WAKES
+      sfx = sound_effects :sfx, { chime: chime }
+      music = songs :music, [tune]
+      count = var(:count, 0)
+      turns = var(:turns, 300)
+      game_loop do
+        music.play 0 if count == 2
+        if count == 60
+          repeat(turns) { sfx.play :chime }
+          music_volume 0
+        end
+        count.store! count + 1
+        wait_vblank
+      end
+    end
+  end
+
+  def test_a_music_volume_set_while_the_list_is_full_is_heard_once_there_is_room
+    with_color_core(program_of(&overfull_volume_game)) do |core, _cartridge|
+      120.times { core.run_frame }
+      core.watch(NR12, true)
+      writes = []
+      120.times do
+        core.run_frame
+        writes.concat(core.take_changes)
+      end
+
+      refute(writes.any? { |write| (write[:now] >> 4).positive? }, "the tune is silent at volume nought")
+    end
+  end
+
   private def program_of(&)
     builder = Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
     builder.instance_eval(&)

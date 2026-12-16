@@ -119,7 +119,7 @@ module VBlank
                          tempo_now: songs.counts_tempo_now? }
             reserved = difference("the music player's extras", proc { |memory| Runtime::Music.reserve(memory) }) do |memory|
               Runtime::Music.reserve(memory, **settings)
-              Runtime::DriverTimer.reserve(memory) if songs.driver_timer
+              Runtime::DriverTimer.reserve(memory, songs.driver_timer.request_room) if songs.driver_timer
               if songs.effect_clock_step && !songs.effects.empty?
                 Runtime::Strikes.reserve(memory, line: !plays.empty?, bar: kinds.include?(:place_bar))
               end

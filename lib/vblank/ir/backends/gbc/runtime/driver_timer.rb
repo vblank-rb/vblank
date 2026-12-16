@@ -42,7 +42,8 @@ module VBlank
             # is numbered, what its count adds a wake from each tick of its own; +effect_step+ is
             # what the effects' count adds a wake, Tunes::CLOCK_MODULUS for a tick on every wake.
             Plan = Data.define(:clock, :song_steps, :effect_step, :on_song_tempo, :count_at_song_start,
-                               :starts_on_tick, :silent_stops_ticks, :keeps_last_request, :rows)
+                               :starts_on_tick, :silent_stops_ticks, :keeps_last_request, :rows,
+                               :request_room)
 
             # The plan of a program whose driver names a timer, or nil.
             def self.plan_of(program, songs)
@@ -58,7 +59,38 @@ module VBlank
                        starts_on_tick: IR::Tunes.effects_start_on_tick?(program),
                        silent_stops_ticks: IR::Tunes.silent_music_stops_ticks?(program),
                        keeps_last_request: IR::Tunes.keeps_last_request?(program),
-                       rows: rows_of(program))
+                       rows: rows_of(program), request_room: request_room_for(program, timeline))
+            end
+
+            # The kinds of statement that put a request on the list.
+            REQUEST_KINDS = %i[play_sound_effect play_from_list play_song stop_music hold_music
+                               release_music].freeze
+
+            # How many requests the list has room for. A wake empties it, and between two wakes a
+            # game can end as many passes as there are frames in a wake and one more, each sending
+            # at most what it asks for in as many places, and its music volume. A request in a loop
+            # inside the pass can be sent any number of times, so that list is as long as a list
+            # gets.
+            def self.request_room_for(program, timeline)
+              sites = 0
+              looped = false
+              visit = lambda do |node, loops|
+                if REQUEST_KINDS.include?(node.kind)
+                  sites += 1
+                  looped ||= loops > 1
+                end
+                inside = case node.kind
+                         when :loop then loops + 1
+                         when :repeat then loops + 2
+                         else loops
+                         end
+                node.children.each { |child| visit.(child, inside) }
+              end
+              visit.(program, 0)
+              return MOST_REQUESTS if looped
+
+              passes = (timeline.wake_period / timeline.blank(1)).ceil + 1
+              ((sites + 1) * passes).clamp(LEAST_REQUESTS, MOST_REQUESTS)
             end
 
             # The screen rows the game's requests are sent at, each once, lowest first. A request
@@ -103,7 +135,8 @@ module VBlank
             ASKED = "rt timer asked" # How many the list holds
             PUBLISHED = "rt timer published" # ...and how many of those have their frame
 
-            MOST_REQUESTS = 16
+            LEAST_REQUESTS = 16
+            MOST_REQUESTS = 128
             REQUEST_BYTES = 8 # Must be 8: a request's place is found by doubling three times
             FRAME_AT = 2
             ROW_AT = 4
@@ -117,12 +150,12 @@ module VBlank
 
             module_function
 
-            def reserve(memory)
+            def reserve(memory, requests)
               { ON => 1, WAITING_WAKES => 1, END_FRAME => 2, SHOWN => 1, LEFT => 2, SLACK => 4, INTO_FRAME => 4, FRAME => 2,
                 SONG_COUNT => 2, SONG_SHARE => 2, EFFECT_COUNT => 2, EFFECT_SHARE => 2,
                 SONG_TICK => 1, EFFECT_TICK => 1, WALKED => 2, STARTED => 1, LEVEL => 1, LEVEL_SENT => 1,
                 NAMED_SENT => 1, ROW => 1, ASKED => 1, PUBLISHED => 1,
-                LIST => MOST_REQUESTS * REQUEST_BYTES }.each { |name, bytes| memory.reserve(name, bytes) }
+                LIST => requests * REQUEST_BYTES }.each { |name, bytes| memory.reserve(name, bytes) }
             end
 
             def any?(memory) = memory.reserved?(ON)
@@ -531,14 +564,16 @@ module VBlank
             end
 
             # The list of requests. rt_timer_send takes a kind in B and what it names in C, with
-            # interrupts held off, and drops a request past the most the list holds.
+            # interrupts held off. It answers Z where it took the request, and NZ where the list is
+            # full and it did not, keeping C either way: a caller that remembers what it last sent
+            # remembers it only on Z, so it sends it again.
             def emit_requests(asm, memory, plan, level)
               list = memory[LIST]
               asked = memory[ASKED]
               asm.label("rt_timer_send")
               asm.load(:a, [asked])
-              asm.cp_a(MOST_REQUESTS)
-              asm.ret(:nc)
+              asm.cp_a(plan.request_room)
+              asm.jump(:nc, "rt_timer_send_full")
               emit_send_at_row(asm, memory) unless plan.rows.empty?
               asm.load(:a, [asked])
               emit_request_address(asm, list)
@@ -551,6 +586,11 @@ module VBlank
               asm.load([:hl], 0)
               asm.load(:hl, asked)
               asm.inc([:hl])
+              asm.xor_a(:a)
+              asm.ret
+              asm.label("rt_timer_send_full")
+              asm.load(:a, 1)
+              asm.and_a(:a)
               asm.ret
 
               emit_publish(asm, memory, level)
@@ -559,12 +599,13 @@ module VBlank
 
             # HL = +list+ and A requests on.
             def emit_request_address(asm, list)
-              3.times { asm.add_a(:a) }
-              asm.add_a(list & 0xFF)
               asm.load(:l, :a)
-              asm.load(:a, list >> 8)
-              asm.adc_a(0)
-              asm.load(:h, :a)
+              asm.load(:h, 0)
+              3.times { asm.add_hl(:hl) }
+              asm.push(:de)
+              asm.load(:de, list)
+              asm.add_hl(:de)
+              asm.pop(:de)
             end
 
             # A request at a row is heard before its pass ends, so it is published as it is sent:
@@ -607,8 +648,7 @@ module VBlank
               asm.load(:a, [asked])
               asm.sub_a(:b)
               asm.jump_relative(:z, "rt_timer_send_write")
-              3.times { asm.add_a(:a) }
-              asm.load(:c, :a) # bytes to move
+              asm.load(:c, :a) # requests to move
               asm.load(:a, [asked])
               emit_request_address(asm, list - 1)
               asm.load(:d, :h)
@@ -620,9 +660,11 @@ module VBlank
               asm.adc_a(0)
               asm.load(:d, :a)
               asm.label("rt_timer_send_up")
-              asm.load(:a, [:hld])
-              asm.load([:de], :a)
-              asm.dec(:de)
+              REQUEST_BYTES.times do
+                asm.load(:a, [:hld])
+                asm.load([:de], :a)
+                asm.dec(:de)
+              end
               asm.dec(:c)
               asm.jump_relative(:nz, "rt_timer_send_up")
               asm.label("rt_timer_send_write")
@@ -643,6 +685,7 @@ module VBlank
               asm.inc([:hl])
               asm.load(:hl, published)
               asm.inc([:hl])
+              asm.xor_a(:a)
               asm.ret
               asm.label("rt_timer_send_plain")
             end
@@ -660,11 +703,12 @@ module VBlank
                 asm.load(:a, [memory[LEVEL_SENT]])
                 asm.cp_a(:c)
                 asm.jump_relative(:z, "rt_timer_publish_level_said")
-                asm.load(:a, :c)
-                asm.load([memory[LEVEL_SENT]], :a)
                 asm.load(:b, VOLUME)
                 asm.di
                 asm.call("rt_timer_send")
+                asm.jump_relative(:nz, "rt_timer_publish_level_said")
+                asm.load(:a, :c)
+                asm.load([memory[LEVEL_SENT]], :a)
                 asm.label("rt_timer_publish_level_said")
               end
               asm.di
@@ -803,15 +847,16 @@ module VBlank
               asm.load(:a, :c)
               asm.and_a(:a)
               asm.ret(:z)
-              3.times { asm.add_a(:a) }
-              asm.load(:c, :a) # bytes to move
+              asm.load(:c, :a) # requests to move
               asm.load(:a, :b)
               emit_request_address(asm, list)
               asm.load(:de, list)
               asm.label("rt_timer_remove_byte")
-              asm.load(:a, [:hli])
-              asm.load([:de], :a)
-              asm.inc(:de)
+              REQUEST_BYTES.times do
+                asm.load(:a, [:hli])
+                asm.load([:de], :a)
+                asm.inc(:de)
+              end
               asm.dec(:c)
               asm.jump_relative(:nz, "rt_timer_remove_byte")
               asm.ret
