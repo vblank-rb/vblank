@@ -118,10 +118,12 @@ module VBlank
           # look. The block named +wake+ writes one wake of the program.
           #
           # The overflow is acknowledged before its wake is played, not after: one that comes while
-          # the wake plays would otherwise be dropped with it.
+          # the wake plays would otherwise be dropped with it. While the interrupt is asked to look,
+          # an overflow says nothing of which wake it is for (a wake played because it was due can
+          # have its own overflow come after), so only a wake's moment has it played.
           def emit_interrupt(wake:)
             e = @emitter
-            top, play, unraised, done = Array.new(4) { e.gensym }
+            top, play, unraised, asked, done = Array.new(5) { e.gensym }
             e.place_label(top)
             e.emit(ASM.load_immediate(TMP, REG_IF))
             e.emit(ASM.load_halfword(ACC, TMP))
@@ -129,6 +131,9 @@ module VBlank
             e.emit_branch(:bcond, unraised, cond: :eq)
             e.emit(ASM.load_immediate(ACC, interrupt_bit))
             e.emit(ASM.store_halfword(ACC, TMP))
+            @primitives.load_var(ACC, LOOK)
+            e.emit(ASM.cmp_imm(ACC, 0))
+            e.emit_branch(:bcond, asked, cond: :ne)
             e.place_label(play)
             wake.call
             @primitives.load_var(ACC, LOOK)
@@ -139,8 +144,7 @@ module VBlank
             @primitives.load_var(ACC, LOOK)
             e.emit(ASM.cmp_imm(ACC, 0))
             e.emit_branch(:bcond, done, cond: :eq)
-            # A wake played from here comes back through the test above, which finds no overflow
-            # raised unless one has really come since.
+            e.place_label(asked)
             emit_branch_if_wake_due(play)
             @placement.emit_call_cold_routine(RESTART)
             e.place_label(done)
