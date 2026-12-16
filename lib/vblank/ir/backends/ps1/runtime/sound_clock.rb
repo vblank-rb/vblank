@@ -21,7 +21,8 @@ module VBlank
           # blank's wake, as the interpreter stamps a pass's requests
           # (IR::SoundTimeline#plain_stamp_frame). So the wakes of a long pass's earlier blanks hear
           # nothing of it. A request with `this_frame: true` applies the queue and plays at once
-          # (rt_sound_play_here).
+          # (rt_sound_play_here), where the game's code reaches it: one reached after frames of a
+          # pass's work is late by them, and is heard and logged after the wakes of those frames.
           #
           # ### Who may run it
           #

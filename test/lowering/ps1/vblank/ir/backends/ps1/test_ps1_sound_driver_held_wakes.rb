@@ -123,6 +123,45 @@ class TestPS1SoundDriverHeldWakes < Minitest::Test
     while_swapped(SoundClock, :emit_play_here, delayed) { assert_plays_as_the_interpreter(program) }
   end
 
+  # A request with `this_frame: true` is played as the game's code reaches it. A pass that works
+  # for frames first reaches it late, after the wakes of those frames, and it is heard there: it
+  # is not put back ahead of them. So it is logged after what those wakes logged. The interpreter's
+  # passes take no time, so this is held to the same game with no work, not to the interpreter.
+  def test_a_request_reached_after_frames_of_work_is_heard_after_the_wakes_of_those_frames
+    turns = PS1PassWork.turns_ending_within(800..1000)
+    at_once = blanks_logged_before_the_song(0)
+    late = blanks_logged_before_the_song(turns)
+
+    assert_operator late - at_once, :>=, 3, "the blanks' wakes in the frames of work came first"
+  end
+
+  private def blanks_logged_before_the_song(turns)
+    builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :ps1))
+    tune = Game.tune
+    driver = wake_after_the_blank(100)
+    builder.instance_eval do
+      enable_sound
+      sound_driver(**driver)
+      clip = sample :clip, pcm: (([100] * 15) + ([-100] * 15)).pack("c*"), rate: 13_000
+      music = songs :music, [tune]
+      count = var(:count, 0)
+      busy = var(:busy, 0)
+      game_loop do
+        clip.play loop: true if count == 0
+        if count == 14
+          repeat(turns) { busy += 1 } if turns.positive?
+          music.play 0, this_frame: true
+        end
+        count.store! count + 1
+        wait_vblank
+      end
+    end
+    builder.finalize_program
+    played = PS1::HeadlessRun.new.run(builder.program, frames: 50).audio_played
+    first_note = played.index { |entry| entry[0] == :note }
+    played.first(first_note).count([:sample, :clip])
+  end
+
   # Interrupts off for more than two of the driver's wakes. The timer has one interrupt to raise
   # for them, and each is still played.
   def test_every_wake_is_played_after_interrupts_were_off_for_more_than_two_of_them
