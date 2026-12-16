@@ -370,10 +370,6 @@ module VBlank
         # What is read once the first pass has ended.
         def first_pass_ended = nil
 
-        # The pass numbered +pass+ has been read: a console whose program holds each pass for the reader
-        # lets it go on.
-        def pass_taken(_pass) = nil
-
         # How many entries the sound log held as the game was found waiting, and where the camera
         # put the view: none and nowhere, for a console's run that reads neither then.
         def read_sounds = 0

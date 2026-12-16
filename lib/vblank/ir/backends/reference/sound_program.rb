@@ -55,6 +55,9 @@ module VBlank
             self
           end
 
+          # How many entries the log holds: the index the next one takes (Mixer#places_by_entry).
+          def size = @entries.size
+
           # The entries written since the last call, which the program times.
           def take_untimed = @untimed.shift(@untimed.size)
         end

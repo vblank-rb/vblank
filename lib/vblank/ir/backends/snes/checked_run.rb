@@ -46,7 +46,7 @@ module VBlank
           def prepare_interpreter(interpreter)
             super
             @interpreter_in_play = interpreter
-            @interpreter_places = {} # the interpreter plays twice (#play_on_interpreter): only the last play's places count
+            @interpreter_places_by_frame = {} # the interpreter plays twice (#play_on_interpreter): only the last play's places count
             @interpreter_places_before_mix = {}
             interpreter.before_each_mix { @places_before_last_mix = interpreter.recording_places }
             interpreter.move_request_stamps(@request_stamp_moves, rows: @row_stamp_moves)
@@ -200,7 +200,7 @@ module VBlank
 
           def start_run(program)
             super
-            @interpreter_places = {}
+            @interpreter_places_by_frame = {}
             @interpreter_places_before_mix = {}
             @passes_read_with_the_next_wake = 0
           end
@@ -208,7 +208,7 @@ module VBlank
           # Every voice of the interpreter's mix at a moment, by the moment's frame, for a game whose
           # recordings the sound program plays (#recorded_voices_difference).
           def moment_of(interpreter, frame, width, height)
-            @interpreter_places[frame] ||= interpreter.recording_places
+            @interpreter_places_by_frame[frame] ||= interpreter.recording_places
             @interpreter_places_before_mix[frame] ||= @places_before_last_mix
             super
           end
@@ -251,7 +251,7 @@ module VBlank
             @recordings_laid = Hash.new { |laid, (name, back)| laid[[name, back]] = recording_as_laid(program, name, back) }
             voices = compact_songs_played.recording_voices
             work = EffectWakeCost.from_program(program).blank_work_samples
-            @interpreter_places.slice(*@wakes_by_pass.keys).each do |frame, places|
+            @interpreter_places_by_frame.slice(*@wakes_by_pass.keys).each do |frame, places|
               next if @wakes_by_pass[frame].zero? # no wake yet
 
               registers = dsp_registers_after_pass(frame)
