@@ -85,6 +85,11 @@ module VBlank
               # The Ruby runtime prints once, before any frame, which compiler runs it ("jit yjit").
               next if line.start_with?("jit ")
 
+              # A "sound @ <kind> <number>" line names the moment the sound lines after it were
+              # made at (rg_sound.c, print_sound_moment). It is for the timed log
+              # (HeadlessRun#timed_audio) and holds no sound of its own.
+              next if line.start_with?("sound @ ")
+
               if line.start_with?("sound ")
                 sounds << sound_log.entry_from(line)
               elsif line.start_with?("frame ") || line == "end"
