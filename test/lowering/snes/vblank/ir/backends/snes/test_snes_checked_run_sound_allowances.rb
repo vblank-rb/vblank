@@ -379,6 +379,43 @@ class TestSNESCheckedRunSoundAllowances < Minitest::Test
     assert_disagrees(never, sound_program_game, /\$4C was written 0 times since the read before, and the interpreter made 1 key-ons/)
   end
 
+  # The same song on the blank clock, with no timer for the sound driver: the sound program keys
+  # its notes at the blanks. The writes to KON are counted there too.
+  private def blank_clock_sound_program_game
+    keys = %i[C4 E4 G4 C5 G4 E4]
+    song = Score.new(tempo: 120, ticks_per_beat: 24, length: 96, plays_once: true,
+                     parts: [Score::Part.new(plays: :pluck, notes: keys.each_with_index.map { |key, i| Score::Note.new(at: i * 16, key: key, length: 12) })])
+    VBlank.game("BLANK CLOCK KEYS", consoles: %i[snes]) do
+      screen :bitmap
+      enable_sound
+      instrument :pluck, pcm: [50, -50] * 400, rate: 8000, note: :C4
+      music = songs :music, [song]
+      count = var(:count, 0)
+      game_loop do
+        music.play 0 if count == 0
+        count.store! count + 1
+        wait_vblank
+      end
+    end.program(console: :snes)
+  end
+
+  def test_the_blank_clock_sound_program_game_agrees_with_the_interpreter_as_it_is
+    run = SNES::CheckedRun.new
+    run.run(blank_clock_sound_program_game, frames: FRAMES)
+    assert run.rom.built.runtime.key?(SNES::Runtime::SoundProgram::MARKS), "on the sound program"
+    refute_empty run.key_ons_after_pass(FRAMES / 2).to_a, "the writes to KON are listed"
+  end
+
+  def test_a_second_note_keyed_a_pass_late_disagrees_on_the_blank_clock
+    late = run_writing_key_ons { |keys, before, _| before.size == 1 && keys.size == 2 ? before : keys }
+    assert_disagrees(late, blank_clock_sound_program_game, /\$4C was written 0 times since the read before, and the interpreter made 1 key-ons/)
+  end
+
+  def test_a_second_note_never_keyed_disagrees_on_the_blank_clock
+    never = run_writing_key_ons { |keys, _, _| keys.reject.with_index { |_, at| at == 1 } }
+    assert_disagrees(never, blank_clock_sound_program_game, /\$4C was written 0 times since the read before, and the interpreter made 1 key-ons/)
+  end
+
   # One note keyed on a pass late while every other is on time: it is missing from the pass it
   # belongs to, and shows in the next.
   def test_one_tune_voice_note_a_pass_late_disagrees_beside_recordings
