@@ -42,12 +42,10 @@ class TestExamplesUseEveryVerb < Minitest::Test
   # original has; an example would need a log of its own to ship. test/all/vblank/dsl/test_adlib_log.rb plays them on every run.
   # `seed` starts the game's random numbers, which the examples do as plain Ruby with `Random.new(seed)` (sparks, pacman,
   # shmup, wanderers), and that builds the same. test/all/vblank/builder/test_random.rb plays the verb on every run.
-  # `srand` is defined only to refuse Ruby's `srand` in a game and point at `seed`, so no example
-  # can call it.
   # `var` is no longer written in an example: they keep their numbers as plain Ruby, and the verb
   # is on its way out of game code.
   NOT_FOR_AN_EXAMPLE = %i[debug_halt dump_func entry data_pack shell_screen colors_name_of built_for_computer?
-                          pulled pool sound_driver table_groups hold_frame adlib_song adlib_effect seed srand
+                          pulled pool sound_driver table_groups hold_frame adlib_song adlib_effect seed
                           var].freeze
 
   def test_every_verb_is_called_in_an_example
