@@ -45,7 +45,7 @@ module VBlank
             REQUEST_BYTES = 12
             # The most requests a pass keeps before they are applied early. A game sends a handful;
             # one that sends more has them heard sooner, and none is dropped. A game on its sound
-            # driver's timer keeps more, and none early (DriverTimer::MOST_REQUESTS).
+            # driver's timer keeps more before it does (DriverTimer::MOST_REQUESTS).
             MOST_REQUESTS = 32
 
             # The routines a request can name, each sent through a stub of its own,

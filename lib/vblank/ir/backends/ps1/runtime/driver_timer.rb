@@ -103,9 +103,9 @@ module VBlank
                       EFFECT_SHARE, SONG_TICK, EFFECT_TICK, WALKED, PUBLISHED, ROW, ROW_FRACTION, LEVEL_SENT,
                       HERE_LOGGED, HERE_PASS].freeze
 
-            # The most requests that can wait. A request acted on before its pass ends would be
-            # heard by a wake inside the pass, so a full queue is not applied early, as a plain
-            # game's is: it stops the game.
+            # The most requests that wait before they are applied early. One applied early is heard
+            # before its pass ends, so the queue holds more than a plain game's; past this the game
+            # plays on and its sound is early, as a plain game's is.
             MOST_REQUESTS = 128
 
             # A request in the queue: the routine, what it is handed, then its frame, its row and
@@ -334,7 +334,6 @@ module VBlank
 
             def emit_requests(asm, at, plan, songs, effects, level_from)
               emit_send(asm, at)
-              emit_full(asm, at)
               emit_act(asm, at, plan, songs, effects)
               emit_pick_up(asm, at, plan)
               emit_publish(asm, at, level_from)
@@ -344,7 +343,7 @@ module VBlank
 
             # rt_sound_send(t0 = a routine, a0 and a1 what it is handed): the request kept, at the
             # end of the queue with no moment yet, or with ROW set, among those that have theirs, in
-            # the order of their moments. A full queue stops the game (rt_sound_send_full).
+            # the order of their moments. A full queue is applied first.
             #
             # A wake takes requests off the front of the queue and moves the rest down, so
             # interrupts are off from the read of how many wait until the request is in, then put
@@ -360,7 +359,10 @@ module VBlank
               asm.nop
               asm.lw(:t1, at.call(SoundClock::QUEUED), :gp)
               asm.sltiu(:t2, :t1, MOST_REQUESTS)
-              asm.beq(:t2, :zero, "rt_sound_send_full")
+              asm.bne(:t2, :zero, "rt_sound_send_room")
+              asm.mtc0(:v1, R3000::COP0_STATUS)
+              emit_apply_full_queue(asm, at)
+              asm.label("rt_sound_send_room")
               asm.lw(:t2, at.call(ROW), :gp)
               asm.bne(:t2, :zero, "rt_sound_send_at_row")
               emit_request_at(asm, :t1)
@@ -420,15 +422,36 @@ module VBlank
               asm.jr(:ra) { asm.mtc0(:v1, R3000::COP0_STATUS) }
             end
 
-            # rt_sound_send_full: the game goes wrong. Interrupts go on whatever they were, since a
-            # stopping game waits for a blank to show its last picture, and a pass's end sends with
-            # them off.
-            def emit_full(asm, at)
-              asm.label("rt_sound_send_full")
+            # The queue applied to make room, with interrupts as the sender had them, then the send
+            # begun again. LOCK keeps a wake off the player meanwhile, so where interrupts are on,
+            # the wakes that came due are played once it clears. Where they are off, the sender is
+            # a pass's end, which plays its own.
+            def emit_apply_full_queue(asm, at)
+              Music.enter(asm, %i[s0 s1 s2])
+              asm.move(:s0, :t0)
+              asm.move(:s1, :a0)
+              asm.move(:s2, :a1)
+              asm.li(:t0, 1)
+              asm.sw(:t0, at.call(SoundClock::LOCK), :gp)
+              asm.jal("rt_sound_apply")
+              asm.sw(:zero, at.call(SoundClock::LOCK), :gp)
+              asm.mfc0(:t0, R3000::COP0_STATUS)
+              asm.nop
+              asm.andi(:t0, :t0, 1)
+              asm.beq(:t0, :zero, "rt_sound_send_applied")
+              emit_interrupts_off(asm)
+              asm.jal("rt_sound_blank")
               emit_interrupts_on(asm)
-              asm.li(:t0, MOST_REQUESTS)
-              asm.sw(:t0, at.call(Frame::FAULT) + Frame::FAULT_FIRST, :gp)
-              asm.j("rt_fault") { asm.li(:a0, CartridgeFaults::SOUND_QUEUE_FULL) }
+              asm.label("rt_sound_send_applied")
+              asm.move(:t0, :s0)
+              asm.move(:a0, :s1)
+              asm.move(:a1, :s2)
+              asm.lw(:ra, 0, :sp)
+              asm.lw(:s0, 4, :sp)
+              asm.lw(:s1, 8, :sp)
+              asm.lw(:s2, 12, :sp)
+              asm.addiu(:sp, :sp, 16)
+              asm.j("rt_sound_send")
             end
 
             # rt_timer_act(a0 = how many, a1 = 1 where a wake takes them): that many requests from
