@@ -1,13 +1,90 @@
 # frozen_string_literal: true
 
 require "test_helper"
-require "all/vblank/dsl/test_approach"
 
 # `approach` and `clamp` on the Advance's cartridge, the values and the marker read in the
-# emulator. What they do on every run is in test/all/vblank/dsl/test_approach.rb.
+# emulator. What they do on every run is in
+# test/all/vblank/ruby_compiler/test_approach_on_a_number.rb.
 class TestApproachCartridge < Minitest::Test
   include VBlank::Console::Hardware
-  include ApproachGames
+
+  # Five steps of 7, well short of both the target (200) and the limit (60).
+  MID_JOURNEY = 35
+
+  # A floor above its ceiling: every value held between 50 and 10, by the word that changes the
+  # variable and by the word that hands back a new number.
+  private def floor_above_its_ceiling
+    builder = VBlank::Builder.new
+    builder.instance_eval do
+      screen :bitmap
+      floor = var :floor, 50
+      ceiling = var :ceiling, 10
+      below = var :below, 0
+      between = var :between, 30
+      above = var :above, 90
+      below = below.clamp(floor, ceiling)
+      between = between.clamp(floor, ceiling)
+      above = above.clamp(floor, ceiling)
+      source = var :source, 0
+      made = var :made, 0
+      made = source.clamp(floor, ceiling)
+      halt
+    end
+    builder.finalize_program
+    builder.program
+  end
+
+  # A green marker whose x is the approached value: it starts at 0 and homes in
+  # on 100, so where it ends up on screen reveals the number approach computed.
+  private def marker_program(frames:)
+    builder = VBlank::Builder.new
+    builder.instance_eval do
+      screen :bitmap
+      x = var :x, 0
+      f = var :f, 0
+      game_loop do
+        wait_vblank
+        clear_screen :black
+        x = x.approach(100, 7)
+        draw_rect_at :x, 50, 2, 2, :green
+        f += 1
+        halt if f >= frames
+      end
+    end
+    builder.finalize_program
+    builder.program
+  end
+
+  # The same marker, but the step and the limit are variables, so it runs the lowering
+  # that evaluates a bound instead of loading a fixed one.
+  #
+  # Read two moments, and pick them so no single wrong answer can pass both. Early, the
+  # marker is mid-journey at a spot that is neither the target nor the limit: only the
+  # right step arithmetic puts it there. Later it is pinned against the limit, so a
+  # lowering that ignored the bound would sail past. A lowering that dropped the value
+  # it was clamping and kept the bound would sit on the limit from the first frame, and
+  # fail the early reading.
+  private def limited_marker_program(frames:)
+    builder = VBlank::Builder.new
+    builder.instance_eval do
+      screen :bitmap
+      x = var :x, 0
+      speed = var :speed, 7
+      limit = var :limit, 60
+      f = var :f, 0
+      game_loop do
+        wait_vblank
+        clear_screen :black
+        x = x.approach(200, speed) # a step the game holds in a variable
+        x = x.clamp(0, limit)      # and a ceiling it holds in another
+        draw_rect_at :x, 50, 2, 2, :green
+        f += 1
+        halt if f >= frames
+      end
+    end
+    builder.finalize_program
+    builder.program
+  end
 
   # A floor above its ceiling, which bounds worked out as the game runs can reach. The value
   # is held at the floor and then at the ceiling, so the ceiling wins and the answer is the
