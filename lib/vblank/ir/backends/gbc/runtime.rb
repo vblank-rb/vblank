@@ -14,7 +14,6 @@ require_relative "runtime/music"
 require_relative "runtime/effects"
 require_relative "runtime/effects_at_once" # The cap on effects running at once
 require_relative "runtime/effect_table"
-require_relative "runtime/strikes" # sound effects on a timer, written to the chip as each tick comes
 require_relative "runtime/driver_timer" # The sound program on a sound driver's timer
 require_relative "runtime/clips"
 require_relative "runtime/rumble"
@@ -75,8 +74,6 @@ module VBlank
             Picture.reserve(memory, lends: art.lending, groups: art.groups?, bar_rows: bar_rows, rooms: art.rooms.any?,
                                     cells_shown_now: cells_shown_now, bar_covers: bar_covers, painting: art.painting? && !sets_cells,
                                     grids_kept: grids_kept, shadow_map: shadow_map)
-            # Must follow Clips and Picture: a recording's timer, or a bar's line match, decide its alarm.
-            Strikes.reserve(memory, line: clips, bar: bar_covers) if effect_clock_step && !effects.empty?
             BigMaps.reserve(memory)
             Paint.reserve(memory, painting: art.painting?)
             Music.reserve(memory, effects: effects, slides: slides, pans: pans, wobbles: wobbles, shapes: shapes, waves: waves, swells: swells, noise_swells: noise_swells,
@@ -166,7 +163,6 @@ module VBlank
                                     carries: music&.carries? || false, clock_step: music&.effect_clock_step,
                                     tempo_step: music&.effect_tempo_step, count_at_song_start: music&.effect_count_at_song_start,
                                     on_tune_tempo: !music&.tune_tempo_steps.nil?, timer: music&.driver_timer)
-            Strikes.emit(asm, memory, music.effect_clock_step) if Strikes.any?(memory)
             Saving.emit(asm, memory) if saves
             Clips.emit(asm, memory, counts: clips.timer_counts, entry_bytes: clips.entry_bytes, lines: clips.rows_bent?) if shown
             Rumble.emit(asm, memory) if Rumble.any?(memory)
@@ -175,7 +171,7 @@ module VBlank
             emit_start(asm)
             emit_main(asm, main)
             emit_frame_begins(asm, frame_begins)
-            [*Boot.vector_sections(clips: !shown.nil?, dark: Frame.dark?(memory), strikes: Strikes.any?(memory),
+            [*Boot.vector_sections(clips: !shown.nil?, dark: Frame.dark?(memory),
                                    timer: DriverTimer.any?(memory)), asm.section, *Paint.table_sections(maps: art.square_maps)]
           end
 

@@ -121,9 +121,6 @@ module VBlank
               Runtime::Music.reserve(memory, **settings)
               Runtime::DriverTimer.reserve(memory, songs.driver_timer) if songs.driver_timer
               Runtime::EffectsAtOnce.reserve_list(memory, songs.effects.length) if songs.effects_in_banks? && songs.driver_timer&.effects_at_once
-              if songs.effect_clock_step && !songs.effects.empty?
-                Runtime::Strikes.reserve(memory, line: !plays.empty?, bar: kinds.include?(:place_bar))
-              end
             end
             reserved if reserved.bytes.positive?
           rescue LoweringError
