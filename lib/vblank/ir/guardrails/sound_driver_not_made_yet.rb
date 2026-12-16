@@ -22,8 +22,8 @@ module VBlank
         # one plays the timer's wakes and the cap on effects running at once, the Game Boy Color's
         # the timer's wakes (in a game with no recorded sound and no `frames_since_power_on`),
         # effects keyed on a tick, ticks stopped by silent music and the cap on effects running at
-        # once, the PlayStation's all but that cap, and the Super Nintendo's all of
-        # them in a game it plays (#sound_program_plays?).
+        # once, the PlayStation's all of them, and the Super Nintendo's all of them in a game it
+        # plays (#sound_program_plays?).
         class SoundDriverNotMadeYet
           NAME = :sound_driver_not_made_yet
           PLAIN_NAME = "a sound driver's habit that the console's build does not make yet"
@@ -41,7 +41,8 @@ module VBlank
           MADE = { dos: [TIMER, EFFECTS_AT_ONCE].freeze,
                    gbc: [TIMER, EFFECTS_ON_NEXT_TICK, SILENT_MUSIC_STOPS_TICKS, EFFECTS_AT_ONCE,
                          ROWS].freeze,
-                   ps1: [TIMER, EFFECTS_ON_NEXT_TICK, SILENT_MUSIC_STOPS_TICKS, ROWS].freeze }.freeze
+                   ps1: [TIMER, EFFECTS_ON_NEXT_TICK, SILENT_MUSIC_STOPS_TICKS, EFFECTS_AT_ONCE,
+                         ROWS].freeze }.freeze
 
           # The consoles whose build has one timer for all it does, by the console's name.
           ONE_TIMER = { gbc: true }.freeze

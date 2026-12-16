@@ -133,6 +133,7 @@ module VBlank
           counted = IR::Frames.counts_from_power_on?(program)
           Runtime.reserve(memory, faces: program.walk.any? { |node| node.kind == :fill_face }, sound: sound, counted: counted,
                                   songs: songs, follows_level: follows_level, effects: effects, timer: !timer.nil?,
+                                  effects_at_once: timer&.effects_at_once,
                                   holds_music: Lowering::Sound.holds_music?(program),
                                   notes: { wobbles: Music.wobbles?(program), steps_shapes: Music.steps_shapes?(program),
                                            swells: Music.swells_under_level?(program), slides: Music.slides?(program) },

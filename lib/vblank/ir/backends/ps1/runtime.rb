@@ -15,6 +15,7 @@ require_relative "runtime/sound"
 require_relative "runtime/driver_timer"
 require_relative "runtime/sound_clock"
 require_relative "runtime/music"
+require_relative "runtime/effects_at_once"
 require_relative "runtime/recordings"
 require_relative "runtime/disc"
 
@@ -53,7 +54,7 @@ module VBlank
           # the pads it reads (+pads+, Pads.pads_read).
           def reserve(memory, faces:, sound: false, songs: false, follows_level: false, effects: 0, holds_music: false, notes: {},
                       samples: false, recorded_pans: false, glides: false, tiles: false, colors: false, by_number: false,
-                      over_picture: false, counted: false, pads: 1, timer: false)
+                      over_picture: false, counted: false, pads: 1, timer: false, effects_at_once: nil)
             Faces.reserve(memory) if faces
             Frame.reserve(memory, counted: counted)
             Pads.reserve(memory, pads: pads)
@@ -65,6 +66,7 @@ module VBlank
             SoundClock.reserve(memory, timer: timer) if sound
             Recordings.reserve(memory, sides: recorded_pans, glides: glides) if samples
             Music.reserve(memory, follows_level: follows_level, effects: effects, holds: holds_music, timer: timer, **notes) if songs
+            EffectsAtOnce.reserve(memory) if effects_at_once && effects.positive?
           end
 
           # The runtime's sections: the entry point, then everything else, and for a game that fills faces the
@@ -116,6 +118,7 @@ module VBlank
             end
             Recordings.emit(asm, memory, cuts: effects_cut_notes) if samples
             Music.emit(asm, memory, level_at: (memory[SoundClock::LEVEL] if music_level_at), effects: effects) if songs
+            EffectsAtOnce.emit(asm, ->(name) { at(memory, name) }, effects, timer.effects_at_once) if EffectsAtOnce.any?(memory)
             Disc.emit(asm) if disc
             emit_start(asm, sound: sound, tiles: !tiled.nil?)
             emit_frame_begins(asm, frame_begins)
