@@ -2,11 +2,13 @@
 
 require "test_helper"
 require "differential"
+require "hardware_sprite_scale_tests"
 
 # The tests of test_hardware_sprite_scale.rb whose games draw a sprite bigger or smaller than it
 # was drawn, which a Game Boy Color's hardware cannot do, so they play on the Advance's runs alone.
 class TestHardwareSpriteScaleOnTheAdvance < Minitest::Test
   include Differential
+  include HardwareSpriteScaleTests
 
   # A solid 16x16 red square. Solid on purpose: how many pixels it covers is its drawn
   # size, with no transparent gaps to make the count depend on the shape.
