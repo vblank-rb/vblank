@@ -389,12 +389,18 @@ module VBlank
             pairs = before.zip(after_mix)
             shaped = ->(place, after) { [place, after].any? { |held_place| held_place.voice&.envelope } }
             both = ->(place, after) { shaped.call(place, after) && place.voice && after.voice }
-            held = pairs.map { |place, after| shaped.call(place, after) && !(place.voice && after.voice) ? after : place }
+            done = blank_work_done_at_pass(frame) # known wherever registers were read
+            # A shaped note freed in this pass's own blank is keyed off by that blank's work
+            # (step_places): a read taken before that work still holds it, key-off not yet due.
+            not_yet_freed = ->(place, after) { done == false && place.voice && after.voice.nil? }
+            held = pairs.map do |place, after|
+              takes_after = shaped.call(place, after) && !(place.voice && after.voice)
+              takes_after && !not_yet_freed.call(place, after) ? after : place
+            end
             stepped = pairs.map { |place, after| after if both.call(place, after) }
             just_keyed = pairs.map do |place, after|
               after if both.call(place, after) && place.voice.level.zero? && place.voice.phase == VBlank::Audio::Envelope::CLIMBING
             end
-            done = blank_work_done_at_pass(frame) # known wherever registers were read
             places_difference(frame, held, registers, voices, volumes_from: done ? stepped : just_keyed)
           end
 
