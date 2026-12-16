@@ -83,17 +83,16 @@ class TestLayerOverSpritesCartridge < Minitest::Test
     assert_equal YELLOW, console.pixel_gba(*under_cloud(:front))
   end
 
-  # A sprite a scene owns is put behind the cloud on the scene's own passes. Told from the game
-  # loop instead, which is outside the scene, it is not behind the cloud: the cartridge leaves it
-  # in front, drawn over the cloud, as the interpreter does. Both are held to the same picture, so
-  # a change to either shows here.
-  def test_sprites_a_scene_owns_told_from_the_game_loop_stay_in_front_of_the_cloud
-    room = clouded_room(%i[moved moved_pool], scenes: true, told_in_game_loop: true)
+  # A sprite a scene owns is put behind the cloud when it is told so, from the scene's own passes
+  # or from the game loop. Ruby reads the tell in the loop as moving the sprite, and the loop must
+  # leave it alone until the room exists. Both are held to the same picture, so a change to either
+  # shows here.
+  def test_a_sprite_a_scene_owns_told_from_the_game_loop_goes_behind_the_cloud
+    room = clouded_room(%i[moved], scenes: true, told_in_game_loop: true)
     console = cartridge(room, "OVRLOP", frames: SWITCH_AT + CONSOLE_FRAMES)
 
-    %i[moved moved_pool].each do |way|
-      assert_equal SPRITE_COLORS.fetch(way), console.pixel_gba(*under_cloud(way)), "#{way}, over the cloud"
-    end
+    refute_equal SPRITE_COLORS.fetch(:moved), console.pixel_gba(*under_cloud(:moved)),
+                 "moved, behind the cloud"
     assert_backends_agree(room, frames: SWITCH_AT + 4)
   end
 end

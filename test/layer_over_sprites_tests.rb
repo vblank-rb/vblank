@@ -60,7 +60,8 @@ module LayerOverSpritesGames
       tiles :floors, "#" => :floor
       tiles :mists, "#" => :mist
       layers :ground, :under, :clouds, :front
-      moved = []
+      walker = nil
+      walkers = nil
       room = lambda do
         layer(:ground) { background :ground_bg, tiles: :floors, map: Array.new(20) { "#" * 30 } }
         layer(:clouds, transparency: 50) do
@@ -71,14 +72,21 @@ module LayerOverSpritesGames
           guards = layer(:under) { pool :guards, x: 0, y: 0, capacity: 2, image: :guard }
           guards.spawn x: SPRITE_X, y: rows[:pool]
         end
-        layer(:front) do
-          sprite :badge, at: [SPRITE_X, rows[:front]]
-          moved << sprite(:walker, image: :hero, at: [SPRITE_X, rows[:moved]]) if behind.include?(:moved)
-          moved << pool(:walkers, x: 0, y: 0, capacity: 2, image: :guard) if behind.include?(:moved_pool)
+        layer(:front) { sprite :badge, at: [SPRITE_X, rows[:front]] }
+        # A scene's own sprites are told on the scene's passes. The things kept in places for the
+        # game loop to tell are the sprite, and the pool where the room is no scene: a place that
+        # holds a pool a scene made is not built.
+        if behind.include?(:moved)
+          made = layer(:front) { sprite(:walker, image: :hero, at: [SPRITE_X, rows[:moved]]) }
+          walker = made
+          made.put_in_layer :under if scenes && !told_in_game_loop
         end
-        moved.last.spawn x: SPRITE_X, y: rows[:moved_pool] if behind.include?(:moved_pool)
-        # A scene's own sprites are told on the scene's passes.
-        moved.each { |thing| thing.put_in_layer :under } if scenes && !told_in_game_loop
+        if behind.include?(:moved_pool)
+          made_pool = layer(:front) { pool(:walkers, x: 0, y: 0, capacity: 2, image: :guard) }
+          made_pool.spawn x: SPRITE_X, y: rows[:moved_pool]
+          made_pool.put_in_layer :under if scenes && !told_in_game_loop
+          walkers = made_pool unless scenes
+        end
       end
       if scenes
         where = var :where, 0
@@ -89,11 +97,14 @@ module LayerOverSpritesGames
           pass += 1
           where = 1 if pass == switch_at
           call({ 0 => :title, 1 => :room }, number: :where)
-          moved.each { |thing| thing.put_in_layer :under } if told_in_game_loop
+          walker.put_in_layer :under if told_in_game_loop && walker
         end
       else
         instance_exec(&room)
-        game_loop { moved.each { |thing| thing.put_in_layer :under } }
+        game_loop do
+          walker.put_in_layer :under if behind.include?(:moved)
+          walkers.put_in_layer :under if behind.include?(:moved_pool)
+        end
       end
     end
     b.finalize_program
