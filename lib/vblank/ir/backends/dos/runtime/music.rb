@@ -452,10 +452,7 @@ module VBlank
                 asm.label("rt_music_frame_count_held")
                 asm.mov(at.call(SONG_COUNT), :eax)
                 asm.label("rt_music_frame_counted")
-                if effects
-                  asm.inc(at.call(Effects::SERIAL))
-                  asm.call("rt_sfx_clock")
-                end
+                asm.call("rt_sfx_clock") if effects
               end
               if effects
                 asm.mov(:eax, at.call(Effects::ACTIVE))
