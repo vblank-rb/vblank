@@ -215,7 +215,12 @@ module VBlank
                               :shown_rows, :gives_up_rows, :save_memories, :sprite_rows_settled, :pool_layouts,
                               :screen_of_its_own, :largest_list_bytes, :sound_unit_hz, :cycles_a_line,
                               :background_colour_zero_drawn, :save_snapshots_in_save_memory, :mix_rates, :fm_voices,
-                              :sound_requests_wait_for_pass_end, :timer_requests_wait_for_pass_end) do
+                              :sound_requests_wait_for_pass_end, :timer_requests_wait_for_pass_end,
+                              :timer_plays_this_frame) do
+      # +timer_plays_this_frame+ marks a console whose build can start a sound where the game asks
+      # (`this_frame: true`) in a game whose sound driver wakes on a timer. A build that cannot
+      # refuses such a game (Guardrails::Checks::SoundDriverNotMadeYet).
+      #
       # +fm_voices+ is how many voices of an FM chip the console has: the most parts of a song that can
       # play an FM instrument (Audio::FMInstrument) at once. 0 where the console has no FM chip, and the
       # build then refuses a song with such a part (Console::Questions).
@@ -329,7 +334,8 @@ module VBlank
                      sprite_rows_settled: false, pool_layouts: %i[lists].freeze, screen_of_its_own: false, largest_list_bytes: nil, sound_unit_hz: nil,
                      cycles_a_line: nil, background_colour_zero_drawn: false, save_snapshots_in_save_memory: false, mix_rates: nil,
                      fm_voices: 0, narrow_list_slots: false, sound_requests_wait_for_pass_end: false,
-                     timer_requests_wait_for_pass_end: false, **rest) = super
+                     timer_requests_wait_for_pass_end: false, timer_plays_this_frame: true,
+                     **rest) = super
 
       # Whether one sprite can show poses drawn from different lists of colours (see +pose_lists+).
       def poses_keep_own_lists? = pose_lists != :one
@@ -442,7 +448,7 @@ module VBlank
                               sprite_rows_settled: true,
                               # What a pass asks of its sound waits in a list until the pass ends
                               # (IR::Backends::GBA::SoundRequests).
-                              sound_requests_wait_for_pass_end: true,
+                              sound_requests_wait_for_pass_end: true, timer_plays_this_frame: false,
                               buttons: %i[a b select start right left up down r l].freeze, controllers: 1,
                               holds_background_above_row: false, background_box: :shared_windows, glides_recordings: true, sets_main_volume: true, sprites: 128,
                               # Each shape is clipped against the area's edges as the ARM is
