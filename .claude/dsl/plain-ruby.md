@@ -46,6 +46,11 @@ The compiler refuses a line it cannot build by naming the line and what to write
 the compiler prints. The cases are `refused` and `stops` cases in `test_plain_ruby_answers.rb` and the
 files of `test/all/vblank/ruby_compiler/`. `PLAIN_RUBY.md` lists the ones a game meets most.
 
+A walk of a Range with no end, `(n..).each`, goes on until a `break` leaves it, as in Ruby. A `break`
+that gives a value out of such a walk the game runs is refused like any (`refuse_loop_value!`): set a
+variable and `break` alone. A walk from a fraction stops the game with Ruby's
+`can't iterate from Float (TypeError)`.
+
 ## When plain Ruby is not enough
 
 `var :name, start` makes a game number directly. A game needs it only to keep a number narrow:

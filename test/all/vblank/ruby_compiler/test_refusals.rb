@@ -362,11 +362,7 @@ class TestRefusals < Minitest::Test
     refused("f.times", /A block given to `times`/, on: :compiled) { m = 0; f = 1.5; game_loop { m += 1; f += 1.0; f.times { m += 1 } } }
     refused("step 0", /A step of 0/, on: :compiled) { m = 0; game_loop { m += 1; 1.step(9, 0) { |x| m += 1 } } }
     refused("step 0.5", /A step of a fraction/, on: :compiled) { m = 0; game_loop { m += 1; 1.step(9, 0.5) { |x| m += 1 } } }
-    refused("(1..).each", /A walk of a Range with no end/, on: :compiled) { m = 0; game_loop { m += 1; (1..).each { |x| m += x; break if x > m } } }
-    refused("(m..).each", /A walk of a Range with no end/, on: :compiled) { m = 0; game_loop { (m..).each { |i| break if i > m + 3 }; m += 1 } }
-    refused("(m..nil).each", /A walk of a Range with no end/, on: :compiled) { m = 0; game_loop { (m..nil).each { |i| break if i > m + 3 }; m += 1 } }
     refused("(..m).each", /A walk of a Range with no start/, on: :compiled) { m = 0; game_loop { (..m).each { |i| break if i > m + 3 }; m += 1 } }
-    refused("(m..).each_with_index", /A walk of a Range with no end/, on: :compiled) { m = 0; game_loop { (m..).each_with_index { |i, at| break if at > 3 }; m += 1 } }
     refused("for a, b", /`for` over more than one name/, on: :compiled) { m = 0; game_loop { for a, b in [[1, 2]] do m += a end } }
     refused("every leave", /`return` inside a verb's block, under a test the game makes,/, on: :compiled) { m = 0; pr = RefusedJumpP.new(1); game_loop { m += 1; m += pr.verb_leave(self, m) } }
     refused("return 1,2", /`return` of more than one value/, on: :compiled) { m = 0; pr = RefusedJumpP.new(1); game_loop { m += 1; m += pr.many(m) } }

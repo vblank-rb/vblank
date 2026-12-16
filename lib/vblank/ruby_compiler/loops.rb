@@ -1567,8 +1567,27 @@ module VBlank
         Rounds.new(count: count, values: ->(at) { [apply(node, start, :+, [apply(node, at, :*, [by], {})], {})] })
       end
 
+      # The rounds of a walk with no end from +from+, as many as the game's whole numbers hold: Ruby
+      # goes on until the block leaves with `break`, and no game plays that many rounds in a pass.
+      # The start is kept as Ruby works it out once, and each round adds its place in the walk.
+      def endless_span(node, from)
+        # Ruby cannot walk from a fraction and stops the game in these words.
+        if from.is_a?(Float) || Fractions.fraction?(from)
+          @builder.record_stop("#{place(node)}: can't iterate from Float (TypeError)")
+          return Rounds.new(count: 0, values: ->(_at) { [0] })
+        end
+
+        start = played?(from) ? Kinds::Variable.made(@builder, :from, from, place(node)).read : from
+        Rounds.new(count: IR::Int32::MAX, values: ->(at) { [apply(node, start, :+, [at], {})] })
+      end
+
       def range_span(node, range, by, with_index: false)
-        refuse_not_built!(node, "A walk of a Range with no end") if range.end.nil? || range.begin.nil?
+        refuse_not_built!(node, "A walk of a Range with no end") if range.begin.nil? || (range.end.nil? && by != 1)
+        if range.end.nil?
+          rounds = endless_span(node, range.begin)
+          return with_index ? rounds.with(values: ->(at) { [*rounds.values.call(at), at] }) : rounds
+        end
+
         # The last value an exclusive Range walks is one short of its end, whatever the step's size,
         # on the side the walk comes from: (0...10).step(3) reaches 9, and (10...0).step(-1) reaches
         # 1.
@@ -1585,7 +1604,10 @@ module VBlank
         if range.low.nil?
           raise Refused, "#{place(node)}: A walk of a Range with no start. Ruby cannot walk a Range with no start either.\nTo fix this, give the Range a start."
         end
-        refuse_not_built!(node, "A walk of a Range with no end") if range.high.nil?
+        if range.high.nil?
+          rounds = endless_span(node, range.low)
+          return with_index ? rounds.with(values: ->(at) { [*rounds.values.call(at), at] }) : rounds
+        end
         to = range.exclusive ? apply(node, range.high, :-, [1], {}) : range.high
         rounds = span(node, range.low, to, 1)
         return rounds unless with_index

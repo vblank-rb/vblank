@@ -129,9 +129,9 @@ end
 </details>
 
 <details>
-<summary>Don't: walk a Range with no end, <code>(n..).each</code>. Do: give it an end</summary>
+<summary>Don't: walk a Range with no start, <code>(..n).each</code>. Do: give it a start</summary>
 
-Ruby ends the walk with `break`. The compiler does not build a walk of a Range with no end yet. A Range with no start, `(..n).each`, is refused the same way, and Ruby itself stops a game that walks one.
+Ruby cannot walk a Range with no start, and stops a game that tries. A Range with no end, `(n..).each`, is fine: it goes on until the block leaves it with `break`, as in Ruby. A `break` that gives a value out of a walk the game plays is refused like any: set a variable, then `break` alone. A walk from a fraction stops the game, as in Ruby (`can't iterate from Float`).
 
 Refused:
 
@@ -140,7 +140,7 @@ screen :bitmap
 n = 0
 total = 0
 game_loop do
-  (n..).each { |i| break if i > n + 3 }
+  (..n).each { |i| break if i > n + 3 }
   n += 1
 end
 ```
@@ -148,9 +148,8 @@ end
 VBlank says:
 
 ```
-A walk of a Range with no end cannot run on the console yet.
-The plain Ruby compiler builds only part of Ruby so far, and this is not in that part.
-To fix this, write that part of the game another way, with what the compiler builds.
+A walk of a Range with no start. Ruby cannot walk a Range with no start either.
+To fix this, give the Range a start.
 ```
 
 Write instead:
