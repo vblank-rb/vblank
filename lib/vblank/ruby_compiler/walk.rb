@@ -2241,7 +2241,7 @@ module VBlank
         arguments = arguments.map { |given| verb_argument(node, name, given) }
         keywords = keywords.transform_values { |given| verb_argument(node, name, given) }
         arguments = text_given_to_verb(node, name, arguments, keywords)
-        if name.end_with?("!") || Calls::WRITE_PATH.include?(name)
+        if name.end_with?("!") || (Calls::WRITE_PATH.include?(name) && !library_walk?)
           @builder.var_copies.note_change(receiver, name, place(node))
           @builder.keep_pass_local(receiver.name) if receiver.is_a?(DSL::Value) && receiver.handle?
         end
