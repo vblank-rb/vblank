@@ -675,7 +675,8 @@ module VBlank
 
             timer = timers.claim_spare or
               raise LoweringError, "This game's sound driver names a timer, and the game and its recordings use every " \
-                                   "timer the Game Boy Advance has. To fix this, remove one of the game's timers."
+                                   "timer the Game Boy Advance has. To fix this, remove one of the game's timers, or " \
+                                   "remove `interrupts_per_second:` from `sound_driver`."
             @driver = DriverTimer.new(program: @driver_program, emitter: @emitter, primitives: @primitives,
                                       placement: @placement, timer: timer)
             @requests.clock = @driver
