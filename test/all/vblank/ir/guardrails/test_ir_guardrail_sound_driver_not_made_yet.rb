@@ -24,13 +24,25 @@ class TestSoundDriverNotMadeYetGuardrail < Minitest::Test
   private def messages(program) = Check.new.detect(program).map(&:message)
 
   def test_sound_on_the_drivers_timer_is_refused_where_the_cartridge_does_not_make_it
-    %i[gba genesis].each do |console|
+    %i[genesis].each do |console|
       findings = Check.new.detect(game(console))
 
       assert_equal 1, findings.length, console
       assert findings.first.error?
       assert_match(/a timer \(`interrupts_per_second:`\)/, findings.first.message)
     end
+  end
+
+  # The Advance's build plays the timer's wakes, effects keyed on a tick, ticks that silent music
+  # stops and requests sent at a row. A request started where the game asks is not made beside them.
+  def test_gba_makes_the_timer_and_its_habits_but_not_this_frame
+    assert_empty Check.new.detect(game(:gba))
+    assert_empty Check.new.detect(game(:gba, starts_on_tick: true))
+    assert_empty Check.new.detect(game(:gba, rows: 30))
+
+    now = game(:gba).tap { |made| made.children << play_sound_effect(:sfx, which: 0, this_frame: true) }
+
+    assert_match(/this_frame: true/, messages(now).join("\n"))
   end
 
   # The DOS build plays the timer's wakes and the cap on effects at once: its other habits are still
@@ -101,11 +113,11 @@ class TestSoundDriverNotMadeYetGuardrail < Minitest::Test
     assert_empty Rows.new.detect(game(:gba, rows: 30))
   end
   # Built as the program a computer plays (`cartridge: false`), a game on the timer builds; built as the
-  # Advance's cartridge, it stops naming the timer.
+  # Genesis's cartridge, it stops naming the timer.
   def test_only_a_cartridge_build_refuses_the_timer
     chime = VBlank::Audio::Score.new(tempo: 125, length: 2, plays_once: true, parts: [VBlank::Audio::Score::Part.new(notes: [VBlank::Audio::Score::Note.new(at: 0, key: :A5)])])
     build = lambda do |cartridge, err|
-      VBlank.build("TIMER", console: :gba, cartridge: cartridge, out: StringIO.new, err: err) do
+      VBlank.build("TIMER", console: :genesis, cartridge: cartridge, out: StringIO.new, err: err) do
         enable_sound
         sound_driver interrupts_per_second: 100
         effects = sound_effects :sfx, { chime: chime }
