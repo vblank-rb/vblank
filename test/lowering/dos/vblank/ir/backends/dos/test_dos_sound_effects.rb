@@ -229,9 +229,39 @@ class TestDOSSoundEffects < Minitest::Test
     assert_in_delta plain, interrupt, 2
   end
 
-  # On a timer a frame walks the effects twice a side (what was asked for, then the tick), and again for each tick
-  # after the first. Same budget and measure as above: 64 effects on a timer of 240 ticks a second, one sounding,
-  # still fit the 22000 passes of work a frame holds.
+  # Ten effects asked at once, each a tick or two longer than the last, then more asked while some
+  # still sound: an effect starts on wakes that are ticks of the others, and each wake takes its
+  # effects in one walk by rank, whether an effect starts on it or moves on.
+  def test_an_effect_starting_while_higher_ranks_move_on_plays_as_the_interpreter_does
+    effects = 10.times.to_h do |number|
+      length = 5 + (2 * number)
+      notes = [note(0, 72, 1), note(length - 3, 67, 1)]
+      [:"e#{number}", Score.new(tempo: 125, ticks_per_beat: 24, length: length, plays_once: true, priority: 10 - number,
+                                parts: [Score::Part.new(notes: notes)])]
+    end
+    program = program_of do
+      screen :bitmap
+      enable_sound
+      sound_driver interrupts_per_second: 8000 / 96r
+      sfx = sound_effects :sfx, effects
+      pass = var :pass, 0
+      game_loop do
+        pass += 1
+        effects.each_key { |name| sfx.play name } if pass == 10
+        sfx.play :e5 if pass == 14
+        if pass == 22
+          sfx.play :e8
+          sfx.play :e9
+        end
+      end
+    end
+
+    played(program, 140)
+  end
+
+  # On a timer a wake walks the effects once a side, starting and moving on as it goes. Same budget
+  # and measure as above: 64 effects on a timer of 240 ticks a second, one sounding, still fit the
+  # 22000 passes of work a frame holds.
   def test_a_frame_with_sixty_four_effects_on_a_timer_fits_the_same_work
     timed = lambda do |notes, priority|
       Score.new(tempo: 600, ticks_per_beat: 24, length: 400, plays_once: true, priority: priority,
