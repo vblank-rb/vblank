@@ -456,15 +456,33 @@ module SoundComparison
     there = [at - 1, at, at + 1].map { |frame| console.loudness(frame) }
     if here[1] >= HEARD
       return format("frame %d: heard, and the console is silent", index) if there.all? { |level| level <= SILENT }
-      unless there.any? { |level| (level - here[1]).abs <= HISS_LOUDNESS_SLACK }
+      unless there.any? { |level| (level - here[1]).abs <= HISS_LOUDNESS_SLACK } ||
+             hiss_window_straddles_a_transition?(here, there[1])
         return format("frame %d: as loud as %.1f of 15, and the console is %.1f", index, here[1], there[1])
       end
     end
     return nil if there[1] < HEARD
     return format("frame %d: silent, and the console is heard", index) if here.all? { |level| level <= SILENT }
     return nil if here.any? { |level| (level - there[1]).abs <= HISS_LOUDNESS_SLACK }
+    return nil if hiss_window_straddles_a_transition?(here, there[1])
 
     format("frame %d: as loud as %.1f of 15, and the console is %.1f", index, here[1], there[1])
+  end
+
+  # A loosening of the hiss check, for one state only. The console's noise voice starts a little
+  # into the frame the desktop build starts it in (the Advance's interrupt picks up the game's
+  # requests before the music tick writes the voice, about one output sample), and a hiss turns on
+  # and off between frames. A frame's loudness is read over a window of samples, so a window the
+  # voice turns on or off inside reads between the desktop's loudness at that frame and at the next
+  # or previous one, a level the desktop, whose windows fall on the voice's own frames, never has.
+  # So a console level strictly between the desktop's own and a neighbour's that is more than the
+  # slack away passes. Nothing else does: a level equal to either, outside them, or against a
+  # desktop that stays silent still fails (test_native_tones.rb has each).
+  def hiss_window_straddles_a_transition?(here, console_level)
+    [here[0], here[2]].any? do |side|
+      low, high = [here[1], side].minmax
+      high - low > HISS_LOUDNESS_SLACK && console_level > low && console_level < high
+    end
   end
 
   # What differs about the note held at one frame, in a list of its own (empty when nothing

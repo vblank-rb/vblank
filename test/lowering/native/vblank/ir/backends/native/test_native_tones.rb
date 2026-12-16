@@ -604,4 +604,43 @@ class TestNativeTones < Minitest::Test
 
     assert_native_sounds_like_the_console program, frames: 130, voices: [:wave]
   end
+  # The frames' loudness of a hiss, one level for each frame, as the comparison reads it.
+  HissLevels = Data.define(:levels) do
+    def loudness(frame) = levels.fetch(frame, 0.0)
+  end
+
+  # The loosened state of the hiss check (SoundComparison#hiss_window_straddles_a_transition?): the
+  # the window straddling the voice turning off.
+  # the window straddling the voice turning off.
+  def test_a_console_window_straddling_the_hiss_turning_off_is_not_a_difference
+    desktop = HissLevels.new({ 0 => 12.0, 1 => 12.0, 2 => 0.0 })
+    console = HissLevels.new({ 0 => 12.0, 1 => 7.3, 2 => 0.0 })
+
+    assert_nil hiss_loudness_difference(console, desktop, 1, 1)
+  end
+
+  # Nearest-wrong: a console that dips where the desktop's hiss stays as loud on both sides is not
+  # straddling a transition, and a console level equal to the desktop's neighbour is not between.
+  def test_a_console_dip_where_the_desktop_hiss_holds_steady_is_still_a_difference
+    desktop = HissLevels.new({ 0 => 12.0, 1 => 12.0, 2 => 12.0 })
+    console = HissLevels.new({ 0 => 0.0, 1 => 7.3, 2 => 0.0 })
+
+    assert_match(/console is 7\.3/, hiss_loudness_difference(console, desktop, 1, 1))
+  end
+
+  # Nearest-wrong: a desktop that never sounds still fails, against a console window at any level,
+  # and a desktop hiss two frames late (silent where the console sounds, and both sides of it).
+  def test_a_desktop_hiss_that_never_sounds_is_still_a_difference
+    desktop = HissLevels.new({})
+    console = HissLevels.new({ 0 => 7.3, 1 => 7.3, 2 => 7.3 })
+
+    assert_match(/silent, and the console is heard/, hiss_loudness_difference(console, desktop, 1, 1))
+  end
+
+  def test_a_desktop_hiss_two_frames_late_is_still_a_difference
+    desktop = HissLevels.new({ 3 => 12.0, 4 => 12.0 })
+    console = HissLevels.new({ 0 => 12.0, 1 => 12.0, 2 => 12.0 })
+
+    assert_match(/silent, and the console is heard/, hiss_loudness_difference(console, desktop, 1, 1))
+  end
 end
