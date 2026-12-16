@@ -36,6 +36,13 @@ class TestSNESWrittenNumberPaths < Minitest::Test
 
   Build = VBlank::IR::Build
 
+  # An `if` recorded step by step, as the compiler records one: +body+ runs when +test+ holds.
+  def self.branch_on(test, body)
+    test.open_branch
+    body.call
+    test.close_branch
+  end
+
   # Each of EDGES in turn, one a pass, and every answer above for it kept in a variable of its own.
   def self.game_of_edges
     b = Builder.new(options: VBlank::Cartridge::Options.new(console: :snes))
@@ -67,27 +74,29 @@ class TestSNESWrittenNumberPaths < Minitest::Test
         var :"gated_left#{j}", 0
         var :"gated_slot#{j}", 0
       end
-      game_loop do
-        n = edges[at]
-        TestSNESWrittenNumberPaths::FACTORS.each_with_index { |factor, i| products[i] += (n * factor) - products[i] }
-        TestSNESWrittenNumberPaths::COUNTS.each_with_index { |count, i| shifted[i] += (n >> count) - shifted[i] }
-        twice = (n >> 8) >> 4
+      # The loop's statements are recorded by hand, as the compiler would not read them: a block
+      # marked as walked already is run as it is.
+      loop_body = VBlank::RubyCompiler::WalkedBlock.new do |*|
+        n.write_value(edges[at])
+        TestSNESWrittenNumberPaths::FACTORS.each_with_index { |factor, i| products[i].write_value(n * factor) }
+        TestSNESWrittenNumberPaths::COUNTS.each_with_index { |count, i| shifted[i].write_value(n >> count) }
+        twice.write_value((n >> 8) >> 4)
         words[1] = n
         narrow[1] = n
         halves[1] = n
-        TestSNESWrittenNumberPaths::COUNTS.each_with_index { |count, i| slot_shifted[i] += (words[1] >> count) - slot_shifted[i] }
+        TestSNESWrittenNumberPaths::COUNTS.each_with_index { |count, i| slot_shifted[i].write_value(words[1] >> count) }
         TestSNESWrittenNumberPaths::BYTE_TESTS.each_with_index do |number, i|
-          bytes_equal[i] += 0 - bytes_equal[i]
-          bytes_equal[i] += 1 - bytes_equal[i] if narrow[1] == number
+          bytes_equal[i].write_value(0)
+          TestSNESWrittenNumberPaths.branch_on(narrow[1] == number, -> { bytes_equal[i].write_value(1) })
         end
         TestSNESWrittenNumberPaths::HALF_TESTS.each_with_index do |number, i|
-          halves_equal[i] += 1 - halves_equal[i]
-          halves_equal[i] += 0 - halves_equal[i] if halves[1] != number
+          halves_equal[i].write_value(1)
+          TestSNESWrittenNumberPaths.branch_on(halves[1] != number, -> { halves_equal[i].write_value(0) })
         end
         growing.push n
-        held = growing.length
+        held.write_value(growing.length)
         growing.pop
-        counted = 0
+        counted.write_value(0)
         repeat(3) { counted += 1 }
         ir = TestSNESWrittenNumberPaths::Build
         truths.each_with_index do |truth, k|
@@ -105,8 +114,9 @@ class TestSNESWrittenNumberPaths < Minitest::Test
           record(ir.set(:"gated_slot#{j}", ir.binop(:*, compared.call, ir.list_get(:words, ir.int(1)))))
         end
         TestSNESWrittenNumberPaths.narrow_sums(self, n, narrow, halves)
-        at += 1
+        at.write_increase(1)
       end
+      game_loop(&loop_body)
     end
     b.finalize_program
     b.program
