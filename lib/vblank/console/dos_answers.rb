@@ -156,6 +156,7 @@ module VBlank
         var: works("a variable is the same 32-bit whole number as on the Advance."),
         save_var: works("kept in a file beside the program."),
         save_data: works("kept in a file beside the program."),
+        save_list: works("see `save_data`."),
         part: works, start_over: works,
         clock: works("the PC's clock chip keeps the date and the time."),
         saves_keep_everything: works,

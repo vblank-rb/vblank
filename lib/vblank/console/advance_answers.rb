@@ -103,7 +103,7 @@ module VBlank
         menu: works,
 
         # --- numbers and logic ---
-        var: works, save_var: works, save_data: works, clock: works, saves_keep_everything: works,
+        var: works, save_var: works, save_data: works, save_list: works, clock: works, saves_keep_everything: works,
         part: works, start_over: works,
         list: works,
         func: works, call: works, scene: works,

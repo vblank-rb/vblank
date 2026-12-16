@@ -102,6 +102,7 @@ a test fails when the two differ. The Advance's answers are in `.claude/dsl/game
 - `var` — works: a variable is the same 32-bit whole number as on the Advance.
 - `save_var` — works: a PlayStation keeps a save on a memory card, but this build does not make it yet. The build refuses a game that uses it and says why (see Not made yet).
 - `save_data` — works: see `save_var`.
+- `save_list` — works: see `save_var`.
 - `part` — works: the same as on the Advance.
 - `start_over` — works: the same as on the Advance.
 - `clock` — **refused**: a PlayStation has no clock chip. Ask the player for the time on a screen of the game's own, if the game needs it.
@@ -162,4 +163,4 @@ and a game that reaches one of these steps is refused, naming the step, until it
 - the painted (bitmap) screen: the verbs `draw_column_at`, `camera`, `camera_follows`, `shake_screen`; the steps `draw_column_at`, `camera`
 - fades, lights and screen effects: the verbs `pixelate`, `pixelate_in`, `pixelate_out`, `spotlight`, `iris_in`, `iris_out`; the steps `pixelate`, `shade_outside`
 - sprites and tiled backgrounds: the verbs `canvas`, `tile_pictures`, `sprite_tiles`, `picture_groups`, `pulse`; the steps `copy_tiles`, `box_background`, `copy_owed_tiles`, `load_sprite_tiles`, `affine_background`, `scroll_rows`, `show_held_tiles`, `show_picture_group`
-- save memory: the verbs `save_var`, `save_data`, `saves_keep_everything`; the steps `save_init`, `save_store`, `save_write`, `save_erase`, `save_read`, `save_sum`, `save_load_list`, `save_store_list`
+- save memory: the verbs `save_var`, `save_data`, `save_list`, `saves_keep_everything`; the steps `save_init`, `save_store`, `save_write`, `save_erase`, `save_read`, `save_sum`, `save_load_list`, `save_store_list`

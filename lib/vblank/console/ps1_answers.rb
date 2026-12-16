@@ -203,6 +203,7 @@ module VBlank
         var: works("a variable is the same 32-bit whole number as on the Advance."),
         save_var: works("a PlayStation keeps a save on a memory card, but #{NOT_MADE}"),
         save_data: works("see `save_var`."),
+        save_list: works("see `save_var`."),
         part: works, start_over: works,
         clock: refused("a PlayStation has no clock chip. Ask the player for the time on a screen of the game's own, " \
                        "if the game needs it."),
@@ -373,7 +374,7 @@ module VBlank
         "the painted (bitmap) screen" => %i[draw_column_at camera camera_follows shake_screen],
         "fades, lights and screen effects" => %i[pixelate pixelate_in pixelate_out spotlight iris_in iris_out],
         "sprites and tiled backgrounds" => %i[canvas tile_pictures sprite_tiles picture_groups pulse],
-        "save memory" => %i[save_var save_data saves_keep_everything]
+        "save memory" => %i[save_var save_data save_list saves_keep_everything]
       })
 
       # What the page says of the steps the PlayStation's build does not make yet: for each part, the

@@ -251,6 +251,7 @@ module VBlank
         save_data: works("kept in 32K of battery-backed RAM on the cartridge. A cartridge with a Super FX chip " \
                          "keeps 64K, in RAM of its own beside the chip's. Records that need more than the " \
                          "cartridge keeps are refused, naming the bytes they need."),
+        save_list: works("see `save_data`."),
         part: works, start_over: works,
         clock: refused("a Super Nintendo cartridge built here has no clock chip. Ask the player for the time " \
                        "on a screen of the game's own, if the game needs it."),

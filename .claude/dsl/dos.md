@@ -106,6 +106,7 @@ a test fails when the two differ. The Advance's answers are in `.claude/dsl/game
 - `var` — works: a variable is the same 32-bit whole number as on the Advance.
 - `save_var` — works: kept in a file beside the program.
 - `save_data` — works: kept in a file beside the program.
+- `save_list` — works: see `save_data`.
 - `part` — works: the same as on the Advance.
 - `start_over` — works: the same as on the Advance.
 - `clock` — works: the PC's clock chip keeps the date and the time.

@@ -168,7 +168,7 @@ module VBlank
       #
       # `srand` seeds Ruby's generator. The game's `rand` draws from the game's own generator, which
       # only `seed` sets, so `srand(5)` then `rand` would give numbers that Ruby does not give.
-      def srand(*args)
+      def srand(*args) # :nodoc:
         value = args.first.is_a?(Integer) ? args.first : 5
         path, line = author_frame
         where = path ? "#{File.basename(path)}:#{line}: " : ""
