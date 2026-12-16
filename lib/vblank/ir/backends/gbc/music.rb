@@ -117,7 +117,10 @@ module VBlank
             @effects_in_banks = effects_in_banks && !@effect_names.empty?
             @entries_in_banks = entries_in_banks && !@songs.empty?
             @banked = banked || @effects_in_banks || @entries_in_banks
-            @effect_clock_step = Tunes.effect_clock_step(program, program.described_console)
+            @driver_timer = Runtime::DriverTimer.plan_of(program, @songs)
+            # A driver's timer runs the player itself; the clock below counts an effects' timer by
+            # the frame.
+            @effect_clock_step = (Tunes.effect_clock_step(program, program.described_console) unless @driver_timer)
             @effect_tempo_step = @effect_clock_step && Tunes.effect_tempo_step(program)
             @effect_count_at_song_start = @effect_tempo_step && Tunes.effect_count_at_song_start(program)
             @tune_tempo_steps = @effect_tempo_step && Tunes.tune_tempo_steps(program)
@@ -142,6 +145,10 @@ module VBlank
           # Whether the effects' tempo count adds something of its own until it next comes round: after a
           # song's start sets it, or on the tune's tempo (Runtime::Music::TEMPO_NOW).
           def counts_tempo_now? = @tempo_varies
+
+          # How the game's sound driver counts on its timer (Runtime::DriverTimer::Plan), or nil for
+          # a game whose driver names none.
+          attr_reader :driver_timer
 
           def banked? = @banked
           def effects_in_banks? = @effects_in_banks

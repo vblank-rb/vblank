@@ -215,7 +215,7 @@ module VBlank
                               :shown_rows, :gives_up_rows, :save_memories, :sprite_rows_settled, :pool_layouts,
                               :screen_of_its_own, :largest_list_bytes, :sound_unit_hz, :cycles_a_line,
                               :background_colour_zero_drawn, :save_snapshots_in_save_memory, :mix_rates, :fm_voices,
-                              :sound_requests_wait_for_pass_end) do
+                              :sound_requests_wait_for_pass_end, :timer_requests_wait_for_pass_end) do
       # +fm_voices+ is how many voices of an FM chip the console has: the most parts of a song that can
       # play an FM instrument (Audio::FMInstrument) at once. 0 where the console has no FM chip, and the
       # build then refuses a song with such a part (Console::Questions).
@@ -226,6 +226,9 @@ module VBlank
       # after the pass starts, whatever the pass is doing then: the same blank for a pass that keeps up,
       # and the first of several for a pass that takes longer. Each console's build turns it on as its sound
       # program learns to wait for the pass's end.
+      #
+      # +timer_requests_wait_for_pass_end+ marks a console whose build does the same in a game whose sound
+      # driver names a timer, whose wakes come in the middle of a pass.
       #
       # +largest_list_bytes+ is the most one list can take, where the console keeps each list whole
       # in one part of its work memory and the parts differ in size: the Color's banked half, the
@@ -325,7 +328,8 @@ module VBlank
                      save_memories: ADVANCE_SAVE_MEMORIES, layer_for_held_rows: false, cells_in_front: false, sprites_over_cells_in_front: false,
                      sprite_rows_settled: false, pool_layouts: %i[lists].freeze, screen_of_its_own: false, largest_list_bytes: nil, sound_unit_hz: nil,
                      cycles_a_line: nil, background_colour_zero_drawn: false, save_snapshots_in_save_memory: false, mix_rates: nil,
-                     fm_voices: 0, narrow_list_slots: false, sound_requests_wait_for_pass_end: false, **rest) = super
+                     fm_voices: 0, narrow_list_slots: false, sound_requests_wait_for_pass_end: false,
+                     timer_requests_wait_for_pass_end: false, **rest) = super
 
       # Whether one sprite can show poses drawn from different lists of colours (see +pose_lists+).
       def poses_keep_own_lists? = pose_lists != :one
@@ -524,6 +528,7 @@ module VBlank
                             # 154 lines of 456 cycles: the Advance's frame exactly, on a clock a
                             # quarter as fast. Double speed doubles the cycles, not the frames.
                             cycles_a_second: 4_194_304, cycles_a_frame: 70_224,
+                            timer_requests_wait_for_pass_end: true,
                             # One recording at a time, a sample each time the timer runs out,
                             # handed to the sound chip by the processor itself. The timer counts
                             # every sixteenth cycle of the processor, which runs at double speed:

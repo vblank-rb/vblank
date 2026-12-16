@@ -305,14 +305,20 @@ module VBlank
             # any slides its pitch (GBC::Music#slides?), and +pans+ whether any plays from one speaker
             # (GBC::Music#pans?). Whether any wobbles is whether its place was reserved (#wobbles?).
             def emit(asm, memory, level:, songs:, effects: [], by_rank: [], fades: false, slides: false, pans: false,
-                     carries: false, clock_step: nil, tempo_step: nil, count_at_song_start: nil, on_tune_tempo: false)
+                     carries: false, clock_step: nil, tempo_step: nil, count_at_song_start: nil, on_tune_tempo: false,
+                     timer: nil)
               sharing = !effects.empty?
-              emit_game_side(asm, memory, sharing)
+              timer ? emit_timer_game_side(asm, memory, sharing, level) : emit_game_side(asm, memory, sharing)
               return emit_no_songs(asm) unless songs
 
               bytes = GBC::Music.note_bytes(slides, pans, shapes?(memory), wobbles?(memory), carries, note_waves?(memory))
               tempo_step = :tune if tempo_step && on_tune_tempo
-              emit_tick(asm, memory, level, sharing, clock_step, clock_step && tempo_step, (count_at_song_start if sharing && clock_step))
+              emit_tick(asm, memory, level, sharing, clock_step, clock_step && tempo_step, (count_at_song_start if sharing && clock_step),
+                        timer: !timer.nil?)
+              if timer
+                steps = frame_steps(memory)
+                DriverTimer.emit(asm, memory, timer, level: level, effects: sharing, plays_once: tune_plays_once?(memory), steps: steps)
+              end
               emit_notes(asm, memory, level, sharing, fades, slides, pans, bytes)
               emit_wobbles(asm, memory, carries) if wobbles?(memory)
               emit_set_speakers(asm, memory) if pans
@@ -724,6 +730,109 @@ module VBlank
               asm.label(past)
             end
 
+            # What a wake does to the voices once its notes are written, in order.
+            def frame_steps(memory)
+              [("rt_swell_step" if swells?(memory)), ("rt_wobble_step" if wobbles?(memory)),
+               ("rt_shape_step" if shapes?(memory))].compact
+            end
+
+            # On a driver's timer, a tune just taken up: the wake's counts know it started, and no
+            # tick of it has been walked.
+            def emit_timer_song_taken_up(asm, memory)
+              asm.load(:a, 1)
+              asm.load([memory[DriverTimer::STARTED]], :a)
+              asm.xor_a(:a)
+              asm.load([memory[DriverTimer::WALKED]], :a)
+              asm.load([memory[DriverTimer::WALKED] + 1], :a)
+            end
+
+            # The game's side on a driver's timer: what it names goes on the program's list
+            # (Runtime::DriverTimer), and the apply routines are what a wake does with it, with the
+            # number named in E. A tune named `this_frame: true` has the whole list acted on first
+            # and takes its first tick here (Reference::SoundProgram#play_here).
+            def emit_timer_game_side(asm, memory, sharing, level)
+              timer = DriverTimer
+              sent = memory[timer::NAMED_SENT]
+              %w[rt_music_play rt_music_play_now].each do |name|
+                asm.label(name)
+                asm.load_hl_sp(2)
+                asm.load(:a, [:hl])
+                asm.inc(:a)
+                if name == "rt_music_play"
+                  asm.load(:hl, sent)
+                  asm.cp_a([:hl])
+                  asm.ret(:z)
+                end
+                asm.load([sent], :a)
+                asm.load(:c, :a)
+                asm.load(:b, timer::SONG)
+                asm.di
+                asm.call("rt_timer_send")
+                if name == "rt_music_play"
+                  asm.reti
+                else
+                  asm.call("rt_timer_drain_all")
+                  asm.load(:a, [memory[START]])
+                  asm.and_a(:a)
+                  asm.jump_relative(:z, "rt_music_play_now_done")
+                  asm.call("rt_music_switch")
+                  asm.call("rt_music_end") if tune_plays_once?(memory)
+                  asm.call("rt_music_tune_rank") if sharing
+                  asm.call("rt_timer_note_walked")
+                  asm.call("rt_music_song_frame")
+                  asm.label("rt_music_play_now_done")
+                  asm.reti
+                end
+              end
+
+              asm.label("rt_music_play_apply")
+              asm.load(:hl, memory[NAMED])
+              asm.load(:a, :e)
+              asm.cp_a([:hl])
+              asm.ret(:z)
+              asm.load([:hl], :a)
+              asm.load(:a, 1)
+              asm.load([memory[START]], :a)
+              asm.ret
+
+              asm.label("rt_music_stop")
+              asm.xor_a(:a)
+              asm.load([sent], :a)
+              asm.load(:c, :a)
+              asm.load(:b, timer::STOP)
+              asm.di
+              asm.call("rt_timer_send")
+              asm.reti
+              asm.label("rt_music_stop_apply")
+              asm.xor_a(:a)
+              asm.load([memory[NAMED]], :a)
+              asm.load([memory[START]], :a)
+              asm.call("rt_music_quiet")
+              asm.xor_a(:a)
+              asm.load([memory[PLAYING]], :a)
+              asm.load([memory[ENDED]], :a) if tune_plays_once?(memory) # quiet already
+              asm.ret
+
+              asm.label("rt_music_hold_apply")
+              asm.load(:a, :e)
+              asm.load([memory[TUNE_HELD]], :a) if holds?(memory)
+              asm.ret
+              if holds?(memory)
+                { "rt_music_hold_tune" => 1, "rt_music_release_tune" => 0 }.each do |name, held|
+                  asm.label(name)
+                  asm.load(:c, held)
+                  asm.load(:b, timer::HOLD)
+                  asm.di
+                  asm.call("rt_timer_send")
+                  asm.reti
+                end
+              end
+              return if sharing
+
+              asm.label("rt_sfx_ask_apply")
+              asm.ret
+            end
+
             # rt_music_play(song): start it at the next frame, unless it is the one named
             # already, which carries on. rt_music_stop(): no tune, and the voices quiet.
             def emit_game_side(asm, memory, sharing)
@@ -1002,9 +1111,10 @@ module VBlank
 
             # A game with sound effects plays a frame as the interpreter does (Reference::Player#advance):
             # the tune caught up with, the effects that outrank it, its parts, and the other effects.
-            def emit_tick(asm, memory, level, sharing, clock_step = nil, tempo_step = nil, count_at_song_start = nil)
+            def emit_tick(asm, memory, level, sharing, clock_step = nil, tempo_step = nil, count_at_song_start = nil, timer: false)
               h = Console::GBCHardware
               asm.label("rt_music_tick")
+              asm.ret if timer # the player runs from the driver's timer (Runtime::DriverTimer)
               # In a game that strikes its effects inside the frame, once the frame is played, what of
               # it is due already is written and the timer set for the rest (Runtime::Strikes).
               if Strikes.any?(memory)
@@ -1018,15 +1128,16 @@ module VBlank
               # its shapes, every square voice that does (rt_shape_step) — those two putting a note
               # struck again back at its frame's pitch and shape. The steps below end in many places
               # to reach them.
-              steps = [("rt_swell_step" if swells?(memory)), ("rt_wobble_step" if wobbles?(memory)),
-                       ("rt_shape_step" if shapes?(memory))].compact
-              unless steps.empty?
+              steps = frame_steps(memory)
+              unless steps.empty? || timer
                 asm.call("rt_music_tick_body")
                 steps[0...-1].each { |step| asm.call(step) }
                 asm.jump(steps.last)
                 asm.label("rt_music_tick_body")
               end
-              if sharing
+              if timer
+                asm.label("rt_music_switch")
+              elsif sharing
                 asm.call("rt_music_switch")
                 asm.call("rt_music_end") if tune_plays_once?(memory)
                 asm.call("rt_music_tune_rank")
@@ -1058,7 +1169,7 @@ module VBlank
               end
               asm.load(:a, [memory[START]])
               asm.and_a(:a)
-              if sharing
+              if sharing || timer
                 asm.ret(:z)
               else
                 asm.jump_relative(:z, "rt_music_tick_playing")
@@ -1073,7 +1184,7 @@ module VBlank
               if tune_plays_once?(memory)
                 asm.load(:hl, memory[ENDED])
                 asm.cp_a([:hl])
-                if sharing
+                if sharing || timer
                   asm.ret(:z)
                 else
                   asm.jump_relative(:z, "rt_music_tick_playing")
@@ -1081,7 +1192,7 @@ module VBlank
               end
               asm.load(:hl, memory[PLAYING])
               asm.cp_a([:hl])
-              if sharing
+              if sharing || timer
                 asm.ret(:z)
               else
                 asm.jump_relative(:z, "rt_music_tick_playing")
@@ -1115,6 +1226,7 @@ module VBlank
               asm.load([:hli], :a)
               asm.load([:hl], :a)
               asm.call("rt_music_from_the_top")
+              emit_timer_song_taken_up(asm, memory) if timer
               asm.load(:a, 0)
               emit_sound_write(asm, memory, h::NR10) # no sweep on the first square voice
               # With sound effects or recordings, each wave note puts its own waveform in
@@ -1124,6 +1236,7 @@ module VBlank
               elsif !reloads_wave?(memory)
                 asm.call("rt_music_waveform")
               end
+              asm.ret if timer && !sharing
               asm.label("rt_music_tick_playing")
               asm.call("rt_music_end") if tune_plays_once?(memory) && !sharing # with effects, called before the rank is read
               asm.label("rt_music_song_frame")
@@ -1949,7 +2062,15 @@ module VBlank
             # as 16. rt_music_scale: A = the volume B times the level C, over 16; keeps BC.
             def emit_relevel(asm, memory, level, fades)
               h = Console::GBCHardware
-              asm.label("rt_music_level")
+              if DriverTimer.any?(memory) # the level the program last heard, and apart from it the game's
+                asm.label("rt_music_level")
+                asm.load(:a, [memory[DriverTimer::LEVEL]])
+                asm.load(:c, :a)
+                asm.ret
+                asm.label("rt_music_level_of_game")
+              else
+                asm.label("rt_music_level")
+              end
               asm.load(:a, [level + 3])
               asm.bit(7, :a)
               asm.load(:c, 0)

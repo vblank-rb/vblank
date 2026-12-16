@@ -34,7 +34,7 @@ module VBlank
             # plays a sample of a recording in a game that plays one (+clips+, Runtime::Clips), and
             # counts the frames the screen is off for in a game that counts them (+dark+,
             # Runtime::Frame#emit_dark_tick).
-            def vector_sections(clips: false, dark: false, strikes: false)
+            def vector_sections(clips: false, dark: false, strikes: false, timer: false)
               vectors = SM83.new("vectors", home: 0)
               8.times { vectors.bytes_of([0xC9] + ([0x00] * 7)) } # each RST: a return
               vectors.label("rt_vblank_vector") # 0x40
@@ -43,6 +43,7 @@ module VBlank
               vectors.jump("rt_hblank_interrupt") # 0x48: the display's, raised as a line ends
               [0x50, 0x58, 0x60].each do |at|
                 vectors.bytes_of(Array.new(at - vectors.here, 0x00))
+                next vectors.jump("rt_timer_alarm") if timer && at == Console::GBCHardware::TIMER_VECTOR
                 next vectors.jump("rt_timer_tick") if (clips || strikes) && dark && at == Console::GBCHardware::TIMER_VECTOR
                 next vectors.jump("rt_clip_tick") if clips && at == Console::GBCHardware::TIMER_VECTOR
                 next vectors.jump("rt_strikes_alarm") if strikes && at == Console::GBCHardware::TIMER_VECTOR
