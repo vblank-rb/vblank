@@ -134,19 +134,19 @@
       "data": 3089
     },
     "grid_cursor": {
-      "code": 6692,
+      "code": 6420,
       "data": 0
     },
     "grid_cursor@gbc": {
       "code": 11057,
-      "data": 7296
+      "data": 7280
     },
     "grid_cursor@genesis": {
-      "code": 4492,
+      "code": 4480,
       "data": 44
     },
     "grid_cursor@snes": {
-      "code": 14720,
+      "code": 14712,
       "data": 555
     },
     "hero": {
@@ -334,15 +334,15 @@
       "data": 0
     },
     "snake": {
-      "code": 36944,
+      "code": 36960,
       "data": 0
     },
     "snake@snes": {
-      "code": 27184,
+      "code": 27220,
       "data": 16690
     },
     "snake_buffered": {
-      "code": 38564,
+      "code": 38580,
       "data": 0
     },
     "sparks": {

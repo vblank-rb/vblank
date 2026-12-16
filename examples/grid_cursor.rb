@@ -34,7 +34,7 @@ module GridCursor
 
     # The cursor's cell, starting in the middle. It's just two variables counted in
     # cells; the board turns them into pixels.
-    cursor = { x: var(:cx, cols / 2), y: var(:cy, rows / 2) }
+    cursor = { x: cols / 2, y: rows / 2 }
     board.set_cell cursor[:x], cursor[:y], :cyan
 
     game_loop do

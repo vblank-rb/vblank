@@ -127,7 +127,7 @@ module Snake
     xs = Array.new(capacity: here.body_cap)
     ys = Array.new(capacity: here.body_cap)
 
-    # --- RAM variables (each `var` hands back a handle we compare and mutate) ---
+    # --- Variables: plain numbers the game changes ---
     state    = :title # :title, :playing or :game_over (picked by the case below)
     blink    = true # flashes the "PRESS START" prompt on and off
     dx       = 1       # current heading, in cells per step (one axis at a time)
@@ -138,11 +138,11 @@ module Snake
     hy       = 0
     tail_x   = 0   # the cell the tail vacates on a slide (so we can erase it)
     tail_y   = 0
-    food_x   = var :food_x, 0
-    food_y   = var :food_y, 0
+    food_x   = 0
+    food_y   = 0
     score    = 0
     # The best score ever reached, kept in the cartridge's save memory so it's still
-    # there next time the game is switched on. `save_var` is used exactly like `var`;
+    # there next time the game is switched on. `save_var` is used exactly like a plain number;
     # the framework loads it at boot and saves it whenever it changes (see the death
     # handler in step_snake). Nothing here touches save hardware — just a variable.
     high     = save_var :high_score, 0
@@ -163,8 +163,8 @@ module Snake
     # build time, each with its own scan: no loop round the scan's own loop at run time.
     func :spawn_food do
       FOOD_TRIES.times do
-        roll :food_x, here.min_col..here.max_col
-        roll :food_y, here.min_row..here.max_row
+        food_x = rand(here.min_col..here.max_col)
+        food_y = rand(here.min_row..here.max_row)
         # Done at the first try where no body cell is sitting there.
         break unless (0...xs.length).any? { |i| xs[i] == food_x && ys[i] == food_y }
       end

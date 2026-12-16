@@ -108,8 +108,8 @@ module BufferedSnake
     ndy      = 0
     hx       = 0
     hy       = 0
-    food_x   = var :food_x, 0
-    food_y   = var :food_y, 0
+    food_x   = 0
+    food_y   = 0
     score    = 0
     self_hit = false
     # Pick a random empty cell for the food (placement only; drawing happens in the
@@ -117,8 +117,8 @@ module BufferedSnake
     # isn't under the snake.
     func :spawn_food do
       FOOD_TRIES.times do
-        roll :food_x, MIN_COL..MAX_COL
-        roll :food_y, MIN_ROW..MAX_ROW
+        food_x = rand(MIN_COL..MAX_COL)
+        food_y = rand(MIN_ROW..MAX_ROW)
         # Done at the first try where no body cell is sitting there.
         break unless (0...xs.length).any? { |i| xs[i] == food_x && ys[i] == food_y }
       end

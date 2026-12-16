@@ -58,6 +58,6 @@ class TestGridCursorExample < Minitest::Test
     i = game_player
             .input_each_frame { |f| f.even? ? [:left] : [] } # a tap every other frame
             .run(GridCursor.program, max_steps: 20_000)
-    assert_operator i[:cx], :>=, 0, "cursor walked off the left edge"
+    assert_operator i[:cursor_x], :>=, 0, "cursor walked off the left edge"
   end
 end

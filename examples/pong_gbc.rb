@@ -155,16 +155,15 @@ module PongGBC
       rest :quarter
     end
 
-    # --- RAM variables ---
-    # Each `var` returns a handle we compare and mutate with the expression DSL.
-    ball_x       = var :ball_x, ball_start[0]
-    ball_y       = var :ball_y, ball_start[1]
+    # --- Variables: plain numbers the game changes ---
+    ball_x       = ball_start[0]
+    ball_y       = ball_start[1]
     ball_dx      = BALL_SPEED
     ball_dy      = BALL_SPEED
-    player_y     = var :player_y, paddle_start
+    player_y     = paddle_start
     # The cpu paddle holds a fraction, so its two speeds can differ by less than a pixel a
     # frame. Everything that reads it as a place on screen asks for the whole number.
-    cpu_y        = var :cpu_y, paddle_start.to_f
+    cpu_y        = paddle_start.to_f
     player_score = 0
     cpu_score    = 0
     state        = :title # :title, :playing, :player_wins, :cpu_wins or :difficulty
