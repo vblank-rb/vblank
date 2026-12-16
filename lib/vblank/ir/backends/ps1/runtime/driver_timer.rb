@@ -34,8 +34,8 @@ module VBlank
           # ### A wake just after a pass's last blank
           #
           # A wake in the frames after the blank that ends a pass hears what that pass asked for, so
-          # from the pass going to sleep until its end has been served, only the wakes of the frames
-          # before that blank are played (SoundClock::ENDING says which blank that is).
+          # a wake is played only once every blank before it has had its own (SoundClock's
+          # rt_sound_blank). The blank that ends a pass has its wake as the pass's end is served.
           #
           # ### How long interrupts are off
           #
@@ -109,9 +109,6 @@ module VBlank
             FRAME_AT = 12
             ROW_AT = 16
             ROW_FRACTION_AT = 20
-
-            # Past any frame a game reaches: the limit of a run of wakes that has none.
-            NO_LIMIT = 0x7FFF_0000
 
             module_function
 
