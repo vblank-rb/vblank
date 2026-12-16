@@ -699,6 +699,41 @@ class TestDrawInOrder < Minitest::Test
     assert game.checked_program(err: StringIO.new), "built by the frames"
   end
 
+  # Two blocks taking turns by a counter the game adds to each pass, handed over as a lambda that
+  # is read each pass (or as a block): the count changes by one, so the first one named is in front
+  # on every other pass.
+  private def turns_by_counter_program(by_block:)
+    block = BLOCK
+    at = TURNS_AT
+    program do
+      screen :tiled
+      image(:block_red, "#" => :red) { block }
+      image(:block_green, "#" => :green) { block }
+      red = sprite :block_red, at: at
+      green = sprite :block_green, at: [at[0] + 4, at[1]]
+      round = var :round, 0
+      if by_block
+        draw_in_order(red, green, take_turns: :first) { round }
+      else
+        draw_in_order red, green, take_turns: :first, by: -> { round }
+      end
+      game_loop { round += 1 }
+    end
+  end
+
+  def test_taking_turns_by_a_counter_the_game_adds_to_follows_its_parity
+    [false, true].each do |by_block|
+      prog = turns_by_counter_program(by_block: by_block)
+      seen = (1..4).map do |pass|
+        game_player.run(prog, frames: pass + framework_drawing_lag).screen.pixel(*RED_GREEN)
+      end
+
+      assert_equal 2, seen.uniq.length, "the front sprite changes as the count does (#{by_block ? 'a block' : 'a lambda'})"
+      assert_equal seen[0], seen[2], "an odd and an odd count are the same way round"
+      assert_equal seen[1], seen[3]
+    end
+  end
+
   # `round += 1` gives the name a new number and leaves the one `by:` holds, as Ruby does, so the
   # build refuses it and says to give each name a number of its own.
   def test_a_number_given_to_by_cannot_be_changed_by_a_plain_assignment

@@ -110,11 +110,13 @@ module VBlank
       # * `take_turns:` - `false` (the default), or `true` or `:first` to put the first one named in
       #   front on the first frame shown, or `:last` for the last one named.
       # * `by:` - with `take_turns:`, a number of the game's own that it reads (`frames_since_power_on`, a field of a
-      #   sprite). Where it is odd the order is the first one named in front (`:first`, or with `:last`
+      #   sprite), or a lambda or block that gives one (`by: -> { round }`, `{ round }`), asked each pass, so a
+      #   count the game adds to with `+=` works. Where it is odd the order is the first one named in front (`:first`, or with `:last`
       #   the last one named), and where even the other way round. Without it the order turns round
       #   once a pass, starting from the first pass.
       def draw_in_order(*things, front: nil, take_turns: false, by: nil, &key)
         things = things.flatten
+        by, key = key, nil if take_turns && by.nil? && key&.arity&.zero?
         turns = turn_start!(take_turns, front, key)
         turn_number = turn_number_node!(by, turns)
         front ||= :highest
@@ -443,6 +445,7 @@ module VBlank
                 "draw_in_order was given by: without take_turns:. The number only says which way round the " \
                 "things take turns. Add take_turns: :first or take_turns: :last, or remove by:."
         end
+        by = by.call if by.is_a?(Proc)
         unless by.is_a?(DSL::Value)
           raise ArgumentError,
                 "draw_in_order was given by: #{by.inspect}. It must be a number of the game's, such as " \

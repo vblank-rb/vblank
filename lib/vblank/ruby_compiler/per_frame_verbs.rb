@@ -387,8 +387,13 @@ module VBlank
       # An order asks its block each thing's number before every frame is drawn. One given an Array
       # of Structs drawn as sprites waits for the walk to make its pool (#put_by_draw_order).
       def draw_in_order(*things, **settings, &key)
+        if settings[:take_turns] && settings[:by].nil? && key&.arity&.zero?
+          settings = settings.merge(by: key)
+          key = nil
+        end
         return put_by_draw_order(things, settings, key) if things.any? { |thing| drawn_array_given?(thing) }
 
+        settings = settings.merge(by: game_answer_block(answer_only: :draw_in_order, &settings[:by])) if settings[:by].is_a?(Proc)
         super(*things, **settings, &game_answer_block(answer_only: :draw_in_order, &key))
       end
 
