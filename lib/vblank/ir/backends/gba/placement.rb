@@ -49,6 +49,22 @@ module VBlank
         # and since the moved routines are copied as one block their distances from each
         # other are preserved, so they call each other exactly as they did before.
         module Placement
+          # For each of +ranges+ (a Hash of name to Range of positions), the +items+ whose
+          # position (what the block returns for one) is in it, in the order +items+ are given.
+          # The items are sorted by position once and each range reads its run off by binary
+          # search, where selecting from every item for every range costs routines times items.
+          # Public because test_placement_ranges.rb holds it to the selecting it replaced.
+          def self.within_each_range(items, ranges)
+            by_position = items.each_with_index.sort_by { |item, at| [yield(item), at] }
+            positions = by_position.map { |item, _| yield(item) }
+            ranges.transform_values do |range|
+              first = positions.bsearch_index { |pos| pos >= range.begin } || positions.size
+              last = first
+              last += 1 while last < positions.size && range.cover?(positions[last])
+              by_position[first...last].sort_by(&:last).map(&:first)
+            end
+          end
+
           include Console::Hardware
 
           # The block of moved routines sits between these two labels in the cartridge,
@@ -609,9 +625,8 @@ module VBlank
           # the throwaway pass by where each call was written (see #crossing_call_targets):
           # the name of the routine called, or nil for one that always stays in the cartridge.
           def generated_calls_by_routine
-            @functions.func_ranges.transform_values do |range|
-              generated_call_sites.select { |pos, _| range.cover?(pos) }.map(&:last)
-            end.reject { |_, targets| targets.empty? }
+            found = Placement.within_each_range(generated_call_sites, @functions.func_ranges, &:first)
+            found.transform_values { |inside| inside.map(&:last) }.reject { |_, targets| targets.empty? }
           end
 
           # Each such call as [where it was written, the routine it calls or nil].
@@ -620,9 +635,10 @@ module VBlank
           # The loads a number table could take in each routine, top to bottom, each placed by
           # how far into its routine it is. Likewise read off the throwaway pass.
           def number_loads_by_routine
-            loads = @emit.number_loads
-            @functions.func_ranges.transform_values do |range|
-              loads.select { |load| range.cover?(load.pos) }.map { |load| load.with(pos: load.pos - range.begin) }
+            found = Placement.within_each_range(@emit.number_loads, @functions.func_ranges, &:pos)
+            found.to_h do |name, inside|
+              start = @functions.func_ranges.fetch(name).begin
+              [name, inside.map { |load| load.with(pos: load.pos - start) }]
             end
           end
 
