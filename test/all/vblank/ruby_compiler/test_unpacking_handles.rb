@@ -53,16 +53,24 @@ class TestUnpackingHandles < Minitest::Test
     end
   end
 
-  # One program holds every part, so a part the compiler reads beside one today's front end read is refused.
-  def test_parts_read_two_ways_are_refused
+  # One program holds every part, so a pack whose parts are declared in two places (one in a file of
+  # the game's, one in the game block) fills both.
+  def test_parts_declared_in_two_places_are_both_filled
     Dir.mktmpdir do |folder|
       from = original(folder)
-      refused("parts read two ways", /routines must be read one way.*require_relative/m, on: :compiled) do
-        TwoReadingsUnpacking.declare(self, from) do |slots|
+      player = played_game(2, :compiled) do
+        pack = TwoReadingsUnpacking.declare(self, from) do |slots|
           slots.fill_from_copy(:second) { |_copy, given| given[:out][1] = 2 }
         end
-        game_loop { wait_vblank }
+        out = table :out, pack[:out]
+        first = second = 0
+        game_loop do
+          first = out[0]
+          second = out[1]
+        end
       end
+
+      assert_equal [1, 2], [player[:first], player[:second]]
     end
   end
 end

@@ -11,8 +11,8 @@ module HandedUnpacking
   end
 end
 
-# A data pack of two parts, the first written here, which today's front end reads, and the second declared by the game
-# (the block given, handed the slots).
+# A data pack of two parts, the first written here, and the second declared by the game (the block
+# given, handed the slots).
 module TwoReadingsUnpacking
   def self.declare(game, original)
     game.data_pack(from: original, version: "1") do |slots|
