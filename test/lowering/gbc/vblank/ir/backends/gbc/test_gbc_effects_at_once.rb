@@ -66,6 +66,44 @@ class TestGBCEffectsAtOnce < Minitest::Test
     %w[0 4 9 14 3 8 13 18 23 28].each { |number| assert_includes begun, :"sfx.e#{number}" }
   end
 
+  # A game of +count+ effects with room for one: the first sounds, the second is asked for and held
+  # back, and then asked for again `this_frame: true`. A build refuses that on a timer
+  # (Guardrails::Checks::EffectOnTimerThisFrame), so the tree is asked for it after it is made.
+  private def held_then_this_frame(count)
+    effects = Array.new(count) { |n| [:"e#{n}", effect(n.zero? ? 12 : 3, [0], priority: n.zero? ? 1 : 0)] }.to_h
+    rate = WAKES
+    program = program_of do
+      enable_sound
+      sound_driver interrupts_per_second: rate, effects_at_once: 1
+      list = sound_effects :sfx, effects
+      count_var = var(:count, 0)
+      game_loop do
+        list.play 0 if count_var == 3
+        list.play 1 if count_var == 5
+        list.play 1 if count_var == 9
+        count_var.store! count_var + 1
+        wait_vblank
+      end
+    end
+    program.walk.select { |node| node.kind == :play_sound_effect }.last.this_frame = true
+    program
+  end
+
+  private def assert_held_effect_starts_once(program)
+    run = VBlank::IR::Backends::GBC::CheckedRun.new.run(program, frames: 90)
+    begun = run.audio.filter_map { |entry| entry.last if entry.first == :sound_effect }
+
+    assert_equal %i[sfx.e0 sfx.e1], begun
+  end
+
+  def test_a_held_effect_asked_for_this_frame_starts_at_once_and_only_once
+    assert_held_effect_starts_once(held_then_this_frame(2))
+  end
+
+  def test_a_held_effect_in_the_banks_asked_for_this_frame_starts_at_once_and_only_once
+    assert_held_effect_starts_once(held_then_this_frame(40))
+  end
+
   # One effect that sounds for the whole measurement, asked for with +waiting+ more that a cap of
   # one holds back for all of it. With +ask_them+ false the game is the same and never asks for
   # the others.
