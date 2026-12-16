@@ -433,6 +433,7 @@ module VBlank
               asm.jal("rt_timer_publish")
               asm.jal("rt_sound_wake")
               emit_pass_kept(asm, at, samples)
+              asm.jal("rt_timer_song_kept")
               asm.sw(:zero, at.call(DONE), :gp)
               asm.li(:t0, 1)
               asm.sw(:t0, at.call(STARTED), :gp)

@@ -168,6 +168,10 @@ module VBlank
           def queued_requests
             clock = Runtime::SoundClock
             names = clock::SENT.to_h { |routine| [@places.code[routine], routine] }
+            # What waits in a driver's timer's queue is not heard at its pass's end but at a wake
+            # after it, and until that wake the interpreter's player is on the song it was on.
+            return [] if @places.runtime.key?(Runtime::DriverTimer::ON)
+
             queue = runtime_place(clock::QUEUE)
             Array.new(read32(runtime_place(clock::QUEUED))) do |i|
               place = queue + (i * clock::REQUEST_BYTES)
@@ -395,6 +399,7 @@ module VBlank
             @screen = picture
             @sounds = sounds_at_moment(frame, sounds)
             read_sound_entries(@sounds) if sound?
+            @music_playing = song_kept_on_timer(frame) if waited_on_timer?(frame)
             @sounding = recordings_at(frame)
             if playing_recordings? # read while the console is still there, for #sound_drops and #sound_owners
               @drops = [read32(runtime_place(Runtime::Recordings::DROPS)), read32(runtime_place(Runtime::Recordings::DROPS_MUSIC))]
@@ -414,8 +419,20 @@ module VBlank
             return sounds unless sound?
             return logged_by_pass(frame) unless frame == :end
 
-            waited_on_timer = !@halted && passes > 1 && @places.runtime.key?(Runtime::DriverTimer::ON)
-            waited_on_timer ? logged_by_pass(passes - 1) : sounds
+            waited_on_timer?(frame) ? logged_by_pass(passes - 1) : sounds
+          end
+
+          def waited_on_timer?(frame)
+            !@halted && (frame != :end || passes > 1) && @places.runtime.key?(Runtime::DriverTimer::ON)
+          end
+
+          # The song the player was on as +frame+'s pass had its end served, by its name. Wakes come
+          # on after that, before the game is read, so the player's own field is ahead of it.
+          def song_kept_on_timer(frame)
+            pass = frame == :end ? passes - 1 : frame
+            place = runtime_place(Runtime::DriverTimer::SONG_BY_PASS) + ((pass % Runtime::Frame::STEPS_KEPT) * 2)
+            number = half(place)
+            IR::Tunes.song_numbered(@built_for, number) unless number.zero?
           end
 
           # The game halted: its last picture is shown by the blank that marks it, and the moment is the end

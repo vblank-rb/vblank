@@ -90,6 +90,7 @@ module VBlank
             PUBLISHED = "rt timer published" # How many requests of the queue have their moment
             ROW = "rt timer row" # The row of the request being sent, plus one; nought for none
             LEVEL_SENT = "rt timer level sent" # The music volume the game last sent
+            SONG_BY_PASS = "rt timer song by pass" # The song playing as each pass's end was served, a half each
 
             PLACES = [ON, NOW, COUNT_READ, LINE, FRACTION, FRAME, FRAME_END, END_FRAME, SONG_COUNT, SONG_SHARE, EFFECT_COUNT,
                       EFFECT_SHARE, SONG_TICK, EFFECT_TICK, WALKED, PUBLISHED, ROW, LEVEL_SENT].freeze
@@ -108,7 +109,10 @@ module VBlank
 
             def lines_a_frame = h::LINES_A_FRAME
 
-            def reserve(memory) = PLACES.each { |name| memory.reserve(name, 4) }
+            def reserve(memory)
+              PLACES.each { |name| memory.reserve(name, 4) }
+              memory.reserve(SONG_BY_PASS, Frame::STEPS_KEPT * 2)
+            end
 
             def any?(memory) = memory.reserved?(ON)
 
@@ -120,6 +124,22 @@ module VBlank
               emit_runs(asm, at)
               emit_requests(asm, at, plan, songs, effects, level_from)
               emit_wake(asm, at, memory, plan, songs: songs, effects: effects, level: !level_from.nil?)
+              emit_song_kept(asm, at, songs)
+            end
+
+            # rt_timer_song_kept, as a pass's end is served: the song playing, kept for the pass. A
+            # checked run reads it, since wakes come on before it can look.
+            def emit_song_kept(asm, at, songs)
+              asm.label("rt_timer_song_kept")
+              if songs
+                asm.lw(:t0, at.call(Frame::PASSES), :gp)
+                asm.lw(:t2, at.call(Music::PLAYING), :gp)
+                asm.andi(:t1, :t0, Frame::STEPS_KEPT - 1)
+                asm.sll(:t1, :t1, 1)
+                asm.addu(:t1, :t1, :gp)
+                asm.sh(:t2, at.call(SONG_BY_PASS), :t1)
+              end
+              asm.jr(:ra)
             end
 
             def emit_interrupts_off(asm) = asm.mtc0(:zero, R3000::COP0_STATUS)
