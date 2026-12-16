@@ -223,6 +223,16 @@ module VBlank
             end
           end
         end
+        if other.fraction?
+          # A fraction beside the whole numbers and flags the place holds: asked as a fraction
+          # where it is one, and as the rest where it is not.
+          test = other.fraction_test
+          return played_branch(node, test, [], wanted: true, answer_name: :mixed_answer) do |holds_fraction|
+            if holds_fraction then apply(node, receiver, name, [other.fraction], {})
+            else mixed_argument_call(node, receiver, name, [other.without_fraction], keywords)
+            end
+          end
+        end
         if other.nilable?
           # nil is never equal to a number or to true or false, and stops arithmetic and ordering.
           return played_branch(node, other.nil_test, [], wanted: true, answer_name: :mixed_answer) do |holds_nil|
