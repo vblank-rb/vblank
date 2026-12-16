@@ -326,6 +326,7 @@ module VBlank
               # The reader of a running cartridge takes each pass's sounds where the game reaches
               # this label (GBC::SoundLog), so it is reached with interrupts held off: one taken just
               # as the processor reaches it comes back to it, and the pass would be counted twice.
+              asm.call("rt_timer_run_held_for_blank") if DriverTimer.any?(memory)
               asm.di
               asm.label("rt_wait_vblank_buttons")
               asm.load(:a, [memory[HOLD]])
@@ -353,12 +354,16 @@ module VBlank
               asm.di
               asm.xor_a(:a)
               asm.load_high(vblank, :a)
-              asm.ei
-              asm.label("rt_sleep_until_vblank_halt")
-              asm.halt
-              asm.load_high(:a, vblank)
-              asm.and_a(:a)
-              asm.jump_relative(:z, "rt_sleep_until_vblank_halt")
+              if DriverTimer.any?(memory)
+                emit_sleep_beside_timer(asm, vblank)
+              else
+                asm.ei
+                asm.label("rt_sleep_until_vblank_halt")
+                asm.halt
+                asm.load_high(:a, vblank)
+                asm.and_a(:a)
+                asm.jump_relative(:z, "rt_sleep_until_vblank_halt")
+              end
               asm.xor_a(:a)
               asm.load_high(vblank, :a)
               asm.ret
@@ -396,6 +401,29 @@ module VBlank
               emit_stopping(asm, memory)
               emit_groups_together(asm, memory) if together
               emit_music_owed(asm, memory) if songs
+            end
+
+            # The sleep in a game on its sound driver's timer, entered with interrupts off. There
+            # the timer interrupts too, and a wake of it can end with the blank's interrupt
+            # pending: taken between the look at the flag and the HALT, it would set the flag and
+            # the HALT would sleep on to the next wake, many lines into the frame, with the blank's
+            # copies still to make. So the look and the HALT are made with interrupts off. A HALT
+            # then still ends when an interrupt is asked for (Pan Docs, "halt"), and the interrupt
+            # is taken after it. The NOP after the HALT is the byte the processor reads twice where
+            # one was asked for already, and the NOP after EI is where the interrupt is taken.
+            def emit_sleep_beside_timer(asm, vblank)
+              asm.label("rt_sleep_until_vblank_halt")
+              asm.di
+              asm.load_high(:a, vblank)
+              asm.and_a(:a)
+              asm.jump_relative(:nz, "rt_sleep_until_vblank_done")
+              asm.halt
+              asm.nop
+              asm.ei
+              asm.nop
+              asm.jump_relative("rt_sleep_until_vblank_halt")
+              asm.label("rt_sleep_until_vblank_done")
+              asm.ei
             end
 
             # The wait in a game with music, whose frames of it are all owed (rt_vblank_interrupt): those
