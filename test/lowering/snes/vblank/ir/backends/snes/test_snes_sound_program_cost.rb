@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "recorded_row_games"
 require "stringio"
 
 # What the sound program (SNES::Runtime::SoundProgram) costs on the Super Nintendo, measured in bsnes.
@@ -18,6 +19,8 @@ require "stringio"
 # decided and the voices' work, not the walk; and a game is on the program only where that work at
 # its dearest fits the budget (EffectWakeCost#key_on), whatever its effects ask at one wake.
 class TestSNESSoundProgramCost < Minitest::Test
+  include RecordedRowGames
+
   SNES = VBlank::IR::Backends::SNES
   Score = VBlank::Audio::Score
 
@@ -1328,9 +1331,11 @@ class TestSNESSoundProgramCost < Minitest::Test
   def test_an_effects_end_past_shaped_notes_comes_within_its_terms
     cost = SNES::EffectWakeCost
     held = { held: organs(4, length: 4_000, priority: 9) }
-    given = [1, 3].map do |count|
+    # The turn that gives the notes back is below the turn that starts them. One organ's start
+    # is under 660 now that a note is made ready in less, so its bound is below its start.
+    given = [[1, 600], [3, 660]].map do |count, start_of_next|
       wakes = lane_wakes(effect_lanes_game({ **held, m: organs(count, length: 3, plays: :flat) }, { held: [1, 1000], m: [35, 60] }, envelope: FALLING), frames: 130)
-      effect_lane_turns(wakes).select { |spent| spent > cost::LANE_EFFECT && spent < 660 }.max
+      effect_lane_turns(wakes).select { |spent| spent > cost::LANE_EFFECT && spent < start_of_next }.max
     end
     assert_term given.last - given.first, 2 * (cost::LANE_EFFECT_GIVEN + cost::LANE_EFFECT_SHAPED), "two more given back"
     ends = [3, 7].map do |count|
@@ -2326,6 +2331,26 @@ class TestSNESSoundProgramCost < Minitest::Test
       to = marks.index { |phase, _| phase == :lanes_keyed }
       (marks[to].last - marks[from].last - (MARK_CYCLES * (to - from))).round if from && to
     end
+  end
+
+  # A game of more than 256 rows reads each note's row through a pointer, which costs more than
+  # the tables a smaller game's fields are read from (SoundProgram::LanesAt#split_rows?). Four
+  # lanes finishing and being made ready cost that much more in bsnes in a game of 260 rows than
+  # of 240, which the sums take for it (EffectWakeCost#most_rows).
+  public def test_a_game_of_more_than_256_rows_is_summed_for_its_pointer_and_one_of_fewer_for_its_tables
+    cost = SNES::EffectWakeCost
+    tabled, pointed = [60, 65].map { |keys| recorded_rows_game(keys) }
+    most = [tabled, pointed].map { |game| cost.most_rows(VBlank::IR::Tunes.declared_songs(game.program(console: :snes))) }
+    assert_operator most.first, :<=, SNES::CompactSongs::TABLED_ROWS, "the most rows of the game of 240"
+    assert_operator most.last, :>, SNES::CompactSongs::TABLED_ROWS, "the most rows of the game of 260"
+    walks = [tabled, pointed].map { |game| lane_wakes(game, frames: 400) }
+    spans = ->(from, to) { walks.map { |wakes| dearest_span(wakes, from, to) } }
+    finished, ready = spans.call(:lanes_keyed, :lanes_finished), spans.call(:lanes_preparing, :wake_ended)
+    assert_term finished.first, cost::LANES_FINISH + (4 * cost::LANE_FINISH_NOTE), "four lanes finished, rows by tables"
+    assert_term finished.last, cost::LANES_FINISH + (4 * (cost::LANE_FINISH_NOTE + cost::LANE_FINISH_NOTE_POINTER)), "four lanes finished, rows by pointer"
+    assert_term ready.last - ready.first, 4 * cost::PREPARE_LANE_POINTER, "four lanes' rows made ready through a pointer"
+    sums = [tabled, pointed].map { |game| cost.from_program(game.program(console: :snes)) }
+    assert_operator sums.last.wake - sums.first.wake, :>=, 4 * (cost::PREPARE_LANE_POINTER + cost::LANE_FINISH_NOTE_POINTER), "the sums"
   end
 
   # +game+'s key-on's sum and wake's sum are never sooner than bsnes keys its latest note and ends its

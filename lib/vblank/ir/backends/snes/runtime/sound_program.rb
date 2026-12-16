@@ -2032,8 +2032,15 @@ module VBlank
             # whether a recorded note glides, +pans+ whether one pans and +silent+ whether one is heard as a rest
             # (CompactSongs.note_silent?). +loudnesses+ are the loudnesses a song's recorded notes are written at
             # in a game that sets the music volume (CompactSongs#lane_loudnesses), nil in any other.
-            LanesAt = Data.define(:rows, :openings, :orders, :recorded_at, :voices, :most, :effects, :contended, :envelopes, :cuts, :glides, :pans,
+            LanesAt = Data.define(:rows, :recorded_rows, :openings, :orders, :recorded_at, :voices,
+                                  :most, :effects, :contended, :envelopes, :cuts, :glides, :pans,
                                   :silent, :loudnesses) do
+              # Whether the rows are few enough that a row's number is a byte, so each field of the
+              # pitch and recorded tables is read by it from a table of its own (#emit_row_columns)
+              # and not through a pointer worked out from the number three or four times over. A
+              # game of more rows keeps the pointer.
+              def split_rows? = rows.size <= CompactSongs::TABLED_ROWS
+
               # Whether a recorded note has an envelope, whether one has a shape, and whether one has
               # the chip's own bytes.
               def enveloped? = envelopes.size > 1
@@ -2149,7 +2156,9 @@ module VBlank
               return unless songs.lanes?
 
               refuse_too_many_lanes!(songs)
-              LanesAt.new(rows: songs.rows, openings: songs.lane_openings_at(origin), orders: songs.walk_orders, recorded_at: songs.recorded_at(origin),
+              LanesAt.new(rows: songs.rows, recorded_rows: songs.recorded_rows,
+                          openings: songs.lane_openings_at(origin), orders: songs.walk_orders,
+                          recorded_at: songs.recorded_at(origin),
                           voices: Array.new(songs.places) { |place| songs.recording_voices[place] }, most: songs.most_lanes,
                           effects: songs.effect_lanes, contended: songs.contended?, envelopes: songs.recording_envelopes, cuts: songs.effects_cut_notes?,
                           glides: songs.glides?, pans: songs.pans?, silent: songs.any_silent_notes?, loudnesses: songs.lane_loudnesses)
@@ -2660,26 +2669,41 @@ module VBlank
                   mov :a, :y
                 end
                 mov :x, :a
-                SoundProgram.emit_recorded_row_found(self, lanes)
+                mov :y, direct(ROW) if lanes.split_rows?
+                SoundProgram.emit_recorded_row_found(self, lanes) unless lanes.split_rows?
                 if lanes.glides
                   mov :a, direct(SOUNDS)
                   cmp :a, imm(LANE_PLAYS_NOTE)
                   bne "finish_lane_glide"
                 end
-                mov :y, imm(0)
-                mov :a, direct_ind_y(READ_AT)
-                mov abs_x("place_frames_low"), :a
-                inc :y
-                mov :a, direct_ind_y(READ_AT)
-                mov abs_x("place_frames_high"), :a
-                inc :y
-                mov :a, direct_ind_y(READ_AT)
-                mov abs_x(PLACES_HELD), :a
-                if lanes.enveloped?
+                if lanes.split_rows? # the row's number is a byte: each field is read by it
+                  mov :a, abs_y("row_frames_low")
+                  mov abs_x("place_frames_low"), :a
+                  mov :a, abs_y("row_frames_high")
+                  mov abs_x("place_frames_high"), :a
+                  mov :a, abs_y("row_recording")
+                  mov abs_x(PLACES_HELD), :a
+                  if lanes.enveloped?
+                    mov :a, abs_y("row_envelope")
+                    mov abs_x("place_envelope"), :a
+                    mov :y, :a
+                  end
+                else
+                  mov :y, imm(0)
+                  mov :a, direct_ind_y(READ_AT)
+                  mov abs_x("place_frames_low"), :a
                   inc :y
                   mov :a, direct_ind_y(READ_AT)
-                  mov abs_x("place_envelope"), :a
-                  mov :y, :a
+                  mov abs_x("place_frames_high"), :a
+                  inc :y
+                  mov :a, direct_ind_y(READ_AT)
+                  mov abs_x(PLACES_HELD), :a
+                  if lanes.enveloped?
+                    inc :y
+                    mov :a, direct_ind_y(READ_AT)
+                    mov abs_x("place_envelope"), :a
+                    mov :y, :a
+                  end
                 end
                 if lanes.walks?
                   lanes.walked_bytes.times do |byte|
@@ -2702,8 +2726,12 @@ module VBlank
 
                 label "finish_lane_glide" # how far it reads a frame from here
                 if lanes.walks?
-                  mov :y, imm(3)
-                  mov :a, direct_ind_y(READ_AT)
+                  if lanes.split_rows?
+                    mov :a, abs_y("row_envelope")
+                  else
+                    mov :y, imm(3)
+                    mov :a, direct_ind_y(READ_AT)
+                  end
                   mov :y, :a
                   ADVANCE_BYTES.times do |byte|
                     mov :a, abs_y("envelope_advance_#{byte}")
@@ -2740,24 +2768,36 @@ module VBlank
                 mov abs_x("lane_row_low"), :a
                 mov :a, direct(ROW + 1)
                 mov abs_x("lane_row_high"), :a
-                movw :ya, direct(ROW)
-                addw :ya, direct(ROW)
-                addw :ya, direct(ROW)
-                mov direct(WORK), imm(rows_at & 0xFF)
-                mov direct(WORK + 1), imm(rows_at >> 8)
-                addw :ya, direct(WORK)
-                movw direct(WORK), :ya
-                mov :y, imm(0)
-                %w[pitch_low pitch_high source].each_with_index do |field, at|
-                  inc :y if at.positive?
-                  mov :a, direct_ind_y(WORK)
-                  mov abs_x("lane_#{field}"), :a
-                end
-                if lanes.shaped? || lanes.chip?
-                  SoundProgram.emit_recorded_row_found(self, lanes)
-                  mov :y, imm(3)
-                  mov :a, direct_ind_y(READ_AT)
-                  mov :y, :a
+                if lanes.split_rows? # a row's number is a byte: each field is read by it
+                  mov :y, direct(ROW)
+                  %w[pitch_low pitch_high source].each do |field|
+                    mov :a, abs_y("row_#{field}")
+                    mov abs_x("lane_#{field}"), :a
+                  end
+                  if lanes.shaped? || lanes.chip?
+                    mov :a, abs_y("row_envelope")
+                    mov :y, :a
+                  end
+                else
+                  movw :ya, direct(ROW)
+                  addw :ya, direct(ROW)
+                  addw :ya, direct(ROW)
+                  mov direct(WORK), imm(rows_at & 0xFF)
+                  mov direct(WORK + 1), imm(rows_at >> 8)
+                  addw :ya, direct(WORK)
+                  movw direct(WORK), :ya
+                  mov :y, imm(0)
+                  %w[pitch_low pitch_high source].each_with_index do |field, at|
+                    inc :y if at.positive?
+                    mov :a, direct_ind_y(WORK)
+                    mov abs_x("lane_#{field}"), :a
+                  end
+                  if lanes.shaped? || lanes.chip?
+                    SoundProgram.emit_recorded_row_found(self, lanes)
+                    mov :y, imm(3)
+                    mov :a, direct_ind_y(READ_AT)
+                    mov :y, :a
+                  end
                 end
                 if lanes.chip?
                   %w[adsr1 adsr2 gain].each do |field|
@@ -4063,11 +4103,27 @@ module VBlank
               lanes.walked_bytes.times { |byte| columns["place_left_#{byte}"] = [0] * places }
               ADVANCE_BYTES.times { |byte| columns["place_advance_#{byte}"] = [0] * places } if lanes.walks?
               columns.merge!(envelope_tables(lanes)) if lanes.enveloped?
+              columns.merge!(row_columns(lanes)) if lanes.split_rows?
               %w[walk_from walk_at].each { |table| columns[table] = Array.new(1, 0) } if lanes.songs?
               columns.each do |label, bytes|
                 spc.label(label)
                 spc.data_bytes(bytes)
               end
+            end
+
+            # The pitch table's fields and the recorded table's, a table to each field and a byte a
+            # row, read by a row's number with the Y register (#emit_note_prepared,
+            # #emit_lanes_finished). They hold the bytes the two tables hold in rows of three or
+            # four, so a note's fields are found with no sum.
+            def row_columns(lanes)
+              columns = { "row_pitch_low" => lanes.rows.map { |pitch, _| pitch & 0xFF },
+                          "row_pitch_high" => lanes.rows.map { |pitch, _| pitch >> 8 },
+                          "row_source" => lanes.rows.map { |_, source| source },
+                          "row_frames_low" => lanes.recorded_rows.map(&:first),
+                          "row_frames_high" => lanes.recorded_rows.map { |row| row[1] },
+                          "row_recording" => lanes.recorded_rows.map { |row| row[2] } }
+              columns["row_envelope"] = lanes.recorded_rows.map { |row| row[3] } if lanes.enveloped?
+              columns
             end
 
             # The table +label+ of +bytes+, a byte a place, each byte named by its place besides, so code that

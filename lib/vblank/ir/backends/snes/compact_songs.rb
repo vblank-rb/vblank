@@ -21,7 +21,8 @@ module VBlank
         #   in a game whose notes step their shapes, the shape table: SHAPE_BYTES a row
         #   in a game whose notes slide, the slide table, SLIDE_BYTES a row, then each slide's steps
         #   in a game that holds a swelling note under the music volume, the swell table: a byte a row
-        #   in a game with a recorded part, the recorded table: RECORDED_BYTES a row (### Recorded parts)
+        #   in a game with a recorded part and more than TABLED_ROWS rows, the recorded table: RECORDED_BYTES a row
+        #     (### Recorded parts)
         #   in a game whose square, wave or noise notes pan, the side table: a byte a row (### Sides and
         #     volumes of the console's voices)
         #   in a game with sound effects, each effect's script (### Scripts, below), in rank order
@@ -364,6 +365,12 @@ module VBlank
           # where a recorded note has one.
           RECORDED_BYTES = 3
           RECORDED_ENVELOPE_BYTES = 4
+
+          # The most rows of the pitch table whose fields the sound program reads from a table of
+          # its own by the row's number, which is then a byte
+          # (Runtime::SoundProgram::LanesAt#split_rows?). A game with more keeps the recorded
+          # table and reads it through a pointer.
+          TABLED_ROWS = 0x100
 
           # In a script's event's voice (### Scripts), set for a recorded part's, which has a lane's number
           # in place of a voice's.
@@ -899,7 +906,7 @@ module VBlank
             rows = @rows.keys.flat_map { |pitch, source, _| [pitch & 0xFF, pitch >> 8, source] }
             streams = layout(origin).parts.flatten.flat_map { |placed| placed_stream(placed.part, placed.at) }
             [*rows, *streams, *@tables.keys.flatten, *wobble_bytes, *shape_bytes, *slide_bytes(layout(origin).slides_at),
-             *swell_bytes, *recorded_bytes, *side_bytes, *@scripts.flatten].tap do |laid|
+             *swell_bytes, *recorded_table_bytes, *side_bytes, *@scripts.flatten].tap do |laid|
               next if origin + laid.size <= 0x10000
 
               raise ArgumentError, "the songs run past the end of the sound unit's memory"
@@ -930,7 +937,7 @@ module VBlank
             slides_at = shapes_at + shape_bytes.size
             swells_at = slides_at + slide_bytes(0).size
             recorded_at = swells_at + swell_bytes.size
-            sides_at = recorded_at + recorded_bytes.size
+            sides_at = recorded_at + recorded_table_bytes.size
             Layout.new(rows_at: origin, parts: parts, tables_at: tables_at, wobbles_at: wobbles_at, shapes_at: shapes_at,
                        slides_at: slides_at, swells_at: swells_at, recorded_at: recorded_at, sides_at: sides_at,
                        scripts_at: sides_at + side_bytes.size)
@@ -964,6 +971,19 @@ module VBlank
               bytes << (recording_envelopes.index(CompactSongs.row_field(row, :envelope_kept)) || 0)
             end
           end
+
+          # Whether the program reads each field of a recorded note's row from a table of its own,
+          # by the row's number as a byte (TABLED_ROWS), so the recorded table itself is not laid
+          # out.
+          def rows_in_tables? = lanes? && @rows.size <= TABLED_ROWS
+
+          # The recorded table as laid out: all of #recorded_bytes where the program reads it
+          # through a pointer, none where it reads the fields from their own tables
+          # (#recorded_rows).
+          def recorded_table_bytes = rows_in_tables? ? [] : recorded_bytes
+
+          # The recorded table (#recorded_bytes) a row at a time, in the order of the rows.
+          def recorded_rows = recorded_bytes.each_slice(RECORDED_BYTES + (enveloped? ? 1 : 0)).to_a
 
           # The different envelopes recorded notes have, nil (none, the note sounding flat out) first: a
           # note's number in the recorded table is its place here.

@@ -156,6 +156,20 @@ class TestSNESEffectsAtOnce < Minitest::Test
     assert_operator wake_lengths(game(limit: nil)).max, :<=, tick - SNES::EffectWakeCost::WAKE_MARGIN
   end
 
+  # Eight effects asked at once, the most one place each takes, end every wake inside a tick of 96
+  # counts but for its margin. The build's own sum for them (EffectWakeCost#wake) is still above
+  # the tick, so the build gives such a game a cap of fewer, and the wake is measured with the sum
+  # passed over, as the cap's own test does.
+  def test_eight_effects_asked_together_end_every_wake_inside_the_tick
+    built = game(count: 8, limit: nil)
+    clock = SNES::Runtime::SoundProgram.timer_clock(built.program(console: :snes))
+    tick = clock.target * SNES::EffectWakeCost::CYCLES_A_COUNT
+    longest = SNES::EffectWakeCost.passing_over { wake_lengths(built) }.max
+
+    assert_operator longest, :<=, tick - SNES::EffectWakeCost::WAKE_MARGIN,
+                    "the longest wake, in cycles, against its tick"
+  end
+
   # What the cap adds to deciding the asks (EffectWakeCost's CAP terms: the held asks listed, the room counted, each word weighed),
   # held to bsnes apart from the rest of the wake: the deciding's phase marks in a game with the cap against the same game with none,
   # at the wake every effect is asked on. The terms are no less than that, so none is left out, and no more than a tenth over, so

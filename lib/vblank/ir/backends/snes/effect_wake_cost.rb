@@ -206,10 +206,12 @@ module VBlank
           LANE_CUTS = 6              # ...and where the effects' parts cut their own notes (Audio::Score's +cuts_own_notes+), whose it is looked at
           LANE_PAN = 5               # ...and in a game whose recorded notes pan, its two sides' volumes written apart
           LANES_FINISH = 47          # The frame's notes' places set after the key-ons, begun and ended
-          LANE_FINISH_NOTE = 214     # ...each lane that played, its log entry kept, and its note's frames and recording
+          LANE_FINISH_NOTE = 174     # ...each lane that played, its log entry kept, and its note's frames and recording
           LANE_FINISH_SHARED = 6     # ...and where effects have recorded parts, whether it is one of theirs
-          LANE_FINISH_ENVELOPE = 41  # ...and its envelope and the level it starts at
+          LANE_FINISH_ENVELOPE = 34  # ...and its envelope and the level it starts at
           LANE_FINISH_GLIDES = 7     # ...and in a game whose notes glide, whether it does
+          LANE_FINISH_NOTE_POINTER = 41     # ...and in a game of more than TABLED_ROWS rows, each lane's row's address worked out
+          LANE_FINISH_ENVELOPE_POINTER = 8  # ...and its envelope read through that address
           LANE_FINISH_WALKED = 11    # ...and where one is walked to its end, each byte of what is left and of how far it reads a frame
           LANE_FINISH_PAN = 15       # ...and where one pans and one has a shape or the song's lanes play at the music volume, where it sits
           LANE_FINISH_SILENT = 4     # ...and in a game with a note heard as a rest (CompactSongs::SILENT), whether it is one
@@ -222,8 +224,10 @@ module VBlank
           LANE_COUNT_WALKED = 63     # ...and its samples walked a frame in place of its frames, in four bytes
           LANE_COUNT_WALKED_LONG = 18 # ...or in five, where a recording is longer than two bytes count
           PREPARE_LANES = 18         # The song's lanes due at the next wake made ready, begun and ended
-          PREPARE_LANE = 430         # ...each lane's event read, at its dearest its way back, its volume, a row past ROW_LIMIT and a long wait, and what its voice is told worked out
-          PREPARE_SHAPED = 87        # ...and its volume on the first frame of its shape
+          PREPARE_LANE = 390         # ...each lane's event read, at its dearest its way back, its volume, a row past ROW_LIMIT and a long wait, and what its voice is told worked out
+          PREPARE_LANE_POINTER = 51  # ...and in a game of more than TABLED_ROWS rows, each lane's row's address worked out
+          PREPARE_SHAPED = 45        # ...and its volume on the first frame of its shape
+          PREPARE_SHAPED_POINTER = 43 # ...read through that address
           PREPARE_CHIP = 33          # ...and the chip's own bytes
           PREPARE_GLIDES = 52        # ...and whether it glides
           PREPARE_PAN = 108          # ...and where it sits read, and its two sides' volumes worked out
@@ -259,7 +263,8 @@ module VBlank
           LANE_EFFECT = 117          # Each effect with a recorded part, its turn taken and nothing to do
           LANE_EFFECT_STEP = 40      # ...its step found
           LANE_EVENT_PASSED = 36     # ...each voice's event of it passed over
-          LANE_EVENT = 458           # ...each recorded event, a note made ready and its voice written, its places aside
+          LANE_EVENT = 417           # ...each recorded event, a note made ready and its voice written, its places aside
+          LANE_EVENT_POINTER = 41    # ...and in a game of more than TABLED_ROWS rows, its row's address worked out
           LANE_EVENT_GLIDES = 10     # ...and in a game whose notes glide, whether it does (its shape and the chip's bytes read as PREPARE_SHAPED and PREPARE_CHIP)
           LANE_EVENT_PAN = 68        # ...and in a game whose notes pan, where it sits read, and its two sides' volumes worked out
           LANE_EVENT_SILENT = 10     # ...and in a game with a note heard as a rest and none that glides, whether it is one (as LANE_EVENT_GLIDES)
@@ -333,6 +338,20 @@ module VBlank
                               timer: timer, rows: IR::Tunes.row_request_count(program), at_once: at_once, running: running)
           end
 
+          # The most rows the pitch table of +songs+ can have (CompactSongs), without the build
+          # that makes them: each different note of a recorded part is at most one, and the other
+          # parts' notes take rows of their own besides, so the figure is never below the real
+          # count. A game for which it is at most CompactSongs::TABLED_ROWS reads each row's
+          # fields from tables of their own, and one above it may read them through a pointer,
+          # which the sums here then take.
+          def self.most_rows(songs)
+            songs.flat_map do |song|
+              song.voices.flat_map do |part|
+                part.events.map { |event| [song.object_id, part.object_id, *event.drop(1)] }
+              end
+            end.uniq.size
+          end
+
           # The most effects of no group a game can have running at once and still fit its timer's tick, or nil where even one
           # does not: the cap the game gets where it names none (Audio::SoundDriver's +effects_at_once+).
           def self.most_at_once_that_fits(program, timer: Runtime::SoundProgram.timer_clock(program))
@@ -365,6 +384,7 @@ module VBlank
             @chip = chip
             @cuts = shaped && songs.any?(&:cuts_own_notes)
             @glides = CompactSongs.recorded_parts_glide?(songs)
+            @pointer_rows = EffectWakeCost.most_rows(songs) > CompactSongs::TABLED_ROWS
             @pans = CompactSongs.recorded_parts_pan?(songs)
             @silent = CompactSongs.recorded_parts_silent?(songs)
             plan = EffectPlan.new(songs, lists)
@@ -526,7 +546,8 @@ module VBlank
 
           # An effect's recorded event playing a note, at its dearest.
           def lane_event_cycles
-            LANE_EVENT + lane_note_cycles - LANE_NOTE - (@cuts ? LANE_CUTS : 0) + (@shaped ? PREPARE_SHAPED : 0) + (@chip ? PREPARE_CHIP : 0) +
+            LANE_EVENT + (@pointer_rows ? LANE_EVENT_POINTER : 0) + lane_note_cycles - LANE_NOTE - (@cuts ? LANE_CUTS : 0) +
+              (@shaped ? PREPARE_SHAPED + (@pointer_rows ? PREPARE_SHAPED_POINTER : 0) : 0) + (@chip ? PREPARE_CHIP : 0) +
               (@glides ? LANE_EVENT_GLIDES : 0) + (@silent && !@glides ? LANE_EVENT_SILENT : 0) + (@pans ? LANE_EVENT_PAN : 0) + (@cuts ? LANE_EVENT_OWNED + (@places * LANE_PLACE_OWNED) : 0) +
               (@lane_levels && @shaped ? PREPARE_LEVEL_SHAPED : 0)
           end
@@ -536,6 +557,7 @@ module VBlank
           def lanes_finish_cycles(lane_effects)
             notes = @lanes + lane_effects.sum { |_, song| steps_of(song).map { |step| step.events.count(&:nil?) }.max }
             note = LANE_FINISH_NOTE + (@effects_recorded ? LANE_FINISH_SHARED : 0) + (@enveloped ? LANE_FINISH_ENVELOPE : 0) + (@glides ? LANE_FINISH_GLIDES : 0) +
+                   (@pointer_rows ? LANE_FINISH_NOTE_POINTER + (@enveloped ? LANE_FINISH_ENVELOPE_POINTER : 0) : 0) +
                    (@pans && (@shaped || @lane_levels) ? LANE_FINISH_PAN : 0) + (@silent ? LANE_FINISH_SILENT : 0) +
                    (@walked ? (walked_bytes + Runtime::SoundProgram::ADVANCE_BYTES) * LANE_FINISH_WALKED : 0) + (@lane_levels ? lane_finish_level_cycles : 0)
             (@lane_levels && @lanes.positive? ? relevel_places_cycles : 0) + LANES_FINISH + (notes * note) + (@lanes.positive? ? OPEN_LANES_REST + (@lanes * (OPEN_LANE_REST + (@pans ? OPEN_LANE_REST_PAN : 0))) : 0)
@@ -551,7 +573,8 @@ module VBlank
           def places_ahead_cycles
             counted = @tick_cycles ? 0 : places_counted_each # on a timer, the blank counts them (#blank_mixed_cycles)
             kept = places_kept_each
-            ready = PREPARE_LANE + (@shaped ? PREPARE_SHAPED : 0) + (@chip ? PREPARE_CHIP : 0) + (@glides ? PREPARE_GLIDES : 0) +
+            ready = PREPARE_LANE + (@pointer_rows ? PREPARE_LANE_POINTER : 0) + (@shaped ? PREPARE_SHAPED + (@pointer_rows ? PREPARE_SHAPED_POINTER : 0) : 0) +
+                    (@chip ? PREPARE_CHIP : 0) + (@glides ? PREPARE_GLIDES : 0) +
                     (@pans ? PREPARE_PAN : 0) + (@glides && @pans ? PREPARE_GLIDES_PAN : 0) + (@silent ? PREPARE_SILENT : 0) +
                     (@lane_levels ? PREPARE_LEVEL + (@shaped ? PREPARE_LEVEL_SHAPED : 0) : 0)
             KEEP_RECORDINGS + (@tick_cycles ? 0 : LANES_COUNT) + (@places * (kept + counted)) + (@lanes.positive? ? PREPARE_LANES + (@lanes * ready) : 0)
