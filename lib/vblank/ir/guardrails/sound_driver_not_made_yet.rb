@@ -43,6 +43,9 @@ module VBlank
                          ROWS].freeze,
                    ps1: [TIMER, EFFECTS_ON_NEXT_TICK, SILENT_MUSIC_STOPS_TICKS, ROWS].freeze }.freeze
 
+          # The consoles whose build has one timer for all it does, by the console's name.
+          ONE_TIMER = { gbc: true }.freeze
+
           def detect(program)
             console = program.described_console
             return [] if console.name == :snes && sound_program_plays?(program)
@@ -83,7 +86,7 @@ module VBlank
           # before the screen is on with it, so a game whose driver has the timer can have neither
           # yet.
           def color_timer_habits(program, found)
-            return unless found.key?(TIMER) && program.described_console.name == :gbc
+            return unless found.key?(TIMER) && ONE_TIMER.fetch(program.described_console.name, false)
 
             console = program.described_console
             past = program.walk.find do |node|
