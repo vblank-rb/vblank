@@ -48,6 +48,7 @@ require_relative "gba/sound_registers"
 require_relative "gba/main_volume" # the main volume a game names, as SOUNDCNT's three settings
 require_relative "gba/effect_strikes" # sound effects on a timer, written to the chip as each tick comes
 require_relative "gba/sound_requests" # what a game asks of its sound program, until it is picked up
+require_relative "gba/driver_timer"   # the clock of a sound program that wakes on a driver's timer
 require_relative "gba/audio"
 require_relative "gba/divide"
 require_relative "gba/expressions"
@@ -1016,6 +1017,7 @@ module VBlank
           register_timers(program) # assign each named timer its hardware timer index(es)
           # ...and a spare one for the sound effects' strikes, in a game whose effects are on a timer
           @audio.prepare_effect_strikes(timers: @timers, line_free: -> { !mixes_at_first_line? })
+          @audio.prepare_driver_clock(timers: @timers)
           @boundary_calls.prepare(program) # Which handlers wait, and what bends and ticks save
           prepare_pixel_masks(program) # solid-pixel tables for any per-pixel collision test
           # `screen :rotozoom` is tile hardware too — a different pair of layers (BG2/BG3,
@@ -1490,6 +1492,7 @@ module VBlank
           enabled |= IRQ_VCOUNT if mixes_at_first_line?
           irq_timers.each { |_, timer| enabled |= timer_irq_bit(timer.rate) }
           enabled |= @audio.strikes.interrupt_bit if @audio.striking?
+          enabled |= @audio.driver.interrupt_bit if @audio.driver
 
           # Which moments the display announces: the gap between frames (so wait_vblank
           # can sleep until one), and the gap after every line it draws (so a bending
@@ -1591,6 +1594,7 @@ module VBlank
           # slice built last frame is handed over before anything else (see
           # Mixer#emit_mixer_handover). Then the tune, so a note a recorded part starts this frame
           # is in the slice built next, which is built as the next picture starts (see below).
+          emit_irq_source(@audio.driver.interrupt_bit) { @audio.emit_driver_wake } if @audio.driver
           emit_irq_source(IRQ_VBLANK, bios_ack: true) do
             emit_mixer_handover if @mixer.plays_samples?
             emit_frame_count
@@ -1609,10 +1613,7 @@ module VBlank
             @expressions.emit_collect_presses if @uses_pressed
             # ...and the motor, a frame of its pattern for every frame shown.
             @rumble.emit_step
-            if @audio.needs_sound_player?
-              @audio.emit_pick_up_requests
-              emit_music_tick
-            end
+            @audio.emit_sound_blank if @audio.needs_sound_player?
             # ...and between the two, a frame of every sounding note's shape, so a note that has
             # just started has climbed and one that has just ended is on its way down before the
             # slice they are both in is built (see Mixer#emit_envelope_step).

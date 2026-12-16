@@ -145,8 +145,9 @@ module VBlank
         song: works("#{Answers::PAN_LEAD} #{Answers::NEAREST_SIDE} #{Answers::RECORDINGS_FROM_BOTH} #{Answers::NO_FM_PARTS}"),
         play_song: works, stop_music: works, hold_music: works, release_music: works,
         music_volume: works, fade_music_in: works, fade_music_out: works,
-        sound_driver: works("`effects_start: :on_next_tick`, `silent_music_stops_ticks: true`, `effects_at_once:` and a request's " \
-                            "`sent_after_rows:` are refused: this build does not make them yet."),
+        sound_driver: works("the timer (`interrupts_per_second:`) works, with `effects_start: :on_next_tick`, " \
+                            "`silent_music_stops_ticks: true` and a request's `sent_after_rows:`. `effects_at_once:`, and a " \
+                            "request with `this_frame: true` beside a timer, are refused: this build does not make them yet."),
         songs: works("#{Answers::GLIDES_CARRY_ON} #{Answers::NOTE_VOICES}"),
         sound_effects: works(Answers::NOTE_FADE_MIXED), sample: works, instrument: works,
         adlib_song: works("it plays as the recording the log's writes make (see `sample`), since the console has no AdLib card."),

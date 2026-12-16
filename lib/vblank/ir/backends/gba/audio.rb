@@ -449,11 +449,19 @@ module VBlank
             return @effect_clock_step = nil unless plays_sound_effects?
 
             # Read off the program only in a game with effects: a walk of the whole program each.
+            # On a sound driver's timer the whole program wakes on it (DriverTimer), and none of
+            # what counts a timer's ticks inside a frame is written.
+            @effect_clock_step = nil
+            return prepare_effect_table(program) if @driver_rate
+
             @effect_clock_step = IR::Tunes.effect_clock_step(program, program.described_console)
             @effect_tempo_step = @effect_clock_step && IR::Tunes.effect_tempo_step(program)
             @effect_count_at_song_start = @effect_tempo_step && IR::Tunes.effect_count_at_song_start(program)
             @tune_tempo_steps = @effect_tempo_step && IR::Tunes.tune_tempo_steps_by_name(program)
+            prepare_effect_table(program)
+          end
 
+          def prepare_effect_table(program)
             slots = @effects.each_with_index.to_h
             program.walk.each do |node|
               @effect_lists[node.name] = node.effects.map { |name| slots.fetch(name) } if node.kind == :sound_effect_list
@@ -619,6 +627,7 @@ module VBlank
             # A game where a wave note names a waveform of its own keeps where it is on each wave row,
             # and each note puts its waveform in as it starts (see WAVE_LOADED).
             @note_waves = IR::Tunes.notes_name_waves?(playable)
+            prepare_driver_facts(program)
             prepare_sound_effects(program, plays_nothing ? [] : IR::Tunes.effects(program))
             prepare_requests
             # One directory entry: the tune's length in frames, which lanes it uses, where it
@@ -636,6 +645,44 @@ module VBlank
             @mixer.music_glides! if @glides
           end
 
+          # What a game whose sound driver names a timer says about how its program wakes, read off
+          # the program before the player is prepared.
+          DriverFacts = Data.define(:song_steps, :effect_step, :on_song_tempo, :count_at_song_start,
+                                    :starts_on_tick, :silent_stops_ticks, :keeps_last_request)
+
+          def prepare_driver_facts(program)
+            @driver = @driver_facts = @driver_program = nil
+            @driver_rate = @songs.each_value.find(&:interrupt_rate)&.interrupt_rate
+            return unless @driver_rate
+
+            songs = program.walk.select { |node| node.kind == :song }.to_h { |node| [node.name, node] }
+            steps = @song_numbers.to_h { |name, number| [number, IR::Tunes.song_wake_steps(songs.fetch(name), @driver_rate)] }
+            @driver_program = program
+            @driver_facts = DriverFacts.new(
+              song_steps: steps, effect_step: IR::Tunes.effect_tempo_step(program) || IR::Tunes::CLOCK_MODULUS,
+              on_song_tempo: IR::Tunes.effects_on_tune_tempo?(program),
+              count_at_song_start: IR::Tunes.effect_count_at_song_start(program),
+              starts_on_tick: IR::Tunes.effects_start_on_tick?(program),
+              silent_stops_ticks: IR::Tunes.silent_music_stops_ticks?(program),
+              keeps_last_request: IR::Tunes.keeps_last_request?(program)
+            )
+          end
+
+          # Give a game whose sound driver names a timer its clock (DriverTimer), on a hardware
+          # timer nothing else has: asked once the game's own timers and the mixer's have theirs.
+          def prepare_driver_clock(timers:)
+            return unless @driver_facts && needs_sound_player?
+
+            timer = timers.claim_spare or
+              raise LoweringError, "This game's sound driver names a timer, and the game and its recordings use every " \
+                                   "timer the Game Boy Advance has. To fix this, remove one of the game's timers."
+            @driver = DriverTimer.new(program: @driver_program, emitter: @emitter, primitives: @primitives,
+                                      placement: @placement, timer: timer)
+            @requests.clock = @driver
+          end
+
+          attr_reader :driver
+
           # The list the game's requests wait in, for a game that plays anything (SoundRequests).
           def prepare_requests
             @requests = nil
@@ -643,7 +690,8 @@ module VBlank
 
             ask = method_of_effect_requests
             @requests = SoundRequests.new(emitter: @emitter, primitives: @primitives, placement: @placement,
-                                          memory: @memory, scales: @scales, &ask)
+                                          memory: @memory, scales: @scales,
+                                          keeps_last: @driver_facts&.keeps_last_request || false, &ask)
           end
 
           def method_of_effect_requests
@@ -655,8 +703,24 @@ module VBlank
           # What a game with a sound program does besides playing: its requests' routines, kept in
           # the cartridge, the variables set as it starts, a pass's requests published, and the
           # published ones picked up in the screen's interrupt.
-          def emit_request_routines = @requests&.emit_routines
-          def emit_request_setup = @requests&.emit_setup
+          def emit_request_routines
+            @requests&.emit_routines
+            @driver&.emit_routines
+          end
+
+          def emit_request_setup
+            @requests&.emit_setup
+            @driver&.emit_setup
+          end
+
+          # The sound program's part of the screen's interrupt: the program's frame on the blank
+          # clock, and on a driver's timer only the blank counted.
+          def emit_sound_blank
+            return @driver.emit_blank if @driver
+
+            emit_pick_up_requests
+            emit_music_tick
+          end
           def emit_requests_published = @requests&.emit_pass_ended
           def emit_pick_up_requests = @requests&.emit_pick_up_published
 
@@ -732,7 +796,7 @@ module VBlank
             if fixed
               return unless fixed.between?(0, slots.size - 1)
 
-              @requests.emit_send(SoundRequests::EFFECT, slots[fixed])
+              @requests.emit_send_at(SoundRequests::EFFECT, slots[fixed], node.sent_after_rows)
               return unless node.this_frame
 
               @requests.emit_drain_to_start_here
@@ -752,7 +816,7 @@ module VBlank
             @emitter.emit(ASM.add_reg(TMP, TMP, ACC))
             @emitter.emit(ASM.load_halfword(ACC, TMP))        # its place in the table
             @emitter.emit(ASM.push(ACC)) if node.this_frame
-            @requests.emit_send_worked_out(SoundRequests::EFFECT)
+            @requests.emit_send_worked_out_at(SoundRequests::EFFECT, node.sent_after_rows)
             if node.this_frame
               @requests.emit_drain_to_start_here
               @emitter.emit(ASM.pop(ACC))
@@ -996,7 +1060,7 @@ module VBlank
             number = @song_numbers.fetch(node.name) do
               raise LoweringError, "play_song for undefined song #{node.name.inspect}"
             end
-            @requests.emit_send(SoundRequests::SONG, number)
+            @requests.emit_send_at(SoundRequests::SONG, number, node.sent_after_rows)
             emit_call_start_song_here if node.this_frame
           end
 
@@ -1018,7 +1082,7 @@ module VBlank
             if fixed
               return unless fixed.between?(0, count - 1)
 
-              @requests.emit_send(SoundRequests::SONG, base + fixed)
+              @requests.emit_send_at(SoundRequests::SONG, base + fixed, node.sent_after_rows)
               emit_call_start_song_here if node.this_frame
               return
             end
@@ -1031,7 +1095,7 @@ module VBlank
             @emitter.emit(ASM.cmp_reg(ACC, TMP))
             @emitter.emit_branch(:bcond, none, cond: :ge)     # past the last song
             @primitives.emit_add_const(ACC, ACC, base, TMP)
-            @requests.emit_send_worked_out(SoundRequests::SONG)
+            @requests.emit_send_worked_out_at(SoundRequests::SONG, node.sent_after_rows)
             emit_call_start_song_here if node.this_frame
             @emitter.place_label(none)
           end
@@ -1181,6 +1245,177 @@ module VBlank
             emit_step_wobbles if in_interrupt && @wobbles
             emit_step_shapes if in_interrupt && @shape_steps
             @strikes.emit_frame_ended if effects && striking?
+          end
+
+          # One wake of the program on a driver's timer, emitted inside the interrupt the timer
+          # raises, in the interpreter's order (Reference::Player#timer_wake): what is due picked
+          # up, the tune taken up, the two tempo counts stepped, then the effects above the tune,
+          # the tune where this wake is one of its ticks, and the effects below it.
+          def emit_driver_wake
+            @driver.emit_next_period
+            emit_pick_up_requests
+            emit_wake_song_switch
+            emit_wake_counts
+            emit_wake_player
+            emit_step_swells if @swells.any?
+            emit_step_wobbles if @wobbles
+            emit_step_shapes if @shape_steps
+            @driver.emit_move_on
+          end
+
+          def emit_wake_song_switch
+            e = @emitter
+            base, at, value, frame, playing = TUNE_REGS
+            changed = e.gensym
+            done = e.gensym
+            @primitives.load_var(value, MUSIC_WANTED)
+            @primitives.load_var(playing, MUSIC_PLAYING)
+            if @any_plays_once
+              emit_keep_ended_tune_silent(base: base, at: at, wanted: value, scratch: frame, playing: playing,
+                                          done: done)
+            end
+            e.emit(ASM.cmp_reg(value, playing))
+            e.emit_branch(:bcond, changed, cond: :ne)
+            emit_branch_on_unseen_stop(changed)
+            e.emit_branch(:b, done)
+            e.place_label(changed)
+            emit_tune_start(no_tune: done)
+            @primitives.store_var(frame, MUSIC_FRAME)
+            e.emit(ASM.load_immediate(ACC, 0))
+            @primitives.store_var(ACC, DriverTimer::WALKED)
+            if (count = @driver_facts.count_at_song_start)
+              e.emit(ASM.load_immediate(ACC, count))
+              names = if @driver_facts.on_song_tempo
+                        [DriverTimer::SONG_COUNT, DriverTimer::SONG_SHARE]
+                      else
+                        [DriverTimer::EFFECT_COUNT, DriverTimer::EFFECT_SHARE]
+                      end
+              names.each { |name| @primitives.store_var(ACC, name) }
+            end
+            e.place_label(done)
+          end
+
+          def emit_wake_counts
+            e = @emitter
+            counted = e.gensym
+            e.emit(ASM.load_immediate(ACC, 0))
+            @primitives.store_var(ACC, DriverTimer::SONG_TICK)
+            @primitives.store_var(ACC, DriverTimer::EFFECT_TICK)
+            if @driver_facts.silent_stops_ticks && @scales
+              @primitives.load_var(ACC, SoundRequests::LEVEL_HEARD)
+              e.emit(ASM.cmp_imm(ACC, 0))
+              e.emit_branch(:bcond, counted, cond: :eq)
+            end
+            emit_song_wake_step
+            emit_step_tempo_count(DriverTimer::SONG_COUNT, DriverTimer::SONG_SHARE, DriverTimer::SONG_TICK)
+            if @driver_facts.on_song_tempo
+              @primitives.load_var(ACC, DriverTimer::SONG_TICK)
+              @primitives.store_var(ACC, DriverTimer::EFFECT_TICK)
+            else
+              e.emit(ASM.load_immediate(2, @driver_facts.effect_step))
+              emit_step_tempo_count(DriverTimer::EFFECT_COUNT, DriverTimer::EFFECT_SHARE, DriverTimer::EFFECT_TICK)
+            end
+            e.place_label(counted)
+          end
+
+          # r2 = what the playing song's count adds a wake, at the tempo of the tick it walked
+          # last, nought for no song.
+          def emit_song_wake_step
+            e = @emitter
+            found = e.gensym
+            @primitives.load_var(ACC, MUSIC_PLAYING)
+            @primitives.load_var(3, DriverTimer::WALKED)
+            e.emit(ASM.load_immediate(2, 0))
+            @driver_facts.song_steps.each do |number, stretches|
+              other = e.gensym
+              e.emit(ASM.load_immediate(TMP, number))
+              e.emit(ASM.cmp_reg(ACC, TMP))
+              e.emit_branch(:bcond, other, cond: :ne)
+              e.emit(ASM.load_immediate(2, stretches.first.last))
+              stretches.drop(1).each do |tick, step|
+                e.emit(ASM.load_immediate(TMP, tick))
+                e.emit(ASM.cmp_reg(3, TMP))
+                e.emit_branch(:bcond, found, cond: :lt)
+                e.emit(ASM.load_immediate(2, step))
+              end
+              e.emit_branch(:b, found)
+              e.place_label(other)
+            end
+            e.place_label(found)
+          end
+
+          # The count at +count+ moved on r2, or on +share+ where a song's start set one, and +tick+
+          # set where it came round, which spends the share (Reference::Player::TempoCount).
+          def emit_step_tempo_count(count, share, tick)
+            e = @emitter
+            add = e.gensym
+            stepped = e.gensym
+            @primitives.load_var(ACC, share)
+            e.emit(ASM.cmp_imm(ACC, 0))
+            e.emit_branch(:bcond, add, cond: :eq)
+            e.emit(ASM.mov_reg(2, ACC))
+            e.place_label(add)
+            e.emit(ASM.cmp_imm(2, 0))
+            e.emit_branch(:bcond, stepped, cond: :eq)
+            @primitives.load_var(ACC, count)
+            e.emit(ASM.add_reg(ACC, ACC, 2))
+            e.emit(ASM.lsr_imm(3, ACC, 16))
+            e.emit(ASM.lsl_imm(ACC, ACC, 16))
+            e.emit(ASM.lsr_imm(ACC, ACC, 16))
+            @primitives.store_var(ACC, count)
+            e.emit(ASM.cmp_imm(3, 0))
+            e.emit_branch(:bcond, stepped, cond: :eq)
+            @primitives.store_var(3, tick)
+            e.emit(ASM.load_immediate(ACC, 0))
+            @primitives.store_var(ACC, share)
+            e.place_label(stepped)
+          end
+
+          def emit_wake_player
+            e = @emitter
+            base, _at, _value, frame, playing = TUNE_REGS
+            effects = plays_sound_effects?
+            no_tick = e.gensym
+            song_done = e.gensym
+            if effects
+              all = e.gensym
+              e.emit(ASM.load_immediate(EFFECT_OUTRANKS, 0))
+              @primitives.load_var(ACC, MUSIC_PLAYING)
+              e.emit(ASM.cmp_imm(ACC, 0))
+              e.emit_branch(:bcond, all, cond: :eq)
+              @primitives.load_var(EFFECT_OUTRANKS, MUSIC_RANK)
+              e.place_label(all)
+              e.emit_load_data_address(base, MUSIC_SCORE)
+              emit_point_at_busy_effects
+              e.emit_branch(:bl, SOUND_EFFECTS)
+              e.emit(ASM.push(EFFECT_SLOT, EFFECT_ENTRY))
+            end
+            @primitives.load_var(playing, MUSIC_PLAYING)
+            e.emit(ASM.cmp_imm(playing, 0))
+            e.emit_branch(:bcond, song_done, cond: :eq)
+            @primitives.load_var(ACC, DriverTimer::SONG_TICK)
+            e.emit(ASM.cmp_imm(ACC, 0))
+            e.emit_branch(:bcond, no_tick, cond: :eq)
+            @primitives.load_var(frame, MUSIC_FRAME)
+            walk = e.gensym
+            emit_branch_while_held(walk) if @holds_music
+            @primitives.store_var(frame, DriverTimer::WALKED)
+            e.place_label(walk)
+            e.emit_load_data_address(base, MUSIC_SCORE)
+            emit_tune_step(TUNE_FRAME) { emit_tune_frame }
+            e.emit_branch(:b, song_done)
+            e.place_label(no_tick)
+            if @scales
+              e.emit_load_data_address(base, MUSIC_SCORE)
+              emit_apply_music_volume_change
+            end
+            e.place_label(song_done)
+            return unless effects
+
+            e.emit(ASM.pop(EFFECT_SLOT, EFFECT_ENTRY))
+            e.emit_load_data_address(base, MUSIC_SCORE)
+            e.emit(ASM.load_immediate(EFFECT_OUTRANKS, 0))
+            e.emit_branch(:bl, SOUND_EFFECTS)
           end
 
           # The sound effects struck inside the frame, in a game whose effects are on a timer and
@@ -1756,6 +1991,7 @@ module VBlank
             sounding = e.gensym
             play = e.gensym
             stop = e.gensym
+            emit_skip_effect_until_its_wake(onward) if @driver
             e.emit(ASM.ldr_offset(ACC, slot, EFFECT_STATE))
             e.emit(ASM.cmp_imm(ACC, EFFECT_SOUNDING))
             e.emit_branch(:bcond, sounding, cond: :eq)
@@ -1768,6 +2004,7 @@ module VBlank
               e.emit(ASM.cmp_imm(ACC, EFFECT_RESTARTING))
               e.emit_branch(:bcond, onward, cond: :ne)         # none of those: nothing to do
               emit_release_effect_voices(rank)                      # asked for again: it stops first
+              emit_leave_restart_for_tick(onward) if @driver_facts&.starts_on_tick
               e.place_label(start)
             else
               e.emit(ASM.cmp_imm(ACC, EFFECT_ASKED))
@@ -1834,6 +2071,43 @@ module VBlank
               e.place_label(started)
             end
             e.emit(ASM.str_offset(frame, slot, EFFECT_FRAME))
+          end
+
+          # On a driver's timer, inline at the top of an effect's step: an effect sounding moves on
+          # only on a tick of the effects', and in a game whose effects start on a tick, one asked
+          # for waits for one. One cut off lets its voices go on any wake.
+          def emit_skip_effect_until_its_wake(onward)
+            e = @emitter
+            now = e.gensym
+            e.emit(ASM.ldr_offset(ACC, EFFECT_SLOT, EFFECT_STATE))
+            e.emit(ASM.cmp_imm(ACC, EFFECT_SOUNDING))
+            if @driver_facts.starts_on_tick
+              held = e.gensym
+              e.emit_branch(:bcond, held, cond: :eq)
+              e.emit(ASM.cmp_imm(ACC, EFFECT_ASKED))
+              e.emit_branch(:bcond, now, cond: :ne)
+              e.place_label(held)
+            else
+              e.emit_branch(:bcond, now, cond: :ne)
+            end
+            @primitives.load_var(ACC, DriverTimer::EFFECT_TICK)
+            e.emit(ASM.cmp_imm(ACC, 0))
+            e.emit_branch(:bcond, onward, cond: :eq)
+            e.place_label(now)
+          end
+
+          # An effect asked for again while it sounded has let its voices go: where this wake is
+          # no tick, it waits for one as one asked for.
+          def emit_leave_restart_for_tick(onward)
+            e = @emitter
+            ticks = e.gensym
+            @primitives.load_var(ACC, DriverTimer::EFFECT_TICK)
+            e.emit(ASM.cmp_imm(ACC, 0))
+            e.emit_branch(:bcond, ticks, cond: :ne)
+            e.emit(ASM.load_immediate(ACC, EFFECT_ASKED))
+            e.emit(ASM.str_offset(ACC, EFFECT_SLOT, EFFECT_STATE))
+            e.emit_branch(:b, onward)
+            e.place_label(ticks)
           end
 
           # A bit of EFFECT_FRAME, with the effects on a timer, on an effect started by this frame's first
@@ -2053,6 +2327,7 @@ module VBlank
             # Mixer::GAP_WRITES_RUNNING).
             @mixer.emit_gap_writes_started if @mix_waits_for_gap.call
             @bookkeeping&.emit_frames_taken
+            @driver&.emit_pass_started
 
             # How many frames the pass that just ended really took. First thing after the wait,
             # because everything below is entitled to ask — and it is the difference between two

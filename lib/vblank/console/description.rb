@@ -461,7 +461,7 @@ module VBlank
                               changes_cells_while_drawing: true,
                               blends: true, fades_by_brightness: false, mixes_by_half: false, subtracts_behind: false, list_colors: 16, color_bits: 5, painted_pages: 2, clock_keeps_date: true, clock_always_present: false,
                               # 228 lines of 1232 cycles: 160 drawn, and 68 the gap after.
-                              cycles_a_second: 16_777_216, cycles_a_frame: 280_896,
+                              cycles_a_second: 16_777_216, cycles_a_frame: 280_896, cycles_a_line: 1232,
                               # The sound copy moves four 32-bit words at a time: sixteen 8-bit samples.
                               samples_a_copy: 16,
                               # ...on a timer counting every cycle, up to its 16 bits.

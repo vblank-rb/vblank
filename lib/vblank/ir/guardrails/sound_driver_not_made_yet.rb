@@ -18,7 +18,9 @@ module VBlank
         # The interpreter's sound program runs them on the one clock of exact moments (IR::SoundTimeline,
         # Reference::SoundProgram), and so do the C, JavaScript and Ruby runtimes, which play a game as any
         # console. So this is a check only a build that makes a cartridge runs (Guardrails::CARTRIDGE_CHECKS),
-        # and each console's cartridge is let through once its own sound program is made: the DOS
+        # and each console's cartridge is let through once its own sound program is made: the
+        # Advance's plays the timer's wakes, effects keyed on a tick, ticks stopped by silent music
+        # and requests sent at a row, the DOS
         # one plays the timer's wakes and the cap on effects running at once, the Game Boy Color's
         # the timer's wakes (in a game with no recorded sound and no `frames_since_power_on`),
         # effects keyed on a tick, ticks stopped by silent music and the cap on effects running at
@@ -36,9 +38,11 @@ module VBlank
           ROW_PAST_THE_FRAME = "a request with `sent_after_rows:` at a row past the frame's last line"
           TIMER_WITH_RECORDINGS = "a timer and recorded sound (`play_sample`)"
           TIMER_WITH_POWER_ON_COUNT = "a timer and `frames_since_power_on`"
+          THIS_FRAME = "a timer and a request with `this_frame: true`"
 
           # The habits a console's cartridge makes, by the console's name.
           MADE = { dos: [TIMER, EFFECTS_AT_ONCE].freeze,
+                   gba: [TIMER, EFFECTS_ON_NEXT_TICK, SILENT_MUSIC_STOPS_TICKS, ROWS].freeze,
                    gbc: [TIMER, EFFECTS_ON_NEXT_TICK, SILENT_MUSIC_STOPS_TICKS, EFFECTS_AT_ONCE,
                          ROWS].freeze,
                    ps1: [TIMER, EFFECTS_ON_NEXT_TICK, SILENT_MUSIC_STOPS_TICKS, EFFECTS_AT_ONCE,
@@ -84,7 +88,17 @@ module VBlank
               end
             end
             color_timer_habits(program, found)
+            this_frame_habit(program, found)
             found
+          end
+
+          # A request started where the game asks is played from the game's own code, which the
+          # Advance's build does not do beside a program that wakes on a timer.
+          def this_frame_habit(program, found)
+            return unless found.key?(TIMER) && program.described_console.name == :gba
+
+            asked = program.walk.find { |node| Tunes::ROW_REQUESTS.include?(node.kind) && node.this_frame }
+            found[THIS_FRAME] = asked if asked
           end
 
           # The Color has one timer. Its build runs recorded sound from it, and counts the frames
