@@ -41,7 +41,7 @@ class TestSNESRowRequests < Minitest::Test
         end
         plain_song.each { |pass, index| music.play(index) if count == pass }
         song.each { |pass, row| music.play(pass.odd? ? 1 : 0, sent_after_rows: row) if count == pass }
-        count.store! count + 1
+        count = count + 1
         wait_vblank
       end
     end.program(console: :snes)
@@ -105,7 +105,7 @@ class TestSNESRowRequests < Minitest::Test
       count = var(:count, 0)
       game_loop do
         repeat(12) { list.play :low, sent_after_rows: 200 } if count == 5
-        count.store! count + 1
+        count = count + 1
         wait_vblank
       end
     end.program(console: :snes)
@@ -128,7 +128,7 @@ class TestSNESRowRequests < Minitest::Test
         if count == 5
           10.times { |i| list.play :low, sent_after_rows: 100 + i * 10 }
         end
-        count.store! count + 1
+        count = count + 1
         wait_vblank
       end
     end.program(console: :snes)
@@ -178,7 +178,7 @@ class TestSNESRowRequests < Minitest::Test
           list.play :late, sent_after_rows: row
           asked.each { |name| list.play name }
         end
-        count.store! count + 1
+        count = count + 1
         wait_vblank
       end
     end.program(console: :snes)
@@ -214,7 +214,7 @@ class TestSNESRowRequests < Minitest::Test
       game_loop do
         asks.each { |pass, name, row| list.play name, sent_after_rows: row if count == pass }
         tunes_asked.each { |pass, index, row| music.play index, sent_after_rows: row if count == pass }
-        count.store! count + 1
+        count = count + 1
         wait_vblank
       end
     end.program(console: :snes)

@@ -36,15 +36,15 @@ class TestGBASoundDriverHeldInterrupts < Minitest::Test
       spun = var(:spun, 0)
       timer(:hold, per_second: 7).on_tick do
         if held < holds
-          held.store! held + 1
-          repeat(turns) { spun.store! spun + 1 }
+          held = held + 1
+          repeat(turns) { spun = spun + 1 }
         end
       end
       (timers - 1).times { |at| timer :"clock#{at}", per_second: 10 + at }
       count = var(:count, 0)
       game_loop do
         asked_on.each { |pass| sfx.play :hit if count == pass }
-        count.store! count + 1
+        count = count + 1
       end
     end
   end

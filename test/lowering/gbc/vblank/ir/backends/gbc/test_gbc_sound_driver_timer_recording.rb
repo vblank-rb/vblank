@@ -30,11 +30,11 @@ class TestGBCSoundDriverTimerRecording < Minitest::Test
       busy = var(:busy, 0)
       repeat(setting_up_turns) { busy += 1 } if setting_up_turns.positive?
       game_loop do
-        first.store! frames_since_power_on if reads_power_on && count == 0
+        first = frames_since_power_on if reads_power_on && count == 0
         song_on.each { |pass, rows| music.play 0, sent_after_rows: rows if count == pass }
         chime_on.each { |pass, rows| effects.play :chime, sent_after_rows: rows if count == pass }
         hum.play(loop: looped) if count == play_on
-        count.store! count + 1
+        count = count + 1
         wait_vblank
       end
     end
@@ -156,7 +156,7 @@ class TestGBCSoundDriverTimerRecording < Minitest::Test
       count = var(:count, 0)
       game_loop do
         sfx.play :chime if count & 31 == 12
-        count.store! count + 1
+        count = count + 1
         wait_vblank
       end
     end
@@ -207,7 +207,7 @@ class TestGBCSoundDriverTimerRecording < Minitest::Test
       count = var(:count, 0)
       game_loop do
         hum.play if count == 30
-        count.store! count + 1
+        count = count + 1
         wait_vblank
       end
     end

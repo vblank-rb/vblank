@@ -35,7 +35,7 @@ class TestSNESKeepsLastRequest < Minitest::Test
         list.play :low if count % 37 == 11
         list.play :free if count % 37 == 12
         list.play :other if count % 41 == 20
-        count.store! count + 1
+        count = count + 1
         wait_vblank
       end
     end
@@ -80,7 +80,7 @@ class TestSNESKeepsLastRequest < Minitest::Test
           list.play :"e#{first}" if count == 8 + i * 8
           list.play :"e#{second}" if count == 9 + i * 8
         end
-        count.store! count + 1
+        count = count + 1
         wait_vblank
       end
     end.program(console: :snes)
@@ -107,7 +107,7 @@ class TestSNESKeepsLastRequest < Minitest::Test
         music.play 1 if count == 200
         (music.play 0; stop_music) if count == 300
         music.play 1 if count == 305
-        count.store! count + 1
+        count = count + 1
         wait_vblank
       end
     end.program(console: :snes)
@@ -134,7 +134,7 @@ class TestSNESKeepsLastRequest < Minitest::Test
         list.play :other if count % 11 == 5
         list.play :third if count % 13 == 6
         list.play :free if count % 13 == 7
-        count.store! count + 1
+        count = count + 1
         wait_vblank
       end
     end.program(console: :snes)
@@ -170,7 +170,7 @@ class TestSNESKeepsLastRequest < Minitest::Test
         list.play :tie_b if count % 31 == 15
         list.play :tie_a if count % 31 == 18
         list.play :free if count % 19 == 7
-        count.store! count + 1
+        count = count + 1
         wait_vblank
       end
     end.program(console: :snes)

@@ -31,7 +31,7 @@ class TestSoundDriverEffectsAtOnceInterpreter < Minitest::Test
       count = var(:count, 0)
       game_loop do
         asks.each { |pass, names| names.each { |name| fx.play name } if count == pass }
-        count.store! count + 1
+        count = count + 1
         wait_vblank
       end
     end

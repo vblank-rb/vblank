@@ -81,7 +81,7 @@ class TestSNESSongBanks < Minitest::Test
       total = var :total, 0
       game_loop do
         music.play 0, this_frame: true # on the console's player, whose banks these are
-        many.each { |number| number.store!(number + 1) }
+        many.each { |number| number.write_increase(1) }
         total = many[0] + many[79]
         fill_rect 0, 0, 64, 8, :black
         draw_rect_at 0, 0, (total & 63) + 1, 8, :green

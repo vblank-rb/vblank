@@ -73,7 +73,7 @@ class TestSNESSoundDriverCost < Minitest::Test
         when :by_number
           list.play which
         end
-        count.store! count + 1
+        count = count + 1
         wait_vblank
       end
     end

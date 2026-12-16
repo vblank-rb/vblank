@@ -155,7 +155,7 @@ class TestGBCSoundDriverTimer < Minitest::Test
       count = var(:count, 0)
       game_loop do
         sfx.play :chime if count & 31 == 12
-        count.store! count + 1
+        count = count + 1
         wait_vblank
       end
     end
@@ -195,8 +195,8 @@ class TestGBCSoundDriverTimer < Minitest::Test
       count = var(:count, 0)
       busy = var(:busy, 0)
       game_loop do
-        count.store! count + 1
-        repeat(((count & 63) * (turns / 32)) + turns) { busy.store! busy + 1 } if turns.positive?
+        count = count + 1
+        repeat(((count & 63) * (turns / 32)) + turns) { busy = busy + 1 } if turns.positive?
       end
     end
   end
@@ -242,7 +242,7 @@ class TestGBCSoundDriverTimer < Minitest::Test
       count = var(:count, 0)
       game_loop do
         sfx.play :chime if count % 20 == 12
-        count.store! count + 1
+        count = count + 1
         wait_vblank
       end
     end
@@ -359,7 +359,7 @@ class TestGBCSoundDriverTimer < Minitest::Test
           sfx.play :bell
           music.play 0
         end
-        count.store! count + 1
+        count = count + 1
         wait_vblank
       end
     end
@@ -386,7 +386,7 @@ class TestGBCSoundDriverTimer < Minitest::Test
           repeat(turns) { sfx.play :chime }
         end
         music.play 0 if count >= 10
-        count.store! count + 1
+        count = count + 1
         wait_vblank
       end
     end
@@ -426,7 +426,7 @@ class TestGBCSoundDriverTimer < Minitest::Test
           repeat(turns) { sfx.play :chime }
           music_volume 0
         end
-        count.store! count + 1
+        count = count + 1
         wait_vblank
       end
     end
@@ -471,7 +471,7 @@ class TestGBCSoundDriverTimer < Minitest::Test
           sfx.play :chime
           repeat(turns) { busy += 1 }
         end
-        count.store! count + 1
+        count = count + 1
         wait_vblank
       end
     end
@@ -522,7 +522,7 @@ class TestGBCSoundDriverTimer < Minitest::Test
       game_loop do
         list.play count % total if count % 5 == 2
         list.play 0 if count % 7 == 3
-        count.store! count + 1
+        count = count + 1
       end
     end
   end
@@ -606,7 +606,7 @@ class TestGBCSoundDriverTimer < Minitest::Test
         music.play 0, this_frame: true if count == 8
         hold_music if count == 45
         release_music if count == 60
-        count.store! count + 1
+        count = count + 1
         wait_vblank
       end
     end
@@ -630,9 +630,9 @@ class TestGBCSoundDriverTimer < Minitest::Test
       count = var(:count, 0)
       first = var(:first, 0)
       game_loop do
-        first.store! frames_since_power_on if count == 0
+        first = frames_since_power_on if count == 0
         sfx.play :chime if count & 31 == 12
-        count.store! count + 1
+        count = count + 1
         wait_vblank
       end
     end

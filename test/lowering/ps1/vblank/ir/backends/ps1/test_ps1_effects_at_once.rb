@@ -35,7 +35,7 @@ class TestPS1EffectsAtOnce < Minitest::Test
         list.play 0 if count == 3
         list.play 1 if count == 5
         list.play 1 if count == 9
-        count.store! count + 1
+        count = count + 1
         wait_vblank
       end
     end
@@ -71,7 +71,7 @@ class TestPS1EffectsAtOnce < Minitest::Test
         fx.play :sounding if count == 2
         asked.each { |name| fx.play name if count == 6 }
         repeat(2_000_000_000) { busy += 1 } if count == 12
-        count.store! count + 1
+        count = count + 1
         wait_vblank
       end
     end

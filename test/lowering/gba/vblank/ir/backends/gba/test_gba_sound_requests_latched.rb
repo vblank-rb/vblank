@@ -26,7 +26,7 @@ class TestGBASoundRequestsLatched < Minitest::Test
           asks == :song ? music.play(0) : sfx.play(:chime)
           repeat(turns) { busy += 1 }
         end
-        count.store! count + 1
+        count = count + 1
       end
     end
   end
@@ -95,7 +95,7 @@ class TestGBASoundRequestsLatched < Minitest::Test
           music.play(0)
           sfx.play(:chime)
         end
-        count.store! count + 1
+        count = count + 1
       end
     end
     reader = VBlank::Diagnostics::Verifier.new(built, frames: SLOW_PASS + 20)

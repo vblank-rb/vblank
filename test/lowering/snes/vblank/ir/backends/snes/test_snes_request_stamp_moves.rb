@@ -266,7 +266,7 @@ class TestSNESRequestStampMoves < Minitest::Test
       game_loop do
         list.play :low if count % 29 == 3
         list.play :high if count % 29 == 4
-        count.store! count + 1
+        count = count + 1
         wait_vblank
       end
     end.program(console: :snes)

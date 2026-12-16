@@ -92,7 +92,7 @@ class TestPS1SoundDriverHeldWakes < Minitest::Test
         music.play 0 if count == 1
         music.play 0, this_frame: true if this_frame && count == 14
         repeat(turns) { busy += 1 } if turns.positive? && count == 14
-        count.store! count + 1
+        count = count + 1
         wait_vblank
       end
     end
@@ -152,7 +152,7 @@ class TestPS1SoundDriverHeldWakes < Minitest::Test
           repeat(turns) { busy += 1 } if turns.positive?
           music.play 0, this_frame: true
         end
-        count.store! count + 1
+        count = count + 1
         wait_vblank
       end
     end

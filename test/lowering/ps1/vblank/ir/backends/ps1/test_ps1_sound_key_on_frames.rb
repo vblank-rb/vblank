@@ -73,7 +73,7 @@ class TestPS1SoundKeyOnFrames < Minitest::Test
         stop_music if count == 130
         music.play 0 if count == 150
         stop_music if count == last_request
-        count.store! count + 1
+        count = count + 1
         wait_vblank
       end
     end

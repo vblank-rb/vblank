@@ -32,7 +32,7 @@ class TestSNESTimerWakeCost < Minitest::Test
       game_loop do
         list.play :low if count == 3
         list.play :high, sent_after_rows: 40 if rows && count == 4
-        count.store! count + 1
+        count = count + 1
         wait_vblank
       end
     end.program(console: :snes)

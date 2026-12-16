@@ -45,7 +45,7 @@ class TestSoundDriverTimer < Minitest::Test
       count = var(:count, 0)
       game_loop do
         asked_on.each { |pass| effects.play :chime if count == pass }
-        count.store! count + 1
+        count = count + 1
         wait_vblank
       end
     end
@@ -112,7 +112,7 @@ class TestSoundDriverTimer < Minitest::Test
           repeat(300) { beep :ping }
           repeat(1100) { effects.play :chime }
         end
-        count.store! count + 1
+        count = count + 1
         wait_vblank
       end
     end

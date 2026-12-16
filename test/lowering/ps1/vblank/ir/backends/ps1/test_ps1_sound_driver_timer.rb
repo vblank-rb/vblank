@@ -120,7 +120,7 @@ class TestPS1SoundDriverTimer < Minitest::Test
       count = var(:count, 0)
       game_loop do
         sfx.play :beep if count & 31 == 12
-        count.store! count + 1
+        count = count + 1
         wait_vblank
       end
     end
@@ -229,7 +229,7 @@ class TestPS1SoundDriverTimer < Minitest::Test
       game_loop do
         music.play 0 if count == 0 && sound != :none
         repeat(2_000_000_000) { busy += 1 } if count == 3
-        count.store! count + 1
+        count = count + 1
         wait_vblank
       end
     end
@@ -301,7 +301,7 @@ class TestPS1SoundDriverTimer < Minitest::Test
           music.play 0
           music_volume 40
         end
-        count.store! count + 1
+        count = count + 1
         wait_vblank
       end
     end
@@ -340,7 +340,7 @@ class TestPS1SoundDriverTimer < Minitest::Test
           end
         end
         music.play 0 if count == 4
-        count.store! count + 1
+        count = count + 1
         wait_vblank
       end
     end
@@ -374,7 +374,7 @@ class TestPS1SoundDriverTimer < Minitest::Test
           sfx.play :chime
           music.play 0
         end
-        count.store! count + 1
+        count = count + 1
         wait_vblank
       end
     end
@@ -403,7 +403,7 @@ class TestPS1SoundDriverTimer < Minitest::Test
         music.play 0, this_frame: true if count == 8
         hold_music if count == 45
         release_music if count == 60
-        count.store! count + 1
+        count = count + 1
         wait_vblank
       end
     end
@@ -443,7 +443,7 @@ class TestPS1SoundDriverTimer < Minitest::Test
           sfx.play :chime
           repeat(turns) { busy += 1 }
         end
-        count.store! count + 1
+        count = count + 1
         wait_vblank
       end
     end
@@ -473,7 +473,7 @@ class TestPS1SoundDriverTimer < Minitest::Test
       busy = var(:busy, 0)
       game_loop do
         repeat(turns) { busy += 1 } if count == pass_asked
-        count.store! count + 1
+        count = count + 1
         wait_vblank
       end
     end

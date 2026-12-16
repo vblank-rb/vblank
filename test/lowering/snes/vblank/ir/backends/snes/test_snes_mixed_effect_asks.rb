@@ -36,7 +36,7 @@ class TestSNESMixedEffectAsks < Minitest::Test
         if count % high_every == 5
           high_by == :name ? list.play(:high) : list.play(high_number)
         end
-        count.store! count + 1
+        count = count + 1
         wait_vblank
       end
     end
@@ -82,7 +82,7 @@ class TestSNESMixedEffectAsks < Minitest::Test
           effects.each_key { |name| list.play name }
           list.play chosen
         end
-        count.store! count + 1
+        count = count + 1
         wait_vblank
       end
     end.program(console: :snes)
@@ -104,7 +104,7 @@ class TestSNESMixedEffectAsks < Minitest::Test
       game_loop do
         effects.each_key { |name| list.play name } if count % 2 == 0
         list.play chosen
-        count.store! count + 1
+        count = count + 1
         wait_vblank
       end
     end.program(console: :snes)

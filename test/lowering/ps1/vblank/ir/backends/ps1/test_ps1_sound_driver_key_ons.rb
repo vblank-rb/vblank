@@ -123,7 +123,7 @@ class TestPS1SoundDriverKeyOns < Minitest::Test
         music.play 0, sent_after_rows: 200 if count == 150
         stop_music if count == last_request
         stop_music if count == 130
-        count.store! count + 1
+        count = count + 1
         wait_vblank
       end
     end

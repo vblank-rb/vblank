@@ -54,7 +54,7 @@ module SoundMomentsGame
         beep_on.each { |pass| beep :ping if count == pass }
         chime_on.each { |pass, rows| effects.play :chime, sent_after_rows: rows if count == pass }
         bell_on.each { |pass, rows| effects.play :bell, sent_after_rows: rows if count == pass }
-        count.store! count + 1
+        count = count + 1
         wait_vblank
       end
     end

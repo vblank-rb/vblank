@@ -28,7 +28,7 @@ class TestGBASoundDriverTimer < Minitest::Test
       game_loop do
         asked_on.each { |pass| sfx.play :hit if count == pass }
         music.play 0 if count == (song_on || -1)
-        count.store! count + 1
+        count = count + 1
       end
     end
   end
@@ -105,7 +105,7 @@ class TestGBASoundDriverTimer < Minitest::Test
       game_loop do
         sfx.play :hit, sent_after_rows: 10 if count == 12
         sfx.play :hit, sent_after_rows: 140 if count == 30
-        count.store! count + 1
+        count = count + 1
       end
     end
     heard = heard_on_cartridge(built, 50)
@@ -137,7 +137,7 @@ class TestGBASoundDriverTimer < Minitest::Test
           repeat(32) { sfx.play :quiet }
           sfx.play :hit, sent_after_rows: 100
         end
-        count.store! count + 1
+        count = count + 1
       end
     end
 
@@ -185,7 +185,7 @@ class TestGBASoundDriverTimer < Minitest::Test
       sea.scroll_each_row { |row| row & 7 }
       game_loop do
         sfx.play :hit if count == 9 || count == 60
-        count.store! count + 1
+        count = count + 1
       end
     end
     heard = heard_on_cartridge(built, 90)
@@ -220,7 +220,7 @@ class TestGBASoundDriverTimer < Minitest::Test
       screen :bitmap
       enable_sound
       on = var(:on, 0)
-      game_loop { on.store! 0 if on == 1 }
+      game_loop { on = 0 if on == 1 }
     end
   end
 

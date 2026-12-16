@@ -31,7 +31,7 @@ class TestSNESTimerWakes < Minitest::Test
       game_loop do
         list.play :low if count % low_every == 3
         list.play :high if count % high_every == 5
-        count.store! count + 1
+        count = count + 1
         wait_vblank
       end
     end
@@ -110,7 +110,7 @@ class TestSNESTimerWakes < Minitest::Test
         (music_volume(silent ? 0 : 50) if count == 200; music_volume 100 if count == 450) if volume
         list.play :low if count % 37 == 3
         list.play :high if count % 53 == 5
-        count.store! count + 1
+        count = count + 1
         wait_vblank
       end
     end
@@ -150,7 +150,7 @@ class TestSNESTimerWakes < Minitest::Test
         list.play :run if [2, 150, 250, 253].include?(count)
         list.play :low if count % 9 == 3
         list.play :high if count % 14 == 5
-        count.store! count + 1
+        count = count + 1
         wait_vblank
       end
     end.program(console: :snes)
@@ -207,15 +207,15 @@ class TestSNESTimerWakes < Minitest::Test
   end
 
 # The first wake falls five blanks and 60 timer counts in: the checker holds it by the same stamps.
-def test_effects_agree_when_the_timer_starts_sixty_counts_after_the_fifth_blank
-  console = effects_game.program(console: :snes).described_console
-  first = (Rational(5 * console.cycles_a_frame, console.cycles_a_second)) + Rational(60, 8000)
-  program = effects_game(first_wake_at: first).program(console: :snes)
+  def test_effects_agree_when_the_timer_starts_sixty_counts_after_the_fifth_blank
+    console = effects_game.program(console: :snes).described_console
+    first = (Rational(5 * console.cycles_a_frame, console.cycles_a_second)) + Rational(60, 8000)
+    program = effects_game(first_wake_at: first).program(console: :snes)
 
-  run = SNES::CheckedRun.new.run(program, frames: 1500)
+    run = SNES::CheckedRun.new.run(program, frames: 1500)
 
-  assert_operator run.audio.count { |entry| entry.first == :sound_effect }, :>=, 100
-end
+    assert_operator run.audio.count { |entry| entry.first == :sound_effect }, :>=, 100
+  end
 
   def test_a_song_walks_on_the_timer_beside_effects
     program = song_game.program(console: :snes)

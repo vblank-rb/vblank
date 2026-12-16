@@ -40,7 +40,7 @@ class TestGBASoundDriverLineMatch < Minitest::Test
         hum.play(loop: true) if recording && count == 1
         asked_on.each { |pass| sfx.play :hit if count == pass }
         ship.x = count & 127 if sprite
-        count.store! count + 1
+        count = count + 1
       end
     end
   end

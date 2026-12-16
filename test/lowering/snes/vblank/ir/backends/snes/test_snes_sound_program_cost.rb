@@ -2008,7 +2008,7 @@ class TestSNESSoundProgramCost < Minitest::Test
       count = var(:count, 0)
       game_loop do
         music.play 0 if count == 3
-        count.store! count + 1
+        count = count + 1
         wait_vblank
       end
     end

@@ -26,7 +26,7 @@ class TestSoundEffectsAtOnceOnTheSuperNintendo < Minitest::Test
       fx = sound_effects :sfx, effects
       pass = var(:pass, 0)
       game_loop do
-        pass.store! pass + 1
+        pass = pass + 1
         # All ten at once, then three more on later passes with some of them still sounding, and e5 asked again while it sounds.
         effects.each_key { |name| fx.play name } if pass == 10
         fx.play :e5 if pass == 14

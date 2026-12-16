@@ -50,7 +50,7 @@ class TestGBCEffectsAtOnce < Minitest::Test
           list.play 0
         end
         list.play 4 if count == 40
-        count.store! count + 1
+        count = count + 1
         wait_vblank
       end
     end
@@ -81,7 +81,7 @@ class TestGBCEffectsAtOnce < Minitest::Test
         list.play 0 if count_var == 3
         list.play 1 if count_var == 5
         list.play 1 if count_var == 9
-        count_var.store! count_var + 1
+        count_var = count_var + 1
         wait_vblank
       end
     end
@@ -120,7 +120,7 @@ class TestGBCEffectsAtOnce < Minitest::Test
       game_loop do
         fx.play :sounding if count == 2
         asked.each { |name| fx.play name if count == 6 }
-        count.store! count + 1
+        count = count + 1
         wait_vblank
       end
     end

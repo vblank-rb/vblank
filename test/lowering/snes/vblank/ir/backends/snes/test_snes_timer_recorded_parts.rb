@@ -41,7 +41,7 @@ class TestSNESTimerRecordedParts < Minitest::Test
         music.play 0 if count == start
         music_volume 60 if volume && count == 20
         fx.play :click if effect && count % effect_every == effect_at
-        count.store! count + 1
+        count = count + 1
         wait_vblank
       end
     end.program(console: :snes)
@@ -81,7 +81,7 @@ class TestSNESTimerRecordedParts < Minitest::Test
         count = var(:count, 0)
         game_loop do
           fx.play :two if count % 41 == 7
-          count.store! count + 1
+          count = count + 1
           wait_vblank
         end
       end.program(console: :snes)
