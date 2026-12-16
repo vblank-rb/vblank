@@ -34,8 +34,7 @@ module VBlank
             QUEUE = "rt sound queue" # The requests waiting: each a routine's address, then its a0 and a1
             QUEUED = "rt sound queued" # How many there are
             LOCK = "rt sound lock" # 1 while the game's own code is in the sound program
-            # Nought until a pass goes to sleep, and from then until its end has been served the
-            # number of the first blank still to come, counted in the pass.
+            # 1 from a pass going to sleep until its end has been served.
             ENDING = "rt sound ending"
             STARTED = "rt sound started" # 1 once the first pass's end has been served
             DONE = "rt sound done" # Blanks of this pass the interrupt has served
@@ -197,8 +196,10 @@ module VBlank
               asm.move(:a1, :s2)
               asm.jalr(:s0)
               asm.sw(:zero, at.call(LOCK), :gp)
-              if timer # the wakes that came due meanwhile
-                asm.jal("rt_timer_run_unbroken") { asm.li(:a0, DriverTimer::NO_LIMIT) }
+              if timer # the wakes that came due meanwhile, and any blank's ahead of them
+                DriverTimer.emit_interrupts_off(asm)
+                asm.jal("rt_sound_blank")
+                DriverTimer.emit_interrupts_on(asm)
               end
               Music.leave(asm, %i[s0 s1 s2])
             end
@@ -354,7 +355,11 @@ module VBlank
 
             # rt_sound_blank for a game on a timer, from the blank's interrupt and the timer's: each
             # blank of the pass that has had no wake, after the timer's wakes of the frames before
-            # it, and then the timer's wakes that are due, up to a blank still to be served.
+            # it, and then the timer's wakes that are due, up to the next blank to be served.
+            #
+            # That limit holds however the two interrupts arrive. A wake just after a blank is due
+            # before the blank's interrupt has been answered: both can be raised by the time either
+            # is, and the line timer's is looked at first. Such a wake waits for its blank's.
             def emit_timer_blank(asm, at)
               asm.label("rt_sound_blank")
               asm.lw(:t0, at.call(STARTED), :gp)
@@ -369,12 +374,11 @@ module VBlank
               asm.lw(:t2, at.call(DONE), :gp)
               asm.subu(:t0, :t0, :t1)
               asm.subu(:t0, :t0, :t2)
-              asm.lw(:s0, at.call(ENDING), :gp)
-              asm.blez(:t0, "rt_sound_blank_wakes")
-              asm.lw(:t1, at.call(DriverTimer::END_FRAME), :gp)
-              asm.addu(:t1, :t1, :t2)
-              asm.addiu(:s0, :t1, 1) # the first blank not served
+              asm.lw(:s0, at.call(DriverTimer::END_FRAME), :gp)
               asm.lw(:t1, at.call(ENDING), :gp)
+              asm.addu(:s0, :s0, :t2)
+              asm.addiu(:s0, :s0, 1) # the first blank not served
+              asm.blez(:t0, "rt_sound_blank_run")
               asm.bne(:t1, :zero, "rt_sound_blank_run") # the game's code serves it
               asm.jal("rt_timer_run") { asm.move(:a0, :s0) }
               asm.jal("rt_sound_wake")
@@ -382,12 +386,6 @@ module VBlank
               asm.addiu(:t0, :t0, 1)
               asm.sw(:t0, at.call(DONE), :gp)
               asm.b("rt_sound_blank_next")
-              asm.label("rt_sound_blank_wakes")
-              asm.beq(:s0, :zero, "rt_sound_blank_no_limit")
-              asm.lw(:t0, at.call(DriverTimer::END_FRAME), :gp)
-              asm.b("rt_sound_blank_run") { asm.addu(:s0, :s0, :t0) }
-              asm.label("rt_sound_blank_no_limit")
-              asm.li(:s0, DriverTimer::NO_LIMIT)
               asm.label("rt_sound_blank_run")
               asm.jal("rt_timer_run") { asm.move(:a0, :s0) }
               Music.leave(asm, %i[s0])
@@ -440,7 +438,7 @@ module VBlank
               asm.sw(:t0, at.call(STARTED), :gp)
               asm.sw(:zero, at.call(ENDING), :gp)
               DriverTimer.emit_interrupts_on(asm)
-              asm.jal("rt_timer_run_unbroken") { asm.li(:a0, DriverTimer::NO_LIMIT) }
+              asm.jal("rt_timer_run_unbroken") { asm.addiu(:a0, :s0, 1) } # up to the next blank
               Music.leave(asm, %i[s0])
             end
 
