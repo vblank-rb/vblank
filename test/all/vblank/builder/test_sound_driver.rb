@@ -88,6 +88,26 @@ class TestSoundDriver < Minitest::Test
     assert_match(/cannot tick as often/, refusal({ chime: chime }, wakes: 30).message)
   end
 
+  # A song's ticks are walked on the wakes too, so a song cannot tick more often than the
+  # driver wakes.
+  # A tempo change inside the song counts, and a tick rate equal to the wakes is allowed.
+  def test_a_song_ticking_faster_than_the_wakes_is_refused
+    song_on = lambda do |wakes, song|
+      Builder.new.instance_eval do
+        enable_sound
+        sound_driver interrupts_per_second: wakes
+        songs :music, { tune: song }
+      end
+    end
+    error = assert_raises(ArgumentError) { song_on.call(30, tune) }
+
+    assert_match(/Song :tune of :music ticks 60 times a second.*wakes 30 times a second/m, error.message)
+    assert_match(/interrupts_per_second/, error.message)
+    assert_raises(ArgumentError) { song_on.call(WAKES, Score.new(tempo: [[0, 100], [8, 300]], length: 96, parts: tune.parts)) }
+    song_on.call(60, tune)
+    song_on.call(WAKES, tune)
+  end
+
   # The driver keeps one tempo count for its effects.
   def test_the_effects_tick_at_one_rate
     assert_match(/ticks at one rate/, refusal({ a: chime, b: chime(tempo: 150) }).message)

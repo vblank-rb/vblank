@@ -391,7 +391,7 @@ module VBlank
         def falling(timing, part)
           return nil unless fall || attenuation
 
-          where = "The note at tick \#{at} of \#{part.downcase}"
+          where = "The note at tick #{at} of #{part.downcase}"
           return NoteFall.attenuating(attenuation) unless fall
 
           NoteFall.in_frames(fall, at: at, timing: timing, where: where).with(attenuation: attenuation)

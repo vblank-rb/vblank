@@ -236,6 +236,7 @@ module VBlank
         turn_sound_on
         scores = scores_with_pack_notes(scores, "songs :#{name}")
         keys, members = record_scores(name: name, scores: scores, verb: :songs, entry: "Song") do |key, score|
+          refuse_song_faster_than_timer!("Song #{key.inspect} of :#{name}", score)
           refuse_song_keeping_voices!(name, key, score)
           refuse_song_cutting_notes!(name, key, score)
           next unless score.group
@@ -311,6 +312,21 @@ module VBlank
         raise ArgumentError, "#{effect} ticks #{IR::Tunes.timer_rate_words(rate)}, and #{@first_effect} ticks " \
                              "#{IR::Tunes.timer_rate_words(@effect_tick_rate)}. The sound effects of a game are on one " \
                              "timer, and it ticks at one rate. Give every sound effect the same `tempo:` and `ticks_per_beat:`."
+      end
+
+      # A song's tempo is counted on the wakes as an effect's is, a tick each time its count comes
+      # round, so no stretch of its tempo may tick more often than the driver wakes.
+      private def refuse_song_faster_than_timer!(song, score)
+        return unless driver_interrupts
+
+        wakes = Rational(driver_interrupts)
+        rate = score.tick_rates.map(&:last).max
+        return if rate <= wakes
+
+        raise ArgumentError, "#{song} ticks #{IR::Tunes.timer_rate_words(rate)}, on a sound driver that wakes " \
+                             "#{IR::Tunes.timer_rate_words(wakes)}. A song walks one tick on a wake at most. " \
+                             "Give the song a `tempo:` at or below the wakes, or give `sound_driver` a higher " \
+                             "`interrupts_per_second:` (and `first_wake_at:` to set where the first wake falls)."
       end
 
       private def refuse_effect_faster_than_timer!(effect, rate)
