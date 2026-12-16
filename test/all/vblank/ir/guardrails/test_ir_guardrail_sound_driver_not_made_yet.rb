@@ -48,7 +48,8 @@ class TestSoundDriverNotMadeYetGuardrail < Minitest::Test
   def test_gbc_makes_the_timer_and_not_beside_what_else_takes_its_timer
     assert_empty Check.new.detect(game(:gbc))
     assert_empty Check.new.detect(game(:gbc, starts_on_tick: true))
-    assert_match(/sent_after_rows/, messages(game(:gbc, rows: 30)).join("\n"))
+    assert_empty Check.new.detect(game(:gbc, rows: 30))
+    assert_match(/past the frame's last line/, messages(game(:gbc, rows: 154)).join("\n"))
 
     recorded = game(:gbc).tap { |made| made.children << play_sample(:shout) }
 

@@ -99,7 +99,22 @@ module VBlank
             # Reference#exec_play_song: the tune named, from the next frame, unless it is the one
             # named already. Named `this_frame: true` it takes its first frame where it is named.
             def emit_play_song(node)
-              runtime_call(node.this_frame ? "rt_music_play_now" : "rt_music_play", [Build.int(@music.number(node.name))])
+              with_request_row(node) do
+                runtime_call(node.this_frame ? "rt_music_play_now" : "rt_music_play", [Build.int(@music.number(node.name))])
+              end
+            end
+
+            # A request sent at a screen row tells the driver's timer which of the game's rows it
+            # is, for as long as it is being sent (Runtime::DriverTimer's ROW).
+            def with_request_row(node)
+              return yield unless node.sent_after_rows
+
+              row = @memory[Runtime::DriverTimer::ROW]
+              @asm.load(:a, @music.driver_timer.rows.index(node.sent_after_rows) + 1)
+              @asm.load([row], :a)
+              yield
+              @asm.xor_a(:a)
+              @asm.load([row], :a)
             end
 
             # Reference::Player#request_song_at: one of a list's songs by a number the game works out —
@@ -123,7 +138,7 @@ module VBlank
               @asm.load(:a, [:hl])
               @asm.load(:e, :a)
               2.times { @asm.push(:de) } # the song's number, as a four-byte argument
-              @asm.call(node.this_frame ? "rt_music_play_now" : "rt_music_play")
+              with_request_row(node) { @asm.call(node.this_frame ? "rt_music_play_now" : "rt_music_play") }
               @asm.add_sp(4)
               @asm.label(past)
             end
@@ -157,10 +172,14 @@ module VBlank
             # handed the number (Runtime::EffectTable).
             def emit_effect_asked(node, number)
               word = node.this_frame ? "now" : "ask"
-              return @asm.call("rt_sfx_#{word}_#{number}") unless @music.effects_in_banks?
-
-              @asm.load(:a, number)
-              @asm.call("rt_sfx_#{word}")
+              with_request_row(node) do
+                if @music.effects_in_banks?
+                  @asm.load(:a, number)
+                  @asm.call("rt_sfx_#{word}")
+                else
+                  @asm.call("rt_sfx_#{word}_#{number}")
+                end
+              end
             end
 
             def effect_list(name)

@@ -529,6 +529,8 @@ module VBlank
                             # quarter as fast. Double speed doubles the cycles, not the frames.
                             cycles_a_second: 4_194_304, cycles_a_frame: 70_224,
                             timer_requests_wait_for_pass_end: true,
+                            # A screen line's dots (Pan Docs, "Rendering": 456 dots a scanline).
+                            cycles_a_line: 456,
                             # One recording at a time, a sample each time the timer runs out,
                             # handed to the sound chip by the processor itself. The timer counts
                             # every sixteenth cycle of the processor, which runs at double speed:
