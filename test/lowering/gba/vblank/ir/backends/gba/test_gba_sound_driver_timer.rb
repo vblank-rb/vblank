@@ -230,11 +230,12 @@ class TestGBASoundDriverTimer < Minitest::Test
 
   # The budget for a wake is a frame of the same three voices played from the blank, which is how
   # the console's own games ran their sound (MusicPlayer2000's m4aSoundMain, once a frame in the
-  # VBlank interrupt: pret's pokeemerald, src/main.c), and as much again for what only a wake
-  # does. A blank's frame rides on an interrupt the game takes anyway, where a wake pays for its
-  # own interrupt, the period, the requests due and the two tempo counts. Both are counted over
-  # the same game with no songs at all.
-  def test_a_wake_costs_no_more_than_twice_a_frame_from_the_blank
+  # VBlank interrupt: pret's pokeemerald, src/main.c), and four fifths as much again for what only
+  # a wake does. A blank's frame rides on an interrupt the game takes anyway, where a wake pays for
+  # its own interrupt, the period, the requests due and the two tempo counts; a wake that finds
+  # only requests for a later wake must not pay to move them. Both are counted over the same game
+  # with no songs at all.
+  def test_a_wake_costs_no_more_than_one_and_four_fifths_frames_from_the_blank
     console = VBlank::Console::ADVANCE
     wakes_a_frame = 121.0 * console.cycles_a_frame / console.cycles_a_second
     silent = instructions_a_frame(silent_game)
@@ -242,7 +243,7 @@ class TestGBASoundDriverTimer < Minitest::Test
     a_frame = instructions_a_frame(three_voices(timer: false, playing: true)) - silent
 
     assert_operator a_frame, :>, 0
-    assert_operator a_wake, :<=, 2 * a_frame, "a wake is #{a_wake.round} instructions, a frame #{a_frame.round}"
+    assert_operator a_wake, :<=, 1.8 * a_frame, "a wake is #{a_wake.round} instructions, a frame #{a_frame.round}"
   end
 
   private def build_refused(driver:)
