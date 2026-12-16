@@ -65,6 +65,7 @@ module VBlank
             @ticks = [] # the sound unit's clock at each timer tick, wake 1 first
             @held = [] # the writes of a word begun and not finished
             @unseen = [] # the words written and not yet read, oldest first
+            @key_ons = [] # every value written to the S-DSP's KON that keys a voice, oldest first
           end
 
           # Starts the probe's three logs; what they answer now is nothing (Core#take_sound_writes).
@@ -84,10 +85,17 @@ module VBlank
             end
 
             writes.each { |write| write_stamped(write) if write.to == :port }
+            writes.each { |write| @key_ons << write.value if key_on?(write) }
             reads.each { |read| read_stamped(read) if read.port.zero? }
             ticks.each { |tick| @ticks << tick.dsp_clocks }
             self
           end
+
+          # The values written to KON that key a voice on (not the zero that keys none), oldest
+          # first, since the log began. KON keeps the last value written and is never cleared, so a
+          # voice keyed again while its bit is set changes no register: only a count of the writes
+          # shows that note.
+          attr_reader :key_ons
 
           # How many timer ticks the sound unit has found, which is how many wakes it has started.
           def ticks_seen = @ticks.size
@@ -128,6 +136,10 @@ module VBlank
           end
 
           private
+
+          def key_on?(write)
+            write.to == :dsp && write.address == DSPWrites::KEY_ON && write.value.positive?
+          end
 
           # Gathers the four writes of a word. The number in port 0 ends it, and a word of other writes than the
           # game's driver's is not one (the sound unit's own boot program is sent bytes in two).

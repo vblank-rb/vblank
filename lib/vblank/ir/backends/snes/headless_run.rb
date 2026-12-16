@@ -260,6 +260,8 @@ module VBlank
             @dsp_reads = []
             @listed_key_ons_each_read = []
             @dsp_by_wake = {}
+            @key_ons_by_wake = {}
+            @logged_by_wake = {}
             @dsp_marks_by_wake = {}
             @wakes_by_pass = {}
             @pass_reads = {}
@@ -481,8 +483,31 @@ module VBlank
             return unless wakes_settled?(done)
 
             @dsp_by_wake[done] = @core.dsp_registers
+            note_key_on_state(done)
             @dsp_marks_by_wake[done] = marks_total(half(runtime_place(Runtime::SoundProgram::MARKS)))
           end
+
+          # Keeps what the KON writes and the sound log stood at as wake +done+'s registers were
+          # read, in a game on a timer (SoundStamps), for #key_ons_after_pass and
+          # #logged_after_pass.
+          def note_key_on_state(done)
+            return unless @stamps
+
+            @stamps.take(@core)
+            @key_ons_by_wake[done] = @stamps.key_ons.dup
+            logged = console_logged(half(runtime_place(Runtime::Sound::LOGGED)))
+            @logged_by_wake[done] = merged_count(logged, done)
+          end
+
+          # Every value written to KON that keys a voice, in order, from power-on to the wake at
+          # the blank ending pass +pass+, in a game on the sound program on a timer. Nil where that
+          # wake's registers were not read. Public so a test can stand in a cartridge that keys a
+          # note late or never.
+          public def key_ons_after_pass(pass) = @key_ons_by_wake[@wakes_by_pass[pass]]
+
+          # How many entries of the merged sound log the sound program had logged at that wake
+          # (#key_ons_after_pass), or nil.
+          public def logged_after_pass(pass) = @logged_by_wake[@wakes_by_pass[pass]]
 
           # The S-DSP's registers as the sound program left them at the wake at the blank ending pass
           # +pass+, in a game on it with recorded parts: nil where no frame ended between that wake done

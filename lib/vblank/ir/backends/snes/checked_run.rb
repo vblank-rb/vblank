@@ -252,6 +252,7 @@ module VBlank
 
             @recordings_laid = Hash.new { |laid, (name, back)| laid[[name, back]] = recording_as_laid(program, name, back) }
             @key_on_read = nil
+            @key_on_writes = nil
             voices = compact_songs_played.recording_voices
             work = EffectWakeCost.from_program(program).blank_work_samples
             @interpreter_places_by_frame.slice(*@wakes_by_pass.keys).each do |frame, places|
@@ -303,28 +304,71 @@ module VBlank
           # KON at the last read, and how many notes had started on each place by then.
           KeyOnRead = Data.define(:held, :starts)
 
+          # What the writes to KON and the log stood at the last read: how many writes that key a
+          # voice, and how many entries of the merged sound log.
+          KeyOnWrites = Data.define(:count, :logged)
+
           # How KON in +registers+ differs from what the interpreter's places at pass +frame+
-          # allow, in words, or nil. KON holds the voices keyed last. So where notes have started
-          # on places since the read before, it must hold some of those places' voices and no
-          # other, and where none has, what that read held.
+          # allow, in words, or nil. The writes to KON since the read before are held to the
+          # interpreter's key-ons (#key_on_writes_difference), and then KON itself to the places.
           #
-          # This catches a key-on that is late or missing only for the first note a voice plays.
-          # Nothing clears KON, so from a voice's second note on the read before already holds the
-          # voice's bit, and a cartridge that keys that note late or not at all reads the same as
-          # one that keys it on time. Holding those needs the count of the log's key-ons at each
-          # read.
-          #
-          # The program keys the tune's and the effects' own voices too, which are no place's, so a
-          # KON holding only voices outside the places is let through. That leaves unheld: whether
-          # such a key-on is one the sound log makes, on its pass, and a recording's key-on that
-          # such a key-on follows before the read, which hides it. Holding those needs the log's
-          # count at each pass's read, which #dsp_registers_after_pass does not carry.
+          # KON holds the voices keyed last. So where notes have started on places since the read
+          # before, it must hold some of those places' voices and no other, and where none has, what
+          # that read held. A KON holding only voices outside the places (the tune's and the
+          # effects' own) is let through here: those key-ons belong to no place, and the writes
+          # hold them.
           def program_key_on_difference(frame, places, registers, voices)
             before = @key_on_read || KeyOnRead.new(held: 0, starts: [])
-            read = @key_on_read = KeyOnRead.new(held: registers.getbyte(DSPWrites::KEY_ON), starts: places.map(&:starts))
-            keyed = read.starts.zip(voices).each_with_index.sum do |(starts, voice), at|
-              voice && starts > (before.starts[at] || 0) ? 1 << voice : 0
+            held = registers.getbyte(DSPWrites::KEY_ON)
+            read = @key_on_read = KeyOnRead.new(held: held, starts: places.map(&:starts))
+            started = read.starts.zip(voices).each_with_index.map do |(starts, voice), at|
+              voice ? [voice, starts - (before.starts[at] || 0)] : [nil, 0]
             end
+            keyed = started.sum { |voice, count| count.positive? ? 1 << voice : 0 }
+            key_on_writes_difference(frame, keyed, started.sum { |_, count| [count, 0].max }, held) ||
+              held_key_on_difference(frame, keyed, before, read, voices)
+          end
+
+          # How the writes the sound program made to KON since the read before differ from the
+          # key-ons the interpreter made in that time, in words, or nil. The interpreter's are the
+          # notes started on the places (+keyed+ their voices, +starts+ how many notes) and the
+          # log's own key-ons (DSPWrites.key_on_values_between), the tune's and the effects'.
+          #
+          # KON keeps the last value written and nothing clears it, so a voice keyed a second time
+          # while its bit is set changes no register. The writes are counted instead
+          # (HeadlessRun#key_ons_after_pass). There must be as many writes as key-ons, the writes
+          # together must key the voices the key-ons did, and KON must be the last value written.
+          # Nil where the writes were not read (a game on the blank clock).
+          def key_on_writes_difference(frame, keyed, starts, held)
+            written = key_ons_after_pass(frame)
+            logged = logged_after_pass(frame)
+            return unless written && logged
+
+            before = @key_on_writes || KeyOnWrites.new(count: 0, logged: 0)
+            @key_on_writes = KeyOnWrites.new(count: written.size, logged: logged)
+            since = written.drop(before.count)
+            entries = audio_as_logged.take(@interpreter_sounds.size)
+            from_log = DSPWrites.key_on_values_between(entries, before.logged, logged, rom.built.sound_voicing)
+            made = starts + from_log.size
+            expected = from_log.reduce(keyed) { |bits, value| bits | value }
+            got = since.reduce(0) { |bits, value| bits | value }
+            last = written.last || 0
+            problem = if since.size != made
+                        "was written #{since.size} times since the read before, " \
+                          "and the interpreter made #{made} key-ons"
+                      elsif got != expected
+                        format("was keyed on the voices $%02X since the read before, and the " \
+                               "interpreter keyed $%02X", got, expected)
+                      elsif held != last
+                        format("holds $%02X, and the last key-on written was $%02X", held, last)
+                      end
+            return unless problem
+
+            format("the wake ending pass %<frame>d: $%<register>02X %<problem>s",
+                   frame: frame, register: DSPWrites::KEY_ON, problem: problem)
+          end
+
+          def held_key_on_difference(frame, keyed, before, read, voices)
             place_voices = voices.compact.sum { |voice| 1 << voice }
             return if read.held.positive? && read.held.nobits?(place_voices)
             return if keyed.zero? ? read.held == before.held : !read.held.zero? && (read.held & ~keyed).zero?

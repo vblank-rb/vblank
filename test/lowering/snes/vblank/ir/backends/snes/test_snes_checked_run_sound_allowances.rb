@@ -345,6 +345,91 @@ class TestSNESCheckedRunSoundAllowances < Minitest::Test
     assert_disagrees(never, sound_program_game_with_a_tune_voice, /\$4C holds \$0/)
   end
 
+  # A checked run whose list of the key-ons written (HeadlessRun#key_ons_after_pass) is changed by
+  # the block. The block is handed the list for a pass, the list the pass before had (empty before
+  # the first) and the pass, and gives the list to be read instead.
+  private def run_writing_key_ons(&wrong)
+    Class.new(SNES::CheckedRun) do
+      define_method(:key_ons_after_pass) do |pass|
+        keys = super(pass) or next
+        wrong.call(keys, super(pass - 1) || [], pass)
+      end
+    end.new
+  end
+
+  # A run that changes the first key-on that +first_where+ picks, by the block (given the list and
+  # the key-on's place in it), only in the pass whose list holds it for the first time: one note
+  # wrong while all the rest are as they were.
+  private def run_changing_note(first_where, &change)
+    run_writing_key_ons do |keys, before, _|
+      at = keys.index(&first_where)
+      at && before.size <= at ? change.call(keys, at) : keys
+    end
+  end
+
+  # KON is never cleared, so a voice keyed a second time while its bit is set reads as it did. The
+  # writes to it are counted instead: a voice's second note keyed a pass late, or never, disagrees.
+  def test_a_second_note_keyed_a_pass_late_disagrees_on_the_sound_program
+    late = run_writing_key_ons { |keys, before, _| before.size == 1 && keys.size == 2 ? before : keys }
+    assert_disagrees(late, sound_program_game, /\$4C was written 0 times since the read before, and the interpreter made 1 key-ons/)
+  end
+
+  def test_a_second_note_never_keyed_disagrees_on_the_sound_program
+    never = run_writing_key_ons { |keys, _, _| keys.reject.with_index { |_, at| at == 1 } }
+    assert_disagrees(never, sound_program_game, /\$4C was written 0 times since the read before, and the interpreter made 1 key-ons/)
+  end
+
+  # One note keyed on a pass late while every other is on time: it is missing from the pass it
+  # belongs to, and shows in the next.
+  def test_one_tune_voice_note_a_pass_late_disagrees_beside_recordings
+    late = run_changing_note(->(value) { value.anybits?(0x0F) }) { |keys, at| keys.reject.with_index { |_, i| i == at } }
+    assert_disagrees(late, sound_program_game_with_a_tune_voice, /\$4C was written 0 times since the read before, and the interpreter made 1 key-ons/)
+  end
+
+  def test_one_tune_voice_note_never_keyed_disagrees_beside_recordings
+    never = run_writing_key_ons do |keys, _, _|
+      first = keys.index { |value| value.anybits?(0x0F) }
+      keys.reject.with_index { |_, at| at == first }
+    end
+    assert_disagrees(never, sound_program_game_with_a_tune_voice, /\$4C was written 0 times since the read before, and the interpreter made 1 key-ons/)
+  end
+
+  # A note keyed on the wrong voice, the one beside it ($02 for $01), with every other as it was.
+  def test_one_tune_voice_note_on_the_wrong_voice_disagrees_beside_recordings
+    wrong = run_changing_note(->(value) { value == 0x01 }) { |keys, at| keys.dup.tap { |copy| copy[at] = 0x02 } }
+    assert_disagrees(wrong, sound_program_game_with_a_tune_voice,
+                     /\$4C was keyed on the voices \$02 since the read before, and the interpreter keyed \$01/)
+  end
+
+  # A note keyed twice while the interpreter made one key-on.
+  def test_one_tune_voice_note_keyed_twice_disagrees_beside_recordings
+    twice = run_changing_note(->(value) { value.anybits?(0x0F) }) { |keys, at| keys.dup.tap { |copy| copy.insert(at, keys[at]) } }
+    assert_disagrees(twice, sound_program_game_with_a_tune_voice, /\$4C was written 2 times since the read before, and the interpreter made 1 key-ons/)
+  end
+
+  # KON read as another pass's holds what the last write did not: it is held to the last write.
+  def test_a_tune_voice_key_on_read_a_pass_late_disagrees_beside_recordings
+    late = Class.new(SNES::CheckedRun) do
+      define_method(:dsp_registers_after_pass) do |pass|
+        registers = super(pass) or next
+        before = super(pass - 1)&.getbyte(DSP::KEY_ON) || 0
+        registers.dup.tap { |r| r.setbyte(DSP::KEY_ON, before) }
+      end
+    end.new
+    assert_disagrees(late, sound_program_game_with_a_tune_voice, /\$4C holds \$\h\h, and the last key-on written was/)
+  end
+
+  # A tune voice's bit where the game keyed none is a key-on made up.
+  def test_a_tune_voice_key_on_the_game_never_made_disagrees_beside_recordings
+    made_up = Class.new(SNES::CheckedRun) do
+      define_method(:dsp_registers_after_pass) do |pass|
+        registers = super(pass) or next
+        registers.dup.tap { |r| r.setbyte(DSP::KEY_ON, 0x01) if pass == 12 }
+      end
+    end.new
+    assert_disagrees(made_up, sound_program_game_with_a_tune_voice, /\$4C/)
+  end
+
   # A game's own recording played once, with no effect striking: the sample is logged once, and no recording
   # voice is keyed on any pass after it.
   private def sample_game
