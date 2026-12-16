@@ -287,7 +287,7 @@ module VBlank
             @core.plug_in_multitap if Runtime::Frame.reads_multitap?(@rom.built.source_program)
             watch_pass_ends if sound?
             set_buttons(@held)
-            return unless @timeline.timer? && sound_program?
+            return unless sound_program?
 
             @stamps = SoundStamps.new(@rom.built.source_program.described_console)
             @stamps.start(@core)
@@ -572,15 +572,17 @@ module VBlank
           # first tick fell once the run has found it.
           attr_reader :timeline
 
-          # The moments the sound unit's traffic was stamped at (SoundStamps), or nil for a game on no timer.
-          attr_reader :stamps
+          # The moments the sound unit's traffic was stamped at (SoundStamps), or nil for a game on
+          # no timer. A game on the blank clock is stamped too, for the key-ons it writes
+          # (#key_ons_after_pass), but has no ticks or words to hold to a clock.
+          def stamps = (@stamps if @timeline.timer?)
 
           # Reads the frame's stamps, and once the first timer tick is in, puts the timeline's first wake where
           # it fell: the sound program starts its timer from the first blank's mark and the timer divides a clock
           # of its own, so that moment is the cartridge's to say and not the driver's (the interpreter plays it
           # there too, CheckedRun).
           def note_sound_stamps
-            return unless @stamps
+            return unless @stamps && @timeline.timer?
 
             @stamps.take(@core)
             return if @stamps.ticks_seen.zero?
