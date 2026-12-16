@@ -195,6 +195,7 @@ module VBlank
               asm.move(:a0, :s1)
               asm.move(:a1, :s2)
               asm.jalr(:s0)
+              DriverTimer.emit_here_kept(asm, at) if timer
               asm.sw(:zero, at.call(LOCK), :gp)
               if timer # the wakes that came due meanwhile, and any blank's ahead of them
                 DriverTimer.emit_interrupts_off(asm)
