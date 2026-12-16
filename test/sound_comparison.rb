@@ -363,13 +363,15 @@ module SoundComparison
   # setting of whatever plays it and not something the two have to agree on. Every voice is
   # measured in it: the console mixes its four voices on one scale, and so does the desktop build.
   def full_jump(side)
+    # Must build the program before store_if_absent: a build calls store_if_absent itself, which
+    # cannot be nested.
+    program = program_of do
+      enable_sound
+      song(:full) { volume FULL_VOLUME; note :A4, :whole }
+      play_song :full
+      game_loop {}
+    end
     Ractor.store_if_absent(:"sound_comparison_full_jump_#{side}") do
-      program = program_of do
-        enable_sound
-        song(:full) { volume FULL_VOLUME; note :A4, :whole }
-        play_song :full
-        game_loop {}
-      end
       samples = side == :console ? console_samples(program, frames: 30) : native_samples(program, frames: 30)
       voice = Heard.new(kind: :square, samples: samples, rate: side == :console ? CONSOLE_RATE : Native::HeadlessRun::SOUND_RATE,
                         full_jump: 1)
