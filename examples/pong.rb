@@ -114,8 +114,7 @@ module PongGame
       rest :quarter
     end
 
-    # --- RAM variables ---
-    # Each `var` returns a handle we compare and mutate with the expression DSL.
+    # --- Variables: plain numbers the game changes ---
     ball_x       = 118
     ball_y       = 78
     ball_dx      = BALL_SPEED

@@ -31,9 +31,9 @@ module BufferedBounce
 
     # Each ball is a position (x, y) and a velocity (dx, dy).
     balls = [
-      { x: var(:ax, 20),  y: var(:ay, 20),  dx: var(:adx, SPEED),  dy: var(:ady, SPEED),  color: :yellow },
-      { x: var(:bx, 120), y: var(:by, 40),  dx: var(:bdx, SPEED),  dy: var(:bdy, -SPEED), color: :cyan },
-      { x: var(:cx, 200), y: var(:cy, 100), dx: var(:cdx, -SPEED), dy: var(:cdy, SPEED),  color: :magenta },
+      { x: 20,  y: 20,  dx: SPEED,  dy: SPEED,  color: :yellow },
+      { x: 120, y: 40,  dx: SPEED,  dy: -SPEED, color: :cyan },
+      { x: 200, y: 100, dx: -SPEED, dy: SPEED,  color: :magenta },
     ]
 
     game_loop do

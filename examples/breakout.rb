@@ -154,11 +154,11 @@ module Breakout
     define_sound :wall,        frequency: 440, duty: :quarter, decay: :fast
     define_sound :lose,        frequency: 160, duty: :half,    decay: :medium
 
-    # --- RAM variables (each `var` hands back a handle we compare and mutate) ---
+    # --- Variables: plain numbers the game changes ---
     #
     # First what the cartridge keeps from one game to the next. The best score so far is
     # kept in the cartridge's save memory so it survives the console being turned off.
-    # `save_var` is used just like `var`; the framework loads it at boot and saves it
+    # `save_var` is used just like a plain number; the framework loads it at boot and saves it
     # automatically whenever it changes (see the two game-ending branches in update_ball).
     # No save hardware to touch.
     high        = save_var :high_score, 0
@@ -173,15 +173,14 @@ module Breakout
     # declared here, on one pass. What was declared above it stays as it is: the best score,
     # the title's state.
     part :play
-    paddle_x    = var :paddle_x, layout.start_paddle_x
-    ball_x      = var :ball_x, layout.ball_start[0]
-    ball_y      = var :ball_y, layout.ball_start[1]
+    paddle_x    = layout.start_paddle_x
+    ball_x      = layout.ball_start[0]
+    ball_y      = layout.ball_start[1]
     ball_dx     = BALL_SPEED
-    ball_dy     = var :ball_dy, -BALL_SPEED  # negative = heading up toward the wall
+    ball_dy     = -BALL_SPEED  # negative = heading up toward the wall
     score       = 0
     lives       = START_LIVES
-    bricks_left = var :bricks_left, bricks.length
-    best_bar    = var :_best_bar, 0 # how much of the record this run has matched
+    bricks_left = bricks.length
     ready       = true  # "READY" shows for the first second of a game
     paused      = false # START during a game holds it still
 
@@ -369,6 +368,7 @@ module Breakout
       # works it out, the build cannot. Dividing by it before there IS a record would
       # be dividing by nothing, so the first run simply has no bar to show.
       if high > 0
+        # How much of the record this run has matched, worked out afresh each pass.
         best_bar = score * layout.best_bar_w / high
         best_bar.clamp! 0, layout.best_bar_w
         draw_rect_at BEST_BAR_X, BEST_BAR_Y, best_bar, BEST_BAR_H, :green
