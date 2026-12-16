@@ -342,8 +342,6 @@ module PackScoresAtStartTests
     end
   end
 
-  # A sound effect on a timer of 50 ticks a second (Audio::Score's `on_timer:`), its notes read from the
-  # pack: they are counted in the timer's ticks there too, not turned into frames as the game starts.
   # A sound effect at 50 ticks a second on a sound driver's timer that wakes twice as often
   # (`sound_driver interrupts_per_second:`), its notes read from the pack: they are counted in the
   # effect's ticks there too, not turned into frames as the game starts.

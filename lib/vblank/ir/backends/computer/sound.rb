@@ -608,7 +608,7 @@ module VBlank
           # The sound driver's habit of hearing only the last effect and the last song asked before a wake
           # (Audio::SoundDriver's +keeps_last_request+), the bit above IR::Tunes.driver_habit_bits'
           # (rg_music.c's HABIT_KEEPS_LAST_REQUEST).
-          KEEPS_LAST_REQUEST_BIT = 8
+          KEEPS_LAST_REQUEST_BIT = 16
 
           # The numbers of the timer clock, written from +at+ in the effects table: a wake and a frame in the
           # clock's units (IR::SoundTimeline#wake_clock), the first wake in two halves, the high first; then
