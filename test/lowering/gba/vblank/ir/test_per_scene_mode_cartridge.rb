@@ -150,7 +150,7 @@ class TestPerSceneModeCartridge < Minitest::Test
         tiles :ground, "#" => :dark, "$" => :light
         checker = (0...32).map { |r| (0...32).map { |c| (r + c).even? ? "#" : "$" }.join }
         board = background :board, tiles: :ground, map: checker
-        zoom.approach! 4.0, 0.15
+        zoom += (4.0 - zoom).clamp(-0.15, 0.15)
         board.scale(zoom)
       end
       game_loop { wait_vblank; call({ 0 => :title }, number: :state) }

@@ -22,7 +22,7 @@ module VBlank
       # ```ruby
       # ball   = box(ball_x, ball_y, 4, 4)   # follows the ball's variables
       # paddle = box(8, paddle_y, 4, 24)
-      # ball_dx.abs! if ball.overlaps?(paddle)   # bounce on contact
+      # ball_dx = ball_dx.abs if ball.overlaps?(paddle)   # bounce on contact
       # ```
       #
       # * `x` and `y` - the top-left corner, in pixels from the top left of the screen.

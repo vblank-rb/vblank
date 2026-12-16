@@ -296,7 +296,7 @@ class TestBackgroundDrawsWith < Minitest::Test
       hurt = var :hurt, 0
       game_loop do
         rays.draw_with :shimmer
-        hurt.approach! 60, 20 # it moves every frame, so the table is rewritten every frame
+        hurt += (60 - hurt).clamp(-20, 20) # it moves every frame, so the table is rewritten every frame
         tint :red, hurt
       end
     end
@@ -434,7 +434,7 @@ class TestBackgroundDrawsWith < Minitest::Test
       game_loop do
         backdrop.draw_with({ sea: %i[sea0 sea1], sky: %i[sky0 sky1] }, showing: step)
         step += 1
-        hurt.approach! 60, 20 # it moves every frame, so the table is rewritten every frame
+        hurt += (60 - hurt).clamp(-20, 20) # it moves every frame, so the table is rewritten every frame
         tint :red, hurt
       end
     end

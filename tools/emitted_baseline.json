@@ -18,16 +18,16 @@
       "data": 16281
     },
     "bird": {
-      "code": 7320,
+      "code": 7316,
       "data": 0
     },
     "breakout": {
-      "code": 66004,
+      "code": 65996,
       "data": 0
     },
     "breakout@gbc": {
       "code": 12394,
-      "data": 37578
+      "data": 37510
     },
     "buffered_bounce": {
       "code": 4942,
@@ -38,16 +38,16 @@
       "data": 555
     },
     "cave": {
-      "code": 38832,
+      "code": 38824,
       "data": 0
     },
     "chip_band": {
-      "code": 37004,
+      "code": 36996,
       "data": 0
     },
     "chip_band@gbc": {
       "code": 13629,
-      "data": 13688
+      "data": 13656
     },
     "clock": {
       "code": 26698,
@@ -66,7 +66,7 @@
       "data": 5044
     },
     "dive": {
-      "code": 58756,
+      "code": 58748,
       "data": 0
     },
     "everywhere": {
@@ -158,7 +158,7 @@
       "data": 13831
     },
     "jukebox": {
-      "code": 73754,
+      "code": 73746,
       "data": 0
     },
     "lake": {
@@ -210,7 +210,7 @@
       "data": 3322
     },
     "meadow": {
-      "code": 35228,
+      "code": 35220,
       "data": 0
     },
     "pacman": {
@@ -266,16 +266,16 @@
       "data": 555
     },
     "pong": {
-      "code": 44376,
+      "code": 44360,
       "data": 0
     },
     "pong_gbc": {
-      "code": 43748,
+      "code": 43732,
       "data": 0
     },
     "pong_gbc@gbc": {
       "code": 14283,
-      "data": 25190
+      "data": 25122
     },
     "raycaster": {
       "code": 6216,
@@ -330,7 +330,7 @@
       "data": 3977
     },
     "shmup": {
-      "code": 36804,
+      "code": 36796,
       "data": 0
     },
     "snake": {

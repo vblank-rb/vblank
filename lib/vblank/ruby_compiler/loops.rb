@@ -1180,9 +1180,8 @@ module VBlank
       ROUTINE_VERBS = %i[func scene once_a_frame each_pass draw_in_order].freeze
 
       # The methods of handles whose block runs where the method is written, under the method's own
-      # tests: `bounce!` runs it at each turn.
-      HANDLE_BLOCK_METHODS = Ractor.make_shareable({ DSL::Value => %i[bounce!],
-                                                     DSL::List => %i[each each_with_index],
+      # tests.
+      HANDLE_BLOCK_METHODS = Ractor.make_shareable({ DSL::List => %i[each each_with_index],
                                                      DSL::Pool => %i[count],
                                                      Effects::Packs::Menus::Items => %i[item],
                                                      DSL::Timer => %i[on_tick] })
@@ -1362,7 +1361,7 @@ module VBlank
       end
 
       # The handle +receiver+, Taken, whose method at +node+ changes the handle itself
-      # (`x.bounce!`). Ruby reads the receiver before the arguments, and the method changes that
+      # (`x.store!`). Ruby reads the receiver before the arguments, and the method changes that
       # object: where an argument changed the handle first, the walk holds only a copy of what Ruby
       # read, which the method would change in its place.
       def receiver_changed_by_method(node, receiver)

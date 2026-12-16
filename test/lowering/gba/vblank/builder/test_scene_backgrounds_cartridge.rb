@@ -547,8 +547,8 @@ class TestSceneBackgroundsCartridge < Minitest::Test
           declared = background(:sword, tiles: :marks, map: map).scale(ZOOMED_IN)
           turning ? declared.rotate!(90) : declared
         end
-        sword.scale.approach! 1.0, 1.0
-        sword.angle.approach! 0, 10 if turning
+        sword.scale.store!(sword.scale.approach(1.0, 1.0))
+        sword.angle.store!(sword.angle.approach(0, 10)) if turning
       end
 
       game_loop { call({ 0 => :title }, number: :state) }

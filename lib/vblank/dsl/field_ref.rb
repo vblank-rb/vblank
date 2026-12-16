@@ -11,7 +11,7 @@ module VBlank
     # ```ruby
     # bullets.each do |b|
     #   b.y += b.dy
-    #   b.x.clamp!(0, 232)
+    #   b.x = b.x.clamp(0, 232)
     # end
     # ```
     #
@@ -106,45 +106,6 @@ module VBlank
       # Takes +amount+ from this field of this slot.
       def decrease!(amount)
         write(Build.binop(:-, read, node_matching(amount, "subtract")))
-      end
-
-      # Holds this thing's field from `lo` to `hi`, as Value#clamp! holds a variable.
-      #
-      # ```ruby
-      # b.x.clamp!(0, 232)
-      # ```
-      #--
-      # The read-modify-write mutators round-trip through a scratch variable: load the slot,
-      # apply the ordinary Value mutator, store it back. This reuses Value's whole mutation
-      # vocabulary unchanged.
-      #++
-      def clamp!(lo, hi)
-        via_scratch { |s| s.clamp!(lo, hi) }
-      end
-
-      # Moves this thing's field toward `target` by at most `step`, as Value#approach! moves a
-      # variable.
-      def approach!(target, step)
-        via_scratch { |s| s.approach!(target, step) }
-      end
-
-      # Makes this thing's field its distance from 0, as Value#abs! does.
-      def abs!
-        via_scratch(&:abs!)
-      end
-
-      # Makes this thing's field minus its distance from 0, as Value#negate_abs! does.
-      def negate_abs!
-        via_scratch(&:negate_abs!)
-      end
-
-      # Turns this thing's field the other way round, as Value#flip! does.
-      #
-      # ```ruby
-      # b.dx.flip! if b.x > 232
-      # ```
-      def flip!
-        via_scratch(&:flip!)
       end
 
       private

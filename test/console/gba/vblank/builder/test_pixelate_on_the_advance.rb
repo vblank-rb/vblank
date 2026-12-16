@@ -560,7 +560,7 @@ class TestPixelateOnTheAdvance < Minitest::Test
       background(:room, tiles: :set, map: ROOM).scroll_to 5, 3
       blocks = var :blocks, 1
       game_loop do
-        blocks.approach! 16, 2
+        blocks += (16 - blocks).clamp(-2, 2)
         pixelate blocks
       end
     end

@@ -62,8 +62,8 @@ class SwordFliesScene < VBlank::Scene
   end
 
   def update
-    @sword.scale.approach! 1.0, 1.0
-    @sword.angle.approach! 0, 10 if @turning
+    @sword.scale.store!(@sword.scale.approach(1.0, 1.0))
+    @sword.angle.store!(@sword.angle.approach(0, 10)) if @turning
   end
 end
 

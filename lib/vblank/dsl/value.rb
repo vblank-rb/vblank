@@ -20,8 +20,8 @@ module VBlank
     # fractions mix where the meaning is plain: `speed + 1` is one faster. Where it is not, the
     # build stops and says which side to change with `to_i` or `to_f`.
     #--
-    # A Value that names a variable can be mutated — set / add / sub / clamp /
-    # approach — which records the matching statement into the program. An
+    # A Value that names a variable can be mutated — set / add / sub —
+    # which records the matching statement into the program. An
     # expression Value has no variable behind it, so mutating one is a friendly
     # error.
     #
@@ -80,17 +80,13 @@ module VBlank
       # for lining two scales up are otherwise the same — so the rules live here once and
       # only the advice changes.
       #
-      # +bang_spelling+ is how the author would change the variable this was worked out from instead —
-      # see #bang_spelling.
-      #
       # +tracked+ is false for a number the framework built without being asked (see
       # .handed_to_block).
       def initialize(builder, node, name: nil, fraction_bits: nil, declaring: nil, mixing: nil,
-                     names: nil, bang_spelling: nil, tracked: true)
+                     names: nil, tracked: true)
         @builder = builder
         @node = node
         @name = name
-        @bang_spelling = bang_spelling
         @scale = Scale.new(bits: fraction_bits, declaring: declaring, mixing: mixing, names: names)
         # Only an expression is tracked, and only an expression pays for the stack walk
         # that pins the author's line — a handle can never be the orphan this is for.
@@ -989,102 +985,9 @@ module VBlank
         mutate { @builder.decrease!(@name, align!(amount, "subtract")) }
       end
 
-      # Holds the variable from `lo` to `hi`: below `lo` it becomes `lo`, above `hi` it
-      # becomes `hi`.
+      # --- new numbers worked out from this one ---
       #
-      # Both ends may be numbers written in the game or numbers it works out as it plays. A
-      # `lo` worked out to more than `hi` gives `hi`.
-      #
-      # ```ruby
-      # x.clamp!(0, 232)
-      # speed.clamp!(0, top_speed)
-      # ```
-      def clamp!(lo, hi)
-        mutate { @builder.clamp_variable!(@name, operand_matching(lo, "compare"), operand_matching(hi, "compare")) }
-      end
-
-      # Moves the variable toward `target` by at most `step`, and never past it: a chase at a
-      # top speed, or an ease toward a resting place.
-      #
-      # A step written in the game must be more than 0. A step the game works out is read as a
-      # distance, so a negative one still moves toward the target and 0 holds still.
-      #
-      # ```ruby
-      # camera_x.approach!(hero_x - 120, 4)
-      # ```
-      #--
-      # See Builder#approach_variable!.
-      #++
-      def approach!(target, step)
-        mutate { @builder.approach_variable!(@name, operand_matching(target, "compare"), operand_matching(step, "add")) }
-      end
-
-      # Turns `velocity` round when this number is at either end of `range`: a ball coming back
-      # off a wall.
-      #
-      # At or below the low end the velocity is made positive, and at or above the high end it
-      # is made negative. Only the velocity changes. This number stays where it is, so a ball a
-      # little past the wall is still there next pass, and still turned the right way: the
-      # velocity is set to point away from the wall rather than flipped, so a second pass on
-      # the wall cannot send it back in. Hold the number with #clamp! first if that matters.
-      #
-      # The block, if there is one, runs at each turn, once for the end that was hit. It is the
-      # two tests a game would write itself, and so it costs what they cost.
-      #
-      # ```ruby
-      # x.bounce!(dx, 0..right) { beep :click }
-      # ball.x.bounce!(ball.dx, 0..232)
-      # ```
-      #
-      # * `velocity` - the variable or pool field that holds the speed.
-      # * `range` - the two walls, written with two dots so the high end is in it. Either end
-      #   may be a number the game works out.
-      def bounce!(velocity, range, &on_turn)
-        RubyCompiler.refuse_game_block!(@builder, :bounce!, on_turn)
-        refuse_bounce_velocity!(velocity)
-        refuse_bounce_range!(range)
-
-        (self <= range.begin).record_branch do
-          velocity.abs!
-          on_turn&.call
-        end
-        (self >= range.end).record_branch do
-          velocity.negate_abs!
-          on_turn&.call
-        end
-        self
-      end
-
-      # Makes the variable its distance from 0: a negative number turns positive.
-      #
-      # ```ruby
-      # dy.abs! if y <= 0     # off the ceiling, heading down
-      # ```
-      def abs!
-        mutate { @builder.absolute_variable!(@name) }
-      end
-
-      # Makes the variable negative, or 0: it becomes minus its distance from 0.
-      #
-      # ```ruby
-      # dy.negate_abs! if y >= FLOOR   # off the floor, heading up
-      # ```
-      def negate_abs!
-        mutate { @builder.negate_absolute_variable!(@name) }
-      end
-
-      # Turns the variable the other way round: 3 becomes -3 and -3 becomes 3.
-      #
-      # ```ruby
-      # dx.flip! if x > 232
-      # ```
-      def flip!
-        mutate { @builder.negate_variable!(@name) }
-      end
-
-      # --- the same five as new numbers ---
-      #
-      # Each is the number its `!` form would store.
+      # Each gives a number and changes nothing.
 
       # This number's distance from 0, as a new number: `d.abs <= 5` asks whether `d` is
       # within 5 either way.
@@ -1092,20 +995,20 @@ module VBlank
       # ```ruby
       # close = (enemy_x - hero_x).abs < 16
       # ```
-      def abs = new_number(Build.absolute(@node), "abs!")
+      def abs = new_number(Build.absolute(@node))
 
-      # This number held from `lo` to `hi`, as a new number to compare or keep. #clamp! tells
-      # the rules.
+      # This number held from `lo` to `hi`, as a new number to compare or keep. A game holds a
+      # number in place with `x = x.clamp(lo, hi)`.
       #
       # ```ruby
       # column = (x / 8).clamp(0, 29)
       # ```
       def clamp(lo, hi)
-        new_number(Build.clamped(@node, operand_matching(lo, "compare"), operand_matching(hi, "compare")), "clamp!")
+        new_number(Build.clamped(@node, operand_matching(lo, "compare"), operand_matching(hi, "compare")))
       end
 
       # Where this number would be one step toward `target`, as a new number: moved by at most
-      # `step`, and never past it. #approach! tells the rules for the step.
+      # `step`, and never past it. The step is a distance.
       #
       # ```ruby
       # next_x = x.approach(goal_x, 2)
@@ -1118,19 +1021,14 @@ module VBlank
         distance = fixed || Build.absolute(step)
         low = fixed ? -fixed : Build.neg(distance)
         gap = Build.binop(:-, operand_matching(target, "compare"), @node)
-        new_number(Build.binop(:+, @node, Build.clamped(gap, low, distance)), "approach!")
+        new_number(Build.binop(:+, @node, Build.clamped(gap, low, distance)))
       end
 
       # This number the other way round, as a new number: the same as `-x`.
-      def flip = new_number(Build.neg(@node), "flip!")
+      def flip = new_number(Build.neg(@node))
 
       # Minus this number's distance from 0, as a new number: never more than 0.
-      def negate_abs = new_number(Build.neg(Build.absolute(@node)), "negate_abs!")
-
-      # How to change the thing this names instead of making a new number, for the message
-      # about a new number nobody kept — "d.abs!" for a variable. Nil for a new number that
-      # was not made by one of the five words above straight from a variable or a pool field.
-      attr_reader :bang_spelling # :nodoc:
+      def negate_abs = new_number(Build.neg(Build.absolute(@node)))
 
       # --- a variable an instance variable holds ---
 
@@ -1156,33 +1054,6 @@ module VBlank
       end
 
       private
-
-      # The velocity is changed, so it must name somewhere a number is kept: a variable, or a
-      # field of a pool's thing.
-      def refuse_bounce_velocity!(velocity)
-        return if velocity.is_a?(Value) && velocity.handle?
-
-        raise ArgumentError,
-              "`bounce!` must have a variable for the speed, because it changes the speed at a wall. " \
-              "You gave #{Messages::PlainWords.words_for_given(velocity)}. " \
-              "Give the variable that holds the speed, for example `x.bounce!(dx, 0..right)`.#{at_dsl_line}"
-      end
-
-      # A range with both ends, and its high end in it. `0...100` stops short of 100, and a
-      # number with a fraction can sit between 99 and 100, so there is no one number to turn at.
-      def refuse_bounce_range!(range)
-        given = Messages::PlainWords.words_for_given(range)
-        unless range.is_a?(Range) && !range.begin.nil? && !range.end.nil?
-          raise ArgumentError,
-                "`bounce!` must have a range with a low end and a high end, for example `0..right`. " \
-                "You gave #{given}.#{at_dsl_line}"
-        end
-        return unless range.exclude_end?
-
-        raise ArgumentError,
-              "`bounce!` must have a range that includes its high end. `#{given}` stops before its high end. " \
-              "Write two dots: `#{given.sub('...', '..')}`.#{at_dsl_line}"
-      end
 
       def compare(op, other)
         Condition.new(@builder, Build.binop(op, @node, align!(other, describe_op(op))))
@@ -1308,11 +1179,9 @@ module VBlank
         Value.new(@builder, node, fraction_bits: bits)
       end
 
-      # A number worked out from this one by one of the five words that also have a `!` form,
-      # at this one's scale — remembering how +bang+ would have changed this instead, when this
-      # is a handle. A number worked out from a sum has nothing to change.
-      def new_number(node, bang)
-        Value.new(@builder, node, fraction_bits: @scale.bits, bang_spelling: handle? ? "#{name_as_written}.#{bang}" : nil)
+      # A number worked out from this one, at this one's scale.
+      def new_number(node)
+        Value.new(@builder, node, fraction_bits: @scale.bits)
       end
 
       # How the author wrote this handle, as near as it can be said: a variable's name.

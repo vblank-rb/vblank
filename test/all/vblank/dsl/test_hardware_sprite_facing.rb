@@ -29,7 +29,7 @@ module HardwareSpriteFacingGames
         wait_vblank
         pac.move :left,  by: 4 if held(:left) # move AND face left  -> blue pose
         pac.move :right, by: 4 if held(:right) # move AND face right -> red pose
-        pac.x.clamp! 8, 136 # inside both consoles' screens
+        pac.x = pac.x.clamp(8, 136) # inside both consoles' screens
         f += 1
         halt if f >= frames
       end

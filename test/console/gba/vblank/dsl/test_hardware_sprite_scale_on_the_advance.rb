@@ -86,7 +86,7 @@ class TestHardwareSpriteScaleOnTheAdvance < Minitest::Test
       f = var :f, 0
       game_loop do
         wait_vblank
-        block.scale.approach! 2.0, 0.1
+        block.scale.store!(block.scale.approach(2.0, 0.1))
         f += 1
         halt if f >= 12
       end

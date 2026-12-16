@@ -25,7 +25,7 @@ module VBlank
     # ```
     #
     # A variable that must survive turning the console off is a `save_var`. Words such as
-    # `flip!`, `abs!`, `clamp!` and `approach!` on a variable's handle change it in place, as in Ruby.
+    # `x = x.clamp(0, 9)`, `x = -x` and `x = x.abs` change it, as in Ruby.
     #--
     # The list of names itself (ensure_var / the @variables set) is builder core,
     # shared by every concern, so it stays in Builder; these verbs just record the ops
@@ -229,14 +229,6 @@ module VBlank
         mirror_save(name)
       end
 
-      # Flips a variable's sign.
-      # Called by a variable's own handle (`flip!`), not written in a game.
-      def negate_variable!(name)  # :nodoc:
-        record(Build.negate(name))
-        ensure_var(name)
-        mirror_save(name)
-      end
-
       # Copy one variable's value into another: dest = src.
       #
       # @param dest [Symbol] destination variable
@@ -249,53 +241,13 @@ module VBlank
         mirror_save(dest)
       end
 
-      # Makes a variable positive.
-      # Called by a variable's own handle (`abs!`), not written in a game.
-      def absolute_variable!(name)  # :nodoc:
-        record(Build.abs(name))
-        ensure_var(name)
-        mirror_save(name)
-      end
-
-      # Makes a variable negative.
-      # Called by a variable's own handle (`negate_abs!`), not written in a game.
-      def negate_absolute_variable!(name)  # :nodoc:
-        record(Build.negate_abs(name))
-        ensure_var(name)
-        mirror_save(name)
-      end
-
       # Holds a variable inside a range.
-      # Called by a variable's own handle (`clamp!`), not written in a game.
+      # Called by the library, not written in a game.
       def clamp_variable!(name, min_val, max_val)  # :nodoc:
         record(Build.clamp(name, DSL::Value.node_for(min_val), DSL::Value.node_for(max_val)))
         ensure_var(name)
         ensure_var(min_val)
         ensure_var(max_val)
-        mirror_save(name)
-      end
-
-      # Moves a variable toward a target by at most one step, and never past it.
-      # Called by a variable's own handle (`approach!`), not written in a game.
-      def approach_variable!(name, target, step)  # :nodoc:
-        # A step the author fixed has to be positive. One the game works out is read as a
-        # distance instead (see #emit_approach_bounds), so there is nothing to check here.
-        fixed_step = DSL::Value.fixed_number(step)
-        if fixed_step && !fixed_step.positive?
-          raise ArgumentError, "approach's step must be positive. You gave #{fixed_step}."
-        end
-
-        ensure_var(name)
-        ensure_var(target)
-        delta = next_approach_var
-        ensure_var(delta)
-        # How far there is to go, capped to a single step in either direction, then
-        # applied — a branchless move that can't overshoot: when the target is
-        # already within one step, the cap does nothing and it lands right on it.
-        record(Build.set(delta, Build.binop(:-, DSL::Value.node_for(target), Build.var_ref(name))))
-        low, high = emit_approach_bounds(step)
-        record(Build.clamp(delta, low, high))
-        record(Build.add(name, Build.var_ref(delta)))
         mirror_save(name)
       end
 
@@ -382,34 +334,6 @@ module VBlank
         return Build.int(DSL::Fraction.scale(value, bits)) if value.is_a?(Float)
 
         DSL::Value.node_for(value)
-      end
-
-      # A fresh hidden variable to hold one approach call's capped delta. Named per
-      # call site at build time, so an approach inside a loop reuses the one
-      # variable every frame rather than allocating forever.
-      def next_approach_var
-        @approach_seq += 1
-        :"__approach_#{@approach_seq}".tap { |name| @unique_names << name }
-      end
-
-      # How far one approach call may move, in each direction — the pair of bounds its
-      # delta is held between.
-      #
-      # A fixed step is just the number and its negative. A step the game works out
-      # goes through a hidden variable first, so it can be read as a distance: a
-      # negative one would otherwise invert the range and drive the variable away from
-      # its target for ever, which is silent and looks like a physics bug. Taking the
-      # size of it means the step sets how fast, and the target sets which way.
-      def emit_approach_bounds(step)
-        fixed = DSL::Value.fixed_number(step)
-        return [-fixed, fixed] if fixed
-
-        limit = next_approach_var
-        ensure_var(limit)
-        ensure_var(step)
-        record(Build.set(limit, DSL::Value.node_for(step)))
-        record(Build.abs(limit))
-        [Build.binop(:-, Build.int(0), Build.var_ref(limit)), Build.var_ref(limit)]
       end
     end
   end

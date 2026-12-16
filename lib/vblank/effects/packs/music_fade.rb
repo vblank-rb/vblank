@@ -227,7 +227,7 @@ module VBlank
                 if level == target
                   active = 0
                 else
-                  level.approach! target, step
+                  level += (target - level).clamp(-step, step)
                   music_volume level.to_i
                 end
               end

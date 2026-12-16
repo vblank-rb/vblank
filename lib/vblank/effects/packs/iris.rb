@@ -339,7 +339,7 @@ module VBlank
                     light.dark = dark
                   end
                 else
-                  size.approach! target, step
+                  size += (target - size).clamp(-step, step)
                 end
               end
             end

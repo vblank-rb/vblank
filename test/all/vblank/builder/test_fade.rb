@@ -179,7 +179,7 @@ class TestFade < Minitest::Test
       frame = var :frame, 0
       game_loop do
         frame += 1
-        level.approach! 100, 25
+        level += (100 - level).clamp(-25, 25)
         fade :black, level
         halt if frame >= 4
       end

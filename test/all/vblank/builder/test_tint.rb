@@ -485,7 +485,7 @@ class TestTint < Minitest::Test
       screen :bitmap
       clear_screen :green
       level = var :level, 0
-      game_loop { level.approach! 100, 4; tint :red, level }
+      game_loop { level += (100 - level).clamp(-4, 4); tint :red, level }
     end
     b.finalize_program
 

@@ -160,7 +160,7 @@ class TestNumberRangesClampsAndWalls < Minitest::Test
       speed = var :speed, 3
       game_loop do
         pos += speed
-        speed.flip! if pos > 230 || pos < 10
+        speed = -speed if pos > 230 || pos < 10
       end
     end
   end
@@ -230,8 +230,8 @@ class TestNumberRangesClampsAndWalls < Minitest::Test
         game_loop do
           count = (count + 1) & 7
           pos += speed
-          speed.flip! if pos > 230 || pos < 10
-          speed.flip! if count == 2
+          speed = -speed if pos > 230 || pos < 10
+          speed = -speed if count == 2
         end
       end,
       both_ways: VBlank.game("STEPPED BOTH WAYS", consoles: %i[gba gbc snes genesis ps1 dos]) do
@@ -264,7 +264,7 @@ class TestNumberRangesClampsAndWalls < Minitest::Test
         game_loop do
           pos += speed
           speed = -speed if pos > 230 || pos < 10
-          speed.abs! if pos > 230
+          speed = speed.abs if pos > 230
         end
       end,
       speed_set_late: VBlank.game("SPEED SET LATE", consoles: %i[gba gbc snes genesis ps1 dos]) do

@@ -57,7 +57,7 @@ class TestGBCVariableWidths < Minitest::Test
         a = var :a, 1, width: :half
         a = -a
         b = var :b, 1, width: :byte
-        b.flip!
+        b = -b
       end
       dump_func :sums
       game_loop do

@@ -158,7 +158,7 @@ class TestLayerTransparencyOnThePlayStation < Minitest::Test
       layers :deep, :glass
       layer(:deep) { background :floor, tiles: :backset, map: Array.new(32) { "#" * 32 } }
       layer(:glass, transparency: clear) { background :pane, tiles: :frontset, map: Array.new(32) { "#" * 32 } }
-      game_loop { clear.approach! 0, 10 }
+      game_loop { clear += (0 - clear).clamp(-10, 10) }
     end
   end
 end

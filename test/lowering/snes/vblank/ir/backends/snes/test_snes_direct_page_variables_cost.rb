@@ -47,7 +47,7 @@ class TestSNESDirectPageVariablesCost < Minitest::Test
       end
       game_loop do
         call :work
-        crowd_vars.each { |held| held.clamp! 0, 1000 }
+        crowd_vars.each { |held| held.store!(held.clamp(0, 1000)) }
         touches += 1 if touching && ring.overlaps?(dart)
       end
     end

@@ -201,11 +201,10 @@ class TestLayerTransparencyOnTheAdvance < Minitest::Test
       layers :deep, :glass
       layer(:deep) { background :floor, tiles: :backset, map: Array.new(20) { "#" * 30 } }
       clear = var :clear, 100
-      amount = worked_out ? 100 - (100 - clear) : clear
-      layer(:glass, transparency: amount) do
+      layer(:glass, transparency: worked_out ? 100 - (100 - clear) : clear) do
         background :pane, tiles: :frontset, map: Array.new(20) { "#" * 20 }
       end
-      game_loop { clear.approach! 0, 10 }
+      game_loop { clear += (0 - clear).clamp(-10, 10) }
     end
   end
 
@@ -828,7 +827,7 @@ class TestLayerTransparencyOnTheAdvance < Minitest::Test
         scene(:haunted) { layer(:glass) { sprite :ghost, at: [100, 16] } }
         where = var :where, 0
         game_loop do
-          where.approach! 1, 1
+          where += (1 - where).clamp(-1, 1)
           call({ 0 => :barred, 1 => :haunted }, number: :where)
         end
       end

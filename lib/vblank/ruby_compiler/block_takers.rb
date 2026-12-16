@@ -31,13 +31,14 @@ module VBlank
                         keeping_part recording_repeat_of_pieces record_light_shape record_row_bend record_timer_tick with_test declare_instance_routine
                         declare_routine_once repeat_in_save_routine repeat_counting_in glyph_rows_func write_picked_pose].freeze
 
-      # The methods of handles whose block is game code the compiler builds. `bounce!`'s and a pool's `each` are built where
-      # the method is written (Loops::HANDLE_BLOCK_METHODS), and refused when handed in setup (RubyCompiler.refuse_game_block!).
+      # The methods of handles whose block is game code the compiler
+      # builds. A pool's `each` is built where the method is written (Loops::HANDLE_BLOCK_METHODS),
+      # and refused when handed in setup (RubyCompiler.refuse_game_block!).
       # A pool's `func` is walked as a routine of the pool (PerFrameVerbs#declare_instance_routine). A bend's and a light's
       # shape's are asked for each row's answer as the game plays (PerFrameVerbs#game_answer_block). A data pack's
       # `fill_from_copy` keeps its block, the unpacking's routine, which is walked as the unpacking is built
       # (PerFrameVerbs#walk_unpacking_routine).
-      HANDLES_GAME_CODE = { "Value" => %i[bounce!], "Background" => %i[scroll_each_row],
+      HANDLES_GAME_CODE = { "Background" => %i[scroll_each_row],
                             "Timer" => %i[on_tick], "Pool" => %i[each func], "PoolCounting" => %i[count],
                             "List" => %i[each each_with_index], "Items" => %i[item],
                             "Spotlight" => %i[shape],

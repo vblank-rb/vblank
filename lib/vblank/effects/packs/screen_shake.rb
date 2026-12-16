@@ -191,7 +191,7 @@ module VBlank
                 left -= 1 # -> -1, so this never runs again until the next shake
               end
               if left > 0
-                direction.flip!
+                direction = -direction
                 offset = power * direction
                 camera offset, offset
                 left -= 1

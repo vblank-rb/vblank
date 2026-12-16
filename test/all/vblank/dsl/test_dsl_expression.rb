@@ -5,7 +5,7 @@ require "differential"
 
 # The expression DSL: `var` hands back a Value handle you compare with ordinary
 # Ruby operators to get a Condition, branch on with .then / .else, compose with
-# & / |, and change a variable with .store! / .increase! / .decrease! / .clamp! / .abs! / ....
+# & / |, and change a variable with .store! / .increase! / .decrease!.
 #
 # These tests assert behavior, not tree shape: a tiny program is built through
 # the DSL, run on the reference backend's fake screen, and checked by the pixels
@@ -145,7 +145,7 @@ class TestDSLExpression < Minitest::Test
       v = 5
       v += 3
       v -= 1
-      v.clamp! 0, 5
+      v = v.clamp(0, 5)
       draw_rect_at :v, 20, 2, 2, :green # a variable position: x comes from v
     end
     assert_equal Color.resolve(:green), pixel_at(i, 5, 20)
@@ -177,7 +177,7 @@ class TestDSLExpression < Minitest::Test
     # d = -3; abs -> 3; +20 keeps the marker on-screen at x = 23.
     i = interpret do
       d = var :d, -3
-      d.abs!
+      d = d.abs
       d += 20
       draw_rect_at :d, 30, 2, 2, :white
     end
@@ -262,7 +262,7 @@ class TestDSLExpression < Minitest::Test
     # d = 5; flip -> -5; +25 brings the marker back on-screen at x = 20.
     i = interpret do
       d = var :d, 5
-      d.flip!
+      d = -d
       d += 25
       draw_rect_at :d, 40, 2, 2, :white
     end

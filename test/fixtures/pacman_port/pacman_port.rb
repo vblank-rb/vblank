@@ -201,8 +201,8 @@ module PacmanPort
         pac.move :right, by: SPEED if held(:right)
         pac.move :up,    by: SPEED if held(:up)
         pac.move :down,  by: SPEED if held(:down)
-        pac.x.clamp! here.floor_x.min, here.floor_x.max
-        pac.y.clamp! here.floor_y.min, here.floor_y.max
+        pac.x = pac.x.clamp(here.floor_x.min, here.floor_x.max)
+        pac.y = pac.y.clamp(here.floor_y.min, here.floor_y.max)
 
         pellets.each do |pellet|
           if pac.overlaps?(pellet)

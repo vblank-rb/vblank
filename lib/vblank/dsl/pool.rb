@@ -752,7 +752,7 @@ module VBlank
       # size puts it. The routine is handed the thing the walk is on.
       #
       # ```ruby
-      # guards.func(:chase) { |g| g.x.approach! hero.x, 1 }
+      # guards.func(:chase) { |g| g.x += (hero.x - g.x).clamp(-1, 1) }
       # guards.each { |g| call g.state }
       # ```
       #
@@ -1576,8 +1576,8 @@ module VBlank
         def clamp_to_screen
           hit_x, hit_y, hit_w, hit_h = require_box!
           width, height = collision_builder.console.screen_size
-          field(:x).clamp!(-hit_x, width - hit_x - hit_w)
-          field(:y).clamp!(-hit_y, height - hit_y - hit_h)
+          field(:x).store!(field(:x).clamp(-hit_x, width - hit_x - hit_w))
+          field(:y).store!(field(:y).clamp(-hit_y, height - hit_y - hit_h))
           self
         end
 

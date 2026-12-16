@@ -416,7 +416,7 @@ module VBlank
         # An Array holding values the game works out is taken apart the same way, each item as it
         # was when the Array was made.
         given = given.first.items.map { |item| settled_unless_live(item, node, true) } if names.size > 1 && given.size == 1 && given.first.is_a?(PlayedArray)
-        changed = node.body ? local_writes(node.body).filter_map { |depth, name, approached| name if depth.zero? && !approached } : []
+        changed = node.body ? local_writes(node.body).filter_map { |depth, name| name if depth.zero? } : []
         names.each_with_index.each_with_object({}) do |(name, at), locals|
           taken_apart(node, name, given[at]).each do |each_name, held|
             note_handed_name_written(node, each_name, held) if changed.include?(each_name)
@@ -1356,7 +1356,6 @@ module VBlank
         receiver = node.receiver ? receiver_value(node, node.name) : @self
         # A changing word changes the variable, whatever its arguments did to the number.
         receiver = taken(receiver) unless changed_by_word?(receiver, node.name)
-        note_bounce_speed_played(node)
         if drawn_as_pieces?(node)
           arguments, keywords = words_as_pieces { arguments(node) }
           return apply(node, settled(receiver, node), node.name, arguments, keywords)
@@ -1408,9 +1407,9 @@ module VBlank
       end
 
       # Verbs that name a variable of the game in their arguments:
-      # `bounce!` changes the speed it is given, and `keep` and `peek` name the variable they are
-      # given, so each needs the variable itself, never a copy.
-      NAMING_VARIABLES = %i[bounce! keep peek].freeze
+      # `keep` and `peek` name the variable they are given, so each needs the variable itself, never
+      # a copy.
+      NAMING_VARIABLES = %i[keep peek].freeze
 
       # What a call's arguments hand on, and whether its receiver is read where the call uses it.
       CallArguments = Data.define(:values, :keywords, :receiver_live)
@@ -1452,16 +1451,6 @@ module VBlank
       def verb_arguments(node, receiver)
         given = call_arguments(node, receiver)
         [given.values, given.keywords]
-      end
-
-      # `x.bounce!(dx, range)` changes the speed `dx` at a wall. A local of setup that no line
-      # writes but this call changes is a number the game changes all the same, so it is kept as one
-      # and not read as the number setup left.
-      def note_bounce_speed_played(node)
-        speed = node.name == :bounce! && node.arguments&.arguments&.first
-        return unless speed.is_a?(Prism::LocalVariableReadNode) && !pass_local?(speed.depth)
-
-        setup_variable(speed, speed.depth, speed.name)
       end
 
 # `Array(x)` at +node+, of a value known while building: nil is no items, an Array is itself, and
@@ -1883,10 +1872,6 @@ module VBlank
         return (0...receiver) if times_without_block?(node, receiver, name, arguments)
         # `approach` of a number the game wrote, toward a number it wrote: one step, worked out now.
         return Arithmetic.approach_known(receiver, arguments.first, arguments.last) if approach_of_known?(receiver, name, arguments)
-        return approach_local!(node, receiver, arguments) if approach_bang_of_known_local?(node, receiver, name, arguments)
-        # `clamp!` of a local or field that holds a number the build knows: it is set to the
-        # clamped number.
-        return clamp_known_variable!(node, receiver, arguments) if clamp_bang_of_known_variable?(node, receiver, name, arguments)
 
         known = !any_given?(arguments, keywords) { |given| played?(given) || given.is_a?(PlayedRange) || given.is_a?(PlayedArray) }
         return core_call(node, receiver, name, arguments, keywords) if known && CoreEffects.pure?(receiver, name, arguments)
@@ -1948,34 +1933,6 @@ module VBlank
       # Is this `each_index` of an Array, given nothing: no block and no arguments?
       def each_index_without_block?(node, receiver, name, arguments)
         name == :each_index && receiver.instance_of?(Array) && arguments.empty? && node.is_a?(Prism::CallNode) && node.block.nil?
-      end
-
-      # Is this `local.approach!(target, step)`, all three numbers the game wrote?
-      def approach_bang_of_known_local?(node, receiver, name, arguments)
-        name == :approach! && arguments.size == 2 && [receiver, *arguments].all?(Numeric) &&
-          node.is_a?(Prism::CallNode) && node.receiver.is_a?(Prism::LocalVariableReadNode)
-      end
-
-      # `local.approach!(target, step)`: the local is set to one step nearer the target.
-      def approach_local!(node, receiver, arguments)
-        local = node.receiver
-        write_local(local, local.name, local.depth, Arithmetic.approach_known(receiver, arguments.first, arguments.last))
-      end
-
-      # Is this `clamp!(low, high)` of a local or an instance variable that holds a number the build
-      # knows? Integer has no `clamp!`, so the game's own `clamp!` of a variable is what is meant.
-      def clamp_bang_of_known_variable?(node, receiver, name, arguments)
-        name == :clamp! && arguments.size == 2 && receiver.is_a?(Numeric) && !played?(receiver) && node.is_a?(Prism::CallNode) &&
-          (node.receiver.is_a?(Prism::LocalVariableReadNode) || node.receiver.is_a?(Prism::InstanceVariableReadNode))
-      end
-
-      # `local.clamp!(low, high)`: the local or field is set to what `clamp` gives.
-      def clamp_known_variable!(node, receiver, arguments)
-        clamped = apply(node, receiver, :clamp, arguments, {})
-        written = node.receiver
-        return write_instance_field(written, clamped) if written.is_a?(Prism::InstanceVariableReadNode)
-
-        write_local(written, written.name, written.depth, clamped)
       end
 
       # Is this `approach(target, step)`, all three numbers the game wrote?

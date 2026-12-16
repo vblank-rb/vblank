@@ -61,37 +61,37 @@ class TestPoolFieldMutation < Minitest::Test
   # --- the mutators that round-trip through a scratch variable ---
 
   def test_approach_moves_the_row_toward_the_target_by_one_step
-    changed, untouched = mutating(10, ->(row) { row.v.approach! 80, 2 })
+    changed, untouched = mutating(10, ->(row) { row.v += (80 - row.v).clamp(-2, 2) })
 
     assert_equal 12, changed
     assert_equal 10, untouched, "the other live row keeps its own value"
   end
 
   def test_approach_lands_on_the_target_rather_than_passing_it
-    changed, = mutating(79, ->(row) { row.v.approach! 80, 5 })
+    changed, = mutating(79, ->(row) { row.v += (80 - row.v).clamp(-5, 5) })
 
     assert_equal 80, changed, "a step longer than the distance left stops at the target"
   end
 
   def test_abs_makes_a_negative_row_positive_and_leaves_a_positive_one_alone
-    changed, untouched = mutating(-25, ->(row) { row.v.abs! })
+    changed, untouched = mutating(-25, ->(row) { row.v = row.v.abs })
 
     assert_equal 25, changed
     assert_equal(-25, untouched, "the other live row keeps its own value")
-    assert_equal 25, mutating(25, ->(row) { row.v.abs! }).first
+    assert_equal 25, mutating(25, ->(row) { row.v = row.v.abs }).first
   end
 
   def test_negate_abs_makes_a_row_negative_whichever_way_it_started
-    assert_equal(-25, mutating(25, ->(row) { row.v.negate_abs! }).first)
-    assert_equal(-25, mutating(-25, ->(row) { row.v.negate_abs! }).first)
+    assert_equal(-25, mutating(25, ->(row) { row.v = -row.v.abs }).first)
+    assert_equal(-25, mutating(-25, ->(row) { row.v = -row.v.abs }).first)
   end
 
   def test_flip_turns_a_row_the_other_way_round
-    changed, untouched = mutating(7, ->(row) { row.v.flip! })
+    changed, untouched = mutating(7, ->(row) { row.v = -row.v })
 
     assert_equal(-7, changed)
     assert_equal 7, untouched, "the other live row keeps its own value"
-    assert_equal 7, mutating(-7, ->(row) { row.v.flip! }).first, "and back again"
+    assert_equal 7, mutating(-7, ->(row) { row.v = -row.v }).first, "and back again"
   end
 
   # The same words without `!` are new numbers, and a field is a variable too: comparing
@@ -119,7 +119,7 @@ class TestPoolFieldMutation < Minitest::Test
       rows.spawn v: -30, tag: 3
       game_loop do
         rows.each do |row|
-          row.v.abs!
+          row.v = row.v.abs
           first = row.v if row.tag == 1
           second = row.v if row.tag == 2
           third = row.v if row.tag == 3
@@ -157,7 +157,7 @@ class TestPoolFieldMutation < Minitest::Test
         clear_screen :black
         rows.each do |row|
           row.x -= 30 if row.y == 40
-          row.x.abs! if row.y == 60
+          row.x = row.x.abs if row.y == 60
           draw_rect_at row.x, row.y, 4, 4, :green
         end
         halt

@@ -65,7 +65,7 @@ module VerbsInGameRecorded
       [:white, :white, :white, :white],
       [:white, :white, :white, :white]
     ],
-    test_bounce_changes_a_plain_speed_that_nothing_else_writes: [
+    test_a_wall_changes_a_plain_speed_that_nothing_else_writes: [
       [:black, :black, :black, :black, :black],
       [:black, :white, :black, :black, :black],
       [:black, :black, :black, :black, :black],
@@ -91,7 +91,7 @@ module VerbsInGameRecorded
       [:black, :black, :black, :black, :black],
       [:black, :white, :black, :black, :black]
     ],
-    test_bounce_runs_its_block_at_each_turn: [
+    test_a_wall_written_as_two_tests_turns_the_speed_and_runs_its_lines_at_each_turn: [
       [:black, :black, :black, :black, :black, :black, :black, :black],
       [:black, :white, :black, :black, :black, :black, :black, :black],
       [:black, :black, :black, :black, :black, :black, :black, :black],

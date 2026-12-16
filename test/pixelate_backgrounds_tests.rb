@@ -50,7 +50,7 @@ module PixelateBackgroundsTests
         started += 1
         fade_out frames: 15 if started == 1
         if blocks
-          size.approach! 16, 1
+          size += (16 - size).clamp(-1, 1)
           pixelate size, sprites: false
         end
       end
@@ -190,7 +190,7 @@ module PixelateBackgroundsTests
       status_bar :score, tiles: :bar_tiles, map: ROOM.first(4), top: 0
       size = var :size, 1
       game_loop do
-        size.approach! 16, 1
+        size += (16 - size).clamp(-1, 1)
         pixelate size, sprites: false
       end
     end

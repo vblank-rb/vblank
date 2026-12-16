@@ -152,7 +152,7 @@ class TestVerbsInGameCode < Minitest::Test
     end
   end
 
-  def test_bounce_runs_its_block_at_each_turn
+  def test_a_wall_written_as_two_tests_turns_the_speed_and_runs_its_lines_at_each_turn
     plays_alike(spots: [[2, 11], [10, 11], [18, 11], [26, 11], [31, 11], [1, 41], [5, 41], [9, 41]], passes: 24) do
       screen :bitmap
       x = var :x, 5
@@ -160,7 +160,13 @@ class TestVerbsInGameCode < Minitest::Test
       turns = 0
       game_loop do
         x += dx
-        x.bounce!(dx, 0..30) { turns += 1 }
+        if x <= 0
+          dx = dx.abs
+          turns += 1
+        elsif x >= 30
+          dx = -dx.abs
+          turns += 1
+        end
         clear_screen :black
         fill_rect x, 10, 4, 4, :white
         fill_rect 0, 40, turns * 2, 4, :red
@@ -168,30 +174,18 @@ class TestVerbsInGameCode < Minitest::Test
     end
   end
 
-  # The speed is a plain number that only `bounce!` changes: it is a number the game changes all the
-  # same.
-  def test_bounce_changes_a_plain_speed_that_nothing_else_writes
+  # The speed is a plain number that only the wall tests change: it is a number the game changes
+  # all the same.
+  def test_a_wall_changes_a_plain_speed_that_nothing_else_writes
     plays_alike(spots: [[2, 11], [10, 11], [18, 11], [26, 11], [31, 11]], passes: 24) do
       screen :bitmap
       x = 5
       dx = 3
       game_loop do
         x += dx
-        x.bounce!(dx, 0..30)
+        dx = dx.abs if x <= 0
+        dx = -dx.abs if x >= 30
         clear_screen :black
-        fill_rect x, 10, 4, 4, :white
-      end
-    end
-  end
-
-  # Ruby reads the number before the arguments change it, and `bounce!` changes the number it read.
-  def test_bounce_on_a_number_its_arguments_change_is_refused
-    refused("bounce!", /`bounce!` on a number its own arguments change/, on: :compiled) do
-      screen :bitmap
-      x = var :x, 5
-      dx = var :dx, 3
-      game_loop do
-        x.bounce!((x += dx) && dx, 0..30) { dx += 0 }
         fill_rect x, 10, 4, 4, :white
       end
     end

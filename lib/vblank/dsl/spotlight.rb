@@ -10,7 +10,7 @@ module VBlank
     # ```ruby
     # light = spotlight at: [120, 80], radius: 40, dark: 75
     # light.move_to hero.x + 8, hero.y + 8   # the lantern goes where the hero does
-    # light.radius.approach! 24, 1           # and it shrinks
+    # light.radius -= 1 if light.radius > 24          # and it shrinks
     # light.dark = 0                         # nothing darkened: the light is out
     # ```
     #

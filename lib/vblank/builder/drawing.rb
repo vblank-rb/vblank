@@ -792,7 +792,7 @@ module VBlank
       # ```ruby
       # level = var :level, 0
       # game_loop do
-      #   level.approach! 100, 4   # walk it up over a few frames
+      #   level += (100 - level).clamp(-4, 4)   # walk it up over a few frames
       #   fade :black, level
       # end
       # ```
@@ -899,7 +899,7 @@ module VBlank
       # ```ruby
       # hurt = var :hurt, 0
       # game_loop do
-      #   hurt.approach! 0, 6      # ease it back off
+      #   hurt += (0 - hurt).clamp(-6, 6)   # ease it back off
       #   tint :red, hurt
       # end
       # ```
@@ -932,7 +932,7 @@ module VBlank
       # ```ruby
       # blocks = var :blocks, 1
       # game_loop do
-      #   blocks.approach! 16, 1
+      #   blocks += (16 - blocks).clamp(-1, 1)
       #   pixelate blocks
       # end
       # ```

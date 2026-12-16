@@ -79,7 +79,7 @@ module PixelateAboveRowTests
       background(:bar, tiles: :bar_tiles, map: ROOM.first(4), above_row: ARENA_BAR_ROWS).scroll_to 0, 0 if held
       size = var :size, 1
       game_loop do
-        size.approach! 15, 1 if grows
+        size += (15 - size).clamp(-1, 1) if grows
         pixelate size, sprites: false
       end
     end

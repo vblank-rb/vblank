@@ -53,7 +53,7 @@ class TestSNESCrowdedWorkRAM < Minitest::Test
         total = many[variables - 1] - many[variables / 2]
         # Each `approach!` keeps a number of its own the game never named. A few a pass, in turn.
         many.first(approaches).each_slice(10).with_index do |slice, turn|
-          slice.each { |number| number.approach!(busy, 3) } if pass % (approaches / 10) == turn
+          slice.each { |number| number.store!(number.approach(busy, 3)) } if pass % (approaches / 10) == turn
         end
         fill_rect 0, 0, 64, 8, :black
         draw_rect_at 0, 0, (total & 63) + 1, 8, :green

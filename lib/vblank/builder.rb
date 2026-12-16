@@ -230,7 +230,6 @@ module VBlank
       @boolean_variables = {}   # the variables started with `true` or `false`
       @timer_seq = 0           # counts every/after timers, to name each one's hidden counter var
       @rng_seq = 0             # counts anonymous random draws, to name each one's hidden var
-      @approach_seq = 0        # counts approach calls, to name each one's hidden delta var
       @number_seq = 0          # counts draw_number calls, to name each one's hidden digit vars
       @sprite_seq = 0          # counts sprites, to name each one's hidden position/backing vars
       @images = {}             # image name → [width, height], so a sprite can size itself from its art
@@ -1065,7 +1064,7 @@ module VBlank
     # than wherever the game happened to change its angle or size. Called once, as soon
     # as a background is made affine (see Builder::Tiled#make_background_affine) — not
     # only from `rotate`/`scale` themselves — so the matrix stays live even for a
-    # program that reaches into the angle/scale {Value}s directly (`bg.scale.approach!`)
+    # program that reaches into the angle/scale {Value}s directly (`bg.scale += 0.1`)
     # rather than through those two verbs.
     #
     # Also captures the current scene gate (whatever scene this first `rotate`/`scale`/

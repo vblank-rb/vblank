@@ -48,8 +48,8 @@ class TestPongScoring < Minitest::Test
         ball       = box(bx, by, BALL_SIZE, BALL_SIZE)
         player_pad = box(LEFT_X, ppad, PADDLE_W, PADDLE_H)
         cpu_pad    = box(RIGHT_X, cpad, PADDLE_W, PADDLE_H)
-        bdx.abs! if ball.overlaps?(player_pad)
-        bdx.negate_abs! if ball.overlaps?(cpu_pad)
+        bdx = bdx.abs if ball.overlaps?(player_pad)
+        bdx = -bdx.abs if ball.overlaps?(cpu_pad)
 
         # Off an edge: score and stop, so the count is exactly what happened.
         if bx <= 0

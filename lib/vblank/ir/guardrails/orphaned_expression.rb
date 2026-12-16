@@ -14,15 +14,8 @@ module VBlank
         # > this, move the line into your `VBlank.game` block. If the line is in a file of its
         # > own, load that file with `VBlank.require_game_file`, not `require_relative`.
         #
-        # A word that used to change a variable and now works out a new one (`d.abs` where
-        # `d.abs!` was meant) gets a message of its own:
-        #
-        # > `<word>` works out a new number. Nothing uses that
-        # > number here, so this line does nothing. A word that changes a variable ends in `!`. To
-        # > change the variable, write `<word>!`.
-        #
         # The line does nothing at all, so the game quietly does not do what it reads as doing.
-        # Write the form that changes the variable (`+=`, `|=`, or the word ending in `!`). Inside
+        # Write the form that changes the variable (`+=`, `|=`, or `=` with the new number). Inside
         # the `VBlank.game` block `flags |= 4` changes the game's variable; outside it, Ruby moves
         # the name and the variable stays as it was, so move the line into the block.
         #
@@ -83,8 +76,6 @@ module VBlank
           # site, and there is no node in the tree to point at. Standalone so the message
           # is easy to assert.
           def self.finding(value)
-            return Finding.new(check: NAME, severity: :error, message: changing_message(value), node: value) if value.bang_spelling
-
             message =
               "You worked out a number and then did nothing with it. So the program is " \
               "unchanged and the work is thrown away. `flags | 4` gives you a NEW number and " \
@@ -94,16 +85,6 @@ module VBlank
               "`VBlank.game` block. If the line is in a file of its own, load that file with " \
               "`VBlank.require_game_file`, not `require_relative`."
             Finding.new(check: NAME, severity: :error, message: message, node: value)
-          end
-
-          # One of the words that used to change a variable, written the old way. `d.abs` on a
-          # line of its own changed d once; now it works out a new number and changes nothing,
-          # so the likeliest meaning is the `!` form, and the message says it by name.
-          def self.changing_message(value)
-            bare = value.bang_spelling.delete("!")
-            "`#{bare}` works out a new number. Nothing uses " \
-              "that number here, so this line does nothing. A word that changes a variable ends " \
-              "in `!`. To change the variable, write `#{value.bang_spelling}`."
           end
         end
       end

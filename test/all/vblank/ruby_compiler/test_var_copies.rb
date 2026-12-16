@@ -434,16 +434,16 @@ class TestVarCopies < Minitest::Test
       m = 0
       game_loop do
         n += 1
-        h.clamp!(0, 9)
+        h = h.clamp(0, 9)
         x = h + 10
         before = x
         x = before
-        x.clamp!(0, 12)
+        x = x.clamp(0, 12)
         y = n
-        y.clamp!(0, 2)
+        y = y.clamp(0, 2)
         repeat(3) do |at|
           z = at
-          z.clamp!(0, 1)
+          z = z.clamp(0, 1)
           m += z
         end
         m += (x * 100) + (y * 10)
@@ -530,14 +530,14 @@ class TestVarCopiesInAModule < Minitest::Test
     end
   end
 
-  # A word asked of a field of a pool's thing (`m.x.approach!`) is a place with no `var` line's
+  # A word asked of a field of a pool's thing (`m.x += ...`) is a place with no `var` line's
   # name, so it takes no variable's number and the build goes on.
   def test_a_word_asked_of_a_pool_fields_number_builds
     VBlank.build("FIELD", console: :gba, out: StringIO.new, err: StringIO.new) do
       movers = pool :mover, x: 0.0, capacity: 4
       game_loop do
         movers.spawn(x: 9.0)
-        movers.each { |m| m.x.approach! 10.0, 0.25 }
+        movers.each { |m| m.x += (10.0 - m.x).clamp(-0.25, 0.25) }
         halt
       end
     end

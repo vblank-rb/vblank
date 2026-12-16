@@ -274,8 +274,8 @@ module VBlank
       # ```
       def clamp_to_screen
         width, height = @builder.console.screen_size
-        x.clamp!(-@hit_x, width - @hit_x - @hit_w)
-        y.clamp!(-@hit_y, height - @hit_y - @hit_h)
+        @builder.clamp_variable!(x.name, -@hit_x, width - @hit_x - @hit_w)
+        @builder.clamp_variable!(y.name, -@hit_y, height - @hit_y - @hit_h)
         self
       end
       alias stay_on_screen clamp_to_screen

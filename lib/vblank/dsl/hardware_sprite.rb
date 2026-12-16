@@ -292,8 +292,8 @@ module VBlank
       # ```
       def clamp_to_screen
         width, height = @builder.console.screen_size
-        x.clamp!(-@hit_x, width - @hit_x - @hit_w)
-        y.clamp!(-@hit_y, height - @hit_y - @hit_h)
+        @builder.clamp_variable!(x.name, -@hit_x, width - @hit_x - @hit_w)
+        @builder.clamp_variable!(y.name, -@hit_y, height - @hit_y - @hit_h)
         self
       end
       alias stay_on_screen clamp_to_screen
@@ -424,7 +424,7 @@ module VBlank
       # ```ruby
       # coin.scale 1.6                    # half again as big
       # coin.scale size                   # whatever `size` holds this frame
-      # coin.scale.approach! 1.0, 0.05    # ease it back to its own size
+      # coin.scale = 1.0                      # ease it back to its own size
       # ```
       def scale(size = nil)
         ensure_scalable
@@ -445,8 +445,8 @@ module VBlank
         size
       end
 
-      # The size variable as a handle. It carries a fraction, so `scale.approach! 2.0, 0.1`
-      # and `scale * 2` mean what they read as.
+      # The size variable as a handle. It carries a fraction, so
+      # `scale += (2.0 - scale).clamp(-0.1, 0.1)` and `scale * 2` mean what they read as.
       def scale_value # :nodoc:
         Value.new(@builder, Build.var_ref(@scale_var), name: @scale_var,
                             fraction_bits: Fraction::DEFAULT_BITS)

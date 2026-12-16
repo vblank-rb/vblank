@@ -207,9 +207,9 @@ module VBlank
         end
 
         # Every variable a `negate` statement turns is whole, and so is one the walls turn round
-        # (`speed.flip!` right after its place's step, GuardedSteps::WallPair): kept whole where it is
-        # stored, since the lowerings keep a variable one `negate` writes in four bytes. @whole is
-        # what is whole for any other reason, which is what the proof of the walls asks.
+        # (`speed = -speed` right after its place's step, GuardedSteps::WallPair): kept whole where
+        # it is stored, since the lowerings keep a variable one `negate` writes in four bytes.
+        # @whole is what is whole for any other reason, which is what the proof of the walls asks.
         def whole_beside_flips(whole)
           flips = @guarded_steps.walls_of_all.map { |_step, pair| pair.flip }
           @whole = whole.dup

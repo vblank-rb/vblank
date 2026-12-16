@@ -168,8 +168,8 @@ class TestFractionCollections < Minitest::Test
       game_loop do
         movers.spawn(x: 9.0)
         movers.each do |m|
-          m.x.approach! 10.0, 0.25
-          m.x.clamp! 0.0, 20.0
+          m.x += (10.0 - m.x).clamp(-0.25, 0.25)
+          m.x = m.x.clamp(0.0, 20.0)
           seen = m.x
         end
         halt

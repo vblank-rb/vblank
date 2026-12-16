@@ -30,7 +30,7 @@ module SpriteMoverGames
         wait_vblank
         clear_screen :white
         x += 2 if held(:right)
-        x.clamp! 0, 235
+        x = x.clamp(0, 235)
         blit :heart, :x, :y
         f += 1
         halt if f >= frames
@@ -69,7 +69,7 @@ module SpriteMoverGames
         wait_vblank
         clear_screen :white
         x -= 2 if held(:left)
-        x.clamp!(-2, 237) # same half-off-edge clamp the example uses
+        x = x.clamp(-2, 237) # same half-off-edge clamp the example uses
         blit :heart, :x, :y
         f += 1
         halt if f >= frames

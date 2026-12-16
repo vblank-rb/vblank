@@ -54,8 +54,8 @@ class TestVariableWidths < Minitest::Test
       n = var :n, 1
       summed = var :summed, 0, width: :byte
       game_loop do
-        lowest.flip!
-        other.abs!
+        lowest = -lowest
+        other = other.abs
         if n == 1
           taken -= 1
         end
@@ -128,7 +128,7 @@ class TestVariableWidths < Minitest::Test
       e = var :e, -32_768, width: :half
       game_loop do
         a = -a
-        b.flip!
+        b = -b
         c = -c
         d = -d
         e = -e

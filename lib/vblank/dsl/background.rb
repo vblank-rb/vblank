@@ -902,7 +902,7 @@ module VBlank
       #
       # ```ruby
       # world.scale 2.0
-      # world.scale.approach! 1.0, 0.05    # ease back to the drawn size
+      # world.scale(1.0)                      # ease back to the drawn size
       # ```
       def scale(size = nil)
         affine_vars # ensure the size variable exists even if only read below

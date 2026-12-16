@@ -173,8 +173,8 @@ class TestTintCartridge < Minitest::Test
       game_loop do
         # The same two statements either way, so the loop itself cancels. One walks the
         # level to 0 and back on alternate frames; the other puts it straight back.
-        level.flip!
-        moving ? level += 90 : level.flip!
+        level = -level
+        if moving then level += 90 else level = -level end
         tint :red, level if tinting
       end
     end

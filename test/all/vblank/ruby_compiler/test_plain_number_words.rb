@@ -29,9 +29,9 @@ class TestPlainNumberWords < Minitest::Test
   end
 
   def test_the_refusal_says_how_to_write_it
-    refused("number.flip!", /To fix this/, on: :compiled) do
+    refused("number.store!", /To fix this/, on: :compiled) do
       speed = 2
-      speed.flip!
+      speed.store!(1)
       game_loop { speed += 0 }
     end
   end

@@ -273,10 +273,7 @@ class TestLoopForm < Minitest::Test
         add: ->(_i) { n.increase! 1 },
         sub: ->(_i) { n.decrease! 1 },
         copy: ->(_i) { b.copy_variable! :n, :other },
-        negate: ->(_i) { n.flip! },
-        abs: ->(_i) { n.abs! },
-        clamp: ->(_i) { n.clamp! 0, 9 },
-        approach: ->(_i) { n.approach! 4, 1 },
+        clamp: ->(_i) { b.clamp_variable!(:n, 0, 9) },
         branch: ->(_i) { branch_on(n > 2, -> { n.store! 1 }, -> { n.store! 8 }) },
         multiply: ->(_i) { n.store!(other * 3) },
         divide_by_a_fixed_number: ->(_i) { n.store!(other / 3) },
@@ -341,10 +338,7 @@ class TestLoopForm < Minitest::Test
         add: ->(_i) { n.increase! 1 },
         sub: ->(_i) { n.decrease! 1 },
         copy: ->(_i) { b.copy_variable! :n, :other },
-        negate: ->(_i) { n.flip! },
-        abs: ->(_i) { n.abs! },
-        clamp: ->(_i) { n.clamp! 0, 9 },
-        approach: ->(_i) { n.approach! 4, 1 },
+        clamp: ->(_i) { b.clamp_variable!(:n, 0, 9) },
         branch: ->(_i) { branch_on(n > 2, -> { n.store! 1 }, -> { n.store! 8 }) },
         arithmetic: ->(i) { n.store!(((other * 3) + (n * 5) - (n * other)) ^ (i << 2)) },
         bits: ->(i) { n.store!(~other & ((i | 3) >> 1)) },
@@ -381,7 +375,7 @@ class TestLoopForm < Minitest::Test
   end
 
   private def step_sweep_bodies
-    %i[set add sub copy negate abs clamp approach branch arithmetic bits negative divides
+    %i[set add sub copy clamp branch arithmetic bits negative divides
        list_read list_write table_read jumps draw_rect_at]
   end
 

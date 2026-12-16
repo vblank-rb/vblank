@@ -23,12 +23,12 @@ class TestBuilderIR < Minitest::Test
       x.increase! 3        # a plain number: 8
       x.decrease! y        # another variable: -2
       z.store! x           # -2
-      z.flip!              # 2
+      z = -z # 2
       w = var :w, 0
       w.store! z
-      w.abs!               # 2
-      z.negate_abs!        # -2
-      x.clamp! 0, 100      # -2 is below 0: 0
+      w = w.abs # 2
+      z = -z.abs # -2
+      x = x.clamp(0, 100)      # -2 is below 0: 0
     })
 
     assert_equal 0, played[:x]
@@ -42,9 +42,9 @@ class TestBuilderIR < Minitest::Test
       low = var :low, -5
       high = var :high, 150
       inside = var :inside, 40
-      low.clamp! 0, 100
-      high.clamp! 0, 100
-      inside.clamp! 0, 100
+      low = low.clamp(0, 100)
+      high = high.clamp(0, 100)
+      inside = inside.clamp(0, 100)
     })
 
     assert_equal [0, 100, 40], [played[:low], played[:high], played[:inside]]
@@ -54,7 +54,7 @@ class TestBuilderIR < Minitest::Test
     got = tree do
       x = var :x, 10
       x += 100         # 110
-      x.clamp! 0, 20   # -> 20
+      x = x.clamp(0, 20)   # -> 20
     end
     assert_equal 20, game_player.run(got)[:x]
   end

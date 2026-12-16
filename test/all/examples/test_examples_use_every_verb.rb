@@ -8,7 +8,7 @@ require "prism"
 # calls is a verb a day's testing never builds. Each verb is held to a call in one.
 #
 # A call is what Ruby's own parser (Prism) reads as one, on any receiver: `fade :black, 50`,
-# `build.fade`, `ball_dx.flip!`. A word in a comment or a string, a symbol (`plays: :noise`), a
+# `build.fade`, `ball_dx.store!(1)`. A word in a comment or a string, a symbol (`plays: :noise`), a
 # keyword (`after: :eighth`) and a local variable of the same name (`|part|`) are not calls, so
 # none of them counts.
 class TestExamplesUseEveryVerb < Minitest::Test
@@ -67,7 +67,7 @@ class TestExamplesUseEveryVerb < Minitest::Test
   def test_a_call_counts_on_any_receiver
     assert_includes called_names("fade :black, 50"), :fade
     assert_includes called_names("build.fade :black, 50"), :fade
-    assert_includes called_names("ball_dx.flip!"), :flip!
+    assert_includes called_names("ball_dx.store!(1)"), :store!
     assert_includes called_names("if lives <= 0\n  start_over :play\nend"), :start_over
   end
 

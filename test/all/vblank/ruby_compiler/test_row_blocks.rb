@@ -21,11 +21,14 @@ class RowCamera
   end
 
   def follow
-    [[@x, @spot[0] - 10, 0], [@y, @spot[1] - 6, 1]].each do |view, wanted, axis|
-      room_to_go = ((wanted < view) && (view > @least[axis])) || ((wanted > view) && (view < @most[axis]))
-      view.approach!(wanted, 4) if room_to_go
-      view.clamp!(@least[axis], @most[axis])
-    end
+    @x = steered(@x, @spot[0] - 10, 0)
+    @y = steered(@y, @spot[1] - 6, 1)
+  end
+
+  def steered(view, wanted, axis)
+    room_to_go = ((wanted < view) && (view > @least[axis])) || ((wanted > view) && (view < @most[axis]))
+    view += (wanted - view).clamp(-4, 4) if room_to_go
+    view.clamp(@least[axis], @most[axis])
   end
 end
 

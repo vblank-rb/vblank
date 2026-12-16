@@ -91,7 +91,7 @@ module LayerTransparencyGames
       layer(:glass, transparency: amount ? instance_exec(clear, &amount) : clear) do
         background :pane, tiles: :frontset, map: Array.new(20) { "#" * 20 }
       end
-      game_loop { clear.approach! 0, 10 }
+      game_loop { clear += (0 - clear).clamp(-10, 10) }
     end
   end
 
@@ -172,7 +172,7 @@ module LayerTransparencyGames
       tick = var :tick, 0
       game_loop do
         tick += 1
-        clear.approach! 0, 2
+        clear += (0 - clear).clamp(-2, 2)
         fade :black, 0 if lifting && tick > FLASH_AT
       end
     end

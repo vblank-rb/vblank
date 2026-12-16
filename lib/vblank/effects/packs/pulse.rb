@@ -39,7 +39,7 @@ module VBlank
       # drops. It is the oldest trick there is for making a still picture feel alive.
       #
       # This is a pack, so every line below is written in public DSL verbs — `var`,
-      # `once_a_frame`, `.approach!`, `if` — the same ones a game is written in. It knows
+      # `once_a_frame`, `+=`, `if` — the same ones a game is written in. It knows
       # nothing about matrices or video memory. What makes it possible at all is
       # `sprite.scale`, which is a hardware feature and lives in the library proper; the
       # rhythm on top of it is not, so it lives here. That split is the whole rule (see
@@ -172,9 +172,9 @@ module VBlank
               tick += 1
               tick = 0 if tick >= half * 2
               if tick < half
-                sprite.scale.approach! top, step
+                sprite.scale += (top - sprite.scale).clamp(-step, step)
               else
-                sprite.scale.approach! bottom, step
+                sprite.scale += (bottom - sprite.scale).clamp(-step, step)
               end
             end
 
