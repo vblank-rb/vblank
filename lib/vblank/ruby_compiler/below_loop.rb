@@ -17,8 +17,10 @@ module VBlank
       # The verbs that may be written below the loop.
       DECLARATIONS = %i[func scene].freeze
 
-      # The folders whose lines are no game's: VBlank's own, Ruby's library, the installed gems, and Ruby's insides.
-      NOT_THE_GAMES = Regexp.union(VBlank::LIBRARY_FOLDER, Source::RUBY_LIBRARY,
+      # The folders whose lines are no game's: VBlank's own, Ruby's library, the emulator gems, the
+      # installed gems, and Ruby's insides. Ruby runs a finalizer between two lines of the build, so
+      # its lines must not count as the game's.
+      NOT_THE_GAMES = Regexp.union(VBlank::LIBRARY_FOLDER, Source::RUBY_LIBRARY, *VBlank::EMULATOR_LIBRARIES,
                                    *Gem.path.map { |folder| "#{folder}/" }, "<internal:").then { |folders| /\A(?:#{folders})/ }.freeze
 
       # The line watch met a line below the loop that may not run there, its place ("game.rb:12") the message. An

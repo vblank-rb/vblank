@@ -306,7 +306,7 @@ module VBlank
     # Is +path+ a file of the game's own that the compiler reads: not VBlank's, not Ruby's or a
     # gem's?
     def game_code_path?(path)
-      !path.start_with?(VBlank::LIBRARY_FOLDER, Source::RUBY_LIBRARY) && !path.include?("/gems/")
+      !path.start_with?(VBlank::LIBRARY_FOLDER, Source::RUBY_LIBRARY, *VBlank::EMULATOR_LIBRARIES) && !path.include?("/gems/")
     end
 
     # Runs the block, the build of +block+, a game's block, while no other thread of this Ractor builds a game on the

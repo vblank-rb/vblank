@@ -241,7 +241,7 @@ module VBlank
       def self.game_line(line) = "#{File.basename(line.path)}:#{line.lineno}"
 
       # The folders of Ruby's own files and of gems, whose lines are not the game's.
-      NOT_GAME_FOLDERS = Ractor.make_shareable([RbConfig::CONFIG["rubylibdir"], *Gem.path].map(&:dup))
+      NOT_GAME_FOLDERS = Ractor.make_shareable([RbConfig::CONFIG["rubylibdir"], *VBlank::EMULATOR_LIBRARIES, *Gem.path].map(&:dup))
 
       # Is +line+ in a file of the game's, not one of Ruby's own or of a gem?
       def self.game_file?(line) = NOT_GAME_FOLDERS.none? { |folder| line.path.start_with?(folder) }

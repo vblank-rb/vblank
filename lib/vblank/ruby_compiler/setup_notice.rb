@@ -17,8 +17,9 @@ module VBlank
     module SetupNotice
       SECONDS = 10
 
-      # The folders whose frames are no game's: VBlank's own library, Ruby's library and the installed gems.
-      LIBRARY_FOLDERS = Ractor.make_shareable([File.expand_path("..", __dir__), Source::RUBY_LIBRARY, Gem.dir])
+      # The folders whose frames are no game's: VBlank's own library, Ruby's library, the emulator
+      # gems and the installed gems.
+      LIBRARY_FOLDERS = Ractor.make_shareable([File.expand_path("..", __dir__), Source::RUBY_LIBRARY, *VBlank::EMULATOR_LIBRARIES, Gem.dir])
 
       module_function
 

@@ -267,3 +267,26 @@ class BelowLooper
     game.game_loop(&body)
   end
 end
+
+# Ruby runs the finalizer of a collected object between two lines of whatever is running, and a
+# played cartridge's finalizer runs the emulator gem's own Ruby (`Probe#closed?`). Those lines are
+# no game's, so the watches the compiler holds while setup runs must not count them: a line watch
+# that did raised `Reached` inside the finalizer, where Ruby swallowed it as "Exception in
+# finalizer".
+class TestLibraryLinesAreNotTheGames < Minitest::Test
+  EMULATOR_LINES = %w[ruby-gba-emulator ruby-snes-emulator ruby-genesis-emulator ruby-ps1-emulator ruby-dos-emulator].map do |gem|
+    VBlank.root.join(gem, "lib", "#{gem.tr('-', '_')}.rb").to_s
+  end.freeze
+
+  def test_the_loop_watch_leaves_an_emulator_gems_lines_alone
+    EMULATOR_LINES.each do |path|
+      assert VBlank::RubyCompiler::BelowLoop::NOT_THE_GAMES.match?(path), "#{path} is counted as the game's"
+    end
+  end
+
+  def test_the_once_watch_leaves_an_emulator_gems_lines_alone
+    EMULATOR_LINES.each do |path|
+      assert(VBlank::RubyCompiler::SetupWatch::NOT_THE_GAMES.any? { |folder| path.start_with?(folder) }, "#{path} is counted as the game's")
+    end
+  end
+end
