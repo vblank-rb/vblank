@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "effect_strikes_heard"
 
 # A sound effect on the sound driver's timer, struck inside the frame on the Genesis
 # (Runtime::Wakes). Its notes are as far apart in time as their ticks, not rounded to the frames
@@ -13,6 +14,8 @@ require "test_helper"
 # one before it left, in frames from power-on: the frame whose sound holds it, and how far through
 # that frame's sample pairs it is.
 class TestGenesisEffectStrikesInFrame < Minitest::Test
+  include EffectStrikesHeard
+
   Score = VBlank::Audio::Score
   Part = Score::Part
   Note = Score::Note
@@ -38,12 +41,7 @@ class TestGenesisEffectStrikesInFrame < Minitest::Test
   # the second pass, so the sound processor holds the FM chip. With +lead_in+ a first note comes two
   # notes' time before the rest, to be left out of what is measured. The sound driver wakes twice as
   # often as the effect ticks, or 479 times a second where that is more than a frame can play
-  # (+driver_wakes+). The most whole wakes a second of the sound driver that keep a frame to eight
-  # wakes (Guardrails::Checks::EffectTimerTooFast).
-  MOST_WAKES = 479
-
-  private def driver_wakes(rate) = [2 * rate, MOST_WAKES].min
-
+  # (EffectStrikesHeard#driver_wakes).
   private def game_code(rate:, apart:, lasting:, notes: NOTES, work: 0, recording: false, plays: nil, played_on: PLAYED_ON, work_on: nil,
                         lead_in: false)
     first = lead_in ? apart * 2 : 0
@@ -51,7 +49,7 @@ class TestGenesisEffectStrikesInFrame < Minitest::Test
     struck.unshift(Note.new(at: 0, key: :E5, length: lasting)) if lead_in
     effect = Score.new(tempo: rate, ticks_per_beat: 60, length: first + (notes * apart), plays_once: true,
                        parts: [Part.new(plays: plays, notes: struck)])
-    wakes = driver_wakes(rate)
+    wakes = driver_wakes(:genesis, rate)
     proc do
       enable_sound
       sound_driver interrupts_per_second: wakes
@@ -202,5 +200,55 @@ class TestGenesisEffectStrikesInFrame < Minitest::Test
 
   def test_a_fade_stepped_before_its_note_is_struck_waits_for_the_strike
     assert_unchanged_until_struck(decay: 1)
+  end
+
+  # ### What is heard over an effect on the sound driver's timer
+  #
+  # The driver writes the voice of an effect's note on every tick of the effect (a low note on each
+  # tick, here: EffectStrikesHeard), as a sound driver does, and the interpreter's sound program
+  # says so: the game's own sound on that voice is rewritten by the effect's next tick. It is not
+  # held to the frame's end, as it was when the effect's notes were struck by a list ahead of the
+  # game's pass and the game's sound dropped what it overtook. The cartridge plays what the
+  # interpreter's log says, and the beep and the wave are heard for no more than a tick of the
+  # effect.
+
+  # How long after the game's +sound+ the effect writes the voice again on the interpreter, in the
+  # effect's ticks (`RATE` a second): at most one.
+  private def effect_writes_the_voice_again_within_a_tick(sound)
+    program = game_sound_program(:genesis, sound)
+    timed = Reference.new.run(program, frames: FRAMES).timed_audio
+    own = timed.find { |heard| heard.wake.nil? && %i[beep wave].include?(heard.entry.first) }
+    refute_nil own, "the game's #{sound} in the interpreter's log"
+    voice = timed.select { |heard| heard.wake && heard.entry.first == :voice && heard.moment > own.moment }.first
+    refute_nil voice, "the effect's next note on the voice"
+    voice.moment - own.moment
+  end
+
+  def test_the_games_beep_over_an_effect_is_rewritten_by_the_effects_next_tick
+    tick = Rational(VBlank::Console::GENESIS.cycles_a_second, RATE)
+    assert_operator effect_writes_the_voice_again_within_a_tick(:beep), :<=, tick
+
+    heard = game_sound_heard(console: :genesis, on_timer: true, sound: :beep)
+    refute heard.held_to_frame_end, "the beep held to the frame's end, though the effect writes the voice on every tick"
+  end
+
+  def test_the_games_wave_over_an_effect_is_rewritten_by_the_effects_next_tick
+    tick = Rational(VBlank::Console::GENESIS.cycles_a_second, RATE)
+    assert_operator effect_writes_the_voice_again_within_a_tick(:wave), :<=, tick
+
+    heard = game_sound_heard(console: :genesis, on_timer: true, sound: :wave)
+    refute heard.held_to_frame_end, "the wave held to the frame's end, though the effect writes the voice on every tick"
+  end
+
+  # The effect lets its voice go and the tune's note is not played late: the voice is heard again
+  # from the tune's next note, a tick on (60 a second here), so the silence is no longer than a
+  # tick: some 888 samples of the chip's 53,267 a second. It was a fifth over the run on the frame's
+  # start when a list struck the release.
+  TUNE_TICK_SAMPLES = 889
+
+  def test_the_tune_takes_the_voice_back_from_its_next_note_after_the_effect_lets_go
+    silence = longest_run_after_release(console: :genesis, on_timer: true)
+
+    assert_operator silence, :<=, TUNE_TICK_SAMPLES, "the tune silent for samples after the effect let its voice go"
   end
 end
