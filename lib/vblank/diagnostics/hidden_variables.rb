@@ -28,6 +28,8 @@ module VBlank
                      "Unneeded if the place and the size are numbers or variables."],
         cell_block_pick: ["keeps the number that picks the tile of each cell in the block.", nil],
         cell_block_place: ["keeps the tile of the map that each cell gets back.", nil],
+        drawn_place: ["keeps the place a drawn thing is shown at, as a fraction, where the Array keeps whole numbers and fractions.", nil],
+        drawn_place_number: ["keeps the place a drawn thing is shown at, as the number the game gave it.", nil],
         number_source: ["keeps the number draw_number shows. Every such line of the routine uses this one.", nil],
         number_digit: ["keeps the digit draw_number draws. Every such line of the routine uses this one.", nil],
         number_started: ["keeps whether draw_number drew a digit. Every such line of the routine uses this one.", nil],
