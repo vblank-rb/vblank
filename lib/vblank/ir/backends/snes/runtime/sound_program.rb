@@ -363,7 +363,6 @@ module VBlank
             WORK = 0x1C
             READ_AT = 0x1E
             ROW = 0x20
-            LOG_WHAT = 0x22
             LOG_ROW = 0x23
             LOG_LEVEL = 0x24
             SCRIPT_READ = 0x25 # Where an effect's step is read next, as an index from SCRIPT_AT
@@ -8157,17 +8156,9 @@ module VBlank
 
               spc.instance_eval do
                 label "player_log"
-                mov direct(LOG_WHAT), :a
                 mov direct(LOG_ROW), :y
-                mov :y, imm(0)
-                mov :a, direct(WAKES)
-                mov direct_ind_y(LOG_PLACE), :a
-                inc :y
-                mov :a, direct(WAKES + 1)
-                mov direct_ind_y(LOG_PLACE), :a
-                inc :y
-                mov :a, direct(LOG_WHAT)
-                mov direct_ind_y(LOG_PLACE), :a
+                mov :y, imm(2)
+                mov direct_ind_y(LOG_PLACE), :a # what, where the entry keeps it: A is not set aside and read back
                 inc :y
                 mov :a, direct(LOG_ROW)
                 mov direct_ind_y(LOG_PLACE), :a
@@ -8176,6 +8167,12 @@ module VBlank
                 mov direct_ind_y(LOG_PLACE), :a
                 inc :y
                 mov :a, direct(LOG_WHO)
+                mov direct_ind_y(LOG_PLACE), :a
+                mov :y, imm(0)
+                mov :a, direct(WAKES)
+                mov direct_ind_y(LOG_PLACE), :a
+                inc :y
+                mov :a, direct(WAKES + 1)
                 mov direct_ind_y(LOG_PLACE), :a
                 SoundProgram.emit_log_moved(self, "player_log")
                 ret

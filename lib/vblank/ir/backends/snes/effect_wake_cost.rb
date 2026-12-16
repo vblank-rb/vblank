@@ -278,7 +278,7 @@ module VBlank
           LANE_STEP_WALKED = 92      # A step with a recorded event played in the walk
           LANE_EVENT_WALKED = 222    # ...each recorded event's entry logged there
           LANE_FINISH = 39           # Each effect's end in the walk, its lanes looked through, or found to be none
-          LANE_RELEASED = 148        # ...each lane whose place was given back, logged
+          LANE_RELEASED = 141        # ...each lane whose place was given back, logged
           # In a game that sets the music volume, a song's lanes play at it (SoundProgram, "Recorded parts",
           # relevel_lanes): at a wake that moves the level, each lane's note due is made ready at the new level
           # before any is keyed, and each place holding a note is noted to be told it once the lanes are keyed
