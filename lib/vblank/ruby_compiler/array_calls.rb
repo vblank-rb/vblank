@@ -643,6 +643,7 @@ module VBlank
         return nil if array.all?(nil)
         return walked_record(node, array, at) if record_array?(array) && !changing_array_room(array, node)
         return objects_kept(node, array).read(at) if objects?(array)
+        return read_handle_item(node, array, at, :each) if handles?(array) && !changing_array_room(array, node)
 
         array_to_read(node, array, "walked as the game plays because it is long or because the game decides where the walk ends").read(at)
       end

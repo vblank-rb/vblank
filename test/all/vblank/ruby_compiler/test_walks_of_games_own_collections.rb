@@ -50,6 +50,24 @@ class TestWalksOfGamesOwnCollections < Minitest::Test
     end
   end
 
+  # More sprites than a walk is written out for are read where the walk is, each at its place.
+  def test_each_with_index_over_many_sprites_moves_each_one
+    agrees("each_with_index over eighty sprites", reads: %i[t last_y], passes: 3, on: COMPILER) do
+      image(:dot, "#" => :red) { Array.new(8, "########").join("\n") }
+      things = Array.new(80) { |i| sprite :dot, at: [8 + ((i % 16) * 16), 8 + ((i / 16) * 20)] }
+      t = 0
+      last_y = 0
+      game_loop do
+        t += 1
+        things.each_with_index do |thing, i|
+          thing.x = 8 + ((i % 16) * 16) + (t & 7)
+          thing.y = 8 + ((i / 16) * 20)
+          last_y = thing.y
+        end
+      end
+    end
+  end
+
   def test_each_of_the_three_ways_to_write_each
     agrees("each", reads: %i[a b c], passes: 2, on: COMPILER) do
       a = b = c = 0
