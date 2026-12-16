@@ -395,7 +395,7 @@ module VBlank
               asm.ret
 
               emit_dark_tick(asm, memory) if dark?(memory)
-              emit_timer_tick(asm, memory) if dark?(memory) && (Clips.any?(memory) || Strikes.any?(memory))
+              emit_timer_tick(asm, memory) if dark?(memory) && timer_after_dark(memory)
               emit_increment(asm)
               emit_buttons(asm, memory)
               emit_stopping(asm, memory)
@@ -626,7 +626,7 @@ module VBlank
               asm.load_high(:a, h::IF)
               asm.and_a(~h::INT_TIMER & 0xFF)
               asm.load_high(h::IF, :a)
-              if clips || Strikes.any?(memory)
+              if timer_after_dark(memory)
                 asm.load(:a, DARK_OVER)
                 asm.load([memory[DARK_IN_MEMORY]], :a)
               end
@@ -638,8 +638,18 @@ module VBlank
               asm.ei
             end
 
-            # The timer's interrupt in a game that both counts the frames its screen is off for and plays a
-            # recording: a tick of the count until the first frame, a sample of the clip after it.
+            # Who has the timer's interrupt once the screen is on, or nil for nobody: a recording
+            # its samples, the strikes their alarm, a sound driver's timer its wakes.
+            def timer_after_dark(memory)
+              return "rt_clip_tick" if Clips.any?(memory)
+              return "rt_strikes_alarm" if Strikes.any?(memory)
+
+              "rt_timer_alarm" if DriverTimer.any?(memory)
+            end
+
+            # The timer's interrupt in a game that counts the frames its screen is off for and has
+            # another use for the timer (#timer_after_dark): a tick of the count until the first
+            # frame, that use's after it.
             # Before work memory is cleared the place it asks holds the nought the count started with
             # (#emit_dark_start), and clearing it writes nought again.
             def emit_timer_tick(asm, memory)
@@ -652,7 +662,7 @@ module VBlank
               asm.jump("rt_dark_tick")
               asm.label("rt_timer_tick_sample")
               asm.pop(:af)
-              asm.jump(Clips.any?(memory) ? "rt_clip_tick" : "rt_strikes_alarm")
+              asm.jump(timer_after_dark(memory))
             end
 
             # ...and once the first frame boundary has come, the frames it was off for added to the

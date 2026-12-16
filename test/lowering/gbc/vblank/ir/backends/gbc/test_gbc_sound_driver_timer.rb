@@ -104,7 +104,8 @@ class TestGBCSoundDriverTimer < Minitest::Test
         changes.concat(core.take_changes)
         core.global_time
       end
-      started = changes.find { |change| change[:address] == TAC && change[:now].anybits?(0x04) }
+      # The last start: a game counting the frames its screen is off for has the timer before.
+      started = changes.reverse.find { |change| change[:address] == TAC && change[:now].anybits?(0x04) }
       scale = cycles_a_dot(clocks)
       keys = sounding_key_ons(changes).select { |change| change[:cycle] > started[:cycle] }
       keys.map { |change| VBlank::Console::COLOR.cycles_a_frame + ((change[:cycle] - started[:cycle]) / scale) }
@@ -554,6 +555,46 @@ class TestGBCSoundDriverTimer < Minitest::Test
 
   def test_requests_played_where_they_are_asked_and_a_tune_held
     VBlank::IR::Backends::GBC::CheckedRun.new.run(program_of(&this_frame_game), frames: 90)
+  end
+
+  # A game that reads how long the console has been on has its timer count the frames the screen is
+  # off for, and hand it to the sound program as the screen comes on. +turns+ of work while setting
+  # up make those frames several.
+  private def power_on_game(turns)
+    chime = Game.chime
+    proc do
+      enable_sound
+      sound_driver interrupts_per_second: SoundMomentsGame::WAKES
+      sfx = sound_effects :sfx, { chime: chime }
+      busy = var(:busy, 0)
+      repeat(turns) { busy += 1 }
+      count = var(:count, 0)
+      first = var(:first, 0)
+      game_loop do
+        first.store! frames_since_power_on if count == 0
+        sfx.play :chime if count & 31 == 12
+        count.store! count + 1
+        wait_vblank
+      end
+    end
+  end
+
+  SETTING_UP_TURNS = 20_000
+
+  def test_a_game_reading_the_frames_since_power_on_plays_on_the_timer
+    cartridge = VBlank.build("POWER", console: :gbc, out: nil, err: nil, &power_on_game(SETTING_UP_TURNS))
+    reader = VBlank::Diagnostics::Verifier.new(cartridge, frames: 120)
+    first = reader.var(:first)
+    passes = reader.var(:count)
+
+    assert_operator first, :>=, 3, "setting up took frames, and they are counted"
+    assert_operator passes, :>=, 120 - first - 10, "a pass a frame once the screen is on"
+  ensure
+    reader&.close
+  end
+
+  def test_notes_are_keyed_on_their_wakes_in_a_game_reading_the_frames_since_power_on
+    assert_notes_keyed_on_their_wakes(program_of(&power_on_game(0)), 200, at_least: 10)
   end
 
   def test_a_second_song_taken_up_from_the_list

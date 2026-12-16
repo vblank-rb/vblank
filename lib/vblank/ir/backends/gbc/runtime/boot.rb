@@ -43,8 +43,8 @@ module VBlank
               vectors.jump("rt_hblank_interrupt") # 0x48: the display's, raised as a line ends
               [0x50, 0x58, 0x60].each do |at|
                 vectors.bytes_of(Array.new(at - vectors.here, 0x00))
+                next vectors.jump("rt_timer_tick") if (clips || strikes || timer) && dark && at == Console::GBCHardware::TIMER_VECTOR
                 next vectors.jump("rt_timer_alarm") if timer && at == Console::GBCHardware::TIMER_VECTOR
-                next vectors.jump("rt_timer_tick") if (clips || strikes) && dark && at == Console::GBCHardware::TIMER_VECTOR
                 next vectors.jump("rt_clip_tick") if clips && at == Console::GBCHardware::TIMER_VECTOR
                 next vectors.jump("rt_strikes_alarm") if strikes && at == Console::GBCHardware::TIMER_VECTOR
                 next vectors.jump("rt_dark_tick") if dark && at == Console::GBCHardware::TIMER_VECTOR

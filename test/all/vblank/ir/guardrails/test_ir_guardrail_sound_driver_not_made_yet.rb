@@ -55,8 +55,7 @@ class TestSoundDriverNotMadeYetGuardrail < Minitest::Test
   end
 
   # The Game Boy Color's build plays the timer's wakes, effects keyed on a tick, ticks that silent
-  # music stops and the cap on effects at once. Its one timer also plays recordings and counts the
-  # frames before the screen is on.
+  # music stops and the cap on effects at once. Its one timer also plays recordings.
   def test_gbc_makes_the_timer_and_not_beside_what_else_takes_its_timer
     assert_empty Check.new.detect(game(:gbc))
     assert_empty Check.new.detect(game(:gbc, starts_on_tick: true))
