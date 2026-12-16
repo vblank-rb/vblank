@@ -915,8 +915,8 @@ module VBlank
       def map_worked_out(node, receiver, block)
         undo = @builder.undo_mark
         recorded = @builder.statement_mark
-        items = receiver.each_index.map do |at|
-          given = walked_item(node, receiver, at)
+        items = Array.new(receiver.size) do |at|
+          given = receiver.instance_of?(Range) ? receiver.begin + at : walked_item(node, receiver, at)
           item = in_scope(block_locals(block, [given])) { block.body && value(block.body) }
           refuse_array_item!(node, item, distinct: true, making: "`map`")
           taken(item)

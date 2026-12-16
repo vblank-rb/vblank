@@ -111,11 +111,11 @@ class TestRubyUnpackingPace < Minitest::Test
             stage[op] = op & 1
           end
           repeat(samples) do |at|
-            total.write_value(0)
+            total = 0
             repeat(operators) do |op|
               phase[op] = (phase[op] + (step[op] * stage[op])) & 0xFFFF
               loss[op] = (loss[op] + 1) & 0xFF
-              total.write_value(total + ((sine[phase[op] >> 8] * (256 - loss[op])) >> 8))
+              total += ((sine[phase[op] >> 8] * (256 - loss[op])) >> 8)
             end
             pack[:samples][at] = total >> 6
             reader.count_written 1
