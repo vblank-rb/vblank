@@ -312,6 +312,26 @@ class TestVarCopies < Minitest::Test
     refused("a field", /where `part\.@x` holds the same/, on: :compiled) { h = var(:hp, 5); part = VarCopyPart.new; part.x = h; game_loop { h += 1 } }
   end
 
+  # With several variables changed in the loop, the one with another name is the one refused,
+  # whichever place it sits in and whatever order the variables were made in.
+  def test_the_variable_with_another_name_is_refused_among_variables_with_none
+    refused("the second of three", /where `s\[0\]` holds the same/, on: :compiled) do
+      a = var(:ax, 1)
+      b = var(:bx, 2)
+      c = var(:cx, 3)
+      s = [b]
+      game_loop { a += 1; b += 1; c += 1 }
+    end
+    refused("the last of three", /where `part\.@x` holds the same/, on: :compiled) do
+      a = var(:ax, 1)
+      b = var(:bx, 2)
+      c = var(:cx, 3)
+      part = VarCopyPart.new
+      part.x = c
+      game_loop { a += 1; b += 1; c += 1 }
+    end
+  end
+
   # A local of the pass copies the number, is given another, and then the variable's own name is
   # given that number: the local no longer holds the variable's number, so nothing is kept
   # under two names.

@@ -89,9 +89,10 @@ module VBlank
 
       # Refuses a `var` line's number that is assigned through one name and kept under another.
       def refuse_two_names!(places)
+        other_place = places.other_place_finder
         @assigned.each do |variable, (key, written, place)|
           _, other = @names[variable].find { |each_key, _| each_key != key }
-          other ||= places.other_place_holding(variable, key)
+          other ||= other_place.call(variable, key)
           next if other.nil?
 
           given_to = other.start_with?("@draw_orders") ? "the `by:` of `draw_in_order`" : "`#{other}`"

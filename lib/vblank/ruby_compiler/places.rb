@@ -2037,7 +2037,7 @@ module VBlank
         holds = ->(value) { value.is_a?(DSL::Value) && value.handle? && value.name == variable }
         places = objects_by_local_name.select { |_name, held| held.any?(&holds) }.keys.map(&:to_s)
         places.concat(builder_fields_holding(&holds).map(&:to_s))
-        reached = reach_uncached([*root_objects, *builder_parts.map { |name, part| [part, [:self, name]] }, *@made.map { |object, path| [object, path] }])
+        reached = reach_everything
         reached.each do |object, found|
           each_part(object, found.held) { |step, part| places << written_place([*reached_path(reached, object), step]) if holds.call(part) }
         end
@@ -2054,6 +2054,9 @@ module VBlank
 
       # A place setup's locals reach, other than the local +key+, that holds the `var` line's number +variable+, as a
       # message names it, or nil.
+      #
+      # Where a block is given, it gives the objects setup reaches, so a caller asking for many
+      # variables makes the walk once (#other_place_finder).
       def other_place_holding(variable, key)
         holds = ->(value) { value.is_a?(DSL::Value) && value.handle? && value.name == variable }
         local = objects_by_local_name.find { |name, held| name != key.name && held.any?(&holds) }&.first
@@ -2062,13 +2065,25 @@ module VBlank
         field = builder_fields_holding(&holds).first
         return field.to_s if field
 
-        reached = reach_uncached([*root_objects, *builder_parts.map { |name, part| [part, [:self, name]] }, *@made.map { |object, path| [object, path] }])
+        reached = block_given? ? yield : reach_everything
         reached.each do |object, found|
           each_part(object, found.held) do |step, part|
             return written_place([*reached_path(reached, object), step]) if holds.call(part) && !(object.is_a?(Proc) && step == key.name)
           end
         end
         nil
+      end
+
+      # Every object setup's locals reach, found afresh.
+      def reach_everything
+        reach_uncached([*root_objects, *builder_parts.map { |name, part| [part, [:self, name]] }, *@made.map { |object, path| [object, path] }])
+      end
+
+      # What #other_place_holding is for many variables in a row: one search of what setup reaches,
+      # made when the first needs it and read by the rest. Valid while setup makes nothing more.
+      def other_place_finder
+        reached = nil
+        ->(variable, key) { other_place_holding(variable, key) { reached ||= reach_everything } }
       end
 
       # The game read +array+ by the name of a constant, which holds it for as long as the game runs.
