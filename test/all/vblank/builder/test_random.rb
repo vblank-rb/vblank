@@ -196,6 +196,29 @@ class TestRandom < Minitest::Test
     assert_equal rolled.walk.count, drawn.walk.count, "a copy of the draw is left out"
   end
 
+  # A timer's handler runs between any two lines of the game. It would see x holding the stream's
+  # bits, then their absolute value, before the draw is done, so the draw goes into a variable of
+  # its own and x is set in one store.
+  def test_rand_is_drawn_apart_where_a_timer_handler_reads_the_variable
+    draws_into_copy = lambda do |handler_reads|
+      builder = VBlank::Builder.new
+      builder.instance_eval do
+        screen :bitmap
+        x = var :x, 0
+        seen = var :seen, 0
+        beat = timer :beat, per_second: 60
+        beat.on_tick { seen.store!(x) } if handler_reads
+        game_loop { x.store!(rand(0..3)) }
+      end
+      builder.finalize_program
+      builder.program.walk.any? do |node|
+        node.kind == :set && node.var == :x && node.value.kind == :var_ref && node.value.name.to_s.start_with?("__rand_")
+      end
+    end
+    assert draws_into_copy.call(true), "a handler reads x, so x is set in one store"
+    refute draws_into_copy.call(false), "nothing else reads x, so the draw goes into it"
+  end
+
   def test_rand_composes_inside_an_expression
     # rand(0..0) always draws 0, so the sum is a fixed, checkable number — this
     # exercises the whole draw pipeline feeding an expression, deterministically.

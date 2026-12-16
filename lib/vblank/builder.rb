@@ -1885,8 +1885,13 @@ module VBlank
       draws = @variables.select { |name| name.to_s.start_with?("__rand_") }
       return if draws.empty?
 
+      # A timer's handler or a bend runs between any two lines: it must not see a half-drawn number.
+      outside = IR::UnneededCopies.names_outside_main_flow(@program)
+      return if outside.nil?
+
       gone = IR::UnneededCopies.draw_into_copies!(@program, draws) do |to|
-        (@kept_widths[to].nil? || @kept_widths[to] == :word) && !@fraction_vars.include?(to)
+        (@kept_widths[to].nil? || @kept_widths[to] == :word) && !@fraction_vars.include?(to) &&
+          !outside.include?(to)
       end
       forget_dropped_variables(gone)
     end
