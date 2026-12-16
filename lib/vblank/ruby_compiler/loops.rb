@@ -1670,7 +1670,7 @@ module VBlank
         long = count > MOST_ROUNDS_WRITTEN_OUT && !array_of_handles?(receiver) && !only_images?(block) &&
                !makes_sprites?(block) && !hash_of_variables?(receiver) &&
                !(reads_walked_item?(node, block) && items_hold_arrays?(node, receiver)) &&
-               !slot_named_by_round?(block, count)
+               !slot_named_by_round?(block, count) && !plays_walked_name?(block, count, receiver)
         # A long walk that records nothing is written out: each round is worked out while building
         # (a count over records setup made, asked of constants), so the game runs none of it.
         # The first round that records a line takes the walk back, and the game runs a loop.
@@ -1686,6 +1686,34 @@ module VBlank
           end
           raise PlayedJump, @loops.last if long && worked_out_by_game_since?(written)
         end
+      end
+
+      # Does the block of a walk of +count+ rounds over the names in +receiver+ hand a name of the
+      # round to `play` (`names.each { |name| sfx.play name }`)? `play` takes a name known while
+      # building, which a loop the game runs cannot give it, so the walk is written out.
+      def plays_walked_name?(block, count, receiver)
+        return false unless count <= MOST_ROUNDS_WRITTEN_OUT_WHOLE
+        return false unless block.is_a?(Prism::BlockNode) && block.body && block.parameters
+        return false unless names_walked?(receiver)
+
+        play_given_any?(block.body, names_in(block.parameters))
+      end
+
+      def names_walked?(receiver)
+        case receiver
+        when Array then receiver.instance_of?(Array) && receiver.all?(Symbol)
+        when Hash then receiver.instance_of?(Hash) && receiver.each_key.all?(Symbol)
+        else false
+        end
+      end
+
+      def play_given_any?(node, names)
+        if node.is_a?(Prism::CallNode) && node.name == :play &&
+           node.arguments&.arguments&.any? { |given| reads_any?(given, names) }
+          return true
+        end
+
+        node.compact_child_nodes.any? { |child| play_given_any?(child, names) }
       end
 
       # Does the block of a walk of +count+ rounds, in an unpacking routine, name a slot of the data
