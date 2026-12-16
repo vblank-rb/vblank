@@ -125,6 +125,24 @@ module VBlank
             Span.new(first: moment_of(seen.min), last: moment_of(seen.max))
           end
 
+          # Where the sound unit read the counter blank +number+ wrote, on the timeline's axis, or
+          # nil where it has not read it yet.
+          def mark_seen(number)
+            index = @marks[number - 1] or return nil
+            seen = @words[index].seen or return nil
+
+            moment_of(seen)
+          end
+
+          # Whether wake +wake+ started before the sound unit read the counter blank +blank+ wrote.
+          # The wake then comes before that blank's work, in the program's order, whatever the
+          # interpreter's grid says. False where the tick or the read is not stamped yet.
+          def tick_before_counter_read?(wake, blank)
+            tick = tick_moment(wake)
+            seen = mark_seen(blank)
+            !tick.nil? && !seen.nil? && tick < seen
+          end
+
           # Where the sound unit read the word of a request sent at a row, on the timeline's axis: the first word of such
           # a request written at or after +moment+, the row's own, which the timed interrupt sends at the line. Nil where
           # none was written then or the sound unit has not read it yet.

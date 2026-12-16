@@ -107,6 +107,25 @@ class TestSNESTimerRecordedParts < Minitest::Test
     assert_operator run.audio.size, :>, 0
   end
 
+  # A cartridge that steps its shapes a blank late is told from one that does not, on every pass:
+  # the reader of a pass's places takes the row the blank's work lands in
+  # (HeadlessRun#wake_keeping_blank_work), and a pass whose row holds the level a blank before is a
+  # difference. The stand-in hands each pass the places of the pass before.
+  def test_notes_whose_shape_steps_a_blank_late_disagree_with_the_interpreter
+    late = Class.new(SNES::CheckedRun) do
+      define_method(:lane_recordings_at) do |frame|
+        @read_by_pass ||= {}
+        now = super(frame)
+        @read_by_pass[frame] = now
+        frame.is_a?(Integer) && @read_by_pass.key?(frame - 1) ? @read_by_pass[frame - 1] : now
+      end
+    end.new
+    program = game(envelope: { decay: 0.1, sustain: 0.5, release: 0.05 })
+
+    error = assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) { late.run(program, frames: 120) }
+    assert_match(/the mixer sounds/, error.message)
+  end
+
   # The song asked part way through a pass of the timer's, not at the start. At 17 a tick falls between the blank and
   # the console's words in a game with a music volume, so the cartridge hears the ask a wake after the interpreter's grid.
   def test_a_song_started_later_agrees_too

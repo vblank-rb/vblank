@@ -773,7 +773,7 @@ module VBlank
 
             # Where no pass was read, the places as they are now.
             pass = (frame == :end ? @last_pass_read : frame)
-            wake = (wakes_expected(@pass_reads.fetch(pass).marks) if pass)
+            wake = (wake_keeping_blank_work(@pass_reads.fetch(pass).marks) if pass)
             return [] if wake&.zero? # no wake yet, so no row of the ring written
 
             at = wake ? program::PLACES_KEPT_AT + ((wake % program::PLACES_KEPT) * program::MOST_PLACES) : program::PLACES_HELD
@@ -784,6 +784,19 @@ module VBlank
               level = levels && compact_songs_played.shaped? ? ram.getbyte(levels + place) : VBlank::Audio::Envelope::FULL
               [@places.recording_names.fetch(number - 1), level]
             end
+          end
+
+          # The wake whose ring row (Runtime::SoundProgram, PLACES_KEPT_AT) holds the places after
+          # blank +blank+'s mix. That is the last wake before the blank, on the interpreter's grid.
+          # A wake that started before the sound program read the blank's counter does the blank's
+          # work after its own ("timer_wake" starts with the work owed, and the counter is read
+          # after that), so the work lands in that wake's row, the next. The stamps say which
+          # (SoundStamps#mark_seen), as they do for a request a wake heard (RequestStampMoves).
+          def wake_keeping_blank_work(blank)
+            before = wakes_expected(blank)
+            return before unless @timeline.timer? && @stamps
+
+            @stamps.tick_before_counter_read?(before + 1, blank) ? before + 1 : before
           end
 
           # Whose each held place is now, in the interpreter's words (#sound_owners), from each place's
