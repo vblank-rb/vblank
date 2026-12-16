@@ -168,6 +168,71 @@ class TestGBCSoundDriverTimer < Minitest::Test
     assert_notes_keyed_on_their_wakes(program_of(&chiming_game), LONG_GAME_FRAMES, at_least: LONG_GAME_FRAMES / 20)
   end
 
+  # A game with bent rows, so the display's interrupt is let in while a wake runs, playing a note of
+  # noise on every tick of its song on a fast timer. Each pass is +turns+ of work and more, a
+  # different amount for each of sixty-four passes, so passes several frames long end at every part
+  # of a frame: some just before a blank, which the game then sleeps through with its wakes waiting
+  # for it, a frame's worth of them.
+  private def long_passes_declaration(turns)
+    score = VBlank::Audio::Score
+    notes = ->(key) { (0...32).map { |at| score::Note.new(at: at, key: key, length: 1) } }
+    tune = score.new(tempo: 240, ticks_per_beat: 48, length: 32,
+                     parts: [score::Part.new(notes: notes.(:C4)), score::Part.new(notes: notes.(:E4)),
+                             score::Part.new(plays: :wave, notes: notes.(:G3)), score::Part.new(plays: :noise, notes: notes.(:A5))])
+    VBlank.game("LONG PASSES", consoles: %i[gbc]) do
+      screen :tiled
+      image :bar, "." => :transparent, "#" => :red do
+        (["##......"] * 8).join("\n")
+      end
+      tiles :stripes, "#" => :bar
+      water = background :water, tiles: :stripes, map: Array.new(20) { "#" * 30 }
+      enable_sound
+      sound_driver interrupts_per_second: TestGBCSoundDriverTimer::FAST_WAKES
+      music = songs :music, [tune]
+      music.play 0
+      water.scroll_each_row { |row| row & 7 }
+      count = var(:count, 0)
+      busy = var(:busy, 0)
+      game_loop do
+        count.store! count + 1
+        repeat(((count & 63) * (turns / 32)) + turns) { busy.store! busy + 1 } if turns.positive?
+      end
+    end
+  end
+
+  # How many blanks +program+'s cartridge has counted after +frames+ frames of the emulator's.
+  private def blanks_counted(program, frames)
+    with_color_core(program) do |core, cartridge|
+      frames.times { core.run_frame }
+      place = cartridge.built.runtime[VBlank::IR::Backends::GBC::Runtime::Frame::FRAMES]
+      core.bus_read8(place) | (core.bus_read8(place + 1) << 8)
+    end
+  end
+
+  FAST_WAKES = 450
+  LONG_PASSES_FRAMES = 2400
+  LONG_PASS_TURNS = 640
+
+  # Waiting wakes are late by design, up to a frame and more. A count of the timer lost while they
+  # are played is late for good, so what is held is the least any note of the last stretch comes
+  # after its wake.
+  def test_wakes_stay_on_their_moments_after_passes_of_several_frames
+    game = long_passes_declaration(LONG_PASS_TURNS)
+    quiet = long_passes_declaration(0).program(console: :gbc)
+
+    assert_in_delta blanks_counted(quiet, LONG_PASSES_FRAMES), blanks_counted(game.program(console: :gbc), LONG_PASSES_FRAMES),
+                    2, "every blank is counted"
+
+    interpreter = Reference.new.run(quiet, frames: LONG_PASSES_FRAMES)
+    wakes = interpreter.timed_audio.select { |timed| timed.entry[0] == :note && timed.entry[2].positive? }.map(&:moment).uniq
+    keyed = noise_note_moments(game.program(console: :gbc), LONG_PASSES_FRAMES)
+    after = keyed.zip(wakes).filter_map { |moment, wake| (moment - wake).to_f.round if wake }
+
+    assert_operator after.length, :>=, LONG_PASSES_FRAMES, "#{wakes.length} notes, #{keyed.length} keyed, least in each tenth #{after.each_slice((after.length / 10) + 1).map(&:min)}"
+    assert_nil after.index(&:negative?), "no note before its wake"
+    assert_operator after.last(after.length / 10).min, :<=, MOST_DOTS_AFTER_WAKE
+  end
+
   private def plain_game
     chime = Game.chime
     proc do
