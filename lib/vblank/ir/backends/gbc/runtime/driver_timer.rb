@@ -60,6 +60,7 @@ module VBlank
             def self.plan_of(program, songs)
               return nil unless IR::Tunes.effect_interrupt_rate(program)
 
+              refuse_loops_past_request_room!(program)
               timeline = IR::SoundTimeline.of(program)
               wakes = timeline.wakes_a_second
               Plan.new(clock: timeline.wake_clock,
@@ -110,6 +111,36 @@ module VBlank
 
               passes = (timeline.wake_period / timeline.blank(1)).ceil + 1
               ((sites + 1) * passes).clamp(LEAST_REQUESTS, MOST_REQUESTS)
+            end
+
+            # A request that finds the list full is not sent. A loop whose count is written in it,
+            # asking on every turn with nothing that can leave the loop or end the pass, is
+            # certain to fill it, so the build stops and says so.
+            def self.refuse_loops_past_request_room!(program)
+              program.walk.each do |loop|
+                next unless loop.kind == :repeat && loop.count.kind == :int && never?(loop.stop_when)
+                next if loop.walk.any? { |node| MAY_NOT_ASK_EVERY_TURN.include?(node.kind) }
+
+                asks = loop.count.value * loop.children.count { |node| plain_effect_request?(node) }
+                raise GBC::LoweringError, too_many_requests_message(asks, loop) if asks > MOST_REQUESTS
+              end
+            end
+
+            # The statements after which a loop's next request is no longer certain, or no longer
+            # in the same pass.
+            MAY_NOT_ASK_EVERY_TURN = %i[break_repeat next_repeat stop halt call call_one_of wait_vblank].freeze
+
+            def self.never?(condition) = condition.nil? || (condition.kind == :int && condition.value.zero?)
+
+            def self.plain_effect_request?(node)
+              %i[play_sound_effect play_from_list].include?(node.kind) && !node.this_frame && node.sent_after_rows.nil?
+            end
+
+            def self.too_many_requests_message(asks, loop)
+              where = loop.source ? "#{loop.source}: " : ""
+              "#{where}This loop asks for #{asks} sound effects in one pass. On the Game Boy Color, a " \
+                "sound driver's timer keeps #{MOST_REQUESTS} sound effects until it wakes, so the others " \
+                "will not play. Ask for #{MOST_REQUESTS} or fewer in one pass."
             end
 
             # The screen rows the game's requests are sent at, each once, lowest first. A request

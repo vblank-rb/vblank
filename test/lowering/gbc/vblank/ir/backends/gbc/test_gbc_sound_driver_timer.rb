@@ -527,6 +527,65 @@ class TestGBCSoundDriverTimer < Minitest::Test
     end
   end
 
+  # The list of what the game asks for between two wakes holds 128, so a loop that asks for more
+  # in one pass would lose the rest without a word.
+  private def asking_game(times, only_first: false)
+    score = VBlank::Audio::Score
+    effect = score.new(tempo: 125, ticks_per_beat: 24, length: 24, plays_once: true,
+                       parts: [score::Part.new(notes: [score::Note.new(at: 0, key: :C5, length: 2)])])
+    if only_first
+      proc do
+        enable_sound
+        sound_driver interrupts_per_second: 100
+        sfx = sound_effects :sfx, { chime: effect }
+        game_loop { repeat(times) { |n| sfx.play :chime if n == 0 } }
+      end
+    else
+      proc do
+        enable_sound
+        sound_driver interrupts_per_second: 100
+        sfx = sound_effects :sfx, { chime: effect }
+        game_loop { repeat(times) { sfx.play :chime } }
+      end
+    end
+  end
+
+  def test_a_loop_asking_for_more_effects_than_the_list_holds_stops_the_build
+    error = assert_raises(VBlank::BuildError) do
+      VBlank.build("ASKS", console: :gbc, out: nil, err: nil, &asking_game(129))
+    end
+
+    assert_match(/129 sound effects in one pass/, error.message)
+  end
+
+  def test_a_loop_asking_for_as_many_effects_as_the_list_holds_builds
+    assert VBlank.build("ASKS", console: :gbc, out: nil, err: nil, &asking_game(128))
+  end
+
+  def test_a_long_loop_asking_under_a_test_builds
+    assert VBlank.build("ASKS", console: :gbc, out: nil, err: nil, &asking_game(200, only_first: true))
+  end
+
+  def test_a_long_loop_asking_and_leaving_early_builds
+    score = VBlank::Audio::Score
+    effect = score.new(tempo: 125, ticks_per_beat: 24, length: 24, plays_once: true,
+                       parts: [score::Part.new(notes: [score::Note.new(at: 0, key: :C5, length: 2)])])
+
+    built = VBlank.build("ASKS", console: :gbc, out: nil, err: nil) do
+      enable_sound
+      sound_driver interrupts_per_second: 100
+      sfx = sound_effects :sfx, { chime: effect }
+      game_loop do
+        200.times do |n|
+          sfx.play :chime
+          break if n == 3
+        end
+      end
+    end
+
+    assert built
+  end
+
   def test_effects_kept_in_the_banks
     built = VBlank.build("TABLE", console: :gbc, out: nil, err: nil, &table_game)
 
