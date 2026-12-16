@@ -220,7 +220,7 @@ module VBlank
       @handed_name_writes = []
       @kept_buttons = []
       @variables_with_no_var_line = []
-      @declared_variable_names = Set.new # names a `var` line, or the plain Ruby compiler, made a variable of
+      @names_made_by_game = Set.new # variables named by any line but a tiled draw_number following one
       @numbers_followed_by_name = [] # [name, where] of each tiled draw_number given a name
       @unsaved_variables = Set.new # named `game_variables ..., saved: false` (Builder::SaveData)
       @nil_flag_numbers = {} # the variable the compiler made beside a number that may be nil => that number's name
@@ -3086,7 +3086,10 @@ module VBlank
     # validated upstream at the Value.node_for coercion boundary, so ensure_var needn't gate
     # them.)
     def ensure_var(name)
-      @variables << name if name.is_a?(Symbol)
+      return unless name.is_a?(Symbol)
+
+      @variables << name
+      @names_made_by_game << name unless @following_number_by_name
     end
 
     # --- Importing art from image files ---

@@ -321,7 +321,7 @@ module VBlank
         # left to update itself each frame (see #draw_number_tiled).
         if TILE_HARDWARE_MODES.include?(@screen_mode)
           require_hud_declared_once!("draw_number")
-          return draw_number_tiled(value, x, y, color, digits, font, leading_zeros)
+          return following_number_by_name { draw_number_tiled(value, x, y, color, digits, font, leading_zeros) }
         end
 
         case value
@@ -788,13 +788,21 @@ module VBlank
       # would show 0 for the whole game.
       def refuse_numbers_followed_with_no_variable!
         @numbers_followed_by_name.each do |name, where|
-          next if @declared_variable_names.include?(name)
+          next if @names_made_by_game.include?(name)
 
           raise ArgumentError,
                 "#{where ? "#{where}: " : ''}`draw_number :#{name}` follows a variable, and the game has no " \
                 "variable named :#{name}. The number would show 0 all game. To fix this, give the variable " \
                 "the name :#{name}, or draw the number itself, like `draw_number #{name}, ...`."
         end
+      end
+
+      # Runs the block, in which a name a tiled number follows is mentioned but not made.
+      def following_number_by_name
+        @following_number_by_name = true
+        yield
+      ensure
+        @following_number_by_name = false
       end
 
       def hud_number_source(value)

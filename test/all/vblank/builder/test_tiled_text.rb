@@ -277,6 +277,31 @@ class TestTiledText < Minitest::Test
     assert_match(/Then draw `shown`\.\z/, err.message, "and ends on the fix")
   end
 
+  # Every way a game makes a variable counts: `save_var` and `roll` make one by name, as `var` does.
+  def test_a_live_number_follows_a_saved_variable
+    prog = hud_program do
+      save_var :high, 4
+      draw_number :high, 100, 20, :white, digits: 1
+    end
+    assert_glyph(game_player.run(prog, frames: 3).screen, "4", 100, 20, WHITE)
+  end
+
+  def test_a_live_number_follows_a_rolled_variable
+    prog = hud_program do
+      roll :lives, 3..3
+      draw_number :lives, 100, 20, :white, digits: 1
+    end
+    assert_glyph(game_player.run(prog, frames: 3).screen, "3", 100, 20, WHITE)
+  end
+
+  def test_a_live_number_follows_a_variable_made_after_it
+    prog = hud_program do
+      draw_number :lives, 100, 20, :white, digits: 1
+      var :lives, 5
+    end
+    assert_glyph(game_player.run(prog, frames: 3).screen, "5", 100, 20, WHITE)
+  end
+
   # A name no variable has would be a variable of its own that starts at 0 and that nothing changes,
   # so the number would show 0 all game.
   def test_a_live_number_named_for_no_variable_is_refused
