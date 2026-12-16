@@ -59,10 +59,10 @@ module FloatingDigits
     movers = 10.times.map do |d|
       {
         d: d,
-        x:  var(:"x#{d}",  10 + (d % 5) * 44),
-        y:  var(:"y#{d}",  22 + (d / 5) * 74),
-        dx: var(:"dx#{d}", [2, -2, 1, -1, 2][d % 5]),
-        dy: var(:"dy#{d}", [1, 2, -1, -2, 1][(d + 2) % 5]),
+        x:  10 + (d % 5) * 44,
+        y:  22 + (d / 5) * 74,
+        dx: [2, -2, 1, -1, 2][d % 5],
+        dy: [1, 2, -1, -2, 1][(d + 2) % 5],
       }
     end
 
@@ -78,31 +78,28 @@ module FloatingDigits
       clear_screen :black
 
       movers.each do |m|
-        dx = m[:dx]
-        dy = m[:dy]
-
-        m[:x] += dx
-        m[:y] += dy
+        m[:x] += m[:dx]
+        m[:y] += m[:dy]
 
         # Bounce off each wall: pin the digit to the edge and reverse its direction.
         if m[:x] < 0
           m[:x] = 0
-          m[:dx] = -dx
+          m[:dx] = -m[:dx]
         end
         if m[:x] > max_x
           m[:x] = max_x
-          m[:dx] = -dx
+          m[:dx] = -m[:dx]
         end
         if m[:y] < 0
           m[:y] = 0
-          m[:dy] = -dy
+          m[:dy] = -m[:dy]
         end
         if m[:y] > max_y
           m[:y] = max_y
-          m[:dy] = -dy
+          m[:dy] = -m[:dy]
         end
 
-        blit :"digit#{m[:d]}", :"x#{m[:d]}", :"y#{m[:d]}"
+        blit :"digit#{m[:d]}", m[:x], m[:y]
       end
     end
   end

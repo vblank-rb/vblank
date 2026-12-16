@@ -199,7 +199,7 @@ module Wanderers
     walkers = (1..seats).map do |player|
       sprite :"walker#{player}", image: :walker, at: here.starts[player - 1], shown: false
     end
-    colors_picked = (1..seats).map { |player| { hue: var(:"hue#{player}", NOT_PICKED) } }
+    colors_picked = (1..seats).map { |player| { hue: NOT_PICKED } }
 
     # Which walker is mine: a little arrow over it, on this machine only. Who "me" is is different
     # on each machine of a match, so it may only change what is drawn: the block is held to drawing,

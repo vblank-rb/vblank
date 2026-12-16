@@ -45,7 +45,7 @@ module WanderersTests
 
   # The colour the game picked for +player+, as this run's console shows it.
   private def picked_color(run, player)
-    hue = run[:"hue#{player}"]
+    hue = run[:"colors_picked_#{player - 1}_hue"]
     assert_includes 0...Wanderers::COLORS.size, hue, "player #{player} has a colour picked"
     shown(Wanderers::COLORS.fetch(hue))
   end
@@ -80,7 +80,7 @@ module WanderersTests
     assert_equal picked_color(run, 1), head_color(run, place_of(1, 6, 0))
     (2..4).each do |player|
       refute walker_drawn_at?(run, place_of(player)), "player #{player} is not connected, so not drawn"
-      assert_equal Wanderers::NOT_PICKED, run[:"hue#{player}"], "and has no colour yet"
+      assert_equal Wanderers::NOT_PICKED, run[:"colors_picked_#{player - 1}_hue"], "and has no colour yet"
     end
   end
 
@@ -88,7 +88,7 @@ module WanderersTests
     joins_on_frame_six = ->(frame) { frame == 6 ? [:p2_a] : [] }
 
     before = game_player.input_each_frame(&joins_on_frame_six).run(four_seat_program, frames: 4)
-    assert_equal Wanderers::NOT_PICKED, before[:hue2]
+    assert_equal Wanderers::NOT_PICKED, before[:colors_picked_1_hue]
     refute walker_drawn_at?(before, place_of(2))
 
     after = game_player.input_each_frame(&joins_on_frame_six).run(four_seat_program, frames: 10)
@@ -110,7 +110,7 @@ module WanderersTests
   def test_the_same_presses_pick_the_same_colours
     hues = Array.new(2) do
       run = game_player.input_each_frame { |frame| four_ways_on(frame) }.run(four_seat_program, frames: 3)
-      (1..4).map { |player| run[:"hue#{player}"] }
+      (1..4).map { |player| run[:"colors_picked_#{player - 1}_hue"] }
     end
 
     assert_equal hues.first, hues.last

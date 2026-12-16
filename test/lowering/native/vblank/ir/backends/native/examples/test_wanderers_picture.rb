@@ -24,7 +24,7 @@ class TestWanderersPicture < Minitest::Test
 
     last = assert_native_matches_reference(program, frames: 100, buttons: RUN)
 
-    assert_equal 4, (1..4).count { |player| last.variables[:"hue#{player}"] != Wanderers::NOT_PICKED },
+    assert_equal 4, (1..4).count { |player| last.variables[:"colors_picked_#{player - 1}_hue"] != Wanderers::NOT_PICKED },
                  "every player should have joined and been given a colour"
   end
 end

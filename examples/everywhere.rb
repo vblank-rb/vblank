@@ -86,8 +86,7 @@ module Everywhere
     balls = Array.new(ball_count) do |i|
       dx, dy = BALL_SPEEDS[i]
       Ball.new(sprite(:ball, at: [screen_width / 2, screen_height / 2]),
-               var(:"x#{i}", screen_width / 2), var(:"y#{i}", screen_height / 2),
-               var(:"dx#{i}", dx), var(:"dy#{i}", dy))
+               screen_width / 2, screen_height / 2, dx, dy)
     end
 
     # The loop is the same on every console: it moves however many balls the settings above made.
@@ -97,10 +96,22 @@ module Everywhere
       balls.each do |ball|
         ball.x += ball.dx
         ball.y += ball.dy
-        # At a wall the ball turns round: at the low end of the range its speed is made to point
-        # right or down, at the high end left or up, and the block clicks at each turn.
-        ball.x.bounce!(ball.dx, 0..right) { beep :click }
-        ball.y.bounce!(ball.dy, 0..bottom) { beep :click }
+        # At a wall the ball turns round: at the low end its speed is made to point right or down,
+        # at the high end left or up, and it clicks at each turn.
+        if ball.x <= 0
+          ball.dx = ball.dx.abs
+          beep :click
+        elsif ball.x >= right
+          ball.dx = -ball.dx.abs
+          beep :click
+        end
+        if ball.y <= 0
+          ball.dy = ball.dy.abs
+          beep :click
+        elsif ball.y >= bottom
+          ball.dy = -ball.dy.abs
+          beep :click
+        end
         ball.sprite.move_to ball.x, ball.y
       end
     end

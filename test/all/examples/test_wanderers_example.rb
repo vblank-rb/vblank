@@ -33,7 +33,7 @@ class TestWanderersExample < Minitest::Test
   def test_the_first_player_walks_with_the_d_pad_in_the_colour_picked_for_them
     run = game_player.input_each_frame { |frame| right_then_down(frame) }.run(program, frames: 13)
 
-    hue = run[:hue1]
+    hue = run[:colors_picked_0_hue]
     assert_includes 0...Wanderers::COLORS.size, hue, "the first player has a colour picked"
     x, y = start
     assert_equal shown(Wanderers::COLORS.fetch(hue)), run.screen.pixel(x + 6 + BODY[0], y + 4 + BODY[1])

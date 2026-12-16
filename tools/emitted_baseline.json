@@ -70,19 +70,19 @@
       "data": 0
     },
     "everywhere": {
-      "code": 2940,
+      "code": 2924,
       "data": 0
     },
     "everywhere@gbc": {
       "code": 8197,
-      "data": 3344
+      "data": 3280
     },
     "everywhere@genesis": {
-      "code": 4972,
+      "code": 4992,
       "data": 792
     },
     "everywhere@snes": {
-      "code": 6602,
+      "code": 6518,
       "data": 2574
     },
     "floating_digits": {
