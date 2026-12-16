@@ -13,7 +13,7 @@ class TestRubyFieldsKeptInPlace < Minitest::Test
   VARIABLES = 300
 
   private def many_variables
-    b = Builder.new(options: VBlank::Cartridge::Options.new(console: :gba))
+    b = Builder.new(options: VBlank::Cartridge::Options.new(console: game_console))
     b.instance_eval do
       screen :bitmap
       counts = Array.new(VARIABLES) { |i| var :"count_#{i}", i }
