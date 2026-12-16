@@ -47,14 +47,18 @@ module VBlank
         report_to(Thread.current.thread_variable_get(WATCH), object, name)
       end
 
+      # Marks that no receiver was given, so a Method is asked for its own.
+      OWN_RECEIVER = Object.new.freeze
+
       # The same for a call made through +method+, a Method or an UnboundMethod: it asks which
       # object and name only where a watch is set, as most calls are made with none. +receiver+ is
-      # the object an UnboundMethod is bound to, and nil for a Method, which knows its own.
-      def self.report_method_call(method, receiver = nil)
+      # the object an UnboundMethod is bound to, which may be nil or false, and is left out for a
+      # Method, which knows its own.
+      def self.report_method_call(method, receiver = OWN_RECEIVER)
         watch = Thread.current.thread_variable_get(WATCH)
         return unless watch
 
-        report_to(watch, receiver || method.receiver, method.original_name)
+        report_to(watch, OWN_RECEIVER.equal?(receiver) ? method.receiver : receiver, method.original_name)
       end
 
       # Calls +watch+ with the object and the name, with the watch off while it runs.

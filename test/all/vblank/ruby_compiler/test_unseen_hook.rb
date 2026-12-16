@@ -66,6 +66,17 @@ class TestUnseenHook < Minitest::Test
     hook.release
   end
 
+  # `bind_call` on nil or false is a call like any other: the receiver is the object it is given,
+  # which a watch must be told, and asking an UnboundMethod for a receiver of its own would raise.
+  def test_bind_call_on_nil_and_false_reaches_the_watch_without_an_error
+    unbound = NilClass.instance_method(:to_a)
+    told = []
+    Hook.watching(->(each, name) { told << [each, name] }) { unbound.bind_call(nil) }
+
+    assert_equal [[nil, :to_a]], told
+    assert_equal [[false, :to_s]], watched_calls { FalseClass.instance_method(:to_s).bind_call(false) }
+  end
+
   def test_visibility_is_kept_and_a_private_kernel_method_answers_as_before
     counter = Counter.new
     hook = Hook.hook(counter) { true }
@@ -105,6 +116,12 @@ class TestUnseenHook < Minitest::Test
   end
 
   # The names of the methods called on +object+ while the block runs.
+  private def watched_calls(&)
+    told = []
+    Hook.watching(->(each, name) { told << [each, name] }, &)
+    told
+  end
+
   private def called_on(object, &)
     called = []
     Hook.watching(->(each, name) { called << name if each.equal?(object) }, &)
