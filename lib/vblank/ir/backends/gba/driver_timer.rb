@@ -18,6 +18,14 @@ module VBlank
         # the timer runs is taken at the next overflow, so each wake writes the period after next,
         # and the time an interrupt takes to be answered is added to nothing.
         #
+        # ### When an interrupt is held off
+        #
+        # An interrupt holds the others off until it returns, and a timer that overflows twice
+        # meanwhile has still only one interrupt to raise. A wake played for each interrupt would
+        # then leave every wake after it a period late. So the blank looks at the next wake: if it
+        # belongs to a frame already over, the timer's interrupt is asked to look (LOOK), and it
+        # plays every wake whose moment has come and starts the timer again on the next.
+        #
         # ### When the clock starts
         #
         # Blank 1 is the blank that ends the pass that sets the game up, so the timer is started by
@@ -45,13 +53,18 @@ module VBlank
           SONG_TICK = :__driver_song_tick        # Not nought when this wake is a tick of the song's
           EFFECT_TICK = :__driver_effect_tick    # ...and of the effects'
           WALKED = :__driver_walked              # The tick of the song walked last
+          LOOK = :__driver_timer_look            # Not nought when the clock's interrupt is to ask what is due
 
           VARIABLES = [ON, PASS_PUBLISHED, VBLANKS, START_FRAME, WAKE_FRAME, INTO, SLACK, SONG_COUNT, SONG_SHARE,
-                       EFFECT_COUNT, EFFECT_SHARE, SONG_TICK, EFFECT_TICK, WALKED].freeze
+                       EFFECT_COUNT, EFFECT_SHARE, SONG_TICK, EFFECT_TICK, WALKED, LOOK].freeze
 
           START = :__driver_timer_start_clock
           NEXT_PERIOD = :__driver_timer_next_period
           MOVE_ON = :__driver_timer_move_on
+          WAKE_DUE = :__driver_timer_wake_due
+          RESTART = :__driver_timer_restart
+
+          BLANK_LINE = 160 # The line the blank starts on, where a frame of the sound's clock starts
 
           CYCLES_A_COUNT = 1024
           PRESCALER_1024 = 3
@@ -86,8 +99,54 @@ module VBlank
             VARIABLES.each { |name| @primitives.store_var(ACC, name) }
           end
 
-          # In the screen's interrupt: the blank counted, or the clock started at blank 1.
+          # In the screen's interrupt: the blank counted, or the clock started at blank 1, and the
+          # clock's interrupt asked to look where the next wake's frame is already over.
           def emit_blank
+            e = @emitter
+            kept_up = e.gensym
+            emit_blank_counted
+            @primitives.load_var(ACC, WAKE_FRAME)
+            @primitives.load_var(TMP, VBLANKS)
+            e.emit(ASM.cmp_reg(ACC, TMP))
+            e.emit_branch(:bcond, kept_up, cond: :ge)
+            @primitives.load_var(ACC, ON)
+            @primitives.store_var(ACC, LOOK)
+            e.place_label(kept_up)
+          end
+
+          # The timer's part of the dispatcher, after the screen's own, whose blank can ask it to
+          # look. The block named +wake+ writes one wake of the program.
+          #
+          # The overflow is acknowledged before its wake is played, not after: one that comes while
+          # the wake plays would otherwise be dropped with it.
+          def emit_interrupt(wake:)
+            e = @emitter
+            top, play, unraised, done = Array.new(4) { e.gensym }
+            e.place_label(top)
+            e.emit(ASM.load_immediate(TMP, REG_IF))
+            e.emit(ASM.load_halfword(ACC, TMP))
+            e.emit(ASM.tst_imm(ACC, interrupt_bit))
+            e.emit_branch(:bcond, unraised, cond: :eq)
+            e.emit(ASM.load_immediate(ACC, interrupt_bit))
+            e.emit(ASM.store_halfword(ACC, TMP))
+            e.place_label(play)
+            wake.call
+            @primitives.load_var(ACC, LOOK)
+            e.emit(ASM.cmp_imm(ACC, 0))
+            e.emit_branch(:bcond, done, cond: :eq)
+            e.emit_branch(:b, top)
+            e.place_label(unraised)
+            @primitives.load_var(ACC, LOOK)
+            e.emit(ASM.cmp_imm(ACC, 0))
+            e.emit_branch(:bcond, done, cond: :eq)
+            # A wake played from here comes back through the test above, which finds no overflow
+            # raised unless one has really come since.
+            emit_branch_if_wake_due(play)
+            @placement.emit_call_cold_routine(RESTART)
+            e.place_label(done)
+          end
+
+          def emit_blank_counted
             e = @emitter
             off = e.gensym
             done = e.gensym
@@ -119,9 +178,126 @@ module VBlank
             emit_start_routine
             emit_next_period_routine
             emit_move_on_routine
+            emit_wake_due_routine
+            emit_restart_routine
           end
 
           private
+
+          def emit_branch_if_wake_due(label)
+            @placement.emit_call_cold_routine(WAKE_DUE)
+            @emitter.emit(ASM.cmp_imm(ACC, 0))
+            @emitter.emit_branch(:bcond, label, cond: :ne)
+          end
+
+          def emit_branch_unless_wake_due(label)
+            @placement.emit_call_cold_routine(WAKE_DUE)
+            @emitter.emit(ASM.cmp_imm(ACC, 0))
+            @emitter.emit_branch(:bcond, label, cond: :eq)
+          end
+
+          def emit_read_line(reg)
+            @emitter.emit(ASM.load_immediate(TMP, REG_VCOUNT))
+            @emitter.emit(ASM.load_halfword(reg, TMP))
+          end
+
+          # r2 = the lines since the blank and r3 = the frame that is in. A blank that has come and
+          # whose interrupt has not been answered is not in VBLANKS yet, so it is added; only early
+          # in the frame, since a blank that came after the line was read belongs to the frame
+          # after. Uses r0, r1 and r12.
+          def emit_read_moment
+            e = @emitter
+            counted = e.gensym
+            emit_read_line(2)
+            e.emit(ASM.subs_imm(2, 2, BLANK_LINE))
+            e.emit(ASM.add_imm_cond(:lt, 2, 2, lines_a_frame))
+            @primitives.load_var(3, VBLANKS)
+            e.emit(ASM.load_immediate(TMP, REG_IF))
+            e.emit(ASM.load_halfword(ACC, TMP))
+            e.emit(ASM.tst_imm(ACC, IRQ_VBLANK))
+            e.emit_branch(:bcond, counted, cond: :eq)
+            e.emit(ASM.cmp_imm(2, lines_a_frame / 2))
+            e.emit(ASM.add_imm_cond(:lo, 3, 3, 1))
+            e.place_label(counted)
+          end
+
+          # WAKE_DUE: r0 = 1 where the next wake's moment is at or before the start of the line
+          # being drawn, else 0. Uses r0 to r3 and r12.
+          def emit_wake_due_routine
+            e = @emitter
+            due, no, out = Array.new(3) { e.gensym }
+            e.place_label(WAKE_DUE)
+            e.emit(ASM.push(LR))
+            emit_read_moment
+            @primitives.load_var(ACC, WAKE_FRAME)
+            e.emit(ASM.cmp_reg(ACC, 3))
+            e.emit_branch(:bcond, due, cond: :lt)
+            e.emit_branch(:bcond, no, cond: :gt)
+            e.emit(ASM.load_immediate(TMP, line_units))
+            e.emit(ASM.mul(3, 2, TMP))
+            @primitives.load_var(ACC, INTO)
+            e.emit(ASM.cmp_reg(ACC, 3))
+            e.emit_branch(:bcond, no, cond: :gt)
+            e.place_label(due)
+            e.emit(ASM.load_immediate(ACC, 1))
+            e.emit_branch(:b, out)
+            e.place_label(no)
+            e.emit(ASM.load_immediate(ACC, 0))
+            e.place_label(out)
+            e.emit(ASM.pop(PC))
+          end
+
+          # RESTART: the timer started again, to overflow at the next wake's moment, which has not
+          # come. The counts to it are found by taking a count off what is left until none is, a
+          # frame's worth added for each frame the wake is ahead, so no product has to fit a word.
+          # They are counted from the start of the line being drawn, so the overflow is under a
+          # line past the moment and never before it. Uses r0 to r3 and r12.
+          def emit_restart_routine
+            e = @emitter
+            count, counted, start = Array.new(3) { e.gensym }
+            e.place_label(RESTART)
+            e.emit(ASM.push(4, LR))
+            emit_read_moment
+            @primitives.load_var(4, WAKE_FRAME)
+            e.emit(ASM.sub_reg(4, 4, 3)) # 4 = frames until the wake's
+            e.emit(ASM.load_immediate(TMP, line_units))
+            e.emit(ASM.mul(3, 2, TMP))
+            @primitives.load_var(2, INTO)
+            e.emit(ASM.sub_reg(2, 2, 3)) # 2 = units left, in this frame
+            e.emit(ASM.load_immediate(3, 0)) # 3 = counts
+            e.emit(ASM.load_immediate(TMP, @count))
+            e.place_label(count)
+            e.emit(ASM.cmp_imm(2, 0))
+            e.emit_branch(:bcond, counted, cond: :le)
+            e.emit(ASM.sub_reg(2, 2, TMP))
+            e.emit(ASM.add_imm(3, 3, 1))
+            e.emit_branch(:b, count)
+            e.place_label(counted)
+            e.emit(ASM.cmp_imm(4, 0))
+            e.emit_branch(:bcond, start, cond: :le)
+            e.emit(ASM.sub_imm(4, 4, 1))
+            e.emit(ASM.load_immediate(ACC, @frame))
+            e.emit(ASM.add_reg(2, 2, ACC))
+            e.emit_branch(:b, count)
+
+            e.place_label(start)
+            e.emit(ASM.rsb_imm(2, 2, 0))
+            @primitives.store_var(2, SLACK)
+            e.emit(ASM.load_immediate(TMP, registers))
+            e.emit(ASM.load_immediate(ACC, 0))
+            e.emit(ASM.store_halfword_offset(ACC, TMP, 2)) # stopped, so starting it loads the counter
+            e.emit(ASM.rsb_imm(ACC, 3, 0)) # its low half: 65536 less the counts
+            e.emit(ASM.store_halfword(ACC, TMP))
+            e.emit(ASM.load_immediate(ACC, PRESCALER_1024 | IRQ_ON_OVERFLOW | ENABLED))
+            e.emit(ASM.store_halfword_offset(ACC, TMP, 2))
+            e.emit(ASM.load_immediate(TMP, REG_IF))
+            e.emit(ASM.load_immediate(ACC, interrupt_bit))
+            e.emit(ASM.store_halfword(ACC, TMP))
+            e.emit(ASM.load_immediate(ACC, 0))
+            @primitives.store_var(ACC, LOOK)
+            e.emit_branch(:bl, NEXT_PERIOD)
+            e.emit(ASM.pop(4, PC))
+          end
 
           def work_out_clock(program)
             console = program.described_console

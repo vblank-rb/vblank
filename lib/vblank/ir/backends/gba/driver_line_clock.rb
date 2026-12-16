@@ -29,14 +29,10 @@ module VBlank
         class DriverLineClock < DriverTimer
           MIX_WANTED = :__driver_line_mix_wanted
           MIX_LINE = :__driver_line_mix_from # The line of the picture the mix can start on
-          LOOK = :__driver_line_look         # Not nought when the screen's interrupt wants the match looked at
 
-          LINE_VARIABLES = [MIX_WANTED, MIX_LINE, LOOK].freeze
+          LINE_VARIABLES = [MIX_WANTED, MIX_LINE].freeze
 
-          WAKE_DUE = :__driver_line_wake_due
           SET_MATCH = :__driver_line_set_match
-
-          BLANK_LINE = 160 # The line the blank starts on, where a frame of the sound's clock starts
 
           # +mixes+ answers whether the mix of recordings shares the match, asked as the interrupt
           # is written, once the build knows.
@@ -55,7 +51,7 @@ module VBlank
           end
 
           def emit_blank
-            super
+            emit_blank_counted
             if @mixes.call
               store_number(MIX_WANTED, 1)
               store_number(MIX_LINE, 0)
@@ -120,12 +116,6 @@ module VBlank
           def refuse_rate_too_slow!(_console, _timeline); end
           def refuse_first_wake_too_late!(_console, _first); end
 
-          def emit_branch_unless_wake_due(label)
-            @placement.emit_call_cold_routine(WAKE_DUE)
-            @emitter.emit(ASM.cmp_imm(ACC, 0))
-            @emitter.emit_branch(:bcond, label, cond: :eq)
-          end
-
           # The mix, if one is wanted and the picture has reached its line. While the game's writes
           # from the gap are still going it is put off a line at a time, as it is in a game with no
           # driver (Mixer#emit_mixer_fill_after_gap_writes).
@@ -180,11 +170,6 @@ module VBlank
             e.emit_branch(:bcond, top, cond: :hs)
           end
 
-          def emit_read_line(reg)
-            @emitter.emit(ASM.load_immediate(TMP, REG_VCOUNT))
-            @emitter.emit(ASM.load_halfword(reg, TMP))
-          end
-
           def emit_start_routine
             e = @emitter
             e.place_label(START)
@@ -193,44 +178,6 @@ module VBlank
             store_number(VBLANKS, 1)
             store_number(WAKE_FRAME, @first_frame)
             store_number(INTO, @first_into)
-            e.emit(ASM.pop(PC))
-          end
-
-          # WAKE_DUE: r0 = 1 where the next wake's moment is at or before the start of the line
-          # being drawn, else 0. A blank that has come and whose interrupt has not been answered
-          # is not in VBLANKS yet, so it is added; only early in the frame, since a blank that
-          # came after the line was read belongs to the frame after. Uses r0 to r3 and r12.
-          def emit_wake_due_routine
-            e = @emitter
-            counted, due, no, out = Array.new(4) { e.gensym }
-            e.place_label(WAKE_DUE)
-            e.emit(ASM.push(LR))
-            emit_read_line(2)
-            e.emit(ASM.subs_imm(2, 2, BLANK_LINE))
-            e.emit(ASM.add_imm_cond(:lt, 2, 2, lines_a_frame)) # 2 = lines since the blank
-            @primitives.load_var(3, VBLANKS)
-            e.emit(ASM.load_immediate(TMP, REG_IF))
-            e.emit(ASM.load_halfword(ACC, TMP))
-            e.emit(ASM.tst_imm(ACC, IRQ_VBLANK))
-            e.emit_branch(:bcond, counted, cond: :eq)
-            e.emit(ASM.cmp_imm(2, lines_a_frame / 2))
-            e.emit(ASM.add_imm_cond(:lo, 3, 3, 1))
-            e.place_label(counted)
-            @primitives.load_var(ACC, WAKE_FRAME)
-            e.emit(ASM.cmp_reg(ACC, 3))
-            e.emit_branch(:bcond, due, cond: :lt)
-            e.emit_branch(:bcond, no, cond: :gt)
-            e.emit(ASM.load_immediate(TMP, line_units))
-            e.emit(ASM.mul(3, 2, TMP))
-            @primitives.load_var(ACC, INTO)
-            e.emit(ASM.cmp_reg(ACC, 3))
-            e.emit_branch(:bcond, no, cond: :gt)
-            e.place_label(due)
-            e.emit(ASM.load_immediate(ACC, 1))
-            e.emit_branch(:b, out)
-            e.place_label(no)
-            e.emit(ASM.load_immediate(ACC, 0))
-            e.place_label(out)
             e.emit(ASM.pop(PC))
           end
 
