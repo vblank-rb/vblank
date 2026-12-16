@@ -116,8 +116,8 @@ module Dive
         build.draw_text "PRESS START", :center, 128, :white
       end
 
-      @swelling = build.var(:swelling, true) # true while the disc is growing, false while it shrinks
-      @shimmering = build.var(:shimmering, 0) # ...and how far through the shafts' cycle we are
+      @swelling = true # true while the disc is growing, false while it shrinks
+      @shimmering = 0 # ...and how far through the shafts' cycle we are
     end
 
     def update

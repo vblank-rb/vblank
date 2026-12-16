@@ -66,7 +66,7 @@ module Dive
                              facing: { right: :diver_right, left: build.mirror(:diver_right) }
       end
       @bubbles = Array.new(capacity: BUBBLES)
-      @since_last = build.var(:since_last, 0)
+      @since_last = 0
     end
 
     # The sprite itself, for anything that needs to know where the diver is.

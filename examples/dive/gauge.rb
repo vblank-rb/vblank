@@ -40,11 +40,11 @@ module Dive
       @build = build
       declare_tiles
       @panel = build.layer(:panel) { build.background :gauge, tiles: :meter, map: PANEL }
-      @air = build.var(:air, FULL)
+      @air = FULL
       # How many bars are lit right now. The gauge is kept in step with the air by
       # changing ONE cell whenever this disagrees with the air, rather than by writing
       # every bar every frame.
-      @lit = build.var(:lit, BARS)
+      @lit = BARS
     end
 
     # How much air is left, for the game to read.

@@ -94,7 +94,7 @@ module Dive
       @water = build.layer(:surface, transparency: SEE_THROUGH) do
         build.background :water, tiles: :sea, map: WATER
       end
-      @current = build.var(:current, 0) # how far the water has slid sideways
+      @current = 0 # how far the water has slid sideways
     end
 
     # Where the top of the sea is on the screen right now, for anything that must not be

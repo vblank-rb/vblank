@@ -150,7 +150,7 @@ class TestDiveExampleCartridge < Minitest::Test
     v.step(4)
 
     assert_equal Dive::PLAY, v.var(:flow_state), "START did not start another dive"
-    assert_equal Dive::Gauge::FULL, v.var(:air), "the new dive did not start with a full tank"
+    assert_equal Dive::Gauge::FULL, v.var(:play_gauge_air), "the new dive did not start with a full tank"
   end
 
   # --- the fish ---
