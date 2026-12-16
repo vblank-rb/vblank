@@ -52,6 +52,16 @@ class TestEffectTimerTooFastGuardrail < Minitest::Test
     assert_empty Check.new.detect(slow)
   end
 
+  # A song on the driver's interrupt has no timer of its own, and the game need have no effects.
+  def test_a_song_alone_on_a_drivers_interrupt_too_fast_stops_the_build
+    findings = Check.new.detect(program(song(:tune, total_frames: 4, events: [[0, 880]], interrupt_rate: Rational(500))))
+
+    assert_equal 1, findings.length
+    assert findings.first.error?
+    assert_match(/sound driver has `interrupts_per_second:` 500 times a second/, findings.first.message)
+    refute_match(/sound effects/, findings.first.message)
+  end
+
   def test_effects_counted_in_frames_are_quiet
     assert_empty Check.new.detect(program(song(:"sfx.a", total_frames: 4, events: [[0, 880]]), sound_effect_list(:sfx, [:"sfx.a"])))
   end
