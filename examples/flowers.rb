@@ -44,7 +44,7 @@ module Flowers
     background :ground, tiles: :meadow_tiles,
                         map: Array.new(down) { |row| Array.new(across) { |col| row.even? && col.even? ? "f" : "." }.join }
 
-    passes = var :passes, 0
+    passes = 0
     game_loop do
       passes += 1
       field.show((passes / FRAMES_A_PICTURE) % 4)

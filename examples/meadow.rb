@@ -316,8 +316,8 @@ module Meadow
       layer(:words) { draw_text "MEADOW", 8, 8, :white }
     end
 
-    x = var :hero_x, 112 # where the hero stands in the room, in the room's own pixels
-    y = var :hero_y, 72
+    hero_x = 112 # where the hero stands in the room, in the room's own pixels
+    hero_y = 72
     widest = 240 - HERO # how far the hero can walk in this room, each way
     deepest = 160 - HERO
     view_x = 0 # the top-left of the view, in the room's pixels
@@ -332,17 +332,17 @@ module Meadow
 
       # The hero walks, and can step into a door, only while he is not already in one.
       unless in_door
-        x -= SPEED if held(:left)
-        x += SPEED if held(:right)
-        y -= SPEED if held(:up)
-        y += SPEED if held(:down)
-        x.clamp! 0, widest
-        y.clamp! 0, deepest
+        hero_x -= SPEED if held(:left)
+        hero_x += SPEED if held(:right)
+        hero_y -= SPEED if held(:up)
+        hero_y += SPEED if held(:down)
+        hero_x.clamp! 0, widest
+        hero_y.clamp! 0, deepest
 
         # Down into the cabin door, or up into the cabin's door in the meadow: he stops
         # there and the picture starts to break up. The room is not swapped yet.
-        way_out = room == 0 && y >= deepest - 8 && x.between?((14 * 8) - 8, 15 * 8)
-        way_in = room == 1 && (y <= (46 * 8) - 4) && x.between?((53 * 8) - 8, 54 * 8)
+        way_out = room == 0 && hero_y >= deepest - 8 && hero_x.between?((14 * 8) - 8, 15 * 8)
+        way_in = room == 1 && (hero_y <= (46 * 8) - 4) && hero_x.between?((53 * 8) - 8, 54 * 8)
         if way_out || way_in
           in_door = true
           pixelate_out frames: DOOR_FRAMES, under: :words
@@ -359,14 +359,14 @@ module Meadow
       if in_door && pixelate_size == BIGGEST_BLOCK
         if room == 0
           room = 1
-          x = OUTSIDE_DOOR[0]
-          y = OUTSIDE_DOOR[1]
+          hero_x = OUTSIDE_DOOR[0]
+          hero_y = OUTSIDE_DOOR[1]
           widest = (COLS * 8) - HERO
           deepest = (ROWS * 8) - HERO
         else
           room = 0
-          x = INSIDE_DOOR[0]
-          y = INSIDE_DOOR[1]
+          hero_x = INSIDE_DOOR[0]
+          hero_y = INSIDE_DOOR[1]
           widest = 240 - HERO
           deepest = 160 - HERO
         end
@@ -376,14 +376,14 @@ module Meadow
 
       # The view keeps the hero in the middle of the screen, and stops at the room's
       # edges: past them there is nothing to show.
-      view_x = x - (120 - (HERO / 2))
-      view_y = y - (80 - (HERO / 2))
+      view_x = hero_x - (120 - (HERO / 2))
+      view_y = hero_y - (80 - (HERO / 2))
       view_x.clamp! 0, widest + HERO - 240
       view_y.clamp! 0, deepest + HERO - 160
 
       world.show_map room
       world.scroll_to view_x, view_y
-      hero.move_to x - view_x, y - view_y
+      hero.move_to hero_x - view_x, hero_y - view_y
 
       # The room's company. Each goes out of sight on the pass its room is left, since a sprite
       # drawn from a picture whose group is not up would have nothing of its own to show.

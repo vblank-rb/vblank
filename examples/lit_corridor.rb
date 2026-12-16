@@ -105,7 +105,7 @@ module LitCorridor
     eye = viewer :eye, at: [0.0, 0.0, 0.0]
 
     # How far the lamp is dimmed this moment, in steps of a tenth.
-    flicker = var :flicker, 0
+    flicker = 0
 
     game_loop do
       eye.turn :left, by: 2 if held(:left)
@@ -113,7 +113,7 @@ module LitCorridor
       eye.move :ahead, by: 0.05 if held(:a)
       eye.move :back, by: 0.05 if held(:b)
 
-      roll :flicker, 0..4 if chance(25)
+      flicker = rand(0..4) if chance(25)
       lamp_points.each { |point| corridor.point_lights[point] = flicker * -0.1 }
 
       clear_screen :black

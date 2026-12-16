@@ -127,7 +127,7 @@ module Tower
     tiles :roof_tiles, "#" => :parapet, "." => :roof, "=" => :gate, solid: ["#", "="]
 
     hero = sprite :hero, at: START
-    level = var :level, 0
+    level = 0
 
     # One floor: its own :floor, the hero walking it and stopped by its walls, and the stairs
     # up, where it has any. Climbing them sends the hero to the door at once, but the floor

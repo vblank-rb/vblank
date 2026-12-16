@@ -99,7 +99,7 @@ module ClockFace
     # `Time.now` reads the time and the date as Ruby does. Whether there is a clock to read, and
     # whether anybody set it, are questions Ruby's Time has no words for, so they stay on `clock`.
     now = clock
-    running = var :running, 0 # the seconds the console has been on, as the face shows them
+    running = 0 # the seconds the console has been on, as the face shows them
 
     # A number of two figures, with a nought in front of one below ten, as a clock shows it:
     # `draw_number` leaves a leading nought blank, so the tens and the ones are drawn as a
