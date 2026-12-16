@@ -136,15 +136,13 @@ class TestSNESCheckedRun < Minitest::Test
     run = SNES::CheckedRun.new
     run.input_each_frame { |frame| frame.even? ? [BUTTONS[(frame / 2) % BUTTONS.size]] : [] }
     run.run(program_of do
-      BUTTONS.each do |button|
-        count = var :"#{button}_count", 0
-        game_loop_part = -> { count += 1 if pressed(button) }
-        once_a_frame(&game_loop_part)
+      counts = Array.new(BUTTONS.size, 0)
+      game_loop do
+        BUTTONS.each_with_index { |button, at| counts[at] += 1 if pressed(button) }
       end
-      game_loop {}
     end, frames: 44)
 
-    counts = BUTTONS.map { |button| run[:"#{button}_count"] }
+    counts = run.list(:counts)
     assert(counts.all? { |count| count >= 2 }, counts.inspect)
   end
 
