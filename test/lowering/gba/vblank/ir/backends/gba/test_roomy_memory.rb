@@ -593,8 +593,8 @@ class TestRoomyMemory < Minitest::Test
     kept = GBA::Roomy.reserved_by_build(game.program)
     roomy = roomy_of(game.build_rom(out: StringIO.new, err: StringIO.new, profile: false))
 
-    assert_equal ["the sound mixer's buffers", "the sound effects table", "the save memory's working space",
-                  "the background cell changes"], kept.map(&:label)
+    assert_equal ["the sound mixer's buffers", "the sound effects table", "the sound program's requests",
+                  "the save memory's working space", "the background cell changes"], kept.map(&:label)
     # The save record's list, which no frame reads, goes there too: its slots and the word
     # saying how many it holds. That is the game's, which the check counts as a list.
     record = roomy.collections.sum { |_name, bytes| bytes + GBA::Memory::WORD }

@@ -186,8 +186,12 @@ module VBlank
       # +sounding_state+ is the player starting it. +song_playing+ is the address of the number of
       # the song the player is on, 0 for none, and +song_wanted+ the address of the number the game
       # last named; each nil in a game with no songs. +songs+ is each song's name by its number.
+      # +started_here+ is where a player that only ever changes its words as it wakes counts the
+      # sounds the game started where it asked (`this_frame:`), or nil for one the game writes to.
       SoundPlayer = Data.define(:effect_states, :asked_states, :sounding_state, :song_playing, :song_wanted,
-                                :songs)
+                                :songs, :started_here) do
+        def initialize(started_here: nil, **rest) = super
+      end
 
       # Where each scene's own routines run, for a game whose quick memory is swapped as a scene
       # takes over (see IR::Backends::GBA::SceneQuickMemory). Scenes' sets share one room, so an
@@ -206,7 +210,6 @@ module VBlank
 
         scene_sets.routines.select { |number, _| loaded[number] == 1 }.values.reduce(routines) { |all, set| all.merge(set) }
       end
-
 
       # One sprite's turn at a place (see +sprite_turns+): +at+ is the address of the value the
       # scenes' variable held when the table was last written for a change of scene, and the

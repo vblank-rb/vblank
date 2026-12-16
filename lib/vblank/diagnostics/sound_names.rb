@@ -28,7 +28,8 @@ module VBlank
     # belongs to the frame the pass ends, +n+. Such a start always follows the game's own ask in
     # the same emulator frame, and the player's never does, since it runs before the pass: that is
     # how the two are told apart. A song works the same way, with the number the game names it by
-    # as the ask.
+    # as the ask. A player the game never writes to (the Advance's, whose requests wait in a list
+    # until it wakes) counts the starts the game makes itself instead, and that count is the ask.
     class SoundNames
       # One frame: the effects started on it, in the order they started, and the song the player
       # was on at its end, or nil for none.
@@ -50,14 +51,16 @@ module VBlank
       def watched_addresses
         return [] unless @player
 
-        [*@player.effect_states.keys, @player.song_playing, @player.song_wanted].compact
+        [*@player.effect_states.keys, @player.song_playing, @player.song_wanted, @player.started_here].compact
       end
 
       # A change seen at a watched address in the emulator's frame +frame+ (RubyGBAEmulator::Change,
       # or anything with +address+ and +now+), in the order the changes were made.
       def record(change, frame)
         address = change.address
-        if address == @player.song_wanted
+        if address == @player.started_here
+          @asked_on[address] = frame
+        elsif address == @player.song_wanted
           @asked_on[address] = frame
         elsif address == @player.song_playing
           @songs << [frame_of(frame, asked_at: @player.song_wanted), change.now]
@@ -91,7 +94,11 @@ module VBlank
 
       # The interpreter's frame a write made in the emulator's frame +frame+ belongs to: that frame
       # when the game asked at +asked_at+ earlier in it, and the one before otherwise.
-      def frame_of(frame, asked_at:) = @asked_on[asked_at] == frame ? frame : frame - 1
+      def frame_of(frame, asked_at:)
+        # A player that only changes its words as it wakes says when the game started one itself.
+        asked_at = @player.started_here if @player.started_here
+        @asked_on[asked_at] == frame ? frame : frame - 1
+      end
 
       def song_on(frame)
         @songs.reverse_each.find { |at, _| at <= frame }&.last || @song_at_start
