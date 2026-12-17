@@ -93,6 +93,59 @@ class TestGBCCheckedRunWakeMoments < Minitest::Test
     assert_match(/first entry/, check.(FRAME))
   end
 
+  # A song named `this_frame: true` at the end of a pass that takes two frames is called after the
+  # blank in the middle of it, and the cartridge plays its first frame there. The interpreter is
+  # told where the call was made (Reference#move_sound_calls), so the blank in the middle does not
+  # hear it.
+  def test_a_this_frame_song_called_late_in_a_two_frame_pass_plays_where_the_cartridge_called_it
+    run = GBC::CheckedRun.new.run(late_call_song_program, frames: 40)
+
+    assert_operator run.sound_entries_made.size, :>, 8
+  end
+
+  # The nearest wrong cartridge makes the first frame a blank after the call, as a lowering that put
+  # the call on the request list for the next wake would: the interpreter's entries made at the call
+  # are a frame late.
+  def test_a_this_frame_song_played_a_blank_after_its_call_is_late
+    program = late_call_song_program
+    started = notes_by_moment(program, nil).first
+    interpreted = VBlank::IR::Backends::Reference.new.frames_each_pass { 2 }.move_sound_calls([(started / FRAME) + Rational(7, 5)]).run(program, frames: 12)
+    latest = GBC::CheckedRun::MOST_DOTS_AFTER_BLANK_WAKE
+    entries = interpreted.timed_audio.select(&:wake)
+    made = ->(late) { entries.map { |t| MadeEntry.new(entry: t.entry, moment: t.moment + ((t.moment % FRAME).zero? ? 2000 : late)) } }
+    check = ->(late) { GBC::CheckedRun.wake_moments_difference(interpreted.timed_audio, made.(late), latest: latest, ran_to: 12 * 2 * FRAME) }
+
+    assert_nil check.(2000)
+    assert_match(/first entry/, check.(FRAME))
+  end
+
+  # The moments of the song's first note, from the interpreter played with passes of two frames.
+  private def notes_by_moment(program, moves)
+    player = VBlank::IR::Backends::Reference.new.frames_each_pass { 2 }
+    player.move_sound_calls(moves) if moves
+    player.run(program, frames: 12).timed_audio.select { |t| t.entry[0] == :note }.map(&:moment)
+  end
+
+  private def late_call_song_program
+    builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
+    builder.instance_eval do
+      enable_sound
+      song(:tune) do
+        tempo 600
+        8.times { note :C4, :eighth }
+      end
+      x = 1
+      passes = 0
+      game_loop do
+        repeat(60) { x = (x * 1103) + 12_345 }
+        play_song :tune, this_frame: true if passes == 1
+        passes += 1
+      end
+    end
+    builder.finalize_program
+    builder.program
+  end
+
   private def two_frame_pass_song_program
     builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
     builder.instance_eval do

@@ -64,6 +64,10 @@ module VBlank
           # (GBC::SoundLog#blank_cycles).
           def blank_cycles = @sound_log.blank_cycles
 
+          # The console's clock as the game made each `this_frame: true` call, in the order made
+          # (GBC::SoundLog#call_cycles).
+          def sound_calls_made = @sound_log.call_cycles
+
           # The rest of what the interpreter answers, each refused by name.
           refuses :mixed_sound
 
@@ -79,9 +83,25 @@ module VBlank
             playing = music_field(Runtime::Music::PLAYING, 1) or return nil
             taken_up = music_field(Runtime::Music::START, 1).zero? ? playing : music_field(Runtime::Music::NAMED, 1)
             ended = music_field(Runtime::Music::ENDED, 1)
+            requests_on_list.each do |kind, named|
+              case kind
+              when Runtime::DriverTimer::SONG then taken_up = named
+              when Runtime::DriverTimer::STOP then taken_up = ended = 0
+              end
+            end
             return 0 if ended&.nonzero? && taken_up == ended
 
             taken_up
+          end
+
+          # The song and stop requests the game has sent that no wake has taken up yet, oldest
+          # first, each as its kind and what it names (Runtime::DriverTimer::LIST): a game whose
+          # music plays from the request list has named its song there, where the player takes it up
+          # at the next wake.
+          def requests_on_list
+            asked = music_field(Runtime::DriverTimer::ASKED, 1) or return []
+            list = @places.runtime[Runtime::DriverTimer::LIST]
+            Array.new(asked) { |n| [byte(list + (n * Runtime::DriverTimer::REQUEST_BYTES)), byte(list + (n * Runtime::DriverTimer::REQUEST_BYTES) + 1)] }
           end
 
           def start_run(_program)

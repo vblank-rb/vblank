@@ -209,6 +209,13 @@ module VBlank
           self
         end
 
+        # Before a run: the moment each `this_frame: true` call is made at, in the order the game
+        # makes them, in frames (SoundProgram#move_calls).
+        def move_sound_calls(moments)
+          @sound_call_moves = moments
+          self
+        end
+
         # The moment each request sent at a row was stamped at, in the order sent
         # (SoundProgram#row_stamps).
         def row_request_stamps = @sound ? @sound.row_stamps : []
@@ -735,6 +742,7 @@ module VBlank
           timeline = @sound_timeline = IR::SoundTimeline.of(node, @console)
           @sound = SoundProgram.new(player: @player, log: @sound_log, timeline: timeline, keeps_last_request: IR::Tunes.keeps_last_request?(node))
           @sound.move_stamps(@request_stamp_moves, rows: @row_stamp_moves || {}) if @request_stamp_moves
+          @sound.move_calls(@sound_call_moves) if @sound_call_moves
           @player.count_on_timer(Player::TimerCounting.of(node, timeline.wakes_a_second)) if timeline.timer?
           node.walk do |n|
             case n.kind
@@ -1569,6 +1577,7 @@ module VBlank
           # keyed on one is heard from the slice the blank makes. The game's own sound is in that
           # slice too.
           (@screen_frame + 1..@screen_frame + took).each do |blank|
+            @sound.run_calls_before(blank)
             @sound.run_wakes_before(blank)
             @sound.play_own_sound_before(blank)
             @on_before_mix&.call(blank)
@@ -1578,6 +1587,7 @@ module VBlank
             @sound.time_blank(blank)
             step_motor
           end
+          @sound.flush_calls
           read_buttons(took)
           @log << [:vblank, @frame]
           @on_vblank&.call(@frame)

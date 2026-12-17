@@ -795,8 +795,20 @@ module VBlank
                       asm.call("rt_timer_drain_all")
                       asm.load(:a, [memory[START]])
                       asm.and_a(:a)
-                      asm.jump_relative(:z, "rt_music_play_now_done")
+                      asm.jump_relative(:z, tune_plays_once?(memory) ? "rt_music_play_now_named" : "rt_music_play_now_done")
                       emit_first_frame_here(asm, memory, sharing)
+                      if tune_plays_once?(memory)
+                        asm.jump_relative("rt_music_play_now_done")
+                        # Naming the tune that ended quiets it here, where the interpreter's player
+                        # looks at an ended tune as the call runs it
+                        # (Reference::Player#switch_to_wanted_song), not at the next wake.
+                        asm.label("rt_music_play_now_named")
+                        asm.load(:a, [memory[ENDED]])
+                        asm.load(:hl, memory[NAMED])
+                        asm.cp_a([:hl])
+                        asm.jump_relative(:nz, "rt_music_play_now_done")
+                        asm.call("rt_music_end")
+                      end
                       asm.label("rt_music_play_now_done")
                     end
                   end

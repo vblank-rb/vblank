@@ -78,7 +78,7 @@ module VBlank
             # The interpreter plays a program built for no console as the Advance, so its clock's
             # frame is not always the Color's (CartridgeCheck#play_on_interpreter), and a moment is
             # told in frames: the cartridge's blanks are one frame apart.
-            frames = ->(cycles) { 1 + Rational(cycles - blanks.first, blanks.last - blanks.first) * (blanks.size - 1) }
+            frames = ->(cycles) { frames_at(cycles, blanks) }
             made = sound_entries_made.reject { |entry, _| entry.first == :sample }.map do |entry, cycles|
               RunComparison::MadeEntry.new(entry: entry, moment: frames.(cycles) * @interpreter_frame)
             end
@@ -88,9 +88,29 @@ module VBlank
                                                latest: latest, ran_to: (frames.(blanks.last) * @interpreter_frame) - latest)
           end
 
+          # A moment of the cartridge's clock, in the processor's cycles, in frames of the
+          # interpreter's clock: the first blank is frame 1 and the blanks are one frame apart.
+          def frames_at(cycles, blanks)
+            1 + Rational(cycles - blanks.first, blanks.last - blanks.first) * (blanks.size - 1)
+          end
+
+          # On the blank clock, each `this_frame: true` call is played by the interpreter where the
+          # cartridge made it (Reference#move_sound_calls): a pass that spans several blanks calls
+          # after some of them, and the blanks' wakes before it do not hear the song or effect.
+          def play_on_interpreter(program, frames, width, height, save)
+            blanks = blank_cycles
+            @sound_call_frames = if blanks.size < 2 || !IR::Tunes.effect_interrupt_rate(program).nil?
+                                   []
+                                 else
+                                   sound_calls_made.map { |cycles| frames_at(cycles, blanks) }
+                                 end
+            super
+          end
+
           # The same clock on both sides, started at the same moment (#clock_at): the Color's chip,
           # which keeps no date, whichever console the program was built for.
           def prepare_interpreter(interpreter)
+            interpreter.move_sound_calls(@sound_call_frames)
             interpreter.clock_at(@clock_started, set: @clock_set, keeps_date: false) if @clock_started
             interpreter.frames_setting_up(dark_frames_counted)
           end
