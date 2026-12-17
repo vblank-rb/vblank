@@ -116,6 +116,14 @@ class TestGBCCheckedRunWakeMoments < Minitest::Test
     end
   end
 
+  # A blank whose interrupt skipped the music is not played by the next blank's interrupt: a
+  # mid-pass blank plays its own wake, and a blank the wait owes is played before another comes.
+  def test_a_wake_batched_into_the_next_blanks_interrupt_is_out_of_order
+    batched = order_of(:blank, :blank, :wake, :made, :wake, :made, :interrupt_done)
+
+    assert_match(/wake of blank 1/, batched.wake_order_difference)
+  end
+
   # The wait plays a wake after the blank's copies; a wake played before them, or a frame on once
   # the game's next pass has begun, is out of order. The first blank's wake follows no copies: the
   # screen is off then and everything is uploaded at once.

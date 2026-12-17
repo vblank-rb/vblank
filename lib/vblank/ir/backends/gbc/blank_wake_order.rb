@@ -33,15 +33,15 @@ module VBlank
           # made, and may come anywhere in a wake's window.
           PASS_CODE_KINDS = %i[call_now clip_call words_written wait_begins wait_over copies_done].freeze
 
-          # A wake played for blank +blank+ (counted from 0): where it was entered and where the
-          # code after its return was reached, as positions in the arrivals, and whether the wait
-          # played it. +ended+ is nil where the run stopped inside the wake.
           # The arrivals of a routine the game calls where it asks to play a sound.
           CALL_KINDS = %i[call_now clip_call].freeze
 
           # The arrivals that end a wake's code: its return to the interrupt or to the wait's loop.
           WAKE_RETURN_KINDS = %i[interrupt_done owed_next].freeze
 
+          # A wake played for blank +blank+ (counted from 0): where it was entered and where the
+          # code after its return was reached, as positions in the arrivals, and whether the wait
+          # played it. +ended+ is nil where the run stopped inside the wake.
           Wake = Data.define(:blank, :entered, :ended, :waited)
 
           # +arrivals+ are every SoundLog::Arrival of a run, oldest first.
@@ -72,11 +72,12 @@ module VBlank
               next unless wake
 
               between = @arrivals[(@blanks.fetch(number) + 1)...wake.entered] || []
-              forbidden = between.find { |arrival| PASS_CODE_KINDS.include?(arrival.kind) && !(wake.waited && arrival.kind == :copies_done) }
+              forbidden = between.find { |arrival| forbidden_before?(wake, arrival) }
               if forbidden
+                came = forbidden.kind == :blank ? "another blank had come" : "the game's own code (#{forbidden.kind}) had run"
                 where = wake.waited ? "the wait plays" : "the interrupt plays"
-                return "the wake of blank #{number + 1}, which #{where}, was entered after the game's own code (#{forbidden.kind}) " \
-                       "had run since its blank"
+                return "the wake of blank #{number + 1}, which #{where}, was entered after #{came} since " \
+                       "its blank"
               end
               next unless wake.waited && number.positive? && between.none? { |arrival| arrival.kind == :copies_done }
 
@@ -117,6 +118,16 @@ module VBlank
           end
 
           private
+
+          # Whether +arrival+ may not come between a wake's blank and the wake. The game's pass code
+          # may not, except the copies a wait makes before the wake it plays. A blank may not either
+          # where the interrupt plays the wake: a mid-pass blank plays its own, so a wake that came
+          # after a later blank was batched into that blank's interrupt.
+          def forbidden_before?(wake, arrival)
+            return arrival.kind != :copies_done if wake.waited && PASS_CODE_KINDS.include?(arrival.kind)
+
+            PASS_CODE_KINDS.include?(arrival.kind) || (!wake.waited && arrival.kind == :blank)
+          end
 
           def positions_of(kind) = @arrivals.each_index.select { |position| @arrivals[position].kind == kind }
 
