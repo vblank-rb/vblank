@@ -17,7 +17,7 @@ class TestGBCWaitSettlesOwedMusic < Minitest::Test
   Frame = GBC::Runtime::Frame
   Instructions = SM83Instructions
 
-  private def blank_clock_cartridge
+  private def blank_clock_cartridge(with_recording: false)
     builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
     builder.instance_eval do
       enable_sound
@@ -25,9 +25,11 @@ class TestGBCWaitSettlesOwedMusic < Minitest::Test
         tempo 600
         8.times { note :C4, :eighth }
       end
+      looping = (sample :loop, pcm: (0...600).map { |i| (Math.sin(i * i / 9000.0) * 100).round }, rate: 8000 if with_recording)
       passes = 0
       game_loop do
         play_song :tune if passes == 1
+        looping.play(loop: true) if with_recording && passes == 2
         passes += 1
       end
     end
@@ -44,7 +46,19 @@ class TestGBCWaitSettlesOwedMusic < Minitest::Test
     assert_equal Instructions::DI, settle.first.opcode
     assert_equal [Instructions::LD_A_FROM_ADDRESS, [owed & 0xFF, owed >> 8]], [settle[1].opcode, settle[1].operands]
     assert_equal Instructions::JR_Z, settle[3].opcode
-    assert_equal Instructions::CALL, settle[4].opcode
+    assert_equal Instructions::CALL, settle[5].opcode
+  end
+
+  # What is owed is played with interrupts let in, as rt_music_owed's other callers do: a game that
+  # plays a recording has it hold off only the screen's, so the recording's timer samples go on
+  # between the frames. Called with every interrupt off, they would stall for a whole wake.
+  def test_the_settle_lets_interrupts_in_before_playing_what_is_owed_in_a_game_with_a_recording
+    cartridge = blank_clock_cartridge(with_recording: true)
+    settle = Instructions.decode(Instructions.bytes_at(cartridge, "rt_wait_vblank_settle"), stops: [Instructions::JR])
+    call = settle.index { |instruction| instruction.opcode == Instructions::CALL }
+
+    assert_equal Instructions::EI, settle[call - 1].opcode
+    assert_equal Instructions::JR_Z, settle[call - 2].opcode
   end
 
   # The mark that says the game is waiting is cleared before interrupts come back in.

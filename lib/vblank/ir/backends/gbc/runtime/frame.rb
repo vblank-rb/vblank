@@ -472,6 +472,7 @@ module VBlank
               asm.load(:a, [memory[MUSIC_OWED]])
               asm.and_a(:a)
               asm.jump_relative(:z, "rt_wait_vblank_buttons")
+              asm.ei # as every other call of it: it holds off what it must, and a recording's samples go on
               asm.call("rt_music_owed")
               asm.jump_relative("rt_wait_vblank_settle")
             end

@@ -46,7 +46,7 @@
       "data": 0
     },
     "chip_band@gbc": {
-      "code": 13989,
+      "code": 13990,
       "data": 13656
     },
     "clock": {
@@ -74,7 +74,7 @@
       "data": 0
     },
     "everywhere@gbc": {
-      "code": 8612,
+      "code": 8613,
       "data": 3280
     },
     "everywhere@genesis": {
@@ -274,7 +274,7 @@
       "data": 0
     },
     "pong_gbc@gbc": {
-      "code": 14650,
+      "code": 14651,
       "data": 25252
     },
     "raycaster": {
