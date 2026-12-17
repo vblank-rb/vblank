@@ -79,7 +79,7 @@ module VBlank
                 return "the wake of blank #{number + 1}, which #{where}, was entered after #{came} since " \
                        "its blank"
               end
-              next unless wake.waited && number.positive? && between.none? { |arrival| arrival.kind == :copies_done }
+              next unless wake.waited && number.positive? && !copies_made_since_wait_began?(number, wake)
 
               return "the wake of blank #{number + 1}, which the wait plays, was entered before the wait made the blank's copies"
             end
@@ -118,6 +118,15 @@ module VBlank
           end
 
           private
+
+          # Whether the wait the blank came in has made its copies before +wake+ plays. A blank can
+          # come after the copies and before the wait's last look at what is owed, which is then
+          # played with no copies after it: the copies since the wait began are the ones that count.
+          def copies_made_since_wait_began?(number, wake)
+            blank = @blanks.fetch(number)
+            began = positions_of(:wait_begins).reverse.find { |position| position < blank } || 0
+            @arrivals[began...wake.entered].any? { |arrival| arrival.kind == :copies_done }
+          end
 
           # Whether +arrival+ may not come between a wake's blank and the wake. The game's pass code
           # may not, except the copies a wait makes before the wake it plays. A blank may not either

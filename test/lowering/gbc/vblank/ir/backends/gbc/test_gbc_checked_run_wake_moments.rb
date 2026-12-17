@@ -139,6 +139,24 @@ class TestGBCCheckedRunWakeMoments < Minitest::Test
     assert_nil order_of(:blank, :interrupt_done, :owed_next, :wake, :made, :owed_next).wake_order_difference
   end
 
+  # A blank that comes after the wait's copies, before its last look at what is owed, is played
+  # from there: the copies of that wait are made, though none follows the blank.
+  def test_a_blank_after_the_copies_played_by_the_waits_last_look_is_in_order
+    settled = order_of(:blank, :wake, :made, :interrupt_done, :wait_begins, :blank, :interrupt_done, :copies_done,
+                       :owed_next, :wake, :made, :owed_next, :blank, :interrupt_done, :owed_next, :wake, :made,
+                       :owed_next, :wait_over)
+
+    assert_nil settled.wake_order_difference
+  end
+
+  # ...but not where the wait began after its blank and made no copies.
+  def test_a_waited_wake_of_a_wait_that_made_no_copies_is_out_of_order
+    none = order_of(:blank, :wake, :made, :interrupt_done, :wait_begins, :blank, :interrupt_done, :owed_next, :wake,
+                    :made, :owed_next, :wait_over)
+
+    assert_match(/before the wait made the blank's copies/, none.wake_order_difference)
+  end
+
   def test_a_wake_the_wait_plays_a_pass_late_is_out_of_order
     late = order_of(:blank, :interrupt_done, :copies_done, :wait_over, :wait_begins, :owed_next, :wake, :made, :owed_next)
 
