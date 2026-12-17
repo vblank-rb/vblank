@@ -480,6 +480,7 @@ module VBlank
             asm.in_from_dx(:al)
             asm.test(:al, retrace)
             asm.je("rt_retrace_begins")
+            asm.label("rt_retrace_seen") # the retrace has been seen (DOS::SoundClock)
             asm.ret
 
             asm.label("rt_wait_vblank")

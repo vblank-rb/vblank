@@ -55,25 +55,14 @@ module VBlank
           VOICES = ChipWrites::VOICES
           KEY_BIT = ChipWrites::KEY_ON
 
-          # How many cycles the program may take from seeing the retrace begin to reading the timer
-          # chip's counter: the poll loop that sees it, the return, and the routine that latches the
-          # counter (Runtime::Music.emit_retrace_mark), a dozen instructions with the port reads
-          # among them. The clock is set from that read, so it runs this far behind the retrace,
-          # which the runtime cannot know better: it is a bound on a fixed path, not a lag taken
-          # from a run (a read made later than that, as after the pass's wakes, is refused by
-          # #latch_order_difference and by the first opportunity). DOSBox's cycle count measured the
-          # path at 39 to 45 cycles.
-          RETRACE_TO_LATCH_CYCLES = 64
-
           # The timer chip's counter, which bounds how finely the runtime can know the time (see
           # #resolution): +cycles+ is the machine's cycles in one count of it, +ticks_a_frame+ the
           # interrupts a frame is designed for, +rounding+ how many counts the whole number the chip
           # is set to is off the frame's eighth by, a frame over, +unit_cycles+ how many cycles one
-          # unit of the runtime's wake clock is, and +latch_cycles+ how long the program may take to
-          # read the counter once it sees the retrace (RETRACE_TO_LATCH_CYCLES). It is read from the
-          # build's constants, never fitted to a run.
-          Counter = Data.define(:cycles, :rounding, :ticks_a_frame, :unit_cycles, :latch_cycles)
-          NO_COUNTER = Counter.new(cycles: 0, rounding: 0, ticks_a_frame: 1, unit_cycles: 0, latch_cycles: 0)
+          # unit of the runtime's wake clock is. It is read from the build's constants, never fitted
+          # to a run.
+          Counter = Data.define(:cycles, :rounding, :ticks_a_frame, :unit_cycles)
+          NO_COUNTER = Counter.new(cycles: 0, rounding: 0, ticks_a_frame: 1, unit_cycles: 0)
 
           # +arrivals+ are the SoundClock::Arrival of a run, +raises+ its Core::Raise, and
           # +lines_a_frame+ how many lines of the card a frame has, which a message names a place in
@@ -104,6 +93,9 @@ module VBlank
           def entered_wakes = @arrivals.select { |arrival| WAKE_KINDS.include?(arrival.kind) }
 
           WAKE_KINDS = %i[wake close_wake].freeze
+
+          # The arrivals allowed between a retrace beginning and the counter's read.
+          POLL_AND_READ = %i[retrace_seen read_path].freeze
           WAKE_ENDS = { wake: :wake_returns, close_wake: :close_wake_returns }.freeze
 
           # The ordinals (from 0) of the sound log's entries made while wake +number+ (from 1) ran:
@@ -191,19 +183,31 @@ module VBlank
             nil
           end
 
-          # A sentence about the first wake entered between a retrace's raise and the read of the
-          # timer's counter that follows it, or nil.
+          # A sentence about the first thing the processor reached between a retrace's raise and the
+          # read of the timer's counter that follows it, where that is not the retrace poll loop or
+          # the read path, or nil. A wake, an interrupt handler or a log entry there is work done
+          # between the retrace and the read, which the clock set from the read does not allow for.
+          # Where the order holds, the delay from the retrace to the read is the least the program
+          # can see the retrace by (it polls the card), and #latch_delay_before is the run's own.
           def latch_order_difference
-            wakes = entered_wakes
             @arrivals.each do |latch|
               next unless latch.kind == :retrace_latched
 
               retrace = @retraces.select { |clock| clock <= latch.cycle }.last or next
-              early = wakes.find { |wake| wake.cycle > retrace && wake.cycle < latch.cycle } or next
-              return "a wake entered at clock #{early.cycle} (#{frame_and_line_of(early.cycle)}) was between the retrace at clock #{retrace} " \
-                     "and the read of the timer's counter at clock #{latch.cycle}, which sets the wake clock"
+              between = @arrivals.select { |other| other.cycle > retrace && other.cycle < latch.cycle }
+              other = between.find { |arrival| !POLL_AND_READ.include?(arrival.kind) } or next
+              return "the program reached #{other.kind} at clock #{other.cycle} (#{frame_and_line_of(other.cycle)}) between the retrace at " \
+                     "clock #{retrace} and the read of the timer's counter at clock #{latch.cycle}, which sets the wake clock"
             end
             nil
+          end
+
+          # How long after the retrace the counter was read for the clock set at +set+: the run's
+          # own delay, once #latch_order_difference holds.
+          def latch_delay_before(set)
+            latch = @arrivals.select { |arrival| arrival.kind == :retrace_latched && arrival.cycle <= set.cycle }.last or return 0
+            retrace = @retraces.select { |clock| clock <= latch.cycle }.last or return 0
+            latch.cycle - retrace
           end
 
           def wakes_difference(wakes)
@@ -355,7 +359,7 @@ module VBlank
           # unit each (the frame's last tick makes it up).
           def resolution(raised)
             set = last_clock_set_before(raised) or return 0
-            (@counter.cycles * (1 + (@counter.rounding * Rational(raised - set.cycle, frame_cycles).ceil))) + (@counter.unit_cycles * @counter.ticks_a_frame) + @counter.latch_cycles
+            (@counter.cycles * (1 + (@counter.rounding * Rational(raised - set.cycle, frame_cycles).ceil))) + (@counter.unit_cycles * @counter.ticks_a_frame) + latch_delay_before(set)
           end
 
           def last_clock_set_before(clock) = @arrivals.select { |arrival| arrival.kind == :clock_set && arrival.cycle < clock }.last

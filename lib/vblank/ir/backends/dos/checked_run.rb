@@ -73,8 +73,7 @@ module VBlank
             WakeMoments::Counter.new(cycles: Rational(RubyDOSEmulator::Core::CYCLES_A_SECOND, Console::DOSHardware::PIT_CLOCK),
                                      rounding: (exact - exact.round).abs * Runtime::TICKS_A_FRAME,
                                      ticks_a_frame: Runtime::TICKS_A_FRAME,
-                                     unit_cycles: clock_unit_cycles(program),
-                                     latch_cycles: WakeMoments::RETRACE_TO_LATCH_CYCLES)
+                                     unit_cycles: clock_unit_cycles(program))
           end
 
           # How many cycles one unit of the program's wake clock is

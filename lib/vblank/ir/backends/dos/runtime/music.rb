@@ -506,7 +506,7 @@ module VBlank
             # two frames for one. So the counter is kept as well (MARK_COUNT), and the frames are
             # the clocks gone by since.
             def self.emit_retrace_mark(asm, memory, at)
-              asm.label("rt_music_mark_retrace")
+              asm.label("rt_music_mark_retrace") # the read path begins (DOS::SoundClock)
               asm.pushf
               asm.cli
               asm.push(:eax)

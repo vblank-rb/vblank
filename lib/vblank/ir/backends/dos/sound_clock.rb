@@ -47,7 +47,10 @@ module VBlank
             "rt_music_start_here" => Watch.new(:here, []),
             "rt_music_play_now_done" => Watch.new(:here_returns, []),
             # The timer chip's counter is read as the pass's wait ends, and the wake clock set from
-            # it.
+            # it. Between a retrace beginning and that read only these may be reached: the poll loop
+            # that sees it and the routine that reads the counter.
+            "rt_retrace_seen" => Watch.new(:retrace_seen, []),
+            "rt_music_mark_retrace" => Watch.new(:read_path, []),
             "rt_music_retrace_latched" => Watch.new(:retrace_latched, []),
             "rt_music_clock_set" => Watch.new(:clock_set, []),
             "rt_sound_log" => Watch.new(:entry, []) # an entry is put in the sound log

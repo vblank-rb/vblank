@@ -906,6 +906,10 @@ module VBlank
                           clock_keeps_date: true, clock_always_present: true,
                           # The dots the card counts, and the dots one frame takes: 449 lines of 800.
                           cycles_a_second: DOSHardware::DOT_CLOCK,
+                          # A driver's timer hears what a pass asked from the first wake after
+                          # the pass ends: the runtime keeps the requests until the pass's wait
+                          # ends (Runtime::Music, rt_music_pass_close).
+                          timer_requests_wait_for_pass_end: true,
                           cycles_a_frame: DOSHardware::LINES_A_FRAME.fetch(:mode_13h) * DOSHardware::DOTS_A_LINE,
                           # The processor mixes recordings into one stream the Sound Blaster plays by DMA,
                           # so a recording can be shaped, and no sound chip's timer hands out samples.
