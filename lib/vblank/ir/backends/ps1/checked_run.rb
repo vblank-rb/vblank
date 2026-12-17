@@ -59,7 +59,64 @@ module VBlank
           # (SPUWrites.after). The log agreeing is not enough: a write dropped on the way or sent to the wrong
           # register would leave the log right and the sound wrong.
           def further_difference(_program, _before)
-            self.class.sounds_difference(@interpreter_sounds, audio_played) || spu_difference
+            self.class.sounds_difference(@interpreter_sounds, audio_played) || wake_moments_difference || spu_difference
+          end
+
+          # Each wake of the interpreter's timer held to the order the program's routines were
+          # reached in
+          # (WakeOrder), whether it logged an entry or not: entered by the first look at the wake
+          # clock at or
+          # after its line, with the blanks before its frame served, and every entry the
+          # interpreter's wake
+          # made is made while the program's wake of that number runs. The wakes asked of the
+          # program are those
+          # before the last blank it came to, less one frame.
+          def wake_moments_difference
+            clock = sound_clock or return nil
+            order = WakeOrder.new(clock.arrivals)
+            nought = order.clock_nought_blank or return nil
+            timeline = @interpreter_timeline or return nil
+            ran_to = (order.last_blank - 1) * @interpreter_frame
+            wakes = (1..timeline.wakes_before(ran_to)).to_h { |number| [number, wake_at(timeline.timer_wake(number), nought)] }
+            order.wake_order_difference(wakes) || wake_entries_difference(order, wakes.keys)
+          end
+
+          # Where +moment+ falls on the wake clock that started at blank +nought_blank+: the first
+          # whole line at
+          # or after it, and the frame it is in.
+          def wake_at(moment, nought_blank)
+            exact_line = (moment - (nought_blank * @interpreter_frame)) * WakeOrder::LINES_A_FRAME / @interpreter_frame
+            WakeOrder::WakeAt.new(line: exact_line.ceil, frame: nought_blank + exact_line.floor.div(WakeOrder::LINES_A_FRAME))
+          end
+
+          # The first wake whose entries the interpreter logged and the program's wake of the same
+          # number did
+          # not log, in the same order: the program's may log more (the game's own sound a wake
+          # picks up).
+          def wake_entries_difference(order, numbers)
+            made = in_interpreter_words(audio_as_logged)
+            if order.entry_count < made.size
+              raise CannotAnswer, "the program logged #{made.size} entries and the emulator saw #{order.entry_count} reach the sound log"
+            end
+
+            numbers.each do |number|
+              want = @interpreter_timed_sounds.select { |timed| timed.wake&.timer? && timed.wake.number == number }.map(&:entry)
+              logged = order.entry_ordinals(number).filter_map { |ordinal| made[ordinal] }
+              next if in_order_within?(want, logged)
+
+              return "wake #{number} of the interpreter logged #{want.inspect}, and the program's wake #{number} logged #{logged.inspect}"
+            end
+            nil
+          end
+
+          # Whether every one of +want+ is in +logged+, in that order, with others allowed between.
+          def in_order_within?(want, logged)
+            rest = logged.dup
+            want.all? do |entry|
+              at = rest.index(entry) or next false
+              rest = rest.drop(at + 1)
+              true
+            end
           end
 
           def spu_difference

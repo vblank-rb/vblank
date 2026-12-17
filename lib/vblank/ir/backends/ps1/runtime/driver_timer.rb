@@ -258,8 +258,13 @@ module VBlank
 
             # To +label+ where the next wake's moment has come. Leaves v0 the lines now and t3 the
             # first whole line at or after the wake's moment.
+            #
+            # The label "<label>_looked" sits where the count has been read and NOW holds the lines
+            # since the clock's nought, and takes no bytes: a checked run watches it
+            # (PS1::SoundClock), so each look at the wake clock says where the clock stood.
             def emit_due(asm, at, label)
               asm.jal("rt_timer_now")
+              asm.label("#{label}_looked")
               asm.lw(:t3, at.call(LINE), :gp)
               asm.lw(:t0, at.call(FRACTION), :gp)
               asm.sltu(:t0, :zero, :t0)
@@ -606,6 +611,7 @@ module VBlank
               asm.jal("rt_timer_pick_up")
               emit_player(asm, at, memory, plan, effects: effects, level: level) if songs
               asm.jal("rt_sound_keys")
+              asm.label("rt_timer_wake_done") # the wake is about to return (PS1::SoundClock)
               Music.leave(asm)
               emit_song_step(asm, at, plan) if songs
             end

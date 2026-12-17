@@ -197,6 +197,7 @@ module VBlank
                 asm.beq(:t0, :zero, "rt_interrupt_not_wake")
                 asm.li(:t0, ~h::IRQ_TIMER1 & 0xFFFF_FFFF)
                 asm.sw(:t0, h::I_STAT & 0xFFFF, :t2)
+                asm.label("rt_interrupt_timer_wakes") # where the line timer's interrupt asks for its wakes (PS1::SoundClock)
                 asm.jal("rt_sound_blank")
                 asm.label("rt_interrupt_not_wake")
               end
@@ -214,6 +215,7 @@ module VBlank
               asm.lhu(:t0, h::TIMER1_COUNT & 0xFFFF, :t2)
               asm.sw(:t0, at.call(BLANK_LINE), :gp)
               asm.jal("rt_pad_read")
+              asm.label("rt_interrupt_blank_wakes") if sound # where the blank's interrupt asks for its wakes (PS1::SoundClock)
               asm.jal("rt_sound_blank") if sound # the sound program's wake, after the pads' reading has begun
               asm.label("rt_interrupt_done")
               asm.lw(:t0, saved + (KEPT_REGISTERS.size * 4), :gp)

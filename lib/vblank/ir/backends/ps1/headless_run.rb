@@ -59,6 +59,11 @@ module VBlank
           # to 32768.
           attr_reader :loudest_each_frame
 
+          # Where the program reached the routines that say when its sound was made, with the
+          # console's
+          # clock (SoundClock), for a game on its sound driver's timer; nil for any other.
+          attr_reader :sound_clock
+
           # Every sample the console made in a run that asked for them (+keep_sound+), left and right in turn,
           # 44100 pairs a second.
           attr_reader :sound_made
@@ -222,6 +227,7 @@ module VBlank
           # A game that reads the third or fourth player is played with a Multitap in the second port, as a
           # person playing it with four would have.
           def power_on
+            start_sound_clock
             @core.plug_in_multitap if Runtime::Pads.reads_multitap?(@rom.built.source_program)
             @held = on_pads_read(@held)
             set_buttons(@held)
@@ -286,6 +292,7 @@ module VBlank
           end
 
           def start_run(_program)
+            @sound_clock = nil
             @setting_up = nil
             @frames_played = 0
             @frame_one_handed = false
@@ -314,6 +321,15 @@ module VBlank
             read_sound_entries(logged)
             @spu_reads << [logged, @core.spu_registers]
             logged
+          end
+
+          # Starts the emulator recording the sound's routines (SoundClock) in a game on a driver's
+          # timer.
+          def start_sound_clock
+            return unless sound? && @places.runtime.key?(Runtime::DriverTimer::ON)
+
+            @sound_clock = SoundClock.new(@places.code, ->(name) { runtime_place(name) })
+            @core.watch_arrivals(@sound_clock.watches)
           end
 
           def sound? = @places.runtime.key?(Runtime::Sound::LOGGED)
@@ -464,6 +480,7 @@ module VBlank
               decide_buttons
             end
             @core.run_frame
+            @sound_clock&.read(*@core.take_arrivals)
             sound = @core.take_audio
             @loudest_each_frame << (sound.map(&:abs).max || 0)
             @sound_made.concat(sound) if @keep_sound
