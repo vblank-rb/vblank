@@ -216,6 +216,14 @@ module VBlank
           self
         end
 
+        # Before a run: the moment each `play` and `stop` of a recording is made at, in the order
+        # the game makes them, in frames. A recording a call after a blank its pass spans starts
+        # after that blank, as the console's does (SoundProgram#play_here).
+        def move_recording_calls(moments)
+          @recording_call_moves = moments.dup
+          self
+        end
+
         # The moment each request sent at a row was stamped at, in the order sent
         # (SoundProgram#row_stamps).
         def row_request_stamps = @sound ? @sound.row_stamps : []
@@ -1441,12 +1449,20 @@ module VBlank
           @sound.deliver(:hold, [node.held])
         end
 
+        # A recording started where the game called for it. Played as the call is made, which the
+        # console's blanks in a pass that spans several would not agree with where the cartridge's
+        # call is after one of them (#move_recording_calls): then the blanks before it do not
+        # hear it, and its entry is timed at the call.
         def exec_play_sample(node)
-          @mixer.start(node)
+          return @mixer.start(node) unless @recording_call_moves
+
+          @sound.play_here(@screen_frame, @recording_call_moves.shift) { @mixer.start(node) }
         end
 
         def exec_stop_sample(node)
-          @mixer.stop(node.name)
+          return @mixer.stop(node.name) unless @recording_call_moves
+
+          @sound.play_here(@screen_frame, @recording_call_moves.shift) { @mixer.stop(node.name) }
         end
 
         def exec_timer_start(node)

@@ -149,6 +149,72 @@ class TestGBCCheckedRunWakeMoments < Minitest::Test
     assert_operator run.sound_entries_made.size, :>, 8
   end
 
+  # A game on the blank clock whose passes take two frames plays a recording that loops, and a
+  # stop of it. Each lap of the loop is held to the blank wake the interpreter logs it at, like
+  # the song's notes.
+  def test_a_blank_clock_game_with_two_frame_passes_brings_a_recording_round_at_its_blank
+    run = GBC::CheckedRun.new.run(two_frame_pass_recording_program, frames: 60)
+
+    assert_operator run.sound_entries_made.count { |entry, _| entry == [:sample, :loop] }, :>, 2
+  end
+
+  # The nearest wrong cartridge brings the loop round a frame late, as a build that counted laps
+  # a blank behind would. The same entries a frame later fail the check.
+  def test_a_recording_brought_round_a_frame_late_is_late
+    interpreted = VBlank::IR::Backends::Reference.new.frames_each_pass { 2 }.run(two_frame_pass_recording_program, frames: 60)
+    latest = GBC::CheckedRun::MOST_DOTS_AFTER_BLANK_WAKE
+    laps = interpreted.timed_audio.count { |t| t.wake && t.entry == [:sample, :loop] }
+    made = lambda do |late|
+      interpreted.timed_audio.map { |t| MadeEntry.new(entry: t.entry, moment: t.moment + (t.wake.nil? ? 0 : (t.entry.first == :sample ? late : 2000))) }
+    end
+    check = ->(late) { GBC::CheckedRun.wake_moments_difference(interpreted.timed_audio, made.(late), latest: latest, ran_to: 60 * 2 * FRAME) }
+
+    assert_operator laps, :>, 2
+    assert_nil check.(2000)
+    assert_match(/first entry/, check.(FRAME))
+  end
+
+  # The same with no song, so the game has no sound driver of its own to hear the blank with: a
+  # recording's laps are still counted at their blanks, not all at the pass's wait.
+  def test_a_game_with_a_recording_and_no_song_brings_it_round_at_its_blank
+    run = GBC::CheckedRun.new.run(two_frame_pass_recording_program(with_song: false), frames: 60)
+
+    assert_operator run.sound_entries_made.count { |entry, _| entry == [:sample, :loop] }, :>, 2
+  end
+
+  # ...and a recording played after the work of a two-frame pass, past the blank in its middle.
+  def test_a_recording_played_late_in_a_two_frame_pass_is_brought_round_at_its_blank
+    run = GBC::CheckedRun.new.run(two_frame_pass_recording_program(with_song: false, play_after_work: true), frames: 60)
+
+    assert_operator run.sound_entries_made.count { |entry, _| entry == [:sample, :loop] }, :>, 2
+  end
+
+  private def two_frame_pass_recording_program(with_song: true, play_after_work: false)
+    builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
+    builder.instance_eval do
+      enable_sound
+      if with_song
+        song(:tune) do
+          tempo 600
+          8.times { note :C4, :eighth }
+        end
+      end
+      looping = sample :loop, pcm: (0...600).map { |i| (Math.sin(i * i / 9000.0) * 100).round }, rate: 8000
+      x = 1
+      passes = 0
+      game_loop do
+        play_song :tune if with_song && passes == 1
+        looping.play(loop: true) if !play_after_work && passes == 2
+        repeat(60) { x = (x * 1103) + 12_345 }
+        looping.play(loop: true) if play_after_work && passes == 2
+        looping.stop if passes == 20
+        passes += 1
+      end
+    end
+    builder.finalize_program
+    builder.program
+  end
+
   private def two_frame_pass_effect_program(extra_effects: 0)
     builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
     builder.instance_eval do

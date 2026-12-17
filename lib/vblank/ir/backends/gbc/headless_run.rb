@@ -68,6 +68,10 @@ module VBlank
           # (GBC::SoundLog#call_cycles).
           def sound_calls_made = @sound_log.call_cycles
 
+          # The console's clock as the game played or stopped a recording, in the order made
+          # (GBC::SoundLog#recording_cycles).
+          def recordings_called = @sound_log.recording_cycles
+
           # The console's clock as a wake decided each effect asked for, in the order decided
           # (GBC::SoundLog#ask_cycles).
           def sound_asks_decided = @sound_log.ask_cycles

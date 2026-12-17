@@ -94,8 +94,10 @@ module VBlank
             # frame is not always the Color's (CartridgeCheck#play_on_interpreter), and a moment is
             # told in frames: the cartridge's blanks are one frame apart.
             frames = ->(cycles) { frames_at(cycles, blanks) }
-            made = sound_entries_made.reject { |entry, _| entry.first == :sample }.map do |entry, cycles|
-              RunComparison::MadeEntry.new(entry: entry, moment: frames.(cycles) * @interpreter_frame)
+            made = sound_entries_made.map do |entry, cycles|
+              # The setting up before the first blank is the interpreter's moment 0: it keeps no
+              # time of its own there.
+              RunComparison::MadeEntry.new(entry: entry, moment: [frames.(cycles), 0].max * @interpreter_frame)
             end
             clock = @interpreter_timed_sounds.filter_map(&:wake).first&.clock
             dots = Rational(@interpreter_frame, Console::COLOR.cycles_a_frame)
@@ -107,7 +109,7 @@ module VBlank
               latest = MOST_DOTS_AFTER_BLANK_WAKE * dots
               ran_to = (frames.(blanks.last) * @interpreter_frame) - latest
             end
-            self.class.wake_moments_difference(@interpreter_timed_sounds.reject { |timed| timed.entry.first == :sample }, made,
+            self.class.wake_moments_difference(@interpreter_timed_sounds, made,
                                                latest: latest, ran_to: ran_to)
           end
 
@@ -125,16 +127,15 @@ module VBlank
             1 + Rational(cycles - blanks.first, blanks.last - blanks.first) * (blanks.size - 1)
           end
 
-          # On the blank clock, each `this_frame: true` call is played by the interpreter where the
-          # cartridge made it (Reference#move_sound_calls): a pass that spans several blanks calls
+          # On the blank clock, each `this_frame: true` call and each play or stop of a recording is
+          # played by the interpreter where the cartridge made it (Reference#move_sound_calls,
+          # #move_recording_calls): a pass that spans several blanks calls
           # after some of them, and the blanks' wakes before it do not hear the song or effect.
           def play_on_interpreter(program, frames, width, height, save)
             blanks = blank_cycles
-            @sound_call_frames = if blanks.size < 2 || !IR::Tunes.effect_interrupt_rate(program).nil?
-                                   []
-                                 else
-                                   sound_calls_made.map { |cycles| frames_at(cycles, blanks) }
-                                 end
+            blank_clock = blanks.size >= 2 && IR::Tunes.effect_interrupt_rate(program).nil?
+            @sound_call_frames = blank_clock ? sound_calls_made.map { |cycles| frames_at(cycles, blanks) } : []
+            @recording_call_frames = (recordings_called.map { |cycles| frames_at(cycles, blanks) } if blank_clock)
             super
           end
 
@@ -142,6 +143,7 @@ module VBlank
           # which keeps no date, whichever console the program was built for.
           def prepare_interpreter(interpreter)
             interpreter.move_sound_calls(@sound_call_frames)
+            interpreter.move_recording_calls(@recording_call_frames) if @recording_call_frames
             interpreter.clock_at(@clock_started, set: @clock_set, keeps_date: false) if @clock_started
             interpreter.frames_setting_up(dark_frames_counted)
           end

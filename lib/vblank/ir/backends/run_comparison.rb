@@ -206,6 +206,11 @@ module VBlank
         # order and the end-of-pass counts hold it. A wake whose moment is after +ran_to+ is not
         # asked of the cartridge, which may not have run that far.
         #
+        # The game's own entries are taken off what the cartridge made first, each the first entry
+        # made that is the same, so a wake's entry the game also makes (a recording played, and the
+        # same recording coming round) is matched to the cartridge's entry of the wake and not the
+        # game's.
+        #
         # An entry is taken to be the first one the cartridge made that is not yet taken for an
         # earlier wake, so a game that makes the same entry at every wake is told the way the
         # interpreter tells it.
@@ -214,6 +219,7 @@ module VBlank
         # bound, for a console whose wake does work in proportion to what it was asked for.
         def wake_moments_difference(want, made, latest:, ran_to:)
           free = made.sort_by(&:moment)
+          want.reject(&:wake).each { |own| (at = free.index { |held| held.entry == own.entry }) && free.delete_at(at) }
           wakes = want.select(&:wake).take_while { |timed| timed.moment <= ran_to }.group_by(&:wake)
           wakes.each do |wake, entries|
             bound = latest.respond_to?(:call) ? latest.call(entries.first.moment) : latest

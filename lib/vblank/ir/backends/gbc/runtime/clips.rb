@@ -329,7 +329,14 @@ module VBlank
             # Stopped: the timer off, so no more samples come, and the wave voice off, quiet.
             def emit_stop(asm, memory)
               h = Console::GBCHardware
+              # Held from the screen's interrupt, whose frame takes up what the game asked for
+              # (#emit_frame) at its own blank, between any two of the game's instructions.
               asm.label("rt_clip_stop")
+              asm.di
+              asm.call("rt_clip_stop_held")
+              asm.ei
+              asm.ret
+              asm.label("rt_clip_stop_held")
               asm.load(:c, :a)
               # As the interpreter counts it: a clip played this pass is not started, and the one
               # sounding stops at the next frame — whichever the game named, or both.

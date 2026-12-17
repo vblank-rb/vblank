@@ -246,12 +246,17 @@ module VBlank
                 asm.load(:hl, memory[MUSIC_OWED])
                 asm.inc([:hl])
               else
-                asm.load(:a, [memory[WAITING]])
-                asm.and_a(:a)
-                asm.jump_relative(:nz, "rt_vblank_music")
-                asm.load(:hl, memory[MUSIC_OWED])
-                asm.inc([:hl])
-                asm.jump_relative("rt_vblank_music_done")
+                # A recording's frame is counted at its own blank, the game mid-pass or waiting: it
+                # moves no picture, so it need not wait for the blank's copies, and a pass of
+                # several frames brings a loop round at the blank it comes round in.
+                unless clips
+                  asm.load(:a, [memory[WAITING]])
+                  asm.and_a(:a)
+                  asm.jump_relative(:nz, "rt_vblank_music")
+                  asm.load(:hl, memory[MUSIC_OWED])
+                  asm.inc([:hl])
+                  asm.jump_relative("rt_vblank_music_done")
+                end
                 asm.label("rt_vblank_music")
                 asm.call("rt_clip_frame") if Clips.any?(memory) # the mix's frame before the tune's
                 asm.call("rt_music_tick")

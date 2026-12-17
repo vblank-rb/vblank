@@ -180,9 +180,8 @@ module VBlank
           #
           # Where the call has a moment (#move_calls) after a blank the pass spans, it is played at
           # that moment, and the wakes of the blanks before it do not hear it (#run_calls_before).
-          def play_here(frame, &block)
+          def play_here(frame, moved = @call_moves.shift, &block)
             @own.concat(@log.take_untimed)
-            moved = @call_moves.shift
             moment = moved ? [@timeline.blank(moved), @timeline.blank(frame)].max : @timeline.blank(frame)
             plain = @plain.dup
             @plain.clear

@@ -71,6 +71,7 @@ module VBlank
             # Each note by where it is. Songs kept in the cartridge's banks (GBC::Music#sections) put
             # notes of two banks at one address, so there a note is known by its bank as well, which
             # the player holds in A as the note arrives (Runtime::Music#emit_notes).
+            @on_timer = code.key?("rt_timer_start_unless_on") # a sound driver of its own, and not the blank's
             @banked = places.notes.each_key.any? { |label| code.fetch(label).bank.positive? }
             @notes = places.notes.each_with_object({}) do |(label, notes), at|
               place = code.fetch(label)
@@ -109,6 +110,7 @@ module VBlank
             @playing = false
             @music_cycles = [] # the same for @music
             @call_cycles = [] # the console's clock as the game made each call to start a song or effect this frame
+            @recording_cycles = [] # the console's clock as the game played or stopped a recording
             @ask_cycles = [] # the console's clock as a wake decided each effect asked for
             @blank_cycles = [] # the console's clock as each vertical blank's interrupt was taken
             @passes = [] # how many entries the log held as each pass's wait ended
@@ -126,6 +128,10 @@ module VBlank
           # The console's clock as the game called rt_music_play_now or an effect's rt_sfx_now, one
           # for each `this_frame: true` it wrote, in the order it reached them.
           attr_reader :call_cycles
+
+          # The console's clock as the game logged a play or stop of a recording (the entry is made
+          # as the call is), one for each it wrote, in the order it reached them.
+          attr_reader :recording_cycles
 
           # The console's clock as a wake decided an effect asked for (rt_sfx_ask_apply), one for
           # each effect, in the order decided.
@@ -158,7 +164,17 @@ module VBlank
               entries_before = @entries.size
               music_before = @music.size
               case @routines[pc]
-              when "rt_sound_writes" then @entries << @tables.fetch(handed)
+              when "rt_sound_writes"
+                entry = @tables.fetch(handed)
+                if entry.first == :sample || entry == [:stop_sample] # a call the game made on a recording
+                  @recording_cycles << cycle
+                  # On the blank clock the interpreter plays it where the call was made among the
+                  # blanks' own entries (Reference#move_recording_calls), so after the ones the
+                  # blanks of this pass have made so far, which are held back until the pass's wait.
+                  (@on_timer || @music.empty? ? @entries : @music) << entry
+                else
+                  @entries << entry
+                end
               when "rt_music_note" then note_arrived(@notes.fetch(note_key(af >> 8, hl - 2))) # handed past the note's frame
               when "rt_music_note_voice" then voice_told(bc >> 8) if @note
               when "rt_music_quiet"
