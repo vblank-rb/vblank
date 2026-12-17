@@ -538,6 +538,10 @@ module VBlank
                             # quarter as fast. Double speed doubles the cycles, not the frames.
                             cycles_a_second: 4_194_304, cycles_a_frame: 70_224,
                             timer_requests_wait_for_pass_end: true,
+                            # A pass's sound words are heard from the blank that ends it, on the
+                            # blank's clock too (Runtime::DriverTimer's request list, published as
+                            # the pass ends).
+                            sound_requests_wait_for_pass_end: true,
                             # A screen line's dots (Pan Docs, "Rendering": 456 dots a scanline).
                             cycles_a_line: 456,
                             # One recording at a time, a sample each time the timer runs out,

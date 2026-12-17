@@ -54,7 +54,7 @@ module VBlank
             Plan = Data.define(:clock, :song_steps, :effect_step, :on_song_tempo, :count_at_song_start,
                                :starts_on_tick, :silent_stops_ticks, :effects_at_once,
                                :keeps_last_request, :rows, :request_room,
-                               :uses_line_interrupt)
+                               :uses_line_interrupt, :blank)
 
             # The plan of a program whose driver names a timer, or nil.
             def self.plan_of(program, songs)
@@ -73,7 +73,18 @@ module VBlank
                        effects_at_once: IR::Tunes.effects_at_once(program),
                        keeps_last_request: IR::Tunes.keeps_last_request?(program),
                        rows: rows_of(program), request_room: request_room_for(program, timeline),
-                       uses_line_interrupt: line_interrupt_used_by?(program))
+                       uses_line_interrupt: line_interrupt_used_by?(program), blank: false)
+            end
+
+            # The plan of a game with songs and no driver timer: the blank's wake is played from
+            # the same request list, one wake a blank. A pass's requests wait for the blank that
+            # ends it, and between two blanks at most two passes' are on the list.
+            def self.blank_plan_of(program)
+              sites = program.walk.count { |node| REQUEST_KINDS.include?(node.kind) }
+              Plan.new(clock: nil, song_steps: [], effect_step: nil, on_song_tempo: false, count_at_song_start: nil,
+                       starts_on_tick: false, silent_stops_ticks: false, effects_at_once: false, keeps_last_request: false,
+                       rows: [], request_room: ((sites + 1) * 2).clamp(LEAST_REQUESTS, MOST_REQUESTS),
+                       uses_line_interrupt: false, blank: true)
             end
 
             # Whether the game bends a background's rows or has a status bar cover its sprites,
@@ -161,6 +172,9 @@ module VBlank
             # long copies: about what a wake of a full tune takes.
             LINES_HELD_BEFORE_BLANK = 10
 
+            # 1 in a game whose blank plays the wake, with the request list but no timer
+            # (Plan#blank).
+            BLANK_CLOCK = "rt timer blank clock"
             ON = "rt timer on" # 1 once the first frame has started the timer
             WAITING_WAKES = "rt timer waiting wakes" # How many wakes are waiting for the next pass
             HELD_FOR_BLANK = "rt timer held for blank" # How many wakes are waiting for the blank's copies
@@ -206,6 +220,8 @@ module VBlank
             module_function
 
             def reserve(memory, plan)
+              return reserve_blank(memory, plan) if plan.blank
+
               EffectsAtOnce.reserve(memory) if plan.effects_at_once
               LineWakes.reserve(memory) if Clips.any?(memory) # a recording's samples have the timer
               { ON => 1, WAITING_WAKES => 1, HELD_FOR_BLANK => 1, COPIES_DONE => 1, END_FRAME => 2, SHOWN => 1, LEFT => 2, SLACK => 4, INTO_FRAME => 4, FRAME => 2,
@@ -215,12 +231,27 @@ module VBlank
                 LIST => plan.request_room * REQUEST_BYTES }.each { |name, bytes| memory.reserve(name, bytes) }
             end
 
+            # The part of the timer's memory the blank's wake needs: the request list and what it
+            # keeps, with no timer.
+            def reserve_blank(memory, plan)
+              { BLANK_CLOCK => 1, END_FRAME => 2, FRAME => 2, LEVEL => 1, LEVEL_SENT => 1, NAMED_SENT => 1,
+                ROW => 1, ASKED => 1, PUBLISHED => 1, LIST => plan.request_room * REQUEST_BYTES }.each { |name, bytes| memory.reserve(name, bytes) }
+            end
+
             def any?(memory) = memory.reserved?(ON)
+
+            # Whether the blank plays the wake from the request list (Plan#blank).
+            def blank?(memory) = memory.reserved?(BLANK_CLOCK)
+
+            # Whether the game's sound words go on the request list, on a timer or on the blank.
+            def requests?(memory) = any?(memory) || blank?(memory)
 
             # +plan+ is the game's Plan; +level+ where the game keeps its music's level, or nil; +effects+
             # whether it has any sound effects; +steps+ the routines that move the voices on at a
             # wake's end.
             def emit(asm, memory, plan, level:, effects:, plays_once:, steps:)
+              return emit_blank(asm, memory, plan, level) if plan.blank
+
               if LineWakes.any?(memory)
                 LineWakes.emit(asm, memory, plan)
               else
@@ -231,6 +262,38 @@ module VBlank
               emit_counts(asm, memory, plan)
               emit_requests(asm, memory, plan, level)
               emit_may_start(asm, memory, plan)
+            end
+
+            # rt_blank_wake: the wake of a blank, A = how many blanks are owed counting this one (1
+            # where it is the blank just counted). It hears the requests stamped at or before its
+            # blank, then plays the music's frame as the player always has
+            # (Reference::Player#blank_wake).
+            def emit_blank(asm, memory, plan, level)
+              asm.label("rt_blank_start")
+              asm.load(:a, IR::Tunes::FULL_LEVEL)
+              asm.load([memory[LEVEL]], :a)
+              asm.load([memory[LEVEL_SENT]], :a)
+              asm.ret
+              asm.label("rt_blank_wake")
+              asm.load(:c, :a)
+              asm.load(:a, [memory[Frame::FRAMES]])
+              asm.add_a(1)
+              asm.load(:e, :a)
+              asm.load(:a, [memory[Frame::FRAMES] + 1])
+              asm.adc_a(0)
+              asm.load(:d, :a)
+              asm.load(:a, :e)
+              asm.sub_a(:c)
+              asm.load([memory[FRAME]], :a)
+              asm.load(:a, :d)
+              asm.sbc_a(0)
+              asm.load([memory[FRAME] + 1], :a)
+              asm.call("rt_timer_pick_up")
+              asm.call("rt_clip_frame") if Clips.any?(memory)
+              asm.call("rt_music_tick")
+              asm.call("rt_rumble_tick") if Rumble.any?(memory)
+              asm.ret
+              emit_requests(asm, memory, plan, level)
             end
 
             # rt_timer_may_start: NZ where an effect asked for can start on this wake: any wake, or
@@ -981,7 +1044,7 @@ module VBlank
                 asm.load([memory[LEVEL_SENT]], :a)
                 asm.label("rt_timer_publish_level_said")
               end
-              asm.di
+              asm.di unless blank?(memory) # a blank game's interrupt only owes its frame while this runs
               asm.load(:a, [memory[Frame::FRAMES]])
               asm.add_a(1)
               asm.load([memory[END_FRAME]], :a)
@@ -1015,9 +1078,11 @@ module VBlank
               asm.load(:a, [asked])
               asm.load([published], :a)
               asm.label("rt_timer_publish_done")
-              asm.xor_a(:a)
-              asm.load([memory[COPIES_DONE]], :a)
-              asm.ei
+              unless blank?(memory)
+                asm.xor_a(:a)
+                asm.load([memory[COPIES_DONE]], :a)
+                asm.ei
+              end
               asm.ret
             end
 

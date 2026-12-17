@@ -164,13 +164,13 @@ module VBlank
                                     slides: music&.slides? || false, pans: music&.pans? || false,
                                     carries: music&.carries? || false, clock_step: music&.effect_clock_step,
                                     tempo_step: music&.effect_tempo_step, count_at_song_start: music&.effect_count_at_song_start,
-                                    on_tune_tempo: !music&.tune_tempo_steps.nil?, timer: music&.driver_timer)
+                                    on_tune_tempo: !music&.tune_tempo_steps.nil?, timer: music&.driver_timer, blank: music&.blank_plan)
             Saving.emit(asm, memory) if saves
             Clips.emit(asm, memory, counts: clips.timer_counts, entry_bytes: clips.entry_bytes, lines: clips.rows_bent?) if shown
             Rumble.emit(asm, memory) if Rumble.any?(memory)
             KeptSprites.emit(asm, memory, lends: art.lends?, tall_pieces: art.tall_pieces?, roles: sprite_roles) if KeptSprites.any?(memory)
             SpriteTileLoads.emit(asm, memory) if SpriteTileLoads.any?(memory)
-            emit_start(asm)
+            emit_start(asm, memory)
             emit_main(asm, main)
             emit_frame_begins(asm, frame_begins)
             [*Boot.vector_sections(clips: !shown.nil?, dark: Frame.dark?(memory),
@@ -179,8 +179,9 @@ module VBlank
 
           # What a game needs before its first line: its variables that do not start at nought,
           # its lists' headers, and the buttons held from power-on.
-          def emit_start(asm)
+          def emit_start(asm, memory)
             asm.label("rt_start")
+            asm.call("rt_blank_start") if DriverTimer.blank?(memory)
             asm.load(:hl, "game_starts")
             asm.label("rt_start_next")
             asm.load(:a, [:hli])

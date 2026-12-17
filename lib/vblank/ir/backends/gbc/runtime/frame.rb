@@ -178,6 +178,7 @@ module VBlank
 
               clips = Clips.any?(memory)
               rumble = Rumble.any?(memory)
+              blank = DriverTimer.blank?(memory)
               h = Console::GBCHardware
               vblank = memory.quick(1)
 
@@ -221,7 +222,25 @@ module VBlank
                 asm.load_high(h::IE, :a)
                 asm.ei
               end
-              if songs
+              if songs && blank
+                # The blank's wake plays where the blank comes while the game is mid-pass, hearing
+                # the requests the passes before it published (Runtime::DriverTimer). A game waiting
+                # for this blank owes the frame: the wait plays it after the blank's copies, which
+                # the game makes and an interrupt cannot, so a song's first frame does not tear the
+                # picture (#emit_wait_with_songs).
+                asm.load(:hl, memory[FRAMES])
+                asm.call("rt_increment32")
+                asm.load(:a, [memory[WAITING]])
+                asm.and_a(:a)
+                asm.jump_relative(:nz, "rt_vblank_music_owe")
+                asm.load(:a, 1)
+                asm.call("rt_blank_wake")
+                asm.jump_relative("rt_vblank_music_done")
+                asm.label("rt_vblank_music_owe")
+                asm.load(:hl, memory[MUSIC_OWED])
+                asm.inc([:hl])
+                asm.label("rt_vblank_music_done")
+              elsif songs
                 # Every frame's music is owed, the game waiting or not: a waiting game plays it as it
                 # wakes, after the blank's copies (#emit_wait_with_songs).
                 asm.load(:hl, memory[MUSIC_OWED])
@@ -240,8 +259,10 @@ module VBlank
                 asm.label("rt_vblank_music_done")
               end
               asm.call("rt_pad_read")
-              asm.load(:hl, memory[FRAMES])
-              asm.call("rt_increment32")
+              unless songs && blank # counted before the wake it plays
+                asm.load(:hl, memory[FRAMES])
+                asm.call("rt_increment32")
+              end
               asm.call("rt_timer_start_unless_on") if DriverTimer.any?(memory) && !LineWakes.any?(memory)
               asm.load(:a, 1)
               asm.load_high(vblank, :a)
@@ -284,7 +305,14 @@ module VBlank
               asm.call("rt_frame_begins_unless_last")
               asm.call("rt_tint_owed") # the colours the pass changed, walked once (Picture#emit_tint)
               asm.call("rt_paint_scan")
-              asm.call("rt_timer_publish") if DriverTimer.any?(memory)
+              if blank
+                # Waiting from here: a blank that comes now owes its frame to the wait, so the list
+                # is not touched by an interrupt while it is published, and publishing holds no
+                # interrupt off.
+                asm.load(:a, 1)
+                asm.load([memory[WAITING]], :a)
+              end
+              asm.call("rt_timer_publish") if DriverTimer.requests?(memory)
               if songs
                 emit_wait_with_songs(asm, memory, count_at)
               else
@@ -516,11 +544,19 @@ module VBlank
               asm.load(:a, [memory[MUSIC_OWED]])
               asm.and_a(:a)
               asm.jump_relative(:z, "rt_music_owed_paid")
-              asm.dec(:a)
-              asm.load([memory[MUSIC_OWED]], :a)
-              asm.call("rt_clip_frame") if Clips.any?(memory)
-              asm.call("rt_music_tick")
-              asm.call("rt_rumble_tick") if Rumble.any?(memory)
+              if DriverTimer.blank?(memory) # a wake that hears its requests (rt_blank_wake)
+                asm.load(:c, :a)
+                asm.dec(:a)
+                asm.load([memory[MUSIC_OWED]], :a)
+                asm.load(:a, :c)
+                asm.call("rt_blank_wake")
+              else
+                asm.dec(:a)
+                asm.load([memory[MUSIC_OWED]], :a)
+                asm.call("rt_clip_frame") if Clips.any?(memory)
+                asm.call("rt_music_tick")
+                asm.call("rt_rumble_tick") if Rumble.any?(memory)
+              end
               asm.jump_relative("rt_music_owed_next")
               asm.label("rt_music_owed_paid")
             end
@@ -694,9 +730,8 @@ module VBlank
 
             # The timer's interrupt in a game that counts the frames its screen is off for and has
             # another use for the timer (#timer_after_dark): a tick of the count until the first
-            # frame, that use's after it.
-            # Before work memory is cleared the place it asks holds the nought the count started with
-            # (#emit_dark_start), and clearing it writes nought again.
+            # frame, that use's after it. Before work memory is cleared the place it asks holds the
+            # nought the count started with (#emit_dark_start), and clearing it writes nought again.
             def emit_timer_tick(asm, memory)
               asm.label("rt_timer_tick")
               asm.push(:af)

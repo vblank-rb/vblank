@@ -48,8 +48,10 @@ module VBlank
           # interpreter's wake (test_gbc_sound_driver_timer.rb,
           # test_gbc_sound_driver_timer_recording.rb):
           #
-          # * a game on the blank clock: its wake is the vertical blank's interrupt, and its entry comes inside the blank,
-          #   which is ten lines long.
+          # * a game on the blank clock: its wake is the vertical blank's, played where the game waits for that blank, after
+          #   the blank's copies (sprite table, colours, scroll). Its entries were measured over the Color's sound tests
+          #   (3,239 entries): the median came 2,900 dots after the blank and the latest 11,720, a song's first frame after
+          #   the copies. A wake batched at the pass's end comes a frame (70,224 dots) late.
           # * a game on a timer: up to two lines for the line the wake is found on, the blank's copies where it comes due
           #   in the blank (the interrupt does not nest, so a wake due then waits for it), the screen's interrupt, and the
           #   wake's own work up to the entry, which the samples of a recording take a share of.
@@ -57,7 +59,7 @@ module VBlank
           # A wake a frame late is 154 lines, so a wake batched at the pass's wait, as a lowering
           # that plays its wakes with the pass does, is later than this for a share of every game's
           # wakes.
-          MOST_DOTS_AFTER_BLANK_WAKE = 10 * 456
+          MOST_DOTS_AFTER_BLANK_WAKE = 26 * 456
           MOST_DOTS_AFTER_TIMER_WAKE = 28 * 456
 
           # Each entry the interpreter's wakes made, held to the moment its wake has

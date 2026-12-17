@@ -119,7 +119,7 @@ module VBlank
                          tempo_now: songs.counts_tempo_now? }
             reserved = difference("the music player's extras", proc { |memory| Runtime::Music.reserve(memory) }) do |memory|
               Runtime::Music.reserve(memory, **settings)
-              Runtime::DriverTimer.reserve(memory, songs.driver_timer) if songs.driver_timer
+              Runtime::DriverTimer.reserve(memory, songs.request_plan) if songs.request_plan
               Runtime::EffectsAtOnce.reserve_list(memory, songs.effects.length) if songs.effects_in_banks? && songs.driver_timer&.effects_at_once
             end
             reserved if reserved.bytes.positive?

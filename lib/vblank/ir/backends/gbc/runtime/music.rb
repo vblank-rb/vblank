@@ -161,8 +161,8 @@ module VBlank
             EFFECT_TICKED = "rt sfx ticked"
             EFFECTS_STARTING = "rt sfx starting"
             # ...and where the effects' tempo is counted on a driver's own interrupt
-            # (IR::Tunes.effect_tempo_step), the clock above is the interrupt's and EFFECT_TICKED the
-            # frame's interrupts. These are the tempo's count, two bytes from power-on, and
+            # (IR::Tunes.effect_tempo_step), the clock above is the interrupt's and EFFECT_TICKED
+            # the frame's interrupts. These are the tempo's count, two bytes from power-on, and
             # whether an effect started this frame moves on with the tick playing now, one not on
             # the frame's first interrupt (#emit_find_first_tick).
             EFFECT_TEMPO = "rt sfx tempo"
@@ -317,9 +317,13 @@ module VBlank
             # (GBC::Music#pans?). Whether any wobbles is whether its place was reserved (#wobbles?).
             def emit(asm, memory, level:, songs:, rows_bent: false, effects: [], by_rank: [], fades: false, slides: false, pans: false,
                      carries: false, clock_step: nil, tempo_step: nil, count_at_song_start: nil, on_tune_tempo: false,
-                     timer: nil)
+                     timer: nil, blank: nil)
               sharing = !effects.empty?
-              timer ? emit_timer_game_side(asm, memory, sharing, level) : emit_game_side(asm, memory, sharing, rows_bent && songs)
+              if timer || blank
+                emit_timer_game_side(asm, memory, sharing, level, rows_bent: rows_bent && songs, blank: !blank.nil?)
+              else
+                emit_game_side(asm, memory, sharing, rows_bent && songs)
+              end
               return emit_no_songs(asm) unless songs
 
               bytes = GBC::Music.note_bytes(slides, pans, shapes?(memory), wobbles?(memory), carries, note_waves?(memory))
@@ -329,6 +333,8 @@ module VBlank
               if timer
                 steps = frame_steps(memory)
                 DriverTimer.emit(asm, memory, timer, level: level, effects: sharing, plays_once: tune_plays_once?(memory), steps: steps)
+              elsif blank
+                DriverTimer.emit(asm, memory, blank, level: level, effects: sharing, plays_once: tune_plays_once?(memory), steps: [])
               end
               emit_notes(asm, memory, level, sharing, fades, slides, pans, bytes)
               emit_wobbles(asm, memory, carries) if wobbles?(memory)
@@ -350,16 +356,16 @@ module VBlank
               end
             end
 
-            # The slide of the note whose volume is at HL, kept for rt_voice_write: the byte after the
-            # volume, in a game where a note slides. In one where a note plays from one speaker, the
-            # voice's speakers set from the byte after that (rt_set_speakers): now for a note, and for a
-            # rest kept in REST_SPEAKER for rt_voice_write to set once the voice is quiet. Switched
-            # first, the note still sounding would be heard from the other speaker until the rest's
-            # own write, a click. In one
-            # where a square note sets its shapes, the note's first shape and its stepping from the
-            # byte after that (rt_shape_start). And in one where a note wobbles, the voice set to
-            # wobble the note from the two after those (rt_wobble_start). +from+ names the routine it
-            # is written in, for its labels. Keeps B and DE.
+            # The slide of the note whose volume is at HL, kept for rt_voice_write: the byte after
+            # the volume, in a game where a note slides. In one where a note plays from one speaker,
+            # the voice's speakers set from the byte after that (rt_set_speakers): now for a note,
+            # and for a rest kept in REST_SPEAKER for rt_voice_write to set once the voice is quiet.
+            # Switched first, the note still sounding would be heard from the other speaker until
+            # the rest's own write, a click. In one where a square note sets its shapes, the note's
+            # first shape and its stepping from the byte after that (rt_shape_start). And in one
+            # where a note wobbles, the voice set to wobble the note from the two after those
+            # (rt_wobble_start). +from+ names the routine it is written in, for its labels. Keeps B
+            # and DE.
             def emit_store_slide_speaker_vibrato(asm, memory, slides, pans, from:)
               if note_waves?(memory) # a wave note's own waveform comes first (GBC::Music.note_bytes)
                 asm.inc(:hl)
@@ -755,7 +761,7 @@ module VBlank
             # (Runtime::DriverTimer), and the apply routines are what a wake does with it, with the
             # number named in E. A tune named `this_frame: true` has the whole list acted on first
             # and takes its first tick here (Reference::SoundProgram#play_here).
-            def emit_timer_game_side(asm, memory, sharing, level)
+            def emit_timer_game_side(asm, memory, sharing, level, rows_bent: false, blank: false)
               timer = DriverTimer
               sent = memory[timer::NAMED_SENT]
               %w[rt_music_play rt_music_play_now].each do |name|
@@ -769,6 +775,34 @@ module VBlank
                   asm.ret(:z)
                 end
                 asm.load(:c, :a)
+                if blank && name == "rt_music_play_now"
+                  # The whole of it runs with only the display's interrupt let in, as the first
+                  # frame does: the list is not touched by the blank's interrupt, and a bent row is
+                  # not held up by the list's work, which is why this is not a di around the send
+                  # alone.
+                  asm.di
+                  Clips.emit_timer_let_in_around(asm, memory) do
+                    emit_line_interrupt_let_in(asm, memory, rows_bent) do
+                      asm.push(:bc)
+                      asm.call("rt_timer_drain_all") # which makes room for it
+                      asm.pop(:bc)
+                      asm.load(:b, timer::SONG)
+                      asm.call("rt_timer_send")
+                      asm.jump_relative(:nz, "rt_music_play_now_full")
+                      asm.load(:a, :c)
+                      asm.load([sent], :a)
+                      asm.label("rt_music_play_now_full")
+                      asm.call("rt_timer_drain_all")
+                      asm.load(:a, [memory[START]])
+                      asm.and_a(:a)
+                      asm.jump_relative(:z, "rt_music_play_now_done")
+                      emit_first_frame_here(asm, memory, sharing)
+                      asm.label("rt_music_play_now_done")
+                    end
+                  end
+                  asm.reti
+                  next
+                end
                 asm.di
                 unless name == "rt_music_play" # which makes room for it
                   asm.push(:bc)
@@ -842,7 +876,7 @@ module VBlank
                   asm.reti
                 end
               end
-              return if sharing
+              return if sharing && !blank # on a timer the effects' own asks define it
 
               asm.label("rt_sfx_ask_apply")
               asm.ret
@@ -865,10 +899,10 @@ module VBlank
               asm.reti
 
               # rt_music_play_now(song): the same, and a tune that is starting takes its first frame
-              # here, where the game names it (`this_frame: true`, Reference::Player#start_song_here):
-              # the player is run once now, with the frame's interrupt held off, as it would run at
-              # the frame.
-              # The sound effects are not moved on: they had this frame already.
+              # here, where the game names it (`this_frame: true`,
+              # Reference::Player#start_song_here): the player is run once now, with the frame's
+              # interrupt held off, as it would run at the frame. The sound effects are not moved
+              # on: they had this frame already.
               asm.label("rt_music_play_now")
               asm.load_hl_sp(2)
               asm.load(:e, [:hl])
@@ -987,12 +1021,12 @@ module VBlank
               asm.jump("rt_sfx_later_tick")
             end
 
-            # With the tempo counted on a driver's own interrupt (IR::Tunes.effect_tempo_step), after the
-            # clock has moved on: each of the frame's interrupts (EFFECT_TICKED) in turn adds the tempo's
-            # step to its count until one comes round, the frame's first tick. EFFECT_TICKED is left the
-            # interrupts from that one on, nought for a frame with no tick. An effect started this frame
-            # moves on with that tick unless it is on the first interrupt, the one it started on
-            # (STARTED_MOVE_ON).
+            # With the tempo counted on a driver's own interrupt (IR::Tunes.effect_tempo_step),
+            # after the clock has moved on: each of the frame's interrupts (EFFECT_TICKED) in turn
+            # adds the tempo's step to its count until one comes round, the frame's first tick.
+            # EFFECT_TICKED is left the interrupts from that one on, nought for a frame with no
+            # tick. An effect started this frame moves on with that tick unless it is on the first
+            # interrupt, the one it started on (STARTED_MOVE_ON).
             def emit_find_first_tick(asm, memory, tempo_step)
               asm.xor_a(:a)
               asm.load([memory[STARTED_MOVE_ON]], :a)
@@ -2054,7 +2088,7 @@ module VBlank
             # as 16. rt_music_scale: A = the volume B times the level C, over 16; keeps BC.
             def emit_relevel(asm, memory, level, fades)
               h = Console::GBCHardware
-              if DriverTimer.any?(memory) # the level the program last heard, and apart from it the game's
+              if DriverTimer.requests?(memory) # the level the program last heard, and apart from it the game's
                 asm.label("rt_music_level")
                 asm.load(:a, [memory[DriverTimer::LEVEL]])
                 asm.load(:c, :a)

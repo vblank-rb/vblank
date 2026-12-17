@@ -68,4 +68,50 @@ class TestGBCCheckedRunWakeMoments < Minitest::Test
 
     assert_operator run.sound_entries_made.size, :>, 20
   end
+
+  # A game on the blank clock whose passes take two frames: each blank's frame of music is played
+  # at its own blank (inside the blank's ten lines, the bound the checked run holds it to), with the
+  # volume, the stop and the tune named in a pass heard from the blank that ends it, as the
+  # interpreter hears them. The run fails at the first entry made at the wrong blank.
+  def test_a_blank_clock_game_with_two_frame_passes_plays_each_blank_where_the_interpreter_does
+    run = GBC::CheckedRun.new.run(two_frame_pass_song_program, frames: 40)
+
+    assert_operator run.sound_entries_made.size, :>, 8
+  end
+
+  # The bound for a wake of the blank clock is the measured one (MOST_DOTS_AFTER_BLANK_WAKE: after
+  # the blank's copies, up to a song's first frame). An entry made as late as that matches; the same
+  # entries a frame later, as a build batching them at the pass's end would make them, do not.
+  def test_a_blank_wake_after_the_copies_matches_and_one_a_frame_late_does_not
+    interpreted = VBlank::IR::Backends::Reference.new.run(two_frame_pass_song_program, frames: 30)
+    latest = GBC::CheckedRun::MOST_DOTS_AFTER_BLANK_WAKE
+    entries = interpreted.timed_audio.select(&:wake)
+    made = ->(after) { entries.map { |t| MadeEntry.new(entry: t.entry, moment: t.moment + after) } }
+    check = ->(after) { GBC::CheckedRun.wake_moments_difference(interpreted.timed_audio, made.(after), latest: latest, ran_to: 30 * FRAME) }
+
+    assert_nil check.(latest)
+    assert_match(/first entry/, check.(FRAME))
+  end
+
+  private def two_frame_pass_song_program
+    builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
+    builder.instance_eval do
+      enable_sound
+      song(:tune) do
+        tempo 600
+        8.times { note :C4, :eighth }
+      end
+      x = 1
+      passes = 0
+      game_loop do
+        play_song :tune if passes == 1
+        music_volume 8 if passes == 4
+        stop_music if passes == 7
+        passes += 1
+        repeat(60) { x = (x * 1103) + 12_345 }
+      end
+    end
+    builder.finalize_program
+    builder.program
+  end
 end

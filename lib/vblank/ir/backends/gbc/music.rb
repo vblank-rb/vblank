@@ -118,6 +118,7 @@ module VBlank
             @entries_in_banks = entries_in_banks && !@songs.empty?
             @banked = banked || @effects_in_banks || @entries_in_banks
             @driver_timer = Runtime::DriverTimer.plan_of(program, @songs)
+            @blank_plan = (Runtime::DriverTimer.blank_plan_of(program) if @driver_timer.nil? && !@songs.empty?)
             # A driver's timer runs the player itself; the clock below counts an effects' timer by
             # the frame.
             @effect_clock_step = (Tunes.effect_clock_step(program, program.described_console) unless @driver_timer)
@@ -149,6 +150,13 @@ module VBlank
           # How the game's sound driver counts on its timer (Runtime::DriverTimer::Plan), or nil for
           # a game whose driver names none.
           attr_reader :driver_timer
+
+          # How a game with songs and no driver timer keeps its sound words: the same request list,
+          # heard at each blank (Runtime::DriverTimer.blank_plan_of), or nil.
+          attr_reader :blank_plan
+
+          # The plan whose request list the work memory holds, of either kind.
+          def request_plan = @driver_timer || @blank_plan
 
           def banked? = @banked
           def effects_in_banks? = @effects_in_banks
