@@ -45,6 +45,7 @@ require_relative "diagnostics/genesis_reading"   # What a Genesis cartridge does
 require_relative "diagnostics/ps1_reading"       # What a PlayStation program does
 require_relative "diagnostics/dos_memory"        # DOS memory, by offset into the program's data segment
 require_relative "diagnostics/dos_probe"         # A running DOS program
+require_relative "diagnostics/adlib_comparison"  # A log of AdLib writes played by VBlank's chip and by DOSBox's, compared
 require_relative "diagnostics/dos_reading"       # What a DOS program does
 require_relative "diagnostics/tearing"
 require_relative "diagnostics/flicker"
