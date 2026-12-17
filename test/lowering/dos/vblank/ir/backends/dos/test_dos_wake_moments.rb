@@ -44,7 +44,11 @@ class TestDOSWakeMoments < Minitest::Test
   # The interrupts taken 10 cycles after each is raised, with the wakes playing.
   def ticks = TIMERS.map { |raised| arrival(:tick, raised.clock + 10, 1, 0) }
 
-  def moments(arrivals) = DOS::WakeMoments.new(arrivals, RAISES, lines_a_frame: 449)
+  # The timer chip's counts are nothing finer than a cycle here, and the frame's eighth is a whole
+  # number of them.
+  COUNTER = DOS::WakeMoments::Counter.new(cycles: 0, rounding: 0, ticks_a_frame: 8, unit_cycles: 0, latch_cycles: 0)
+
+  def moments(arrivals) = DOS::WakeMoments.new(arrivals, RAISES, lines_a_frame: 449, frame_cycles: 1000, counter: COUNTER)
 
   # A wake a quarter of the way into frame 3 (clock 3250): the first interrupt at or after it is
   # raised at 3300
@@ -99,28 +103,60 @@ class TestDOSWakeMoments < Minitest::Test
     assert_match(/was taken at clock 3430, after the next had been raised at clock 3425/, difference(arrivals, { 1 => QUARTER_OF_FRAME_3 }))
   end
 
-  # The wake clock set at the retrace of clock 3000 from a counter read at 3200 (200 cycles after
-  # it), so it runs 200
-  # cycles behind: an interrupt raised within 200 cycles after a wake's moment is taken as before
-  # it.
+  # The wake clock set from a counter read at 3200, 200 cycles after the retrace at 3000. The
+  # runtime's own lateness in reading its counter is its fault: no wake is excused for it.
   def synced = [start, arrival(:retrace_latched, 3200), arrival(:clock_set, 3210)]
 
-  def test_a_wake_the_runtimes_clock_takes_an_interrupt_early_for_waits_for_the_next
+  def test_a_wake_is_late_however_late_the_runtime_read_its_own_counter
     arrivals = [*synced, *ticks, arrival(:wake, 3435), arrival(:wake_returns, 3440)].sort_by(&:cycle)
-    assert_nil difference(arrivals, { 1 => QUARTER_OF_FRAME_3 })
-  end
-
-  def test_a_wake_waiting_beyond_what_the_clock_being_behind_explains_is_late
-    arrivals = [*synced, *ticks, arrival(:wake, 3685), arrival(:wake_returns, 3690)].sort_by(&:cycle)
-    assert_match(/was entered at clock 3685, .*, after the next interrupt was taken at clock 3685, though the interrupt that could play it was raised at clock 3550/,
+    assert_match(/after the next interrupt was taken at clock 3435, though the interrupt that could play it was raised at clock 3300/,
                  difference(arrivals, { 1 => QUARTER_OF_FRAME_3 }))
   end
 
-  def test_ticks_found_held_by_a_reader_put_the_clock_behind_by_a_tick_each
+  def test_a_wake_entered_between_the_retrace_and_the_counter_read_is_refused
+    arrivals = [start, arrival(:wake, 3100), arrival(:wake_returns, 3110), arrival(:retrace_latched, 3200)].sort_by(&:cycle)
+    assert_match(/wake entered at clock 3100 .* between the retrace at clock 3000 and the read of the timer's counter at clock 3200/,
+                 difference(arrivals, {}))
+  end
+
+  def test_a_wake_played_where_the_pass_ends_before_the_counter_read_is_refused
+    arrivals = [start, arrival(:close_wake, 3100), arrival(:close_wake_returns, 3110), arrival(:retrace_latched, 3200)].sort_by(&:cycle)
+    assert_match(/between the retrace at clock 3000 and the read of the timer's counter/, difference(arrivals, {}))
+  end
+
+  def test_a_wake_after_a_tick_found_held_is_late_when_entered_a_tick_after_its_own_interrupt
     held = ticks.map { |tick| tick.cycle == 3310 ? arrival(:tick, 3310, 0, 1) : tick }
-    arrivals = [*synced, *held, arrival(:wake, 3560), arrival(:wake_returns, 3565)].sort_by(&:cycle)
-    counter = DOS::WakeMoments::Counter.new(cycles: 0, rounding: 0, ticks_a_frame: 8)
-    assert_nil DOS::WakeMoments.new(arrivals, RAISES, lines_a_frame: 449, counter: counter).timing_difference({ 1 => QUARTER_OF_FRAME_3 })
+    # Wake 2 is half way into frame 3 (3500): its interrupt is raised at 3550, taken 3560.
+    half = WakeAt.new(frame: 3, into: Rational(1, 2))
+    arrivals = [*synced, *held, arrival(:wake, 3440), arrival(:wake_returns, 3450), arrival(:wake, 3690), arrival(:wake_returns, 3695)].sort_by(&:cycle)
+    assert_match(/wake 2 .* was entered at clock 3690, .*though the interrupt that could play it was raised at clock 3550/,
+                 difference(arrivals, { 1 => QUARTER_OF_FRAME_3, 2 => half }))
+  end
+
+  def test_a_wake_after_a_tick_found_held_is_in_order_when_entered_by_its_own_interrupt
+    held = ticks.map { |tick| tick.cycle == 3310 ? arrival(:tick, 3310, 0, 1) : tick }
+    half = WakeAt.new(frame: 3, into: Rational(1, 2))
+    arrivals = [start, *held, arrival(:wake, 3440), arrival(:wake_returns, 3450), arrival(:wake, 3565), arrival(:wake_returns, 3570)].sort_by(&:cycle)
+    assert_nil difference(arrivals, { 1 => QUARTER_OF_FRAME_3, 2 => half })
+  end
+
+  def test_interrupts_raised_at_a_different_rate_from_the_designed_one_are_refused
+    slow = (0...30).map { |n| Raise.new(kind: :timer, clock: 1050 + (n * 250)) }
+    arrivals = [start, *slow.map { |raised| arrival(:tick, raised.clock + 10, 1, 0) }, arrival(:wake, 3315), arrival(:wake_returns, 3330)].sort_by(&:cycle)
+    order = DOS::WakeMoments.new(arrivals, (RETRACES + slow).sort_by(&:clock), lines_a_frame: 449, frame_cycles: 1000, counter: COUNTER)
+    assert_match(/interrupts were raised 250 cycles apart, where 8 a frame of 1000 cycles is 125 apart/, order.timing_difference({ 1 => QUARTER_OF_FRAME_3 }))
+  end
+
+  def test_a_wake_with_no_interrupt_left_to_serve_it_is_refused
+    held = ticks.map { |tick| tick.cycle > 3300 ? arrival(:tick, tick.cycle, 0, 1) : tick }
+    arrivals = [start, *held, arrival(:close_wake, 4001), arrival(:close_wake_returns, 4010)].sort_by(&:cycle)
+    assert_match(/no interrupt was left to play it/, difference(arrivals, { 1 => QUARTER_OF_FRAME_3 }))
+  end
+
+  def test_a_wake_after_the_last_interrupt_of_the_run_is_not_asked_of_it
+    arrivals = [start, *ticks.first(20)]
+    ended = DOS::WakeMoments.new(arrivals, RETRACES + TIMERS.first(20), lines_a_frame: 449, frame_cycles: 1000, counter: COUNTER)
+    assert_nil ended.timing_difference({ 1 => WakeAt.new(frame: 4, into: Rational(1, 2)) })
   end
 
   def test_the_entries_of_a_wake_are_those_logged_between_its_arrival_and_its_end
@@ -183,6 +219,37 @@ end
 # the same game built right is in order.
 # A game on a 150 a second driver whose every pass is a loop of work, with its song playing.
 module LongPassGame
+  # The frames the busy loop's pass takes on average over passes 2 to 7, as the program's own count
+  # says.
+  def self.frames_a_pass(turns)
+    run = VBlank::IR::Backends::DOS::HeadlessRun.new
+    run.run(program(turns), frames: 8)
+    took = (2..7).map { |pass| run.frames_took(pass) }
+    took.sum.fdiv(took.size)
+  end
+
+  FEWEST_CALIBRATING_FRAMES = 10
+
+  # The turns of the busy loop that take one frame, measured in the emulator as the test runs: a
+  # pass of +turns+ that takes +frames+ whole frames has more than frames - 1 frames' worth of turns
+  # and no more than +frames+, so the middle of the two is taken from a pass of at least
+  # FEWEST_CALIBRATING_FRAMES. A count written down would stop making passes of the frames it was
+  # written for at the next speed-up of the lowering.
+  def self.turns_a_frame
+    turns = 4_000
+    6.times do
+      frames = frames_a_pass(turns)
+      return turns / (frames - 0.5) if frames >= FEWEST_CALIBRATING_FRAMES
+
+      turns = frames <= 1 ? turns * 8 : (turns * (FEWEST_CALIBRATING_FRAMES + 2) / (frames - 1)).round
+    end
+    raise "no number of turns made a pass of #{FEWEST_CALIBRATING_FRAMES} frames"
+  end
+
+  # The turns of a pass that takes two and a half frames: it ends in the middle of its third frame,
+  # however quick the lowering is, and so never near a retrace.
+  def self.three_frame_turns = (turns_a_frame * 5 / 2).round
+
   def self.program(turns)
     tune = SoundMomentsGame.tune
     builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :dos))
@@ -243,11 +310,6 @@ class TestDOSWakeMomentsCartridges < Minitest::Test
     message
   end
 
-  # Turns that make a pass take one frame or three, as the run's own count of the frames it took
-  # says (the first
-  # test below holds that to the frames the passes took, not to the turns' count).
-  LONG_PASS_TURNS = 22_500
-
   def test_a_cartridge_at_150_wakes_a_second_is_in_order
     played(game(150))
   end
@@ -256,16 +318,46 @@ class TestDOSWakeMomentsCartridges < Minitest::Test
     played(game(560), frames: 30)
   end
 
-  def test_a_cartridge_with_passes_of_up_to_three_frames_is_in_order
-    run = played(LongPassGame.program(LONG_PASS_TURNS), frames: 60)
-    took = (1..8).map { |pass| run.frames_took(pass) }
-    assert_operator took.max, :>=, 3, "some pass is three frames long"
-  end
-
   def test_a_cartridge_whose_timer_interrupt_leaves_its_wakes_to_the_pass_end_is_refused
     batched = ->(asm, _at, _timer) { asm.label("rt_music_timer_wake").then { asm.ret } }
     message = refused_by_the_wake_check_only(Runtime::Music, :emit_timer_wake, batched, game(150))
-    assert_match(/was played where the pass ended, at clock \d+, though the interrupt raised at clock \d+ \(in frame \d+ at line \d+\) could have played it/, message)
+    assert_match(/was played where the pass ended, at clock \d+, though the interrupt raised at clock \d+ \(in frame \d+ at line \d+, \d+ cycles after its moment at clock \d+\) could have played it/, message)
+  end
+
+  # The runtime as it was: the timer chip's counter read after the wakes the pass's end plays, not
+  # as the retrace begins, so the wake clock runs behind by as long as those wakes took.
+  def test_a_cartridge_that_reads_the_timer_counter_after_the_wakes_the_pass_end_plays_is_refused
+    without_the_read = lambda do |asm, memory, at|
+      asm.label("rt_music_mark_retrace")
+      asm.pushf
+      asm.cli
+      asm.push(:eax)
+      asm.push(:ecx)
+      Runtime::Music.emit_counter_now(asm, Runtime.timer_count(memory.screen))
+      asm.mov(at.call(Runtime::Music::MARK_COUNT), :eax)
+      asm.mov(:eax, at.call(Runtime::Frame::TIMER_TICKS))
+      asm.mov(at.call(Runtime::Frame::TICKS_MARK), :eax)
+      asm.pop(:ecx)
+      asm.pop(:eax)
+      asm.popf
+      asm.ret
+    end
+    read_late = lambda do |asm, at, memory, timer|
+      period = Runtime.timer_count(memory.screen)
+      Runtime::Music.emit_counter_now(asm, period, latched: "rt_music_retrace_latched")
+      asm.mov(:ecx, period)
+      asm.test(:eax, :eax)
+      asm.jle("rt_music_read_late_kept")
+      asm.sub(:ecx, :eax)
+      asm.label("rt_music_read_late_kept")
+      asm.mov(at.call(Runtime::Music::RETRACE_PHASE), :ecx)
+      Runtime::Music.__real_emit_clock_set_to_retrace(asm, at, memory, timer)
+    end
+    message = nil
+    while_swapped(Runtime::Music, :emit_retrace_mark, without_the_read) do
+      message = refused_by_the_wake_check_only(Runtime::Music, :emit_clock_set_to_retrace, read_late, game(150), frames: 30)
+    end
+    assert_match(/between the retrace at clock \d+ and the read of the timer's counter|after the next interrupt was taken|was played where the pass ended/, message)
   end
 
   # The wake clock started a number of units off from the retrace it counts from.

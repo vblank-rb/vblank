@@ -375,7 +375,11 @@ module VBlank
               tick = timer.frame_units / TICKS_A_FRAME
               asm.label("rt_music_timer_wake")
               asm.cmp(at.call(WAKES_LIVE), 0)
+              asm.jne("rt_music_timer_wake_live")
+              asm.cmp(at.call(WAKES_HELD), 0)
               asm.je("rt_music_timer_wake_none")
+              emit_held_tick(asm, at, timer)
+              asm.label("rt_music_timer_wake_live")
               asm.push(:eax)
               asm.push(:edx)
               asm.mov(:edx, at.call(TICK_COUNT))
@@ -418,6 +422,32 @@ module VBlank
               asm.ret
             end
 
+            # A tick that finds the wakes held for a reader plays none, and still counts: the clock
+            # moves a tick on and a frame's eighth tick rolls it to the next frame, as a tick that
+            # plays does. The wakes it owes (NEXT_WAKE behind TICK_POS) are played by the first tick
+            # after the hold, on the clock's own count, so a hold puts no later wake behind. Returns
+            # from the interrupt's routine, and changes no register.
+            def self.emit_held_tick(asm, at, timer)
+              asm.push(:eax)
+              asm.push(:edx)
+              asm.mov(:edx, at.call(TICK_COUNT))
+              asm.inc(:edx)
+              asm.mov(at.call(TICK_COUNT), :edx)
+              asm.mov(:eax, at.call(TICK_POS))
+              asm.add(:eax, timer.frame_units / TICKS_A_FRAME)
+              asm.mov(at.call(TICK_POS), :eax)
+              asm.cmp(:edx, TICKS_A_FRAME)
+              asm.jne("rt_music_timer_wake_held_counted")
+              asm.sub(at.call(TICK_POS), timer.frame_units)
+              asm.sub(at.call(NEXT_WAKE), timer.frame_units)
+              asm.mov(at.call(TICK_COUNT), 0)
+              asm.inc(at.call(FRAMES_DONE))
+              asm.label("rt_music_timer_wake_held_counted")
+              asm.pop(:edx)
+              asm.pop(:eax)
+              asm.ret
+            end
+
             # The timer interrupts are not locked to the retrace: the next one comes some part of a
             # period after it. The clock is set to where the retrace falls among them, so that an
             # interrupt reads the time it really is, and a wake is never played before its moment.
@@ -441,47 +471,15 @@ module VBlank
               asm.pop(:edx)
             end
 
-            # How long ago the timer chip's last interrupt came, in counts, kept at RETRACE_PHASE:
-            # read as the
-            # pass's wait ends, before the wakes the pass owes are played, which take as long as
-            # they take. Read
-            # after them, the interrupt would seem that much longer ago and the clock set from it
-            # would run
-            # behind the retrace by as long, so every wake after it would be played a tick late
-            # where it fell
-            # near one. Changes EAX and ECX.
-            def self.emit_retrace_phase_read(asm, at, memory)
-              h = Console::DOSHardware
-              period = Runtime.timer_count(memory.screen)
-              asm.mov(:al, 0) # latch counter 0, then read its low and high bytes
-              asm.label("rt_music_retrace_latched") # the moment the counter is read (DOS::SoundClock)
-              asm.out_byte(h::PIT_COMMAND)
-              asm.in_byte(h::PIT_COUNTER_0)
-              asm.mov(:cl, :al)
-              asm.in_byte(h::PIT_COUNTER_0)
-              asm.mov(:ah, :al)
-              asm.mov(:al, :cl)
-              asm.movzx(:eax, :ax)
-              asm.mov(:ecx, period)
-              asm.sub(:ecx, :eax) # how long since the last interrupt, in counts
-              asm.mov(:al, h::PIC_READ_RAISED)
-              asm.out_byte(h::INTERRUPT_CONTROLLER)
-              asm.in_byte(h::INTERRUPT_CONTROLLER)
-              asm.test(:al, 1)
-              asm.je("rt_music_pass_close_not_raised")
-              asm.mov(:ecx, period)
-              asm.label("rt_music_pass_close_not_raised")
-              asm.mov(at.call(RETRACE_PHASE), :ecx)
-            end
-
             # EAX = the timer's counter now, counted from the number it counts down from
             # (Runtime#emit_timer_start), less a whole period when an interrupt has been raised and
             # not served, so that the interrupts counted so far and this say the time. Interrupts
             # must be off, and ECX is changed. The counter is latched, read as two bytes, and the
             # interrupt controller asked what it holds raised (OCW3, the port's next read).
-            def self.emit_counter_now(asm, period)
+            def self.emit_counter_now(asm, period, latched: nil)
               h = Console::DOSHardware
               asm.mov(:al, 0)
+              asm.label(latched) if latched
               asm.out_byte(h::PIT_COMMAND)
               asm.in_byte(h::PIT_COUNTER_0)
               asm.mov(:cl, :al)
@@ -513,8 +511,18 @@ module VBlank
               asm.cli
               asm.push(:eax)
               asm.push(:ecx)
-              emit_counter_now(asm, Runtime.timer_count(memory.screen))
+              period = Runtime.timer_count(memory.screen)
+              # The moment the counter is read is a label of its own (DOS::SoundClock).
+              emit_counter_now(asm, period, latched: "rt_music_retrace_latched")
               asm.mov(at.call(MARK_COUNT), :eax)
+              # How long ago the timer chip's last interrupt came, in counts: a whole period where
+              # one is raised and not served (the count is then at or below nought).
+              asm.mov(:ecx, period)
+              asm.test(:eax, :eax)
+              asm.jle("rt_music_retrace_phase_kept")
+              asm.sub(:ecx, :eax)
+              asm.label("rt_music_retrace_phase_kept")
+              asm.mov(at.call(RETRACE_PHASE), :ecx)
               asm.mov(:eax, at.call(Frame::TIMER_TICKS))
               asm.mov(at.call(Frame::TICKS_MARK), :eax)
               asm.pop(:ecx)
@@ -530,7 +538,6 @@ module VBlank
               asm.push(:eax)
               asm.push(:ebx)
               asm.push(:ecx)
-              emit_retrace_phase_read(asm, at, memory)
               asm.cmp(at.call(WAKES_OFF), 0)
               asm.jne("rt_music_pass_close_done")
               limited = memory.reserved?(Frame::LAST_PASS)

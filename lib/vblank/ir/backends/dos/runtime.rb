@@ -603,6 +603,10 @@ module VBlank
               asm.mov(at.call(Music::WAKES_HELD), 0)
               asm.cmp(at.call(Music::WAKES_OFF), 0)
               asm.jne("rt_wait_wakes_stay_off")
+              # The reader has taken the last pass it compares: the interpreter plays no wake after
+              # it, and the ticks the hold counted owe none.
+              asm.cmp(at.call(Frame::LAST_PASS_TAKEN), 0)
+              asm.jne("rt_wait_wakes_stay_off")
               asm.cmp(at.call(Music::WAKES_COUNTED), 0)
               asm.je("rt_wait_wakes_stay_off")
               asm.mov(at.call(Music::WAKES_LIVE), 1)

@@ -4,18 +4,20 @@ module VBlank
   module IR
     module Backends
       class DOS
-        # A DOS program played in the emulator (HeadlessRun), and then the same buttons, pass for pass, played
-        # on the interpreter — stopping at the first pass the two disagree on, about any variable, any list or
-        # pool, or any pixel (CartridgeCheck says how).
+        # A DOS program played in the emulator (HeadlessRun), and then the same buttons, pass for
+        # pass, played on the interpreter — stopping at the first pass the two disagree on, about
+        # any variable, any list or pool, or any pixel (CartridgeCheck says how).
         class CheckedRun < HeadlessRun
           include CartridgeCheck
 
           private
 
-          # The sound log, and then the AdLib itself. A game that plays logs of AdLib writes is held to those logs (ChipLogs)
-          # and plays no beep or song of notes, since the two would share the card's registers. Otherwise: the log must be the interpreter's, and the writes the card
-          # was given must be what each entry of it means (ChipWrites.difference), so a write that never
-          # arrived, or arrived at the wrong register, shows up in the chip and not only in the log.
+          # The sound log, and then the AdLib itself. A game that plays logs of AdLib writes is held
+          # to those logs (ChipLogs) and plays no beep or song of notes, since the two would share
+          # the card's registers. Otherwise: the log must be the interpreter's, and the writes the
+          # card was given must be what each entry of it means (ChipWrites.difference), so a write
+          # that never arrived, or arrived at the wrong register, shows up in the chip and not only
+          # in the log.
           def further_difference(program, _before)
             return unless sound?
 
@@ -69,8 +71,17 @@ module VBlank
             screen = Screen.of(program)
             exact = Console::DOSHardware::PIT_CLOCK * Rational(screen.cycles_a_frame, screen.cycles_a_second * Runtime::TICKS_A_FRAME)
             WakeMoments::Counter.new(cycles: Rational(RubyDOSEmulator::Core::CYCLES_A_SECOND, Console::DOSHardware::PIT_CLOCK),
-                                     rounding: (exact - Runtime.timer_count(screen)).abs * Runtime::TICKS_A_FRAME,
-                                     ticks_a_frame: Runtime::TICKS_A_FRAME)
+                                     rounding: (exact - exact.round).abs * Runtime::TICKS_A_FRAME,
+                                     ticks_a_frame: Runtime::TICKS_A_FRAME,
+                                     unit_cycles: clock_unit_cycles(program),
+                                     latch_cycles: WakeMoments::RETRACE_TO_LATCH_CYCLES)
+          end
+
+          # How many cycles one unit of the program's wake clock is
+          # (Runtime::Music::Timer#frame_units a frame).
+          def clock_unit_cycles(program)
+            timer = Lowering::Sound.driver_timer(program) or return 0
+            Rational(frame_cycles_of(program), timer.frame_units)
           end
 
           # Each wake of the interpreter's timer the program had time to play, as its WakeAt by its
@@ -120,9 +131,10 @@ module VBlank
             moments.key_entry_difference(by_wake, clock.opl_writes)
           end
 
-          # The same clock on both sides, started at the same moment (#clock_at). A run told no time leaves
-          # the interpreter at the moment a PC's clock starts at then (IR::Clock::UNTOLD_START). The frames
-          # setting up took are told too (CartridgeCheck#prepare_interpreter).
+          # The same clock on both sides, started at the same moment (#clock_at). A run told no time
+          # leaves the interpreter at the moment a PC's clock starts at then
+          # (IR::Clock::UNTOLD_START). The frames setting up took are told too
+          # (CartridgeCheck#prepare_interpreter).
           def prepare_interpreter(interpreter)
             super
             interpreter.clock_at(clock_given, set: clock_given_set?) if @clock_started
