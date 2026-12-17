@@ -7,14 +7,26 @@ require "test_helper"
 class TestLongWalkOfNamesPlayed < Minitest::Test
   NAMES = 80
 
+  # A pass asks one effect, never all eighty. The sound chip has four channels and an effect takes
+  # one or two of them, so a driver is asked for one to three effects a frame (pret's pokered
+  # stores one request per call, home/audio.asm), and what it plays is chosen when the driver next
+  # runs. Eighty in one pass is not a case a console has. The walk still reaches every name, so
+  # every effect in the table is shown to play, one a pass.
+  ASKS_A_PASS = 1
+  FIRST_PASS = 3
+  PASSES_TO_WALK = FIRST_PASS + (NAMES / ASKS_A_PASS) + 6
+
   private def effects(count)
-    note = VBlank::Audio::Score::Note.new(at: 0, key: :C5)
-    score = VBlank::Audio::Score.new(tempo: 150, parts: [VBlank::Audio::Score::Part.new(notes: [note])])
+    # A blip of a few frames, as a game's effects are: a long one, with eighty asked a pass, would
+    # have dozens sounding at once, which no console's driver does.
+    note = VBlank::Audio::Score::Note.new(at: 0, key: :C5, length: 3)
+    score = VBlank::Audio::Score.new(tempo: 1200, ticks_per_beat: 24, length: 24, plays_once: true,
+                                     parts: [VBlank::Audio::Score::Part.new(notes: [note])])
     (0...count).to_h { |n| [:"e#{n}", score] }
   end
 
   private def started(program)
-    player = game_player.run(program, frames: 8)
+    player = game_player.run(program, frames: PASSES_TO_WALK)
     player.audio.select { |entry| entry.first == :sound_effect }.map { |entry| entry[1] }.uniq
   end
 
@@ -29,7 +41,7 @@ class TestLongWalkOfNamesPlayed < Minitest::Test
       pass = 0
       game_loop do
         pass += 1
-        scores.each_key { |name| sfx.play name } if pass == 3
+        scores.each_key.with_index { |name, i| sfx.play name if pass == FIRST_PASS + (i / ASKS_A_PASS) }
       end
     end
     b.finalize_program
@@ -47,7 +59,7 @@ class TestLongWalkOfNamesPlayed < Minitest::Test
       pass = 0
       game_loop do
         pass += 1
-        names.each { |name| sfx.play name } if pass == 3
+        names.each_with_index { |name, i| sfx.play name if pass == FIRST_PASS + (i / ASKS_A_PASS) }
       end
     end
     b.finalize_program

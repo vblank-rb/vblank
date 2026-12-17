@@ -729,10 +729,13 @@ module VBlank
             # retail Game Boy sound driver takes a request with a store and works out what to play
             # when its driver next runs: pret's pokered asks for a sound with one
             # `ld [wNewSoundID], a` (home/audio.asm, PlayMusic and PlayDefaultMusicCommon), and
-            # PlaySound reads wNewSoundID and hands it to Audio1_PlaySound
-            # (audio/engine_1.asm). This is the same split: the ask a constant-time mark, and the
-            # ordering done once per wake. Unlike that driver, which holds one request, every ask
-            # here must still start and be logged, as the interpreter's player does.
+            # PlaySound reads wNewSoundID and hands it to Audio1_PlaySound (audio/engine_1.asm),
+            # which stores it in wSoundID and, for an effect, walks the effect's channels
+            # (.sfxChannelLoop) comparing its ID with the one in wChannelSoundIDs for each. This
+            # is the same split: the ask a constant-time mark, and the work done when the driver
+            # runs. Unlike that driver, which holds one request and plays the better one per
+            # channel, every ask here must still start and be logged, as the interpreter's player
+            # does.
             def emit_sort_awake(asm, memory, effects)
               now = memory[NOW]
               awake = memory[AWAKE]
