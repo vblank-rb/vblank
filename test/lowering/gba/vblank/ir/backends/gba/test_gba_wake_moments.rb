@@ -140,13 +140,9 @@ class TestGBAWakeMoments < Minitest::Test
   end
 
   # Two overflows while a handler holds interrupts off share one interrupt, and the one wake played
-  # for it leaves the other to the next blank (DriverTimer's LOOK), up to a frame late. The check
-  # refuses that. A wake played at once would cost the wake more instructions than its budget
-  # (test_gba_sound_driver_timer.rb), so this is the runtime as it is.
-  def test_a_timer_clock_whose_neighbour_handler_holds_interrupts_off_for_several_wakes_is_refused
-    moments, = moments_of(game(rate: 420, hold: 5000))
-
-    assert_match(/wake \d+ \(moment at frame \d+, line \d+\) was entered at frame \d+, line \d+ .*after the part of the interrupt routine/, moments.timing_difference)
+  # for it must not leave the other to the next blank (DriverTimer's LOOK), up to a frame late.
+  def test_a_timer_clock_whose_neighbour_handler_holds_interrupts_off_for_several_wakes_is_in_order
+    assert_in_order(game(rate: 420, hold: 5000))
   end
 
   # The turns of the busy loop that make a pass of two and a half frames, so it ends in the middle

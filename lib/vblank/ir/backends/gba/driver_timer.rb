@@ -22,9 +22,12 @@ module VBlank
         #
         # An interrupt holds the others off until it returns, and a timer that overflows twice
         # meanwhile has still only one interrupt to raise. A wake played for each interrupt would
-        # then leave every wake after it a period late. So the blank looks at the next wake: if it
-        # belongs to a frame already over, the timer's interrupt is asked to look (LOOK), and it
-        # plays every wake whose moment has come and starts the timer again on the next.
+        # then leave every wake after it a period late. So once a wake has played, the routine
+        # reads the line being drawn and asks whether the next wake's moment has come already; if
+        # so it asks itself to look (LOOK). The blank asks the same where the next wake belongs to
+        # a frame already over. Looking plays every wake whose moment has come and starts the
+        # timer again on the next. The check after a wake leaves out a blank that has not been
+        # counted yet (it is a few instructions a wake, and that blank asks for itself).
         #
         # ### When the clock starts
         #
@@ -136,7 +139,7 @@ module VBlank
           # have its own overflow come after), so only a wake's moment has it played.
           def emit_interrupt(wake:)
             e = @emitter
-            top, play, unraised, asked, done = Array.new(5) { e.gensym }
+            top, play, unraised, asked, done, next_due = Array.new(6) { e.gensym }
             e.place_label(top)
             e.mark(:looks)
             e.emit(ASM.load_immediate(TMP, REG_IF))
@@ -154,7 +157,12 @@ module VBlank
             e.mark(:wake_returns)
             @primitives.load_var(ACC, LOOK)
             e.emit(ASM.cmp_imm(ACC, 0))
-            e.emit_branch(:bcond, done, cond: :eq)
+            e.emit_branch(:bcond, top, cond: :ne)
+            emit_branch_if_moment_not_come(next_due, done, count_pending_blank: false)
+            e.mark(:asks)
+            e.place_label(next_due)
+            @primitives.load_var(ACC, ON)
+            @primitives.store_var(ACC, LOOK)
             e.emit_branch(:b, top)
             e.place_label(unraised)
             @primitives.load_var(ACC, LOOK)
@@ -227,13 +235,15 @@ module VBlank
           # whose interrupt has not been answered is not in VBLANKS yet, so it is added; only early
           # in the frame, since a blank that came after the line was read belongs to the frame
           # after. Uses r0, r1 and r12.
-          def emit_read_moment
+          def emit_read_moment(count_pending_blank: true)
             e = @emitter
             counted = e.gensym
             emit_read_line(2)
             e.emit(ASM.subs_imm(2, 2, BLANK_LINE))
             e.emit(ASM.add_imm_cond(:lt, 2, 2, lines_a_frame))
             @primitives.load_var(3, VBLANKS)
+            return unless count_pending_blank
+
             e.emit(ASM.load_immediate(TMP, REG_IF))
             e.emit(ASM.load_halfword(ACC, TMP))
             e.emit(ASM.tst_imm(ACC, IRQ_VBLANK))
@@ -243,14 +253,12 @@ module VBlank
             e.place_label(counted)
           end
 
-          # WAKE_DUE: r0 = 1 where the next wake's moment is at or before the start of the line
-          # being drawn, else 0. Uses r0 to r3 and r12.
-          def emit_wake_due_routine
+          # Falls through where the next wake's moment is at or before the start of the line being
+          # drawn, and branches to +no+ where it is later. +due+ is a label the caller places next.
+          # Uses r0 to r3 and r12.
+          def emit_branch_if_moment_not_come(due, no, count_pending_blank: true)
             e = @emitter
-            due, no, out = Array.new(3) { e.gensym }
-            e.place_label(WAKE_DUE)
-            e.emit(ASM.push(LR))
-            emit_read_moment
+            emit_read_moment(count_pending_blank: count_pending_blank)
             @primitives.load_var(ACC, WAKE_FRAME)
             e.emit(ASM.cmp_reg(ACC, 3))
             e.emit_branch(:bcond, due, cond: :lt)
@@ -260,6 +268,16 @@ module VBlank
             @primitives.load_var(ACC, INTO)
             e.emit(ASM.cmp_reg(ACC, 3))
             e.emit_branch(:bcond, no, cond: :gt)
+          end
+
+          # WAKE_DUE: r0 = 1 where the next wake's moment is at or before the start of the line
+          # being drawn, else 0. Uses r0 to r3 and r12.
+          def emit_wake_due_routine
+            e = @emitter
+            due, no, out = Array.new(3) { e.gensym }
+            e.place_label(WAKE_DUE)
+            e.emit(ASM.push(LR))
+            emit_branch_if_moment_not_come(due, no)
             e.place_label(due)
             e.emit(ASM.load_immediate(ACC, 1))
             e.emit_branch(:b, out)
@@ -411,9 +429,7 @@ module VBlank
             e.emit(ASM.add_reg(2, 2, 3))
             e.emit(ASM.load_immediate(ACC, 0x10000 - @whole - 1))
             e.place_label(write)
-            e.emit(ASM.push(ACC))
-            @primitives.store_var(2, SLACK)
-            e.emit(ASM.pop(ACC))
+            @primitives.store_var(2, SLACK) # keeps ACC: a store reaches memory through the address register alone
             e.emit(ASM.load_immediate(TMP, registers))
             e.emit(ASM.store_halfword(ACC, TMP))
             e.emit(ASM.return)
