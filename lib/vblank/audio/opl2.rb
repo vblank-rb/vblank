@@ -153,12 +153,15 @@ module VBlank
       # The repeats are the chip's.
       DOUBLED_MULTIPLES = Ractor.make_shareable([1, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 20, 24, 24, 30, 30])
 
-      # Loss taken off the top octave, by the top four bits of the pitch: the table in the manual, in
-      # steps. It falls by three decibels, sixteen steps, for each block below the top one, and the
-      # two bits of key scaling take all of it, a half, a quarter or none.
-      KEY_SCALE_LOSS = Ractor.make_shareable([0, 48, 64, 74, 80, 86, 90, 94, 96, 100, 102, 104, 106, 108, 110, 112])
-      KEY_SCALE_OCTAVE = 16
-      TOP_BLOCK = 7
+      # Loss taken off by key scaling, by the top four bits of the pitch, in steps: the table every
+      # AdLib emulator uses, at 6 decibels to the octave. It falls by 6 decibels, 32 steps, for each
+      # block below the top one (block 7 takes 32 steps off the table, so the top octave's lowest
+      # pitches take none), and the two bits of key scaling take all of it, a half (3 decibels to
+      # the octave), a quarter (1.5) or none. This was half as much until it was held to DOSBox's
+      # chip, in which the same note was 15 decibels quieter (test_adlib_comparison.rb).
+      KEY_SCALE_LOSS = Ractor.make_shareable([0, 128, 160, 180, 192, 204, 212, 220, 224, 232, 236, 240, 244, 248, 252, 256])
+      KEY_SCALE_OCTAVE = 32
+      TOP_BLOCK = 8
 
       # Tremolo is the chip's own slow loss of level: a count that moves every 64 samples, up to 105
       # and back, a sixteenth of which is the loss, at the shallow setting since the driver leaves
@@ -376,7 +379,6 @@ module VBlank
           @loss >= floor
         end
       end
-
     end
   end
 end
