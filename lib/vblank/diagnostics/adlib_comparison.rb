@@ -73,6 +73,10 @@ module VBlank
       NOTE_WINDOW = 2048
       NOTE_AFTER_KEY = 0.08
       NOTE_LEAST_HELD = 0.2
+      # Notes below or above these are not looked for: the first is a bin or two of a window, the
+      # second well inside the analysis rate.
+      NOTE_LOWEST_HERTZ = 60
+      NOTE_HIGHEST_HERTZ = 8000
 
       Report = Data.define(:name, :seconds, :ticks_per_second, :gain_db, :windows, :unmatched, :loudness, :pitch, :pitch_unfound,
                            :spectrum, :onsets, :worst_windows)
@@ -289,6 +293,7 @@ module VBlank
         unfound = 0
         notes.each do |note|
           from = ((note.from + NOTE_AFTER_KEY) * ANALYSIS_RATE).round + log_starts_at
+          next unless note.hertz.between?(NOTE_LOWEST_HERTZ, NOTE_HIGHEST_HERTZ)
           next if from.negative? || note.to - note.from < NOTE_LEAST_HELD || from + NOTE_WINDOW > [ours.size, theirs.size].min
 
           a = hertz_near(spectrum_of(ours[from, NOTE_WINDOW]), NOTE_WINDOW, note.hertz)
