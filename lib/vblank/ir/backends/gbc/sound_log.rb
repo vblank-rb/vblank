@@ -54,7 +54,8 @@ module VBlank
 
           ROUTINES = (%w[rt_sound_writes rt_music_note rt_music_note_voice rt_music_quiet rt_music_from_the_top
                          rt_wait_vblank_buttons rt_sfx_note rt_clip_came_round rt_music_play_now rt_sfx_now rt_sfx_ask_apply
-                         rt_clip_play rt_clip_stop rt_blank_wake rt_shown_is_passes rt_music_owed_next rt_vblank_music_done] +
+                         rt_clip_play rt_clip_stop rt_blank_wake rt_shown_is_passes rt_music_owed_next rt_vblank_music_done
+                         rt_wait_vblank] +
                       RELEVELS.keys + WOBBLE_TURNS.keys + SHAPE_CHANGES.keys +
                       SWELLS_HELD.keys + SWELLS_ON.keys).freeze
 
@@ -114,9 +115,7 @@ module VBlank
             @call_cycles = [] # the console's clock as the game made each call to start a song or effect this frame
             @recording_cycles = [] # the console's clock as the game played or stopped a recording
             @clip_routine_reached = false # a recording's play or stop routine ran, and its log entry follows
-            @wake_cycles = [] # the console's clock as each blank wake (rt_blank_wake) was entered
-            @wake_end_cycles = [] # ...and as the code after each wake's return was reached
-            @copies_end_cycles = [] # ...as the wait finished the blank's copies (rt_shown_is_passes)
+            @arrivals = [] # every arrival the log reads, in the order the processor made them (Arrival)
             @ask_cycles = [] # the console's clock as a wake decided each effect asked for
             @blank_cycles = [] # the console's clock as each vertical blank's interrupt was taken
             @passes = [] # how many entries the log held as each pass's wait ended
@@ -139,11 +138,29 @@ module VBlank
           # as the call is), one for each it wrote, in the order it reached them.
           attr_reader :recording_cycles
 
-          # The console's clock as the processor entered each blank wake (rt_blank_wake), as it
-          # reached the code that follows a wake's return (the owed loop's next turn, or the
-          # interrupt's end of its music), and as the wait ended the blank's copies and went on to
-          # play the wake. Oldest first, for a game on the blank clock.
-          attr_reader :wake_cycles, :wake_end_cycles, :copies_end_cycles
+          # One place the processor reached that the log reads, by its kind (ARRIVAL_KINDS) and the
+          # console's clock, in the processor's cycles since power-on, as it was reached.
+          Arrival = Data.define(:kind, :cycle)
+
+          # What each routine reached is, to the order checks (BlankWakeOrder). A routine in none of
+          # these makes an entry of the sound log (:made). A vertical blank is :blank and another
+          # interrupt's vector :interrupt, which are read from the vectors.
+          ARRIVAL_KINDS = {
+            "rt_blank_wake" => :wake, # the blank's frame of music begins
+            "rt_vblank_music_done" => :interrupt_done, # the vertical-blank interrupt's own music is over
+            "rt_music_owed_next" => :owed_next, # the wait's loop of owed frames, at its start of each turn
+            "rt_shown_is_passes" => :copies_done, # the wait has made the blank's copies
+            "rt_music_play_now" => :call_now, # a `this_frame: true` song
+            "rt_sfx_now" => :call_now, # a `this_frame: true` effect
+            "rt_clip_play" => :clip_call, "rt_clip_stop" => :clip_call, # a recording played or stopped
+            "rt_sound_writes" => :words_written, # the game's word logged
+            "rt_wait_vblank" => :wait_begins, # the game's pass reaches its wait
+            "rt_wait_vblank_buttons" => :wait_over, # the wait is over, the next pass begins
+            "rt_sfx_ask_apply" => :other
+          }.freeze
+
+          # Every place the processor reached that the log reads, oldest first (Arrival).
+          attr_reader :arrivals
 
           # The console's clock as a wake decided an effect asked for (rt_sfx_ask_apply), one for
           # each effect, in the order decided.
@@ -171,6 +188,7 @@ module VBlank
           def read(arrivals)
             arrivals.each do |pc, af, bc, _de, hl, _sp, back, handed, cycle|
               @blank_cycles << cycle if pc == Console::GBCHardware::VBLANK_VECTOR
+              @arrivals << Arrival.new(pc == Console::GBCHardware::VBLANK_VECTOR ? :blank : :interrupt, cycle) if INTERRUPT_VECTORS.include?(pc)
               next unless record_new_arrival!(pc, back)
 
               entries_before = @entries.size
@@ -199,9 +217,6 @@ module VBlank
               when "rt_clip_play", "rt_clip_stop"
                 @recording_cycles << cycle
                 @clip_routine_reached = true
-              when "rt_blank_wake" then @wake_cycles << cycle
-              when "rt_music_owed_next", "rt_vblank_music_done" then @wake_end_cycles << cycle
-              when "rt_shown_is_passes" then @copies_end_cycles << cycle
               when "rt_music_play_now", "rt_sfx_now" then @call_cycles << cycle
               when "rt_sfx_ask_apply" then @ask_cycles << cycle
               when "rt_wait_vblank_buttons"
@@ -227,6 +242,7 @@ module VBlank
               when :table_effect_starting then @music << [:sound_effect, @effect_names.fetch(af >> 8)]
               when :table_voice_let_go then voice_let_go(@effect_names.fetch(bc >> 8), bc & 0xFF)
               end
+              @arrivals << Arrival.new(ARRIVAL_KINDS.fetch(@routines[pc], :made), cycle)
               @entry_cycles.concat([cycle] * (@entries.size - entries_before)) unless @routines[pc] == "rt_wait_vblank_buttons"
               @music_cycles.concat([cycle] * (@music.size - music_before)) unless @routines[pc] == "rt_wait_vblank_buttons"
             end

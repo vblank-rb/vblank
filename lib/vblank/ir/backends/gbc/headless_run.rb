@@ -72,10 +72,9 @@ module VBlank
           # (GBC::SoundLog#recording_cycles).
           def recordings_called = @sound_log.recording_cycles
 
-          # Where the blank clock's wakes were entered, where the code after each one's return was
-          # reached, and where the wait finished the blank's copies, each as the console's clock in
-          # the processor's cycles, oldest first (GBC::SoundLog#wake_cycles and the two after it).
-          def wake_arrivals = [@sound_log.wake_cycles, @sound_log.wake_end_cycles, @sound_log.copies_end_cycles]
+          # Every place the cartridge's processor reached that the sound log reads, in order, for
+          # the order a blank clock's wakes are held to (GBC::SoundLog#arrivals).
+          def sound_arrivals = @sound_log.arrivals
 
           # The console's clock as a wake decided each effect asked for, in the order decided
           # (GBC::SoundLog#ask_cycles).
