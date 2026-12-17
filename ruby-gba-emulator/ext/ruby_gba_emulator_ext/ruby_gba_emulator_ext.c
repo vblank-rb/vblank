@@ -243,6 +243,18 @@ struct mgba_core {
         uint16_t stack[2];          /* the two words on the top of the stack */
         uint64_t cycle;             /* the console's clock as the instruction was reached (Core#global_time) */
     } arrival_records[ARRIVAL_RECORDS_MAX];
+    /* The clock at each Game Boy timer interrupt raised, in order — see Core#watch_raises. */
+    int recording_raises;
+    /* What the timer's interrupt event held before the recorder was put in front of it. The recorder is
+     * given this struct as its context, so it finds its core with no global to look in. */
+    struct raise_hook {
+        struct mgba_core *mc;
+        void (*callback)(struct mTiming *, void *, uint32_t);
+        void *context;
+    } raise_hook;
+    int raise_record_count;
+    int raise_record_dropped;
+    uint64_t raise_records[ARRIVAL_RECORDS_MAX];
     /* Every write the game makes to the display — see Core#watch_display. NULL until asked
      * for, since it puts a shim in front of the renderer that costs a call per write. */
     struct display_recorder *display;
@@ -312,6 +324,10 @@ static GEMBA_PER_THREAD struct mgba_core *s_watching_core = NULL;
 
 static void
 install_core_callbacks(struct mgba_core *mc);
+static void
+install_raise_recorder(struct mgba_core *mc);
+static void
+remove_raise_recorder(struct mgba_core *mc);
 
 /* mGBA's word that the game turned the motor on or off (struct cartridge_motor). This is the
  * callback as mGBA 0.10 declares it; a later mGBA adds a third argument, the time since the
@@ -378,6 +394,7 @@ mgba_rewind_free(struct mgba_core *mc)
 static void
 mgba_core_cleanup(struct mgba_core *mc)
 {
+    remove_raise_recorder(mc);
     mgba_rewind_free(mc);
     display_recorder_free(mc);
     search_free(mc);
@@ -762,6 +779,7 @@ mgba_core_run_frame(VALUE self)
     redraw_everything(mc);
     s_logging_core = mc;
     if (mc->debugger) s_watching_core = mc;
+    install_raise_recorder(mc); /* a reset puts the timer's own callback back */
     rb_thread_call_without_gvl(run_frame_nogvl, &args, RUBY_UBF_IO, NULL);
     s_logging_core = NULL;
     return Qnil;
@@ -2732,6 +2750,98 @@ mgba_core_take_arrivals(VALUE self)
     }
     mc->arrival_record_count = 0;
     return out;
+}
+
+/* The recorder for the Game Boy timer's interrupt (mGBA's GBTimer#irq, raised when the count passes
+ * 255), which Core#watch_raises puts in front of the timer's own callback. It is given the
+ * core's raise_hook as its context, takes the clock the event was due at, and goes on to the
+ * callback it replaced with the context that callback had. */
+static void
+timer_irq_recorded(struct mTiming *timing, void *context, uint32_t cyclesLate)
+{
+    struct raise_hook *hook = context;
+    struct mgba_core *mc = hook->mc;
+
+    if (mc->raise_record_count >= ARRIVAL_RECORDS_MAX) {
+        mc->raise_record_dropped++;
+    } else {
+        mc->raise_records[mc->raise_record_count++] = mTimingGlobalTime(timing) - cyclesLate;
+    }
+    hook->callback(timing, hook->context, cyclesLate);
+}
+
+/* Puts the recorder in front of the timer's callback unless it is there. mGBA's GBTimerReset (run
+ * by every reset of the core) sets the callback and its context again, which would leave the
+ * recorder out while raises are still being asked for, so this is also done as each frame starts. */
+static void
+install_raise_recorder(struct mgba_core *mc)
+{
+    if (!mc->recording_raises || !mc->core) return;
+
+    struct GB *gb = (struct GB *)mc->core->board;
+    if (gb->timer.irq.callback == timer_irq_recorded) return;
+
+    mc->raise_hook.mc = mc;
+    mc->raise_hook.callback = gb->timer.irq.callback;
+    mc->raise_hook.context = gb->timer.irq.context;
+    gb->timer.irq.callback = timer_irq_recorded;
+    gb->timer.irq.context = &mc->raise_hook;
+}
+
+/* Puts the timer's own callback back, for a core that is going away: the recorder's context is in
+ * the core's own memory, which is freed after it. */
+static void
+remove_raise_recorder(struct mgba_core *mc)
+{
+    if (!mc->recording_raises || !mc->core || mc->destroyed) return;
+
+    struct GB *gb = (struct GB *)mc->core->board;
+    if (gb->timer.irq.callback != timer_irq_recorded) return;
+
+    gb->timer.irq.callback = mc->raise_hook.callback;
+    gb->timer.irq.context = mc->raise_hook.context;
+    mc->recording_raises = 0;
+}
+
+/* Core#watch_raises — keep the console's clock at each interrupt the Game Boy's timer raises,
+ * read with Core#take_raises. Game Boy only.
+ *
+ * WHY THE RAISE AND NOT THE ARRIVAL AT THE VECTOR. The interrupt is raised the moment the
+ * counter passes 255, and the processor takes it when it next can: not while interrupts are
+ * held off, not while another interrupt's routine runs. A check of where a wake is played needs
+ * the first, since a wake that comes due is owed to the raise, however long the processor was
+ * kept from answering. */
+static VALUE
+mgba_core_watch_raises(VALUE self)
+{
+    struct mgba_core *mc = get_mgba_core(self);
+    if (mc->core->platform(mc->core) != mPLATFORM_GB)
+        rb_raise(rb_eRuntimeError, "watch_raises is Game Boy-only");
+
+    mc->recording_raises = 1;
+    install_raise_recorder(mc);
+    return self;
+}
+
+/* Core#take_raises — the clock at each timer interrupt raised since the last time this was asked,
+ * oldest first, and the record starts again. */
+static VALUE
+mgba_core_take_raises(VALUE self)
+{
+    struct mgba_core *mc = get_mgba_core(self);
+    VALUE out = rb_ary_new_capa(mc->raise_record_count);
+
+    for (int i = 0; i < mc->raise_record_count; i++)
+        rb_ary_push(out, ULL2NUM(mc->raise_records[i]));
+    mc->raise_record_count = 0;
+    return out;
+}
+
+/* Core#raises_missed — raises that came after the record filled up. */
+static VALUE
+mgba_core_raises_missed(VALUE self)
+{
+    return INT2NUM(get_mgba_core(self)->raise_record_dropped);
 }
 
 /* Core#arrivals_missed — arrivals that came after the record filled up, so a list cut short says
@@ -5503,6 +5613,9 @@ Init_ruby_gba_emulator_ext(void)
     rb_define_method(cCore, "record_arrivals", mgba_core_record_arrivals, 1);
     rb_define_method(cCore, "take_arrivals",   mgba_core_take_arrivals, 0);
     rb_define_method(cCore, "arrivals_missed", mgba_core_arrivals_missed, 0);
+    rb_define_method(cCore, "watch_raises",    mgba_core_watch_raises, 0);
+    rb_define_method(cCore, "take_raises",     mgba_core_take_raises, 0);
+    rb_define_method(cCore, "raises_missed",   mgba_core_raises_missed, 0);
     rb_define_method(cCore, "take_changes",   mgba_core_take_changes, 0);
     rb_define_method(cCore, "changes_missed", mgba_core_changes_missed, 0);
     rb_define_method(cCore, "crashed?",    mgba_core_crashed_p, 0);
