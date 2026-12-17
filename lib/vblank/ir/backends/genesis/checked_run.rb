@@ -61,7 +61,7 @@ module VBlank
             moments = (1..timeline.wakes_before(ran_to)).to_h do |number|
               [number, order.on_console_clock(timeline.timer_wake(number), interpreter_frame: @interpreter_frame)]
             end
-            out_of_order = order.wake_order_difference(moments)
+            out_of_order = order.wake_order_difference(moments) || order.key_write_difference(clock.sound_writes)
             return out_of_order if out_of_order
 
             made = sound_entries_made.map do |entry, cycles|

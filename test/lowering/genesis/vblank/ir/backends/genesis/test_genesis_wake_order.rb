@@ -328,6 +328,46 @@ class TestGenesisWakeOrder < Minitest::Test
   # The real cartridge's arrivals, each wake moved to just after the next time the game's pass
   # reaches its wait, as a lowering that plays its wakes with the pass would: the check the checked
   # run makes finds the first of them out of order against the interpreter's own wake moments.
+  # --- the chips' key and loudness writes ---
+
+  private def key_difference(placed, writes)
+    Genesis::WakeOrder.new(arrivals(*placed), frame: FRAME, cycles_a_line: LINE).key_write_difference(writes)
+  end
+
+  KEY_PLACED = [[:blank, 0, 0], [:wake, 0, 10], [:wake_returns, 0, 11]].freeze
+
+  def test_a_note_started_and_a_voice_made_loud_inside_a_wake_are_in_order
+    inside = (10.5 * LINE).round
+    assert_nil key_difference(KEY_PLACED, [[:fm, 0x28, 0xF0, inside], [:psg, 0, 0x90, inside + 1]])
+  end
+
+  def test_a_note_started_at_the_wait_after_its_wake_is_out_of_order
+    after = (12 * LINE).round
+    assert_match(/FM chip was started or let go at clock #{after} .* outside every wake/, key_difference(KEY_PLACED, [[:fm, 0x28, 0xF0, after]]))
+  end
+
+  def test_a_voice_made_loud_before_the_first_wake_is_out_of_order
+    before = (5 * LINE).round
+    assert_match(/PSG had its loudness set at clock #{before}/, key_difference(KEY_PLACED, [[:psg, 0, 0x9F, before]]))
+  end
+
+  def test_a_voice_set_while_the_pass_requests_are_applied_or_in_the_frames_own_steps_is_in_order
+    placed = [[:blank, 0, 0], [:requests_applied, 0, 20], [:requests_applied_returns, 0, 21], [:frame_steps, 0, 30], [:frame_steps_return, 0, 31]]
+    assert_nil key_difference(placed, [[:psg, 0, 0xB0, (20.5 * LINE).round], [:psg, 0, 0xF1, (30.5 * LINE).round]])
+    assert_match(/outside every wake/, key_difference(placed, [[:psg, 0, 0xF1, (25 * LINE).round]]))
+  end
+
+  def test_writes_before_the_wakes_clock_starts_are_nobodys
+    placed = [[:blank, 0, 0], [:clock_starts, 0, 5], [:wake, 0, 10], [:wake_returns, 0, 11]]
+    assert_nil key_difference(placed, [[:psg, 0, 0x9F, 100]])
+    assert_match(/outside every wake/, key_difference(placed, [[:psg, 0, 0x9F, (6 * LINE).round]]))
+  end
+
+  def test_other_writes_to_the_chips_are_not_held_to_a_wake
+    outside = (12 * LINE).round
+    assert_nil key_difference(KEY_PLACED, [[:fm, 0x30, 1, outside], [:psg, 0, 0x80, outside], [:psg, 0, 0x05, outside]])
+  end
+
   def test_the_real_cartridges_wakes_batched_at_the_wait_are_out_of_order
     program = SoundMomentsGame.program(console: :genesis, song_on: { 1 => nil }, chime_on: { 12 => nil, 30 => nil })
     run = Genesis::CheckedRun.new.run(program, frames: 60)

@@ -181,6 +181,7 @@ module VBlank
 
             @sound_clock = SoundClock.new(@places.code)
             @core.watch_arrivals(@sound_clock.addresses)
+            @core.take_sound_writes # starts the log
           end
 
           # How many entries the sound log held as pass +pass+'s wait ended.
@@ -353,6 +354,7 @@ module VBlank
             decide_buttons unless @frames_played == 1
             @core.run_frame
             @sound_clock&.read(*@core.take_arrivals)
+            @sound_clock&.read_sound_writes(*@core.take_sound_writes(timed: true))
             sound = @core.take_audio
             @loudest_each_frame << (sound.map(&:abs).max || 0)
             @sound_made.concat(sound) if @keep_sound

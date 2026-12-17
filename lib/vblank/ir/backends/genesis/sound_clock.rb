@@ -38,6 +38,10 @@ module VBlank
             "rt_wait_vblank_ending" => :wait_marked, # the pass is about to be marked as waiting for its blank
             "rt_wakes_ending_clears" => :wait_unmarked, # the wait is about to stop being marked as waiting
             "rt_wait_vblank_over" => :wait_over, # the wait is over and the game's next pass begins
+            "rt_wakes_drain" => :requests_applied, # the game's requests of the pass are about to be applied
+            "rt_wakes_publish_done" => :requests_applied_returns, # ...and have been
+            "rt_wakes_blank_steps" => :frame_steps, # the frame's own steps (the voices' fades) begin...
+            "rt_wakes_not_logged" => :frame_steps_return, # ...and are over
             "rt_sound_log_held" => :entry # an entry is put in the sound log
           }.freeze
 
@@ -45,10 +49,15 @@ module VBlank
           def initialize(code)
             @kinds = KINDS.filter_map { |label, kind| [code.fetch(label), kind] if code.key?(label) }.to_h
             @arrivals = []
+            @sound_writes = []
           end
 
           # Every arrival so far, oldest first.
           attr_reader :arrivals
+
+          # Every write to the sound chips so far, as [chip, register, value, clock], oldest first,
+          # on the same clock as the arrivals.
+          attr_reader :sound_writes
 
           # The addresses the emulator is told to watch.
           def addresses = @kinds.keys
@@ -63,6 +72,17 @@ module VBlank
             end
 
             records.each { |address, clock| @arrivals << Arrival.new(@kinds.fetch(address), clock) }
+            self
+          end
+
+          # Reads what Core#take_sound_writes(timed: true) gave.
+          def read_sound_writes(dropped, writes)
+            if dropped.positive?
+              raise RunComparison::CannotAnswer, "the emulator kept no more than a million writes to the sound chips and dropped " \
+                                                 "#{dropped}; play fewer frames to check the order of the wakes"
+            end
+
+            @sound_writes.concat(writes)
             self
           end
 

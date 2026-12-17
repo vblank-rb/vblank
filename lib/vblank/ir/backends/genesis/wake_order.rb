@@ -47,6 +47,36 @@ module VBlank
             @candidate_positions = @candidates.map(&:position)
           end
 
+          # The register of the FM chip that starts and lets go notes, and the bits of a byte to the
+          # PSG that make it a latch of a channel's volume.
+          FM_KEY_REGISTER = 0x28
+          PSG_VOLUME_LATCH = 0x90
+
+          # A sentence about the first write that starts, lets go or sets the loudness of a voice
+          # outside every wake the cartridge entered, or nil. +writes+ are [chip, register, value,
+          # clock] (Core#take_sound_writes). A note is started by a write to the FM chip's key
+          # register and a PSG voice's loudness by a latch of its volume, and the player makes them
+          # as it walks a wake, or as it applies what the game asked (rt_wakes_drain), or in the
+          # frame's own steps (the voices' fades). The chips are silenced as the sound is switched
+          # on, before the wakes' clock starts, and those writes are no wake's.
+          def key_write_difference(writes)
+            starts = @arrivals.find { |arrival| arrival.kind == :clock_starts }&.cycle || 0
+            spans = spans_of(:wake, :wake_returns) + spans_of(:requests_applied, :requests_applied_returns) +
+                    spans_of(:frame_steps, :frame_steps_return)
+            writes.each do |chip, register, value, clock|
+              next if clock < starts
+
+              keyed = chip == :fm ? register == FM_KEY_REGISTER : (value & PSG_VOLUME_LATCH) == PSG_VOLUME_LATCH
+              next unless keyed
+              next if spans.any? { |from, to| clock.between?(from, to) }
+
+              what = chip == :fm ? "a note of the FM chip was started or let go" : "a voice of the PSG had its loudness set"
+              return "#{what} at clock #{clock} (value $#{value.to_s(16).upcase}) " \
+                     "outside every wake of the player"
+            end
+            nil
+          end
+
           # How many wakes the cartridge entered.
           def wake_count = @wakes.size
 
@@ -98,6 +128,15 @@ module VBlank
           end
 
           private
+
+          # The clocks from each arrival of kind +from+ to the first arrival of kind +to+ after it,
+          # or the run's last.
+          def spans_of(from, to)
+            positions_of(from).map do |position|
+              ended = @arrivals[(position + 1)..].find { |arrival| arrival.kind == to }
+              [@arrivals.fetch(position).cycle, (ended || @arrivals.last).cycle]
+            end
+          end
 
           # Whether +candidate+ can serve the wake after the one +before+ served. A tick or the
           # blank that left its wakes to the wait left every one it found due, so it can serve the
