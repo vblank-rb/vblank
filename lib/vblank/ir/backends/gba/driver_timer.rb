@@ -79,6 +79,11 @@ module VBlank
           BLANK_LINE = 160 # The line the blank starts on, where a frame of the sound's clock starts
 
           CYCLES_A_COUNT = 1024
+
+          # RESTART starts the timer this many lines on from the line it reads, and takes this many
+          # counts off at a time while it has more than that many to take.
+          RESTART_LINES_AHEAD = 3
+          RESTART_BLOCK = 32
           PRESCALER_1024 = 3
           IRQ_ON_OVERFLOW = 0x40
           ENABLED = 0x80
@@ -171,6 +176,8 @@ module VBlank
             e.place_label(asked)
             emit_branch_if_wake_due(play)
             @placement.emit_call_cold_routine(RESTART)
+            e.emit(ASM.cmp_imm(ACC, 0))
+            e.emit_branch(:bcond, top, cond: :ne)
             e.place_label(done)
             e.mark(:looks_end)
           end
@@ -288,56 +295,135 @@ module VBlank
           end
 
           # RESTART: the timer started again, to overflow at the next wake's moment, which has not
-          # come. The counts to it are found by taking a count off what is left until none is, a
-          # frame's worth added for each frame the wake is ahead, so no product has to fit a word.
-          # They are counted from the start of the line being drawn, so the overflow is under a
-          # line past the moment and never before it. Uses r0 to r3 and r12.
+          # come. Answers r0 = 1 where the moment falls before the timer could be started (the
+          # wake is due, so the caller looks again), else 0 with the timer started.
+          #
+          # ### Where the timer starts
+          #
+          # The timer is started at the start of a line, a fixed few instructions after the display
+          # reaches it, and the counts to the moment are worked out from that line's start. The
+          # line is a few lines on from the one being drawn (RESTART_LINES_AHEAD), so the counting
+          # is done by the time the line comes; if it is not (the count is long, or the processor
+          # was held up), the line is moved on and the counting done again. Counting from the line
+          # being drawn instead would leave the timer starting wherever the counting ended, up to
+          # two lines on from where the counts were taken.
+          #
+          # The counts are found by taking a count off what is left until none is, taken a block of
+          # RESTART_BLOCK at a time while there are more than a block, and the frames the wake is
+          # ahead taken by multiplying (a frame's counts, and the part of a count each leaves),
+          # so the work is a few dozen turns however far away the wake is.
+          #
+          # Uses r0 to r3, r12, and r4 to r6, which it keeps.
           def emit_restart_routine
             e = @emitter
-            count, counted, start = Array.new(3) { e.gensym }
+            again, compute, singles, blocks, counted, poll, move_line_on, due_now = Array.new(8) { e.gensym }
             e.place_label(RESTART)
-            e.emit(ASM.push(4, LR))
+            e.emit(ASM.push(4, 5, 6, LR))
+            e.emit(ASM.load_immediate(5, RESTART_LINES_AHEAD))
+            e.place_label(again)
             emit_read_moment
+            e.emit(ASM.add_reg(2, 2, 5))
+            e.emit(ASM.cmp_imm(2, lines_a_frame))
+            e.emit(ASM.sub_imm_cond(:ge, 2, 2, lines_a_frame))
+            e.emit(ASM.add_imm_cond(:ge, 3, 3, 1)) # 2 = the line's number from the blank, 3 = its frame
+            e.emit(ASM.add_imm(6, 2, BLANK_LINE))
+            e.emit(ASM.cmp_imm(6, lines_a_frame))
+            e.emit(ASM.sub_imm_cond(:ge, 6, 6, lines_a_frame)) # 6 = what the display's line counter reads there
             @primitives.load_var(4, WAKE_FRAME)
             e.emit(ASM.sub_reg(4, 4, 3)) # 4 = frames until the wake's
             e.emit(ASM.load_immediate(TMP, line_units))
             e.emit(ASM.mul(3, 2, TMP))
             @primitives.load_var(2, INTO)
-            e.emit(ASM.sub_reg(2, 2, 3)) # 2 = units left, in this frame
-            e.emit(ASM.load_immediate(3, 0)) # 3 = counts
-            e.emit(ASM.load_immediate(TMP, @count))
-            e.place_label(count)
+            e.emit(ASM.sub_reg(2, 2, 3)) # 2 = units left, in that frame
+            e.emit(ASM.cmp_imm(4, 0))
+            e.emit_branch(:bcond, due_now, cond: :lt)
+            e.emit_branch(:bcond, compute, cond: :gt)
             e.emit(ASM.cmp_imm(2, 0))
-            e.emit_branch(:bcond, counted, cond: :le)
+            e.emit_branch(:bcond, due_now, cond: :le)
+            e.place_label(compute)
+            e.emit(ASM.load_immediate(TMP, @frame_counts))
+            e.emit(ASM.mul(3, 4, TMP)) # 3 = counts, for the frames
+            e.emit(ASM.load_immediate(TMP, @frame_part))
+            e.emit(ASM.mul(ACC, 4, TMP))
+            e.emit(ASM.add_reg(2, 2, ACC)) # 2 = units left
+            e.emit(ASM.load_immediate(TMP, RESTART_BLOCK * @count))
+            e.place_label(blocks)
+            e.emit(ASM.cmp_reg(2, TMP))
+            e.emit_branch(:bcond, singles, cond: :le)
+            e.emit(ASM.sub_reg(2, 2, TMP))
+            e.emit(ASM.add_imm(3, 3, RESTART_BLOCK))
+            e.emit_branch(:b, blocks)
+            e.place_label(singles)
+            e.emit(ASM.load_immediate(TMP, @count))
+            e.place_label(counted)
+            e.emit(ASM.cmp_imm(2, 0))
+            e.emit_branch(:bcond, poll, cond: :le)
             e.emit(ASM.sub_reg(2, 2, TMP))
             e.emit(ASM.add_imm(3, 3, 1))
-            e.emit_branch(:b, count)
-            e.place_label(counted)
-            e.emit(ASM.cmp_imm(4, 0))
-            e.emit_branch(:bcond, start, cond: :le)
-            e.emit(ASM.sub_imm(4, 4, 1))
-            e.emit(ASM.load_immediate(ACC, @frame))
-            e.emit(ASM.add_reg(2, 2, ACC))
-            e.emit_branch(:b, count)
+            e.emit_branch(:b, counted)
 
-            e.place_label(start)
+            # The line has to be still ahead, and no further than the lines asked for.
+            e.place_label(poll)
+            emit_read_line(ACC)
+            e.emit(ASM.sub_reg(ACC, 6, ACC))
+            e.emit(ASM.cmp_imm(ACC, 0))
+            e.emit(ASM.add_imm_cond(:lt, ACC, ACC, lines_a_frame))
+            e.emit(ASM.cmp_imm(ACC, 0))
+            e.emit_branch(:bcond, move_line_on, cond: :le)
+            e.emit(ASM.cmp_reg(ACC, 5))
+            e.emit_branch(:bcond, move_line_on, cond: :gt)
+
             e.emit(ASM.rsb_imm(2, 2, 0))
             @primitives.store_var(2, SLACK)
-            e.emit(ASM.load_immediate(TMP, registers))
+            e.emit(ASM.load_immediate(5, registers))
             e.emit(ASM.load_immediate(ACC, 0))
-            e.emit(ASM.store_halfword_offset(ACC, TMP, 2)) # stopped, so starting it loads the counter
+            e.emit(ASM.store_halfword_offset(ACC, 5, 2)) # stopped, so starting it loads the counter
             e.emit(ASM.rsb_imm(ACC, 3, 0)) # its low half: 65536 less the counts
-            e.emit(ASM.store_halfword(ACC, TMP))
-            e.emit(ASM.load_immediate(ACC, PRESCALER_1024 | IRQ_ON_OVERFLOW | ENABLED))
-            e.emit(ASM.store_halfword_offset(ACC, TMP, 2))
+            e.emit(ASM.store_halfword(ACC, 5))
+            e.emit(ASM.load_immediate(4, PRESCALER_1024 | IRQ_ON_OVERFLOW | ENABLED))
+            emit_wait_for_line(6, extra_lines: restart_extra_lines)
+            e.emit(ASM.store_halfword_offset(4, 5, 2))
             e.emit(ASM.load_immediate(TMP, REG_IF))
             e.emit(ASM.load_immediate(ACC, interrupt_bit))
             e.emit(ASM.store_halfword(ACC, TMP))
             e.emit(ASM.load_immediate(ACC, 0))
             @primitives.store_var(ACC, LOOK)
             e.emit_branch(:bl, NEXT_PERIOD)
-            e.emit(ASM.pop(4, PC))
+            e.emit(ASM.load_immediate(ACC, 0))
+            e.emit(ASM.pop(4, 5, 6, PC))
+
+            e.place_label(move_line_on)
+            e.emit(ASM.add_reg(5, 5, 5))
+            e.emit_branch(:b, again)
+
+            e.place_label(due_now)
+            e.emit(ASM.load_immediate(ACC, 1))
+            e.emit(ASM.pop(4, 5, 6, PC))
           end
+
+          # Wait until the display's line counter reads what +target+ holds, and then +extra_lines+
+          # more lines, so the next instruction is a few instructions past that line's start. Uses
+          # r0, r1 and r12.
+          def emit_wait_for_line(target, extra_lines:)
+            e = @emitter
+            poll = e.gensym
+            e.place_label(poll)
+            emit_read_line(ACC)
+            e.emit(ASM.cmp_reg(ACC, target))
+            e.emit_branch(:bcond, poll, cond: :ne)
+            extra_lines.times do
+              wait_change = e.gensym
+              e.place_label(wait_change)
+              emit_read_line(TMP)
+              e.emit(ASM.cmp_reg(TMP, ACC))
+              e.emit_branch(:bcond, wait_change, cond: :eq)
+              e.emit(ASM.mov_reg(ACC, TMP))
+            end
+          end
+
+          # How many lines past the one the counts were taken from the timer starts: none. A
+          # nearest-wrong build in the tests starts it one later.
+          def restart_extra_lines = 0
 
           def work_out_clock(program)
             console = program.described_console
@@ -353,6 +439,7 @@ module VBlank
             first_units = (first * unit).round
             @first_frame, @first_into = first_units.divmod(@frame)
             @count = CYCLES_A_COUNT * unit
+            @frame_counts, @frame_part = @frame.divmod(@count)
             past_blank_one = [first_units - @frame, 1].max
             @first_period = -(-past_blank_one / @count)
             @first_slack = (@first_period * @count) - past_blank_one

@@ -226,19 +226,8 @@ module VBlank
           # prescaler.
           def early_allowance = @clock.clock_raise_kind == :vcount ? 0 : @step
 
-          # The clock the timer's interrupt is raised before for +wake+: one step past the moment,
-          # and a line more where a blank had asked the routine to look earlier in the run. The
-          # look starts the timer again (DriverTimer::RESTART), working out its counts from the
-          # start of the line the display was drawing, which the program reads as a line number
-          # and cannot place more closely in. The timer starts some way into that line, and after
-          # the routine has counted its steps (a loop, which takes about as long as a line), so
-          # every overflow after it is that much later than the program worked out, up to two
-          # lines. That is the lowering's own lateness, measured on the cartridge, and is allowed
-          # only after a restart.
-          def latest_raise(wake)
-            restarted = arrivals_of(:asks).any? { |asked| asked.cycle < wake.moment }
-            wake.moment + @step + (restarted ? 2 * @line : 0)
-          end
+          # The clock the timer's interrupt is raised before for +wake+: a step past the moment.
+          def latest_raise(wake) = wake.moment + @step
 
           # From +from+ to the end of the first clock's part that began at or after it.
           def span_answered(from)

@@ -35,9 +35,15 @@ class TestGBAWakeMoments < Minitest::Test
     module DeafTimer
       def interrupt_bit = Thread.current[:gba_wrong] == :batched ? VBlank::Console::Hardware::IRQ_SERIAL : super
     end
+
+    # A restart that starts the timer a line after the one its counts were taken from.
+    module LateRestart
+      private def restart_extra_lines = Thread.current[:gba_wrong] == :late_restart ? 1 : super
+    end
   end
   VBlank::IR::SoundTimeline.prepend(NearestWrong::SlowTimeline)
   GBA::DriverTimer.prepend(NearestWrong::DeafTimer)
+  GBA::DriverTimer.prepend(NearestWrong::LateRestart)
 
   private def effect
     Score.new(tempo: 75, ticks_per_beat: 48, length: 4, plays_once: true,
@@ -195,6 +201,11 @@ class TestGBAWakeMoments < Minitest::Test
 
   def test_a_cartridge_whose_every_wake_is_a_raise_late_is_refused
     assert_refused_though_every_voice_is_started(game(wrong: :a_wake_late), /wake \d+ \(moment at frame \d+, line \d+\).*(raised no interrupt within a count|was entered)/)
+  end
+
+  # The timer started a line late after a restart, and none of the voices missed.
+  def test_a_cartridge_whose_restart_starts_the_timer_a_line_late_is_refused
+    assert_refused_though_every_voice_is_started(game(wrong: :late_restart), /wake \d+ \(moment at frame \d+, line \d+\).*(raised no interrupt within a count|was entered)/)
   end
 
   def test_a_cartridge_whose_timer_interrupt_leaves_its_wakes_to_the_blank_is_refused
