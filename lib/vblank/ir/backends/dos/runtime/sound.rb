@@ -73,8 +73,9 @@ module VBlank
 
             def self.emit(asm, memory)
               at = ->(name) { X86.mem(nil, memory[name], size: 32) }
-              emit_opl_write(asm, guarded: memory.reserved?(ChipLogs::VOICE_TABLE))
-              emit_log(asm, memory, at)
+              from_interrupts = memory.reserved?(ChipLogs::VOICE_TABLE) || memory.reserved?(Music::NEXT_WAKE)
+              emit_opl_write(asm, guarded: from_interrupts)
+              emit_log(asm, memory, at, guarded: memory.reserved?(Music::NEXT_WAKE))
               emit_fade_start(asm, at)
               emit_frames(asm, memory, at)
             end
@@ -83,9 +84,11 @@ module VBlank
             ADDRESS_DELAY_READS = 6
             DATA_DELAY_READS = 35
 
-            # rt_opl_write: AL = the register, BL = the value. Changes nothing else. A program that plays AdLib logs has the timer's
-            # interrupt write to the card too (Runtime::ChipLogs), so each write here goes with interrupts off, so that the
-            # interrupt does not come between a register's number and its value.
+            # rt_opl_write: AL = the register, BL = the value. Changes nothing else. A program that
+            # plays AdLib logs has the timer's interrupt write to the card too (Runtime::ChipLogs),
+            # so each write here goes with interrupts off, so that the interrupt does not come
+            # between a register's number and its value. The same holds in a game whose songs play
+            # from the timer's interrupt (Music, "Wakes from the timer's interrupt").
             def self.emit_opl_write(asm, guarded: false)
               asm.label("rt_opl_write")
               if guarded
@@ -119,8 +122,12 @@ module VBlank
             end
 
             # rt_sound_log: AX = the number of the sound's entry, added to the log. Changes nothing else.
-            def self.emit_log(asm, memory, at)
+            def self.emit_log(asm, memory, at, guarded: false)
               asm.label("rt_sound_log")
+              if guarded # a wake from the timer's interrupt logs too, so no entry is half made when it comes
+                asm.pushf
+                asm.cli
+              end
               asm.push(:ebx)
               asm.mov(:ebx, at.call(LOGGED))
               asm.and(:ebx, LOG_LENGTH - 1)
@@ -128,6 +135,7 @@ module VBlank
               asm.mov(X86.mem(:bx, memory[LOG], size: 16), :ax)
               asm.inc(at.call(LOGGED))
               asm.pop(:ebx)
+              asm.popf if guarded
               asm.ret
             end
 

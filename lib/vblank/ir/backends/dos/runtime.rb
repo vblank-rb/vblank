@@ -183,7 +183,8 @@ module VBlank
           def places(memory, sprites: false, view: false, sound: false, samples: false)
             names = Frame::WORDS + [Frame::FAULT, Frame::STEPS] + (sprites ? Sprites.places(memory) : []) + (view ? View::PLACES : []) + (sound ? Sound::PLACES : []) + (samples ? Samples.places(memory).keys : []) +
                     (memory.reserved?(Frame::LAST_PASS) ? [Frame::LAST_PASS] : []) +
-                    (memory.reserved?(Music::PLAYING) ? Music::WORDS : [])
+                    (memory.reserved?(Music::PLAYING) ? Music::WORDS : []) +
+                    (memory.reserved?(Music::SLOTS) ? [Music::SLOTS, Music::LOGGED_CLOSED] : [])
             names.to_h { |name| [name, memory[name]] }
           end
 
@@ -454,6 +455,7 @@ module VBlank
           # +scenery+ is whether the game shows a screen of tiles, whose view is built as each pass ends where it is owed.
           # +bends+ is the game's routine that works out each bent background's rows (Lowering::Scenery#emit_bend_routine).
           def emit_frame(asm, memory, saves, second, walks, frame_begins = nil, scenery: false, bends: nil, sound: false, music: false, samples: false)
+            timer = music && memory.reserved?(Music::NEXT_WAKE)
             at = ->(name) { X86.mem(nil, memory[name], size: 32) }
             retrace = Console::DOSHardware::RETRACE_BIT
 
@@ -501,7 +503,7 @@ module VBlank
             asm.call("rt_picture_shown") if second # before a reader is told the pass has ended
             emit_frames_this_pass(asm, at)
             asm.mov(at.call(Frame::WAITING), 1)
-            if music
+            if music && !timer
               # The songs move on before the wait, so a reader sees them with the pass, unless the reader has taken
               # the last pass it compares, after which the interpreter moves nothing on.
               asm.cmp(at.call(Frame::LAST_PASS_TAKEN), 0)
@@ -560,6 +562,10 @@ module VBlank
             asm.mov(:eax, at.call(Frame::KEY_HELD))
             asm.mov(at.call(Frame::HELD), :eax)
             asm.sti
+            # A game on a driver's timer has had its wakes played from the timer's interrupt, and
+            # the retrace is where what its last frame still owes is played, and what the pass asked
+            # for is heard (Music, "Wakes from the timer's interrupt").
+            asm.call("rt_music_pass_close") if timer
             asm.call("rt_walk_send") if walks
             asm.call("rt_show_picture")
             # The frames the pass took, into ECX: counted once, before the wait began (#emit_frames_this_pass).
@@ -570,12 +576,15 @@ module VBlank
             # always took it before the retrace and nothing is held; the time held is the next pass's.
             asm.cmp(at.call(Frame::READER_HOLDS), 0)
             asm.je("rt_wait_not_held")
+            asm.mov(at.call(Music::WAKES_HELD), 1) if timer # the pass is read as it ended, so no wake plays until it is taken
             asm.label("rt_wait_held")
             asm.mov(:eax, at.call(Frame::PASSES))
             asm.cmp(:eax, at.call(Frame::PASS_TAKEN))
-            asm.jbe("rt_wait_not_held")
+            asm.jbe("rt_wait_held_over")
             asm.hlt # until the timer's next tick
             asm.jmp("rt_wait_held")
+            asm.label("rt_wait_held_over")
+            asm.mov(at.call(Music::WAKES_HELD), 0) if timer
             asm.label("rt_wait_not_held")
             asm.mov(:eax, at.call(Frame::HOLD))
             asm.test(:eax, :eax)
@@ -701,6 +710,7 @@ module VBlank
             if memory.screen.flat? # the BIOS's routine is not there to be called: see Flat, "Interrupts"
               asm.mov(:al, h::END_OF_INTERRUPT)
               asm.out_byte(h::INTERRUPT_CONTROLLER)
+              asm.call("rt_music_timer_wake") if memory.reserved?(Music::NEXT_WAKE)
               asm.pop(:ds)
               asm.pop(:ax)
               return asm.iret
@@ -714,6 +724,8 @@ module VBlank
             asm.pushf
             asm.call_far(X86.mem(nil, memory[Frame::BIOS_TIMER]))
             asm.label("rt_timer_done")
+            # Interrupts are still off here, so no second tick comes in while a wake plays (Music).
+            asm.call("rt_music_timer_wake") if memory.reserved?(Music::NEXT_WAKE)
             asm.pop(:ds)
             asm.pop(:ax)
             asm.iret

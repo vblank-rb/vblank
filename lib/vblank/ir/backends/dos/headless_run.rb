@@ -37,11 +37,11 @@ module VBlank
           end
 
           # The sound log up to the moment the run ended, every entry, whatever a test did to #audio.
-          def audio_played = in_interpreter_words(audio_as_logged)
+          def audio_played = in_interpreter_words(@logged_entries.take(@sounds))
 
           # The same, as the program logged it: a song's stop names the song, so the chip writes it meant can be
           # told (SongTable.stop_entry).
-          def audio_as_logged = @logged_entries.take(@sounds)
+          def audio_as_logged = @logged_entries.take(@logged_total || @sounds)
 
           # The recordings sounding in the running program, by name (the emulator is gone when a run is over, so
           # each moment keeps what it read).
@@ -230,6 +230,7 @@ module VBlank
           # timer, as it counts every pass's, so a first pass of several frames reads each frame's keys.
           def start_run(_program)
             @logged_entries = []
+            @logged_total = nil
             @sounds = 0
             @audio = []
             @audio_handed = 0
@@ -343,6 +344,9 @@ module VBlank
           # The moment of +frame+ — a pass's number, or :end for the moment the run ended on.
           def record_moment(frame, variables, lists, picture, sounds)
             @setting_up = read32(runtime_place(Runtime::Frame::SETTING_UP))
+            @logged_total = sounds if frame == :end
+            sounds = sounds_at_moment(frame, sounds)
+            @music_playing = song_at_slot(frame) if on_timer? && frame != :end
             @sounds = sounds
             @active_samples = read_active_samples
             @vars = variables
@@ -404,6 +408,35 @@ module VBlank
             @left_before = left
             pitch
           end
+
+          # A GAME ON A DRIVER'S TIMER HAS WAKES PLAYING FROM THE TIMER'S INTERRUPT while a pass's
+          # last frame goes by, so what the sound log holds when the pass is found waiting is not
+          # what the interpreter has at the pass's end. The runtime keeps, as each pass's retrace
+          # ends it, how long the log was and which song was playing (Runtime::Music::SLOTS), and a
+          # pass's moment is read from that.
+          def on_timer? = @places.runtime.key?(Runtime::Music::SLOTS)
+
+          def slot_of(pass) = runtime_place(Runtime::Music::SLOTS) + ((pass % Runtime::Frame::STEPS_KEPT) * Runtime::Music::SLOT_BYTES)
+
+          # Whether the runtime has kept the slot of +pass+ yet: its first word is the pass's
+          # number.
+          def slot_kept?(pass) = !on_timer? || read32(slot_of(pass)) == pass
+
+          def moment_ready?(pass, frames) = pass > frames || slot_kept?(pass)
+
+          # How many sounds the moment of +frame+ holds, given +found+, how many the log held as the
+          # pass was found waiting: the count kept as the pass's retrace ended, and for the moment
+          # the run ends on the count of the last pass that ended with wakes (the wakes after it are
+          # the interpreter's no more).
+          def sounds_at_moment(frame, found)
+            return found unless on_timer?
+            return read32(runtime_place(Runtime::Music::LOGGED_CLOSED)) if frame == :end
+
+            read32(slot_of(frame) + Runtime::Music::SLOT_LOGGED)
+          end
+
+          # The song playing as pass +pass+'s retrace ended, by its name, or nil for none.
+          def song_at_slot(pass) = IR::Tunes.song_numbered(@built_for, read32(slot_of(pass) + Runtime::Music::SLOT_PLAYING) & 0xFFFF)
 
           # Whether the program makes sound, and so keeps a log of it (Runtime::Sound).
           def sound? = @places.runtime.key?(Runtime::Sound::LOGGED)
