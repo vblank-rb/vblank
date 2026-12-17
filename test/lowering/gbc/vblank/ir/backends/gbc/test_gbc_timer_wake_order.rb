@@ -1,0 +1,245 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "heavy_copies_game"
+
+# Where a Color cartridge on its sound driver's timer enters each wake, held to the interrupts the
+# timer raised (Core#take_raises) and to the order the runtime's routines were reached in
+# (GBC::TimerWakeOrder), with no allowance in dots. Real cartridges are played in the emulator
+# by the checked run; the nearest-wrong ones are cartridges built to hold wakes the wrong way.
+class TestGBCTimerWakeOrder < Minitest::Test
+  runs_on_the_main_ractor! # a nearest-wrong cartridge is built with the runtime's hold window changed for the build
+
+  GBC = VBlank::IR::Backends::GBC
+  Arrival = GBC::SoundLog::Arrival
+  TimerWakeOrder = GBC::TimerWakeOrder
+  DriverTimer = GBC::Runtime::DriverTimer
+
+  FRAMES = 200
+
+  private def played(program, frames: FRAMES)
+    run = GBC::CheckedRun.new
+    run.run(program, frames: frames) # raises where the cartridge and the interpreter part
+    run
+  end
+
+  # A game whose pass is short, so that it waits for the blank most of a frame and wakes come due in
+  # that wait, with copies for the blank to make: where a wake held for them can be told from one
+  # played at once.
+  private def waiting_game = HeavyCopiesGame.game(cells: 4, sprites: 4).program(console: :gbc)
+
+  # The runtime holds a wake for the blank's copies in the lines before the blank that
+  # DriverTimer::LINES_HELD_BEFORE_BLANK says. This builds a cartridge held for +lines+ instead,
+  # which
+  # the check (which has the number as the runtime is written) holds to the written one.
+  private def holding_for(lines)
+    written = DriverTimer::LINES_HELD_BEFORE_BLANK
+    DriverTimer.module_eval { remove_const(:LINES_HELD_BEFORE_BLANK) && const_set(:LINES_HELD_BEFORE_BLANK, lines) }
+    yield
+  ensure
+    DriverTimer.module_eval { remove_const(:LINES_HELD_BEFORE_BLANK) && const_set(:LINES_HELD_BEFORE_BLANK, written) }
+  end
+
+  # The most copies the build lets a pass a frame long make, with wakes held for them and
+  # others waiting for the next pass: each wake is decided before the next raise, and each held one
+  # is played where the runtime's rule has it.
+  def test_a_game_with_the_heaviest_copies_enters_each_wake_by_its_raise
+    run = played(HeavyCopiesGame.game.program(console: :gbc))
+    kinds = run.sound_arrivals.map(&:kind)
+
+    assert_includes kinds, :wake_held, "a wake held for the blank's copies, which the rule is checked on"
+    assert_includes kinds, :wake_waits, "a wake held for the next pass"
+    assert_operator run.sound_raises.size, :>, 100
+  end
+
+  def test_a_game_with_short_passes_and_copies_enters_each_wake_by_its_raise
+    played(waiting_game)
+  end
+
+  # Wakes at a rate where the interrupt for one is raised again before the last wake's work is over
+  # in no more than a count or two of the timer: each is still decided before the raise after it.
+  def test_a_fast_timer_enters_each_wake_by_its_raise
+    played(HeavyCopiesGame.game(wakes: 450, cells: 0, sprites: 0).program(console: :gbc))
+  end
+
+  # The music of four voices on a timer of 450 a second beside bent rows, where a note of the tune
+  # was keyed more than seven lines after its wake's moment: the wake is decided inside the raise
+  # that follows its first (the lateness is the wake's own work and the display's interrupt let in
+  # while it runs), and each wake held for the copies or the next pass is played where the rule
+  # has it.
+  private def bent_rows_game(wakes)
+    tune = HeavyCopiesGame.tune
+    VBlank.game("BENT TIMER", consoles: %i[gbc]) do
+      screen :tiled
+      image :bar, "." => :transparent, "#" => :red do
+        (["##......"] * 8).join("\n")
+      end
+      tiles :stripes, "#" => :bar
+      water = background :water, tiles: :stripes, map: Array.new(20) { "#" * 30 }
+      enable_sound
+      sound_driver interrupts_per_second: wakes
+      music = songs :music, [tune]
+      music.play 0
+      water.scroll_each_row { |row| row & 7 }
+      game_loop {}
+    end
+  end
+
+  def test_a_fast_timer_beside_bent_rows_enters_each_wake_by_its_raise
+    run = played(bent_rows_game(450).program(console: :gbc))
+
+    assert_includes run.sound_arrivals.map(&:kind), :wake_held
+  end
+
+  # The nearest-wrong cartridges. The runtime that holds a wake for 60 lines before the blank, where
+  # it is written to hold for ten, enters wakes it should have played at once.
+  def test_a_cartridge_that_holds_wakes_for_sixty_lines_before_the_blank_is_refused
+    error = holding_for(60) { assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) { played(waiting_game, frames: 120) } }
+
+    assert_match(/held for the blank's copies \d+\.\d lines before the blank, where the runtime holds from #{DriverTimer::LINES_HELD_BEFORE_BLANK}/, error.message)
+  end
+
+  # ...and one that holds every wake of the frame for the blank, so all of them come at the wait,
+  # as a lowering that plays its wakes with the pass does.
+  def test_a_cartridge_that_batches_every_wake_at_the_wait_is_refused
+    error = holding_for(VBlank::Console::GBCHardware::SCREEN_HEIGHT) do
+      assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) { played(waiting_game, frames: 120) }
+    end
+
+    assert_match(/held for the blank's copies \d+\.\d lines before the blank, where the runtime holds from #{DriverTimer::LINES_HELD_BEFORE_BLANK}/, error.message)
+  end
+
+  # The same cartridge as built, held to the number as written, passes: the two above fail for what
+  # they hold and not for the game.
+  def test_the_game_the_nearest_wrong_cartridges_are_built_from_passes
+    played(waiting_game, frames: 120)
+  end
+
+  # What the order holds, by arrivals made by hand: the first of the timer's raises at or after a
+  # wake's moment, and the raise after it, whose clock the wake must be decided before.
+  private def order_of(arrivals, raises, **settings)
+    arrivals = arrivals.map { |kind, cycle| Arrival.new(kind, cycle) }
+    TimerWakeOrder.new(arrivals, raises, line_cycles: 100, lines_held_before_blank: 10, frame_start: 15_400, **settings)
+  end
+
+  def test_a_wake_decided_within_a_raise_of_its_moment_is_in_order
+    order = order_of([[:wake_decided, 1_100], [:timer_wake, 1_150]], [1_000, 2_000])
+
+    assert_nil order.difference([900])
+  end
+
+  def test_a_wake_decided_after_the_raise_that_follows_its_first_is_a_raise_late
+    order = order_of([[:wake_decided, 2_100], [:timer_wake, 2_150]], [1_000, 2_000, 3_000])
+
+    assert_match(/after the next raise/, order.difference([900]))
+  end
+
+  def test_a_wake_held_inside_the_lines_before_the_blank_and_played_after_the_copies_is_in_order
+    # The screen's frames are 154 lines of 100 cycles, from 15_400: the blank is next at 30_800.
+    arrivals = [[:wait_begins, 29_000], [:wake_decided, 30_000], [:wake_held, 30_020], [:blank, 30_800], [:copies_done, 30_900],
+                [:held_run, 30_950], [:timer_wake, 31_000], [:wait_over, 31_100]]
+
+    assert_nil order_of(arrivals, [29_900, 40_000]).difference([29_800])
+  end
+
+  def test_a_wake_held_further_before_the_blank_than_the_runtime_holds_is_refused
+    arrivals = [[:wait_begins, 25_000], [:wake_decided, 25_500], [:wake_held, 25_520], [:blank, 30_800], [:copies_done, 30_900],
+                [:held_run, 30_950], [:timer_wake, 31_000], [:wait_over, 31_100]]
+
+    assert_match(/lines before the blank, where the runtime holds from 10/, order_of(arrivals, [25_400, 40_000]).difference([25_300]))
+  end
+
+  def test_a_held_wake_played_after_the_games_own_code_is_refused
+    arrivals = [[:wait_begins, 29_000], [:wake_decided, 30_000], [:wake_held, 30_020], [:blank, 30_800], [:copies_done, 30_900],
+                [:wait_over, 31_000], [:held_run, 31_050], [:timer_wake, 31_100]]
+
+    assert_match(/after the game's own code \(wait_over\)/, order_of(arrivals, [29_900, 40_000]).difference([29_800]))
+  end
+
+  def test_a_wake_that_waits_for_the_pass_and_is_played_as_the_wait_is_over_is_in_order
+    arrivals = [[:wait_begins, 30_000], [:blank, 30_800], [:wake_decided, 31_500], [:wake_waits, 31_520], [:wait_over, 31_600],
+                [:waiting_run, 31_650], [:timer_wake, 31_700]]
+
+    assert_nil order_of(arrivals, [31_400, 40_000]).difference([31_300])
+  end
+
+  def test_a_wake_made_to_wait_with_the_game_not_at_the_end_of_its_pass_is_refused
+    arrivals = [[:wait_begins, 20_000], [:wait_over, 20_500], [:wake_decided, 21_500], [:wake_waits, 21_520], [:waiting_run, 31_650],
+                [:timer_wake, 31_700]]
+
+    assert_match(/not at the end of its pass/, order_of(arrivals, [21_400, 40_000]).difference([21_300]))
+  end
+
+  def test_a_wake_held_for_the_pass_and_played_after_a_new_wait_began_is_refused
+    arrivals = [[:wait_begins, 30_000], [:blank, 30_800], [:wake_decided, 31_500], [:wake_waits, 31_520], [:wait_over, 31_600],
+                [:wait_begins, 31_650], [:waiting_run, 31_700], [:timer_wake, 31_750]]
+
+    assert_match(/after the game's own code \(wait_begins\)/, order_of(arrivals, [31_400, 40_000]).difference([31_300]))
+  end
+
+  # Two wakes held for the copies, and the routine that plays them plays one and goes on: the other
+  # is lost, though the copies are done and the game has gone on to its next pass.
+  def test_a_held_wake_that_is_never_played_after_the_copies_is_refused
+    arrivals = [[:wait_begins, 29_000], [:wake_decided, 30_000], [:wake_held, 30_020], [:wake_decided, 30_100], [:wake_held, 30_120],
+                [:blank, 30_800], [:copies_done, 30_900], [:held_run, 30_950], [:timer_wake, 31_000], [:wait_over, 31_100]]
+
+    assert_match(/wake 2.*never played/, order_of(arrivals, [29_900, 30_050, 60_000]).difference([29_800, 29_950]))
+  end
+
+  def test_a_wake_made_to_wait_that_is_never_played_after_the_wait_is_over_is_refused
+    arrivals = [[:wait_begins, 30_000], [:blank, 30_800], [:wake_decided, 31_500], [:wake_waits, 31_520], [:wait_over, 31_600],
+                [:waiting_run, 31_650], [:wait_begins, 31_700]]
+
+    assert_match(/wake 1.*never played/, order_of(arrivals, [31_400, 60_000]).difference([31_300]))
+  end
+
+  # A wake held when the run ends before the copies are made is not lost: it is still to be played.
+  def test_a_held_wake_the_run_ended_before_the_copies_of_is_in_order
+    arrivals = [[:wait_begins, 29_000], [:wake_decided, 30_000], [:wake_held, 30_020]]
+
+    assert_nil order_of(arrivals, [29_900, 60_000]).difference([29_800])
+  end
+
+  def test_a_wake_never_decided_with_two_raises_gone_by_is_refused
+    arrivals = [[:wake_decided, 1_100], [:timer_wake, 1_150]]
+
+    assert_match(/wake 2.*never decided/, order_of(arrivals, [1_000, 2_000, 3_000, 4_000]).difference([900, 1_500]))
+  end
+
+  def test_a_timer_that_raised_nothing_is_refused
+    assert_match(/raised no interrupt/, order_of([[:wake_decided, 1_100], [:timer_wake, 1_150]], []).difference([900]))
+  end
+
+  def test_records_the_emulator_dropped_are_refused
+    assert_match(/dropped 3 records/, order_of([], [1_000, 2_000], records_missed: 3).difference([900]))
+  end
+
+  # A recording takes the timer, and the wakes come from the display's line match: a wake is due at
+  # the start of the first line at or after its moment, and a wake decided a frame after that is
+  # late.
+  def test_a_wake_decided_on_its_line_in_a_game_with_a_recording_is_in_order
+    arrivals = [[:wake_decided, 1_020], [:timer_wake, 1_050]]
+
+    assert_nil order_of(arrivals, [], by_raises: false, frame_start: 400).difference([920])
+  end
+
+  def test_a_wake_decided_a_frame_after_its_line_in_a_game_with_a_recording_is_refused
+    arrivals = [[:wake_decided, 16_500], [:timer_wake, 16_550]]
+
+    assert_match(/after its line/, order_of(arrivals, [], by_raises: false, frame_start: 400).difference([920]))
+  end
+
+  def test_a_wake_decided_before_its_line_in_a_game_with_a_recording_is_refused
+    arrivals = [[:wake_decided, 700], [:timer_wake, 750]]
+
+    assert_match(/before its line/, order_of(arrivals, [], by_raises: false, frame_start: 400).difference([920]))
+  end
+
+  # The runtime sends a wake to the ones waiting for the pass where one waits, and never holds it.
+  def test_a_wake_held_for_the_copies_behind_one_waiting_for_the_pass_is_refused
+    arrivals = [[:wait_begins, 30_000], [:blank, 30_800], [:wake_decided, 31_500], [:wake_waits, 31_520], [:wake_decided, 31_600],
+                [:wake_held, 31_620], [:wait_over, 31_700], [:waiting_run, 31_750], [:timer_wake, 31_800], [:timer_wake, 31_850]]
+
+    assert_match(/held for the blank's copies.*while a wake waits/, order_of(arrivals, [31_400, 31_700, 70_000]).difference([31_300, 31_350]))
+  end
+end

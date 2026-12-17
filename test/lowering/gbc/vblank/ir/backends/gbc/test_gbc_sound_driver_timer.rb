@@ -2,6 +2,7 @@
 
 require "test_helper"
 require "sound_moments_game"
+require "heavy_copies_game"
 
 # A game on its sound driver's timer, played by a Color cartridge's sound program in its timer
 # interrupt and held to the interpreter's sound, pass by pass (GBC::CheckedRun).
@@ -234,50 +235,10 @@ class TestGBCSoundDriverTimer < Minitest::Test
     assert_operator after.last(after.length / 10).min, :<=, MOST_DOTS_AFTER_WAKE
   end
 
-  # A game whose blank copies are as heavy as the build lets a pass a frame long be, beside music
-  # on the sound driver's timer. Every pass it:
-  # * gives +HEAVY_CELLS+ background cells the other of two tiles, which the blank writes
-  #   (Runtime::Picture, rt_picture_cells),
-  # * moves all forty sprites the console's sprite table holds (Pan Docs, "OAM": 40 entries), and
-  # * changes a tint, so the colours are copied.
-  # Measured with this driver's tune on the Color: up to 28 cells keep a pass to a frame, and 32
-  # take more than one (183 passes in 200 frames), which is a game running slower than the
-  # interpreter's answer and not a copy that is long, so 28 is as heavy as the copies get here.
-  HEAVY_CELLS = 28
-  HEAVY_SPRITES = 40
+  # The game of heavy_copies_game.rb, a pass a frame long (200 frames).
   HEAVY_FRAMES = 200
 
-  private def heavy_copies_game
-    score = VBlank::Audio::Score
-    notes = ->(key) { (0...32).map { |at| score::Note.new(at: at, key: key, length: 1) } }
-    tune = score.new(tempo: 125, ticks_per_beat: 24, length: 32,
-                     parts: [score::Part.new(notes: notes.(:C4)), score::Part.new(notes: notes.(:E4)),
-                             score::Part.new(plays: :wave, notes: notes.(:G3)), score::Part.new(plays: :noise, notes: notes.(:A5))])
-    cells = HEAVY_CELLS
-    sprites = HEAVY_SPRITES
-    VBlank.game("HEAVY COPIES", consoles: %i[gbc]) do
-      screen :tiled
-      image(:dark, "#" => :blue, "." => :black) { (["##..##.."] * 8).join("\n") }
-      image(:light, "#" => :yellow, "." => :red) { (["#..##..#"] * 8).join("\n") }
-      image(:ball, "#" => :white) { Minitest::Test::SOLID_TILE }
-      tiles :set, "a" => :dark, "b" => :light
-      world = background :world, tiles: :set, map: Array.new(32) { "a" * 32 }
-      balls = Array.new(sprites) { |n| sprite :ball, at: [(n % 20) * 8, (n / 20) * 8] }
-      enable_sound
-      sound_driver interrupts_per_second: SoundMomentsGame::WAKES
-      music = songs :music, [tune]
-      music.play 0
-      phase = var :phase, 0
-      count = var :count, 0
-      game_loop do
-        cells.times { |n| world.set_tile n % 20, n / 20, phase }
-        balls.each { |ball| ball.x = (count + ball.x) & 127 }
-        tint :blue, (count & 7) * 10
-        phase = 1 - phase
-        count = count + 1
-      end
-    end
-  end
+  private def heavy_copies_game = HeavyCopiesGame.game
 
   # The dots of the screen's clock in one line, and the lines of a blank, from Pan Docs ("LCD
   # Status Registers", "STAT modes"): a line is 456 dots and the vertical blank is the ten lines

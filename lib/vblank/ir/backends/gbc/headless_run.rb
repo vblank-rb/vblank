@@ -76,9 +76,16 @@ module VBlank
           # the order a blank clock's wakes are held to (GBC::SoundLog#arrivals).
           def sound_arrivals = @sound_log.arrivals
 
-          # The console's clock as a wake decided each effect asked for, in the order decided
-          # (GBC::SoundLog#ask_cycles).
-          def sound_asks_decided = @sound_log.ask_cycles
+          # Whether the timer is the samples' of a recording and not the sound program's wakes'
+          # (GBC::SoundLog#timer_has_recording?).
+          def sound_timer_has_recording? = @sound_log.timer_has_recording?
+
+          # The console's clock as the timer raised each interrupt (GBC::SoundLog#raises).
+          def sound_raises = @sound_log.raises
+
+          # How many arrivals and raises the emulator had no room to keep,
+          # which leaves the log short.
+          def sound_records_missed = @sound_log.records_missed
 
           # The rest of what the interpreter answers, each refused by name.
           refuses :mixed_sound
@@ -129,6 +136,7 @@ module VBlank
             start_clock if @rom.clock?
             set_buttons(@held)
             @core.record_arrivals(@sound_log.addresses) if @sound_log.any?
+            @core.watch_raises if @sound_log.timer?
           end
 
           def set_buttons(buttons) = @core.set_keys(IR::Buttons.mask(buttons))
@@ -235,7 +243,11 @@ module VBlank
           def play_frame
             decide_buttons
             @core.run_frame
-            @sound_log.read(@core.take_arrivals) if @sound_log.any?
+            return unless @sound_log.any?
+
+            @sound_log.read(@core.take_arrivals)
+            @sound_log.read_raises(@core.take_raises) if @sound_log.timer?
+            @sound_log.count_missed(@core.arrivals_missed + (@sound_log.timer? ? @core.raises_missed : 0))
           end
 
           # The emulator's picture, each pixel turned back into the 15-bit colour the console holds.

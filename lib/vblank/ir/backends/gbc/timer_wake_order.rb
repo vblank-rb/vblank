@@ -1,0 +1,255 @@
+# frozen_string_literal: true
+
+module VBlank
+  module IR
+    module Backends
+      class GBC
+        # Where each wake of a Color cartridge's sound driver timer was decided and played, held to
+        # the order the processor reached the runtime's routines in and to the interrupts the timer
+        # raised (Core#take_raises), never to a count of cycles. Nothing here allows a number of
+        # dots of lateness: a wake is late when it is entered after the next raise.
+        #
+        # ### The first opportunity
+        #
+        # The interpreter's wake number n is owed to the first interrupt the timer raised at or
+        # after its moment, and the runtime has to have it decided (an arrival at
+        # rt_timer_alarm_decided, or rt_wake_decided where a bent row's interrupt finds it due)
+        # before the interrupt after that one is raised. The timer runs on as the wake plays and the
+        # interrupts held off for a while (the player's own work, the display's interrupt let in)
+        # are what the rule allows for: it asks only that the wake is taken before the next raise
+        # has come and gone.
+        #
+        # ### What a wake decided does next
+        #
+        # A wake decided is played at once (rt_timer_wake), except where the runtime holds it, on
+        # its own rule (Runtime::DriverTimer#emit_wake_decided):
+        #
+        # * It holds a wake for the blank's copies (rt_timer_run_held_for_blank) where the wake came
+        #   due in the +lines_held_before_blank+ lines before the blank or in the blank before its
+        #   copies are done, or behind a wake already held. The held wake is then played right after
+        #   the copies, before any code of the game's pass has run: the wake after the copies' end, in
+        #   the wait.
+        # * It holds a wake for the next pass (rt_timer_run_waiting) where it came due after the
+        #   blank that ends the pass the game is waiting to end, or behind one already waiting. It is
+        #   then played right as the wait is over, before the pass's code.
+        #
+        # The wakes are played in the order they were decided.
+        class TimerWakeOrder
+          # The game's own code of a pass: nothing of it runs between a wake that is held and the
+          # wake's play.
+          GAME_CODE_KINDS = %i[call_now clip_call words_written wait_begins].freeze
+
+          # +arrivals+ are every SoundLog::Arrival of a run and +raises+ the clock of each timer
+          # interrupt raised. +line_cycles+ is how many cycles of that clock a screen line is, and
+          # +frame_start+ is the clock at the first blank, from which the screen's frames run on.
+          # +lines_held_before_blank+ the runtime's own count of the lines before the blank in which
+          # it holds a wake (Runtime::DriverTimer::LINES_HELD_BEFORE_BLANK). Where the timer is not
+          # what a wake comes due by (+by_raises+ false: a game that plays a recording gives the
+          # timer to its samples and has the display's line match find the wakes), a wake is held to
+          # its line instead (Runtime::LineWakes): not decided before the start of the first line at
+          # or after its moment, and not a whole frame after it. +records_missed+ is how many
+          # arrivals or raises the emulator had no room to keep: the order cannot be read then.
+          def initialize(arrivals, raises, line_cycles:, lines_held_before_blank:, frame_start:, by_raises: true,
+                         records_missed: 0)
+            @records_missed = records_missed
+            @frame_start = frame_start
+            @frame_cycles = line_cycles * Console::GBCHardware::LINES
+            @by_raises = by_raises
+            @arrivals = arrivals
+            @raises = raises
+            @line_cycles = line_cycles
+            @lines_held = lines_held_before_blank
+            @decided = positions_of(:wake_decided)
+            @played = positions_of(:timer_wake)
+          end
+
+          # How many wakes were played.
+          def wakes_played = @played.size
+
+          # The cycle the runtime entered wake +number+ (from 1) at, or nil where it was not played.
+          def played_cycle(number) = (@arrivals.fetch(@played.fetch(number - 1)).cycle if number <= @played.size)
+
+          # Where the wake played as number +number+ (from 1) begins in the arrivals, and where the
+          # code after it begins: its entries are between the two.
+          def play_span(number)
+            from = @played.fetch(number - 1)
+            ended = ((from + 1)...@arrivals.size).find { |at| ENDS_A_WAKE.include?(@arrivals[at].kind) }
+            from...(ended || @arrivals.size)
+          end
+
+          ENDS_A_WAKE = (GAME_CODE_KINDS + %i[wait_over copies_done wake_decided timer_wake]).freeze
+
+          # A sentence about the first wake entered where the rules above do not allow, or nil.
+          # +cycles+ is the clock each wake of the interpreter is at, by its number from 1, for the
+          # wakes the run was long enough to ask for.
+          def difference(cycles)
+            return "the emulator dropped #{@records_missed} records of the run, which is too many to read its order" if @records_missed.positive?
+            return "the sound timer raised no interrupt in the whole run" if @by_raises && cycles.any? && @raises.empty?
+
+            cycles.each_with_index do |due, index|
+              where = "wake #{index + 1}, due at clock #{due.round}"
+              position = @decided[index]
+              return undecided_difference(where, due) unless position
+
+              decided = @arrivals.fetch(position)
+              found = (@by_raises ? decided_in_time_difference(where, due, decided) : decided_on_line_difference(where, due, decided)) ||
+                      fate_difference(where, index, position, due)
+              return found if found
+            end
+            nil
+          end
+
+          private
+
+          def positions_of(kind) = @arrivals.each_index.select { |position| @arrivals[position].kind == kind }
+
+          # A wake with no decision: only where the run ended before one was owed, which is before
+          # the raise after its first, or before a whole frame after its line.
+          def undecided_difference(where, due)
+            owed = if @by_raises
+                     first = @raises.bsearch_index { |raised| raised >= due }
+                     first && @raises[first + 1]
+                   else
+                     @arrivals.last && @arrivals.last.cycle >= line_start(due) + @frame_cycles
+                   end
+            "#{where}, was never decided" if owed
+          end
+
+          # The first line starting at or after +moment+, on the screen's steady rhythm
+          # from the first blank.
+          def line_start(moment) = @frame_start + (((moment - @frame_start) / @line_cycles).ceil * @line_cycles)
+
+          # The display's line match finds the wake: at the start of its line, and taken a frame
+          # after that at the latest.
+          def decided_on_line_difference(where, due, decided)
+            line = line_start(due)
+            return "#{where}, was decided #{(line - decided.cycle).round} before its line, which starts at #{line.round}" if decided.cycle < line
+
+            "#{where}, was decided #{(decided.cycle - line).round} after its line, a whole frame or more" if decided.cycle >= line + @frame_cycles
+          end
+
+          # The wake is decided after the first raise at or after its moment, and before the raise
+          # after that.
+          def decided_in_time_difference(where, due, decided)
+            first = @raises.bsearch_index { |raised| raised >= due } or return nil
+            after = @raises[first + 1] or return nil
+            return "#{where}, was decided #{decided.cycle - after} after the next raise (#{after}), which came #{after - @raises[first]} after the first" if decided.cycle >= after
+
+            "#{where}, was decided before the interrupt at #{@raises[first]} that is its first" if decided.cycle < @raises[first]
+          end
+
+          # The arrival after a wake was decided that says what became of it: held for the copies,
+          # waiting for the pass, or played.
+          def fate_of(position)
+            found = @arrivals[(position + 1)..].find { |arrival| FATES.include?(arrival.kind) }
+            found unless found&.kind == :wake_decided
+          end
+
+          FATES = %i[wake_held wake_waits timer_wake wake_decided].freeze
+
+          def fates = (@fates ||= @decided.map { |position| fate_of(position) })
+
+          # Wakes decided earlier than wake +index+ that had the fate +kind+ (:wake_held,
+          # :wake_waits) and were not played yet at +position+: the ones a later wake queues behind.
+          def pending_at(position, index, kind)
+            (0...index).count { |earlier| fates[earlier]&.kind == kind && (@played[earlier].nil? || @played[earlier] > position) }
+          end
+
+          def fate_difference(where, index, position, due)
+            fate = fate_of(position) or return nil
+            case fate.kind
+            when :wake_held
+              return "#{where}, was held for the blank's copies while a wake waits for the next pass, where the runtime has it wait too" if pending_at(position, index, :wake_waits).positive?
+              holding = pending_at(position, index, :wake_held)
+              return "#{where}, was held for the blank's copies #{lines_before_blank(fate)&.round(1).inspect} lines before the blank, " \
+                     "where the runtime holds from #{@lines_held}" unless holds_allowed?(fate, holding)
+            when :wake_waits
+              return "#{where}, was held for the next pass with the game not at the end of its pass" unless waits_allowed?(fate, pending_at(position, index, :wake_waits))
+            else
+              return nil
+            end
+            play = @played[index] or return unplayed_difference(where, fate, position, due)
+            played_after_hold_difference(where, fate, @arrivals[(position + 1)...play], due)
+          end
+
+          # A held wake no routine played: only where the run ended before the copies were made (or,
+          # for a wake waiting for the pass, before the wait that began its pass was over and its
+          # waiting wakes were run).
+          def unplayed_difference(where, fate, position, due)
+            released = fate.kind == :wake_held && !held_for_next_pass?(fate, due) ? :copies_done : :waiting_run
+            later = @arrivals[(position + 1)..].any? { |arrival| arrival.kind == released }
+            "#{where}, was held and never played, though the #{released == :copies_done ? 'copies were made' : 'next pass began'}" if later
+          end
+
+          # A held wake is played by the routine that plays them (rt_timer_run_held_for_blank, after
+          # the copies; rt_timer_run_waiting, as the wait is over), with none of the game's own
+          # code between the hold and the play.
+          def played_after_hold_difference(where, fate, between, due)
+            held = fate.kind == :wake_held && !held_for_next_pass?(fate, due)
+            runs = held ? :held_run : :waiting_run
+            return "#{where}, held for #{held ? "the blank's copies" : 'the next pass'}, was played by something else than the routine that plays held wakes" unless between.any? { |arrival| arrival.kind == runs }
+
+            game = GAME_CODE_KINDS + (held ? [:wait_over] : [])
+            wrong = between.find { |arrival| game.include?(arrival.kind) }
+            "#{where}, held for #{held ? "the blank's copies" : 'the next pass'}, was played after the game's own code (#{wrong.kind}) had run" if wrong
+          end
+
+          # A wake held for the copies whose moment is after the blank that ends the pass is the
+          # next
+          # pass's: the runtime moves it to the wakes that wait for the pass
+          # (rt_timer_held_are_next_pass), and it is played as the wait is over.
+          def held_for_next_pass?(held, due)
+            position = @arrivals.index(held)
+            began = (0...position).reverse_each.find { |at| @arrivals[at].kind == :wait_begins } or return false
+            blank = (began...position).find { |at| @arrivals[at].kind == :blank } or return false
+            @arrivals[blank].cycle <= due
+          end
+
+          # Whether a hold is as the runtime's rule has it: within the lines before the blank, in
+          # the blank before its copies are done, or behind a wake already held.
+          def holds_allowed?(held, pending)
+            return true if pending.positive?
+
+            ahead = lines_before_blank(held)
+            return true if ahead && ahead <= @lines_held
+
+            in_blank_before_copies?(held)
+          end
+
+          # How many screen lines the clock of +arrival+ is before the next blank. The blanks are
+          # placed on the screen's own steady rhythm from the first, not by when each interrupt was
+          # taken, since a blank's interrupt is taken late where interrupts were held off for a
+          # wake.
+          def lines_before_blank(arrival)
+            ((@frame_start - arrival.cycle) % @frame_cycles) / @line_cycles.to_f
+          end
+
+          # Whether +arrival+ is in the blank, the lines after the screen's drawn ones (Pan Docs,
+          # "LCD Status Registers"), with the copies it makes not yet done: the runtime's copies end
+          # the wait's turn (rt_shown_is_passes). The blank begins on the screen's rhythm, and its
+          # interrupt can be taken later.
+          def in_blank_before_copies?(arrival)
+            return false unless lines_before_blank(arrival) > Console::GBCHardware::SCREEN_HEIGHT
+
+            began = arrival.cycle - ((Console::GBCHardware::LINES - lines_before_blank(arrival)) * @line_cycles)
+            @arrivals.none? { |other| other.kind == :copies_done && other.cycle >= began && other.cycle < arrival.cycle }
+          end
+
+          # Whether a wake may wait for the next pass: the game is at the end of its pass, its wait
+          # begun and the blank that ends it come, and the wakes waiting for the pass not yet played
+          # (the pass is taken up before they are, as its buttons are read), or another wake waits
+          # ahead of it.
+          def waits_allowed?(waiting, pending)
+            return true if pending.positive?
+
+            position = @arrivals.index(waiting)
+            began = (0...position).reverse_each.find { |at| @arrivals[at].kind == :wait_begins } or return false
+            return false if @arrivals[began...position].any? { |other| other.kind == :waiting_run }
+
+            @arrivals[began...position].any? { |other| other.kind == :blank }
+          end
+        end
+      end
+    end
+  end
+end

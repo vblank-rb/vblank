@@ -591,6 +591,10 @@ module VBlank
             # A wake that has come due, its alarm set for the next: played now, or counted with the
             # wakes that wait for the next pass or for the blank's copies. +name+ makes the labels.
             def emit_wake_decided(asm, memory, plan, name)
+              # Zero-byte labels the checked run reads a wake's fate from (GBC::TimerWakeOrder):
+              # +name+_decided is a wake that came due, +name+_holds and +name+_waits one that is
+              # not played now, and rt_timer_wake is a wake played.
+              asm.label("#{name}_decided")
               asm.load(:hl, memory[WAITING_WAKES])
               asm.load(:a, [:hl])
               asm.and_a(:a)

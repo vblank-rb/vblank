@@ -26,6 +26,11 @@ module VBlank
         class CheckedRun < HeadlessRun
           include CartridgeCheck
 
+          # The lines before the blank in which the runtime holds a wake for the blank's copies, as
+          # the runtime is written: read once, where this file loads. A test that builds a cartridge
+          # holding for longer than that shows the check refuses it.
+          LINES_HELD_BEFORE_BLANK = Runtime::DriverTimer::LINES_HELD_BEFORE_BLANK
+
           private
 
           # A log that grew differently says which entry it first differs at, read to the end.
@@ -42,41 +47,15 @@ module VBlank
             difference || (self.class.save_difference(before, @save) if SaveLayout.named_by?(program))
           end
 
-          # How long after its wake's moment the cartridge may make an entry, in dots of the
-          # screen's clock, by what runs at the wake. Each is a bound on what mGBA measured of the
-          # cartridge's own sound routines, as the processor's clock at the entry's routine less the
-          # interpreter's wake (test_gbc_sound_driver_timer.rb,
-          # test_gbc_sound_driver_timer_recording.rb):
-          #
-          # * a game on a timer: up to two lines for the line the wake is found on, the blank's copies where it comes due
-          #   in the blank (the interrupt does not nest, so a wake due then waits for it), the screen's interrupt, and the
-          #   wake's own work up to the entry, which the samples of a recording take a share of.
-          #
-          # A wake a frame late is 154 lines, so a wake batched at the pass's wait, as a lowering
-          # that plays its wakes with the pass does, is later than this for a share of every game's
-          # wakes.
-          MOST_DOTS_AFTER_TIMER_WAKE = 28 * 456
-
-          # A timer wake decides every effect asked for at it before it makes any entry: the
-          # first entry is the effect of highest rank among them, so each decided effect takes
-          # its place in that order first (Runtime::EffectTable#emit_decide, #emit_wake), and the
-          # cap's walks go over them all (Runtime::EffectsAtOnce). That costs about the same for
-          # each effect, so a wake that decides several is allowed this much more for each one
-          # after the first.
-          #
-          # Measured in mGBA over test_gbc_effects_at_once.rb's game, as the processor's clock at
-          # the first entry less the interpreter's wake, for 1, 2, 5 and 10 effects asked in one
-          # pass: a straight line, the same with room for two effects and for ten, whose slope
-          # the constant rounds up (the figures are in the commit that added it).
-          # test_gbc_checked_run_wake_moments.rb holds that a wake that decided ten effects and
-          # ran a whole wake late still fails.
-          MOST_DOTS_AFTER_TIMER_WAKE_PER_EFFECT_DECIDED = 1_600
-
           # Each entry the interpreter's wakes made, held to the moment its wake has
           # (RunComparison#wake_moments_difference), with the cartridge's clock put on the
           # interpreter's by its vertical blanks: the n-th blank's interrupt is the interpreter's
           # blank n, so the clock's cycles are the dots of the screen's clock the blanks' spacing
           # says they are.
+          #
+          # On the timer a wake is held to the interrupts the timer raised, in the order the
+          # runtime's routines were reached (TimerWakeOrder, #timer_wakes_difference), and no
+          # number of dots of lateness is allowed anywhere.
           #
           # On the blank clock a wake's entries are held to the order the cartridge's routines were
           # reached in (BlankWakeOrder): the wake is entered before any code of the game's pass has
@@ -86,6 +65,7 @@ module VBlank
           def wake_moments_difference
             blanks = blank_cycles
             return if blanks.size < 2 || @interpreter_frame.nil?
+            return timer_wakes_difference(blanks) unless @blank_clock
 
             # The interpreter plays a program built for no console as the Advance, so its clock's
             # frame is not always the Color's (CartridgeCheck#play_on_interpreter), and a moment is
@@ -96,20 +76,13 @@ module VBlank
               # time of its own there.
               RunComparison::MadeEntry.new(entry: entry, moment: [frames.(cycles), 0].max * @interpreter_frame)
             end
-            dots = Rational(@interpreter_frame, Console::COLOR.cycles_a_frame)
-            if !@blank_clock
-              decided = sound_asks_decided.map { |cycles| frames.(cycles) * @interpreter_frame }
-              latest = ->(moment) { latest_after_timer_wake(moment, decided, dots) }
-              ran_to = (frames.(blanks.last) * @interpreter_frame) - (MOST_DOTS_AFTER_TIMER_WAKE * dots)
-            else
-              order = BlankWakeOrder.new(sound_arrivals)
-              out_of_order = order.wake_order_difference || order.entries_outside_wakes_difference
-              return out_of_order if out_of_order
+            order = BlankWakeOrder.new(sound_arrivals)
+            out_of_order = order.wake_order_difference || order.entries_outside_wakes_difference
+            return out_of_order if out_of_order
 
-              calls = call_routine_bounds(order, blanks)
-              latest = ->(moment) { calls.fetch(moment) { latest_in_blank_wake(moment, order, blanks) } }
-              ran_to = (frames.(blanks.last) - 1) * @interpreter_frame
-            end
+            calls = call_routine_bounds(order, blanks)
+            latest = ->(moment) { calls.fetch(moment) { latest_in_blank_wake(moment, order, blanks) } }
+            ran_to = (frames.(blanks.last) - 1) * @interpreter_frame
             self.class.wake_moments_difference(@interpreter_timed_sounds, made,
                                                latest: latest, ran_to: ran_to)
           end
@@ -132,12 +105,43 @@ module VBlank
             order.call_limits.to_h { |from, limit| [frames.(from), frames.(limit) - frames.(from)] }
           end
 
-          # How long after a timer wake at +moment+ its first entry may come, given +decided+, the
-          # moments the cartridge decided an effect asked for: the wake's are those from its moment
-          # to a frame on.
-          def latest_after_timer_wake(moment, decided, dots)
-            asked = decided.count { |at| at >= moment && at < moment + @interpreter_frame }
-            (MOST_DOTS_AFTER_TIMER_WAKE + ([asked - 1, 0].max * MOST_DOTS_AFTER_TIMER_WAKE_PER_EFFECT_DECIDED)) * dots
+          # A timer wake is held to the interrupts the timer raised and the order the runtime's
+          # routines were reached in (TimerWakeOrder), and each entry it makes to the wake it was
+          # made inside, with no allowance in dots anywhere. Each interpreter wake is put on the
+          # cartridge's clock by its blanks, as for a blank wake.
+          def timer_wakes_difference(blanks)
+            timeline = @interpreter_timeline or return nil
+            spacing = Rational(blanks.last - blanks.first, blanks.size - 1)
+            # A wake the interpreter's run did not reach has no log to be held to.
+            ran_to = [frames_at(blanks.last, blanks) - 1, frames_through_last_pass].min * @interpreter_frame
+            cycles = (1..timeline.wakes_before(ran_to)).map do |number|
+              blanks.first + ((Rational(timeline.timer_wake(number), @interpreter_frame) - 1) * spacing)
+            end
+            order = TimerWakeOrder.new(sound_arrivals, sound_raises, line_cycles: spacing / Console::GBCHardware::LINES,
+                                                                      lines_held_before_blank: LINES_HELD_BEFORE_BLANK,
+                                                                      frame_start: blanks.first,
+                                                                      by_raises: !sound_timer_has_recording?,
+                                                                      records_missed: sound_records_missed)
+            order.difference(cycles) || wake_entries_difference(order, cycles.size)
+          end
+
+          # The first wake that made other entries than the interpreter's wake of its number, in
+          # the same order: every entry made inside a wake, between its play and the code after it.
+          # A recording coming round is left out: the recording's own interrupt makes it, wherever
+          # it falls (inside a wake, nested), and the order of the whole log holds it.
+          def wake_entries_difference(order, count)
+            made = sound_entries_made
+            (1..[count, order.wakes_played].min).each do |number|
+              span = order.play_span(number)
+              from = sound_arrivals.fetch(span.begin).cycle
+              to = span.end < sound_arrivals.size ? sound_arrivals.fetch(span.end).cycle : Float::INFINITY
+              logged = made.select { |_entry, cycle| cycle >= from && cycle < to }.map(&:first).reject { |entry| entry.first == :sample }
+              want = @interpreter_timed_sounds.select { |timed| timed.wake&.timer? && timed.wake.number == number }.map(&:entry).reject { |entry| entry.first == :sample }
+              next if want == logged
+
+              return "wake #{number} of the interpreter logged #{want.inspect}, and the cartridge's wake #{number} logged #{logged.inspect}"
+            end
+            nil
           end
 
           # A moment of the cartridge's clock, in the processor's cycles, in frames of the

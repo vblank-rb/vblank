@@ -55,7 +55,9 @@ module VBlank
           ROUTINES = (%w[rt_sound_writes rt_music_note rt_music_note_voice rt_music_quiet rt_music_from_the_top
                          rt_wait_vblank_buttons rt_sfx_note rt_clip_came_round rt_music_play_now rt_sfx_now rt_sfx_ask_apply
                          rt_clip_play rt_clip_stop rt_blank_wake rt_shown_is_passes rt_music_owed_next rt_vblank_music_done
-                         rt_wait_vblank] +
+                         rt_wait_vblank rt_timer_alarm_decided rt_wake_decided rt_timer_alarm_holds rt_wake_holds
+                         rt_timer_alarm_waits rt_wake_waits rt_timer_wake rt_timer_run_held_for_blank
+                         rt_timer_run_waiting] +
                       RELEVELS.keys + WOBBLE_TURNS.keys + SHAPE_CHANGES.keys +
                       SWELLS_HELD.keys + SWELLS_ON.keys).freeze
 
@@ -117,6 +119,8 @@ module VBlank
             @clip_routine_reached = false # a recording's play or stop routine ran, and its log entry follows
             @arrivals = [] # every arrival the log reads, in the order the processor made them (Arrival)
             @ask_cycles = [] # the console's clock as a wake decided each effect asked for
+            @raises = [] # the console's clock as the timer raised each interrupt
+            @records_missed = 0
             @blank_cycles = [] # the console's clock as each vertical blank's interrupt was taken
             @passes = [] # how many entries the log held as each pass's wait ended
           end
@@ -156,11 +160,43 @@ module VBlank
             "rt_sound_writes" => :words_written, # the game's word logged
             "rt_wait_vblank" => :wait_begins, # the game's pass reaches its wait
             "rt_wait_vblank_buttons" => :wait_over, # the wait is over, the next pass begins
-            "rt_sfx_ask_apply" => :other
+            "rt_sfx_ask_apply" => :other,
+            "rt_timer_alarm_decided" => :wake_decided, "rt_wake_decided" => :wake_decided, # a timer wake is due
+            "rt_timer_alarm_holds" => :wake_held, "rt_wake_holds" => :wake_held, # ...and waits for the blank's copies
+            "rt_timer_alarm_waits" => :wake_waits, "rt_wake_waits" => :wake_waits, # ...and waits for the next pass
+            "rt_timer_wake" => :timer_wake, # a timer wake is played
+            "rt_timer_run_held_for_blank" => :held_run, # the wakes held for the copies are played
+            "rt_timer_run_waiting" => :waiting_run # the wakes waiting for the pass are played
           }.freeze
 
           # Every place the processor reached that the log reads, oldest first (Arrival).
           attr_reader :arrivals
+
+          # The console's clock as the timer raised each interrupt, oldest first (Core#take_raises).
+          attr_reader :raises
+
+          # Whether the game's sound runs from a timer of its own, whose raises are worth recording.
+          def timer? = @on_timer
+
+          # Whether the game plays a recording, whose samples have the timer: the wakes then come
+          # from the display's line match (Runtime::LineWakes), and the timer's raises are not
+          # theirs.
+          def timer_has_recording? = !@recordings.empty?
+
+          # How many arrivals and raises the emulator had no room to keep, in all.
+          attr_reader :records_missed
+
+          # Sets how many the emulator had no room to keep (Core#arrivals_missed, #raises_missed).
+          def count_missed(total)
+            @records_missed = total
+            self
+          end
+
+          # Adds the clock of each timer interrupt raised (Core#take_raises).
+          def read_raises(clocks)
+            @raises.concat(clocks)
+            self
+          end
 
           # The console's clock as a wake decided an effect asked for (rt_sfx_ask_apply), one for
           # each effect, in the order decided.
