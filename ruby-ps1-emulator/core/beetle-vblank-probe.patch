@@ -40,32 +40,45 @@
  
     po = &PIOMem->data8[0x0800];
  
-@@ -4553,8 +4570,19 @@
+@@ -4553,8 +4570,24 @@
     va_end(va);
  }
-
+ 
 +/* VBlank probe: the profiler's counts start again with each console (cpu.c,
 + * gpu.c). */
 +extern void vblank_probe_profile_reset(void);
++extern void vblank_probe_arrivals_reset(void);
++extern void vblank_probe_spu_writes_reset(void);
 +extern uint64_t vblank_probe_gpu_busy;
++extern uint64_t vblank_probe_clock_base;
 +
  void retro_init(void)
  {
 +   vblank_probe_profile_reset();
++   vblank_probe_arrivals_reset();
++   vblank_probe_spu_writes_reset();
 +   vblank_probe_gpu_busy = 0;
 +   /* A library copy is used again by the next console that takes it, which
 +    * may be given a BIOS file where the last one had none: Sony's BIOS must
 +    * be left its own reset vector. */
 +   vblank_probe_openbios = false;
     VCD_Init();
-
+ 
     struct retro_log_callback log;
-@@ -7638,8 +7666,64 @@
-    okay           = MDFNSS_LoadSM(&st, 0, 0);
-    FastSaveStates = false;
-    return okay;
-+}
+@@ -7082,6 +7115,9 @@
+    GPU_ResetTS();
+    FrontIO_ResetTS(PSX_FIO);
+ 
++   /* VBlank probe: the console's clock goes on across frames (cpu.c). */
++   vblank_probe_clock_base += (uint32_t)timestamp;
 +
+    RebaseTS(timestamp);
+ 
+    // Save memcards if dirty.
+@@ -7640,6 +7676,76 @@
+    return okay;
+ }
+ 
 +/* VBlank probe: the console's memories beyond main RAM, for a test reading
 + * back what a program did. VRAM as the GPU keeps it (1024x512 halfwords at
 + * the 1x internal resolution), the GPU's display and drawing settings, the
@@ -83,6 +96,20 @@
 + * bytes from 1F801C00h, and its 512K of sound RAM. */
 +#define VBLANK_PROBE_SPU       0x8005
 +#define VBLANK_PROBE_SPU_RAM   0x8006
++/* Where the processor reached the instructions a frontend watches (cpu.c): the
++ * table of watched words of main RAM, the two main RAM words kept at each, and
++ * the arrivals taken since last asked. And each write to the sound chip's
++ * registers, with the clock it was made at (spu.c). */
++#define VBLANK_PROBE_WATCHED   0x8009
++#define VBLANK_PROBE_WATCHED_WORDS 0x800A
++#define VBLANK_PROBE_ARRIVALS  0x800B
++#define VBLANK_PROBE_SPU_WRITES 0x800C
++extern uint8_t *vblank_probe_watched_table(void);
++extern uint32_t *vblank_probe_watched_words_table(void);
++extern uint8_t *vblank_probe_arrival_bytes;
++extern uint32_t vblank_probe_arrivals_take(void);
++extern uint8_t *vblank_probe_spu_writes_bytes;
++extern uint32_t vblank_probe_spu_writes_take(void);
 +extern uint16_t *vblank_probe_spu_registers(void);
 +extern uint16_t *vblank_probe_spu_ram(void);
 +extern PS_GPU GPU;
@@ -111,8 +138,8 @@
 +   vblank_probe_gpu[14] = GPU.upscale_shift;
 +   vblank_probe_gpu[15] = GPU.scanline;
 +   return vblank_probe_gpu;
- }
- 
++}
++
 +static void *vblank_probe_cpu_state(void)
 +{
 +   if (!PSX_CPU)
@@ -125,7 +152,7 @@
  void *retro_get_memory_data(unsigned type)
  {
     /* This callback may be invoked before retro_load_game or after
-@@ -7647,6 +7731,22 @@
+@@ -7647,6 +7753,30 @@
      * libretro spec; the frontend must cope with that. */
     switch (type)
     {
@@ -145,10 +172,18 @@
 +         return vblank_probe_profile_bytes;
 +      case VBLANK_PROBE_GPU_BUSY:
 +         return &vblank_probe_gpu_busy;
++      case VBLANK_PROBE_WATCHED:
++         return vblank_probe_watched_table();
++      case VBLANK_PROBE_WATCHED_WORDS:
++         return vblank_probe_watched_words_table();
++      case VBLANK_PROBE_ARRIVALS:
++         return vblank_probe_arrival_bytes;
++      case VBLANK_PROBE_SPU_WRITES:
++         return vblank_probe_spu_writes_bytes;
        case RETRO_MEMORY_SYSTEM_RAM:
           return MainRAM ? MainRAM->data8 : NULL;
        case RETRO_MEMORY_SAVE_RAM:
-@@ -7666,6 +7766,22 @@
+@@ -7666,6 +7796,30 @@
  {
     switch (type)
     {
@@ -168,12 +203,20 @@
 +         return vblank_probe_profile_take();
 +      case VBLANK_PROBE_GPU_BUSY:
 +         return sizeof(vblank_probe_gpu_busy);
++      case VBLANK_PROBE_WATCHED:
++         return 0x200000 >> 2;
++      case VBLANK_PROBE_WATCHED_WORDS:
++         return (0x200000 >> 2) * 2 * sizeof(uint32_t);
++      case VBLANK_PROBE_ARRIVALS:
++         return vblank_probe_arrivals_take();
++      case VBLANK_PROBE_SPU_WRITES:
++         return vblank_probe_spu_writes_take();
        case RETRO_MEMORY_SYSTEM_RAM:
           return 0x200000;
        case RETRO_MEMORY_SAVE_RAM:
 --- a/mednafen/psx/cpu.c
 +++ b/mednafen/psx/cpu.c
-@@ -737,10 +737,78 @@
+@@ -737,10 +737,180 @@
  // Fill size of 2-words seems to work on a PS1, and even behaves as if the line size is 2 words in regards to clearing
  // the valid bits(when the tag matches, of course), but is obviously not very efficient unless running code that's just endless branching.
  //
@@ -244,44 +287,137 @@
 +   return size;
 +}
 +
++/* VBlank probe: the console's clock, and where the processor has been. The clock is the processor's own count of
++ * cycles kept running across frames: each frame's run starts its count again from nought (retro_run), and adds the
++ * frame's length to vblank_probe_clock_base as it ends. A table with a byte for each word of main RAM is filled in
++ * by the frontend (the memory 8009h): where the processor is about to run an instruction whose byte is set, its
++ * address and the clock are kept, with the two words of main RAM the frontend named for it in a second table (800Ah:
++ * two addresses a word of RAM, nought for none), read as they stood. Nothing is checked until the first table is
++ * first asked for. vblank_probe_arrivals_take hands over what was kept since it last was: a 4-byte little-endian
++ * count of arrivals dropped (past a million), then each as a 32-bit address, a 64-bit clock and the two words,
++ * little-endian. */
++uint64_t vblank_probe_clock_base = 0;
++uint8_t *vblank_probe_watched = NULL;
++uint32_t *vblank_probe_watched_words = NULL;
++#define VBLANK_PROBE_ARRIVALS_MAX (1 << 20)
++#define VBLANK_PROBE_ARRIVAL_BYTES 20
++static uint8_t *vblank_probe_arrival_log = NULL;
++static uint32_t vblank_probe_arrival_count = 0;
++static uint32_t vblank_probe_arrival_dropped = 0;
++uint8_t *vblank_probe_arrival_bytes = NULL;
++
++uint8_t *vblank_probe_watched_table(void)
++{
++   if (!vblank_probe_watched)
++      vblank_probe_watched = (uint8_t*)calloc(VBLANK_PROBE_SLOTS, 1);
++   return vblank_probe_watched;
++}
++
++uint32_t *vblank_probe_watched_words_table(void)
++{
++   if (!vblank_probe_watched_words)
++      vblank_probe_watched_words = (uint32_t*)calloc(VBLANK_PROBE_SLOTS * 2, sizeof(uint32_t));
++   return vblank_probe_watched_words;
++}
++
++extern uint8_t *MainRAM_data8(void);
++
++static void vblank_probe_word_of_ram(uint8_t *entry, uint32_t address)
++{
++   uint32_t byte, word = 0;
++   if (address)
++   {
++      const uint8_t *ram = MainRAM_data8() + (address & 0x1FFFFC);
++      for (byte = 0; byte < 4; byte++)
++         word |= (uint32_t)ram[byte] << (byte * 8);
++   }
++   for (byte = 0; byte < 4; byte++) entry[byte] = (uint8_t)(word >> (byte * 8));
++}
++
++static INLINE void vblank_probe_arrive(uint32_t address, int32_t ts)
++{
++   uint32_t physical = address & 0x1FFFFFFF;
++   uint32_t slot, byte;
++   uint64_t clock;
++   uint8_t *entry;
++
++   if (physical >= 0x200000)
++      return;
++   slot = physical >> 2;
++   if (!vblank_probe_watched[slot])
++      return;
++   if (!vblank_probe_arrival_log)
++      vblank_probe_arrival_log = (uint8_t*)malloc((size_t)VBLANK_PROBE_ARRIVALS_MAX * VBLANK_PROBE_ARRIVAL_BYTES);
++   if (vblank_probe_arrival_count >= VBLANK_PROBE_ARRIVALS_MAX)
++   {
++      vblank_probe_arrival_dropped++;
++      return;
++   }
++   clock = vblank_probe_clock_base + (uint64_t)(uint32_t)ts;
++   entry = vblank_probe_arrival_log + (size_t)vblank_probe_arrival_count * VBLANK_PROBE_ARRIVAL_BYTES;
++   for (byte = 0; byte < 4; byte++) entry[byte] = (uint8_t)(address >> (byte * 8));
++   for (byte = 0; byte < 8; byte++) entry[4 + byte] = (uint8_t)(clock >> (byte * 8));
++   vblank_probe_word_of_ram(entry + 12, vblank_probe_watched_words ? vblank_probe_watched_words[slot * 2] : 0);
++   vblank_probe_word_of_ram(entry + 16, vblank_probe_watched_words ? vblank_probe_watched_words[slot * 2 + 1] : 0);
++   vblank_probe_arrival_count++;
++}
++
++uint32_t vblank_probe_arrivals_take(void)
++{
++   uint32_t n, size = 4 + vblank_probe_arrival_count * VBLANK_PROBE_ARRIVAL_BYTES;
++   vblank_probe_arrival_bytes = (uint8_t*)realloc(vblank_probe_arrival_bytes, size);
++   for (n = 0; n < 4; n++) vblank_probe_arrival_bytes[n] = (uint8_t)(vblank_probe_arrival_dropped >> (n * 8));
++   if (vblank_probe_arrival_count)
++      memcpy(vblank_probe_arrival_bytes + 4, vblank_probe_arrival_log, (size_t)vblank_probe_arrival_count * VBLANK_PROBE_ARRIVAL_BYTES);
++   vblank_probe_arrival_count = 0;
++   vblank_probe_arrival_dropped = 0;
++   return size;
++}
++
++void vblank_probe_arrivals_reset(void)
++{
++   free(vblank_probe_watched);
++   free(vblank_probe_watched_words);
++   free(vblank_probe_arrival_log);
++   vblank_probe_watched = NULL;
++   vblank_probe_watched_words = NULL;
++   vblank_probe_arrival_log = NULL;
++   vblank_probe_arrival_count = 0;
++   vblank_probe_arrival_dropped = 0;
++   vblank_probe_clock_base = 0;
++}
++
  static INLINE uint32_t ReadInstruction(int32_t *timestamp, uint32_t address)
  {
     uint32_t instr;
  
 +   vblank_probe_count(address, *timestamp);
++   if (vblank_probe_watched)
++      vblank_probe_arrive(address, *timestamp);
     instr = ICache[(address & 0xFFC) >> 2].Data;
  
     if (ICache[(address & 0xFFC) >> 2].TV != address)
-@@ -901,6 +969,10 @@
- 
+@@ -902,6 +1072,10 @@
     gte_ts_done += timestamp;
     muldiv_ts_done += timestamp;
-+
+ 
 +   /* VBlank probe: the count starts again from where this run starts, since
 +    * the console's clock is set back to nought between runs. */
 +   vblank_probe_last_ts = timestamp;
- 
++
     BACKING_TO_ACTIVE;
  
-@@ -2880,6 +2952,9 @@
+ #if defined(HAVE_LIGHTREC) && defined(LIGHTREC_DEBUG)
+@@ -2879,6 +3053,9 @@
+      print_for_big_ass_debugger(timestamp, PC);
  #endif
   } while(MDFN_LIKELY(PSX_EventHandler(timestamp)));
- 
++
 + /* VBlank probe: the last instruction's time, up to where the run stops. */
 + vblank_probe_count(PC, timestamp);
-+
+ 
   if(gte_ts_done > 0)
    gte_ts_done -= timestamp;
- 
---- a/mednafen/psx/spu.c
-+++ b/mednafen/psx/spu.c
-@@ -467,2 +467,6 @@
- static uint16_t SPURAM[524288 / sizeof(uint16_t)];
-+/* VBlank probe: the registers as the program last wrote them, 512 bytes from
-+ * 1F801C00h, and sound RAM, for a test reading back what a program did. */
-+uint16_t *vblank_probe_spu_registers(void) { return regs.Regs; }
-+uint16_t *vblank_probe_spu_ram(void) { return SPURAM; }
- 
 --- a/mednafen/psx/gpu.c
 +++ b/mednafen/psx/gpu.c
 @@ -2236,6 +2236,9 @@
@@ -312,3 +448,87 @@
  
     GPU.DrawTimeAvail += sys_clocks << (1 + psx_gpu_overclock_shift);
  
+--- a/mednafen/psx/spu.c
++++ b/mednafen/psx/spu.c
+@@ -465,7 +465,71 @@
+ static int32_t clock_divider;
+ 
+ static uint16_t SPURAM[524288 / sizeof(uint16_t)];
++/* VBlank probe: the registers as the program last wrote them, 512 bytes from
++ * 1F801C00h, and sound RAM, for a test reading back what a program did. */
++uint16_t *vblank_probe_spu_registers(void) { return regs.Regs; }
++uint16_t *vblank_probe_spu_ram(void) { return SPURAM; }
+ 
++/* VBlank probe: every write the processor makes to the sound chip's registers, each with the console's clock as it
++ * was made (the processor's count kept running across frames, cpu.c). Nothing is logged until the log is first
++ * taken, so a run that never asks pays nothing. An entry is twelve bytes: the register's distance from 1F801C00h and
++ * the half it was given, both little-endian 16-bit, and the clock as a little-endian 64-bit number. Past a million
++ * entries, writes are counted and not kept. vblank_probe_spu_writes_take hands over what was kept since it last
++ * was, behind a 4-byte little-endian count of those dropped. */
++extern uint64_t vblank_probe_clock_base;
++#define VBLANK_PROBE_SPU_WRITES_MAX (1 << 20)
++static uint8_t *vblank_probe_spu_log = NULL;
++static uint32_t vblank_probe_spu_count = 0;
++static uint32_t vblank_probe_spu_dropped = 0;
++uint8_t *vblank_probe_spu_writes_bytes = NULL;
++
++static void vblank_probe_spu_write(uint32_t reg, uint16_t value, int32_t timestamp)
++{
++   uint32_t byte;
++   uint8_t *entry;
++   uint64_t clock = vblank_probe_clock_base + (uint64_t)(uint32_t)timestamp;
++   if (!vblank_probe_spu_log)
++      return;
++   if (vblank_probe_spu_count >= VBLANK_PROBE_SPU_WRITES_MAX)
++   {
++      vblank_probe_spu_dropped++;
++      return;
++   }
++   entry = vblank_probe_spu_log + (size_t)vblank_probe_spu_count * 12;
++   entry[0] = (uint8_t)reg;
++   entry[1] = (uint8_t)(reg >> 8);
++   entry[2] = (uint8_t)value;
++   entry[3] = (uint8_t)(value >> 8);
++   for (byte = 0; byte < 8; byte++) entry[4 + byte] = (uint8_t)(clock >> (byte * 8));
++   vblank_probe_spu_count++;
++}
++
++uint32_t vblank_probe_spu_writes_take(void)
++{
++   uint32_t n, size;
++   if (!vblank_probe_spu_log)
++   {
++      vblank_probe_spu_log = (uint8_t*)malloc((size_t)VBLANK_PROBE_SPU_WRITES_MAX * 12);
++      return 0;
++   }
++   size = 4 + vblank_probe_spu_count * 12;
++   vblank_probe_spu_writes_bytes = (uint8_t*)realloc(vblank_probe_spu_writes_bytes, size);
++   for (n = 0; n < 4; n++) vblank_probe_spu_writes_bytes[n] = (uint8_t)(vblank_probe_spu_dropped >> (n * 8));
++   if (vblank_probe_spu_count)
++      memcpy(vblank_probe_spu_writes_bytes + 4, vblank_probe_spu_log, (size_t)vblank_probe_spu_count * 12);
++   vblank_probe_spu_count = 0;
++   vblank_probe_spu_dropped = 0;
++   return size;
++}
++
++void vblank_probe_spu_writes_reset(void)
++{
++   free(vblank_probe_spu_log);
++   vblank_probe_spu_log = NULL;
++   vblank_probe_spu_count = 0;
++   vblank_probe_spu_dropped = 0;
++}
++
+ /* Forward declarations for SPU_Sweep operations; defined further down. */
+ static INLINE void SPU_Sweep_Power(SPU_Sweep *sweep);
+ static INLINE void SPU_Sweep_WriteControl(SPU_Sweep *sweep, uint16_t value);
+@@ -1696,6 +1760,9 @@
+   void SPU_Write(int32_t timestamp, uint32_t A, uint16_t V)
+ {
+    A &= 0x3FF;
++
++   if(A < 0x200)
++      vblank_probe_spu_write(A, V, timestamp);
+ 
+    if(A >= 0x200)
+    {

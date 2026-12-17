@@ -62,6 +62,10 @@ module RubyPS1Emulator
     SOUND_RAM = 0x8006
     PROCESSOR_TIME = 0x8007
     GPU_BUSY = 0x8008
+    WATCHED = 0x8009
+    WATCHED_WORDS = 0x800A
+    ARRIVALS = 0x800B
+    SPU_WRITES = 0x800C
 
     RAM_SIZE = 0x20_0000
     SCRATCHPAD_SIZE = 0x400
@@ -316,6 +320,55 @@ module RubyPS1Emulator
 
     # Sound RAM, all 512K of it, as bytes: the ADPCM blocks the program put there.
     def sound_ram = memory(SOUND_RAM)
+
+    # EVERY WRITE THE PROCESSOR MADE TO THE SOUND CHIP'S REGISTERS since this was last asked, oldest first:
+    # [dropped, writes], where a write is [register, value] (the register's distance from 1F801C00h, and the
+    # half it was given), and dropped is how many more than a million came and were counted, not kept. +timed+
+    # adds the console's clock (#take_arrivals says what it counts) as the write was made, as a third item.
+    # Unlike #spu_registers this keeps each write, not the last to each register. The first ask starts the
+    # log and answers nothing.
+    def take_spu_writes(timed: false)
+      bytes = memory(SPU_WRITES)
+      return [0, []] if bytes.empty?
+
+      writes = bytes.byteslice(4..).unpack("S<S<Q<" * ((bytes.bytesize - 4) / 12)).each_slice(3).map do |register, value, clock|
+        [register, value, *(clock if timed)]
+      end
+      [bytes.unpack1("L<"), writes]
+    end
+
+    # --- where the program has been ---
+
+    # Starts keeping each time the processor is about to run the instruction at one of +places+, for
+    # #take_arrivals: an Array of the addresses of instructions (a routine's first, as the program's code laid it
+    # out), or a Hash of each address to the main RAM addresses of up to two words (a number the program keeps)
+    # to read at the arrival. Addresses add up over calls. Nothing is checked at the other instructions until
+    # this is first called, so a run that never watches pays nothing.
+    def watch_arrivals(places)
+      places = places.to_h { |address| [address, []] } unless places.is_a?(Hash)
+      places.each do |address, words|
+        raise ArgumentError, "an arrival keeps at most two words, and #{words.size} were named" if words.size > 2
+
+        slot = (address & (RAM_SIZE - 1)) >> 2
+        @frontend.memory_write(WATCHED, slot, "\x01".b)
+        @frontend.memory_write(WATCHED_WORDS, slot * 8, (words + [0, 0]).first(2).pack("L<2")) unless words.empty?
+      end
+      take_arrivals
+      self
+    end
+
+    # Each arrival at a watched address since this was last asked, oldest first: [dropped, arrivals], where an
+    # arrival is [address, clock, first_word, second_word] and dropped is how many more than a million came and
+    # were counted, not kept. The clock is the processor's own count of cycles (33,868,800 a second), running on
+    # across frames from power-on, as the instruction was reached. The words are the two main RAM words named
+    # for the address (#watch_arrivals) as they stood then, nought where none was named.
+    def take_arrivals
+      bytes = memory(ARRIVALS)
+      return [0, []] if bytes.empty?
+
+      arrivals = bytes.byteslice(4..).unpack("L<Q<L<L<" * ((bytes.bytesize - 4) / 20)).each_slice(4).to_a
+      [bytes.unpack1("L<"), arrivals]
+    end
 
     # The sound made since this was last asked: left and right in turn, each a signed 16-bit sample, at
     # 44100 pairs a second. What is not asked for piles up, so a reader that plays many frames asks
