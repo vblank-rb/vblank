@@ -1045,24 +1045,29 @@ module VBlank
                 asm.label("rt_timer_publish_level_said")
               end
               asm.di unless blank?(memory) # a blank game's interrupt only owes its frame while this runs
-              asm.load(:a, [memory[Frame::FRAMES]])
-              asm.add_a(1)
-              asm.load([memory[END_FRAME]], :a)
-              asm.load(:a, [memory[Frame::FRAMES] + 1])
-              asm.adc_a(0)
-              asm.load([memory[END_FRAME] + 1], :a)
-              asm.load(:a, [published])
-              asm.load(:hl, asked)
-              asm.cp_a([:hl])
-              asm.jump_relative(:z, "rt_timer_publish_done")
-              asm.load(:c, :a)
+              # The blank's frame count is taken once, into DE: the interrupt raises its two
+              # bytes one after the other, so a blank between two reads would give a low byte
+              # from before it and a high byte from after (256 frames ahead where the low byte
+              # wraps), or a count a blank old. A blank game has interrupts on here, so the
+              # four instructions that read the count are held off, which a bent row cannot
+              # feel.
+              asm.di if blank?(memory)
               asm.load(:a, [memory[Frame::FRAMES]])
               asm.add_a(1)
               asm.load(:e, :a)
               asm.load(:a, [memory[Frame::FRAMES] + 1])
               asm.adc_a(0)
               asm.load(:d, :a)
-              asm.load(:a, :c)
+              asm.ei if blank?(memory)
+              asm.load(:a, :e)
+              asm.load([memory[END_FRAME]], :a)
+              asm.load(:a, :d)
+              asm.load([memory[END_FRAME] + 1], :a)
+              asm.load(:a, [published])
+              asm.load(:hl, asked)
+              asm.cp_a([:hl])
+              asm.jump_relative(:z, "rt_timer_publish_done")
+              asm.load(:c, :a)
               emit_request_address(asm, list + FRAME_AT)
               asm.load(:a, [asked])
               asm.sub_a(:c)
