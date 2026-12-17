@@ -140,7 +140,9 @@ module VBlank
           def clock_of(number) = @nought + @timeline.timer_wake(number) - @timeline.blank(1)
 
           # The last moment the program is known to have run to: the last place the processor was
-          # seen to reach.
+          # seen to reach. A run ends wherever the frames end, which can be inside a wake, so a
+          # wake entered then counts; one left unentered by a run that went on past its moment
+          # does not (the tests hold both).
           def horizon = @arrivals.map(&:cycle).max || 0
 
           # Every wake of the interpreter whose moment the run reached.
@@ -269,6 +271,8 @@ module VBlank
           # that were due one after the other. A wake writes the reload for a period after the
           # one running, so until the next wake the timer repeats the last reload, and its raises
           # drift from the moments by what a period's count falls short of, a few counts a period.
+          # That is the timer reloading itself at each overflow with the last value written
+          # (GBATEK, "GBA Timers"), a state the console reaches and no program can leave.
           # The routine finds its next wake by its moment and not by those raises, and starts the
           # timer again where the moment has not come.
           def timer_reload_unchangeable_at?(clock)

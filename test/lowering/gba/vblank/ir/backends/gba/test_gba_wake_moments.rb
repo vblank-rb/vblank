@@ -327,4 +327,79 @@ class TestGBAWakeMoments < Minitest::Test
 
     assert_match(/a voice was started at frame \d+, line \d+ .*outside every wake/, moments.voice_write_difference)
   end
+  # Arrival lists for the two states WakeMoments admits (see its comments), each beside the
+  # nearest state that is not admitted. The clock starts at blank 1 and the first wake's moment
+  # is a period on.
+  private def first_wake_at = (FRAME + Rational(Console.cycles_a_second, 420)).ceil
+
+  private def moments_over(arrivals, raises)
+    timeline = VBlank::IR::SoundTimeline.new(console: Console, wakes_a_second: 420)
+    started = [arrival(:enters, FRAME + 34), arrival(:clock_started, FRAME + 60), arrival(:leaves, FRAME + 100)]
+    blank = GBA::SoundClock::Raised.new(kind: :vblank, cycle: FRAME)
+    clock = Clock.new(started + arrivals, [blank] + raises, [], :timer0)
+    GBA::WakeMoments.new(clock, timeline, [], Console)
+  end
+
+  private def raised(cycle) = GBA::SoundClock::Raised.new(kind: :timer0, cycle: cycle)
+
+  # A part of the interrupt routine that answers the timer: it enters, looks, plays a wake
+  # and finishes.
+  private def a_wake_part(at) = [arrival(:enters, at), arrival(:looks, at + 26), arrival(:wake, at + 66), arrival(:wake_returns, at + 566), arrival(:looks_end, at + 586), arrival(:leaves, at + 606)]
+
+  # A part that answers the timer and plays no wake.
+  private def a_part_with_no_wake(at) = [arrival(:enters, at), arrival(:looks, at + 26), arrival(:looks_end, at + 66), arrival(:leaves, at + 86)]
+
+  # The horizon is the last place the processor was seen to reach, so a run that ends inside a wake
+  # still counts that wake. A wake left unentered by a run that went on past its moment fails.
+  def test_a_wake_left_unentered_by_a_run_that_went_on_past_its_moment_is_refused
+    at = first_wake_at
+    moments = moments_over(a_part_with_no_wake(at + 30) + [arrival(:enters, at + 6000)], [raised(at + 4)])
+
+    assert_match(/wake 1 .*was not entered/, moments.timing_difference.to_s)
+  end
+
+  def test_a_wake_entered_when_the_run_ends_inside_it_is_in_order
+    at = first_wake_at
+    moments = moments_over(a_wake_part(at + 30).first(3) + [arrival(:wake_returns, at + 700)], [raised(at + 4)])
+
+    assert_nil moments.timing_difference
+  end
+
+  # A timer that nothing can write the reload of (another routine holds interrupts off) repeats
+  # its last reload, and its raises drift from the moments: the hardware reloading by itself
+  # (GBATEK, "GBA Timers": the reload value is taken at each overflow). The same raise with no
+  # routine running is a timer at a rate of its own.
+  private def a_drifting_raise_after_wake_1(holding:)
+    at = first_wake_at
+    hold = holding ? a_part_with_no_wake(at + 2000).first(3) : [arrival(:enters, at + 25_000), arrival(:leaves, at + 25_100)]
+    ending = holding ? [arrival(:leaves, at + 30_000)] : []
+    moments_over(a_wake_part(at + 30) + hold + ending, [raised(at + 4), raised(at + 20_000)])
+  end
+
+  def test_a_raise_that_drifts_from_every_moment_while_another_routine_holds_interrupts_off_is_not_held_to_one
+    assert_nil a_drifting_raise_after_wake_1(holding: true).timing_difference
+  end
+
+  def test_the_same_raise_with_no_routine_running_is_a_timer_at_a_rate_of_its_own
+    assert_match(/within a count of no wake's moment/, a_drifting_raise_after_wake_1(holding: false).timing_difference.to_s)
+  end
+
+  # The raise that came in a hold could serve the wake: it is entered in the part that follows the
+  # raise, or the check says it was not.
+  def test_a_wake_played_in_the_first_part_after_the_raise_that_came_in_a_hold_is_in_order
+    at = first_wake_at
+    hold = a_part_with_no_wake(at - 3000).first(3)
+    moments = moments_over(hold + [arrival(:leaves, at + 3000)] + a_wake_part(at + 3030), [raised(at + 4)])
+
+    assert_nil moments.timing_difference
+  end
+
+  def test_a_wake_left_to_a_later_part_than_the_one_that_followed_the_raise_is_refused
+    at = first_wake_at
+    hold = a_part_with_no_wake(at - 3000).first(3)
+    later = a_part_with_no_wake(at + 3030) + a_wake_part(at + 8000)
+    moments = moments_over(hold + [arrival(:leaves, at + 3000)] + later, [raised(at + 4)])
+
+    assert_match(/wake 1 .*after the part of the interrupt routine that answered its interrupt finished/, moments.timing_difference.to_s)
+  end
 end
