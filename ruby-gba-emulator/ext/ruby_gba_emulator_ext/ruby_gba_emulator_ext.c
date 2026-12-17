@@ -69,6 +69,7 @@ static VALUE ra_empty_array; /* frozen [] returned by do_frame when nothing trig
 #define LOG_LINE_MAX 256
 #define CHANGES_MAX 4096
 #define ARRIVAL_RECORDS_MAX 4096
+#define RAISES_MAX 4096
 
 /* One frame's worth of writes to the display. A background bent row by row writes the camera
  * on every one of 160 rows, a game's sprites are 512 halfwords and its colours another 512,
@@ -241,6 +242,7 @@ struct mgba_core {
     struct recorded_arrival {
         uint16_t pc, af, bc, de, hl, sp;
         uint16_t stack[2];          /* the two words on the top of the stack */
+        uint32_t address;           /* the Advance's instruction, which a 16-bit pc cannot hold */
         uint64_t cycle;             /* the console's clock as the instruction was reached (Core#global_time) */
     } arrival_records[ARRIVAL_RECORDS_MAX];
     /* The clock at each Game Boy timer interrupt raised, in order — see Core#watch_raises. */
@@ -255,6 +257,13 @@ struct mgba_core {
     int raise_record_count;
     int raise_record_dropped;
     uint64_t raise_records[ARRIVAL_RECORDS_MAX];
+    /* The Advance's: every interrupt its hardware raised, with the clock it was raised at, in order — see
+     * Core#watch_raises. recording_raises and raise_record_dropped are shared with the Game Boy's. */
+    int advance_raise_count;
+    struct recorded_raise {
+        int kind;                   /* a raise_kind */
+        uint64_t cycle;             /* the console's clock the hardware raised it at */
+    } advance_raise_records[RAISES_MAX];
     /* Every write the game makes to the display — see Core#watch_display. NULL until asked
      * for, since it puts a shim in front of the renderer that costs a call per write. */
     struct display_recorder *display;
@@ -324,6 +333,12 @@ static GEMBA_PER_THREAD struct mgba_core *s_watching_core = NULL;
 
 static void
 install_core_callbacks(struct mgba_core *mc);
+static void
+advance_watch_raises(struct mgba_core *mc);
+static void
+advance_stop_watching_raises(struct mgba_core *mc);
+static VALUE
+advance_take_raises(struct mgba_core *mc);
 static void
 install_raise_recorder(struct mgba_core *mc);
 static void
@@ -2558,12 +2573,21 @@ mgba_core_bios_loaded_p(VALUE self)
  * Core#take_arrivals. The stack is read the way the processor would read it, without going
  * through the debugger, so the reading is not itself something watched. */
 static uint64_t core_global_time(struct mgba_core *mc);
+static inline uint32_t executing_pc(struct ARMCore *cpu);
 
 static void
 record_arrival(struct mgba_core *mc)
 {
     if (mc->arrival_record_count >= ARRIVAL_RECORDS_MAX) {
         mc->arrival_record_dropped++;
+        return;
+    }
+    if (mc->core->platform(mc->core) == mPLATFORM_GBA) {
+        /* The Advance's processor is asked in the same place the debugger asks it, between two steps:
+         * the instruction about to run, and the clock before it does. */
+        struct recorded_arrival *advance = &mc->arrival_records[mc->arrival_record_count++];
+        advance->address = executing_pc(((struct GBA *)mc->core->board)->cpu);
+        advance->cycle = core_global_time(mc);
         return;
     }
     struct SM83Core *cpu = ((struct GB *)mc->core->board)->cpu;
@@ -2703,9 +2727,6 @@ static VALUE
 mgba_core_record_arrivals(VALUE self, VALUE rb_addresses)
 {
     struct mgba_core *mc = get_mgba_core(self);
-    if (mc->core->platform(mc->core) != mPLATFORM_GB)
-        rb_raise(rb_eRuntimeError, "record_arrivals is Game Boy-only");
-
     Check_Type(rb_addresses, T_ARRAY);
     attach_debugger(mc);
     s_watching_core = mc;
@@ -2717,7 +2738,7 @@ mgba_core_record_arrivals(VALUE self, VALUE rb_addresses)
         bp.type      = BREAKPOINT_HARDWARE;
         bp.condition = NULL;
         if (mc->debugger->platform->setBreakpoint(mc->debugger->platform, &bp) < 0) {
-            rb_raise(rb_eRuntimeError, "could not record arrivals at 0x%04X", (unsigned)bp.address);
+            rb_raise(rb_eRuntimeError, "could not record arrivals at 0x%08X", (unsigned)bp.address);
         }
     }
     mc->recording_arrivals = 1;
@@ -2733,9 +2754,17 @@ mgba_core_take_arrivals(VALUE self)
 {
     struct mgba_core *mc = get_mgba_core(self);
     VALUE out = rb_ary_new_capa(mc->arrival_record_count);
+    int advance = mc->core->platform(mc->core) == mPLATFORM_GBA;
 
     for (int i = 0; i < mc->arrival_record_count; i++) {
         const struct recorded_arrival *a = &mc->arrival_records[i];
+        if (advance) {
+            VALUE pair = rb_ary_new_capa(2);
+            rb_ary_push(pair, UINT2NUM(a->address));
+            rb_ary_push(pair, ULL2NUM(a->cycle));
+            rb_ary_push(out, pair);
+            continue;
+        }
         VALUE entry = rb_ary_new_capa(9);
         rb_ary_push(entry, UINT2NUM(a->pc));
         rb_ary_push(entry, UINT2NUM(a->af));
@@ -2776,7 +2805,7 @@ timer_irq_recorded(struct mTiming *timing, void *context, uint32_t cyclesLate)
 static void
 install_raise_recorder(struct mgba_core *mc)
 {
-    if (!mc->recording_raises || !mc->core) return;
+    if (!mc->recording_raises || !mc->core || mc->core->platform(mc->core) != mPLATFORM_GB) return;
 
     struct GB *gb = (struct GB *)mc->core->board;
     if (gb->timer.irq.callback == timer_irq_recorded) return;
@@ -2793,7 +2822,7 @@ install_raise_recorder(struct mgba_core *mc)
 static void
 remove_raise_recorder(struct mgba_core *mc)
 {
-    if (!mc->recording_raises || !mc->core || mc->destroyed) return;
+    if (!mc->recording_raises || !mc->core || mc->destroyed || mc->core->platform(mc->core) != mPLATFORM_GB) return;
 
     struct GB *gb = (struct GB *)mc->core->board;
     if (gb->timer.irq.callback != timer_irq_recorded) return;
@@ -2815,20 +2844,35 @@ static VALUE
 mgba_core_watch_raises(VALUE self)
 {
     struct mgba_core *mc = get_mgba_core(self);
-    if (mc->core->platform(mc->core) != mPLATFORM_GB)
-        rb_raise(rb_eRuntimeError, "watch_raises is Game Boy-only");
-
+    if (mc->core->platform(mc->core) == mPLATFORM_GBA) {
+        advance_watch_raises(mc);
+        return self;
+    }
     mc->recording_raises = 1;
     install_raise_recorder(mc);
     return self;
 }
 
-/* Core#take_raises — the clock at each timer interrupt raised since the last time this was asked,
+/* Core#stop_watching_raises — stop recording them, and on the Game Boy put the timer's own callback back. */
+static VALUE
+mgba_core_stop_watching_raises(VALUE self)
+{
+    struct mgba_core *mc = get_mgba_core(self);
+    if (mc->core->platform(mc->core) == mPLATFORM_GBA)
+        advance_stop_watching_raises(mc);
+    else
+        remove_raise_recorder(mc);
+    return self;
+}
+
+/* Core#take_raises — on the Game Boy, the clock at each timer interrupt raised since the last time this was asked,
  * oldest first, and the record starts again. */
 static VALUE
 mgba_core_take_raises(VALUE self)
 {
     struct mgba_core *mc = get_mgba_core(self);
+    if (mc->core->platform(mc->core) == mPLATFORM_GBA)
+        return advance_take_raises(mc);
     VALUE out = rb_ary_new_capa(mc->raise_record_count);
 
     for (int i = 0; i < mc->raise_record_count; i++)
@@ -4992,6 +5036,99 @@ typedef void (*timing_callback)(struct mTiming *, void *, uint32_t);
 static timing_callback s_feed_timer_callback[4];
 static timing_callback s_feed_dma_callback;
 
+/* ---------------------------------------------------------- */
+/* THE INTERRUPTS THE HARDWARE RAISES — Core#watch_raises      */
+/*                                                             */
+/* A program's interrupt handler is entered some time after the */
+/* hardware raised the interrupt, since the processor finishes  */
+/* the instruction it is on, and holds the others off while it  */
+/* runs one. A check of when a handler ran has to be held to    */
+/* when the interrupt was raised, which nothing the program     */
+/* says can tell: the console's clock does, at the event that   */
+/* raises it. Each such event is one the emulator keeps a       */
+/* function for, so they are wrapped as a sound feed's are.     */
+/* Nothing is added to the cartridge.                           */
+/*                                                              */
+/* A timer's interrupt is raised as the timer's count runs out, */
+/* when it was set to raise one (GBATEK, "GBA Timers"). The     */
+/* screen's two are raised as the display begins a line: the    */
+/* vertical blank as line 160 begins, and the line match as the */
+/* line named in DISPSTAT's top byte does (GBATEK, "LCD I/O     */
+/* Interrupts and Status"), each when its enable bit is set.     */
+/* The screen has one event that runs its two phases of a line  */
+/* turn about, and the function it runs next is set by the one  */
+/* before, so its wrapper puts itself back after each call.     */
+/* ---------------------------------------------------------- */
+
+enum raise_kind { RAISE_TIMER0, RAISE_TIMER1, RAISE_TIMER2, RAISE_TIMER3, RAISE_VBLANK, RAISE_VCOUNT };
+
+static const char *const RAISE_NAMES[] = { "timer0", "timer1", "timer2", "timer3", "vblank", "vcount" };
+
+/* Note an interrupt raised +late+ cycles before the clock now. A record that fills counts what it
+ * could not keep. */
+static void
+raise_note(struct mgba_core *mc, int kind, uint32_t late)
+{
+    if (mc->advance_raise_count >= RAISES_MAX) {
+        mc->raise_record_dropped++;
+        return;
+    }
+    struct recorded_raise *slot = &mc->advance_raise_records[mc->advance_raise_count++];
+    slot->kind = kind;
+    slot->cycle = core_global_time(mc) - late;
+}
+
+/* The two functions the screen's event runs, which are the same functions for every cartridge: the
+ * one that begins a line's drawing (0) and the one that begins its blanking (1). Each is learned
+ * the first time it is seen, since the emulator does not export them. */
+static timing_callback s_video_callback[2];
+static void raise_video_event(struct mTiming *timing, void *context, uint32_t late);
+
+/* Which of the screen's two functions is the one its event runs next: the one that begins the
+ * drawing when the line's blanking has begun (DISPSTAT's bit 1), and the other when not. */
+static int
+raise_video_next(struct GBA *gba)
+{
+    return (gba->memory.io[REG_DISPSTAT >> 1] & 2) ? 0 : 1;
+}
+
+static void
+raise_video_event(struct mTiming *timing, void *context, uint32_t late)
+{
+    struct GBAVideo *video = context;
+    struct GBA *gba = video->p;
+    int which = raise_video_next(gba);
+    int line_before = video->vcount;
+    s_video_callback[which](timing, context, late);
+    /* What it set the event to run next is the other function. */
+    if (video->event.callback != raise_video_event)
+        s_video_callback[!which] = video->event.callback;
+    video->event.callback = raise_video_event;
+
+    struct mgba_core *mc = s_logging_core;
+    if (!mc || !mc->recording_raises || video->vcount == line_before)
+        return;
+    uint16_t dispstat = gba->memory.io[REG_DISPSTAT >> 1];
+    if (video->vcount == 160 && (dispstat & 0x08))
+        raise_note(mc, RAISE_VBLANK, late);
+    if ((dispstat & 0x24) == 0x24)
+        raise_note(mc, RAISE_VCOUNT, late);
+}
+
+/* Put the screen's wrapper in place of what its event runs next, or what it ran back. */
+static void
+raise_wrap_video(struct GBA *gba, int wrap)
+{
+    struct mTimingEvent *event = &gba->video.event;
+    int which = raise_video_next(gba);
+    if (wrap && event->callback != raise_video_event) {
+        s_video_callback[which] = event->callback;
+        event->callback = raise_video_event;
+    } else if (!wrap && event->callback == raise_video_event) {
+        event->callback = s_video_callback[which];
+    }
+}
+
 /* Run one of the emulator's event functions, noting what it did to the queue when the core this
  * thread is running is recording a feed (see s_logging_core). +timer+ is which timer the event is,
  * or -1 for the copy engine. */
@@ -4999,6 +5136,14 @@ static void
 feed_run_event_recorded(timing_callback original, int timer, struct mTiming *timing, void *context, uint32_t late)
 {
     struct mgba_core *mc = s_logging_core;
+    if (mc && mc->recording_raises && timer >= 0) {
+        /* A timer that ran out raises its interrupt there and then, if it was set to
+         * (GBATimerUpdate): the moment the event was due, which is the clock now less how late the
+         * emulator was to it. */
+        struct GBA *advance = (struct GBA *)mc->core->board;
+        if (GBATimerFlagsIsDoIrq(advance->timers[timer].flags))
+            raise_note(mc, RAISE_TIMER0 + timer, late);
+    }
     if (!mc || !mc->feed_log.recording) {
         original(timing, context, late);
         return;
@@ -5044,6 +5189,48 @@ feed_wrap_events(struct GBA *gba, int wrap)
     }
 }
 
+/* The wrappers are in while a feed or the interrupts' raises are being recorded, and out otherwise. */
+static void
+wrap_events_as_needed(struct mgba_core *mc)
+{
+    struct GBA *gba = (struct GBA *)mc->core->board;
+    feed_wrap_events(gba, mc->feed_log.recording || mc->recording_raises);
+    raise_wrap_video(gba, mc->recording_raises);
+}
+
+/* The Advance's part of Core#watch_raises: note each interrupt the hardware raises from now on, over
+ * the frames Core#run_frame runs, until Core#stop_watching_raises — the timers' (when they were set to
+ * raise one) and the screen's vertical blank and line match (when they were). */
+static void
+advance_watch_raises(struct mgba_core *mc)
+{
+    mc->recording_raises = 1;
+    wrap_events_as_needed(mc);
+}
+
+static void
+advance_stop_watching_raises(struct mgba_core *mc)
+{
+    mc->recording_raises = 0;
+    wrap_events_as_needed(mc);
+}
+
+/* The Advance's part of Core#take_raises: each interrupt as [kind, the console's clock it was raised
+ * at], kind being :timer0 to :timer3, :vblank or :vcount. */
+static VALUE
+advance_take_raises(struct mgba_core *mc)
+{
+    VALUE out = rb_ary_new_capa(mc->advance_raise_count);
+    for (int i = 0; i < mc->advance_raise_count; i++) {
+        VALUE entry = rb_ary_new_capa(2);
+        rb_ary_push(entry, ID2SYM(rb_intern(RAISE_NAMES[mc->advance_raise_records[i].kind])));
+        rb_ary_push(entry, ULL2NUM(mc->advance_raise_records[i].cycle));
+        rb_ary_push(out, entry);
+    }
+    mc->advance_raise_count = 0;
+    return out;
+}
+
 /* Core#sound_feed_start — record what recorded-sound channel A is fed and plays, from now until
  * Core#sound_feed_finish, over the frames Core#run_frame runs between. It carries on from the last
  * feed only when nothing has run since that one stopped; otherwise the queue's words are of
@@ -5061,7 +5248,7 @@ mgba_core_sound_feed_start(VALUE self)
     mc->feed_log.count = 0;
     mc->feed_log.cut_short = 0;
     mc->feed_log.recording = 1;
-    feed_wrap_events(gba, 1);
+    wrap_events_as_needed(mc);
     return Qnil;
 }
 
@@ -5078,8 +5265,8 @@ mgba_core_sound_feed_finish(VALUE self)
 {
     struct mgba_core *mc = get_mgba_core(self);
     struct GBA *gba = (struct GBA *)mc->core->board;
-    feed_wrap_events(gba, 0);
     mc->feed_log.recording = 0;
+    wrap_events_as_needed(mc);
     mc->feed_queue.stopped_at = mTimingGlobalTime(&gba->timing);
 
     VALUE played = rb_ary_new();
@@ -5616,6 +5803,7 @@ Init_ruby_gba_emulator_ext(void)
     rb_define_method(cCore, "watch_raises",    mgba_core_watch_raises, 0);
     rb_define_method(cCore, "take_raises",     mgba_core_take_raises, 0);
     rb_define_method(cCore, "raises_missed",   mgba_core_raises_missed, 0);
+    rb_define_method(cCore, "stop_watching_raises", mgba_core_stop_watching_raises, 0);
     rb_define_method(cCore, "take_changes",   mgba_core_take_changes, 0);
     rb_define_method(cCore, "changes_missed", mgba_core_changes_missed, 0);
     rb_define_method(cCore, "crashed?",    mgba_core_crashed_p, 0);

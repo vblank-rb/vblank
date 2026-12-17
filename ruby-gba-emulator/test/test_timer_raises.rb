@@ -130,9 +130,14 @@ class TestTimerRaises < Minitest::Test
     end
   end
 
-  def test_an_advance_cartridge_has_no_timer_raises_to_watch
+  # The Advance's hardware raises its own interrupts, read the same way (test_advance_raises.rb), each as
+  # its kind and the clock.
+  def test_an_advance_cartridge_answers_raises_with_each_interrupts_kind
     core = RubyGBAEmulator::Core.new(red_rom)
-    assert_raises(RuntimeError) { core.watch_raises }
+    core.watch_raises
+    3.times { core.run_frame }
+
+    assert_includes core.take_raises.map(&:first), :vblank
   ensure
     core&.destroy
   end
