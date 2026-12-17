@@ -242,6 +242,62 @@ class TestGBCCheckedRunWakeMoments < Minitest::Test
     assert_operator 900, :>, late.call_limits.first.last
   end
 
+  # What the interpreter's wakes of +frames+ frames say the cartridge's arrivals would be if each of
+  # its blanks played its wake at once and returned: a blank every frame, its wake making the
+  # entries the interpreter's wake did, and each call at +calls+ (the moments of the
+  # interpreter's entries between two blanks), with the routine making its entries at once.
+  private def arrivals_like(interpreted, frames, calls = [])
+    timed = interpreted.timed_audio.select(&:wake)
+    arrivals = (1..frames).flat_map do |frame|
+      moment = frame * FRAME
+      made = timed.select { |t| t.moment == moment }.map { Arrival.new(:made, moment + 1_000) }
+      [Arrival.new(:blank, moment), Arrival.new(:wake, moment + 500), *made, Arrival.new(:interrupt_done, moment + 3_000)]
+    end
+    calls.each { |moment| arrivals.push(Arrival.new(:call_now, moment), Arrival.new(:made, moment + 100)) }
+    BlankWakeOrder.new(arrivals.sort_by(&:cycle))
+  end
+
+  # The comparison with the interpreter's own timed entries, as the checked run makes it: each
+  # wake's first entry may come until the code after its return, and a call's until the code
+  # after its routine (or the next blank).
+  private def compared(interpreted, order, frames, &after)
+    limits = order.call_limits.to_h { |from, limit| [from, limit - from] }
+    latest = lambda do |moment|
+      limits.fetch(moment) do
+        wake = order.wakes.compact.find { |w| order.blank_cycle(w.blank) == moment }
+        order.wake_end_cycle(wake) - moment
+      end
+    end
+    # The game's own entries (a wake of nil) are made where the game made them, and taken off first.
+    made = interpreted.timed_audio.map { |t| MadeEntry.new(entry: t.entry, moment: t.moment + (t.wake ? after.call(t) : 0)) }
+    GBC::CheckedRun.wake_moments_difference(interpreted.timed_audio, made, latest: latest, ran_to: frames * FRAME)
+  end
+
+  # A recording brought round a frame late, as a build that counted laps a blank behind would, in a
+  # game with no song: the lap's entry comes after the code that follows its blank's wake.
+  def test_a_recording_lap_a_frame_late_in_a_game_with_no_song_is_late
+    interpreted = VBlank::IR::Backends::Reference.new.frames_each_pass { 2 }.run(two_frame_pass_recording_program(with_song: false), frames: 60)
+    order = arrivals_like(interpreted, 120)
+
+    assert_operator interpreted.timed_audio.count { |t| t.wake && t.entry == [:sample, :loop] }, :>, 2
+    assert_nil compared(interpreted, order, 120) { 1_000 }
+    assert_match(/first entry/, compared(interpreted, order, 120) { FRAME })
+  end
+
+  # A `this_frame: true` song made a blank after its call, as one put on the request list for the
+  # next wake would be: its first frame comes after the call's routine and the next blank.
+  def test_a_this_frame_song_a_blank_late_is_late
+    program = late_call_song_program
+    call = notes_by_moment(program, nil).first
+    called_at = ((call / FRAME) + Rational(7, 5)) * FRAME
+    interpreted = VBlank::IR::Backends::Reference.new.frames_each_pass { 2 }.move_sound_calls([(call / FRAME) + Rational(7, 5)]).run(program, frames: 12)
+    order = arrivals_like(interpreted, 24, [called_at])
+    plays_at_call = ->(t) { t.moment == called_at }
+
+    assert_nil compared(interpreted, order, 24) { |t| plays_at_call.(t) ? 50 : 1_000 }
+    assert_match(/first entry/, compared(interpreted, order, 24) { |t| plays_at_call.(t) ? FRAME : 1_000 })
+  end
+
   # A song named `this_frame: true` at the end of a pass that takes two frames is called after the
   # blank in the middle of it, and the cartridge plays its first frame there. The interpreter is
   # told where the call was made (Reference#move_sound_calls), so the blank in the middle does not
