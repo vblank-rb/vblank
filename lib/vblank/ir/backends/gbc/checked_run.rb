@@ -62,6 +62,21 @@ module VBlank
           MOST_DOTS_AFTER_BLANK_WAKE = 26 * 456
           MOST_DOTS_AFTER_TIMER_WAKE = 28 * 456
 
+          # A timer wake decides every effect asked for at it before it makes any entry: the
+          # first entry is the effect of highest rank among them, so each decided effect takes
+          # its place in that order first (Runtime::EffectTable#emit_decide, #emit_wake), and the
+          # cap's walks go over them all (Runtime::EffectsAtOnce). That costs about the same for
+          # each effect, so a wake that decides several is allowed this much more for each one
+          # after the first.
+          #
+          # Measured in mGBA over test_gbc_effects_at_once.rb's game, as the processor's clock at
+          # the first entry less the interpreter's wake, for 1, 2, 5 and 10 effects asked in one
+          # pass: a straight line, the same with room for two effects and for ten, whose slope
+          # the constant rounds up (the figures are in the commit that added it).
+          # test_gbc_checked_run_wake_moments.rb holds that a wake that decided ten effects and
+          # ran a whole wake late still fails.
+          MOST_DOTS_AFTER_TIMER_WAKE_PER_EFFECT_DECIDED = 1_600
+
           # Each entry the interpreter's wakes made, held to the moment its wake has
           # (RunComparison#wake_moments_difference), with the cartridge's clock put on the
           # interpreter's by its vertical blanks: the n-th blank's interrupt is the interpreter's
@@ -83,9 +98,25 @@ module VBlank
               RunComparison::MadeEntry.new(entry: entry, moment: frames.(cycles) * @interpreter_frame)
             end
             clock = @interpreter_timed_sounds.filter_map(&:wake).first&.clock
-            latest = (clock == :timer ? MOST_DOTS_AFTER_TIMER_WAKE : MOST_DOTS_AFTER_BLANK_WAKE) * Rational(@interpreter_frame, Console::COLOR.cycles_a_frame)
+            dots = Rational(@interpreter_frame, Console::COLOR.cycles_a_frame)
+            if clock == :timer
+              decided = sound_asks_decided.map { |cycles| frames.(cycles) * @interpreter_frame }
+              latest = ->(moment) { latest_after_timer_wake(moment, decided, dots) }
+              ran_to = (frames.(blanks.last) * @interpreter_frame) - (MOST_DOTS_AFTER_TIMER_WAKE * dots)
+            else
+              latest = MOST_DOTS_AFTER_BLANK_WAKE * dots
+              ran_to = (frames.(blanks.last) * @interpreter_frame) - latest
+            end
             self.class.wake_moments_difference(@interpreter_timed_sounds.reject { |timed| timed.entry.first == :sample }, made,
-                                               latest: latest, ran_to: (frames.(blanks.last) * @interpreter_frame) - latest)
+                                               latest: latest, ran_to: ran_to)
+          end
+
+          # How long after a timer wake at +moment+ its first entry may come, given +decided+, the
+          # moments the cartridge decided an effect asked for: the wake's are those from its moment
+          # to a frame on.
+          def latest_after_timer_wake(moment, decided, dots)
+            asked = decided.count { |at| at >= moment && at < moment + @interpreter_frame }
+            (MOST_DOTS_AFTER_TIMER_WAKE + ([asked - 1, 0].max * MOST_DOTS_AFTER_TIMER_WAKE_PER_EFFECT_DECIDED)) * dots
           end
 
           # A moment of the cartridge's clock, in the processor's cycles, in frames of the

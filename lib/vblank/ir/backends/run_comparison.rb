@@ -209,10 +209,14 @@ module VBlank
         # An entry is taken to be the first one the cartridge made that is not yet taken for an
         # earlier wake, so a game that makes the same entry at every wake is told the way the
         # interpreter tells it.
+        #
+        # +latest+ is a number, or a callable given a wake's moment and answering that wake's
+        # bound, for a console whose wake does work in proportion to what it was asked for.
         def wake_moments_difference(want, made, latest:, ran_to:)
           free = made.sort_by(&:moment)
           wakes = want.select(&:wake).take_while { |timed| timed.moment <= ran_to }.group_by(&:wake)
           wakes.each do |wake, entries|
+            bound = latest.respond_to?(:call) ? latest.call(entries.first.moment) : latest
             where = "wake #{wake.number} (#{wake.clock}) at #{entries.first.moment.to_f.round} of the console's clock"
             lates = entries.map do |timed|
               at = free.index { |held| held.entry == timed.entry }
@@ -221,9 +225,9 @@ module VBlank
               free.delete_at(at).moment - timed.moment
             end
             return "#{where}: the cartridge made #{entries[lates.index(&:negative?)].entry.inspect} #{-lates.min.to_f.round} before it" if lates.min.negative?
-            next if lates.min <= latest
+            next if lates.min <= bound
 
-            return "#{where}: the cartridge made its first entry #{lates.min.to_f.round} after it, where only up to #{latest} " \
+            return "#{where}: the cartridge made its first entry #{lates.min.to_f.round} after it, where only up to #{bound} " \
                    "after is the console's own latency"
           end
           nil

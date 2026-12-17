@@ -51,6 +51,19 @@ class TestGBCCheckedRunWakeMoments < Minitest::Test
     assert_match(/first entry/, difference(made_by { period }))
   end
 
+  # A wake that decided ten effects asked for in one pass is allowed more for each one after the
+  # first (CheckedRun::MOST_DOTS_AFTER_TIMER_WAKE_PER_EFFECT_DECIDED), and no more than that.
+  def test_a_wake_that_decided_ten_effects_is_allowed_for_ten_but_not_a_wake_late
+    per_effect = GBC::CheckedRun::MOST_DOTS_AFTER_TIMER_WAKE_PER_EFFECT_DECIDED
+    ten = ->(_moment) { LATEST + (9 * per_effect) }
+    period = interpreter.sound_timeline.wake_period
+    check = ->(after) { GBC::CheckedRun.wake_moments_difference(interpreter.timed_audio, made_by { after }, latest: ten, ran_to: FRAMES * FRAME) }
+
+    assert_nil check.(18_063)
+    assert_match(/first entry/, check.(period))
+    assert_match(/first entry/, GBC::CheckedRun.wake_moments_difference(interpreter.timed_audio, made_by { 18_063 }, latest: LATEST, ran_to: FRAMES * FRAME))
+  end
+
   def test_an_entry_before_its_wake_is_early
     assert_match(/before it/, difference(made_by { -1 }))
   end

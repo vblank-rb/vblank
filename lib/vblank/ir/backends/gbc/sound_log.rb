@@ -53,7 +53,7 @@ module VBlank
           SWELLS_ON = Runtime::Music::SWELL_VOICES.to_h { |voice| ["rt_swell_struck_swelling_#{voice}", voice] }.freeze
 
           ROUTINES = (%w[rt_sound_writes rt_music_note rt_music_note_voice rt_music_quiet rt_music_from_the_top
-                         rt_wait_vblank_buttons rt_sfx_note rt_clip_came_round rt_music_play_now rt_sfx_now] + RELEVELS.keys + WOBBLE_TURNS.keys + SHAPE_CHANGES.keys +
+                         rt_wait_vblank_buttons rt_sfx_note rt_clip_came_round rt_music_play_now rt_sfx_now rt_sfx_ask_apply] + RELEVELS.keys + WOBBLE_TURNS.keys + SHAPE_CHANGES.keys +
                       SWELLS_HELD.keys + SWELLS_ON.keys).freeze
 
           # Where the processor goes for each interrupt (#record_new_arrival!).
@@ -109,6 +109,7 @@ module VBlank
             @playing = false
             @music_cycles = [] # the same for @music
             @call_cycles = [] # the console's clock as the game made each call to start a song or effect this frame
+            @ask_cycles = [] # the console's clock as a wake decided each effect asked for
             @blank_cycles = [] # the console's clock as each vertical blank's interrupt was taken
             @passes = [] # how many entries the log held as each pass's wait ended
           end
@@ -125,6 +126,10 @@ module VBlank
           # The console's clock as the game called rt_music_play_now or an effect's rt_sfx_now, one
           # for each `this_frame: true` it wrote, in the order it reached them.
           attr_reader :call_cycles
+
+          # The console's clock as a wake decided an effect asked for (rt_sfx_ask_apply), one for
+          # each effect, in the order decided.
+          attr_reader :ask_cycles
 
           # The console's clock as the processor took each vertical blank's interrupt, oldest first:
           # the cartridge's own blanks, which place its clock on the interpreter's axis.
@@ -161,6 +166,7 @@ module VBlank
                 @playing = false
               when "rt_music_from_the_top" then @playing = true
               when "rt_music_play_now", "rt_sfx_now" then @call_cycles << cycle
+              when "rt_sfx_ask_apply" then @ask_cycles << cycle
               when "rt_wait_vblank_buttons"
                 @entries.concat(@music)
                 @entry_cycles.concat(@music_cycles)
