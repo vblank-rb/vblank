@@ -10,7 +10,9 @@ module VBlank
         # Nothing is added to the cartridge to say so: a checked cartridge is the same bytes as the
         # shipped one. The emulator records the processor each time it is about to run the first
         # instruction of one of these labels (RubyGenesisEmulator::Core#watch_arrivals), and the
-        # labels are kept in the cartridge's own code (Places#code) at no cost in bytes.
+        # labels are kept in the cartridge's own code (Places#code), at no cost in bytes but one:
+        # line interrupt's way out where it leaves a wake to the wait is a jump to the interrupt's
+        # end, so that way has an instruction of its own to be told from the others.
         class SoundClock
           # One place the processor reached, by its kind (KINDS) and the console's clock, in the
           # core's own count (seven to a cycle of the 68000, a line of the picture is 3420), running
@@ -23,6 +25,11 @@ module VBlank
             "rt_wakes_begin" => :clock_starts, # the first pass is shown and the wakes' clock starts
             "rt_music_wake" => :wake, # one wake of the player begins
             "rt_music_wake_done" => :wake_returns, # that wake is about to return
+            "rt_wakes_line_read" => :tick, # the line interrupt has read the beam's line
+            "rt_wakes_line_reread" => :tick_again, # the same, after a wake it served
+            "rt_wakes_line_defers" => :tick_defers, # the line interrupt leaves what is due to the wait
+            "rt_wakes_boundary_defers" => :blank_defers, # the vertical interrupt leaves what is due to the wait
+            "rt_wakes_pass_ends" => :wait_serves, # the wait plays the wakes the interrupts left it
             "rt_wait_vblank" => :wait_begins, # the game's pass reaches its wait
             "rt_wait_vblank_over" => :wait_over, # the wait is over and the game's next pass begins
             "rt_sound_log_held" => :entry # an entry is put in the sound log
@@ -40,8 +47,15 @@ module VBlank
           # The addresses the emulator is told to watch.
           def addresses = @kinds.keys
 
-          # Reads +records+ (Core#take_arrivals: [address, clock] each), oldest first.
-          def read(records)
+          # Reads what Core#take_arrivals gave: how many arrivals were dropped, and +records+
+          # ([address, clock] each), oldest first. An order of arrivals with some lost proves
+          # nothing, so a drop stops the run.
+          def read(dropped, records)
+            if dropped.positive?
+              raise RunComparison::CannotAnswer, "the emulator kept no more than a million arrivals of the sound routines and dropped " \
+                                  "#{dropped}; play fewer frames to check the order of the wakes"
+            end
+
             records.each { |address, clock| @arrivals << Arrival.new(@kinds.fetch(address), clock) }
             self
           end

@@ -292,6 +292,9 @@ module VBlank
               asm.label("rt_wakes_boundary")
               asm.tst(:w, at.call(ENDING))
               asm.branch(:eq, "rt_wakes_boundary_now")
+              # Where the blank leaves its wakes to the wait: only reached that way, and no bytes
+              # (SoundClock reads when the processor gets here).
+              asm.label("rt_wakes_boundary_defers")
               asm.addq(:w, 1, at.call(PENDING))
               asm.move(:w, asm.imm(NEVER), at.call(NEXT_LINE))
               asm.rts
@@ -373,6 +376,9 @@ module VBlank
               asm.move(:l, asm.d(0), asm.pre(M68000::SP))
               asm.moveq(0, asm.d(0))
               asm.move(:b, asm.abs_l(Console::GenesisHardware::VDP_COUNTER), asm.d(0))
+              # Where the beam's line has been read, for every tick (SoundClock reads when the
+              # processor gets here). A label costs no bytes.
+              asm.label("rt_wakes_line_read")
               asm.cmp(:w, at.call(NEXT_LINE), asm.d(0))
               asm.branch(:cc, "rt_wakes_line_due")
               asm.move(:l, asm.post(M68000::SP), asm.d(0))
@@ -384,6 +390,8 @@ module VBlank
               asm.label("rt_wakes_line_next")
               asm.moveq(0, asm.d(0))
               asm.move(:b, asm.abs_l(Console::GenesisHardware::VDP_COUNTER), asm.d(0))
+              # The same look again, after the first wake and each after it.
+              asm.label("rt_wakes_line_reread")
               asm.cmp(:w, asm.imm(BLANK_COUNTER), asm.d(0))
               asm.branch(:cc, "rt_wakes_line_done")
               asm.cmp(:w, at.call(NEXT_LINE), asm.d(0))
@@ -391,7 +399,10 @@ module VBlank
               asm.tst(:w, at.call(ENDING))
               asm.branch(:eq, "rt_wakes_line_serve")
               asm.cmp(:w, asm.imm(DRAWN_LINES - BLANK_MARGIN_LINES), asm.d(0))
-              asm.branch(:cc, "rt_wakes_line_done")
+              asm.branch(:cs, "rt_wakes_line_serve")
+              # Where the tick leaves the wake to the wait: only reached that way (SoundClock).
+              asm.label("rt_wakes_line_defers")
+              asm.bra("rt_wakes_line_done")
               asm.label("rt_wakes_line_serve")
               asm.jsr(asm.abs_l("rt_music_wake"))
               asm.add(:l, asm.imm(wake_units(plan)), at.call(NEXT))

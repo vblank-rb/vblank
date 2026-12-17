@@ -38,12 +38,12 @@ module VBlank
           # (RunComparison#wake_moments_difference), with the cartridge's clock put on the
           # interpreter's by the blank its wakes' clock started at (SoundClock#counted_arrivals).
           #
-          # A wake is held to the order the cartridge's routines were reached in (WakeOrder):
-          # entered where its moment says (by the line interrupt, the blank's interrupt, or the wait
-          # for a wake that fell while the game was waiting) and never after the game's next pass
-          # has begun. Every entry of it is made before it returns, between its arrival and the
-          # arrival at its return, and none before its moment. The interpreter's wake number is the
-          # cartridge's n-th arrival at the wake.
+          # Every wake the interpreter played is held to the order the cartridge's routines were
+          # reached in (WakeOrder), whether it made an entry or not: entered by the first tick of
+          # the line interrupt or the blank after its moment, or, where that one left it to the
+          # wait, by the wait. Every entry of it is made before it returns, between its arrival and
+          # the arrival at its return, and none before its moment. The interpreter's wake number is
+          # the cartridge's n-th arrival at the wake.
           def wake_moments_difference
             clock = sound_clock
             blanks = clock&.blank_cycles
@@ -52,11 +52,16 @@ module VBlank
             # The console's clock and the interpreter's are the same count, so the blank the wakes'
             # clock started at is the interpreter's blank 1 and nothing is fitted.
             on_axis = ->(cycles) { @interpreter_frame + cycles - blanks.first }
-            order = WakeOrder.new(clock.counted_arrivals)
+            order = WakeOrder.new(clock.counted_arrivals, frame: @interpreter_frame, cycles_a_line: Console::GENESIS.cycles_a_line)
             numbers = @interpreter_timed_sounds.select(&:wake).to_h { |timed| [timed.moment, timed.wake.number] }
             ran_to = on_axis.(blanks.last) - @interpreter_frame
-            out_of_order = order.wake_order_difference(numbers.invert.select { |_, moment| moment <= ran_to },
-                                                       frame: @interpreter_frame, cycles_a_line: Console::GENESIS.cycles_a_line)
+            # Every wake the interpreter played, with an entry in the log or none: a wake that
+            # logged nothing is still entered and returned, in its place.
+            timeline = @interpreter_timeline
+            moments = (1..timeline.wakes_before(ran_to)).to_h do |number|
+              [number, order.on_console_clock(timeline.timer_wake(number), interpreter_frame: @interpreter_frame)]
+            end
+            out_of_order = order.wake_order_difference(moments)
             return out_of_order if out_of_order
 
             made = sound_entries_made.map do |entry, cycles|

@@ -352,7 +352,7 @@ module VBlank
             @frames_played += 1
             decide_buttons unless @frames_played == 1
             @core.run_frame
-            @sound_clock&.read(@core.take_arrivals.last)
+            @sound_clock&.read(*@core.take_arrivals)
             sound = @core.take_audio
             @loudest_each_frame << (sound.map(&:abs).max || 0)
             @sound_made.concat(sound) if @keep_sound
