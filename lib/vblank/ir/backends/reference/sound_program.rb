@@ -180,12 +180,17 @@ module VBlank
           #
           # Where the call has a moment (#move_calls) after a blank the pass spans, it is played at
           # that moment, and the wakes of the blanks before it do not hear it (#run_calls_before).
-          def play_here(frame, moved = @call_moves.shift, &block)
+          #
+          # With +with_requests: false+ the call takes up no request: it only runs its block at its
+          # moment, and the requests the pass has sent wait for the blank that ends it. That is a
+          # recording's play or stop, which a cartridge does at the call and never through the
+          # request list.
+          def play_here(frame, moved = @call_moves.shift, with_requests: true, &block)
             @own.concat(@log.take_untimed)
             moment = moved ? [@timeline.blank(moved), @timeline.blank(frame)].max : @timeline.blank(frame)
-            plain = @plain.dup
-            @plain.clear
-            call = HereCall.new(frame: frame, moment: moment, plain: plain, stamped: @requests.dup, block: block)
+            plain = with_requests ? @plain.dup : []
+            @plain.clear if with_requests
+            call = HereCall.new(frame: frame, moment: moment, plain: plain, stamped: with_requests ? @requests.dup : [], block: block)
             if moment < @timeline.blank(frame + 1)
               run_call(call)
             else

@@ -189,7 +189,21 @@ class TestGBCCheckedRunWakeMoments < Minitest::Test
     assert_operator run.sound_entries_made.count { |entry, _| entry == [:sample, :loop] }, :>, 2
   end
 
-  private def two_frame_pass_recording_program(with_song: true, play_after_work: false)
+  # A song named, then a recording played, in the same two-frame pass. The cartridge's
+  # rt_clip_play touches only the recording; the song waits on the request list for the blank that
+  # ends the pass. So the interpreter, told when the recording started, does not play the song
+  # then: its notes come where they come with no moves at all.
+  def test_a_recording_played_in_a_pass_does_not_pull_the_passs_song_forward
+    program = two_frame_pass_recording_program(play_after_work: false, song_with_recording: true)
+    plain = VBlank::IR::Backends::Reference.new.frames_each_pass { 2 }.run(program, frames: 12)
+    moved = VBlank::IR::Backends::Reference.new.frames_each_pass { 2 }.move_recording_calls([Rational(5, 2)]).run(program, frames: 12)
+    notes = ->(run) { run.timed_audio.select { |t| t.entry[0] == :note }.map(&:moment) }
+
+    refute_empty notes.(plain)
+    assert_equal notes.(plain), notes.(moved)
+  end
+
+  private def two_frame_pass_recording_program(with_song: true, play_after_work: false, song_with_recording: false)
     builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
     builder.instance_eval do
       enable_sound
@@ -204,7 +218,8 @@ class TestGBCCheckedRunWakeMoments < Minitest::Test
       passes = 0
       game_loop do
         play_song :tune if with_song && passes == 1
-        looping.play(loop: true) if !play_after_work && passes == 2
+        looping.play(loop: true) if song_with_recording && passes == 1
+        looping.play(loop: true) if !song_with_recording && !play_after_work && passes == 2
         repeat(60) { x = (x * 1103) + 12_345 }
         looping.play(loop: true) if play_after_work && passes == 2
         looping.stop if passes == 20

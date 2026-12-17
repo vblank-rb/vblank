@@ -1453,16 +1453,21 @@ module VBlank
         # console's blanks in a pass that spans several would not agree with where the cartridge's
         # call is after one of them (#move_recording_calls): then the blanks before it do not
         # hear it, and its entry is timed at the call.
+        #
+        # The call takes up no request of the pass: the cartridge's routine for a recording never
+        # touches the request list. A call with no moment left in the list is not moved.
         def exec_play_sample(node)
-          return @mixer.start(node) unless @recording_call_moves
+          moved = @recording_call_moves&.shift
+          return @mixer.start(node) unless moved
 
-          @sound.play_here(@screen_frame, @recording_call_moves.shift) { @mixer.start(node) }
+          @sound.play_here(@screen_frame, moved, with_requests: false) { @mixer.start(node) }
         end
 
         def exec_stop_sample(node)
-          return @mixer.stop(node.name) unless @recording_call_moves
+          moved = @recording_call_moves&.shift
+          return @mixer.stop(node.name) unless moved
 
-          @sound.play_here(@screen_frame, @recording_call_moves.shift) { @mixer.stop(node.name) }
+          @sound.play_here(@screen_frame, moved, with_requests: false) { @mixer.stop(node.name) }
         end
 
         def exec_timer_start(node)
