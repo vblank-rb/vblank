@@ -1153,7 +1153,12 @@ module VBlank
               asm.load(:a, :c)
               asm.cp_a(:b)
               asm.jump_relative(:nz, "rt_timer_act_each")
-              asm.jump("rt_timer_remove")
+              if EffectTable.in_use?(memory) # the asks the requests put on AWAKE, ranked once
+                asm.call("rt_timer_remove")
+                asm.jump("rt_sfx_sort_awake")
+              else
+                asm.jump("rt_timer_remove")
+              end
 
               # rt_timer_act_one: A = a request's kind, E = what it names.
               asm.label("rt_timer_act_one")

@@ -292,6 +292,10 @@ module VBlank
               asm.data_bank_of("sfx_row_#{effect.number}")
               asm.data_bytes(effect.rank, group_number(effect), effect.priority)
             end
+            # The effects' numbers, highest rank first: what a wake with many asks walks to put
+            # AWAKE in rank order at once (Runtime::EffectTable#emit_sort_awake).
+            asm.label("music_sfx_by_rank")
+            asm.data_bytes(effects_by_rank.map(&:number))
           end
 
           # Every list of notes in the section, by its label: each note, in the order the list holds

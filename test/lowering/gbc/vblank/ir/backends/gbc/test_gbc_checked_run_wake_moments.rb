@@ -141,7 +141,15 @@ class TestGBCCheckedRunWakeMoments < Minitest::Test
     assert_operator run.sound_entries_made.size, :>, 8
   end
 
-  private def two_frame_pass_effect_program
+  # The same with so many effects that they are played from banks (Runtime::EffectTable): the
+  # ask goes on the request list too, and the wake ranks what was asked.
+  def test_a_banks_mode_effect_asked_in_a_two_frame_pass_starts_at_the_blank_that_ends_it
+    run = GBC::CheckedRun.new.run(two_frame_pass_effect_program(extra_effects: 80), frames: 40)
+
+    assert_operator run.sound_entries_made.size, :>, 8
+  end
+
+  private def two_frame_pass_effect_program(extra_effects: 0)
     builder = VBlank::Builder.new(options: VBlank::Cartridge::Options.new(console: :gbc))
     builder.instance_eval do
       enable_sound
@@ -149,7 +157,9 @@ class TestGBCCheckedRunWakeMoments < Minitest::Test
                                        parts: [VBlank::Audio::Score::Part.new(notes: (0...4).map do |k|
                                          VBlank::Audio::Score::Note.new(at: k * 6, key: :A5, length: 3)
                                        end)])
-      effects = sound_effects :sfx, { chime: chime }
+      scores = { chime: chime }
+      extra_effects.times { |n| scores[:"extra#{n}"] = chime }
+      effects = sound_effects :sfx, scores
       x = 1
       passes = 0
       game_loop do
