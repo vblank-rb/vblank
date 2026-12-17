@@ -47,16 +47,16 @@ class TestSNESShapedRowSongs < Minitest::Test
   private def shaped_one_part_game = recorded_rows_game(6, envelope: SHAPE, parts: 1).program(console: :snes)
 
   # A note's key-off is due in the pass its shape falls to nothing, or later only where the read was
-  # taken before that pass's own blank work. In this game that happens once, at pass 99, where the
-  # key-off is not yet due. A key-off a pass late, shown in pass 100's read as it stood at pass 99,
-  # fails the run at pass 100.
+  # taken before that pass's own blank work. In this game that happens at pass 17 among others,
+  # where the key-off is not yet due. A key-off a pass late, shown in pass 18's read as it stood
+  # at pass 17, fails the run at pass 18.
   def test_a_key_off_a_pass_late_fails_the_checked_run
     program = recorded_rows_game(16, envelope: SHAPE).program(console: :snes)
     late = Class.new(SNES::CheckedRun) do
       define_method(:dsp_registers_after_pass) do |pass|
         read = super(pass)&.dup
         key_off = SNES::DSPWrites::KEY_OFF
-        read&.setbyte(key_off, super(99).getbyte(key_off)) if pass == 100
+        read&.setbyte(key_off, super(17).getbyte(key_off)) if pass == 18
         read
       end
     end
@@ -64,6 +64,6 @@ class TestSNESShapedRowSongs < Minitest::Test
     error = assert_raises(VBlank::IR::Backends::RunComparison::Disagreement) do
       late.new.run(program, frames: 300)
     end
-    assert_match(/pass 100: the last note on voice \d was not keyed off/, error.message)
+    assert_match(/pass 18: the last note on voice \d was not keyed off/, error.message)
   end
 end
