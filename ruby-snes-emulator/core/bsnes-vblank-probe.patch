@@ -801,3 +801,135 @@ index fffe0ae..50e19a9 100644
  	vblank_memory(id, size);
  	return size;
  }
+--- a/bsnes/sfc/cpu/cpu.cpp
++++ b/bsnes/sfc/cpu/cpu.cpp
+@@ -75,9 +75,56 @@
+ uint32 vblankWatch[2] = {0xffffffff, 0xffffffff};
+ uint8 vblankWatchHit = 0;
+ 
++//VBLANK PROBE: where the 65816 arrived, without stopping. The harness writes up to four 24-bit addresses
++//into vblankArrivalWatch, and each time the 65816 is about to start an instruction at one of them an entry
++//is kept (vblankArrivalsTake): sixteen bytes, the number of the address watched (0 to 3), three bytes unused,
++//the S-DSP's clocks since power-on as a little-endian word of 32 bits, then the 65816's master clocks as one
++//of 64. The sound unit is brought up to the 65816 first, as a write to an APU port does it, so every read of
++//a port the sound unit made before the 65816 got here is already in the log of port reads, and its master
++//clocks are those of this moment. The log is kept from the first time it is taken, and an entry is the count
++//of those not kept (past a million in one take) as a word of 32 bits, then the entries.
++extern uint32 vblankDspClocks;
++uint32 vblankArrivalWatch[4] = {0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff};
++static const uint vblankArrivalEntries = 1 << 20;
++static uint8* vblankArrivalLog = nullptr;
++static uint vblankArrivalCount = 0;
++static uint32 vblankArrivalDropped = 0;
++static uint8* vblankArrivalTaken = nullptr;
++
++auto vblankArrivalsTake(uint& size) -> uint8* {
++  size = 0;
++  if(!vblankArrivalLog) {
++    vblankArrivalLog = (uint8*)malloc(vblankArrivalEntries * 16);
++    return nullptr;
++  }
++  size = 4 + vblankArrivalCount * 16;
++  vblankArrivalTaken = (uint8*)realloc(vblankArrivalTaken, size);
++  for(uint byte : range(4)) vblankArrivalTaken[byte] = vblankArrivalDropped >> (byte * 8);
++  memcpy(vblankArrivalTaken + 4, vblankArrivalLog, vblankArrivalCount * 16);
++  vblankArrivalCount = 0;
++  vblankArrivalDropped = 0;
++  return vblankArrivalTaken;
++}
++
++auto CPU::vblankArrive() -> void {
++  if(!vblankArrivalLog) return;
++  for(uint watch : range(4)) {
++    if(r.pc.d != vblankArrivalWatch[watch]) continue;
++    synchronizeSMP();
++    if(vblankArrivalCount >= vblankArrivalEntries) { vblankArrivalDropped++; return; }
++    uint8* entry = vblankArrivalLog + vblankArrivalCount++ * 16;
++    entry[0] = watch;
++    entry[1] = entry[2] = entry[3] = 0;
++    for(uint byte : range(4)) entry[4 + byte] = vblankDspClocks >> (byte * 8);
++    for(uint byte : range(8)) entry[8 + byte] = vblankClocks >> (byte * 8);
++    return;
++  }
++}
++
+ auto CPU::Enter() -> void {
+   while(true) {
+     scheduler.synchronize();
++    cpu.vblankArrive();
+     if(cpu.r.pc.d == vblankWatch[0] || cpu.r.pc.d == vblankWatch[1]) {
+       vblankWatchHit = cpu.r.pc.d == vblankWatch[0] ? 1 : 2;
+       scheduler.leave(Scheduler::Event::Watched);
+--- a/bsnes/sfc/cpu/cpu.hpp
++++ b/bsnes/sfc/cpu/cpu.hpp
+@@ -6,6 +6,7 @@
+ 
+   //cpu.cpp
+   auto synchronizeSMP() -> void;
++  auto vblankArrive() -> void;  //VBLANK PROBE: cpu.cpp
+   auto synchronizePPU() -> void;
+   auto synchronizeCoprocessors() -> void;
+   static auto Enter() -> void;
+--- a/bsnes/target-libretro/libretro.cpp
++++ b/bsnes/target-libretro/libretro.cpp
+@@ -24,6 +24,9 @@
+ // The addresses a run stops at, and which it stopped at (RETRO_MEMORY_VBLANK_WATCH, SuperFamicom::vblankWatch in sfc/cpu/cpu.cpp).
+ namespace SuperFamicom { extern uint32_t vblankWatch[2]; extern uint8_t vblankWatchHit; }
+ static uint8_t vblank_watch_bytes[9] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0};
++// The addresses the 65816's arrivals are logged at (RETRO_MEMORY_VBLANK_ARRIVAL_WATCH, SuperFamicom::vblankArrivalWatch in sfc/cpu/cpu.cpp).
++namespace SuperFamicom { extern uint32_t vblankArrivalWatch[4]; }
++static uint8_t vblank_arrival_watch_bytes[16] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
+ 
+ static int run_ahead_frames = 0;
+ 
+@@ -643,6 +646,9 @@
+ 		SuperFamicom::vblankWatch[watch] = vblank_watch_bytes[watch * 4] | (vblank_watch_bytes[watch * 4 + 1] << 8)
+ 			| (vblank_watch_bytes[watch * 4 + 2] << 16) | ((uint32_t)vblank_watch_bytes[watch * 4 + 3] << 24);
+ 	SuperFamicom::vblankWatchHit = 0;
++	for (unsigned watch = 0; watch < 4; watch++)
++		SuperFamicom::vblankArrivalWatch[watch] = vblank_arrival_watch_bytes[watch * 4] | (vblank_arrival_watch_bytes[watch * 4 + 1] << 8)
++			| (vblank_arrival_watch_bytes[watch * 4 + 2] << 16) | ((uint32_t)vblank_arrival_watch_bytes[watch * 4 + 3] << 24);
+ 	bool is_fast_forwarding = false;
+ 	environ_cb(RETRO_ENVIRONMENT_GET_FASTFORWARDING, &is_fast_forwarding);
+ 	if (is_fast_forwarding || run_ahead_frames == 0)
+@@ -817,8 +823,14 @@
+ // little-endian; 0xffffffff for none), then 1 byte the core sets to 1 or 2 when a run stopped at the first
+ // or the second (SuperFamicom::vblankWatch in sfc/cpu/cpu.cpp).
+ #define RETRO_MEMORY_VBLANK_WATCH 0x800D
++// Where the 65816 arrived since this was last asked, without stopping (SuperFamicom::vblankArrivalsTake in sfc/cpu/cpu.cpp).
++#define RETRO_MEMORY_VBLANK_ARRIVALS 0x800E
++// Sixteen bytes, live and written by the harness: the four addresses the arrivals are logged at (4 bytes each,
++// little-endian; 0xffffffff for none).
++#define RETRO_MEMORY_VBLANK_ARRIVAL_WATCH 0x800F
+ 
+ namespace SuperFamicom {
++auto vblankArrivalsTake(uint& size) -> uint8*;
+ auto vblankProbe(uint id, uint8* out, uint& size) -> uint8*;
+ auto vblankProfileTake(uint& size) -> uint8*;
+ auto vblankSoundWritesTake(uint& size) -> uint8*;
+@@ -832,6 +844,7 @@
+ static uint8 *vblank_sound_writes = nullptr;
+ static uint8 *vblank_port_reads = nullptr;
+ static uint8 *vblank_timer_ticks = nullptr;
++static uint8 *vblank_arrivals = nullptr;
+ 
+ static uint8 *vblank_memory(unsigned id, uint &size)
+ {
+@@ -865,6 +878,8 @@
+ 	if (id == RETRO_MEMORY_VBLANK_PORT_READS) return vblank_port_reads;
+ 	if (id == RETRO_MEMORY_VBLANK_TIMER_TICKS) return vblank_timer_ticks;
+ 	if (id == RETRO_MEMORY_VBLANK_WATCH) return vblank_watch_bytes;
++	if (id == RETRO_MEMORY_VBLANK_ARRIVALS) return vblank_arrivals;
++	if (id == RETRO_MEMORY_VBLANK_ARRIVAL_WATCH) return vblank_arrival_watch_bytes;
+ 	return vblank_memory(id, size);
+ }
+ 
+@@ -876,6 +891,8 @@
+ 	if (id == RETRO_MEMORY_VBLANK_PORT_READS) { vblank_port_reads = SuperFamicom::vblankPortReadsTake(size); return size; }
+ 	if (id == RETRO_MEMORY_VBLANK_TIMER_TICKS) { vblank_timer_ticks = SuperFamicom::vblankTimerTicksTake(size); return size; }
+ 	if (id == RETRO_MEMORY_VBLANK_WATCH) return sizeof(vblank_watch_bytes);
++	if (id == RETRO_MEMORY_VBLANK_ARRIVALS) { vblank_arrivals = SuperFamicom::vblankArrivalsTake(size); return size; }
++	if (id == RETRO_MEMORY_VBLANK_ARRIVAL_WATCH) return sizeof(vblank_arrival_watch_bytes);
+ 	vblank_memory(id, size);
+ 	return size;
+ }

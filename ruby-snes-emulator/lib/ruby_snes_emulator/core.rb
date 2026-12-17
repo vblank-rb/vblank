@@ -52,6 +52,8 @@ module RubySNESEmulator
     PORT_READS = 0x800B
     TIMER_TICKS = 0x800C
     WATCH = 0x800D
+    ARRIVALS = 0x800E
+    ARRIVAL_WATCH = 0x800F
 
     # The S-DSP's eight voices, numbered as its registers are ($x0 to $xF for voice x).
     VOICES = (0..7)
@@ -313,6 +315,45 @@ module RubySNESEmulator
         TimerTick.new(timer: timer, count: count, dsp_clocks: dsp, master_clocks: master)
       end
       [dropped, ticks]
+    end
+
+    # Makes the core log each time the 65816 is about to start an instruction at one of +addresses+, four at
+    # most, each 24 bits as for #watch_at, without stopping (#take_arrivals). None logs nothing, which is how a
+    # core starts. The log starts at the first #take_arrivals.
+    def log_arrivals_at(*addresses)
+      raise ArgumentError, "at most four addresses can be logged" if addresses.size > 4
+
+      refuse_core_without_arrivals!
+      @frontend.memory_write(ARRIVAL_WATCH, 0, (addresses + [0xFFFFFFFF] * (4 - addresses.size)).pack("V4"))
+      self
+    end
+
+    # A core built from the probe patch before it could log arrivals.
+    private def refuse_core_without_arrivals!
+      return if @frontend.memory_size(ARRIVAL_WATCH) == 16
+
+      raise LoadError, "#{CoreLibrary.path} was built from an older probe patch, which cannot log arrivals. " \
+                       "Build it again with `rake compile_core` in ruby-snes-emulator/."
+    end
+
+    # One time the 65816 was about to start an instruction at an address #log_arrivals_at names (#take_arrivals):
+    # +which+ is that address's place in the list, 0 to 3. +dsp_clocks+ and +master_clocks+ are as for a PortRead.
+    # The sound unit is brought up to the 65816 before the entry is made, as a write to a port does it, so every
+    # PortRead the sound unit made before the 65816 got there is in the log of port reads, and +master_clocks+ is
+    # on the same axis as theirs.
+    Arrival = Data.define(:which, :dsp_clocks, :master_clocks)
+
+    # EVERY ARRIVAL AT AN ADDRESS #log_arrivals_at names since this was last asked, oldest first: [dropped,
+    # arrivals], arrivals an Array of Arrivals. The first ask starts the log and answers nothing.
+    def take_arrivals
+      bytes = memory(ARRIVALS)
+      return [0, []] if bytes.empty?
+
+      dropped = bytes.unpack1("L<")
+      arrivals = bytes.byteslice(4..).unpack("CxxxL<Q<" * ((bytes.bytesize - 4) / 16)).each_slice(3).map do |which, dsp, master|
+        Arrival.new(which: which, dsp_clocks: dsp, master_clocks: master)
+      end
+      [dropped, arrivals]
     end
 
     # THE CONSOLE'S WHOLE STATE, as bsnes saves it: every chip's memory and registers, in bsnes's

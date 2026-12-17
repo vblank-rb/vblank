@@ -116,6 +116,44 @@ class TestCore < Minitest::Test
     end
   end
 
+  # The 65816's arrivals at an address are listed without stopping the run, each with the clocks of the moment
+  # the instruction there was about to start, on the axis of the writes: the STA at $8005 of ASKS_ONCE is
+  # reached once, before the write it makes, and the BRA after it is reached again and again.
+  def test_the_arrivals_at_a_logged_address_are_listed_and_the_run_goes_on
+    Dir.mktmpdir do |dir|
+      core = RubySNESEmulator::Core.new(HandMadeCartridge.write(dir, ASKS_ONCE))
+      core.log_arrivals_at(0x8005, 0x8008)
+      assert_equal [0, []], core.take_arrivals, "the first ask starts the log"
+      assert_equal [0, []], core.take_sound_writes, "the first ask starts the log"
+
+      core.run_frame
+      dropped, arrivals = core.take_arrivals
+      _, writes = core.take_sound_writes
+      write = writes.find { |entry| entry.to == :port && entry.address.zero? }
+      store, branches = arrivals.partition { |arrival| arrival.which.zero? }
+
+      assert_equal 0, dropped
+      assert_equal 1, store.size, "the STA is reached once"
+      assert_operator branches.size, :>, 1, "the BRA round for ever is reached again and again"
+      assert_operator store.first.master_clocks, :<=, write.master_clocks
+      # A STA of an absolute address is four cycles, each of six, eight or twelve master clocks (fullsnes, "SNES Timing").
+      assert_operator write.master_clocks - store.first.master_clocks, :<=, 4 * 12, "the write comes within the instruction"
+      assert_equal arrivals.map(&:master_clocks).sort, arrivals.map(&:master_clocks), "oldest first"
+    ensure
+      core&.destroy
+    end
+  end
+
+  def test_no_more_than_four_addresses_can_be_logged
+    Dir.mktmpdir do |dir|
+      core = RubySNESEmulator::Core.new(HandMadeCartridge.write(dir, ASKS_ONCE))
+
+      assert_raises(ArgumentError) { core.log_arrivals_at(1, 2, 3, 4, 5) }
+    ensure
+      core&.destroy
+    end
+  end
+
   # The sound unit's program that starts timer 0 with a divider of 4 (512 of the sound unit's cycles: the timer
   # counts every 128, fullsnes "SNES APU Timers") and polls T0OUT ($FD) for ever, at $0200.
   POLLS_TIMER_0 = [
