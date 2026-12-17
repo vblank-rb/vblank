@@ -107,13 +107,18 @@ module VBlank
       SLOWEST_RATE = 4
       RATES = 64
 
-      # An attack climbs in amplitude and not in decibels, so it is heard from its first moments:
-      # a count runs from nought to ATTACK_FULL, a clock's rise a sample (rate 4 takes 2.826 seconds),
-      # and its top eight bits pick the loss that amplitude is.
-      ATTACK_BITS = 28
-      ATTACK_FULL = 1 << ATTACK_BITS
-      ATTACK_PLACE_BITS = 20
-      SLOWEST_ATTACK_SECONDS = 2.826
+      # An attack takes a fraction of what is left off the loss at each of the chip's steps, so the
+      # loss falls fast at first and a note rises from silence slowly at first and fast at the end:
+      # Nuked and DOSBox, whose chips are the ones held to, take 2/16 of the loss and one step more
+      # (the 0.875 is a step's factor). The steps come at a rate: every 2^(13 - the rate's top four
+      # bits) of the chip's samples, and more often the higher the rate's low two bits (1, 1.25, 1.5
+      # and 1.75 times as often). At the top three rates a step is each sample and takes 2, 4 or
+      # 8/16, and at the top rate the loss is nought at once. ATTACK_STEP_SAMPLES is how many steps'
+      # worth of samples one step takes, as measured against DOSBox (tools/adlib_compare.rb).
+      ATTACK_BITS = 24
+      ATTACK_STEP_FACTOR = 0.875
+      ATTACK_STEP_SAMPLES = 0.9
+      ATTACK_STEPS_OFTEN = [1.0, 1.25, 1.5, 1.75].freeze
 
       # A place in a cycle moves by the pitch times a clock's phase ratio, out of 1 << PHASE_RATIO_BITS.
       PHASE_RATIO_BITS = 10
@@ -121,13 +126,14 @@ module VBlank
       # How often an operator is stepped, and what that makes of its tables. The chip steps at
       # NATIVE_RATE. A program can step it at a lower rate, so it moves further each step: by +phase_ratio+ out of 1 << PHASE_RATIO_BITS, and its envelope by
       # its own +fall+ and +rise+ for each rate.
-      Clock = Data.define(:phase_ratio, :fall, :rise)
+      Clock = Data.define(:phase_ratio, :fall, :rise, :rise_floor)
 
       def self.clock(rate)
         Clock.new(
           phase_ratio: ((NATIVE_RATE.to_f / rate) * (1 << PHASE_RATIO_BITS)).round,
           fall: envelope_steps((SILENT + 1) << ENVELOPE_BITS, SLOWEST_DECAY_SECONDS, rate),
-          rise: envelope_steps(ATTACK_FULL, SLOWEST_ATTACK_SECONDS, rate)
+          rise: attack_fractions(rate).first,
+          rise_floor: attack_fractions(rate).last
         )
       end
 
@@ -141,12 +147,31 @@ module VBlank
         end
       end
 
+      # What one sample of an attack takes off the loss, for each of the 64 rates: the fraction of
+      # what is left (out of 1 << ATTACK_BITS), and the least, in the loss's own units, so that a
+      # loss near nought still gets there (the chip's step is never less than one). Nought for the
+      # four rates that never move.
+      def self.attack_fractions(rate)
+        rows = (0...RATES).map do |chip_rate|
+          high = chip_rate >> 2
+          low = chip_rate & 3
+          if chip_rate < SLOWEST_RATE
+            [0, 0]
+          elsif high >= 15
+            [1 << ATTACK_BITS, 1 << ENVELOPE_BITS]
+          elsif high >= 12
+            [((2**(high - 11) / 16.0) * (1 << ATTACK_BITS)).round, 1 << ENVELOPE_BITS]
+          else
+            samples = (2.0**(13 - high)) / ATTACK_STEPS_OFTEN.fetch(low) * ATTACK_STEP_SAMPLES * rate / NATIVE_RATE
+            [((1 - (ATTACK_STEP_FACTOR**(1.0 / samples))) * (1 << ATTACK_BITS)).round, ((1 << ENVELOPE_BITS) / samples).round]
+          end
+        end
+        [rows.map(&:first), rows.map(&:last)]
+      end
+
       NATIVE_CLOCK = Ractor.make_shareable(clock(NATIVE_RATE))
       FALL = NATIVE_CLOCK.fall
       RISE = NATIVE_CLOCK.rise
-      ATTACK_LOSS = Ractor.make_shareable(
-        (0...256).map { |place| [(-20 * Math.log10((place + 0.5) / 256) / STEP_DECIBELS).round, SILENT].min }
-      )
       FASTEST_REGISTER = 15
 
       # Twice the multiple of the pitch each of the sixteen settings gives, the first being a half.
@@ -211,7 +236,6 @@ module VBlank
           @wave = 0
           @stage = OFF
           @loss = SILENT << ENVELOPE_BITS
-          @risen = 0
           @phase = 0
           retune
         end
@@ -262,15 +286,20 @@ module VBlank
           retune
         end
 
-        # A key already down keeps its envelope, which is why a run of notes is one long sound.
+        # A key already down keeps its envelope, which is why a run of notes is one long sound. A
+        # key put down starts the wave from its beginning, so channels keyed together are in step
+        # (the chip's phase generator restarts with the key, as DOSBox's and Nuked's do).
         def key_on
           return if @stage == ATTACK || @stage == DECAY || @stage == SUSTAIN
 
-          @risen = 0
+          @phase = 0
           if @attack == FASTEST_REGISTER
             @stage = DECAY
             @loss = 0
           else
+            # The attack goes on from the loss the operator has: a note struck again while the last
+            # is dying away rises from where it is.
+            @loss = SILENT << ENVELOPE_BITS if @stage == OFF
             @stage = ATTACK
           end
         end
@@ -308,6 +337,7 @@ module VBlank
           key_code = (@block * 2) | ((@fnum >> 9) & 1)
           offset = @key_scale_rate == 1 ? key_code : key_code >> 2
           @rise = @clock.rise[rate(@attack, offset)]
+          @rise_floor = @clock.rise_floor[rate(@attack, offset)]
           @decay_fall = @clock.fall[rate(@decay, offset)]
           @release_fall = @clock.fall[rate(@release, offset)]
           @scale_loss = scale_loss
@@ -362,13 +392,13 @@ module VBlank
         def rise
           return if @rise.zero?
 
-          @risen += @rise
-          if @risen >= ATTACK_FULL
-            @loss = 0
-            @stage = DECAY
-          else
-            @loss = ATTACK_LOSS[@risen >> ATTACK_PLACE_BITS] << ENVELOPE_BITS
-          end
+          drop = (((@loss + (1 << ENVELOPE_BITS)) * @rise) >> ATTACK_BITS)
+          drop = @rise_floor if drop < @rise_floor
+          @loss -= drop
+          return if @loss.positive?
+
+          @loss = 0
+          @stage = DECAY
         end
 
         # One sample down toward +floor+, by +fall+: whether the loss has got there.

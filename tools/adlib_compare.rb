@@ -33,7 +33,7 @@ abort "usage: adlib_compare.rb [--seconds N] [--ticks N] [--skip-header] FILE.im
 
 def stat(value, digits = 1) = value.nil? ? "-" : value.round(digits).to_s
 
-puts "track                 windows unmatched gain dB | loudness dB med/p95/max | pitch cents med/p95/max (other notes) | spectrum dB med/p95/max | onset ms med/p95/max (keys)"
+puts "track                 windows unmatched gain dB | loudness dB med/p95/max | pitch cents med/p95/max (notes not found) | spectrum dB med/p95/max | onset ms med/p95/max (keys)"
 files.each do |file|
   bytes = File.binread(file)
   bytes = bytes.byteslice(2..) if skip_header
@@ -42,11 +42,11 @@ files.each do |file|
   line = format("%-21s %7d %9d %7s | %s/%s/%s | %s/%s/%s (%d) | %s/%s/%s | %s/%s/%s (%d)",
                 report.name, report.windows, report.unmatched, stat(report.gain_db),
                 stat(report.loudness.median), stat(report.loudness.p95), stat(report.loudness.worst),
-                stat(report.pitch.median), stat(report.pitch.p95), stat(report.pitch.worst), report.different_note,
+                stat(report.pitch.median), stat(report.pitch.p95), stat(report.pitch.worst), report.pitch_unfound,
                 stat(report.spectrum.median), stat(report.spectrum.p95), stat(report.spectrum.worst),
                 stat(report.onsets.median), stat(report.onsets.p95), stat(report.onsets.worst), report.onsets.count)
   puts line
   report.worst_windows.each do |window|
-    puts format("    worst spectrum at %.2f s: %.1f dB (loudness %+.1f dB, pitch %+.1f cents)", window.seconds, window.spectrum_db, window.loudness_db, window.pitch_cents)
+    puts format("    worst spectrum at %.2f s: %.1f dB (loudness %+.1f dB)", window.seconds, window.spectrum_db, window.loudness_db)
   end
 end

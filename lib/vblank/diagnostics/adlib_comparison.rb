@@ -19,13 +19,17 @@ module VBlank
     # median over the windows) is taken off each difference, and reported:
     #
     # * loudness: each window's level in decibels,
-    # * pitch: the strongest frequency in the window, in cents (a hundredth of a semitone),
     # * spectrum: the levels of 20 bands from 100 Hz to 8 kHz, as the root of the mean of the squares of the
     #   differences, in decibels, which says whether the timbre differs,
+    # * pitch: for each key put down and held a tenth of a second, the frequency the log gives the note (its
+    #   F-number and block, times the carrier's multiple) is looked for in a 93 ms stretch of each side,
+    #   from 80 ms after the key, and where it is found the two sides' frequencies are compared in cents (a
+    #   hundredth of a semitone). Chords make the strongest frequency of a window a poor measure, so each
+    #   note is looked for where it should be,
     # * onsets: for each key put down in the log, how long after it each side's sound rises to a quarter
     #   of its peak nearby, as the later side's milliseconds after the earlier's.
     #
-    # Only windows that both sides make a clear sound in are compared for loudness, pitch and
+    # Only windows that both sides make a clear sound in are compared for loudness and
     # spectrum: a window where one side is quiet and the other is not shows in the onsets and in the
     # count of those windows (+unmatched+).
     #
@@ -61,9 +65,16 @@ module VBlank
         end
       end
 
-      Window = Data.define(:seconds, :loudness_db, :pitch_cents, :spectrum_db)
+      Window = Data.define(:seconds, :loudness_db, :spectrum_db)
+      Note = Data.define(:from, :to, :hertz)
 
-      Report = Data.define(:name, :seconds, :ticks_per_second, :gain_db, :windows, :unmatched, :loudness, :pitch, :different_note,
+      # The frequency of a note is looked for within this many cents of where the log puts it.
+      NOTE_SEARCH_CENTS = 100
+      NOTE_WINDOW = 2048
+      NOTE_AFTER_KEY = 0.08
+      NOTE_LEAST_HELD = 0.2
+
+      Report = Data.define(:name, :seconds, :ticks_per_second, :gain_db, :windows, :unmatched, :loudness, :pitch, :pitch_unfound,
                            :spectrum, :onsets, :worst_windows)
 
       # +writes+ is the log as [register, value, ticks to wait after it]; +seconds+ is how much of it is played.
@@ -82,10 +93,10 @@ module VBlank
         theirs = resampled(theirs, rate)
         ours, theirs, log_starts_at = aligned(ours, theirs)
         windows = compared_windows(ours, theirs)
+        pitch = pitch_differences(ours, theirs, log_starts_at)
         Report.new(name: @name, seconds: [ours.size, theirs.size].min.fdiv(ANALYSIS_RATE).round(2), ticks_per_second: @ticks_per_second,
                    gain_db: windows[:gain].round(2), windows: windows[:both].size, unmatched: windows[:unmatched],
-                   loudness: Stat.of(windows[:both].map(&:loudness_db)), pitch: Stat.of(windows[:same_note].map(&:pitch_cents)),
-                   different_note: windows[:both].size - windows[:same_note].size, spectrum: Stat.of(windows[:both].map(&:spectrum_db)),
+                   loudness: Stat.of(windows[:both].map(&:loudness_db)), pitch: Stat.of(pitch.first), pitch_unfound: pitch.last, spectrum: Stat.of(windows[:both].map(&:spectrum_db)),
                    onsets: Stat.of(onset_differences(ours, theirs, log_starts_at)), worst_windows: windows[:both].max_by(5, &:spectrum_db))
       end
 
@@ -121,11 +132,7 @@ module VBlank
           screen :bitmap
           enable_sound
           tune = adlib_song :tune, writes: log, ticks_per_second: ticks
-          pass = var :pass, 0
-          game_loop do
-            pass += 1
-            tune.play if pass == 2
-          end
+          game_loop { after(2) { tune.play } }
         end
         builder.finalize_program
         program = builder.program
@@ -231,10 +238,9 @@ module VBlank
           spectrum_a = band_levels(a)
           spectrum_b = band_levels(b)
           Window.new(seconds: from.fdiv(ANALYSIS_RATE).round(3), loudness_db: decibels(level_a) + gain - decibels(level_b),
-                     pitch_cents: 1200 * Math.log2(peak_hertz(a) / peak_hertz(b)),
                      spectrum_db: Math.sqrt(spectrum_a.zip(spectrum_b).sum { |x, y| (x + gain - y)**2 } / spectrum_a.size))
         end
-        { both: compared, unmatched: unmatched, gain: gain, same_note: compared.select { |window| window.pitch_cents.abs < 600 } }
+        { both: compared, unmatched: unmatched, gain: gain }
       end
 
       def median(values) = values.empty? ? nil : values.sort[values.size / 2]
@@ -258,18 +264,77 @@ module VBlank
         end
       end
 
-      # The strongest frequency of a block between 60 and 4000 Hz, by the peak bin and its two
-      # neighbours.
-      def peak_hertz(block)
-        magnitudes = spectrum_of(block)
-        hertz_a_bin = ANALYSIS_RATE.fdiv(WINDOW)
-        low = (60 / hertz_a_bin).ceil
-        high = (4000 / hertz_a_bin).floor
-        bin = (low..high).max_by { |index| magnitudes[index] }
-        before, here, after = magnitudes[bin - 1], magnitudes[bin], magnitudes[bin + 1]
+      # The frequency of the strongest bin within NOTE_SEARCH_CENTS of +hertz+ in +spectrum+ (the
+      # magnitudes of a +count+-long block), by the peak bin and its neighbours, or nil where that
+      # bin is below a twentieth of the strongest in the block, which is a note not there.
+      def hertz_near(spectrum, count, hertz)
+        hertz_a_bin = ANALYSIS_RATE.fdiv(count)
+        spread = 2**(NOTE_SEARCH_CENTS / 1200.0)
+        low = ((hertz / spread) / hertz_a_bin).floor
+        high = ((hertz * spread) / hertz_a_bin).ceil
+        bin = (low..high).max_by { |index| spectrum[index] }
+        return nil if spectrum[bin] < spectrum.max * 0.05
+
+        before, here, after = spectrum[bin - 1], spectrum[bin], spectrum[bin + 1]
         denominator = before - (2 * here) + after
-        offset = (denominator.zero? || here < before || here < after) ? 0 : 0.5 * (before - after) / denominator
+        offset = denominator.zero? || here < before || here < after ? 0 : 0.5 * (before - after) / denominator
         (bin + offset) * hertz_a_bin
+      end
+
+      # For each note of the log held long enough, how many cents each side's sound is from the
+      # other's where the note should be heard, and how many notes one side or the other did not
+      # have there.
+      def pitch_differences(ours, theirs, log_starts_at)
+        cents = []
+        unfound = 0
+        notes.each do |note|
+          from = ((note.from + NOTE_AFTER_KEY) * ANALYSIS_RATE).round + log_starts_at
+          next if from.negative? || note.to - note.from < NOTE_LEAST_HELD || from + NOTE_WINDOW > [ours.size, theirs.size].min
+
+          a = hertz_near(spectrum_of(ours[from, NOTE_WINDOW]), NOTE_WINDOW, note.hertz)
+          b = hertz_near(spectrum_of(theirs[from, NOTE_WINDOW]), NOTE_WINDOW, note.hertz)
+          if a && b
+            cents << 1200 * Math.log2(a / b)
+          else
+            unfound += 1
+          end
+        end
+        [cents, unfound]
+      end
+
+      # Each note the log puts down: when its key goes down and up (the next key-on of the channel
+      # or the log's end if it is not let go), in seconds, and the frequency its pitch registers and
+      # its carrier's multiple give it (the data sheet's F = fnum * 49716 * 2^(block - 20) *
+      # multiple).
+      def notes
+        registers = Hash.new(0)
+        keys = {}
+        ticks = 0
+        found = []
+        finish = lambda do |channel, at|
+          from, hertz = keys.delete(channel)
+          found << Note.new(from: from, to: at, hertz: hertz) if from
+        end
+        @writes.each do |register, value, wait|
+          registers[register] = value
+          if register.between?(Audio::OPL2Track::KEY, Audio::OPL2Track::KEY + Audio::OPL2Track::CHANNELS - 1)
+            channel = register - Audio::OPL2Track::KEY
+            seconds = ticks.fdiv(@ticks_per_second)
+            finish.call(channel, seconds) if keys.key?(channel)
+            keys[channel] = [seconds, note_hertz(registers, channel)] if value.anybits?(0x20)
+          end
+          ticks += wait
+        end
+        keys.keys.each { |channel| finish.call(channel, ticks.fdiv(@ticks_per_second)) }
+        found
+      end
+
+      def note_hertz(registers, channel)
+        fnum = registers[Audio::OPL2Track::LOW_PITCH + channel] | ((registers[Audio::OPL2Track::KEY + channel] & 3) << 8)
+        block = (registers[Audio::OPL2Track::KEY + channel] >> 2) & 7
+        carrier = (channel / 3 * 8) + (channel % 3) + Audio::OPL2Track::OPERATORS_PER_CHANNEL
+        multiple = Audio::OPL2::DOUBLED_MULTIPLES[registers[0x20 + carrier] & 0x0f] / 2.0
+        fnum * Audio::OPL2::NATIVE_RATE * (2**(block - 20)) * multiple
       end
 
       # An iterative radix-2 FFT, in place on two arrays.
