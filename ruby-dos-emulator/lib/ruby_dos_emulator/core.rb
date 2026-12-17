@@ -200,8 +200,63 @@ module RubyDOSEmulator
     # The writes the program made to the AdLib since this was last asked, oldest first, each as
     # [frame, register, value]: the frame the machine was in (how many pictures it had finished), the
     # register the program addressed through port 388h and the byte it gave port 389h. The core's own log,
-    # kept whether or not the write makes a sound, so a test holds the notes to what a song says.
-    def take_opl_writes = @machine.take_opl_writes.unpack("L<*").each_slice(3).to_a
+    # kept whether or not the write makes a sound, so a test holds the notes to what a song says. With
+    # +timed+ each has the machine's clock (see #take_arrivals) as the instruction that wrote it began, as a
+    # fourth item.
+    def take_opl_writes(timed: false)
+      values = @machine.take_opl_writes(timed).unpack("L<*")
+      return values.each_slice(3).to_a unless timed
+
+      values.each_slice(5).map { |frame, register, value, low, high| [frame, register, value, low | (high << 32)] }
+    end
+
+    # --- where the machine has been ---
+
+    # The processor's cycles in each second: what the machine's clock (see #take_arrivals) counts in.
+    CYCLES_A_SECOND = CYCLES * 1000
+
+    # Starts keeping each time the processor is about to run the instruction at one of +places+, for
+    # #take_arrivals: a Hash of each linear address (segment * 16 + offset, or a flat program's own) to the
+    # linear addresses of up to two 32-bit words to read at the arrival. Nothing is checked at the other
+    # instructions until this is first called, so a run that never watches pays one test an instruction.
+    def watch_arrivals(places)
+      places.each do |address, words|
+        raise ArgumentError, "an arrival keeps at most two words, and #{words.size} were named" if words.size > 2
+
+        @machine.watch(address, *(words + [NO_WORD, NO_WORD]).first(2))
+      end
+      take_arrivals
+      self
+    end
+
+    NO_WORD = 0xFFFF_FFFF
+
+    # Each arrival at a watched address since this was last asked, oldest first: [dropped, arrivals], where an
+    # arrival is [address, clock, first_word, second_word] and dropped is how many more than 4,194,304 came
+    # and were counted, not kept. The clock is the machine's own, in cycles from power-on, running on across
+    # frames (CYCLES_A_SECOND): the moment the instruction began. The words are the two named for the address
+    # (#watch_arrivals) as they stood then, nought where none was named.
+    def take_arrivals
+      bytes = @machine.take_arrivals
+      [bytes.unpack1("L<"), bytes.byteslice(4..).unpack("L<Q<L<L<" * ((bytes.bytesize - 4) / 20)).each_slice(4).to_a]
+    end
+
+    # One thing the machine's hardware did: its kind (:timer, the timer chip's counter 0 raising IRQ 0, or
+    # :retrace, the video card's vertical retrace beginning, which is bit 3 of port 3DAh coming on) and the
+    # machine's clock as it did (the clock #take_arrivals says). A raise is the hardware's, whether the processor
+    # takes the interrupt or not (it may have interrupts off, or the interrupt masked).
+    Raise = Data.define(:kind, :clock)
+
+    # Every IRQ 0 the machine raised and every retrace it began since this was last asked, oldest first:
+    # [dropped, raises] (Raise), where dropped is how many more than 4,194,304 came and were counted, not kept.
+    def take_raises
+      bytes = @machine.take_raises
+      kinds = %i[timer retrace]
+      raises = bytes.byteslice(4..).unpack("L<Q<" * ((bytes.bytesize - 4) / 12)).each_slice(2).map do |kind, clock|
+        Raise.new(kind: kinds.fetch(kind), clock: clock)
+      end
+      [bytes.unpack1("L<"), raises]
+    end
 
     # --- the files ---
 

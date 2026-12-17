@@ -67,7 +67,10 @@ struct core_functions {
     void (*key_event)(int, unsigned);
     size_t (*copy_picture)(uint32_t *, size_t, unsigned *, unsigned *);
     size_t (*take_sound)(int16_t *, size_t);
-    size_t (*take_opl_writes)(uint32_t *, size_t);
+    size_t (*take_opl_writes)(uint32_t *, size_t, int);
+    size_t (*take_raises)(uint8_t *, size_t);
+    size_t (*take_arrivals)(uint8_t *, size_t);
+    void (*watch)(unsigned, unsigned, unsigned);
 };
 
 struct machine {
@@ -177,6 +180,9 @@ static void find_core_functions(struct machine *m)
     FIND(copy_picture, "vblank_copy_picture");
     FIND(take_sound, "vblank_take_sound");
     FIND(take_opl_writes, "vblank_take_opl_writes");
+    FIND(take_raises, "vblank_take_raises");
+    FIND(take_arrivals, "vblank_take_arrivals");
+    FIND(watch, "vblank_watch");
 }
 
 /* The core's own frontend function +name+, handed to it through +setter+. */
@@ -316,15 +322,49 @@ static VALUE machine_take_sound(VALUE self)
     return samples;
 }
 
-/* The writes made to the AdLib since this was last asked, as a String of 32-bit numbers, three to a write: the frame, the register, the value. */
-static VALUE machine_take_opl_writes(VALUE self)
+/* The writes made to the AdLib since this was last asked, as a String of 32-bit numbers: three to a write (the
+ * frame, the register, the value), or with +timed+ five (the clock's low half and high half after them). */
+static VALUE machine_take_opl_writes(VALUE self, VALUE timed)
 {
     struct machine *m = open_machine(self);
-    size_t held = m->call.take_opl_writes(NULL, 0);
+    int each = RTEST(timed) ? 1 : 0;
+    size_t held = m->call.take_opl_writes(NULL, 0, each);
     VALUE writes = rb_str_new(NULL, (long)(held * sizeof(uint32_t)));
-    size_t taken = m->call.take_opl_writes((uint32_t *)RSTRING_PTR(writes), held);
+    size_t taken = m->call.take_opl_writes((uint32_t *)RSTRING_PTR(writes), held, each);
     rb_str_set_len(writes, (long)((taken < held ? taken : held) * sizeof(uint32_t)));
     return writes;
+}
+
+/* What a log of bytes holds (+take+ is the core's function for it), emptied: the count dropped as 32 bits and then the records. */
+static VALUE take_bytes(struct machine *m, size_t (*take)(uint8_t *, size_t))
+{
+    size_t held = take(NULL, 0);
+    VALUE bytes = rb_str_new(NULL, (long)held);
+    size_t taken = take((uint8_t *)RSTRING_PTR(bytes), held);
+    rb_str_set_len(bytes, (long)(taken < held ? taken : held));
+    return bytes;
+}
+
+/* The moments the machine raised IRQ 0 and began the vertical retrace since this was last asked (see the probe patch). */
+static VALUE machine_take_raises(VALUE self)
+{
+    struct machine *m = open_machine(self);
+    return take_bytes(m, m->call.take_raises);
+}
+
+/* Each arrival at an address named to #watch since this was last asked (see the probe patch). */
+static VALUE machine_take_arrivals(VALUE self)
+{
+    struct machine *m = open_machine(self);
+    return take_bytes(m, m->call.take_arrivals);
+}
+
+/* Starts watching the physical address, keeping the words at two more (4294967295 for none). */
+static VALUE machine_watch(VALUE self, VALUE address, VALUE first_word, VALUE second_word)
+{
+    struct machine *m = open_machine(self);
+    m->call.watch(NUM2UINT(address), NUM2UINT(first_word), NUM2UINT(second_word));
+    return Qnil;
 }
 
 /* Where memory +id+ is and how big, through the core's retro_get_memory_*. */
@@ -409,7 +449,10 @@ void Init_ruby_dos_emulator_ext(void)
     rb_define_method(machine, "timing", machine_timing, 0);
     rb_define_method(machine, "picture", machine_picture, 0);
     rb_define_method(machine, "take_sound", machine_take_sound, 0);
-    rb_define_method(machine, "take_opl_writes", machine_take_opl_writes, 0);
+    rb_define_method(machine, "take_opl_writes", machine_take_opl_writes, 1);
+    rb_define_method(machine, "take_raises", machine_take_raises, 0);
+    rb_define_method(machine, "take_arrivals", machine_take_arrivals, 0);
+    rb_define_method(machine, "watch", machine_watch, 3);
     rb_define_method(machine, "memory", machine_memory, 1);
     rb_define_method(machine, "memory_read", machine_memory_read, 3);
     rb_define_method(machine, "memory_write", machine_memory_write, 3);

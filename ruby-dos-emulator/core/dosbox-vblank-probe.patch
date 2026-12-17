@@ -1,6 +1,6 @@
 diff --color -ruN a/libretro/Makefile.libretro b/libretro/Makefile.libretro
---- a/libretro/Makefile.libretro	2026-12-07 18:36:32
-+++ b/libretro/Makefile.libretro	2026-12-07 18:36:32
+--- a/libretro/Makefile.libretro	2026-10-01 15:29:32
++++ b/libretro/Makefile.libretro	2026-12-17 13:54:23
 @@ -66,7 +66,13 @@
  ifeq ($(platform), osx)
  	COMMONFLAGS += -DC_HAVE_MPROTECT="1"
@@ -17,8 +17,8 @@ diff --color -ruN a/libretro/Makefile.libretro b/libretro/Makefile.libretro
  	ifndef ($(UNIVERSAL))
  		CFLAGS += $(ARCHFLAGS)
 diff --color -ruN a/libretro/libretro.cpp b/libretro/libretro.cpp
---- a/libretro/libretro.cpp	2026-12-07 18:36:32
-+++ b/libretro/libretro.cpp	2026-12-07 18:51:15
+--- a/libretro/libretro.cpp	2026-10-01 15:29:32
++++ b/libretro/libretro.cpp	2026-12-17 13:54:23
 @@ -186,7 +186,10 @@
  unsigned disk_count = 0;
  bool disk_tray_ejected;
@@ -227,13 +227,13 @@ diff --color -ruN a/libretro/libretro.cpp b/libretro/libretro.cpp
 +}
 diff --color -ruN a/libretro/link-macos.txt b/libretro/link-macos.txt
 --- a/libretro/link-macos.txt	1969-12-31 18:00:00
-+++ b/libretro/link-macos.txt	2026-12-07 18:36:32
++++ b/libretro/link-macos.txt	2026-12-17 13:54:23
 @@ -0,0 +1,2 @@
 +_retro_*
 +_vblank_*
 diff --color -ruN a/libretro/link.T b/libretro/link.T
---- a/libretro/link.T	2026-12-07 18:36:32
-+++ b/libretro/link.T	2026-12-07 18:36:32
+--- a/libretro/link.T	2026-10-01 15:29:32
++++ b/libretro/link.T	2026-12-17 13:54:23
 @@ -1,5 +1,4 @@
  {
 -   global: retro_*;
@@ -242,9 +242,9 @@ diff --color -ruN a/libretro/link.T b/libretro/link.T
  };
 -
 diff --color -ruN a/src/cpu/core_normal.cpp b/src/cpu/core_normal.cpp
---- a/src/cpu/core_normal.cpp	2026-12-07 18:36:32
-+++ b/src/cpu/core_normal.cpp	2026-12-07 18:51:10
-@@ -32,6 +32,71 @@
+--- a/src/cpu/core_normal.cpp	2026-10-01 15:29:32
++++ b/src/cpu/core_normal.cpp	2026-12-17 13:56:04
+@@ -32,6 +32,146 @@
  #include "debug.h"
  #endif
  
@@ -284,8 +284,10 @@ diff --color -ruN a/src/cpu/core_normal.cpp b/src/cpu/core_normal.cpp
 +}
 +
 +/* Gives back what the counting holds, when the machine is shut. */
++static void probe_watch_free(void);
 +void probe_profile_free(void)
 +{
++	probe_watch_free();
 +	free(probe_spent); free(probe_touched); free(probe_profile_bytes);
 +	probe_spent = NULL; probe_touched = NULL; probe_profile_bytes = NULL;
 +	probe_touched_count = 0;
@@ -313,10 +315,83 @@ diff --color -ruN a/src/cpu/core_normal.cpp b/src/cpu/core_normal.cpp
 +	return size;
 +}
 +
++/* VBlank probe: where the processor has been. A harness names addresses (vblank_watch), and each time the
++   processor is about to run the instruction at one, the machine's clock (vblank_instruction_clock in
++   hardware/pic.cpp) is kept with up to two words of memory, read at that moment from the addresses the harness
++   named with it. The check is a bit of a table, so a run that watches nothing pays one test an instruction,
++   and nothing is kept until the first address is named. A watched address is a physical one, below 32 MB.
++   A record is 20 bytes: the address as 32 bits, the clock as 64 and the two words as 32 each, little end first;
++   what is taken starts with how many more than the most kept came and were dropped. */
++#include "mem.h"
++#include <vector>
++#include <map>
++Bit64u vblank_instruction_clock(void);
++#define PROBE_WATCH_ADDRESSES (1u << 25)
++#define PROBE_ARRIVALS_MOST 4194304
++struct ProbeWatch { Bit32u first_word, second_word; };
++static unsigned char *probe_watch_bits = NULL;
++static std::map<Bit32u, ProbeWatch> probe_watched;
++static std::vector<unsigned char> probe_arrivals;
++static Bit32u probe_arrivals_dropped = 0;
++
++static void probe_arrival(PhysPt address)
++{
++	std::map<Bit32u, ProbeWatch>::iterator found = probe_watched.find((Bit32u)address);
++	if (found == probe_watched.end()) return;
++	if (probe_arrivals.size() >= (size_t)PROBE_ARRIVALS_MOST * 20) { probe_arrivals_dropped++; return; }
++	Bit64u clock = vblank_instruction_clock();
++	Bit32u words[2] = { 0, 0 };
++	for (int i = 0; i < 2; i++)
++	{
++		Bit32u at = i ? found->second.second_word : found->second.first_word;
++		if (at != 0xFFFFFFFFu && at + 4 <= PROBE_WATCH_ADDRESSES) words[i] = host_readd(MemBase + at);
++	}
++	for (int i = 0; i < 4; i++) probe_arrivals.push_back((unsigned char)(address >> (i * 8)));
++	for (int i = 0; i < 8; i++) probe_arrivals.push_back((unsigned char)(clock >> (i * 8)));
++	for (int w = 0; w < 2; w++) for (int i = 0; i < 4; i++) probe_arrivals.push_back((unsigned char)(words[w] >> (i * 8)));
++}
++
++/* Starts watching physical +address+, keeping the words at +first_word+ and +second_word+ (0xFFFFFFFF for none). */
++extern "C" __attribute__((visibility("default")))
++void vblank_watch(unsigned int address, unsigned int first_word, unsigned int second_word)
++{
++	if (!probe_watch_bits) probe_watch_bits = (unsigned char *)calloc(PROBE_WATCH_ADDRESSES / 8, 1);
++	if (address >= PROBE_WATCH_ADDRESSES) return;
++	probe_watch_bits[address >> 3] |= (unsigned char)(1 << (address & 7));
++	ProbeWatch watch = { first_word, second_word };
++	probe_watched[address] = watch;
++}
++
++/* Copies out and forgets the arrivals kept so far: the count dropped (32 bits), then the records, as many bytes as
++   fit. Returns how many bytes it held. */
++extern "C" __attribute__((visibility("default")))
++size_t vblank_take_arrivals(unsigned char* into, size_t room)
++{
++	size_t held = 4 + probe_arrivals.size();
++	if (!into) return held;
++	size_t taken = held < room ? held : room;
++	if (taken < 4) return held;
++	for (int i = 0; i < 4; i++) into[i] = (unsigned char)(probe_arrivals_dropped >> (i * 8));
++	memcpy(into + 4, probe_arrivals.data(), taken - 4);
++	probe_arrivals.erase(probe_arrivals.begin(), probe_arrivals.begin() + (taken - 4));
++	probe_arrivals_dropped = 0;
++	return held;
++}
++
++/* Gives back what the watching holds, when the machine is shut. */
++static void probe_watch_free(void)
++{
++	free(probe_watch_bits);
++	probe_watch_bits = NULL;
++	probe_watched.clear();
++	probe_arrivals.clear();
++	probe_arrivals_dropped = 0;
++}
++
  #if (!C_CORE_INLINE)
  #define LoadMb(off) mem_readb(off)
  #define LoadMw(off) mem_readw(off)
-@@ -139,8 +204,18 @@
+@@ -139,8 +279,19 @@
  #define EALookupTable (core.ea_table)
  
  Bits CPU_Core_Normal_Run(void) {
@@ -325,6 +400,7 @@ diff --color -ruN a/src/cpu/core_normal.cpp b/src/cpu/core_normal.cpp
 +	bool probe_pending = false;
  	while (CPU_Cycles-->0) {
  		LOADIP;
++		if (probe_watch_bits && core.cseip < PROBE_WATCH_ADDRESSES && (probe_watch_bits[core.cseip >> 3] & (1 << (core.cseip & 7)))) probe_arrival(core.cseip); /* VBlank probe */
 +		if (probe_spent) { /* VBlank probe: the instruction before this one is over; see the top of this file */
 +			Bit64s probe_now = (Bit64s)CPU_Cycles + CPU_CycleLeft;
 +			if (probe_pending) probe_profile_add(probe_at, probe_budget - probe_now);
@@ -335,7 +411,7 @@ diff --color -ruN a/src/cpu/core_normal.cpp b/src/cpu/core_normal.cpp
  		core.opcode_index=cpu.code.big*0x200;
  		core.prefixes=cpu.code.big;
  		core.ea_table=&EATable[cpu.code.big*256];
-@@ -182,6 +257,8 @@
+@@ -182,6 +333,8 @@
  		}
  		SAVEIP;
  	}
@@ -345,8 +421,8 @@ diff --color -ruN a/src/cpu/core_normal.cpp b/src/cpu/core_normal.cpp
  	return CBRET_NONE;
  decode_end:
 diff --color -ruN a/src/gui/render.cpp b/src/gui/render.cpp
---- a/src/gui/render.cpp	2026-12-07 18:36:32
-+++ b/src/gui/render.cpp	2026-12-07 18:36:32
+--- a/src/gui/render.cpp	2026-10-01 15:29:32
++++ b/src/gui/render.cpp	2026-12-17 13:54:23
 @@ -214,13 +214,16 @@
  }
  
@@ -375,41 +451,51 @@ diff --color -ruN a/src/gui/render.cpp b/src/gui/render.cpp
  }
  
 diff --color -ruN a/src/hardware/adlib.cpp b/src/hardware/adlib.cpp
---- a/src/hardware/adlib.cpp	2026-12-07 18:36:32
-+++ b/src/hardware/adlib.cpp	2026-12-07 18:36:32
-@@ -33,6 +33,31 @@
+--- a/src/hardware/adlib.cpp	2026-10-01 15:29:32
++++ b/src/hardware/adlib.cpp	2026-12-17 13:55:46
+@@ -33,6 +33,41 @@
  #include "mame/fmopl.h"
  #include "mame/ymf262.h"
  
 +/* VBlank probe: a log of every write to the AdLib's registers, for a test that holds the notes a program
 +   plays to what the interpreter's song says. A program writes a register by sending its number to port 388h
-+   and then the value to port 389h; each pair is kept as three numbers: the frame the machine was in (how
-+   many pictures it had finished), the register and the value. The log is read and emptied by the harness
-+   (vblank_take_opl_writes), and is the chip's own, so it holds the writes whether or not a sound results. */
++   and then the value to port 389h; each pair is kept as five numbers: the frame the machine was in (how
++   many pictures it had finished), the register, the value, and the machine's clock as the instruction that wrote
++   the value began (vblank_instruction_clock in pic.cpp) as two halves, low first. The log is read and emptied by
++   the harness (vblank_take_opl_writes), and is the chip's own, so it holds the writes whether or not a sound
++   results. */
 +#include <vector>
++Bit64u vblank_instruction_clock(void);
 +static std::vector<Bit32u> vblank_opl_log;
 +static Bit32u vblank_opl_frame = 0;
 +void vblank_opl_frame_ended(void) { vblank_opl_frame++; }
 +static void vblank_opl_logged(Bitu reg, Bitu val)
 +{
++	Bit64u clock = vblank_instruction_clock();
 +	vblank_opl_log.push_back(vblank_opl_frame);
 +	vblank_opl_log.push_back((Bit32u)reg);
 +	vblank_opl_log.push_back((Bit32u)val);
++	vblank_opl_log.push_back((Bit32u)clock);
++	vblank_opl_log.push_back((Bit32u)(clock >> 32));
 +}
-+/* Copies out and forgets the writes made so far, as many 32-bit values (three to a write) as fit; returns how many it held. */
++/* Copies out and forgets the writes made so far, as many 32-bit values as fit: three to a write (frame, register,
++   value) or, with +timed+, five (the clock after them). Returns how many values it held. */
 +extern "C" __attribute__((visibility("default")))
-+size_t vblank_take_opl_writes(Bit32u* into, size_t room)
++size_t vblank_take_opl_writes(Bit32u* into, size_t room, int timed)
 +{
-+	size_t held = vblank_opl_log.size(), taken = held < room ? held : room;
-+	if (into && taken) memcpy(into, vblank_opl_log.data(), taken * 4);
-+	vblank_opl_log.erase(vblank_opl_log.begin(), vblank_opl_log.begin() + taken);
++	size_t each = timed ? 5 : 3, writes = vblank_opl_log.size() / 5;
++	size_t held = writes * each;
++	if (!into) return held;
++	size_t taken = room / each < writes ? room / each : writes;
++	for (size_t w = 0; w < taken; w++) memcpy(into + w * each, vblank_opl_log.data() + w * 5, each * 4);
++	vblank_opl_log.erase(vblank_opl_log.begin(), vblank_opl_log.begin() + taken * 5);
 +	return held;
 +}
 +
  #define OPL2_INTERNAL_FREQ    3600000   // The OPL2 operates at 3.6MHz
  #define OPL3_INTERNAL_FREQ    14400000  // The OPL3 operates at 14.4MHz
  
-@@ -579,6 +604,7 @@
+@@ -579,6 +614,7 @@
  			//Fall-through if not handled by control chip
  		case MODE_OPL2:
  		case MODE_OPL3:
@@ -418,8 +504,8 @@ diff --color -ruN a/src/hardware/adlib.cpp b/src/hardware/adlib.cpp
  				handler->WriteReg( reg.normal, val );
  				CacheWrite( reg.normal, val );
 diff --color -ruN a/src/hardware/cmos.cpp b/src/hardware/cmos.cpp
---- a/src/hardware/cmos.cpp	2026-12-07 18:36:32
-+++ b/src/hardware/cmos.cpp	2026-12-07 18:36:32
+--- a/src/hardware/cmos.cpp	2026-10-01 15:29:32
++++ b/src/hardware/cmos.cpp	2026-12-17 13:54:23
 @@ -123,6 +123,23 @@
  
  #define MAKE_RETURN(_VAL) (cmos.bcd ? ((((_VAL) / 10) << 4) | ((_VAL) % 10)) : (_VAL));
@@ -465,3 +551,91 @@ diff --color -ruN a/src/hardware/cmos.cpp b/src/hardware/cmos.cpp
  	case 0x0f:		/* Shutdown status byte */
  	case 0x14:		/* Equipment */
  	case 0x15:		/* Base Memory KB Low Byte */
+diff --color -ruN a/src/hardware/pic.cpp b/src/hardware/pic.cpp
+--- a/src/hardware/pic.cpp	2026-10-01 15:29:32
++++ b/src/hardware/pic.cpp	2026-12-17 13:55:28
+@@ -115,7 +115,52 @@
+ Bitu PIC_Ticks = 0;
+ Bitu PIC_IRQCheck = 0; //Maybe make it a bool and/or ensure 32bit size (x86 dynamic core seems to assume 32 bit variable size)
+ 
++/* VBlank probe: the machine's own clock, and a log of the moments the machine raises its timer's interrupt (IRQ 0)
++   and its video card's retrace begins, for a test that holds when a program's routines ran to when the hardware
++   asked for them (ruby-dos-emulator/core/dosbox-vblank-probe.patch).
+ 
++   The clock counts processor cycles from power-on and runs on across frames: the cycles of every millisecond gone
++   by, then the cycles spent in this one (the same number the machine's own events are timed by). It is the
++   machine's time, not the host's. An event (the timer's, the card's) is run at the cycle its time falls at, so
++   its stamp is exact. A write or a raise made by the processor itself is stamped as its instruction began, which
++   is one cycle before the count says: the instruction's one cycle is taken off the budget at the top of the loop,
++   so an instruction that is the last of a slice and an event run at the slice's end would otherwise share a
++   stamp, and the order of the two could not be told. */
++Bit64u vblank_clock(void)
++{
++	return (Bit64u)PIC_Ticks * (Bit64u)CPU_CycleMax + (Bit64u)(CPU_CycleMax - CPU_CycleLeft - CPU_Cycles);
++}
++Bit64u vblank_instruction_clock(void) { return vblank_clock() - 1; }
++
++#include <vector>
++#define VBLANK_LOG_MOST 4194304
++/* A record is 12 bytes: the kind (0 for IRQ 0 raised, 1 for the vertical retrace beginning) as 32 bits, then the
++   clock as 64, little end first. */
++static std::vector<unsigned char> vblank_raise_log;
++static Bit32u vblank_raises_dropped = 0;
++void vblank_log_raise(unsigned kind, Bit64u clock)
++{
++	if (vblank_raise_log.size() >= (size_t)VBLANK_LOG_MOST * 12) { vblank_raises_dropped++; return; }
++	for (int i = 0; i < 4; i++) vblank_raise_log.push_back((unsigned char)(kind >> (i * 8)));
++	for (int i = 0; i < 8; i++) vblank_raise_log.push_back((unsigned char)(clock >> (i * 8)));
++}
++/* Copies out and forgets the raises made so far, as the count of those dropped (32 bits) and then the records, as
++   many bytes as fit; returns how many bytes it held. */
++extern "C" __attribute__((visibility("default")))
++size_t vblank_take_raises(Bit8u* into, size_t room)
++{
++	size_t held = 4 + vblank_raise_log.size();
++	if (!into) return held;
++	size_t taken = held < room ? held : room;
++	if (taken < 4) return held;
++	for (int i = 0; i < 4; i++) into[i] = (Bit8u)(vblank_raises_dropped >> (i * 8));
++	memcpy(into + 4, vblank_raise_log.data(), taken - 4);
++	vblank_raise_log.erase(vblank_raise_log.begin(), vblank_raise_log.begin() + (taken - 4));
++	vblank_raises_dropped = 0;
++	return held;
++}
++
++
+ void PIC_Controller::set_imr(Bit8u val) {
+ 	if (GCC_UNLIKELY(machine==MCH_PCJR)) {
+ 		//irq 6 is a NMI on the PCJR
+@@ -290,6 +335,7 @@
+ 	PIC_Controller * pic=&pics[irq>7 ? 1 : 0];
+ 
+ 	Bit32s OldCycles = CPU_Cycles;
++	if (irq == 0) vblank_log_raise(0, CPU_Cycles ? vblank_instruction_clock() : vblank_clock()); /* VBlank probe */
+ 	pic->raise_irq(t); //Will set the CPU_Cycles to zero if this IRQ will be handled directly
+ 
+ 	if (GCC_UNLIKELY(OldCycles != CPU_Cycles)) {
+diff --color -ruN a/src/hardware/vga_draw.cpp b/src/hardware/vga_draw.cpp
+--- a/src/hardware/vga_draw.cpp	2026-10-01 15:29:32
++++ b/src/hardware/vga_draw.cpp	2026-12-17 13:55:31
+@@ -800,6 +800,12 @@
+ 	vga.draw.panning = vga.config.pel_panning;
+ }
+ 
++/* VBlank probe: the moment the card's vertical retrace begins, which a program sees as bit 3 of port 3DAh coming
++   on; see hardware/pic.cpp. */
++void vblank_log_raise(unsigned kind, Bit64u clock);
++Bit64u vblank_clock(void);
++static void VGA_RetraceBegan(Bitu /*val*/) { vblank_log_raise(1, vblank_clock()); }
++
+ static void VGA_VerticalTimer(Bitu /*val*/) {
+ 	vga.draw.delay.framestart = PIC_FullIndex();
+ 	PIC_AddEvent( VGA_VerticalTimer, (float)vga.draw.delay.vtotal );
+@@ -819,6 +825,7 @@
+ 		VGA_DisplayStartLatch(0);
+ 		break;
+ 	case MCH_VGA:
++		PIC_AddEvent(VGA_RetraceBegan, (float)vga.draw.delay.vrstart); /* VBlank probe */
+ 		PIC_AddEvent(VGA_DisplayStartLatch, (float)vga.draw.delay.vrstart);
+ 		PIC_AddEvent(VGA_PanningLatch, (float)vga.draw.delay.vrend);
+ 		// EGA: 82c435 datasheet: interrupt happens at display end
