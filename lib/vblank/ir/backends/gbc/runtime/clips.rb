@@ -268,12 +268,27 @@ module VBlank
               asm.load(:a, 256 - counts)
               asm.load_high(h::TMA, :a)
               asm.load_high(h::TIMA, :a)
+              emit_wait_out_of_drawing(asm, "rt_clip_start_if") if lines
               asm.load_high(:a, h::IF)
               asm.and_a(~h::INT_TIMER & 0xFF)
               asm.load_high(h::IF, :a)
               asm.load(:a, TIMER_ON)
               asm.load_high(h::TAC, :a)
               asm.ret
+            end
+
+            # Waits until the display is not drawing a line, so the read and the write of IF that
+            # follow cannot lose a line interrupt. The display asks for that interrupt as it ends
+            # drawing a line (the mode it leaves is 3), and a request that comes between the read
+            # and the write is written over with the old value: that row's scroll is then never
+            # written, and the row is drawn with the one before's. While a line is drawn the line
+            # interrupt is let in, so the wait ends with that request answered. A is spent.
+            def emit_wait_out_of_drawing(asm, label)
+              asm.label(label)
+              asm.load_high(:a, Console::GBCHardware::STAT)
+              asm.and_a(Picture::STAT_MODE)
+              asm.cp_a(Picture::STAT_MODE_DRAWING)
+              asm.jump_relative(:z, label)
             end
 
             # What a game's call to play or stop a recording does: +routine+ with the interrupts

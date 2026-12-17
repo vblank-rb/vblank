@@ -218,6 +218,7 @@ module VBlank
             STAT_LINE_MATCH = 0x40
             STAT_MODE = 0x03 # STAT's low two bits: nought between the lines' drawing
             STAT_MODE_BLANK = 0x01 # ...and one in the blank, its last line too
+            STAT_MODE_DRAWING = 0x03 # ...and three while a line is drawn, until its interrupt is asked for
 
             # A grid is put up as fast as the blank allows (#emit_map_rows). A row is its tiles and
             # its cells' colours, 64 bytes, which the console's own copy does in under a third of a
