@@ -56,6 +56,29 @@ class TestCoreArrivals < Minitest::Test
     end
   end
 
+  # The sound processor runs in chunks of a line, behind the 68000, so a write it makes is stamped with
+  # its own clock (Z80.cycles), not the 68000's. The Z80's loop here writes the PSG once every 22
+  # T-states (330 of the core's counts); stamped with the 68000's clock, a line's writes would all
+  # carry one value.
+  Z80_LOOP = [0x21, 0x11, 0x7F, 0x36, 0x9F, 0x18, 0xFC].freeze # LD HL,$7F11; LD (HL),$9F; JR back
+  BUS_REQUEST = 0xA11100
+  Z80_RESET = 0xA11200
+
+  def test_a_write_the_sound_processor_makes_carries_its_own_clock
+    code = [*move_word(0x0100, BUS_REQUEST), *move_word(0, Z80_RESET), *move_word(0x0100, Z80_RESET)]
+    code += Z80_LOOP.each_with_index.flat_map { |byte, at| move_byte(byte, 0xA00000 + at) }
+    code += [*move_word(0, BUS_REQUEST), 0x60, 0xFE]
+    core = RubyGenesisEmulator::Core.new(HandMadeCartridge.write(@dir, code))
+    core.take_sound_writes
+    2.times { core.run_frame }
+    clocks = core.take_sound_writes(timed: true).last.map(&:last)
+
+    assert_operator clocks.size, :>, 100
+    gaps = clocks.each_cons(2).map { |before, after| after - before }
+    assert_empty gaps.reject { |gap| gap.between?(1, 1000) }.first(3)
+    core.destroy
+  end
+
   def test_an_address_not_watched_is_not_an_arrival
     core = RubyGenesisEmulator::Core.new(HandMadeCartridge.write(@dir, CODE))
     core.watch_arrivals([LOOP_HEAD + 2])

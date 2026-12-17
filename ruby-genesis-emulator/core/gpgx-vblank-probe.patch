@@ -1,5 +1,5 @@
---- a/core/m68k/m68kcpu.c	2026-10-30 10:16:39
-+++ b/core/m68k/m68kcpu.c	2026-12-17 12:06:44
+--- a/core/m68k/m68kcpu.c
++++ b/core/m68k/m68kcpu.c
 @@ -19,6 +19,94 @@
  #include "m68kcpu.h"
  #include "m68kops.h"
@@ -124,24 +124,35 @@
  
      /* Trace m68k_exception, if necessary */
      m68ki_exception_if_trace(); /* auto-disable (see m68kcpu.h) */
---- a/core/sound/psg.c	2026-10-30 10:16:39
-+++ b/core/sound/psg.c	2026-12-17 12:06:30
-@@ -224,8 +224,12 @@
+--- a/core/sound/psg.c
++++ b/core/sound/psg.c
+@@ -223,9 +223,13 @@
+ 
    return bufferptr;
  }
- 
-+int *probe_psg_registers(void) { return psg.regs; } /* THE PROBE PATCH: the chip's eight registers */
-+extern void probe_sound_write(unsigned int chip, unsigned int reg, unsigned int value); /* THE PROBE PATCH: see ym2612.c */
 +
++int *probe_psg_registers(void) { return psg.regs; } /* THE PROBE PATCH: the chip's eight registers */
++extern void probe_sound_write(unsigned int chip, unsigned int reg, unsigned int value, unsigned int cycles); /* THE PROBE PATCH: see ym2612.c */
+ 
  void psg_write(unsigned int clocks, unsigned int data)
  {
-+  probe_sound_write(0, 0, data & 0xff);
++  probe_sound_write(0, 0, data & 0xff, clocks);
    int index;
  
    /* PSG chip synchronization */
---- a/core/sound/ym2612.c	2026-10-30 10:16:39
-+++ b/core/sound/ym2612.c	2026-12-17 12:07:10
-@@ -1954,9 +1954,65 @@
+--- a/core/sound/sound.c
++++ b/core/sound/sound.c
+@@ -127,6 +127,7 @@
+   }
+ 
+   /* write FM register */
++  { extern unsigned int probe_write_cycles; probe_write_cycles = cycles; } /* THE PROBE PATCH: the writer's own clock */
+   YM2612Write(a, v);
+ }
+ 
+--- a/core/sound/ym2612.c
++++ b/core/sound/ym2612.c
+@@ -1954,9 +1954,68 @@
  /* n = number  */
  /* a = address */
  /* v = value   */
@@ -150,7 +161,9 @@
 +/* THE PROBE PATCH: every write to the sound chips, for a probe that lists them. Nothing is logged until the
 +   log is first taken (probe_sound_writes_take), so a run that never watches pays nothing. An entry is twelve
 +   bytes: the chip (0 the PSG, 1 the FM chip), the register as a little-endian 16-bit number, the value, and the
-+   console's clock as it was written (probe_clock, in m68kcpu.c) as a little-endian 64-bit number.
++   console's clock as it was written (probe_clock_base, in m68kcpu.c, plus the writer's own count: the 68000's
++   or, for what the sound processor writes, its own, which runs a chunk of a line behind) as a little-endian
++   64-bit number.
 +   Past a million entries, writes are counted and not kept. */
 +#include <stdlib.h>
 +#include <string.h>
@@ -159,12 +172,13 @@
 +static unsigned int probe_sound_count = 0;
 +static unsigned int probe_sound_dropped = 0;
 +unsigned char *probe_sound_writes_bytes = NULL;
-+extern unsigned long long probe_clock(void);
++extern unsigned long long probe_clock_base;
++unsigned int probe_write_cycles = 0; /* the clock of whoever is writing the FM chip, set by sound.c's YM2612_Write: the 68000 or the Z80, which runs in chunks of a line behind it */
 +
-+void probe_sound_write(unsigned int chip, unsigned int reg, unsigned int value)
++void probe_sound_write(unsigned int chip, unsigned int reg, unsigned int value, unsigned int cycles)
 +{
 +  unsigned char *entry;
-+  unsigned long long clock = probe_clock();
++  unsigned long long clock = probe_clock_base + cycles;
 +  unsigned int byte;
 +  if (!probe_sound_log) return;
 +  if (probe_sound_count >= PROBE_SOUND_ENTRIES) { probe_sound_dropped++; return; }
@@ -203,12 +217,12 @@
 +  if (a & 1) probe_fm_registers[ym2612.OPN.ST.address & 0x1ff] = v;
 +  /* the DAC's sample (0x2A) and the timers (0x24 to 0x27) start no note, and a recording writes them every sample */
 +  if ((a & 1) && ym2612.OPN.ST.address != 0x2a && (ym2612.OPN.ST.address < 0x24 || ym2612.OPN.ST.address > 0x27))
-+    probe_sound_write(1, ym2612.OPN.ST.address & 0x1ff, v);
++    probe_sound_write(1, ym2612.OPN.ST.address & 0x1ff, v, probe_write_cycles);
  
    switch( a )
    {
---- a/core/system.c	2026-10-30 10:16:39
-+++ b/core/system.c	2026-12-17 12:06:47
+--- a/core/system.c
++++ b/core/system.c
 @@ -691,7 +691,8 @@
    /* adjust timings for next frame */
    input_end_frame(mcycles_vdp);
@@ -219,12 +233,13 @@
    Z80.cycles -= mcycles_vdp;
    dma_endCycles = 0;
  }
---- a/libretro/libretro.c	2026-10-30 10:16:39
-+++ b/libretro/libretro.c	2026-12-17 12:07:17
-@@ -3743,10 +3743,62 @@
+--- a/libretro/libretro.c
++++ b/libretro/libretro.c
+@@ -3742,11 +3742,63 @@
+ }
  
  unsigned retro_get_region(void) { return vdp_pal ? RETRO_REGION_PAL : RETRO_REGION_NTSC; }
- 
++
 +/* THE PROBE PATCH: the console's own memories, which libretro has no names for. Video RAM, colour
 +   RAM, vertical scroll RAM, the VDP's registers, and the 68000's registers (data registers, then
 +   address registers, then the program counter and the status register, 32 bits each). */
@@ -264,7 +279,7 @@
 +   probe_m68k_regs[16] = m68k_get_reg(M68K_REG_PC);
 +   probe_m68k_regs[17] = m68k_get_reg(M68K_REG_SR);
 +}
-+
+ 
  void *retro_get_memory_data(unsigned id)
  {
     switch (id)
