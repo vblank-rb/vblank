@@ -53,7 +53,20 @@ module VBlank
             # How many entries a wake's asks have put on the end of AWAKE, out of rank order until
             # rt_sfx_sort_awake has run.
             PENDING = 13
-            NOW_BYTES = 14
+            # The frame before which nothing of the effect being played is due, worked out as a pass
+            # walks its parts (see NEXT_QUIET).
+            NEXT_DUE = 14 # Two bytes
+            # Whether an effect has finished since the last sweep of AWAKE. Finishing is the only
+            # way an effect in AWAKE comes to have nothing to do, so a sweep with none finished
+            # finds nothing to close up.
+            FINISHED = 16
+            NOW_BYTES = 17
+
+            # What an effect keeps beside Effects' bytes: the frame before which it has nothing to
+            # play, two bytes after the fourth part's cursor. An effect of more parts than that has
+            # no room for it, and a game with one does without (see emit_quiet_frame).
+            NEXT_QUIET = 13
+            MOST_PARTS_WITH_NEXT_QUIET = (NEXT_QUIET - Effects::CURSORS) / 2
 
             # A row of "music_sfx_index", in view, by the effect's number.
             INDEX_BYTES = 6
@@ -90,8 +103,9 @@ module VBlank
               emit_places(asm, memory)
               emit_sides(asm, memory)
               emit_sweep(asm, memory)
-              emit_frame(asm, memory)
-              emit_part(asm, memory, keeps, bytes)
+              quiet = effects.all? { |effect| effect.parts.length <= MOST_PARTS_WITH_NEXT_QUIET }
+              emit_frame(asm, memory, quiet)
+              emit_part(asm, memory, keeps, bytes, quiet)
               emit_finish(asm, memory, effects)
               emit_ask(asm, memory)
             end
@@ -111,10 +125,18 @@ module VBlank
               asm.add_hl(:de)
               asm.ret
 
+              # A shifted up by STATE_SHIFT across two bytes: a turn of the nibbles, then each half
+              # masked.
               asm.label("rt_sfx_state") # A = an effect: HL at what it keeps
+              raise "rt_sfx_state turns the nibbles of the number, which is a shift of four" unless STATE_SHIFT == 4
+
+              asm.swap(:a)
+              asm.load(:h, :a)
+              asm.and_a(0xF0)
               asm.load(:l, :a)
-              asm.load(:h, 0)
-              STATE_SHIFT.times { asm.add_hl(:hl) }
+              asm.load(:a, :h)
+              asm.and_a(0x0F)
+              asm.load(:h, :a)
               asm.load(:de, memory[STATES])
               asm.add_hl(:de)
               asm.ret
@@ -229,6 +251,11 @@ module VBlank
             # the rest in their order. It is only reached with something in the list.
             def emit_sweep(asm, memory)
               asm.label("rt_sfx_sweep")
+              asm.load(:a, [memory[NOW] + FINISHED])
+              asm.and_a(:a)
+              asm.ret(:z)
+              asm.xor_a(:a)
+              asm.load([memory[NOW] + FINISHED], :a)
               asm.load(:hl, memory[AWAKE])
               asm.load(:a, [:hli])
               asm.load(:b, :a)
@@ -263,9 +290,14 @@ module VBlank
 
             # rt_sfx_frame(A = an effect in AWAKE): one frame of it, Runtime::Effects#emit_frame's.
             # A run of the cartridge reads the effect starting at rt_sfx_started, in A.
-            def emit_frame(asm, memory)
+            def emit_frame(asm, memory, quiet)
               now = memory[NOW]
               asm.label("rt_sfx_frame")
+              if quiet
+                emit_quiet_frame(asm, memory)
+                asm.label("rt_sfx_frame_loaded")
+                asm.load(:a, [now + NUMBER])
+              end
               asm.call("rt_sfx_load")
               asm.call("rt_sfx_frame_in_view")
               asm.jump("rt_sfx_bank_back")
@@ -331,6 +363,16 @@ module VBlank
               asm.cp_a(:e)
               asm.jump(:nc, "rt_sfx_finish")
               asm.label("rt_sfx_frame_play")
+              if quiet
+                # Nothing is due before the effect's last frame, until a part says it is
+                # (rt_sfx_part).
+                asm.call("rt_sfx_row_now")
+                asm.inc(:hl) # ROW_TOTAL
+                asm.load(:a, [:hli])
+                asm.load([now + NEXT_DUE], :a)
+                asm.load(:a, [:hl])
+                asm.load([now + NEXT_DUE + 1], :a)
+              end
               asm.xor_a(:a)
               asm.load([now + PART], :a)
               asm.label("rt_sfx_frame_part")
@@ -346,9 +388,69 @@ module VBlank
               asm.inc([:hl])
               asm.jump_relative("rt_sfx_frame_part")
               asm.label("rt_sfx_frame_parts_done")
+              if quiet
+                asm.call("rt_sfx_state_now")
+                asm.load(:de, NEXT_QUIET)
+                asm.add_hl(:de)
+                asm.load(:a, [now + NEXT_DUE])
+                asm.load([:hli], :a)
+                asm.load(:a, [now + NEXT_DUE + 1])
+                asm.load([:hl], :a)
+              end
               asm.call("rt_sfx_state_now")
               asm.load(:de, Effects::FRAME)
               asm.add_hl(:de)
+              asm.inc([:hl])
+              asm.ret(:nz)
+              asm.inc(:hl)
+              asm.inc([:hl])
+              asm.ret
+            end
+
+            # The first thing rt_sfx_frame does, for an effect that is sounding and has no note due:
+            # add one to its frame and go, with no bank switched and its row not read. A retail
+            # driver does the same for a channel between notes, a counter taken down and a return
+            # (pret's pokered, audio/engine_1.asm, Audio1_UpdateMusic's per-channel loop, which
+            # reads the channel's note delay and goes on to the next channel until the delay is
+            # spent). Here the delay is the frame the effect is next due at, NEXT_QUIET of its
+            # state, which the last full frame of the effect left (rt_sfx_frame_play, rt_sfx_part).
+            # Any state but plainly sounding goes on to the full frame at rt_sfx_frame_loaded, with
+            # the effect's number in NOW.
+            def emit_quiet_frame(asm, memory)
+              now = memory[NOW]
+              asm.load([now + NUMBER], :a)
+              asm.call("rt_sfx_state")
+              asm.load(:a, [:hli]) # ASKED
+              asm.or_a([:hl]) # STOPPING
+              asm.jump(:nz, "rt_sfx_frame_loaded")
+              asm.inc(:hl)
+              if DriverTimer.any?(memory)
+                asm.load(:a, [memory[DriverTimer::EFFECT_TICK]])
+                asm.and_a(:a)
+                asm.ret(:z)
+              end
+              if memory.reserved?(Music::EFFECTS_STARTING)
+                asm.load(:a, [memory[Music::EFFECTS_STARTING]])
+                asm.and_a(:a)
+                asm.jump(:nz, "rt_sfx_frame_loaded")
+              end
+              asm.load(:a, [:hli]) # RUNNING, which is 1 when it is sounding with no start to be left
+              asm.dec(:a)
+              asm.jump(:nz, "rt_sfx_frame_loaded")
+              asm.load(:a, [:hli])
+              asm.load(:e, :a)
+              asm.load(:a, [:hl])
+              asm.load(:d, :a) # DE = its frame
+              asm.load(:bc, NEXT_QUIET - Effects::FRAME - 1)
+              asm.add_hl(:bc)
+              asm.load(:a, :e)
+              asm.sub_a([:hl])
+              asm.inc(:hl)
+              asm.load(:a, :d)
+              asm.sbc_a([:hl])
+              asm.jump(:nc, "rt_sfx_frame_loaded") # its frame is the one it is due at, or past it
+              asm.load(:bc, 0x10000 - (NEXT_QUIET + 1 - Effects::FRAME))
+              asm.add_hl(:bc)
               asm.inc([:hl])
               asm.ret(:nz)
               asm.inc(:hl)
@@ -360,7 +462,7 @@ module VBlank
             # on past it and the note played if the voice is the effect's to take
             # (Runtime::Effects#emit_effect_part). A holds the bank as the note goes to rt_sfx_note,
             # which is how a run of the cartridge tells two banks' notes at one address apart.
-            def emit_part(asm, memory, keeps, bytes)
+            def emit_part(asm, memory, keeps, bytes, quiet)
               now = memory[NOW]
               asm.label("rt_sfx_part")
               asm.call("rt_sfx_state_now")
@@ -410,14 +512,27 @@ module VBlank
               asm.load(:e, :a)
               asm.load(:d, [:hl]) # DE = the effect's frame
               asm.pop(:hl)
-              asm.load(:a, :e)
-              asm.cp_a([:hl])
-              asm.ret(:nz)
-              asm.inc(:hl)
-              asm.load(:a, :d)
-              asm.cp_a([:hl])
-              asm.ret(:nz)
-              asm.inc(:hl)
+              if quiet
+                asm.load(:a, [:hli])
+                asm.load(:c, :a)
+                asm.load(:a, [:hli])
+                asm.load(:b, :a) # BC = the note's frame
+                asm.load(:a, :e)
+                asm.cp_a(:c)
+                asm.jump_relative(:nz, "rt_sfx_part_later")
+                asm.load(:a, :d)
+                asm.cp_a(:b)
+                asm.jump_relative(:nz, "rt_sfx_part_later")
+              else
+                asm.load(:a, :e)
+                asm.cp_a([:hl])
+                asm.ret(:nz)
+                asm.inc(:hl)
+                asm.load(:a, :d)
+                asm.cp_a([:hl])
+                asm.ret(:nz)
+                asm.inc(:hl)
+              end
               asm.push(:hl) # the note, past its frame
               asm.load(:a, [now + CURSOR_AT])
               asm.load(:l, :a)
@@ -428,6 +543,11 @@ module VBlank
               asm.inc(:hl)
               asm.inc([:hl])
               asm.label("rt_sfx_part_counted")
+              if quiet
+                asm.xor_a(:a) # a note plays here, so the next frame is looked at in full
+                asm.load([now + NEXT_DUE], :a)
+                asm.load([now + NEXT_DUE + 1], :a)
+              end
               asm.call("rt_sfx_part_row")
               part = memory[Music::PART]
               asm.load(:a, [:hli])
@@ -455,6 +575,32 @@ module VBlank
               asm.ret(:c)
               asm.load(:a, [now + BANK])
               asm.jump("rt_sfx_note")
+              emit_part_later(asm, memory) if quiet
+            end
+
+            # rt_sfx_part_later: the part's next note is not at this frame (BC = its frame, DE = the
+            # effect's). One after this frame is what the effect is next due at when it is the
+            # soonest, so NEXT_DUE keeps the least of them; one before it can never be played, as
+            # the full frame's equality test says, and holds nothing back.
+            def emit_part_later(asm, memory)
+              now = memory[NOW]
+              asm.label("rt_sfx_part_later")
+              asm.load(:a, :c)
+              asm.sub_a(:e)
+              asm.load(:a, :b)
+              asm.sbc_a(:d)
+              asm.ret(:c)
+              asm.load(:hl, now + NEXT_DUE)
+              asm.load(:a, :c)
+              asm.sub_a([:hl])
+              asm.inc(:hl)
+              asm.load(:a, :b)
+              asm.sbc_a([:hl])
+              asm.ret(:nc)
+              asm.load([:hl], :b)
+              asm.dec(:hl)
+              asm.load([:hl], :c)
+              asm.ret
             end
 
             # rt_sfx_finish: the effect being played is over, and every voice it still holds goes
@@ -465,6 +611,8 @@ module VBlank
               now = memory[NOW]
               holders = memory[Effects::HOLDERS]
               asm.label("rt_sfx_finish")
+              asm.load(:a, 1)
+              asm.load([now + FINISHED], :a)
               asm.call("rt_sfx_state_now")
               asm.inc(:hl)
               asm.inc(:hl)

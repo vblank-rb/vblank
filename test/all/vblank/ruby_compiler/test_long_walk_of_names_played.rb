@@ -7,13 +7,14 @@ require "test_helper"
 class TestLongWalkOfNamesPlayed < Minitest::Test
   NAMES = 80
 
-  # A pass asks one effect, never all eighty. The sound chip has four channels and an effect takes
-  # one or two of them, so a driver is asked for one to three effects a frame (pret's pokered
-  # stores one request per call, home/audio.asm), and what it plays is chosen when the driver next
-  # runs. Eighty in one pass is not a case a console has. The walk still reaches every name, so
-  # every effect in the table is shown to play, two a pass. Three a pass waits on the cost of a
-  # frame of each effect still sounding, which the Color's blank wake does not keep up with yet.
-  ASKS_A_PASS = 2
+  # A pass asks three effects, never all eighty. The sound chip has four channels and an effect
+  # takes one or two of them, so a driver is asked for one to three effects a frame (pret's
+  # pokered stores one request per call, home/audio.asm), and what it plays is chosen when the
+  # driver next runs. Eighty in one pass is not a case a console has. The walk still reaches
+  # every name, so every effect in the table is shown to play, three a pass, with the blips of
+  # the earlier passes still sounding. That every name is reached is all this test shows. What a
+  # frame of each effect still sounding costs the Color is held by test_gbc_effect_frame_cost.rb.
+  ASKS_A_PASS = 3
   FIRST_PASS = 3
   PASSES_TO_WALK = FIRST_PASS + (NAMES / ASKS_A_PASS) + 6
 
