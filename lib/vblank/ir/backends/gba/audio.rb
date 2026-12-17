@@ -668,16 +668,20 @@ module VBlank
             )
           end
 
-          # Give a game whose sound driver names a timer its clock: a hardware timer nothing else
-          # has (DriverTimer), asked for once the game's own timers and the mixer's have theirs, or
-          # where they hold all four, the display's line match (DriverLineClock). +mixes+ answers
+          # Give a game whose sound driver names a timer its clock: two hardware timers nothing else
+          # has (DriverTimer: one raises the wakes, one counts the time the frames are told from),
+          # asked for once the game's own timers and the mixer's have theirs, or where fewer than
+          # two are left, the display's line match (DriverLineClock). +mixes+ answers
           # whether the mix of recordings uses the line match too.
           def prepare_driver_clock(timers:, mixes:)
             return unless @driver_facts && needs_sound_player?
 
             parts = { program: @driver_program, emitter: @emitter, primitives: @primitives, placement: @placement }
-            timer = timers.claim_spare
-            @driver = timer ? DriverTimer.new(timer: timer, **parts) : DriverLineClock.new(mixes: mixes, **parts)
+            if timers.spare_count >= 2
+              @driver = DriverTimer.new(timer: timers.claim_spare, frame_timer: timers.claim_spare, **parts)
+            else
+              @driver = DriverLineClock.new(mixes: mixes, **parts)
+            end
             @requests.clock = @driver
           end
 
@@ -687,6 +691,7 @@ module VBlank
           def driver_on_timer? = !@driver.nil? && !driver_on_line_match?
 
           def emit_driver_timer_interrupt = @driver.emit_interrupt(wake: -> { emit_driver_wake })
+          def emit_driver_recount_blanks = @driver.emit_recount_blanks
 
           def emit_driver_line_match(mix:, waits_for_gap:)
             @driver.emit_interrupt(wake: -> { emit_driver_wake }, mix: mix, waits_for_gap: waits_for_gap)

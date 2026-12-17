@@ -25,9 +25,17 @@ module VBlank
         # then leave every wake after it a period late. So once a wake has played, the routine
         # reads the line being drawn and asks whether the next wake's moment has come already; if
         # so it asks itself to look (LOOK). The blank asks the same where the next wake belongs to
-        # a frame already over. Looking plays every wake whose moment has come and starts the
-        # timer again on the next. The check after a wake leaves out a blank that has not been
-        # counted yet (it is a few instructions a wake, and that blank asks for itself).
+        # a frame already over, which is when the wake's frame is below the blanks counted.
+        # Looking plays every wake whose moment has come and starts the timer again on the next.
+        # The check after a wake counts a blank that came while the wake played by asking itself
+        # to look, and leaves its other uses of the blanks counted to the lines early in a frame.
+        #
+        # ### When interrupts are held off for more than a frame
+        #
+        # Two blanks that come while another handler holds interrupts off raise one flag, and
+        # the blank counted for it is one short. The frame timer counts the time (see
+        # RECOUNT_BLANKS), and the routine counts the blanks again after each handler of the
+        # game's that holds interrupts off.
         #
         # ### When the clock starts
         #
@@ -61,6 +69,10 @@ module VBlank
           VARIABLES = [ON, PASS_PUBLISHED, VBLANKS, START_FRAME, WAKE_FRAME, INTO, SLACK, SONG_COUNT, SONG_SHARE,
                        EFFECT_COUNT, EFFECT_SHARE, SONG_TICK, EFFECT_TICK, WALKED, LOOK].freeze
 
+          # The frame timer counts cycles in whole counts and wraps here (its 16 bits of counts).
+          FRAME_TIMER_CYCLES = 0x10000 * 1024
+          RECOUNT_BLANKS = :__driver_timer_recount_blanks
+
           # The places a checked run watches the processor reach (Emit#mark), by what each is. They
           # take no bytes. The wake clock starts at the blank that reaches CLOCK_STARTED; a LOOKS
           # begins the clock's part of an interrupt and LOOKS_END finishes it; WAKE and WAKE_RETURNS
@@ -82,8 +94,12 @@ module VBlank
 
           # RESTART starts the timer this many lines on from the line it reads, and takes this many
           # counts off at a time while it has more than that many to take.
-          RESTART_LINES_AHEAD = 3
+          RESTART_LINES_AHEAD = 1
           RESTART_BLOCK = 32
+
+          # A blank is looked for as waiting only this many lines into its frame: a wake takes under
+          # two lines, so a blank that came while it played is that early.
+          BLANK_WAITING_LINES = 3
           PRESCALER_1024 = 3
           IRQ_ON_OVERFLOW = 0x40
           ENABLED = 0x80
@@ -96,12 +112,14 @@ module VBlank
 
           attr_reader :line_units, :lines_a_frame
 
-          # +timer+ is the hardware timer the clock has, 0 to 3.
-          def initialize(program:, emitter:, primitives:, placement:, timer:)
+          # +timer+ is the hardware timer the clock has, 0 to 3, and +frame_timer+ another that only
+          # counts (see #emit_recount_blanks_routine).
+          def initialize(program:, emitter:, primitives:, placement:, timer:, frame_timer:)
             @emitter = emitter
             @primitives = primitives
             @placement = placement
             @timer = timer
+            @frame_timer = frame_timer
             work_out_clock(program)
           end
 
@@ -163,7 +181,7 @@ module VBlank
             @primitives.load_var(ACC, LOOK)
             e.emit(ASM.cmp_imm(ACC, 0))
             e.emit_branch(:bcond, top, cond: :ne)
-            emit_branch_if_moment_not_come(next_due, done, count_pending_blank: false)
+            emit_branch_if_moment_not_come(next_due, done, count_pending_blank: false, asks_if_blank_waits: next_due)
             e.mark(:asks)
             e.place_label(next_due)
             @primitives.load_var(ACC, ON)
@@ -182,6 +200,7 @@ module VBlank
             e.mark(:looks_end)
           end
 
+          # A blank has come: VBLANKS says which frame it is, told from the frame timer.
           def emit_blank_counted
             e = @emitter
             off = e.gensym
@@ -209,7 +228,11 @@ module VBlank
           end
 
           def emit_next_period = @placement.emit_call_cold_routine(NEXT_PERIOD)
+
           def emit_move_on = @placement.emit_call_cold_routine(MOVE_ON)
+
+          # After a handler that held interrupts off: the blanks it held off counted.
+          def emit_recount_blanks = @placement.emit_call_cold_routine(RECOUNT_BLANKS)
 
           def emit_routines
             emit_start_routine
@@ -217,6 +240,7 @@ module VBlank
             emit_move_on_routine
             emit_wake_due_routine
             emit_restart_routine
+            emit_recount_blanks_routine
           end
 
           private
@@ -239,9 +263,9 @@ module VBlank
           end
 
           # r2 = the lines since the blank and r3 = the frame that is in. A blank that has come and
-          # whose interrupt has not been answered is not in VBLANKS yet, so it is added; only early
-          # in the frame, since a blank that came after the line was read belongs to the frame
-          # after. Uses r0, r1 and r12.
+          # whose interrupt has not been answered is not in VBLANKS yet, so it is added; only
+          # early in the frame, since a blank that came after the line was read belongs to the
+          # frame after. Uses r0, r1 and r12.
           def emit_read_moment(count_pending_blank: true)
             e = @emitter
             counted = e.gensym
@@ -263,9 +287,24 @@ module VBlank
           # Falls through where the next wake's moment is at or before the start of the line being
           # drawn, and branches to +no+ where it is later. +due+ is a label the caller places next.
           # Uses r0 to r3 and r12.
-          def emit_branch_if_moment_not_come(due, no, count_pending_blank: true)
+          #
+          # The frame is read without a blank that is waiting to be counted, so one that came in the
+          # lines just drawn would have the wake due in the frame that ended called not due. A
+          # caller that cannot count it gives +asks_if_blank_waits+, a label for the routine to
+          # ask itself at, which is branched to while a blank waits early in the frame.
+          def emit_branch_if_moment_not_come(due, no, count_pending_blank: true, asks_if_blank_waits: nil)
             e = @emitter
             emit_read_moment(count_pending_blank: count_pending_blank)
+            if asks_if_blank_waits
+              not_early = e.gensym
+              e.emit(ASM.cmp_imm(2, BLANK_WAITING_LINES))
+              e.emit_branch(:bcond, not_early, cond: :ge)
+              e.emit(ASM.load_immediate(TMP, REG_IF))
+              e.emit(ASM.load_halfword(ACC, TMP))
+              e.emit(ASM.tst_imm(ACC, IRQ_VBLANK))
+              e.emit_branch(:bcond, asks_if_blank_waits, cond: :ne)
+              e.place_label(not_early)
+            end
             @primitives.load_var(ACC, WAKE_FRAME)
             e.emit(ASM.cmp_reg(ACC, 3))
             e.emit_branch(:bcond, due, cond: :lt)
@@ -275,6 +314,73 @@ module VBlank
             @primitives.load_var(ACC, INTO)
             e.emit(ASM.cmp_reg(ACC, 3))
             e.emit_branch(:bcond, no, cond: :gt)
+          end
+
+          # RECOUNT_BLANKS: VBLANKS made the number of blanks the display has had, less a blank
+          # that is waiting to be counted.
+          #
+          # ### Why a timer counts the frames
+          #
+          # A blank counted by its interrupt is lost when interrupts are held off for more than a
+          # frame: two blanks raise one flag. So the frame timer, counting once every
+          # CYCLES_A_COUNT cycles from the clock's start, says how long it has been. The time of
+          # the latest blank is the count less the lines drawn since it. VBLANKS blanks should
+          # have come by that time, so the whole frames in what is left are the blanks it has
+          # not counted: those lost, and one waiting. They are rounded to the nearest (the
+          # reads are a few cycles from exact and a frame is hundreds of thousands), and the
+          # timer wraps every FRAME_TIMER_CYCLES, far longer than any hold that is not a hang.
+          # The blank waiting is counted when its interrupt is answered, so VBLANKS is left
+          # without it.
+          #
+          # It is asked at the end of each handler of the game's that holds interrupts off, so
+          # the blanks the handler lost are counted before anything reads them, and nowhere
+          # else: a game with no such handler pays nothing for it. Does nothing before the
+          # clock starts. Uses r0 to r3 and r12; r4 is kept.
+          def emit_recount_blanks_routine
+            e = @emitter
+            top, out, started = Array.new(3) { e.gensym }
+            e.place_label(RECOUNT_BLANKS)
+            e.emit(ASM.push(4, LR))
+            @primitives.load_var(ACC, ON)
+            e.emit(ASM.cmp_imm(ACC, 0))
+            e.emit_branch(:bcond, started, cond: :ne)
+            e.emit(ASM.pop(4, PC))
+            e.place_label(started)
+            e.emit(ASM.load_immediate(TMP, frame_timer_register))
+            e.emit(ASM.load_halfword(ACC, TMP))
+            e.emit(ASM.lsl_imm(3, ACC, 10)) # r3 = the cycles the timer has counted
+            emit_read_line(2)
+            e.emit(ASM.subs_imm(2, 2, BLANK_LINE))
+            e.emit(ASM.add_imm_cond(:lt, 2, 2, lines_a_frame)) # r2 = the line since the blank
+            e.emit(ASM.load_immediate(TMP, @line_cycles))
+            e.emit(ASM.mul(ACC, 2, TMP))
+            e.emit(ASM.sub_reg(3, 3, ACC)) # r3 = the time of the latest blank
+            @primitives.load_var(ACC, VBLANKS)
+            e.emit(ASM.sub_imm(ACC, ACC, 1))
+            e.emit(ASM.load_immediate(TMP, @frame_cycles))
+            e.emit(ASM.mul(4, ACC, TMP)) # r4 = the time VBLANKS blanks should have come by, and no later
+            e.emit(ASM.sub_reg(3, 3, 4))
+            e.emit(ASM.load_immediate(4, @frame_cycles / 2))
+            e.emit(ASM.add_reg(3, 3, 4))
+            e.emit(ASM.load_immediate(4, FRAME_TIMER_CYCLES - 1))
+            e.emit(ASM.and_reg(3, 3, 4)) # r3 = the cycles it is past that, and half a frame
+            e.emit(ASM.load_immediate(4, 0)) # r4 = the whole frames in it
+            e.place_label(top)
+            e.emit(ASM.cmp_reg(3, TMP))
+            e.emit_branch(:bcond, out, cond: :lt)
+            e.emit(ASM.sub_reg(3, 3, TMP))
+            e.emit(ASM.add_imm(4, 4, 1))
+            e.emit_branch(:b, top)
+            e.place_label(out)
+            @primitives.load_var(3, VBLANKS)
+            e.emit(ASM.add_reg(3, 3, 4)) # r3 = the frame that is in
+            e.emit(ASM.load_immediate(TMP, REG_IF))
+            e.emit(ASM.load_halfword(ACC, TMP))
+            e.emit(ASM.tst_imm(ACC, IRQ_VBLANK))
+            e.emit(ASM.sub_imm_cond(:ne, ACC, 3, 1))
+            e.emit(ASM.mov_reg_cond(:eq, ACC, 3))
+            @primitives.store_var(ACC, VBLANKS)
+            e.emit(ASM.pop(4, PC))
           end
 
           # WAKE_DUE: r0 = 1 where the next wake's moment is at or before the start of the line
@@ -316,7 +422,8 @@ module VBlank
           # Uses r0 to r3, r12, and r4 to r6, which it keeps.
           def emit_restart_routine
             e = @emitter
-            again, compute, singles, blocks, counted, poll, move_line_on, due_now = Array.new(8) { e.gensym }
+            again, compute, borrow, singles, blocks, counted, poll, move_line_on, due_now, overflowed =
+              Array.new(10) { e.gensym }
             e.place_label(RESTART)
             e.emit(ASM.push(4, 5, 6, LR))
             e.emit(ASM.load_immediate(5, RESTART_LINES_AHEAD))
@@ -337,9 +444,18 @@ module VBlank
             e.emit(ASM.sub_reg(2, 2, 3)) # 2 = units left, in that frame
             e.emit(ASM.cmp_imm(4, 0))
             e.emit_branch(:bcond, due_now, cond: :lt)
-            e.emit_branch(:bcond, compute, cond: :gt)
+            e.emit_branch(:bcond, borrow, cond: :gt)
             e.emit(ASM.cmp_imm(2, 0))
             e.emit_branch(:bcond, due_now, cond: :le)
+            e.emit_branch(:b, compute)
+            # The wake is earlier in its frame than the line, so its units left in that frame are
+            # below nought: take them from the frame before instead, so the units are never below
+            # nought and the counting below, which stops at nought, counts all of them.
+            e.place_label(borrow)
+            e.emit(ASM.load_immediate(TMP, @frame))
+            e.emit(ASM.cmp_imm(2, 0))
+            e.emit(ASM.add_reg_cond(:lt, 2, 2, TMP))
+            e.emit(ASM.sub_imm_cond(:lt, 4, 4, 1))
             e.place_label(compute)
             e.emit(ASM.load_immediate(TMP, @frame_counts))
             e.emit(ASM.mul(3, 4, TMP)) # 3 = counts, for the frames
@@ -381,19 +497,41 @@ module VBlank
             e.emit(ASM.rsb_imm(ACC, 3, 0)) # its low half: 65536 less the counts
             e.emit(ASM.store_halfword(ACC, 5))
             e.emit(ASM.load_immediate(4, PRESCALER_1024 | IRQ_ON_OVERFLOW | ENABLED))
-            emit_wait_for_line(6, extra_lines: restart_extra_lines)
-            e.emit(ASM.store_halfword_offset(4, 5, 2))
+            # What a stopped timer cannot raise is cleared before it starts, so the flag read after
+            # the start is the start's own.
             e.emit(ASM.load_immediate(TMP, REG_IF))
             e.emit(ASM.load_immediate(ACC, interrupt_bit))
             e.emit(ASM.store_halfword(ACC, TMP))
             e.emit(ASM.load_immediate(ACC, 0))
             @primitives.store_var(ACC, LOOK)
+            emit_wait_for_line(6)
+            e.emit(ASM.store_halfword_offset(4, 5, 2))
             e.emit_branch(:bl, NEXT_PERIOD)
+
+            # A period of one count can overflow between the start and the write of the reload that
+            # follows it, and then the timer has taken the reload that counted to this wake, so
+            # its next overflow would come a count on, for no wake. It is stopped, and the caller
+            # asked to look again: the overflow that did come finds the wake due or has the timer
+            # started again.
+            e.emit(ASM.load_immediate(TMP, REG_IF))
+            e.emit(ASM.load_halfword(ACC, TMP))
+            e.emit(ASM.tst_imm(ACC, interrupt_bit))
+            e.emit_branch(:bcond, overflowed, cond: :ne)
             e.emit(ASM.load_immediate(ACC, 0))
+            e.emit(ASM.pop(4, 5, 6, PC))
+
+            e.place_label(overflowed)
+            e.emit(ASM.load_immediate(ACC, 0))
+            e.emit(ASM.store_halfword_offset(ACC, 5, 2))
+            @primitives.load_var(ACC, ON)
+            @primitives.store_var(ACC, LOOK)
+            e.emit(ASM.load_immediate(ACC, 1))
             e.emit(ASM.pop(4, 5, 6, PC))
 
             e.place_label(move_line_on)
             e.emit(ASM.add_reg(5, 5, 5))
+            e.emit(ASM.cmp_imm(5, lines_a_frame))
+            e.emit(ASM.mov_imm_cond(:gt, 5, lines_a_frame))
             e.emit_branch(:b, again)
 
             e.place_label(due_now)
@@ -401,29 +539,16 @@ module VBlank
             e.emit(ASM.pop(4, 5, 6, PC))
           end
 
-          # Wait until the display's line counter reads what +target+ holds, and then +extra_lines+
-          # more lines, so the next instruction is a few instructions past that line's start. Uses
-          # r0, r1 and r12.
-          def emit_wait_for_line(target, extra_lines:)
+          # Wait until the display's line counter reads what +target+ holds, so the next
+          # instruction is a few instructions past that line's start. Uses r0, r1 and r12.
+          def emit_wait_for_line(target)
             e = @emitter
             poll = e.gensym
             e.place_label(poll)
             emit_read_line(ACC)
             e.emit(ASM.cmp_reg(ACC, target))
             e.emit_branch(:bcond, poll, cond: :ne)
-            extra_lines.times do
-              wait_change = e.gensym
-              e.place_label(wait_change)
-              emit_read_line(TMP)
-              e.emit(ASM.cmp_reg(TMP, ACC))
-              e.emit_branch(:bcond, wait_change, cond: :eq)
-              e.emit(ASM.mov_reg(ACC, TMP))
-            end
           end
-
-          # How many lines past the one the counts were taken from the timer starts: none. A
-          # nearest-wrong build in the tests starts it one later.
-          def restart_extra_lines = 0
 
           def work_out_clock(program)
             console = program.described_console
@@ -435,6 +560,8 @@ module VBlank
             @wake = (period * unit).round
             @frame = console.cycles_a_frame * unit
             @line_units = console.cycles_a_line * unit
+            @line_cycles = console.cycles_a_line
+            @frame_cycles = console.cycles_a_frame
             @lines_a_frame = console.cycles_a_frame / console.cycles_a_line
             first_units = (first * unit).round
             @first_frame, @first_into = first_units.divmod(@frame)
@@ -473,6 +600,8 @@ module VBlank
 
           def registers = REG_TM0CNT_L + (4 * @timer)
 
+          def frame_timer_register = REG_TM0CNT_L + (4 * @frame_timer)
+
           def store_number(name, number)
             @emitter.emit(ASM.load_immediate(ACC, number))
             @primitives.store_var(ACC, name)
@@ -487,6 +616,12 @@ module VBlank
             store_number(WAKE_FRAME, @first_frame)
             store_number(INTO, @first_into)
             store_number(SLACK, @first_slack)
+            e.emit(ASM.load_immediate(TMP, frame_timer_register))
+            e.emit(ASM.load_immediate(ACC, 0))
+            e.emit(ASM.store_halfword(ACC, TMP))
+            e.emit(ASM.load_immediate(TMP, frame_timer_register + 2))
+            e.emit(ASM.load_immediate(ACC, PRESCALER_1024 | ENABLED))
+            e.emit(ASM.store_halfword(ACC, TMP))
             e.emit(ASM.load_immediate(TMP, registers))
             e.emit(ASM.load_immediate(ACC, 0x10000 - @first_period))
             e.emit(ASM.store_halfword(ACC, TMP))

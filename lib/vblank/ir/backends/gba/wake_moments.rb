@@ -131,17 +131,17 @@ module VBlank
           # interrupt routine that reached the place it started at was entered.
           def nought_clock
             started = arrivals_of(:clock_started).first or return nil
-            entered = arrivals_of(:enters).select { |arrival| arrival.cycle <= started.cycle }.last or return nil
-            blank = @clock.raises.select { |raised| raised.kind == :vblank && raised.cycle <= entered.cycle }.last or return nil
+            entered = arrivals_of(:enters).reverse_each.find { |arrival| arrival.cycle <= started.cycle } or return nil
+            blank = @clock.raises.reverse_each.find { |raised| raised.kind == :vblank && raised.cycle <= entered.cycle } or return nil
             blank.cycle
           end
 
           # Where the interpreter's wake +number+ falls on the console's clock.
           def clock_of(number) = @nought + @timeline.timer_wake(number) - @timeline.blank(1)
 
-          # The last moment the program is known to have run to: where its clock's part of the
-          # interrupt routine last finished.
-          def horizon = arrivals_of(:looks_end).last&.cycle || 0
+          # The last moment the program is known to have run to: the last place the processor was
+          # seen to reach.
+          def horizon = @arrivals.map(&:cycle).max || 0
 
           # Every wake of the interpreter whose moment the run reached.
           def due_wakes
@@ -213,7 +213,7 @@ module VBlank
           # played by that part's loop and not by an interrupt of its own, and the timer is
           # started again after, so none is raised for it.
           def asked_in_part?(entry)
-            began = @arrivals.select { |arrival| arrival.kind == :enters && arrival.cycle < entry.cycle }.last
+            began = @arrivals.reverse_each.find { |arrival| arrival.kind == :enters && arrival.cycle < entry.cycle }
             began && arrivals_of(:asks).any? { |asked| asked.cycle > began.cycle && asked.cycle < entry.cycle }
           end
 
@@ -223,7 +223,7 @@ module VBlank
           def blank_asking_for(wake, entry)
             arrivals_of(:asks).find do |asked|
               asked.cycle > wake.moment && (entry.nil? || asked.cycle <= entry.cycle) &&
-                @clock.raises.select { |raised| raised.kind == :vblank && raised.cycle <= asked.cycle }.last&.cycle.to_i > wake.moment
+                @clock.raises.reverse_each.find { |raised| raised.kind == :vblank && raised.cycle <= asked.cycle }&.cycle.to_i > wake.moment
             end
           end
 
@@ -251,15 +251,32 @@ module VBlank
 
           # Whether an interrupt routine was running at +clock+: entered and not yet left.
           def routine_running_at?(clock)
-            last = @arrivals.select { |arrival| %i[enters leaves].include?(arrival.kind) && arrival.cycle < clock }.last
+            last = @arrivals.reverse_each.find { |arrival| %i[enters leaves].include?(arrival.kind) && arrival.cycle < clock }
             last&.kind == :enters
           end
 
           # Whether the interrupt routine was inside its clock's part at +clock+: it had been
           # entered and had not finished the part.
           def in_clock_part?(clock)
-            last = @arrivals.select { |arrival| %i[enters looks_end].include?(arrival.kind) && arrival.cycle < clock }.last
+            last = @arrivals.reverse_each.find { |arrival| %i[enters looks_end].include?(arrival.kind) && arrival.cycle < clock }
             last&.kind == :enters
+          end
+
+          # Whether the timer was running on a reload that no wake could change at +clock+: an
+          # interrupt routine was running (entered and not yet left) and had either finished the
+          # part that answers the clock's interrupt, so another routine of the program was
+          # holding the interrupts off, or had asked itself to look, so it was playing the wakes
+          # that were due one after the other. A wake writes the reload for a period after the
+          # one running, so until the next wake the timer repeats the last reload, and its raises
+          # drift from the moments by what a period's count falls short of, a few counts a period.
+          # The routine finds its next wake by its moment and not by those raises, and starts the
+          # timer again where the moment has not come.
+          def timer_reload_unchangeable_at?(clock)
+            entered = @arrivals.reverse_each.find { |arrival| arrival.kind == :enters && arrival.cycle < clock } or return false
+            since = @arrivals.select { |arrival| arrival.cycle > entered.cycle && arrival.cycle < clock }
+            return false if since.any? { |arrival| arrival.kind == :leaves }
+
+            since.any? { |arrival| %i[asks looks_end].include?(arrival.kind) }
           end
 
           # An interrupt of a timer at a time no wake's step holds is a timer running at a rate of
@@ -269,6 +286,7 @@ module VBlank
 
             @raises.each do |raised|
               next if raised.cycle < due_wakes.first&.moment.to_i || raised.cycle > horizon
+              next if timer_reload_unchangeable_at?(raised.cycle)
 
               held = due_wakes.any? { |wake| raised.cycle >= wake.moment - @step && raised.cycle < latest_raise(wake) }
               return "the timer raised an interrupt at #{where(raised.cycle)} (clock #{raised.cycle}) that is within a count of no wake's moment" unless held

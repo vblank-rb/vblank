@@ -1679,6 +1679,9 @@ module VBlank
               @boundary_calls.with_handler_state_saved(name) do
                 timer.handler.children.each { |child| @lowering.statement(child) }
               end
+              # Interrupts were held off while it ran, and the blanks it held off are counted from
+              # the clock now.
+              @audio.emit_driver_recount_blanks if @audio.driver_on_timer?
             end
           end
           @emit.mark(:leaves)

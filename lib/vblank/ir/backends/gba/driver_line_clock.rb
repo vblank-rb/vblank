@@ -38,7 +38,7 @@ module VBlank
           # is written, once the build knows.
           def initialize(mixes:, **given)
             @mixes = mixes
-            super(timer: nil, **given)
+            super(timer: nil, frame_timer: nil, **given)
           end
 
           def interrupt_bit = IRQ_VCOUNT

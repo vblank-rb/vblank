@@ -42,9 +42,19 @@ class TestGBAWakeMoments < Minitest::Test
       def interrupt_bit = Thread.current[:gba_wrong] == :batched ? VBlank::Console::Hardware::IRQ_SERIAL : super
     end
 
-    # A restart that starts the timer a line after the one its counts were taken from.
+    # A restart that starts the timer a line after the one its counts were taken from: after
+    # the wait for that line, it waits for the line to change.
     module LateRestart
-      private def restart_extra_lines = Thread.current[:gba_wrong] == :late_restart ? 1 : super
+      private def emit_wait_for_line(target)
+        super
+        return unless Thread.current[:gba_wrong] == :late_restart
+
+        top = @emitter.gensym
+        @emitter.place_label(top)
+        emit_read_line(GBA::TMP)
+        @emitter.emit(GBA::ASM.cmp_reg(GBA::TMP, GBA::ACC))
+        @emitter.emit_branch(:bcond, top, cond: :eq)
+      end
     end
   end
   VBlank::IR::SoundTimeline.prepend(NearestWrong::SlowTimeline)
@@ -59,7 +69,7 @@ class TestGBAWakeMoments < Minitest::Test
   # A game that asks for a sound effect now and then on a driver of +rate+ wakes a second, with
   # +timers+ timers of its own (all four of them, so the driver takes the line match instead),
   # +hold+ turns of work in a timer's handler and +turns+ of work in each pass.
-  private def game(rate: 420, timers: 1, hold: nil, turns: nil, wrong: nil)
+  private def game(rate: 420, timers: 1, hold: nil, hold_rate: 7, holds: 30, turns: nil, wrong: nil)
     hit = effect
     asked_on = ASKED_ON
     Thread.current[:gba_wrong] = wrong
@@ -72,8 +82,8 @@ class TestGBAWakeMoments < Minitest::Test
       if hold
         held = var(:held, 0)
         spun = var(:spun, 0)
-        timer(:hold, per_second: 7).on_tick do
-          if held < 30
+        timer(:hold, per_second: hold_rate).on_tick do
+          if held < holds
             held = held + 1
             repeat(hold) { spun = spun + 1 }
           end
@@ -165,6 +175,58 @@ class TestGBAWakeMoments < Minitest::Test
     assert_in_order(game(rate: 420, hold: 5000))
   end
 
+  # A neighbour's handler that holds interrupts off for +hold+ turns, +hold_rate+ times a second, at
+  # a driver of +rate+ wakes a second: a hold of under a wake, of several wakes, and of more than a
+  # frame, each starting where the wake falls in a frame differently. Swept across rates and
+  # holds, these found the timer restarting a frame late, a wake played about thirty lines early,
+  # and a blank lost while interrupts were held.
+  #
+  # Only the timing is held here, not which wake starts which voice: a held-off handler delays the
+  # cartridge's own passes (the interpreter's handlers take no time), so the pass that asks for
+  # a sound is a different frame on each side and the two do not mean the same wake.
+  private def assert_hold_in_order(rate:, hold:, hold_rate:)
+    moments, = moments_of(game(rate: rate, hold: hold, hold_rate: hold_rate, holds: 60))
+
+    assert_predicate moments, :started?, "the driver's clock started"
+    assert_nil moments.timing_difference
+  end
+
+  def test_a_driver_at_420_wakes_held_off_for_5000_turns_seven_times_a_second_is_in_order
+    assert_hold_in_order(rate: 420, hold: 5000, hold_rate: 7)
+  end
+
+  def test_a_driver_at_420_wakes_held_off_for_9000_turns_seven_times_a_second_is_in_order
+    assert_hold_in_order(rate: 420, hold: 9000, hold_rate: 7)
+  end
+
+  def test_a_driver_at_420_wakes_held_off_for_9000_turns_eleven_times_a_second_is_in_order
+    assert_hold_in_order(rate: 420, hold: 9000, hold_rate: 11)
+  end
+
+  def test_a_driver_at_300_wakes_held_off_for_9000_turns_thirteen_times_a_second_is_in_order
+    assert_hold_in_order(rate: 300, hold: 9000, hold_rate: 13)
+  end
+
+  def test_a_driver_at_200_wakes_held_off_for_14000_turns_nine_times_a_second_is_in_order
+    assert_hold_in_order(rate: 200, hold: 14_000, hold_rate: 9)
+  end
+
+  def test_a_driver_at_120_wakes_held_off_for_20000_turns_seven_times_a_second_is_in_order
+    assert_hold_in_order(rate: 120, hold: 20_000, hold_rate: 7)
+  end
+
+  def test_a_driver_at_60_wakes_held_off_for_30000_turns_five_times_a_second_is_in_order
+    assert_hold_in_order(rate: 60, hold: 30_000, hold_rate: 5)
+  end
+
+  def test_a_driver_at_420_wakes_held_off_for_3000_turns_thirteen_times_a_second_is_in_order
+    assert_hold_in_order(rate: 420, hold: 3000, hold_rate: 13)
+  end
+
+  def test_a_driver_at_470_wakes_held_off_for_7000_turns_seventeen_times_a_second_is_in_order
+    assert_hold_in_order(rate: 470, hold: 7000, hold_rate: 17)
+  end
+
   # The turns of the busy loop that make a pass of two and a half frames, so it ends in the middle
   # of its third frame wherever it starts: a pass's frames are measured on the emulator as the test
   # runs, from the turns of a first guess, and the turns scaled to what they took.
@@ -218,7 +280,6 @@ class TestGBAWakeMoments < Minitest::Test
     assert_refused_though_every_voice_is_started(game(wrong: :a_wake_late), /wake \d+ \(moment at frame \d+, line \d+\).*(raised no interrupt within a count|was entered)/)
   end
 
-  # The timer started a line late after a restart, and none of the voices missed.
   # The check allows the prescaler's one step (WakeMoments): two steps early is not that state.
   def test_a_cartridge_whose_timer_runs_two_counts_early_is_refused
     assert_refused_though_every_voice_is_started(game(wrong: :two_counts_early), /wake 1 \(moment at frame 1, line \d+\): the timer raised no interrupt within a count/)
