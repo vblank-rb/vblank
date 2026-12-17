@@ -3670,6 +3670,13 @@ module VBlank
               asm.and_a(:a)
               asm.jump(:nz, "rt_hblank_interrupt_done")
               asm.label("rt_hblank_interrupt_wake")
+              # Not inside a recording's sample, which shuts the timer's interrupt out while it
+              # runs: the check would find that and leave, after most of a line spent saving
+              # registers and taking what waits, and each line's interrupt doing so leaves the
+              # sample too little of the processor to finish in lines.
+              asm.load_high(:a, h::IE)
+              asm.and_a(h::INT_TIMER)
+              asm.jump(:z, "rt_hblank_interrupt_done")
               asm.call("rt_wake_check")
             end
 
