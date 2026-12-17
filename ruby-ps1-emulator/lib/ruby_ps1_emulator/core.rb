@@ -66,6 +66,7 @@ module RubyPS1Emulator
     WATCHED_WORDS = 0x800A
     ARRIVALS = 0x800B
     SPU_WRITES = 0x800C
+    RAISES = 0x800D
 
     RAM_SIZE = 0x20_0000
     SCRATCHPAD_SIZE = 0x400
@@ -311,7 +312,7 @@ module RubyPS1Emulator
 
     # --- the sound ---
 
-    # THE SOUND CHIP'S REGISTERS AS THE PROGRAM LAST WROTE THEM: 256 halfwords from 1F801C00h, by their
+    # The sound chip's registers as the program last wrote them: 256 halfwords from 1F801C00h, by their
     # distance from there in bytes (a voice's are 10h apart from 0, the chip's own from 180h). What a
     # register reads back on the console is not always what was written (key on and key off read as
     # nought, a voice's envelope as where it has got to), so these are kept as written, which is what a
@@ -321,7 +322,7 @@ module RubyPS1Emulator
     # Sound RAM, all 512K of it, as bytes: the ADPCM blocks the program put there.
     def sound_ram = memory(SOUND_RAM)
 
-    # EVERY WRITE THE PROCESSOR MADE TO THE SOUND CHIP'S REGISTERS since this was last asked, oldest first:
+    # Every write the processor made to the sound chip's registers since this was last asked, oldest first:
     # [dropped, writes], where a write is [register, value] (the register's distance from 1F801C00h, and the
     # half it was given), and dropped is how many more than a million came and were counted, not kept. +timed+
     # adds the console's clock (#take_arrivals says what it counts) as the write was made, as a third item.
@@ -370,6 +371,27 @@ module RubyPS1Emulator
       [bytes.unpack1("L<"), arrivals]
     end
 
+    # One interrupt the console raised: its kind (:blank, the vertical blank's, or :line_timer, the second root
+    # counter's), the console's clock as it rose, and the clock of the last tick of the line timer's count at or
+    # before it (nought where none has come, or none since a saved state was put back). The clock is the one
+    # #take_arrivals says. A raise is the console's own, whether the processor takes the interrupt or not.
+    Raise = Data.define(:kind, :clock, :line_tick)
+
+    # Every time the console raised the blank's interrupt or the line timer's since this was last asked, oldest
+    # first: [dropped, raises] (Raise), where dropped is how many more than a million came and were counted, not
+    # kept. The line timer's raise is stamped at the line boundary the graphics chip steps over, not at the end of
+    # the step that found it. The first ask starts the log and answers nothing.
+    def take_raises
+      bytes = memory(RAISES)
+      return [0, []] if bytes.empty?
+
+      kinds = %i[blank line_timer]
+      raises = bytes.byteslice(4..).unpack("L<Q<Q<" * ((bytes.bytesize - 4) / 20)).each_slice(3).map do |kind, clock, tick|
+        Raise.new(kind: kinds.fetch(kind), clock: clock, line_tick: tick)
+      end
+      [bytes.unpack1("L<"), raises]
+    end
+
     # The sound made since this was last asked: left and right in turn, each a signed 16-bit sample, at
     # 44100 pairs a second. What is not asked for piles up, so a reader that plays many frames asks
     # after each.
@@ -381,7 +403,7 @@ module RubyPS1Emulator
 
     # --- the time ---
 
-    # WHERE THE PROCESSOR'S TIME WENT since this was last asked: each address an instruction started
+    # Where the processor's time went since this was last asked: each address an instruction started
     # at (as 8xxxxxxxh, where a program runs), and the processor's cycles from its fetch to the next
     # instruction's, whatever it stood still for included (a copy that stops it, a wait on the
     # graphics chip). Code outside main RAM, the BIOS's, is all counted at 80000000h, where no

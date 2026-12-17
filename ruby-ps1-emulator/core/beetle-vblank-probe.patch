@@ -40,23 +40,27 @@
  
     po = &PIOMem->data8[0x0800];
  
-@@ -4553,8 +4570,24 @@
+@@ -4552,9 +4569,28 @@
+    vfprintf(stderr, fmt, va);
     va_end(va);
  }
- 
++
 +/* VBlank probe: the profiler's counts start again with each console (cpu.c,
 + * gpu.c). */
 +extern void vblank_probe_profile_reset(void);
 +extern void vblank_probe_arrivals_reset(void);
 +extern void vblank_probe_spu_writes_reset(void);
++extern void vblank_probe_raises_reset(void);
++extern void vblank_probe_raises_state_loaded(void);
 +extern uint64_t vblank_probe_gpu_busy;
 +extern uint64_t vblank_probe_clock_base;
-+
+ 
  void retro_init(void)
  {
 +   vblank_probe_profile_reset();
 +   vblank_probe_arrivals_reset();
 +   vblank_probe_spu_writes_reset();
++   vblank_probe_raises_reset();
 +   vblank_probe_gpu_busy = 0;
 +   /* A library copy is used again by the next console that takes it, which
 +    * may be given a BIOS file where the last one had none: Sony's BIOS must
@@ -65,7 +69,7 @@
     VCD_Init();
  
     struct retro_log_callback log;
-@@ -7082,6 +7115,9 @@
+@@ -7082,6 +7118,9 @@
     GPU_ResetTS();
     FrontIO_ResetTS(PSX_FIO);
  
@@ -75,7 +79,12 @@
     RebaseTS(timestamp);
  
     // Save memcards if dirty.
-@@ -7640,6 +7676,76 @@
+@@ -7637,9 +7676,85 @@
+    FastSaveStates = UsingFastSavestates();
+    okay           = MDFNSS_LoadSM(&st, 0, 0);
+    FastSaveStates = false;
++   /* VBlank probe: the last tick of the line timer's count that was kept is from before the state. */
++   vblank_probe_raises_state_loaded();
     return okay;
  }
  
@@ -104,12 +113,16 @@
 +#define VBLANK_PROBE_WATCHED_WORDS 0x800A
 +#define VBLANK_PROBE_ARRIVALS  0x800B
 +#define VBLANK_PROBE_SPU_WRITES 0x800C
++/* Each time the blank's interrupt and the line timer's rose, with the clock (cpu.c). */
++#define VBLANK_PROBE_RAISES    0x800D
 +extern uint8_t *vblank_probe_watched_table(void);
 +extern uint32_t *vblank_probe_watched_words_table(void);
 +extern uint8_t *vblank_probe_arrival_bytes;
 +extern uint32_t vblank_probe_arrivals_take(void);
 +extern uint8_t *vblank_probe_spu_writes_bytes;
 +extern uint32_t vblank_probe_spu_writes_take(void);
++extern uint8_t *vblank_probe_raise_bytes;
++extern uint32_t vblank_probe_raises_take(void);
 +extern uint16_t *vblank_probe_spu_registers(void);
 +extern uint16_t *vblank_probe_spu_ram(void);
 +extern PS_GPU GPU;
@@ -152,7 +165,7 @@
  void *retro_get_memory_data(unsigned type)
  {
     /* This callback may be invoked before retro_load_game or after
-@@ -7647,6 +7753,30 @@
+@@ -7647,6 +7762,32 @@
      * libretro spec; the frontend must cope with that. */
     switch (type)
     {
@@ -180,10 +193,12 @@
 +         return vblank_probe_arrival_bytes;
 +      case VBLANK_PROBE_SPU_WRITES:
 +         return vblank_probe_spu_writes_bytes;
++      case VBLANK_PROBE_RAISES:
++         return vblank_probe_raise_bytes;
        case RETRO_MEMORY_SYSTEM_RAM:
           return MainRAM ? MainRAM->data8 : NULL;
        case RETRO_MEMORY_SAVE_RAM:
-@@ -7666,6 +7796,30 @@
+@@ -7666,6 +7807,32 @@
  {
     switch (type)
     {
@@ -211,12 +226,14 @@
 +         return vblank_probe_arrivals_take();
 +      case VBLANK_PROBE_SPU_WRITES:
 +         return vblank_probe_spu_writes_take();
++      case VBLANK_PROBE_RAISES:
++         return vblank_probe_raises_take();
        case RETRO_MEMORY_SYSTEM_RAM:
           return 0x200000;
        case RETRO_MEMORY_SAVE_RAM:
 --- a/mednafen/psx/cpu.c
 +++ b/mednafen/psx/cpu.c
-@@ -737,10 +737,180 @@
+@@ -737,10 +737,264 @@
  // Fill size of 2-words seems to work on a PS1, and even behaves as if the line size is 2 words in regards to clearing
  // the valid bits(when the tag matches, of course), but is obviously not very efficient unless running code that's just endless branching.
  //
@@ -387,6 +404,90 @@
 +   vblank_probe_clock_base = 0;
 +}
 +
++/* VBlank probe: when the console raises the interrupts a sound driver waits on, on the same clock. The graphics chip
++ * raises the vertical blank's as the first line of the blank begins, and the second root counter (the line timer)
++ * raises its own as its count reaches its target, which the chip counts at the start of each line's retrace, a
++ * little before the next line's number is reached. Both come from the chip's line steps (gpu.c), which sets
++ * vblank_probe_event_ts to the cycle inside the step that the line boundary falls on, and from the counter's own
++ * updates (timer.c), which set it to the update's time. vblank_probe_raise is called by irq.c as an interrupt
++ * rises. Each entry is twenty bytes, little-endian: the kind (0 the blank's, 1 the line timer's), the clock it rose
++ * at, and the clock of the last tick of the line timer's count that came at or before it (nought where none has
++ * yet, or none since a saved state was loaded). Nothing is kept until the log is first taken. Past a million entries
++ * they are counted and not kept. vblank_probe_raises_take hands over what was kept since it last was, behind a
++ * 4-byte count of those dropped. */
++#define VBLANK_PROBE_RAISES_MAX (1 << 20)
++#define VBLANK_PROBE_RAISE_BYTES 20
++int32_t vblank_probe_event_ts = 0;
++static uint64_t vblank_probe_last_tick_clock = 0;
++static uint8_t *vblank_probe_raise_log = NULL;
++static uint32_t vblank_probe_raise_count = 0;
++static uint32_t vblank_probe_raise_dropped = 0;
++uint8_t *vblank_probe_raise_bytes = NULL;
++
++static uint64_t vblank_probe_clock_at(int32_t ts)
++{
++   return vblank_probe_clock_base + (uint64_t)(int64_t)ts;
++}
++
++/* The line timer's count has just been moved on a line, at vblank_probe_event_ts. */
++void vblank_probe_line_tick(void)
++{
++   vblank_probe_last_tick_clock = vblank_probe_clock_at(vblank_probe_event_ts);
++}
++
++void vblank_probe_raise(uint32_t kind)
++{
++   uint32_t byte;
++   uint8_t *entry;
++   uint64_t clock = vblank_probe_clock_at(vblank_probe_event_ts);
++   uint64_t tick = kind == 1 && vblank_probe_last_tick_clock < clock ? clock : vblank_probe_last_tick_clock;
++   if (!vblank_probe_raise_log)
++      return;
++   if (vblank_probe_raise_count >= VBLANK_PROBE_RAISES_MAX)
++   {
++      vblank_probe_raise_dropped++;
++      return;
++   }
++   entry = vblank_probe_raise_log + (size_t)vblank_probe_raise_count * VBLANK_PROBE_RAISE_BYTES;
++   for (byte = 0; byte < 4; byte++) entry[byte] = (uint8_t)(kind >> (byte * 8));
++   for (byte = 0; byte < 8; byte++) entry[4 + byte] = (uint8_t)(clock >> (byte * 8));
++   for (byte = 0; byte < 8; byte++) entry[12 + byte] = (uint8_t)(tick >> (byte * 8));
++   vblank_probe_raise_count++;
++}
++
++uint32_t vblank_probe_raises_take(void)
++{
++   uint32_t n, size;
++   if (!vblank_probe_raise_log)
++   {
++      vblank_probe_raise_log = (uint8_t*)malloc((size_t)VBLANK_PROBE_RAISES_MAX * VBLANK_PROBE_RAISE_BYTES);
++      return 0;
++   }
++   size = 4 + vblank_probe_raise_count * VBLANK_PROBE_RAISE_BYTES;
++   vblank_probe_raise_bytes = (uint8_t*)realloc(vblank_probe_raise_bytes, size);
++   for (n = 0; n < 4; n++) vblank_probe_raise_bytes[n] = (uint8_t)(vblank_probe_raise_dropped >> (n * 8));
++   if (vblank_probe_raise_count)
++      memcpy(vblank_probe_raise_bytes + 4, vblank_probe_raise_log, (size_t)vblank_probe_raise_count * VBLANK_PROBE_RAISE_BYTES);
++   vblank_probe_raise_count = 0;
++   vblank_probe_raise_dropped = 0;
++   return size;
++}
++
++/* A saved state put back: the last tick it remembers is from another time. */
++void vblank_probe_raises_state_loaded(void)
++{
++   vblank_probe_last_tick_clock = 0;
++}
++
++void vblank_probe_raises_reset(void)
++{
++   free(vblank_probe_raise_log);
++   vblank_probe_raise_log = NULL;
++   vblank_probe_raise_count = 0;
++   vblank_probe_raise_dropped = 0;
++   vblank_probe_last_tick_clock = 0;
++}
++
  static INLINE uint32_t ReadInstruction(int32_t *timestamp, uint32_t address)
  {
     uint32_t instr;
@@ -397,7 +498,7 @@
     instr = ICache[(address & 0xFFC) >> 2].Data;
  
     if (ICache[(address & 0xFFC) >> 2].TV != address)
-@@ -902,6 +1072,10 @@
+@@ -902,6 +1156,10 @@
     gte_ts_done += timestamp;
     muldiv_ts_done += timestamp;
  
@@ -408,33 +509,35 @@
     BACKING_TO_ACTIVE;
  
  #if defined(HAVE_LIGHTREC) && defined(LIGHTREC_DEBUG)
-@@ -2879,6 +3053,9 @@
-      print_for_big_ass_debugger(timestamp, PC);
+@@ -2880,6 +3138,9 @@
  #endif
   } while(MDFN_LIKELY(PSX_EventHandler(timestamp)));
-+
+ 
 + /* VBlank probe: the last instruction's time, up to where the run stops. */
 + vblank_probe_count(PC, timestamp);
- 
++
   if(gte_ts_done > 0)
    gte_ts_done -= timestamp;
+ 
 --- a/mednafen/psx/gpu.c
 +++ b/mednafen/psx/gpu.c
-@@ -2236,6 +2236,9 @@
+@@ -2235,6 +2235,12 @@
+ {
     PSX_WakeVirtual(from_cpu);
  }
- 
++
 +/* VBlank probe: see GPU_UpdateInt. */
 +uint64_t vblank_probe_gpu_busy = 0;
-+
++/* VBlank probe: the cycle a line boundary falls on, and the line timer's tick at it (cpu.c). */
++extern int32_t vblank_probe_event_ts;
++extern void vblank_probe_line_tick(void);
+ 
  static int32_t GPU_UpdateInt(const int32_t sys_timestamp, int mode)
  {
-    int32_t gpu_clocks;
-@@ -2246,6 +2249,17 @@
- 
+@@ -2247,6 +2253,17 @@
     if(!sys_clocks)
        goto TheEnd;
-+
+ 
 +   /* VBlank probe: the processor's cycles the chip spent drawing. A command
 +    * the chip takes costs drawing time it then owes (DrawTimeAvail below
 +    * nought), and it takes no other until that is paid back, at two a
@@ -445,9 +548,30 @@
 +      int32_t owed = (-GPU.DrawTimeAvail + (1 << (1 + psx_gpu_overclock_shift)) - 1) >> (1 + psx_gpu_overclock_shift);
 +      vblank_probe_gpu_busy += (uint64_t)(owed < sys_clocks ? owed : sys_clocks);
 +   }
- 
++
     GPU.DrawTimeAvail += sys_clocks << (1 + psx_gpu_overclock_shift);
  
+    if(GPU.DrawTimeAvail > (2*EventCycles << psx_gpu_overclock_shift))
+@@ -2286,6 +2303,11 @@
+          /* do it here for slightly less CPU usage(presumably). */
+          PSX_SetEventNT(PSX_EVENT_TIMER, TIMER_Update(sys_timestamp));
+ 
++         /* VBlank probe: this step ends at sys_timestamp, but the line boundary is where the step's
++          * cycles left over after it began, which are those still owed to the chip's clock counted
++          * back to the processor's (the same sum as below). */
++         vblank_probe_event_ts = sys_timestamp - (int32_t)((((uint64_t)gpu_clocks << 16) + GPU.GPUClockCounter) / GPU.GPUClockRatio);
++
+          GPU.LinePhase = (GPU.LinePhase + 1) & 1;
+ 
+          if(GPU.LinePhase)
+@@ -2296,6 +2318,7 @@
+             } else {
+                GPU.LineClockCounter = 200;
+             }
++            vblank_probe_line_tick();
+             TIMER_ClockHRetrace();
+          }
+          else
 --- a/mednafen/psx/spu.c
 +++ b/mednafen/psx/spu.c
 @@ -465,7 +465,71 @@
@@ -522,13 +646,60 @@
  /* Forward declarations for SPU_Sweep operations; defined further down. */
  static INLINE void SPU_Sweep_Power(SPU_Sweep *sweep);
  static INLINE void SPU_Sweep_WriteControl(SPU_Sweep *sweep, uint16_t value);
-@@ -1696,6 +1760,9 @@
-   void SPU_Write(int32_t timestamp, uint32_t A, uint16_t V)
+@@ -1697,6 +1761,9 @@
  {
     A &= 0x3FF;
-+
+ 
 +   if(A < 0x200)
 +      vblank_probe_spu_write(A, V, timestamp);
- 
++
     if(A >= 0x200)
     {
+       if(A < 0x260)
+--- a/mednafen/psx/timer.c
++++ b/mednafen/psx/timer.c
+@@ -334,11 +334,18 @@
+       ClockTimer(1, 1);
+ }
+ 
++/* VBlank probe: the cycle an interrupt is raised at, for the log in cpu.c. A counter that counts the
++ * processor's cycles raises at this update; the graphics chip's line steps set it to the line boundary
++ * after this. */
++extern int32_t vblank_probe_event_ts;
++
+ int32_t MDFN_FASTCALL TIMER_Update(const int32_t timestamp)
+ {
+    int32_t cpu_clocks = timestamp - lastts;
+    int32_t i;
+ 
++   vblank_probe_event_ts = timestamp;
++
+    overclock_cpu_to_device(&cpu_clocks);
+ 
+    for(i = 0; i < 3; i++)
+--- a/mednafen/psx/irq.c
++++ b/mednafen/psx/irq.c
+@@ -57,6 +57,9 @@
+    return(ret);
+ }
+ 
++/* VBlank probe: the blank's interrupt and the line timer's, as they rise (cpu.c). */
++extern void vblank_probe_raise(uint32_t kind);
++
+ void IRQ_Assert(int which, bool status)
+ {
+    uint32_t old_Asserted = Asserted;
+@@ -66,6 +69,13 @@
+    if(status)
+    {
+       Asserted |= 1 << which;
++      if(!(old_Asserted & (1 << which)))
++      {
++         if(which == IRQ_VBLANK)
++            vblank_probe_raise(0);
++         else if(which == IRQ_TIMER_1)
++            vblank_probe_raise(1);
++      }
+       Status   |= (old_Asserted ^ Asserted) & Asserted;
+    }
+ 
