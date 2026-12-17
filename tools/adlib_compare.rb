@@ -14,6 +14,8 @@
 require "vblank"
 require "vblank/diagnostics"
 
+$stdout.sync = true
+
 seconds = 20
 ticks = 700
 skip_header = false
