@@ -234,6 +234,107 @@ class TestGBCSoundDriverTimer < Minitest::Test
     assert_operator after.last(after.length / 10).min, :<=, MOST_DOTS_AFTER_WAKE
   end
 
+  # A game whose blank copies are as heavy as the build lets a pass a frame long be, beside music
+  # on the sound driver's timer. Every pass it:
+  # * gives +HEAVY_CELLS+ background cells the other of two tiles, which the blank writes
+  #   (Runtime::Picture, rt_picture_cells),
+  # * moves all forty sprites the console's sprite table holds (Pan Docs, "OAM": 40 entries), and
+  # * changes a tint, so the colours are copied.
+  # Measured with this driver's tune on the Color: up to 28 cells keep a pass to a frame, and 32
+  # take more than one (183 passes in 200 frames), which is a game running slower than the
+  # interpreter's answer and not a copy that is long, so 28 is as heavy as the copies get here.
+  HEAVY_CELLS = 28
+  HEAVY_SPRITES = 40
+  HEAVY_FRAMES = 200
+
+  private def heavy_copies_game
+    score = VBlank::Audio::Score
+    notes = ->(key) { (0...32).map { |at| score::Note.new(at: at, key: key, length: 1) } }
+    tune = score.new(tempo: 125, ticks_per_beat: 24, length: 32,
+                     parts: [score::Part.new(notes: notes.(:C4)), score::Part.new(notes: notes.(:E4)),
+                             score::Part.new(plays: :wave, notes: notes.(:G3)), score::Part.new(plays: :noise, notes: notes.(:A5))])
+    cells = HEAVY_CELLS
+    sprites = HEAVY_SPRITES
+    VBlank.game("HEAVY COPIES", consoles: %i[gbc]) do
+      screen :tiled
+      image(:dark, "#" => :blue, "." => :black) { (["##..##.."] * 8).join("\n") }
+      image(:light, "#" => :yellow, "." => :red) { (["#..##..#"] * 8).join("\n") }
+      image(:ball, "#" => :white) { Minitest::Test::SOLID_TILE }
+      tiles :set, "a" => :dark, "b" => :light
+      world = background :world, tiles: :set, map: Array.new(32) { "a" * 32 }
+      balls = Array.new(sprites) { |n| sprite :ball, at: [(n % 20) * 8, (n / 20) * 8] }
+      enable_sound
+      sound_driver interrupts_per_second: SoundMomentsGame::WAKES
+      music = songs :music, [tune]
+      music.play 0
+      phase = var :phase, 0
+      count = var :count, 0
+      game_loop do
+        cells.times { |n| world.set_tile n % 20, n / 20, phase }
+        balls.each { |ball| ball.x = (count + ball.x) & 127 }
+        tint :blue, (count & 7) * 10
+        phase = 1 - phase
+        count = count + 1
+      end
+    end
+  end
+
+  # The dots of the screen's clock in one line, and the lines of a blank, from Pan Docs ("LCD
+  # Status Registers", "STAT modes"): a line is 456 dots and the vertical blank is the ten lines
+  # after the 144 drawn, which is where video memory is open and where the build keeps its copies:
+  # the cells it cannot write in one wait for the blank after (test_gbc_cells_per_blank.rb).
+  DOTS_A_LINE = 456
+  BLANK_LINES = 10
+
+  # How many lines before the blank a wake is held for the copies. Written here and not read from
+  # the runtime, so a runtime that holds longer is late by this test's measure.
+  LINES_HELD_BEFORE_BLANK = 10
+
+  # The most a note may come after its wake's moment in a game that copies in the blank. A wake
+  # that comes due in the lines before the blank, or in it, waits for the copies
+  # (rt_timer_run_held_for_blank), and one after the pass's last blank waits for the next pass
+  # (rt_timer_run_waiting), which starts as the copies end. So it comes up to the lines held
+  # before the blank and the blank itself late, then the interrupt's work to the note.
+  MOST_DOTS_AFTER_WAKE_WITH_COPIES =
+    MOST_DOTS_AFTER_WAKE +
+    ((LINES_HELD_BEFORE_BLANK + BLANK_LINES) * DOTS_A_LINE)
+
+  # How late each note is keyed in +program+ over +frames+ frames, in dots, in note order.
+  private def dots_after_wakes(program, frames)
+    interpreter = Reference.new.run(program, frames: frames)
+    wakes = interpreter.timed_audio.select { |timed| timed.entry[0] == :note && timed.entry[2].positive? }.map(&:moment).uniq
+    keyed = noise_note_moments(program, frames + 5)
+    keyed.zip(wakes).filter_map { |moment, wake| (moment - wake).to_f.round if wake }
+  end
+
+  def test_notes_are_keyed_within_the_copies_of_their_wakes_in_a_game_with_heavy_copies
+    game = heavy_copies_game
+    after = dots_after_wakes(game.program(console: :gbc), HEAVY_FRAMES)
+    reader = VBlank::Diagnostics::Verifier.new(game.build_rom(console: :gbc, out: StringIO.new, err: StringIO.new, profile: false), frames: HEAVY_FRAMES)
+    passes = reader.var(:count)
+    reader.close
+
+    assert_operator passes, :>=, HEAVY_FRAMES - 5, "a pass a frame, so the passes are where the interpreter has them"
+    assert_operator after.length, :>=, 150, "a key-on for each note"
+    assert_nil after.index(&:negative?), "no note before its wake"
+    # The copies do delay notes past the plain latency. Were none late, the test would not see a
+    # wake held for the blank, and it would pass on a build that held none.
+    assert_operator after.max, :>, MOST_DOTS_AFTER_WAKE, "some wake waited for the copies"
+    late = after.index { |dots| dots > MOST_DOTS_AFTER_WAKE_WITH_COPIES }
+
+    assert_nil late, -> { "note #{late} of #{after.length} was keyed #{after[late]} dots after its wake, over #{MOST_DOTS_AFTER_WAKE_WITH_COPIES}" }
+  end
+
+  # The nearest wrong bound: the lines held before the blank, with none for the blank, is passed
+  # by the same game, so the copies' delay is what the bound above allows for.
+  def test_the_bound_without_the_blank_is_passed_by_the_heavy_game
+    after = dots_after_wakes(heavy_copies_game.program(console: :gbc), HEAVY_FRAMES)
+    without_blank = MOST_DOTS_AFTER_WAKE +
+                    (LINES_HELD_BEFORE_BLANK * DOTS_A_LINE)
+
+    assert_operator after.max, :>, without_blank
+  end
+
   private def plain_game
     chime = Game.chime
     proc do
