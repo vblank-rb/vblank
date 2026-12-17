@@ -221,7 +221,7 @@ class TestGBAWakeMoments < Minitest::Test
   # The timer started a line late after a restart, and none of the voices missed.
   # The check allows the prescaler's one step (WakeMoments): two steps early is not that state.
   def test_a_cartridge_whose_timer_runs_two_counts_early_is_refused
-    assert_refused_though_every_voice_is_started(game(wrong: :two_counts_early), /more wakes were entered|before its moment|raised no interrupt within a count/)
+    assert_refused_though_every_voice_is_started(game(wrong: :two_counts_early), /wake 1 \(moment at frame 1, line \d+\): the timer raised no interrupt within a count/)
   end
 
   def test_a_cartridge_whose_restart_starts_the_timer_a_line_late_is_refused

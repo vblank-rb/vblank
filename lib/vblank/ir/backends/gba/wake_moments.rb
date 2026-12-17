@@ -32,7 +32,9 @@ module VBlank
         #   overflow after the first keeps that phase. So a timer's interrupt comes within one
         #   step of the wake's moment, before or after, and none may come at any other time. A
         #   wake is entered no more than a step before its moment either. No more than that one
-        #   step is allowed, and a cartridge two steps early is refused in the tests.
+        #   step is allowed, and a cartridge two steps early is refused in the tests. GBATEK's
+        #   timer section ("GBA Timers") gives the prescaler's divisors and nothing of where it
+        #   starts or whether enabling a timer restarts it, so mGBA is the only source here.
         # - The line match raises its interrupt as the first line that starts at or after the
         #   moment does. Where none is raised for that line, the routine must be in its clock's
         #   part already, which asks again once it has set the match for the next wake.
@@ -66,13 +68,13 @@ module VBlank
           # be, or nil.
           def timing_difference
             entered = arrivals_of(:wake)
-            return "more wakes were entered (#{entered.size}) than the interpreter has by the end of the run (#{due_wakes.size})" if entered.size > due_wakes.size
-
             settled_wakes.each do |wake|
               entry = entered[wake.number - 1]
               difference = wake_difference(wake, entry)
               return difference if difference
             end
+            return "more wakes were entered (#{entered.size}) than the interpreter has by the end of the run (#{due_wakes.size})" if entered.size > due_wakes.size
+
             stray_raise_difference || answered_difference
           end
 
