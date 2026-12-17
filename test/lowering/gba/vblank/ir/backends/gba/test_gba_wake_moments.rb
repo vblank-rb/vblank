@@ -93,7 +93,7 @@ class TestGBAWakeMoments < Minitest::Test
 
   private def moments_of(built, frames_a_pass: nil)
     interpreter = VBlank::IR::Backends::Reference.new
-    interpreter.frames_each_pass { |pass| frames_a_pass.fetch(pass, frames_a_pass.last) } if frames_a_pass
+    interpreter.frames_each_pass { |pass| frames_a_pass.fetch(pass - 1, frames_a_pass.last) } if frames_a_pass
     player = interpreter.run(built.source_program, frames: FRAMES)
     clock = GBA::SoundClock.play(built, frames: FRAMES)
     [GBA::WakeMoments.new(clock, player.sound_timeline, player.timed_audio, Console), player]
@@ -143,12 +143,20 @@ class TestGBAWakeMoments < Minitest::Test
     built = game(turns: three_frame_turns)
     took = frames_each_pass_of(built)
     assert_includes 3..4, took.take(10).sum.fdiv(10).round, "a pass takes about three frames"
-    # The wakes are held to the clock whatever the passes do. Which wake starts a sound asked in a
-    # pass of several frames is not held here: the interpreter's model of a late pass stamps that
-    # request later than the cartridge starts it, which is for the pass-by-pass checks.
     moments, = moments_of(built, frames_a_pass: took)
     assert_nil moments.timing_difference
-    assert_nil moments.voice_write_difference.to_s.then { |sentence| sentence.start_with?("a voice was started") ? sentence : nil }
+    assert_nil moments.voice_write_difference
+  end
+
+  # The same cartridge held to a pass a frame longer than it took: the sound the game asked for
+  # in it is started a frame early, and which wake starts it is where the check says so.
+  def test_a_sound_asked_in_a_long_pass_that_starts_a_frame_before_the_pass_ends_is_refused
+    built = game(turns: three_frame_turns)
+    took = frames_each_pass_of(built)
+    longer = took.dup.tap { |passes| passes[0] += 1 }
+    moments, = moments_of(built, frames_a_pass: longer)
+
+    assert_match(/meant voices started/, moments.voice_write_difference.to_s)
   end
 
   # Two overflows while a handler holds interrupts off share one interrupt, and the one wake played
@@ -167,8 +175,9 @@ class TestGBAWakeMoments < Minitest::Test
   end
 
   # How many frames each pass of the cartridge took, from the frame the game's pass count was seen
-  # to move on (the first pass is the one that sets up and its length is where the count first
-  # moves).
+  # to move on. The first pass is the one that sets up: it ends at the first blank, a frame before
+  # the first pass of the loop is seen to move the count, and the loop's passes are the gaps
+  # between the moves.
   private def frames_each_pass_of(built)
     Dir.mktmpdir do |dir|
       path = File.join(dir, "passes.gba")
@@ -183,7 +192,7 @@ class TestGBAWakeMoments < Minitest::Test
         moved << frame if now != seen
         seen = now
       end
-      [moved[1]] + moved.drop(1).each_cons(2).map { |from, to| to - from }
+      [moved.first - 1] + moved.each_cons(2).map { |from, to| to - from }
     ensure
       core&.destroy
     end
