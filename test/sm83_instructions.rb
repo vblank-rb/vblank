@@ -7,14 +7,37 @@ module SM83Instructions
   DI = 0xF3
   EI = 0xFB
   RET = 0xC9
+  CALL = 0xCD
+  JR = 0x18
+  JR_Z = 0x28
+  JP = 0xC3
   LD_A_FROM_ADDRESS = 0xFA
   LD_ADDRESS_FROM_A = 0xEA
 
-  # How many bytes each opcode takes, with its operands (Pan Docs, "CPU Instruction Set"): one
-  # unless listed; the prefix 0xCB takes the opcode after it too.
-  TWO_BYTE_OPCODES = [0x06, 0x0E, 0x16, 0x1E, 0x26, 0x2E, 0x3E, 0x10, 0x18, 0x20, 0x28, 0x30, 0x38, 0xC6, 0xCE, 0xD6, 0xDE,
-                      0xE6, 0xEE, 0xF6, 0xFE, 0xE0, 0xF0, 0xE8, 0xF8, 0xCB].freeze
-  THREE_BYTE_OPCODES = [0x01, 0x11, 0x21, 0x31, 0x08, 0xC2, 0xC3, 0xCA, 0xD2, 0xDA, 0xC4, 0xCC, 0xCD, 0xD4, 0xDC, 0xEA, 0xFA].freeze
+  # How many bytes each of the 256 first opcodes takes with its operands, a row of sixteen for each
+  # high nibble (Pan Docs, "CPU Instruction Set": the opcode tables). The prefix 0xCB takes the
+  # opcode after it too, so it is two bytes; the opcodes the processor does not have take one.
+  LENGTHS = [
+    1, 3, 1, 1, 1, 1, 2, 1, 3, 1, 1, 1, 1, 1, 2, 1,
+    2, 3, 1, 1, 1, 1, 2, 1, 2, 1, 1, 1, 1, 1, 2, 1,
+    2, 3, 1, 1, 1, 1, 2, 1, 2, 1, 1, 1, 1, 1, 2, 1,
+    2, 3, 1, 1, 1, 1, 2, 1, 2, 1, 1, 1, 1, 1, 2, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 3, 3, 3, 1, 2, 1, 1, 1, 3, 2, 3, 3, 2, 1,
+    1, 1, 3, 1, 3, 1, 2, 1, 1, 1, 3, 1, 3, 1, 2, 1,
+    2, 1, 1, 1, 1, 1, 2, 1, 2, 1, 3, 1, 1, 1, 2, 1,
+    2, 1, 1, 1, 1, 1, 2, 1, 2, 1, 3, 1, 1, 1, 2, 1
+  ].freeze
+
+  # The opcodes the SM83 does not have: decoding one means the bytes are not code.
+  ILLEGAL_OPCODES = [0xD3, 0xDB, 0xDD, 0xE3, 0xE4, 0xEB, 0xEC, 0xED, 0xF4, 0xFC, 0xFD].freeze
 
   Instruction = Data.define(:opcode, :operands)
 
@@ -32,10 +55,9 @@ module SM83Instructions
     at = 0
     loop do
       opcode = bytes.fetch(at)
-      length = if THREE_BYTE_OPCODES.include?(opcode) then 3
-               elsif TWO_BYTE_OPCODES.include?(opcode) then 2
-               else 1
-               end
+      raise ArgumentError, format("opcode 0x%02X is not an SM83 instruction", opcode) if ILLEGAL_OPCODES.include?(opcode)
+
+      length = LENGTHS.fetch(opcode)
       instructions << Instruction.new(opcode: opcode, operands: bytes[at + 1, length - 1])
       break if stops.include?(opcode)
 
@@ -46,6 +68,8 @@ module SM83Instructions
 
   # Where in +instructions+ an instruction with +opcode+ and the address +address+ is.
   def self.positions_addressing(instructions, opcode, address)
-    instructions.each_index.select { |at| instructions[at].opcode == opcode && instructions[at].operands == [address & 0xFF, address >> 8] }
+    instructions.each_index.select do |at|
+      instructions[at].opcode == opcode && instructions[at].operands == [address & 0xFF, address >> 8]
+    end
   end
 end

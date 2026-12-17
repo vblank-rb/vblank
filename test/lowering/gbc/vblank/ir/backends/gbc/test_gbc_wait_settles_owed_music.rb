@@ -39,21 +39,31 @@ class TestGBCWaitSettlesOwedMusic < Minitest::Test
   def test_the_wait_reads_what_is_owed_with_interrupts_held_off
     cartridge = blank_clock_cartridge
     owed = cartridge.built.runtime.fetch(Frame::MUSIC_OWED)
-    settle = Instructions.decode(Instructions.bytes_at(cartridge, "rt_wait_vblank_settle"), stops: [0x28]) # JR Z
+    settle = Instructions.decode(Instructions.bytes_at(cartridge, "rt_wait_vblank_settle"), stops: [Instructions::JR])
 
     assert_equal Instructions::DI, settle.first.opcode
     assert_equal [Instructions::LD_A_FROM_ADDRESS, [owed & 0xFF, owed >> 8]], [settle[1].opcode, settle[1].operands]
-    assert_equal 0x28, settle.last.opcode
+    assert_equal Instructions::JR_Z, settle[3].opcode
+    assert_equal Instructions::CALL, settle[4].opcode
   end
 
   # The mark that says the game is waiting is cleared before interrupts come back in.
   def test_the_waiting_mark_is_cleared_before_interrupts_come_back_in
     cartridge = blank_clock_cartridge
     waiting = cartridge.built.runtime.fetch(Frame::WAITING)
-    from_buttons = Instructions.decode(Instructions.bytes_at(cartridge, "rt_wait_vblank_buttons"), stops: [Instructions::EI])
+    from_buttons = Instructions.decode(Instructions.bytes_at(cartridge, "rt_wait_vblank_buttons"), stops: [Instructions::RET, Instructions::JP])
+    first_ei = from_buttons.index { |instruction| instruction.opcode == Instructions::EI }
     cleared = Instructions.positions_addressing(from_buttons, Instructions::LD_ADDRESS_FROM_A, waiting)
 
     assert_equal 1, cleared.size, "the mark is cleared once before the EI"
-    assert_operator cleared.first, :<, from_buttons.size - 1
+    assert_operator cleared.first, :<, first_ei
+  end
+  # The decoder reads the length of every opcode: the table has all 256, LD (HL),n is two bytes, and
+  # the prefix takes the opcode after it.
+  def test_the_decoder_reads_every_opcodes_length
+    assert_equal 256, Instructions::LENGTHS.size
+    assert_equal [2, 2, 3, 1], [0x36, 0xCB, 0xFA, 0x00].map { |opcode| Instructions::LENGTHS.fetch(opcode) }
+    assert_equal [0x36, 0xF3, Instructions::RET], Instructions.decode([0x36, 0xF3, 0xF3, 0xC9]).map(&:opcode)
+    assert_raises(ArgumentError) { Instructions.decode([0xD3]) }
   end
 end
