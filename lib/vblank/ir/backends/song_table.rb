@@ -438,6 +438,10 @@ module VBlank
         # Whether the game sets its music volume (Music.follows_level?).
         def follows_level? = @follows_level
 
+        # Whether a note fades or moves by itself, so a new music volume is not set on it again, and
+        # waits for the next note (Reference::Player: a note that changes by itself is not held).
+        def rings_alone?(part, event) = IR::Tunes.changes_by_itself?(part, event)
+
         # Whether the notes can each be a few bytes (SongTable.kind_entry): there are no more kinds
         # than a byte counts and every note's rest comes within what a byte holds. Known once the
         # table's kinds are.
@@ -795,7 +799,7 @@ module VBlank
           wobble = wobble_record(channel, frequency, vibrato, &number_of) if Audio::Vibrato.moves?(vibrato)
           shapes = shape_record(channel, frequency, duty, &number_of) if duty&.steps?
           written = frequency.zero? ? 0 : volume
-          written |= RINGS_ALONE if follows_level? && IR::Tunes.changes_by_itself?(part, event)
+          written |= RINGS_ALONE if follows_level? && rings_alone?(part, event)
           written |= side == :left ? LEFT_ONLY : RIGHT_ONLY if side && between.any? && frequency.positive? && volume.positive?
           written |= fm_variants_of(part).index(patch) << FM_VARIANT_SHIFT if patch && @fm_variants && frequency.positive?
           swell = swell_record(song, channel, fade.step, side, voicing, &number_of) if (between.any? || counts_swells_without_level?) && self.class.swells_on_console_voice?(part, event)

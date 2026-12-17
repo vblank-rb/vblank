@@ -99,6 +99,10 @@ module VBlank
           def console_title = "DOS"
           def recording_volume(value) = value
 
+          # A drum hit rings and fades by itself on the Sound Blaster's hiss, so a new music volume
+          # waits for the next hit (Reference::Player#record_note_volume), as for a note that fades.
+          def rings_alone?(part, event) = IR::Tunes.part_kind(part) == :noise || super
+
           def refuse_parts!(song)
             super
             refuse_unmade_voices!(song)
