@@ -87,9 +87,15 @@ module VBlank
       Report = Data.define(:name, :seconds, :ticks_per_second, :gain_db, :windows, :unmatched, :loudness, :pitch, :pitch_unfound,
                            :spectrum, :onsets, :worst_windows)
 
+      # The two sounds to compare, as samples: +ours+ at Audio::OPL2Track::STEP_RATE and +theirs+ at
+      # +theirs_rate+.
+      Sounds = Data.define(:ours, :theirs, :theirs_rate)
+
       # +writes+ is the log as [register, value, ticks to wait after it]; +seconds+ is how much of it is played.
-      def initialize(writes:, ticks_per_second: 700, seconds: 20, name: "log")
+      # +sounds+ (Sounds) stands in for the two chips' own, for a check of the measures on signals made for it.
+      def initialize(writes:, ticks_per_second: 700, seconds: 20, name: "log", sounds: nil)
         @name = name
+        @sounds = sounds
         @ticks_per_second = ticks_per_second
         @seconds = seconds
         @writes = first_seconds_of(writes)
@@ -98,8 +104,8 @@ module VBlank
       attr_reader :writes
 
       def report
-        ours = resampled(ours_samples, Audio::OPL2Track::STEP_RATE)
-        theirs, rate = dosbox_samples
+        ours = resampled(@sounds ? @sounds.ours : ours_samples, Audio::OPL2Track::STEP_RATE)
+        theirs, rate = @sounds ? [@sounds.theirs, @sounds.theirs_rate] : dosbox_samples
         theirs = resampled(theirs, rate)
         ours, theirs, log_starts_at = aligned(ours, theirs)
         windows = compared_windows(ours, theirs)

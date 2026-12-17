@@ -100,22 +100,13 @@ class TestAdLibComparison < Minitest::Test
   # Two signals made here in place of the chips', so a window one side only hardly sounds in is
   # tested where it is: a second of a 440 Hz tone on both, then half a second of tail, +ours+ times
   # as loud as the tone on one side and +theirs+ on the other.
-  class Signals < VBlank::Diagnostics::AdLibComparison
-    def initialize(ours:, theirs:)
-      super(writes: [[0xb0, 0x20, 100]], seconds: 2, name: "signals")
-      @tail = { ours: ours, theirs: theirs }
-    end
-
-    private
-
-    def tone(tail)
+  private def signals_report(ours:, theirs:)
+    tone = lambda do |tail|
       Array.new(44_100) { |at| 8000 * Math.sin(2 * Math::PI * 440 * at / 44_100) } +
         Array.new(22_050) { |at| 8000 * tail * Math.sin(2 * Math::PI * 440 * at / 44_100) }
     end
-
-    def ours_samples = tone(@tail.fetch(:ours))
-
-    def dosbox_samples = [tone(@tail.fetch(:theirs)), 44_100.0]
+    sounds = VBlank::Diagnostics::AdLibComparison::Sounds.new(ours: tone.call(ours), theirs: tone.call(theirs), theirs_rate: 44_100.0)
+    VBlank::Diagnostics::AdLibComparison.new(writes: [[0xb0, 0x20, 100]], seconds: 2, name: "signals", sounds: sounds).report
   end
 
   # A window that one chip makes a sound in at 30 decibels down and the other makes none in is
@@ -123,8 +114,8 @@ class TestAdLibComparison < Minitest::Test
   # the loudness measure shows. Windows near the audible level, where one side is under it, were
   # left out of every measure.
   def test_a_window_one_chip_hardly_sounds_in_is_measured
-    alone = Signals.new(ours: 0.03, theirs: 0.0).report
-    near = Signals.new(ours: 0.03, theirs: 0.0075).report
+    alone = signals_report(ours: 0.03, theirs: 0.0)
+    near = signals_report(ours: 0.03, theirs: 0.0075)
 
     assert_operator alone.unmatched, :>=, 5, "windows of the tail sound in one chip only"
     assert_operator near.loudness.worst, :>=, 10, "a gap of 12 decibels between 30 and 42 down"
